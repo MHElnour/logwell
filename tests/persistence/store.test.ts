@@ -1699,6 +1699,87 @@ describe("the last save before the app quits", () => {
 	});
 });
 
+describe("#248: whether a quit has to wait for the store", () => {
+	it.each<{ name: string; act: (h: Harness) => Promise<unknown> | void }>([
+		{ name: "an open", act: () => undefined },
+		{
+			name: "a save",
+			act: (h) => {
+				h.addTask(makeTask("saved"));
+				return h.saveNow();
+			},
+		},
+		{ name: "a flush with nothing to write", act: (h) => h.store.flush() },
+		{ name: "a job that was refused", act: (h) => expect(h.store.restoreRecovered()).rejects.toThrow("No recovered backup") },
+	])("nothing is left to save after $name", async ({ act }) => {
+		const h = harness();
+		await h.store.open();
+		await act(h);
+		expect(h.store.hasUnfinishedWork).toBe(false);
+	});
+
+	it.each<{ name: string; act: (h: Harness) => Promise<unknown> | void }>([
+		{ name: "an edit is not saved yet", act: (h) => h.addTask(makeTask("pending")) },
+		{
+			name: "a save failed",
+			act: (h) => {
+				h.fs.failNextWrite((p) => p === DB_PATH);
+				h.addTask(makeTask("pending"));
+				return h.saveNow();
+			},
+		},
+		{
+			name: "a second job is queued behind the one that finished",
+			act: (h) => {
+				const first = h.store.flush();
+				void h.store.flush();
+				return first;
+			},
+		},
+	])("a quit waits while $name", async ({ act }) => {
+		const h = harness();
+		await h.store.open();
+		await act(h);
+		expect(h.store.hasUnfinishedWork).toBe(true);
+	});
+
+	it("a quit waits while the database is still opening", async () => {
+		const h = harness();
+		const opening = h.store.open();
+		expect(h.store.hasUnfinishedWork).toBe(true);
+		await opening;
+		expect(h.store.hasUnfinishedWork).toBe(false);
+	});
+
+	it("a quit waits while a save is writing, when nothing is dirty any more but the file does not hold the edit yet", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("pending"));
+		const during: { dirty: boolean; unfinished: boolean }[] = [];
+		interceptWrite(h, (p) => p === DB_PATH, () => during.push({ dirty: h.store.isDirty, unfinished: h.store.hasUnfinishedWork }));
+		await h.saveNow();
+		expect(during).toEqual([{ dirty: false, unfinished: true }]);
+		expect(h.store.hasUnfinishedWork).toBe(false);
+	});
+
+	it("a quit waits while edits kept as a conflict copy are not announced yet", async () => {
+		const h = harness();
+		await h.store.open();
+		const good = h.dbText();
+		h.addTask(makeTask("pending"));
+		h.fs.files.set(DB_PATH, `<<<<<<< HEAD\n${good}=======\n${good}>>>>>>> other\n`);
+		await h.store.handleExternalChange();
+		expect(h.store.isDirty).toBe(false);
+		expect(h.store.hasUnfinishedWork).toBe(true);
+
+		// The valid file is back and the copy is announced as a conflict.
+		h.fs.files.set(DB_PATH, descendant(good, (d) => d, "r-theirs"));
+		await h.store.handleExternalChange();
+		expect(h.fs.files.get(conflictEvent(h.events).path)).toContain('"id":"pending"');
+		expect(h.store.hasUnfinishedWork).toBe(false);
+	});
+});
+
 describe("CpbaseStore: a failed backup", () => {
 	it("#134: a snapshot that cannot be written after a good save is a backup error, not a save error, and the next save tries again", async () => {
 		const h = harness();
