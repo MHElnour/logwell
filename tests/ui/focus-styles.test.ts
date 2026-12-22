@@ -98,7 +98,7 @@ describe("focus stylesheet section", () => {
 	it("a round and a set head share their padding, gap and last column", () => {
 		for (const grid of [rule(".checkpoint-view .cp-focus-set-head"), rule(".checkpoint-view .cp-focus-rec")]) {
 			expect(grid).toContain("var(--cp-focus-end-col)");
-			expect(grid).toContain("column-gap: var(--cp-focus-col-gap)");
+			expect(grid).toContain("gap: 0 var(--cp-focus-col-gap)");
 		}
 		expect(rule(".checkpoint-view .cp-focus-set-head")).toContain("padding: 12px var(--cp-focus-set-pad)");
 		expect(rule(".checkpoint-view .cp-focus-rounds")).toContain("var(--cp-focus-set-pad)");
