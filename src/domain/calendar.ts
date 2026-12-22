@@ -110,8 +110,11 @@ export interface CalendarContext {
  */
 export type OccurrenceKind = "current" | "future" | "done" | "skipped" | "missed";
 
+/** On the entry of a task's scheduled day when its deadline is that same day; null when it is not, or there is none. */
+type OwnDeadline = { missed: boolean } | null;
+
 export type AllDayEntry =
-	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: OccurrenceKind | null }
+	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: OccurrenceKind | null; deadline: OwnDeadline }
 	| { kind: "deadline"; task: Task; date: LocalDate; missed: boolean; occurrence: null };
 
 export interface TimedSegment {
@@ -125,6 +128,8 @@ export interface TimedSegment {
 	past: boolean;
 	/** See OccurrenceKind. */
 	occurrence: OccurrenceKind | null;
+	/** Never on the continued part of a block: the scheduled day is the one it starts on. */
+	deadline: OwnDeadline;
 	/**
 	 * "HH:mm" in the display zone: the real end (start instant plus the planned elapsed duration, 30
 	 * minutes when none) of the whole block, the same on both halves of a split block. On a DST day
@@ -203,6 +208,8 @@ function assignColumns(sorted: TimedSegment[]): void {
  *   warning about open work).
  * - A timed task contributes to every visible day it covers, including the
  *   continued part of a block that started before the first visible day.
+ * - A deadline on the scheduled day (both in the display zone) goes on that day's entry; any other deadline is an
+ *   all-day entry of its own.
  */
 export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: CalendarContext): WeekLayout {
 	const allDay = new Map<LocalDate, AllDayEntry[]>();
@@ -235,14 +242,20 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		return n <= maxNum && n + extra >= minNum;
 	};
 
-	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task.
-	const place = (task: Task, scheduled: DateSpec, occurrence: OccurrenceKind | null): void => {
+	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task. Returns the entry of its
+	// own day, when that day is visible.
+	const place = (task: Task, scheduled: DateSpec, occurrence: OccurrenceKind | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
+		let own: TimedSegment | null = null;
 		// Open work only: a completed task, or a done occurrence of a series that goes on, is never past.
 		const done = occurrence === "done";
 		if (scheduled.kind === "date") {
 			const list = allDay.get(scheduled.date);
-			if (list !== undefined) list.push({ kind: "date", task, date: scheduled.date, past: isDayMissed(task, scheduled.date, ctx, done), occurrence });
-		} else if (inRange(scheduled.local, task.plannedDurationMin)) {
+			if (list === undefined) return null;
+			const entry = { kind: "date" as const, task, date: scheduled.date, past: isDayMissed(task, scheduled.date, ctx, done), occurrence, deadline: null };
+			list.push(entry);
+			return entry;
+		}
+		if (inRange(scheduled.local, task.plannedDurationMin)) {
 			// One Luxon parse per task. In the display zone itself the stored wall time is the answer.
 			const sameZone = scheduled.tz === ctx.zone;
 			const startDt = wallTimeToDateTime(scheduled.local, scheduled.tz);
@@ -273,7 +286,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 					}
 					const from = i === 0 ? startMin : 0;
 					const length = i === 0 ? firstLen : Math.min(DAY_MIN, durationMin - firstLen - DAY_MIN * (i - 1));
-					list.push({
+					const segment: TimedSegment = {
 						task,
 						date: day,
 						startMin: from,
@@ -283,19 +296,24 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 						continued: i > 0,
 						past,
 						occurrence,
+						deadline: null,
 						endLocal,
 						column: 0,
 						columns: 1,
-					});
+					};
+					list.push(segment);
+					if (i === 0) own = segment;
 				}
 			}
 		}
+		return own;
 	};
 
 	for (const task of tasks) {
+		let own: ReturnType<typeof place> = null;
 		if (task.recurrence === null) {
 			// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
-			if (task.scheduled !== null) place(task, task.scheduled, null);
+			if (task.scheduled !== null) own = place(task, task.scheduled, null);
 		} else {
 			// Every occurrence in range. The window is widened like the zone pre-check and a timed block
 			// that started before the first day; a skipped occurrence is not shown.
@@ -309,7 +327,11 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		const deadline = task.deadline;
 		if (deadline !== null && (deadline.kind === "date" || inRange(deadline.local, null))) {
 			const date = dateSpecDate(deadline, ctx.zone);
-			allDay.get(date)?.push({ kind: "deadline", task, date, missed: isDeadlineMissed(task, queryCtx), occurrence: null });
+			const list = allDay.get(date);
+			if (list === undefined) continue;
+			const missed = isDeadlineMissed(task, queryCtx);
+			if (own?.date === date) own.deadline = { missed };
+			else list.push({ kind: "deadline", task, date, missed, occurrence: null });
 		}
 	}
 
@@ -332,7 +354,7 @@ export interface MonthCell {
 /**
  * Month cells. Each cell counts its distinct entries: date entries, timed
  * blocks (by their start day; the continued half of a block that crossed
- * midnight is the same entry) and deadlines. Titles are shown in that order.
+ * midnight is the same entry) and deadlines on a day of their own. Titles are shown in that order.
  */
 export function layoutMonth(
 	tasks: Iterable<Task>,

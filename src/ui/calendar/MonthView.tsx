@@ -4,11 +4,9 @@ import { plural } from "../../domain/text";
 import type { ID, LocalDate, Task } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
-import { Icon } from "../common";
 import type { UiHost } from "../host";
-import { ICON } from "../icons";
 import type { CalDnd } from "./dnd";
-import { EntryButton, RepeatMark, describeEntry, isAllDay, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, describeEntry, isAllDay, isSelectedEntry } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 
 /** Whole weeks around the month; the first three titles per day, then "+k more". */
@@ -91,8 +89,7 @@ export function MonthView(props: {
 																	: (ev, el) => dnd.start(ev, el, { kind: "month", task: e.task })
 															}
 														>
-															{view.deadline && <Icon host={props.host} icon={ICON.deadline} />}
-															<RepeatMark host={props.host} view={view} />
+															<EntryMark host={props.host} view={view} />
 															{view.time !== null && <span class="cp-cal-entry-time">{view.time}</span>}
 															<span class="cp-cal-entry-text">{e.task.title}</span>
 														</EntryButton>
