@@ -289,7 +289,7 @@ export class DataService {
 	}
 
 	previewImport(text: string): PreviewResult {
-		const result: LoadResult = loadText(text, this.store.now(), undefined, { zone: this.settings.zone(), weekStart: this.settings.weekStart() });
+		const result: LoadResult = loadText(text, this.store.now(), { zone: this.settings.zone(), weekStart: this.settings.weekStart() }, { asWritten: true });
 		if (result.kind === "newer") {
 			return { ok: false, message: `This backup uses schema version ${result.version}. Update the plugin to import it.` };
 		}

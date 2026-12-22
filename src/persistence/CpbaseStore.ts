@@ -1,5 +1,6 @@
 import { DomainError } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
+import { utcDateOf } from "../domain/time";
 import { BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
 import { type JournalEntry, type JournalOp, replayJournal } from "./journal";
@@ -17,7 +18,7 @@ import {
 	someTask,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb } from "./serializer";
-import { DEFAULT_CALENDAR, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
+import { type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
 import { CollectionError, validateDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write
@@ -97,7 +98,7 @@ export interface StoreDeps {
 	onEvent(event: StoreEvent): void;
 	migrations?: readonly Migration[];
 	/** The display zone and week start: a file from before schema 7 needs them to find the day a repeating task's note belongs to. */
-	calendar?(): LoadCalendar;
+	calendar(): LoadCalendar;
 }
 
 export type LoadResult =
@@ -105,16 +106,23 @@ export type LoadResult =
 	| { kind: "newer"; version: number; data: DbData | null }
 	| { kind: "failed"; failure: LoadFailure; detail: string };
 
+export interface LoadOptions {
+	migrations?: readonly Migration[];
+	/** A backup to import: the note of a repeating task goes to the day that was current when the text was written, not today. */
+	asWritten?: boolean;
+}
+
 /**
  * Parses, migrates and validates database text. Pure apart from the clock value and the calendar settings, which only
  * say on which day the note of a repeating task goes (moveSeriesNotes).
  */
-export function loadText(text: string, now: string, migrations?: readonly Migration[], calendar: LoadCalendar = DEFAULT_CALENDAR): LoadResult {
+export function loadText(text: string, now: string, calendar: LoadCalendar, { migrations, asWritten = false }: LoadOptions = {}): LoadResult {
 	const result = readText(text, now, migrations);
 	if (result.kind !== "ok") return result;
-	const { data, moved } = moveSeriesNotes(result.data, now, calendar);
-	// Part of the migration, but a repair in a file that should not hold such a note any more.
-	return { ...result, data, issues: result.migratedFrom === null ? [...result.issues, ...moved] : result.issues };
+	const { writtenAt } = result.data.meta;
+	const { data, moved, dropped } = moveSeriesNotes(result.data, asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
+	// A move is part of the migration, but a repair in a file that should not hold such a note any more; a lost link is always told.
+	return { ...result, data, issues: [...result.issues, ...(result.migratedFrom === null ? moved : []), ...dropped] };
 }
 
 /** `loadText` before the notes of repeating tasks move to their days: what a journal of the same file is replayed on. */
@@ -291,11 +299,7 @@ export class CpbaseStore {
 
 	/** Reads database text with this store's clock and migrations. */
 	private load(text: string): LoadResult {
-		return loadText(text, this.now(), this.deps.migrations, this.calendar());
-	}
-
-	private calendar(): LoadCalendar {
-		return this.deps.calendar?.() ?? DEFAULT_CALENDAR;
+		return loadText(text, this.now(), this.deps.calendar(), { migrations: this.deps.migrations });
 	}
 
 	private emit(event: StoreEvent): void {
@@ -454,7 +458,7 @@ export class CpbaseStore {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
 		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
-		return moveSeriesNotes({ ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.calendar()).data;
+		return moveSeriesNotes({ ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar()).data;
 	}
 
 	/**

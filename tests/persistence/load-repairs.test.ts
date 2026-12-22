@@ -11,7 +11,7 @@ import { REFERENCES } from "../../src/persistence/references";
 import { done, repeating, rule, series } from "../domain/recurrence-fixtures";
 import { TAG_LENGTH_MESSAGE } from "../../src/domain/tags";
 import { appHarness } from "../app/harness";
-import { load, loadWithIssues, makeSection, makeTag, makeTask } from "./fixtures";
+import { CALENDAR, load, loadWithIssues, makeSection, makeTag, makeTask } from "./fixtures";
 
 describe("sections", () => {
 	// Repairs on load for sections and Task.sectionId. Each one records an issue.
@@ -31,7 +31,7 @@ describe("sections", () => {
 	function loadMutated(mutate: (raw: Raw) => void) {
 		const raw = JSON.parse(V3) as Raw;
 		mutate(raw);
-		const r = loadText(JSON.stringify(raw), NOW);
+		const r = loadText(JSON.stringify(raw), NOW, CALENDAR);
 		return r;
 	}
 
@@ -171,7 +171,7 @@ describe("sections", () => {
 			expect(r.data.sections.get(WEEK1)?.nameKey).toBe("week 1");
 			expect(r.issues).toHaveLength(1);
 			expect(r.issues[0]).toContain("Week 1");
-			expect(ok(loadText(serializeDb(r.data), NOW)).issues).toEqual([]);
+			expect(ok(loadText(serializeDb(r.data), NOW, CALENDAR)).issues).toEqual([]);
 		});
 
 		it("duplicate nameKeys within a list stay as they are, with a note and no issue (#104)", () => {
@@ -187,10 +187,10 @@ describe("sections", () => {
 		});
 
 		it("a valid file produces no issues and repaired data round-trips", () => {
-			const clean = ok(loadText(V3, NOW));
+			const clean = ok(loadText(V3, NOW, CALENDAR));
 			expect(clean.issues).toEqual([]);
 			const repaired = ok(loadMutated((raw) => (taskRow(raw, INVOICE).sectionId = "no-such-section")));
-			const again = ok(loadText(serializeDb(repaired.data), NOW));
+			const again = ok(loadText(serializeDb(repaired.data), NOW, CALENDAR));
 			expect(again.issues).toEqual([]);
 		});
 
@@ -209,7 +209,7 @@ describe("sections", () => {
 
 	describe("sections in the journal and the seeds", () => {
 		it("journal ops put and remove section records", () => {
-			const data = ok(loadText(V3, NOW)).data;
+			const data = ok(loadText(V3, NOW, CALENDAR)).data;
 			const section = {
 				id: "new-sec",
 				categoryId: WORK,
@@ -228,7 +228,7 @@ describe("sections", () => {
 
 		it.each(["test-vault/Checkpoint.cpbase", "e2e-tests/fixtures/seed.cpbase"])("the seed %s is already at the current schema, so the e2e vault never migrates", (path) => {
 			const text = readFileSync(join(import.meta.dirname, "..", "..", path), "utf8");
-			const r = ok(loadText(text, NOW));
+			const r = ok(loadText(text, NOW, CALENDAR));
 			expect(r.migratedFrom).toBeNull();
 			expect(r.issues).toEqual([]);
 			expect(r.data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
@@ -295,7 +295,7 @@ describe("list name keys", () => {
 	function loadMutated(mutate: (raw: Raw) => void) {
 		const raw = JSON.parse(V5) as Raw;
 		mutate(raw);
-		const r = loadText(JSON.stringify(raw), NOW);
+		const r = loadText(JSON.stringify(raw), NOW, CALENDAR);
 		if (r.kind !== "ok") throw new Error(`did not load: ${JSON.stringify(r)}`);
 		return r;
 	}
@@ -308,7 +308,7 @@ describe("list name keys", () => {
 			expect(r.data.categories.get(WORK)?.nameKey).toBe("work");
 			expect(r.issues).toHaveLength(1);
 			expect(r.issues[0]).toContain("Work");
-			const again = loadText(serializeDb(r.data), NOW);
+			const again = loadText(serializeDb(r.data), NOW, CALENDAR);
 			expect(again.kind === "ok" && again.issues).toEqual([]);
 		});
 
@@ -377,7 +377,7 @@ describe("timed dates written with other digits", () => {
 	}
 
 	it("#100: loads with the digits 0 to 9 and one issue per date; the repaired file loads clean", () => {
-		const r = loadText(fileWith(ARABIC, PERSIAN), NOW);
+		const r = loadText(fileWith(ARABIC, PERSIAN), NOW, CALENDAR);
 		if (r.kind !== "ok") throw new Error(`did not load: ${JSON.stringify(r)}`);
 		expect(r.data.tasks.get("t1")?.scheduled).toEqual({ kind: "datetime", local: "2026-10-13T17:00", tz: "Africa/Cairo" });
 		expect(r.data.tasks.get("t1")?.deadline).toEqual({ kind: "datetime", local: "2026-10-14T09:30", tz: "Asia/Tehran" });
@@ -385,12 +385,12 @@ describe("timed dates written with other digits", () => {
 		expect(r.issues).toHaveLength(3);
 		expect(r.issues[0]).toContain("Call mom");
 		expect(r.issues.join(" ")).toContain("Old call");
-		const again = loadText(serializeDb(r.data), NOW);
+		const again = loadText(serializeDb(r.data), NOW, CALENDAR);
 		expect(again.kind === "ok" && again.issues).toEqual([]);
 	});
 
 	it("#100: a date that is still not a real time once read as 0 to 9 fails the load as before", () => {
-		const r = loadText(fileWith("٢٠٢٦-١٣-٠١T١٧:٠٠", PERSIAN), NOW);
+		const r = loadText(fileWith("٢٠٢٦-١٣-٠١T١٧:٠٠", PERSIAN), NOW, CALENDAR);
 		expect(r.kind).not.toBe("ok");
 	});
 });

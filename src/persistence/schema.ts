@@ -1,5 +1,6 @@
 import type { Category, Checkin, FocusSession, Habit, Instant, OccurrenceOverride, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
 import { INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
+import { occurrenceRecordId } from "../domain/recurrence";
 
 // The `.cpbase` data model. One JSON document with a header
 // and one array per collection. In memory each collection is a Map by ID.
@@ -121,6 +122,8 @@ const byField =
 	(field: string) =>
 	(r: Record<string, unknown>): string =>
 		String(r[field]);
+/** The id of a record of one day of a task. */
+const byTaskDay = (r: Record<string, unknown>): string => occurrenceRecordId(String(r.taskId), String(r.occurrenceDate));
 
 const TASK_SPEC: CollectionSpec = {
 	keyOrder: [
@@ -182,13 +185,13 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 	occurrenceRecords: {
 		keyOrder: ["taskId", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn"],
 		defaults: { auto: false, completedOn: null },
-		idOf: (r) => `${String(r.taskId)}:${String(r.occurrenceDate)}`,
+		idOf: byTaskDay,
 	},
 	// Added in v7, keyed like `occurrenceRecords`.
 	occurrenceOverrides: {
 		keyOrder: ["taskId", "occurrenceDate", "note", "modifiedAt"],
 		defaults: {},
-		idOf: (r) => `${String(r.taskId)}:${String(r.occurrenceDate)}`,
+		idOf: byTaskDay,
 	},
 	// Typed without a schema bump (v3). Nested values (versions) are written with sorted keys.
 	habits: {

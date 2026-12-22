@@ -6,7 +6,7 @@ import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { BACKUP_ROOT, DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
+import { BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
@@ -312,7 +312,7 @@ describe("views, export and import", () => {
 		it("merge: a deletion newer than the last edit wins over the live copy", async () => {
 			const h = await appHarness();
 			const a = (await h.app.tasks.create({ title: "A" })).task;
-			const before = loadText(h.app.data.exportJson(), "x");
+			const before = loadText(h.app.data.exportJson(), "x", CALENDAR);
 			h.clock.advance(1000);
 			await h.app.tasks.delete(a.id);
 			if (before.kind !== "ok") throw new Error("load");

@@ -7,7 +7,7 @@ import { applyOps, replayJournal } from "../../src/persistence/journal";
 import { createEmptyDb, recordId } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CollectionError, readRecord } from "../../src/persistence/validate";
-import { emptyDbText, harness, load, makeTask } from "./fixtures";
+import { CALENDAR, emptyDbText, harness, load, makeTask } from "./fixtures";
 
 describe("sync links", () => {
 	// The `syncLinks` collection (schema v5). Typed and strictly validated; orphans are kept.
@@ -53,7 +53,7 @@ describe("sync links", () => {
 		});
 
 		it("give each record its own default base object", () => {
-			const r = loadText(V5, NOW);
+			const r = loadText(V5, NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			const list = r.data.syncLinks.get("list:inbox")!;
 			const section = r.data.syncLinks.get("section:b2c3d4e5-0003-4b00-8000-00000000b003")!;
@@ -68,7 +68,7 @@ describe("sync links", () => {
 				const raw = JSON.parse(t) as Record<string, unknown>;
 				return JSON.stringify({ ...raw, tasks: [makeTask("t1")] });
 			};
-			const r = loadText(withTask(text), NOW);
+			const r = loadText(withTask(text), NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			expect(r.issues).toEqual([]);
 			expect(r.data.syncLinks.get("task:t1")).toEqual(full);
@@ -80,7 +80,7 @@ describe("sync links", () => {
 			const withNote = { ...link("task", "t1"), noteBySync: true, noteBase: "Trip", noteItems: ["- [ ] Bring passport"] };
 			const text = withLinks([withNote, link("task", "t2")]);
 			const raw = JSON.parse(text) as Record<string, unknown>;
-			const r = loadText(JSON.stringify({ ...raw, tasks: [makeTask("t1"), makeTask("t2")] }), NOW);
+			const r = loadText(JSON.stringify({ ...raw, tasks: [makeTask("t1"), makeTask("t2")] }), NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			expect(r.data.syncLinks.get("task:t1")).toEqual(withNote);
 			expect(r.data.syncLinks.get("task:t2")).toEqual(link("task", "t2"));
@@ -107,7 +107,7 @@ describe("sync links", () => {
 			["a missing modifiedAt", { modifiedAt: undefined }],
 		])("a damaged record (%s) fails the load as a CollectionError", (_what, patch) => {
 			const text = withLinks([{ ...link("list", "inbox"), ...patch }]);
-			const r = loadText(text, NOW);
+			const r = loadText(text, NOW, CALENDAR);
 			expect(r.kind).toBe("failed");
 			if (r.kind === "failed") {
 				expect(r.failure).toBe("invalid");
@@ -117,11 +117,11 @@ describe("sync links", () => {
 		});
 
 		it("a record that is not an object fails the load", () => {
-			expect(loadText(withLinks(["task:t1"]), NOW).kind).toBe("failed");
+			expect(loadText(withLinks(["task:t1"]), NOW, CALENDAR).kind).toBe("failed");
 		});
 
 		it("a duplicate link fails the load", () => {
-			const r = loadText(withLinks([link("list", "inbox"), link("list", "inbox", { ttId: "other" })]), NOW);
+			const r = loadText(withLinks([link("list", "inbox"), link("list", "inbox", { ttId: "other" })]), NOW, CALENDAR);
 			expect(r.kind).toBe("failed");
 			if (r.kind === "failed") expect(r.detail).toContain("duplicate ID");
 		});
@@ -130,14 +130,14 @@ describe("sync links", () => {
 	describe("orphaned syncLinks (kept)", () => {
 		// File sync can deliver a link before its task; dropping it would make the next sync import the task again.
 		it("keeps a task link whose task is neither live nor in the Trash, with no issue", () => {
-			const r = loadText(withLinks([link("task", "gone")]), NOW);
+			const r = loadText(withLinks([link("task", "gone")]), NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			expect(r.issues).toEqual([]);
 			expect(r.data.syncLinks.get("task:gone")).toEqual(link("task", "gone"));
 		});
 
 		it("keeps a list link whose list is missing and a section link whose section is missing, with no issue", () => {
-			const r = loadText(withLinks([link("list", "no-list"), link("section", "no-section")]), NOW);
+			const r = loadText(withLinks([link("list", "no-list"), link("section", "no-section")]), NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			expect(r.issues).toEqual([]);
 			expect([...r.data.syncLinks.keys()]).toEqual(["list:no-list", "section:no-section"]);
@@ -146,7 +146,7 @@ describe("sync links", () => {
 		it("keeps a section link whose section was removed by repair (its list was missing), and reports only the section", () => {
 			const raw = JSON.parse(withLinks([link("section", "s1")])) as Record<string, unknown>;
 			const section = { id: "s1", categoryId: "no-list", name: "Week 1", nameKey: "week 1", sortKey: "V", createdAt: NOW, modifiedAt: NOW };
-			const r = loadText(JSON.stringify({ ...raw, sections: [section] }), NOW);
+			const r = loadText(JSON.stringify({ ...raw, sections: [section] }), NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			expect(r.data.sections.size).toBe(0);
 			expect(r.data.syncLinks.has("section:s1")).toBe(true);
@@ -173,7 +173,7 @@ describe("sync links", () => {
 		});
 
 		it("keeps links to a live task, a trashed task, an existing list and an existing section", () => {
-			const r = loadText(V5, NOW);
+			const r = loadText(V5, NOW, CALENDAR);
 			if (r.kind !== "ok") throw new Error(JSON.stringify(r));
 			expect(r.issues).toEqual([]);
 			expect([...r.data.syncLinks.keys()]).toEqual([

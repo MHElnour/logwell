@@ -1,41 +1,44 @@
+import type { QueryContext } from "../domain/queries";
 import { indexOccurrenceRecords, monthDayText, noteDayOf, occurrenceRecordId } from "../domain/recurrence";
 import { instantDay, utcDateOf } from "../domain/time";
-import type { Instant, OccurrenceOverride, Task, WeekStart } from "../domain/types";
+import type { Instant, Task } from "../domain/types";
 import { type DbData, someTask } from "./schema";
 
 // A repeating task has no note of its own: each of its days links its own (`occurrenceOverrides`). Files before schema 7
 // kept one note on the task. Its link moves to the day the task stands on, in the Trash too.
 
-/** What "today" and the dates of a repeat depend on besides the clock: the display zone and the week start. */
-export interface LoadCalendar {
-	zone: string;
-	weekStart: WeekStart;
-}
-
-export const DEFAULT_CALENDAR: LoadCalendar = { zone: "UTC", weekStart: "MO" };
+/** What "today" and the dates of a repeat depend on besides the clock. */
+export type LoadCalendar = Pick<QueryContext, "zone" | "weekStart">;
 
 /**
  * `data` with the note of every repeating task on its day, or `data` itself when no repeating task has one (so a second
  * run changes nothing). A note is never lost to an unreadable clock or zone: the series' first date takes it then. A day
- * that has a note already keeps the one linked last. `moved` says, per task, where its note went.
+ * that has another note already keeps the one linked last. `moved` says, per task, where its note went; `dropped`, for a
+ * day that had another note, which link stayed and which went.
  */
-export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }: LoadCalendar): { data: DbData; moved: string[] } {
+export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }: LoadCalendar): { data: DbData; moved: string[]; dropped: string[] } {
 	const hasNote = (t: Task): boolean => t.recurrence !== null && t.descriptionNote !== null;
-	if (!someTask(data, hasNote)) return { data, moved: [] };
+	if (!someTask(data, hasNote)) return { data, moved: [], dropped: [] };
 	const records = indexOccurrenceRecords(data.occurrenceRecords);
 	const today = instantDay(now, zone) ?? utcDateOf(now);
 	const overrides = new Map(data.occurrenceOverrides);
 	const moved: string[] = [];
+	const dropped: string[] = [];
 	const withoutNote = (task: Task): Task => {
 		const note = task.descriptionNote;
 		if (task.recurrence === null || note === null) return task;
 		const day = noteDayOf(task, records.get(task.id) ?? [], { today: today ?? task.recurrence.anchor, zone, weekStart }) ?? task.recurrence.anchor;
 		const id = occurrenceRecordId(task.id, day);
 		const there = overrides.get(id);
+		const keep = there === undefined || there.note.linkedAt < note.linkedAt;
 		// `linkedAt`, not `now`: two devices that move the same note write the same record.
-		const own: OccurrenceOverride = { taskId: task.id, occurrenceDate: day, note, modifiedAt: note.linkedAt };
-		if (there === undefined || there.note.linkedAt < note.linkedAt) overrides.set(id, there === undefined ? own : { ...there, ...own });
-		moved.push(`The note of the repeating task "${task.title}" now belongs to ${monthDayText(day, true)}.`);
+		if (keep) overrides.set(id, { ...there, taskId: task.id, occurrenceDate: day, note, modifiedAt: note.linkedAt });
+		const date = monthDayText(day, true);
+		if (there === undefined || there.note.path === note.path) moved.push(`The note of the repeating task "${task.title}" now belongs to ${date}.`);
+		else {
+			const [stays, goes] = keep ? [note.path, there.note.path] : [there.note.path, note.path];
+			dropped.push(`The repeating task "${task.title}" had two notes on ${date}: "${stays}" stays linked, the link to "${goes}" was removed.`);
+		}
 		return { ...task, descriptionNote: null };
 	};
 	const tasks = new Map(data.tasks);
@@ -47,5 +50,5 @@ export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }:
 	for (const [id, e] of data.trash) {
 		if (e.tasks.some(hasNote)) trash.set(id, { ...e, tasks: e.tasks.map(withoutNote) });
 	}
-	return { data: { ...data, tasks, trash, occurrenceOverrides: overrides }, moved };
+	return { data: { ...data, tasks, trash, occurrenceOverrides: overrides }, moved, dropped };
 }

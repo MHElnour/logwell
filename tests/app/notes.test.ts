@@ -5,7 +5,7 @@ import { collectionsOf, CURRENT_SCHEMA_VERSION } from "../../src/persistence/sch
 import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTimers } from "../../src/app/ports";
 import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { drainPromises } from "../helpers";
-import { DB_PATH, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
+import { asSchema6, DB_PATH, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
 import { LINK_NOTE_LABEL, UNLINK_NOTE_LABEL } from "../../src/app/TaskService";
 import { buildList, linkedNotes } from "../../src/app/views";
 import { emptyFilter, noteOf } from "../../src/domain/queries";
@@ -996,15 +996,21 @@ describe("the notes of a repeating task's days", () => {
 		expect(days(h, id)).toEqual(["2026-10-03 Saturday 2.md", "2026-10-05 Monday.md", "2026-10-06 Tuesday.md"]);
 	});
 
-	it("#221: a backup from before the days had notes is imported with the note on the current day in the display zone", async () => {
+	it.each<[string, (backup: string) => string, string]>([
+		["on the day that was current when it was written, seen from the display zone", (b) => b, "2026-10-06"],
+		["also when another tool rewrote the file", (b) => JSON.stringify(JSON.parse(b), null, 2), "2026-10-06"],
+		["on the current day when its time is unreadable", (b) => b.replace(/"writtenAt":"[^"]*"/u, '"writtenAt":"soon"'), "2026-10-20"],
+	])("#221: a backup from before the days had notes is imported with the note %s", async (_name, as, date) => {
 		// 22:30 UTC on Oct 5 is already Oct 6 in Berlin.
 		const { h, id } = await gym();
-		await h.saveNow();
-		const older = h.dbText().replace('"schemaVersion":7', '"schemaVersion":6').replace('"occurrenceOverrides":[],\n', "").replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2026-10-02T08:00:00.000Z"}');
 		h.clock.set("2026-10-05T22:30:00.000Z");
-		const r = h.app.data.previewImport(older);
+		await h.app.tasks.create({ title: "Written now" });
+		await h.saveNow();
+		const backup = asSchema6(h.dbText()).replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2026-10-02T08:00:00.000Z"}');
+		h.clock.set("2026-10-20T10:00:00.000Z");
+		const r = h.app.data.previewImport(as(backup));
 		if (!r.ok) throw new Error(r.message);
 		await h.app.data.importReplace(r.preview);
-		expect(days(h, id)).toEqual(["2026-10-06 Gym.md"]);
+		expect(days(h, id)).toEqual([`${date} Gym.md`]);
 	});
 });

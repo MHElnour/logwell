@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { OccurrenceRecord, Recurrence, Section, SyncLink, Task } from "../../src/domain/types";
 import { applyOps } from "../../src/persistence/journal";
 import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
-import { DB_PATH, descendant, type Harness, harness, makeTask } from "./fixtures";
+import { noted } from "../domain/recurrence-fixtures";
+import { asSchema6, DB_PATH, descendant, type Harness, harness, makeTask } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. When memory
 // holds data that the older schema cannot hold, a conflict copy keeps it first: one row per such kind of data.
 
+type OlderVersion = 2 | 3 | 4 | 5 | 6;
+
 /** A descendant of `base` as a device of `version` writes it: without what that schema cannot hold. */
-function asOlder(version: 2 | 3 | 4 | 5, base: string, revision: string): string {
+function asOlder(version: OlderVersion, base: string, revision: string): string {
 	const strip = (d: DbData): DbData => {
 		const tasks = new Map<string, Task>();
 		for (const [id, t] of d.tasks) {
@@ -21,9 +24,12 @@ function asOlder(version: 2 | 3 | 4 | 5, base: string, revision: string): string
 			...(version === 2 ? { sections: new Map() } : {}),
 			...(version === 3 ? { occurrenceRecords: new Map() } : {}),
 			...(version === 4 ? { syncLinks: new Map() } : {}),
+			...(version === 6 ? { occurrenceOverrides: new Map() } : {}),
 		};
 	};
-	const text = descendant(base, strip, revision).replace(/"schemaVersion":\d+/u, `"schemaVersion":${version}`);
+	const written = descendant(base, strip, revision);
+	if (version === 6) return asSchema6(written);
+	const text = written.replace(/"schemaVersion":\d+/u, `"schemaVersion":${version}`);
 	// Schema 4 has no syncLinks collection at all.
 	return version === 4 ? text.replace(',\n"syncLinks":[]\n}\n', "\n}\n") : text;
 }
@@ -60,7 +66,7 @@ function addSection(h: Harness): void {
 }
 
 /** An older file arriving while memory holds what `seed` puts there. */
-async function arriving(version: 2 | 3 | 4 | 5 | 6, seed: (h: Harness) => void, older = (base: string) => asOlder(version as 5, base, "r-old-remote")): Promise<Harness> {
+async function arriving(version: OlderVersion, seed: (h: Harness) => void, older = (base: string) => asOlder(version, base, "r-old-remote")): Promise<Harness> {
 	const h = harness();
 	await h.store.open();
 	seed(h);
@@ -80,7 +86,7 @@ describe("a file from an older schema arriving externally", () => {
 		expect(h.store.readOnlyState).toBeNull();
 	});
 
-	it.each<[version: 2 | 3 | 4 | 5, held: string, seed: (h: Harness) => void, inCopy: string | null, after: (h: Harness) => void, older?: (base: string) => string]>([
+	it.each<[version: OlderVersion, held: string, seed: (h: Harness) => void, inCopy: string | null, after: (h: Harness) => void, older?: (base: string) => string]>([
 		[2, "a section", addSection, '"name":"Triage"', (h) => expect(h.store.data.sections.size).toBe(0)],
 		[
 			2,
@@ -125,6 +131,16 @@ describe("a file from an older schema arriving externally", () => {
 			() => undefined,
 			(base) => descendant(base, (d) => ({ ...d, trash: new Map() }), "r-old-remote").replace(/"schemaVersion":\d+/u, '"schemaVersion":5'),
 		],
+		[
+			6,
+			"the note of a day (#221)",
+			(h) => {
+				h.addTask(makeTask("t1", { recurrence: daily }));
+				h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-01", noted("2026-10-01", "Gym.md")]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-01", v: noted("2026-10-01", "Gym.md") }]);
+			},
+			'"path":"Gym.md"',
+			(h) => expect(h.store.data.occurrenceOverrides.size).toBe(0),
+		],
 	])("a v%i file keeps a conflict copy first when memory holds %s", async (version, _held, seed, inCopy, after, older) => {
 		const h = await arriving(version, seed, older);
 		const conflict = h.events.find((e) => e.type === "conflict");
@@ -132,22 +148,6 @@ describe("a file from an older schema arriving externally", () => {
 		if (inCopy !== null) expect(h.fs.files.get(conflict.path)).toContain(inCopy);
 		expect(h.events).toContainEqual({ type: "migrated", from: version, to: CURRENT_SCHEMA_VERSION });
 		after(h);
-	});
-
-	it("#221: a v6 file keeps a conflict copy first when memory holds the note of a day", async () => {
-		const own = { taskId: "t1", occurrenceDate: "2026-10-01", note: { path: "Gym.md", linkedAt: NOW }, modifiedAt: NOW };
-		const h = await arriving(
-			6,
-			(h) => {
-				h.addTask(makeTask("t1", { recurrence: daily }));
-				h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-01", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-01", v: own }]);
-			},
-			(base) => descendant(base, (d) => ({ ...d, occurrenceOverrides: new Map() }), "r-old-remote").replace(/"schemaVersion":\d+/u, '"schemaVersion":6').replace('"occurrenceOverrides":[],\n', ""),
-		);
-		const conflict = h.events.find((e) => e.type === "conflict");
-		if (conflict?.type !== "conflict") throw new Error("no conflict event");
-		expect(h.fs.files.get(conflict.path)).toContain('"path":"Gym.md"');
-		expect(h.store.data.occurrenceOverrides.size).toBe(0);
 	});
 
 	it("an ordinary current-schema descendant still fast-forwards with no conflict and no notice", async () => {
