@@ -477,11 +477,10 @@ describe("#222: a completed block", () => {
 		expect(m.root.querySelector(".cp-block-msg")!.textContent).toBe("No tasks found.");
 	});
 
-	it("a done occurrence row of a stopped series leaves at once and is not held, beside the series' own completed row", async () => {
+	it("a done occurrence row of a series that reached its end leaves at once and is not held, beside the series' own completed row", async () => {
 		const m = await mount();
-		const water = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule() } })).task;
+		const water = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule(), end: { kind: "count", count: 1 } } })).task;
 		await m.h.app.recurrence.complete(water.id);
-		await m.h.app.recurrence.stop(water.id);
 		await m.draw("status: completed");
 		expect(titles(m)).toHaveLength(2);
 		await m.h.app.recurrence.reopen(water.id, today);

@@ -1,5 +1,5 @@
 import type { RecurrenceResult } from "../app/RecurrenceService";
-import { occurrenceDateOf } from "../domain/recurrence";
+import { occurrenceDateOf, occurrenceDay } from "../domain/recurrence";
 import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import { formatDate } from "./format";
 import type { UiHost } from "./host";
@@ -28,8 +28,11 @@ export function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Rea
 	host.notifyUndo(`"${task.title}" now repeats from ${formatDate(r.date, host.app.queryContext().today)}.${end}`, label, mark);
 }
 
-const today = (host: UiHost): LocalDate => host.app.queryContext().today;
-const dateText = (host: UiHost, date: LocalDate | null): string => (date === null ? "" : ` for ${formatDate(date, today(host))}`);
+/** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */
+function dateText(host: UiHost, task: Task, date: LocalDate | null): string {
+	const ctx = host.app.queryContext();
+	return date === null ? "" : ` for ${formatDate(occurrenceDay(task.recurrence, date, ctx.zone), ctx.today)}`;
+}
 const ENDED_TEXT = " The series has ended.";
 
 /** The date a row shows, for a write on that occurrence; the current one when it shows none. */
@@ -46,7 +49,7 @@ export function completeOccurrence(host: UiHost, task: Task, shown: DateSpec | n
 		() => host.app.recurrence.complete(task.id, shownDate(shown)),
 		(r) => {
 			const result = r as RecurrenceResult;
-			return `Completed "${task.title}"${dateText(host, result.date)}.${result.seriesEnded ? ENDED_TEXT : ""}`;
+			return `Completed "${task.title}"${dateText(host, task, result.date)}.${result.seriesEnded ? ENDED_TEXT : ""}`;
 		},
 	);
 }
@@ -56,7 +59,7 @@ export function skipOccurrence(host: UiHost, task: Task, shown: DateSpec | null)
 	return runWrite(
 		host,
 		() => host.app.recurrence.skip(task.id, shownDate(shown)),
-		(r) => `Skipped "${task.title}"${dateText(host, (r as RecurrenceResult).date)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
+		(r) => `Skipped "${task.title}"${dateText(host, task, (r as RecurrenceResult).date)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
 	);
 }
 
@@ -65,7 +68,7 @@ export function reopenOccurrence(host: UiHost, task: Task, date: LocalDate): Pro
 	return runWrite(
 		host,
 		() => host.app.recurrence.reopen(task.id, date),
-		() => `Reopened "${task.title}"${dateText(host, date)}.`,
+		() => `Reopened "${task.title}"${dateText(host, task, date)}.`,
 	);
 }
 

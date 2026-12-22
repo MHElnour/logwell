@@ -8,6 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import type { UiHost } from "../../src/ui/host";
 import { SearchSection, initialSearchState } from "../../src/ui/SearchSection";
 import { appHarness } from "../app/harness";
+import { occurrenceRecordId } from "../../src/domain/recurrence";
 import { noted, rule, series } from "../domain/recurrence-fixtures";
 import { makeTask } from "../persistence/fixtures";
 import { input as habitInput } from "../ui/habits-helpers";
@@ -114,7 +115,7 @@ describe(`Search note reads at ${TASKS} tasks, ${LINKED} linked`, () => {
 			tasks.set(id, makeTask(id, i < LINKED ? { recurrence } : {}));
 			for (let d = 1; i < LINKED && d <= DAYS; d++) {
 				const own = noted(`2026-10-${String(d).padStart(2, "0")}`, `Notes/n${i}-${d}.md`, id);
-				occurrenceOverrides.set(`${id}:${own.occurrenceDate}`, own);
+				occurrenceOverrides.set(occurrenceRecordId(id, own.occurrenceDate), own);
 			}
 		}
 		h.store.commit({ ...data, tasks, occurrenceOverrides }, []);

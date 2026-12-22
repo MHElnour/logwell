@@ -41,7 +41,7 @@ export function useCompleteToggle(
 	const toggle = (t = taskRef.current) => {
 		const date = occurrenceRef.current;
 		if (date !== null) {
-			if (t.recurrence !== null) void reopenOccurrence(host, t, date);
+			if (host.app.recurrence.canReopen(t.id, date)) void reopenOccurrence(host, t, date);
 			return;
 		}
 		setJustCompleted(t.status === "open");

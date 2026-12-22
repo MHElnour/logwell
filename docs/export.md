@@ -51,7 +51,7 @@ One row per task, subtasks included, ordered by `createdAt`. Tasks in the Trash 
 | `nextOccurrence` | The date of the current occurrence, on the day of the export, of a repeating series that has not ended, else empty. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
-| `note` | The vault path of the linked description note, else empty. The note's text is not exported. Always empty for a repeating task: see `occurrences.csv`. |
+| `note` | The vault path of the linked description note, else empty. The note's text is not exported. For a repeating task, the note of the day it is on; the notes of its other days are in `occurrences.csv`. |
 
 ## occurrences.csv
 
@@ -67,7 +67,7 @@ One row per resolved occurrence of a repeating task, ordered by task and date.
 | `resolvedAt` | The completion or skip time (UTC instant). |
 | `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |
 | `completedOn` | The local day it is completed, or skipped by hand. Empty when `auto` is `true`. |
-| `note` | The vault path of the note linked to that day, else empty. The note of a day that is not done or skipped is in the [backup](your-data.md#export-a-backup) only. |
+| `note` | The vault path of the note linked to that day, else empty. A day that is not done or skipped has no row: the note of the current day is in `tasks.csv`, those of other days are in the [backup](your-data.md#export-a-backup) only. |
 
 ## lists.csv
 

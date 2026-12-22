@@ -41,7 +41,7 @@ interface EntryView {
 	hasNote: boolean;
 }
 
-/** Which occurrence of a repeating task an entry is; null for a task that does not repeat. */
+/** Which occurrence of a task that repeats, or did, an entry is; null for a plain task's own entry. */
 type Occurrence = AllDayEntry["occurrence"];
 
 const done = (task: Task, occurrence: Occurrence) => (occurrence === null ? task.status === "completed" : occurrence === "done");

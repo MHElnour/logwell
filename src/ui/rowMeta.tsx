@@ -2,6 +2,7 @@ import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
 import type { ListEntry, QueryContext } from "../domain/queries";
 import { isDeadlineMissed, noteOf } from "../domain/queries";
+import { occurrenceDay } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
@@ -98,7 +99,7 @@ export function noteMark(host: UiHost, task: Task, ctx: QueryContext, day: Local
 		};
 		return (
 			<span class="cp-meta-note" onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !e.metaKey && !e.ctrlKey && e.stopPropagation()}>
-				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(day, ctx.today)}`} onClick={open} />
+				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(occurrenceDay(task.recurrence, day, ctx.zone), ctx.today)}`} onClick={open} />
 			</span>
 		);
 	}

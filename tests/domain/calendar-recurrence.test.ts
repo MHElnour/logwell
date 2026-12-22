@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } from "../../src/domain/calendar";
 import { completedRows } from "../../src/domain/queries";
-import { indexOccurrenceRecords } from "../../src/domain/recurrence";
+import { indexOccurrenceRecords, occurrenceRecordId } from "../../src/domain/recurrence";
 import type { OccurrenceOverride, OccurrenceRecord, Task } from "../../src/domain/types";
 import { dateRange, done, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
@@ -11,8 +11,8 @@ import { dateRange, done, noted, repeating, rule, series, skipped } from "./recu
 const BERLIN = "Europe/Berlin";
 
 function ctxFor(records: OccurrenceRecord[] = [], today = "2026-10-05", notes: OccurrenceOverride[] = []): CalendarContext {
-	const map = new Map<string, OccurrenceRecord>(records.map((r) => [`${r.taskId}:${r.occurrenceDate}`, r]));
-	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map), overrides: indexOccurrenceRecords(new Map(notes.map((o) => [`${o.taskId}:${o.occurrenceDate}`, o]))) };
+	const map = new Map<string, OccurrenceRecord>(records.map((r) => [occurrenceRecordId(r.taskId, r.occurrenceDate), r]));
+	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map), overrides: indexOccurrenceRecords(new Map(notes.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o]))) };
 }
 
 /** Kinds by date over the days of a range, for one series. */

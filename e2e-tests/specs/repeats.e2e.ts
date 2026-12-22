@@ -182,7 +182,8 @@ describe("Recurrence", function () {
 		const input = browser.$(".prompt input.prompt-input");
 		await input.waitForDisplayed({ timeout: 5000, timeoutMsg: "no note picker" });
 		await input.setValue("Plan");
-		await browser.$(".prompt .suggestion-item.is-selected").waitForExist({ timeout: 5000, timeoutMsg: "no note to pick" });
+		// The list before the typed text was applied has a selected item too.
+		await browser.waitUntil(async () => (await browser.$(".prompt .suggestion-item.is-selected").getText()) === "Plan.md", { timeout: 5000, timeoutMsg: "Plan.md is not the note to pick" });
 		await browser.keys("Enter");
 		await calendar.$(".cp-description.is-linked .cp-note-name").waitForExist({ timeout: 5000, timeoutMsg: "the note was not linked" });
 		expect((await stored()).notes).toEqual([`${yesterday} Plan.md`]);

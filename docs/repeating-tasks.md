@@ -125,7 +125,7 @@ To complete a missed date later, click it in the calendar and tick the checkbox 
 
 ## Open one day of a repeating task
 
-Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Above the note you see the day and its state, such as "Mon, Dec 21 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow** or its date. **Back to Today** (or the date the task is on) returns to the current day.
+Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Above the note you see the day and its state, such as "Mon, Dec 21 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow**, **Yesterday** or its date. **Back to Today** (or the date the task is on) returns to the current day.
 
 The checkbox at the top of the details acts on the day you see:
 
@@ -150,7 +150,7 @@ Each day of a repeating task has its own linked note, such as the training log o
 
 **Edit repeat…** in the row menu opens the picker in the details pane. A change applies from today; past records keep their rule. **Never** turns the task into a plain task on its current date, with the note of that day. The days you completed stay in the calendar and under **Completed** as they were and can no longer be reopened; other days with a note stay in the calendar.
 
-**Stop repeating** asks you to confirm, then completes the task, keeping its history. Reopening it makes it repeat again.
+**Stop repeating** asks you to confirm, then completes the task, keeping its history. The days you completed can no longer be reopened on their own. Reopening the task makes it repeat again.
 
 ## Move a repeating task to another day
 

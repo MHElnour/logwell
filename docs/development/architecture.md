@@ -205,7 +205,7 @@ npm run e2e         # builds first; local only
 - Change list: the `changes` on a `changed` event, each record a command or an undo wrote, before and after.
 - Port: an interface a lower layer declares and `src/obsidian` implements, such as `NotePort` or `DbFile`.
 - UiHost: the only door from components to Obsidian, implemented by `ViewHost` in `src/obsidian/host.ts`.
-- Query context: the day, zone, week start and schedule reader a view reads, from `CheckpointApp.queryContext()`.
+- Query context: the day, zone, week start, schedule reader and note reader a view reads, from `CheckpointApp.queryContext()`.
 - Schedule resolver: the memoized reader of when a task is due (`scheduleResolver` in `src/domain/recurrence.ts`), used through `scheduleOf`.
 - Occurrence: one date of a repeating task; its completed or skipped state is an `OccurrenceRecord`, its note an `OccurrenceOverride`.
 - List entry: a task placed in a view with its depth and resolved schedule (`ListEntry` in `src/domain/queries.ts`).

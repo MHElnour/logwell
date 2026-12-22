@@ -29,6 +29,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 - (#221) A repeating task no longer has one note for all its days. The note it already has moves to its current day, and **Create description note** is no longer offered for it: a day links a note that exists.
 - (#221) Setting a repeat to **Never** keeps the days you completed in the calendar and under **Completed**, and other days with a note in the calendar.
+- (#221) After **Stop repeating** or **Never**, the days you completed can no longer be reopened one by one. Reopen a stopped task first to change them.
 - (#221) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.
 - (#264) A repeating task no longer waits for a date you missed. When the next date arrives, the task moves to it: a daily task always shows today, and a weekly one stays overdue only until its next day. The calendar shows the earlier dates as missed, and "After N times" counts them. A repeat that counts from completion works as before.
 - (#264) Completing a late repeating task no longer records the dates you missed as skipped.
@@ -38,6 +39,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#221) Fixed a repeating task timed in another time zone showing a different day under **Completed** and in notices than in the calendar.
 - (#83) Fixed the calendar showing a task twice on a day that is both its date and its deadline. It now shows once, with the hourglass, and counts once.
 - (#261) Fixed Obsidian's bottom bar covering the end of every page on a phone.
 - (#261) Fixed **Import backup** on the Data page running off the edge of a narrow screen.

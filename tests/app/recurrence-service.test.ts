@@ -428,9 +428,12 @@ describe("reopen", () => {
 		const t = await repeatingTask(h, rule(), "2026-10-05");
 		await h.app.recurrence.complete(t.id);
 		await h.app.recurrence.stop(t.id);
-		await h.app.recurrence.reopen(t.id, "2026-10-05");
-		expect(task(h, t.id).status).toBe("completed");
-		expect(records(h, t.id)).toEqual([]);
+		const { state } = h.app.store;
+		expect(h.app.recurrence.canReopen(t.id, "2026-10-05")).toBe(false);
+		await expectDomainError(h.app.recurrence.reopen(t.id, "2026-10-05"), "InvalidValue", "This repeat was stopped. Reopen the task to change its done days.");
+		expect(h.app.store.state).toBe(state);
+		await h.app.tasks.reopen(t.id);
+		expect(h.app.recurrence.canReopen(t.id, "2026-10-05")).toBe(true);
 	});
 });
 

@@ -148,7 +148,7 @@ export function TaskDetails(props: {
 				<TaskCheckbox
 					title={task.title}
 					priority={task.priority}
-					{...(day !== null && selectedDay !== null ? dayCheckbox(host, task, day) : { done: task.status === "completed", onToggle: () => void toggleComplete(host, task, schedule) })}
+					{...(day !== null && (selectedDay !== null || canReopenDay(host, task, day)) ? dayCheckbox(host, task, day) : { done: task.status === "completed", onToggle: () => void toggleComplete(host, task, schedule) })}
 				/>
 				<button
 					type="button"
@@ -297,7 +297,7 @@ export function TaskDetails(props: {
 					)}
 				</div>
 			)}
-			<DescriptionArea host={host} task={task} day={day?.day} onSelect={props.onSelect} />
+			<DescriptionArea key={`${task.id}:${day?.day ?? ""}`} host={host} task={task} day={day?.day} onSelect={props.onSelect} />
 
 			<div class="cp-details-section cp-details-tags">
 				<div class="cp-section-heading">Tags</div>
@@ -394,7 +394,7 @@ interface DayView {
 	date: string;
 	/** The same day in words: "Today", "Yesterday", else as `date`. */
 	name: string;
-	/** "Done"; for the current day "Today" or "Tomorrow", nothing when `date` says it all. */
+	/** "Done"; for the current day "Yesterday", "Today" or "Tomorrow", nothing when `date` says it all. */
 	state: string;
 	/** What "Back to" leads to; null when the task's current day is shown. */
 	back: string | null;
@@ -417,14 +417,19 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : nameOf(current) };
 }
 
-/** The checkbox for a chosen day: it completes a missed one and reopens a done one; the others have nothing to do. */
-function dayCheckbox(host: UiHost, task: Task, { day, kind, name }: DayView) {
+const canReopenDay = (host: UiHost, task: Task, { day, kind }: DayView): boolean => kind === "done" && host.app.recurrence.canReopen(task.id, day);
+
+/**
+ * The checkbox for a chosen day, and for the last day of a series that reached its end with it: it completes a missed
+ * day and reopens a done one the repeat has not left behind; the others have nothing to do.
+ */
+function dayCheckbox(host: UiHost, task: Task, view: DayView) {
+	const { day, kind, name, back } = view;
 	const done = kind === "done";
 	return {
 		done,
-		day: name,
-		// A done day of a task that no longer repeats is history.
-		disabled: done ? task.recurrence === null : kind !== "missed",
+		day: back === null ? undefined : name,
+		disabled: done ? !canReopenDay(host, task, view) : kind !== "missed",
 		onToggle: () => void (done ? reopenOccurrence(host, task, day) : completeOccurrence(host, task, occurrenceSpec(task.recurrence, day))),
 	};
 }
@@ -531,7 +536,7 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 
 /**
  * The description-area states: no note, linked, missing. `day` is the day of a repeating task whose note this shows. Every
- * write below names it: the task may stand on another day by the click.
+ * write below names it: the task may stand on another day by the click. Keyed by both, so no button lives on for another day.
  */
 function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Task; day: LocalDate | undefined; onSelect: Select }) {
 	const [, setTick] = useState(0);
@@ -551,7 +556,19 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 			host.error(err);
 		}
 	};
-	const unlink = () => void tasks.unlinkNote(task.id, day).catch((err: unknown) => host.error(err));
+	const relink = (path: string) => void tasks.linkNote(task.id, path, day).catch((err: unknown) => host.error(err));
+	const unlink = async (e: TargetedEvent<HTMLButtonElement, MouseEvent>) => {
+		// The second click of a double click can land on the button of the day the pane fell back to.
+		if (e.detail > 1) return;
+		const pane = e.currentTarget.closest(".cp-details");
+		try {
+			await tasks.unlinkNote(task.id, day);
+			// A day that showed only for its note goes away with its buttons: focus stays in the pane.
+			if (day !== undefined && tasks.dayKind(task.id, day) === null) pane?.querySelector<HTMLElement>(".cp-due-chip")?.focus();
+		} catch (err) {
+			host.error(err);
+		}
+	};
 
 	if (note === null) {
 		return (
@@ -577,14 +594,14 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 				</p>
 				<div class="cp-description-actions">
 					{suggestion !== null && (
-						<button type="button" class="mod-cta" onClick={() => void tasks.linkNote(task.id, suggestion, day)}>
+						<button type="button" class="mod-cta" onClick={() => relink(suggestion)}>
 							Relink to {suggestion}
 						</button>
 					)}
 					<button type="button" onClick={() => void link()}>
 						Relink
 					</button>
-					<button type="button" onClick={unlink}>
+					<button type="button" onClick={(e) => void unlink(e)}>
 						Unlink
 					</button>
 				</div>
@@ -626,7 +643,7 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 				<button type="button" onClick={() => void link()}>
 					Change
 				</button>
-				<button type="button" onClick={unlink}>
+				<button type="button" onClick={(e) => void unlink(e)}>
 					Unlink
 				</button>
 			</div>

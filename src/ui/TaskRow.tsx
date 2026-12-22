@@ -1,5 +1,6 @@
 import { useRef } from "preact/hooks";
 import type { ListEntry, QueryContext } from "../domain/queries";
+import { occurrenceDay } from "../domain/recurrence";
 import type { SubtaskCount } from "../domain/tasks";
 import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -104,8 +105,8 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 	// A Completed history row is one done occurrence of a repeating task; it reads as completed and reopens that date.
 	const occurrence = entry.occurrence;
 	const done = occurrence !== null || task.status === "completed";
-	// The done day of a task that no longer repeats is history: it cannot be reopened.
-	const kept = occurrence !== null && task.recurrence === null;
+	// A done day the repeat has left behind (it was stopped, moved or set to Never) is history: it cannot be reopened.
+	const kept = occurrence !== null && !host.app.recurrence.canReopen(task.id, occurrence.date);
 	// The date is the effective schedule (the current occurrence of a repeating task), not task.scheduled.
 	const due = occurrence !== null ? null : dueSpecOf(task, entry.schedule);
 	const tone = toneOf(done, due, ctx);
@@ -145,7 +146,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 					<div class="cp-task-title">
 						{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
 						{task.title}
-						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrence.date, ctx.today)}`}</span>}
+						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrenceDay(task.recurrence, occurrence.date, ctx.zone), ctx.today)}`}</span>}
 					</div>
 					{due !== null && dueMark(host, entry, due, tone, ctx, groupDay ?? null)}
 				</div>

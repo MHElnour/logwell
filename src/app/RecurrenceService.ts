@@ -217,8 +217,8 @@ export class RecurrenceService {
 	/**
 	 * Removes the record of `date`; that date is unresolved again. One before a date that arrived or was resolved gets a
 	 * mark on the series (`reopenedSeries`), so it is current again once no newer date is waiting, instead of missed. A date the rule no
-	 * longer gives is refused: it could never be current. So is any day of a task that no longer repeats: it is history. A series that had ended because its end was reached (count
-	 * or date) opens again when the removal makes room; one stopped with "Stop repeating" stays stopped.
+	 * longer gives is refused: it could never be current. So is any day of a task that no longer repeats, or was stopped with "Stop repeating": it is history. A series that had ended because its end was reached (count
+	 * or date) opens again when the removal makes room.
 	 */
 	reopen(taskId: ID, date: LocalDate): Promise<RecurrenceResult> {
 		return this.store.run(REOPEN_OCCURRENCE_LABEL, (tx) => {
@@ -226,33 +226,44 @@ export class RecurrenceService {
 			const id = occurrenceRecordId(taskId, date);
 			const record = tx.get("occurrenceRecords", id);
 			if (record === undefined) throw new DomainError("NotFound", "That occurrence is not done or skipped.");
-			const rec = task.recurrence;
-			if (rec === null) invalidValue("This task no longer repeats, so its done days cannot be reopened.");
-			// A record before the series' start that no longer counts (a fixed series never generates the
-			// date; after completion ignores records resolved before a move) is history: reopening it would
-			// only delete it. An after-completion record done early before the anchor still counts.
-			if (date < rec.anchor) {
-				const fixed = !rec.versions[0]!.rule.afterCompletion;
-				const beforeMove = rec.anchoredAt !== undefined && record.resolvedAt <= rec.anchoredAt;
-				if (fixed || beforeMove) invalidValue("That occurrence is before the series' start date.");
-			}
 			const ctx = this.context();
-			if (!ruleAt(rec, date).afterCompletion && occurrencesBetween(rec, date, date, ctx.weekStart).length === 0) {
-				invalidValue("This task no longer repeats on that date.");
-			}
-			const exhausted = rec.endedAt !== null && isSeriesEnded({ ...rec, endedAt: null }, recordsOfTask(tx, taskId), ctx);
+			const rec = this.reopenable(task.recurrence, record, recordsOfTask(tx, taskId), ctx);
+			if (typeof rec === "string") invalidValue(rec);
 			tx.remove("occurrenceRecords", id);
-			if (rec.endedAt === null || exhausted) {
-				const records = recordsOfTask(tx, taskId);
-				const next: Recurrence = { ...reopenedSeries(rec, records, date, ctx), endedAt: null };
-				if (exhausted && !isSeriesEnded(next, records, ctx)) {
-					tx.put("tasks", { ...task, recurrence: next, status: "open", completedAt: null, modifiedAt: tx.now });
-				} else if (!exhausted && next.reopened !== rec.reopened) {
-					tx.put("tasks", { ...task, recurrence: next, modifiedAt: tx.now });
-				}
+			const records = recordsOfTask(tx, taskId);
+			const next: Recurrence = { ...reopenedSeries(rec, records, date, ctx), endedAt: null };
+			if (rec.endedAt !== null && !isSeriesEnded(next, records, ctx)) {
+				tx.put("tasks", { ...task, recurrence: next, status: "open", completedAt: null, modifiedAt: tx.now });
+			} else if (rec.endedAt === null && next.reopened !== rec.reopened) {
+				tx.put("tasks", { ...task, recurrence: next, modifiedAt: tx.now });
 			}
 			return this.result(REOPEN_OCCURRENCE_LABEL, { date });
 		});
+	}
+
+	/** Whether `reopen` would take `date` back, for the checkbox and the menu of a done day. */
+	canReopen(taskId: ID, date: LocalDate): boolean {
+		const { tasks, occurrenceRecords } = this.store.state;
+		const record = occurrenceRecords.get(occurrenceRecordId(taskId, date));
+		const rec = tasks.get(taskId)?.recurrence ?? null;
+		return record !== undefined && typeof this.reopenable(rec, record, indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], this.context()) !== "string";
+	}
+
+	/** The series when the date of `record` can be reopened, else why not. */
+	private reopenable(rec: Recurrence | null, record: OccurrenceRecord, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): Recurrence | string {
+		const date = record.occurrenceDate;
+		if (rec === null) return "This task no longer repeats, so its done days cannot be reopened.";
+		if (rec.endedAt !== null && !isSeriesEnded({ ...rec, endedAt: null }, records, ctx)) return "This repeat was stopped. Reopen the task to change its done days.";
+		// A record before the series' start that no longer counts (a fixed series never generates the
+		// date; after completion ignores records resolved before a move) is history: reopening it would
+		// only delete it. An after-completion record done early before the anchor still counts.
+		if (date < rec.anchor) {
+			const fixed = !rec.versions[0]!.rule.afterCompletion;
+			const beforeMove = rec.anchoredAt !== undefined && record.resolvedAt <= rec.anchoredAt;
+			if (fixed || beforeMove) return "That occurrence is before the series' start date.";
+		}
+		if (!ruleAt(rec, date).afterCompletion && occurrencesBetween(rec, date, date, ctx.weekStart).length === 0) return "This task no longer repeats on that date.";
+		return rec;
 	}
 
 	/**
