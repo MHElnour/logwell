@@ -23,4 +23,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#248) Fixed Obsidian waiting for Logwell on every close; it now closes at once when everything is saved.
+
 ## Security

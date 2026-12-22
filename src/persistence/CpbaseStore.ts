@@ -200,6 +200,8 @@ export class CpbaseStore {
 	private maxDelayHandle: number | null = null;
 	private retryHandle: number | null = null;
 	private io: Promise<unknown> = Promise.resolve();
+	/** Jobs on the `io` chain that have not settled: the one running and those queued behind it. */
+	private ioJobs = 0;
 	/**
 	 * The revisions of the write attempts since the last successful write. A
 	 * write that threw may still have landed (a torn file whose header survived),
@@ -248,6 +250,15 @@ export class CpbaseStore {
 		return this.pendingOps.length > 0 || this.needsFullWrite;
 	}
 
+	/**
+	 * Whether a quit must wait for this store. `isDirty` is not enough: it is false while a save is still
+	 * writing, and when edits the file could not take are kept in a conflict copy not announced yet.
+	 * Every write of the database file has to go through `enqueue` to be counted here.
+	 */
+	get hasUnfinishedWork(): boolean {
+		return this.isDirty || this.ioJobs > 0 || this.unsavedCopy !== null;
+	}
+
 	get backupStore(): BackupStore | null {
 		return this.backups;
 	}
@@ -266,8 +277,10 @@ export class CpbaseStore {
 	}
 
 	private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+		this.ioJobs++;
 		const run = this.io.then(fn, fn);
-		this.io = run.catch(() => undefined);
+		const done = () => void this.ioJobs--;
+		this.io = run.then(done, done);
 		return run;
 	}
 

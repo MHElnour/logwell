@@ -49,6 +49,14 @@ export async function freshDatabase(): Promise<void> {
 			original();
 		};
 	}, DB_PATH, SEED_DB);
+	await clearLeftoverNotices();
+}
+
+/** Removes notices a previous test left on screen: an Undo notice can cover the row or card the next test presses. */
+async function clearLeftoverNotices(): Promise<void> {
+	await browser.execute(() => {
+		for (const el of Array.from(document.querySelectorAll(".notice"))) el.remove();
+	});
 }
 
 /**

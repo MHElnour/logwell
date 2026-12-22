@@ -82,21 +82,23 @@ export default class CheckpointPlugin extends Plugin {
 		// Flush pending saves when the window hides or loses focus.
 		this.registerDomEvent(document, "visibilitychange", () => void this.session?.store.flush());
 		this.registerDomEvent(window, "blur", () => void this.session?.store.flush());
-		// Quitting does not always unload plugins first; Obsidian waits for these tasks.
-		// A database being closed or opened by a switch is saved too. What cannot be
-		// written is kept as a conflict copy, since no retry runs after the quit.
+		// Quitting does not always unload plugins first; Obsidian waits for a task added here, and any
+		// task holds the close, so one is added only when a database has work left. A database being
+		// closed or opened by a switch is saved too. What cannot be written is kept as a conflict copy,
+		// since no retry runs after the quit.
 		this.registerEvent(
-			this.app.workspace.on("quit", (tasks) =>
+			this.app.workspace.on("quit", (tasks) => {
+				try {
+					this.session?.app.noteRenames.flushRenames();
+				} catch (err) {
+					showError(err);
+				}
+				const sessions = [...new Set([this.session, this.closingSession, this.openingSession])].filter((s) => s !== null);
+				if (!sessions.some((s) => s.store.hasUnfinishedWork)) return;
 				tasks.add(async () => {
-					try {
-						this.session?.app.noteRenames.flushRenames();
-					} catch (err) {
-						showError(err);
-					}
-					const sessions = new Set([this.session, this.closingSession, this.openingSession]);
-					await Promise.all([...sessions].filter((s) => s !== null).map((s) => s.store.flushBeforeQuit()));
-				}),
-			),
+					await Promise.all(sessions.map((s) => s.store.flushBeforeQuit()));
+				});
+			}),
 		);
 		this.registerInterval(
 			window.setInterval(() => {

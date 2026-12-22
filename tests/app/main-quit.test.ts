@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { NoticeAction } from "../../src/obsidian/notices";
 import { fakeApp, loadPlugin as loadFakePlugin } from "../obsidian/fake-vault";
+import { DB_PATH, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
 
 const shown = vi.hoisted(() => ({ notices: [] as string[], actions: [] as { message: string; actions: NoticeAction[] }[] }));
 
@@ -23,73 +24,129 @@ vi.mock("../../src/obsidian/notices", async (importOriginal) => ({
 }));
 
 // Pending saves are flushed when the app quits. The plugin's onload
-// runs against tests/app/obsidian-stub.ts (vitest.config.ts aliases "obsidian"), over the fake vault, and no
-// database is opened.
+// runs against tests/app/obsidian-stub.ts (vitest.config.ts aliases "obsidian"), over the fake vault. A database is
+// opened only when a test passes its text.
 
-async function loadPlugin() {
+async function loadPlugin(database?: string) {
 	const fake = fakeApp();
-	const plugin = await loadFakePlugin(fake, "", { ready: false });
-	return { plugin, refs: fake.workspaceRefs, registered: (plugin as unknown as { registered: unknown[] }).registered };
+	if (database !== undefined) fake.files.set(DB_PATH, database);
+	const plugin = await loadFakePlugin(fake, DB_PATH, { ready: database !== undefined });
+	return { plugin, fake, registered: (plugin as unknown as { registered: unknown[] }).registered };
+}
+
+/**
+ * A loaded plugin and its quit handler. `fire` quits and returns the tasks Obsidian would wait for; `sessionOf` makes a
+ * fake database that logs what the quit does with it; `sessions` are the plugin's places for one.
+ */
+async function quitSetup(database?: string) {
+	const { plugin, fake, registered } = await loadPlugin(database);
+	const quit = fake.workspaceRefs.find((r) => r.name === "quit");
+	if (quit === undefined) throw new Error("no quit handler");
+	const fire = () => {
+		const tasks: (() => Promise<unknown>)[] = [];
+		quit.callback({ add: (fn: () => Promise<unknown>) => tasks.push(fn), addPromise: () => undefined });
+		return tasks;
+	};
+	const log: string[] = [];
+	const sessionOf = (name: string, { unfinished = true, flushRenames = () => void log.push(`renames of ${name}`) } = {}) => ({
+		app: { noteRenames: { flushRenames } },
+		store: {
+			hasUnfinishedWork: unfinished,
+			flushBeforeQuit: () =>
+				new Promise<void>((resolve) => {
+					setTimeout(() => {
+						log.push(`save of ${name}`);
+						resolve();
+					}, 0);
+				}),
+		},
+	});
+	const sessions = plugin as unknown as Record<"session" | "closingSession" | "openingSession", ReturnType<typeof sessionOf> | null>;
+	return { plugin, fake, registered, quit, fire, log, sessionOf, sessions };
 }
 
 describe("plugin lifecycle", () => {
 	it("a registered quit handler flushes pending saves", async () => {
-		const { plugin, refs, registered } = await loadPlugin();
-		const quit = refs.find((r) => r.name === "quit");
-		expect(quit).toBeDefined();
+		const { registered, quit, fire, log, sessionOf, sessions } = await quitSetup();
 		expect(registered).toContain(quit);
 
-		const order: string[] = [];
-		const flush = vi.fn(() => Promise.resolve(void order.push("store.flush")));
-		const flushRenames = vi.fn(() => void order.push("flushRenames"));
-		plugin.session = { app: { noteRenames: { flushRenames } }, store: { flushBeforeQuit: flush } } as unknown as typeof plugin.session;
-		const tasks: (() => Promise<unknown>)[] = [];
-		quit!.callback({ add: (fn: () => Promise<unknown>) => tasks.push(fn), addPromise: () => undefined });
+		sessions.session = sessionOf("open");
+		const tasks = fire();
 		expect(tasks).toHaveLength(1);
 		await tasks[0]!();
-		expect(flush).toHaveBeenCalledTimes(1);
-		// Held-back renames are queued before the store writes.
-		expect(order).toEqual(["flushRenames", "store.flush"]);
+		// Held-back renames are queued before the store writes, and each happens once.
+		expect(log).toEqual(["renames of open", "save of open"]);
+	});
 
-		// Without an open database the task is a no-op.
-		plugin.session = null;
-		await expect(tasks[0]!()).resolves.toBeUndefined();
+	it("#248: with everything saved Obsidian is not asked to wait, and queued note renames are still saved", async () => {
+		const { fire, log, sessionOf, sessions } = await quitSetup();
+		sessions.session = sessionOf("open", { unfinished: false });
+		sessions.closingSession = sessionOf("closing", { unfinished: false });
+		sessions.openingSession = sessionOf("opening", { unfinished: false });
+		expect(fire()).toEqual([]);
+		expect(log).toEqual(["renames of open"]);
+	});
+
+	it("#248: with no database open Obsidian is not asked to wait", async () => {
+		const { fire } = await quitSetup();
+		expect(fire()).toEqual([]);
+	});
+
+	it.each([
+		{ place: "closingSession", name: "closing" },
+		{ place: "openingSession", name: "opening" },
+	] as const)("#248: only the $name database has work left: Obsidian waits for one task", async ({ place, name }) => {
+		const { fire, log, sessionOf, sessions } = await quitSetup();
+		sessions.session = sessionOf("open", { unfinished: false });
+		sessions[place] = sessionOf(name);
+		const tasks = fire();
+		expect(tasks).toHaveLength(1);
+		await tasks[0]!();
+		expect(log).toContain(`save of ${name}`);
+	});
+
+	it("#248: note renames that cannot be saved say so and do not stop the last save", async () => {
+		const { fire, log, sessionOf, sessions } = await quitSetup();
+		sessions.session = sessionOf("open", {
+			flushRenames: () => {
+				throw new Error("storage is full");
+			},
+		});
+		shown.notices.length = 0;
+		const tasks = fire();
+		expect(shown.notices.join()).toContain("storage is full");
+		expect(tasks).toHaveLength(1);
+		await tasks[0]!();
+		expect(log).toEqual(["save of open"]);
+	});
+
+	it("#248: a task added just before the quit is in the file once the quit task is done, and the next quit has nothing to wait for", async () => {
+		const { plugin, fake, fire } = await quitSetup(emptyDbText());
+		const { store } = plugin.session!;
+		const { next, ops } = withTask(store.data, makeTask("last"));
+		store.commit(next, ops);
+		const tasks = fire();
+		expect(tasks).toHaveLength(1);
+		await tasks[0]!();
+		expect(load(fake.files.get(DB_PATH)!).tasks.has("last")).toBe(true);
+		expect(fire()).toEqual([]);
 	});
 
 	it("#117: the quit task saves a database that is closing or opening too, and waits for each", async () => {
-		const { plugin, refs } = await loadPlugin();
-		const quit = refs.find((r) => r.name === "quit")!;
-		const saved: string[] = [];
-		const sessionOf = (name: string) =>
-			({
-				app: { noteRenames: { flushRenames: () => undefined } },
-				store: {
-					flushBeforeQuit: () =>
-						new Promise<void>((resolve) => {
-							setTimeout(() => {
-								saved.push(name);
-								resolve();
-							}, 0);
-						}),
-				},
-			}) as unknown as NonNullable<typeof plugin.session>;
-		const fields = plugin as unknown as { openingSession: unknown; closingSession: unknown };
-		fields.closingSession = sessionOf("closing");
-		fields.openingSession = sessionOf("opening");
-		plugin.session = null;
-		const tasks: (() => Promise<unknown>)[] = [];
-		quit.callback({ add: (fn: () => Promise<unknown>) => tasks.push(fn), addPromise: () => undefined });
-		await tasks[0]!();
-		expect(saved.sort()).toEqual(["closing", "opening"]);
+		const { fire, log, sessionOf, sessions } = await quitSetup();
+		sessions.closingSession = sessionOf("closing");
+		sessions.openingSession = sessionOf("opening");
+		await fire()[0]!();
+		expect(log.sort()).toEqual(["save of closing", "save of opening"]);
 
 		// One session in two places is saved once.
-		saved.length = 0;
-		const open = sessionOf("open");
-		plugin.session = open;
-		fields.openingSession = open;
-		fields.closingSession = null;
+		log.length = 0;
+		sessions.session = sessions.openingSession = sessionOf("open");
+		sessions.closingSession = null;
+		const tasks = fire();
+		expect(tasks).toHaveLength(1);
 		await tasks[0]!();
-		expect(saved).toEqual(["open"]);
+		expect(log).toEqual(["renames of open", "save of open"]);
 	});
 
 	it("renames that arrive while the database is opening are applied once it is open", async () => {
