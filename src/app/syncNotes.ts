@@ -301,8 +301,9 @@ export class SyncNotes {
 						for (const m of made) {
 							const t = tx.get("tasks", m.id);
 							const link = tx.get("syncLinks", syncLinkId("task", m.id));
-							// The user linked a note meanwhile, or the task is gone: the made note stays as it is, unlinked.
-							if (t === undefined || t.descriptionNote !== null || link === undefined || link.noteBySync || link.noteBase !== undefined) continue;
+							// The user linked a note or made the task repeat meanwhile, or the task is gone: the made note stays
+							// as it is, unlinked.
+							if (t === undefined || t.recurrence !== null || t.descriptionNote !== null || link === undefined || link.noteBySync || link.noteBase !== undefined) continue;
 							this.tasks.linkNoteIn(tx, m.id, m.path);
 							tx.put("syncLinks", { ...withoutItems(link), noteBySync: true, ...m.base, modifiedAt: tx.now });
 						}

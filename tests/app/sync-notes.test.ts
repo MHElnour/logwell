@@ -747,3 +747,60 @@ describe("description note bookkeeping", () => {
 		expect("noteItems" in link).toBe(false);
 	});
 });
+
+describe("a task that repeats", () => {
+	const daily = { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } as const;
+	const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note.path);
+
+	it("#221: a task made to repeat while the sync creates its note links no note", async () => {
+		const s = await ready();
+		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
+		await run(s);
+		s.notesOn = true;
+		const { id } = s.task("Gym");
+		const create = s.h.notes.createNote.bind(s.h.notes);
+		s.h.notes.createNote = async (...args) => {
+			await s.h.app.recurrence.setRepeat(id, daily);
+			return create(...args);
+		};
+		await run(s);
+		expect(s.task("Gym").recurrence).not.toBeNull();
+		expect(s.task("Gym").descriptionNote).toBeNull();
+		expect(days(s)).toEqual([]);
+		expect(s.link("task", id)!.noteBySync).toBe(false);
+	});
+
+	it("#221: the sync never writes a note the user linked to a day, once the task no longer repeats", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		const ttId = s.tt.add(s.projectId, { title: "Gym", content: "Squats" }).id;
+		await run(s);
+		const { id } = s.task("Gym");
+		const made = noteOf(s, "Gym");
+		await s.h.app.recurrence.setRepeat(id, daily);
+		expect(s.link("task", id)!.noteBySync).toBe(false);
+		expect(days(s)).toEqual([made]);
+		s.h.notes.files.set("Mine.md", "My own words\n");
+		await s.h.app.tasks.linkNote(id, "Mine.md");
+		await s.h.app.recurrence.setRepeat(id, null);
+		expect(noteOf(s, "Gym")).toBe("Mine.md");
+		s.tt.edit(ttId, { content: "Squats and rows" });
+		await run(s);
+		await run(s);
+		expect(s.h.notes.files.get("Mine.md")).toBe("My own words\n");
+		expect(s.tt.get(ttId)!.content).toBe("Squats and rows");
+	});
+
+	it("#221: undoing the repeat gives the note back to the sync", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
+		await run(s);
+		const { id } = s.task("Gym");
+		const made = noteOf(s, "Gym");
+		await s.h.app.recurrence.setRepeat(id, daily);
+		await s.h.app.store.undo();
+		expect(noteOf(s, "Gym")).toBe(made);
+		expect(s.link("task", id)).toMatchObject({ noteBySync: true, noteBase: "Squats" });
+	});
+});
