@@ -4,6 +4,13 @@ import { makeReadOnly } from "../app/harness";
 import { DB_PATH } from "../persistence/fixtures";
 import { type AppMount, click, mountApp, q } from "./app-helpers";
 
+// Not the real limits, so a number typed into the page's text shows.
+vi.mock("../../src/persistence/backups", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	SNAPSHOT_KEEP: 41,
+	DAILY_KEEP: 42,
+}));
+
 // The Data section's Export CSV button. The file writing is the host's (tests/app).
 
 const button = (m: AppMount, text: string) =>
@@ -45,6 +52,14 @@ describe("Export CSV", () => {
 		const csv = button(m, "Export CSV");
 		expect(csv.disabled).toBe(true);
 		expect(m.root.querySelector(`#${CSS.escape(csv.getAttribute("aria-describedby") ?? "none")}`)?.textContent).toContain("read-only");
+	});
+});
+
+describe("Backups", () => {
+	it("#258: the text names the limits the backups use", async () => {
+		const m = await mountApp();
+		await click(m.root.querySelector('.cp-rail [aria-label="Data"]'));
+		expect(q(m.root, ".cp-data").textContent).toContain("the newest 41, plus the newest 42 daily ones");
 	});
 });
 
