@@ -3,7 +3,7 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceRecordId, type OccurrenceContext, type ProjectedKind, dayKindOf, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
+import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, type OccurrenceContext, type ProjectedKind, dayKindOf, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { type WallTimeWarning, dateSpecDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf, wallDateOf } from "../domain/time";
 import {
 	type DateSpec,
@@ -82,7 +82,7 @@ export interface TaskResult {
 	changed?: boolean;
 	/**
 	 * Set by `update` and `place` when a schedule edit re-anchored a repeating task. `date` is the
-	 * series' current occurrence after the write; `endCleared` when its end date lay before the new date
+	 * day, in the display zone, of the series' current occurrence after the write; `endCleared` when its end date lay before the new date
 	 * and was removed.
 	 */
 	reanchored?: { date: LocalDate; endCleared: boolean };
@@ -90,6 +90,7 @@ export interface TaskResult {
 
 /** The store labels of task commands a view names in its Undo notice (each notice carries its write's label). */
 export const COMPLETE_TASK_LABEL = "Complete task";
+export const REOPEN_TASK_LABEL = "Reopen task";
 export const EDIT_TASK_LABEL = "Edit task";
 export const MOVE_TASK_LABEL = "Move task";
 export const DUPLICATE_TASK_LABEL = "Duplicate task";
@@ -357,7 +358,7 @@ export class TaskService {
 				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
 					const after = currentOccurrence(next, records, ctx);
 					reanchored = {
-						date: after ?? next.recurrence.anchor,
+						date: occurrenceDay(next.recurrence, after ?? next.recurrence.anchor, ctx.zone),
 						endCleared: current.recurrence.end.kind !== "never" && next.recurrence.end.kind === "never",
 					};
 				}
@@ -523,7 +524,7 @@ export class TaskService {
 
 	/** Reopening clears status and completedAt; subtasks stay as they are. */
 	reopen(id: ID): Promise<Task> {
-		return this.runCapped("Reopen task", (tx) => this.reopenIn(tx, id));
+		return this.runCapped(REOPEN_TASK_LABEL, (tx) => this.reopenIn(tx, id));
 	}
 
 	/** `reopen` inside the caller's transaction. */

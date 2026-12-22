@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { addDays } from "../../src/domain/time";
 import { type AppMount, click, menuItem, mountApp, pressKey, q, settle, sidebarItem, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
+import { updateTask } from "../../src/ui/actions";
 import { detailsDateText } from "../../src/ui/format";
 import { rule } from "../domain/recurrence-fixtures";
 
@@ -479,6 +480,39 @@ describe("duration in the details line", () => {
 			const checkbox = q<HTMLInputElement>(m.root, ".cp-tasks .cp-details-top .cp-task-checkbox");
 			expect([checkbox.getAttribute("aria-label"), checkbox.checked, checkbox.disabled]).toEqual(['Reopen "Gym" for Tue, Sep 29', true, true]);
 			expect(q(m.root, ".cp-tasks .cp-day-heading > span").textContent).toBe("Tue, Sep 29 · Done");
+		});
+
+		it("#221: the last done day of a stopped repeat has the task's own checkbox, however it was opened", async () => {
+			const { m, id } = await gym(async (h, id) => {
+				await h.app.recurrence.complete(id, "2026-10-01");
+				await stopped(h, id);
+			});
+			for (const day of ["2026-10-01", undefined]) {
+				m.handle.current!.showTasks({ kind: "inbox" }, id, day);
+				await settle();
+				const checkbox = q<HTMLInputElement>(m.root, ".cp-tasks .cp-details-top .cp-task-checkbox");
+				expect([checkbox.getAttribute("aria-label"), checkbox.checked, checkbox.disabled]).toEqual(['Reopen "Gym"', true, false]);
+			}
+		});
+
+		it("#221: reopening a repeat whose end is used up says that the end was removed, with Undo", async () => {
+			const { m, id } = await gym(async (h, id) => {
+				await h.app.recurrence.setRepeat(id, rule(), undefined, { kind: "date", date: "2026-10-01" });
+				await h.app.recurrence.skip(id);
+			});
+			m.handle.current!.showTasks({ kind: "inbox" }, id);
+			await settle();
+			await click(q(m.root, ".cp-tasks .cp-details-top .cp-task-checkbox"));
+			expect(m.host.messages.at(-1)).toBe('"Gym" repeats again. Its end was removed.');
+			await m.host.undoButtons.at(-1)!();
+			expect(m.h.app.store.state.tasks.get(id)).toMatchObject({ status: "completed", recurrence: { end: { kind: "date", date: "2026-10-01" } } });
+		});
+
+		it("#221: moving a repeat timed in another zone names the day shown here", async () => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "Call", scheduled: { kind: "datetime", local: "2026-10-01T20:00", tz: "America/Los_Angeles" }, repeat: { rule: rule() } });
+			await updateTask(m.host, task, { scheduled: { kind: "datetime", local: "2026-10-05T20:00", tz: "America/Los_Angeles" } });
+			expect(m.host.messages.at(-1)).toBe('"Call" now repeats from Tue, Oct 6.');
 		});
 
 		it("#221: a second click on Unlink never reaches the note of the day the pane falls back to", async () => {

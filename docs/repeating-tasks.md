@@ -160,7 +160,7 @@ Changing the date in the **Scheduled** field, with **Schedule for today**, **Sch
 
 Each completed occurrence adds a row to the Completed group of the task's views. Click it to open the details on that day, or right-click it for **Open details** or **Reopen**, which makes the date due again and reopens a series that record had ended. Skipped occurrences are not listed. See [Views](views.md).
 
-When you reopen an earlier date, today comes first if it is still open: the task shows the reopened date once today is done. If you reopen several, the newest comes first. A reopened date you leave open is missed again when the next date arrives, unless you had already completed or skipped that one. A date before the series' start, or one the repeat no longer falls on after you changed it, cannot be reopened.
+When you reopen an earlier date, today comes first if it is still open: the task shows the reopened date once today is done. If you reopen several, the newest comes first. A reopened date you leave open is missed again when the next date arrives, unless you had already completed or skipped that one. A date before the series' start, or one the repeat no longer falls on after you changed it, cannot be reopened. In a repeat that counts from completion, reopening a day before the latest one only removes it from the history.
 
 ## In lists and the calendar
 

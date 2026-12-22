@@ -12,7 +12,7 @@ import { runWrite } from "./writeNotice";
 
 export const DEADLINE_CLEARED_TEXT = "The deadline was cleared: a repeating task has no deadline.";
 
-/** What a date change of a series reports (TaskResult.reanchored): its new current occurrence, and whether its end was dropped. */
+/** What a date change of a series reports (TaskResult.reanchored): the day of its new current occurrence, and whether its end was dropped. */
 export interface Reanchored {
 	date: LocalDate;
 	endCleared: boolean;

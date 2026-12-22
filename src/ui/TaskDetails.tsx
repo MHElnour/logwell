@@ -148,7 +148,7 @@ export function TaskDetails(props: {
 				<TaskCheckbox
 					title={task.title}
 					priority={task.priority}
-					{...(day !== null && (selectedDay !== null || canReopenDay(host, task, day)) ? dayCheckbox(host, task, day) : { done: task.status === "completed", onToggle: () => void toggleComplete(host, task, schedule) })}
+					{...(day !== null && (day.back !== null || canReopenDay(host, task, day)) ? dayCheckbox(host, task, day) : { done: task.status === "completed", onToggle: () => void toggleComplete(host, task, schedule) })}
 				/>
 				<button
 					type="button"
@@ -420,8 +420,8 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 const canReopenDay = (host: UiHost, task: Task, { day, kind }: DayView): boolean => kind === "done" && host.app.recurrence.canReopen(task.id, day);
 
 /**
- * The checkbox for a chosen day, and for the last day of a series that reached its end with it: it completes a missed
- * day and reopens a done one the repeat has not left behind; the others have nothing to do.
+ * The checkbox for another day than the task's own, and for the last day of a series that reached its end with it: it
+ * completes a missed day and reopens a done one the repeat has not left behind; the others have nothing to do.
  */
 function dayCheckbox(host: UiHost, task: Task, view: DayView) {
 	const { day, kind, name, back } = view;

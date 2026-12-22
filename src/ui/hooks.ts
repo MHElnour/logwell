@@ -67,7 +67,7 @@ export type Select = (id: ID | null, day?: LocalDate | null) => void;
  * A section's selection. `select` has a fixed identity (memoized rows get it) and always sets both parts, so a day never
  * outlives its task. The day returned is the one to show: null once it is the current one or the task no longer has it
  * (its note unlinked, the rule changed), so the pane falls back to the current day; an Undo brings the day back. A day
- * that became the current one is forgotten, so the pane follows the task from then on.
+ * that became the current one, by the date or a reopen, is forgotten: the pane follows the task from then on.
  */
 export function useSelection<S extends Selection>(host: Pick<UiHost, "app">, ui: S, setUi: (update: (s: S) => S) => void): { select: Select; selectedDay: LocalDate | null } {
 	const select = useStableCallback((id: ID | null, day: LocalDate | null = null) => setUi((s) => ({ ...s, selectedId: id, selectedDay: day })));
