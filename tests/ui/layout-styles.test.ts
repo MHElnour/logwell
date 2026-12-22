@@ -140,6 +140,12 @@ describe("view header", () => {
 	});
 });
 
+describe("Data page", () => {
+	it("#261: the export and import buttons wrap, so none runs off a narrow screen", () => {
+		expect(cssBlock(".checkpoint-view .cp-data-actions")).toContain("flex-wrap: wrap");
+	});
+});
+
 describe("task checkbox", () => {
 	// Obsidian's check mark is a :after offset by -1px, which assumes a 1 px border.
 	it("offsets the check mark by the border width so it is centered", () => {
