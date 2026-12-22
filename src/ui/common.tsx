@@ -69,7 +69,7 @@ export function IconButton(props: {
  * the undo leaves the box stale. So the box is set from the latest prop once the event
  * is over.
  */
-export function TaskCheckbox(props: { done: boolean; title: string; onToggle: () => void; tabIndex?: number; priority?: Priority }) {
+export function TaskCheckbox(props: { done: boolean; title: string; onToggle: () => void; tabIndex?: number; priority?: Priority; disabled?: boolean }) {
 	const ref = useRef<HTMLInputElement>(null);
 	const doneRef = useRef(props.done);
 	doneRef.current = props.done;
@@ -80,6 +80,7 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 			class={`cp-task-checkbox task-list-item-checkbox${props.priority ? ` cp-pri-${props.priority}` : ""}`}
 			checked={props.done}
 			tabIndex={props.tabIndex}
+			disabled={props.disabled}
 			aria-label={props.done ? `Reopen "${props.title}"` : `Complete "${props.title}"`}
 			onClick={(e) => {
 				e.preventDefault();

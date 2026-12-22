@@ -30,7 +30,7 @@ interface EntryView {
 	noDuration: boolean;
 	/** Drawn with the hourglass: a deadline entry, or the entry of a scheduled day that is also the deadline. */
 	deadline: boolean;
-	/** An occurrence of a repeating task (drawn with the repeat icon, never draggable). */
+	/** An occurrence of a task that repeats, or did (drawn with the repeat icon, never draggable). */
 	repeat: boolean;
 	/** Which occurrence this is; null for a task that does not repeat. */
 	occurrence: Occurrence;
@@ -58,9 +58,9 @@ function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed:
 }
 
 /** The words an occurrence adds to an entry's accessible name. */
-function occurrenceWords(occurrence: Occurrence): string[] {
+function occurrenceWords(task: Task, occurrence: Occurrence): string[] {
 	if (occurrence === null) return [];
-	return ["repeats", ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due", "has a note"] : [])];
+	return [...(task.recurrence === null ? [] : ["repeats"]), ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due", "has a note"] : [])];
 }
 
 /** The words a deadline adds to an entry's accessible name, with its time when it has one. */
@@ -81,7 +81,7 @@ export function describeAllDay(e: AllDayEntry, zone: string): EntryView {
 		if (past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
 	}
 	if (deadline !== null) parts.push(...deadlineWords(task, deadline.missed, zone));
-	parts.push(...occurrenceWords(occurrence));
+	parts.push(...occurrenceWords(task, occurrence));
 	if (done(task, occurrence)) parts.push("completed");
 	return {
 		key: `${e.kind}-${task.id}-${e.date}`,
@@ -109,7 +109,7 @@ export function describeTimed(seg: TimedSegment, zone: string): EntryView {
 	if (seg.continued) parts.push("continued");
 	if (seg.past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
 	if (seg.deadline !== null) parts.push(...deadlineWords(task, seg.deadline.missed, zone));
-	parts.push(...occurrenceWords(occurrence));
+	parts.push(...occurrenceWords(task, occurrence));
 	if (done(task, occurrence)) parts.push("completed");
 	return {
 		key: `timed-${task.id}-${seg.date}-${seg.startMin}`,

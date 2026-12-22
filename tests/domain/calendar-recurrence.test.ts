@@ -76,6 +76,36 @@ describe("fixed schedules", () => {
 		expect(kinds(t, ["2026-10-05"], ctxFor([skipped("2026-10-05")], "2026-10-05", [noted("2026-10-05")]))).toEqual({});
 	});
 
+	describe("a task that no longer repeats", () => {
+		const records = [done("2026-10-05"), skipped("2026-10-06"), done("2026-10-08")];
+		const plain = (patch: Partial<Task> = {}) => repeating(null, { plannedDurationMin: 45, ...patch });
+
+		it("#221: its done days and its days with a note stay on their dates, all day and never past; a skipped day stays hidden", () => {
+			const ctx = ctxFor(records, "2026-10-11", [noted("2026-10-06"), noted("2026-10-07"), noted("2026-10-08")]);
+			expect(kinds(plain(), WEEK, ctx)).toEqual({ "2026-10-05": ["done"], "2026-10-07": ["noted"], "2026-10-08": ["done"] });
+			expect(layoutWeek([plain()], WEEK, ctx).allDay.get("2026-10-07")![0]).toMatchObject({ occurrence: "noted", past: false });
+		});
+
+		it.each([
+			["a day", { kind: "date" as const, date: "2026-10-08" }, "null"],
+			["a time in another zone", { kind: "datetime" as const, local: "2026-10-07T22:00", tz: "America/New_York" }, "null@4:00"],
+		])("#221: a kept day on the date of its own schedule (%s) shows once, as the task", (_name, scheduled, own) => {
+			expect(kinds(plain({ scheduled }), WEEK, ctxFor(records, "2026-10-05", [noted("2026-10-07")]))).toEqual({ "2026-10-05": ["done"], "2026-10-07": ["noted"], "2026-10-08": [own] });
+		});
+
+		it("#221: its deadline shows beside its kept days", () => {
+			const t = plain({ deadline: { kind: "date", date: "2026-10-08" } });
+			const { allDay } = layoutWeek([t], WEEK, ctxFor(records));
+			expect(allDay.get("2026-10-08")!.map((e) => e.kind).sort()).toEqual(["date", "deadline"]);
+		});
+
+		it("#221: its done days are Completed rows of their own, without a time", () => {
+			const t = plain({ scheduled: { kind: "date", date: "2026-10-12" } });
+			const rows = completedRows([], [{ task: t, record: records[0]! }], new Map([[t.id, t]]), { today: "2026-10-09", zone: BERLIN, upcomingDays: 14, weekStart: "MO" });
+			expect(rows).toMatchObject([{ schedule: { kind: "date", date: "2026-10-05" }, occurrence: { date: "2026-10-05", status: "done" } }]);
+		});
+	});
+
 	it("a date end stops the projection", () => {
 		const t = repeating(series("2026-10-05", rule(), { kind: "date", date: "2026-10-07" }));
 		expect(Object.keys(kinds(t, WEEK, ctxFor()))).toEqual(["2026-10-05", "2026-10-06", "2026-10-07"]);

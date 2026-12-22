@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { currentOccurrence, describeEnd, describeRule, effectiveSchedule, explicitRule, firstOccurrence, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, normalizeRepeatRule, noteDayOf, noteResolver, occurrenceRecordId, occurrencesBetween, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { currentOccurrence, describeEnd, describeRule, effectiveSchedule, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, normalizeRepeatRule, noteDayOf, noteResolver, occurrenceRecordId, occurrencesBetween, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatRule, type Task } from "../../src/domain/types";
 import { elapsed, measured } from "../perf/measure";
 import { dateRange, done, noted, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
@@ -1013,10 +1013,15 @@ describe("the notes of a series' days", () => {
 		]);
 	});
 
-	it("#221: the first day is the first date without a record", () => {
-		expect(firstOccurrence(daily, [], on("2026-10-05"))).toBe("2026-10-01");
-		expect(firstOccurrence(daily, [done("2026-10-01")], on("2026-10-05"))).toBe("2026-10-02");
-		expect(firstOccurrence(repeating(null), [], on("2026-10-05"))).toBeNull();
+	it("#221: a task that no longer repeats has its recorded days and its days with a note, and no other", () => {
+		const read = (records: OccurrenceRecord[], notes = [noted("2026-10-02"), noted("2026-10-03")]) => projectOccurrences(repeating(null), records, "2026-10-01", "2026-10-31", on("2026-10-05"), notes);
+		expect(read([done("2026-10-01"), done("2026-10-03"), skipped("2026-10-04")])).toEqual([
+			{ date: "2026-10-01", kind: "done" },
+			{ date: "2026-10-02", kind: "noted" },
+			{ date: "2026-10-03", kind: "done" },
+			{ date: "2026-10-04", kind: "skipped" },
+		]);
+		expect(read([], [])).toEqual([]);
 	});
 
 	it.each<[string, Task, OccurrenceRecord[], string | null]>([
@@ -1025,6 +1030,8 @@ describe("the notes of a series' days", () => {
 		["the day it was stopped on", repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z")), [], "2026-10-04"],
 		["the last recorded day when that was done before the stop", repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z")), [done("2026-10-04")], "2026-10-04"],
 		["the last recorded day of a series that reached its count", repeating(series("2026-10-01", rule(), { kind: "count", count: 1 }, "2026-10-01T10:00:00.000Z")), [done("2026-10-01")], "2026-10-01"],
+		["the last day done since it repeats again", repeating({ ...series("2026-10-01", rule(), { kind: "count", count: 1 }, "2026-10-03T10:00:00.000Z"), anchoredAt: "2026-10-02T08:00:00.000Z", countFrom: "2026-10-02T08:00:00.000Z" }), [done("2026-10-20", "2026-10-01"), done("2026-10-03")], "2026-10-03"],
+		["the coming day of a series moved there, then stopped, not one done before", repeating({ ...series("2026-10-20", rule(), { kind: "never" }, "2026-10-05T10:00:00.000Z"), anchoredAt: "2026-10-05T09:30:00.000Z" }), [done("2026-10-01")], "2026-10-20"],
 		["nothing for a plain task", repeating(null), [], null],
 	])("#221: a task shows the note of %s", (_name, task, records, day) => {
 		expect(noteDayOf(task, records, on("2026-10-05"))).toBe(day);

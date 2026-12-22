@@ -26,7 +26,7 @@ import { recordsOfTask, requireTask } from "./txReads";
 import { TRASH_RETENTION_DAYS } from "./settings";
 import { TagService } from "./CategoryService";
 import { TaskIndex } from "./taskIndex";
-import { detachSyncNote, noteToFirstDay, putDayNote, takeCurrentNote } from "./taskNotes";
+import { detachSyncNote, noteToShownDay, putDayNote, takeShownNote } from "./taskNotes";
 import { markGoneTaskLink } from "./tickTickLink";
 import type { AppStore } from "./store";
 import type { Tx } from "./tx";
@@ -324,7 +324,7 @@ export class TaskService {
 			createdAt: tx.now,
 			modifiedAt: tx.now,
 		};
-		const task = recurrence === null ? created : noteToFirstDay(tx, created, this.recurrence.context());
+		const task = recurrence === null ? created : noteToShownDay(tx, created, this.recurrence.context());
 		tx.put("tasks", task);
 		return { task, warnings };
 	}
@@ -353,7 +353,7 @@ export class TaskService {
 				const ctx = this.recurrence.context();
 				const due = currentOccurrence(current, records, ctx);
 				next.recurrence = rescheduledSeries(current.recurrence, spec, tx.now, due, records, ctx);
-				if (next.recurrence === null) next.descriptionNote = takeCurrentNote(tx, current, ctx);
+				if (next.recurrence === null) next.descriptionNote = takeShownNote(tx, current, ctx);
 				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
 					const after = currentOccurrence(next, records, ctx);
 					reanchored = {
@@ -598,9 +598,8 @@ export class TaskService {
 			// A copy of a repeating task starts at the source's current or next occurrence, never
 			// overdue, with only the rule in force then, no history and not ended.
 			const recurrence = source.recurrence === null ? null : this.copiedSeries(tx, source as Task & { recurrence: Recurrence });
-			const plain = copy(source, { sortKey: keyBetween(source.sortKey, nextKey), recurrence });
-			const shown = recurrence === null ? null : this.noteIn(tx, source);
-			const top = recurrence === null ? plain : noteToFirstDay(tx, { ...plain, descriptionNote: shown === null ? null : { path: shown.path, linkedAt: tx.now } }, this.recurrence.context());
+			const shown = copy({ ...source, descriptionNote: this.noteIn(tx, source) }, { sortKey: keyBetween(source.sortKey, nextKey), recurrence });
+			const top = recurrence === null ? shown : noteToShownDay(tx, shown, this.recurrence.context());
 			tx.put("tasks", top);
 			if (source.parentId === null) {
 				for (const sub of subtasksOf(tx.all("tasks"), source.id)) tx.put("tasks", copy(sub, { parentId: top.id }));
@@ -708,15 +707,12 @@ export class TaskService {
 
 	// -- description notes ---------------------------------------------------
 
-	// `day` is a day of a repeating task, which links a note of its own; without it, the day the task shows (`noteDay`). A
-	// plain task takes no day.
+	// `day` is a day of a repeating task, which links a note of its own; without it, the day the task shows (`noteDay`). Of
+	// a plain task it is a day kept from a repeat it had; without it, the task's own note.
 
 	/** Stores only the path and a link timestamp. A note TickTick sync wrote is no longer written. */
 	linkNote(id: ID, path: string, day?: LocalDate): Promise<Task> {
-		return this.store.run(LINK_NOTE_LABEL, (tx) => {
-			detachSyncNote(tx, id);
-			return this.linkNoteIn(tx, id, path, day);
-		});
+		return this.store.run(LINK_NOTE_LABEL, (tx) => this.linkNoteIn(tx, id, path, day));
 	}
 
 	/** `linkNote` inside a running command: the path and a link timestamp. Also used by TickTick sync. */
@@ -728,18 +724,21 @@ export class TaskService {
 	unlinkNote(id: ID, day?: LocalDate): Promise<Task> {
 		return this.store.run(UNLINK_NOTE_LABEL, (tx) => {
 			const task = requireTask(tx, id);
-			detachSyncNote(tx, id);
 			// A day without a note has nothing to unlink: no write, no undo entry.
-			if (task.recurrence !== null && this.noteIn(tx, task, day) === null) return task;
+			if (this.noteDayIn(tx, task, day) !== null && this.noteIn(tx, task, day) === null) return task;
 			return this.setNoteIn(tx, task, null, day);
 		});
 	}
 
-	/** Writes the note of a plain task on the task, that of a repeating one on its day; either is an edit of the task. */
+	/**
+	 * Writes a plain task's own note on the task, that of a day on the day; either is an edit of the task. The own note is
+	 * the one TickTick sync may write, so it lets go of it; a day kept from an earlier repeat leaves that note alone.
+	 */
 	private setNoteIn(tx: Tx, task: Task, note: DescriptionNote | null, day: LocalDate | undefined): Task {
 		const on = this.noteDayIn(tx, task, day);
+		if (on === null || task.recurrence !== null) detachSyncNote(tx, task.id);
 		if (on !== null) putDayNote(tx, task.id, on, note);
-		const next: Task = { ...task, descriptionNote: on === null ? note : null, modifiedAt: tx.now };
+		const next: Task = { ...task, descriptionNote: on === null ? note : task.descriptionNote, modifiedAt: tx.now };
 		tx.put("tasks", next);
 		return next;
 	}
@@ -750,16 +749,18 @@ export class TaskService {
 		return on === null ? task.descriptionNote : (tx.get("occurrenceOverrides", occurrenceRecordId(task.id, on))?.note ?? null);
 	}
 
-	/** The day whose note a command is about: null for a plain task. A day that is no date of the task is refused. */
+	/**
+	 * The day whose note a command is about: null for a plain task's own. A day that is no date of the task is refused; a
+	 * task that no longer repeats has only the days with a record or a note (`projectOccurrences`).
+	 */
 	private noteDayIn(tx: Tx, task: Task, day: LocalDate | undefined): LocalDate | null {
-		if (task.recurrence === null) return day === undefined ? null : invalidValue("This task does not repeat.");
 		const records = recordsOfTask(tx, task.id);
 		const ctx = this.recurrence.context();
 		const shown = noteDayOf(task, records, ctx);
 		if (day === undefined || day === shown) return shown;
 		const own = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day));
 		const isDate = isValidLocalDate(day) && projectOccurrences(task, records, day, day, ctx, own === undefined ? [] : [own]).length > 0;
-		return isDate ? day : invalidValue("This task is not due on that date.");
+		return isDate ? day : invalidValue(task.recurrence === null ? "This task does not repeat." : "This task is not due on that date.");
 	}
 
 	/** The day whose note a repeating task shows now; null for a plain task. */
@@ -804,12 +805,8 @@ export class TaskService {
 		const out: NoteLink[] = [];
 		for (const task of tasks.values()) {
 			if (task.id === id) continue;
-			if (task.recurrence === null) {
-				if (task.descriptionNote?.path === path) out.push({ task, day: null });
-			} else {
-				const linked = days.get(task.id);
-				if (linked !== undefined) out.push({ task, day: linked });
-			}
+			const day = task.descriptionNote?.path === path ? null : days.get(task.id);
+			if (day !== undefined) out.push({ task, day });
 		}
 		return out;
 	}

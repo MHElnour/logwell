@@ -472,9 +472,9 @@ class DashboardBlockChild extends MarkdownRenderChild {
 		const a = previous.state;
 		const b = next.state;
 		if (a === null || b === null) return false;
-		// What a row reads besides its task: its list, its tags, its focus totals, its occurrences, its "Not synced" mark.
-		// Rows may read only categories, tags, focus totals and sync links from `state`; anything else a row reads must be
-		// added to this comparison.
+		// What a row reads besides its task: its list, its tags, its focus totals, its occurrences and the notes of
+		// its days (both through the query context), its "Not synced" mark. From `state` itself rows may read only categories,
+		// tags, focus totals and sync links; anything else a row reads must be added to this comparison.
 		if (!sameLists(a, b) || !sameSyncMarks(a, b, previous.list)) return false;
 		return sameRows(previous.list, next.list);
 	}

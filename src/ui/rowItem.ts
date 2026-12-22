@@ -16,7 +16,7 @@ export const TOGGLE_COMPLETE_EVENT = "cp-toggle-complete";
  * The completion toggle of a task row or board item: the transient `is-completing` and
  * `is-just-completed` states, and the TOGGLE_COMPLETE_EVENT listener on `el`. `shown` is the schedule
  * the row shows, so a repeating task completes the occurrence on screen; `occurrenceDate` is set for a
- * Completed history row, where the toggle reopens that date instead.
+ * Completed history row, where the toggle reopens that date instead (nothing, once the task no longer repeats).
  */
 export function useCompleteToggle(
 	host: UiHost,
@@ -41,7 +41,7 @@ export function useCompleteToggle(
 	const toggle = (t = taskRef.current) => {
 		const date = occurrenceRef.current;
 		if (date !== null) {
-			void reopenOccurrence(host, t, date);
+			if (t.recurrence !== null) void reopenOccurrence(host, t, date);
 			return;
 		}
 		setJustCompleted(t.status === "open");

@@ -466,14 +466,13 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 /** The description-area states: no note, linked, missing. */
 function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; onSelect: (id: ID) => void }) {
 	const [, setTick] = useState(0);
-	const note = noteOf(task, host.app.queryContext());
-	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
 	const { tasks } = host.app;
-	// The day the note belongs to, taken at the click: a repeating task may stand on another day once a note is picked.
-	const shownDay = () => tasks.noteDay(task.id) ?? undefined;
+	// The day of a repeating task whose note this shows. Every write below names it: the task may stand on another day by the click.
+	const day = tasks.noteDay(task.id) ?? undefined;
+	const note = noteOf(task, host.app.queryContext(), day);
+	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
 
 	const link = async () => {
-		const day = shownDay();
 		const path = await host.pickNote();
 		if (path !== null) await tasks.linkNote(task.id, path, day).catch((err: unknown) => host.error(err));
 	};
@@ -485,7 +484,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 			host.error(err);
 		}
 	};
-	const unlink = () => void tasks.unlinkNote(task.id, shownDay()).catch((err: unknown) => host.error(err));
+	const unlink = () => void tasks.unlinkNote(task.id, day).catch((err: unknown) => host.error(err));
 
 	if (note === null) {
 		return (
@@ -503,7 +502,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 	}
 
 	if (!tasks.noteExists(note.path)) {
-		const suggestion = tasks.relinkSuggestion(task.id);
+		const suggestion = tasks.relinkSuggestion(task.id, day);
 		return (
 			<div class="cp-description is-missing" role="status">
 				<p>
@@ -511,7 +510,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 				</p>
 				<div class="cp-description-actions">
 					{suggestion !== null && (
-						<button type="button" class="mod-cta" onClick={() => void tasks.linkNote(task.id, suggestion, shownDay())}>
+						<button type="button" class="mod-cta" onClick={() => void tasks.linkNote(task.id, suggestion, day)}>
 							Relink to {suggestion}
 						</button>
 					)}
@@ -526,7 +525,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 		);
 	}
 
-	const also = tasks.alsoLinkedFrom(task.id);
+	const also = tasks.alsoLinkedFrom(task.id, day);
 	return (
 		<div class="cp-description is-linked">
 			<div class="cp-note-head">

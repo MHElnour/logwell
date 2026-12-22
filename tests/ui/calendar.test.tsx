@@ -1236,6 +1236,21 @@ describe("repeating tasks on the calendar", () => {
 			for (const c of ["is-past", "is-completed", "is-future"]) expect(classes(e)).not.toContain(c);
 		});
 
+		it("#221: a done day kept after the repeat was set to Never is all day, is not said to repeat, and does not move", async () => {
+			const m = await mountApp();
+			const t = await seed(m, timedRule);
+			await m.h.app.recurrence.complete(t.id, "2026-10-02");
+			await m.h.app.recurrence.setRepeat(t.id, null);
+			await m.h.app.tasks.update(t.id, { scheduled: null });
+			await openCalendar(m);
+			stubWeek(m.root);
+			const e = entry(cal(m.root), "Weekly review");
+			expect(entryName(e)).toBe("Weekly review, Fri Oct 2, all day, completed");
+			const { state } = m.h.app.store;
+			await dragTo(e, { x: 450, y: -75 }, { x: 50, y: -75 });
+			expect(m.h.app.store.state).toBe(state);
+		});
+
 		it("a timed occurrence is not moved either", async () => {
 			const m = await mountApp();
 			const t = await seed(m, timedRule);

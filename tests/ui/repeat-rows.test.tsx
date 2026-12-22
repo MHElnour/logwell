@@ -339,6 +339,23 @@ describe("Completed history rows", () => {
 		expect(lastNotice(m)?.label).toBe(REOPEN_OCCURRENCE_LABEL);
 	});
 
+	it("#221: once the task no longer repeats its done days stay as history: no checkbox, menu item or key reopens them", async () => {
+		const m = await mountM7();
+		const { t, section } = await twoDone(m);
+		await m.h.app.recurrence.setRepeat(t.id, null);
+		await settle();
+		const oct9 = rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === FRIDAY)!;
+		expect(q(oct9, ".cp-task-title").textContent).toBe("Weekly review · Fri, Oct 9");
+		expect(checkbox(oct9)).toMatchObject({ checked: true, disabled: true });
+		const menu = await contextMenu(m, oct9);
+		expect(menuItem(menu, "Reopen").disabled).toBe(true);
+		const { state } = m.h.app.store;
+		oct9.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT));
+		await pressKey(oct9, "Enter", { ctrlKey: true });
+		expect(m.h.app.store.state).toBe(state);
+		expect(m.host.messages).toEqual([]);
+	});
+
 	it("a click opens the details of the series task", async () => {
 		const m = await mountM7();
 		const { t, section } = await twoDone(m);

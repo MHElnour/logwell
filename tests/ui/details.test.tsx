@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { addDays } from "../../src/domain/time";
 import { menuItem, mountApp, pressKey, settle, sidebarItem, typeInto } from "./app-helpers";
 import { detailsDateText } from "../../src/ui/format";
+import { rule } from "../domain/recurrence-fixtures";
 
 describe("details pane", () => {
 	// The details pane, sidebar list icon and color editing.
@@ -49,7 +50,7 @@ describe("details pane", () => {
 		it("#221: a repeating task shows, links and unlinks the note of its current day, and offers to create none", async () => {
 			const { h, root } = await mountApp();
 			h.notes.files.set("Today.md", "Squats");
-			const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-09-30" }, repeat: { rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } });
+			const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-09-30" }, repeat: { rule: rule() } });
 			await h.app.tasks.linkNote(task.id, "Yesterday.md", "2026-09-30");
 			const d = await openTask(root, "Gym");
 			const empty = d.querySelector(".cp-description.is-empty")!;
@@ -61,6 +62,25 @@ describe("details pane", () => {
 			await settle();
 			expect([...h.app.store.state.occurrenceOverrides.keys()]).toEqual([`${task.id}:2026-09-30`]);
 			expect(d.querySelector(".cp-description.is-empty")).not.toBeNull();
+		});
+
+		it.each([
+			["Relink to Archive/Gym.md", "2026-10-01 Archive/Gym.md"],
+			["Relink", "2026-10-01 Picked.md"],
+			["Unlink", null],
+		])("#221: past midnight, %s still acts on the day whose note the pane shows", async (button, linked) => {
+			const { h, host, root } = await mountApp();
+			h.notes.files.set("Archive/Gym.md", "");
+			host.pickNote = () => Promise.resolve("Picked.md");
+			const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } });
+			await h.app.tasks.linkNote(task.id, "Gym.md");
+			await h.app.tasks.linkNote(task.id, "Tomorrow.md", "2026-10-02");
+			const d = await openTask(root, "Gym");
+			h.clock.set("2026-10-02T08:00:00.000Z");
+			[...d.querySelectorAll<HTMLButtonElement>(".cp-description-actions button")].find((b) => b.textContent === button)!.click();
+			await settle();
+			const days = [...h.app.store.state.occurrenceOverrides.values()].map((o) => `${o.occurrenceDate} ${o.note.path}`);
+			expect(days.sort()).toEqual([...(linked === null ? [] : [linked]), "2026-10-02 Tomorrow.md"]);
 		});
 
 		it("shows No date and priority none", async () => {

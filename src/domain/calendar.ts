@@ -100,13 +100,13 @@ export interface CalendarContext {
 	/** The occurrence records by task (indexOccurrenceRecords), for the projection of repeating tasks. */
 	records: ReadonlyMap<ID, readonly OccurrenceRecord[]>;
 	/** What the days of repeating tasks have of their own, by task (indexOccurrenceRecords): a day with a note always shows. */
-	overrides?: ReadonlyMap<ID, readonly OccurrenceOverride[]>;
+	overrides: ReadonlyMap<ID, readonly OccurrenceOverride[]>;
 }
 
 /**
  * What an entry stands for. null for a plain task. A repeating task shows each occurrence: the
  * "current" one (the next to do), "future" ones after it, and "done" ones (struck through like a completed
- * task). Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
+ * task), which a task that no longer repeats keeps. Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
  * left open that a later one took over from: drawn like a future occurrence with the overdue tint. "noted" is a date
  * that is no occurrence (any more) and shows for its own note: nothing is left to do on it, so it is never past.
  */
@@ -306,18 +306,19 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	};
 
 	for (const task of tasks) {
-		let own: ReturnType<typeof place> = null;
-		if (task.recurrence === null) {
-			// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
-			if (task.scheduled !== null) own = place(task, task.scheduled, null);
-		} else {
-			// Every occurrence in range. The window is widened like the zone pre-check and a timed block
-			// that started before the first day; a skipped occurrence is not shown.
+		// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
+		const own = task.recurrence === null && task.scheduled !== null ? place(task, task.scheduled, null) : null;
+		const records = ctx.records.get(task.id);
+		const overrides = ctx.overrides.get(task.id);
+		if (task.recurrence !== null || records !== undefined || overrides !== undefined) {
+			// Every occurrence in range; of a task that no longer repeats, the days it keeps, but not on the day it shows
+			// itself. The window is widened like the zone pre-check and a timed block that started before the first day; a
+			// skipped occurrence is not shown.
 			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
 			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
-			for (const o of projectOccurrences(task, ctx.records.get(task.id) ?? NO_RECORDS, from, to, ctx, ctx.overrides?.get(task.id))) {
-				if (o.kind !== "skipped") place(task, occurrenceSpec(task.recurrence, o.date), o.kind);
+			for (const o of projectOccurrences(task, records ?? NO_RECORDS, from, to, ctx, overrides)) {
+				if (o.kind !== "skipped" && o.date !== own?.date) place(task, occurrenceSpec(task.recurrence, o.date), o.kind);
 			}
 		}
 		const deadline = task.deadline;

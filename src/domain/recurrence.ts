@@ -71,7 +71,7 @@ function monthStep(r: RepeatRule): number {
 /** "Every weekday": Monday to Friday. */
 export const EVERY_WEEKDAY: readonly Weekday[] = ["MO", "TU", "WE", "TH", "FR"];
 
-/** The stored id of an occurrence record: one per task and date. */
+/** The stored id of an occurrence record, and of what a day has of its own (`OccurrenceOverride`): one of each per task and date. */
 export function occurrenceRecordId(taskId: ID, date: LocalDate): string {
 	return `${taskId}:${date}`;
 }
@@ -628,15 +628,10 @@ export function missedBeforeCurrent(task: Task, records: readonly OccurrenceReco
 	return before === null || before === s.current ? null : day;
 }
 
-/** The first date a series gives that has no record: the first day of one that just started. Null when it has none. */
-export function firstOccurrence(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): LocalDate | null {
-	for (const d of standingOf(task, records, ctx)?.open(-Infinity) ?? []) return dateOf(d);
-	return null;
-}
-
 /**
  * The day a repeating task stands on, whose note it shows: its current date. A series that ended stays on the last day it
- * had: the date that was current then if it had arrived, else the last one with a record. Null only when the task does not repeat.
+ * had: the date that was current then if it had arrived, else the last one resolved since it started (again) or moved.
+ * Null only when the task does not repeat.
  */
 export function noteDayOf(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): LocalDate | null {
 	const rec = task.recurrence;
@@ -649,12 +644,13 @@ export function noteDayOf(task: Task, records: readonly OccurrenceRecord[], ctx:
 	const s = standing({ ...rec, endedAt: null }, own, { ...ctx, today });
 	const last = s?.current ?? null;
 	if (s !== null && last !== null && s.arrived(last)) return dateOf(last);
-	const dates = own.map((r) => r.occurrenceDate).sort(compareSortKeys);
+	const dates = own.filter((r) => counts(r, rec.anchoredAt ?? rec.countFrom)).map((r) => r.occurrenceDate).sort(compareSortKeys);
 	return dates[dates.length - 1] ?? (last === null ? rec.anchor : dateOf(last));
 }
 
-/** The spec of one occurrence: the rule's wall time and zone in force that day, else date-only. */
-export function occurrenceSpec(rec: Recurrence, date: LocalDate): DateSpec {
+/** The spec of one occurrence: the rule's wall time and zone in force that day, else date-only, as for a task that no longer repeats. */
+export function occurrenceSpec(rec: Recurrence | null, date: LocalDate): DateSpec {
+	if (rec === null) return { kind: "date", date };
 	const r = ruleAt(rec, date);
 	return r.time !== null && r.tz !== null ? { kind: "datetime", local: `${date}T${r.time}`, tz: r.tz } : { kind: "date", date };
 }
@@ -792,7 +788,8 @@ export interface ProjectedOccurrence {
  * A series' occurrences in [from, to] for the calendar, by date: records as done or skipped, the current occurrence,
  * the missed dates, and (fixed mode) the later dates the end still allows. An ended series shows its records only;
  * after completion shows its next date only. A date of `overrides` (what its days have of their own) that is none of
- * these is "noted", so a day with a note stays on its date whatever happens to the repeat.
+ * these is "noted", so a day with a note stays on its date whatever happens to the repeat. A task that no longer repeats
+ * keeps its records and those days.
  */
 export function projectOccurrences(
 	task: Task,
@@ -803,11 +800,11 @@ export function projectOccurrences(
 	overrides: readonly OccurrenceOverride[] = [],
 ): ProjectedOccurrence[] {
 	const rec = task.recurrence;
-	if (rec === null || to < from) return [];
+	if (to < from) return [];
 	const out: ProjectedOccurrence[] = [];
 	for (const r of ownRecords(task.id, records)) if (r.occurrenceDate >= from && r.occurrenceDate <= to) out.push({ date: r.occurrenceDate, kind: r.status });
 	const s = standingOf(task, records, ctx, dayNum(to));
-	if (s !== null) {
+	if (rec !== null && s !== null) {
 		const start = dayNum(from);
 		const last = dayNum(to);
 		const isAfter = (d: number) => ruleAt(rec, dateOf(d)).afterCompletion;

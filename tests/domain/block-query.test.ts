@@ -1003,6 +1003,17 @@ describe("status: completed", () => {
 		expect(rowsOf("linked: this note\nstatus: completed", f, reads("2026-10-11", "2026-10-14"))).toEqual(["water@2026-10-11", "chores"]);
 	});
 
+	it("#221: a task that no longer repeats keeps its done days in a completed block, with their notes", () => {
+		const plain = { ...water, recurrence: null };
+		const g: Fixture = { ...f, tasks: [plain] };
+		expect(rowsOf("status: completed", g)).toEqual(["water@2026-10-11", "water@2026-10-10"]);
+		expect(rowsOf("status: completed\nscheduled: 11-10-2026", g)).toEqual(["water@2026-10-11"]);
+		expect(rowsOf("status: open", g)).toEqual(["water"]);
+		const occurrenceOverrides = new Map([["water:2026-10-11", noted("2026-10-11", NOTE, "water")]]);
+		const ctx = ctxOf("MO", { note: noteResolver({ ...stateOf(g), occurrenceOverrides }, ctxOf()) });
+		expect(rowsOf("linked: this note\nstatus: completed", g, ctx)).toEqual(["water@2026-10-11"]);
+	});
+
 	it("#222: scheduled reads an occurrence's own day: never overdue, today only when its day is today", () => {
 		const g: Fixture = { tasks: [water], records: [done("2026-10-13", "2026-10-13", "water"), done("2026-10-14", "2026-10-14", "water")] };
 		expect(rowsOf("status: completed\nscheduled: overdue", g)).toEqual([]);
@@ -1144,6 +1155,10 @@ describe("status: completed", () => {
 			expect(c.mayShow(water)).toBe(true);
 			expect(c.mayShow({ ...water, categoryId: "home" })).toBe(false);
 			expect(c.mayShow(task("o", { categoryId: "work" }))).toBe(false);
+			// #221: a task that no longer repeats may show through its records.
+			const kept = compiled("status: completed\nlist: Work", stateOf(f));
+			expect(kept.mayShow({ ...water, recurrence: null })).toBe(true);
+			expect(kept.mayShow({ ...water, id: "never-done", recurrence: null })).toBe(false);
 			const o = compiled("list: Work");
 			expect(o.mayShow(water)).toBe(o.matches(water));
 			expect(compiled("status: completed\ndue: today").mayShow(water)).toBe(false);

@@ -1,5 +1,6 @@
 import type { BlockFilters } from "../parsing/blockQuery";
 import { type DoneOccurrence, type ListEntry, type QueryContext, type TaskFilter, type ViewScope, arrangeHierarchy, collectDoneOccurrences, completedRows, inViewScope, matchesOccurrenceDate, matchesTaskDate, noteOf, quadrantOf, statusAccepts } from "./queries";
+import { indexOccurrenceRecords } from "./recurrence";
 import { sectionsOfList } from "./sections";
 import { categoryNameKey, resolveListName } from "./tasks";
 import { isUnderTag, resolveTagNames, tagNamesOf } from "./tags";
@@ -66,7 +67,7 @@ export type BlockMatcher =
 			 * the occurrence's own day passes `scheduled`; `due` never matches one. Empty, and no record is read, in any other block.
 			 */
 			doneOccurrences: () => DoneOccurrence[];
-			/** Whether a record could be a row of the block: `matches`, or a repeating task that may have a listed done occurrence. */
+			/** Whether a record could be a row of the block: `matches`, or a task that repeats or has records, so it may have a listed done occurrence. */
 			mayShow: (task: Task) => boolean;
 	  };
 
@@ -168,10 +169,10 @@ export function compileBlockQuery(filters: BlockFilters, state: BlockQueryState,
 		if (scheduled !== null && !matchesTaskDate(task, scheduled, ctx, "schedule")) return false;
 		return true;
 	};
-	// A repeating task's done occurrences are rows of a completed block unless `due` is set: an occurrence has no deadline.
+	// The done occurrences of a task are rows of a completed block, also once it no longer repeats, unless `due` is set: an occurrence has no deadline.
 	// The task is tested once; each of its done records then only needs its day's note and the `scheduled` day.
 	const listsOccurrences = statusAccepts(status, "completed") && due === null;
-	const occurrenceTask = (task: Task): boolean => listsOccurrences && task.recurrence !== null && fieldsMatch(task);
+	const occurrenceTask = (task: Task): boolean => listsOccurrences && (task.recurrence !== null || indexOccurrenceRecords(state.occurrenceRecords).has(task.id)) && fieldsMatch(task);
 	const doneOccurrences = (): DoneOccurrence[] =>
 		listsOccurrences ? collectDoneOccurrences(state, occurrenceTask, (task, record) => linksNote(task, record.occurrenceDate) && (scheduled === null || matchesOccurrenceDate(task, record, scheduled, ctx))) : [];
 	const mayShow = (task: Task): boolean => matches(task) || occurrenceTask(task);

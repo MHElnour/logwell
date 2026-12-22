@@ -345,7 +345,7 @@ export function categoryEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx:
 	);
 }
 
-/** One done occurrence of a repeating task, before it becomes a Completed-history row. */
+/** One done occurrence of a task that repeats, or did, before it becomes a Completed-history row. */
 export interface DoneOccurrence {
 	task: Task;
 	record: OccurrenceRecord;
@@ -374,14 +374,14 @@ export function completedRows(done: readonly Task[], occurrences: readonly DoneO
 	});
 	return items.map(({ task, record }) => {
 		const entry = entryOf(task, byId, ctx);
-		if (record === null || task.recurrence === null) return entry;
+		if (record === null) return entry;
 		return { ...entry, schedule: occurrenceSpec(task.recurrence, record.occurrenceDate), occurrence: { date: record.occurrenceDate, status: "done" } };
 	});
 }
 
 /**
- * The done occurrences of repeating tasks that pass the caller's tests, for Completed rows: `inTask` is asked once per
- * task that has records, `inRecord` once per done record of a task that passed. The series task itself stays open,
+ * The done occurrences that pass the caller's tests, for Completed rows, also those of a task that no longer repeats:
+ * `inTask` is asked once per task that has records, `inRecord` once per done record of a task that passed. The series task itself stays open,
  * so a task filter (status included) cannot find them. Shared by the Completed view and a task block.
  */
 export function collectDoneOccurrences(
@@ -392,7 +392,7 @@ export function collectDoneOccurrences(
 	const out: DoneOccurrence[] = [];
 	for (const [taskId, records] of indexOccurrenceRecords(state.occurrenceRecords)) {
 		const task = state.tasks.get(taskId);
-		if (task === undefined || task.recurrence === null || !inTask(task)) continue;
+		if (task === undefined || !inTask(task)) continue;
 		for (const record of records) if (record.status === "done" && inRecord(task, record)) out.push({ task, record });
 	}
 	return out;

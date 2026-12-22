@@ -35,7 +35,7 @@ type Readers = Required<Pick<QueryContext, "schedule" | "note">>;
 export class CheckpointApp {
 	readonly store: AppStore;
 	readonly tasks: TaskService;
-	/** Note renames followed into the tasks' note paths, saved on this device while they wait. */
+	/** Note renames followed into the note paths of tasks and of their days, saved on this device while they wait. */
 	readonly noteRenames: NoteRenameTracker;
 	/** Repeating tasks and their occurrences. */
 	readonly recurrence: RecurrenceService;

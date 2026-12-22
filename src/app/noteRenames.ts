@@ -5,8 +5,9 @@ import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTi
 import type { AppStore } from "./store";
 
 // Following note renames: each rename or move of a note inside Obsidian rewrites the description note paths of live
-// and trashed tasks and of the days of repeating tasks, one rename per command, in the order the vault sent them. While the database is read-only the
-// renames wait, are saved on this device and are replayed once it is writable or reloaded.
+// and trashed tasks and of the days that have a note of their own, one rename per command, in the order the vault sent
+// them. While the database is read-only the renames wait, are saved on this device and are replayed once it is writable
+// or reloaded.
 
 /** The store label of a note rename followed into the tasks' note paths. */
 export const TRACK_NOTE_RENAME_LABEL = "Track note rename";

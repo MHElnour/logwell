@@ -23,7 +23,7 @@ import { instantDay, isValidLocalDate, todayIn } from "../domain/time";
 import type { ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
-import { noteToFirstDay, takeCurrentNote } from "./taskNotes";
+import { noteToShownDay, takeShownNote } from "./taskNotes";
 import type { Tx } from "./tx";
 import { recordsOfTask, requireTask } from "./txReads";
 import type { WriteResult } from "./writes";
@@ -217,7 +217,7 @@ export class RecurrenceService {
 	/**
 	 * Removes the record of `date`; that date is unresolved again. One before a date that arrived or was resolved gets a
 	 * mark on the series (`reopenedSeries`), so it is current again once no newer date is waiting, instead of missed. A date the rule no
-	 * longer gives is refused: it could never be current. A series that had ended because its end was reached (count
+	 * longer gives is refused: it could never be current. So is any day of a task that no longer repeats: it is history. A series that had ended because its end was reached (count
 	 * or date) opens again when the removal makes room; one stopped with "Stop repeating" stays stopped.
 	 */
 	reopen(taskId: ID, date: LocalDate): Promise<RecurrenceResult> {
@@ -227,21 +227,22 @@ export class RecurrenceService {
 			const record = tx.get("occurrenceRecords", id);
 			if (record === undefined) throw new DomainError("NotFound", "That occurrence is not done or skipped.");
 			const rec = task.recurrence;
+			if (rec === null) invalidValue("This task no longer repeats, so its done days cannot be reopened.");
 			// A record before the series' start that no longer counts (a fixed series never generates the
 			// date; after completion ignores records resolved before a move) is history: reopening it would
 			// only delete it. An after-completion record done early before the anchor still counts.
-			if (rec !== null && date < rec.anchor) {
+			if (date < rec.anchor) {
 				const fixed = !rec.versions[0]!.rule.afterCompletion;
 				const beforeMove = rec.anchoredAt !== undefined && record.resolvedAt <= rec.anchoredAt;
 				if (fixed || beforeMove) invalidValue("That occurrence is before the series' start date.");
 			}
 			const ctx = this.context();
-			if (rec !== null && !ruleAt(rec, date).afterCompletion && occurrencesBetween(rec, date, date, ctx.weekStart).length === 0) {
+			if (!ruleAt(rec, date).afterCompletion && occurrencesBetween(rec, date, date, ctx.weekStart).length === 0) {
 				invalidValue("This task no longer repeats on that date.");
 			}
-			const exhausted = rec !== null && rec.endedAt !== null && isSeriesEnded({ ...rec, endedAt: null }, recordsOfTask(tx, taskId), ctx);
+			const exhausted = rec.endedAt !== null && isSeriesEnded({ ...rec, endedAt: null }, recordsOfTask(tx, taskId), ctx);
 			tx.remove("occurrenceRecords", id);
-			if (rec !== null && (rec.endedAt === null || exhausted)) {
+			if (rec.endedAt === null || exhausted) {
 				const records = recordsOfTask(tx, taskId);
 				const next: Recurrence = { ...reopenedSeries(rec, records, date, ctx), endedAt: null };
 				if (exhausted && !isSeriesEnded(next, records, ctx)) {
@@ -261,7 +262,7 @@ export class RecurrenceService {
 	 * anchor): a version on the same date is replaced and later ones are dropped, past records stay.
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
-	 * The task's note goes to the first day of a new series, and that of the current day back to a plain task; an edit of
+	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task; an edit of
 	 * a series moves no note.
 	 * A subtask cannot repeat.
 	 */
@@ -288,13 +289,13 @@ export class RecurrenceService {
 				// (anchoredAt) and a count end counts from now (countFrom).
 				const recurrence = recordsOfTask(tx, taskId).length > 0 ? { ...started, anchoredAt: tx.now, countFrom: tx.now } : started;
 				const next: Task = { ...task, recurrence, scheduled: null, deadline: null, status: "open", completedAt: null, modifiedAt: tx.now };
-				tx.put("tasks", noteToFirstDay(tx, next, this.context()));
+				tx.put("tasks", noteToShownDay(tx, next, this.context()));
 				return this.result(EDIT_REPEAT_LABEL, { deadlineCleared: task.deadline !== null });
 			}
 			const records = recordsOfTask(tx, taskId);
 			if (stored === null) {
 				const ctx = this.context();
-				tx.put("tasks", { ...task, recurrence: null, scheduled: effectiveSchedule(task, records, ctx), descriptionNote: takeCurrentNote(tx, task, ctx), modifiedAt: tx.now });
+				tx.put("tasks", { ...task, recurrence: null, scheduled: effectiveSchedule(task, records, ctx), descriptionNote: takeShownNote(tx, task, ctx), modifiedAt: tx.now });
 				return this.result(EDIT_REPEAT_LABEL);
 			}
 			// The editor's rule carries no week start, so the picker's copy of a rule is no change: an end-only edit changes

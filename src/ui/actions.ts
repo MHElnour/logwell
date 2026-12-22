@@ -192,11 +192,11 @@ export function priorityItems(host: UiHost, task: Task, title: (p: Priority) => 
 	}));
 }
 
-/** The menu of a Completed history row: one done occurrence of a repeating task. */
+/** The menu of a Completed history row: one done occurrence of a repeating task. Once the task no longer repeats it cannot be reopened. */
 export function occurrenceMenu(host: UiHost, task: Task, date: LocalDate, onOpen: () => void): MenuSpec {
 	return [
 		{ title: "Open details", icon: "panel-right", run: onOpen },
-		{ title: "Reopen", icon: "rotate-ccw", run: () => void reopenOccurrence(host, task, date) },
+		{ title: "Reopen", icon: "rotate-ccw", disabled: task.recurrence === null, run: () => void reopenOccurrence(host, task, date) },
 	];
 }
 

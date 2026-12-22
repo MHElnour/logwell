@@ -103,6 +103,8 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 	// A Completed history row is one done occurrence of a repeating task; it reads as completed and reopens that date.
 	const occurrence = entry.occurrence;
 	const done = occurrence !== null || task.status === "completed";
+	// The done day of a task that no longer repeats is history: it cannot be reopened.
+	const kept = occurrence !== null && task.recurrence === null;
 	// The date is the effective schedule (the current occurrence of a repeating task), not task.scheduled.
 	const due = occurrence !== null ? null : dueSpecOf(task, entry.schedule);
 	const tone = toneOf(done, due, ctx);
@@ -136,7 +138,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 					: undefined
 			}
 		>
-			<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} onToggle={() => toggle(task)} />
+			<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} disabled={kept} onToggle={() => toggle(task)} />
 			<div class="cp-task-body">
 				<div class="cp-task-top">
 					<div class="cp-task-title">
