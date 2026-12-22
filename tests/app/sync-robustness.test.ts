@@ -3,7 +3,7 @@ import { TickTickError } from "../../src/app/ports";
 import { TICKTICK_SYNC_LABEL } from "../../src/app/syncModel";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
-import { makeReadOnly, makeWritable } from "./harness";
+import { expectDomainError, makeReadOnly, makeWritable } from "./harness";
 import { failedLink, linkedList, oneSyncedTask, pushes, type SyncedTask, type SyncHarness, syncHarness } from "./sync-harness";
 
 // Errors, partly applied writes, single flight, undo, crashes, failed link writes and what a delete or move in
@@ -28,6 +28,24 @@ describe("errors, single flight, undo and crashes", () => {
 			expect(r.error).toMatchObject({ listId: s.listId, listName: "Work", ...reason });
 			expect(s.h.app.store.state).toBe(state);
 			expect(s.tt.count("createTask")).toBe(1);
+		});
+
+		it("#228: a pull that would leave a broken link is refused: nothing is saved and nothing is pushed", async () => {
+			const s = await oneSyncedTask();
+			await s.h.app.tasks.create({ title: "Goes up", categoryId: s.listId });
+			s.tt.add(s.projectId, { title: "Imported" });
+			// A faulty step inside the pull's write: the task it brings in lands in a list that does not exist.
+			const createIn = s.h.app.tasks.createIn.bind(s.h.app.tasks);
+			vi.spyOn(s.h.app.tasks, "createIn").mockImplementation((tx, input, sortKey) => {
+				const made = createIn(tx, input, sortKey);
+				tx.put("tasks", { ...made.task, categoryId: "gone" });
+				return made;
+			});
+			const state = s.h.app.store.state;
+			const sent = pushes(s);
+			await expectDomainError(s.sync.sync(), "ReferenceConflict", 'Cannot save "TickTick sync": a task is in a list that does not exist.');
+			expect(s.h.app.store.state).toBe(state);
+			expect(pushes(s)).toBe(sent);
 		});
 
 		it("a failed push leaves the link untouched and pushes again next time", async () => {

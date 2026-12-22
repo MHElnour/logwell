@@ -16,20 +16,42 @@ describe("the reference check at commit", () => {
 
 	const ORPHAN = makeTask("t-orphan", { categoryId: "gone" });
 
+	it.each([
+		{ name: "a refusal keeps its own error", mode: "enforce" as const, outcome: "ReferenceConflict" },
+		{ name: "report mode still saves", mode: "report" as const, outcome: "saved" },
+	])("#228: a listener that throws is passed on, and $name", async ({ mode, outcome }) => {
+		const { store } = await withList();
+		store.referenceMode = mode;
+		const failure = new Error("listener failed");
+		const passedOn: unknown[] = [];
+		store.bus.onListenerError = (err) => passedOn.push(err);
+		store.onReferenceProblem = () => {
+			throw failure;
+		};
+		const command = store.run("Create task", (tx) => tx.put("tasks", ORPHAN));
+		if (outcome === "saved") await command;
+		else await expectDomainError(command, "ReferenceConflict");
+		expect(store.state.tasks.has(ORPHAN.id)).toBe(outcome === "saved");
+		expect(passedOn).toEqual([failure]);
+	});
+
 	describe("#215: enforce", () => {
 		it.each([
-			{ name: "an undoable command", undoable: true },
-			{ name: "a command without Undo (a sync pull, a rename)", undoable: false },
-		])("refuses $name that leaves a broken link, and commits nothing", async ({ undoable }) => {
+			{ name: "an undoable command", label: "Create task", undoable: true },
+			{ name: "a command without Undo (a sync pull, a rename)", label: "TickTick sync", undoable: false },
+		])("#228: by default refuses $name that leaves a broken link, names it as written, and commits nothing", async ({ label, undoable }) => {
 			const { store } = await withList();
+			const told: [string, boolean][] = [];
+			store.onReferenceProblem = (command, _problems, saved) => told.push([command, saved]);
 			const state = store.state;
 			const version = store.version;
 			const below = store.undoLabel;
 			await expectDomainError(
-				store.run("Create task", (tx) => tx.put("tasks", ORPHAN), { undoable }),
+				store.run(label, (tx) => tx.put("tasks", ORPHAN), { undoable }),
 				"ReferenceConflict",
-				'Cannot save "Create task": a task is in a list that does not exist.',
+				`Cannot save "${label}": a task is in a list that does not exist.`,
 			);
+			expect(told).toEqual([[label, false]]);
 			expect(store.state).toBe(state);
 			expect(store.version).toBe(version);
 			expect(store.undoLabel).toBe(below);
@@ -55,72 +77,17 @@ describe("the reference check at commit", () => {
 		});
 	});
 
-	describe("#228: refused by default", () => {
-		it("#228: a new store refuses even with a listener set, and commits nothing", async () => {
-			const { store } = await withList();
-			store.onReferenceProblem = () => undefined;
-			const state = store.state;
-			const version = store.version;
-			const below = store.undoLabel;
-			await expectDomainError(store.run("Create task", (tx) => tx.put("tasks", ORPHAN)), "ReferenceConflict");
-			expect(store.state).toBe(state);
-			expect(store.version).toBe(version);
-			expect(store.undoLabel).toBe(below);
-		});
-
-		it("#228: the message names the command as written", async () => {
-			const { store } = await withList();
-			await expectDomainError(
-				store.run("TickTick sync", (tx) => tx.put("tasks", ORPHAN), { undoable: false }),
-				"ReferenceConflict",
-				'Cannot save "TickTick sync": a task is in a list that does not exist.',
-			);
-		});
-
-		it.each([
-			{ name: "a refused command", mode: "enforce" as const, saved: false },
-			{ name: "a command report mode saves", mode: "report" as const, saved: true },
-		])("#228: tells the listener whether $name was saved", async ({ mode, saved }) => {
-			const { store } = await withList();
-			store.referenceMode = mode;
-			const told: [string, boolean][] = [];
-			store.onReferenceProblem = (label, _problems, wasSaved) => told.push([label, wasSaved]);
-			await store.run("Create task", (tx) => tx.put("tasks", ORPHAN)).catch(() => undefined);
-			expect(told).toEqual([["Create task", saved]]);
-			expect(store.state.tasks.has(ORPHAN.id)).toBe(saved);
-		});
-
-		it.each([
-			{ name: "a refusal keeps its own error", mode: "enforce" as const, outcome: "ReferenceConflict" },
-			{ name: "report mode still saves", mode: "report" as const, outcome: "saved" },
-		])("#228: a listener that throws is passed on, and $name", async ({ mode, outcome }) => {
-			const { store } = await withList();
-			store.referenceMode = mode;
-			const failure = new Error("listener failed");
-			const passedOn: unknown[] = [];
-			store.bus.onListenerError = (err) => passedOn.push(err);
-			store.onReferenceProblem = () => {
-				throw failure;
-			};
-			const command = store.run("Create task", (tx) => tx.put("tasks", ORPHAN));
-			if (outcome === "saved") await command;
-			else await expectDomainError(command, "ReferenceConflict");
-			expect(store.state.tasks.has(ORPHAN.id)).toBe(outcome === "saved");
-			expect(passedOn).toEqual([failure]);
-		});
-	});
-
 	describe("#215: report", () => {
-		it("saves the command and reports each problem with the command's label", async () => {
+		it("#228: saves the command and reports each problem with the command's label, as saved", async () => {
 			const { store } = await withList();
 			store.referenceMode = "report";
-			const reported: [string, readonly ReferenceProblem[]][] = [];
-			store.onReferenceProblem = (label, problems) => reported.push([label, problems]);
+			const reported: [string, boolean, readonly ReferenceProblem[]][] = [];
+			store.onReferenceProblem = (label, problems, saved) => reported.push([label, saved, problems]);
 			await store.run("Create task", (tx) => tx.put("tasks", ORPHAN));
 			expect(store.state.tasks.get(ORPHAN.id)).toBe(ORPHAN);
 			expect(store.undoLabel).toBe("Create task");
-			expect(reported.map(([label, problems]) => [label, problems.map((p) => [p.id, p.target, p.message])])).toEqual([
-				["Create task", [[ORPHAN.id, "gone", "a task is in a list that does not exist."]]],
+			expect(reported.map(([label, saved, problems]) => [label, saved, problems.map((p) => [p.id, p.target, p.message])])).toEqual([
+				["Create task", true, [[ORPHAN.id, "gone", "a task is in a list that does not exist."]]],
 			]);
 		});
 

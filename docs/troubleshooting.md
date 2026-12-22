@@ -59,10 +59,12 @@ Related notices:
 
 ## A notice says a change could not be saved
 
-`Cannot save "…": …` means the change would have left a task, section or tag pointing at something that no longer exists, so Logwell refused it. Nothing was changed.
+`Cannot save "…": …` means a change would have broken a link between your records. For example, a task would sit in a list that no longer exists, or under a task that is now a subtask. Logwell did not save that change.
 
-1. Try again.
-2. If the notice comes back, [report it as a bug](#report-a-bug). Copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
+- If it was something you did yourself, try again.
+- If the notice names "TickTick sync", syncing stays stopped until the cause is fixed. The notice comes back at every sync, and a list you were linking stays linked. Report it.
+
+To [report it](#report-a-bug), or if it keeps coming back, copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
 
 ## Restore a backup
 
