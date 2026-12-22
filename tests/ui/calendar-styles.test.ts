@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HOUR_PX, LABEL_PEEK_PX, initialScrollTop } from "../../src/ui/calendar/geometry";
-import { css, cssSection, uncommented } from "./styles-helpers";
+import { css, cssBlock, cssSection, uncommented } from "./styles-helpers";
 
 // The calendar stylesheet section and the initial scroll it is drawn for. The section's scoping and hygiene are
 // checked with the other sections in layout-styles.test.ts.
@@ -119,10 +119,18 @@ describe("status bar room", () => {
 		}
 	});
 
-	it("uses theme variables only (Obsidian exposes no status bar height) and not the mobile app, which has none", () => {
+	it("uses theme variables only (Obsidian exposes no status bar height) and not in the mobile app, which has none", () => {
 		const m = /--cp-status-bar-room:\s*([^;]+);/.exec(before);
 		expect(m?.[1]).toContain("var(--");
 		expect(before).toMatch(/body\.is-mobile \.checkpoint-view \.cp-app\s*\{[^}]*--cp-status-bar-room:\s*0px/);
+	});
+
+	it.each([
+		["a phone whose bottom bar floats over the page", "body.is-phone.is-floating-nav .checkpoint-view .cp-app", "var(--view-bottom-spacing"],
+		["a phone in full screen", "body.is-phone.auto-full-screen .checkpoint-view .cp-app", "var(--view-bottom-spacing"],
+		["a tablet", "body.is-tablet .checkpoint-view .cp-app", "var(--safe-area-inset-bottom"],
+	])("#261: on %s the same room keeps the end of a page above what covers it", (_name, selector, room) => {
+		expect(cssBlock(selector)).toContain(`--cp-status-bar-room: ${room}`);
 	});
 
 	it("does not touch the container-query setup of .cp-app", () => {

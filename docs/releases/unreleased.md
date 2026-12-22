@@ -23,4 +23,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#261) Fixed Obsidian's bottom bar covering the end of every page on a phone.
+- (#261) Fixed **Import backup** on the Data page running off the edge of a narrow screen.
+
 ## Security

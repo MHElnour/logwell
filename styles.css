@@ -181,6 +181,18 @@ body.is-mobile .checkpoint-view .cp-app {
 	--cp-status-bar-room: 0px;
 }
 
+/* On a phone Obsidian's bottom bar lies over the page; Obsidian says how much it covers. Only with these classes:
+   otherwise the bar has its own place below the page and the variable is a plain 0, which calc() refuses. */
+body.is-phone.is-floating-nav .checkpoint-view .cp-app,
+body.is-phone.auto-full-screen .checkpoint-view .cp-app {
+	--cp-status-bar-room: var(--view-bottom-spacing, 0px);
+}
+
+/* A tablet has no bottom bar, only the system's own strip at the screen's edge. */
+body.is-tablet .checkpoint-view .cp-app {
+	--cp-status-bar-room: var(--safe-area-inset-bottom, 0px);
+}
+
 /* Visually hidden text that names a container through aria-labelledby. Containers must not carry
    aria-label: Obsidian shows a hover tooltip for any element that has one. */
 .checkpoint-view .cp-sr-only,
@@ -1333,6 +1345,7 @@ body.is-mobile .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-data-actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 }
 
