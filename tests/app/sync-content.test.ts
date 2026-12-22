@@ -260,6 +260,21 @@ describe("lists, sections and subtasks", () => {
 		expect(s.link("section", later.id)?.ttId).toBe(column?.id);
 	});
 
+	it("#225: a section deleted in Logwell does not come back while its TickTick column is still there", async () => {
+		const s = await oneSyncedTask();
+		const col = s.tt.addColumn(s.projectId, "Errands");
+		s.tt.edit(s.ttId, { columnId: col.id });
+		await s.sync.sync();
+		s.tick();
+		await s.h.app.sections.delete(s.h.app.store.state.tasks.get(s.id)?.sectionId ?? "");
+		await s.sync.sync();
+		s.tt.add(s.projectId, { title: "Buy stamps", columnId: col.id });
+		s.tick();
+		await s.sync.sync();
+		expect(s.h.app.store.state.sections.size).toBe(0);
+		expect(s.task("Buy stamps").sectionId).toBeNull();
+	});
+
 	it("pulls a new subtask under its mapped parent and pushes a new Logwell subtask", async () => {
 		const s = await oneSyncedTask();
 		s.tt.add(s.projectId, { title: "Find the account number", parentId: s.ttId });
