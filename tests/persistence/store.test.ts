@@ -107,7 +107,8 @@ describe("CpbaseStore: external changes", () => {
 		await drainPromises();
 		expect(load(h.dbText()).meta.revision).toBe("r-theirs");
 
-		await h.store.keepMine(conflict.path);
+		await h.store.restoreConflict(conflict.path);
+		await h.store.resolveConflict(conflict.path);
 		const written = load(h.dbText());
 		expect(written.tasks.has("mine")).toBe(true);
 		expect(written.meta.history).toContain("r-theirs");
@@ -330,7 +331,7 @@ describe("restore errors", () => {
 	const SNAPSHOTS = `${BACKUP_ROOT}/db-1/snapshots`;
 	const CONFLICTS = `${BACKUP_ROOT}/db-1/conflicts`;
 
-	describe("restoreSnapshot and keepMine refuse a missing or unreadable file", () => {
+	describe("restoreSnapshot and restoreConflict refuse a missing or unreadable file", () => {
 		it("restoreSnapshot: a missing backup file", async () => {
 			const h = harness();
 			await h.store.open();
@@ -344,17 +345,17 @@ describe("restore errors", () => {
 			await expect(h.store.restoreSnapshot(`${SNAPSHOTS}/bad.cpbase`)).rejects.toThrow("The backup file cannot be read.");
 		});
 
-		it("keepMine: a missing conflict copy", async () => {
+		it("restoreConflict: a missing conflict copy", async () => {
 			const h = harness();
 			await h.store.open();
-			await expect(h.store.keepMine(`${CONFLICTS}/gone.cpbase`)).rejects.toThrow("The conflict copy no longer exists.");
+			await expect(h.store.restoreConflict(`${CONFLICTS}/gone.cpbase`)).rejects.toThrow("The conflict copy no longer exists.");
 		});
 
-		it("keepMine: an unreadable conflict copy, which stays in the open list", async () => {
+		it("restoreConflict: an unreadable conflict copy, which stays in the open list", async () => {
 			const h = harness();
 			await h.store.open();
 			h.fs.files.set(`${CONFLICTS}/bad.cpbase`, "not json");
-			await expect(h.store.keepMine(`${CONFLICTS}/bad.cpbase`)).rejects.toThrow("The conflict copy cannot be read.");
+			await expect(h.store.restoreConflict(`${CONFLICTS}/bad.cpbase`)).rejects.toThrow("The conflict copy cannot be read.");
 			expect(h.fs.files.has(`${CONFLICTS}/bad.cpbase`)).toBe(true);
 		});
 	});
@@ -899,8 +900,8 @@ describe("save retries, lineage and snapshots", () => {
 		});
 	});
 
-	describe("snapshots after an external reload do not evict hourly snapshots", () => {
-		it("five git pulls within minutes keep the hourly snapshots", async () => {
+	describe("snapshots after an external reload", () => {
+		it("seven git pulls within minutes add a reload snapshot each and no hourly one", async () => {
 			const h = harness();
 			await h.store.open();
 			h.addTask(makeTask("t0"));
@@ -920,7 +921,28 @@ describe("save retries, lineage and snapshots", () => {
 			}
 			expect(await hourly()).toEqual(before);
 			const reloads = (await h.store.listSnapshots()).filter((s) => s.kind === "reload");
-			expect(reloads).toHaveLength(5);
+			expect(reloads).toHaveLength(7);
+		});
+
+		it("#250: after 30 outside reloads, each followed by a save, a damaged file still recovers the last write", async () => {
+			const h = harness();
+			await h.store.open();
+			for (let i = 0; i < 30; i++) {
+				h.clock.advance(60_000);
+				h.fs.files.set(DB_PATH, descendant(h.dbText(), (d) => d, `r-pull${String(i).padStart(8, "0")}`));
+				await h.store.handleExternalChange();
+				h.addTask(makeTask(`p${i}`));
+				await h.saveNow();
+			}
+			h.addTask(makeTask("last"));
+			await h.saveNow();
+			expect((await h.store.listSnapshots()).filter((s) => s.kind !== "daily")).toHaveLength(10);
+			h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
+			const reopened = h.newStore();
+			await reopened.open();
+			expect(reopened.readOnlyState).toMatchObject({ reason: "damaged" });
+			expect(reopened.data.tasks.size).toBe(31);
+			expect(reopened.data.tasks.has("last")).toBe(true);
 		});
 	});
 
@@ -1046,23 +1068,26 @@ describe("a snapshot stamped in the future (clock jumped back) never outranks la
 		expect([...s2.data.tasks.keys()].sort()).toEqual(["a1", "a2"]);
 	});
 
-	it("prunes future-stamped hourly snapshots before real ones", async () => {
+	it("future-stamped snapshots have a limit of their own and never push out real ones", async () => {
 		const fs = new MemoryFileGateway();
 		const clock = new FakeClock("2027-10-01T10:00:00.000Z");
 		const backups = new BackupStore(fs, "root", clock);
 		const text = (revision: string) => emptyDbText("db-1", revision);
-		for (let i = 0; i < 3; i++) {
+		for (let i = 0; i < 12; i++) {
 			await backups.writeSnapshot("hourly", text(`r-future${i}`));
 			clock.advance(1000);
 		}
 		clock.set("2026-10-01T10:00:00.000Z");
-		for (let i = 0; i < 4; i++) {
+		for (let i = 0; i < 12; i++) {
 			await backups.writeSnapshot("hourly", text(`r-real${i}`));
 			clock.advance(1000);
 		}
 		await backups.prune();
 		const left = (await backups.listSnapshots()).map((s) => s.revision);
-		expect(left).toEqual(["r-real3", "r-real2", "r-real1", "r-real0", "r-future2"]);
+		// The newest real ones, and of the others the ones nearest to now.
+		const real = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `r-real${i}`);
+		const future = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-future${i}`);
+		expect(left).toEqual([...real, ...future]);
 	});
 });
 
@@ -1449,7 +1474,7 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		// One copy holds the edit; the damaged text is the other.
 		expect((await h.store.listConflicts()).filter((c) => h.fs.files.get(c.path)?.includes('"id":"pending"'))).toHaveLength(1);
 
-		await h.store.keepMine(path);
+		await h.store.restoreConflict(path);
 		expect([...load(h.dbText()).tasks.keys()].sort()).toEqual(["pending", "saved"]);
 	});
 
@@ -1513,7 +1538,7 @@ describe("a version loaded over a fork is not reported missing later", () => {
 		await h.saveNow();
 		h.fs.files.set(DB_PATH, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"));
 		await h.store.handleExternalChange();
-		await h.store.keepTheirs(conflictEvent(h.events).path);
+		await h.store.resolveConflict(conflictEvent(h.events).path);
 		await h.store.close();
 		h.events.length = 0;
 
@@ -1798,5 +1823,156 @@ describe("CpbaseStore: a failed backup", () => {
 		h.addTask(makeTask("next"));
 		await h.saveNow();
 		expect(await hourly()).toBe(before + 1);
+	});
+});
+
+describe("#250: a save that keeps failing leaves one extra snapshot", () => {
+	const others = async (h: Harness) => (await h.store.listSnapshots()).filter((s) => s.kind !== "daily");
+	const failFile = (h: Harness, times?: number) =>
+		interceptWrite(
+			h,
+			(p) => p === DB_PATH,
+			() => {
+				throw new Error("file locked");
+			},
+			times,
+		);
+
+	/** An open store whose full save (after an import) failed `times` times, 5 s apart. */
+	async function failingImport(times: number): Promise<Harness> {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("before"));
+		await h.saveNow();
+		h.clock.advance(1000);
+		failFile(h, times);
+		await h.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
+		for (let i = 1; i < times; i++) {
+			h.clock.advance(SAVE_RETRY_MS);
+			h.addTask(makeTask(`try${i}`));
+			await h.saveNow();
+		}
+		expect(h.events.filter((e) => e.type === "save-error")).toHaveLength(times);
+		return h;
+	}
+
+	it("#250: the copy made before an import survives 12 failed writes, and one copy of the tries is left", async () => {
+		const h = await failingImport(12);
+		const kinds = async () => (await others(h)).map((s) => s.kind);
+		expect(await kinds()).toEqual(["hourly", "pre-import", "hourly"]);
+		const [newest, preImport] = await others(h);
+		expect(load(h.fs.files.get(newest!.path)!).tasks.size).toBe(11);
+		expect([...load(h.fs.files.get(preImport!.path)!).tasks.keys()]).toEqual(["before"]);
+
+		h.clock.advance(SAVE_RETRY_MS);
+		await h.saveNow();
+		expect(await kinds()).toEqual(["hourly", "pre-import", "hourly"]);
+		expect((await others(h))[0]!.revision).toBe(revisionOf(h.dbText()));
+	});
+
+	it("#250: a snapshot whose save reached the file stays after the next full save", async () => {
+		const h = await failingImport(2);
+		h.clock.advance(SAVE_RETRY_MS);
+		await h.saveNow();
+		const saved = (await others(h))[0]!.path;
+		h.clock.advance(1000);
+		await h.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
+		expect((await others(h)).map((s) => s.path)).toContain(saved);
+	});
+
+	it("#250: a try whose own snapshot cannot be written keeps the copy of the try before it", async () => {
+		const h = await failingImport(2);
+		const kept = (await others(h))[0]!.path;
+		failFile(h, 1);
+		h.fs.failNextWrite((p) => p.includes("/snapshots/"), 40);
+		h.clock.advance(SAVE_RETRY_MS);
+		await h.saveNow();
+		expect((await others(h))[0]!.path).toBe(kept);
+		expect(await others(h)).toHaveLength(3);
+	});
+
+	it("#250: a copy that cannot be removed fails neither the save nor the snapshot written for it", async () => {
+		const h = await failingImport(2);
+		h.fs.remove = async () => {
+			throw new Error("file busy");
+		};
+		h.clock.advance(SAVE_RETRY_MS);
+		await h.saveNow();
+		expect(h.store.isDirty).toBe(false);
+		expect(load(h.dbText()).tasks.has("try1")).toBe(true);
+		expect(h.events.filter((e) => e.type === "save-error")).toHaveLength(2);
+		// The snapshot counts as written, so the next save needs no other one.
+		const written = h.fs.writes.filter((p) => p.includes("/snapshots/")).length;
+		h.addTask(makeTask("next"));
+		await h.saveNow();
+		expect(h.fs.writes.filter((p) => p.includes("/snapshots/"))).toHaveLength(written);
+	});
+
+	it("#250: tries against a deleted file leave one copy too", async () => {
+		const h = await failingImport(1);
+		h.fs.files.delete(DB_PATH);
+		for (let i = 0; i < 4; i++) {
+			h.clock.advance(SAVE_RETRY_MS);
+			await h.saveNow();
+		}
+		expect((await others(h)).map((s) => s.kind)).toEqual(["hourly", "pre-import", "hourly"]);
+	});
+
+	it.each<{ name: string; act: (h: Harness) => Promise<void> }>([
+		{
+			name: "a write that threw after the whole file landed, then the next save",
+			act: async (h) => {
+				h.fs.failNextWrite((p) => p === DB_PATH, 1_000_000);
+				await h.saveNow();
+				expect(load(h.dbText()).tasks.has("imported")).toBe(true);
+				h.clock.advance(SAVE_RETRY_MS);
+				await h.saveNow();
+			},
+		},
+		{
+			name: "a file damaged between tries, then Restore backup",
+			act: async (h) => {
+				h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
+				await h.store.handleExternalChange();
+				expect(h.store.readOnlyState).toMatchObject({ reason: "damaged" });
+				h.clock.advance(1000);
+				await h.store.restoreRecovered();
+			},
+		},
+	])("#250: $name: the import is recoverable and no extra snapshot is left", async ({ act }) => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("before"));
+		await h.saveNow();
+		h.clock.advance(1000);
+		failFile(h, 1);
+		await h.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+		h.clock.advance(SAVE_RETRY_MS);
+		await act(h);
+		expect(h.store.isDirty).toBe(false);
+		expect((await others(h)).map((s) => s.kind)).toEqual(["hourly", "pre-import", "hourly"]);
+		expect((await others(h))[0]!.revision).toBe(revisionOf(h.dbText()));
+
+		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
+		const reopened = h.newStore();
+		await reopened.open();
+		expect([...reopened.data.tasks.keys()]).toEqual(["imported"]);
+	});
+
+	it.each<{ name: string; arrive: (h: Harness) => Promise<void> }>([
+		{ name: "its modify event", arrive: (h) => h.store.handleExternalChange() },
+		{ name: "the next try finding it", arrive: (h) => h.saveNow() },
+	])("#250: once another version is loaded through $name, the copy of the last try stays", async ({ arrive }) => {
+		const h = await failingImport(2);
+		h.clock.advance(SAVE_RETRY_MS);
+		h.fs.files.set(DB_PATH, descendant(emptyDbText(), (d) => d, "r-outside00001"));
+		await arrive(h);
+		expect(h.events.some((e) => e.type === "conflict")).toBe(true);
+		const lastTry = (await others(h))[0]!.path;
+		h.clock.advance(1000);
+		h.addTask(makeTask("after"));
+		await h.saveNow();
+		expect(h.store.isDirty).toBe(false);
+		expect((await others(h)).map((s) => s.path)).toContain(lastTry);
 	});
 });

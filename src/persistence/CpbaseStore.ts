@@ -216,6 +216,13 @@ export class CpbaseStore {
 	 * Cleared with `attempted`.
 	 */
 	private thrownMeta: DbMeta | null = null;
+	/**
+	 * The snapshot of the newest save attempt that is not known to have reached
+	 * the file. The next attempt holds the same edits and more, so its snapshot
+	 * replaces this one: however many tries fail, they leave one snapshot and
+	 * push no other out. Cleared with `thrownMeta`; from then on it stays.
+	 */
+	private unsavedSnapshot: string | null = null;
 	private lastSnapshotAt: number | null = null;
 	private closed = false;
 	/**
@@ -569,8 +576,8 @@ export class CpbaseStore {
 		const full = this.needsFullWrite;
 		// A full write, or a journal whose chain no longer leads to the file, starts from a snapshot.
 		const snapshotFirst = full || this.journalStale;
-		// After an external reload it is a "reload" snapshot with its own
-		// retention, so a run of git pulls never evicts the hourly ones.
+		// After an external reload it is a "reload" snapshot, so the Data page can
+		// name the reason.
 		const snapshotKind: SnapshotKind = this.journalStale ? "reload" : "hourly";
 		this.pendingOps = [];
 		this.needsFullWrite = false;
@@ -581,8 +588,11 @@ export class CpbaseStore {
 		let journalOk = true;
 		try {
 			if (snapshotFirst) {
-				await backups.writeSnapshot(snapshotKind, content);
+				const replaced = this.unsavedSnapshot;
+				this.unsavedSnapshot = await backups.writeSnapshot(snapshotKind, content);
 				if (snapshotKind === "hourly") this.lastSnapshotAt = this.deps.clock.now().getTime();
+				// Only once the new one is written, and a copy that cannot be removed is no reason to fail the save.
+				if (replaced !== null) await backups.removeCopy(replaced).catch(() => undefined);
 			} else {
 				await backups.appendJournal({ rev: meta.revision, base: prev.revision, at: meta.writtenAt, ops });
 			}
@@ -632,6 +642,7 @@ export class CpbaseStore {
 		this.casFailures = 0;
 		this.attempted.clear();
 		this.thrownMeta = null;
+		this.unsavedSnapshot = null;
 		this.current = { ...this.current, meta };
 		this.disk = { revision: meta.revision };
 		if (snapshotFirst && journalOk) this.journalStale = false;
@@ -652,8 +663,8 @@ export class CpbaseStore {
 				const newest = (await backups.listSnapshots()).find((s) => s.kind === "hourly");
 				const revision = revisionOf(content) ?? "";
 				// Never a duplicate of the newest hourly snapshot (on open too).
-				// Other kinds have their own retention, so they do
-				// not stand in for an hourly one.
+				// Other kinds do not stand in for an hourly one: only an
+				// hourly snapshot lets the journal be reset.
 				if (newest === undefined || newest.revision !== revision) {
 					await backups.writeSnapshot("hourly", content);
 					// The journal is truncated at a snapshot, but only when the
@@ -773,6 +784,7 @@ export class CpbaseStore {
 		this.disk = diskStateOf(text);
 		this.attempted.clear();
 		this.thrownMeta = null;
+		this.unsavedSnapshot = null;
 		this.unsavedCopy = null;
 		// Our version is kept as the conflict copy, so the loaded one is this
 		// device's base from now on: the next open does not report ours as lost.
@@ -830,7 +842,7 @@ export class CpbaseStore {
 				meta.revision,
 				meta.revision === pathRevision ? path : undefined,
 			);
-			if (path !== undefined && written !== path) await backups.removeConflict(path);
+			if (path !== undefined && written !== path) await backups.removeCopy(path);
 			path = written;
 			pathRevision = meta.revision;
 			if (this.commits === seen) return path;
@@ -910,16 +922,14 @@ export class CpbaseStore {
 		await this.replaceAll(this.backupCollections(text, "backup file"), "pre-restore");
 	}
 
-	/** "Keep mine": write the conflict copy's records on top of the current revision. */
-	async keepMine(conflictPath: string): Promise<void> {
-		const backups = this.requireBackups();
-		const text = await backups.read(conflictPath);
+	/** Writes a conflict copy's records on top of the current revision. The current state is backed up first. */
+	async restoreConflict(conflictPath: string): Promise<void> {
+		const text = await this.requireBackups().read(conflictPath);
 		await this.replaceAll(this.backupCollections(text, "conflict copy"), "pre-restore");
-		await backups.resolveConflict(conflictPath);
 	}
 
-	/** "Keep theirs": the current version stays; the copy moves to resolved. */
-	async keepTheirs(conflictPath: string): Promise<void> {
+	/** Moves a handled conflict copy to resolved. */
+	async resolveConflict(conflictPath: string): Promise<void> {
 		await this.requireBackups().resolveConflict(conflictPath);
 	}
 

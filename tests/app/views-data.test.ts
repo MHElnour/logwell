@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { exportFileName, mergeCollections } from "../../src/app/DataService";
 import { buildBoard, buildList, globalSearch, linkedNotes, searchNoteContent, sidebarCounts } from "../../src/app/views";
+import { RELOAD_LABEL } from "../../src/app/store";
 import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
+import { BACKUP_ROOT, DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
@@ -579,6 +580,84 @@ describe("Data section actions run on the command queue", () => {
 		const [c2] = await h.store.listConflicts();
 		await h.app.store.keepTheirs(c2!.path);
 		expect(await h.store.listConflicts()).toHaveLength(0);
+	});
+
+	/** An open app with one waiting conflict copy (its task is "mine", the loaded version's "Task theirs") and one command to undo. */
+	async function withConflict() {
+		const h = await appHarness();
+		await h.app.tasks.create({ title: "mine" });
+		h.fs.files.set(DB_PATH, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-other0000001"));
+		await h.store.handleExternalChange();
+		h.app.store.notifyReloaded();
+		await h.app.tasks.create({ title: "since" });
+		await h.store.flush();
+		const [copy] = await h.store.listConflicts();
+		const events: string[] = [];
+		h.app.store.bus.on("changed", (e) => events.push(e.label));
+		h.app.store.bus.on("status", () => events.push("status"));
+		expect(h.app.store.canUndo).toBe(true);
+		return { h, path: copy!.path, events, titles: () => [...h.app.store.state.tasks.values()].map((t) => t.title) };
+	}
+
+	it.each<{ name: string; lock: (h: AppHarness, path: string) => void }>([
+		{
+			name: "the handled copy cannot be written",
+			lock: (h) => h.fs.failNextWrite((p) => p.includes("/resolved/")),
+		},
+		{
+			name: "the waiting copy cannot be removed",
+			lock: (h, path) => {
+				const remove = h.fs.remove.bind(h.fs);
+				h.fs.remove = async (p) => {
+					if (p === path) throw new Error("Injected write fault");
+					await remove(p);
+				};
+			},
+		},
+	])("#250: Keep mine tells the views and clears Undo when $name, and the error surfaces", async ({ lock }) => {
+		const { h, path, events, titles } = await withConflict();
+		lock(h, path);
+		await expect(h.app.store.keepMine(path)).rejects.toThrow("Injected write fault");
+		expect(titles()).toEqual(["mine"]);
+		expect(events).toContain(RELOAD_LABEL);
+		expect(h.app.store.canUndo).toBe(false);
+		expect((await h.store.listConflicts()).map((c) => c.path)).toEqual([path]);
+	});
+
+	it("#250: Keep mine that is refused before anything is replaced tells nobody and keeps Undo", async () => {
+		const { h, path, events, titles } = await withConflict();
+		h.fs.failNextWrite((p) => p.includes("/pre-restore-"));
+		await expect(h.app.store.keepMine(path)).rejects.toThrow("Injected write fault");
+		expect(titles()).toEqual(["Task theirs", "since"]);
+		expect(events).toEqual([]);
+		expect(h.app.store.canUndo).toBe(true);
+		expect((await h.store.listConflicts()).map((c) => c.path)).toEqual([path]);
+	});
+
+	it.each<{ name: string; handle: (h: AppHarness, path: string) => Promise<void> }>([
+		{ name: "Keep mine", handle: (h, path) => h.app.store.keepMine(path) },
+		{ name: "Keep theirs", handle: (h, path) => h.app.store.keepTheirs(path) },
+	])("#250: a trim that fails does not reject $name, and the next handled copy trims again", async ({ handle }) => {
+		const h = await appHarness();
+		const dir = `${BACKUP_ROOT}/db-1/conflicts`;
+		const handled = () => h.fs.list(`${dir}/resolved`);
+		for (let i = 10; i < 22; i++) h.fs.files.set(`${dir}/resolved/202609${i}T080000000Z-r-${i}.cpbase`, "x");
+		const copy = (revision: string) => h.store.backupStore!.writeConflict(emptyDbText("db-1", revision), revision);
+
+		const remove = h.fs.remove.bind(h.fs);
+		h.fs.remove = async (path) => {
+			if (path.includes("/resolved/")) throw new Error("file busy");
+			await remove(path);
+		};
+		await handle(h, await copy("r-first"));
+		expect(await h.store.listConflicts()).toEqual([]);
+		expect(await handled()).toHaveLength(13);
+
+		h.fs.remove = remove;
+		h.clock.advance(1000);
+		await handle(h, await copy("r-second"));
+		expect(await handled()).toHaveLength(10);
+		expect((await handled()).slice(-2).map((p) => /r-(first|second)/.exec(p)?.[1])).toEqual(["first", "second"]);
 	});
 
 	it("restoreRecovered writes the recovered state and notifies", async () => {

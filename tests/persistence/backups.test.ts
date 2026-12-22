@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BackupStore } from "../../src/persistence/backups";
+import { BackupStore, type SnapshotKind } from "../../src/persistence/backups";
 import { MemoryFileGateway } from "./memoryGateway";
 import { createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
@@ -66,18 +66,18 @@ describe("BackupStore listing", () => {
 		expect(conflict).toMatchObject({ revision: "r-legacy", writtenAt: "2026-10-01T08:00:00.000Z", stamp: "20261001T080000000Z" });
 	});
 
-	it("finds today's daily snapshot and prunes by kind", async () => {
+	it("finds today's daily snapshot, and pruning keeps it apart from the other kinds", async () => {
 		const { clock, backups } = setup();
 		expect(await backups.hasDailySnapshot(clock.now())).toBe(false);
 		await backups.writeSnapshot("daily", dbText("r-1", "2026-10-01T08:00:00.000Z"));
 		expect(await backups.hasDailySnapshot(clock.now())).toBe(true);
-		for (let i = 0; i < 7; i++) {
+		for (let i = 0; i < 12; i++) {
 			clock.advance(60_000);
 			await backups.writeSnapshot("hourly", dbText(`r-h${i}`, clock.now().toISOString()));
 		}
 		await backups.prune();
 		const kinds = (await backups.listSnapshots()).map((s) => s.kind);
-		expect(kinds.filter((k) => k === "hourly")).toHaveLength(5);
+		expect(kinds.filter((k) => k === "hourly")).toHaveLength(10);
 		expect(kinds.filter((k) => k === "daily")).toHaveLength(1);
 	});
 
@@ -89,9 +89,158 @@ describe("BackupStore listing", () => {
 		expect(await backups.hasDailySnapshot(clock.now())).toBe(true);
 		// A day-only stamp sorts as the start of its day.
 		expect((await backups.listSnapshots()).map((s) => s.revision)).toEqual(["r-today", "r-yesterday", "r-old"]);
+		// Pruning ranks them the same way: seven newer days push out the oldest one.
+		for (let d = 25; d < 31; d++) fs.files.set(`root/snapshots/daily-2026-09-${d}.cpbase`, dbText(`r-${d}`, `2026-09-${d}T08:00:00.000Z`));
 		await backups.prune();
 		expect(fs.files.has("root/snapshots/daily-2026-09-01.cpbase")).toBe(false);
 		expect(fs.files.has("root/snapshots/daily-2026-10-01.cpbase")).toBe(true);
+		expect((await fs.list(backups.snapshotDir)).filter((p) => p.includes("/daily-"))).toHaveLength(7);
+	});
+});
+
+describe("#250: snapshot limits", () => {
+	it("#250: keeps the newest 10 snapshots across every kind but daily", async () => {
+		const { clock, backups } = setup();
+		const kinds: SnapshotKind[] = ["pre-import", "hourly", "reload", "pre-restore", "pre-repair", "pre-migration", "pre-sync"];
+		for (let i = 0; i < 14; i++) {
+			clock.advance(1000);
+			await backups.writeSnapshot(kinds[i % kinds.length]!, dbText(`r-${i}`, clock.now().toISOString()));
+		}
+		await backups.prune();
+		expect((await backups.listSnapshots()).map((s) => s.revision)).toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4].map((i) => `r-${i}`));
+	});
+
+	it("#250: keeps the newest 7 daily snapshots by count, also after a long break and with day-only names", async () => {
+		const { fs, clock, backups } = setup();
+		for (let d = 1; d <= 5; d++) fs.files.set(`root/snapshots/daily-2026-09-0${d}.cpbase`, dbText(`r-old${d}`, `2026-09-0${d}T08:00:00.000Z`));
+		for (let d = 0; d < 4; d++) {
+			await backups.writeSnapshot("daily", dbText(`r-new${d}`, clock.now().toISOString()));
+			clock.advance(24 * 3600 * 1000);
+		}
+		clock.set("2027-03-01T10:00:00.000Z");
+		await backups.prune();
+		expect((await backups.listSnapshots()).map((s) => s.revision)).toEqual(["r-new3", "r-new2", "r-new1", "r-new0", "r-old5", "r-old4", "r-old3"]);
+	});
+
+	it("#250: a copy made just before the clock went back a little stays when the pool is full", async () => {
+		const { clock, backups } = setup();
+		for (let i = 0; i < 12; i++) {
+			await backups.writeSnapshot("hourly", dbText(`r-${i}`, clock.now().toISOString()));
+			clock.advance(1000);
+		}
+		clock.advance(60_000);
+		await backups.writeSnapshot("pre-import", dbText("r-import", clock.now().toISOString()));
+		clock.advance(-30_000);
+		await backups.prune();
+		const left = await backups.listSnapshots();
+		expect(left.map((s) => s.kind)).toEqual([...Array<string>(10).fill("hourly"), "pre-import"]);
+	});
+
+	it("#250: copies from a clock far ahead do not push out one made just before the clock went back a little", async () => {
+		const { clock, backups } = setup();
+		clock.set("2027-10-01T10:00:00.000Z");
+		for (let i = 0; i < 10; i++) {
+			await backups.writeSnapshot("hourly", dbText(`r-${i}`, clock.now().toISOString()));
+			clock.advance(1000);
+		}
+		clock.set("2026-10-01T10:00:00.000Z");
+		await backups.writeSnapshot("pre-import", dbText("r-import", clock.now().toISOString()));
+		clock.advance(-2000);
+		await backups.prune();
+		const left = (await backups.listSnapshots()).map((s) => s.revision);
+		expect(left).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-${i}`).concat("r-import"));
+	});
+
+	it("#250: a snapshot that fails halfway leaves no broken file to count against the limit", async () => {
+		const { fs, backups } = setup();
+		fs.failNextWrite((p) => p.includes("/snapshots/"), 40);
+		await expect(backups.writeSnapshot("hourly", dbText("r-1", "2026-10-01T08:00:00.000Z"))).rejects.toThrow("Injected write fault");
+		expect(await fs.list(backups.snapshotDir)).toEqual([]);
+	});
+});
+
+describe("#250: handled conflict copies", () => {
+	const RESOLVED = "root/conflicts/resolved";
+
+	it("#250: keeps the 10 handled last, by the time they were handled, and all their content", async () => {
+		const { fs, clock, backups } = setup();
+		const paths: string[] = [];
+		for (let i = 0; i < 13; i++) {
+			paths.push(await backups.writeConflict(dbText(`r-${i}`, "2026-10-01T08:00:00.000Z"), `r-${i}`));
+			clock.advance(1000);
+		}
+		const texts = paths.map((p) => fs.files.get(p));
+		// Handled newest first, so the oldest copy is the one handled last.
+		for (const path of [...paths].reverse()) {
+			await backups.resolveConflict(path);
+			clock.advance(1000);
+		}
+		const left = await fs.list(RESOLVED);
+		expect(left.map((p) => p.split("/").at(-1)!.replace(/^[^-]+-/, ""))).toEqual(paths.slice(0, 10).reverse().map((p) => p.split("/").at(-1)));
+		expect(left.map((p) => fs.files.get(p))).toEqual(texts.slice(0, 10).reverse());
+		expect(await backups.listConflicts()).toEqual([]);
+	});
+
+	it("#250: an old copy handled now stays, and copies handled by earlier versions go first by their creation time", async () => {
+		const { fs, backups } = setup();
+		const old = await backups.writeConflict(dbText("r-old", "2026-01-01T08:00:00.000Z"), "r-old", "root/conflicts/20260101T080000000Z-r-old.cpbase");
+		for (let i = 10; i < 21; i++) fs.files.set(`${RESOLVED}/202609${i}T080000000Z-r-${i}.cpbase`, "x");
+		await backups.resolveConflict(old);
+		const left = await fs.list(RESOLVED);
+		expect(left).toHaveLength(10);
+		expect(left.at(-1)).toBe(`${RESOLVED}/20261001T100000000Z-20260101T080000000Z-r-old.cpbase`);
+		expect(left[0]).toBe(`${RESOLVED}/20260912T080000000Z-r-12.cpbase`);
+	});
+
+	it("#250: a locked copy handled several times pushes out no other copy and is kept once", async () => {
+		const { fs, clock, backups } = setup();
+		const handle = async (revision: string) => {
+			await backups.resolveConflict(await backups.writeConflict(dbText(revision, "2026-10-01T08:00:00.000Z"), revision));
+			clock.advance(1000);
+		};
+		for (let i = 0; i < 10; i++) await handle(`r-${i}`);
+		const locked = await backups.writeConflict(dbText("r-locked", "2026-10-01T08:00:00.000Z"), "r-locked");
+		// The same copy as an earlier version named it when it was handled.
+		fs.files.set(`${RESOLVED}/${locked.split("/").at(-1)}`, "x");
+		const remove = fs.remove.bind(fs);
+		fs.remove = async (path) => {
+			if (path === locked) throw new Error("file locked");
+			await remove(path);
+		};
+		for (let i = 0; i < 10; i++) {
+			await expect(backups.resolveConflict(locked)).rejects.toThrow("file locked");
+			clock.advance(1000);
+		}
+		fs.remove = remove;
+		await backups.resolveConflict(locked);
+		const left = (await fs.list(RESOLVED)).map((p) => /~(r-\w+)\.cpbase$/.exec(p)?.[1]);
+		expect(left).toEqual([...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `r-${i}`), "r-locked"]);
+	});
+
+	it("#250: a copy stamped in the future is listed after the others, like a snapshot", async () => {
+		const { clock, backups } = setup();
+		clock.set("2027-10-01T10:00:00.000Z");
+		await backups.writeConflict(dbText("r-future", "2026-10-01T08:00:00.000Z"), "r-future");
+		clock.set("2026-10-01T10:00:00.000Z");
+		await backups.writeConflict(dbText("r-first", "2026-10-01T08:00:00.000Z"), "r-first");
+		clock.advance(1000);
+		await backups.writeConflict(dbText("r-second", "2026-10-01T08:00:00.000Z"), "r-second");
+		expect((await backups.listConflicts()).map((c) => c.revision)).toEqual(["r-second", "r-first", "r-future"]);
+	});
+
+	it("#250: a copy waiting for a choice is never removed and does not count", async () => {
+		const { clock, backups } = setup();
+		const waiting: string[] = [];
+		for (let i = 0; i < 15; i++) {
+			waiting.push(await backups.writeConflict(dbText(`r-w${i}`, "2026-10-01T08:00:00.000Z"), `r-w${i}`));
+			clock.advance(1000);
+		}
+		for (let i = 0; i < 12; i++) {
+			await backups.resolveConflict(await backups.writeConflict(dbText(`r-h${i}`, "2026-10-01T08:00:00.000Z"), `r-h${i}`));
+			clock.advance(1000);
+		}
+		await backups.prune();
+		expect((await backups.listConflicts()).map((c) => c.path).reverse()).toEqual(waiting);
 	});
 });
 

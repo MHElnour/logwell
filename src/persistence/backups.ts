@@ -1,6 +1,6 @@
 import type { Clock } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
-import { instantFromNow, utcDateOf } from "../domain/time";
+import { utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
 import { type JournalEntry, journalLine, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
@@ -10,12 +10,17 @@ import { readHeader } from "./serializer";
 // Device-local recovery data; never inside the vault
 // proper.
 //
-// <root>/snapshots/hourly-<stamp><meta>.cpbase     session start, then hourly; newest 5 kept
-// <root>/snapshots/reload-<stamp><meta>.cpbase     first save after an external reload; newest 5 kept
-// <root>/snapshots/daily-<stamp><meta>.cpbase      one per (UTC) day; kept 14 days
-// <root>/snapshots/<reason>-<stamp><meta>.cpbase   pre-migration, pre-repair, pre-import, pre-restore, pre-sync; newest 5 each
+// <root>/snapshots/hourly-<stamp><meta>.cpbase     session start, then hourly
+// <root>/snapshots/reload-<stamp><meta>.cpbase     first save after an external reload
+// <root>/snapshots/<reason>-<stamp><meta>.cpbase   pre-migration, pre-repair, pre-import, pre-restore, pre-sync
+// <root>/snapshots/daily-<stamp><meta>.cpbase      one per (UTC) day
 // <root>/journal.ndjson                           mutations since the newest snapshot
-// <root>/conflicts/<stamp>-<label><meta>.cpbase    forked, damaged or lost versions
+// <root>/conflicts/<stamp>-<label><meta>.cpbase    forked, damaged or lost versions waiting for a choice
+// <root>/conflicts/resolved/<handled>-<name>       handled copies: the time of the choice, then the name above
+//
+// Three groups have a limit: the daily snapshots (newest 7), all other snapshots
+// together (newest 10) and the handled conflict copies (the 10 handled last). A
+// conflict copy waiting for a choice is never removed by a limit.
 //
 // <meta> is "~<writtenAt>~<revision>" from the content's header, so listing
 // needs no file reads. writtenAt is compacted like <stamp>. A name
@@ -28,8 +33,8 @@ import { readHeader } from "./serializer";
 //
 // A stamp later than the current time means the clock was corrected backwards
 // after the snapshot was written. Such a snapshot ranks below every other
-// one, in listings, recovery and pruning, so it cannot stay "newest" for as long
-// as the wrong date lasts.
+// one, in listings and recovery, so it cannot stay "newest" for as long as the
+// wrong date lasts. The limits count such copies apart from the others.
 //
 // Header values come from a synced file, so none reaches a path unchecked:
 // the dbId folder must be a safe id, labels are sanitized, and reads, moves and
@@ -39,9 +44,11 @@ import { readHeader } from "./serializer";
 export type SnapshotKind = "hourly" | "daily" | "reload" | "pre-migration" | "pre-repair" | "pre-import" | "pre-restore" | "pre-sync";
 
 const SNAPSHOT_KINDS: readonly SnapshotKind[] = ["hourly", "daily", "reload", "pre-migration", "pre-repair", "pre-import", "pre-restore", "pre-sync"];
-const HOURLY_KEEP = 5;
-const DAILY_KEEP_DAYS = 14;
-const OTHER_KEEP = 5;
+/** Every kind but daily shares this limit. */
+const SNAPSHOT_KEEP = 10;
+const DAILY_KEEP = 7;
+/** Conflict copies in `resolved/`. */
+const RESOLVED_KEEP = 10;
 export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 
 /** The label a conflict copy of a file with Git merge markers is written under. */
@@ -57,6 +64,9 @@ export interface BackupInfo {
 	/** Sortable creation stamp from the file name. */
 	stamp: string;
 }
+
+/** What ordering and the limits need to know of a copy; all of it is in the file name. */
+type BackupCopy = Pick<BackupInfo, "path" | "kind" | "stamp">;
 
 function fileStamp(date: Date): string {
 	return date.toISOString().replace(/[-:]/g, "").replace(".", "");
@@ -118,6 +128,11 @@ function splitName(path: string): { base: string; meta: { revision: string; writ
 	return { base, meta: { revision, writtenAt } };
 }
 
+/** The stamp a conflict copy's name starts with: when it was written, or, in `resolved/`, when it was handled. */
+function conflictStamp(path: string): string {
+	return fileNameOf(path).split("-")[0] ?? "";
+}
+
 function parseSnapshotName(path: string): { kind: SnapshotKind; stamp: string } | null {
 	const split = splitName(path);
 	if (split === null) return null;
@@ -152,7 +167,13 @@ export class BackupStore {
 		const now = this.clock.now();
 		const stamp = fileStamp(now);
 		const path = joinPath(this.snapshotDir, `${kind}-${stamp}${metaSuffix(content)}${EXT}`);
-		await this.fs.write(path, content);
+		try {
+			await this.fs.write(path, content);
+		} catch (err) {
+			// A write that failed halfway leaves a broken file, which would count against the limit.
+			await this.fs.remove(path).catch(() => undefined);
+			throw err;
+		}
 		if (kind === "daily") this.dailyDate = dayOf(stamp);
 		return path;
 	}
@@ -185,6 +206,19 @@ export class BackupStore {
 		return sortStamp(stamp) > fileStamp(this.clock.now());
 	}
 
+	/**
+	 * Newest first by this device's write time; "before" states last on a
+	 * tie; stamps from the future after everything else.
+	 */
+	private readonly newestFirst = (a: BackupCopy, b: BackupCopy): number => {
+		const fa = this.isFutureStamp(a.stamp);
+		if (fa !== this.isFutureStamp(b.stamp)) return fa ? 1 : -1;
+		const sa = sortStamp(a.stamp);
+		const sb = sortStamp(b.stamp);
+		if (sa !== sb) return sa < sb ? 1 : -1;
+		return kindRank(b.kind) - kindRank(a.kind);
+	};
+
 	async listSnapshots(): Promise<BackupInfo[]> {
 		const result: BackupInfo[] = [];
 		for (const path of await this.fs.list(this.snapshotDir)) {
@@ -192,16 +226,7 @@ export class BackupStore {
 			if (parsed === null) continue;
 			result.push({ path, kind: parsed.kind, ...(await this.headerOf(path)), stamp: parsed.stamp });
 		}
-		// Newest first by this device's write time; "before" states last on a
-		// tie; stamps from the future after everything else.
-		return result.sort((a, b) => {
-			const fa = this.isFutureStamp(a.stamp);
-			if (fa !== this.isFutureStamp(b.stamp)) return fa ? 1 : -1;
-			const sa = sortStamp(a.stamp);
-			const sb = sortStamp(b.stamp);
-			if (sa !== sb) return sa < sb ? 1 : -1;
-			return kindRank(b.kind) - kindRank(a.kind);
-		});
+		return result.sort(this.newestFirst);
 	}
 
 	/** Throws for a path outside this database's backup folder. */
@@ -255,8 +280,8 @@ export class BackupStore {
 		return path;
 	}
 
-	/** Removes a conflict copy that a newer copy of the same state replaced. */
-	async removeConflict(path: string): Promise<void> {
+	/** Removes a snapshot or conflict copy that a newer copy of the same state replaced. */
+	async removeCopy(path: string): Promise<void> {
 		this.assertInside(path);
 		await this.fs.remove(path);
 	}
@@ -265,55 +290,61 @@ export class BackupStore {
 		const result: BackupInfo[] = [];
 		for (const path of await this.fs.list(this.conflictDir)) {
 			if (!path.endsWith(EXT)) continue;
-			const stamp = fileNameOf(path).split("-")[0] ?? "";
+			const stamp = conflictStamp(path);
 			// The name is "<stamp>-<label>" before the header values (splitName's base).
 			const kind = splitName(path)?.base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : "conflict";
 			result.push({ path, kind, ...(await this.headerOf(path)), stamp });
 		}
-		return result.sort((a, b) => (a.stamp < b.stamp ? 1 : -1));
+		return result.sort(this.newestFirst);
 	}
 
-	/** Moves a handled conflict copy out of the open list. The content is kept. */
+	/** Moves a handled conflict copy out of the open list, under the time it was handled, and trims the handled ones. */
 	async resolveConflict(path: string): Promise<void> {
 		this.assertInside(path);
 		const text = await this.fs.read(path);
 		if (text === null) return;
 		const dir = joinPath(this.conflictDir, "resolved");
 		await this.fs.mkdir(dir);
-		await this.fs.write(joinPath(dir, fileNameOf(path)), text);
+		const name = fileNameOf(path);
+		const target = joinPath(dir, `${fileStamp(this.clock.now())}-${name}`);
+		await this.fs.write(target, text);
 		await this.fs.remove(path);
+		try {
+			const handled: BackupCopy[] = [];
+			for (const p of await this.fs.list(dir)) {
+				if (!p.endsWith(EXT)) continue;
+				// Left by an earlier try that could not remove the waiting copy; it must not take the place of another one.
+				const sameCopy = p !== target && (fileNameOf(p) === name || p.endsWith(`-${name}`));
+				if (sameCopy) await this.fs.remove(p);
+				else handled.push({ path: p, kind: "conflict", stamp: conflictStamp(p) });
+			}
+			await this.trim(handled, RESOLVED_KEEP);
+		} catch {
+			// The copy is handled by now, so a clean-up that fails is no error. The next handled copy trims again.
+		}
 	}
 
-	/** Applies the retention rules. */
+	/** Applies the snapshot limits: daily snapshots have their own, every other kind shares one. */
 	async prune(): Promise<void> {
-		const snapshots = await this.fs.list(this.snapshotDir);
-		const byKind = new Map<SnapshotKind, { path: string; stamp: string }[]>();
-		for (const path of snapshots) {
+		const daily: BackupCopy[] = [];
+		const others: BackupCopy[] = [];
+		for (const path of await this.fs.list(this.snapshotDir)) {
 			const parsed = parseSnapshotName(path);
-			if (parsed === null) continue;
-			const list = byKind.get(parsed.kind) ?? [];
-			list.push({ path, stamp: parsed.stamp });
-			byKind.set(parsed.kind, list);
+			if (parsed !== null) (parsed.kind === "daily" ? daily : others).push({ path, ...parsed });
 		}
-		const cutoff = utcDateOf(instantFromNow(this.clock, -DAILY_KEEP_DAYS * 24 * 3600 * 1000)) ?? "";
-		for (const [kind, list] of byKind) {
-			// Newest first, snapshots stamped in the future after the rest, so a
-			// future stamp evicts first and never keeps real snapshots out.
-			list.sort((a, b) => {
-				const fa = this.isFutureStamp(a.stamp);
-				if (fa !== this.isFutureStamp(b.stamp)) return fa ? 1 : -1;
-				return sortStamp(a.stamp) < sortStamp(b.stamp) ? 1 : -1;
-			});
-			let doomed: typeof list;
-			if (kind === "daily") {
-				// The age rule can never expire a future stamp, so those are capped by count.
-				const real = list.filter((s) => !this.isFutureStamp(s.stamp));
-				const future = list.filter((s) => this.isFutureStamp(s.stamp));
-				doomed = [...real.filter((s) => dayOf(s.stamp) < cutoff), ...future.slice(OTHER_KEEP)];
-			} else {
-				doomed = list.slice(kind === "hourly" ? HOURLY_KEEP : OTHER_KEEP);
-			}
-			for (const s of doomed) await this.fs.remove(s.path);
-		}
+		await this.trim(daily, DAILY_KEEP);
+		await this.trim(others, SNAPSHOT_KEEP);
+	}
+
+	/**
+	 * Removes all but the newest `keep` copies. Copies stamped in the future are counted apart, so they never push
+	 * out real ones. Of those the ones nearest to now are kept: a copy made just before the clock went back a little
+	 * outlasts copies from a clock that was far ahead.
+	 */
+	private async trim(copies: readonly BackupCopy[], keep: number): Promise<void> {
+		const sorted = [...copies].sort(this.newestFirst);
+		const real = sorted.filter((c) => !this.isFutureStamp(c.stamp));
+		const future = sorted.filter((c) => this.isFutureStamp(c.stamp));
+		for (const c of [...real.slice(keep), ...future.slice(0, -keep)]) await this.fs.remove(c.path);
 	}
 }
