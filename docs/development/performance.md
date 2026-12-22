@@ -56,7 +56,7 @@ These run in `npm test`, in Node or happy-dom, not in Obsidian. The timed ones l
 | Test | What it checks |
 | --- | --- |
 | `tests/perf/persistence.test.ts` | Load and one saved edit at 5,000 tasks, 20,000 check-ins and 5,000 focus sessions, through the real store. The times are logged (load about 100 to 140 ms, a saved edit 6 to 19 ms); the limits harness holds the open and save budgets. |
-| `tests/perf/recurrence.test.ts` | Today, Upcoming, a calendar month and the sidebar counts with 500 of 5,000 tasks repeating: four times the tasks take under ten times as long. Each view's time is logged. |
+| `tests/perf/recurrence.test.ts` | Today, Upcoming, a calendar month and the sidebar counts with 500 of 5,000 tasks repeating: four times the tasks take under ten times as long. The current dates of 500 series left untouched for ten years take under four times as long as after a month (about 0.7 ms both, #264). 5,000 series that end after 999 times take under four times as long as series that never end (about 8 ms against 7 ms, #264). Each view's time is logged. |
 | `tests/perf/habits.test.ts` | Habit index and streaks of 20 habits: 20,000 check-ins take under eight times as long as 5,000. |
 | `tests/perf/quick-add-repeats.test.ts` | Quick Add on long runs of repeat words (`every every …`, `on mondays …`): 20,000 characters take under eight times as long as 5,000, where parsing that grows with the square would take sixteen. |
 | `tests/perf/tags.test.ts` | Tag labels for 50,000 rows: a tags change redraws no row whose labels stay the same, and four times the tags take about as long (one pass over the tags, a lookup per row). Renaming or deleting a parent tag on 5,000 of 50,000 tasks, and its Undo, are logged. |

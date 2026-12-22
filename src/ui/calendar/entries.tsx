@@ -44,7 +44,7 @@ const done = (task: Task, occurrence: Occurrence) => (occurrence === null ? task
 function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed: boolean): string[] {
 	const out: string[] = [];
 	// Current solid, future faded with a dashed edge, done struck through like a completed task.
-	// A missed occurrence (an overdue series' later past date) is faded and dashed like a future one, with the overdue tint.
+	// A missed occurrence (a date left open that a later one took over from) is faded and dashed like a future one, with the overdue tint.
 	if (occurrence === "future" || occurrence === "missed") out.push("is-future");
 	if (occurrence === "missed") out.push("is-past");
 	if (occurrence === "skipped") out.push("is-skipped");

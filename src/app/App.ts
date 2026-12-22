@@ -2,7 +2,7 @@ import type { Clock, IdGenerator } from "../domain/ports";
 import type { QueryContext } from "../domain/queries";
 import { scheduleResolver } from "../domain/recurrence";
 import { todayIn } from "../domain/time";
-import type { DateSpec, Task, WeekStart } from "../domain/types";
+import type { DateSpec, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { CategoryService, TagService } from "./CategoryService";
 import { DataService } from "./DataService";
@@ -88,40 +88,49 @@ export class CheckpointApp {
 		);
 	}
 
-	/** The memoized schedule resolver, valid for one state object and week start. */
-	private scheduleCache: { state: DbData; weekStart: WeekStart; resolve: (task: Task) => DateSpec | null } | null = null;
+	/** The schedule reader in use, valid for one day, zone and week start (see scheduleReader). */
+	private reader: { ctx: QueryContext; read: (task: Task) => DateSpec | null } | null = null;
 
 	/**
 	 * The context every view reads. `schedule` is the single reader of "when is it due": it resolves
 	 * a repeating task's current occurrence against the store as it is when called, so a context a view kept
-	 * across renders never shows stale dates.
+	 * across renders never shows stale data. Its day is the context's own.
 	 */
 	queryContext(): QueryContext {
-		return { ...this.baseContext(this.settings.weekStart()), schedule: this.effectiveSchedule };
+		const ctx = this.baseContext();
+		return { ...ctx, schedule: this.scheduleReader(ctx) };
 	}
 
-	/** The context without a schedule resolver. */
-	private baseContext(weekStart: WeekStart): QueryContext {
+	/** The context without a schedule reader. */
+	private baseContext(): QueryContext {
 		const zone = this.settings.zone();
-		return { today: todayIn(zone, this.clock), zone, upcomingDays: this.settings.upcomingDays(), weekStart };
+		return { today: todayIn(zone, this.clock), zone, upcomingDays: this.settings.upcomingDays(), weekStart: this.settings.weekStart() };
 	}
 
 	/**
-	 * When a task is due: its current occurrence if it repeats, else its schedule. For code that has
-	 * a Task but no list entry (the details pane, the calendar drawer, search, focus).
+	 * The reader for the context's day, zone and week start (the current occurrence depends on all three): the same
+	 * function while they stay the same. Its resolver is rebuilt when the state changes.
 	 */
-	readonly effectiveSchedule = (task: Task): DateSpec | null => {
-		// A plain task needs no resolver; this is the raw read of the fallback.
-		if (task.recurrence === null) return task.scheduled;
-		const state = this.store.state;
-		const weekStart = this.settings.weekStart();
-		let cache = this.scheduleCache;
-		if (cache === null || cache.state !== state || cache.weekStart !== weekStart) {
-			// The engine does not read `today` (the current occurrence does not move with the clock), so the
-			// resolver is rebuilt only when the state or the week start changes.
-			cache = { state, weekStart, resolve: scheduleResolver(state, this.baseContext(weekStart)) };
-			this.scheduleCache = cache;
-		}
-		return cache.resolve(task);
-	};
+	private scheduleReader(ctx: QueryContext): (task: Task) => DateSpec | null {
+		const last = this.reader;
+		if (last !== null && last.ctx.today === ctx.today && last.ctx.zone === ctx.zone && last.ctx.weekStart === ctx.weekStart) return last.read;
+		let cache: { state: DbData; resolve: (task: Task) => DateSpec | null } | null = null;
+		const read = (task: Task): DateSpec | null => {
+			// A plain task needs no resolver; this is the raw read of the fallback.
+			if (task.recurrence === null) return task.scheduled;
+			const state = this.store.state;
+			if (cache === null || cache.state !== state) cache = { state, resolve: scheduleResolver(state, ctx) };
+			return cache.resolve(task);
+		};
+		this.reader = { ctx, read };
+		return read;
+	}
+
+	/**
+	 * When a task is due now: its current occurrence if it repeats, else its schedule. For code that has
+	 * a Task but no list entry (the details pane, the calendar drawer, search, focus). A list reads
+	 * `queryContext().schedule` instead, which works out today once.
+	 */
+	readonly effectiveSchedule = (task: Task): DateSpec | null =>
+		task.recurrence === null ? task.scheduled : this.scheduleReader(this.baseContext())(task);
 }

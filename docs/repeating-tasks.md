@@ -95,7 +95,7 @@ By default the schedule is fixed: "every Monday" stays on Mondays however late y
 
 ## End a repeat
 
-**On date** allows occurrences up to that date. **After** N times counts completed and skipped occurrences. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; an unfinished last occurrence stays overdue.
+**On date** allows occurrences up to that date. **After** N times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
 
 ## Complete or skip an occurrence
 
@@ -103,9 +103,23 @@ Tick the checkbox, press Cmd+Enter (Ctrl+Enter) on the row, or choose **Complete
 
 A task whose repeat has ended but which is still open, after an edit of the database file or a sync, shows no repeat icon and completes like any other task, from its row, its menu or a task block.
 
-If you fall behind on a fixed schedule, completing marks the earliest missed date done and skips the others before today, and the notice says how many. A repeat that counts from completion never skips dates on its own.
-
 **Skip this occurrence** in the row menu records the date as skipped. Every notice has an Undo button.
+
+Complete and Skip act on the date the row shows. If you tick a row just after midnight that still shows yesterday, yesterday is completed.
+
+## Miss a date
+
+A date you leave open does not hold the task back. When the next date arrives, at midnight, the task moves to it and the earlier one is missed:
+
+- A daily task always shows today, even after a week away.
+- A task that repeats every Friday stays overdue until the next Friday, then shows that Friday.
+- A task with a time also moves at midnight, not at its time.
+
+A missed date is not recorded as completed or skipped, and the calendar shows it as missed. The last date of a repeat has no next one, so it stays overdue.
+
+A repeat that counts from completion never misses a date: its one date stays overdue until you complete or skip it, even if you change the number of days. If you change it to a repeat on fixed dates, the open date is missed when the first of those arrives.
+
+Subtasks checked for a missed date are unchecked for the new one. This happens when the database opens and once an hour, so shortly after midnight they can still show checked.
 
 ## Change or stop a repeat
 
@@ -115,15 +129,17 @@ If you fall behind on a fixed schedule, completing marks the earliest missed dat
 
 ## Move a repeating task to another day
 
-Changing the date in the **Scheduled** field, with **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week**, or by dragging on a board or list moves the whole series to repeat from that date. An end that leaves no occurrence is removed. You cannot move one occurrence alone or clear the date. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date: reopen the task first.
+Changing the date in the **Scheduled** field, with **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week**, or by dragging on a board or list moves the whole series to repeat from that date. An end that leaves no occurrence is removed. Changing only the time keeps the series where it is: the new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date. You cannot move one occurrence alone or clear the date. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date: reopen the task first.
 
 ## Review and reopen past occurrences
 
 Each completed occurrence adds a row to the Completed group of the task's views. Right-click it for **Open details** or **Reopen**, which makes the date due again and reopens a series that record had ended. Skipped occurrences are not listed. See [Views](views.md).
 
+When you reopen an earlier date, today comes first if it is still open: the task shows the reopened date once today is done. If you reopen several, the newest comes first. A reopened date you leave open is missed again when the next date arrives, unless you had already completed or skipped that one. A date before the series' start, or one the repeat no longer falls on after you changed it, cannot be reopened.
+
 ## In lists and the calendar
 
-**Today** lists the task while its current date is today or earlier, and **Upcoming** lists it once. The [matrix](matrix.md) uses its current date. The [calendar](calendar.md) shows its occurrences.
+**Today** lists the task while its current date is today or earlier, and **Upcoming** lists it once. The [matrix](matrix.md) uses its current date. The [calendar](calendar.md) shows its occurrences: completed ones struck through, missed ones faded with a red edge, and the coming ones faded.
 
 ## Duplicate or delete a repeating task
 

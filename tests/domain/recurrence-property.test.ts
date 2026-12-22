@@ -1,13 +1,13 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { completionPlan, currentOccurrence, occurrencesBetween } from "../../src/domain/recurrence";
-import type { MonthlyOn, OccurrenceRecord, RepeatRule, WeekStart, Weekday } from "../../src/domain/types";
+import { currentOccurrence, isOpenOccurrence, occurrencesBetween, projectOccurrences, reopenedSeries } from "../../src/domain/recurrence";
+import type { MonthlyOn, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, WeekStart, Weekday } from "../../src/domain/types";
 import { WEEKDAYS, WEEK_STARTS } from "../../src/domain/types";
-import { done, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { done, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 // Property tests: generation is strictly increasing; monthly is anchor + n months
-// (never chained); versions partition time; catch-up leaves exactly one done and the rest auto-skipped;
-// a count end stops exactly at N; weekly with interval k leaves k weeks between its weeks.
+// (never chained); versions partition time; the current date is the newest one that arrived, never a missed one, and
+// completing always moves on; a count end stops exactly at the Nth date; weekly with interval k leaves k weeks between its weeks.
 
 const DAY = 86_400_000;
 const dayNum = (d: string): number => Date.parse(`${d}T00:00:00Z`) / DAY;
@@ -32,6 +32,27 @@ const fixedRuleArb: fc.Arbitrary<RepeatRule> = fc.oneof(
 	fc.record({ interval: fc.integer({ min: 1, max: 4 }), monthly: monthlyArb }).map((r) => rule({ freq: "monthly", ...r })),
 	fc.integer({ min: 1, max: 3 }).map((interval) => rule({ freq: "yearly", interval })),
 );
+
+/** Any end of a series from `anchor`: never, a date up to 400 days on, or 1 to 12 times. */
+const endArb = (anchor: string): fc.Arbitrary<RepeatEnd> =>
+	fc.oneof(
+		fc.constant<RepeatEnd>({ kind: "never" }),
+		fc.integer({ min: 0, max: 400 }).map((n): RepeatEnd => ({ kind: "date", date: plusDays(anchor, n) })),
+		fc.integer({ min: 1, max: 12 }).map((count): RepeatEnd => ({ kind: "count", count })),
+	);
+const fixedSeriesArb = fc.tuple(dateArb, fixedRuleArb).chain(([anchor, r]) => endArb(anchor).map((end) => series(anchor, r, end)));
+
+/** The rule of the current date written out the slow way: every date from the anchor, one by one (no reopened dates). */
+function expectedCurrent(rec: Recurrence, records: readonly OccurrenceRecord[], today: string, ws: WeekStart): string | null {
+	if (rec.end.kind === "count" && records.length >= rec.end.count) return null;
+	const recorded = new Set(records.map((r) => r.occurrenceDate));
+	let left = rec.end.kind === "count" ? rec.end.count - records.length : Infinity;
+	// Twelve dates of any generated rule (every 3 years at most) lie within 40 years of today.
+	const allowed = occurrencesBetween(rec, rec.anchor, plusDays(today, 365 * 40), ws).filter((d) => recorded.has(d) || left-- > 0);
+	const newest = allowed.filter((d) => d <= today).at(-1);
+	if (newest !== undefined && !recorded.has(newest)) return newest;
+	return allowed.find((d) => d > (newest ?? "") && !recorded.has(d)) ?? null;
+}
 
 /** `base` + times·interval units, months clamped to the month's end (from the base, never chained). */
 function occurrencesAfter(base: string, r: RepeatRule, times: number): string {
@@ -128,40 +149,90 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(4) catch-up leaves exactly one done, the rest auto-skipped before today, and the next on or after today", () => {
+	it("(4) #264: the current date is the newest that arrived or the next one, never a missed one, and completing or skipping it moves on", () => {
 		fc.assert(
-			fc.property(fixedRuleArb, dateArb, fc.integer({ min: 0, max: 120 }), weekStartArb, (r, anchor, late, ws) => {
-				const task = repeating(series(anchor, r));
-				const today = plusDays(anchor, late);
-				const cur = currentOccurrence(task, [], today, ws)!;
-				const plan = completionPlan(task, [], today, ws)!;
-				expect(plan.done).toBe(cur);
-				const pastUnresolved = occurrencesBetween(task.recurrence!, anchor, plusDays(today, -1), ws).filter((d) => d > cur);
-				expect(plan.autoSkipped).toEqual(cur < today ? pastUnresolved : []);
-				const after: OccurrenceRecord[] = [done(plan.done, today), ...plan.autoSkipped.map((d) => skipped(d, true))];
-				expect(after.filter((x) => x.status === "done")).toHaveLength(1);
-				const next = currentOccurrence(task, after, today, ws)!;
-				expect(next > plan.done).toBe(true);
-				if (cur < today) expect(next >= today).toBe(true);
-				expect(occurrencesBetween(task.recurrence!, plusDays(plan.done, 1), plusDays(next, -1), ws).every((d) => plan.autoSkipped.includes(d))).toBe(true);
+			fc.property(fixedSeriesArb, fc.array(fc.tuple(fc.integer({ min: 0, max: 60 }), fc.boolean()), { minLength: 1, maxLength: 10 }), weekStartArb, (rec, steps, ws) => {
+				const task = repeating(rec);
+				const records: OccurrenceRecord[] = [];
+				let today = plusDays(rec.anchor, -5);
+				for (const [wait, isDone] of steps) {
+					today = plusDays(today, wait);
+					const ctx = on(today, ws);
+					const cur = currentOccurrence(task, records, ctx);
+					expect(cur).toBe(expectedCurrent(rec, records, today, ws));
+					if (cur === null) return;
+					expect(isOpenOccurrence(task, records, cur, ctx)).toBe(true);
+					records.push(isDone ? done(cur, today) : skipped(cur));
+					const next = currentOccurrence(task, records, ctx);
+					expect(next === null || (next > cur && next > today)).toBe(true);
+				}
 			}),
 		);
 	});
 
-	it("(5) a count end stops exactly at N, on time or with catch-ups", () => {
+	it("(5) #264: a count end stops exactly at the Nth date, however late the completions are", () => {
 		fc.assert(
 			fc.property(fixedRuleArb, dateArb, fc.integer({ min: 1, max: 12 }), fc.array(fc.integer({ min: 0, max: 40 }), { minLength: 30, maxLength: 30 }), (r, anchor, count, lateness) => {
 				const task = repeating(series(anchor, r, { kind: "count", count }));
+				const nth = occurrencesBetween(series(anchor, r), anchor, plusDays(anchor, 365 * 40), "MO")[count - 1]!;
 				const records: OccurrenceRecord[] = [];
+				let today = anchor;
 				for (const late of lateness) {
-					const cur = currentOccurrence(task, records, anchor, "MO");
+					today = plusDays(today, late);
+					const cur = currentOccurrence(task, records, on(today));
 					if (cur === null) break;
-					const today = plusDays(cur, late);
-					const plan = completionPlan(task, records, today, "MO")!;
-					records.push(done(plan.done, today), ...plan.autoSkipped.map((d) => skipped(d, true)));
-					expect(records.length).toBeLessThanOrEqual(count);
+					expect(cur <= nth).toBe(true);
+					records.push(done(cur, today));
 				}
-				if (currentOccurrence(task, records, anchor, "MO") === null) expect(records).toHaveLength(count);
+				expect(records.length).toBeLessThanOrEqual(count);
+				expect(currentOccurrence(task, records, on(today)) === null).toBe(records.some((x) => x.occurrenceDate === nth));
+			}),
+		);
+	});
+
+	it("(9) #264: a count end allows the first dates without a record, over any versions, weeks and months", () => {
+		const versionsArb = fc.tuple(fixedRuleArb, fc.array(fc.tuple(fc.integer({ min: 1, max: 200 }), fixedRuleArb), { maxLength: 2 }));
+		fc.assert(
+			fc.property(dateArb, versionsArb, fc.integer({ min: 1, max: 80 }), fc.array(fc.nat({ max: 90 }), { maxLength: 6 }), fc.integer({ min: 0, max: 1500 }), weekStartArb, (anchor, [first, later], count, picks, wait, ws) => {
+				const starts = new Map(later.map(([n, r]) => [plusDays(anchor, n), r]));
+				const versions: [string, RepeatRule][] = [[anchor, first], ...[...starts].sort((a, b) => (a[0] < b[0] ? -1 : 1))];
+				const rec = { ...series(anchor, versions), end: { kind: "count" as const, count } };
+				const today = plusDays(anchor, wait);
+				const given = occurrencesBetween(rec, anchor, today, ws);
+				const records = [...new Set(picks.map((p) => given[p % given.length]!))].filter((d) => d !== undefined).slice(0, count - 1).map((d) => done(d, today));
+				const recorded = new Set(records.map((r) => r.occurrenceDate));
+				const allowed = given.filter((d) => !recorded.has(d)).slice(0, count - records.length);
+				const open = projectOccurrences(repeating(rec), records, anchor, today, on(today, ws)).filter((o) => o.kind === "current" || o.kind === "missed");
+				expect(open.map((o) => o.date)).toEqual(allowed);
+			}),
+		);
+	});
+
+	it("(8) #264: a reopened date comes back before any future one", () => {
+		fc.assert(
+			fc.property(fixedSeriesArb, fc.array(fc.integer({ min: 0, max: 20 }), { minLength: 1, maxLength: 8 }), fc.nat(), weekStartArb, (rec, waits, pick, ws) => {
+				let records: OccurrenceRecord[] = [];
+				let today = rec.anchor;
+				for (const wait of waits) {
+					today = plusDays(today, wait);
+					const cur = currentOccurrence(repeating(rec), records, on(today, ws));
+					if (cur === null) break;
+					records.push(done(cur, today));
+				}
+				const ctx = on(today, ws);
+				fc.pre(records.length > 0);
+				const date = records[pick % records.length]!.occurrenceDate;
+				records = records.filter((r) => r.occurrenceDate !== date);
+				const task = repeating(reopenedSeries(rec, records, date, ctx));
+				for (let step = 0; step < 3; step++) {
+					const cur = currentOccurrence(task, records, ctx);
+					expect(cur).not.toBeNull();
+					if (cur === date) return;
+					// Only a date that has arrived, or an earlier future one, may come first.
+					expect(cur! <= today || cur! < date).toBe(true);
+					records.push(done(cur!, today));
+				}
+				expect.unreachable("the reopened date never came back");
 			}),
 		);
 	});
@@ -179,13 +250,13 @@ describe("recurrence properties", () => {
 					const records: OccurrenceRecord[] = [];
 					let clock = dayNum(anchor) - 20;
 					for (const off of offsets) {
-						const cur = currentOccurrence(task, records, anchor, "MO")!;
+						const cur = currentOccurrence(task, records, on(anchor))!;
 						expect(records.some((x) => x.occurrenceDate === cur)).toBe(false);
 						// Resolutions happen in time order; the completion day is the occurrence date plus the offset.
 						clock = Math.max(clock + 1, dayNum(cur) + off);
 						const completedOn = dateOf(clock);
 						records.push({ ...done(cur, completedOn), resolvedAt: `${completedOn}T09:00:00.000Z` });
-						const next = currentOccurrence(task, records, anchor, "MO")!;
+						const next = currentOccurrence(task, records, on(anchor))!;
 						const first = occurrencesAfter(completedOn, r, 1);
 						expect(records.some((x) => x.occurrenceDate === next)).toBe(false);
 						if (!records.some((x) => x.occurrenceDate === first)) expect(next).toBe(first);

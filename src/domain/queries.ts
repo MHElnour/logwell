@@ -1,4 +1,4 @@
-import { indexOccurrenceRecords, occurrenceSpec } from "./recurrence";
+import { indexOccurrenceRecords, occurrenceDay, occurrenceSpec } from "./recurrence";
 import { addDays, dateSpecDate, dateSpecSortValue } from "./time";
 import { compareSortKeys } from "./sortKey";
 import { isUnderTag } from "./tags";
@@ -489,17 +489,12 @@ export function matchesTaskDate(task: Task, f: Pick<TaskFilter, "date" | "from" 
 	return matchesDate(f, ctx, s, d, overdue);
 }
 
-/** The display-zone day of one occurrence of a repeating task. */
-export function occurrenceDay(task: Task, date: LocalDate, zone: string): LocalDate {
-	return task.recurrence === null ? date : dateSpecDate(occurrenceSpec(task.recurrence, date), zone);
-}
-
 /**
  * The date criterion of a filter on one done occurrence: its own day, read as a schedule day (a deadline is
  * never one). It is never overdue. Only `date`, `from` and `to` are read. Shared with the dashboard block.
  */
 export function matchesOccurrenceDate(task: Task, record: OccurrenceRecord, f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryContext): boolean {
-	return f.date === "any" || matchesDate(f, ctx, occurrenceDay(task, record.occurrenceDate, ctx.zone), null, () => false);
+	return f.date === "any" || matchesDate(f, ctx, occurrenceDay(task.recurrence, record.occurrenceDate, ctx.zone), null, () => false);
 }
 
 /**

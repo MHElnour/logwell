@@ -1,11 +1,11 @@
 import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
-import { currentOccurrence, describeRule, indexOccurrenceRecords } from "../domain/recurrence";
+import { currentOccurrence, describeRule, indexOccurrenceRecords, type OccurrenceContext } from "../domain/recurrence";
 import { compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
 import { formatLatin, utcDateOf } from "../domain/time";
-import type { Section, Task, WeekStart } from "../domain/types";
+import type { Section, Task } from "../domain/types";
 import { type LoadResult, loadText } from "../persistence/CpbaseStore";
 import { serializeRecord } from "../persistence/serializer";
 import {
@@ -132,10 +132,10 @@ export class DataService {
 
 	/**
 	 * One CSV file per entity, content only (the host writes them). Columns are documented in
-	 * docs/export.md. Refused while read-only, like the JSON export. `weekStart` is the setting that
-	 * weekly repeats with an interval count from (the nextOccurrence column).
+	 * docs/export.md. Refused while read-only, like the JSON export. `ctx` is today, the display
+	 * zone and the week start: the current occurrence (the nextOccurrence column) depends on them.
 	 */
-	exportCsv(weekStart: WeekStart = "MO"): CsvFile[] {
+	exportCsv(ctx: OccurrenceContext): CsvFile[] {
 		if (this.store.readOnlyState !== null) {
 			throw new DomainError("ReadOnly", "Export is unavailable while the database is read-only.");
 		}
@@ -144,8 +144,6 @@ export class DataService {
 		const habitName = (id: string): string => state.habits.get(id)?.name ?? "";
 		const tagName = (key: string): string => tagDisplayPath(state.tags, key);
 		const records = indexOccurrenceRecords(state.occurrenceRecords);
-		// The engine reads no clock (the current occurrence does not move with the date), so any date will do.
-		const today = utcDateOf(this.store.now()) ?? "";
 
 		const tasks = [...state.tasks.values()]
 			.sort((a, b) => compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id))
@@ -153,7 +151,7 @@ export class DataService {
 				// Raw on purpose: the file shows what is stored (null for a repeating task; see nextOccurrence).
 				const [scheduled, scheduledTz] = specParts(t.scheduled);
 				const [deadline, deadlineTz] = specParts(t.deadline);
-				const next = t.recurrence === null ? null : currentOccurrence(t, records.get(t.id) ?? [], today, weekStart);
+				const next = t.recurrence === null ? null : currentOccurrence(t, records.get(t.id) ?? [], ctx);
 				return [
 					t.id,
 					t.title,

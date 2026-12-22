@@ -1,4 +1,8 @@
-import type { OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
+import type { OccurrenceContext } from "../../src/domain/recurrence";
+import type { OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
+
+/** What the engine reads to tell which date is current: `today` seen from `zone`. */
+export const on = (today: string, weekStart: WeekStart = "MO", zone = "Europe/Berlin"): OccurrenceContext => ({ today, zone, weekStart });
 
 export const rule = (patch: Partial<RepeatRule> = {}): RepeatRule => ({
 	freq: "daily",

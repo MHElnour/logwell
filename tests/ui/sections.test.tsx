@@ -225,7 +225,7 @@ describe('"Move to section…"', () => {
 	it("is only offered for a top-level task of a list that has sections", async () => {
 		const m = await mountApp();
 		const plain = await m.h.app.tasks.create({ title: "Plain" });
-		const titles = (t: Task) => taskMenu(m.host, t, "2026-10-01", () => undefined, document.body).flatMap((i) => (i === "separator" ? [] : [i.title]));
+		const titles = (t: Task) => taskMenu(m.host, t, null, "2026-10-01", () => undefined, document.body).flatMap((i) => (i === "separator" ? [] : [i.title]));
 		expect(titles(plain.task)).not.toContain("Move to section…");
 		await seed(m);
 		const sub = await m.h.app.tasks.create({ title: "Sub", parentId: taskOf(m, "A1").id });
@@ -237,7 +237,7 @@ describe('"Move to section…"', () => {
 		const m = await mountApp();
 		await seed(m);
 		const a1 = taskOf(m, "A1");
-		const entry = taskMenu(m.host, a1, "2026-10-01", () => undefined, document.body).find((i) => i !== "separator" && i.title === "Move to section…");
+		const entry = taskMenu(m.host, a1, null, "2026-10-01", () => undefined, document.body).find((i) => i !== "separator" && i.title === "Move to section…");
 		expect(entry).toBeDefined();
 		m.host.menus.length = 0;
 		moveToSection(m.host, a1, document.body);

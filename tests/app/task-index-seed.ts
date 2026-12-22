@@ -67,7 +67,8 @@ export async function seededState(seed = 41, count = 240): Promise<SeededState> 
 	await repeat("Buy milk each week", addDays(today, 1), { freq: "weekly" }, { newTags: ["Errands"] });
 	for (const [i, t] of repeating.entries()) {
 		h.clock.advance(7 * 60_000);
-		if (i % 3 !== 2) await app.recurrence.complete(t.id);
+		// The timesheet (every 2 days) is completed late: its date of two days ago, then today's is skipped below.
+		if (i % 3 !== 2) await app.recurrence.complete(t.id, i === 3 ? addDays(today, -2) : undefined);
 		h.clock.advance(5 * 60_000);
 		if (i % 2 === 0) await app.recurrence.complete(t.id);
 		if (i === 3) await app.recurrence.skip(t.id);

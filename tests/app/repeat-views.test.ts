@@ -23,16 +23,19 @@ const view = (h: AppHarness, kind: "today" | "upcoming" | "inbox" | "completed",
 	buildList(h.app.store.state, { kind }, h.app.queryContext(), filter, text).groups;
 
 describe("one reader of when a task is due", () => {
-	it("Today shows the current occurrence, overdue included; completing catches up", async () => {
+	it("#264: Today shows a daily task on today however long it was left, and a weekly one overdue until its next date", async () => {
 		const h = await setup();
 		const t = await series(h, "Stretch", rule(), "2026-10-01");
+		await series(h, "Review", rule({ freq: "weekly" }), "2026-10-01");
 		expect(t.scheduled).toBeNull();
-		let today = view(h, "today");
-		expect(today.map((g) => [g.label, g.entries.map((e) => [e.task.title, e.schedule])])).toEqual([["Overdue", [["Stretch", { kind: "date", date: "2026-10-01" }]]]]);
-		expect(sidebarCounts(h.app.store.state, h.app.queryContext())).toMatchObject({ today: 1, upcoming: 0 });
+		const rows = () => view(h, "today").map((g) => [g.label, g.entries.map((e) => [e.task.title, e.schedule])]);
+		const overdue = ["Overdue", [["Review", { kind: "date", date: "2026-10-01" }]]];
+		expect(rows()).toEqual([overdue, ["Today", [["Stretch", { kind: "date", date: TODAY }]]]]);
+		expect(sidebarCounts(h.app.store.state, h.app.queryContext())).toMatchObject({ today: 2, upcoming: 0 });
 		await h.app.tasks.complete(t.id);
-		today = view(h, "today");
-		expect(today.map((g) => [g.label, g.entries.map((e) => e.schedule)])).toEqual([["Today", [{ kind: "date", date: TODAY }]]]);
+		expect(rows()).toEqual([overdue]);
+		h.clock.set("2026-10-08T10:00:00.000Z");
+		expect(rows()).toEqual([["Today", [["Stretch", { kind: "date", date: "2026-10-08" }], ["Review", { kind: "date", date: "2026-10-08" }]]]]);
 	});
 
 	it("Upcoming shows only the next occurrence of a series, once", async () => {
@@ -96,7 +99,7 @@ describe("one reader of when a task is due", () => {
 	it("the date filters of search read the current occurrence; an ended series is undated", async () => {
 		const h = await setup();
 		const due = await series(h, "Due today", rule(), TODAY);
-		await series(h, "Overdue", rule(), "2026-10-02");
+		await series(h, "Overdue", rule({ freq: "weekly" }), "2026-10-02");
 		await series(h, "Next week", rule({ freq: "weekly", weekdays: ["MO"] }), "2026-10-12");
 		const ended = await series(h, "Ended", rule(), TODAY);
 		await h.app.recurrence.stop(ended.id);
@@ -113,7 +116,7 @@ describe("one reader of when a task is due", () => {
 
 	it("the matrix places a series by its current occurrence, overdue first", async () => {
 		const h = await setup();
-		await series(h, "Late", rule(), "2026-10-01", { important: true });
+		await series(h, "Late", rule({ freq: "weekly" }), "2026-10-01", { important: true });
 		await series(h, "Soon", rule({ freq: "weekly", weekdays: ["FR"] }), "2026-10-09", { important: true });
 		const ctx = h.app.queryContext();
 		const q = matrixQuadrants(h.app.store.state.tasks.values(), h.app.store.state.tasks, ctx);
@@ -128,13 +131,28 @@ describe("one reader of when a task is due", () => {
 		const t = await series(h, "Stretch", rule(), "2026-10-01");
 		const old = h.app.queryContext();
 		expect(old.schedule).toBe(h.app.queryContext().schedule);
-		expect(old.schedule!(t)).toEqual({ kind: "date", date: "2026-10-01" });
+		expect(old.schedule!(t)).toEqual({ kind: "date", date: TODAY });
 		await h.app.tasks.complete(t.id);
 		const now = h.app.store.state.tasks.get(t.id)!;
-		expect(old.schedule!(now)).toEqual({ kind: "date", date: TODAY });
-		expect(h.app.effectiveSchedule(now)).toEqual({ kind: "date", date: TODAY });
+		expect(old.schedule!(now)).toEqual({ kind: "date", date: "2026-10-06" });
+		expect(h.app.effectiveSchedule(now)).toEqual({ kind: "date", date: "2026-10-06" });
 		const plain = (await h.app.tasks.create({ title: "Plain", scheduled: { kind: "date", date: "2026-10-09" } })).task;
 		expect(h.app.effectiveSchedule(plain)).toEqual({ kind: "date", date: "2026-10-09" });
+	});
+
+	it("#264: the schedule follows the day and the display zone, with nothing written", async () => {
+		const h = await setup();
+		const t = await series(h, "Stretch", rule(), "2026-10-01");
+		const old = h.app.queryContext();
+		const state = h.app.store.state;
+		h.clock.set("2026-10-05T22:30:00.000Z"); // 00:30 on Oct 6 in Berlin
+		expect(h.app.queryContext().schedule!(t)).toEqual({ kind: "date", date: "2026-10-06" });
+		expect(h.app.effectiveSchedule(t)).toEqual({ kind: "date", date: "2026-10-06" });
+		// A context kept from before midnight still reads its own day.
+		expect(old.schedule!(t)).toEqual({ kind: "date", date: TODAY });
+		h.app.settings.zone = () => "UTC";
+		expect(h.app.effectiveSchedule(t)).toEqual({ kind: "date", date: TODAY });
+		expect(h.app.store.state).toBe(state);
 	});
 });
 
@@ -144,11 +162,11 @@ describe("done occurrences in the Completed history", () => {
 		const a = await series(h, "Weekly review", rule({ freq: "weekly", weekdays: ["FR"] }), "2026-09-25");
 		const plain = (await h.app.tasks.create({ title: "One-off" })).task;
 		h.clock.set("2026-10-05T10:00:00.000Z");
-		await h.app.tasks.complete(a.id); // Sep 25 done, Oct 2 auto-skipped (catch-up)
+		await h.app.recurrence.complete(a.id, "2026-09-25"); // the missed one; Oct 2 stays current
 		h.clock.set("2026-10-05T11:00:00.000Z");
 		await h.app.tasks.complete(plain.id);
 		h.clock.set("2026-10-05T12:00:00.000Z");
-		await h.app.recurrence.skip(a.id); // Oct 9 skipped on purpose
+		await h.app.recurrence.skip(a.id); // Oct 2 skipped
 		const [group] = view(h, "completed");
 		expect(group!.entries.map((e) => [e.task.title, e.occurrence])).toEqual([
 			["One-off", null],
@@ -163,7 +181,7 @@ describe("done occurrences in the Completed history", () => {
 	it("each row of a series is unique and a stopped series is also a completed task row", async () => {
 		const h = await setup();
 		const a = await series(h, "Stretch", rule(), "2026-10-03");
-		await h.app.tasks.complete(a.id);
+		await h.app.recurrence.complete(a.id, "2026-10-03");
 		await h.app.tasks.complete(a.id);
 		await h.app.recurrence.stop(a.id);
 		const [group] = view(h, "completed");
@@ -187,7 +205,7 @@ describe("done occurrences in the Completed history", () => {
 
 	it("a view's Completed group: Today holds what was done today, Upcoming what was done ahead, a list its own", async () => {
 		const h = await setup();
-		const a = await series(h, "Overdue one", rule(), "2026-10-03"); // Oct 3 done today, Oct 4 auto-skipped
+		const a = await series(h, "Overdue one", rule({ freq: "weekly" }), "2026-10-03"); // Oct 3 done today
 		const b = await series(h, "Early", rule({ freq: "weekly", weekdays: ["FR"] }), "2026-10-09");
 		await h.app.tasks.complete(a.id);
 		await h.app.tasks.complete(b.id); // Oct 9 done ahead of time

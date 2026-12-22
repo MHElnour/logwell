@@ -3,10 +3,10 @@ import { buildList, sidebarCounts } from "../../src/app/views";
 import { type CalendarContext, layoutMonth, monthGrid } from "../../src/domain/calendar";
 import { type QueryContext, emptyFilter } from "../../src/domain/queries";
 import { indexOccurrenceRecords, scheduleResolver } from "../../src/domain/recurrence";
-import type { OccurrenceRecord, RepeatRule, Task } from "../../src/domain/types";
+import type { OccurrenceRecord, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { createEmptyDb } from "../../src/persistence/schema";
 import type { DbData } from "../../src/persistence/schema";
-import { elapsed, measured, median, perfLog } from "./measure";
+import { elapsed, measured, median, perfLog, timeBoth } from "./measure";
 import { addDays } from "../../src/domain/time";
 import { taskId } from "./view-edit-fixture";
 
@@ -179,6 +179,57 @@ describe("target-scale views with 500 repeating tasks", () => {
 		log("month", large);
 		perfLog(`recurrence month, scale 1,250 -> 5,000: ${(large / Math.max(small, 0.01)).toFixed(1)}x`);
 		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * GROWTH + NOISE_MS);
+	});
+
+	it("#264: series left untouched for ten years take about as long as series left for a month", () => {
+		// The current date is searched back from today, never from the start of the series.
+		const untouched = (years: number): DbData => {
+			const tasks = new Map<string, Task>();
+			for (const [id, t] of full.tasks) {
+				if (t.recurrence === null) continue;
+				const r = t.recurrence.versions[0]!.rule;
+				const anchor = day(-30 - (tasks.size % 30) - Math.round(years * 365.25));
+				tasks.set(id, { ...t, recurrence: { ...t.recurrence, anchor, versions: [{ effectiveFrom: anchor, rule: r }] } });
+			}
+			return stateOf({ tasks, records: new Map() });
+		};
+		const recent = untouched(0);
+		const old = untouched(10);
+		// A fresh resolver each time: nothing is cached from the run before but the compiled rules.
+		const resolve = (state: DbData) => {
+			const read = scheduleResolver(state, ctxBase);
+			let dated = 0;
+			for (const t of state.tasks.values()) if (read(t) !== null) dated++;
+			expect(dated).toBe(REPEATING);
+		};
+		const { small, large } = timeBoth(() => resolve(recent), () => resolve(old));
+		perfLog(`recurrence 500 series, untouched for a month: ${small.toFixed(1)} ms, for ten years: ${large.toFixed(1)} ms`);
+		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * 4 + 5);
+	});
+
+	it("#264: series that end after 999 times resolve about as fast as series that never end", () => {
+		// The last date a count allows is found by arithmetic, not by walking the dates from the start of the series.
+		const ending = (end: RepeatEnd): DbData => {
+			const tasks = new Map<string, Task>();
+			for (const t of full.tasks.values()) {
+				if (tasks.size === TASKS) break;
+				const r = RULES[tasks.size % RULES.length]!;
+				const anchor = day(-900 - (tasks.size % 30));
+				tasks.set(t.id, { ...t, status: "open", scheduled: null, recurrence: { anchor, versions: [{ effectiveFrom: anchor, rule: r }], end, endedAt: null } });
+			}
+			return stateOf({ tasks, records: new Map() });
+		};
+		const never = ending({ kind: "never" });
+		const counted = ending({ kind: "count", count: 999 });
+		const resolve = (state: DbData) => {
+			const read = scheduleResolver(state, ctxBase);
+			let dated = 0;
+			for (const t of state.tasks.values()) if (read(t) !== null) dated++;
+			expect(dated).toBe(TASKS);
+		};
+		const { small, large } = timeBoth(() => resolve(never), () => resolve(counted));
+		perfLog(`recurrence 5,000 series, never ending: ${small.toFixed(1)} ms, ending after 999 times: ${large.toFixed(1)} ms`);
+		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * 4 + 5);
 	});
 
 	it("the sidebar counts count today's tasks", () => {

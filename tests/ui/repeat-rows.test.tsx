@@ -8,8 +8,9 @@ import {
 	SKIP_OCCURRENCE_LABEL,
 	STOP_REPEATING_LABEL,
 } from "../../src/app/RecurrenceService";
+import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
-import { click, contextMenu, lastNotice, menuItem, mountNode, q, settle } from "./app-helpers";
+import { click, contextMenu, lastNotice, menuItem, mountNode, pressKey, q, settle } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -179,17 +180,51 @@ describe("completing an occurrence", () => {
 		expect(taskById(m, sub.id).status).toBe("open");
 	});
 
-	it("an overdue series: one done record and the earlier dates skipped, told in the notice", async () => {
+	it("#264: a daily task left for days shows today; completing it writes one record and names today", async () => {
 		const m = await mountM7();
 		await create(m, "Stretch", { scheduled: { kind: "date", date: "2026-09-25" }, repeat: { rule: dailyRule } });
 		const section = await showInbox(m);
-		await click(checkbox(rowFor(section, "Stretch")));
-		expect(lastNotice(m)?.message).toBe('Completed "Stretch" for Fri, Sep 25, 5 earlier dates skipped.');
-		expect(lastNotice(m)?.label).toBe(COMPLETE_OCCURRENCE_LABEL);
 		expect(dateOf(rowFor(section, "Stretch"))).toBe("Today");
-		const records = [...m.h.app.store.state.occurrenceRecords.values()];
-		expect(records.filter((r) => r.status === "done")).toHaveLength(1);
-		expect(records.filter((r) => r.status === "skipped" && r.auto)).toHaveLength(5);
+		await click(checkbox(rowFor(section, "Stretch")));
+		expect(lastNotice(m)).toEqual({ message: 'Completed "Stretch" for Today.', label: COMPLETE_OCCURRENCE_LABEL });
+		expect(dateOf(rowFor(section, "Stretch"))).toBe("Tomorrow");
+		expect([...m.h.app.store.state.occurrenceRecords.values()].map((r) => [r.occurrenceDate, r.status, r.auto])).toEqual([["2026-10-01", "done", false]]);
+	});
+
+	/** The row of a daily task drawn on Thursday Oct 1, when the clock has just passed midnight. */
+	const staleRow = async () => {
+		const m = await mountM7();
+		await create(m, "Stretch", { scheduled: { kind: "date", date: "2026-09-25" }, repeat: { rule: dailyRule } });
+		const section = await showInbox(m);
+		expect(dateOf(rowFor(section, "Stretch"))).toBe("Today");
+		m.h.clock.set("2026-10-01T22:05:00.000Z"); // 00:05 on Oct 2 in Berlin
+		return { m, section, row: () => rowFor(section, "Stretch") };
+	};
+	const recorded = (m: M7Mount) => [...m.h.app.store.state.occurrenceRecords.values()].map((r) => [r.occurrenceDate, r.status, r.completedOn]);
+
+	it("#264: after midnight the row shows the new day, and nothing is written", async () => {
+		const { m, row } = await staleRow();
+		const state = m.h.app.store.state;
+		await m.rerender();
+		expect(m.h.app.store.state).toBe(state);
+		expect(dateOf(row())).toBe("Today");
+		await click(checkbox(row()));
+		expect(recorded(m)).toEqual([["2026-10-02", "done", "2026-10-02"]]);
+	});
+
+	it.each<[string, (m: M7Mount, row: HTMLElement) => Promise<unknown>, string]>([
+		["the checkbox", (_m, row) => click(checkbox(row)), "done"],
+		["Ctrl+Enter", (_m, row) => pressKey(row, "Enter", { ctrlKey: true }), "done"],
+		["the key event the view sends", async (_m, row) => (row.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT)), settle()), "done"],
+		["Complete in the menu", async (m, row) => (menuItem(await contextMenu(m, row), "Complete").run(), settle()), "done"],
+		["Skip in the menu", async (m, row) => (menuItem(await contextMenu(m, row), "Skip this occurrence").run(), settle()), "skipped"],
+	])("#264: a row drawn before midnight resolves the date it shows: %s", async (_name, act, status) => {
+		const { m, section, row } = await staleRow();
+		await act(m, row());
+		expect(recorded(m)).toEqual([["2026-10-01", status, "2026-10-02"]]);
+		expect(lastNotice(m)?.message).toContain('"Stretch" for Yesterday.');
+		// The new day is still open.
+		expect(dateOf(rowFor(section, "Stretch"))).toBe("Today");
 	});
 
 	it("the last allowed occurrence ends the series, and the notice says so", async () => {

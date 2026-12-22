@@ -354,6 +354,12 @@ export function isoWeekdayOf(date: LocalDate): number {
 export const DAY_MS = 86_400_000;
 
 /**
+ * Display and stored wall dates of one instant differ by at most 2 days: the zone offsets span UTC-12 to UTC+14,
+ * 26 hours. A range check on stored dates widens by this much on both sides.
+ */
+export const ZONE_SHIFT_DAYS = 2;
+
+/**
  * The day number of year `y`, month `m` (1 = January), day `d`. A month outside 1-12 or a day outside
  * the month rolls over, so `dayNumOf(y, m + 1, 1) - dayNumOf(y, m, 1)` is the length of month `m`.
  */

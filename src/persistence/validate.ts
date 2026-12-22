@@ -18,6 +18,7 @@ import type {
 	OccurrenceRecord,
 	OpaqueRecord,
 	Recurrence,
+	ReopenedDate,
 	RepeatEnd,
 	RepeatFreq,
 	RepeatRule,
@@ -512,6 +513,13 @@ function readRecurrence(raw: unknown, title: string, issues: string[]): Recurren
 	if (raw.anchoredAt !== undefined && !isNonEmptyString(raw.anchoredAt)) {
 		delete out.anchoredAt;
 		fix("an unreadable move time, which was removed");
+	}
+	if (raw.reopened !== undefined) {
+		const all: unknown[] = Array.isArray(raw.reopened) ? raw.reopened : [];
+		const readable = all.filter((m): m is ReopenedDate => isRecord(m) && isValidLocalDate(m.date) && isValidLocalDate(m.on));
+		if (readable.length > 0) out.reopened = readable;
+		else delete out.reopened;
+		if (!Array.isArray(raw.reopened) || readable.length < all.length) fix("an unreadable reopened date, which was removed");
 	}
 	report();
 	return out;
