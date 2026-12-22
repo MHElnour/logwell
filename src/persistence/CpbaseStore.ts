@@ -101,6 +101,9 @@ export interface StoreDeps {
 	calendar(): LoadCalendar;
 }
 
+/** A snapshot with the journal replayed on it, and the note links that the move to the days dropped. */
+type ReplayedSnapshot = Pick<ReturnType<typeof moveSeriesNotes>, "data" | "dropped">;
+
 export type LoadResult =
 	| { kind: "ok"; data: DbData; issues: string[]; notes: string[]; migratedFrom: number | null }
 	| { kind: "newer"; version: number; data: DbData | null }
@@ -355,10 +358,8 @@ export class CpbaseStore {
 					this.needsFullWrite = true;
 					this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
 				}
-				if (result.issues.length > 0) {
-					this.needsFullWrite = true;
-					this.emit({ type: "repaired", issues: result.issues });
-				}
+				if (result.issues.length > 0) this.needsFullWrite = true;
+				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
 				await this.checkLostRevision();
 				if (this.needsFullWrite) await this.saveNow();
@@ -397,6 +398,7 @@ export class CpbaseStore {
 		const dbId = safe(readHeader(text)?.dbId) ?? safe(this.deps.local.getKnownDbId());
 		this.disk = { text };
 		let recoveredFrom: string | null = null;
+		let repairs: string[] = [];
 		if (dbId !== null) {
 			this.attachBackups(dbId);
 			await this.requireBackups().writeConflict(text, damagedCopyLabel(failure));
@@ -404,10 +406,17 @@ export class CpbaseStore {
 			if (recovered !== null) {
 				this.replaceData(recovered.data);
 				recoveredFrom = recovered.from;
+				repairs = recovered.dropped;
 			}
 		}
 		if (recoveredFrom === null) this.replaceData(this.placeholderDb(dbId ?? PLACEHOLDER_DB_ID));
 		this.setReadOnly({ reason: "damaged", failure, detail, recoveredFrom });
+		this.reportRepairs(repairs);
+	}
+
+	/** Says what was repaired in the records now in memory; nothing when there was nothing to repair. */
+	private reportRepairs(issues: string[]): void {
+		if (issues.length > 0) this.emit({ type: "repaired", issues });
 	}
 
 	private requireBackups(): BackupStore {
@@ -423,12 +432,12 @@ export class CpbaseStore {
 	 * them is taken only when it is the only one whose replay reaches the revision
 	 * this device last wrote, so a backward clock correction loses nothing.
 	 */
-	async recoverLatest(): Promise<{ data: DbData; from: string } | null> {
+	async recoverLatest(): Promise<(ReplayedSnapshot & { from: string }) | null> {
 		const backups = this.requireBackups();
 		const journal = await backups.readJournal();
 		const last = this.backupsDbId === null ? null : this.deps.local.getLastWritten(this.backupsDbId);
 		const reaches = (data: DbData): boolean => last !== null && lineageRelation(data.meta, last, []) === "descendant";
-		let best: { data: DbData; from: string } | null = null;
+		let best: (ReplayedSnapshot & { from: string }) | null = null;
 		// Newest first, future-stamped ones last. Only the first valid snapshot is
 		// a candidate unless it is a non-future one that misses the last write; then
 		// only future-stamped ones are worth loading, to find one that reaches it.
@@ -437,13 +446,13 @@ export class CpbaseStore {
 			if (best !== null && !future) continue;
 			const text = await backups.read(snap.path);
 			if (text === null) continue;
-			const data = this.replaySnapshot(text, journal);
-			if (data === null) continue;
+			const replayed = this.replaySnapshot(text, journal);
+			if (replayed === null) continue;
 			if (best === null) {
-				best = { data, from: snap.path };
-				if (future || last === null || reaches(data)) return best;
-			} else if (reaches(data)) {
-				return { data, from: snap.path };
+				best = { ...replayed, from: snap.path };
+				if (future || last === null || reaches(replayed.data)) return best;
+			} else if (reaches(replayed.data)) {
+				return { ...replayed, from: snap.path };
 			}
 		}
 		return best;
@@ -452,13 +461,13 @@ export class CpbaseStore {
 	/**
 	 * A snapshot's content with the journal replayed on top (up to `untilRevision`), or null when it cannot be loaded. The
 	 * journal goes on from the snapshot as it was written, so the notes of repeating tasks move to their days after it:
-	 * a note linked or unlinked in an older version is replayed as it happened.
+	 * a note linked or unlinked in an older version is replayed as it happened. `dropped` names the links that went.
 	 */
-	private replaySnapshot(text: string, journal: readonly JournalEntry[], untilRevision: string | null = null): DbData | null {
+	private replaySnapshot(text: string, journal: readonly JournalEntry[], untilRevision: string | null = null): ReplayedSnapshot | null {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
 		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
-		return moveSeriesNotes({ ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar()).data;
+		return moveSeriesNotes({ ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
 	}
 
 	/**
@@ -486,7 +495,7 @@ export class CpbaseStore {
 			const text = await backups.read(snap.path);
 			if (text === null) continue;
 			if (snap.revision === target) return text;
-			const data = this.replaySnapshot(text, journal, target);
+			const data = this.replaySnapshot(text, journal, target)?.data;
 			// The replayed header's revision is the revision the replay reached.
 			if (data?.meta.revision === target) return serializeDb(data);
 		}
@@ -824,7 +833,7 @@ export class CpbaseStore {
 		// a repaired file is saved even when a handler of the reload throws.
 		if (conflictPath !== null) this.emit({ type: "conflict", path: conflictPath });
 		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
-		if (result.issues.length > 0) this.emit({ type: "repaired", issues: result.issues });
+		this.reportRepairs(result.issues);
 		try {
 			this.emit({ type: "loaded", cause: "external" });
 		} finally {
@@ -936,24 +945,25 @@ export class CpbaseStore {
 		});
 	}
 
-	/** The records in the text of a backup file or conflict copy (`what` names it in the error). */
-	private backupCollections(text: string | null, what: "backup file" | "conflict copy"): DbCollections {
+	/** Replaces all records with those in the text of a backup file or conflict copy (`what` names it in the error), and says what was repaired in them. */
+	private async restoreText(text: string | null, what: "backup file" | "conflict copy"): Promise<void> {
 		if (text === null) throw new DomainError("NotFound", `The ${what} no longer exists.`);
 		const loaded = this.load(text);
 		if (loaded.kind !== "ok") throw new DomainError("InvalidValue", `The ${what} cannot be read.`);
-		return collectionsOf(loaded.data);
+		await this.replaceAll(collectionsOf(loaded.data), "pre-restore");
+		this.reportRepairs(loaded.issues);
 	}
 
 	/** Restores a snapshot file (Data section). The current state is backed up first. */
 	async restoreSnapshot(path: string): Promise<void> {
 		const text = await this.requireBackups().read(path);
-		await this.replaceAll(this.backupCollections(text, "backup file"), "pre-restore");
+		await this.restoreText(text, "backup file");
 	}
 
 	/** Writes a conflict copy's records on top of the current revision. The current state is backed up first. */
 	async restoreConflict(conflictPath: string): Promise<void> {
 		const text = await this.requireBackups().read(conflictPath);
-		await this.replaceAll(this.backupCollections(text, "conflict copy"), "pre-restore");
+		await this.restoreText(text, "conflict copy");
 	}
 
 	/** Moves a handled conflict copy to resolved. */

@@ -8,8 +8,8 @@ import { parseDbText, serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
 import { journalLine, type JournalOp } from "../../src/persistence/journal";
 import type { OccurrenceRecord, Task } from "../../src/domain/types";
-import { done, rule, series } from "../domain/recurrence-fixtures";
-import { asSchema6, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, harness, load, loadWithIssues, makeTask } from "./fixtures";
+import { done, noted, rule, series } from "../domain/recurrence-fixtures";
+import { asSchema6, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, type Harness, harness, load, loadWithIssues, makeTask } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema
 // arriving while Logwell is open is in external-versions.test.ts.
@@ -454,6 +454,41 @@ describe("the migration steps", () => {
 			it("#221: a completion journaled after the snapshot decides the current day", async () => {
 				const record = done("2026-10-05");
 				expect(days(await recovered(makeTask("t1", daily), [[{ c: "occurrenceRecords", id: "t1:2026-10-05", v: record }]]))).toEqual(["t1:2026-10-06 Gym.md"]);
+			});
+		});
+
+		describe("a link dropped where a file is not simply opened", () => {
+			const own = noted("2026-10-05", "Day.md");
+			const TOLD = 'The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.';
+			/** A text whose repeating task has a note of its own and another on its current day. */
+			const twoNotes = () => serializeDb({ ...load(emptyDbText()), tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-05", own]]) });
+			const told = (h: Harness) => h.events.flatMap((e) => (e.type === "repaired" ? e.issues : []));
+
+			it.each([
+				["a snapshot", "snapshots/hourly-20261005T080000000-r-1.cpbase", (h: Harness, path: string) => h.store.restoreSnapshot(path)],
+				["a conflict copy", "conflicts/20261005T080000000-r-1.cpbase", (h: Harness, path: string) => h.store.restoreConflict(path)],
+			])("#221: restoring %s names it", async (_name, file, restore) => {
+				const h = harness();
+				h.clock.set(NOW);
+				await h.store.open();
+				const path = `${BACKUP_ROOT}/db-1/${file}`;
+				h.fs.files.set(path, twoNotes());
+				await restore(h, path);
+				expect(days(h.store.data)).toEqual(["t1:2026-10-05 Day.md"]);
+				expect(told(h)).toEqual([TOLD]);
+			});
+
+			it("#221: recovering a damaged file names it", async () => {
+				const h = harness(null);
+				h.clock.set(NOW);
+				h.fs.files.set(DB_PATH, emptyDbText().slice(0, 200));
+				h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261005T080000000-r-000000000000.cpbase`, twoNotes());
+				await h.store.open();
+				expect(h.store.readOnlyState).toMatchObject({ reason: "damaged" });
+				expect(days(h.store.data)).toEqual(["t1:2026-10-05 Day.md"]);
+				expect(told(h)).toEqual([TOLD]);
+				await h.store.restoreRecovered();
+				expect(told(h)).toEqual([TOLD]);
 			});
 		});
 
