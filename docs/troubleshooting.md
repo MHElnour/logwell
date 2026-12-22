@@ -57,6 +57,15 @@ Related notices:
 
 "Some database records need your attention: …" names something Logwell leaves as it is, such as two sections with the same name in one list. Nothing is written for it; the notice shows each time the database opens until you rename or delete one of them.
 
+## A notice says a change could not be saved
+
+`Cannot save "…": …` means a change would have broken a link between your records. For example, a task would sit in a list that no longer exists, or under a task that is now a subtask. Logwell did not save that change.
+
+- If it was something you did yourself, try again.
+- If the notice names "TickTick sync", syncing stays stopped until the cause is fixed. The notice comes back at every sync, and a list you were linking stays linked. Report it.
+
+To [report it](#report-a-bug), or if it keeps coming back, copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
+
 ## Restore a backup
 
 Open the Data page, find the snapshot under **Backups** and choose **Restore**. See [Your data](your-data.md#back-up-and-restore). To restore a file you made with **Export backup**, use **Import backup**. See [Your data](your-data.md#import-a-backup).

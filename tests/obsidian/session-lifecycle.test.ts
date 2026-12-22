@@ -98,6 +98,30 @@ const emit = (session: unknown, e: unknown) => (session as Emitter).onStoreEvent
 const titles = (text: string | undefined) => [...load(text ?? "").tasks.values()].map((t) => t.title);
 const conflictCopies = (fake: FakeApp) => [...fake.plugin.files.keys()].filter((p) => p.includes("/conflicts/"));
 
+describe("a command that would leave a broken link between records", () => {
+	const shownWhenSaved = '"Create task" was saved with a broken link: a task is in a list that does not exist.';
+
+	// A refused command rejects and its caller shows the error: a second notice here would say it twice.
+	it.each([
+		{ name: "a refused one is logged and left to its caller to show", saved: false, shown: [] },
+		{ name: "one saved in report mode is logged and shown", saved: true, shown: [shownWhenSaved] },
+	])("#228: $name", async ({ saved, shown }) => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const plugin = await loadPlugin(setup(), A);
+		const store = plugin.session!.app.store;
+		if (saved) store.referenceMode = "report";
+
+		const command = store.run("Create task", (tx) => tx.put("tasks", makeTask("t-orphan", { categoryId: "gone" })));
+		if (saved) await command;
+		else await expect(command).rejects.toThrow('Cannot save "Create task"');
+
+		expect(notices.errors.map((e) => (e as Error).message)).toEqual(shown);
+		expect(warn.mock.calls).toEqual([
+			[`Logwell: "Create task" was ${saved ? "saved" : "refused"} with 1 broken link(s)`, ["tasks.categoryId t-orphan -> gone"]],
+		]);
+	});
+});
+
 describe("opening a database", () => {
 	// Opening an older database shows "The database was upgraded from schema X to Y" exactly once per migration.
 	const upgrades = () => notices.actions.map((n) => n.message).filter((m) => m.includes("was upgraded from schema"));

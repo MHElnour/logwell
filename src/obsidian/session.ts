@@ -116,10 +116,11 @@ export class DbSession {
 		// A listener that throws is shown as an error; the change and the other listeners go on.
 		app.store.bus.onListenerError = showError;
 		app.focus.bus.onListenerError = showError;
-		// A command that leaves a record pointing at one that is gone is saved and reported (`referenceMode` "report").
-		app.store.onReferenceProblem = (label, problems) => {
-			console.warn(`Logwell: "${label}" left ${problems.length} broken link(s)`, problems.map(({ rule, id, target }) => `${rule.from}.${rule.field} ${id} -> ${target}`));
-			showError(new DomainError("ReferenceConflict", `"${label}" was saved with a broken link: ${problems[0]?.message ?? ""}`));
+		// A command that would leave a record pointing at one that is gone: the record ids go to the console. A refused
+		// command rejects and its caller shows it, so only a saved one (`referenceMode` "report") gets a notice here.
+		app.store.onReferenceProblem = (label, problems, saved) => {
+			console.warn(`Logwell: "${label}" was ${saved ? "saved" : "refused"} with ${problems.length} broken link(s)`, problems.map(({ rule, id, target }) => `${rule.from}.${rule.field} ${id} -> ${target}`));
+			if (saved) showError(new DomainError("ReferenceConflict", `"${label}" was saved with a broken link: ${problems[0]?.message ?? ""}`));
 		};
 		this.tickTickApi = new TickTickHttp(app.tickTickSecret);
 		this.sync = new SyncService(
