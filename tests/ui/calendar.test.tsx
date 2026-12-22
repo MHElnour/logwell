@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, recordNotices, settle, strayAriaLabels } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, recordNotices, releaseAt, settle, strayAriaLabels } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { fmtMin, monthTitle, shiftAnchor, weekTitle } from "../../src/ui/calendar/format";
 
@@ -1249,6 +1249,34 @@ describe("repeating tasks on the calendar", () => {
 			const { state } = m.h.app.store;
 			await dragTo(e, { x: 450, y: -75 }, { x: 50, y: -75 });
 			expect(m.h.app.store.state).toBe(state);
+		});
+
+		it("#221: a task moved to a day kept from its repeat is drawn beside it, in the week and the month; only the task is selected and moves", async () => {
+			const m = await mountApp();
+			const t = await seed(m);
+			await m.h.app.recurrence.complete(t.id, "2026-10-02");
+			await m.h.app.recurrence.setRepeat(t.id, null);
+			await m.h.app.tasks.update(t.id, { scheduled: { kind: "date", date: "2026-10-02" } });
+			await openCalendar(m);
+			stubWeek(m.root);
+			const names = ["Weekly review, Fri Oct 2, all day", "Weekly review, Fri Oct 2, all day, completed"];
+			const drawn = () => entries(cal(m.root), "Weekly review");
+			expect(drawn().map(entryName)).toEqual(names);
+			const [own] = drawn();
+			await dragTo(own!, { x: 450, y: -75 }, { x: 50, y: -75 }, false);
+			expect(drawn().map((e) => e.classList.contains("is-dragging"))).toEqual([true, false]);
+			await releaseAt(own!, { x: 450, y: -75 });
+			await click(own);
+			expect(drawn().map((e) => e.classList.contains("is-selected"))).toEqual([true, false]);
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === "Month"));
+			expect(drawn().map(entryName)).toEqual(names);
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === "Week"));
+			// The two have keys of their own: when the task leaves, the kept day's element stays.
+			const day2 = drawn()[1];
+			await m.h.app.tasks.update(t.id, { scheduled: null });
+			await settle();
+			expect(drawn()).toHaveLength(1);
+			expect(drawn()[0]).toBe(day2);
 		});
 
 		it("a timed occurrence is not moved either", async () => {

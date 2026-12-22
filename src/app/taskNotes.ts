@@ -6,7 +6,8 @@ import { recordsOfTask } from "./txReads";
 
 // Where the link to a task's description note is written: on the task, or on one day of a repeating task. The task and
 // repeat services share it. No link ever moves from one day to another: only a task that starts to repeat gives its note
-// to the day it then shows, and one that stops being a repeating task takes back the note of the day it showed.
+// to the day it then shows, and one that stops being a repeating task takes back the note of the day it
+// showed, or links it too when that day is done or skipped.
 
 /** Links `note` to one day of a task that repeats, or did; null removes the link, and with it the day's record. */
 export function putDayNote(tx: Tx, taskId: ID, day: LocalDate, note: DescriptionNote | null): void {
@@ -33,15 +34,17 @@ export function noteToShownDay(tx: Tx, task: Task, ctx: OccurrenceContext): Task
 }
 
 /**
- * Takes the note `task` shows, its current day's or that of the day it ended on (`noteDayOf`): it stops being a repeating
- * task and goes on as that day. The other days keep theirs. TickTick sync does not take the note over, whoever made it.
+ * The note `task` shows, its current day's or that of the day it ended on (`noteDayOf`), for the task itself: it stops
+ * being a repeating task and goes on as that day. An open day hands its note over; a done or skipped one is history and
+ * keeps it, as the other days do. TickTick sync does not take the note over, whoever made it.
  */
 export function takeShownNote(tx: Tx, task: Task, ctx: OccurrenceContext): DescriptionNote | null {
 	detachSyncNote(tx, task.id);
 	const day = noteDayOf(task, recordsOfTask(tx, task.id), ctx);
 	if (day === null) return null;
-	const note = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day))?.note ?? null;
-	putDayNote(tx, task.id, day, null);
+	const id = occurrenceRecordId(task.id, day);
+	const note = tx.get("occurrenceOverrides", id)?.note ?? null;
+	if (tx.get("occurrenceRecords", id) === undefined) putDayNote(tx, task.id, day, null);
 	return note;
 }
 

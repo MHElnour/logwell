@@ -84,7 +84,8 @@ export function describeAllDay(e: AllDayEntry, zone: string): EntryView {
 	parts.push(...occurrenceWords(task, occurrence));
 	if (done(task, occurrence)) parts.push("completed");
 	return {
-		key: `${e.kind}-${task.id}-${e.date}`,
+		// A task that no longer repeats can itself be on a day it keeps: two entries of one task and date.
+		key: `${e.kind}-${task.id}-${e.date}${occurrence !== null && task.recurrence === null ? "-kept" : ""}`,
 		task,
 		name: parts.join(", "),
 		time: null,
@@ -142,7 +143,7 @@ export function EntryButton(props: {
 	onDragStart?: (e: PointerEvent, el: HTMLElement) => void;
 	/** The bottom-edge resize handle; decorative, not focusable. */
 	onResizeStart?: (e: PointerEvent, el: HTMLElement) => void;
-	/** This task is being dragged: the original is dimmed. */
+	/** This task is being dragged: the original is dimmed, not the days kept from its repeat. */
 	dragging?: boolean;
 	children: ComponentChildren;
 }) {
@@ -151,7 +152,7 @@ export function EntryButton(props: {
 	return (
 		<button
 			type="button"
-			class={`cp-cal-entry ${hueClass(props.listColor)} ${view.classes.join(" ")}${props.selected ? " is-selected" : ""}${props.dragging === true ? " is-dragging" : ""}${props.extraClass === undefined ? "" : ` ${props.extraClass}`}`}
+			class={`cp-cal-entry ${hueClass(props.listColor)} ${view.classes.join(" ")}${props.selected ? " is-selected" : ""}${props.dragging === true && !view.repeat ? " is-dragging" : ""}${props.extraClass === undefined ? "" : ` ${props.extraClass}`}`}
 			data-task-id={view.task.id}
 			style={props.style}
 			onClick={open}

@@ -262,8 +262,8 @@ export class RecurrenceService {
 	 * anchor): a version on the same date is replaced and later ones are dropped, past records stay.
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
-	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task; an edit of
-	 * a series moves no note.
+	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task (a done or
+	 * skipped day keeps it too); an edit of a series moves no note.
 	 * A subtask cannot repeat.
 	 */
 	setRepeat(taskId: ID, rule: RepeatRule | null, from?: LocalDate, end?: RepeatEnd): Promise<RecurrenceResult> {

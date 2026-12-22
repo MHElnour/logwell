@@ -716,6 +716,8 @@ describe("the notes of a repeating task's days", () => {
 		for (const [date, path] of Object.entries(notes)) await h.app.tasks.linkNote(task.id, path, date);
 		return { h, id: task.id };
 	}
+	/** Ends the daily repeat today, whatever is done with today. */
+	const endToday = (h: AppHarness, id: string) => h.app.recurrence.setRepeat(id, rule(), undefined, { kind: "date", date: "2026-10-05" });
 	/** Every linked day of a task as "date path". */
 	const days = (h: AppHarness, id: string): string[] =>
 		(indexOccurrenceRecords(h.app.store.state.occurrenceOverrides).get(id) ?? []).map((o) => `${o.occurrenceDate} ${o.note.path}`);
@@ -969,17 +971,35 @@ describe("the notes of a repeating task's days", () => {
 			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md"]);
 		});
 
-		it.each<[string, (h: AppHarness, id: string) => Promise<unknown>]>([
-			["stopped", (h, id) => h.app.recurrence.stop(id)],
-			["done on its last day", (h, id) => h.app.recurrence.setRepeat(id, rule(), undefined, { kind: "date", date: "2026-10-05" }).then(() => h.app.recurrence.complete(id))],
-		])("#221: Never on a repeat %s keeps the note the task shows", async (_name, end) => {
+		it.each<[string, (h: AppHarness, id: string) => Promise<unknown>, string[]]>([
+			["stopped on an open day, which hands its note over", (h, id) => h.app.recurrence.stop(id), []],
+			["stopped once its day was done, which keeps its note", (h, id) => h.app.recurrence.complete(id).then(() => h.app.recurrence.stop(id)), ["2026-10-05 Monday.md"]],
+			["done on its last day, which keeps its note", (h, id) => endToday(h, id).then(() => h.app.recurrence.complete(id)), ["2026-10-05 Monday.md"]],
+			["skipped on its last day, which keeps its note", (h, id) => endToday(h, id).then(() => h.app.recurrence.skip(id)), ["2026-10-05 Monday.md"]],
+		])("#221: Never leaves the task the note it shows, on a repeat %s", async (_name, end, kept) => {
 			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
 			await end(h, id);
 			expect(task(h, id).status).toBe("completed");
 			expect(shown(h, id)).toBe("Monday.md");
 			await undoable(h, () => h.app.recurrence.setRepeat(id, null));
 			expect(shown(h, id)).toBe("Monday.md");
-			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md"]);
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md", ...kept]);
+			// Repeating again gives the task's link to the day it then shows; the kept day still has its own.
+			await undoable(h, () => h.app.recurrence.setRepeat(id, rule()));
+			expect(shown(h, id)).toBe("Monday.md");
+			expect(days(h, id)).toEqual(expect.arrayContaining(["2026-10-03 Saturday.md", ...kept]));
+		});
+
+		it("#221: repeating again on a day that already links the same note is not refused and keeps the link", async () => {
+			const { h, id } = await gym({ "2026-10-05": "Monday.md", "2026-10-06": "Monday.md" });
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.stop(id);
+			await h.app.recurrence.setRepeat(id, null);
+			// Oct 5 is done, so the repeat goes on with Oct 6.
+			await undoable(h, () => h.app.recurrence.setRepeat(id, rule()));
+			expect(h.app.tasks.noteDay(id)).toBe("2026-10-06");
+			expect(days(h, id)).toEqual(["2026-10-05 Monday.md", "2026-10-06 Monday.md"]);
+			expect(task(h, id).descriptionNote).toBeNull();
 		});
 
 		it("#221: repeating again from a day that kept another note is refused, and drops neither", async () => {
@@ -1034,9 +1054,9 @@ describe("the notes of a repeating task's days", () => {
 		it("#221: the done days and the days with a note stay in the calendar, whatever date the task has", async () => {
 			const { h, id } = await never();
 			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-05": "task" });
-			// On a kept day the task shows once, as itself.
+			// Moved to a kept day, the task shows beside it.
 			await h.app.tasks.update(id, { scheduled: day("2026-10-03") });
-			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-03": "task" });
+			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-03": "task,done" });
 			await h.app.tasks.update(id, { scheduled: null });
 			expect(drawn(h, id)).toEqual(KEPT);
 			expect(drawn(h, id, "completed")).toEqual({});

@@ -311,14 +311,14 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		const records = ctx.records.get(task.id);
 		const overrides = ctx.overrides.get(task.id);
 		if (task.recurrence !== null || records !== undefined || overrides !== undefined) {
-			// Every occurrence in range; of a task that no longer repeats, the days it keeps, but not on the day it shows
-			// itself. The window is widened like the zone pre-check and a timed block that started before the first day; a
+			// Every occurrence in range; of a task that no longer repeats, the days it keeps, also beside its own entry.
+			// The window is widened like the zone pre-check and a timed block that started before the first day; a
 			// skipped occurrence is not shown.
 			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
 			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
 			for (const o of projectOccurrences(task, records ?? NO_RECORDS, from, to, ctx, overrides)) {
-				if (o.kind !== "skipped" && o.date !== own?.date) place(task, occurrenceSpec(task.recurrence, o.date), o.kind);
+				if (o.kind !== "skipped") place(task, occurrenceSpec(task.recurrence, o.date), o.kind);
 			}
 		}
 		const deadline = task.deadline;

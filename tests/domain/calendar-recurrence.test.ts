@@ -87,10 +87,13 @@ describe("fixed schedules", () => {
 		});
 
 		it.each([
-			["a day", { kind: "date" as const, date: "2026-10-08" }, "null"],
-			["a time in another zone", { kind: "datetime" as const, local: "2026-10-07T22:00", tz: "America/New_York" }, "null@4:00"],
-		])("#221: a kept day on the date of its own schedule (%s) shows once, as the task", (_name, scheduled, own) => {
-			expect(kinds(plain({ scheduled }), WEEK, ctxFor(records, "2026-10-05", [noted("2026-10-07")]))).toEqual({ "2026-10-05": ["done"], "2026-10-07": ["noted"], "2026-10-08": [own] });
+			["a day", { kind: "date" as const, date: "2026-10-08" }, ["null", "done"]],
+			["a time in another zone", { kind: "datetime" as const, local: "2026-10-07T22:00", tz: "America/New_York" }, ["done", "null@4:00"]],
+		])("#221: a kept day on the date of its own schedule (%s) shows beside the task, and the month counts both", (_name, scheduled, both) => {
+			const ctx = ctxFor(records, "2026-10-05", [noted("2026-10-07")]);
+			expect(kinds(plain({ scheduled }), WEEK, ctx)).toEqual({ "2026-10-05": ["done"], "2026-10-07": ["noted"], "2026-10-08": both });
+			const cell = layoutMonth([plain({ scheduled })], monthGrid("2026-10-05", "MO"), "2026-10", ctx).flat().find((c) => c.date === "2026-10-08")!;
+			expect(cell).toMatchObject({ count: 2, more: 0 });
 		});
 
 		it("#221: its deadline shows beside its kept days", () => {
