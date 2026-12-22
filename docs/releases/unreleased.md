@@ -19,6 +19,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Added
 
+- Logwell can now be installed on phones and tablets. This is new, and the pages are still made for a larger screen. Let your vault finish syncing before you switch devices.
+
 ## Changed
 
 - (#228) Logwell now refuses a change that would leave a task, section or tag pointing at something that no longer exists. That change is not saved, and a notice says why.

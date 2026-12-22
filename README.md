@@ -7,7 +7,7 @@ Logwell is a task manager for Obsidian. It brings tasks, a calendar, an Eisenhow
 
 It is for people who plan their days in Obsidian and want their tasks next to their notes, without turning every task into a note. You type a task as a sentence, and Logwell finds the date, list, tags and priority in it. Most changes can be undone.
 
-Logwell runs on Obsidian for desktop.
+Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where it is new and still made for a larger screen: see [Phones and tablets](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md#phones-and-tablets).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/today-dark.png">
