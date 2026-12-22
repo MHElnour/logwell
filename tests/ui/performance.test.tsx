@@ -113,7 +113,7 @@ describe(`performance at ${TOTAL} tasks`, () => {
 			tasks.scans = 0;
 			const groups = buildList(state, { kind: "inbox" }, ctx, emptyFilter(), "").groups;
 			render(
-				<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />,
+				<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />,
 				container,
 			);
 			expect(container.querySelectorAll(".cp-task-row")).toHaveLength(OPEN_ROWS);
@@ -131,7 +131,7 @@ describe(`performance at ${TOTAL} tasks`, () => {
 		const inbox = ({ state, host, ctx }: Big, container: HTMLElement) => {
 			sidebarCounts(state, ctx);
 			const groups = buildList(state, { kind: "inbox" }, ctx, emptyFilter(), "").groups;
-			render(<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />, container);
+			render(<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />, container);
 		};
 		/**
 		 * The rows the Inbox of `big` draws. Counted by walking the elements: happy-dom keeps what a `querySelectorAll` over

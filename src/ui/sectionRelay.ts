@@ -1,5 +1,5 @@
 import type { TaskView } from "../app/views";
-import type { ID } from "../domain/types";
+import type { ID, LocalDate } from "../domain/types";
 import type { AppRootHandle } from "./AppRoot";
 import type { SectionId } from "./host";
 
@@ -16,7 +16,7 @@ export class SectionRelay {
 	private handle: AppRootHandle | null = null;
 	private queued: Section | null = null;
 	private queuedHabit: { id: string; focusControl: boolean } | null = null;
-	private queuedTasks: { view: TaskView; selectedId: ID | null } | null = null;
+	private queuedTasks: { view: TaskView; selectedId: ID | null; day: LocalDate | undefined } | null = null;
 
 	/** The section a first render should start on, if a request is waiting. */
 	get pending(): Section | null {
@@ -34,12 +34,12 @@ export class SectionRelay {
 	}
 
 	/** Shows a Tasks view with a task selected (a dashboard block's row or button); queued like a section until the handle attaches. */
-	showTasks(view: TaskView, selectedId: ID | null): void {
+	showTasks(view: TaskView, selectedId: ID | null, day?: LocalDate): void {
 		if (this.handle === null) {
-			this.queuedTasks = { view, selectedId };
+			this.queuedTasks = { view, selectedId, day };
 			this.queued = null;
 			this.queuedHabit = null;
-		} else this.handle.showTasks(view, selectedId);
+		} else this.handle.showTasks(view, selectedId, day);
 	}
 
 	/** Selects a habit on the Habits page (a reminder's Check in); queued like a section until the handle attaches. */
@@ -66,7 +66,7 @@ export class SectionRelay {
 		this.queuedHabit = null;
 		this.queuedTasks = null;
 		if (waiting !== null) handle.showSection(waiting);
-		if (tasks !== null) handle.showTasks(tasks.view, tasks.selectedId);
+		if (tasks !== null) handle.showTasks(tasks.view, tasks.selectedId, tasks.day);
 		// After the section, so a waiting section never hides the selected habit.
 		if (habit !== null) handle.showHabit(habit.id, habit.focusControl);
 	}

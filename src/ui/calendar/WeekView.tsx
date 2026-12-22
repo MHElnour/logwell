@@ -8,7 +8,7 @@ import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, describeAllDay, describeTimed, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, isSelectedEntry } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 import { ALLDAY_LIMIT, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
 
@@ -65,7 +65,8 @@ export function WeekView(props: {
 	ctx: CalendarContext;
 	labelId: string;
 	selectedId: ID | null;
-	onSelect: (id: ID) => void;
+	selectedDay: LocalDate | null;
+	onSelect: (id: ID, day?: LocalDate) => void;
 	/** True while the section is shown: a hidden section cannot scroll. */
 	visible: boolean;
 	/** The grid's scroll offset, kept by the section across mode and section switches. */
@@ -118,14 +119,14 @@ export function WeekView(props: {
 	const headId = (date: LocalDate) => `${base}-head-${date}`;
 
 	const block = (seg: TimedSegment) => {
-		const view = describeTimed(seg, ctx.zone);
+		const view = describeTimed(seg, ctx);
 		const { task } = seg;
 		return (
 			<EntryButton
 				key={view.key}
 				view={view}
 				listColor={colorOf(seg.task)}
-				selected={isSelectedEntry(view, props.selectedId)}
+				selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
 				extraClass={seg.endMin - seg.startMin < SHORT_BLOCK_MIN ? "is-short" : undefined}
 				style={{
 					"--cp-start": String(seg.startMin),
@@ -140,7 +141,7 @@ export function WeekView(props: {
 				onResizeStart={view.repeat || crossesMidnight(seg) ? undefined : (e, el) => dnd.start(e, el, { kind: "resize", task, seg })}
 			>
 				<EntryMark host={host} view={view} />
-				<span class="cp-cal-entry-text">{seg.task.title}</span>
+				<EntryTitle host={host} view={view} />
 				{seg.noDuration ? <span class="cp-cal-noduration">no duration</span> : <span class="cp-cal-entry-time">{view.range}</span>}
 			</EntryButton>
 		);
@@ -154,19 +155,19 @@ export function WeekView(props: {
 		return (
 			<>
 				{shown.map((e) => {
-					const view = describeAllDay(e, ctx.zone);
+					const view = describeAllDay(e, ctx);
 					return (
 						<EntryButton
 							key={view.key}
 							view={view}
 							listColor={colorOf(e.task)}
-							selected={isSelectedEntry(view, props.selectedId)}
+							selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
 							onSelect={props.onSelect}
 							dragging={dnd.draggingId === e.task.id}
 							onDragStart={e.kind === "date" && !view.repeat ? (ev, el) => dnd.start(ev, el, { kind: "allday", task: e.task }) : undefined}
 						>
 							<EntryMark host={host} view={view} />
-							<span class="cp-cal-entry-text">{e.task.title}</span>
+							<EntryTitle host={host} view={view} />
 						</EntryButton>
 					);
 				})}

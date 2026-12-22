@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
-import type { AllDayEntry, TimedSegment } from "../../domain/calendar";
+import type { AllDayEntry, CalendarContext, TimedSegment } from "../../domain/calendar";
+import { noteOf } from "../../domain/queries";
 import { dateSpecDisplayLocal, wallClockOf } from "../../domain/time";
-import type { ID, TagColor, Task } from "../../domain/types";
+import type { ID, LocalDate, TagColor, Task } from "../../domain/types";
 import { Icon, hueClass } from "../common";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
@@ -11,6 +12,8 @@ import { fmtDay, fmtMin } from "./format";
 // button needs no aria-label (and Obsidian shows no tooltip); the visible text is aria-hidden.
 
 type CalendarEntry = AllDayEntry | TimedSegment;
+/** What an entry's text and marks read of the calendar's context. */
+type EntryContext = Pick<CalendarContext, "zone" | "note">;
 
 /** Entries are told apart by `kind`; a timed segment has none. */
 export function isAllDay(e: CalendarEntry): e is AllDayEntry {
@@ -30,10 +33,12 @@ interface EntryView {
 	noDuration: boolean;
 	/** Drawn with the hourglass: a deadline entry, or the entry of a scheduled day that is also the deadline. */
 	deadline: boolean;
-	/** An occurrence of a task that repeats, or did (drawn with the repeat icon, never draggable). */
+	/** An occurrence of a task that repeats, or did (never draggable). */
 	repeat: boolean;
-	/** Which occurrence this is; null for a task that does not repeat. */
-	occurrence: Occurrence;
+	/** The day the entry opens the details on; null for a plain task and for the current occurrence, which the details follow. */
+	day: LocalDate | null;
+	/** An occurrence whose day has a note (drawn with the note icon). */
+	hasNote: boolean;
 }
 
 /** Which occurrence of a repeating task an entry is; null for a task that does not repeat. */
@@ -48,6 +53,7 @@ function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed:
 	if (occurrence === "future" || occurrence === "missed") out.push("is-future");
 	if (occurrence === "missed") out.push("is-past");
 	if (occurrence === "skipped") out.push("is-skipped");
+	if (occurrence === "noted") out.push("is-noted");
 	if (occurrence !== null) out.push("is-repeat");
 	if (done(task, occurrence)) out.push("is-completed");
 	else if (occurrence !== "future" && occurrence !== "skipped" && occurrence !== "missed") {
@@ -60,7 +66,20 @@ function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed:
 /** The words an occurrence adds to an entry's accessible name. */
 function occurrenceWords(task: Task, occurrence: Occurrence): string[] {
 	if (occurrence === null) return [];
-	return [...(task.recurrence === null ? [] : ["repeats"]), ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due", "has a note"] : [])];
+	return [...(task.recurrence === null ? [] : ["repeats"]), ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due"] : [])];
+}
+
+/** What an occurrence adds to the view of its entry; `parts` is the accessible name so far. */
+function occurrenceView(e: CalendarEntry, ctx: EntryContext, parts: string[], classes: string[]): Pick<EntryView, "name" | "classes" | "repeat" | "day" | "hasNote"> {
+	const { task, occurrence, day } = e;
+	const hasNote = day !== null && noteOf(task, ctx, day) !== null;
+	return {
+		name: [...parts, ...occurrenceWords(task, occurrence), ...(done(task, occurrence) ? ["completed"] : []), ...(hasNote ? ["has a note"] : [])].join(", "),
+		classes: hasNote ? [...classes, "has-note"] : classes,
+		repeat: occurrence !== null,
+		day: occurrence === "current" ? null : day,
+		hasNote,
+	};
 }
 
 /** The words a deadline adds to an entry's accessible name, with its time when it has one. */
@@ -69,7 +88,7 @@ function deadlineWords(task: Task, missed: boolean, zone: string): string[] {
 	return [local === null ? "deadline" : `deadline ${wallClockOf(local)}`, ...(missed ? ["missed deadline"] : [])];
 }
 
-export function describeAllDay(e: AllDayEntry, zone: string): EntryView {
+export function describeAllDay(e: AllDayEntry, ctx: EntryContext): EntryView {
 	const { task } = e;
 	const occurrence = e.occurrence;
 	const parts = [task.title, fmtDay(e.date)];
@@ -80,25 +99,20 @@ export function describeAllDay(e: AllDayEntry, zone: string): EntryView {
 		parts.push("all day");
 		if (past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
 	}
-	if (deadline !== null) parts.push(...deadlineWords(task, deadline.missed, zone));
-	parts.push(...occurrenceWords(task, occurrence));
-	if (done(task, occurrence)) parts.push("completed");
+	if (deadline !== null) parts.push(...deadlineWords(task, deadline.missed, ctx.zone));
 	return {
 		// A task that no longer repeats can itself be on a day it keeps: two entries of one task and date.
 		key: `${e.kind}-${task.id}-${e.date}${occurrence !== null && task.recurrence === null ? "-kept" : ""}`,
 		task,
-		name: parts.join(", "),
 		time: null,
 		range: null,
-		classes: [e.kind === "date" ? "is-allday" : "is-deadline", ...stateClasses(task, occurrence, past, deadline?.missed === true)],
 		noDuration: false,
 		deadline: deadline !== null,
-		repeat: occurrence !== null,
-		occurrence,
+		...occurrenceView(e, ctx, parts, [e.kind === "date" ? "is-allday" : "is-deadline", ...stateClasses(task, occurrence, past, deadline?.missed === true)]),
 	};
 }
 
-export function describeTimed(seg: TimedSegment, zone: string): EntryView {
+export function describeTimed(seg: TimedSegment, ctx: EntryContext): EntryView {
 	const { task } = seg;
 	const occurrence = seg.occurrence;
 	const start = fmtMin(seg.startMin);
@@ -109,25 +123,20 @@ export function describeTimed(seg: TimedSegment, zone: string): EntryView {
 	if (seg.noDuration) parts.push("no duration");
 	if (seg.continued) parts.push("continued");
 	if (seg.past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
-	if (seg.deadline !== null) parts.push(...deadlineWords(task, seg.deadline.missed, zone));
-	parts.push(...occurrenceWords(task, occurrence));
-	if (done(task, occurrence)) parts.push("completed");
+	if (seg.deadline !== null) parts.push(...deadlineWords(task, seg.deadline.missed, ctx.zone));
 	return {
 		key: `timed-${task.id}-${seg.date}-${seg.startMin}`,
 		task,
-		name: parts.join(", "),
 		time: start,
 		range,
-		classes: ["is-block", ...(seg.noDuration ? ["is-noduration"] : []), ...stateClasses(task, occurrence, seg.past, seg.deadline?.missed === true)],
 		noDuration: seg.noDuration,
 		deadline: seg.deadline !== null,
-		repeat: occurrence !== null,
-		occurrence,
+		...occurrenceView(seg, ctx, parts, ["is-block", ...(seg.noDuration ? ["is-noduration"] : []), ...stateClasses(task, occurrence, seg.past, seg.deadline?.missed === true)]),
 	};
 }
 
-export function describeEntry(e: CalendarEntry, zone: string): EntryView {
-	return isAllDay(e) ? describeAllDay(e, zone) : describeTimed(e, zone);
+export function describeEntry(e: CalendarEntry, ctx: EntryContext): EntryView {
+	return isAllDay(e) ? describeAllDay(e, ctx) : describeTimed(e, ctx);
 }
 
 type Vars = Record<`--${string}`, string>;
@@ -138,7 +147,7 @@ export function EntryButton(props: {
 	selected: boolean;
 	extraClass?: string;
 	style?: Vars;
-	onSelect: (id: ID) => void;
+	onSelect: (id: ID, day?: LocalDate) => void;
 	/** Mouse and pen press on the entry: starts a move. Deadline entries pass nothing. */
 	onDragStart?: (e: PointerEvent, el: HTMLElement) => void;
 	/** The bottom-edge resize handle; decorative, not focusable. */
@@ -148,7 +157,7 @@ export function EntryButton(props: {
 	children: ComponentChildren;
 }) {
 	const { view } = props;
-	const open = () => props.onSelect(view.task.id);
+	const open = () => props.onSelect(view.task.id, view.day ?? undefined);
 	return (
 		<button
 			type="button"
@@ -190,15 +199,28 @@ export function EntryButton(props: {
 }
 
 /**
- * The selected task's entry: of a series only the current occurrence (the later and earlier dates are the same task
- * but not what the details pane is about, and highlighting them all would mark a whole column of the week).
+ * The entry the details pane is about: of a series the day selected, or the current occurrence when none is (marking
+ * every date of the task would mark a whole column of the week).
  */
-export function isSelectedEntry(view: EntryView, selectedId: ID | null): boolean {
-	return view.task.id === selectedId && (view.occurrence === null || view.occurrence === "current");
+export function isSelectedEntry(view: EntryView, selectedId: ID | null, selectedDay: LocalDate | null): boolean {
+	return view.task.id === selectedId && view.day === selectedDay;
 }
 
-/** The icon before the title: the hourglass of a deadline or the repeat icon of an occurrence (a repeating task has no deadline). */
+/**
+ * The icon before the title: the hourglass of a deadline or the repeat icon of an occurrence (a repeating task has no
+ * deadline). A day kept by a task that no longer repeats has none.
+ */
 export function EntryMark({ host, view }: { host: UiHost; view: EntryView }) {
 	if (view.deadline) return <Icon host={host} icon={ICON.deadline} cls="cp-cal-deadline" />;
-	return view.repeat ? <Icon host={host} icon="repeat" cls="cp-cal-repeat" /> : null;
+	return view.repeat && view.task.recurrence !== null ? <Icon host={host} icon="repeat" cls="cp-cal-repeat" /> : null;
+}
+
+/** The title, and after it the note icon of an occurrence whose day has a note. */
+export function EntryTitle({ host, view }: { host: UiHost; view: EntryView }) {
+	return (
+		<>
+			<span class="cp-cal-entry-text">{view.task.title}</span>
+			{view.hasNote && <Icon host={host} icon={ICON.note} cls="cp-cal-note" />}
+		</>
+	);
 }

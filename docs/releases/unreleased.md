@@ -19,8 +19,16 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Added
 
+- (#221) Each day of a repeating task can link its own note. Click a day in the calendar or under **Completed** to open the details on that day, with its state and its note.
+- (#221) You can complete a missed day of a repeating task later: open it from the calendar and tick the checkbox in its details.
+- (#221) The calendar shows a page icon on each day of a repeating task that has a note. On a completed day's row, the icon opens the note of that day.
+- (#221) `occurrences.csv` of **Export CSV** has a `note` column with the note linked to each completed or skipped day.
+
 ## Changed
 
+- (#221) A repeating task no longer has one note for all its days. The note it already has moves to its current day, and **Create description note** is no longer offered for it: a day links a note that exists.
+- (#221) Setting a repeat to **Never** keeps the days you completed in the calendar and under **Completed**, and other days with a note in the calendar.
+- (#221) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.
 - (#264) A repeating task no longer waits for a date you missed. When the next date arrives, the task moves to it: a daily task always shows today, and a weekly one stays overdue only until its next day. The calendar shows the earlier dates as missed, and "After N times" counts them. A repeat that counts from completion works as before.
 - (#264) Completing a late repeating task no longer records the dates you missed as skipped.
 - (#264) Reopening an earlier day of a repeating task shows it again once today is done. A day the repeat no longer falls on cannot be reopened.

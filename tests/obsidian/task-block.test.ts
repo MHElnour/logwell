@@ -599,7 +599,7 @@ describe("the block processor", () => {
 			const a = (await s.h.app.tasks.create({ title: "A" })).task;
 			const { el } = s.block("list: Inbox");
 			rows(el)[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-			expect(s.openTask).toHaveBeenCalledWith(a.id);
+			expect(s.openTask).toHaveBeenCalledWith(a.id, undefined);
 		});
 
 		it("Open in Logwell opens the view that matches the filters", async () => {
@@ -1226,6 +1226,15 @@ describe("the block processor", () => {
 			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
 			expect(new Set(titles(el))).toEqual(new Set(["A", "B", "Water \u00b7 Today"]));
 			expect(el.querySelector(".cp-block-count")!.textContent).toBe("3 tasks");
+		});
+
+		it("#221: a click on a done occurrence opens the task on that day", async () => {
+			const s = await setup();
+			const water = (await s.h.app.tasks.create({ title: "Water", scheduled: todayAt(s), repeat: daily })).task;
+			await s.h.app.recurrence.complete(water.id);
+			const { el } = s.block("status: completed\nlist: Inbox");
+			el.querySelector(".cp-task-row")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+			expect(s.openTask).toHaveBeenCalledWith(water.id, todayAt(s).date);
 		});
 
 		it("redraws when an occurrence record changes", async () => {

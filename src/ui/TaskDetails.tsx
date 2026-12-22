@@ -2,24 +2,24 @@ import { categoryText } from "./icons";
 import type { TargetedEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf, quadrantOf } from "../domain/queries";
-import { describeRule, explicitRule, versionAt } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, explicitRule, occurrenceDay, occurrenceSpec, versionAt } from "../domain/recurrence";
 import { normalizeTagKey, tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { DURATION_RANGE_MESSAGE, MAX_DURATION_MIN, isDurationMinutes, subtasksOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
-import { type ID, INBOX_NAME, priorityLabel, type Task } from "../domain/types";
+import { type ID, INBOX_NAME, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { deleteTask, duplicateTask, moveToCategory, priorityItems, toggleComplete, updateTask } from "./actions";
 import { DateSpecField, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
-import { PRIORITY_HUE, PRIORITY_NAME, dateTone, detailsDateText, dueSpecOf, formatInstant } from "./format";
+import { PRIORITY_HUE, PRIORITY_NAME, absoluteDate, dateTone, detailsDateText, dueSpecOf, formatDate, formatInstant } from "./format";
 import type { UiHost } from "./host";
-import { useUniqueId } from "./hooks";
+import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { ICON, categoryIcon } from "./icons";
 import { QUADRANT_LIST } from "./matrix/quadrants";
 import { type RepeatChoice, sameChoice } from "./repeat";
-import { hasRepeatEditRequest, isPaneShown, onRepeatEditRequest, setRepeat } from "./repeatActions";
+import { completeOccurrence, hasRepeatEditRequest, isPaneShown, onRepeatEditRequest, reopenOccurrence, setRepeat } from "./repeatActions";
 import { RepeatField } from "./RepeatPicker";
 import { TagInput } from "./TagInput";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
@@ -27,7 +27,7 @@ import { InlineAddBar } from "./quickadd/InlineAddBar";
 // The shared details pane.
 
 /** The details pane at the right of a section: the selected task's details, or nothing. */
-export function DetailsPane({ selectedId, onSelect, ...rest }: { host: UiHost; state: DbData; ctx: QueryContext; selectedId: ID | null; onSelect: (id: ID | null) => void }) {
+export function DetailsPane({ selectedId, onSelect, ...rest }: { host: UiHost; state: DbData; ctx: QueryContext; selectedId: ID | null; selectedDay: LocalDate | null; onSelect: Select }) {
 	if (selectedId === null) return null;
 	return (
 		<aside class="cp-details-pane">
@@ -41,10 +41,12 @@ export function TaskDetails(props: {
 	state: DbData;
 	ctx: QueryContext;
 	taskId: ID;
-	onSelect: (id: ID | null) => void;
+	/** The day of a repeating task to show (`useSelection`); null for its current day. */
+	selectedDay: LocalDate | null;
+	onSelect: Select;
 	onClose: () => void;
 }) {
-	const { host, state, ctx } = props;
+	const { host, state, ctx, selectedDay } = props;
 	const task = state.tasks.get(props.taskId);
 	const [showInfo, setShowInfo] = useState(false);
 	const [showFields, setShowFields] = useState(false);
@@ -100,6 +102,7 @@ export function TaskDetails(props: {
 	const category = state.categories.get(task.categoryId);
 	const listIcon = categoryIcon(category?.icon);
 	const priorityHue = PRIORITY_HUE[task.priority];
+	const day = dayView(host, task, ctx, selectedDay);
 	const focusSec = focusTotalsOf(state).get(task.id) ?? 0;
 
 	const menu = (evt: MouseEvent) =>
@@ -143,10 +146,9 @@ export function TaskDetails(props: {
 			<SrOnly id={labelId}>Task details</SrOnly>
 			<div class="cp-details-top">
 				<TaskCheckbox
-					done={task.status === "completed"}
 					title={task.title}
 					priority={task.priority}
-					onToggle={() => void toggleComplete(host, task, schedule)}
+					{...(day !== null && selectedDay !== null ? dayCheckbox(host, task, day) : { done: task.status === "completed", onToggle: () => void toggleComplete(host, task, schedule) })}
 				/>
 				<button
 					type="button"
@@ -274,7 +276,28 @@ export function TaskDetails(props: {
 			</div>
 			)}
 
-			<DescriptionArea host={host} task={task} onSelect={props.onSelect} />
+			{day !== null && (
+				<div class="cp-section-heading cp-day-heading">
+					<span>
+						<strong>{day.date}</strong>
+						{day.state !== "" && ` · ${day.state}`}
+					</span>
+					{day.back !== null && (
+						<button
+							type="button"
+							class="cp-link-button"
+							onClick={() => {
+								// The button goes away with the day: focus stays in the pane.
+								rootRef.current?.querySelector<HTMLElement>(".cp-due-chip")?.focus();
+								props.onSelect(task.id);
+							}}
+						>
+							{`Back to ${day.back}`}
+						</button>
+					)}
+				</div>
+			)}
+			<DescriptionArea host={host} task={task} day={day?.day} onSelect={props.onSelect} />
 
 			<div class="cp-details-section cp-details-tags">
 				<div class="cp-section-heading">Tags</div>
@@ -361,6 +384,49 @@ export function TaskDetails(props: {
 			)}
 		</div>
 	);
+}
+
+/** What the pane says about the day of a repeating task it shows, and which one that is. */
+interface DayView {
+	day: LocalDate;
+	kind: ProjectedKind | null;
+	/** "Fri, Oct 9", in the display zone. */
+	date: string;
+	/** The same day in words: "Today", "Yesterday", else as `date`. */
+	name: string;
+	/** "Done"; for the current day "Today" or "Tomorrow", nothing when `date` says it all. */
+	state: string;
+	/** What "Back to" leads to; null when the task's current day is shown. */
+	back: string | null;
+}
+
+const DAY_STATE: Record<Exclude<ProjectedKind, "current">, string> = { done: "Done", skipped: "Skipped", missed: "Missed", future: "Coming up", noted: "Not due" };
+
+/** The day the pane shows: `selectedDay`, else the one the task stands on; null for a task without days. */
+function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: LocalDate | null): DayView | null {
+	const { tasks } = host.app;
+	const current = tasks.noteDay(task.id);
+	const day = selectedDay ?? current;
+	if (day === null) return null;
+	const nameOf = (d: LocalDate) => formatDate(occurrenceDay(task.recurrence, d, ctx.zone), ctx.today);
+	const kind = tasks.dayKind(task.id, day);
+	const date = absoluteDate(occurrenceDay(task.recurrence, day, ctx.zone), ctx.today);
+	const name = nameOf(day);
+	// The last day of a series that ended without it is neither open nor recorded: not due either.
+	const state = kind === "current" ? (name === date ? "" : name) : DAY_STATE[kind ?? "noted"];
+	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : nameOf(current) };
+}
+
+/** The checkbox for a chosen day: it completes a missed one and reopens a done one; the others have nothing to do. */
+function dayCheckbox(host: UiHost, task: Task, { day, kind, name }: DayView) {
+	const done = kind === "done";
+	return {
+		done,
+		day: name,
+		// A done day of a task that no longer repeats is history.
+		disabled: done ? task.recurrence === null : kind !== "missed",
+		onToggle: () => void (done ? reopenOccurrence(host, task, day) : completeOccurrence(host, task, occurrenceSpec(task.recurrence, day))),
+	};
 }
 
 /** Clearing the title restores the previous value with a message. */
@@ -463,12 +529,13 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 	);
 }
 
-/** The description-area states: no note, linked, missing. */
-function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; onSelect: (id: ID) => void }) {
+/**
+ * The description-area states: no note, linked, missing. `day` is the day of a repeating task whose note this shows. Every
+ * write below names it: the task may stand on another day by the click.
+ */
+function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Task; day: LocalDate | undefined; onSelect: Select }) {
 	const [, setTick] = useState(0);
 	const { tasks } = host.app;
-	// The day of a repeating task whose note this shows. Every write below names it: the task may stand on another day by the click.
-	const day = tasks.noteDay(task.id) ?? undefined;
 	const note = noteOf(task, host.app.queryContext(), day);
 	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
 
@@ -492,7 +559,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 				<button type="button" onClick={() => void link()}>
 					Link existing note
 				</button>
-				{task.recurrence === null && (
+				{day === undefined && (
 					<button type="button" onClick={() => void create()}>
 						Create description note
 					</button>
@@ -545,9 +612,9 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 				<div class="cp-also-linked">
 					<span class="cp-also-linked-label">Also linked from</span>
 					<ul>
-						{also.map(({ task: t }) => (
+						{also.map(({ task: t, day: on }) => (
 							<li key={t.id}>
-								<button type="button" class="cp-link-button" title={t.title} onClick={() => onSelect(t.id)}>
+								<button type="button" class="cp-link-button" title={t.title} onClick={() => onSelect(t.id, on)}>
 									{t.title}
 								</button>
 							</li>

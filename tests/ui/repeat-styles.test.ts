@@ -27,6 +27,14 @@ describe("the repeat stylesheet section", () => {
 		expect(Number(room?.[1])).toBe(Number(icon?.[1]) + 6);
 	});
 
+	it("#221: a title leaves the icons beside it their room: a note icon alone, and a repeat and a note icon", () => {
+		const size = (cls: string) => Number(new RegExp(`\\.${cls} svg[^{]*\\{[^}]*width:\\s*(\\d+)px`).exec(bare)?.[1]);
+		const room = (selector: string) => Number(new RegExp(`${selector.replace(/[.+]/g, "\\$&")}\\s*\\{[^}]*max-width:\\s*calc\\(100% - (\\d+)px\\)`).exec(bare)?.[1]);
+		const [repeat, note] = [size("cp-cal-repeat") + 6, size("cp-cal-note") + 6];
+		expect(room(".cp-cal-entry.has-note .cp-cal-entry-text")).toBe(note);
+		expect(room(".cp-cal-entry.has-note .cp-cal-repeat + .cp-cal-entry-text")).toBe(repeat + note);
+	});
+
 	it("styles every part of the picker, the chip and the calendar states of the mockup", () => {
 		for (const cls of [
 			".cp-repeat-opts",
@@ -43,6 +51,9 @@ describe("the repeat stylesheet section", () => {
 			".cp-repeat-summary.is-problem",
 			".cp-cal-entry.is-future",
 			".cp-cal-repeat",
+			".cp-cal-entry.is-noted",
+			".cp-cal-note",
+			".cp-day-heading",
 		]) {
 			expect(bare, cls).toContain(cls);
 		}

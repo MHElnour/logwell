@@ -150,6 +150,15 @@ describe("timed series and DST", () => {
 		expect(layout.timed.get("2026-10-26")![0]!.startMin).toBe(14 * 60);
 	});
 
+	it("#221: an entry carries its occurrence's own date, also when the display zone or midnight puts it on another day", () => {
+		// 20:00 in New York is 02:00 the next day in Berlin; the block runs past the following midnight.
+		const t = repeating(series("2026-10-05", rule({ freq: "weekly", weekdays: ["MO"], time: "20:00", tz: "America/New_York" })), { plannedDurationMin: 23 * 60 });
+		const { timed } = layoutWeek([t], WEEK, ctxFor());
+		expect([...timed.values()].flat().map((s) => [s.date, s.day])).toEqual([["2026-10-06", "2026-10-05"], ["2026-10-07", "2026-10-05"]]);
+		const plain = repeating(null, { scheduled: { kind: "date", date: "2026-10-06" } });
+		expect(layoutWeek([plain], WEEK, ctxFor()).allDay.get("2026-10-06")![0]!.day).toBeNull();
+	});
+
 	it("a timed occurrence is past once its end has passed, a done one never", () => {
 		const t = repeating(series("2026-10-05", nine), { plannedDurationMin: 60 });
 		const c = ctxFor([done("2026-10-05")], "2026-10-06");

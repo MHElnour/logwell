@@ -828,6 +828,15 @@ describe("the notes of a repeating task's days", () => {
 	});
 
 	describe("reading", () => {
+		it("#221: what a day of the task is; null for a day it does not have", async () => {
+			const { h, id } = await gym({ "2026-10-20": "Later.md" });
+			await h.app.recurrence.complete(id, "2026-10-02");
+			await endToday(h, id);
+			const kind = (date: string) => h.app.tasks.dayKind(id, date);
+			expect(["2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-20", "2026-09-30", "nonsense"].map(kind)).toEqual(["missed", "done", "current", null, "noted", null, null]);
+			expect(h.app.tasks.dayKind("nope", "2026-10-01")).toBeNull();
+		});
+
 		it("#221: search, the note filter and the linked notes read the current day; a Completed row its own day", async () => {
 			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
 			await h.app.recurrence.complete(id, "2026-10-03");

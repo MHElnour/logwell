@@ -4,7 +4,7 @@ Logwell keeps your tasks in one database file in your vault. This page explains 
 
 ## Where your data lives
 
-**The database file.** One file with the extension `.cpbase`, in the folder you chose when you created it. It holds your lists, sections, tags, tasks, the completed and skipped dates of repeating tasks, habits and check-ins, focus records and the Trash. It is plain JSON text with one line for each record, so a change to one task changes one line.
+**The database file.** One file with the extension `.cpbase`, in the folder you chose when you created it. It holds your lists, sections, tags, tasks, the completed and skipped dates of repeating tasks and the note links of their days, habits and check-ins, focus records and the Trash. It is plain JSON text with one line for each record, so a change to one task changes one line.
 
 **Your notes.** A task's description note is stored as a path only. Logwell never copies a note's text into the database and never deletes your notes. It edits only the description notes that TickTick sync created. See [Privacy](privacy.md).
 

@@ -1279,6 +1279,35 @@ describe("repeating tasks on the calendar", () => {
 			expect(drawn()[0]).toBe(day2);
 		});
 
+		it.each(["Week", "Month"])("#221: in the %s view an entry shows a note icon after its title only on the day that has the note", async (mode) => {
+			const m = await mountApp();
+			const t = await seed(m, { ...rule, freq: "daily" } as never);
+			await m.h.app.recurrence.complete(t.id, "2026-10-02");
+			for (const date of ["2026-10-02", "2026-10-04"]) await m.h.app.tasks.linkNote(t.id, "Plan.md", date);
+			await openCalendar(m);
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === mode));
+			const of = (day: string) => entries(cal(m.root), "Weekly review").find((e) => entryName(e).includes(day))!;
+			const icons = (day: string) => [...of(day).querySelectorAll("[data-icon], .cp-cal-entry-text")].map((e) => e.getAttribute("data-icon") ?? "title");
+			expect(["Oct 2", "Oct 3", "Oct 4"].map(icons)).toEqual([["repeat", "title", "file-text"], ["repeat", "title"], ["repeat", "title", "file-text"]]);
+			expect(["Oct 2", "Oct 3", "Oct 4"].map((d) => entryName(of(d)).split("all day, ")[1])).toEqual(["repeats, completed, has a note", "repeats", "repeats, future occurrence, has a note"]);
+			expect(classes(of("Oct 2"))).toContain("has-note");
+		});
+
+		it("#221: a day kept only for its note has a look of its own; a kept day of a task that no longer repeats has no repeat icon", async () => {
+			const m = await mountApp();
+			const t = await seed(m);
+			await m.h.app.tasks.linkNote(t.id, "Friday.md", "2026-10-09");
+			await m.h.app.recurrence.setRepeat(t.id, null);
+			await m.h.app.tasks.update(t.id, { scheduled: null });
+			await openCalendar(m);
+			await click(byLabel(cal(m.root), "Next week"));
+			const e = entry(cal(m.root), "Weekly review");
+			expect(entryName(e)).toBe("Weekly review, Fri Oct 9, all day, not due, has a note");
+			expect(classes(e)).toContain("is-noted");
+			expect(e.querySelector(".cp-cal-repeat")).toBeNull();
+			expect(e.querySelector(".cp-cal-note")).not.toBeNull();
+		});
+
 		it("a timed occurrence is not moved either", async () => {
 			const m = await mountApp();
 			const t = await seed(m, timedRule);

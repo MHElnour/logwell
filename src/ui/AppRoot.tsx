@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import type { TaskView } from "../app/views";
 import { type TaskFilter, existingTagFilter } from "../domain/queries";
-import type { ID } from "../domain/types";
+import type { ID, LocalDate } from "../domain/types";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isDomainError } from "../domain/errors";
 import { CalendarSection, type CalendarSectionState, initialCalendarState } from "./CalendarSection";
@@ -29,8 +29,8 @@ export interface AppRootHandle {
 	showHabit(id: string, focusControl?: boolean): void;
 	/** The task selected in the section on screen (the one the details pane shows), or null. */
 	selectedTaskId(): string | null;
-	/** Opens the Tasks section on `view`, with `selectedId` selected (its details open), or nothing selected for null. */
-	showTasks(view: TaskView, selectedId: ID | null): void;
+	/** Opens the Tasks section on `view`, with `selectedId` selected (its details open, on `day` when given), or nothing selected for null. */
+	showTasks(view: TaskView, selectedId: ID | null, day?: LocalDate): void;
 }
 
 const SECTIONS: { id: SectionId; icon: string; label: string }[] = [
@@ -92,10 +92,10 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 					setSection(s);
 				}
 			},
-			showTasks: (view, selectedId) => {
+			showTasks: (view, selectedId, day) => {
 				setSection("tasks");
 				const task = selectedId === null ? undefined : host.app.store.state.tasks.get(selectedId);
-				setTasksUi((ui) => revealInTasks(ui, view, selectedId, task));
+				setTasksUi((ui) => revealInTasks(ui, view, selectedId, task, day));
 			},
 			showHabit: (id, focusControl = false) => {
 				const habit = host.app.habits.list().find((h) => h.id === id);
@@ -213,7 +213,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						setUi={setSearchUi}
 						visible={section === "search"}
 						onOpenCategory={(id) => {
-							setTasksUi((ui) => ({ ...ui, view: { kind: "category", id }, selectedId: null }));
+							setTasksUi((ui) => ({ ...ui, view: { kind: "category", id }, selectedId: null, selectedDay: null }));
 							setSection("tasks");
 						}}
 						onOpenHabit={(id) => {

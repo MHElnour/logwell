@@ -265,7 +265,7 @@ describe("calendar layout", () => {
 			const t = task("d", { scheduled: day("2026-10-03") });
 			for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"]) {
 				const layout = layoutWeek([t], WEEK, { ...ctx, zone });
-				expect(layout.allDay.get("2026-10-03")).toEqual([{ kind: "date", task: t, date: "2026-10-03", past: false, occurrence: null, deadline: null }]);
+				expect(layout.allDay.get("2026-10-03")).toEqual([{ kind: "date", task: t, date: "2026-10-03", past: false, occurrence: null, day: null, deadline: null }]);
 				expect(layout.timed.get("2026-10-03")).toEqual([]);
 			}
 		});
@@ -643,7 +643,7 @@ describe("calendar layout", () => {
 			const t = task("d", { deadline: day("2026-10-05") });
 			const days = weekDays("2026-10-05", "MO");
 			const layout = layoutWeek([t], days, ctx);
-			expect(layout.allDay.get("2026-10-05")).toEqual([{ kind: "deadline", task: t, date: "2026-10-05", missed: false, occurrence: null }]);
+			expect(layout.allDay.get("2026-10-05")).toEqual([{ kind: "deadline", task: t, date: "2026-10-05", missed: false, occurrence: null, day: null }]);
 		});
 
 		it("a datetime deadline shows in the all-day row on its display-zone date", () => {
@@ -652,7 +652,7 @@ describe("calendar layout", () => {
 			const layout = layoutWeek([t], WEEK, ctx);
 			expect(layout.allDay.get("2026-10-02")).toEqual([]);
 			expect(layout.allDay.get("2026-10-03")).toEqual([
-				{ kind: "deadline", task: t, date: "2026-10-03", missed: false, occurrence: null },
+				{ kind: "deadline", task: t, date: "2026-10-03", missed: false, occurrence: null, day: null },
 			]);
 			expect(layout.timed.get("2026-10-03")).toEqual([]);
 		});
@@ -684,7 +684,7 @@ describe("calendar layout", () => {
 			const t = task("both", { scheduled: timed("2026-10-02T09:00"), plannedDurationMin: 30, deadline: day("2026-10-04") });
 			const layout = layoutWeek([t], WEEK, ctx);
 			expect(layout.timed.get("2026-10-02")).toHaveLength(1);
-			expect(layout.allDay.get("2026-10-04")).toEqual([{ kind: "deadline", task: t, date: "2026-10-04", missed: false, occurrence: null }]);
+			expect(layout.allDay.get("2026-10-04")).toEqual([{ kind: "deadline", task: t, date: "2026-10-04", missed: false, occurrence: null, day: null }]);
 		});
 
 		// Today is 2026-10-02 in Berlin.

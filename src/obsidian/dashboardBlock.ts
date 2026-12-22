@@ -8,7 +8,7 @@ import type { TaskView } from "../app/views";
 import { type BlockMatcher, compileBlockQuery, runBlockQuery } from "../domain/blockQuery";
 import type { ListEntry } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
-import type { ID, Task } from "../domain/types";
+import type { ID, LocalDate, Task } from "../domain/types";
 import { type BlockParse, describeBlockFilters, parseBlockQuery } from "../parsing/blockQuery";
 import { accentClass } from "../ui/accent";
 import { completeBlockTask } from "../ui/blockActions";
@@ -68,8 +68,8 @@ export interface BlockEnv {
 	/** Hears every session that opens, closes or is replaced, and a settings change; returns the unsubscribe function. */
 	onSession(listener: () => void): () => void;
 	settings(): CheckpointSettings;
-	/** Opens a task in the app (selected in its list). */
-	openTask(id: ID): void;
+	/** Opens a task in the app (selected in its list), on `day` for a done day of a repeating task. */
+	openTask(id: ID, day?: LocalDate): void;
 	/** Opens the app on `view`, or just opens it for null. */
 	openView(view: TaskView | null): void;
 }
@@ -248,7 +248,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 			if (!this.unloaded && !this.stopped) this.refreshNow();
 		},
 	};
-	private readonly openTask = (id: ID): void => this.env.openTask(id);
+	private readonly openTask = (id: ID, day?: LocalDate): void => this.env.openTask(id, day);
 	private readonly openApp = (): void => {
 		const session = this.env.session();
 		this.env.openView(session === null ? null : blockOpenView(this.parsed.filters, session.app.store.state));

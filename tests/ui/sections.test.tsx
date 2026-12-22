@@ -404,7 +404,7 @@ describe("row drag between sections", () => {
 					state={state}
 					groups={groups}
 					ctx={ctx}
-					selectedId={null}
+					selectedId={null} selectedDay={null}
 					showCategory={false}
 					emptyText=""
 					label="Inbox"

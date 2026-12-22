@@ -73,6 +73,7 @@ export function BoardView(props: {
 	ctx: QueryContext;
 	columns: BoardColumn[];
 	selectedId: ID | null;
+	selectedDay: LocalDate | null;
 	showCategory: boolean;
 	/** The "Default" sort: a card can be placed among its neighbours. */
 	manual: boolean;
@@ -86,7 +87,7 @@ export function BoardView(props: {
 	resetKey: string;
 	completedOpen: (columnId: string) => boolean;
 	onToggleCompleted: (columnId: string) => void;
-	onSelect: (id: ID) => void;
+	onSelect: (id: ID, day?: LocalDate) => void;
 	/**
 	 * A column drawn before the task columns that is not one of `columns`: the Today view's Habits
 	 * column. It takes no drop and no keyboard move, because none of the board's lookups can reach it.
@@ -390,7 +391,8 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 			host={host}
 			state={props.state}
 			ctx={props.ctx}
-			selectedId={props.selectedId}
+			// A card is the task on its current day.
+			selectedId={props.selectedDay === null ? props.selectedId : null}
 			showCategory={props.showCategory}
 			counts={props.counts}
 			onSelect={props.onSelect}

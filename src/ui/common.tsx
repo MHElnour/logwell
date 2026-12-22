@@ -67,9 +67,9 @@ export function IconButton(props: {
  * canceled toggle after the event is dispatched, and a store update that re-renders in a microtask
  * can run before that. Preact then finds the DOM already equal to the prop and writes nothing, and
  * the undo leaves the box stale. So the box is set from the latest prop once the event
- * is over.
+ * is over. `day` names the day of a repeating task the box is about, when it is not the current one.
  */
-export function TaskCheckbox(props: { done: boolean; title: string; onToggle: () => void; tabIndex?: number; priority?: Priority; disabled?: boolean }) {
+export function TaskCheckbox(props: { done: boolean; title: string; onToggle: () => void; tabIndex?: number; priority?: Priority; disabled?: boolean; day?: string }) {
 	const ref = useRef<HTMLInputElement>(null);
 	const doneRef = useRef(props.done);
 	doneRef.current = props.done;
@@ -81,7 +81,7 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 			checked={props.done}
 			tabIndex={props.tabIndex}
 			disabled={props.disabled}
-			aria-label={props.done ? `Reopen "${props.title}"` : `Complete "${props.title}"`}
+			aria-label={`${props.done ? "Reopen" : "Complete"} "${props.title}"${props.day === undefined ? "" : ` for ${props.day}`}`}
 			onClick={(e) => {
 				e.preventDefault();
 				e.stopPropagation();

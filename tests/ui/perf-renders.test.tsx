@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as views from "../../src/app/views";
 import * as format from "../../src/ui/format";
 import { useFocus } from "../../src/ui/hooks";
+import * as rowMeta from "../../src/ui/rowMeta";
 import { type AppMount, click, flushEffects, mountApp, mountNode, settle, unmountAll } from "./app-helpers";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
@@ -21,6 +22,10 @@ vi.mock("../../src/app/views", async (importActual) => {
 vi.mock("../../src/ui/format", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/ui/format")>();
 	return { ...actual, rowDateText: vi.fn(actual.rowDateText) };
+});
+vi.mock("../../src/ui/rowMeta", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/rowMeta")>();
+	return { ...actual, metaLine: vi.fn(actual.metaLine) };
 });
 
 describe("render passes", () => {
@@ -92,6 +97,23 @@ describe("render passes", () => {
 			await click(rows(m)[2]);
 			// The row that lost the selection and the row that gained it.
 			expect(rowRenders() - r1).toBe(2);
+		});
+
+		it("#221: selecting a done day renders only its row, and moving to another day only those two", async () => {
+			const { m } = await mountWithTasks(["A"]);
+			const rule = { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } as const;
+			const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-09-28" }, repeat: { rule } });
+			for (const date of ["2026-09-28", "2026-09-29", "2026-09-30"]) await m.h.app.recurrence.complete(task.id, date);
+			m.handle.current!.showTasks({ kind: "completed" }, null);
+			await flushEffects();
+			const done = vi.mocked(rowMeta.metaLine).mock.calls;
+			expect(rows(m)).toHaveLength(3);
+			const r0 = done.length;
+			await click(rows(m)[1]);
+			expect(done.length - r0).toBe(1);
+			const r1 = done.length;
+			await click(rows(m)[2]);
+			expect(done.length - r1).toBe(2);
 		});
 
 		it("showing Today when Today is already shown renders nothing", async () => {

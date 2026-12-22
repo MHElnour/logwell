@@ -152,6 +152,70 @@ describe("Recurrence", function () {
 		}
 	});
 
+	it("#221: a missed day gets a note from the calendar, is completed from its details, and keeps both after the repeat is set to Never", async function () {
+		const today = await appToday();
+		const yesterday = plusDays(today, -1);
+		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date: yesterday } });
+		const stored = () =>
+			browser.executeObsidian(({ plugins }) => {
+				const { occurrenceRecords, occurrenceOverrides } = (plugins as any).logwell.session.app.store.state;
+				return {
+					records: [...occurrenceRecords.values()].map((r: any) => `${r.occurrenceDate} ${r.status}`),
+					notes: [...occurrenceOverrides.values()].map((o: any) => `${o.occurrenceDate} ${o.note.path}`),
+				};
+			}) as Promise<{ records: string[]; notes: string[] }>;
+		/** The entry of yesterday, in this week's grid or, on the first day of a week, in the last one's. */
+		const openYesterday = async () => {
+			const calendar = await visibleCalendar();
+			const entry = () => calendar.$(`[data-date="${yesterday}"] .cp-cal-entry[data-task-id="${id}"]`);
+			if (!(await calendar.$(`.cp-cal-dayhead[data-date="${yesterday}"]`).isExisting())) await domClick(calendar.$('[aria-label="Previous week"]'));
+			await entry().waitForExist({ timeout: 6000, timeoutMsg: "no calendar entry for yesterday" });
+			return { calendar, entry };
+		};
+
+		const { calendar, entry } = await openYesterday();
+		await domClick(entry());
+		const heading = calendar.$(".cp-day-heading > span");
+		await browser.waitUntil(async () => (await heading.getText()).endsWith("Missed"), { timeout: 5000, timeoutMsg: "the details do not show the missed day" });
+
+		await domClick(calendar.$(".cp-description").$("button=Link existing note"));
+		const input = browser.$(".prompt input.prompt-input");
+		await input.waitForDisplayed({ timeout: 5000, timeoutMsg: "no note picker" });
+		await input.setValue("Plan");
+		await browser.$(".prompt .suggestion-item.is-selected").waitForExist({ timeout: 5000, timeoutMsg: "no note to pick" });
+		await browser.keys("Enter");
+		await calendar.$(".cp-description.is-linked .cp-note-name").waitForExist({ timeout: 5000, timeoutMsg: "the note was not linked" });
+		expect((await stored()).notes).toEqual([`${yesterday} Plan.md`]);
+		await entry().$(".cp-cal-note").waitForExist({ timeout: 5000, timeoutMsg: "no note icon on the entry" });
+
+		// The checkbox at the top of the details completes that day, and the details stay on it.
+		await domClick(calendar.$(".cp-details-top .cp-task-checkbox"));
+		await waitForNotice('Completed "Gym" for Yesterday');
+		await browser.waitUntil(async () => (await heading.getText()).endsWith("Done"), { timeout: 5000, timeoutMsg: "the details left the completed day" });
+		expect(await stored()).toEqual({ records: [`${yesterday} done`], notes: [`${yesterday} Plan.md`] });
+
+		// Its Completed row opens the note without selecting the row.
+		const tasks = await visibleTasksSection();
+		await showInbox(tasks);
+		const toggle = tasks.$(".cp-completed-toggle");
+		await toggle.waitForExist({ timeout: 5000, timeoutMsg: "no Completed group" });
+		if ((await toggle.getAttribute("aria-expanded")) !== "true") await domClick(toggle);
+		const row = tasks.$(`.cp-task-row[data-task-id="${id}"][data-occurrence="${yesterday}"]`);
+		await row.waitForExist({ timeout: 5000, timeoutMsg: "no Completed row for yesterday" });
+		await domClick(row.$(".cp-meta-note button"));
+		await browser.waitUntil(async () => (await browser.executeObsidian(({ app }) => app.workspace.getActiveFile()?.path ?? null)) === "Plan.md", { timeout: 5000, timeoutMsg: "the note did not open" });
+
+		// Never: the day stays in the calendar, done, with its note and without the repeat icon.
+		await browser.executeObsidian(async ({ plugins }, taskId) => (plugins as any).logwell.session.app.recurrence.setRepeat(taskId, null), id);
+		const kept = await openYesterday();
+		await browser.waitUntil(async () => !(await kept.entry().$(".cp-cal-repeat").isExisting()), { timeout: 5000, timeoutMsg: "the kept day still has the repeat icon" });
+		expect(await kept.entry().getAttribute("class")).toContain("is-completed");
+		await domClick(kept.entry());
+		await browser.waitUntil(async () => (await kept.calendar.$(".cp-day-heading > span").getText()).endsWith("Done"), { timeout: 5000, timeoutMsg: "the details do not show the kept day" });
+		expect(await kept.calendar.$(".cp-description .cp-note-name").getText()).toBe("Plan");
+		expect(await kept.calendar.$(".cp-details-top .cp-task-checkbox").isEnabled()).toBe(false);
+	});
+
 	it("Data > Export CSV writes eight files into a new vault folder", async function () {
 		await createRepeating("Export me", DAILY_RULE);
 		await railButton("Data").then((b) => domClick(b));

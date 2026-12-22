@@ -823,6 +823,12 @@ export function projectOccurrences(
 	return out.sort((a, b) => compareSortKeys(a.date, b.date));
 }
 
+/** What one `day` of a task is, `own` being its override; null for a day the task does not have (any more). */
+export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day: LocalDate, ctx: OccurrenceContext, own: OccurrenceOverride | undefined): ProjectedKind | null {
+	if (!isValidLocalDate(day)) return null;
+	return projectOccurrences(task, records, day, day, ctx, own === undefined ? [] : [own])[0]?.kind ?? null;
+}
+
 // -- copies --------------------------------------------------------------------------
 
 /**

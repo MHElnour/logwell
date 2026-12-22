@@ -538,7 +538,7 @@ describe("list reorder", () => {
 			const filter = { ...emptyFilter("all"), sort: s ?? "manual" };
 			const groups = buildList(state, { kind: "inbox" }, ctx, filter, "").groups;
 			render(
-				<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} showCategory={false} emptyText="" label="Inbox" sort={s} onSelect={() => undefined} {...extra} />,
+				<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" sort={s} onSelect={() => undefined} {...extra} />,
 				root,
 			);
 			await settle();

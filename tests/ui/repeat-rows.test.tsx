@@ -364,6 +364,68 @@ describe("Completed history rows", () => {
 		expect(taskById(m, t.id).title).toBe("Weekly review");
 	});
 
+	it("#221: a done row opens the details on its day and is the only row marked; the open row goes back to the current day", async () => {
+		const m = await mountM7();
+		const { section } = await twoDone(m);
+		const marked = () => rowsFor(section, "Weekly review").filter((r) => r.classList.contains("is-selected")).map((r) => r.dataset.occurrence);
+		const heading = () => q(section, ".cp-day-heading > span").textContent;
+		await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === FRIDAY));
+		expect([marked(), heading()]).toEqual([[FRIDAY], "Fri, Oct 9 · Done"]);
+		await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === undefined));
+		expect([marked(), heading()]).toEqual([[undefined], "Fri, Oct 23"]);
+	});
+
+	describe("the note of a done day", () => {
+		async function noted() {
+			const m = await mountM7();
+			const { t, section } = await twoDone(m);
+			m.h.notes.files.set("Friday.md", "");
+			await m.h.app.tasks.linkNote(t.id, "Friday.md", FRIDAY);
+			await settle();
+			const opened: [string, boolean][] = [];
+			m.host.openNote = (path: string, split = false) => void opened.push([path, split]);
+			const row = () => rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === FRIDAY)!;
+			return { m, t, section, opened, row, button: () => q<HTMLButtonElement>(row(), ".cp-meta-note button") };
+		}
+
+		it("#221: its icon is a button named with the day; it opens the note and does not select the row", async () => {
+			const { m, t, section, opened, button } = await noted();
+			expect(button().getAttribute("aria-label")).toBe("Open note of Fri, Oct 9");
+			expect(button().tabIndex).toBe(0);
+			expect(section.querySelectorAll(".cp-meta-note")).toHaveLength(1);
+			await click(button());
+			button().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+			expect(opened).toEqual([["Friday.md", false], ["Friday.md", true]]);
+			// A renamed note opens under its new name.
+			m.h.notes.rename("Friday.md", "Fri.md");
+			await m.h.app.noteRenames.rewriteNotePaths("Friday.md", "Fri.md", false);
+			await settle();
+			await click(button());
+			expect(opened.at(-1)).toEqual(["Fri.md", false]);
+			expect(section.querySelector(".cp-details")).toBeNull();
+			expect(taskById(m, t.id).title).toBe("Weekly review");
+		});
+
+		it.each(["Enter", " "])("#221: the key %j on the icon is not taken by the row", async (key) => {
+			const { section, button } = await noted();
+			const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+			button().dispatchEvent(e);
+			await settle();
+			// Not prevented: the browser clicks the button.
+			expect(e.defaultPrevented).toBe(false);
+			expect(section.querySelector(".cp-details")).toBeNull();
+		});
+
+		it("#221: a note that is gone is never created: the row opens its day, which offers to relink it", async () => {
+			const { m, section, opened, button } = await noted();
+			m.h.notes.delete("Friday.md");
+			await click(button());
+			expect(opened).toEqual([]);
+			expect(q(section, ".cp-day-heading > span").textContent).toBe("Fri, Oct 9 · Done");
+			expect(q(section, ".cp-description").textContent).toContain("Description note not found");
+		});
+	});
+
 	it("a weekly series done on three weeks keeps its three done rows when its rule is edited in the details", async () => {
 		const m = await mountM7();
 		const t = await create(m, "Weekly review", { scheduled: { kind: "date", date: "2026-10-01" } });

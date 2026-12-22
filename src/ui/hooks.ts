@@ -5,7 +5,7 @@ import { nowInstant } from "../domain/ports";
 import type { QueryContext } from "../domain/queries";
 import { type SubtaskCount, subtaskCounts } from "../domain/tasks";
 import { clockTimeOf } from "../domain/time";
-import type { ID, Instant } from "../domain/types";
+import type { ID, Instant, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import type { UiHost } from "./host";
 
@@ -52,6 +52,27 @@ export function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R)
 	latest.current = fn;
 	const [stable] = useState(() => (...args: A): R => latest.current(...args));
 	return stable;
+}
+
+/** What a section's details pane shows: a task, on one of its days; `selectedDay` null means the current day, followed as the task moves on. */
+export interface Selection {
+	selectedId: ID | null;
+	selectedDay: LocalDate | null;
+}
+
+/** Selects a task, on `day` when one is given; null closes the details. */
+export type Select = (id: ID | null, day?: LocalDate | null) => void;
+
+/**
+ * A section's selection. `select` has a fixed identity (memoized rows get it) and always sets both parts, so a day never
+ * outlives its task. The day returned is the one to show: null once it is the current one or the task no longer has it
+ * (its note unlinked, the rule changed), so the pane falls back to the current day; an Undo brings the day back.
+ */
+export function useSelection<S extends Selection>(host: Pick<UiHost, "app">, ui: S, setUi: (update: (s: S) => S) => void): { select: Select; selectedDay: LocalDate | null } {
+	const select = useStableCallback((id: ID | null, day: LocalDate | null = null) => setUi((s) => ({ ...s, selectedId: id, selectedDay: day })));
+	const { selectedId, selectedDay } = ui;
+	const kind = selectedId === null || selectedDay === null ? null : host.app.tasks.dayKind(selectedId, selectedDay);
+	return { select, selectedDay: kind === null || kind === "current" ? null : selectedDay };
 }
 
 const NO_SUBTASK_COUNTS: ReadonlyMap<ID, SubtaskCount> = new Map();

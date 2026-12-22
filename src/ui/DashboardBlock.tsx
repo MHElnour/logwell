@@ -2,7 +2,7 @@ import { useMemo, useRef } from "preact/hooks";
 import type { ViewGroup } from "../app/views";
 import type { ListEntry, QueryContext } from "../domain/queries";
 import { plural } from "../domain/text";
-import type { ID } from "../domain/types";
+import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { type IconHost, IconButton } from "./common";
 import type { UiHost } from "./host";
@@ -43,7 +43,7 @@ interface BlockTasksBody {
 	/** Show each row's list name; false when the block is already filtered to one list. */
 	showList: boolean;
 	/** Opens a task in the app. One function for the life of the block, so memoized rows stay equal. */
-	onOpenTask: (id: ID) => void;
+	onOpenTask: (id: ID, day?: LocalDate) => void;
 	/** The rows' completion handler. One object for the life of the block. */
 	row: BlockRowOps;
 	/** The window of the block's element, whose timers hold a completed row for its check animation. Default: this window. */
@@ -132,6 +132,7 @@ function TasksBody(props: BlockTasksBody) {
 				groups={groups}
 				ctx={props.ctx}
 				selectedId={null}
+				selectedDay={null}
 				showCategory={props.showList}
 				emptyText={NO_TASKS_TEXT}
 				label="Tasks"

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { addDays } from "../../src/domain/time";
-import { menuItem, mountApp, pressKey, settle, sidebarItem, typeInto } from "./app-helpers";
+import { type AppMount, click, menuItem, mountApp, pressKey, q, settle, sidebarItem, typeInto } from "./app-helpers";
+import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { detailsDateText } from "../../src/ui/format";
 import { rule } from "../domain/recurrence-fixtures";
 
@@ -348,6 +349,198 @@ describe("duration in the details line", () => {
 
 		it("shows nothing for a task without a duration", () => {
 			expect(detailsDateText(task(null), "UTC", "2026-10-10")).toBe("No date");
+		});
+	});
+
+	describe("the day of a repeating task", () => {
+		// Today is Thursday 2026-10-01. Gym repeats every day from Monday 2026-09-28: Tuesday is done, Monday and
+		// Wednesday are missed, Tuesday, Wednesday and today have a note.
+		async function gym(extra: (h: AppMount["h"], id: string) => Promise<unknown> = async () => undefined) {
+			const m = await mountApp();
+			const { app, notes } = m.h;
+			for (const path of ["Tue.md", "Wed.md", "Today.md"]) notes.files.set(path, path);
+			const { task } = await app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-09-28" }, repeat: { rule: rule() } });
+			await app.recurrence.complete(task.id, "2026-09-29");
+			await app.tasks.linkNote(task.id, "Tue.md", "2026-09-29");
+			await app.tasks.linkNote(task.id, "Wed.md", "2026-09-30");
+			await app.tasks.linkNote(task.id, "Today.md", "2026-10-01");
+			await app.tasks.create({ title: "Dentist", scheduled: { kind: "date", date: "2026-10-01" } });
+			await extra(m.h, task.id);
+			await openCalendar(m);
+			return { m, id: task.id };
+		}
+		const openDay = (m: AppMount, day: string) => click(entries(cal(m.root), "Gym").find((e) => entryName(e).includes(day)));
+		const pane = (m: AppMount) => q(cal(m.root), ".cp-details");
+		const heading = (m: AppMount) => pane(m).querySelector(".cp-day-heading > span")?.textContent ?? null;
+		const back = (m: AppMount) => pane(m).querySelector<HTMLButtonElement>(".cp-day-heading button");
+		const box = (m: AppMount) => {
+			const { checked, disabled } = q<HTMLInputElement>(pane(m), ".cp-details-top .cp-task-checkbox");
+			return [q(pane(m), ".cp-details-top .cp-task-checkbox").getAttribute("aria-label"), checked, disabled];
+		};
+		const note = (m: AppMount) => pane(m).querySelector(".cp-note-name")?.textContent ?? null;
+		const never = (h: AppMount["h"], id: string) => h.app.recurrence.setRepeat(id, null);
+
+		it.each([
+			{ name: "a done day", open: "Sep 29", heading: "Tue, Sep 29 · Done", back: "Back to Today", note: "Tue", box: ['Reopen "Gym" for Tue, Sep 29', true, false] },
+			{ name: "a missed day", open: "Sep 30", heading: "Wed, Sep 30 · Missed", back: "Back to Today", note: "Wed", box: ['Complete "Gym" for Yesterday', false, false] },
+			{ name: "the current day", open: "Oct 1", heading: "Thu, Oct 1 · Today", back: undefined, note: "Today", box: ['Complete "Gym"', false, false] },
+			{ name: "a coming day", open: "Oct 2", heading: "Fri, Oct 2 · Coming up", back: "Back to Today", note: null, box: ['Complete "Gym" for Tomorrow', false, true] },
+			{
+				name: "a day kept only for its note",
+				open: "Oct 3",
+				heading: "Sat, Oct 3 · Not due",
+				back: "Back to Today",
+				note: "Sat",
+				box: ['Complete "Gym" for Sat, Oct 3', false, true],
+				extra: async (h: AppMount["h"], id: string) => {
+					h.notes.files.set("Sat.md", "");
+					await h.app.tasks.linkNote(id, "Sat.md", "2026-10-03");
+					await h.app.recurrence.setRepeat(id, rule({ freq: "weekly", weekdays: ["TH"] }));
+				},
+			},
+			{ name: "a done day of a task that no longer repeats", open: "Sep 29", heading: "Tue, Sep 29 · Done", back: "Back to task", note: "Tue", box: ['Reopen "Gym" for Tue, Sep 29', true, true], extra: never },
+			{ name: "a missed day of a task that no longer repeats", open: "Sep 30", heading: "Wed, Sep 30 · Not due", back: "Back to task", note: "Wed", box: ['Complete "Gym" for Yesterday', false, true], extra: never },
+		])("#221: $name opened from the calendar shows its state, its note and what the checkbox does", async (c) => {
+			const { m } = await gym(c.extra);
+			await openDay(m, c.open);
+			expect({ heading: heading(m), back: back(m)?.textContent, note: note(m), box: box(m) }).toEqual({ heading: c.heading, back: c.back, note: c.note, box: c.box });
+			expect(pane(m).textContent).not.toContain("Create description note");
+			// Only the entry of the day shown is marked.
+			const marked = [...cal(m.root).querySelectorAll(".cp-cal-entry.is-selected")].map(entryName);
+			expect(marked).toHaveLength(1);
+			expect(marked[0]).toContain(c.open);
+		});
+
+		it.each([
+			{ name: "whose current day is further away", to: async (h: AppMount["h"], id: string) => void (await h.app.tasks.update(id, { scheduled: { kind: "date", date: "2026-10-09" } })), heading: "Fri, Oct 9" },
+			{ name: "that ended on a skipped day", to: async (h: AppMount["h"], id: string) => {
+				await h.app.recurrence.setRepeat(id, rule(), undefined, { kind: "date", date: "2026-10-01" });
+				await h.app.recurrence.skip(id);
+			}, heading: "Thu, Oct 1 · Skipped" },
+			{ name: "that was stopped before today was done", to: (h: AppMount["h"], id: string) => h.app.recurrence.stop(id), heading: "Thu, Oct 1 · Not due" },
+			{ name: "that no longer repeats", to: never, heading: null },
+		])("#221: without a chosen day, a task $name says so above the note", async ({ to, heading: expected }) => {
+			const { m, id } = await gym();
+			await to(m.h, id);
+			await settle();
+			m.handle.current!.showTasks({ kind: "inbox" }, id);
+			await settle();
+			const d = q(m.root, ".cp-tasks .cp-details");
+			expect(d.querySelector(".cp-day-heading > span")?.textContent ?? null).toBe(expected);
+			expect(d.querySelector(".cp-day-heading button")).toBeNull();
+		});
+
+		it("#221: the checkbox completes a missed day and stays on it with its note; Undo and a second click take it back", async () => {
+			const { m, id } = await gym();
+			const chip = () => q(pane(m), ".cp-due-chip").textContent;
+			await openDay(m, "Sep 30");
+			const before = chip();
+			await click(q(pane(m), ".cp-details-top .cp-task-checkbox"));
+			expect(m.h.app.store.state.occurrenceRecords.get(`${id}:2026-09-30`)?.status).toBe("done");
+			expect(m.host.messages.at(-1)).toBe('Completed "Gym" for Yesterday.');
+			expect([heading(m), note(m), chip()]).toEqual(["Wed, Sep 30 · Done", "Wed", before]);
+			expect(before).toContain("Today");
+			await m.host.undoButtons.at(-1)!();
+			await settle();
+			expect(heading(m)).toBe("Wed, Sep 30 · Missed");
+			await click(q(pane(m), ".cp-details-top .cp-task-checkbox"));
+			await click(q(pane(m), ".cp-details-top .cp-task-checkbox"));
+			expect(m.host.messages.at(-1)).toBe('Reopened "Gym" for Yesterday.');
+			expect(heading(m)).toBe("Wed, Sep 30 · Missed");
+		});
+
+		it("#221: completing the current day moves on with the task, also when it was opened from the calendar", async () => {
+			const { m } = await gym();
+			await openDay(m, "Oct 1");
+			await click(q(pane(m), ".cp-details-top .cp-task-checkbox"));
+			expect([heading(m), note(m)]).toEqual(["Fri, Oct 2 · Tomorrow", null]);
+		});
+
+		it("#221: Back to the current day shows it, and focus stays in the pane", async () => {
+			const { m } = await gym();
+			await openDay(m, "Sep 30");
+			await click(back(m));
+			expect([heading(m), back(m)]).toEqual(["Thu, Oct 1 · Today", null]);
+			expect(document.activeElement).toBe(q(pane(m), ".cp-due-chip"));
+		});
+
+		it("#221: a note is linked to and unlinked from the day shown, no other", async () => {
+			const { m, id } = await gym();
+			m.host.pickNote = () => Promise.resolve("Tue.md");
+			await openDay(m, "Oct 2");
+			await click(q(pane(m), ".cp-description button"));
+			expect(m.h.app.store.state.occurrenceOverrides.get(`${id}:2026-10-02`)?.note.path).toBe("Tue.md");
+			expect([heading(m), note(m)]).toEqual(["Fri, Oct 2 · Coming up", "Tue"]);
+			await click([...pane(m).querySelectorAll("button")].find((b) => b.textContent === "Unlink"));
+			expect([...m.h.app.store.state.occurrenceOverrides.keys()].sort()).toEqual(["2026-09-29", "2026-09-30", "2026-10-01"].map((d) => `${id}:${d}`));
+		});
+
+		it("#221: Also linked from opens the linked task on the day that links the note", async () => {
+			const { m } = await gym(async (h) => {
+				const { task } = await h.app.tasks.create({ title: "Swim", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } });
+				await h.app.tasks.linkNote(task.id, "Wed.md", "2026-10-02");
+			});
+			await openDay(m, "Sep 30");
+			await click(q(pane(m), ".cp-also-linked button"));
+			expect(q<HTMLTextAreaElement>(pane(m), ".cp-details-title").value).toBe("Swim");
+			expect([heading(m), note(m)]).toEqual(["Fri, Oct 2 · Coming up", "Wed"]);
+		});
+
+		it("#221: selecting another task, or the task itself, drops the day", async () => {
+			const { m, id } = await gym();
+			await openDay(m, "Sep 30");
+			await click(entries(cal(m.root), "Dentist")[0]);
+			expect(heading(m)).toBeNull();
+			expect(pane(m).textContent).toContain("Create description note");
+			await openDay(m, "Oct 1");
+			expect(heading(m)).toBe("Thu, Oct 1 · Today");
+			m.handle.current!.showTasks({ kind: "inbox" }, id, "2026-09-29");
+			await settle();
+			expect(q(m.root, ".cp-tasks .cp-day-heading > span").textContent).toBe("Tue, Sep 29 · Done");
+			m.handle.current!.showTasks({ kind: "inbox" }, id);
+			await settle();
+			expect(q(m.root, ".cp-tasks .cp-day-heading > span").textContent).toBe("Thu, Oct 1 · Today");
+		});
+
+		describe("when the day shown goes away", () => {
+			const weekly = (h: AppMount["h"], id: string) => h.app.recurrence.setRepeat(id, rule({ freq: "weekly", weekdays: ["TH"] }));
+			it.each([
+				{ name: "the rule no longer gives a day without a note", open: "Oct 2", go: weekly, heading: "Thu, Oct 1 · Today" },
+				{ name: "the task stops repeating", open: "Oct 2", go: (h: AppMount["h"], id: string) => h.app.recurrence.stop(id), heading: "Thu, Oct 1 · Not due" },
+				{ name: "the note is unlinked from a day kept for it", open: "Sep 30", extra: never, go: (h: AppMount["h"], id: string) => h.app.tasks.unlinkNote(id, "2026-09-30"), heading: null },
+			])("#221: $name: the pane falls back to the current day", async ({ open, extra, go, heading: expected }) => {
+				const { m, id } = await gym(extra);
+				await openDay(m, open);
+				expect(back(m)).not.toBeNull();
+				await go(m.h, id);
+				await settle();
+				expect([heading(m), back(m)]).toEqual([expected, null]);
+				expect(q<HTMLTextAreaElement>(pane(m), ".cp-details-title").value).toBe("Gym");
+				// The day comes back with Undo, and so does what the user was looking at.
+				await m.h.app.store.undo();
+				await settle();
+				expect(back(m)).not.toBeNull();
+			});
+
+			it("#221: a deleted task says so instead of showing a day", async () => {
+				const { m, id } = await gym();
+				await openDay(m, "Sep 30");
+				await m.h.app.tasks.delete(id);
+				await settle();
+				expect(pane(m).textContent).toContain("This task is no longer available");
+			});
+		});
+
+		it.each([
+			{ name: "the current day moves on with the task", open: "Oct 1", heading: "Fri, Oct 2 · Today" },
+			{ name: "a coming day becomes the current one", open: "Oct 2", heading: "Fri, Oct 2 · Today" },
+			{ name: "a missed day stays", open: "Sep 30", heading: "Wed, Sep 30 · Missed" },
+		])("#221: past midnight with the pane open, $name", async ({ open, heading: expected }) => {
+			const { m } = await gym();
+			await openDay(m, open);
+			m.h.clock.set("2026-10-02T08:00:00.000Z");
+			await m.rerender();
+			expect(heading(m)).toBe(expected);
 		});
 	});
 });

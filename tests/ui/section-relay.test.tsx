@@ -304,6 +304,16 @@ describe("showing tasks from a block", () => {
 			expect(relay.pending).toBeNull();
 		});
 
+		it("#221: carries the day to show, at once and when queued", () => {
+			const calls: unknown[][] = [];
+			const handle = { showSection: () => undefined, showTasks: (...args: unknown[]) => void calls.push(args) } as unknown as AppRootHandle;
+			const relay = new SectionRelay();
+			relay.showTasks({ kind: "inbox" }, "t-1", "2026-10-02");
+			relay.attach(handle);
+			relay.showTasks({ kind: "inbox" }, "t-1", "2026-10-03");
+			expect(calls.map((c) => c[2])).toEqual(["2026-10-02", "2026-10-03"]);
+		});
+
 		it("a later section request replaces a queued one, and the other way round", () => {
 			const relay = new SectionRelay();
 			const first = spy();

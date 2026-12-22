@@ -11,9 +11,13 @@ export function formatDate(date: LocalDate, today: LocalDate): string {
 	if (diff === 0) return "Today";
 	if (diff === 1) return "Tomorrow";
 	if (diff === -1) return "Yesterday";
-	const dt = utcDay(date);
+	return absoluteDate(date, today);
+}
+
+/** The date itself, also where `formatDate` says "Today": "Fri, Oct 9", or with its year when that is not this one. */
+export function absoluteDate(date: LocalDate, today: LocalDate): string {
 	const sameYear = date.slice(0, 4) === today.slice(0, 4);
-	return dt.toFormat(sameYear ? "EEE, MMM d" : "MMM d, yyyy");
+	return utcDay(date).toFormat(sameYear ? "EEE, MMM d" : "MMM d, yyyy");
 }
 
 export function formatDateSpec(spec: DateSpec, zone: string, today: LocalDate): string {

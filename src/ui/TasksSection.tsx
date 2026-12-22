@@ -4,12 +4,12 @@ import { type SidebarCounts, type TaskView, type ViewList, buildBoard, buildList
 import type { BoardColumn } from "../domain/board";
 import { type GroupBy, effectiveGroupBy, groupByOptions } from "../domain/groupBy";
 import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
-import { type ID, INBOX_ID, type Task } from "../domain/types";
+import { type ID, INBOX_ID, type LocalDate, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { BoardView } from "./board/BoardView";
 import { TodayHabitsBlock, TodayHabitsColumn } from "./habits/TodayHabits";
 import { Icon, IconButton, SrOnly } from "./common";
-import { useActiveMemo, useStableCallback, useSubtaskCounts, useUniqueId } from "./hooks";
+import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { Sidebar } from "./Sidebar";
@@ -21,9 +21,8 @@ import { TrashList } from "./TrashList";
 import { useLingering } from "./useLingering";
 import { ViewMenuButton, groupByMenu, tasksViewMenu } from "./ViewMenu";
 
-export interface TasksSectionState {
+export interface TasksSectionState extends Selection {
 	view: TaskView;
-	selectedId: ID | null;
 	text: string;
 	/** Only `sort` is used: the view menu sets it. */
 	filter: TaskFilter;
@@ -40,22 +39,23 @@ export interface TasksSectionState {
 }
 
 export function initialTasksState(): TasksSectionState {
-	return { view: { kind: "today" }, selectedId: null, text: "", filter: emptyFilter(), showCompleted: true, completedOpen: {}, boardMode: {}, sectionCollapsed: {}, groupBy: {} };
+	return { view: { kind: "today" }, selectedId: null, selectedDay: null, text: "", filter: emptyFilter(), showCompleted: true, completedOpen: {}, boardMode: {}, sectionCollapsed: {}, groupBy: {} };
 }
 
 /**
- * The state for showing `view` with `selectedId` selected. Whatever the user left in this section must not hide the
+ * The state for showing `view` with `selectedId` selected, on `selectedDay` when given. Whatever the user left in this section must not hide the
  * task asked for: the search text, any content filter (the sort stays) and the task's section when it was collapsed
  * (the list is grouped by section). The sort, the board mode and the Completed group hide no open task.
  */
-export function revealInTasks(ui: TasksSectionState, view: TaskView, selectedId: ID | null, task: Task | undefined): TasksSectionState {
-	if (selectedId === null) return { ...ui, view, selectedId, text: "" };
+export function revealInTasks(ui: TasksSectionState, view: TaskView, selectedId: ID | null, task: Task | undefined, selectedDay: LocalDate | null = null): TasksSectionState {
+	if (selectedId === null) return { ...ui, view, selectedId, selectedDay: null, text: "" };
 	const key = task === undefined ? null : sectionKey(task.categoryId, task.sectionId);
 	const collapsed = key !== null && ui.sectionCollapsed[key] === true;
 	return {
 		...ui,
 		view,
 		selectedId,
+		selectedDay,
 		text: "",
 		filter: { ...emptyFilter(), sort: ui.filter.sort },
 		sectionCollapsed: collapsed ? { ...ui.sectionCollapsed, [key]: false } : ui.sectionCollapsed,
@@ -175,7 +175,7 @@ export function TasksSection(props: {
 			);
 		}, 0);
 	};
-	const select = useStableCallback((id: ID | null) => setUi((s) => ({ ...s, selectedId: id })));
+	const { select, selectedDay } = useSelection(host, ui, setUi);
 	const showCategory = view.kind !== "category" && view.kind !== "inbox";
 
 	// The ☰ button works at every width.
@@ -310,6 +310,7 @@ export function TasksSection(props: {
 								ctx={ctx}
 								columns={columns}
 								selectedId={ui.selectedId}
+								selectedDay={selectedDay}
 								showCategory={showCategory}
 								leading={view.kind === "today" ? <TodayHabitsColumn host={host} today={ctx.today} /> : undefined}
 								subtaskCounts={subtaskCounts}
@@ -340,6 +341,7 @@ export function TasksSection(props: {
 									groups={groups}
 									ctx={ctx}
 									selectedId={ui.selectedId}
+									selectedDay={selectedDay}
 									showCategory={showCategory}
 									emptyText={ui.text !== "" ? "No tasks match." : EMPTY_TEXT[view.kind]}
 									label={viewTitle(view, state)}
@@ -371,7 +373,7 @@ export function TasksSection(props: {
 					</>
 				)}
 			</main>
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
 		</div>
 	);
 }

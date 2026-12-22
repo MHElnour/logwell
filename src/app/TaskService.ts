@@ -3,8 +3,8 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceRecordId, type OccurrenceContext, projectOccurrences, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
-import { type WallTimeWarning, dateSpecDate, instantFromNow, isValidDateSpec, isValidLocalDate, resolveWallTime, todayIn, wallClockOf, wallDateOf } from "../domain/time";
+import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceRecordId, type OccurrenceContext, type ProjectedKind, dayKindOf, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
+import { type WallTimeWarning, dateSpecDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf, wallDateOf } from "../domain/time";
 import {
 	type DateSpec,
 	type DescriptionNote,
@@ -759,8 +759,7 @@ export class TaskService {
 		const shown = noteDayOf(task, records, ctx);
 		if (day === undefined || day === shown) return shown;
 		const own = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day));
-		const isDate = isValidLocalDate(day) && projectOccurrences(task, records, day, day, ctx, own === undefined ? [] : [own]).length > 0;
-		return isDate ? day : invalidValue(task.recurrence === null ? "This task does not repeat." : "This task is not due on that date.");
+		return dayKindOf(task, records, day, ctx, own) !== null ? day : invalidValue(task.recurrence === null ? "This task does not repeat." : "This task is not due on that date.");
 	}
 
 	/** The day whose note a repeating task shows now; null for a plain task. */
@@ -768,6 +767,14 @@ export class TaskService {
 		const { tasks, occurrenceRecords } = this.store.state;
 		const task = tasks.get(id);
 		return task === undefined ? null : noteDayOf(task, indexOccurrenceRecords(occurrenceRecords).get(id) ?? [], this.recurrence.context());
+	}
+
+	/** What `day` of a task is; null for a day the task does not have (any more), or when the task is gone. */
+	dayKind(id: ID, day: LocalDate): ProjectedKind | null {
+		const { tasks, occurrenceRecords, occurrenceOverrides } = this.store.state;
+		const task = tasks.get(id);
+		if (task === undefined) return null;
+		return dayKindOf(task, indexOccurrenceRecords(occurrenceRecords).get(id) ?? [], day, this.recurrence.context(), occurrenceOverrides.get(occurrenceRecordId(id, day)));
 	}
 
 	/** The path of the note `id` shows, on `day`. */
