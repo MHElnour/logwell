@@ -265,7 +265,7 @@ describe("calendar layout", () => {
 			const t = task("d", { scheduled: day("2026-10-03") });
 			for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"]) {
 				const layout = layoutWeek([t], WEEK, { ...ctx, zone });
-				expect(layout.allDay.get("2026-10-03")).toEqual([{ kind: "date", task: t, date: "2026-10-03", past: false, occurrence: null }]);
+				expect(layout.allDay.get("2026-10-03")).toEqual([{ kind: "date", task: t, date: "2026-10-03", past: false, occurrence: null, deadline: null }]);
 				expect(layout.timed.get("2026-10-03")).toEqual([]);
 			}
 		});
@@ -687,10 +687,33 @@ describe("calendar layout", () => {
 			expect(layout.allDay.get("2026-10-04")).toEqual([{ kind: "deadline", task: t, date: "2026-10-04", missed: false, occurrence: null }]);
 		});
 
-		it("a task with a schedule and a deadline on the same day yields both entries on that day", () => {
-			const t = task("same", { scheduled: day("2026-10-03"), deadline: day("2026-10-03") });
-			const got = layoutWeek([t], WEEK, ctx).allDay.get("2026-10-03")?.map((e) => e.kind);
-			expect(got).toEqual(["date", "deadline"]);
+		// Today is 2026-10-02 in Berlin.
+		it.each([
+			{ name: "both dates without a time", scheduled: day("2026-10-03"), deadline: day("2026-10-03"), on: "2026-10-03", missed: false },
+			{ name: "a time and a deadline without one", scheduled: timed("2026-10-03T09:00"), deadline: day("2026-10-03"), on: "2026-10-03", missed: false },
+			{ name: "a date and a deadline with a time", scheduled: day("2026-10-03"), deadline: timed("2026-10-03T17:00"), on: "2026-10-03", missed: false },
+			{ name: "two times", scheduled: timed("2026-10-03T09:00"), deadline: timed("2026-10-03T17:00"), on: "2026-10-03", missed: false },
+			{ name: "a deadline that is the same day only in the display zone", scheduled: day("2026-10-03"), deadline: timed("2026-10-02T23:30", "America/New_York"), on: "2026-10-03", missed: false },
+			{ name: "a missed deadline", scheduled: day("2026-10-01"), deadline: day("2026-10-01"), on: "2026-10-01", missed: true },
+		])("#83: $name on one day make one entry that carries the deadline, counted once", ({ scheduled, deadline, on, missed }) => {
+			const t = task("same", { scheduled, deadline });
+			const week = layoutWeek([t], WEEK, ctx);
+			const all = [...[...week.allDay.values()].flat(), ...[...week.timed.values()].flat()];
+			expect(all).toHaveLength(1);
+			expect(all[0]).toMatchObject({ date: on, deadline: { missed } });
+			expect(week[scheduled.kind === "date" ? "allDay" : "timed"].get(on)).toEqual(all);
+			const cell = layoutMonth([t], monthGrid("2026-10-15", "MO"), "2026-10", ctx).flat().find((c) => c.date === on);
+			expect(cell).toMatchObject({ count: 1, more: 0, shown: [{ deadline: { missed } }] });
+		});
+
+		it.each([
+			{ name: "a deadline that is another day in the display zone", scheduled: day("2026-10-02"), deadline: timed("2026-10-02T23:30", "America/New_York"), minutes: null, on: "2026-10-03" },
+			{ name: "a deadline on the day a block runs into past midnight", scheduled: timed("2026-10-02T23:00"), deadline: day("2026-10-03"), minutes: 120, on: "2026-10-03" },
+		])("#83: $name keeps its own entry", ({ scheduled, deadline, minutes, on }) => {
+			const week = layoutWeek([task("two", { scheduled, deadline, plannedDurationMin: minutes })], WEEK, ctx);
+			expect(week.allDay.get(on)?.map((e) => e.kind)).toEqual(["deadline"]);
+			expect(week.allDay.get("2026-10-02")?.every((e) => e.kind === "date" && e.deadline === null)).toBe(true);
+			expect([...week.timed.values()].flat().every((s) => s.deadline === null)).toBe(true);
 		});
 	});
 
@@ -756,16 +779,6 @@ describe("calendar layout", () => {
 			expect(cell(layoutMonth(tasks, grid, month, ctx, 2), onDay)).toMatchObject({ count: 3, more: 1 });
 			expect(cell(layoutMonth(tasks, grid, month, ctx, 2), onDay).shown).toHaveLength(2);
 			expect(cell(layoutMonth(tasks, grid, month, ctx, 0), onDay)).toMatchObject({ count: 3, more: 3, shown: [] });
-		});
-
-		it("counts each entry of a task that has both a schedule and a deadline that day", () => {
-			const onDay = "2026-10-08";
-			const c = cell(
-				layoutMonth([task("both", { scheduled: day(onDay), deadline: day(onDay) })], grid, month, ctx),
-				onDay,
-			);
-			expect(c.count).toBe(2);
-			expect(c.shown).toHaveLength(2);
 		});
 
 		it("does not repeat the continued part of a block that crossed midnight", () => {

@@ -4,6 +4,7 @@ import { dateSpecDisplayLocal, wallClockOf } from "../../domain/time";
 import type { ID, TagColor, Task } from "../../domain/types";
 import { Icon, hueClass } from "../common";
 import type { UiHost } from "../host";
+import { ICON } from "../icons";
 import { fmtDay, fmtMin } from "./format";
 
 // One calendar entry: a real <button>. Its accessible name is visually hidden text, so the
@@ -27,6 +28,7 @@ interface EntryView {
 	range: string | null;
 	classes: string[];
 	noDuration: boolean;
+	/** Drawn with the hourglass: a deadline entry, or the entry of a scheduled day that is also the deadline. */
 	deadline: boolean;
 	/** An occurrence of a repeating task (drawn with the repeat icon, never draggable). */
 	repeat: boolean;
@@ -60,22 +62,25 @@ function occurrenceWords(occurrence: Occurrence): string[] {
 	if (occurrence === null) return [];
 	return ["repeats", ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : [])];
 }
+
+/** The words a deadline adds to an entry's accessible name, with its time when it has one. */
+function deadlineWords(task: Task, missed: boolean, zone: string): string[] {
+	const local = task.deadline === null ? null : dateSpecDisplayLocal(task.deadline, zone);
+	return [local === null ? "deadline" : `deadline ${wallClockOf(local)}`, ...(missed ? ["missed deadline"] : [])];
+}
+
 export function describeAllDay(e: AllDayEntry, zone: string): EntryView {
 	const { task } = e;
 	const occurrence = e.occurrence;
 	const parts = [task.title, fmtDay(e.date)];
+	const deadline = e.kind === "deadline" ? e : e.deadline;
 	let past = false;
-	let missed = false;
 	if (e.kind === "date") {
 		past = e.past;
 		parts.push("all day");
 		if (past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
-	} else {
-		missed = e.missed;
-		const local = task.deadline === null ? null : dateSpecDisplayLocal(task.deadline, zone);
-		parts.push(local === null ? "deadline" : `deadline ${wallClockOf(local)}`);
-		if (missed && !done(task, occurrence)) parts.push("missed deadline");
 	}
+	if (deadline !== null) parts.push(...deadlineWords(task, deadline.missed, zone));
 	parts.push(...occurrenceWords(occurrence));
 	if (done(task, occurrence)) parts.push("completed");
 	return {
@@ -84,15 +89,15 @@ export function describeAllDay(e: AllDayEntry, zone: string): EntryView {
 		name: parts.join(", "),
 		time: null,
 		range: null,
-		classes: [e.kind === "date" ? "is-allday" : "is-deadline", ...stateClasses(task, occurrence, past, missed)],
+		classes: [e.kind === "date" ? "is-allday" : "is-deadline", ...stateClasses(task, occurrence, past, deadline?.missed === true)],
 		noDuration: false,
-		deadline: e.kind === "deadline",
+		deadline: deadline !== null,
 		repeat: occurrence !== null,
 		occurrence,
 	};
 }
 
-export function describeTimed(seg: TimedSegment): EntryView {
+export function describeTimed(seg: TimedSegment, zone: string): EntryView {
 	const { task } = seg;
 	const occurrence = seg.occurrence;
 	const start = fmtMin(seg.startMin);
@@ -103,6 +108,7 @@ export function describeTimed(seg: TimedSegment): EntryView {
 	if (seg.noDuration) parts.push("no duration");
 	if (seg.continued) parts.push("continued");
 	if (seg.past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
+	if (seg.deadline !== null) parts.push(...deadlineWords(task, seg.deadline.missed, zone));
 	parts.push(...occurrenceWords(occurrence));
 	if (done(task, occurrence)) parts.push("completed");
 	return {
@@ -111,16 +117,16 @@ export function describeTimed(seg: TimedSegment): EntryView {
 		name: parts.join(", "),
 		time: start,
 		range,
-		classes: ["is-block", ...(seg.noDuration ? ["is-noduration"] : []), ...stateClasses(task, occurrence, seg.past, false)],
+		classes: ["is-block", ...(seg.noDuration ? ["is-noduration"] : []), ...stateClasses(task, occurrence, seg.past, seg.deadline?.missed === true)],
 		noDuration: seg.noDuration,
-		deadline: false,
+		deadline: seg.deadline !== null,
 		repeat: occurrence !== null,
 		occurrence,
 	};
 }
 
 export function describeEntry(e: CalendarEntry, zone: string): EntryView {
-	return isAllDay(e) ? describeAllDay(e, zone) : describeTimed(e);
+	return isAllDay(e) ? describeAllDay(e, zone) : describeTimed(e, zone);
 }
 
 type Vars = Record<`--${string}`, string>;
@@ -190,7 +196,8 @@ export function isSelectedEntry(view: EntryView, selectedId: ID | null): boolean
 	return view.task.id === selectedId && (view.occurrence === null || view.occurrence === "current");
 }
 
-/** The repeat icon before the title of an occurrence; nothing for a task that does not repeat. */
-export function RepeatMark({ host, view }: { host: UiHost; view: EntryView }) {
+/** The icon before the title: the hourglass of a deadline or the repeat icon of an occurrence (a repeating task has no deadline). */
+export function EntryMark({ host, view }: { host: UiHost; view: EntryView }) {
+	if (view.deadline) return <Icon host={host} icon={ICON.deadline} cls="cp-cal-deadline" />;
 	return view.repeat ? <Icon host={host} icon="repeat" cls="cp-cal-repeat" /> : null;
 }

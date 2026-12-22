@@ -824,6 +824,34 @@ describe("calendar section", () => {
 			expect(nameIn(cell(r, "daycol", "2026-10-01"), "Earlier")).toBe("Earlier, Thu Oct 1, 08:00–08:30, overdue");
 		});
 
+		it("#83: a task due on its own day is one entry in the week and in the month, with the hourglass, the deadline in its name, and red once missed", async () => {
+			const m = await mountApp();
+			const T = m.h.app.tasks;
+			await T.create({ title: "Pay rent", scheduled: day("2026-10-02"), deadline: day("2026-10-02") });
+			await T.create({ title: "Send form", scheduled: at("2026-10-02", "09:00"), plannedDurationMin: 30, deadline: at("2026-10-02", "17:00") });
+			await T.create({ title: "Return book", scheduled: day("2026-09-30"), deadline: day("2026-09-30") });
+			await openCalendar(m);
+			const expected = [
+				["Pay rent", "Pay rent, Fri Oct 2, all day, deadline", "is-allday", false],
+				["Send form", "Send form, Fri Oct 2, 09:00–09:30, deadline 17:00", "is-block", false],
+				["Return book", "Return book, Wed Sep 30, all day, overdue, deadline, missed deadline", "is-allday", true],
+			] as const;
+			const check = () => {
+				for (const [title, name, kind, missed] of expected) {
+					expect(entries(cal(m.root), title), title).toHaveLength(1);
+					const el = entry(cal(m.root), title);
+					expect(entryName(el)).toBe(name);
+					expect(iconOf(el), title).toBe("hourglass");
+					expect(el.classList.contains(kind), title).toBe(true);
+					expect(el.classList.contains("is-deadline"), title).toBe(false);
+					expect(el.classList.contains("is-missed"), title).toBe(missed);
+				}
+			};
+			check();
+			await click(modeButton(m.root, "Month"));
+			check();
+		});
+
 		it("DOM order: the all-day row left to right, then each day's blocks by start", async () => {
 			const m = await mountApp();
 			await m.h.app.tasks.create({ title: "Mon all-day", scheduled: day("2026-09-28") });

@@ -5,12 +5,10 @@ import { plural } from "../../domain/text";
 import { pad2 } from "../../domain/time";
 import type { ID, LocalDate, Task } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
-import { Icon } from "../common";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
-import { ICON } from "../icons";
 import type { CalDnd } from "./dnd";
-import { EntryButton, RepeatMark, describeAllDay, describeTimed, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, describeAllDay, describeTimed, isSelectedEntry } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 import { ALLDAY_LIMIT, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
 
@@ -120,7 +118,7 @@ export function WeekView(props: {
 	const headId = (date: LocalDate) => `${base}-head-${date}`;
 
 	const block = (seg: TimedSegment) => {
-		const view = describeTimed(seg);
+		const view = describeTimed(seg, ctx.zone);
 		const { task } = seg;
 		return (
 			<EntryButton
@@ -141,7 +139,7 @@ export function WeekView(props: {
 				onDragStart={view.repeat ? undefined : (e, el) => dnd.start(e, el, { kind: "timed", task, seg })}
 				onResizeStart={view.repeat || crossesMidnight(seg) ? undefined : (e, el) => dnd.start(e, el, { kind: "resize", task, seg })}
 			>
-				<RepeatMark host={host} view={view} />
+				<EntryMark host={host} view={view} />
 				<span class="cp-cal-entry-text">{seg.task.title}</span>
 				{seg.noDuration ? <span class="cp-cal-noduration">no duration</span> : <span class="cp-cal-entry-time">{view.range}</span>}
 			</EntryButton>
@@ -167,8 +165,7 @@ export function WeekView(props: {
 							dragging={dnd.draggingId === e.task.id}
 							onDragStart={e.kind === "date" && !view.repeat ? (ev, el) => dnd.start(ev, el, { kind: "allday", task: e.task }) : undefined}
 						>
-							{view.deadline && <Icon host={host} icon={ICON.deadline} />}
-							<RepeatMark host={host} view={view} />
+							<EntryMark host={host} view={view} />
 							<span class="cp-cal-entry-text">{e.task.title}</span>
 						</EntryButton>
 					);
