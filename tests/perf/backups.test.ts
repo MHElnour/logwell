@@ -20,15 +20,9 @@ import { elapsedAsync, measuredAsync, median, perfLog } from "./measure";
 const PLAIN_SAVES = 50;
 const REPEATS = 200;
 
-// The retention limits in src/persistence/backups.ts: 5 hourly, 5 reload, 5 of each of the five "pre-" kinds
-// and daily snapshots for 14 days (today and the 14 days before it).
-const PRE_KINDS: SnapshotKind[] = ["pre-migration", "pre-repair", "pre-import", "pre-restore", "pre-sync"];
-const FULL_FOLDER: { kind: SnapshotKind; count: number }[] = [
-	{ kind: "hourly", count: 5 },
-	{ kind: "reload", count: 5 },
-	...PRE_KINDS.map((kind) => ({ kind, count: 5 })),
-];
-const DAILY_COUNT = 15;
+// The retention limits in src/persistence/backups.ts: 10 snapshots of every kind but daily together, and 7 daily ones.
+const FULL_POOL: SnapshotKind[] = ["pre-migration", "pre-repair", "pre-import", "pre-restore", "pre-sync", "reload", "hourly", "hourly", "hourly", "hourly"];
+const DAILY_COUNT = 7;
 
 describe("#35: backup retention listings", () => {
 	it(`${PLAIN_SAVES} plain saves list the snapshots folder at most once each`, async () => {
@@ -69,11 +63,9 @@ describe("#35: backup retention listings", () => {
 		const now = clock.now().getTime();
 
 		let minute = 0;
-		for (const { kind, count } of FULL_FOLDER) {
-			for (let i = 0; i < count; i++) {
-				clock.set(new Date(now - (60 - minute++) * 60_000).toISOString());
-				await backups.writeSnapshot(kind, content);
-			}
+		for (const kind of FULL_POOL) {
+			clock.set(new Date(now - (60 - minute++) * 60_000).toISOString());
+			await backups.writeSnapshot(kind, content);
 		}
 		for (let d = DAILY_COUNT - 1; d >= 0; d--) {
 			clock.set(new Date(now - d * 86_400_000).toISOString());
@@ -81,7 +73,7 @@ describe("#35: backup retention listings", () => {
 		}
 		clock.set(new Date(now).toISOString());
 		const files = (await gateway.list(backups.snapshotDir)).length;
-		expect(files).toBe(5 + 5 + 5 * PRE_KINDS.length + DAILY_COUNT);
+		expect(files).toBe(FULL_POOL.length + DAILY_COUNT);
 
 		// Warm up, then time the retention pass (list + parse + sort + nothing to remove).
 		await backups.prune();
@@ -101,7 +93,7 @@ describe("#35: backup retention listings", () => {
 	it("logs a disk listing of a folder with the same number of files (readdir and one stat per file)", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "logwell-issue-35-"));
 		try {
-			const files = 5 + 5 + 5 * PRE_KINDS.length + DAILY_COUNT;
+			const files = FULL_POOL.length + DAILY_COUNT;
 			for (let i = 0; i < files; i++) await writeFile(join(dir, `hourly-20261001T1000${i.toString().padStart(2, "0")}000Z~20261001T100000000Z~r-000000000000.cpbase`), "x");
 			const times: number[] = [];
 			let listed = 0;

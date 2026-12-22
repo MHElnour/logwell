@@ -181,8 +181,8 @@ export function DataSection({ host, ctx, visible }: { host: UiHost; ctx: QueryCo
 			<section class="cp-data-section">
 				<h3>Backups</h3>
 				<p class="cp-hint">
-					Snapshots are kept in the plugin folder on this device: one at session start, then hourly while you make
-					changes, plus one per day for 14 days.
+					Snapshots are kept in the plugin folder on this device: the newest 10, plus the newest 7 daily ones. One is
+					taken at session start, hourly while you make changes, and before an import or a restore.
 				</p>
 				{snapshots.length === 0 ? (
 					<p class="cp-hint">No backups yet.</p>

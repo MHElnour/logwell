@@ -22,14 +22,13 @@ To take back a change, see [Undo](tasks.md#undo).
 
 ## Back up and restore
 
-Logwell keeps snapshots of each database on this device. The Data page, opened with **Data** at the bottom of the rail, lists them under **Backups**, newest first. Each one has a label:
+Logwell keeps snapshots of each database on this device. The Data page, opened with **Data** at the bottom of the rail, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
 
-| Label | When it is taken | Kept |
+| Group | Labels and when they are taken | Kept |
 | --- | --- | --- |
-| **Snapshot** | When the database opens, then about every hour while you make changes | The newest 5 |
-| **Daily snapshot** | Once a day | 14 days |
-| **After reload** | The first save after the file changed outside Obsidian | The newest 5 |
-| **Before upgrade**, **Before repair**, **Before import**, **Before restore**, **Before first TickTick sync** | Before that action | The newest 5 of each |
+| Snapshots | **Snapshot**: when the database opens, then about every hour while you make changes<br>**After reload**: the first save after the file changed outside Obsidian<br>**Before upgrade**, **Before repair**, **Before import**, **Before restore**, **Before first TickTick sync**: before that action | The newest 10 of all these together |
+| Daily snapshots | **Daily snapshot**: once a day, on days you use the database | The newest 7 |
+| Handled conflict copies | Not in this list. See [Sync](#sync) | The 10 you handled last |
 
 Logwell also logs each saved change, so a damaged file can be recovered up to the last one.
 
@@ -38,7 +37,7 @@ To restore a snapshot:
 1. Open the Data page and find the snapshot under **Backups**.
 2. Choose **Restore**, then **Restore** again to confirm.
 
-All records are replaced with the snapshot's, after a **Before restore** backup. **Restore** is unavailable while the database is read-only; see [Troubleshooting](troubleshooting.md#the-database-opened-read-only).
+All records are replaced with the snapshot's, after a **Before restore** backup. Each restore adds two snapshots, so trying several old ones in a row pushes out the oldest. **Restore** is unavailable while the database is read-only; see [Troubleshooting](troubleshooting.md#the-database-opened-read-only).
 
 Snapshots are a safety net on one device. Use **Export backup** for a file you can keep anywhere.
 
@@ -55,7 +54,7 @@ When the file changes from outside, Logwell loads the new version, also when the
 - **Keep mine** writes your version on top of the current one, after a **Before restore** backup.
 - **Keep theirs** keeps the current version and moves your copy to a "resolved" folder.
 
-The same buttons are on the Data page under **Conflicts**. A copy whose header cannot be read shows only **Dismiss**. Copies are never deleted. There is no merge: you keep one version.
+The same buttons are on the Data page under **Conflicts**. A copy whose header cannot be read shows only **Dismiss**. A copy that waits for your choice is never deleted. Of the copies you handled, Logwell keeps the last 10. There is no merge: you keep one version.
 
 ### Git
 

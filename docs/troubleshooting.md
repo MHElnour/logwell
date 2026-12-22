@@ -22,7 +22,7 @@ The banner says "Database file is damaged or has a merge conflict", with the rea
 When Logwell knows the database's id, from the file's header or from this device, it saves the damaged text as a copy, listed on the Data page under **Conflicts**. If it found a valid backup, it shows that backup and the banner says "Showing the newest valid backup. Nothing is written until you choose." Otherwise it says "No valid backup was found. Nothing is written."
 
 - **Restore backup** writes the backup shown into the database file. It includes the changes this device logged after that snapshot.
-- **Open conflict view** opens the Data page and writes nothing. A damaged copy whose header cannot be read shows only **Dismiss**, which moves it to the "resolved" folder. Nothing is deleted.
+- **Open conflict view** opens the Data page and writes nothing. A damaged copy whose header cannot be read shows only **Dismiss**, which moves it to the "resolved" folder. Logwell keeps the 10 copies you handled last there.
 
 To repair the file yourself, fix it and Logwell loads it once it is valid.
 

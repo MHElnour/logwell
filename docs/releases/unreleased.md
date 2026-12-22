@@ -21,6 +21,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#250) Backups now have simple limits: the newest 10 snapshots, the newest 7 daily snapshots and the 10 conflict copies you handled last. Backups over these limits are removed after you update. A conflict copy that waits for your choice is never removed.
+
 ## Fixed
 
 - (#248) Fixed Obsidian waiting for Logwell on every close; it now closes at once when everything is saved.
