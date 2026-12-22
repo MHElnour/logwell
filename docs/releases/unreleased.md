@@ -23,6 +23,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#221) You can complete a missed day of a repeating task later: open it from the calendar and tick the checkbox in its details.
 - (#221) The calendar shows a page icon on each day of a repeating task that has a note. On a completed day's row, the icon opens the note of that day.
 - (#221) `occurrences.csv` of **Export CSV** has a `note` column with the note linked to each completed or skipped day.
+- (#221) The **Import backup** preview lists what Logwell repaired in the backup, such as a note link it had to remove, before you import anything.
 
 ## Changed
 

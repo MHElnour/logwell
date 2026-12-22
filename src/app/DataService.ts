@@ -41,6 +41,8 @@ export interface ImportPreview {
 	 * new records, overwrites, and Trash moves and removals.
 	 */
 	changes: ImportChange[];
+	/** What was repaired while reading the backup, the note links that were dropped included. */
+	issues: string[];
 	data: DbData;
 	/** The state the preview was computed from; confirming refuses once it changed. */
 	basis: DbData;
@@ -304,7 +306,7 @@ export class DataService {
 		const changes = diffCollections(basis, merged);
 		return {
 			ok: true,
-			preview: { schemaVersion: data.meta.schemaVersion, migratedFrom: result.migratedFrom, counts, changes, data, basis, merged },
+			preview: { schemaVersion: data.meta.schemaVersion, migratedFrom: result.migratedFrom, counts, changes, issues: result.issues, data, basis, merged },
 		};
 	}
 

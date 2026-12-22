@@ -1188,4 +1188,15 @@ describe("the notes of a repeating task's days", () => {
 		await h.app.data.importReplace(r.preview);
 		expect(days(h, id)).toEqual([`${date} Gym.md`]);
 	});
+
+	it("#221: the preview of a backup with two notes on one day says which link stays and which goes", async () => {
+		const { h } = await gym({ "2026-10-05": "Day.md" });
+		await h.saveNow();
+		const clean = h.app.data.previewImport(h.dbText());
+		if (!clean.ok) throw new Error(clean.message);
+		expect(clean.preview.issues).toEqual([]);
+		const r = h.app.data.previewImport(h.dbText().replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2020-01-01T08:00:00.000Z"}'));
+		if (!r.ok) throw new Error(r.message);
+		expect(r.preview.issues).toEqual(['The repeating task "Gym" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']);
+	});
 });
