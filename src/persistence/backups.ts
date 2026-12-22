@@ -295,7 +295,7 @@ export class BackupStore {
 			const kind = splitName(path)?.base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : "conflict";
 			result.push({ path, kind, ...(await this.headerOf(path)), stamp });
 		}
-		return result.sort((a, b) => (a.stamp < b.stamp ? 1 : -1));
+		return result.sort(this.newestFirst);
 	}
 
 	/** Moves a handled conflict copy out of the open list, under the time it was handled, and trims the handled ones. */
@@ -305,14 +305,22 @@ export class BackupStore {
 		if (text === null) return;
 		const dir = joinPath(this.conflictDir, "resolved");
 		await this.fs.mkdir(dir);
-		await this.fs.write(joinPath(dir, `${fileStamp(this.clock.now())}-${fileNameOf(path)}`), text);
+		const name = fileNameOf(path);
+		const target = joinPath(dir, `${fileStamp(this.clock.now())}-${name}`);
+		await this.fs.write(target, text);
 		await this.fs.remove(path);
 		try {
-			const handled = (await this.fs.list(dir)).filter((p) => p.endsWith(EXT));
-			await this.trim(handled.map((p) => ({ path: p, kind: "conflict", stamp: conflictStamp(p) })), RESOLVED_KEEP);
+			const handled: BackupCopy[] = [];
+			for (const p of await this.fs.list(dir)) {
+				if (!p.endsWith(EXT)) continue;
+				// Left by an earlier try that could not remove the waiting copy; it must not take the place of another one.
+				const sameCopy = p !== target && (fileNameOf(p) === name || p.endsWith(`-${name}`));
+				if (sameCopy) await this.fs.remove(p);
+				else handled.push({ path: p, kind: "conflict", stamp: conflictStamp(p) });
+			}
+			await this.trim(handled, RESOLVED_KEEP);
 		} catch {
-			// The copy is handled by now. Rejecting would make "Keep mine" skip telling the views that
-			// the records were replaced. The next handled copy trims again.
+			// The copy is handled by now, so a clean-up that fails is no error. The next handled copy trims again.
 		}
 	}
 
@@ -330,12 +338,13 @@ export class BackupStore {
 
 	/**
 	 * Removes all but the newest `keep` copies. Copies stamped in the future are counted apart, so they never push
-	 * out real ones, and a copy made just before the clock went back is not dropped at once.
+	 * out real ones. Of those the ones nearest to now are kept: a copy made just before the clock went back a little
+	 * outlasts copies from a clock that was far ahead.
 	 */
 	private async trim(copies: readonly BackupCopy[], keep: number): Promise<void> {
 		const sorted = [...copies].sort(this.newestFirst);
 		const real = sorted.filter((c) => !this.isFutureStamp(c.stamp));
 		const future = sorted.filter((c) => this.isFutureStamp(c.stamp));
-		for (const c of [...real.slice(keep), ...future.slice(keep)]) await this.fs.remove(c.path);
+		for (const c of [...real.slice(keep), ...future.slice(0, -keep)]) await this.fs.remove(c.path);
 	}
 }

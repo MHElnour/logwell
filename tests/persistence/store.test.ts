@@ -107,7 +107,8 @@ describe("CpbaseStore: external changes", () => {
 		await drainPromises();
 		expect(load(h.dbText()).meta.revision).toBe("r-theirs");
 
-		await h.store.keepMine(conflict.path);
+		await h.store.restoreConflict(conflict.path);
+		await h.store.resolveConflict(conflict.path);
 		const written = load(h.dbText());
 		expect(written.tasks.has("mine")).toBe(true);
 		expect(written.meta.history).toContain("r-theirs");
@@ -330,7 +331,7 @@ describe("restore errors", () => {
 	const SNAPSHOTS = `${BACKUP_ROOT}/db-1/snapshots`;
 	const CONFLICTS = `${BACKUP_ROOT}/db-1/conflicts`;
 
-	describe("restoreSnapshot and keepMine refuse a missing or unreadable file", () => {
+	describe("restoreSnapshot and restoreConflict refuse a missing or unreadable file", () => {
 		it("restoreSnapshot: a missing backup file", async () => {
 			const h = harness();
 			await h.store.open();
@@ -344,17 +345,17 @@ describe("restore errors", () => {
 			await expect(h.store.restoreSnapshot(`${SNAPSHOTS}/bad.cpbase`)).rejects.toThrow("The backup file cannot be read.");
 		});
 
-		it("keepMine: a missing conflict copy", async () => {
+		it("restoreConflict: a missing conflict copy", async () => {
 			const h = harness();
 			await h.store.open();
-			await expect(h.store.keepMine(`${CONFLICTS}/gone.cpbase`)).rejects.toThrow("The conflict copy no longer exists.");
+			await expect(h.store.restoreConflict(`${CONFLICTS}/gone.cpbase`)).rejects.toThrow("The conflict copy no longer exists.");
 		});
 
-		it("keepMine: an unreadable conflict copy, which stays in the open list", async () => {
+		it("restoreConflict: an unreadable conflict copy, which stays in the open list", async () => {
 			const h = harness();
 			await h.store.open();
 			h.fs.files.set(`${CONFLICTS}/bad.cpbase`, "not json");
-			await expect(h.store.keepMine(`${CONFLICTS}/bad.cpbase`)).rejects.toThrow("The conflict copy cannot be read.");
+			await expect(h.store.restoreConflict(`${CONFLICTS}/bad.cpbase`)).rejects.toThrow("The conflict copy cannot be read.");
 			expect(h.fs.files.has(`${CONFLICTS}/bad.cpbase`)).toBe(true);
 		});
 	});
@@ -1083,8 +1084,10 @@ describe("a snapshot stamped in the future (clock jumped back) never outranks la
 		}
 		await backups.prune();
 		const left = (await backups.listSnapshots()).map((s) => s.revision);
-		const newest = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
-		expect(left).toEqual([...newest.map((i) => `r-real${i}`), ...newest.map((i) => `r-future${i}`)]);
+		// The newest real ones, and of the others the ones nearest to now.
+		const real = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `r-real${i}`);
+		const future = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-future${i}`);
+		expect(left).toEqual([...real, ...future]);
 	});
 });
 
@@ -1471,7 +1474,7 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		// One copy holds the edit; the damaged text is the other.
 		expect((await h.store.listConflicts()).filter((c) => h.fs.files.get(c.path)?.includes('"id":"pending"'))).toHaveLength(1);
 
-		await h.store.keepMine(path);
+		await h.store.restoreConflict(path);
 		expect([...load(h.dbText()).tasks.keys()].sort()).toEqual(["pending", "saved"]);
 	});
 
@@ -1535,7 +1538,7 @@ describe("a version loaded over a fork is not reported missing later", () => {
 		await h.saveNow();
 		h.fs.files.set(DB_PATH, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"));
 		await h.store.handleExternalChange();
-		await h.store.keepTheirs(conflictEvent(h.events).path);
+		await h.store.resolveConflict(conflictEvent(h.events).path);
 		await h.store.close();
 		h.events.length = 0;
 
@@ -1915,6 +1918,47 @@ describe("#250: a save that keeps failing leaves one extra snapshot", () => {
 		expect((await others(h)).map((s) => s.kind)).toEqual(["hourly", "pre-import", "hourly"]);
 	});
 
+	it.each<{ name: string; act: (h: Harness) => Promise<void> }>([
+		{
+			name: "a write that threw after the whole file landed, then the next save",
+			act: async (h) => {
+				h.fs.failNextWrite((p) => p === DB_PATH, 1_000_000);
+				await h.saveNow();
+				expect(load(h.dbText()).tasks.has("imported")).toBe(true);
+				h.clock.advance(SAVE_RETRY_MS);
+				await h.saveNow();
+			},
+		},
+		{
+			name: "a file damaged between tries, then Restore backup",
+			act: async (h) => {
+				h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
+				await h.store.handleExternalChange();
+				expect(h.store.readOnlyState).toMatchObject({ reason: "damaged" });
+				h.clock.advance(1000);
+				await h.store.restoreRecovered();
+			},
+		},
+	])("#250: $name: the import is recoverable and no extra snapshot is left", async ({ act }) => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("before"));
+		await h.saveNow();
+		h.clock.advance(1000);
+		failFile(h, 1);
+		await h.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+		h.clock.advance(SAVE_RETRY_MS);
+		await act(h);
+		expect(h.store.isDirty).toBe(false);
+		expect((await others(h)).map((s) => s.kind)).toEqual(["hourly", "pre-import", "hourly"]);
+		expect((await others(h))[0]!.revision).toBe(revisionOf(h.dbText()));
+
+		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
+		const reopened = h.newStore();
+		await reopened.open();
+		expect([...reopened.data.tasks.keys()]).toEqual(["imported"]);
+	});
+
 	it.each<{ name: string; arrive: (h: Harness) => Promise<void> }>([
 		{ name: "its modify event", arrive: (h) => h.store.handleExternalChange() },
 		{ name: "the next try finding it", arrive: (h) => h.saveNow() },
@@ -1930,34 +1974,5 @@ describe("#250: a save that keeps failing leaves one extra snapshot", () => {
 		await h.saveNow();
 		expect(h.store.isDirty).toBe(false);
 		expect((await others(h)).map((s) => s.path)).toContain(lastTry);
-	});
-});
-
-describe("#250: trimming the handled conflict copies", () => {
-	it.each<{ name: string; handle: (h: Harness, path: string) => Promise<void> }>([
-		{ name: "Keep mine", handle: (h, path) => h.store.keepMine(path) },
-		{ name: "Keep theirs", handle: (h, path) => h.store.keepTheirs(path) },
-	])("#250: a trim that fails does not reject $name, and the next handled copy trims again", async ({ handle }) => {
-		const h = harness();
-		await h.store.open();
-		const dir = `${BACKUP_ROOT}/db-1/conflicts`;
-		const handled = () => h.fs.list(`${dir}/resolved`);
-		for (let i = 10; i < 22; i++) h.fs.files.set(`${dir}/resolved/202609${i}T080000000Z-r-${i}.cpbase`, "x");
-		const copy = async (revision: string) => (await h.store.backupStore!.writeConflict(emptyDbText("db-1", revision), revision));
-
-		const remove = h.fs.remove.bind(h.fs);
-		h.fs.remove = async (path) => {
-			if (path.includes("/resolved/")) throw new Error("file busy");
-			await remove(path);
-		};
-		await handle(h, await copy("r-first"));
-		expect(await h.store.listConflicts()).toEqual([]);
-		expect(await handled()).toHaveLength(13);
-
-		h.fs.remove = remove;
-		h.clock.advance(1000);
-		await handle(h, await copy("r-second"));
-		expect(await handled()).toHaveLength(10);
-		expect((await handled()).slice(-2).map((p) => /r-(first|second)/.exec(p)?.[1])).toEqual(["first", "second"]);
 	});
 });

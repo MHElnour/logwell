@@ -922,16 +922,14 @@ export class CpbaseStore {
 		await this.replaceAll(this.backupCollections(text, "backup file"), "pre-restore");
 	}
 
-	/** "Keep mine": write the conflict copy's records on top of the current revision. */
-	async keepMine(conflictPath: string): Promise<void> {
-		const backups = this.requireBackups();
-		const text = await backups.read(conflictPath);
+	/** Writes a conflict copy's records on top of the current revision. The current state is backed up first. */
+	async restoreConflict(conflictPath: string): Promise<void> {
+		const text = await this.requireBackups().read(conflictPath);
 		await this.replaceAll(this.backupCollections(text, "conflict copy"), "pre-restore");
-		await backups.resolveConflict(conflictPath);
 	}
 
-	/** "Keep theirs": the current version stays; the copy moves to resolved. */
-	async keepTheirs(conflictPath: string): Promise<void> {
+	/** Moves a handled conflict copy to resolved. */
+	async resolveConflict(conflictPath: string): Promise<void> {
 		await this.requireBackups().resolveConflict(conflictPath);
 	}
 

@@ -28,8 +28,10 @@ export interface StateHost {
 	listConflicts(): Promise<BackupInfo[]>;
 	restoreSnapshot(path: string): Promise<void>;
 	restoreRecovered(): Promise<void>;
-	keepMine(path: string): Promise<void>;
-	keepTheirs(path: string): Promise<void>;
+	/** Replaces all records with a conflict copy's; the copy stays where it is. */
+	restoreConflict(path: string): Promise<void>;
+	/** Moves a conflict copy out of the waiting ones. */
+	resolveConflict(path: string): Promise<void>;
 }
 
 export interface AppEvents {
@@ -312,19 +314,21 @@ export class AppStore {
 		});
 	}
 
-	/** "Keep mine" for a conflict copy. */
+	/** "Keep mine" for a conflict copy: its records replace the current ones, then the copy is moved to resolved. */
 	keepMine(path: string): Promise<void> {
 		return this.queue.run(async () => {
-			await this.host.keepMine(path);
+			await this.host.restoreConflict(path);
+			// Before the move: the records are replaced, also when the copy cannot be moved.
 			this.notifyReloaded();
+			await this.host.resolveConflict(path);
 			this.notifyStatus();
 		});
 	}
 
-	/** "Keep theirs" for a conflict copy. */
+	/** "Keep theirs" for a conflict copy: the current version stays, the copy is moved to resolved. */
 	keepTheirs(path: string): Promise<void> {
 		return this.queue.run(async () => {
-			await this.host.keepTheirs(path);
+			await this.host.resolveConflict(path);
 			this.notifyStatus();
 		});
 	}

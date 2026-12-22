@@ -136,6 +136,21 @@ describe("#250: snapshot limits", () => {
 		expect(left.map((s) => s.kind)).toEqual([...Array<string>(10).fill("hourly"), "pre-import"]);
 	});
 
+	it("#250: copies from a clock far ahead do not push out one made just before the clock went back a little", async () => {
+		const { clock, backups } = setup();
+		clock.set("2027-10-01T10:00:00.000Z");
+		for (let i = 0; i < 10; i++) {
+			await backups.writeSnapshot("hourly", dbText(`r-${i}`, clock.now().toISOString()));
+			clock.advance(1000);
+		}
+		clock.set("2026-10-01T10:00:00.000Z");
+		await backups.writeSnapshot("pre-import", dbText("r-import", clock.now().toISOString()));
+		clock.advance(-2000);
+		await backups.prune();
+		const left = (await backups.listSnapshots()).map((s) => s.revision);
+		expect(left).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-${i}`).concat("r-import"));
+	});
+
 	it("#250: a snapshot that fails halfway leaves no broken file to count against the limit", async () => {
 		const { fs, backups } = setup();
 		fs.failNextWrite((p) => p.includes("/snapshots/"), 40);
@@ -175,6 +190,42 @@ describe("#250: handled conflict copies", () => {
 		expect(left).toHaveLength(10);
 		expect(left.at(-1)).toBe(`${RESOLVED}/20261001T100000000Z-20260101T080000000Z-r-old.cpbase`);
 		expect(left[0]).toBe(`${RESOLVED}/20260912T080000000Z-r-12.cpbase`);
+	});
+
+	it("#250: a locked copy handled several times pushes out no other copy and is kept once", async () => {
+		const { fs, clock, backups } = setup();
+		const handle = async (revision: string) => {
+			await backups.resolveConflict(await backups.writeConflict(dbText(revision, "2026-10-01T08:00:00.000Z"), revision));
+			clock.advance(1000);
+		};
+		for (let i = 0; i < 10; i++) await handle(`r-${i}`);
+		const locked = await backups.writeConflict(dbText("r-locked", "2026-10-01T08:00:00.000Z"), "r-locked");
+		// The same copy as an earlier version named it when it was handled.
+		fs.files.set(`${RESOLVED}/${locked.split("/").at(-1)}`, "x");
+		const remove = fs.remove.bind(fs);
+		fs.remove = async (path) => {
+			if (path === locked) throw new Error("file locked");
+			await remove(path);
+		};
+		for (let i = 0; i < 10; i++) {
+			await expect(backups.resolveConflict(locked)).rejects.toThrow("file locked");
+			clock.advance(1000);
+		}
+		fs.remove = remove;
+		await backups.resolveConflict(locked);
+		const left = (await fs.list(RESOLVED)).map((p) => /~(r-\w+)\.cpbase$/.exec(p)?.[1]);
+		expect(left).toEqual([...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `r-${i}`), "r-locked"]);
+	});
+
+	it("#250: a copy stamped in the future is listed after the others, like a snapshot", async () => {
+		const { clock, backups } = setup();
+		clock.set("2027-10-01T10:00:00.000Z");
+		await backups.writeConflict(dbText("r-future", "2026-10-01T08:00:00.000Z"), "r-future");
+		clock.set("2026-10-01T10:00:00.000Z");
+		await backups.writeConflict(dbText("r-first", "2026-10-01T08:00:00.000Z"), "r-first");
+		clock.advance(1000);
+		await backups.writeConflict(dbText("r-second", "2026-10-01T08:00:00.000Z"), "r-second");
+		expect((await backups.listConflicts()).map((c) => c.revision)).toEqual(["r-second", "r-first", "r-future"]);
 	});
 
 	it("#250: a copy waiting for a choice is never removed and does not count", async () => {

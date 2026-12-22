@@ -76,7 +76,7 @@ describe("the UI and the store host", () => {
 		const offenders: string[] = [];
 		for (const file of files(dir)) {
 			const text = readFileSync(file, "utf8");
-			if (/\.host\.(restoreSnapshot|restoreRecovered|keepMine|keepTheirs|replaceAll|commit|flush)\b/.test(text)) offenders.push(file.slice(dir.length + 1));
+			if (/\.host\.(restoreSnapshot|restoreRecovered|restoreConflict|resolveConflict|replaceAll|commit|flush)\b/.test(text)) offenders.push(file.slice(dir.length + 1));
 		}
 		expect(offenders).toEqual([]);
 	});
