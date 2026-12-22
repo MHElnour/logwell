@@ -6,8 +6,7 @@ import { appHarness, expectDomainError } from "./harness";
 
 describe("the reference check at commit", () => {
 	// Every command's result is checked against the table of links before it is saved: no record may point at one that
-	// is gone. In the test harnesses the check refuses the command (enforce); in Obsidian it saves the command and
-	// reports the problem (report), until the check has run a release without a report.
+	// is gone. The check refuses such a command (enforce, the default); report mode saves it and tells the listener.
 
 	async function withList() {
 		const h = await appHarness();
@@ -29,7 +28,7 @@ describe("the reference check at commit", () => {
 			await expectDomainError(
 				store.run("Create task", (tx) => tx.put("tasks", ORPHAN), { undoable }),
 				"ReferenceConflict",
-				"Cannot create task: a task is in a list that does not exist.",
+				'Cannot save "Create task": a task is in a list that does not exist.',
 			);
 			expect(store.state).toBe(state);
 			expect(store.version).toBe(version);
@@ -39,7 +38,7 @@ describe("the reference check at commit", () => {
 		it("refuses removing a record an unchanged record points at", async () => {
 			const { h, store, listId } = await withList();
 			await h.app.tasks.create({ title: "Call the bank", categoryId: listId });
-			await expectDomainError(store.run("Delete list", (tx) => tx.remove("categories", listId)), "ReferenceConflict", "Cannot delete list: a task now uses this list.");
+			await expectDomainError(store.run("Delete list", (tx) => tx.remove("categories", listId)), "ReferenceConflict", 'Cannot save "Delete list": a task now uses this list.');
 			expect(store.state.categories.has(listId)).toBe(true);
 		});
 
@@ -53,6 +52,61 @@ describe("the reference check at commit", () => {
 				for (const name of order) tx.put("tasks", records[name]!);
 			});
 			expect(store.state.tasks.get("t-sub")?.parentId).toBe("t-parent");
+		});
+	});
+
+	describe("#228: refused by default", () => {
+		it("#228: a new store refuses even with a listener set, and commits nothing", async () => {
+			const { store } = await withList();
+			store.onReferenceProblem = () => undefined;
+			const state = store.state;
+			const version = store.version;
+			const below = store.undoLabel;
+			await expectDomainError(store.run("Create task", (tx) => tx.put("tasks", ORPHAN)), "ReferenceConflict");
+			expect(store.state).toBe(state);
+			expect(store.version).toBe(version);
+			expect(store.undoLabel).toBe(below);
+		});
+
+		it("#228: the message names the command as written", async () => {
+			const { store } = await withList();
+			await expectDomainError(
+				store.run("TickTick sync", (tx) => tx.put("tasks", ORPHAN), { undoable: false }),
+				"ReferenceConflict",
+				'Cannot save "TickTick sync": a task is in a list that does not exist.',
+			);
+		});
+
+		it.each([
+			{ name: "a refused command", mode: "enforce" as const, saved: false },
+			{ name: "a command report mode saves", mode: "report" as const, saved: true },
+		])("#228: tells the listener whether $name was saved", async ({ mode, saved }) => {
+			const { store } = await withList();
+			store.referenceMode = mode;
+			const told: [string, boolean][] = [];
+			store.onReferenceProblem = (label, _problems, wasSaved) => told.push([label, wasSaved]);
+			await store.run("Create task", (tx) => tx.put("tasks", ORPHAN)).catch(() => undefined);
+			expect(told).toEqual([["Create task", saved]]);
+			expect(store.state.tasks.has(ORPHAN.id)).toBe(saved);
+		});
+
+		it.each([
+			{ name: "a refusal keeps its own error", mode: "enforce" as const, outcome: "ReferenceConflict" },
+			{ name: "report mode still saves", mode: "report" as const, outcome: "saved" },
+		])("#228: a listener that throws is passed on, and $name", async ({ mode, outcome }) => {
+			const { store } = await withList();
+			store.referenceMode = mode;
+			const failure = new Error("listener failed");
+			const passedOn: unknown[] = [];
+			store.bus.onListenerError = (err) => passedOn.push(err);
+			store.onReferenceProblem = () => {
+				throw failure;
+			};
+			const command = store.run("Create task", (tx) => tx.put("tasks", ORPHAN));
+			if (outcome === "saved") await command;
+			else await expectDomainError(command, "ReferenceConflict");
+			expect(store.state.tasks.has(ORPHAN.id)).toBe(outcome === "saved");
+			expect(passedOn).toEqual([failure]);
 		});
 	});
 
@@ -75,7 +129,7 @@ describe("the reference check at commit", () => {
 			store.referenceMode = "report";
 			store.onReferenceProblem = undefined;
 			const state = store.state;
-			await expectDomainError(store.run("Create task", (tx) => tx.put("tasks", ORPHAN)), "ReferenceConflict", "Cannot create task: a task is in a list that does not exist.");
+			await expectDomainError(store.run("Create task", (tx) => tx.put("tasks", ORPHAN)), "ReferenceConflict", 'Cannot save "Create task": a task is in a list that does not exist.');
 			expect(store.state).toBe(state);
 		});
 

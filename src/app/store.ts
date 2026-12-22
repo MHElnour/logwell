@@ -96,12 +96,16 @@ export class AppStore {
 	reverse: ReverseLookup | undefined = undefined;
 	/**
 	 * What a command whose result would leave a broken link does (`referenceProblems`): `enforce` refuses it
-	 * (ReferenceConflict) and commits nothing; `report` commits it and calls `onReferenceProblem`, and refuses it as
-	 * `enforce` does while nothing is set there, so a problem is never saved unseen. Undo always refuses.
+	 * (ReferenceConflict) and commits nothing; `report` commits it, and refuses it as `enforce` does while nothing is
+	 * set on `onReferenceProblem`, so a problem is never saved unseen. Undo always refuses. This default is the one
+	 * place to switch the plugin from refusing back to saving with a notice.
 	 */
-	referenceMode: "report" | "enforce" = "report";
-	/** Where `report` sends the problems of a command it saves (the plugin shows them); unset, `report` refuses. */
-	onReferenceProblem: ((label: string, problems: readonly ReferenceProblem[]) => void) | undefined = undefined;
+	referenceMode: "report" | "enforce" = "enforce";
+	/**
+	 * Told the problems of every such command, in both modes, and whether it is saved; a refused command also rejects,
+	 * so its caller shows the error. A throw goes to `bus.onListenerError` and changes neither outcome.
+	 */
+	onReferenceProblem: ((label: string, problems: readonly ReferenceProblem[], saved: boolean) => void) | undefined = undefined;
 
 	constructor(
 		readonly host: StateHost,
@@ -173,9 +177,13 @@ export class AppStore {
 			if (ops.length > 0) {
 				const problems = referenceProblems(data, changes, this.reverse);
 				if (problems.length > 0) {
-					const report = this.referenceMode === "report" ? this.onReferenceProblem : undefined;
-					if (report === undefined) throw new DomainError("ReferenceConflict", `Cannot ${label.toLowerCase()}: ${problems[0]!.message}`);
-					report(label, problems);
+					const saved = this.referenceMode === "report" && this.onReferenceProblem !== undefined;
+					try {
+						this.onReferenceProblem?.(label, problems, saved);
+					} catch (err) {
+						this.bus.onListenerError(err);
+					}
+					if (!saved) throw new DomainError("ReferenceConflict", `Cannot save "${label}": ${problems[0]!.message}`);
 				}
 				this.host.commit(data, ops);
 				if (options.undoable !== false) {

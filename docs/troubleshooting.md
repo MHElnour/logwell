@@ -57,6 +57,13 @@ Related notices:
 
 "Some database records need your attention: …" names something Logwell leaves as it is, such as two sections with the same name in one list. Nothing is written for it; the notice shows each time the database opens until you rename or delete one of them.
 
+## A notice says a change could not be saved
+
+`Cannot save "…": …` means the change would have left a task, section or tag pointing at something that no longer exists, so Logwell refused it. Nothing was changed.
+
+1. Try again.
+2. If the notice comes back, [report it as a bug](#report-a-bug). Copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
+
 ## Restore a backup
 
 Open the Data page, find the snapshot under **Backups** and choose **Restore**. See [Your data](your-data.md#back-up-and-restore). To restore a file you made with **Export backup**, use **Import backup**. See [Your data](your-data.md#import-a-backup).

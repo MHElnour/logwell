@@ -21,6 +21,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#228) Logwell now refuses a change that would leave a task, section or tag pointing at something that no longer exists. Nothing is changed, and a notice says why.
 - (#250) Backups now have simple limits: the newest 10 snapshots, the newest 7 daily snapshots and the 10 conflict copies you handled last. Older snapshots are removed after you update, and older handled copies the next time you handle one. A conflict copy that waits for your choice is never removed.
 
 ## Fixed
