@@ -88,6 +88,7 @@ export class DbSession {
 			deviceId: plugin.deviceId,
 			local: new LocalStorageState(obsidian, pinned),
 			scheduler: windowTimers,
+			calendar: () => ({ zone: displayZone(plugin.settings), weekStart: plugin.settings.weekStart }),
 			onEvent: (e) => this.onStoreEvent(e),
 		});
 		this.app = new CheckpointApp(

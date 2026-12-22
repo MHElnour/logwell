@@ -60,7 +60,7 @@ function addSection(h: Harness): void {
 }
 
 /** An older file arriving while memory holds what `seed` puts there. */
-async function arriving(version: 2 | 3 | 4 | 5, seed: (h: Harness) => void, older = (base: string) => asOlder(version, base, "r-old-remote")): Promise<Harness> {
+async function arriving(version: 2 | 3 | 4 | 5 | 6, seed: (h: Harness) => void, older = (base: string) => asOlder(version as 5, base, "r-old-remote")): Promise<Harness> {
 	const h = harness();
 	await h.store.open();
 	seed(h);
@@ -132,6 +132,22 @@ describe("a file from an older schema arriving externally", () => {
 		if (inCopy !== null) expect(h.fs.files.get(conflict.path)).toContain(inCopy);
 		expect(h.events).toContainEqual({ type: "migrated", from: version, to: CURRENT_SCHEMA_VERSION });
 		after(h);
+	});
+
+	it("#221: a v6 file keeps a conflict copy first when memory holds the note of a day", async () => {
+		const own = { taskId: "t1", occurrenceDate: "2026-10-01", note: { path: "Gym.md", linkedAt: NOW }, modifiedAt: NOW };
+		const h = await arriving(
+			6,
+			(h) => {
+				h.addTask(makeTask("t1", { recurrence: daily }));
+				h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-01", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-01", v: own }]);
+			},
+			(base) => descendant(base, (d) => ({ ...d, occurrenceOverrides: new Map() }), "r-old-remote").replace(/"schemaVersion":\d+/u, '"schemaVersion":6').replace('"occurrenceOverrides":[],\n', ""),
+		);
+		const conflict = h.events.find((e) => e.type === "conflict");
+		if (conflict?.type !== "conflict") throw new Error("no conflict event");
+		expect(h.fs.files.get(conflict.path)).toContain('"path":"Gym.md"');
+		expect(h.store.data.occurrenceOverrides.size).toBe(0);
 	});
 
 	it("an ordinary current-schema descendant still fast-forwards with no conflict and no notice", async () => {

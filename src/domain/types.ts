@@ -46,6 +46,7 @@ export function isPriority(value: unknown): value is Priority {
 export interface Task {
 	id: ID;
 	title: string;
+	/** Always null on a repeating task: each of its days links its own note (`OccurrenceOverride`). */
 	descriptionNote: DescriptionNote | null;
 	categoryId: ID;
 	tagKeys: string[];
@@ -430,4 +431,15 @@ export interface OccurrenceRecord {
 	 * those count from their date.
 	 */
 	completedOn: LocalDate | null;
+}
+
+/**
+ * What one day of a repeating task has of its own, whatever its state: the note linked to that day. Stored id, as an
+ * occurrence record's: `${taskId}:${occurrenceDate}`. A day with nothing of its own has no record.
+ */
+export interface OccurrenceOverride {
+	taskId: ID;
+	occurrenceDate: LocalDate;
+	note: DescriptionNote;
+	modifiedAt: Instant;
 }

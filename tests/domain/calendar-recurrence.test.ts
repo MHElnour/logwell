@@ -2,17 +2,17 @@ import { describe, expect, it } from "vitest";
 import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } from "../../src/domain/calendar";
 import { completedRows } from "../../src/domain/queries";
 import { indexOccurrenceRecords } from "../../src/domain/recurrence";
-import type { OccurrenceRecord, Task } from "../../src/domain/types";
-import { dateRange, done, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import type { OccurrenceOverride, OccurrenceRecord, Task } from "../../src/domain/types";
+import { dateRange, done, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 // A repeating task shows every occurrence in the visible range (fixed mode), the current one first
 // among them; done ones are marked, skipped ones are hidden, an after-completion series shows its next date only.
 
 const BERLIN = "Europe/Berlin";
 
-function ctxFor(records: OccurrenceRecord[] = [], today = "2026-10-05"): CalendarContext {
+function ctxFor(records: OccurrenceRecord[] = [], today = "2026-10-05", notes: OccurrenceOverride[] = []): CalendarContext {
 	const map = new Map<string, OccurrenceRecord>(records.map((r) => [`${r.taskId}:${r.occurrenceDate}`, r]));
-	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map) };
+	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map), overrides: indexOccurrenceRecords(new Map(notes.map((o) => [`${o.taskId}:${o.occurrenceDate}`, o]))) };
 }
 
 /** Kinds by date over the days of a range, for one series. */
@@ -60,6 +60,20 @@ describe("fixed schedules", () => {
 		const days = weekDays("2026-09-30", "MO");
 		const k = kinds(t, days, ctxFor([done("2026-10-01"), done("2026-10-02"), skipped("2026-10-03")]));
 		expect(k).toEqual({ "2026-10-01": ["done"], "2026-10-02": ["done"] });
+	});
+
+	it("#221: a day the rule no longer gives shows for its note and is never past", () => {
+		const t = repeating(series("2026-10-01", [["2026-10-01", rule()], ["2026-10-03", rule({ freq: "weekly", weekdays: ["FR"], time: "09:00", tz: BERLIN })]]));
+		const days = weekDays("2026-09-30", "MO");
+		// Friday Oct 2 is the last date that arrived; the note of Saturday Oct 3 was linked before the rule changed.
+		const ctx = ctxFor([], "2026-10-04", [noted("2026-10-03")]);
+		expect(kinds(t, days, ctx)).toEqual({ "2026-10-01": ["missed"], "2026-10-02": ["current"], "2026-10-03": ["noted@9:00"] });
+		expect(layoutWeek([t], days, ctx).timed.get("2026-10-03")![0]).toMatchObject({ occurrence: "noted", past: false });
+	});
+
+	it("#221: a skipped day stays hidden when it has a note", () => {
+		const t = repeating(series("2026-10-05", rule()));
+		expect(kinds(t, ["2026-10-05"], ctxFor([skipped("2026-10-05")], "2026-10-05", [noted("2026-10-05")]))).toEqual({});
 	});
 
 	it("a date end stops the projection", () => {

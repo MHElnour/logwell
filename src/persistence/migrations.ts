@@ -77,6 +77,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		describe: "yearly repeat (header only)",
 		migrate: (raw) => ({ ...raw }),
 	},
+	{
+		// The `occurrenceOverrides` collection starts empty. The note a repeating task has moves to its current day once
+		// the records are read (seriesNotes.ts): the day depends on today and on the task's records.
+		from: 6,
+		describe: "add the notes of a repeating task's days",
+		migrate: (raw) => ("occurrenceOverrides" in raw ? { ...raw } : { ...raw, occurrenceOverrides: [] }),
+	},
 ];
 
 export type MigrationPlan =

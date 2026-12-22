@@ -546,3 +546,36 @@ describe("links a file left broken", () => {
 		});
 	});
 });
+
+describe("the notes of a repeating task's days", () => {
+	const text = (row: object): string => {
+		const base = load(serializeDb(createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d", now: "2026-10-01T08:00:00.000Z" })));
+		return serializeDb(base).replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(row)}]`);
+	};
+	const good = { taskId: "gone", occurrenceDate: "2026-10-05", note: { path: "A.md", linkedAt: "2026-10-05T08:00:00.000Z" }, modifiedAt: "2026-10-05T08:00:00.000Z" };
+
+	it("#221: one whose task is missing, and its unknown fields, are kept with no issue", () => {
+		const row = { ...good, later: 1, note: { ...good.note, heading: "x" } };
+		const r = loadWithIssues(text(row));
+		expect(r.issues).toEqual([]);
+		expect([...r.data.occurrenceOverrides]).toEqual([["gone:2026-10-05", row]]);
+	});
+
+	it.each([
+		["no task id", { ...good, taskId: "" }],
+		["no real date", { ...good, occurrenceDate: "2026-02-30" }],
+		["no note", { ...good, note: null }],
+		["a note without a path", { ...good, note: { linkedAt: good.modifiedAt } }],
+	])("#221: one with %s is removed with an issue, and the file still opens", (_name, row) => {
+		const r = loadWithIssues(text(row));
+		expect(r.data.occurrenceOverrides.size).toBe(0);
+		expect(r.issues).toHaveLength(1);
+		expect(r.issues[0]).toContain("damaged");
+	});
+
+	it("#221: an unreadable time is set to the oldest possible, and the link is kept", () => {
+		const r = loadWithIssues(text({ ...good, modifiedAt: 5 }));
+		expect(r.issues).toHaveLength(1);
+		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...good, modifiedAt: "1970-01-01T00:00:00.000Z" });
+	});
+});

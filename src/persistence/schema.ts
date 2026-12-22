@@ -1,4 +1,4 @@
-import type { Category, Checkin, FocusSession, Habit, Instant, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
+import type { Category, Checkin, FocusSession, Habit, Instant, OccurrenceOverride, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
 import { INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
 
 // The `.cpbase` data model. One JSON document with a header
@@ -14,8 +14,10 @@ export const DB_EXTENSION = "cpbase";
  * writing the file back without the TickTick links.
  * v6 allows the yearly repeat, so a schema 5 device opens it read-only instead of
  * dropping the yearly repeats it cannot read.
+ * v7 adds `occurrenceOverrides`: each day of a repeating task links its own note, and the task none. A schema 6
+ * device opens it read-only instead of writing the file back without the notes of the days.
  */
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 export const HISTORY_LIMIT = 50;
 /**
  * The `dbId` the store holds for a damaged database it never knew (no readable
@@ -71,6 +73,7 @@ export interface DbCollections {
 	tags: ReadonlyMap<string, Tag>;
 	tasks: ReadonlyMap<string, Task>;
 	occurrenceRecords: ReadonlyMap<string, OccurrenceRecord>;
+	occurrenceOverrides: ReadonlyMap<string, OccurrenceOverride>;
 	habits: ReadonlyMap<string, Habit>;
 	checkins: ReadonlyMap<string, Checkin>;
 	focusSessions: ReadonlyMap<string, FocusSession>;
@@ -93,6 +96,7 @@ export const COLLECTIONS: readonly CollectionName[] = [
 	"tags",
 	"tasks",
 	"occurrenceRecords",
+	"occurrenceOverrides",
 	"habits",
 	"checkins",
 	"focusSessions",
@@ -178,6 +182,12 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 	occurrenceRecords: {
 		keyOrder: ["taskId", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn"],
 		defaults: { auto: false, completedOn: null },
+		idOf: (r) => `${String(r.taskId)}:${String(r.occurrenceDate)}`,
+	},
+	// Added in v7, keyed like `occurrenceRecords`.
+	occurrenceOverrides: {
+		keyOrder: ["taskId", "occurrenceDate", "note", "modifiedAt"],
+		defaults: {},
 		idOf: (r) => `${String(r.taskId)}:${String(r.occurrenceDate)}`,
 	},
 	// Typed without a schema bump (v3). Nested values (versions) are written with sorted keys.
@@ -300,6 +310,7 @@ export function emptyCollections(): { [C in CollectionName]: Map<string, RecordO
 		tags: new Map(),
 		tasks: new Map(),
 		occurrenceRecords: new Map(),
+		occurrenceOverrides: new Map(),
 		habits: new Map(),
 		checkins: new Map(),
 		focusSessions: new Map(),

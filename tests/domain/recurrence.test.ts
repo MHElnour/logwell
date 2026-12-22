@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { currentOccurrence, describeEnd, describeRule, effectiveSchedule, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, normalizeRepeatRule, occurrencesBetween, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { currentOccurrence, describeEnd, describeRule, effectiveSchedule, explicitRule, firstOccurrence, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, normalizeRepeatRule, noteDayOf, noteResolver, occurrenceRecordId, occurrencesBetween, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatRule, type Task } from "../../src/domain/types";
 import { elapsed, measured } from "../perf/measure";
-import { dateRange, done, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { dateRange, done, noted, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 const ctx: QueryContext = { today: "2026-10-05", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" };
 
@@ -974,5 +974,69 @@ describe("Duplicate of a yearly series (#12)", () => {
 	it("#12: a Feb 29 source counting from completion starts on its current occurrence (it counts from the completion)", () => {
 		const copy = copyOf(series("2024-02-29", yearly({ afterCompletion: true })));
 		expect(copy.anchor).toBe("2025-02-28");
+	});
+});
+
+describe("the notes of a series' days", () => {
+	const daily = repeating(series("2026-10-01", rule()));
+
+	it("#221: a day with a note that the series gives keeps its kind", () => {
+		const records = [done("2026-10-01"), skipped("2026-10-02")];
+		const notes = [noted("2026-10-01"), noted("2026-10-02"), noted("2026-10-03"), noted("2026-10-05"), noted("2026-10-06")];
+		const kinds = projectOccurrences(daily, records, "2026-10-01", "2026-10-06", on("2026-10-05"), notes);
+		expect(kinds).toEqual(projectOccurrences(daily, records, "2026-10-01", "2026-10-06", on("2026-10-05")));
+		expect(kinds.map((o) => o.kind)).toEqual(["done", "skipped", "missed", "missed", "current", "future"]);
+	});
+
+	it("#221: a day with a note that the changed rule no longer gives stays on its date, and is never current, open or counted", () => {
+		// Daily until Oct 4 (Sunday), then on Mondays only, 3 times in all.
+		const t = repeating(series("2026-10-04", [["2026-10-04", rule()], ["2026-10-05", rule({ freq: "weekly", weekdays: ["MO"] })]], { kind: "count", count: 3 }));
+		const ctxOn = on("2026-10-06");
+		const shown = projectOccurrences(t, [], "2026-10-04", "2026-10-31", ctxOn, [noted("2026-10-06")]);
+		expect(shown).toEqual([
+			{ date: "2026-10-04", kind: "missed" },
+			{ date: "2026-10-05", kind: "current" },
+			{ date: "2026-10-06", kind: "noted" },
+			{ date: "2026-10-12", kind: "future" },
+		]);
+		expect(currentOccurrence(t, [], ctxOn)).toBe("2026-10-05");
+		expect(isOpenOccurrence(t, [], "2026-10-06", ctxOn)).toBe(false);
+	});
+
+	it("#221: when the series ended, a missed day and a coming one stay for their notes; days of other tasks and outside the range do not show", () => {
+		const ended = repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z"));
+		const notes = [noted("2026-09-30"), noted("2026-10-02"), noted("2026-10-07"), noted("2026-10-03", "x.md", "other")];
+		expect(projectOccurrences(ended, [done("2026-10-01")], "2026-10-01", "2026-10-31", on("2026-10-05"), notes)).toEqual([
+			{ date: "2026-10-01", kind: "done" },
+			{ date: "2026-10-02", kind: "noted" },
+			{ date: "2026-10-07", kind: "noted" },
+		]);
+	});
+
+	it("#221: the first day is the first date without a record", () => {
+		expect(firstOccurrence(daily, [], on("2026-10-05"))).toBe("2026-10-01");
+		expect(firstOccurrence(daily, [done("2026-10-01")], on("2026-10-05"))).toBe("2026-10-02");
+		expect(firstOccurrence(repeating(null), [], on("2026-10-05"))).toBeNull();
+	});
+
+	it.each<[string, Task, OccurrenceRecord[], string | null]>([
+		["the current day of a running series", daily, [], "2026-10-05"],
+		["the next day once today is done", daily, [done("2026-10-05")], "2026-10-06"],
+		["the day it was stopped on", repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z")), [], "2026-10-04"],
+		["the last recorded day when that was done before the stop", repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z")), [done("2026-10-04")], "2026-10-04"],
+		["the last recorded day of a series that reached its count", repeating(series("2026-10-01", rule(), { kind: "count", count: 1 }, "2026-10-01T10:00:00.000Z")), [done("2026-10-01")], "2026-10-01"],
+		["nothing for a plain task", repeating(null), [], null],
+	])("#221: a task shows the note of %s", (_name, task, records, day) => {
+		expect(noteDayOf(task, records, on("2026-10-05"))).toBe(day);
+	});
+
+	it("#221: the note reader takes a plain task's own note, a series' current day, or the day asked for", () => {
+		const overrides = [noted("2026-10-04"), noted("2026-10-05")];
+		const read = noteResolver({ occurrenceRecords: new Map(), occurrenceOverrides: new Map(overrides.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o])) }, on("2026-10-05"));
+		expect(read(daily)?.path).toBe("2026-10-05.md");
+		expect(read(daily, "2026-10-04")?.path).toBe("2026-10-04.md");
+		expect(read(daily, "2026-10-03")).toBeNull();
+		expect(read({ ...daily, id: "none" })).toBeNull();
+		expect(read(repeating(null, { id: "p", descriptionNote: { path: "Own.md", linkedAt: "x" } }))?.path).toBe("Own.md");
 	});
 });

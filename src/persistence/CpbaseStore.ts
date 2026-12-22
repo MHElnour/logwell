@@ -17,6 +17,7 @@ import {
 	someTask,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb } from "./serializer";
+import { DEFAULT_CALENDAR, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
 import { CollectionError, validateDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write
@@ -95,6 +96,8 @@ export interface StoreDeps {
 	scheduler: Scheduler;
 	onEvent(event: StoreEvent): void;
 	migrations?: readonly Migration[];
+	/** The display zone and week start: a file from before schema 7 needs them to find the day a repeating task's note belongs to. */
+	calendar?(): LoadCalendar;
 }
 
 export type LoadResult =
@@ -102,8 +105,20 @@ export type LoadResult =
 	| { kind: "newer"; version: number; data: DbData | null }
 	| { kind: "failed"; failure: LoadFailure; detail: string };
 
-/** Parses, migrates and validates database text. Pure apart from the clock value. */
-export function loadText(text: string, now: string, migrations: readonly Migration[] = MIGRATIONS): LoadResult {
+/**
+ * Parses, migrates and validates database text. Pure apart from the clock value and the calendar settings, which only
+ * say on which day the note of a repeating task goes (moveSeriesNotes).
+ */
+export function loadText(text: string, now: string, migrations?: readonly Migration[], calendar: LoadCalendar = DEFAULT_CALENDAR): LoadResult {
+	const result = readText(text, now, migrations);
+	if (result.kind !== "ok") return result;
+	const { data, moved } = moveSeriesNotes(result.data, now, calendar);
+	// Part of the migration, but a repair in a file that should not hold such a note any more.
+	return { ...result, data, issues: result.migratedFrom === null ? [...result.issues, ...moved] : result.issues };
+}
+
+/** `loadText` before the notes of repeating tasks move to their days: what a journal of the same file is replayed on. */
+function readText(text: string, now: string, migrations: readonly Migration[] = MIGRATIONS): LoadResult {
 	const parsed = parseDbText(text);
 	if (!parsed.ok) return { kind: "failed", failure: parsed.reason, detail: parsed.detail };
 	const version = parsed.raw.schemaVersion as number;
@@ -276,7 +291,11 @@ export class CpbaseStore {
 
 	/** Reads database text with this store's clock and migrations. */
 	private load(text: string): LoadResult {
-		return loadText(text, this.now(), this.deps.migrations);
+		return loadText(text, this.now(), this.deps.migrations, this.calendar());
+	}
+
+	private calendar(): LoadCalendar {
+		return this.deps.calendar?.() ?? DEFAULT_CALENDAR;
 	}
 
 	private emit(event: StoreEvent): void {
@@ -426,12 +445,16 @@ export class CpbaseStore {
 		return best;
 	}
 
-	/** A snapshot's content with the journal replayed on top (up to `untilRevision`), or null when it cannot be loaded. */
+	/**
+	 * A snapshot's content with the journal replayed on top (up to `untilRevision`), or null when it cannot be loaded. The
+	 * journal goes on from the snapshot as it was written, so the notes of repeating tasks move to their days after it:
+	 * a note linked or unlinked in an older version is replayed as it happened.
+	 */
 	private replaySnapshot(text: string, journal: readonly JournalEntry[], untilRevision: string | null = null): DbData | null {
-		const loaded = this.load(text);
+		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
 		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
-		return { ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) };
+		return moveSeriesNotes({ ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.calendar()).data;
 	}
 
 	/**
@@ -766,8 +789,8 @@ export class CpbaseStore {
 		// a newer-schema memory is not ours to copy).
 		if (!fastForward) conflictPath = this.unsavedCopy ?? (await this.writeConflictCopy());
 		// An older file cannot hold sections (before v3), repeating
-		// tasks (before v4), TickTick links (before v5) or yearly repeats (before v6), so replacing newer memory
-		// with it would silently drop them.
+		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6) or the notes of a repeating task's
+		// days (before v7), so replacing newer memory with it would silently drop them.
 		// Keep them as a conflict copy first.
 		else if (result.migratedFrom !== null && result.migratedFrom < ours.schemaVersion && this.holdsDataNewerThan(result.migratedFrom)) {
 			conflictPath = await this.writeConflictCopy();
@@ -811,7 +834,7 @@ export class CpbaseStore {
 	/**
 	 * True when memory holds data a file of schema `version` cannot have kept: a section or a task (live
 	 * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
-	 * link before v5; a yearly repeat before v6.
+	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7.
 	 */
 	private holdsDataNewerThan(version: number): boolean {
 		const data = this.data;
@@ -819,6 +842,7 @@ export class CpbaseStore {
 		if (version < 4 && (data.occurrenceRecords.size > 0 || someTask(data, (t) => t.recurrence !== null))) return true;
 		if (version < 5 && data.syncLinks.size > 0) return true;
 		if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
+		if (version < 7 && data.occurrenceOverrides.size > 0) return true;
 		return false;
 	}
 
