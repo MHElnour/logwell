@@ -181,15 +181,15 @@ describe("#250: handled conflict copies", () => {
 		expect(await backups.listConflicts()).toEqual([]);
 	});
 
-	it("#250: an old copy handled now stays, and copies handled by earlier versions go first by their creation time", async () => {
+	it("#250: an old copy handled now stays, and the ones handled longest ago go first", async () => {
 		const { fs, backups } = setup();
 		const old = await backups.writeConflict(dbText("r-old", "2026-01-01T08:00:00.000Z"), "r-old", "root/conflicts/20260101T080000000Z-r-old.cpbase");
-		for (let i = 10; i < 21; i++) fs.files.set(`${RESOLVED}/202609${i}T080000000Z-r-${i}.cpbase`, "x");
+		for (let i = 10; i < 21; i++) fs.files.set(`${RESOLVED}/202609${i}T080000000Z-20260901T080000000Z-r-${i}.cpbase`, "x");
 		await backups.resolveConflict(old);
 		const left = await fs.list(RESOLVED);
 		expect(left).toHaveLength(10);
 		expect(left.at(-1)).toBe(`${RESOLVED}/20261001T100000000Z-20260101T080000000Z-r-old.cpbase`);
-		expect(left[0]).toBe(`${RESOLVED}/20260912T080000000Z-r-12.cpbase`);
+		expect(left[0]).toBe(`${RESOLVED}/20260912T080000000Z-20260901T080000000Z-r-12.cpbase`);
 	});
 
 	it("#250: a locked copy handled several times pushes out no other copy and is kept once", async () => {
@@ -200,8 +200,6 @@ describe("#250: handled conflict copies", () => {
 		};
 		for (let i = 0; i < 10; i++) await handle(`r-${i}`);
 		const locked = await backups.writeConflict(dbText("r-locked", "2026-10-01T08:00:00.000Z"), "r-locked");
-		// The same copy as an earlier version named it when it was handled.
-		fs.files.set(`${RESOLVED}/${locked.split("/").at(-1)}`, "x");
 		const remove = fs.remove.bind(fs);
 		fs.remove = async (path) => {
 			if (path === locked) throw new Error("file locked");

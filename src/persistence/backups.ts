@@ -45,8 +45,8 @@ export type SnapshotKind = "hourly" | "daily" | "reload" | "pre-migration" | "pr
 
 const SNAPSHOT_KINDS: readonly SnapshotKind[] = ["hourly", "daily", "reload", "pre-migration", "pre-repair", "pre-import", "pre-restore", "pre-sync"];
 /** Every kind but daily shares this limit. */
-const SNAPSHOT_KEEP = 10;
-const DAILY_KEEP = 7;
+export const SNAPSHOT_KEEP = 10;
+export const DAILY_KEEP = 7;
 /** Conflict copies in `resolved/`. */
 const RESOLVED_KEEP = 10;
 export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
@@ -314,7 +314,7 @@ export class BackupStore {
 			for (const p of await this.fs.list(dir)) {
 				if (!p.endsWith(EXT)) continue;
 				// Left by an earlier try that could not remove the waiting copy; it must not take the place of another one.
-				const sameCopy = p !== target && (fileNameOf(p) === name || p.endsWith(`-${name}`));
+				const sameCopy = p !== target && p.endsWith(`-${name}`);
 				if (sameCopy) await this.fs.remove(p);
 				else handled.push({ path: p, kind: "conflict", stamp: conflictStamp(p) });
 			}
