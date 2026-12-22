@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from install to your first task in about a minute. Logwell runs on Obsidian for desktop and needs Obsidian 1.13.0 or newer.
+This page takes you from install to your first task in about a minute. Logwell needs Obsidian 1.13.0 or newer.
 
 ## Install and turn on Logwell
 
@@ -65,6 +65,14 @@ The task "Call the bank" appears in **Today** with its time, and the bar is read
 </picture>
 
 You can also add a task from anywhere in Obsidian with the command **Quick add task**. Give it a hotkey to make it quicker. See [Settings and commands](settings-and-commands.md#give-a-command-a-hotkey).
+
+## Phones and tablets
+
+Logwell also opens in Obsidian on a phone or tablet. This is new, and the pages are still made for a larger screen.
+
+- Your tasks are in one file in your vault, so they reach the phone with whatever syncs your vault. Let the sync finish before you switch devices: if both changed the file, Logwell offers **Keep mine** and **Keep theirs**. See [Sync](your-data.md#sync).
+- The focus timer and habit reminders work only while Obsidian is open on the screen.
+- To move a task to another day, change its date. Dragging is made for a mouse.
 
 ## Where to go next
 

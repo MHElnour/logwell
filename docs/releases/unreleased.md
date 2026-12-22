@@ -21,12 +21,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
-- (#228) Logwell now refuses a change that would leave a task, section or tag pointing at something that no longer exists. That change is not saved, and a notice says why.
-- (#250) Backups now have simple limits: the newest 10 snapshots, the newest 7 daily snapshots and the 10 conflict copies you handled last. Older snapshots are removed after you update, and older handled copies the next time you handle one. A conflict copy that waits for your choice is never removed.
-
 ## Fixed
-
-- (#250) Fixed **Keep mine** leaving the old tasks on screen when the conflict copy could not be moved, for example because another program held the file.
-- (#248) Fixed Obsidian waiting for Logwell on every close; it now closes at once when everything is saved.
 
 ## Security

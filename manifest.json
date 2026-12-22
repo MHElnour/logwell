@@ -1,9 +1,9 @@
 {
 	"id": "logwell",
 	"name": "Logwell",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"minAppVersion": "1.13.0",
 	"description": "Tasks with natural-language Quick Add, lists, sections, tags, repeats, habits, a calendar, a board, an Eisenhower matrix and a focus timer.",
 	"author": "MHElnour",
-	"isDesktopOnly": true
+	"isDesktopOnly": false
 }
