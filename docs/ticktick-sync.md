@@ -69,7 +69,7 @@ Turn on **Create notes from TickTick descriptions**. A synced task with a TickTi
 - A line deleted on one side and left alone on the other stays deleted, even when both sides made the same change next to it.
 - If both sides changed the same lines, your lines come first, then a line `From TickTick:` and TickTick's version. Delete the one you don't want.
 
-Sync writes only the notes it created, and never deletes or renames them. If you delete or unlink one, sync stops writing it and makes no other. A note you link yourself is never read, changed or sent.
+Sync writes only the notes it created, and never deletes or renames them. If you delete or unlink one, sync stops writing it and makes no other. A note you link yourself is never read, changed or sent. The notes of a repeating task's days are never synced.
 
 ## When it syncs
 

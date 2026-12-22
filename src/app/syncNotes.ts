@@ -5,6 +5,7 @@ import { type ID, type SyncLink, syncLinkId } from "../domain/types";
 import type { NotePort } from "./ports";
 import type { AppStore } from "./store";
 import type { TaskService } from "./TaskService";
+import { withoutSyncNote } from "./taskNotes";
 import type { Tx } from "./tx";
 
 // Description notes the TickTick sync creates and keeps in step with TickTick's text. Runs
@@ -266,7 +267,7 @@ export class SyncNotes {
 					for (const d of detach) {
 						// A rename applied meanwhile moved the link: not a deletion.
 						if ((tx.get("tasks", d.id)?.descriptionNote?.path ?? null) !== d.path) continue;
-						this.putNote(tx, d.id, (l) => ({ ...withoutItems(l), noteBySync: false, noteBase: "" }));
+						this.putNote(tx, d.id, withoutSyncNote);
 					}
 					for (const r of rebased) this.putNote(tx, r.id, (l) => ({ ...withoutItems(l), ...r.base }));
 				},
@@ -301,8 +302,14 @@ export class SyncNotes {
 						for (const m of made) {
 							const t = tx.get("tasks", m.id);
 							const link = tx.get("syncLinks", syncLinkId("task", m.id));
-							// The user linked a note meanwhile, or the task is gone: the made note stays as it is, unlinked.
+							// The user linked a note or made the task repeat meanwhile, or the task is gone: the made note stays
+							// as it is, unlinked.
 							if (t === undefined || t.descriptionNote !== null || link === undefined || link.noteBySync || link.noteBase !== undefined) continue;
+							if (t.recurrence !== null) {
+								// Marked, so the sync makes no second note once the task no longer repeats.
+								tx.put("syncLinks", { ...withoutSyncNote(link), modifiedAt: tx.now });
+								continue;
+							}
 							this.tasks.linkNoteIn(tx, m.id, m.path);
 							tx.put("syncLinks", { ...withoutItems(link), noteBySync: true, ...m.base, modifiedAt: tx.now });
 						}

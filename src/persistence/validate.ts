@@ -15,6 +15,7 @@ import type {
 	HabitSchedule,
 	HabitVersion,
 	MonthlyOn,
+	OccurrenceOverride,
 	OccurrenceRecord,
 	OpaqueRecord,
 	Recurrence,
@@ -525,8 +526,12 @@ function readRecurrence(raw: unknown, title: string, issues: string[]): Recurren
 	return out;
 }
 
-/** The resolve time of a record whose own is unreadable: the oldest possible, never "". */
-const RESOLVED_AT_UNKNOWN = "1970-01-01T00:00:00.000Z";
+/** A record's time; an unreadable one becomes the oldest possible, never "", with an issue. */
+function readTime(value: unknown, label: string, issues: string[]): string {
+	if (isNonEmptyString(value)) return value;
+	issues.push(`${label} had an unreadable time; it was set to the oldest possible.`);
+	return "1970-01-01T00:00:00.000Z";
+}
 
 /**
  * A record without a readable task id, date or status is dropped with an issue. One whose task is
@@ -541,9 +546,7 @@ function readOccurrenceRecord(o: Obj, issues: string[]): OccurrenceRecord | null
 		return null;
 	}
 	const label = `Occurrence record (${taskId}:${o.occurrenceDate})`;
-	let resolvedAt = RESOLVED_AT_UNKNOWN;
-	if (isNonEmptyString(o.resolvedAt)) resolvedAt = o.resolvedAt;
-	else issues.push(`${label} had an unreadable time; it was set to the oldest possible.`);
+	const resolvedAt = readTime(o.resolvedAt, label, issues);
 	let auto = false;
 	if (typeof o.auto === "boolean") auto = o.auto;
 	else issues.push(`${label} had an unreadable automatic flag; it was set to false.`);
@@ -551,6 +554,22 @@ function readOccurrenceRecord(o: Obj, issues: string[]): OccurrenceRecord | null
 	if (isValidLocalDate(o.completedOn)) completedOn = o.completedOn;
 	else if (o.completedOn !== null) issues.push(`${label} had an unreadable completion day, which was cleared.`);
 	return { ...o, taskId, occurrenceDate: o.occurrenceDate, status: o.status, resolvedAt, auto, completedOn };
+}
+
+/**
+ * What one day of a repeating task has of its own. Without a readable task id, date or note there is nothing to keep, so
+ * it is dropped with an issue. One whose task is missing or no longer repeats is kept silently, as an occurrence record is.
+ */
+function readOccurrenceOverride(o: Obj, issues: string[]): OccurrenceOverride | null {
+	const { note } = o;
+	if (!isNonEmptyString(o.taskId) || !isValidLocalDate(o.occurrenceDate) || !isRecord(note) || !isNonEmptyString(note.path)) {
+		const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
+		issues.push(`The note link of a repeating task's day${date} was damaged and has been removed.`);
+		return null;
+	}
+	const label = `The note link of a repeating task's day (${o.taskId}:${o.occurrenceDate})`;
+	const linkedAt = readTime(note.linkedAt, label, issues);
+	return { ...o, taskId: o.taskId, occurrenceDate: o.occurrenceDate, note: { ...note, path: note.path, linkedAt }, modifiedAt: readTime(o.modifiedAt, label, issues) };
 }
 
 /**
@@ -813,6 +832,8 @@ export function readRecord(collection: CollectionName, value: unknown, key: stri
 			return readCheckin(o, issues);
 		case "occurrenceRecords":
 			return readOccurrenceRecord(o, issues);
+		case "occurrenceOverrides":
+			return readOccurrenceOverride(o, issues);
 		case "syncLinks":
 			return readSyncLink(o, key);
 		default:

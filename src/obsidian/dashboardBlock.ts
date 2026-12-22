@@ -8,7 +8,7 @@ import type { TaskView } from "../app/views";
 import { type BlockMatcher, compileBlockQuery, runBlockQuery } from "../domain/blockQuery";
 import type { ListEntry } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
-import type { ID, Task } from "../domain/types";
+import type { ID, LocalDate, Task } from "../domain/types";
 import { type BlockParse, describeBlockFilters, parseBlockQuery } from "../parsing/blockQuery";
 import { accentClass } from "../ui/accent";
 import { completeBlockTask } from "../ui/blockActions";
@@ -53,7 +53,7 @@ export const DETACHED_DRAW_MS = 500;
 export const NOT_RUNNING_TEXT = "Logwell is not running.";
 
 /** The collections a block reads besides the tasks: a change to one of them can alter any block. */
-const READ_COLLECTIONS: ReadonlySet<Change["c"]> = new Set(["categories", "sections", "tags", "occurrenceRecords", "focusSessions"]);
+const READ_COLLECTIONS: ReadonlySet<Change["c"]> = new Set(["categories", "sections", "tags", "occurrenceRecords", "occurrenceOverrides", "focusSessions"]);
 
 /** The open database as a block sees it: the app, and the host its rows call (one per session). */
 export interface BlockSession {
@@ -68,8 +68,8 @@ export interface BlockEnv {
 	/** Hears every session that opens, closes or is replaced, and a settings change; returns the unsubscribe function. */
 	onSession(listener: () => void): () => void;
 	settings(): CheckpointSettings;
-	/** Opens a task in the app (selected in its list). */
-	openTask(id: ID): void;
+	/** Opens a task in the app (selected in its list), on `day` for a done day of a repeating task. */
+	openTask(id: ID, day?: LocalDate): void;
 	/** Opens the app on `view`, or just opens it for null. */
 	openView(view: TaskView | null): void;
 }
@@ -112,9 +112,9 @@ interface Seen {
 
 type SeenState = NonNullable<Seen["state"]>;
 
-/** Whether the collections a row reads besides its task (lists, sections, tags, occurrences, focus totals) are the same objects. */
+/** Whether the collections a row reads besides its task (lists, sections, tags, occurrences and the notes of their days, focus totals) are the same objects. */
 function sameLists(a: SeenState, b: SeenState): boolean {
-	return a.categories === b.categories && a.sections === b.sections && a.tags === b.tags && a.occurrenceRecords === b.occurrenceRecords && a.focusSessions === b.focusSessions;
+	return a.categories === b.categories && a.sections === b.sections && a.tags === b.tags && a.occurrenceRecords === b.occurrenceRecords && a.occurrenceOverrides === b.occurrenceOverrides && a.focusSessions === b.focusSessions;
 }
 
 /** Whether the collections a block reads (tasks and those of `sameLists`) are the same objects. The sync links are compared by `sameSyncMarks`. */
@@ -248,7 +248,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 			if (!this.unloaded && !this.stopped) this.refreshNow();
 		},
 	};
-	private readonly openTask = (id: ID): void => this.env.openTask(id);
+	private readonly openTask = (id: ID, day?: LocalDate): void => this.env.openTask(id, day);
 	private readonly openApp = (): void => {
 		const session = this.env.session();
 		this.env.openView(session === null ? null : blockOpenView(this.parsed.filters, session.app.store.state));
@@ -472,9 +472,9 @@ class DashboardBlockChild extends MarkdownRenderChild {
 		const a = previous.state;
 		const b = next.state;
 		if (a === null || b === null) return false;
-		// What a row reads besides its task: its list, its tags, its focus totals, its occurrences, its "Not synced" mark.
-		// Rows may read only categories, tags, focus totals and sync links from `state`; anything else a row reads must be
-		// added to this comparison.
+		// What a row reads besides its task: its list, its tags, its focus totals, its occurrences and the notes of
+		// its days (both through the query context), its "Not synced" mark. From `state` itself rows may read only categories,
+		// tags, focus totals and sync links; anything else a row reads must be added to this comparison.
 		if (!sameLists(a, b) || !sameSyncMarks(a, b, previous.list)) return false;
 		return sameRows(previous.list, next.list);
 	}

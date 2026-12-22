@@ -2,10 +2,10 @@ import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { type BlockQueryState, compileBlockQuery, runBlockQuery } from "../../src/domain/blockQuery";
 import { emptyFilter, filterTasks, hasPastScheduleAndDeadline, isDayMissed, isDeadlineMissed, isScheduleMissed, type ListEntry, matchesTaskDate, quadrantOf, type QueryContext, type TaskFilter } from "../../src/domain/queries";
-import { scheduleResolver } from "../../src/domain/recurrence";
+import { noteResolver, scheduleResolver } from "../../src/domain/recurrence";
 import type { Category, DateSpec, ID, OccurrenceRecord, Priority, Section, Tag, Task, WeekStart } from "../../src/domain/types";
 import { type BlockDate, type BlockFilters, parseBlockQuery } from "../../src/parsing/blockQuery";
-import { done, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { done, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 import { resolveTagNames, TagNames } from "../../src/domain/tags";
 import { day, timed } from "../persistence/fixtures";
 
@@ -930,7 +930,7 @@ describe("status: completed", () => {
 		deadline: day("2026-10-12"),
 	});
 	const chores = task("chores", { categoryId: "home", priority: 3, urgent: true, important: true, status: "completed", completedAt: doneAt("2026-10-05"), descriptionNote: noteOf(NOTE) });
-	const water = repeating(series("2026-10-10", rule()), { id: "water", title: "Water", sortKey: "water", categoryId: "work", priority: 2, tagKeys: ["programming/go"], descriptionNote: noteOf(NOTE) });
+	const water = repeating(series("2026-10-10", rule()), { id: "water", title: "Water", sortKey: "water", categoryId: "work", priority: 2, tagKeys: ["programming/go"] });
 	const open = task("open", { categoryId: "work", priority: 1, tagKeys: ["calls"], scheduled: day("2026-10-13") });
 	const f: Fixture = {
 		tasks: [planned, chores, water, open],
@@ -980,7 +980,7 @@ describe("status: completed", () => {
 		["a priority", "priority: medium", ["water@2026-10-11", "water@2026-10-10"]],
 		["a priority list", "priority: high, low", ["plan", "chores"]],
 		["a quadrant", "quadrant: 1", ["chores"]],
-		["the linked note of the task", "linked: this note", ["water@2026-10-11", "water@2026-10-10", "chores"]],
+		["the linked note of the task", "linked: this note", ["chores"]],
 		["the day of a task's schedule", "scheduled: 13-10-2026", ["plan"]],
 		["the day of an occurrence", "scheduled: 11-10-2026", ["water@2026-10-11"]],
 		["a range of occurrence days", "scheduled: 10-10-2026 to 11-10-2026", ["water@2026-10-11", "water@2026-10-10"]],
@@ -990,6 +990,28 @@ describe("status: completed", () => {
 		["a list and a day together", "list: Work\nscheduled: 10-10-2026", ["water@2026-10-10"]],
 	])("#222: %s narrows the completed rows", (_name, source, expected) => {
 		expect(rowsOf(`status: completed\n${source}`)).toEqual(expected);
+	});
+
+	it("#221: a linked block reads the note of the current day of a repeating task, and of the own day of a done one", () => {
+		const reads = (...days: string[]): QueryContext => {
+			const occurrenceOverrides = new Map(days.map((d) => [`water:${d}`, noted(d, NOTE, "water")]));
+			return ctxOf("MO", { note: noteResolver({ ...stateOf(f), occurrenceOverrides }, ctxOf()) });
+		};
+		// Today, Oct 14, is the current day.
+		expect(rowsOf("linked: this note", f, reads("2026-10-14"))).toEqual(["water"]);
+		expect(rowsOf("linked: this note", f, reads("2026-10-11"))).toEqual([]);
+		expect(rowsOf("linked: this note\nstatus: completed", f, reads("2026-10-11", "2026-10-14"))).toEqual(["water@2026-10-11", "chores"]);
+	});
+
+	it("#221: a task that no longer repeats keeps its done days in a completed block, with their notes", () => {
+		const plain = { ...water, recurrence: null };
+		const g: Fixture = { ...f, tasks: [plain] };
+		expect(rowsOf("status: completed", g)).toEqual(["water@2026-10-11", "water@2026-10-10"]);
+		expect(rowsOf("status: completed\nscheduled: 11-10-2026", g)).toEqual(["water@2026-10-11"]);
+		expect(rowsOf("status: open", g)).toEqual(["water"]);
+		const occurrenceOverrides = new Map([["water:2026-10-11", noted("2026-10-11", NOTE, "water")]]);
+		const ctx = ctxOf("MO", { note: noteResolver({ ...stateOf(g), occurrenceOverrides }, ctxOf()) });
+		expect(rowsOf("linked: this note\nstatus: completed", g, ctx)).toEqual(["water@2026-10-11"]);
 	});
 
 	it("#222: scheduled reads an occurrence's own day: never overdue, today only when its day is today", () => {
@@ -1133,6 +1155,10 @@ describe("status: completed", () => {
 			expect(c.mayShow(water)).toBe(true);
 			expect(c.mayShow({ ...water, categoryId: "home" })).toBe(false);
 			expect(c.mayShow(task("o", { categoryId: "work" }))).toBe(false);
+			// #221: a task that no longer repeats may show through its records.
+			const kept = compiled("status: completed\nlist: Work", stateOf(f));
+			expect(kept.mayShow({ ...water, recurrence: null })).toBe(true);
+			expect(kept.mayShow({ ...water, id: "never-done", recurrence: null })).toBe(false);
 			const o = compiled("list: Work");
 			expect(o.mayShow(water)).toBe(o.matches(water));
 			expect(compiled("status: completed\ndue: today").mayShow(water)).toBe(false);

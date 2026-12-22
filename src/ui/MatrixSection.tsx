@@ -4,11 +4,11 @@ import { groupDay, menuTasks } from "../app/views";
 import { type MatrixGroup, QUADRANT_ORDER, matrixQuadrants, quadrantFlags } from "../domain/matrix";
 import { type ListEntry, type Quadrant, type QueryContext, type TaskFilter, emptyFilter, quadrantOf } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
-import type { ID } from "../domain/types";
+import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { writeTask } from "./actions";
 import { Icon } from "./common";
-import { useActiveMemo, useStableCallback, useSubtaskCounts, useUniqueId } from "./hooks";
+import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { routedMoves, useMoveEvent } from "./moveKeys";
@@ -26,16 +26,15 @@ import { ScopeMenuButton } from "./ViewMenu";
 // Alt+Arrow on a focused card, and dragging a card onto a quadrant. Every move is one
 // TaskService.update on the same task ID.
 
-export interface MatrixSectionState {
+export interface MatrixSectionState extends Selection {
 	/** Set by the view menu: lists, tags and "Show completed" (status "all", the default). */
 	filter: TaskFilter;
-	selectedId: ID | null;
 	/** Whether each quadrant's Completed group is expanded; kept for the session. */
 	completedOpen: Partial<Record<Quadrant, boolean>>;
 }
 
 export function initialMatrixState(): MatrixSectionState {
-	return { filter: emptyFilter("all"), selectedId: null, completedOpen: {} };
+	return { filter: emptyFilter("all"), selectedId: null, selectedDay: null, completedOpen: {} };
 }
 
 const NO_GROUPS: Record<Quadrant, MatrixGroup[]> = { "urgent-important": [], important: [], urgent: [], neither: [] };
@@ -76,12 +75,12 @@ export function MatrixSection(props: {
 	const quadrants = useActiveMemo(
 		props.visible,
 		() => matrixQuadrants(menuTasks(state, ctx, ui.filter, { index }), state.tasks, ctx, held),
-		[index, state.tasks, state.occurrenceRecords, ui.filter, ctx.today, ctx.zone, ctx.weekStart, held],
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, held],
 		NO_GROUPS,
 	);
 	const counts = useSubtaskCounts(host, state.tasks, props.visible);
 
-	const select = useStableCallback((id: ID | null) => setUi((s) => ({ ...s, selectedId: id })));
+	const { select, selectedDay } = useSelection(host, ui, setUi);
 
 	useLayoutEffect(() => {
 		const p = pending.current;
@@ -180,6 +179,7 @@ export function MatrixSection(props: {
 							groups={quadrants[q]}
 							idBase={`${baseId}-${q}`}
 							selectedId={ui.selectedId}
+							selectedDay={selectedDay}
 							counts={counts}
 							onSelect={select}
 							draggingId={drag.draggingId}
@@ -194,7 +194,7 @@ export function MatrixSection(props: {
 					{announcement}
 				</span>
 			</div>
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
 		</div>
 	);
 }
@@ -207,8 +207,9 @@ function QuadrantCard(props: {
 	groups: MatrixGroup[];
 	idBase: string;
 	selectedId: ID | null;
+	selectedDay: LocalDate | null;
 	counts: ReadonlyMap<ID, SubtaskCount>;
-	onSelect: (id: ID | null) => void;
+	onSelect: Select;
 	draggingId: ID | null;
 	isDropTarget: boolean;
 	completedOpen: boolean;

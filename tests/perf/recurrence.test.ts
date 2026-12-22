@@ -139,7 +139,7 @@ function monthTime(s: Seed): number {
 	const grid = monthGrid("2026-10-01", "MO");
 	return medianRun(() => {
 		const state = stateOf(s);
-		const cal: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords) };
+		const cal: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides) };
 		const { result: cells, ms } = measured(() => layoutMonth(state.tasks.values(), grid, "2026-10", cal).flat());
 		expect(cells.reduce((n, c) => n + c.count, 0)).toBeGreaterThan(s === full ? REPEATING : REPEATING / 4);
 		return ms;

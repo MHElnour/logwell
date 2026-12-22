@@ -1,4 +1,4 @@
-import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, type TaskPatch } from "../app/TaskService";
+import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, REOPEN_TASK_LABEL, type TaskPatch } from "../app/TaskService";
 import { addDays } from "../domain/time";
 import { plural } from "../domain/text";
 import { quadrantOf } from "../domain/queries";
@@ -40,15 +40,23 @@ export async function completeAsking(host: UiHost, task: Task): Promise<{ result
 	return { result, mark };
 }
 
+/** Reopens a completed task. It shows as open, so only a repeat that lost its used-up end for it gets a notice. */
+export async function reopenTask(host: UiHost, task: Task): Promise<void> {
+	const mark = host.app.store.undoMark();
+	const next = await host.app.tasks.reopen(task.id);
+	if (next.recurrence?.end.kind === "never" && task.recurrence !== null && task.recurrence.end.kind !== "never") {
+		host.notifyUndo(`"${task.title}" repeats again. Its end was removed.`, REOPEN_TASK_LABEL, mark);
+	}
+}
+
 /**
  * Complete or reopen, with the prompt for open subtasks: "Complete all (N)" or Cancel. `shown` is the schedule the row
  * shows, which says which occurrence of a repeating task is meant.
  */
 export async function toggleComplete(host: UiHost, task: Task, shown: DateSpec | null = null): Promise<void> {
-	const { tasks } = host.app;
 	try {
 		if (task.status === "completed") {
-			await tasks.reopen(task.id);
+			await reopenTask(host, task);
 			return;
 		}
 		// An open repeating task completes its occurrence and stays; its subtasks come back unchecked, so
@@ -192,11 +200,11 @@ export function priorityItems(host: UiHost, task: Task, title: (p: Priority) => 
 	}));
 }
 
-/** The menu of a Completed history row: one done occurrence of a repeating task. */
+/** The menu of a Completed history row: one done occurrence of a repeating task. A day the repeat has left behind cannot be reopened. */
 export function occurrenceMenu(host: UiHost, task: Task, date: LocalDate, onOpen: () => void): MenuSpec {
 	return [
 		{ title: "Open details", icon: "panel-right", run: onOpen },
-		{ title: "Reopen", icon: "rotate-ccw", run: () => void reopenOccurrence(host, task, date) },
+		{ title: "Reopen", icon: "rotate-ccw", disabled: !host.app.recurrence.canReopen(task.id, date), run: () => void reopenOccurrence(host, task, date) },
 	];
 }
 

@@ -3,7 +3,7 @@ import type { FocusSession } from "../../src/domain/types";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
-import { emptyDbText, load } from "./fixtures";
+import { CALENDAR, emptyDbText, load } from "./fixtures";
 
 // Focus sessions are typed and validated, and add no schema version of their own.
 
@@ -34,14 +34,14 @@ function withRaw(records: unknown[]): string {
 }
 
 function loaded(text: string) {
-	const r = loadText(text, "2026-10-01T10:00:00.000Z");
+	const r = loadText(text, "2026-10-01T10:00:00.000Z", CALENDAR);
 	if (r.kind !== "ok") throw new Error(`load failed: ${r.kind}`);
 	return r;
 }
 
 describe("focus sessions in the file", () => {
 	it("adds no schema version of its own", () => {
-		expect(CURRENT_SCHEMA_VERSION).toBe(6); // other features bumped it; focus sessions added none
+		expect(CURRENT_SCHEMA_VERSION).toBe(7); // other features bumped it; focus sessions added none
 	});
 
 	it("round-trips byte for byte, defaults included", () => {
@@ -190,7 +190,7 @@ describe("focus sessions in the file", () => {
 		expect(Object.keys(rec)).not.toContain("setId");
 		expect(Object.keys(rec)).not.toContain("setRounds");
 		expect(serializeDb(r.data)).toBe(text);
-		expect(CURRENT_SCHEMA_VERSION).toBe(6); // other features bumped it; focus sessions added none
+		expect(CURRENT_SCHEMA_VERSION).toBe(7); // other features bumped it; focus sessions added none
 	});
 
 	it("an unreadable setId or setRounds is dropped with an issue", () => {

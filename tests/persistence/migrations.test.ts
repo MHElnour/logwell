@@ -6,7 +6,10 @@ import { MIGRATIONS, type Migration, planMigration, runMigrations } from "../../
 import { CURRENT_SCHEMA_VERSION, type DbData, inboxCategory } from "../../src/persistence/schema";
 import { parseDbText, serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
-import { DB_PATH, harness } from "./fixtures";
+import { journalLine, type JournalOp } from "../../src/persistence/journal";
+import type { OccurrenceRecord, Task } from "../../src/domain/types";
+import { done, noted, rule, series } from "../domain/recurrence-fixtures";
+import { asSchema6, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, type Harness, harness, load, loadWithIssues, makeTask } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema
 // arriving while Logwell is open is in external-versions.test.ts.
@@ -21,6 +24,11 @@ const withEmptySections = (text: string): string => text.replace('\n],\n"tags":[
 const withEmptySyncLinks = (text: string): string => {
 	if (!text.endsWith("\n}\n")) throw new Error("the fixture's last line changed");
 	return `${text.slice(0, -"\n}\n".length)},\n"syncLinks":[]\n}\n`;
+};
+/** The text of an older fixture as the v7 serializer writes it: an empty occurrenceOverrides collection after occurrenceRecords. */
+const withEmptyOverrides = (text: string): string => {
+	if (!text.includes(',\n"habits":[')) throw new Error("the fixture's habits line changed");
+	return text.replace(',\n"habits":[', ',\n"occurrenceOverrides":[],\n"habits":[');
 };
 /**
  * Habits are typed without a schema bump (still v3). The frozen fixtures' one habit was written by the
@@ -53,7 +61,7 @@ interface Frozen {
 const FROZEN: Frozen[] = [
 	{
 		version: 1,
-		written: (t) => withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t, 1)))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t, 1))))),
 		read: (d) => {
 			expect(d.tasks.size).toBe(3);
 			expect(d.trash.size).toBe(1);
@@ -67,7 +75,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 2,
-		written: (t) => withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t, 2)))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t, 2))))),
 		read: (d) => {
 			expect(d.categories.get("5e0d1c2b-3a49-4f58-8e67-7d6c5b4a3921")?.color).toBe("purple");
 			expect([...d.tasks.values()].map((t) => t.priority).sort()).toEqual([0, 1, 1, 2, 3]);
@@ -79,7 +87,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 3,
-		written: (t) => withEmptySyncLinks(withTypedHabits(atCurrent(t, 3))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(atCurrent(t, 3)))),
 		read: (d) => {
 			// Tasks in and out of sections, subtasks and trashed tasks included.
 			expect(d.sections.size).toBe(3);
@@ -94,7 +102,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 4,
-		written: (t) => withEmptySyncLinks(atCurrent(t, 4)),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(atCurrent(t, 4))),
 		read: (d) => {
 			expect(d.syncLinks.size).toBe(0);
 			const gym = d.tasks.get(GYM)?.recurrence;
@@ -114,7 +122,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 5,
-		written: (t) => atCurrent(t, 5),
+		written: (t) => withEmptyOverrides(atCurrent(t, 5)),
 		read: (d) => {
 			// One link of each kind as typed values, unknown fields kept.
 			expect(d.syncLinks.size).toBe(4);
@@ -148,15 +156,30 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 6,
+		written: (t) => withEmptyOverrides(atCurrent(t, 6)),
+		read: (d) => {
+			expect(d.tasks.get("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f")?.recurrence?.versions[0]?.rule.freq).toBe("yearly");
+			expect(d.occurrenceOverrides.size).toBe(0);
+		},
+	},
+	{
+		version: 7,
 		written: (t) => t,
-		read: (d) => expect(d.tasks.get("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f")?.recurrence?.versions[0]?.rule.freq).toBe("yearly"),
+		read: (d) => {
+			// The notes of two days of one repeating task, unknown fields kept; the task itself has none.
+			expect([...d.occurrenceOverrides]).toEqual([
+				[`${GYM}:2026-09-28`, { taskId: GYM, occurrenceDate: "2026-09-28", note: { path: "Gym/2026-09-28.md", linkedAt: "2026-09-28T05:45:00.000Z" }, modifiedAt: "2026-09-28T05:45:00.000Z" }],
+				[`${GYM}:2026-10-07`, { taskId: GYM, occurrenceDate: "2026-10-07", note: { path: "Gym/2026-10-07.md", linkedAt: "2026-10-06T18:00:00.000Z" }, modifiedAt: "2026-10-06T18:00:00.000Z", laterField: "kept" }],
+			]);
+			expect(d.tasks.get(GYM)?.descriptionNote).toBeNull();
+		},
 	},
 ];
 
 describe.each(FROZEN)("the frozen v$version fixture", ({ version, written, read }) => {
 	const text = fixture(version);
 	const loaded = () => {
-		const r = loadText(text, "2026-10-07T10:00:00.000Z");
+		const r = loadText(text, "2026-10-07T10:00:00.000Z", CALENDAR);
 		if (r.kind !== "ok") throw new Error(`fixture did not load: ${JSON.stringify(r)}`);
 		return r;
 	};
@@ -190,9 +213,9 @@ describe("opening an older file", () => {
 		expect(dbWrite).toBeGreaterThan(snapshotWrite);
 		const out = h.fs.files.get(DB_PATH) ?? "";
 		expect(out).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`);
-		// Apart from the header (new revision, history, writer) and the empty syncLinks, the records are the v4 text's.
+		// Apart from the header (new revision, history, writer) and the later empty collections, the records are the v4 text's.
 		const body = (t: string) => t.slice(t.indexOf("\n"));
-		expect(body(out)).toBe(body(withEmptySyncLinks(text)));
+		expect(body(out)).toBe(body(withEmptyOverrides(withEmptySyncLinks(text))));
 	});
 
 	it("a v1 file runs every step in one load: one snapshot, one notice from 1 to the current schema", async () => {
@@ -212,7 +235,7 @@ describe("opening an older file", () => {
 	});
 
 	it("the current fixture opens without a migration, a snapshot or a notice", async () => {
-		const text = fixture(6);
+		const text = fixture(CURRENT_SCHEMA_VERSION);
 		const h = harness(text);
 		await h.store.open();
 		expect(h.events.filter((e) => e.type === "migrated")).toEqual([]);
@@ -222,7 +245,7 @@ describe("opening an older file", () => {
 
 	it("a file with a newer schema (current + 1) stays read-only and is not written", async () => {
 		const newer = fixture(1).replace('"schemaVersion":1', `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`);
-		expect(loadText(newer, "2026-10-01T10:00:00.000Z").kind).toBe("newer");
+		expect(loadText(newer, "2026-10-01T10:00:00.000Z", CALENDAR).kind).toBe("newer");
 		const h = harness(newer);
 		await h.store.open();
 		expect(h.store.readOnlyState).not.toBeNull();
@@ -234,9 +257,9 @@ describe("opening an older file", () => {
 // trips above.
 
 describe("the migration steps", () => {
-	it("#12: the schema is version 6 and the steps are 1 to 5", () => {
-		expect(CURRENT_SCHEMA_VERSION).toBe(6);
-		expect(MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5]);
+	it("#221: the schema is version 7 and the steps are 1 to 6", () => {
+		expect(CURRENT_SCHEMA_VERSION).toBe(7);
+		expect(MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5, 6]);
 	});
 
 	describe("v1 to v2", () => {
@@ -265,18 +288,18 @@ describe("the migration steps", () => {
 		it("validates the new fields: a bad priority is rejected, a bad category color is cleared with an issue", () => {
 			const v2 = fixture(1).replace('"schemaVersion":1', '"schemaVersion":2');
 			const badPriority = v2.replace('"status":"open"', '"priority":7,"status":"open"');
-			expect(loadText(badPriority, "2026-10-01T10:00:00.000Z").kind).toBe("failed");
+			expect(loadText(badPriority, "2026-10-01T10:00:00.000Z", CALENDAR).kind).toBe("failed");
 			const badColor = v2.replace('"name":"Study"', '"name":"Study","color":"mauve"');
-			const r = loadText(badColor, "2026-10-01T10:00:00.000Z");
+			const r = loadText(badColor, "2026-10-01T10:00:00.000Z", CALENDAR);
 			if (r.kind !== "ok") throw new Error("did not load");
 			expect(r.issues.join(" ")).toContain("mauve");
 			expect(r.data.categories.get("5e0d1c2b-3a49-4f58-8e67-7d6c5b4a3921")?.color).toBeNull();
 			const goodColor = v2.replace('"name":"Study"', '"name":"Study","color":"blue"');
-			const g = loadText(goodColor, "2026-10-01T10:00:00.000Z");
+			const g = loadText(goodColor, "2026-10-01T10:00:00.000Z", CALENDAR);
 			if (g.kind !== "ok") throw new Error("did not load");
 			expect(g.data.categories.get("5e0d1c2b-3a49-4f58-8e67-7d6c5b4a3921")?.color).toBe("blue");
 			const goodPriority = v2.replace('"status":"open"', '"priority":2,"status":"open"');
-			const p = loadText(goodPriority, "2026-10-01T10:00:00.000Z");
+			const p = loadText(goodPriority, "2026-10-01T10:00:00.000Z", CALENDAR);
 			if (p.kind !== "ok") throw new Error("did not load");
 			expect([...p.data.tasks.values()].some((t) => t.priority === 2)).toBe(true);
 		});
@@ -313,6 +336,173 @@ describe("the migration steps", () => {
 			expect(once.tasks).toEqual([{ id: "a", sectionId: "s1" }, { id: "b", sectionId: null }]);
 			expect(once.trash).toEqual([{ batchId: "x", tasks: [{ id: "c", sectionId: "s2" }, { id: "d", sectionId: null }] }]);
 			expect(runMigrations({ ...once, schemaVersion: 2 }, [step])).toEqual(once);
+		});
+	});
+
+	describe("v6 to v7", () => {
+		const GYM_NOTE = { path: "Gym.md", linkedAt: "2026-10-02T06:30:00.000Z" };
+		const daily = { recurrence: series("2026-10-01", rule()), descriptionNote: GYM_NOTE };
+		/** A schema 6 file with these tasks, trashed tasks and records. */
+		const v6 = (tasks: Task[], trashed: Task[] = [], records: OccurrenceRecord[] = []): string => {
+			const base = load(emptyDbText());
+			const trash = trashed.length === 0 ? base.trash : new Map([["b1", { batchId: "b1", deletedAt: NOW, tasks: trashed }]]);
+			const occurrenceRecords = new Map(records.map((r) => [`${r.taskId}:${r.occurrenceDate}`, r]));
+			return asSchema6(serializeDb({ ...base, tasks: new Map(tasks.map((t) => [t.id, t])), trash, occurrenceRecords }));
+		};
+		const days = (d: DbData): string[] => [...d.occurrenceOverrides].map(([id, o]) => `${id} ${o.note.path}`);
+
+		it("#221: the note of a repeating task moves to its current day; a plain task keeps its own", () => {
+			const r = loadWithIssues(v6([makeTask("t1", daily), makeTask("p", { descriptionNote: GYM_NOTE }), makeTask("t2", { recurrence: daily.recurrence })]), NOW);
+			expect(r.issues).toEqual([]);
+			expect(r.migratedFrom).toBe(6);
+			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-05", { taskId: "t1", occurrenceDate: "2026-10-05", note: GYM_NOTE, modifiedAt: GYM_NOTE.linkedAt }]]);
+			expect(r.data.tasks.get("t1")).toEqual(makeTask("t1", { recurrence: daily.recurrence }));
+			expect(r.data.tasks.get("p")?.descriptionNote).toEqual(GYM_NOTE);
+		});
+
+		it("#221: a trashed repeating task's note moves too", () => {
+			const r = loadWithIssues(v6([], [makeTask("t1", daily)], [done("2026-10-05")]), NOW);
+			expect(days(r.data)).toEqual(["t1:2026-10-06 Gym.md"]);
+			expect(r.data.trash.get("b1")?.tasks[0]?.descriptionNote).toBeNull();
+		});
+
+		it.each([
+			["just before midnight in Berlin", "2026-10-05T21:59:00.000Z", "Europe/Berlin", "2026-10-05"],
+			["just after midnight in Berlin, still the day before in UTC", "2026-10-05T22:01:00.000Z", "Europe/Berlin", "2026-10-06"],
+			["the same moment in New York", "2026-10-05T22:01:00.000Z", "America/New_York", "2026-10-05"],
+			["the same moment in Auckland", "2026-10-05T22:01:00.000Z", "Pacific/Auckland", "2026-10-06"],
+			["an unknown zone, read as UTC", "2026-10-05T22:01:00.000Z", "Nowhere/Land", "2026-10-05"],
+			["an unreadable clock, the first date of the series", "", "Europe/Berlin", "2026-10-01"],
+		])("#221: the day is the current one %s", (_name, now, zone, day) => {
+			expect(days(loadWithIssues(v6([makeTask("t1", daily)]), now, { ...CALENDAR, zone }).data)).toEqual([`t1:${day} Gym.md`]);
+		});
+
+		it("#221: the note of an ended series stays on the last day it had", () => {
+			const recurrence = series("2026-10-01", rule(), { kind: "never" }, "2026-10-03T10:00:00.000Z");
+			const ended = makeTask("t1", { recurrence, descriptionNote: GYM_NOTE, status: "completed", completedAt: "2026-10-03T10:00:00.000Z" });
+			expect(days(loadWithIssues(v6([ended]), NOW).data)).toEqual(["t1:2026-10-03 Gym.md"]);
+		});
+
+		it("#221: a second load, on another day, changes nothing", () => {
+			const first = loadWithIssues(v6([makeTask("t1", daily)], [makeTask("t2", daily)]), NOW).data;
+			const again = loadWithIssues(serializeDb(first), "2026-12-24T10:00:00.000Z");
+			expect(again.migratedFrom).toBeNull();
+			expect(again.issues).toEqual([]);
+			expect(serializeDb(again.data)).toBe(serializeDb(first));
+		});
+
+		it("#221: a note left on a repeating task in a current file moves the same way, with an issue", () => {
+			const r = loadWithIssues(serializeDb({ ...load(emptyDbText()), tasks: new Map([["t1", makeTask("t1", daily)]]) }), NOW);
+			expect(days(r.data)).toEqual(["t1:2026-10-05 Gym.md"]);
+			expect(r.issues).toEqual(['The note of the repeating task "Task t1" now belongs to October 5.']);
+		});
+
+		// Gym.md was linked on October 2.
+		it.each([
+			["a current file, the day's note linked earlier", 7, "Day.md", "2026-10-01T06:00:00.000Z", "Gym.md", ['The repeating task "Task t1" had two notes on October 5: "Gym.md" stays linked, the link to "Day.md" was removed.']],
+			["a current file, the day's note linked later", 7, "Day.md", "2026-10-04T06:00:00.000Z", "Day.md", ['The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']],
+			["a migration", 6, "Day.md", "2026-10-04T06:00:00.000Z", "Day.md", ['The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']],
+			["a migration where the day already has the same note", 6, "Gym.md", "2026-10-01T06:00:00.000Z", "Gym.md", []],
+		])("#221: a day that already has a note keeps the one linked last and the issue names the link that went: %s", (_name, version, path, linkedAt, stays, issues) => {
+			const base = load(emptyDbText());
+			const own = { taskId: "t1", occurrenceDate: "2026-10-05", note: { path, linkedAt }, modifiedAt: linkedAt };
+			const text = serializeDb({ ...base, tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-05", own]]) });
+			const r = loadWithIssues(text.replace('"schemaVersion":7', `"schemaVersion":${version}`), NOW);
+			expect(days(r.data)).toEqual([`t1:2026-10-05 ${stays}`]);
+			expect(r.issues).toEqual(issues);
+		});
+
+		it("#221: opening writes a pre-migration copy first and the moved note after, in the file's own zone", async () => {
+			const text = v6([makeTask("t1", daily)]);
+			const h = harness(text);
+			h.clock.set("2026-10-05T10:00:00.000Z");
+			await h.store.open();
+			const pre = [...h.fs.files].filter(([p]) => p.includes("/pre-migration-"));
+			expect(pre.map(([, t]) => t)).toEqual([text]);
+			expect(h.dbText()).toContain('"occurrenceOverrides":[\n{"taskId":"t1","occurrenceDate":"2026-10-05","note":{"linkedAt":"2026-10-02T06:30:00.000Z","path":"Gym.md"}');
+			expect(load(h.dbText()).tasks.get("t1")?.descriptionNote).toBeNull();
+		});
+
+		describe("a journal of the older version", () => {
+			const BASE = "r-000000000000";
+			/** What a damaged file recovers to from a schema 6 snapshot and the changes journaled after it. */
+			const recovered = async (task: Task, ops: JournalOp[][]): Promise<DbData> => {
+				const h = harness(null);
+				h.clock.set("2026-10-05T10:00:00.000Z");
+				h.fs.files.set(DB_PATH, v6([]).slice(0, 200));
+				h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261005T080000000-${BASE}.cpbase`, v6([task]));
+				h.fs.files.set(`${BACKUP_ROOT}/db-1/journal.ndjson`, ops.map((o, i) => journalLine({ rev: `r-${i + 1}`, base: i === 0 ? BASE : `r-${i}`, at: NOW, ops: o })).join(""));
+				await h.store.open();
+				expect(h.store.readOnlyState).toMatchObject({ reason: "damaged" });
+				expect(h.store.data.meta.revision).toBe(`r-${ops.length}`);
+				return h.store.data;
+			};
+			const put = (t: Task): JournalOp => ({ c: "tasks", id: t.id, v: t });
+
+			it("#221: a note linked after the snapshot moves to the current day", async () => {
+				const data = await recovered(makeTask("t1", { recurrence: daily.recurrence }), [[put(makeTask("t1", daily))]]);
+				expect(days(data)).toEqual(["t1:2026-10-05 Gym.md"]);
+				expect(data.tasks.get("t1")?.descriptionNote).toBeNull();
+			});
+
+			it("#221: a note unlinked or changed after the snapshot does not come back", async () => {
+				expect(days(await recovered(makeTask("t1", daily), [[put(makeTask("t1", { recurrence: daily.recurrence }))]]))).toEqual([]);
+				const other = { ...daily, descriptionNote: { path: "Other.md", linkedAt: "2026-10-01T06:00:00.000Z" } };
+				expect(days(await recovered(makeTask("t1", daily), [[put(makeTask("t1", other))]]))).toEqual(["t1:2026-10-05 Other.md"]);
+			});
+
+			it("#221: a completion journaled after the snapshot decides the current day", async () => {
+				const record = done("2026-10-05");
+				expect(days(await recovered(makeTask("t1", daily), [[{ c: "occurrenceRecords", id: "t1:2026-10-05", v: record }]]))).toEqual(["t1:2026-10-06 Gym.md"]);
+			});
+		});
+
+		describe("a link dropped where a file is not simply opened", () => {
+			const own = noted("2026-10-05", "Day.md");
+			const TOLD = 'The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.';
+			/** A text whose repeating task has a note of its own and another on its current day. */
+			const twoNotes = () => serializeDb({ ...load(emptyDbText()), tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-05", own]]) });
+			const told = (h: Harness) => h.events.flatMap((e) => (e.type === "repaired" ? e.issues : []));
+
+			it.each([
+				["a snapshot", "snapshots/hourly-20261005T080000000-r-1.cpbase", (h: Harness, path: string) => h.store.restoreSnapshot(path)],
+				["a conflict copy", "conflicts/20261005T080000000-r-1.cpbase", (h: Harness, path: string) => h.store.restoreConflict(path)],
+			])("#221: restoring %s names it", async (_name, file, restore) => {
+				const h = harness();
+				h.clock.set(NOW);
+				await h.store.open();
+				const path = `${BACKUP_ROOT}/db-1/${file}`;
+				h.fs.files.set(path, twoNotes());
+				await restore(h, path);
+				expect(days(h.store.data)).toEqual(["t1:2026-10-05 Day.md"]);
+				expect(told(h)).toEqual([TOLD]);
+			});
+
+			it("#221: recovering a damaged file names it", async () => {
+				const h = harness(null);
+				h.clock.set(NOW);
+				h.fs.files.set(DB_PATH, emptyDbText().slice(0, 200));
+				h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261005T080000000-r-000000000000.cpbase`, twoNotes());
+				await h.store.open();
+				expect(h.store.readOnlyState).toMatchObject({ reason: "damaged" });
+				expect(days(h.store.data)).toEqual(["t1:2026-10-05 Day.md"]);
+				expect(told(h)).toEqual([TOLD]);
+				await h.store.restoreRecovered();
+				expect(told(h)).toEqual([TOLD]);
+			});
+		});
+
+		it("#221: changes made after the migration are replayed on the migrated file", async () => {
+			const h = harness(v6([makeTask("t1", daily)]));
+			h.clock.set("2026-10-05T10:00:00.000Z");
+			await h.store.open();
+			const own = { taskId: "t1", occurrenceDate: "2026-10-06", note: { path: "Next.md", linkedAt: NOW }, modifiedAt: NOW };
+			h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([...h.store.data.occurrenceOverrides, ["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
+			await h.saveNow();
+			h.fs.files.set(DB_PATH, h.dbText().slice(0, 200));
+			const again = h.newStore();
+			await again.open();
+			expect(days(again.data)).toEqual(["t1:2026-10-05 Gym.md", "t1:2026-10-06 Next.md"]);
 		});
 	});
 

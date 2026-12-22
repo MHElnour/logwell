@@ -1,12 +1,13 @@
-import { DomainError } from "../domain/errors";
+import { DomainError, invalidValue } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, isSeriesEnded, occurrenceRecordId, type OccurrenceContext, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
+import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, type OccurrenceContext, type ProjectedKind, dayKindOf, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { type WallTimeWarning, dateSpecDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf, wallDateOf } from "../domain/time";
 import {
 	type DateSpec,
+	type DescriptionNote,
 	type ID,
 	INBOX_ID,
 	type LocalDate,
@@ -18,7 +19,6 @@ import {
 	type Task,
 	type TrashEntry,
 	isPriority,
-	syncLinkId,
 } from "../domain/types";
 import type { NotePort, SettingsPort } from "./ports";
 import { COMPLETE_OCCURRENCE_LABEL, RecurrenceService, requireEndInSeries, requireRepeatEnd, requireRepeatRule, versionsUpTo } from "./RecurrenceService";
@@ -26,6 +26,7 @@ import { recordsOfTask, requireTask } from "./txReads";
 import { TRASH_RETENTION_DAYS } from "./settings";
 import { TagService } from "./CategoryService";
 import { TaskIndex } from "./taskIndex";
+import { detachSyncNote, noteToShownDay, putDayNote, takeShownNote } from "./taskNotes";
 import { markGoneTaskLink } from "./tickTickLink";
 import type { AppStore } from "./store";
 import type { Tx } from "./tx";
@@ -81,7 +82,7 @@ export interface TaskResult {
 	changed?: boolean;
 	/**
 	 * Set by `update` and `place` when a schedule edit re-anchored a repeating task. `date` is the
-	 * series' current occurrence after the write; `endCleared` when its end date lay before the new date
+	 * day, in the display zone, of the series' current occurrence after the write; `endCleared` when its end date lay before the new date
 	 * and was removed.
 	 */
 	reanchored?: { date: LocalDate; endCleared: boolean };
@@ -89,10 +90,13 @@ export interface TaskResult {
 
 /** The store labels of task commands a view names in its Undo notice (each notice carries its write's label). */
 export const COMPLETE_TASK_LABEL = "Complete task";
+export const REOPEN_TASK_LABEL = "Reopen task";
 export const EDIT_TASK_LABEL = "Edit task";
 export const MOVE_TASK_LABEL = "Move task";
 export const DUPLICATE_TASK_LABEL = "Duplicate task";
 export const DELETE_TASK_LABEL = "Delete task";
+export const LINK_NOTE_LABEL = "Link note";
+export const UNLINK_NOTE_LABEL = "Unlink note";
 
 export type CompleteResult =
 	| {
@@ -109,6 +113,12 @@ export const DST_WARNING_TEXT: Record<WallTimeWarning, string> = {
 	"dst-gap": "Adjusted for daylight saving",
 	"dst-ambiguous": "Ambiguous time; using first occurrence",
 };
+
+/** Another task that links the same note; `day` is its newest day that does when it repeats, else null. */
+export interface NoteLink {
+	task: Task;
+	day: LocalDate | null;
+}
 
 /** Validates a date and resolves DST for timed values. */
 function normalizeSpec(spec: DateSpec | null, warnings: WallTimeWarning[]): DateSpec | null {
@@ -193,14 +203,14 @@ function rescheduledSeries(
 }
 
 /**
- * Purging tasks for good removes their occurrence records too (a task that stopped repeating keeps
- * its history until then). A live task with the same id keeps them: only a hand-edited file has both.
+ * Purging tasks for good removes their occurrence records and the note links of their days too (a task that stopped
+ * repeating keeps both until then). A live task with the same id keeps them: only a hand-edited file has both.
  */
 function removeRecordsOf(tx: Tx, tasks: readonly Task[]): void {
 	const ids = new Set(tasks.filter((t) => tx.get("tasks", t.id) === undefined).map((t) => t.id));
 	if (ids.size === 0) return;
-	for (const r of tx.all("occurrenceRecords")) {
-		if (ids.has(r.taskId)) tx.remove("occurrenceRecords", occurrenceRecordId(r.taskId, r.occurrenceDate));
+	for (const c of ["occurrenceRecords", "occurrenceOverrides"] as const) {
+		for (const r of tx.all(c)) if (ids.has(r.taskId)) tx.remove(c, occurrenceRecordId(r.taskId, r.occurrenceDate));
 	}
 }
 
@@ -212,22 +222,10 @@ function markPurgedLinks(tx: Tx, tasks: readonly Task[]): void {
 	for (const t of tasks) markGoneTaskLink(tx, t.id);
 }
 
-/** What a purge does to the tasks it removes for good: their occurrence records go, a TickTick link is marked for deletion. */
+/** What a purge does to the tasks it removes for good: their occurrence records and day notes go, a TickTick link is marked for deletion. */
 function forgetTasks(tx: Tx, tasks: readonly Task[]): void {
 	removeRecordsOf(tx, tasks);
 	markPurgedLinks(tx, tasks);
-}
-
-/**
- * The user linked another note, or unlinked the one TickTick sync created. The sync stops writing that note
- * (`noteBySync` false) and makes no new one (`noteBase` stays, emptied, as the mark). In the same command, so an Undo
- * restores both.
- */
-function detachSyncNote(tx: Tx, taskId: ID): void {
-	const link = tx.get("syncLinks", syncLinkId("task", taskId));
-	if (link === undefined || !link.noteBySync) return;
-	const { noteItems: _items, ...rest } = link;
-	tx.put("syncLinks", { ...rest, noteBySync: false, noteBase: "", modifiedAt: tx.now });
 }
 
 export class TaskService {
@@ -306,7 +304,7 @@ export class TaskService {
 			requireEndInSeries(recurrence.end, recurrence, this.settings.weekStart());
 			scheduled = null;
 		}
-		const task: Task = {
+		const created: Task = {
 			id: this.ids(),
 			title,
 			descriptionNote: input.notePath ? { path: input.notePath, linkedAt: tx.now } : null,
@@ -327,6 +325,7 @@ export class TaskService {
 			createdAt: tx.now,
 			modifiedAt: tx.now,
 		};
+		const task = recurrence === null ? created : noteToShownDay(tx, created, this.recurrence.context());
 		tx.put("tasks", task);
 		return { task, warnings };
 	}
@@ -355,10 +354,11 @@ export class TaskService {
 				const ctx = this.recurrence.context();
 				const due = currentOccurrence(current, records, ctx);
 				next.recurrence = rescheduledSeries(current.recurrence, spec, tx.now, due, records, ctx);
+				if (next.recurrence === null) next.descriptionNote = takeShownNote(tx, current, ctx);
 				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
 					const after = currentOccurrence(next, records, ctx);
 					reanchored = {
-						date: after ?? next.recurrence.anchor,
+						date: occurrenceDay(next.recurrence, after ?? next.recurrence.anchor, ctx.zone),
 						endCleared: current.recurrence.end.kind !== "never" && next.recurrence.end.kind === "never",
 					};
 				}
@@ -524,7 +524,7 @@ export class TaskService {
 
 	/** Reopening clears status and completedAt; subtasks stay as they are. */
 	reopen(id: ID): Promise<Task> {
-		return this.runCapped("Reopen task", (tx) => this.reopenIn(tx, id));
+		return this.runCapped(REOPEN_TASK_LABEL, (tx) => this.reopenIn(tx, id));
 	}
 
 	/** `reopen` inside the caller's transaction. */
@@ -572,7 +572,10 @@ export class TaskService {
 		return next;
 	}
 
-	/** New IDs for the copy and its subtasks; fields and note reference are copied. */
+	/**
+	 * New IDs for the copy and its subtasks; fields and note reference are copied. Of a repeating task the note it shows
+	 * goes to the copy's first day; the notes of its other days stay with it.
+	 */
 	duplicate(id: ID): Promise<Task> {
 		return this.runCapped(DUPLICATE_TASK_LABEL, (tx) => {
 			const source = requireTask(tx, id);
@@ -596,7 +599,8 @@ export class TaskService {
 			// A copy of a repeating task starts at the source's current or next occurrence, never
 			// overdue, with only the rule in force then, no history and not ended.
 			const recurrence = source.recurrence === null ? null : this.copiedSeries(tx, source as Task & { recurrence: Recurrence });
-			const top = copy(source, { sortKey: keyBetween(source.sortKey, nextKey), recurrence });
+			const shown = copy({ ...source, descriptionNote: this.noteIn(tx, source) }, { sortKey: keyBetween(source.sortKey, nextKey), recurrence });
+			const top = recurrence === null ? shown : noteToShownDay(tx, shown, this.recurrence.context());
 			tx.put("tasks", top);
 			if (source.parentId === null) {
 				for (const sub of subtasksOf(tx.all("tasks"), source.id)) tx.put("tasks", copy(sub, { parentId: top.id }));
@@ -704,40 +708,91 @@ export class TaskService {
 
 	// -- description notes ---------------------------------------------------
 
+	// `day` is a day of a repeating task, which links a note of its own; without it, the day the task shows (`noteDay`). Of
+	// a plain task it is a day kept from a repeat it had; without it, the task's own note.
+
 	/** Stores only the path and a link timestamp. A note TickTick sync wrote is no longer written. */
-	linkNote(id: ID, path: string): Promise<Task> {
-		return this.store.run("Link note", (tx) => {
-			detachSyncNote(tx, id);
-			return this.linkNoteIn(tx, id, path);
-		});
+	linkNote(id: ID, path: string, day?: LocalDate): Promise<Task> {
+		return this.store.run(LINK_NOTE_LABEL, (tx) => this.linkNoteIn(tx, id, path, day));
 	}
 
 	/** `linkNote` inside a running command: the path and a link timestamp. Also used by TickTick sync. */
-	linkNoteIn(tx: Tx, id: ID, path: string): Task {
-		const task = requireTask(tx, id);
-		const next: Task = { ...task, descriptionNote: { path, linkedAt: tx.now }, modifiedAt: tx.now };
-		tx.put("tasks", next);
-		return next;
+	linkNoteIn(tx: Tx, id: ID, path: string, day?: LocalDate): Task {
+		return this.setNoteIn(tx, requireTask(tx, id), { path, linkedAt: tx.now }, day);
 	}
 
 	/** Unlinking never touches the file. TickTick sync stops writing a note it created. */
-	unlinkNote(id: ID): Promise<Task> {
-		return this.store.run("Unlink note", (tx) => {
+	unlinkNote(id: ID, day?: LocalDate): Promise<Task> {
+		return this.store.run(UNLINK_NOTE_LABEL, (tx) => {
 			const task = requireTask(tx, id);
-			detachSyncNote(tx, id);
-			const next: Task = { ...task, descriptionNote: null, modifiedAt: tx.now };
-			tx.put("tasks", next);
-			return next;
+			// A day without a note has nothing to unlink: no write, no undo entry.
+			if (this.noteDayIn(tx, task, day) !== null && this.noteIn(tx, task, day) === null) return task;
+			return this.setNoteIn(tx, task, null, day);
 		});
 	}
 
 	/**
-	 * Explicit action only. Creates an empty note named from the title and links it.
+	 * Writes a plain task's own note on the task, that of a day on the day; either is an edit of the task. The own note is
+	 * the one TickTick sync may write, so it lets go of it; a day kept from an earlier repeat leaves that note alone.
+	 */
+	private setNoteIn(tx: Tx, task: Task, note: DescriptionNote | null, day: LocalDate | undefined): Task {
+		const on = this.noteDayIn(tx, task, day);
+		if (on === null || task.recurrence !== null) detachSyncNote(tx, task.id);
+		if (on !== null) putDayNote(tx, task.id, on, note);
+		const next: Task = { ...task, descriptionNote: on === null ? note : task.descriptionNote, modifiedAt: tx.now };
+		tx.put("tasks", next);
+		return next;
+	}
+
+	/** The note `task` shows in a running command. */
+	private noteIn(tx: Tx, task: Task, day?: LocalDate): DescriptionNote | null {
+		const on = this.noteDayIn(tx, task, day);
+		return on === null ? task.descriptionNote : (tx.get("occurrenceOverrides", occurrenceRecordId(task.id, on))?.note ?? null);
+	}
+
+	/**
+	 * The day whose note a command is about: null for a plain task's own. A day that is no date of the task is refused; a
+	 * task that no longer repeats has only the days with a record or a note (`projectOccurrences`).
+	 */
+	private noteDayIn(tx: Tx, task: Task, day: LocalDate | undefined): LocalDate | null {
+		const records = recordsOfTask(tx, task.id);
+		const ctx = this.recurrence.context();
+		const shown = noteDayOf(task, records, ctx);
+		if (day === undefined || day === shown) return shown;
+		const own = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day));
+		return dayKindOf(task, records, day, ctx, own) !== null ? day : invalidValue(task.recurrence === null ? "This task does not repeat." : "This task is not due on that date.");
+	}
+
+	/** The day whose note a repeating task shows now; null for a plain task. */
+	noteDay(id: ID): LocalDate | null {
+		const { tasks, occurrenceRecords } = this.store.state;
+		const task = tasks.get(id);
+		return task === undefined ? null : noteDayOf(task, indexOccurrenceRecords(occurrenceRecords).get(id) ?? [], this.recurrence.context());
+	}
+
+	/** What `day` of a task is; null for a day the task does not have (any more), or when the task is gone. */
+	dayKind(id: ID, day: LocalDate): ProjectedKind | null {
+		const { tasks, occurrenceRecords, occurrenceOverrides } = this.store.state;
+		const task = tasks.get(id);
+		if (task === undefined) return null;
+		return dayKindOf(task, indexOccurrenceRecords(occurrenceRecords).get(id) ?? [], day, this.recurrence.context(), occurrenceOverrides.get(occurrenceRecordId(id, day)));
+	}
+
+	/** The path of the note `id` shows, on `day`. */
+	private notePath(id: ID, day: LocalDate | undefined): string | null {
+		const task = this.store.state.tasks.get(id);
+		return task === undefined ? null : (noteResolver(this.store.state, this.recurrence.context())(task, day)?.path ?? null);
+	}
+
+	/**
+	 * Explicit action only. Creates an empty note named from the title and links it. Never for a day of a repeating
+	 * task: that only links a note that exists.
 	 * Checks first that the link can be saved, so a read-only database never leaves an orphan note.
 	 */
 	async createDescriptionNote(id: ID): Promise<string> {
 		const task = this.store.state.tasks.get(id);
 		if (task === undefined) throw new DomainError("NotFound", "The task no longer exists.");
+		if (task.recurrence !== null) invalidValue("A repeating task links an existing note to each day.");
 		if (this.store.readOnlyState !== null) {
 			throw new DomainError("ReadOnly", "The database is read-only until the problem shown in the banner is resolved.");
 		}
@@ -746,18 +801,28 @@ export class TaskService {
 		return path;
 	}
 
-	/** Other tasks that link the same note. */
-	alsoLinkedFrom(id: ID): Task[] {
-		const task = this.store.state.tasks.get(id);
-		const path = task?.descriptionNote?.path;
-		if (path === undefined) return [];
-		return [...this.store.state.tasks.values()].filter((t) => t.id !== id && t.descriptionNote?.path === path);
+	/** Other tasks that link the same note, on any of their days. */
+	alsoLinkedFrom(id: ID, day?: LocalDate): NoteLink[] {
+		const path = this.notePath(id, day);
+		if (path === null) return [];
+		const { tasks, occurrenceOverrides } = this.store.state;
+		const days = new Map<ID, LocalDate>();
+		for (const o of occurrenceOverrides.values()) {
+			if (o.note.path === path && o.occurrenceDate > (days.get(o.taskId) ?? "")) days.set(o.taskId, o.occurrenceDate);
+		}
+		const out: NoteLink[] = [];
+		for (const task of tasks.values()) {
+			if (task.id === id) continue;
+			const day = task.descriptionNote?.path === path ? null : days.get(task.id);
+			if (day !== undefined) out.push({ task, day });
+		}
+		return out;
 	}
 
 	/** A one-click relink suggestion when exactly one note has the same basename. */
-	relinkSuggestion(id: ID): string | null {
-		const path = this.store.state.tasks.get(id)?.descriptionNote?.path;
-		if (path === undefined) return null;
+	relinkSuggestion(id: ID, day?: LocalDate): string | null {
+		const path = this.notePath(id, day);
+		if (path === null) return null;
 		const matches = this.notes.findByBasename(basenameOf(path));
 		return matches.length === 1 ? (matches[0] ?? null) : null;
 	}

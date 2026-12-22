@@ -4,7 +4,7 @@ Logwell keeps your tasks in one database file in your vault. This page explains 
 
 ## Where your data lives
 
-**The database file.** One file with the extension `.cpbase`, in the folder you chose when you created it. It holds your lists, sections, tags, tasks, the completed and skipped dates of repeating tasks, habits and check-ins, focus records and the Trash. It is plain JSON text with one line for each record, so a change to one task changes one line.
+**The database file.** One file with the extension `.cpbase`, in the folder you chose when you created it. It holds your lists, sections, tags, tasks, the completed and skipped dates of repeating tasks and the note links of their days, habits and check-ins, focus records and the Trash. It is plain JSON text with one line for each record, so a change to one task changes one line.
 
 **Your notes.** A task's description note is stored as a path only. Logwell never copies a note's text into the database and never deletes your notes. It edits only the description notes that TickTick sync created. See [Privacy](privacy.md).
 
@@ -96,7 +96,7 @@ The file is named `logwell-backup-YYYY-MM-DD.json`, with " (2)" and so on if tha
 ## Import a backup
 
 1. Choose **Import backup** and pick a Logwell backup file from your vault.
-2. Read the preview: the file's schema version, how many records of each kind it holds, and how many records a merge would add, overwrite and remove. Open **Records a merge would change** to see them.
+2. Read the preview: the file's schema version, how many records of each kind it holds, and how many records a merge would add, overwrite and remove. Open **Records a merge would change** to see them. If Logwell had to repair something in the backup, such as two notes linked to the same day of a repeating task, the preview lists it. The backup file itself is not changed.
 3. Choose one:
    - **Merge by ID** adds records you do not have. When a record exists on both sides, the newer one wins. A task you purged from the Trash can come back from an older backup. A section from the backup is not added when the same list here already has a section of that name (for example one you deleted and created again); its tasks go to the section here.
    - **Replace all** replaces every record with the file's.

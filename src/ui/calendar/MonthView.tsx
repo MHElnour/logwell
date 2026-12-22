@@ -6,7 +6,7 @@ import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, describeEntry, isAllDay, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeEntry, isAllDay, isSelectedEntry } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 
 /** Whole weeks around the month; the first three titles per day, then "+k more". */
@@ -21,7 +21,8 @@ export function MonthView(props: {
 	ctx: CalendarContext;
 	labelId: string;
 	selectedId: ID | null;
-	onSelect: (id: ID) => void;
+	selectedDay: LocalDate | null;
+	onSelect: (id: ID, day?: LocalDate) => void;
 	/** Opens the week of a day (the day number and "+k more"). */
 	onOpenWeek: (date: LocalDate) => void;
 	/** Drag and drop state. */
@@ -73,13 +74,13 @@ export function MonthView(props: {
 									{c.shown.length > 0 && (
 										<ul class="cp-cal-cell-list">
 											{c.shown.map((e) => {
-												const view = describeEntry(e, ctx.zone);
+												const view = describeEntry(e, ctx);
 												return (
 													<li key={view.key}>
 														<EntryButton
 															view={view}
 															listColor={state.categories.get(e.task.categoryId)?.color}
-															selected={isSelectedEntry(view, props.selectedId)}
+															selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
 															extraClass="is-month"
 															onSelect={props.onSelect}
 															dragging={dnd.draggingId === e.task.id}
@@ -91,7 +92,7 @@ export function MonthView(props: {
 														>
 															<EntryMark host={props.host} view={view} />
 															{view.time !== null && <span class="cp-cal-entry-time">{view.time}</span>}
-															<span class="cp-cal-entry-text">{e.task.title}</span>
+															<EntryTitle host={props.host} view={view} />
 														</EntryButton>
 													</li>
 												);

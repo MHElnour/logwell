@@ -58,6 +58,7 @@ async function mount(count: number, opts: { virtualize?: boolean; groups?: (all:
 					groups={groups ?? (opts.groups === undefined ? all : opts.groups(all))}
 					ctx={ctx}
 					selectedId={selected}
+					selectedDay={null}
 					showCategory={false}
 					emptyText=""
 					label="Inbox"

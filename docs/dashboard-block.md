@@ -37,7 +37,7 @@ Write each filter as `key: value`. Capitals do not matter, and blank lines are i
 | `scheduled` | The same values. Matches a task's planned date only; for a repeating task, its current occurrence. | `scheduled: 20-10-2026 to 25-10-2026` |
 | `priority` | `high`, `medium`, `low` or `none`. | `priority: high, medium` |
 | `quadrant` | A quadrant of the [Eisenhower matrix](matrix.md): `1` to `4`, or `urgent and important`, `important not urgent`, `urgent not important`, `neither`. | `quadrant: 1` |
-| `linked` | `this note`: tasks whose [description note](tasks.md) is the note that holds the block. | `linked: this note` |
+| `linked` | `this note`: tasks whose [description note](tasks.md) is the note that holds the block; for a repeating task, the note of its current day. | `linked: this note` |
 
 For `tag`, `priority` and `quadrant`, separate several values with commas: a task matches any of them.
 
@@ -51,7 +51,7 @@ In an embedded note, `linked: this note` means the embedded note. Renaming the n
 
 Add `status: completed` to list completed tasks instead of open ones. Without a `status` line, or with `status: open`, a block shows open tasks only. Add `status: all` to show both: the open tasks first, as an open block lists them, then the completed ones, as a completed block lists them.
 
-A completed block shows the rows of the **Completed** view in [Views](views.md): completed tasks, plus one row for each completed occurrence of a repeating task, newest first. Subtasks are not nested under their parents; each is its own row. Every other filter narrows the rows as usual. For a completed occurrence, `list`, `section`, `tag`, `priority`, `quadrant` and `linked` look at its task, `scheduled` looks at the day of that occurrence, and `due` never shows it, because a repeating task has no deadline. Completed tasks and completed days are never overdue, so `due: overdue` and `scheduled: overdue` show nothing in a completed block (and nothing completed in a block with `status: all`).
+A completed block shows the rows of the **Completed** view in [Views](views.md): completed tasks, plus one row for each completed occurrence of a repeating task, newest first. Subtasks are not nested under their parents; each is its own row. Every other filter narrows the rows as usual. For a completed occurrence, `list`, `section`, `tag`, `priority` and `quadrant` look at its task, `scheduled` and `linked` look at that day and its note, and `due` never shows it, because a repeating task has no deadline. Completed tasks and completed days are never overdue, so `due: overdue` and `scheduled: overdue` show nothing in a completed block (and nothing completed in a block with `status: all`).
 
 ````
 ```logwell

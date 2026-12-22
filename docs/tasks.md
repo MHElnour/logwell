@@ -22,7 +22,7 @@ A row has two lines. The first line is the title and, at its right edge, the dat
 | An hourglass and a date | The deadline. A red hourglass is a missed deadline. |
 | Two arrows | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
 | A checked box and `2/5` | Subtasks done out of total. |
-| A page | The task has a description note. |
+| A page | The task has a description note. For a repeating task, the one of its current day. On a completed day it is a button that opens the note of that day. |
 | A clock and `1h` | The planned time, when nothing has been focused yet. |
 | A target and `25m of 30m` | The time focused, with the planned time when there is one. |
 | `Urgent` or `Important` | The matrix flags. |
@@ -45,6 +45,7 @@ Click a row to open its details. From top to bottom you see:
 - The title. Edit it in place; an empty title brings back the old one.
 - **Subtask of** and the parent's title, for a subtask.
 - The date fields: **Scheduled**, **Repeat**, **Deadline**, **Duration (min)**, **List** and **Matrix**.
+- For a repeating task, the day shown and its state. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
 - The description note.
 - **Tags**, with a plus button to add one.
 - **Subtasks**, with the **Add subtask** bar.
@@ -89,6 +90,8 @@ A task can link one note in your vault for its long description. The note stays 
 - When the note is gone, the pane says "Description note not found" with **Relink** and **Unlink**. If one note has the same name, **Relink to** offers it.
 - Several tasks can link one note. The pane lists the others under "Also linked from".
 
+A repeating task has no note of its own: each of its days links one, and only a note that already exists. See [Keep a note for each day](repeating-tasks.md#keep-a-note-for-each-day).
+
 Logwell never copies, edits or deletes your notes, except a note that [TickTick sync](ticktick-sync.md) creates.
 
 ## Complete or reopen a task
@@ -97,7 +100,7 @@ Click the checkbox, press Cmd+Enter (Ctrl+Enter) on a focused row, or choose **C
 
 ## Duplicate or delete a task
 
-**Duplicate** makes an open copy below the task, with the same details, the same note link and copies of its subtasks.
+**Duplicate** makes an open copy below the task, with the same details, the same note link and copies of its subtasks. The copy of a repeating task gets the note of the current day, on its first day.
 
 **Delete** moves the task and its subtasks to the Trash, and a notice offers **Undo**. When the task has subtasks, you confirm with **Move to trash** first.
 

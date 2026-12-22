@@ -54,10 +54,11 @@ export function TaskList(props: {
 	groups: ViewGroup[];
 	ctx: QueryContext;
 	selectedId: ID | null;
+	selectedDay: LocalDate | null;
 	showCategory: boolean;
 	emptyText: string;
 	label: string;
-	onSelect: (id: ID) => void;
+	onSelect: (id: ID, day?: LocalDate) => void;
 	/**
 	 * A task view's Completed group. Omit it where a list mixes open and completed tasks on
 	 * its own (search), which keeps its own collapsed group at the end.

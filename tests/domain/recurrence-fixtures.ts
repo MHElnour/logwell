@@ -1,5 +1,5 @@
 import type { OccurrenceContext } from "../../src/domain/recurrence";
-import type { OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
+import type { OccurrenceOverride, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
 
 /** What the engine reads to tell which date is current: `today` seen from `zone`. */
 export const on = (today: string, weekStart: WeekStart = "MO", zone = "Europe/Berlin"): OccurrenceContext => ({ today, zone, weekStart });
@@ -57,6 +57,11 @@ export function done(date: string, completedOn: string = date, taskId = "t1"): O
 
 export function skipped(date: string, auto = false, taskId = "t1"): OccurrenceRecord {
 	return { taskId, occurrenceDate: date, status: "skipped", resolvedAt: `${date}T09:00:00.000Z`, auto, completedOn: null };
+}
+
+/** The note linked to one day of a repeating task. */
+export function noted(date: string, path = `${date}.md`, taskId = "t1"): OccurrenceOverride {
+	return { taskId, occurrenceDate: date, note: { path, linkedAt: `${date}T08:00:00.000Z` }, modifiedAt: `${date}T08:00:00.000Z` };
 }
 
 /** Every date from `from` to `to`, inclusive. */

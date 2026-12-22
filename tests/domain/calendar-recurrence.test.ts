@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } from "../../src/domain/calendar";
 import { completedRows } from "../../src/domain/queries";
-import { indexOccurrenceRecords } from "../../src/domain/recurrence";
-import type { OccurrenceRecord, Task } from "../../src/domain/types";
-import { dateRange, done, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { indexOccurrenceRecords, occurrenceRecordId } from "../../src/domain/recurrence";
+import type { OccurrenceOverride, OccurrenceRecord, Task } from "../../src/domain/types";
+import { dateRange, done, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 // A repeating task shows every occurrence in the visible range (fixed mode), the current one first
 // among them; done ones are marked, skipped ones are hidden, an after-completion series shows its next date only.
 
 const BERLIN = "Europe/Berlin";
 
-function ctxFor(records: OccurrenceRecord[] = [], today = "2026-10-05"): CalendarContext {
-	const map = new Map<string, OccurrenceRecord>(records.map((r) => [`${r.taskId}:${r.occurrenceDate}`, r]));
-	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map) };
+function ctxFor(records: OccurrenceRecord[] = [], today = "2026-10-05", notes: OccurrenceOverride[] = []): CalendarContext {
+	const map = new Map<string, OccurrenceRecord>(records.map((r) => [occurrenceRecordId(r.taskId, r.occurrenceDate), r]));
+	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map), overrides: indexOccurrenceRecords(new Map(notes.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o]))) };
 }
 
 /** Kinds by date over the days of a range, for one series. */
@@ -62,6 +62,53 @@ describe("fixed schedules", () => {
 		expect(k).toEqual({ "2026-10-01": ["done"], "2026-10-02": ["done"] });
 	});
 
+	it("#221: a day the rule no longer gives shows for its note and is never past", () => {
+		const t = repeating(series("2026-10-01", [["2026-10-01", rule()], ["2026-10-03", rule({ freq: "weekly", weekdays: ["FR"], time: "09:00", tz: BERLIN })]]));
+		const days = weekDays("2026-09-30", "MO");
+		// Friday Oct 2 is the last date that arrived; the note of Saturday Oct 3 was linked before the rule changed.
+		const ctx = ctxFor([], "2026-10-04", [noted("2026-10-03")]);
+		expect(kinds(t, days, ctx)).toEqual({ "2026-10-01": ["missed"], "2026-10-02": ["current"], "2026-10-03": ["noted@9:00"] });
+		expect(layoutWeek([t], days, ctx).timed.get("2026-10-03")![0]).toMatchObject({ occurrence: "noted", past: false });
+	});
+
+	it("#221: a skipped day stays hidden when it has a note", () => {
+		const t = repeating(series("2026-10-05", rule()));
+		expect(kinds(t, ["2026-10-05"], ctxFor([skipped("2026-10-05")], "2026-10-05", [noted("2026-10-05")]))).toEqual({});
+	});
+
+	describe("a task that no longer repeats", () => {
+		const records = [done("2026-10-05"), skipped("2026-10-06"), done("2026-10-08")];
+		const plain = (patch: Partial<Task> = {}) => repeating(null, { plannedDurationMin: 45, ...patch });
+
+		it("#221: its done days and its days with a note stay on their dates, all day and never past; a skipped day stays hidden", () => {
+			const ctx = ctxFor(records, "2026-10-11", [noted("2026-10-06"), noted("2026-10-07"), noted("2026-10-08")]);
+			expect(kinds(plain(), WEEK, ctx)).toEqual({ "2026-10-05": ["done"], "2026-10-07": ["noted"], "2026-10-08": ["done"] });
+			expect(layoutWeek([plain()], WEEK, ctx).allDay.get("2026-10-07")![0]).toMatchObject({ occurrence: "noted", past: false });
+		});
+
+		it.each([
+			["a day", { kind: "date" as const, date: "2026-10-08" }, ["null", "done"]],
+			["a time in another zone", { kind: "datetime" as const, local: "2026-10-07T22:00", tz: "America/New_York" }, ["done", "null@4:00"]],
+		])("#221: a kept day on the date of its own schedule (%s) shows beside the task, and the month counts both", (_name, scheduled, both) => {
+			const ctx = ctxFor(records, "2026-10-05", [noted("2026-10-07")]);
+			expect(kinds(plain({ scheduled }), WEEK, ctx)).toEqual({ "2026-10-05": ["done"], "2026-10-07": ["noted"], "2026-10-08": both });
+			const cell = layoutMonth([plain({ scheduled })], monthGrid("2026-10-05", "MO"), "2026-10", ctx).flat().find((c) => c.date === "2026-10-08")!;
+			expect(cell).toMatchObject({ count: 2, more: 0 });
+		});
+
+		it("#221: its deadline shows beside its kept days", () => {
+			const t = plain({ deadline: { kind: "date", date: "2026-10-08" } });
+			const { allDay } = layoutWeek([t], WEEK, ctxFor(records));
+			expect(allDay.get("2026-10-08")!.map((e) => e.kind).sort()).toEqual(["date", "deadline"]);
+		});
+
+		it("#221: its done days are Completed rows of their own, without a time", () => {
+			const t = plain({ scheduled: { kind: "date", date: "2026-10-12" } });
+			const rows = completedRows([], [{ task: t, record: records[0]! }], new Map([[t.id, t]]), { today: "2026-10-09", zone: BERLIN, upcomingDays: 14, weekStart: "MO" });
+			expect(rows).toMatchObject([{ schedule: { kind: "date", date: "2026-10-05" }, occurrence: { date: "2026-10-05", status: "done" } }]);
+		});
+	});
+
 	it("a date end stops the projection", () => {
 		const t = repeating(series("2026-10-05", rule(), { kind: "date", date: "2026-10-07" }));
 		expect(Object.keys(kinds(t, WEEK, ctxFor()))).toEqual(["2026-10-05", "2026-10-06", "2026-10-07"]);
@@ -101,6 +148,15 @@ describe("timed series and DST", () => {
 		const layout = layoutWeek([t], ["2026-10-23", "2026-10-26"], ctxFor([], "2026-10-23"));
 		expect(layout.timed.get("2026-10-23")![0]!.startMin).toBe(15 * 60);
 		expect(layout.timed.get("2026-10-26")![0]!.startMin).toBe(14 * 60);
+	});
+
+	it("#221: an entry carries its occurrence's own date, also when the display zone or midnight puts it on another day", () => {
+		// 20:00 in New York is 02:00 the next day in Berlin; the block runs past the following midnight.
+		const t = repeating(series("2026-10-05", rule({ freq: "weekly", weekdays: ["MO"], time: "20:00", tz: "America/New_York" })), { plannedDurationMin: 23 * 60 });
+		const { timed } = layoutWeek([t], WEEK, ctxFor());
+		expect([...timed.values()].flat().map((s) => [s.date, s.day])).toEqual([["2026-10-06", "2026-10-05"], ["2026-10-07", "2026-10-05"]]);
+		const plain = repeating(null, { scheduled: { kind: "date", date: "2026-10-06" } });
+		expect(layoutWeek([plain], WEEK, ctxFor()).allDay.get("2026-10-06")![0]!.day).toBeNull();
 	});
 
 	it("a timed occurrence is past once its end has passed, a done one never", () => {

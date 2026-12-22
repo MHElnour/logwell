@@ -18,6 +18,7 @@ const COLLECTION_LABELS: Record<CollectionName, string> = {
 	tags: "Tags",
 	tasks: "Tasks",
 	occurrenceRecords: "Occurrence records",
+	occurrenceOverrides: "Notes of repeating tasks' days",
 	habits: "Habits",
 	checkins: "Check-ins",
 	focusSessions: "Focus sessions",
@@ -25,6 +26,13 @@ const COLLECTION_LABELS: Record<CollectionName, string> = {
 	trash: "Trash entries",
 	syncLinks: "TickTick links",
 };
+
+/** A list of at most 200 lines, then how many more there are. */
+function cappedList(el: HTMLElement, lines: readonly string[]): void {
+	const list = el.createEl("ul");
+	for (const text of lines.slice(0, 200)) list.createEl("li", { text });
+	if (lines.length > 200) list.createEl("li", { text: `… and ${lines.length - 200} more` });
+}
 
 /** The preview shown before any import. */
 class ImportPreviewModal extends ResolvingModal<ImportMode | null> {
@@ -56,6 +64,10 @@ class ImportPreviewModal extends ResolvingModal<ImportMode | null> {
 			row.createEl("td", { text: COLLECTION_LABELS[c] });
 			row.createEl("td", { text: String(p.counts[c]) });
 		}
+		if (p.issues.length > 0) {
+			el.createEl("p", { text: "Repaired in this backup:" });
+			cappedList(el, p.issues);
+		}
 		const count = (kind: ImportChangeKind) => p.changes.filter((c) => c.kind === kind).length;
 		el.createEl("p", {
 			text: `Merge by ID adds ${count("add")} records, overwrites ${count("overwrite")} and removes ${count("remove")}.`,
@@ -66,11 +78,7 @@ class ImportPreviewModal extends ResolvingModal<ImportMode | null> {
 		if (changes.length > 0) {
 			const details = el.createEl("details");
 			details.createEl("summary", { text: "Records a merge would change" });
-			const list = details.createEl("ul");
-			for (const c of changes.slice(0, 200)) {
-				list.createEl("li", { text: `${COLLECTION_LABELS[c.collection]}: ${c.label} (${CHANGE_LABELS[c.kind]})` });
-			}
-			if (changes.length > 200) list.createEl("li", { text: `… and ${changes.length - 200} more` });
+			cappedList(details, changes.map((c) => `${COLLECTION_LABELS[c.collection]}: ${c.label} (${CHANGE_LABELS[c.kind]})`));
 		}
 		el.createEl("p", {
 			cls: "setting-item-description",

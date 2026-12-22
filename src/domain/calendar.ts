@@ -1,10 +1,10 @@
 import { DateTime } from "luxon";
-import { isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
+import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
 import { occurrenceSpec, projectOccurrences } from "./recurrence";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
 import { addDays, clockTimeOf, DAY_MIN, dateOf, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, weekStartOfDay, ZONE_SHIFT_DAYS } from "./time";
-import type { DateSpec, ID, LocalDate, OccurrenceRecord, Task, WeekStart } from "./types";
+import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
 // the tasks (trash, filter bar); everything here places what it is given.
@@ -99,22 +99,27 @@ export interface CalendarContext {
 	weekStart: WeekStart;
 	/** The occurrence records by task (indexOccurrenceRecords), for the projection of repeating tasks. */
 	records: ReadonlyMap<ID, readonly OccurrenceRecord[]>;
+	/** What the days of repeating tasks have of their own, by task (indexOccurrenceRecords): a day with a note always shows. */
+	overrides: ReadonlyMap<ID, readonly OccurrenceOverride[]>;
+	/** The reader behind `noteOf`, for the note icon of an occurrence; the layout does not use it. */
+	note?: QueryContext["note"];
 }
 
 /**
  * What an entry stands for. null for a plain task. A repeating task shows each occurrence: the
  * "current" one (the next to do), "future" ones after it, and "done" ones (struck through like a completed
- * task). Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
- * left open that a later one took over from: drawn like a future occurrence with the overdue tint.
+ * task), which a task that no longer repeats keeps. Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
+ * left open that a later one took over from: drawn like a future occurrence with the overdue tint. "noted" is a date
+ * that is no occurrence (any more) and shows for its own note: nothing is left to do on it, so it is never past.
  */
-export type OccurrenceKind = "current" | "future" | "done" | "skipped" | "missed";
+export type OccurrenceKind = "current" | "future" | "done" | "skipped" | "missed" | "noted";
 
 /** On the entry of a task's scheduled day when its deadline is that same day; null when it is not, or there is none. */
 type OwnDeadline = { missed: boolean } | null;
 
 export type AllDayEntry =
-	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: OccurrenceKind | null; deadline: OwnDeadline }
-	| { kind: "deadline"; task: Task; date: LocalDate; missed: boolean; occurrence: null };
+	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: OccurrenceKind | null; day: LocalDate | null; deadline: OwnDeadline }
+	| { kind: "deadline"; task: Task; date: LocalDate; missed: boolean; occurrence: null; day: null };
 
 export interface TimedSegment {
 	task: Task;
@@ -127,6 +132,8 @@ export interface TimedSegment {
 	past: boolean;
 	/** See OccurrenceKind. */
 	occurrence: OccurrenceKind | null;
+	/** The occurrence's own date, which the display zone or midnight can put on another `date`; null for a plain task. */
+	day: LocalDate | null;
 	/** Never on the continued part of a block: the scheduled day is the one it starts on. */
 	deadline: OwnDeadline;
 	/**
@@ -237,14 +244,14 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 
 	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task. Returns the entry of its
 	// own day, when that day is visible.
-	const place = (task: Task, scheduled: DateSpec, occurrence: OccurrenceKind | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
+	const place = (task: Task, scheduled: DateSpec, occurrence: OccurrenceKind | null, day: LocalDate | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
 		let own: TimedSegment | null = null;
-		// Open work only: a completed task, or a done occurrence of a series that goes on, is never past.
-		const done = occurrence === "done";
+		// Open work only: a completed task, or a done occurrence or a note's day of a series that goes on, is never past.
+		const done = occurrence === "done" || occurrence === "noted";
 		if (scheduled.kind === "date") {
 			const list = allDay.get(scheduled.date);
 			if (list === undefined) return null;
-			const entry = { kind: "date" as const, task, date: scheduled.date, past: isDayMissed(task, scheduled.date, ctx, done), occurrence, deadline: null };
+			const entry = { kind: "date" as const, task, date: scheduled.date, past: isDayMissed(task, scheduled.date, ctx, done), occurrence, day, deadline: null };
 			list.push(entry);
 			return entry;
 		}
@@ -267,8 +274,8 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 				let past = false;
 				let endLocal: string | null = null;
 				for (let i = lo; i <= hi; i++) {
-					const day = i === 0 ? startDate : addDays(startDate, i);
-					const list = timed.get(day);
+					const date = i === 0 ? startDate : addDays(startDate, i);
+					const list = timed.get(date);
 					if (list === undefined) continue;
 					if (endLocal === null) {
 						// Elapsed arithmetic on the instant, so DST days come out right.
@@ -281,7 +288,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 					const length = i === 0 ? firstLen : Math.min(DAY_MIN, durationMin - firstLen - DAY_MIN * (i - 1));
 					const segment: TimedSegment = {
 						task,
-						date: day,
+						date,
 						startMin: from,
 						endMin: from + length,
 						durationMin,
@@ -289,6 +296,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 						continued: i > 0,
 						past,
 						occurrence,
+						day,
 						deadline: null,
 						endLocal,
 						column: 0,
@@ -303,18 +311,19 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	};
 
 	for (const task of tasks) {
-		let own: ReturnType<typeof place> = null;
-		if (task.recurrence === null) {
-			// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
-			if (task.scheduled !== null) own = place(task, task.scheduled, null);
-		} else {
-			// Every occurrence in range. The window is widened like the zone pre-check and a timed block
-			// that started before the first day; a skipped occurrence is not shown.
+		// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
+		const own = task.recurrence === null && task.scheduled !== null ? place(task, task.scheduled, null, null) : null;
+		const records = ctx.records.get(task.id);
+		const overrides = ctx.overrides.get(task.id);
+		if (task.recurrence !== null || records !== undefined || overrides !== undefined) {
+			// Every occurrence in range; of a task that no longer repeats, the days it keeps, also beside its own entry.
+			// The window is widened like the zone pre-check and a timed block that started before the first day; a
+			// skipped occurrence is not shown.
 			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
 			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
-			for (const o of projectOccurrences(task, ctx.records.get(task.id) ?? NO_RECORDS, from, to, ctx)) {
-				if (o.kind !== "skipped") place(task, occurrenceSpec(task.recurrence, o.date), o.kind);
+			for (const o of projectOccurrences(task, records ?? NO_RECORDS, from, to, ctx, overrides)) {
+				if (o.kind !== "skipped") place(task, occurrenceSpec(task.recurrence, o.date), o.kind, o.date);
 			}
 		}
 		const deadline = task.deadline;
@@ -324,7 +333,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			if (list === undefined) continue;
 			const missed = isDeadlineMissed(task, queryCtx);
 			if (own?.date === date) own.deadline = { missed };
-			else list.push({ kind: "deadline", task, date, missed, occurrence: null });
+			else list.push({ kind: "deadline", task, date, missed, occurrence: null, day: null });
 		}
 	}
 

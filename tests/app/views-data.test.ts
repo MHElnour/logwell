@@ -6,7 +6,7 @@ import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { BACKUP_ROOT, DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
+import { BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
@@ -167,7 +167,7 @@ describe("views, export and import", () => {
 			const h = await appHarness();
 			h.notes.files.set("n.md", "Contains the Needle somewhere");
 			const { task } = await h.app.tasks.create({ title: "Hay", notePath: "n.md" });
-			const links = linkedNotes(h.app.store.state.tasks);
+			const links = linkedNotes(h.app.store.state.tasks, h.app.queryContext());
 			expect([...links]).toEqual([["n.md", [task.id]]]);
 			const ids = await searchNoteContent(links, "needle", h.notes);
 			expect([...ids]).toEqual([task.id]);
@@ -183,11 +183,11 @@ describe("views, export and import", () => {
 			h.notes.files.set("m.md", "needle");
 			const a = (await h.app.tasks.create({ title: "A", notePath: "n.md" })).task;
 			await h.app.tasks.create({ title: "B", notePath: "m.md" });
-			const first = linkedNotes(h.app.store.state.tasks);
+			const first = linkedNotes(h.app.store.state.tasks, h.app.queryContext());
 			await h.app.tasks.update(a.id, { title: "A2" });
-			expect(linkedNotes(h.app.store.state.tasks, first)).toBe(first);
+			expect(linkedNotes(h.app.store.state.tasks, h.app.queryContext(), first)).toBe(first);
 			await h.app.tasks.unlinkNote(a.id);
-			const second = linkedNotes(h.app.store.state.tasks, first);
+			const second = linkedNotes(h.app.store.state.tasks, h.app.queryContext(), first);
 			expect(second).not.toBe(first);
 			expect([...second.keys()]).toEqual(["m.md"]);
 			h.notes.reads.length = 0;
@@ -302,7 +302,7 @@ describe("views, export and import", () => {
 
 		it("refuses a backup from a newer schema", async () => {
 			const h = await appHarness();
-			const text = h.app.data.exportJson().replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7');
+			const text = h.app.data.exportJson().replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`);
 			const r = h.app.data.previewImport(text);
 			expect(r.ok).toBe(false);
 			if (!r.ok) expect(r.message).toMatch(/Update the plugin/);
@@ -312,7 +312,7 @@ describe("views, export and import", () => {
 		it("merge: a deletion newer than the last edit wins over the live copy", async () => {
 			const h = await appHarness();
 			const a = (await h.app.tasks.create({ title: "A" })).task;
-			const before = loadText(h.app.data.exportJson(), "x");
+			const before = loadText(h.app.data.exportJson(), "x", CALENDAR);
 			h.clock.advance(1000);
 			await h.app.tasks.delete(a.id);
 			if (before.kind !== "ok") throw new Error("load");

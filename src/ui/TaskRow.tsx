@@ -1,5 +1,6 @@
 import { useRef } from "preact/hooks";
 import type { ListEntry, QueryContext } from "../domain/queries";
+import { occurrenceDay } from "../domain/recurrence";
 import type { SubtaskCount } from "../domain/tasks";
 import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -29,7 +30,8 @@ interface RowProps {
 	showCategory: boolean;
 	/** This task's subtask totals, from a map built once per list render. */
 	subtasks: SubtaskCount | undefined;
-	onSelect: (id: ID) => void;
+	/** A done day of a repeating task opens on that day. */
+	onSelect: (id: ID, day?: LocalDate) => void;
 	/** The row is being dragged (the matrix): it stays in place, dimmed. State, so a re-render keeps it. */
 	dragging?: boolean;
 	/** Show the "Urgent · Important" chip; false inside the matrix, where the quadrant says it. */
@@ -51,11 +53,11 @@ interface RowProps {
 export const TaskRow = memoComponent(TaskRowView, sameRow);
 
 /**
- * A `TaskRow` for `entry` in a list, a board column or a matrix quadrant: selected when it is the selected task's own
- * row, with its subtask totals from `counts`. `extra` adds what only some callers pass (drag state, set position, block ops).
+ * A `TaskRow` for `entry` in a list, a board column or a matrix quadrant: selected when it is the row of the
+ * selected task's selected day (its own row for the current day), with its subtask totals from `counts`. `extra` adds what only some callers pass (drag state, set position, block ops).
  */
 export function taskRowFor(
-	list: Pick<RowProps, "host" | "state" | "ctx" | "onSelect"> & { selectedId: ID | null },
+	list: Pick<RowProps, "host" | "state" | "ctx" | "onSelect"> & { selectedId: ID | null; selectedDay: LocalDate | null },
 	counts: ReadonlyMap<ID, SubtaskCount>,
 	entry: ListEntry,
 	showCategory: boolean,
@@ -68,7 +70,7 @@ export function taskRowFor(
 			state={list.state}
 			entry={entry}
 			ctx={list.ctx}
-			selected={entry.occurrence === null && entry.task.id === list.selectedId}
+			selected={entry.task.id === list.selectedId && (entry.occurrence?.date ?? null) === list.selectedDay}
 			showCategory={showCategory}
 			subtasks={counts.get(entry.task.id)}
 			onSelect={list.onSelect}
@@ -103,10 +105,12 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 	// A Completed history row is one done occurrence of a repeating task; it reads as completed and reopens that date.
 	const occurrence = entry.occurrence;
 	const done = occurrence !== null || task.status === "completed";
+	// A done day the repeat has left behind (it was stopped, moved or set to Never) is history: it cannot be reopened.
+	const kept = occurrence !== null && !host.app.recurrence.canReopen(task.id, occurrence.date);
 	// The date is the effective schedule (the current occurrence of a repeating task), not task.scheduled.
 	const due = occurrence !== null ? null : dueSpecOf(task, entry.schedule);
 	const tone = toneOf(done, due, ctx);
-	const open = () => onSelect(task.id);
+	const open = () => onSelect(task.id, occurrence?.date);
 	const rowRef = useRef<HTMLDivElement>(null);
 	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, entry.schedule, rowRef, occurrence?.date ?? null, block?.complete);
 	const menuFor = (el: HTMLElement) => (occurrence === null ? taskMenu(host, task, entry.schedule, ctx.today, open, el) : occurrenceMenu(host, task, occurrence.date, open));
@@ -136,13 +140,13 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 					: undefined
 			}
 		>
-			<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} onToggle={() => toggle(task)} />
+			<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} disabled={kept} onToggle={() => toggle(task)} />
 			<div class="cp-task-body">
 				<div class="cp-task-top">
 					<div class="cp-task-title">
 						{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
 						{task.title}
-						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrence.date, ctx.today)}`}</span>}
+						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrenceDay(task.recurrence, occurrence.date, ctx.zone), ctx.today)}`}</span>}
 					</div>
 					{due !== null && dueMark(host, entry, due, tone, ctx, groupDay ?? null)}
 				</div>

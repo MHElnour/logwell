@@ -423,14 +423,38 @@ describe("reopen", () => {
 		expect(current(h, t.id)).toBe("2026-10-05");
 	});
 
+	it("#221: a done day of a count set below the days already done would open nothing: it is refused and its record stays", async () => {
+		const h = await setup();
+		const t = await repeatingTask(h, rule(), "2026-10-03");
+		for (const date of ["2026-10-03", "2026-10-04", "2026-10-05"]) await h.app.recurrence.complete(t.id, date);
+		await h.app.recurrence.setRepeat(t.id, rule(), undefined, { kind: "count", count: 2 });
+		const { state } = h.app.store;
+		expect(h.app.recurrence.canReopen(t.id, "2026-10-03")).toBe(false);
+		await expectDomainError(h.app.recurrence.reopen(t.id, "2026-10-03"), "InvalidValue", "The repeat has moved on, so this day cannot be reopened.");
+		expect(h.app.store.state).toBe(state);
+	});
+
+	it("#221: a day done early is reopened as a coming one", async () => {
+		const h = await setup();
+		const t = await repeatingTask(h, rule(), "2026-10-05");
+		await h.app.recurrence.complete(t.id);
+		await h.app.recurrence.complete(t.id);
+		await h.app.recurrence.reopen(t.id, "2026-10-05");
+		expect((await h.app.recurrence.reopen(t.id, "2026-10-06")).wrote).toBe(true);
+		expect([h.app.tasks.dayKind(t.id, "2026-10-05"), h.app.tasks.dayKind(t.id, "2026-10-06")]).toEqual(["current", "future"]);
+	});
+
 	it("a series stopped with Stop repeating stays stopped", async () => {
 		const h = await setup();
 		const t = await repeatingTask(h, rule(), "2026-10-05");
 		await h.app.recurrence.complete(t.id);
 		await h.app.recurrence.stop(t.id);
-		await h.app.recurrence.reopen(t.id, "2026-10-05");
-		expect(task(h, t.id).status).toBe("completed");
-		expect(records(h, t.id)).toEqual([]);
+		const { state } = h.app.store;
+		expect(h.app.recurrence.canReopen(t.id, "2026-10-05")).toBe(false);
+		await expectDomainError(h.app.recurrence.reopen(t.id, "2026-10-05"), "InvalidValue", "This repeat was stopped. Reopen the task to change its done days.");
+		expect(h.app.store.state).toBe(state);
+		await h.app.tasks.reopen(t.id);
+		expect(h.app.recurrence.canReopen(t.id, "2026-10-05")).toBe(true);
 	});
 });
 
@@ -753,7 +777,7 @@ describe("a missed date", () => {
 			const t = await repeatingTask(h, rule(), "2026-10-01");
 			// 01:00 in Tokyo is 18:00 the day before in Berlin, so Oct 4 shows on Oct 3.
 			const early: DateSpec = { kind: "datetime", local: "2026-10-03T01:00", tz: "Asia/Tokyo" };
-			expect(await reschedule(h, t.id, early)).toEqual({ date: "2026-10-04", endCleared: false });
+			expect(await reschedule(h, t.id, early)).toEqual({ date: "2026-10-03", endCleared: false });
 			expect(task(h, t.id).recurrence!.anchor).toBe("2026-10-01");
 		});
 

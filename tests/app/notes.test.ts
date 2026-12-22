@@ -5,8 +5,14 @@ import { collectionsOf, CURRENT_SCHEMA_VERSION } from "../../src/persistence/sch
 import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTimers } from "../../src/app/ports";
 import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { drainPromises } from "../helpers";
-import { DB_PATH, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
-import { type AppHarness, appHarness, makeReadOnly, makeWritable, reopen, waitFor } from "./harness";
+import { asSchema6, DB_PATH, day, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
+import { LINK_NOTE_LABEL, UNLINK_NOTE_LABEL } from "../../src/app/TaskService";
+import { buildList, calendarTasks, linkedNotes } from "../../src/app/views";
+import { layoutWeek } from "../../src/domain/calendar";
+import { emptyFilter, noteOf, type StatusFilter } from "../../src/domain/queries";
+import { indexOccurrenceRecords, projectOccurrences } from "../../src/domain/recurrence";
+import { dateRange, rule } from "../domain/recurrence-fixtures";
+import { type AppHarness, appHarness, expectDomainError, makeReadOnly, makeWritable, reopen, waitFor } from "./harness";
 import { readHeader } from "../../src/persistence/serializer";
 
 describe("note renames", () => {
@@ -103,7 +109,7 @@ describe("note renames", () => {
 	describe("queued renames survive a reload (per database)", () => {
 		const linked = makeTask("t1", { descriptionNote: { path: "A.md", linkedAt: "2026-10-01T09:00:00.000Z" } });
 		const supported = descendant(emptyDbText(), (d) => withTask(d, linked).next, "r-base00000001");
-		const newer = supported.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7');
+		const newer = supported.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`);
 
 		it("a rename seen while the schema was newer is applied after a plugin update and reload", async () => {
 			const renames = new MemoryRenameQueue();
@@ -542,7 +548,7 @@ describe("renames while a database is damaged", () => {
 			await h.app.noteRenames.rewriteNotePaths("B.md", "C.md", false);
 
 			// The file is repaired, but with a newer schema: loaded, still read-only.
-			h.fs.files.set(DB_PATH, realDb.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7'));
+			h.fs.files.set(DB_PATH, realDb.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`));
 			await h.store.handleExternalChange();
 			expect(h.store.readOnlyState?.reason).toBe("newer-schema");
 			expect(h.store.data.meta.dbId).toBe("db-real");
@@ -678,7 +684,7 @@ describe("description notes", () => {
 		const a = (await h.app.tasks.create({ title: "A", notePath: "Shared.md" })).task;
 		const b = (await h.app.tasks.create({ title: "B", notePath: "Shared.md" })).task;
 		// Shared notes are shown as "Also linked from".
-		expect(h.app.tasks.alsoLinkedFrom(a.id).map((t) => t.id)).toEqual([b.id]);
+		expect(h.app.tasks.alsoLinkedFrom(a.id).map((l) => l.task.id)).toEqual([b.id]);
 		await h.app.tasks.unlinkNote(a.id);
 		expect(h.notes.files.has("Shared.md")).toBe(true);
 		h.notes.files.delete("Shared.md");
@@ -695,5 +701,502 @@ describe("description notes", () => {
 		expect(h.app.tasks.relinkSuggestion(task.id)).toBe("New/Plan.md");
 		h.notes.files.set("Other/Plan.md", "");
 		expect(h.app.tasks.relinkSuggestion(task.id)).toBeNull();
+	});
+});
+
+describe("the notes of a repeating task's days", () => {
+	// Europe/Berlin; 2026-10-05 is a Monday, and the task repeats every day from Oct 1 unless a test says otherwise.
+
+	const NOW = "2026-10-05T10:00:00.000Z";
+
+	/** A daily task from Oct 1, with these notes linked to its days. */
+	async function gym(notes: Record<string, string> = {}): Promise<{ h: AppHarness; id: string }> {
+		const h = await appHarness({ now: NOW });
+		const { task } = await h.app.tasks.create({ title: "Gym", scheduled: day("2026-10-01"), repeat: { rule: rule() } });
+		for (const [date, path] of Object.entries(notes)) await h.app.tasks.linkNote(task.id, path, date);
+		return { h, id: task.id };
+	}
+	/** Ends the daily repeat today, whatever is done with today. */
+	const endToday = (h: AppHarness, id: string) => h.app.recurrence.setRepeat(id, rule(), undefined, { kind: "date", date: "2026-10-05" });
+	/** Every linked day of a task as "date path". */
+	const days = (h: AppHarness, id: string): string[] =>
+		(indexOccurrenceRecords(h.app.store.state.occurrenceOverrides).get(id) ?? []).map((o) => `${o.occurrenceDate} ${o.note.path}`);
+	const task = (h: AppHarness, id: string) => h.app.store.state.tasks.get(id)!;
+	const shown = (h: AppHarness, id: string) => noteOf(task(h, id), h.app.queryContext())?.path ?? null;
+	/** What the calendar shows of the task from Oct 1 to Oct 7, by date. */
+	const calendar = (h: AppHarness, id: string): Record<string, string> => {
+		const of = <R extends { taskId: string; occurrenceDate: string }>(m: ReadonlyMap<string, R>) => [...m.values()].filter((r) => r.taskId === id);
+		const { occurrenceRecords, occurrenceOverrides } = h.app.store.state;
+		return Object.fromEntries(projectOccurrences(task(h, id), of(occurrenceRecords), "2026-10-01", "2026-10-07", h.app.queryContext(), of(occurrenceOverrides)).map((o) => [o.date, o.kind]));
+	};
+	/** What the Calendar section draws of the task from Oct 1 to Oct 7 with this status in its view menu, by date; "task" is its own schedule. */
+	const drawn = (h: AppHarness, id: string, status: StatusFilter = "open"): Record<string, string> => {
+		const { state } = h.app.store;
+		const ctx = h.app.queryContext();
+		const { dated } = calendarTasks(state, ctx, emptyFilter(status), h.app.tasks.lists);
+		const records = indexOccurrenceRecords(state.occurrenceRecords);
+		const { allDay } = layoutWeek(dated, dateRange("2026-10-01", "2026-10-07"), { ...ctx, now: h.app.store.now(), records, overrides: indexOccurrenceRecords(state.occurrenceOverrides) });
+		return Object.fromEntries([...allDay].map(([date, entries]) => [date, entries.filter((e) => e.task.id === id).map((e) => e.occurrence ?? "task").join()] as const).filter(([, kinds]) => kinds !== ""));
+	};
+	/** The collections a note command writes, to compare before and after an Undo. */
+	const written = (h: AppHarness) => {
+		const { tasks, occurrenceRecords, occurrenceOverrides, syncLinks } = h.app.store.state;
+		return JSON.stringify([tasks, occurrenceRecords, occurrenceOverrides, syncLinks].map((m) => [...(m as ReadonlyMap<string, unknown>)].sort(([a], [b]) => (a < b ? -1 : 1))));
+	};
+	/** Runs `write`, checks its Undo puts everything back, and runs it again. */
+	async function undoable(h: AppHarness, write: () => Promise<unknown>, label?: string): Promise<void> {
+		const before = written(h);
+		await write();
+		expect(written(h)).not.toBe(before);
+		if (label !== undefined) expect(h.app.store.undoLabel).toBe(label);
+		await h.app.store.undo();
+		expect(written(h)).toBe(before);
+		await write();
+	}
+
+	describe("linking", () => {
+		it("#221: links, changes and unlinks the note of one day, each undoable; the other days never change", async () => {
+			const { h, id } = await gym({ "2026-10-04": "Sunday.md" });
+			await undoable(h, () => h.app.tasks.linkNote(id, "Monday.md", "2026-10-05"), LINK_NOTE_LABEL);
+			expect(days(h, id)).toEqual(["2026-10-04 Sunday.md", "2026-10-05 Monday.md"]);
+			await undoable(h, () => h.app.tasks.linkNote(id, "Monday 2.md", "2026-10-05"), LINK_NOTE_LABEL);
+			expect(days(h, id)).toEqual(["2026-10-04 Sunday.md", "2026-10-05 Monday 2.md"]);
+			await undoable(h, () => h.app.tasks.unlinkNote(id, "2026-10-05"), UNLINK_NOTE_LABEL);
+			expect(days(h, id)).toEqual(["2026-10-04 Sunday.md"]);
+			expect(task(h, id).descriptionNote).toBeNull();
+			expect([...h.notes.writes, ...h.notes.files.keys()]).toEqual([]);
+		});
+
+		it("#221: without a day the command is about the day the task shows; a new day starts without a note", async () => {
+			const { h, id } = await gym();
+			await h.app.tasks.linkNote(id, "Monday.md");
+			expect(days(h, id)).toEqual(["2026-10-05 Monday.md"]);
+			expect(h.app.tasks.noteDay(id)).toBe("2026-10-05");
+			expect(shown(h, id)).toBe("Monday.md");
+			h.clock.set("2026-10-06T10:00:00.000Z");
+			expect(h.app.tasks.noteDay(id)).toBe("2026-10-06");
+			expect(shown(h, id)).toBeNull();
+			await h.app.tasks.unlinkNote(id);
+			expect(days(h, id)).toEqual(["2026-10-05 Monday.md"]);
+		});
+
+		it("#221: linking a day is an edit of the task; unlinking a day without a note writes nothing", async () => {
+			const { h, id } = await gym();
+			h.clock.advance(60_000);
+			await h.app.tasks.linkNote(id, "Monday.md", "2026-10-05");
+			expect(task(h, id).modifiedAt).toBe(h.app.store.now());
+			const { state, undoLabel } = h.app.store;
+			await h.app.tasks.unlinkNote(id, "2026-10-04");
+			expect(h.app.store.state).toBe(state);
+			expect(h.app.store.undoLabel).toBe(undoLabel);
+		});
+
+		it("#221: a done, skipped, missed, current or coming day takes a note; another date and a plain task's day are refused", async () => {
+			const { h, id } = await gym();
+			await h.app.recurrence.complete(id, "2026-10-01");
+			await h.app.recurrence.skip(id, "2026-10-02");
+			for (const d of ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-05", "2026-10-20"]) await h.app.tasks.linkNote(id, `${d}.md`, d);
+			expect(days(h, id)).toHaveLength(5);
+			for (const d of ["2026-09-30", "2026-02-30", "soon"]) await expectDomainError(h.app.tasks.linkNote(id, "x.md", d), "InvalidValue", "This task is not due on that date.");
+			const plain = (await h.app.tasks.create({ title: "Plain" })).task;
+			await expectDomainError(h.app.tasks.linkNote(plain.id, "x.md", "2026-10-05"), "InvalidValue", "This task does not repeat.");
+			expect(days(h, id)).toHaveLength(5);
+		});
+
+		it("#221: no note is ever created for a day", async () => {
+			const { h, id } = await gym();
+			await expectDomainError(h.app.tasks.createDescriptionNote(id), "InvalidValue");
+			expect(h.notes.files.size).toBe(0);
+			expect(days(h, id)).toEqual([]);
+		});
+
+		it("#221: a relink is suggested for the note of the day asked for", async () => {
+			const { h, id } = await gym({ "2026-10-04": "Old/Sunday.md", "2026-10-05": "Old/Monday.md" });
+			h.notes.files.set("New/Sunday.md", "");
+			expect(h.app.tasks.relinkSuggestion(id, "2026-10-04")).toBe("New/Sunday.md");
+			expect(h.app.tasks.relinkSuggestion(id)).toBeNull();
+		});
+
+		it("#221: Also linked from names each other task once, a repeating one with its newest day", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Log.md", "2026-10-05": "Log.md" });
+			const plain = (await h.app.tasks.create({ title: "Plain", notePath: "Log.md" })).task;
+			const links = (of: string, on?: string) => h.app.tasks.alsoLinkedFrom(of, on).map((l) => [l.task.id, l.day]);
+			expect(links(plain.id)).toEqual([[id, "2026-10-05"]]);
+			expect(links(id)).toEqual([[plain.id, null]]);
+			expect(links(id, "2026-10-04")).toEqual([]);
+		});
+	});
+
+	describe("reading", () => {
+		it("#221: what a day of the task is; null for a day it does not have", async () => {
+			const { h, id } = await gym({ "2026-10-20": "Later.md" });
+			await h.app.recurrence.complete(id, "2026-10-02");
+			await endToday(h, id);
+			const kind = (date: string) => h.app.tasks.dayKind(id, date);
+			expect(["2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-20", "2026-09-30", "nonsense"].map(kind)).toEqual(["missed", "done", "current", null, "noted", null, null]);
+			expect(h.app.tasks.dayKind("nope", "2026-10-01")).toBeNull();
+		});
+
+		it("#221: search, the note filter and the linked notes read the current day; a Completed row its own day", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await h.app.recurrence.complete(id, "2026-10-03");
+			await h.app.recurrence.complete(id, "2026-10-04");
+			const ctx = h.app.queryContext();
+			const { state } = h.app.store;
+			expect([...linkedNotes(state.tasks, ctx)]).toEqual([["Monday.md", [id]]]);
+			const rows = (hasNote: "yes" | "no") => {
+				const list = buildList(state, { kind: "inbox" }, ctx, { ...emptyFilter(), status: "all", hasNote }, "", undefined, { completed: true });
+				return [...list.groups.flatMap((g) => g.entries), ...list.completed].map((e) => e.occurrence?.date ?? "open");
+			};
+			expect(rows("yes")).toEqual(["open", "2026-10-03"]);
+			expect(rows("no")).toEqual(["2026-10-04"]);
+			// The same context, once Monday is done and Tuesday, without a note, is current.
+			await h.app.recurrence.complete(id);
+			expect(noteOf(task(h, id), ctx)).toBeNull();
+			expect(noteOf(task(h, id), ctx, "2026-10-05")?.path).toBe("Monday.md");
+		});
+	});
+
+	describe("the days of the repeat", () => {
+		it("#221: completing, skipping, missing and reopening a day leave its note where it is", async () => {
+			const { h, id } = await gym({ "2026-10-04": "Sunday.md", "2026-10-05": "Monday.md" });
+			const all = days(h, id);
+			await undoable(h, () => h.app.recurrence.complete(id));
+			expect(days(h, id)).toEqual(all);
+			await undoable(h, () => h.app.recurrence.reopen(id, "2026-10-05"));
+			expect(shown(h, id)).toBe("Monday.md");
+			await undoable(h, () => h.app.recurrence.skip(id));
+			expect(calendar(h, id)["2026-10-05"]).toBe("skipped");
+			expect(days(h, id)).toEqual(all);
+		});
+
+		it("#221: a missed day with a note can be completed from its date, and keeps the note", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md" });
+			expect(calendar(h, id)["2026-10-03"]).toBe("missed");
+			await undoable(h, () => h.app.recurrence.complete(id, "2026-10-03"));
+			expect(calendar(h, id)).toMatchObject({ "2026-10-03": "done", "2026-10-05": "current" });
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md"]);
+		});
+
+		it("#221: the repeat changes and today is no longer one of its dates: today's note stays and the day shows on its date with it", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await undoable(h, () => h.app.recurrence.setRepeat(id, rule({ freq: "weekly", weekdays: ["WE"] })));
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md", "2026-10-05 Monday.md"]);
+			expect(calendar(h, id)).toEqual({ "2026-10-01": "missed", "2026-10-02": "missed", "2026-10-03": "missed", "2026-10-04": "current", "2026-10-05": "noted", "2026-10-07": "future" });
+			for (const write of [h.app.recurrence.complete(id, "2026-10-05"), h.app.recurrence.skip(id, "2026-10-05")]) await expectDomainError(write, "InvalidValue", "This task is not due on that date.");
+			// The day still takes another note.
+			await h.app.tasks.linkNote(id, "Monday 2.md", "2026-10-05");
+			expect(days(h, id)).toContain("2026-10-05 Monday 2.md");
+		});
+
+		it("#221: the repeat is stopped: a missed day with a note stays visible on its date with it", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await h.app.recurrence.complete(id, "2026-10-01");
+			await undoable(h, () => h.app.recurrence.stop(id));
+			expect(calendar(h, id)).toEqual({ "2026-10-01": "done", "2026-10-03": "noted", "2026-10-05": "noted" });
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md", "2026-10-05 Monday.md"]);
+			expect(shown(h, id)).toBe("Monday.md");
+			await expectDomainError(h.app.recurrence.complete(id, "2026-10-03"), "InvalidValue", "This repeat has ended.");
+			await undoable(h, () => h.app.tasks.reopen(id));
+			expect(calendar(h, id)).toMatchObject({ "2026-10-03": "missed", "2026-10-05": "current" });
+		});
+
+		it("#221: the days of a stopped repeat show in the calendar only with completed tasks shown, one kept for its note like the done ones", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md" });
+			await h.app.recurrence.complete(id, "2026-10-01");
+			expect(drawn(h, id)).toMatchObject({ "2026-10-01": "done", "2026-10-03": "missed" });
+			await h.app.recurrence.stop(id);
+			expect(drawn(h, id, "open")).toEqual({});
+			expect(drawn(h, id, "all")).toEqual({ "2026-10-01": "done", "2026-10-03": "noted" });
+			expect(drawn(h, id, "completed")).toEqual({ "2026-10-01": "done", "2026-10-03": "noted" });
+		});
+
+		it("#221: moving the repeat to another date moves no note", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await undoable(h, () => h.app.tasks.update(id, { scheduled: day("2026-10-07") }));
+			expect(calendar(h, id)).toEqual({ "2026-10-03": "noted", "2026-10-05": "noted", "2026-10-07": "current" });
+			expect(shown(h, id)).toBeNull();
+		});
+
+		it("#221: a day kept for its note uses none of the times of a count end", async () => {
+			const h = await appHarness({ now: NOW });
+			const { task: t } = await h.app.tasks.create({ title: "Gym", scheduled: day("2026-10-05"), repeat: { rule: rule(), end: { kind: "count", count: 2 } } });
+			await h.app.tasks.linkNote(t.id, "Monday.md", "2026-10-05");
+			await h.app.tasks.update(t.id, { scheduled: day("2026-10-06") });
+			expect(calendar(h, t.id)).toEqual({ "2026-10-05": "noted", "2026-10-06": "current", "2026-10-07": "future" });
+		});
+	});
+
+	describe("the task itself", () => {
+		it.each<[string, (h: AppHarness) => Promise<string>]>([
+			["made to repeat", async (h) => {
+				const { task: t } = await h.app.tasks.create({ title: "Gym", scheduled: day("2026-10-01"), notePath: "Gym.md" });
+				await h.app.recurrence.setRepeat(t.id, rule());
+				return t.id;
+			}],
+			["created repeating", async (h) => (await h.app.tasks.create({ title: "Gym", scheduled: day("2026-10-01"), notePath: "Gym.md", repeat: { rule: rule() } })).task.id],
+		])("#221: an overdue task %s gives its note to the day it then shows, not to a day already missed", async (_name, make) => {
+			const h = await appHarness({ now: NOW });
+			const id = await make(h);
+			expect(days(h, id)).toEqual(["2026-10-05 Gym.md"]);
+			expect(shown(h, id)).toBe("Gym.md");
+		});
+
+		it("#221: a task made to repeat gives its note to its first day", async () => {
+			const h = await appHarness({ now: NOW });
+			const { task: t } = await h.app.tasks.create({ title: "Gym", scheduled: day("2026-10-07"), notePath: "Gym.md" });
+			const { linkedAt } = t.descriptionNote!;
+			h.clock.advance(60_000);
+			await undoable(h, () => h.app.recurrence.setRepeat(t.id, rule()));
+			expect(days(h, t.id)).toEqual(["2026-10-07 Gym.md"]);
+			expect(h.app.store.state.occurrenceOverrides.get(`${t.id}:2026-10-07`)?.note.linkedAt).toBe(linkedAt);
+			expect(task(h, t.id).descriptionNote).toBeNull();
+		});
+
+		it("#221: a task created repeating with a note links it to its first day", async () => {
+			const h = await appHarness({ now: NOW });
+			const { task: t } = await h.app.tasks.create({ title: "Gym", notePath: "Gym.md", repeat: { rule: rule({ freq: "weekly", weekdays: ["WE"] }) } });
+			expect(t.descriptionNote).toBeNull();
+			expect(days(h, t.id)).toEqual(["2026-10-07 Gym.md"]);
+		});
+
+		it.each<[string, (h: AppHarness, id: string) => Promise<unknown>, string | null]>([
+			["Never", (h, id) => h.app.recurrence.setRepeat(id, null), "2026-10-05"],
+			["clearing its date", (h, id) => h.app.tasks.update(id, { scheduled: null }), null],
+		])("#221: %s gives the current day's note back to the task; the other days keep theirs", async (_name, write, date) => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await undoable(h, () => write(h, id));
+			expect(task(h, id)).toMatchObject({ recurrence: null, scheduled: date === null ? null : day(date), descriptionNote: { path: "Monday.md" } });
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md"]);
+			// Repeating again finds the other days' notes on their dates.
+			await h.app.recurrence.setRepeat(id, rule(), "2026-10-05");
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md", "2026-10-05 Monday.md"]);
+		});
+
+		it("#221: Never on a day without a note leaves the task without one, and the other days' notes where they are", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md" });
+			await undoable(h, () => h.app.recurrence.setRepeat(id, null));
+			expect(task(h, id).descriptionNote).toBeNull();
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md"]);
+		});
+
+		it.each<[string, (h: AppHarness, id: string) => Promise<unknown>, string[]]>([
+			["stopped on an open day, which hands its note over", (h, id) => h.app.recurrence.stop(id), []],
+			["stopped once its day was done, which keeps its note", (h, id) => h.app.recurrence.complete(id).then(() => h.app.recurrence.stop(id)), ["2026-10-05 Monday.md"]],
+			["done on its last day, which keeps its note", (h, id) => endToday(h, id).then(() => h.app.recurrence.complete(id)), ["2026-10-05 Monday.md"]],
+			["skipped on its last day, which keeps its note", (h, id) => endToday(h, id).then(() => h.app.recurrence.skip(id)), ["2026-10-05 Monday.md"]],
+		])("#221: Never leaves the task the note it shows, on a repeat %s", async (_name, end, kept) => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await end(h, id);
+			expect(task(h, id).status).toBe("completed");
+			expect(shown(h, id)).toBe("Monday.md");
+			await undoable(h, () => h.app.recurrence.setRepeat(id, null));
+			expect(shown(h, id)).toBe("Monday.md");
+			expect(days(h, id)).toEqual(["2026-10-03 Saturday.md", ...kept]);
+			// Repeating again gives the task's link to the day it then shows; the kept day still has its own.
+			await undoable(h, () => h.app.recurrence.setRepeat(id, rule()));
+			expect(shown(h, id)).toBe("Monday.md");
+			expect(days(h, id)).toEqual(expect.arrayContaining(["2026-10-03 Saturday.md", ...kept]));
+		});
+
+		it("#221: repeating again on a day that already links the same note is not refused and keeps the link", async () => {
+			const { h, id } = await gym({ "2026-10-05": "Monday.md", "2026-10-06": "Monday.md" });
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.stop(id);
+			await h.app.recurrence.setRepeat(id, null);
+			// Oct 5 is done, so the repeat goes on with Oct 6.
+			await undoable(h, () => h.app.recurrence.setRepeat(id, rule()));
+			expect(h.app.tasks.noteDay(id)).toBe("2026-10-06");
+			expect(days(h, id)).toEqual(["2026-10-05 Monday.md", "2026-10-06 Monday.md"]);
+			expect(task(h, id).descriptionNote).toBeNull();
+		});
+
+		it("#221: repeating again from a day that kept another note is refused, and drops neither", async () => {
+			const { h, id } = await gym({ "2026-10-05": "Monday.md", "2026-10-06": "Tuesday.md" });
+			await h.app.recurrence.setRepeat(id, null);
+			await h.app.tasks.update(id, { scheduled: day("2026-10-06") });
+			const message = await expectDomainError(h.app.recurrence.setRepeat(id, rule()), "InvalidValue");
+			expect(message).toContain("October 6 already has its own note");
+			expect(task(h, id).descriptionNote?.path).toBe("Monday.md");
+			expect(days(h, id)).toEqual(["2026-10-06 Tuesday.md"]);
+			await h.app.tasks.unlinkNote(id);
+			await h.app.recurrence.setRepeat(id, rule());
+			expect(shown(h, id)).toBe("Tuesday.md");
+		});
+
+		it("#221: a copy takes the current day's note to its first day, and no other", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md", "2026-10-06": "Tuesday.md" });
+			await h.app.tasks.duplicate(id);
+			const copy = [...h.app.store.state.tasks.values()].find((t) => t.id !== id)!;
+			expect(copy.descriptionNote).toBeNull();
+			expect(days(h, copy.id)).toEqual(["2026-10-05 Monday.md"]);
+			expect(days(h, id)).toHaveLength(3);
+			await h.app.store.undo();
+			expect(h.app.store.state.occurrenceOverrides.size).toBe(3);
+		});
+
+		it("#221: the Trash keeps the notes of the days until the task is deleted for good", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			const other = (await h.app.tasks.create({ title: "Other", scheduled: day("2026-10-05"), repeat: { rule: rule() }, notePath: "Other.md" })).task;
+			const { batchId } = await h.app.tasks.delete(id);
+			expect(days(h, id)).toHaveLength(2);
+			await h.app.tasks.restore(batchId);
+			expect(shown(h, id)).toBe("Monday.md");
+			await h.app.tasks.purge((await h.app.tasks.delete(id)).batchId);
+			expect(days(h, id)).toEqual([]);
+			expect(days(h, other.id)).toEqual(["2026-10-05 Other.md"]);
+		});
+	});
+
+	describe("after Never", () => {
+		/** Done on Oct 1 and 3, skipped on Oct 4, missed on Oct 2, and set to Never on Oct 5; Oct 2, 3 and 5 have a note. */
+		async function never() {
+			const { h, id } = await gym({ "2026-10-02": "Friday.md", "2026-10-03": "Saturday.md", "2026-10-05": "Monday.md" });
+			await h.app.recurrence.complete(id, "2026-10-01");
+			await h.app.recurrence.complete(id, "2026-10-03");
+			await h.app.recurrence.skip(id, "2026-10-04");
+			await h.app.recurrence.setRepeat(id, null);
+			return { h, id };
+		}
+		const KEPT = { "2026-10-01": "done", "2026-10-02": "noted", "2026-10-03": "done" };
+
+		it("#221: the done days and the days with a note stay in the calendar, whatever date the task has", async () => {
+			const { h, id } = await never();
+			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-05": "task" });
+			// Moved to a kept day, the task shows beside it.
+			await h.app.tasks.update(id, { scheduled: day("2026-10-03") });
+			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-03": "task,done" });
+			await h.app.tasks.update(id, { scheduled: null });
+			expect(drawn(h, id)).toEqual(KEPT);
+			expect(drawn(h, id, "completed")).toEqual({});
+			const { state } = h.app.store;
+			for (const index of [h.app.tasks.lists, undefined]) {
+				const cal = calendarTasks(state, h.app.queryContext(), emptyFilter("open"), index);
+				expect(cal.unscheduledCount).toBe(1);
+				expect(cal.dated.map((t) => t.id)).toEqual([id]);
+			}
+			await h.app.tasks.update(id, { deadline: day("2026-10-20") });
+			expect(drawn(h, id)).toEqual(KEPT);
+			// The view menu still decides: the task is completed now, and in the Inbox.
+			await h.app.tasks.complete(id);
+			expect(drawn(h, id)).toEqual({});
+			expect(drawn(h, id, "all")).toEqual(KEPT);
+		});
+
+		it("#221: a task without a date that never repeated is no calendar task", async () => {
+			const { h } = await never();
+			const plain = (await h.app.tasks.create({ title: "Plain", notePath: "Plain.md" })).task;
+			expect(calendarTasks(h.app.store.state, h.app.queryContext(), emptyFilter("open"), h.app.tasks.lists).dated.map((t) => t.id)).not.toContain(plain.id);
+		});
+
+		it.each(["completed", "inbox"] as const)("#221: the done days stay rows of the %s view, with their notes", async (kind) => {
+			const { h, id } = await never();
+			const ctx = h.app.queryContext();
+			const list = buildList(h.app.store.state, { kind }, ctx, emptyFilter("all"), "", undefined, { completed: true });
+			const rows = [...list.groups.flatMap((g) => g.entries), ...list.completed].filter((e) => e.occurrence !== null);
+			expect(rows.map((e) => [e.task.id, e.occurrence!.date, noteOf(e.task, ctx, e.occurrence!.date)?.path ?? null]).sort()).toEqual([[id, "2026-10-01", null], [id, "2026-10-03", "Saturday.md"]]);
+		});
+
+		it("#221: a kept day's note is linked, changed and unlinked on its own; the task keeps its note", async () => {
+			const { h, id } = await never();
+			await undoable(h, () => h.app.tasks.linkNote(id, "Thursday.md", "2026-10-01"), LINK_NOTE_LABEL);
+			await undoable(h, () => h.app.tasks.linkNote(id, "Friday 2.md", "2026-10-02"), LINK_NOTE_LABEL);
+			await undoable(h, () => h.app.tasks.unlinkNote(id, "2026-10-03"), UNLINK_NOTE_LABEL);
+			expect(days(h, id)).toEqual(["2026-10-01 Thursday.md", "2026-10-02 Friday 2.md"]);
+			expect(shown(h, id)).toBe("Monday.md");
+			expect(noteOf(task(h, id), h.app.queryContext(), "2026-10-02")?.path).toBe("Friday 2.md");
+			// Unlinked again, Oct 3 is a done day without a note: nothing to write.
+			const { state } = h.app.store;
+			await h.app.tasks.unlinkNote(id, "2026-10-03");
+			expect(h.app.store.state).toBe(state);
+			await h.app.tasks.unlinkNote(id);
+			expect(shown(h, id)).toBeNull();
+			expect(days(h, id)).toHaveLength(2);
+		});
+
+		it("#221: a day with neither a record nor a note takes none", async () => {
+			const { h, id } = await never();
+			await h.app.tasks.unlinkNote(id, "2026-10-02");
+			for (const d of ["2026-10-02", "2026-10-05", "2026-10-06", "soon"]) await expectDomainError(h.app.tasks.linkNote(id, "x.md", d), "InvalidValue", "This task does not repeat.");
+		});
+
+		it("#221: a kept day's note is found by Also linked from and gets a relink suggestion", async () => {
+			const { h, id } = await never();
+			const other = (await h.app.tasks.create({ title: "Other", notePath: "Friday.md" })).task;
+			const links = (of: string, on?: string) => h.app.tasks.alsoLinkedFrom(of, on).map((l) => [l.task.id, l.day]);
+			expect(links(other.id)).toEqual([[id, "2026-10-02"]]);
+			expect(links(id, "2026-10-02")).toEqual([[other.id, null]]);
+			// Named once, by its own note first.
+			await h.app.tasks.linkNote(id, "Friday.md");
+			expect(links(other.id)).toEqual([[id, null]]);
+			h.notes.files.set("Archive/Saturday.md", "");
+			expect(h.app.tasks.relinkSuggestion(id, "2026-10-03")).toBe("Archive/Saturday.md");
+		});
+
+		it("#221: a done day is history: reopening it is refused and writes nothing", async () => {
+			const { h, id } = await never();
+			const { state } = h.app.store;
+			await expectDomainError(h.app.recurrence.reopen(id, "2026-10-03"), "InvalidValue", "This task no longer repeats, so its done days cannot be reopened.");
+			expect(h.app.store.state).toBe(state);
+		});
+	});
+
+	it("#221: a renamed note or folder is followed on every day that links it, in the Trash too, and is no edit or undo step", async () => {
+		const { h, id } = await gym({ "2026-10-03": "Notes/Log.md", "2026-10-05": "Notes/Log.md", "2026-10-06": "Other.md" });
+		const trashed = (await h.app.tasks.create({ title: "Old", notePath: "Notes/Log.md", scheduled: day("2026-10-05"), repeat: { rule: rule() } })).task;
+		await h.app.tasks.delete(trashed.id);
+		const { undoLabel } = h.app.store;
+		const modified = () => [...h.app.store.state.occurrenceOverrides.values()].map((o) => o.modifiedAt);
+		const before = modified();
+		h.clock.advance(60_000);
+		expect(await h.app.noteRenames.rewriteNotePaths("Notes/Log.md", "Notes/Diary.md", false)).toBe(3);
+		expect(await h.app.noteRenames.rewriteNotePaths("Notes", "Archive", true)).toBe(3);
+		expect(days(h, id)).toEqual(["2026-10-03 Archive/Diary.md", "2026-10-05 Archive/Diary.md", "2026-10-06 Other.md"]);
+		expect(days(h, trashed.id)).toEqual(["2026-10-05 Archive/Diary.md"]);
+		expect(modified()).toEqual(before);
+		expect(h.app.store.undoLabel).toBe(undoLabel);
+	});
+
+	it("#221: two devices that each link another day keep both when their backups are merged", async () => {
+		const { h, id } = await gym({ "2026-10-03": "Saturday.md" });
+		await h.saveNow();
+		const there = await appHarness({ initial: h.dbText(), now: NOW });
+		there.clock.advance(60_000);
+		await there.app.tasks.linkNote(id, "Tuesday.md", "2026-10-06");
+		await there.app.tasks.linkNote(id, "Saturday 2.md", "2026-10-03");
+		await h.app.tasks.linkNote(id, "Monday.md", "2026-10-05");
+		const r = h.app.data.previewImport(there.app.data.exportJson());
+		if (!r.ok) throw new Error(r.message);
+		await h.app.data.importMerge(r.preview);
+		expect(days(h, id)).toEqual(["2026-10-03 Saturday 2.md", "2026-10-05 Monday.md", "2026-10-06 Tuesday.md"]);
+	});
+
+	it.each<[string, (backup: string) => string, string]>([
+		["on the day that was current when it was written, seen from the display zone", (b) => b, "2026-10-06"],
+		["also when another tool rewrote the file", (b) => JSON.stringify(JSON.parse(b), null, 2), "2026-10-06"],
+		["on the current day when its time is unreadable", (b) => b.replace(/"writtenAt":"[^"]*"/u, '"writtenAt":"soon"'), "2026-10-20"],
+	])("#221: a backup from before the days had notes is imported with the note %s", async (_name, as, date) => {
+		// 22:30 UTC on Oct 5 is already Oct 6 in Berlin.
+		const { h, id } = await gym();
+		h.clock.set("2026-10-05T22:30:00.000Z");
+		await h.app.tasks.create({ title: "Written now" });
+		await h.saveNow();
+		const backup = asSchema6(h.dbText()).replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2026-10-02T08:00:00.000Z"}');
+		h.clock.set("2026-10-20T10:00:00.000Z");
+		const r = h.app.data.previewImport(as(backup));
+		if (!r.ok) throw new Error(r.message);
+		await h.app.data.importReplace(r.preview);
+		expect(days(h, id)).toEqual([`${date} Gym.md`]);
+	});
+
+	it("#221: the preview of a backup with two notes on one day says which link stays and which goes", async () => {
+		const { h } = await gym({ "2026-10-05": "Day.md" });
+		await h.saveNow();
+		const clean = h.app.data.previewImport(h.dbText());
+		if (!clean.ok) throw new Error(clean.message);
+		expect(clean.preview.issues).toEqual([]);
+		const r = h.app.data.previewImport(h.dbText().replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2020-01-01T08:00:00.000Z"}'));
+		if (!r.ok) throw new Error(r.message);
+		expect(r.preview.issues).toEqual(['The repeating task "Gym" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']);
 	});
 });

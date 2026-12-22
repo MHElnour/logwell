@@ -3,7 +3,7 @@ import { addDays, dateSpecDate, dateSpecSortValue } from "./time";
 import { compareSortKeys } from "./sortKey";
 import { isUnderTag } from "./tags";
 import { compareTasksBySortKey, isOpen } from "./tasks";
-import { type DateSpec, type ID, INBOX_ID, type LocalDate, type OccurrenceRecord, type Priority, type Task, type TaskStatus, type WeekStart } from "./types";
+import { type DateSpec, type DescriptionNote, type ID, INBOX_ID, type LocalDate, type OccurrenceRecord, type Priority, type Task, type TaskStatus, type WeekStart } from "./types";
 
 // List and filter queries. Pure functions
 // over task records; the app layer feeds them the current state.
@@ -21,6 +21,8 @@ export interface QueryContext {
 	 * without it (domain tests, plain data) reads `task.scheduled`.
 	 */
 	schedule?: (task: Task) => DateSpec | null;
+	/** The reader behind `noteOf` for a day of a repeating task (the engine's noteResolver). Supplied like `schedule`. */
+	note?: (task: Task, day?: LocalDate) => DescriptionNote | null;
 }
 
 export interface ListEntry {
@@ -129,6 +131,15 @@ function specDate(spec: DateSpec | null, zone: string): LocalDate | null {
 export function scheduleOf(task: Task, ctx: QueryContext): DateSpec | null {
 	// A raw read on purpose: the fallback of a context without a resolver (a plain task has no other source).
 	return ctx.schedule === undefined ? task.scheduled : ctx.schedule(task);
+}
+
+/**
+ * The note a task shows: its own, or for a repeating task that of the day it stands on. With `day` (a Completed row, a
+ * day in the calendar) the note of that day, also when the task no longer repeats. The single reader of "which note".
+ */
+export function noteOf(task: Task, ctx: Pick<QueryContext, "note">, day?: LocalDate): DescriptionNote | null {
+	// A plain task has no other source.
+	return task.recurrence === null && day === undefined ? task.descriptionNote : (ctx.note?.(task, day) ?? null);
 }
 
 /** Overdue or due today: scheduled on or before today, or deadline on or before today. */
@@ -334,7 +345,7 @@ export function categoryEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx:
 	);
 }
 
-/** One done occurrence of a repeating task, before it becomes a Completed-history row. */
+/** One done occurrence of a task that repeats, or did, before it becomes a Completed-history row. */
 export interface DoneOccurrence {
 	task: Task;
 	record: OccurrenceRecord;
@@ -363,14 +374,14 @@ export function completedRows(done: readonly Task[], occurrences: readonly DoneO
 	});
 	return items.map(({ task, record }) => {
 		const entry = entryOf(task, byId, ctx);
-		if (record === null || task.recurrence === null) return entry;
+		if (record === null) return entry;
 		return { ...entry, schedule: occurrenceSpec(task.recurrence, record.occurrenceDate), occurrence: { date: record.occurrenceDate, status: "done" } };
 	});
 }
 
 /**
- * The done occurrences of repeating tasks that pass the caller's tests, for Completed rows: `inTask` is asked once per
- * task that has records, `inRecord` once per done record of a task that passed. The series task itself stays open,
+ * The done occurrences that pass the caller's tests, for Completed rows, also those of a task that no longer repeats:
+ * `inTask` is asked once per task that has records, `inRecord` once per done record of a task that passed. The series task itself stays open,
  * so a task filter (status included) cannot find them. Shared by the Completed view and a task block.
  */
 export function collectDoneOccurrences(
@@ -381,7 +392,7 @@ export function collectDoneOccurrences(
 	const out: DoneOccurrence[] = [];
 	for (const [taskId, records] of indexOccurrenceRecords(state.occurrenceRecords)) {
 		const task = state.tasks.get(taskId);
-		if (task === undefined || task.recurrence === null || !inTask(task)) continue;
+		if (task === undefined || !inTask(task)) continue;
 		for (const record of records) if (record.status === "done" && inRecord(task, record)) out.push({ task, record });
 	}
 	return out;
@@ -448,15 +459,14 @@ function matchesDate(f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryCont
 	}
 }
 
-/** Every criterion except the status and the dates. */
-function matchesFields(task: Task, f: TaskFilter): boolean {
+/** Every criterion except the status and the dates; `day` is the one of a done occurrence, whose note counts. */
+function matchesFields(task: Task, f: TaskFilter, ctx: QueryContext, day?: LocalDate): boolean {
 	if (f.categoryIds.length > 0 && !f.categoryIds.includes(task.categoryId)) return false;
 	if (f.tagKeys.length > 0) {
 		const has = (k: string) => task.tagKeys.includes(k);
 		if (f.tagMode === "all" ? !f.tagKeys.every(has) : !f.tagKeys.some(has)) return false;
 	}
-	if (f.hasNote === "yes" && task.descriptionNote === null) return false;
-	if (f.hasNote === "no" && task.descriptionNote !== null) return false;
+	if (f.hasNote !== "any" && (noteOf(task, ctx, day) !== null) !== (f.hasNote === "yes")) return false;
 	if (f.quadrants.length > 0 && !f.quadrants.includes(quadrantOf(task))) return false;
 	if (f.priorities.length > 0 && !f.priorities.includes(task.priority)) return false;
 	return true;
@@ -465,7 +475,7 @@ function matchesFields(task: Task, f: TaskFilter): boolean {
 /** All fields combine with AND. Empty fields do not constrain. */
 function matchesFilter(task: Task, f: TaskFilter, ctx: QueryContext): boolean {
 	if (!statusAccepts(f.status, task.status)) return false;
-	if (!matchesFields(task, f)) return false;
+	if (!matchesFields(task, f, ctx)) return false;
 	return matchesTaskDate(task, f, ctx);
 }
 
@@ -503,7 +513,7 @@ export function matchesOccurrenceDate(task: Task, record: OccurrenceRecord, f: P
  * The date criteria test the occurrence's own day; it is never overdue.
  */
 export function matchesOccurrence(task: Task, record: OccurrenceRecord, f: TaskFilter, ctx: QueryContext): boolean {
-	if (!statusAccepts(f.status, "completed") || !matchesFields(task, f)) return false;
+	if (!statusAccepts(f.status, "completed") || !matchesFields(task, f, ctx, record.occurrenceDate)) return false;
 	return matchesOccurrenceDate(task, record, f, ctx);
 }
 

@@ -8,6 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import type { Migration } from "../../src/persistence/migrations";
 import { type DbData, HISTORY_LIMIT, createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
+import type { LoadCalendar } from "../../src/persistence/seriesNotes";
 import { FakeClock, ManualScheduler, MemoryLocalState, sequentialIds, drainPromises } from "../helpers";
 
 export const DB_PATH = "Checkpoint.cpbase";
@@ -55,11 +56,21 @@ export function emptyDbText(dbId = "db-1", revision = "r-000000000000"): string 
 	);
 }
 
-/** Loads a database text at `now`, or throws; with the issues the load repaired. */
-export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z"): { data: DbData; issues: string[] } {
-	const r = loadText(text, now);
+/** The display zone and week start of the tests. */
+export const CALENDAR: LoadCalendar = { zone: "Europe/Berlin", weekStart: "MO" };
+
+/** Loads a database text at `now`, or throws; with the issues the load repaired and the version it came from. */
+export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: DbData; issues: string[]; migratedFrom: number | null } {
+	const r = loadText(text, now, calendar);
 	if (r.kind !== "ok") throw new Error(`load failed: ${JSON.stringify(r)}`);
-	return { data: r.data, issues: r.issues };
+	return { data: r.data, issues: r.issues, migratedFrom: r.migratedFrom };
+}
+
+/** A text without day notes as schema 6, which cannot hold them, writes it. */
+export function asSchema6(text: string): string {
+	const older = text.replace(/"schemaVersion":\d+/u, '"schemaVersion":6').replace('"occurrenceOverrides":[],\n', "");
+	if (older.includes('"occurrenceOverrides"')) throw new Error("schema 6 has no notes of days");
+	return older;
 }
 
 export function load(text: string): DbData {
@@ -156,6 +167,7 @@ export function harness(
 		deviceId: "d-test",
 		local,
 		scheduler,
+		calendar: () => CALENDAR,
 		onEvent: (e) => events.push(e),
 		...(migrations === undefined ? {} : { migrations }),
 	});

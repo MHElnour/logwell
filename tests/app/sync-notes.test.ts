@@ -3,6 +3,8 @@ import { TICKTICK_LINKS_LABEL } from "../../src/app/syncModel";
 import { readNote } from "../../src/domain/ticktick/noteText";
 import { MERGE_MARKER } from "../../src/domain/textMerge";
 import { syncLinkId } from "../../src/domain/types";
+import { rule } from "../domain/recurrence-fixtures";
+import { day } from "../persistence/fixtures";
 import { type SyncHarness, linkedList, syncHarness } from "./sync-harness";
 
 // With "Create notes from TickTick descriptions" on, TickTick's text of a synced task becomes
@@ -745,5 +747,85 @@ describe("description note bookkeeping", () => {
 		const link = s.h.app.store.state.syncLinks.get(syncLinkId("task", s.task("Buy milk").id))!;
 		expect("noteBase" in link).toBe(false);
 		expect("noteItems" in link).toBe(false);
+	});
+});
+
+describe("a task that repeats", () => {
+	const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note.path);
+
+	it("#221: a task made to repeat while the sync creates its note links no note", async () => {
+		const s = await ready();
+		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
+		await run(s);
+		s.notesOn = true;
+		const { id } = s.task("Gym");
+		const create = s.h.notes.createNote.bind(s.h.notes);
+		s.h.notes.createNote = async (...args) => {
+			await s.h.app.recurrence.setRepeat(id, rule());
+			return create(...args);
+		};
+		await run(s);
+		expect(s.task("Gym").recurrence).not.toBeNull();
+		expect(s.task("Gym").descriptionNote).toBeNull();
+		expect(days(s)).toEqual([]);
+		expect(s.link("task", id)!.noteBySync).toBe(false);
+		// Back to a task that does not repeat: the note made meanwhile is not made a second time.
+		const files = [...s.h.notes.files.keys()];
+		await s.h.app.recurrence.setRepeat(id, null);
+		await run(s);
+		await run(s);
+		expect([...s.h.notes.files.keys()]).toEqual(files);
+		expect(s.task("Gym").descriptionNote).toBeNull();
+	});
+
+	it("#221: linking or unlinking a day kept from an earlier repeat leaves the task's own synced note to the sync", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		const { task } = await s.h.app.tasks.create({ title: "Gym", categoryId: s.listId, scheduled: day("2026-10-05"), repeat: { rule: rule() } });
+		await s.h.app.recurrence.complete(task.id, "2026-10-05");
+		await s.h.app.recurrence.setRepeat(task.id, null);
+		await run(s);
+		s.tt.edit(s.link("task", task.id)!.ttId, { content: "Squats" });
+		await run(s);
+		const made = noteOf(s, "Gym");
+		expect(made).not.toBeNull();
+		await s.h.app.tasks.linkNote(task.id, "Monday.md", "2026-10-05");
+		await s.h.app.tasks.unlinkNote(task.id, "2026-10-05");
+		expect(noteOf(s, "Gym")).toBe(made);
+		expect(s.link("task", task.id)!.noteBySync).toBe(true);
+	});
+
+	it("#221: the sync never writes a note the user linked to a day, once the task no longer repeats", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		const ttId = s.tt.add(s.projectId, { title: "Gym", content: "Squats" }).id;
+		await run(s);
+		const { id } = s.task("Gym");
+		const made = noteOf(s, "Gym");
+		await s.h.app.recurrence.setRepeat(id, rule());
+		expect(s.link("task", id)!.noteBySync).toBe(false);
+		expect(days(s)).toEqual([made]);
+		s.h.notes.files.set("Mine.md", "My own words\n");
+		await s.h.app.tasks.linkNote(id, "Mine.md");
+		await s.h.app.recurrence.setRepeat(id, null);
+		expect(noteOf(s, "Gym")).toBe("Mine.md");
+		s.tt.edit(ttId, { content: "Squats and rows" });
+		await run(s);
+		await run(s);
+		expect(s.h.notes.files.get("Mine.md")).toBe("My own words\n");
+		expect(s.tt.get(ttId)!.content).toBe("Squats and rows");
+	});
+
+	it("#221: undoing the repeat gives the note back to the sync", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
+		await run(s);
+		const { id } = s.task("Gym");
+		const made = noteOf(s, "Gym");
+		await s.h.app.recurrence.setRepeat(id, rule());
+		await s.h.app.store.undo();
+		expect(noteOf(s, "Gym")).toBe(made);
+		expect(s.link("task", id)).toMatchObject({ noteBySync: true, noteBase: "Squats" });
 	});
 });

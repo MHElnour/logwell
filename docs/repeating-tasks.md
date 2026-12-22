@@ -121,11 +121,36 @@ A repeat that counts from completion never misses a date: its one date stays ove
 
 Subtasks checked for a missed date are unchecked for the new one. This happens when the database opens and once an hour, so shortly after midnight they can still show checked.
 
+To complete a missed date later, click it in the calendar and tick the checkbox at the top of the details.
+
+## Open one day of a repeating task
+
+Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Above the note you see the day and its state, such as "Mon, Dec 21 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow**, **Yesterday** or its date. **Back to Today** (or the date the task is on) returns to the current day.
+
+The checkbox at the top of the details acts on the day you see:
+
+- On the current day or a missed day, it completes that day.
+- On a done day, it reopens that day.
+- On a coming day, a skipped day or a day that is not due, it does nothing.
+
+The date chip, the title and everything else belong to the task, whichever day you see.
+
+## Keep a note for each day
+
+Each day of a repeating task has its own linked note, such as the training log of that day. Open the day and choose **Link existing note**. **Open note**, **Change** and **Unlink** work as for [any task](tasks.md#link-a-description-note), and act only on that day.
+
+- A new day starts without a note, and there is no note for all days together.
+- You link a note that already exists; there is no **Create description note** for a day.
+- The note stays on its day when you complete, skip or miss it, and when you change the repeat. A day the repeat no longer falls on still shows in the calendar as long as it has a note. A skipped day is hidden there, with or without one.
+- Lists, search and task blocks use the note of the current day; a completed day uses its own.
+- A page icon marks a day with a note in the calendar and on its row under **Completed**. On that row the icon is a button that opens the note.
+- When you make a task repeat, its note goes to its current day.
+
 ## Change or stop a repeat
 
-**Edit repeat…** in the row menu opens the picker in the details pane. A change applies from today; past records keep their rule. **Never** turns the task into a plain task on its current date.
+**Edit repeat…** in the row menu opens the picker in the details pane. A change applies from today; past records keep their rule. **Never** turns the task into a plain task on its current date, with the note of that day. The days you completed stay in the calendar and under **Completed** as they were and can no longer be reopened; other days with a note stay in the calendar.
 
-**Stop repeating** asks you to confirm, then completes the task, keeping its history. Reopening it makes it repeat again.
+**Stop repeating** asks you to confirm, then completes the task, keeping its history. The days you completed can no longer be reopened on their own. Reopening the task makes it repeat again.
 
 ## Move a repeating task to another day
 
@@ -133,13 +158,13 @@ Changing the date in the **Scheduled** field, with **Schedule for today**, **Sch
 
 ## Review and reopen past occurrences
 
-Each completed occurrence adds a row to the Completed group of the task's views. Right-click it for **Open details** or **Reopen**, which makes the date due again and reopens a series that record had ended. Skipped occurrences are not listed. See [Views](views.md).
+Each completed occurrence adds a row to the Completed group of the task's views. Click it to open the details on that day, or right-click it for **Open details** or **Reopen**, which makes the date due again and reopens a series that record had ended. Skipped occurrences are not listed. See [Views](views.md).
 
-When you reopen an earlier date, today comes first if it is still open: the task shows the reopened date once today is done. If you reopen several, the newest comes first. A reopened date you leave open is missed again when the next date arrives, unless you had already completed or skipped that one. A date before the series' start, or one the repeat no longer falls on after you changed it, cannot be reopened.
+When you reopen an earlier date, today comes first if it is still open: the task shows the reopened date once today is done. If you reopen several, the newest comes first. A reopened date you leave open is missed again when the next date arrives, unless you had already completed or skipped that one. A date before the series' start, or one the repeat no longer falls on after you changed it, cannot be reopened. In a repeat that counts from completion, reopening a day before the latest one only removes it from the history.
 
 ## In lists and the calendar
 
-**Today** lists the task while its current date is today or earlier, and **Upcoming** lists it once. The [matrix](matrix.md) uses its current date. The [calendar](calendar.md) shows its occurrences: completed ones struck through, missed ones faded with a red edge, and the coming ones faded.
+**Today** lists the task while its current date is today or earlier, and **Upcoming** lists it once. The [matrix](matrix.md) uses its current date. The [calendar](calendar.md) shows its occurrences: completed ones struck through, missed ones faded with a red edge, and the coming ones faded. A day with a note has a page icon after the title, and a day that only shows because it has a note is an outline without color.
 
 ## Duplicate or delete a repeating task
 

@@ -20,6 +20,7 @@ import {
 	isOverdue,
 	keyDate,
 	matchesOccurrence,
+	noteOf,
 	matchesText,
 	passesFilter,
 	priorityRank,
@@ -32,7 +33,7 @@ import {
 } from "../domain/queries";
 import { type BoardColumn, toCards } from "../domain/board";
 import { type GroupBy, effectiveGroupBy } from "../domain/groupBy";
-import { occurrenceDay } from "../domain/recurrence";
+import { indexOccurrenceRecords, occurrenceDay } from "../domain/recurrence";
 import { sectionsOfList } from "../domain/sections";
 import { tagLabel, tagPrefixes } from "../domain/tags";
 import { addDays } from "../domain/time";
@@ -249,8 +250,8 @@ function openGroups(
 }
 
 /**
- * The done occurrences of repeating tasks that pass the view's filter and text, for its Completed
- * rows. The series task itself stays open, so the task filters (status included) cannot find them.
+ * The done occurrences that pass the view's filter and text, for its Completed rows, also those of a task that no longer
+ * repeats. The task itself stays open, so the task filters (status included) cannot find them.
  */
 function doneOccurrences(state: DbData, ctx: QueryContext, filter: TaskFilter, text: string): DoneOccurrence[] {
 	return collectDoneOccurrences(
@@ -588,10 +589,22 @@ export function menuTasks(state: DbData, ctx: QueryContext, filter: TaskFilter, 
 }
 
 export interface CalendarTasks {
-	/** The tasks the week and month place: dated ones through the view menu. */
+	/** The tasks the week and month place, through the view menu: dated ones, and those that keep days from a repeat they had. */
 	dated: Task[];
 	/** How many tasks the Unscheduled drawer lists (`unscheduledTasks`); undefined when not asked for. */
 	unscheduledCount: number | undefined;
+}
+
+/**
+ * The tasks without a date (`isDated`) that keep days from a repeat they had, done or with a note: the calendar shows those
+ * days. Only tasks with such days are read, not every task.
+ */
+function undatedWithKeptDays(state: DbData): Task[] {
+	const ids = new Set([...indexOccurrenceRecords(state.occurrenceRecords).keys(), ...indexOccurrenceRecords(state.occurrenceOverrides).keys()]);
+	return [...ids].flatMap((id) => {
+		const task = state.tasks.get(id);
+		return task === undefined || isDated(task) ? [] : [task];
+	});
 }
 
 /**
@@ -602,7 +615,7 @@ export interface CalendarTasks {
  * count out (an open drawer counts its rows).
  */
 export function calendarTasks(state: DbData, ctx: QueryContext, filter: TaskFilter, index?: TaskIndex, options: { count?: boolean } = {}): CalendarTasks {
-	const dated = menuTasks(state, ctx, filter, { within: "dated", index });
+	const dated = menuTasks(state, ctx, filter, { within: "dated", index }).concat(filterTasks(undatedWithKeptDays(state), filter, "", ctx));
 	if (options.count === false) return { dated, unscheduledCount: undefined };
 	const open = statusAccepts(filter.status, "open") && !isFilterActive(filter, filter.status) ? index?.openTotal(state) : undefined;
 	const unscheduledCount = open === undefined ? unscheduledTasks(state, ctx, filter, index).length : open - dated.filter((t) => isOpen(t) && !isUnscheduled(t)).length;
@@ -654,19 +667,20 @@ export function globalSearch(
 	};
 }
 
-/** The notes linked to tasks: note path to the IDs of the tasks that link it. Note text is not part of it. */
+/** The notes tasks show: note path to the IDs of the tasks whose note it is (noteOf). Note text is not part of it. */
 export type LinkedNotes = ReadonlyMap<string, readonly ID[]>;
 
 /**
- * One pass over the tasks, grouping them by description-note path. When `previous` holds the same paths with
+ * One pass over the tasks, grouping them by the path of the note each shows. When `previous` holds the same paths with
  * the same task IDs, it is returned as is, so a caller can tell by identity that the links did not change.
  */
-export function linkedNotes(tasks: DbData["tasks"], previous?: LinkedNotes): LinkedNotes {
+export function linkedNotes(tasks: DbData["tasks"], ctx: QueryContext, previous?: LinkedNotes): LinkedNotes {
 	const byPath = new Map<string, ID[]>();
 	for (const t of tasks.values()) {
-		if (t.descriptionNote === null) continue;
-		const list = byPath.get(t.descriptionNote.path);
-		if (list === undefined) byPath.set(t.descriptionNote.path, [t.id]);
+		const note = noteOf(t, ctx);
+		if (note === null) continue;
+		const list = byPath.get(note.path);
+		if (list === undefined) byPath.set(note.path, [t.id]);
 		else list.push(t.id);
 	}
 	if (previous === undefined || previous.size !== byPath.size) return byPath;

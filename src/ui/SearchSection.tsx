@@ -5,21 +5,20 @@ import type { ID } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { FilterBar } from "./FilterBar";
 import { EmptyState } from "./common";
-import { useActiveMemo, useStableCallback, useSubtaskCounts, useUniqueId } from "./hooks";
+import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON, categoryText } from "./icons";
 import { DetailsPane } from "./TaskDetails";
 import { TaskList } from "./TaskList";
 
-export interface SearchSectionState {
+export interface SearchSectionState extends Selection {
 	query: string;
 	includeNotes: boolean;
 	filter: TaskFilter;
-	selectedId: ID | null;
 }
 
 export function initialSearchState(): SearchSectionState {
-	return { query: "", includeNotes: false, filter: emptyFilter("all"), selectedId: null };
+	return { query: "", includeNotes: false, filter: emptyFilter("all"), selectedId: null, selectedDay: null };
 }
 
 /** Pause after the last change before the notes are read, as for typing. */
@@ -59,7 +58,7 @@ export function SearchSection(props: {
 	const query = ui.query.trim();
 	const active = props.visible && ui.includeNotes && query !== "";
 	const previousLinks = useRef<LinkedNotes>(NO_LINKS);
-	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, previousLinks.current)), [state.tasks], NO_LINKS);
+	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, ctx, previousLinks.current)), [state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ctx.today, ctx.zone, ctx.weekStart], NO_LINKS);
 
 	useEffect(() => {
 		if (!active) {
@@ -132,13 +131,13 @@ export function SearchSection(props: {
 		props.visible,
 		() => globalSearch(state, ui.query, ctx, ui.filter, noteMatches),
 		// The filter reads the effective schedule: completing or skipping an occurrence changes no task, only its records.
-		[state.tasks, state.occurrenceRecords, state.categories, state.habits, ui.query, ui.filter, noteMatches, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		[state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.categories, state.habits, ui.query, ui.filter, noteMatches, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_RESULTS,
 	);
 	const searching = ui.query.trim() !== "";
 	// Counted only while the results are shown: the list below would otherwise scan every task on each store change of a hidden section.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && searching);
-	const select = useStableCallback((id: ID | null) => setUi((s) => ({ ...s, selectedId: id })));
+	const { select, selectedDay } = useSelection(host, ui, setUi);
 
 	return (
 		<div class={`cp-search${ui.selectedId !== null ? " has-details" : ""}`}>
@@ -225,6 +224,7 @@ export function SearchSection(props: {
 								groups={[{ key: "all", date: null, entries: results.tasks }]}
 								ctx={ctx}
 								selectedId={ui.selectedId}
+								selectedDay={selectedDay}
 								showCategory={true}
 								emptyText="No tasks match."
 								label="Search results"
@@ -235,7 +235,7 @@ export function SearchSection(props: {
 					</>
 				)}
 			</main>
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
 		</div>
 	);
 }

@@ -5,7 +5,7 @@ import { type ListEntry, type QueryContext, type TaskFilter, emptyFilter } from 
 import { minuteInstant } from "../domain/time";
 import { indexOccurrenceRecords } from "../domain/recurrence";
 import { isUnscheduled } from "../domain/tasks";
-import type { ID, LocalDate, Task } from "../domain/types";
+import type { LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { CalendarHeader } from "./calendar/CalendarHeader";
 import { useCalDnd } from "./calendar/dnd";
@@ -13,7 +13,7 @@ import { MonthView } from "./calendar/MonthView";
 import { WeekView } from "./calendar/WeekView";
 import { type CalendarMode, monthTitle, shiftAnchor, weekTitle } from "./calendar/format";
 import { IconButton } from "./common";
-import { useActiveMemo, useStableCallback, useSubtaskCounts, useUniqueId } from "./hooks";
+import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { DetailsPane } from "./TaskDetails";
 import { TaskList } from "./TaskList";
@@ -23,20 +23,19 @@ import { ScopeMenuButton } from "./ViewMenu";
 // feeds it the filtered tasks and draws the result. Nothing here keeps a copy of task data: an
 // edit made in the details form changes the store and the next render moves the entry.
 
-export interface CalendarSectionState {
+export interface CalendarSectionState extends Selection {
 	mode: CalendarMode;
 	/** Any date in the visible week or month. */
 	anchor: LocalDate;
 	/** Set by the view menu: lists, tags and "Show completed" (status "all"); the default status is "open". */
 	filter: TaskFilter;
-	selectedId: ID | null;
 	unscheduledOpen: boolean;
 	/** The week's all-day row shows every entry instead of three per day. Kept here so it survives section switches. */
 	allDayExpanded: boolean;
 }
 
 export function initialCalendarState(today: LocalDate): CalendarSectionState {
-	return { mode: "week", anchor: today, filter: emptyFilter("open"), selectedId: null, unscheduledOpen: false, allDayExpanded: false };
+	return { mode: "week", anchor: today, filter: emptyFilter("open"), selectedId: null, selectedDay: null, unscheduledOpen: false, allDayExpanded: false };
 }
 
 /**
@@ -87,11 +86,13 @@ export function CalendarSection(props: {
 	const weekStart = host.settings().weekStart;
 	// The occurrence records, indexed by task, let the projection place a series' occurrences.
 	const records = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceRecords), [state.occurrenceRecords], new Map());
+	// So do the notes of its days: a day with a note always shows.
+	const overrides = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceOverrides), [state.occurrenceOverrides], new Map());
 	const calCtx: CalendarContext = useActiveMemo(
 		props.visible,
-		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records }),
-		[ctx.zone, ctx.today, nowIso, weekStart, records],
-		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records },
+		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, note: ctx.note }),
+		[ctx.zone, ctx.today, nowIso, weekStart, records, overrides, ctx.note],
+		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, note: ctx.note },
 	);
 	// Only the open Unscheduled drawer lists tasks with a subtask count.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && ui.unscheduledOpen);
@@ -126,7 +127,7 @@ export function CalendarSection(props: {
 		// An open drawer counts its rows: the count is not read twice.
 		() => calendarTasks(state, ctx, ui.filter, index, { count: !ui.unscheduledOpen }),
 		// The filter reads the effective schedule: completing or skipping an occurrence changes no task, only its records.
-		[index, state.tasks, state.occurrenceRecords, ui.filter, ctx.today, ctx.zone, ctx.weekStart, ui.unscheduledOpen],
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, ui.unscheduledOpen],
 		NO_TASKS,
 	);
 	const tasks: readonly Task[] = cal.dated;
@@ -138,12 +139,11 @@ export function CalendarSection(props: {
 	const unscheduled = useActiveMemo<ListEntry[]>(
 		props.visible && ui.unscheduledOpen,
 		() => unscheduledRows(state, ctx, ui.filter, index),
-		[index, state.tasks, state.occurrenceRecords, ui.filter, ctx.today, ctx.zone, ctx.weekStart],
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart],
 		NO_ENTRIES,
 	);
 
-	// A fixed identity, so the drawer's memoized rows are not rendered again by every render of the section.
-	const select = useStableCallback((id: ID | null) => setUi((s) => ({ ...s, selectedId: id })));
+	const { select, selectedDay } = useSelection(host, ui, setUi);
 	const openWeek = (date: LocalDate) => setUi((s) => ({ ...s, mode: "week", anchor: date }));
 
 	const title = ui.mode === "week" ? weekTitle(days) : monthTitle(ui.anchor);
@@ -182,6 +182,7 @@ export function CalendarSection(props: {
 							ctx={calCtx}
 							labelId={titleId}
 							selectedId={ui.selectedId}
+							selectedDay={selectedDay}
 							onSelect={select}
 							visible={props.visible}
 							scrollMemo={scrollMemo}
@@ -199,6 +200,7 @@ export function CalendarSection(props: {
 							ctx={calCtx}
 							labelId={titleId}
 							selectedId={ui.selectedId}
+							selectedDay={selectedDay}
 							onSelect={select}
 							onOpenWeek={openWeek}
 							dnd={dnd}
@@ -240,6 +242,7 @@ export function CalendarSection(props: {
 						groups={groups}
 						ctx={ctx}
 						selectedId={ui.selectedId}
+						selectedDay={selectedDay}
 						showCategory={true}
 						emptyText="No unscheduled tasks."
 						label="Unscheduled tasks"
@@ -251,7 +254,7 @@ export function CalendarSection(props: {
 					/>
 				</aside>
 			)}
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
 		</div>
 	);
 }

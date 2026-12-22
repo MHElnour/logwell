@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, recordNotices, settle, strayAriaLabels } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, recordNotices, releaseAt, settle, strayAriaLabels } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { fmtMin, monthTitle, shiftAnchor, weekTitle } from "../../src/ui/calendar/format";
 
@@ -1222,6 +1222,90 @@ describe("repeating tasks on the calendar", () => {
 			expect(cal(m.root).querySelector(".cp-cal-ghost")).toBeNull();
 			expect(JSON.stringify(m.h.app.store.state.tasks.get(t.id))).toBe(before);
 			expect(notices).toEqual([]);
+		});
+
+		it("#221: a day kept for its note after the repeat moved is drawn as no open work and named so", async () => {
+			const m = await mountApp();
+			const t = await seed(m);
+			await m.h.app.tasks.linkNote(t.id, "Friday.md", "2026-10-02");
+			await m.h.app.tasks.update(t.id, { scheduled: { kind: "date", date: "2026-10-03" } });
+			m.h.clock.set("2026-10-04T08:00:00.000Z");
+			await openCalendar(m);
+			const e = entries(cal(m.root), "Weekly review").find((x) => entryName(x).includes("Oct 2"))!;
+			expect(entryName(e)).toBe("Weekly review, Fri Oct 2, all day, repeats, not due, has a note");
+			for (const c of ["is-past", "is-completed", "is-future"]) expect(classes(e)).not.toContain(c);
+		});
+
+		it("#221: a done day kept after the repeat was set to Never is all day, is not said to repeat, and does not move", async () => {
+			const m = await mountApp();
+			const t = await seed(m, timedRule);
+			await m.h.app.recurrence.complete(t.id, "2026-10-02");
+			await m.h.app.recurrence.setRepeat(t.id, null);
+			await m.h.app.tasks.update(t.id, { scheduled: null });
+			await openCalendar(m);
+			stubWeek(m.root);
+			const e = entry(cal(m.root), "Weekly review");
+			expect(entryName(e)).toBe("Weekly review, Fri Oct 2, all day, completed");
+			const { state } = m.h.app.store;
+			await dragTo(e, { x: 450, y: -75 }, { x: 50, y: -75 });
+			expect(m.h.app.store.state).toBe(state);
+		});
+
+		it("#221: a task moved to a day kept from its repeat is drawn beside it, in the week and the month; only the task is selected and moves", async () => {
+			const m = await mountApp();
+			const t = await seed(m);
+			await m.h.app.recurrence.complete(t.id, "2026-10-02");
+			await m.h.app.recurrence.setRepeat(t.id, null);
+			await m.h.app.tasks.update(t.id, { scheduled: { kind: "date", date: "2026-10-02" } });
+			await openCalendar(m);
+			stubWeek(m.root);
+			const names = ["Weekly review, Fri Oct 2, all day", "Weekly review, Fri Oct 2, all day, completed"];
+			const drawn = () => entries(cal(m.root), "Weekly review");
+			expect(drawn().map(entryName)).toEqual(names);
+			const [own] = drawn();
+			await dragTo(own!, { x: 450, y: -75 }, { x: 50, y: -75 }, false);
+			expect(drawn().map((e) => e.classList.contains("is-dragging"))).toEqual([true, false]);
+			await releaseAt(own!, { x: 450, y: -75 });
+			await click(own);
+			expect(drawn().map((e) => e.classList.contains("is-selected"))).toEqual([true, false]);
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === "Month"));
+			expect(drawn().map(entryName)).toEqual(names);
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === "Week"));
+			// The two have keys of their own: when the task leaves, the kept day's element stays.
+			const day2 = drawn()[1];
+			await m.h.app.tasks.update(t.id, { scheduled: null });
+			await settle();
+			expect(drawn()).toHaveLength(1);
+			expect(drawn()[0]).toBe(day2);
+		});
+
+		it.each(["Week", "Month"])("#221: in the %s view an entry shows a note icon after its title only on the day that has the note", async (mode) => {
+			const m = await mountApp();
+			const t = await seed(m, { ...rule, freq: "daily" } as never);
+			await m.h.app.recurrence.complete(t.id, "2026-10-02");
+			for (const date of ["2026-10-02", "2026-10-04"]) await m.h.app.tasks.linkNote(t.id, "Plan.md", date);
+			await openCalendar(m);
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === mode));
+			const of = (day: string) => entries(cal(m.root), "Weekly review").find((e) => entryName(e).includes(day))!;
+			const icons = (day: string) => [...of(day).querySelectorAll("[data-icon], .cp-cal-entry-text")].map((e) => e.getAttribute("data-icon") ?? "title");
+			expect(["Oct 2", "Oct 3", "Oct 4"].map(icons)).toEqual([["repeat", "title", "file-text"], ["repeat", "title"], ["repeat", "title", "file-text"]]);
+			expect(["Oct 2", "Oct 3", "Oct 4"].map((d) => entryName(of(d)).split("all day, ")[1])).toEqual(["repeats, completed, has a note", "repeats", "repeats, future occurrence, has a note"]);
+			expect(classes(of("Oct 2"))).toContain("has-note");
+		});
+
+		it("#221: a day kept only for its note has a look of its own; a kept day of a task that no longer repeats has no repeat icon", async () => {
+			const m = await mountApp();
+			const t = await seed(m);
+			await m.h.app.tasks.linkNote(t.id, "Friday.md", "2026-10-09");
+			await m.h.app.recurrence.setRepeat(t.id, null);
+			await m.h.app.tasks.update(t.id, { scheduled: null });
+			await openCalendar(m);
+			await click(byLabel(cal(m.root), "Next week"));
+			const e = entry(cal(m.root), "Weekly review");
+			expect(entryName(e)).toBe("Weekly review, Fri Oct 9, all day, not due, has a note");
+			expect(classes(e)).toContain("is-noted");
+			expect(e.querySelector(".cp-cal-repeat")).toBeNull();
+			expect(e.querySelector(".cp-cal-note")).not.toBeNull();
 		});
 
 		it("a timed occurrence is not moved either", async () => {

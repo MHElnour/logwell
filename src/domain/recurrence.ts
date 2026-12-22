@@ -3,9 +3,11 @@ import { clamp, plural } from "./text";
 import { civilOf, dateOf, dateSpecDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, wallClockOf, wallDateOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
 import type {
 	DateSpec,
+	DescriptionNote,
 	ID,
 	LocalDate,
 	MonthlyOn,
+	OccurrenceOverride,
 	OccurrenceRecord,
 	Recurrence,
 	ReopenedDate,
@@ -69,7 +71,7 @@ function monthStep(r: RepeatRule): number {
 /** "Every weekday": Monday to Friday. */
 export const EVERY_WEEKDAY: readonly Weekday[] = ["MO", "TU", "WE", "TH", "FR"];
 
-/** The stored id of an occurrence record: one per task and date. */
+/** The stored id of an occurrence record, and of what a day has of its own (`OccurrenceOverride`): one of each per task and date. */
 export function occurrenceRecordId(taskId: ID, date: LocalDate): string {
 	return `${taskId}:${date}`;
 }
@@ -626,8 +628,29 @@ export function missedBeforeCurrent(task: Task, records: readonly OccurrenceReco
 	return before === null || before === s.current ? null : day;
 }
 
-/** The spec of one occurrence: the rule's wall time and zone in force that day, else date-only. */
-export function occurrenceSpec(rec: Recurrence, date: LocalDate): DateSpec {
+/**
+ * The day a repeating task stands on, whose note it shows: its current date. A series that ended stays on the last day it
+ * had: the date that was current then if it had arrived, else the last one resolved since it started (again) or moved.
+ * Null only when the task does not repeat.
+ */
+export function noteDayOf(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): LocalDate | null {
+	const rec = task.recurrence;
+	if (rec === null) return null;
+	const current = currentOccurrence(task, records, ctx);
+	if (current !== null) return current;
+	const own = ownRecords(task.id, records);
+	const endedAt = rec.endedAt ?? task.completedAt;
+	const today = (endedAt === null ? null : instantDay(endedAt, ctx.zone)) ?? ctx.today;
+	const s = standing({ ...rec, endedAt: null }, own, { ...ctx, today });
+	const last = s?.current ?? null;
+	if (s !== null && last !== null && s.arrived(last)) return dateOf(last);
+	const dates = own.filter((r) => counts(r, rec.anchoredAt ?? rec.countFrom)).map((r) => r.occurrenceDate).sort(compareSortKeys);
+	return dates[dates.length - 1] ?? (last === null ? rec.anchor : dateOf(last));
+}
+
+/** The spec of one occurrence: the rule's wall time and zone in force that day, else date-only, as for a task that no longer repeats. */
+export function occurrenceSpec(rec: Recurrence | null, date: LocalDate): DateSpec {
+	if (rec === null) return { kind: "date", date };
 	const r = ruleAt(rec, date);
 	return r.time !== null && r.tz !== null ? { kind: "datetime", local: `${date}T${r.time}`, tz: r.tz } : { kind: "date", date };
 }
@@ -750,8 +773,11 @@ export function withoutStaleReopened(rec: Recurrence, weekStart: WeekStart): Rec
 	return kept.length === 0 ? rest : { ...rest, reopened: kept };
 }
 
-/** "missed": an unresolved date that is no longer current, because a later one arrived. */
-export type ProjectedKind = "done" | "skipped" | "current" | "missed" | "future";
+/**
+ * "missed": an unresolved date that is no longer current, because a later one arrived. "noted": a date the series does
+ * not give (any more) that has its own note; it only shows the note, and is never completed, skipped, current or counted.
+ */
+export type ProjectedKind = "done" | "skipped" | "current" | "missed" | "future" | "noted";
 
 export interface ProjectedOccurrence {
 	date: LocalDate;
@@ -761,15 +787,24 @@ export interface ProjectedOccurrence {
 /**
  * A series' occurrences in [from, to] for the calendar, by date: records as done or skipped, the current occurrence,
  * the missed dates, and (fixed mode) the later dates the end still allows. An ended series shows its records only;
- * after completion shows its next date only.
+ * after completion shows its next date only. A date of `overrides` (what its days have of their own) that is none of
+ * these is "noted", so a day with a note stays on its date whatever happens to the repeat. A task that no longer repeats
+ * keeps its records and those days.
  */
-export function projectOccurrences(task: Task, records: readonly OccurrenceRecord[], from: LocalDate, to: LocalDate, ctx: OccurrenceContext): ProjectedOccurrence[] {
+export function projectOccurrences(
+	task: Task,
+	records: readonly OccurrenceRecord[],
+	from: LocalDate,
+	to: LocalDate,
+	ctx: OccurrenceContext,
+	overrides: readonly OccurrenceOverride[] = [],
+): ProjectedOccurrence[] {
 	const rec = task.recurrence;
-	if (rec === null || to < from) return [];
+	if (to < from) return [];
 	const out: ProjectedOccurrence[] = [];
 	for (const r of ownRecords(task.id, records)) if (r.occurrenceDate >= from && r.occurrenceDate <= to) out.push({ date: r.occurrenceDate, kind: r.status });
 	const s = standingOf(task, records, ctx, dayNum(to));
-	if (s !== null) {
+	if (rec !== null && s !== null) {
 		const start = dayNum(from);
 		const last = dayNum(to);
 		const isAfter = (d: number) => ruleAt(rec, dateOf(d)).afterCompletion;
@@ -781,7 +816,17 @@ export function projectOccurrences(task: Task, records: readonly OccurrenceRecor
 			if (kind !== "future" || (showsFuture && !isAfter(d))) out.push({ date: dateOf(d), kind });
 		}
 	}
+	if (overrides.length > 0) {
+		const shown = new Set(out.map((o) => o.date));
+		for (const { taskId, occurrenceDate: date } of overrides) if (taskId === task.id && date >= from && date <= to && !shown.has(date)) out.push({ date, kind: "noted" });
+	}
 	return out.sort((a, b) => compareSortKeys(a.date, b.date));
+}
+
+/** What one `day` of a task is, `own` being its override; null for a day the task does not have (any more). */
+export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day: LocalDate, ctx: OccurrenceContext, own: OccurrenceOverride | undefined): ProjectedKind | null {
+	if (!isValidLocalDate(day)) return null;
+	return projectOccurrences(task, records, day, day, ctx, own === undefined ? [] : [own])[0]?.kind ?? null;
 }
 
 // -- copies --------------------------------------------------------------------------
@@ -827,18 +872,22 @@ export function restartedSeries(task: Task & { recurrence: Recurrence }, records
 
 // -- indexes for views ---------------------------------------------------------------
 
-const indexCache = new WeakMap<ReadonlyMap<string, OccurrenceRecord>, ReadonlyMap<ID, readonly OccurrenceRecord[]>>();
+/** A record of one day of a task. */
+type DayRecord = OccurrenceRecord | OccurrenceOverride;
+
+const indexCache = new WeakMap<ReadonlyMap<string, DayRecord>, ReadonlyMap<ID, readonly DayRecord[]>>();
 const NO_RECORDS: readonly OccurrenceRecord[] = [];
 
 /**
- * Records by task, each list sorted by occurrenceDate and frozen. Cached per (immutable) map. Date order
+ * Records (or overrides) by task, each list sorted by occurrenceDate and frozen. Cached per (immutable) map. Date order
  * is not resolution order: an after-completion record done early can be dated before a record resolved
  * earlier. Order by `resolvedAt` where resolution order matters (history).
  */
-export function indexOccurrenceRecords(map: ReadonlyMap<string, OccurrenceRecord>): ReadonlyMap<ID, readonly OccurrenceRecord[]> {
-	let index = indexCache.get(map);
-	if (index !== undefined) return index;
-	const byTask = new Map<ID, OccurrenceRecord[]>();
+export function indexOccurrenceRecords<R extends DayRecord>(map: ReadonlyMap<string, R>): ReadonlyMap<ID, readonly R[]> {
+	// The index of a map holds that map's own records.
+	const known = indexCache.get(map) as ReadonlyMap<ID, readonly R[]> | undefined;
+	if (known !== undefined) return known;
+	const byTask = new Map<ID, R[]>();
 	for (const r of map.values()) {
 		let list = byTask.get(r.taskId);
 		if (list === undefined) {
@@ -851,9 +900,8 @@ export function indexOccurrenceRecords(map: ReadonlyMap<string, OccurrenceRecord
 		list.sort((a, b) => compareSortKeys(a.occurrenceDate, b.occurrenceDate));
 		Object.freeze(list);
 	}
-	index = byTask;
-	indexCache.set(map, index);
-	return index;
+	indexCache.set(map, byTask);
+	return byTask;
 }
 
 /** A per-call resolver of effectiveSchedule: a view resolves thousands of tasks against one index. */
@@ -871,6 +919,29 @@ export function scheduleResolver(
 			cache.set(task, spec);
 		}
 		return spec;
+	};
+}
+
+/**
+ * A per-call resolver of the note a task shows: that of `day`, else a plain task's own or a repeating task's on the day
+ * it stands on (`noteDayOf`). A task without a day note costs one lookup.
+ */
+export function noteResolver(
+	state: { readonly occurrenceRecords: ReadonlyMap<string, OccurrenceRecord>; readonly occurrenceOverrides: ReadonlyMap<string, OccurrenceOverride> },
+	ctx: OccurrenceContext,
+): (task: Task, day?: LocalDate) => DescriptionNote | null {
+	const records = indexOccurrenceRecords(state.occurrenceRecords);
+	const overrides = indexOccurrenceRecords(state.occurrenceOverrides);
+	const days = new Map<Task, LocalDate | null>();
+	return (task, day) => {
+		if (task.recurrence === null && day === undefined) return task.descriptionNote;
+		if (!overrides.has(task.id)) return null;
+		let shown = day ?? days.get(task);
+		if (shown === undefined) {
+			shown = noteDayOf(task, records.get(task.id) ?? NO_RECORDS, ctx);
+			days.set(task, shown);
+		}
+		return shown === null ? null : (state.occurrenceOverrides.get(occurrenceRecordId(task.id, shown))?.note ?? null);
 	};
 }
 

@@ -1,6 +1,6 @@
 import type { Clock, IdGenerator } from "../domain/ports";
 import type { QueryContext } from "../domain/queries";
-import { scheduleResolver } from "../domain/recurrence";
+import { noteResolver, scheduleResolver } from "../domain/recurrence";
 import { todayIn } from "../domain/time";
 import type { DateSpec, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -28,11 +28,14 @@ import { SectionService } from "./SectionService";
 import { NoteRenameTracker } from "./noteRenames";
 import { TaskService } from "./TaskService";
 
+/** The readers of a query context that need the store. */
+type Readers = Required<Pick<QueryContext, "schedule" | "note">>;
+
 /** The app-layer composition root: one store and its services. */
 export class CheckpointApp {
 	readonly store: AppStore;
 	readonly tasks: TaskService;
-	/** Note renames followed into the tasks' note paths, saved on this device while they wait. */
+	/** Note renames followed into the note paths of tasks and of their days, saved on this device while they wait. */
 	readonly noteRenames: NoteRenameTracker;
 	/** Repeating tasks and their occurrences. */
 	readonly recurrence: RecurrenceService;
@@ -74,7 +77,7 @@ export class CheckpointApp {
 		this.categories = new CategoryService(this.store, ids, this.tasks.lists);
 		this.sections = new SectionService(this.store, ids);
 		this.tags = new TagService(this.store);
-		this.data = new DataService(this.store);
+		this.data = new DataService(this.store, settings);
 		this.habits = new HabitService(this.store, clock, ids, settings);
 		this.reminders = reminders ?? new MemoryReminderState();
 		this.tickTickSecret = tickTickSecret ?? new MemoryTickTickSecret();
@@ -88,39 +91,46 @@ export class CheckpointApp {
 		);
 	}
 
-	/** The schedule reader in use, valid for one day, zone and week start (see scheduleReader). */
-	private reader: { ctx: QueryContext; read: (task: Task) => DateSpec | null } | null = null;
+	/** The readers in use, valid for one day, zone and week start (see readers). */
+	private reader: { ctx: QueryContext; read: Readers } | null = null;
 
 	/**
 	 * The context every view reads. `schedule` is the single reader of "when is it due": it resolves
 	 * a repeating task's current occurrence against the store as it is when called, so a context a view kept
-	 * across renders never shows stale data. Its day is the context's own.
+	 * across renders never shows stale data. Its day is the context's own. `note` reads the note of a day the same way.
 	 */
 	queryContext(): QueryContext {
 		const ctx = this.baseContext();
-		return { ...ctx, schedule: this.scheduleReader(ctx) };
+		return { ...ctx, ...this.readers(ctx) };
 	}
 
-	/** The context without a schedule reader. */
+	/** The context without its readers. */
 	private baseContext(): QueryContext {
 		const zone = this.settings.zone();
 		return { today: todayIn(zone, this.clock), zone, upcomingDays: this.settings.upcomingDays(), weekStart: this.settings.weekStart() };
 	}
 
 	/**
-	 * The reader for the context's day, zone and week start (the current occurrence depends on all three): the same
-	 * function while they stay the same. Its resolver is rebuilt when the state changes.
+	 * The readers for the context's day, zone and week start (the current occurrence depends on all three): the same
+	 * functions while they stay the same. Their resolvers are rebuilt when the state changes.
 	 */
-	private scheduleReader(ctx: QueryContext): (task: Task) => DateSpec | null {
+	private readers(ctx: QueryContext): Readers {
 		const last = this.reader;
 		if (last !== null && last.ctx.today === ctx.today && last.ctx.zone === ctx.zone && last.ctx.weekStart === ctx.weekStart) return last.read;
-		let cache: { state: DbData; resolve: (task: Task) => DateSpec | null } | null = null;
-		const read = (task: Task): DateSpec | null => {
+		const ofState = <T,>(make: (state: DbData) => T): (() => T) => {
+			let cache: { state: DbData; value: T } | null = null;
+			return () => {
+				const state = this.store.state;
+				if (cache === null || cache.state !== state) cache = { state, value: make(state) };
+				return cache.value;
+			};
+		};
+		const schedules = ofState((state) => scheduleResolver(state, ctx));
+		const notes = ofState((state) => noteResolver(state, ctx));
+		const read: Readers = {
 			// A plain task needs no resolver; this is the raw read of the fallback.
-			if (task.recurrence === null) return task.scheduled;
-			const state = this.store.state;
-			if (cache === null || cache.state !== state) cache = { state, resolve: scheduleResolver(state, ctx) };
-			return cache.resolve(task);
+			schedule: (task) => (task.recurrence === null ? task.scheduled : schedules()(task)),
+			note: (task, day) => notes()(task, day),
 		};
 		this.reader = { ctx, read };
 		return read;
@@ -132,5 +142,5 @@ export class CheckpointApp {
 	 * `queryContext().schedule` instead, which works out today once.
 	 */
 	readonly effectiveSchedule = (task: Task): DateSpec | null =>
-		task.recurrence === null ? task.scheduled : this.scheduleReader(this.baseContext())(task);
+		task.recurrence === null ? task.scheduled : this.readers(this.baseContext()).schedule(task);
 }

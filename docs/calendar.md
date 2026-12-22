@@ -82,4 +82,6 @@ In a narrow window, the Unscheduled drawer and the details pane float over the g
 
 ## Repeating tasks
 
-A repeating task shows every occurrence in the range with a repeat icon. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).
+A repeating task shows every occurrence in the range with a repeat icon. Click one to open the details on that day: you can read its note there, link one, or complete a day you missed. A page icon after the title marks a day that has a note.
+
+A day the repeat no longer falls on stays when it has a note, as an outline without color. When you set the repeat to **Never**, the days you completed and those with a note stay too, without the repeat icon. When you choose **Stop repeating**, the task is completed, so its days show only with **Show completed** on. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).
