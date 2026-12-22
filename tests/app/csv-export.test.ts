@@ -128,7 +128,7 @@ describe("DataService.exportCsv", () => {
 		const h = await populated();
 		const files = h.app.data.exportCsv(h.app.queryContext());
 		const occ = csvValues(files.find((f) => f.name === "occurrences.csv")!.content.slice(1));
-		expect(occ[0]).toEqual(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn"]);
+		expect(occ[0]).toEqual(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note"]);
 		expect(occ.slice(1).map((r) => [r[1], r[2], r[3], r[4]])).toEqual([
 			["Gym", "false", "2026-10-05", "done"],
 			["Gym", "false", "2026-10-09", "skipped"],
@@ -147,6 +147,23 @@ describe("DataService.exportCsv", () => {
 			["Gym", "true", "2026-10-05", "done"],
 			["Gym", "true", "2026-10-09", "skipped"],
 		]);
+	});
+
+	it("#221: the note column is a done or skipped day's own note, and in tasks.csv the note of the current day", async () => {
+		const h = await appHarness({ now: "2026-10-05T10:00:00.000Z" });
+		const { task } = await h.app.tasks.create({ title: "Water", scheduled: { kind: "date", date: "2026-10-03" }, repeat: { rule: rule() } });
+		await h.app.tasks.linkNote(task.id, "Saturday.md", "2026-10-03");
+		await h.app.tasks.linkNote(task.id, "Monday.md", "2026-10-05");
+		await h.app.recurrence.complete(task.id, "2026-10-03");
+		await h.app.recurrence.skip(task.id, "2026-10-04");
+		const files = h.app.data.exportCsv(h.app.queryContext());
+		const column = (file: string, name: string) => {
+			const [header, ...rows] = csvValues(files.find((f) => f.name === file)!.content.slice(1));
+			return rows.map((r) => r[header!.indexOf(name)]);
+		};
+		expect(column("occurrences.csv", "occurrenceDate")).toEqual(["2026-10-03", "2026-10-04"]);
+		expect(column("occurrences.csv", "note")).toEqual(["Saturday.md", ""]);
+		expect(column("tasks.csv", "note")).toEqual(["Monday.md"]);
 	});
 
 	it("#264: nextOccurrence is the date that is current today in the display zone, not in UTC", async () => {

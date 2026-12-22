@@ -1,7 +1,7 @@
 import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
 import type { ListEntry, QueryContext } from "../domain/queries";
-import { isDeadlineMissed } from "../domain/queries";
+import { isDeadlineMissed, noteOf } from "../domain/queries";
 import { tagLabel } from "../domain/tags";
 import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
@@ -162,7 +162,7 @@ export function metaLine(
 	const deadline = deadlineMark(host, entry, ctx);
 	const repeats = entry.occurrence === null && isActiveSeries(task);
 	const subtasks = subtaskMark(host, task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks);
-	const note = task.descriptionNote === null ? null : noteMark(host);
+	const note = noteOf(task, ctx, entry.occurrence?.date) === null ? null : noteMark(host);
 	const time = timeMark(host, state, task);
 	const matrix = o.showMatrix ? matrixMark(task) : null;
 	const notSynced = entry.occurrence === null ? notSyncedMark(state, task) : null;

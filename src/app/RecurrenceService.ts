@@ -23,6 +23,7 @@ import { instantDay, isValidLocalDate, todayIn } from "../domain/time";
 import type { ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
+import { noteToFirstDay, takeCurrentNote } from "./taskNotes";
 import type { Tx } from "./tx";
 import { recordsOfTask, requireTask } from "./txReads";
 import type { WriteResult } from "./writes";
@@ -260,6 +261,8 @@ export class RecurrenceService {
 	 * anchor): a version on the same date is replaced and later ones are dropped, past records stay.
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
+	 * The task's note goes to the first day of a new series, and that of the current day back to a plain task; an edit of
+	 * a series moves no note.
 	 * A subtask cannot repeat.
 	 */
 	setRepeat(taskId: ID, rule: RepeatRule | null, from?: LocalDate, end?: RepeatEnd): Promise<RecurrenceResult> {
@@ -284,20 +287,14 @@ export class RecurrenceService {
 				// Records from an earlier time the task repeated are history: after completion starts afresh
 				// (anchoredAt) and a count end counts from now (countFrom).
 				const recurrence = recordsOfTask(tx, taskId).length > 0 ? { ...started, anchoredAt: tx.now, countFrom: tx.now } : started;
-				tx.put("tasks", {
-					...task,
-					recurrence,
-					scheduled: null,
-					deadline: null,
-					status: "open",
-					completedAt: null,
-					modifiedAt: tx.now,
-				});
+				const next: Task = { ...task, recurrence, scheduled: null, deadline: null, status: "open", completedAt: null, modifiedAt: tx.now };
+				tx.put("tasks", noteToFirstDay(tx, next, this.context()));
 				return this.result(EDIT_REPEAT_LABEL, { deadlineCleared: task.deadline !== null });
 			}
 			const records = recordsOfTask(tx, taskId);
 			if (stored === null) {
-				tx.put("tasks", { ...task, recurrence: null, scheduled: effectiveSchedule(task, records, this.context()), modifiedAt: tx.now });
+				const ctx = this.context();
+				tx.put("tasks", { ...task, recurrence: null, scheduled: effectiveSchedule(task, records, ctx), descriptionNote: takeCurrentNote(tx, task, ctx), modifiedAt: tx.now });
 				return this.result(EDIT_REPEAT_LABEL);
 			}
 			// The editor's rule carries no week start, so the picker's copy of a rule is no change: an end-only edit changes

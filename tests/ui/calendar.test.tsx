@@ -1224,6 +1224,18 @@ describe("repeating tasks on the calendar", () => {
 			expect(notices).toEqual([]);
 		});
 
+		it("#221: a day kept for its note after the repeat moved is drawn as no open work and named so", async () => {
+			const m = await mountApp();
+			const t = await seed(m);
+			await m.h.app.tasks.linkNote(t.id, "Friday.md", "2026-10-02");
+			await m.h.app.tasks.update(t.id, { scheduled: { kind: "date", date: "2026-10-03" } });
+			m.h.clock.set("2026-10-04T08:00:00.000Z");
+			await openCalendar(m);
+			const e = entries(cal(m.root), "Weekly review").find((x) => entryName(x).includes("Oct 2"))!;
+			expect(entryName(e)).toBe("Weekly review, Fri Oct 2, all day, repeats, not due, has a note");
+			for (const c of ["is-past", "is-completed", "is-future"]) expect(classes(e)).not.toContain(c);
+		});
+
 		it("a timed occurrence is not moved either", async () => {
 			const m = await mountApp();
 			const t = await seed(m, timedRule);

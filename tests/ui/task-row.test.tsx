@@ -149,10 +149,11 @@ describe("task row", () => {
 			const m = await mountApp();
 			const cat = await m.h.app.categories.create("Work", "briefcase");
 			const { task } = await m.h.app.tasks.create({ title: "Review", categoryId: cat.id, scheduled: { kind: "date", date: "2026-10-09" }, repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } });
-			const withDeadline = { ...task, deadline: { kind: "date" as const, date: "2026-10-12" }, plannedDurationMin: 30, urgent: true, descriptionNote: { path: "Plan.md", linkedAt: task.modifiedAt } };
+			const withDeadline = { ...task, deadline: { kind: "date" as const, date: "2026-10-12" }, plannedDurationMin: 30, urgent: true };
 			const state = { ...m.h.app.store.state, syncLinks: new Map([[syncLinkId("list", cat.id), {} as SyncLink]]) };
 			const entry = { task: withDeadline, depth: 0, parentTitle: null, occurrence: null, schedule: { kind: "date" as const, date: "2026-10-09" } };
-			const ctx = { today: "2026-10-01", zone: "Europe/Berlin" } as QueryContext;
+			const note = { path: "Plan.md", linkedAt: task.modifiedAt };
+			const ctx = { today: "2026-10-01", zone: "Europe/Berlin", note: () => note } as Partial<QueryContext> as QueryContext;
 			const line = mountNode(metaLine("cp-task-meta", m.host, state, entry as ListEntry, ctx, { showCategory: true, showMatrix: true, subtasks: { total: 2, done: 1 } }));
 			const order = [...line.querySelector(".cp-task-meta")!.children].map((c) => c.className.split(" ").find((x) => x.startsWith("cp-meta-")));
 			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);

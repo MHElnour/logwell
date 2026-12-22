@@ -76,7 +76,7 @@ export function MatrixSection(props: {
 	const quadrants = useActiveMemo(
 		props.visible,
 		() => matrixQuadrants(menuTasks(state, ctx, ui.filter, { index }), state.tasks, ctx, held),
-		[index, state.tasks, state.occurrenceRecords, ui.filter, ctx.today, ctx.zone, ctx.weekStart, held],
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, held],
 		NO_GROUPS,
 	);
 	const counts = useSubtaskCounts(host, state.tasks, props.visible);

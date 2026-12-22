@@ -46,6 +46,23 @@ describe("details pane", () => {
 			expect(top.querySelector('[aria-label="More task actions"]')).not.toBeNull();
 		});
 
+		it("#221: a repeating task shows, links and unlinks the note of its current day, and offers to create none", async () => {
+			const { h, root } = await mountApp();
+			h.notes.files.set("Today.md", "Squats");
+			const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-09-30" }, repeat: { rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } });
+			await h.app.tasks.linkNote(task.id, "Yesterday.md", "2026-09-30");
+			const d = await openTask(root, "Gym");
+			const empty = d.querySelector(".cp-description.is-empty")!;
+			expect([...empty.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Link existing note"]);
+			await h.app.tasks.linkNote(task.id, "Today.md");
+			await settle();
+			expect(d.querySelector(".cp-description.is-linked .cp-note-name")?.textContent).toBe("Today");
+			[...d.querySelectorAll<HTMLButtonElement>(".cp-description-actions button")].find((b) => b.textContent === "Unlink")!.click();
+			await settle();
+			expect([...h.app.store.state.occurrenceOverrides.keys()]).toEqual([`${task.id}:2026-09-30`]);
+			expect(d.querySelector(".cp-description.is-empty")).not.toBeNull();
+		});
+
 		it("shows No date and priority none", async () => {
 			const { h, root } = await mountApp();
 			await h.app.tasks.create({ title: "Bare" });

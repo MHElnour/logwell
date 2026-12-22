@@ -20,6 +20,7 @@ import {
 	isOverdue,
 	keyDate,
 	matchesOccurrence,
+	noteOf,
 	matchesText,
 	passesFilter,
 	priorityRank,
@@ -654,19 +655,20 @@ export function globalSearch(
 	};
 }
 
-/** The notes linked to tasks: note path to the IDs of the tasks that link it. Note text is not part of it. */
+/** The notes tasks show: note path to the IDs of the tasks whose note it is (noteOf). Note text is not part of it. */
 export type LinkedNotes = ReadonlyMap<string, readonly ID[]>;
 
 /**
- * One pass over the tasks, grouping them by description-note path. When `previous` holds the same paths with
+ * One pass over the tasks, grouping them by the path of the note each shows. When `previous` holds the same paths with
  * the same task IDs, it is returned as is, so a caller can tell by identity that the links did not change.
  */
-export function linkedNotes(tasks: DbData["tasks"], previous?: LinkedNotes): LinkedNotes {
+export function linkedNotes(tasks: DbData["tasks"], ctx: QueryContext, previous?: LinkedNotes): LinkedNotes {
 	const byPath = new Map<string, ID[]>();
 	for (const t of tasks.values()) {
-		if (t.descriptionNote === null) continue;
-		const list = byPath.get(t.descriptionNote.path);
-		if (list === undefined) byPath.set(t.descriptionNote.path, [t.id]);
+		const note = noteOf(t, ctx);
+		if (note === null) continue;
+		const list = byPath.get(note.path);
+		if (list === undefined) byPath.set(note.path, [t.id]);
 		else list.push(t.id);
 	}
 	if (previous === undefined || previous.size !== byPath.size) return byPath;

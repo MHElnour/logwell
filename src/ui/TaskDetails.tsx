@@ -1,7 +1,7 @@
 import { categoryText } from "./icons";
 import type { TargetedEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type QueryContext, isDeadlineMissed, isOverdue, quadrantOf } from "../domain/queries";
+import { type QueryContext, isDeadlineMissed, isOverdue, noteOf, quadrantOf } from "../domain/queries";
 import { describeRule, explicitRule, versionAt } from "../domain/recurrence";
 import { normalizeTagKey, tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
@@ -466,13 +466,16 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 /** The description-area states: no note, linked, missing. */
 function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; onSelect: (id: ID) => void }) {
 	const [, setTick] = useState(0);
-	const note = task.descriptionNote;
+	const note = noteOf(task, host.app.queryContext());
 	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
 	const { tasks } = host.app;
+	// The day the note belongs to, taken at the click: a repeating task may stand on another day once a note is picked.
+	const shownDay = () => tasks.noteDay(task.id) ?? undefined;
 
 	const link = async () => {
+		const day = shownDay();
 		const path = await host.pickNote();
-		if (path !== null) await tasks.linkNote(task.id, path).catch((err: unknown) => host.error(err));
+		if (path !== null) await tasks.linkNote(task.id, path, day).catch((err: unknown) => host.error(err));
 	};
 	const create = async () => {
 		try {
@@ -482,7 +485,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 			host.error(err);
 		}
 	};
-	const unlink = () => void tasks.unlinkNote(task.id).catch((err: unknown) => host.error(err));
+	const unlink = () => void tasks.unlinkNote(task.id, shownDay()).catch((err: unknown) => host.error(err));
 
 	if (note === null) {
 		return (
@@ -490,9 +493,11 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 				<button type="button" onClick={() => void link()}>
 					Link existing note
 				</button>
-				<button type="button" onClick={() => void create()}>
-					Create description note
-				</button>
+				{task.recurrence === null && (
+					<button type="button" onClick={() => void create()}>
+						Create description note
+					</button>
+				)}
 			</div>
 		);
 	}
@@ -506,7 +511,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 				</p>
 				<div class="cp-description-actions">
 					{suggestion !== null && (
-						<button type="button" class="mod-cta" onClick={() => void tasks.linkNote(task.id, suggestion)}>
+						<button type="button" class="mod-cta" onClick={() => void tasks.linkNote(task.id, suggestion, shownDay())}>
 							Relink to {suggestion}
 						</button>
 					)}
@@ -541,7 +546,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 				<div class="cp-also-linked">
 					<span class="cp-also-linked-label">Also linked from</span>
 					<ul>
-						{also.map((t) => (
+						{also.map(({ task: t }) => (
 							<li key={t.id}>
 								<button type="button" class="cp-link-button" title={t.title} onClick={() => onSelect(t.id)}>
 									{t.title}

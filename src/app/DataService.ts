@@ -1,7 +1,7 @@
 import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
-import { currentOccurrence, describeRule, indexOccurrenceRecords, type OccurrenceContext } from "../domain/recurrence";
+import { currentOccurrence, describeRule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId } from "../domain/recurrence";
 import { compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
 import { formatLatin, utcDateOf } from "../domain/time";
@@ -17,6 +17,7 @@ import {
 	emptyCollections,
 } from "../persistence/schema";
 import { repairReferences } from "../persistence/validate";
+import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
 
 // Full JSON backup export and import.
@@ -117,7 +118,10 @@ function specParts(spec: Task["scheduled"]): [string, string] {
 }
 
 export class DataService {
-	constructor(private readonly store: AppStore) {}
+	constructor(
+		private readonly store: AppStore,
+		private readonly settings: Pick<SettingsPort, "zone" | "weekStart">,
+	) {}
 
 	/**
 	 * The database content, schema version included. Refused while
@@ -144,6 +148,7 @@ export class DataService {
 		const habitName = (id: string): string => state.habits.get(id)?.name ?? "";
 		const tagName = (key: string): string => tagDisplayPath(state.tags, key);
 		const records = indexOccurrenceRecords(state.occurrenceRecords);
+		const noteOn = noteResolver(state, ctx);
 
 		const tasks = [...state.tasks.values()]
 			.sort((a, b) => compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id))
@@ -175,7 +180,7 @@ export class DataService {
 					t.sortKey,
 					t.createdAt,
 					t.modifiedAt,
-					cell(t.descriptionNote?.path),
+					cell(noteOn(t)?.path),
 				];
 			});
 
@@ -199,7 +204,8 @@ export class DataService {
 			.map((r) => {
 				const live = state.tasks.get(r.taskId);
 				const title = live?.title ?? trashedTitles.get(r.taskId) ?? "";
-				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn)];
+				const note = state.occurrenceOverrides.get(occurrenceRecordId(r.taskId, r.occurrenceDate))?.note;
+				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn), cell(note?.path)];
 			});
 
 		const sessions = [...state.focusSessions.values()]
@@ -263,7 +269,7 @@ export class DataService {
 			{ name: "lists.csv", content: toCsv(["id", "name", "icon", "color", "isInbox", "sortKey", "createdAt", "modifiedAt"], lists) },
 			{ name: "sections.csv", content: toCsv(["id", "list", "listId", "name", "sortKey", "createdAt", "modifiedAt"], sections) },
 			{ name: "tags.csv", content: toCsv(["key", "displayName", "color", "createdAt", "modifiedAt"], tags) },
-			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn"], occurrences) },
+			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note"], occurrences) },
 			{
 				name: "focus-sessions.csv",
 				content: toCsv(
@@ -283,7 +289,7 @@ export class DataService {
 	}
 
 	previewImport(text: string): PreviewResult {
-		const result: LoadResult = loadText(text, this.store.now());
+		const result: LoadResult = loadText(text, this.store.now(), undefined, { zone: this.settings.zone(), weekStart: this.settings.weekStart() });
 		if (result.kind === "newer") {
 			return { ok: false, message: `This backup uses schema version ${result.version}. Update the plugin to import it.` };
 		}

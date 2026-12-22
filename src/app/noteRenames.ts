@@ -1,11 +1,11 @@
 import { isDomainError } from "../domain/errors";
 import { rewriteNotePath } from "../domain/notes";
-import type { Task } from "../domain/types";
+import type { DescriptionNote, Task } from "../domain/types";
 import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTimers } from "./ports";
 import type { AppStore } from "./store";
 
 // Following note renames: each rename or move of a note inside Obsidian rewrites the description note paths of live
-// and trashed tasks, one rename per command, in the order the vault sent them. While the database is read-only the
+// and trashed tasks and of the days of repeating tasks, one rename per command, in the order the vault sent them. While the database is read-only the
 // renames wait, are saved on this device and are replayed once it is writable or reloaded.
 
 /** The store label of a note rename followed into the tasks' note paths. */
@@ -246,13 +246,16 @@ export class NoteRenameTracker {
 			TRACK_NOTE_RENAME_LABEL,
 			(tx) => {
 				let count = 0;
-				const rewrite = (t: Task): Task => {
-					if (t.descriptionNote === null) return t;
-					const path = rewriteNotePath(t.descriptionNote.path, oldPath, newPath, isFolder);
-					if (path === null) return t;
+				const moved = (note: DescriptionNote | null): DescriptionNote | null => {
+					const path = note === null ? null : rewriteNotePath(note.path, oldPath, newPath, isFolder);
+					if (note === null || path === null) return null;
 					count++;
-					// The ID and modifiedAt stay: a rename is not an edit of the task.
-					return { ...t, descriptionNote: { ...t.descriptionNote, path } };
+					return { ...note, path };
+				};
+				// The ID and modifiedAt stay: a rename is not an edit of the task.
+				const rewrite = (t: Task): Task => {
+					const descriptionNote = moved(t.descriptionNote);
+					return descriptionNote === null ? t : { ...t, descriptionNote };
 				};
 				for (const t of tx.all("tasks")) {
 					const next = rewrite(t);
@@ -261,6 +264,11 @@ export class NoteRenameTracker {
 				for (const e of tx.all("trash")) {
 					const tasks = e.tasks.map(rewrite);
 					if (tasks.some((t, i) => t !== e.tasks[i])) tx.put("trash", { ...e, tasks });
+				}
+				// The days of repeating tasks, in the Trash too.
+				for (const o of tx.all("occurrenceOverrides")) {
+					const note = moved(o.note);
+					if (note !== null) tx.put("occurrenceOverrides", { ...o, note });
 				}
 				return count;
 			},

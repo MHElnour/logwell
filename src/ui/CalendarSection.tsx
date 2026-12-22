@@ -87,11 +87,13 @@ export function CalendarSection(props: {
 	const weekStart = host.settings().weekStart;
 	// The occurrence records, indexed by task, let the projection place a series' occurrences.
 	const records = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceRecords), [state.occurrenceRecords], new Map());
+	// So do the notes of its days: a day with a note always shows.
+	const overrides = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceOverrides), [state.occurrenceOverrides], new Map());
 	const calCtx: CalendarContext = useActiveMemo(
 		props.visible,
-		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records }),
-		[ctx.zone, ctx.today, nowIso, weekStart, records],
-		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records },
+		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides }),
+		[ctx.zone, ctx.today, nowIso, weekStart, records, overrides],
+		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides },
 	);
 	// Only the open Unscheduled drawer lists tasks with a subtask count.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && ui.unscheduledOpen);
@@ -126,7 +128,7 @@ export function CalendarSection(props: {
 		// An open drawer counts its rows: the count is not read twice.
 		() => calendarTasks(state, ctx, ui.filter, index, { count: !ui.unscheduledOpen }),
 		// The filter reads the effective schedule: completing or skipping an occurrence changes no task, only its records.
-		[index, state.tasks, state.occurrenceRecords, ui.filter, ctx.today, ctx.zone, ctx.weekStart, ui.unscheduledOpen],
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, ui.unscheduledOpen],
 		NO_TASKS,
 	);
 	const tasks: readonly Task[] = cal.dated;
@@ -138,7 +140,7 @@ export function CalendarSection(props: {
 	const unscheduled = useActiveMemo<ListEntry[]>(
 		props.visible && ui.unscheduledOpen,
 		() => unscheduledRows(state, ctx, ui.filter, index),
-		[index, state.tasks, state.occurrenceRecords, ui.filter, ctx.today, ctx.zone, ctx.weekStart],
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart],
 		NO_ENTRIES,
 	);
 

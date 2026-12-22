@@ -30,7 +30,10 @@ export function memoComponent<P extends object>(Inner: FunctionComponent<P>, equ
 	return Memo as unknown as FunctionComponent<P>;
 }
 
-/** The same row content: the task record, its place in the list and its effective schedule. */
+/**
+ * The same row content: the task record, its place in the list and its effective schedule. They decide the note mark too:
+ * linking a note to a day of a repeating task writes the task as well, and the day a row stands for is in its schedule.
+ */
 export function sameEntry(a: ListEntry, b: ListEntry): boolean {
 	return (
 		a.task === b.task &&

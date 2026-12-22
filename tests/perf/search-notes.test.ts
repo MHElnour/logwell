@@ -8,6 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import type { UiHost } from "../../src/ui/host";
 import { SearchSection, initialSearchState } from "../../src/ui/SearchSection";
 import { appHarness } from "../app/harness";
+import { noted, rule, series } from "../domain/recurrence-fixtures";
 import { makeTask } from "../persistence/fixtures";
 import { input as habitInput } from "../ui/habits-helpers";
 import { countBigPasses, elapsed, perfLog, tally } from "./measure";
@@ -92,11 +93,41 @@ describe(`Search note reads at ${TASKS} tasks, ${LINKED} linked`, () => {
 	it("finding the linked notes is one pass over the tasks, and an unchanged result keeps its identity", async () => {
 		const h = await bigState();
 		const tasks = h.app.store.state.tasks;
-		const ms = elapsed(() => linkedNotes(tasks));
+		const ctx = h.app.queryContext();
+		const ms = elapsed(() => linkedNotes(tasks, ctx));
 		perfLog(`linkedNotes ${TASKS}/${LINKED}: ${ms.toFixed(1)} ms`);
-		const { result: first, passes } = await countBigPasses(() => linkedNotes(tasks));
+		const { result: first, passes } = await countBigPasses(() => linkedNotes(tasks, ctx));
 		expect(passes, tally(passes)).toHaveLength(1);
 		expect(first.size).toBe(LINKED);
-		expect(linkedNotes(new Map(tasks), first)).toBe(first);
+		expect(linkedNotes(new Map(tasks), ctx, first)).toBe(first);
+	});
+
+	it("#221: with 5,000 repeating tasks and 50,000 notes on their days, one pass over the notes and one over the tasks find the shown ones", async () => {
+		const DAYS = 10;
+		const h = await appHarness({ now: "2026-10-10T10:00:00.000Z" });
+		const { data } = h.store;
+		const tasks = new Map(data.tasks);
+		const occurrenceOverrides = new Map(data.occurrenceOverrides);
+		const recurrence = series("2026-10-01", rule());
+		for (let i = 0; i < TASKS; i++) {
+			const id = taskId(i + 1);
+			tasks.set(id, makeTask(id, i < LINKED ? { recurrence } : {}));
+			for (let d = 1; i < LINKED && d <= DAYS; d++) {
+				const own = noted(`2026-10-${String(d).padStart(2, "0")}`, `Notes/n${i}-${d}.md`, id);
+				occurrenceOverrides.set(`${id}:${own.occurrenceDate}`, own);
+			}
+		}
+		h.store.commit({ ...data, tasks, occurrenceOverrides }, []);
+		const ctx = h.app.queryContext();
+		const { result: first, passes } = await countBigPasses(() => linkedNotes(tasks, ctx));
+		expect(passes, tally(passes)).toHaveLength(2);
+		expect(first.size).toBe(LINKED);
+		expect(first.has("Notes/n0-10.md")).toBe(true);
+		// The same state again: the index and the current days are kept.
+		const again = await countBigPasses(() => linkedNotes(tasks, ctx, first));
+		expect(again.result).toBe(first);
+		expect(again.passes, tally(again.passes)).toHaveLength(1);
+		h.store.commit({ ...data, tasks, occurrenceOverrides: new Map(occurrenceOverrides) }, []);
+		perfLog(`linkedNotes ${LINKED} series, ${occurrenceOverrides.size} day notes, cold: ${elapsed(() => linkedNotes(tasks, ctx)).toFixed(1)} ms`);
 	});
 });

@@ -53,7 +53,7 @@ export const DETACHED_DRAW_MS = 500;
 export const NOT_RUNNING_TEXT = "Logwell is not running.";
 
 /** The collections a block reads besides the tasks: a change to one of them can alter any block. */
-const READ_COLLECTIONS: ReadonlySet<Change["c"]> = new Set(["categories", "sections", "tags", "occurrenceRecords", "focusSessions"]);
+const READ_COLLECTIONS: ReadonlySet<Change["c"]> = new Set(["categories", "sections", "tags", "occurrenceRecords", "occurrenceOverrides", "focusSessions"]);
 
 /** The open database as a block sees it: the app, and the host its rows call (one per session). */
 export interface BlockSession {
@@ -112,9 +112,9 @@ interface Seen {
 
 type SeenState = NonNullable<Seen["state"]>;
 
-/** Whether the collections a row reads besides its task (lists, sections, tags, occurrences, focus totals) are the same objects. */
+/** Whether the collections a row reads besides its task (lists, sections, tags, occurrences and the notes of their days, focus totals) are the same objects. */
 function sameLists(a: SeenState, b: SeenState): boolean {
-	return a.categories === b.categories && a.sections === b.sections && a.tags === b.tags && a.occurrenceRecords === b.occurrenceRecords && a.focusSessions === b.focusSessions;
+	return a.categories === b.categories && a.sections === b.sections && a.tags === b.tags && a.occurrenceRecords === b.occurrenceRecords && a.occurrenceOverrides === b.occurrenceOverrides && a.focusSessions === b.focusSessions;
 }
 
 /** Whether the collections a block reads (tasks and those of `sameLists`) are the same objects. The sync links are compared by `sameSyncMarks`. */

@@ -60,7 +60,7 @@ function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed:
 /** The words an occurrence adds to an entry's accessible name. */
 function occurrenceWords(occurrence: Occurrence): string[] {
 	if (occurrence === null) return [];
-	return ["repeats", ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : [])];
+	return ["repeats", ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due", "has a note"] : [])];
 }
 
 /** The words a deadline adds to an entry's accessible name, with its time when it has one. */

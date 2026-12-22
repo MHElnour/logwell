@@ -134,14 +134,14 @@ export function TasksSection(props: {
 	const { groups, completed: completedEntries } = useActiveMemo(
 		props.visible,
 		() => (boardOn ? NO_LIST : buildList(state, view, ctx, ui.filter, ui.text, held, { groupBy, completed: showGroup, index })),
-		// `state` only supplies `tasks`, `occurrenceRecords` (the current occurrence of a series moves without its task changing), `sections`, `categories` and `tags` here; `ctx` only its day, zone, week start and upcoming range.
-		[boardOn, showGroup, index, state.tasks, state.occurrenceRecords, state.sections, state.categories, state.tags, view, ui.filter, ui.text, held, groupBy, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		// `state` only supplies `tasks`, `occurrenceRecords` (the current occurrence of a series moves without its task changing), `occurrenceOverrides` (the notes of its days), `sections`, `categories` and `tags` here; `ctx` only its day, zone, week start and upcoming range.
+		[boardOn, showGroup, index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.sections, state.categories, state.tags, view, ui.filter, ui.text, held, groupBy, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_LIST,
 	);
 	const columns = useActiveMemo(
 		props.visible,
 		() => (boardOn ? buildBoard(state, view, ctx, ui.filter, ui.text, held, index) : NO_COLUMNS),
-		[boardOn, index, state.tasks, state.occurrenceRecords, state.sections, view, ui.filter, ui.text, held, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		[boardOn, index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.sections, view, ui.filter, ui.text, held, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_COLUMNS,
 	);
 	const shownCount = useMemo(

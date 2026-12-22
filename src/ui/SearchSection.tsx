@@ -59,7 +59,7 @@ export function SearchSection(props: {
 	const query = ui.query.trim();
 	const active = props.visible && ui.includeNotes && query !== "";
 	const previousLinks = useRef<LinkedNotes>(NO_LINKS);
-	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, previousLinks.current)), [state.tasks], NO_LINKS);
+	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, ctx, previousLinks.current)), [state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ctx.today, ctx.zone, ctx.weekStart], NO_LINKS);
 
 	useEffect(() => {
 		if (!active) {
@@ -132,7 +132,7 @@ export function SearchSection(props: {
 		props.visible,
 		() => globalSearch(state, ui.query, ctx, ui.filter, noteMatches),
 		// The filter reads the effective schedule: completing or skipping an occurrence changes no task, only its records.
-		[state.tasks, state.occurrenceRecords, state.categories, state.habits, ui.query, ui.filter, noteMatches, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		[state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.categories, state.habits, ui.query, ui.filter, noteMatches, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_RESULTS,
 	);
 	const searching = ui.query.trim() !== "";
