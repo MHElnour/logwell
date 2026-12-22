@@ -65,7 +65,10 @@ export class SectionService {
 		});
 	}
 
-	/** The section's tasks (subtasks included) move to No section in the same write; returns their count. */
+	/**
+	 * The section's tasks (subtasks included) move to No section in the same write; returns their count. Its link to a
+	 * TickTick column stays: the column is still there, and without the link the next sync would make the section again.
+	 */
 	delete(id: ID): Promise<number> {
 		return this.store.run(DELETE_SECTION_LABEL, (tx) => {
 			requireSection(tx, id);
