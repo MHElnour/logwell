@@ -7620,7 +7620,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	--cp-hit: 24px;
 	width: 24px;
 	height: 1.5em;
-	margin: 0;
+	/* The 12 px icon lines up with the other marks. */
+	margin: 0 0 0 -6px;
 	padding: 0;
 }
 
