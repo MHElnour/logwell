@@ -4841,7 +4841,7 @@ body.is-mobile .checkpoint-view .cp-app {
 	display: grid;
 	grid-template-columns: var(--cp-focus-tile) minmax(0, 1fr) auto;
 	align-items: center;
-	column-gap: 12px;
+	gap: 0 12px;
 	padding: 10px 0;
 	border-bottom: var(--border-width) solid var(--background-modifier-border);
 }
@@ -5108,7 +5108,7 @@ body.is-mobile .checkpoint-view .cp-app {
 	position: relative;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto var(--cp-focus-end-col);
-	column-gap: var(--cp-focus-col-gap);
+	gap: 0 var(--cp-focus-col-gap);
 	align-items: center;
 	width: 100%;
 	height: auto;
@@ -5217,7 +5217,7 @@ body.is-mobile .checkpoint-view .cp-app {
 .checkpoint-view .cp-focus-rec {
 	display: grid;
 	grid-template-columns: var(--cp-focus-dot) minmax(0, 1fr) auto var(--cp-focus-end-col);
-	column-gap: var(--cp-focus-col-gap);
+	gap: 0 var(--cp-focus-col-gap);
 	align-items: center;
 	padding: 7px 0;
 	border-top: var(--border-width) solid var(--background-modifier-border);

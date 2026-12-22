@@ -46,6 +46,12 @@ describe("stylesheet sections", () => {
 	});
 });
 
+describe("compatibility", () => {
+	it("#246: a grid gap is written as gap, because the compatibility check reads column-gap as multi-column layout", () => {
+		expect(uncommented(css)).not.toContain("column-gap");
+	});
+});
+
 describe("app breakpoints", () => {
 	it("the old 900 and 600 px thresholds are gone", () => {
 		expect(containerQueries("cp-app")).not.toContain(900);
