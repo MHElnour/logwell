@@ -1,6 +1,6 @@
 import type { QueryContext } from "./queries";
 import { clamp, plural } from "./text";
-import { civilOf, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, wallClockOf, wallDateOf, weekStartOfDay as weekStartNum } from "./time";
+import { civilOf, dateOf, dateSpecDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, wallClockOf, wallDateOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
 import type {
 	DateSpec,
 	ID,
@@ -8,6 +8,7 @@ import type {
 	MonthlyOn,
 	OccurrenceRecord,
 	Recurrence,
+	ReopenedDate,
 	RepeatEnd,
 	RepeatFreq,
 	RepeatRule,
@@ -31,7 +32,11 @@ import { compareSortKeys } from "./sortKey";
 //   days) from the anchor, so editing a rule never shifts the dates of the versions before it.
 // - Yearly is every 12·N months on the anchor's month and day: a Feb 29 anchor falls on Feb 28 in other
 //   years, as a monthly day 29 to 31 falls on a shorter month's last day.
-// - Fixed mode: the current occurrence is the earliest generated date >= anchor with no record.
+// - Fixed mode: a date has arrived when the day it shows in the display zone is today or earlier. The current
+//   occurrence is the newest arrived date, unless it has a record; then a reopened date that still holds, else the
+//   first later date without a record. So an unresolved date is missed as soon as the next one arrives. This is
+//   derived from today: nothing is written, and the last date of a series stays current until it is resolved. A record
+//   resolved before a move (`anchoredAt`) of a date the rules do not give is history: it is no arrived date.
 // - After completion: the next date is the completion day plus
 //   the interval, early or late. The base is the most recently resolved record (greatest resolvedAt, ties
 //   by occurrenceDate): its completedOn (done) or its date (skipped). Before any record it is the anchor.
@@ -40,10 +45,12 @@ import { compareSortKeys } from "./sortKey";
 //   occurrence done 5 days early gives a next date that may lie before the anchor. A series moved to
 //   another date (`anchoredAt`) counts only from records resolved after the move; until one exists the
 //   next date is the anchor (moved on by whole intervals if taken). A later version applies from its own
-//   start only, so there a date before it is raised to it (and used as it is, unless taken).
+//   start only, so there a date before it is raised to it (and used as it is, unless taken). The open date stays
+//   current until a fixed date after it arrives: a later after-completion version never replaces it.
 // - Ends: `endedAt`, a completed task, a count reached (every record counts, or only those resolved
 //   after `countFrom` when it is set) or no date left before
-//   `end.date`. The count is enforced by the writes, not by generation.
+//   `end.date`. A missed date uses one of the count's times: the series allows its recorded dates and the first
+//   ones without a record, up to the count (countLimit).
 
 /** The largest interval a rule may have: every 999 days, weeks, months or years. */
 export const MAX_INTERVAL = 999;
@@ -138,12 +145,6 @@ function compile(rec: Recurrence): Compiled {
 	return c;
 }
 
-function spanIndexAt(c: Compiled, n: number): number {
-	let i = 0;
-	while (i + 1 < c.spans.length && c.spans[i + 1]!.from <= n) i++;
-	return i;
-}
-
 /** The day of a monthly occurrence in month `mi`. */
 function monthlyDay(mi: number, monthly: MonthlyOn | null, anchorDay: number): number {
 	const first = firstOfMonth(mi);
@@ -218,14 +219,6 @@ export function plainRule(freq: RepeatFreq, interval = 1): RepeatRule {
 	return { freq, interval, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null };
 }
 
-/** What after completion counts from: the day of the most recently resolved record, and the taken dates. */
-interface AfterBase {
-	/** The completion day (done) or the date (skipped) of the base record; null before any record. */
-	base: number | null;
-	/** Every recorded date of the task: a next date that is taken moves on (see the header). */
-	taken: ReadonlySet<number>;
-}
-
 /** Whether a record was resolved after `since` (always, without one). */
 function counts(r: OccurrenceRecord, since: string | undefined): boolean {
 	return since === undefined || r.resolvedAt > since;
@@ -261,14 +254,59 @@ function baseRecordOf(records: readonly OccurrenceRecord[], anchoredAt: string |
 	return best;
 }
 
-/** The day a record was resolved (`completedOn`, done or manually skipped), else its date (auto-skips). */
+/** The day a record was resolved (`completedOn`, done or manually skipped), else its date (the automatic skips of earlier versions). */
 function baseDay(r: OccurrenceRecord): number {
 	return r.completedOn !== null ? dayNum(r.completedOn) : dayNum(r.occurrenceDate);
 }
 
-function afterBaseOf(records: readonly OccurrenceRecord[], anchoredAt: string | undefined): AfterBase {
+/** The day a record was resolved: `completedOn`, else the day of `resolvedAt` in the display zone. */
+export function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
+	return record.completedOn ?? instantDay(record.resolvedAt, zone);
+}
+
+/** The records of a task in date order, with their day numbers. */
+interface RecordedDays {
+	days: readonly number[];
+	/** The record of each day. */
+	records: readonly OccurrenceRecord[];
+	taken: ReadonlySet<number>;
+}
+
+const recordedCache = new WeakMap<readonly OccurrenceRecord[], RecordedDays>();
+
+/** Cached only for frozen lists (the index's), since a caller may push into its own array. */
+function recordedDays(records: readonly OccurrenceRecord[]): RecordedDays {
+	let out = recordedCache.get(records);
+	if (out === undefined) {
+		const sorted = [...records].sort((a, b) => compareSortKeys(a.occurrenceDate, b.occurrenceDate));
+		const days = sorted.map((r) => dayNum(r.occurrenceDate));
+		out = { days, records: sorted, taken: new Set(days) };
+		if (Object.isFrozen(records)) recordedCache.set(records, out);
+	}
+	return out;
+}
+
+/** What the records say about a series. */
+interface Past extends RecordedDays {
+	/** What after completion counts from: the day of the most recently resolved record; null before any record. */
+	base: number | null;
+	/** Whether the date of `days[k]` belongs to the series: false for one resolved before a move that its rules do not give. */
+	isOwn: (k: number) => boolean;
+}
+
+function pastOf(c: Compiled, records: readonly OccurrenceRecord[], anchoredAt: string | undefined, weekStart: WeekStart): Past {
+	const recorded = recordedDays(records);
 	const best = baseRecordOf(records, anchoredAt);
-	return { base: best === null ? null : baseDay(best), taken: new Set(recordedDays(records)) };
+	return {
+		...recorded,
+		base: best === null ? null : baseDay(best),
+		isOwn: (k) => counts(recorded.records[k]!, anchoredAt) || isGiven(c, recorded.days[k]!, weekStart),
+	};
+}
+
+/** Whether a date of the series in `span` has a record. */
+function hasOwnIn(past: Past, span: Span): boolean {
+	return past.days.some((d, k) => d >= span.from && d < span.to && past.isOwn(k));
 }
 
 /** The smallest `times` with base + times intervals > `d` (arithmetic: no walk over a long gap). */
@@ -282,72 +320,88 @@ function timesAfter(base: number, r: RepeatRule, d: number): number {
 }
 
 /** The after-completion next date on or after `floor`, moved on by whole intervals past taken dates. */
-function afterCompletionNext(c: Compiled, r: RepeatRule, ab: AfterBase, floor: number): number {
+function afterCompletionNext(c: Compiled, r: RepeatRule, past: Past, floor: number): number {
 	// Without a base the anchor itself is the start, so a taken anchor moves on by whole intervals from it.
-	const base = ab.base ?? c.anchor;
-	const times = ab.base === null ? 0 : 1;
+	const base = past.base ?? c.anchor;
+	const times = past.base === null ? 0 : 1;
 	let d = Math.max(plusInterval(base, r, times), floor);
-	while (ab.taken.has(d)) d = plusInterval(base, r, timesAfter(base, r, d));
+	while (past.taken.has(d)) d = plusInterval(base, r, timesAfter(base, r, d));
 	return d;
 }
 
-/** Recorded days in ascending order, queried with ascending days (a moving pointer, no set). */
-class RecordedDays {
-	private p = 0;
-	constructor(private readonly days: readonly number[]) {}
-
-	has(n: number): boolean {
-		const days = this.days;
-		while (this.p < days.length && days[this.p]! < n) this.p++;
-		return this.p < days.length && days[this.p] === n;
+/** The dates the fixed rule of `span` gives in [from, to], strictly increasing. */
+function* spanDates(c: Compiled, span: Span, from: number, to: number, weekStart: WeekStart): Generator<number> {
+	const last = Math.min(to, span.to - 1, c.endDay);
+	for (let n = Math.max(from, span.from); n <= last; ) {
+		const d = ruleNext(c, span, n, weekStart);
+		if (d > last) return;
+		yield d;
+		n = d + 1;
 	}
 }
 
-const dayListCache = new WeakMap<readonly OccurrenceRecord[], number[]>();
-
-/** Cached only for frozen lists (the index's), since a caller may push into its own array. */
-function recordedDays(records: readonly OccurrenceRecord[]): number[] {
-	let days = dayListCache.get(records);
-	if (days === undefined) {
-		days = records.map((r) => dayNum(r.occurrenceDate)).sort((a, b) => a - b);
-		if (Object.isFrozen(records)) dayListCache.set(records, days);
+/** How many dates of the fixed rule of `span` are at or before `d`, counted from the anchor's week or month: only a difference of two counts means anything. */
+function ruleCount(c: Compiled, span: Span, d: number, weekStart: WeekStart): number {
+	const r = span.v.rule;
+	const k = intervalOf(r);
+	if (r.freq === "daily") return Math.floor((d - c.anchor) / k) + 1;
+	if (r.freq === "weekly") {
+		const origin = weekStartNum(c.anchor, r.weekStart ?? weekStart);
+		const w = Math.floor((d - origin) / 7);
+		let perWeek = 0;
+		let thisWeek = 0;
+		for (let n = origin; n < origin + 7; n++) {
+			if ((span.mask & (1 << isoWeekday(n))) === 0) continue;
+			perWeek++;
+			if (w % k === 0 && n + 7 * w <= d) thisWeek++;
+		}
+		return Math.ceil(w / k) * perWeek + thisWeek;
 	}
-	return days;
+	// One date per step of months; the one of `d`'s own month may still be ahead.
+	const step = monthStep(r);
+	const off = monthIndexOf(d).mi - c.anchorMonth;
+	const ahead = off % step === 0 && monthlyDay(c.anchorMonth + off, r.freq === "monthly" ? r.monthly : null, c.anchorDay) > d;
+	return Math.floor(off / step) + (ahead ? 0 : 1);
+}
+
+/** How many dates the fixed rules give at or before `d`: arithmetic, without generating them. */
+function givenUpTo(c: Compiled, d: number, weekStart: WeekStart): number {
+	let n = 0;
+	for (const span of c.spans) {
+		const last = Math.min(d, span.to - 1, c.endDay);
+		if (!span.v.rule.afterCompletion && last >= span.from) n += ruleCount(c, span, last, weekStart) - ruleCount(c, span, span.from - 1, weekStart);
+	}
+	return n;
 }
 
 /**
- * The first unresolved occurrence >= `start`: fixed dates without a record, or an after-completion
- * version's next date. Null when none is left before the end date. O(records + versions).
+ * The open date of each after-completion version, by the index of its span; null for a fixed one, when the next version
+ * or the end date comes first, and while an earlier one is still open: only a fixed date between them starts another.
+ * The first version has no floor (the anchor is not one for after completion); a later one starts at its own start.
  */
-function walk(c: Compiled, start: number, recorded: RecordedDays, after: AfterBase, weekStart: WeekStart): number | null {
-	let n = Math.max(start, c.anchor);
-	for (let i = spanIndexAt(c, n); i < c.spans.length; ) {
-		const span = c.spans[i]!;
-		if (n < span.from) n = span.from;
-		if (n > c.endDay) return null;
-		if (n >= span.to) {
-			i++;
-			continue;
+function afterDates(c: Compiled, past: Past, weekStart: WeekStart): (number | null)[] {
+	let waiting = false;
+	return c.spans.map((span, i) => {
+		if (!span.v.rule.afterCompletion) {
+			if (waiting && (spanDates(c, span, span.from, Infinity, weekStart).next().done !== true || hasOwnIn(past, span))) waiting = false;
+			return null;
 		}
-		// After completion is checked against `after.taken` (its date may lie before recorded dates); the
-		// fixed branch alone moves the ascending RecordedDays pointer, with ascending `n`.
-		// The first version has no floor (the anchor is not one for after completion); a later version, or
-		// a walk that starts later (the catch-up), keeps its start.
-		const floor = i === 0 && n === c.anchor ? -Infinity : n;
-		const d = span.v.rule.afterCompletion ? afterCompletionNext(c, span.v.rule, after, floor) : ruleNext(c, span, n, weekStart);
-		if (d >= span.to) {
-			n = span.to;
-			i++;
-			continue;
-		}
-		if (d > c.endDay) return null;
-		if (!span.v.rule.afterCompletion && recorded.has(d)) {
-			n = d + 1;
-			continue;
-		}
+		if (waiting) return null;
+		const d = afterCompletionNext(c, span.v.rule, past, i === 0 ? -Infinity : span.from);
+		if (d >= span.to || d > c.endDay) return null;
+		waiting = true;
 		return d;
+	});
+}
+
+/** The dates without a record in the versions that reach `from`: fixed dates from there on, and the `afterDates`. */
+function* openDates(c: Compiled, from: number, past: Past, after: readonly (number | null)[], weekStart: WeekStart): Generator<number> {
+	for (const [i, span] of c.spans.entries()) {
+		if (span.to <= from) continue;
+		const d = after[i]!;
+		if (d !== null) yield d;
+		if (!span.v.rule.afterCompletion) for (const n of spanDates(c, span, from, Infinity, weekStart)) if (!past.taken.has(n)) yield n;
 	}
-	return null;
 }
 
 function ownRecords(taskId: ID, records: readonly OccurrenceRecord[]): readonly OccurrenceRecord[] {
@@ -358,10 +412,134 @@ function endedByState(rec: Recurrence, records: readonly OccurrenceRecord[]): bo
 	return rec.endedAt !== null || (rec.end.kind === "count" && countedRecords(rec, records) >= rec.end.count);
 }
 
-function nextUnresolved(rec: Recurrence, records: readonly OccurrenceRecord[], weekStart: WeekStart): number | null {
+/**
+ * The last day a count end allows: that of the last date without a record it still has a time for. Infinity without a
+ * count, or when that day lies past `until` (no caller asks further). Found by arithmetic, so a long count costs nothing.
+ */
+function countLimit(c: Compiled, rec: Recurrence, past: Past, after: readonly (number | null)[], until: number, weekStart: WeekStart): number {
+	if (rec.end.kind !== "count") return Infinity;
+	const left = rec.end.count - countedRecords(rec, past.records);
+	const next = after.filter((d) => d !== null);
+	const resolved = past.days.filter((d) => isGiven(c, d, weekStart));
+	const resolvedUpTo = (d: number) => firstWhere(0, resolved.length, (k) => resolved[k]! > d);
+	const openUpTo = (d: number) => givenUpTo(c, d, weekStart) + next.filter((x) => x <= d).length - resolvedUpTo(d);
+	if (openUpTo(until) < left) return Infinity;
+	return firstWhere(Math.min(c.anchor, ...next), until, (d) => openUpTo(d) >= left);
+}
+
+/** The smallest whole number in [low, high) that passes `test`, else `high`; every number after one that passes must pass too. */
+function firstWhere(low: number, high: number, test: (n: number) => boolean): number {
+	while (low < high) {
+		const mid = Math.floor((low + high) / 2);
+		if (test(mid)) high = mid;
+		else low = mid + 1;
+	}
+	return low;
+}
+
+/** The newest date in [from, to] of a fixed version that passes `accept`: searched back in growing steps, never from the anchor. */
+function newestIn(c: Compiled, span: Span, from: number, to: number, weekStart: WeekStart, accept: (d: number) => boolean): number | null {
+	for (let size = 8, last = Math.min(to, span.to - 1, c.endDay); last >= from; last -= size, size *= 8) {
+		let found: number | null = null;
+		for (const d of spanDates(c, span, Math.max(from, last - size + 1), last, weekStart)) if (accept(d)) found = d;
+		if (found !== null) return found;
+	}
+	return null;
+}
+
+/** Where a series stands today. */
+interface Standing {
+	current: number | null;
+	arrived: (d: number) => boolean;
+	/** The dates without a record from `from` on that the end still allows (after-completion ones may lie before `from`). */
+	open: (from: number) => Iterable<number>;
+	/** Whether `d` is one of them. */
+	isOpen: (d: number) => boolean;
+	/** Whether `d` is open but no longer current, because a later date arrived. */
+	isMissed: (d: number) => boolean;
+	/** Whether a reopened date still holds: no later date arrived since, except one that was already resolved then. */
+	holds: (m: ReopenedDate) => boolean;
+	/** Whether a later date that has a record replaces `d` when it arrives. */
+	isPassed: (d: number) => boolean;
+}
+
+/** The one place that decides which date is current; null when the series ended. `until` is the last day the caller asks about. */
+function standing(rec: Recurrence, records: readonly OccurrenceRecord[], ctx: OccurrenceContext, until = -Infinity): Standing | null {
 	if (endedByState(rec, records)) return null;
+	const { weekStart, zone } = ctx;
 	const c = compile(rec);
-	return walk(c, c.anchor, new RecordedDays(recordedDays(records)), afterBaseOf(records, rec.anchoredAt), weekStart);
+	const past = pastOf(c, records, rec.anchoredAt, weekStart);
+	const { days, taken } = past;
+	const after = afterDates(c, past, weekStart);
+	const today = dayNum(ctx.today);
+	const horizon = today + ZONE_SHIFT_DAYS;
+	const limit = countLimit(c, rec, past, after, Math.max(horizon, until), weekStart);
+	const last = Math.min(limit, horizon);
+	const dayOf = (d: number) => occurrenceDay(rec, dateOf(d), zone);
+	const arrived = (d: number) => d <= today - ZONE_SHIFT_DAYS || (d <= horizon && dayOf(d) <= ctx.today);
+	const isOpen = (d: number) => d <= limit && (after.includes(d) || (!taken.has(d) && isGiven(c, d, weekStart)));
+	function* open(from: number): Generator<number> {
+		for (const d of openDates(c, from, past, after, weekStart)) {
+			if (d > limit) return;
+			yield d;
+		}
+	}
+	let k = days.length - 1;
+	while (k >= 0 && !(arrived(days[k]!) && past.isOwn(k))) k--;
+	const resolved = days[k] ?? -Infinity;
+	/** The arrived open date that no later arrived date made a missed one. */
+	const due = (): number | null => {
+		for (let i = c.spans.length - 1; i >= 0; i--) {
+			const span = c.spans[i]!;
+			if (span.v.rule.afterCompletion) {
+				// Only a fixed date replaces it, so it stays due before a later date that counted from completion too.
+				const d = after[i]!;
+				if (d !== null && d <= last && arrived(d)) return d;
+				continue;
+			}
+			const isPast = resolved >= span.to;
+			const d = newestIn(c, span, isPast ? span.from : Math.max(span.from, resolved + 1), last, weekStart, (n) => !taken.has(n) && arrived(n));
+			if (d !== null) return isPast ? null : d;
+			if (resolved >= span.from && hasOwnIn(past, span)) return null;
+		}
+		return null;
+	};
+	const holds = (m: ReopenedDate) => {
+		const d = dayNum(m.date);
+		const isNew = (x: number) => x > d && arrived(x) && dayOf(x) > m.on;
+		for (let i = days.length - 1; i >= 0 && days[i]! > d; i--) {
+			if (isNew(days[i]!) && (resolvedDay(past.records[i]!, zone) ?? "") > m.on && past.isOwn(i)) return false;
+		}
+		for (const x of open(Math.max(d + 1, dayNum(m.on) - ZONE_SHIFT_DAYS))) {
+			if (x > horizon) break;
+			if (isNew(x)) return false;
+		}
+		return true;
+	};
+	const waiting = due();
+	const newest = Math.max(resolved, waiting ?? -Infinity);
+	const current = (): number | null => {
+		if (waiting !== null) return waiting;
+		let back = -Infinity;
+		for (const m of rec.reopened ?? []) {
+			const d = dayNum(m.date);
+			if (d > back && arrived(d) && isOpen(d) && holds(m)) back = d;
+		}
+		if (back !== -Infinity) return back;
+		for (const d of open(newest + 1)) if (d > newest) return d;
+		return null;
+	};
+	const now = current();
+	const isAfter = (d: number) => ruleAt(rec, dateOf(d)).afterCompletion;
+	return {
+		current: now,
+		arrived,
+		open,
+		isOpen,
+		isMissed: (d) => d !== now && d <= newest && isOpen(d),
+		holds,
+		isPassed: (d) => days.some((x, i) => x > d && past.isOwn(i) && !(isAfter(d) && isAfter(x))),
+	};
 }
 
 // -- public reads --------------------------------------------------------------------
@@ -382,26 +560,12 @@ export function ruleAt(rec: Recurrence, date: LocalDate): RepeatRule {
 }
 
 function* generate(c: Compiled, from: number, to: number, weekStart: WeekStart): Generator<number> {
-	const last = Math.min(to, c.endDay);
-	let n = Math.max(from, c.anchor);
-	for (let i = spanIndexAt(c, n); i < c.spans.length && n <= last; ) {
-		const span = c.spans[i]!;
-		if (n < span.from) n = span.from;
-		if (span.v.rule.afterCompletion || n >= span.to) {
-			n = Math.max(n, span.to);
-			i++;
-			continue;
-		}
-		const d = ruleNext(c, span, n, weekStart);
-		if (d >= span.to) {
-			n = span.to;
-			i++;
-			continue;
-		}
-		if (d > last) return;
-		yield d;
-		n = d + 1;
-	}
+	for (const span of c.spans) if (!span.v.rule.afterCompletion) yield* spanDates(c, span, from, to, weekStart);
+}
+
+/** Whether a fixed rule gives this date. */
+function isGiven(c: Compiled, d: number, weekStart: WeekStart): boolean {
+	return generate(c, d, d, weekStart).next().done !== true;
 }
 
 /**
@@ -416,19 +580,50 @@ export function occurrencesBetween(rec: Recurrence, from: LocalDate, to: LocalDa
 	return out;
 }
 
+/** What a reading of a series depends on besides its records: today, the display zone and the week start. */
+export type OccurrenceContext = Pick<QueryContext, "today" | "zone" | "weekStart">;
+
 /**
  * The current occurrence of a repeating task, or null when it does not repeat or the series ended
  * (`endedAt`, the task completed, the count reached, or no date left before `end.date`). `records` are
- * this task's records (others are ignored). Fixed mode: the earliest generated date >= anchor without a
- * record. After completion: the anchor before any record, else the most recently resolved record's
- * completedOn (done) or date (skipped) plus the interval, early or late. `today` is not needed by
- * these rules (the result does not move with the clock); it is part of the contract for callers.
+ * this task's records (others are ignored). Fixed mode: the newest date that has arrived, or the next one when that
+ * is resolved; an unresolved date is missed once the next one arrives. After completion: the anchor before any record,
+ * else the most recently resolved record's completedOn (done) or date (skipped) plus the interval, early or late.
  */
-export function currentOccurrence(task: Task, records: readonly OccurrenceRecord[], _today: LocalDate, weekStart: WeekStart): LocalDate | null {
-	const rec = task.recurrence;
-	if (rec === null || task.status === "completed") return null;
-	const d = nextUnresolved(rec, ownRecords(task.id, records), weekStart);
+export function currentOccurrence(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): LocalDate | null {
+	const d = standingOf(task, records, ctx)?.current ?? null;
 	return d === null ? null : dateOf(d);
+}
+
+/** `standing` of a task: null when it does not repeat or is completed. */
+function standingOf(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext, until?: number): Standing | null {
+	if (task.recurrence === null || task.status === "completed") return null;
+	return standing(task.recurrence, ownRecords(task.id, records), ctx, until);
+}
+
+/**
+ * Whether `date` can be completed or skipped: the current date, or a missed one. The same dates `projectOccurrences`
+ * calls current or missed.
+ */
+export function isOpenOccurrence(task: Task, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): boolean {
+	if (!isValidLocalDate(date)) return false;
+	const s = standingOf(task, records, ctx);
+	const d = dayNum(date);
+	return s !== null && (d === s.current || s.isMissed(d));
+}
+
+/**
+ * The day the current date took over from a missed one: its day in the display zone. Null when the current date has not
+ * arrived, or was already current the day before (the date before it was resolved, or there is none).
+ */
+export function missedBeforeCurrent(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): LocalDate | null {
+	const s = standingOf(task, records, ctx);
+	if (task.recurrence === null || s === null || s.current === null || !s.arrived(s.current)) return null;
+	const day = occurrenceDay(task.recurrence, dateOf(s.current), ctx.zone);
+	const eve = dateOf(dayNum(day) - 1);
+	const rec: Recurrence = task.recurrence.reopened === undefined ? task.recurrence : { ...task.recurrence, reopened: task.recurrence.reopened.filter((m) => m.on <= eve) };
+	const before = standingOf({ ...task, recurrence: rec }, records, { ...ctx, today: eve })?.current ?? null;
+	return before === null || before === s.current ? null : day;
 }
 
 /** The spec of one occurrence: the rule's wall time and zone in force that day, else date-only. */
@@ -437,16 +632,26 @@ export function occurrenceSpec(rec: Recurrence, date: LocalDate): DateSpec {
 	return r.time !== null && r.tz !== null ? { kind: "datetime", local: `${date}T${r.time}`, tz: r.tz } : { kind: "date", date };
 }
 
+/** The occurrence date an `occurrenceSpec` was made from: a row knows its date by the schedule it shows. */
+export function occurrenceDateOf(spec: DateSpec): LocalDate {
+	return spec.kind === "date" ? spec.date : wallDateOf(spec.local);
+}
+
+/** The display-zone day of one occurrence of a series; the date itself when the task no longer repeats. */
+export function occurrenceDay(rec: Recurrence | null, date: LocalDate, zone: string): LocalDate {
+	return rec === null ? date : dateSpecDate(occurrenceSpec(rec, date), zone);
+}
+
 /** When the task is due. `task.scheduled` when it does not repeat; the current occurrence when it does. */
-export function effectiveSchedule(task: Task, records: readonly OccurrenceRecord[], ctx: QueryContext): DateSpec | null {
+export function effectiveSchedule(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): DateSpec | null {
 	if (task.recurrence === null) return task.scheduled;
-	const date = currentOccurrence(task, records, ctx.today, ctx.weekStart);
+	const date = currentOccurrence(task, records, ctx);
 	return date === null ? null : occurrenceSpec(task.recurrence, date);
 }
 
 /** True when the stored end applies: `endedAt` set, the count reached, or no date left before `end.date`. */
-export function isSeriesEnded(rec: Recurrence, records: readonly OccurrenceRecord[], weekStart: WeekStart = "MO"): boolean {
-	return nextUnresolved(rec, records, weekStart) === null;
+export function isSeriesEnded(rec: Recurrence, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): boolean {
+	return (standing(rec, records, ctx)?.current ?? null) === null;
 }
 
 /** How many occurrences a count end still allows; null without a count. */
@@ -523,49 +728,29 @@ export function describeEnd(rec: Pick<Recurrence, "end">, today?: LocalDate): st
 
 // -- writes, as plans ----------------------------------------------------------------
 
-/** What "Complete occurrence" resolves: the done date and the past dates skipped automatically. */
-export interface CompletionPlan {
-	done: LocalDate;
-	autoSkipped: LocalDate[];
-}
-
 /**
- * Null when there is no current occurrence. Fixed mode, overdue: the earliest unresolved date is done and
- * every other unresolved date before today is skipped automatically, stopping at a count end. After
- * completion, or due today or later: the current date alone is done. Pure; RecurrenceService writes it.
+ * The series after `date` was reopened (its record is already gone from `records`), with a mark
+ * (`Recurrence.reopened`) when a later date would keep it missed: one that has arrived, or one resolved ahead of time.
+ * `rec` itself when it needs none. Marks that no longer hold are dropped.
  */
-export function completionPlan(task: Task, records: readonly OccurrenceRecord[], today: LocalDate, weekStart: WeekStart): CompletionPlan | null {
-	const rec = task.recurrence;
-	if (rec === null || task.status === "completed") return null;
-	const own = ownRecords(task.id, records);
-	const cur = nextUnresolved(rec, own, weekStart);
-	if (cur === null) return null;
-	const doneDate = dateOf(cur);
-	const t = dayNum(today);
-	if (cur >= t || ruleAt(rec, doneDate).afterCompletion) return { done: doneDate, autoSkipped: [] };
-	const c = compile(rec);
-	const recorded = new RecordedDays(recordedDays(own));
-	let remaining = rec.end.kind === "count" ? rec.end.count - countedRecords(rec, own) - 1 : Infinity;
-	const autoSkipped: LocalDate[] = [];
-	// The records this write adds share one resolvedAt, and a tie prefers the done one, so the base
-	// is the completion day (today) throughout. Mirrored here so a later after-completion version sees
-	// what the written records will give: its next date is after today, so the catch-up passes it.
-	const taken = new Set(recordedDays(own));
-	taken.add(cur);
-	const after: AfterBase = { base: t, taken };
-	for (let n = cur + 1; remaining > 0; ) {
-		const d = walk(c, n, recorded, after, weekStart);
-		// Only fixed dates are caught up: an after-completion version never skips automatically.
-		if (d === null || d >= t || ruleAt(rec, dateOf(d)).afterCompletion) break;
-		autoSkipped.push(dateOf(d));
-		taken.add(d);
-		remaining--;
-		n = d + 1;
-	}
-	return { done: doneDate, autoSkipped };
+export function reopenedSeries(rec: Recurrence, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): Recurrence {
+	const s = standing(rec.endedAt === null ? rec : { ...rec, endedAt: null }, records, ctx);
+	const d = dayNum(date);
+	if (s === null || !s.isOpen(d) || !(s.isPassed(d) || (s.arrived(d) && s.current !== d))) return rec;
+	const kept = (rec.reopened ?? []).filter((m) => m.date !== date && s.isOpen(dayNum(m.date)) && s.holds(m));
+	return { ...rec, reopened: [...kept, { date, on: ctx.today }] };
 }
 
-/** "missed": a generated date after the current one and before today, which completing will skip. */
+/** A changed series without the reopened dates its rules no longer give. */
+export function withoutStaleReopened(rec: Recurrence, weekStart: WeekStart): Recurrence {
+	if (rec.reopened === undefined) return rec;
+	const { reopened, ...rest } = rec;
+	const kept = reopened.filter((m) => isGiven(compile(rec), dayNum(m.date), weekStart));
+	if (kept.length === reopened.length) return rec;
+	return kept.length === 0 ? rest : { ...rest, reopened: kept };
+}
+
+/** "missed": an unresolved date that is no longer current, because a later one arrived. */
 export type ProjectedKind = "done" | "skipped" | "current" | "missed" | "future";
 
 export interface ProjectedOccurrence {
@@ -574,41 +759,26 @@ export interface ProjectedOccurrence {
 }
 
 /**
- * A series' occurrences in [from, to] for the calendar, by date: records as done or skipped, the
- * current occurrence, and (fixed mode) the later generated dates the end still allows. An ended series
- * shows its records only; after completion shows its next date only. With `today`, generated dates after
- * the current one and before today are "missed" (an overdue fixed series will skip them); without it they
- * are "future".
+ * A series' occurrences in [from, to] for the calendar, by date: records as done or skipped, the current occurrence,
+ * the missed dates, and (fixed mode) the later dates the end still allows. An ended series shows its records only;
+ * after completion shows its next date only.
  */
-export function projectOccurrences(
-	task: Task,
-	records: readonly OccurrenceRecord[],
-	from: LocalDate,
-	to: LocalDate,
-	weekStart: WeekStart,
-	today?: LocalDate,
-): ProjectedOccurrence[] {
+export function projectOccurrences(task: Task, records: readonly OccurrenceRecord[], from: LocalDate, to: LocalDate, ctx: OccurrenceContext): ProjectedOccurrence[] {
 	const rec = task.recurrence;
 	if (rec === null || to < from) return [];
-	const own = ownRecords(task.id, records);
 	const out: ProjectedOccurrence[] = [];
-	for (const r of own) if (r.occurrenceDate >= from && r.occurrenceDate <= to) out.push({ date: r.occurrenceDate, kind: r.status });
-	const cur = task.status === "completed" ? null : nextUnresolved(rec, own, weekStart);
-	if (cur !== null) {
-		const curDate = dateOf(cur);
-		if (curDate >= from && curDate <= to) out.push({ date: curDate, kind: "current" });
-		if (!ruleAt(rec, curDate).afterCompletion) {
-			let allowed = rec.end.kind === "count" ? rec.end.count - countedRecords(rec, own) - 1 : Infinity;
-			const recorded = new RecordedDays(recordedDays(own));
-			const fromDay = dayNum(from);
-			// Without a count, dates before the window cannot matter, so generation starts at the window.
-			const start = allowed === Infinity ? Math.max(cur + 1, fromDay) : cur + 1;
-			for (const d of generate(compile(rec), start, dayNum(to), weekStart)) {
-				if (allowed <= 0) break;
-				if (recorded.has(d)) continue;
-				allowed--;
-				if (d >= fromDay) out.push({ date: dateOf(d), kind: today !== undefined && dateOf(d) < today ? "missed" : "future" });
-			}
+	for (const r of ownRecords(task.id, records)) if (r.occurrenceDate >= from && r.occurrenceDate <= to) out.push({ date: r.occurrenceDate, kind: r.status });
+	const s = standingOf(task, records, ctx, dayNum(to));
+	if (s !== null) {
+		const start = dayNum(from);
+		const last = dayNum(to);
+		const isAfter = (d: number) => ruleAt(rec, dateOf(d)).afterCompletion;
+		const showsFuture = s.current !== null && !isAfter(s.current);
+		for (const d of s.open(start)) {
+			if (d > last) break;
+			if (d < start) continue;
+			const kind = d === s.current ? "current" : s.isMissed(d) ? "missed" : "future";
+			if (kind !== "future" || (showsFuture && !isAfter(d))) out.push({ date: dateOf(d), kind });
 		}
 	}
 	return out.sort((a, b) => compareSortKeys(a.date, b.date));
@@ -634,13 +804,14 @@ export function explicitRule(r: RepeatRule, anchor: LocalDate): RepeatRule {
  * has no date left), so the copy is never overdue from day one. Only the rule in force then is kept
  * (later versions counted their periods from the source's anchor, so they would shift), with "the
  * anchor's weekday / day" spelled out; the end is kept (a passed end date becomes never); no history, not
- * ended, no `anchoredAt` or `countFrom`.
+ * ended, no `anchoredAt`, `countFrom` or reopened dates.
  */
-export function restartedSeries(task: Task & { recurrence: Recurrence }, records: readonly OccurrenceRecord[], today: LocalDate, weekStart: WeekStart): Recurrence {
+export function restartedSeries(task: Task & { recurrence: Recurrence }, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): Recurrence {
 	const rec = task.recurrence;
-	const cur = currentOccurrence(task, records, today, weekStart);
+	const { today, weekStart } = ctx;
+	const cur = currentOccurrence(task, records, ctx);
 	let anchor = today;
-	if (cur !== null && cur >= today) anchor = cur;
+	if (cur !== null && occurrenceDay(rec, cur, ctx.zone) >= today) anchor = cur;
 	else if (!ruleAt(rec, today).afterCompletion) {
 		const next = generate(compile(rec), dayNum(today), Infinity, weekStart).next();
 		if (next.done !== true) anchor = dateOf(next.value);
@@ -650,7 +821,7 @@ export function restartedSeries(task: Task & { recurrence: Recurrence }, records
 	const versions = [{ effectiveFrom: anchor, rule: explicitRule(ruleAt(rec, anchor), rec.anchor) }];
 	// An end date that leaves the copy no date of its own is dropped: the sweep would end the copy at once.
 	const end: RepeatEnd = rec.end.kind === "date" && repeatEndProblem(rec.end, { anchor, versions }, weekStart) !== null ? { kind: "never" } : rec.end;
-	const { anchoredAt: _moved, countFrom: _counted, ...rest } = rec;
+	const { anchoredAt: _moved, countFrom: _counted, reopened: _reopened, ...rest } = rec;
 	return { ...rest, anchor, versions, end, endedAt: null };
 }
 
@@ -750,7 +921,10 @@ export function repeatEndProblem(end: RepeatEnd, series?: Pick<Recurrence, "anch
 	if (end.kind !== "date" || !isValidLocalDate(end.date)) return "The end date is not valid.";
 	if (series === undefined) return null;
 	const closed: Recurrence = { anchor: series.anchor, versions: series.versions, end, endedAt: null };
-	return end.date < series.anchor || nextUnresolved(closed, [], weekStart) === null ? "The repeat ends before its first date." : null;
+	const c = compile(closed);
+	const none = pastOf(c, [], undefined, weekStart);
+	const first = openDates(c, -Infinity, none, afterDates(c, none, weekStart), weekStart).next();
+	return end.date < series.anchor || first.done === true ? "The repeat ends before its first date." : null;
 }
 
 /**

@@ -61,7 +61,7 @@ async function populated(): Promise<AppHarness> {
 describe("DataService.exportCsv", () => {
 	it("writes one file per entity, in a fixed order, each with a BOM and a header row", async () => {
 		const h = await populated();
-		const files = h.app.data.exportCsv();
+		const files = h.app.data.exportCsv(h.app.queryContext());
 		expect(files.map((f) => f.name)).toEqual(["tasks.csv", "lists.csv", "sections.csv", "tags.csv", "occurrences.csv", "focus-sessions.csv", "habits.csv", "check-ins.csv"]);
 		for (const f of files) {
 			expect(f.content.charCodeAt(0)).toBe(0xfeff);
@@ -72,7 +72,7 @@ describe("DataService.exportCsv", () => {
 
 	it("TickTick sync links change no CSV file (they are sync bookkeeping, not content)", async () => {
 		const h = await populated();
-		const before = h.app.data.exportCsv();
+		const before = h.app.data.exportCsv(h.app.queryContext());
 		const task = [...h.app.store.state.tasks.values()][0]!;
 		await h.app.store.run("Add sync links", (tx) => {
 			const at = "2026-10-05T10:00:00.000Z";
@@ -81,12 +81,12 @@ describe("DataService.exportCsv", () => {
 			tx.put("syncLinks", { kind: "task", logwellId: "orphan", ttId: "tt-2", ttProjectId: "p-1", etag: null, base: {}, noteBySync: false, lastPulledAt: null, modifiedAt: at });
 		});
 		expect(h.app.store.state.syncLinks.size).toBe(3);
-		expect(h.app.data.exportCsv()).toEqual(before);
+		expect(h.app.data.exportCsv(h.app.queryContext())).toEqual(before);
 	});
 
 	it("tasks.csv has one row per task with the documented columns, quoted values reading back exactly", async () => {
 		const h = await populated();
-		const rows = csvValues(h.app.data.exportCsv().find((f) => f.name === "tasks.csv")!.content.slice(1));
+		const rows = csvValues(h.app.data.exportCsv(h.app.queryContext()).find((f) => f.name === "tasks.csv")!.content.slice(1));
 		const [header, ...body] = rows;
 		expect(header).toEqual([
 			"id", "title", "list", "section", "tags", "parentId", "scheduled", "scheduledTz", "deadline", "deadlineTz", "plannedDurationMin", "urgent", "important", "priority", "status", "completedAt", "repeat", "repeatJson", "nextOccurrence", "sortKey", "createdAt", "modifiedAt", "note",
@@ -108,7 +108,7 @@ describe("DataService.exportCsv", () => {
 
 	it("a repeating task: scheduled is empty, the rule is described and kept as JSON, the next occurrence is derived", async () => {
 		const h = await populated();
-		const rows = csvValues(h.app.data.exportCsv().find((f) => f.name === "tasks.csv")!.content.slice(1));
+		const rows = csvValues(h.app.data.exportCsv(h.app.queryContext()).find((f) => f.name === "tasks.csv")!.content.slice(1));
 		const header = rows[0]!;
 		const gym = rows.find((r) => r[header.indexOf("title")] === "Gym")!;
 		const col = (name: string) => gym[header.indexOf(name)]!;
@@ -121,17 +121,17 @@ describe("DataService.exportCsv", () => {
 		// Done Oct 2 (Fri, the first), then Mon Oct 5 skipped.
 		const records = h.app.store.state.occurrenceRecords.size;
 		expect(records).toBeGreaterThan(0);
-		expect(col("nextOccurrence")).toBe("2026-10-09");
+		expect(col("nextOccurrence")).toBe("2026-10-12");
 	});
 
 	it("occurrences.csv lists every record with its task title; the other entities are present", async () => {
 		const h = await populated();
-		const files = h.app.data.exportCsv();
+		const files = h.app.data.exportCsv(h.app.queryContext());
 		const occ = csvValues(files.find((f) => f.name === "occurrences.csv")!.content.slice(1));
 		expect(occ[0]).toEqual(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn"]);
 		expect(occ.slice(1).map((r) => [r[1], r[2], r[3], r[4]])).toEqual([
-			["Gym", "false", "2026-10-02", "done"],
-			["Gym", "false", "2026-10-05", "skipped"],
+			["Gym", "false", "2026-10-05", "done"],
+			["Gym", "false", "2026-10-09", "skipped"],
 		]);
 		expect(csvValues(files.find((f) => f.name === "lists.csv")!.content.slice(1)).length).toBeGreaterThanOrEqual(3); // header, Inbox, Work
 		expect(csvValues(files.find((f) => f.name === "sections.csv")!.content.slice(1)).slice(1)[0]![3]).toBe("Doing");
@@ -142,11 +142,19 @@ describe("DataService.exportCsv", () => {
 		const h = await populated();
 		const gym = [...h.app.store.state.tasks.values()].find((t) => t.title === "Gym")!;
 		await h.app.tasks.delete(gym.id);
-		const occ = csvValues(h.app.data.exportCsv().find((f) => f.name === "occurrences.csv")!.content.slice(1));
+		const occ = csvValues(h.app.data.exportCsv(h.app.queryContext()).find((f) => f.name === "occurrences.csv")!.content.slice(1));
 		expect(occ.slice(1).map((r) => [r[1], r[2], r[3], r[4]])).toEqual([
-			["Gym", "true", "2026-10-02", "done"],
-			["Gym", "true", "2026-10-05", "skipped"],
+			["Gym", "true", "2026-10-05", "done"],
+			["Gym", "true", "2026-10-09", "skipped"],
 		]);
+	});
+
+	it("#264: nextOccurrence is the date that is current today in the display zone, not in UTC", async () => {
+		// 22:30 UTC on Oct 5 is already Oct 6 in Berlin: the date of Oct 5 was missed.
+		const h = await appHarness({ now: "2026-10-05T22:30:00.000Z" });
+		await h.app.tasks.create({ title: "Water", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } });
+		const [header, row] = csvValues(h.app.data.exportCsv(h.app.queryContext()).find((f) => f.name === "tasks.csv")!.content.slice(1));
+		expect(row![header!.indexOf("nextOccurrence")]).toBe("2026-10-06");
 	});
 
 	it("exports focus sessions, habits and check-ins", async () => {
@@ -177,7 +185,7 @@ describe("DataService.exportCsv", () => {
 				finalizedAt: "2026-10-05T08:25:00.000Z",
 			});
 		});
-		const files = h.app.data.exportCsv();
+		const files = h.app.data.exportCsv(h.app.queryContext());
 		const habits = csvValues(files.find((f) => f.name === "habits.csv")!.content.slice(1));
 		expect(habits[1]![1]).toBe("Read, daily");
 		const checkins = csvValues(files.find((f) => f.name === "check-ins.csv")!.content.slice(1));
@@ -192,9 +200,9 @@ describe("DataService.exportCsv", () => {
 	it("is refused while the database is read-only", async () => {
 		const h = await appHarness();
 		await makeReadOnly(h);
-		expect(() => h.app.data.exportCsv()).toThrow(/read-only/);
+		expect(() => h.app.data.exportCsv(h.app.queryContext())).toThrow(/read-only/);
 		try {
-			h.app.data.exportCsv();
+			h.app.data.exportCsv(h.app.queryContext());
 		} catch (err) {
 			expect(isDomainError(err, "ReadOnly")).toBe(true);
 		}

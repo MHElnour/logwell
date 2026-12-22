@@ -218,21 +218,26 @@ export class DbSession {
 		await this.store.open();
 		this.focusOpened = await this.app.focus.open();
 		await this.app.noteRenames.resumeRenames();
+		await this.cleanup();
+	}
+
+	/** Expired Trash is purged, finished repeats end and subtasks checked for a missed occurrence are unchecked. */
+	private async cleanup(): Promise<void> {
 		await this.app.tasks.purgeExpired();
 		await this.app.recurrence.endExhaustedSeries();
+		await this.app.recurrence.reopenMissedSubtasks();
 	}
 
 	/**
-	 * The hourly Trash purge and end-of-series sweep. Never rejects. A refusal because the file turned
+	 * The hourly `cleanup`. Never rejects. A refusal because the file turned
 	 * read-only after the check waits for the next hour, as a read-only file does before it; any other
 	 * failure is shown.
 	 */
 	async hourlyCleanup(): Promise<void> {
 		try {
-			await this.app.tasks.purgeExpired();
-			await this.app.recurrence.endExhaustedSeries();
+			await this.cleanup();
 		} catch (err) {
-			if (!isDomainError(err, "ReadOnly")) showError(err, "Could not purge the Trash or end finished repeats");
+			if (!isDomainError(err, "ReadOnly")) showError(err, "Could not purge the Trash or update repeating tasks");
 		}
 	}
 

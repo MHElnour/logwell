@@ -6,14 +6,18 @@ import { browser, expect } from "@wdio/globals";
 import {
 	appToday,
 	centerOf,
+	clickUndoNotice,
 	createRepeating,
 	DAILY_RULE,
 	domClick,
 	dragPointer,
 	freshDatabase,
 	getTask,
+	plusDays,
 	railButton,
+	showInbox,
 	visibleCalendar,
+	visibleTasksSection,
 	waitForNotice,
 	waitForStableRect,
 } from "../helpers";
@@ -86,6 +90,66 @@ describe("Recurrence", function () {
 		await expect(calendar.$(".cp-cal-ghost")).not.toExist();
 		expect(await recurrenceOf(id)).toEqual(before);
 		expect((await getTask(id))!.scheduled).toBeNull();
+	});
+
+	it("#264: a daily task left alone for three days shows today, and a reopened yesterday comes back after it", async function () {
+		const today = await appToday();
+		const yesterday = plusDays(today, -1);
+		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date: plusDays(today, -3) } });
+		const current = () =>
+			browser.executeObsidian(({ plugins }, taskId) => {
+				const app = (plugins as any).logwell.session.app;
+				return app.effectiveSchedule(app.store.state.tasks.get(taskId))?.date ?? null;
+			}, id) as Promise<string | null>;
+		const records = () =>
+			browser.executeObsidian(({ plugins }) => [...(plugins as any).logwell.session.app.store.state.occurrenceRecords.values()].map((r: any) => `${r.occurrenceDate} ${r.status}`).sort()) as Promise<string[]>;
+		expect(await current()).toBe(today);
+		expect(await records()).toEqual([]);
+
+		// The calendar shows the days left open as missed, and today as the current one.
+		await visibleCalendar();
+		const classesOn = (date: string) =>
+			browser.execute(
+				(taskId, day) => {
+					const root = Array.from(document.querySelectorAll<HTMLElement>(".cp-calendar")).find((e) => e.offsetParent !== null);
+					return root?.querySelector(`[data-date="${day}"] .cp-cal-entry[data-task-id="${taskId}"]`)?.className ?? "";
+				},
+				id,
+				date,
+			);
+		await browser.waitUntil(async () => (await classesOn(today)) !== "", { timeout: 6000, timeoutMsg: "no entry for today" });
+		expect(await classesOn(today)).not.toContain("is-past");
+		// Yesterday is in last week's grid on the first day of a week.
+		const missed = await classesOn(yesterday);
+		if (missed !== "") expect(missed).toContain("is-past");
+
+		// Its row completes today, and Undo brings today back.
+		const tasks = await visibleTasksSection();
+		await showInbox(tasks);
+		const box = () => tasks.$(`.cp-task-row[data-task-id="${id}"]:not([data-occurrence]) .cp-task-checkbox`);
+		await box().waitForExist({ timeout: 6000, timeoutMsg: "no row for the repeating task" });
+		await domClick(box());
+		await waitForNotice('Completed "Gym"');
+		expect(await records()).toEqual([`${today} done`]);
+		expect(await current()).toBe(plusDays(today, 1));
+		await clickUndoNotice();
+		await browser.waitUntil(async () => (await records()).length === 0, { timeout: 5000, timeoutMsg: "Undo did not remove the record" });
+		expect(await current()).toBe(today);
+
+		// Yesterday done and reopened: today first, then yesterday, then tomorrow.
+		await browser.executeObsidian(
+			async ({ plugins }, taskId, day) => {
+				const { recurrence } = (plugins as any).logwell.session.app;
+				await recurrence.complete(taskId, day);
+				await recurrence.reopen(taskId, day);
+			},
+			id,
+			yesterday,
+		);
+		for (const next of [today, yesterday, plusDays(today, 1)]) {
+			await browser.waitUntil(async () => (await current()) === next, { timeout: 5000, timeoutMsg: `the task did not move to ${next}` });
+			if (next <= today) await browser.executeObsidian(({ plugins }, taskId) => (plugins as any).logwell.session.app.recurrence.complete(taskId), id);
+		}
 	});
 
 	it("Data > Export CSV writes eight files into a new vault folder", async function () {

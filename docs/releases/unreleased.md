@@ -21,6 +21,12 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#264) A repeating task no longer waits for a date you missed. When the next date arrives, the task moves to it: a daily task always shows today, and a weekly one stays overdue only until its next day. The calendar shows the earlier dates as missed, and "After N times" counts them. A repeat that counts from completion works as before.
+- (#264) Completing a late repeating task no longer records the dates you missed as skipped.
+- (#264) Reopening an earlier day of a repeating task shows it again once today is done. A day the repeat no longer falls on cannot be reopened.
+- (#264) Changing only the time of a repeating task no longer restarts the repeat: the new time applies from the current date on, and "After N times" keeps counting from the first date.
+- (#264) Completing or skipping a repeating task always acts on the date its row shows, even just after midnight.
+
 ## Fixed
 
 - (#83) Fixed the calendar showing a task twice on a day that is both its date and its deadline. It now shows once, with the hourglass, and counts once.

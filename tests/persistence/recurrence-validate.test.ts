@@ -232,6 +232,32 @@ describe("recurrence reader", () => {
 		expect(serializeRecord("tasks", load({ tasks: [taskWith(rec())] }).tasks.get("t1")!)).not.toContain("countFrom");
 	});
 
+	it("#264: reopened keeps its readable dates and drops the others, with one report", () => {
+		const good = { date: "2026-10-05", on: "2026-10-07" };
+		const ok = loadRec(rec({ reopened: [good] }));
+		expect(ok.value?.reopened).toEqual([good]);
+		expect(ok.issues).toEqual([]);
+		const bad = [{ date: "2026-02-30", on: "2026-10-07" }, { date: "2026-10-05" }, { date: "2026-10-05", on: 7 }, "2026-10-05", null, 4];
+		const mixed = loadRec(rec({ reopened: [bad[0], good, ...bad.slice(1)] }));
+		expect(mixed.value?.reopened).toEqual([good]);
+		expect(mixed.issues).toHaveLength(1);
+		for (const reopened of [bad, "2026-10-05", 5, null, {}]) {
+			const r = loadRec(rec({ reopened }));
+			expect(r.value).not.toHaveProperty("reopened");
+			expect(r.issues).toHaveLength(1);
+		}
+		const absent = loadRec(rec());
+		expect(absent.value).not.toHaveProperty("reopened");
+		expect(absent.issues).toEqual([]);
+	});
+
+	it("#264: reopened survives a save and a load", () => {
+		const reopened = [{ date: "2026-10-05", on: "2026-10-07" }];
+		const task = load({ tasks: [taskWith(rec({ reopened }))] }).tasks.get("t1")!;
+		const again = load({ tasks: [JSON.parse(serializeRecord("tasks", task))] }).tasks.get("t1")!;
+		expect(again.recurrence?.reopened).toEqual(reopened);
+	});
+
 	it("anchoredAt is written only when present", () => {
 		const without = load({ tasks: [taskWith(rec())] }).tasks.get("t1")!;
 		expect(serializeRecord("tasks", without)).not.toContain("anchoredAt");

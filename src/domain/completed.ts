@@ -7,9 +7,9 @@ import {
 	hasPastDate,
 	inUpcomingRange,
 	inViewScope,
-	occurrenceDay,
 	scheduleOf,
 } from "./queries";
+import { occurrenceDay, resolvedDay } from "./recurrence";
 import { compareTasksBySortKey, isOpen } from "./tasks";
 import { dateSpecDate, instantDay } from "./time";
 import type { ID, LocalDate, OccurrenceRecord, Task } from "./types";
@@ -44,12 +44,6 @@ function datesInclude(task: Task, date: LocalDate, ctx: QueryContext): boolean {
 	return [scheduleOf(task, ctx), task.deadline].some((spec) => spec !== null && dateSpecDate(spec, ctx.zone) === date);
 }
 
-/** The local day a done occurrence was completed: `completedOn`, else the day of `resolvedAt` in the display zone. */
-function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
-	if (record.completedOn !== null) return record.completedOn;
-	return instantDay(record.resolvedAt, zone);
-}
-
 /**
  * True when a view's Completed group shows this done occurrence (the series itself stays open):
  * - Today: its day is today, or it was due earlier and was completed today (as a task would);
@@ -58,7 +52,7 @@ function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
  */
 function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: CompletedScope, ctx: QueryContext): boolean {
 	if (record.status !== "done") return false;
-	const day = occurrenceDay(task, record.occurrenceDate, ctx.zone);
+	const day = occurrenceDay(task.recurrence, record.occurrenceDate, ctx.zone);
 	switch (scope.kind) {
 		case "today":
 			return day === ctx.today || (day < ctx.today && resolvedDay(record, ctx.zone) === ctx.today);

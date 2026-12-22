@@ -240,10 +240,10 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	/** One object for the life of the block, so memoized rows stay equal across redraws. */
 	private readonly row: BlockRowOps = {
-		complete: async (task) => {
+		complete: async (task, shown) => {
 			const session = this.env.session();
 			if (session === null) return;
-			await completeBlockTask(session.host, task);
+			await completeBlockTask(session.host, task, shown);
 			// The block's own write: no waiting for the delay.
 			if (!this.unloaded && !this.stopped) this.refreshNow();
 		},

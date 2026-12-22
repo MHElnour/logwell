@@ -879,24 +879,25 @@ describe("the picker with series, panes and the calendar", () => {
 	});
 
 	describe("calendar occurrences of an overdue series", () => {
-		it("the generated past dates after the current one are missed: faded and dashed with the overdue tint, named as missed", async () => {
+		it("#264: the past dates before the current one are missed: faded and dashed with the overdue tint, named as missed", async () => {
 			const m = await mountM7();
-			// Daily from Monday Sep 28; today is Thursday Oct 1: Sep 28 is current (overdue), Sep 29 and 30 are missed.
+			// Daily from Monday Sep 28; today is Thursday Oct 1, the current one: Sep 28 to 30 are missed.
 			await m.h.app.tasks.create({ title: "Chore", scheduled: { kind: "date", date: "2026-09-28" }, repeat: { rule: { ...weeklyFriday.rule, freq: "daily" } } } as never);
 			await openCalendar(m);
 			const week = cal(m.root);
 			const on = (date: string) => entries(cell(week, "allday-cell", date), "Chore")[0]!;
-			expect([...on("2026-09-28").classList]).not.toContain("is-future");
-			for (const date of ["2026-09-29", "2026-09-30"]) {
+			for (const date of ["2026-09-28", "2026-09-29", "2026-09-30"]) {
 				const e = on(date);
 				expect([...e.classList]).toEqual(expect.arrayContaining(["is-future", "is-past", "is-repeat"]));
 				expect(entryName(e)).toContain("missed occurrence");
 				expect(entryName(e)).not.toContain("overdue");
 			}
-			// Today and later are plain future occurrences.
-			expect([...on("2026-10-01").classList]).toContain("is-future");
+			// Today's is the current one; later ones are plain future occurrences.
+			expect([...on("2026-10-01").classList]).not.toContain("is-future");
 			expect([...on("2026-10-01").classList]).not.toContain("is-past");
-			expect(entryName(on("2026-10-01"))).toContain("future occurrence");
+			expect([...on("2026-10-02").classList]).toContain("is-future");
+			expect([...on("2026-10-02").classList]).not.toContain("is-past");
+			expect(entryName(on("2026-10-02"))).toContain("future occurrence");
 		});
 
 		it("a filtered calendar follows the series after an occurrence is skipped (the memo depends on the records)", async () => {

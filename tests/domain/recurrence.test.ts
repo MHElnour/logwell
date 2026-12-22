@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { completionPlan, currentOccurrence, describeEnd, describeRule, effectiveSchedule, explicitRule, indexOccurrenceRecords, isSeriesEnded, normalizeRepeatRule, occurrencesBetween, ordinal, projectOccurrences, remainingCount, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { currentOccurrence, describeEnd, describeRule, effectiveSchedule, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, normalizeRepeatRule, occurrencesBetween, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatRule, type Task } from "../../src/domain/types";
 import { elapsed, measured } from "../perf/measure";
-import { dateRange, done, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { dateRange, done, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 const ctx: QueryContext = { today: "2026-10-05", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" };
 
@@ -125,48 +125,44 @@ describe("currentOccurrence (fixed mode)", () => {
 	const daily = series("2026-10-01", rule());
 
 	it("the anchor before any record", () => {
-		expect(currentOccurrence(repeating(daily), [], "2026-10-05", "MO")).toBe("2026-10-01");
+		expect(currentOccurrence(repeating(daily), [], on("2026-10-01"))).toBe("2026-10-01");
 	});
 
-	it("the earliest generated date without a record", () => {
-		expect(currentOccurrence(repeating(daily), [done("2026-10-01"), skipped("2026-10-02")], "2026-10-05", "MO")).toBe("2026-10-03");
-	});
-
-	it("a reopened (removed) record makes that date current again", () => {
-		expect(currentOccurrence(repeating(daily), [done("2026-10-01"), done("2026-10-03")], "2026-10-05", "MO")).toBe("2026-10-02");
+	it("the next generated date without a record", () => {
+		expect(currentOccurrence(repeating(daily), [done("2026-10-01"), skipped("2026-10-02")], on("2026-10-02"))).toBe("2026-10-03");
 	});
 
 	it("records in any order and records of dates the rule does not generate are fine", () => {
 		const weekly = series("2026-10-05", rule({ freq: "weekly" }));
-		expect(currentOccurrence(repeating(weekly), [done("2026-10-12"), done("2026-10-06"), done("2026-10-05")], "2026-10-05", "MO")).toBe("2026-10-19");
+		expect(currentOccurrence(repeating(weekly), [done("2026-10-12"), done("2026-10-06"), done("2026-10-05")], on("2026-10-05"))).toBe("2026-10-19");
 	});
 
 	it("null when the task does not repeat, the series ended or the task is completed", () => {
-		expect(currentOccurrence(repeating(null), [], "2026-10-05", "MO")).toBeNull();
-		expect(currentOccurrence(repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-03T09:00:00.000Z")), [], "2026-10-05", "MO")).toBeNull();
-		expect(currentOccurrence(repeating(daily, { status: "completed", completedAt: "2026-10-03T09:00:00.000Z" }), [], "2026-10-05", "MO")).toBeNull();
+		expect(currentOccurrence(repeating(null), [], on("2026-10-05"))).toBeNull();
+		expect(currentOccurrence(repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-03T09:00:00.000Z")), [], on("2026-10-05"))).toBeNull();
+		expect(currentOccurrence(repeating(daily, { status: "completed", completedAt: "2026-10-03T09:00:00.000Z" }), [], on("2026-10-05"))).toBeNull();
 	});
 
 	it("a count end: null once the records reach it", () => {
 		const rec = series("2026-10-01", rule(), { kind: "count", count: 3 });
-		expect(currentOccurrence(repeating(rec), [done("2026-10-01"), skipped("2026-10-02")], "2026-10-05", "MO")).toBe("2026-10-03");
-		expect(currentOccurrence(repeating(rec), [done("2026-10-01"), skipped("2026-10-02"), done("2026-10-03")], "2026-10-05", "MO")).toBeNull();
+		expect(currentOccurrence(repeating(rec), [done("2026-10-01"), skipped("2026-10-02")], on("2026-10-05"))).toBe("2026-10-03");
+		expect(currentOccurrence(repeating(rec), [done("2026-10-01"), skipped("2026-10-02"), done("2026-10-03")], on("2026-10-05"))).toBeNull();
 	});
 
 	it("a date end: null when no date before it is left", () => {
 		const rec = series("2026-10-01", rule(), { kind: "date", date: "2026-10-02" });
-		expect(currentOccurrence(repeating(rec), [done("2026-10-01")], "2026-10-05", "MO")).toBe("2026-10-02");
-		expect(currentOccurrence(repeating(rec), [done("2026-10-01"), done("2026-10-02")], "2026-10-05", "MO")).toBeNull();
+		expect(currentOccurrence(repeating(rec), [done("2026-10-01")], on("2026-10-05"))).toBe("2026-10-02");
+		expect(currentOccurrence(repeating(rec), [done("2026-10-01"), done("2026-10-02")], on("2026-10-05"))).toBeNull();
 	});
 
 	it("records of other tasks are ignored", () => {
-		expect(currentOccurrence(repeating(daily), [done("2026-10-01", "2026-10-01", "other")], "2026-10-05", "MO")).toBe("2026-10-01");
+		expect(currentOccurrence(repeating(daily), [done("2026-10-01", "2026-10-01", "other")], on("2026-10-01"))).toBe("2026-10-01");
 	});
 
 	it("stays cheap with three years of daily records", () => {
 		const records = dateRange("2023-10-01", "2026-10-04").map((d) => done(d));
 		const rec = series("2023-10-01", rule());
-		const { result, ms } = measured(() => currentOccurrence(repeating(rec), records, "2026-10-05", "MO"));
+		const { result, ms } = measured(() => currentOccurrence(repeating(rec), records, on("2026-10-05")));
 		expect(result).toBe("2026-10-05");
 		expect(ms).toBeLessThan(200);
 	});
@@ -176,38 +172,38 @@ describe("currentOccurrence (after completion)", () => {
 	const every3 = series("2026-10-01", rule({ interval: 3, afterCompletion: true }));
 
 	it("the anchor before any record", () => {
-		expect(currentOccurrence(repeating(every3), [], "2026-10-05", "MO")).toBe("2026-10-01");
+		expect(currentOccurrence(repeating(every3), [], on("2026-10-05"))).toBe("2026-10-01");
 	});
 
 	it("skipped: the skipped date plus the interval", () => {
-		expect(currentOccurrence(repeating(every3), [done("2026-10-01", "2026-10-02"), skipped("2026-10-05")], "2026-10-05", "MO")).toBe("2026-10-08");
+		expect(currentOccurrence(repeating(every3), [done("2026-10-01", "2026-10-02"), skipped("2026-10-05")], on("2026-10-05"))).toBe("2026-10-08");
 	});
 
 	it("user decision: completed early, the next date is the completion day plus the interval (due Oct 10, done Oct 5 → Oct 8)", () => {
-		expect(currentOccurrence(repeating(every3), [done("2026-10-10", "2026-10-05")], "2026-10-05", "MO")).toBe("2026-10-08");
+		expect(currentOccurrence(repeating(every3), [done("2026-10-10", "2026-10-05")], on("2026-10-05"))).toBe("2026-10-08");
 	});
 
 	it("user decision: completed late, the same rule (due Oct 8, done Oct 10 → Oct 13)", () => {
-		expect(currentOccurrence(repeating(every3), [done("2026-10-08", "2026-10-10")], "2026-10-10", "MO")).toBe("2026-10-13");
+		expect(currentOccurrence(repeating(every3), [done("2026-10-08", "2026-10-10")], on("2026-10-10"))).toBe("2026-10-13");
 	});
 
 	it("the base is the most recently resolved record, not the latest by date", () => {
 		// Oct 10 was done early on Oct 5; then Oct 8 was done on Oct 8, which is the newer resolution.
-		expect(currentOccurrence(repeating(every3), [done("2026-10-10", "2026-10-05"), done("2026-10-08", "2026-10-08")], "2026-10-08", "MO")).toBe("2026-10-11");
+		expect(currentOccurrence(repeating(every3), [done("2026-10-10", "2026-10-05"), done("2026-10-08", "2026-10-08")], on("2026-10-08"))).toBe("2026-10-11");
 	});
 
 	it("a resolve-time tie prefers the done record, then the later date", () => {
 		const a = { ...done("2026-10-04", "2026-10-04"), resolvedAt: "2026-10-06T09:00:00.000Z" };
 		const b = { ...skipped("2026-10-06"), resolvedAt: "2026-10-06T09:00:00.000Z" };
-		expect(currentOccurrence(repeating(every3), [b, a], "2026-10-06", "MO")).toBe("2026-10-07");
+		expect(currentOccurrence(repeating(every3), [b, a], on("2026-10-06"))).toBe("2026-10-07");
 		const c = { ...skipped("2026-10-02"), resolvedAt: "2026-10-06T09:00:00.000Z" };
-		expect(currentOccurrence(repeating(every3), [c, b], "2026-10-06", "MO")).toBe("2026-10-09");
+		expect(currentOccurrence(repeating(every3), [c, b], on("2026-10-06"))).toBe("2026-10-09");
 	});
 
 	it("a manual skip counts from the day it was skipped (completedOn), an automatic one from its date", () => {
 		const manual = { ...skipped("2026-10-01"), completedOn: "2026-10-05" };
-		expect(currentOccurrence(repeating(every3), [manual], "2026-10-05", "MO")).toBe("2026-10-08");
-		expect(currentOccurrence(repeating(every3), [skipped("2026-10-01", true)], "2026-10-05", "MO")).toBe("2026-10-04");
+		expect(currentOccurrence(repeating(every3), [manual], on("2026-10-05"))).toBe("2026-10-08");
+		expect(currentOccurrence(repeating(every3), [skipped("2026-10-01", true)], on("2026-10-05"))).toBe("2026-10-04");
 	});
 
 	it("a taken version floor 8,000 years past the base is passed arithmetically, not day by day", () => {
@@ -224,7 +220,7 @@ describe("currentOccurrence (after completion)", () => {
 			{ ...done("1976-01-01"), resolvedAt: "2026-01-01T09:00:00.000Z" },
 		];
 		const ms = elapsed(() => {
-			for (let i = 0; i < 100; i++) expect(currentOccurrence(repeating(rec), records, "2026-01-01", "MO")).toBe("9970-01-02");
+			for (let i = 0; i < 100; i++) expect(currentOccurrence(repeating(rec), records, on("2026-01-01"))).toBe("9970-01-02");
 		});
 		// Walking ~2.9 million days per call took about 0.75 s for the 100 calls; the arithmetic takes a few ms.
 		expect(ms).toBeLessThan(250);
@@ -232,56 +228,56 @@ describe("currentOccurrence (after completion)", () => {
 
 	it("the anchor is no floor: the first occurrence done early counts from the completion day", () => {
 		const later = series("2026-10-10", rule({ interval: 3, afterCompletion: true }));
-		expect(currentOccurrence(repeating(later), [done("2026-10-10", "2026-10-05")], "2026-10-05", "MO")).toBe("2026-10-08");
+		expect(currentOccurrence(repeating(later), [done("2026-10-10", "2026-10-05")], on("2026-10-05"))).toBe("2026-10-08");
 	});
 
 	it("the first occurrence done early, then on time: the anchor stays (Oct 10 done Oct 5 → Oct 8, done Oct 8 → Oct 11)", () => {
 		const later = series("2026-10-10", rule({ interval: 3, afterCompletion: true }));
 		const records = [done("2026-10-10", "2026-10-05"), done("2026-10-08", "2026-10-08")];
-		expect(currentOccurrence(repeating(later), records, "2026-10-08", "MO")).toBe("2026-10-11");
+		expect(currentOccurrence(repeating(later), records, on("2026-10-08"))).toBe("2026-10-11");
 	});
 
 	it("anchoredAt: after a move only records resolved after it count; until one exists the next is the anchor", () => {
 		const old = [done("2026-10-10"), done("2026-10-13")]; // resolved Oct 10 and Oct 13, 09:00
 		const earlier = { ...series("2026-10-14", rule({ interval: 3, afterCompletion: true })), anchoredAt: "2026-10-14T08:00:00.000Z" };
-		expect(currentOccurrence(repeating(earlier), old, "2026-10-14", "MO")).toBe("2026-10-14");
+		expect(currentOccurrence(repeating(earlier), old, on("2026-10-14"))).toBe("2026-10-14");
 		const moved = { ...series("2026-10-20", rule({ interval: 3, afterCompletion: true })), anchoredAt: "2026-10-14T08:00:00.000Z" };
-		expect(currentOccurrence(repeating(moved), old, "2026-10-14", "MO")).toBe("2026-10-20");
+		expect(currentOccurrence(repeating(moved), old, on("2026-10-14"))).toBe("2026-10-20");
 		// Oct 20 done early on Oct 15 (resolved after the move) → Oct 18.
-		expect(currentOccurrence(repeating(moved), [...old, done("2026-10-20", "2026-10-15")], "2026-10-15", "MO")).toBe("2026-10-18");
+		expect(currentOccurrence(repeating(moved), [...old, done("2026-10-20", "2026-10-15")], on("2026-10-15"))).toBe("2026-10-18");
 		// Without anchoredAt the old records count: Oct 13 + 3.
-		expect(currentOccurrence(repeating(series("2026-10-14", rule({ interval: 3, afterCompletion: true }))), old, "2026-10-14", "MO")).toBe("2026-10-16");
+		expect(currentOccurrence(repeating(series("2026-10-14", rule({ interval: 3, afterCompletion: true }))), old, on("2026-10-14"))).toBe("2026-10-16");
 	});
 
 	it("anchoredAt with a taken anchor moves on by whole intervals from the anchor", () => {
 		const moved = { ...series("2026-10-13", rule({ interval: 3, afterCompletion: true })), anchoredAt: "2026-10-14T08:00:00.000Z" };
-		expect(currentOccurrence(repeating(moved), [done("2026-10-13")], "2026-10-14", "MO")).toBe("2026-10-16");
+		expect(currentOccurrence(repeating(moved), [done("2026-10-13")], on("2026-10-14"))).toBe("2026-10-16");
 	});
 
 	it("collision: a next date that already has a record moves on by whole intervals from the base", () => {
 		// Oct 10 done early on Oct 5 → next Oct 8; Oct 8 done early on Oct 7 → Oct 10 is taken → Oct 13.
 		const records = [done("2026-10-10", "2026-10-05"), done("2026-10-08", "2026-10-07")];
-		expect(currentOccurrence(repeating(every3), records, "2026-10-07", "MO")).toBe("2026-10-13");
+		expect(currentOccurrence(repeating(every3), records, on("2026-10-07"))).toBe("2026-10-13");
 		const months = series("2026-01-31", rule({ freq: "monthly", afterCompletion: true }));
 		// Base Jan 31 + 1 month = Feb 28 is taken → Jan 31 + 2 months = Mar 31 (from the base, never chained).
-		expect(currentOccurrence(repeating(months), [done("2026-02-28", "2026-01-20"), done("2026-01-31", "2026-01-31")], "2026-02-01", "MO")).toBe("2026-03-31");
+		expect(currentOccurrence(repeating(months), [done("2026-02-28", "2026-01-20"), done("2026-01-31", "2026-01-31")], on("2026-02-01"))).toBe("2026-03-31");
 	});
 
 	it("weeks and months; a month keeps the completion day where it exists (clamped)", () => {
 		const weeks = series("2026-10-01", rule({ freq: "weekly", interval: 2, afterCompletion: true }));
-		expect(currentOccurrence(repeating(weeks), [done("2026-10-01", "2026-10-03")], "2026-10-05", "MO")).toBe("2026-10-17");
+		expect(currentOccurrence(repeating(weeks), [done("2026-10-01", "2026-10-03")], on("2026-10-05"))).toBe("2026-10-17");
 		const months = series("2026-01-31", rule({ freq: "monthly", monthly: { kind: "day", day: 31 }, afterCompletion: true }));
-		expect(currentOccurrence(repeating(months), [done("2026-01-31")], "2026-02-05", "MO")).toBe("2026-02-28");
+		expect(currentOccurrence(repeating(months), [done("2026-01-31")], on("2026-02-05"))).toBe("2026-02-28");
 	});
 
 	it("a count end applies too", () => {
 		const rec = series("2026-10-01", rule({ interval: 3, afterCompletion: true }), { kind: "count", count: 1 });
-		expect(currentOccurrence(repeating(rec), [done("2026-10-01")], "2026-10-05", "MO")).toBeNull();
+		expect(currentOccurrence(repeating(rec), [done("2026-10-01")], on("2026-10-05"))).toBeNull();
 	});
 
 	it("a date end: null when the next date is after it", () => {
 		const rec = series("2026-10-01", rule({ interval: 3, afterCompletion: true }), { kind: "date", date: "2026-10-03" });
-		expect(currentOccurrence(repeating(rec), [done("2026-10-01")], "2026-10-05", "MO")).toBeNull();
+		expect(currentOccurrence(repeating(rec), [done("2026-10-01")], on("2026-10-05"))).toBeNull();
 	});
 
 	it("a fixed rule changed to after completion: the new version counts from the last record, not before its start", () => {
@@ -289,8 +285,8 @@ describe("currentOccurrence (after completion)", () => {
 			["2026-09-28", rule({ freq: "weekly" })],
 			["2026-10-05", rule({ interval: 3, afterCompletion: true })],
 		]);
-		expect(currentOccurrence(repeating(rec), [done("2026-09-28")], "2026-10-05", "MO")).toBe("2026-10-05");
-		expect(currentOccurrence(repeating(rec), [done("2026-09-28"), done("2026-10-05", "2026-10-06")], "2026-10-06", "MO")).toBe("2026-10-09");
+		expect(currentOccurrence(repeating(rec), [done("2026-09-28")], on("2026-10-05"))).toBe("2026-10-05");
+		expect(currentOccurrence(repeating(rec), [done("2026-09-28"), done("2026-10-05", "2026-10-06")], on("2026-10-06"))).toBe("2026-10-09");
 	});
 });
 
@@ -302,7 +298,7 @@ describe("fixed mode: completing early or late never changes the schedule (user 
 		["on time", "2026-10-10"],
 		["late", "2026-10-12"],
 	])("done %s: the next is the next generated date", (_when, completedOn) => {
-		expect(currentOccurrence(repeating(every3), [...upTo, done("2026-10-10", completedOn)], completedOn, "MO")).toBe("2026-10-13");
+		expect(currentOccurrence(repeating(every3), [...upTo, done("2026-10-10", completedOn)], on(completedOn))).toBe("2026-10-13");
 	});
 });
 
@@ -313,7 +309,7 @@ describe("effectiveSchedule", () => {
 	});
 
 	it("an all-day series gives its current occurrence as a date", () => {
-		expect(effectiveSchedule(repeating(series("2026-10-01", rule())), [done("2026-10-01")], ctx)).toEqual({ kind: "date", date: "2026-10-02" });
+		expect(effectiveSchedule(repeating(series("2026-10-01", rule())), [done("2026-10-01")], { ...ctx, today: "2026-10-02" })).toEqual({ kind: "date", date: "2026-10-02" });
 	});
 
 	it("a timed series gives wall time and zone of the rule in force on that date", () => {
@@ -321,8 +317,8 @@ describe("effectiveSchedule", () => {
 			["2026-10-01", rule({ time: "07:00", tz: "Europe/Berlin" })],
 			["2026-10-02", rule({ time: "18:30", tz: "America/New_York" })],
 		]);
-		expect(effectiveSchedule(repeating(rec), [], ctx)).toEqual({ kind: "datetime", local: "2026-10-01T07:00", tz: "Europe/Berlin" });
-		expect(effectiveSchedule(repeating(rec), [done("2026-10-01")], ctx)).toEqual({ kind: "datetime", local: "2026-10-02T18:30", tz: "America/New_York" });
+		expect(effectiveSchedule(repeating(rec), [], { ...ctx, today: "2026-10-01" })).toEqual({ kind: "datetime", local: "2026-10-01T07:00", tz: "Europe/Berlin" });
+		expect(effectiveSchedule(repeating(rec), [done("2026-10-01")], { ...ctx, today: "2026-10-01" })).toEqual({ kind: "datetime", local: "2026-10-02T18:30", tz: "America/New_York" });
 	});
 
 	it("an ended series has none", () => {
@@ -330,66 +326,186 @@ describe("effectiveSchedule", () => {
 	});
 });
 
-describe("completionPlan", () => {
-	it("a daily series 4 days overdue: the earliest is done, the other 3 are skipped, the next is today", () => {
-		const t = repeating(series("2026-10-01", rule()));
-		const plan = completionPlan(t, [], "2026-10-05", "MO");
-		expect(plan).toEqual({ done: "2026-10-01", autoSkipped: ["2026-10-02", "2026-10-03", "2026-10-04"] });
-		const after: OccurrenceRecord[] = [done(plan!.done), ...plan!.autoSkipped.map((d) => skipped(d, true))];
-		expect(currentOccurrence(t, after, "2026-10-05", "MO")).toBe("2026-10-05");
+describe("a missed date stops being current when the next one arrives", () => {
+	const daily = series("2026-10-01", rule());
+	const fridays = series("2026-10-02", rule({ freq: "weekly" }));
+	const three = series("2026-10-01", rule(), { kind: "count", count: 3 });
+	const NEW_YORK = "America/New_York";
+	const TOKYO = "Asia/Tokyo";
+	/** Fixed until Oct 4, then "3 days after done" from Oct 5, then daily again from Oct 20. */
+	const mixed = series("2026-10-01", [
+		["2026-10-01", rule()],
+		["2026-10-05", rule({ interval: 3, afterCompletion: true })],
+		["2026-10-20", rule()],
+	]);
+
+	it.each<[string, Recurrence, OccurrenceRecord[], ReturnType<typeof on>, string | null]>([
+		["daily, untouched for days: today", daily, [], on("2026-10-05"), "2026-10-05"],
+		["daily, today done and older days missed: tomorrow", daily, [done("2026-10-05")], on("2026-10-05"), "2026-10-06"],
+		["daily, today skipped and older days missed: tomorrow", daily, [skipped("2026-10-05")], on("2026-10-05"), "2026-10-06"],
+		["daily, tomorrow done early and today reopened: today", daily, [done("2026-10-06", "2026-10-05")], on("2026-10-05"), "2026-10-05"],
+		["daily, tomorrow done early and today left open: missed once tomorrow arrives", daily, [done("2026-10-06", "2026-10-05")], on("2026-10-06"), "2026-10-07"],
+		["weekly, the day before its next date: the overdue one", fridays, [], on("2026-10-08"), "2026-10-02"],
+		["weekly, on its next date: that date", fridays, [], on("2026-10-09"), "2026-10-09"],
+		["picked weekdays: the newest one that arrived", series("2026-09-28", rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] })), [], on("2026-10-06"), "2026-10-05"],
+		["monthly on the 31st, on Feb 28 (a shorter month's last day)", series("2026-01-31", rule({ freq: "monthly" })), [], on("2026-02-28"), "2026-02-28"],
+		["monthly on the 31st, the day before Feb 28", series("2026-01-31", rule({ freq: "monthly" })), [], on("2026-02-27"), "2026-01-31"],
+		["yearly on Feb 29, on Feb 28 of another year", series("2024-02-29", rule({ freq: "yearly" })), [], on("2026-02-28"), "2026-02-28"],
+		["yearly on Feb 29, on Feb 28 of a leap year", series("2024-02-29", rule({ freq: "yearly" })), [], on("2028-02-28"), "2027-02-28"],
+		["a start in the future: the start", series("2026-10-20", rule()), [], on("2026-10-05"), "2026-10-20"],
+		["3 times, none done: the third stays overdue", three, [], on("2026-10-20"), "2026-10-03"],
+		["3 times, only the last done: the series ends", three, [done("2026-10-03")], on("2026-10-03"), null],
+		["3 times, only the second done: the third", three, [done("2026-10-02")], on("2026-10-02"), "2026-10-03"],
+		["an end date passed, none done: the last date stays overdue", series("2026-10-01", rule(), { kind: "date", date: "2026-10-03" }), [], on("2026-10-20"), "2026-10-03"],
+		["an end date passed, only the last done: the series ends", series("2026-10-01", rule(), { kind: "date", date: "2026-10-03" }), [done("2026-10-03")], on("2026-10-20"), null],
+		["the clock a year ahead", daily, [done("2026-10-04")], on("2027-10-05"), "2027-10-05"],
+		["the clock set back again", daily, [done("2026-10-04")], on("2026-10-05"), "2026-10-05"],
+		// 23:00 in New York is 05:00 the next day in Berlin: the date of Oct 4 is shown on Oct 5.
+		["shown a day later than its date: not arrived yet on its own date", series("2026-10-01", rule({ time: "23:00", tz: NEW_YORK })), [], on("2026-10-04"), "2026-10-03"],
+		["shown a day later than its date: arrived on the day it shows", series("2026-10-01", rule({ time: "23:00", tz: NEW_YORK })), [], on("2026-10-05"), "2026-10-04"],
+		// 01:00 in Tokyo is 18:00 the day before in Berlin: the date of Oct 6 is shown on Oct 5.
+		["shown a day earlier than its date: arrived the day before", series("2026-10-01", rule({ time: "01:00", tz: TOKYO })), [], on("2026-10-05"), "2026-10-06"],
+		["timed: the switch is at midnight, not at its hour", series("2026-10-01", rule({ time: "18:00", tz: "Europe/Berlin" })), [], on("2026-10-05"), "2026-10-05"],
+		["fixed, then after completion: the last fixed date until the new rule's date arrives", mixed, [], on("2026-10-04"), "2026-10-04"],
+		["fixed, then after completion: its one date stays overdue", mixed, [], on("2026-10-15"), "2026-10-05"],
+		["fixed, then after completion: it counts from the completion", mixed, [done("2026-10-05", "2026-10-15")], on("2026-10-15"), "2026-10-18"],
+		["fixed, then after completion, then fixed again: today", mixed, [], on("2026-10-22"), "2026-10-22"],
+		["changed to after completion after today was done: older days stay missed", series("2026-10-01", [["2026-10-01", rule()], ["2026-10-05", rule({ interval: 3, afterCompletion: true })]]), [done("2026-10-05")], on("2026-10-05"), "2026-10-08"],
+		["after completion, left for weeks: unchanged, still its one date", series("2026-10-01", rule({ interval: 3, afterCompletion: true })), [], on("2026-11-05"), "2026-10-01"],
+	])("#264: %s", (_name, rec, records, ctx, expected) => {
+		expect(currentOccurrence(repeating(rec), records, ctx)).toBe(expected);
+		expect(isSeriesEnded(rec, records, ctx)).toBe(expected === null);
 	});
 
-	it("an occurrence due today or later is simply done", () => {
-		const t = repeating(series("2026-10-05", rule({ freq: "weekly" })));
-		expect(completionPlan(t, [], "2026-10-05", "MO")).toEqual({ done: "2026-10-05", autoSkipped: [] });
-		expect(completionPlan(t, [], "2026-10-01", "MO")).toEqual({ done: "2026-10-05", autoSkipped: [] });
+	describe("reopening", () => {
+		/** `date` reopened on `ctx.today`: its record is gone and the series carries the mark. */
+		const reopened = (rec: Recurrence, records: OccurrenceRecord[], date: string, ctx: ReturnType<typeof on>): [Recurrence, OccurrenceRecord[]] => {
+			const left = records.filter((r) => r.occurrenceDate !== date);
+			return [reopenedSeries(rec, left, date, ctx), left];
+		};
+		const t = on("2026-10-05");
+		const yesterday = "2026-10-04";
+
+		it.each<[string, Recurrence, OccurrenceRecord[], string[], [string, OccurrenceRecord[], string | null][]]>([
+			["today's: today", daily, [done("2026-10-05")], ["2026-10-05"], [["2026-10-05", [], "2026-10-05"]]],
+			[
+				"yesterday's, today open: today, once done yesterday, then tomorrow",
+				daily,
+				[done(yesterday)],
+				[yesterday],
+				[
+					["2026-10-05", [], "2026-10-05"],
+					["2026-10-05", [done("2026-10-05")], yesterday],
+					["2026-10-05", [done("2026-10-05"), done(yesterday, "2026-10-05")], "2026-10-06"],
+				],
+			],
+			[
+				"yesterday's, today done: yesterday, then tomorrow",
+				daily,
+				[done(yesterday), done("2026-10-05")],
+				[yesterday],
+				[
+					["2026-10-05", [], yesterday],
+					["2026-10-05", [done(yesterday, "2026-10-05")], "2026-10-06"],
+				],
+			],
+			["a reopened day left undone: the new day once it arrives", daily, [done(yesterday), done("2026-10-05")], [yesterday], [["2026-10-06", [], "2026-10-06"]]],
+			[
+				"two days: the newest first",
+				daily,
+				[done("2026-10-02"), done("2026-10-03"), done("2026-10-05")],
+				["2026-10-02", "2026-10-03"],
+				[
+					["2026-10-05", [], "2026-10-03"],
+					["2026-10-05", [done("2026-10-03", "2026-10-05")], "2026-10-02"],
+					["2026-10-05", [done("2026-10-03", "2026-10-05"), done("2026-10-02", "2026-10-05")], "2026-10-06"],
+				],
+			],
+			[
+				"the first day of a finished 3 times series: that day, and it stays",
+				three,
+				[done("2026-10-01"), done("2026-10-02"), done("2026-10-03")],
+				["2026-10-01"],
+				[
+					["2026-10-05", [], "2026-10-01"],
+					["2026-12-05", [], "2026-10-01"],
+					["2026-12-05", [done("2026-10-01")], null],
+				],
+			],
+		])("#264: %s", (_name, rec, records, dates, steps) => {
+			let state: [Recurrence, OccurrenceRecord[]] = [rec, records];
+			for (const date of dates) state = reopened(state[0], state[1], date, t);
+			for (const [today, more, expected] of steps) expect(currentOccurrence(repeating(state[0]), [...state[1], ...more], on(today)), today).toBe(expected);
+		});
+
+		it("#264: a mark is written only for a day that would be missed, and expired ones are dropped with the next", () => {
+			expect(reopened(daily, [done("2026-10-05")], "2026-10-05", t)[0]).toBe(daily);
+			expect(reopened(daily, [done("2026-10-06", "2026-10-05"), done("2026-10-05")], "2026-10-06", t)[0]).toBe(daily);
+			const first = reopened(daily, [done(yesterday), done("2026-10-05")], yesterday, t);
+			expect(first[0].reopened).toEqual([{ date: yesterday, on: "2026-10-05" }]);
+			// Oct 7 arrived since: the first mark no longer holds.
+			const second = reopened(first[0], [...first[1], done("2026-10-06"), done("2026-10-07")], "2026-10-06", on("2026-10-07"));
+			expect(second[0].reopened).toEqual([{ date: "2026-10-06", on: "2026-10-07" }]);
+		});
+
+		it("#264: a rule that counts from completion needs no mark", () => {
+			const after = series("2026-10-01", rule({ interval: 3, afterCompletion: true }));
+			expect(reopened(after, [done("2026-10-01"), done("2026-10-04")], "2026-10-01", t)[0]).toBe(after);
+		});
+
+		it("#264: a copy of the series carries no mark", () => {
+			const [rec, left] = reopened(daily, [done(yesterday), done("2026-10-05")], yesterday, t);
+			expect(restartedSeries(repeating(rec) as Task & { recurrence: Recurrence }, left, t)).not.toHaveProperty("reopened");
+		});
 	});
 
-	it("selected weekdays overdue: only generated past dates are skipped, today is not", () => {
-		const t = repeating(series("2026-09-28", rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] })));
-		expect(completionPlan(t, [], "2026-10-07", "MO")).toEqual({ done: "2026-09-28", autoSkipped: ["2026-09-30", "2026-10-02", "2026-10-05"] });
+	it.each<[string, Recurrence, OccurrenceRecord[], string, boolean]>([
+		["the current date", daily, [], "2026-10-05", true],
+		["a missed date", daily, [], "2026-10-04", true],
+		["a resolved date", daily, [done("2026-10-04")], "2026-10-04", false],
+		["the next date when today is done", daily, [done("2026-10-05")], "2026-10-06", true],
+		["a date past the current one", daily, [], "2026-10-06", false],
+		["a date before the start", daily, [], "2026-09-30", false],
+		["a date the rule does not give", fridays, [], "2026-10-03", false],
+		["a date past the count end", three, [], "2026-10-04", false],
+		["a date that is no date", daily, [], "soon", false],
+		["after completion, only its one date", series("2026-10-01", rule({ interval: 3, afterCompletion: true })), [], "2026-10-04", false],
+	])("#264: whether a date can be completed or skipped: %s", (_name, rec, records, date, expected) => {
+		expect(isOpenOccurrence(repeating(rec), records, date, on("2026-10-05"))).toBe(expected);
 	});
 
-	it("dates that already have a record are left alone", () => {
-		const t = repeating(series("2026-10-01", rule()));
-		expect(completionPlan(t, [done("2026-10-03")], "2026-10-05", "MO")).toEqual({ done: "2026-10-01", autoSkipped: ["2026-10-02", "2026-10-04"] });
+	it.each<[string, Recurrence, OccurrenceRecord[], string | null]>([
+		["yesterday missed: today's day", daily, [], "2026-10-05"],
+		["yesterday done", daily, [done("2026-10-04")], null],
+		["today done, tomorrow is next", daily, [done("2026-10-05")], null],
+		["the first date", series("2026-10-05", rule()), [], null],
+		["after completion", series("2026-10-01", rule({ interval: 3, afterCompletion: true })), [done("2026-10-01")], null],
+	])("#264: the day the current date took over from a missed one: %s", (_name, rec, records, expected) => {
+		expect(missedBeforeCurrent(repeating(rec), records, on("2026-10-05"))).toBe(expected);
 	});
 
-	it("a count end stops the catch-up at the limit", () => {
-		const t = repeating(series("2026-10-01", rule(), { kind: "count", count: 3 }));
-		expect(completionPlan(t, [], "2026-10-10", "MO")).toEqual({ done: "2026-10-01", autoSkipped: ["2026-10-02", "2026-10-03"] });
-	});
-
-	it("the catch-up stops where an after-completion version starts (only fixed dates are skipped automatically)", () => {
-		const t = repeating(
-			series("2026-10-01", [
-				["2026-10-01", rule()],
-				["2026-10-04", rule({ interval: 3, afterCompletion: true })],
-			]),
-		);
-		expect(completionPlan(t, [], "2026-10-10", "MO")).toEqual({ done: "2026-10-01", autoSkipped: ["2026-10-02", "2026-10-03"] });
-	});
-
-	it("after completion never catches up", () => {
-		const t = repeating(series("2026-10-01", rule({ interval: 3, afterCompletion: true })));
-		expect(completionPlan(t, [], "2026-10-09", "MO")).toEqual({ done: "2026-10-01", autoSkipped: [] });
-	});
-
-	it("null for an ended series", () => {
-		expect(completionPlan(repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-02T09:00:00.000Z")), [], "2026-10-05", "MO")).toBeNull();
+	it("#264: a future date of a series is never missed on the calendar, and a count end includes the missed ones", () => {
+		expect(projectOccurrences(repeating(three), [], "2026-09-28", "2026-10-31", on("2026-10-02"))).toEqual([
+			{ date: "2026-10-01", kind: "missed" },
+			{ date: "2026-10-02", kind: "current" },
+			{ date: "2026-10-03", kind: "future" },
+		]);
+		// The day a timed date is shown decides, as for the current one: Oct 4 at 23:00 in New York shows on Oct 5.
+		const late = repeating(series("2026-10-03", rule({ time: "23:00", tz: NEW_YORK })));
+		expect(projectOccurrences(late, [], "2026-10-01", "2026-10-05", on("2026-10-04")).map((o) => o.kind)).toEqual(["current", "future", "future"]);
 	});
 });
 
 describe("isSeriesEnded and remainingCount", () => {
 	it("endedAt, a reached count or a passed end date", () => {
-		expect(isSeriesEnded(series("2026-10-01", rule()), [])).toBe(false);
-		expect(isSeriesEnded(series("2026-10-01", rule(), { kind: "never" }, "2026-10-02T09:00:00.000Z"), [])).toBe(true);
+		expect(isSeriesEnded(series("2026-10-01", rule()), [], on("2026-10-05"))).toBe(false);
+		expect(isSeriesEnded(series("2026-10-01", rule(), { kind: "never" }, "2026-10-02T09:00:00.000Z"), [], on("2026-10-05"))).toBe(true);
 		const count = series("2026-10-01", rule(), { kind: "count", count: 2 });
-		expect(isSeriesEnded(count, [done("2026-10-01")])).toBe(false);
-		expect(isSeriesEnded(count, [done("2026-10-01"), skipped("2026-10-02")])).toBe(true);
+		expect(isSeriesEnded(count, [done("2026-10-01")], on("2026-10-05"))).toBe(false);
+		expect(isSeriesEnded(count, [done("2026-10-01"), skipped("2026-10-02")], on("2026-10-05"))).toBe(true);
 		const date = series("2026-10-01", rule(), { kind: "date", date: "2026-10-01" });
-		expect(isSeriesEnded(date, [])).toBe(false);
-		expect(isSeriesEnded(date, [done("2026-10-01")])).toBe(true);
+		expect(isSeriesEnded(date, [], on("2026-10-05"))).toBe(false);
+		expect(isSeriesEnded(date, [done("2026-10-01")], on("2026-10-05"))).toBe(true);
 	});
 
 	it("remainingCount", () => {
@@ -451,7 +567,7 @@ describe("projectOccurrences", () => {
 
 	it("records, the current occurrence and the later dates", () => {
 		const t = repeating(fridays);
-		expect(projectOccurrences(t, [done("2026-10-02"), skipped("2026-10-09")], "2026-10-01", "2026-10-31", "MO")).toEqual([
+		expect(projectOccurrences(t, [done("2026-10-02"), skipped("2026-10-09")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([
 			{ date: "2026-10-02", kind: "done" },
 			{ date: "2026-10-09", kind: "skipped" },
 			{ date: "2026-10-16", kind: "current" },
@@ -462,24 +578,24 @@ describe("projectOccurrences", () => {
 
 	it("a count end limits the later dates, counting those before the window", () => {
 		const t = repeating(series("2026-10-02", rule({ freq: "weekly" }), { kind: "count", count: 4 }));
-		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-20", "2026-11-30", "MO")).toEqual([{ date: "2026-10-23", kind: "future" }]);
+		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-20", "2026-11-30", on("2026-10-05"))).toEqual([{ date: "2026-10-23", kind: "future" }]);
 	});
 
 	it("an ended series shows its records only", () => {
 		const t = repeating(series("2026-10-02", rule({ freq: "weekly" }), { kind: "never" }, "2026-10-10T09:00:00.000Z"));
-		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-31", "MO")).toEqual([{ date: "2026-10-02", kind: "done" }]);
+		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([{ date: "2026-10-02", kind: "done" }]);
 	});
 
 	it("after completion shows only its next date", () => {
 		const t = repeating(series("2026-10-01", rule({ interval: 3, afterCompletion: true })));
-		expect(projectOccurrences(t, [done("2026-10-01", "2026-10-02")], "2026-10-01", "2026-10-31", "MO")).toEqual([
+		expect(projectOccurrences(t, [done("2026-10-01", "2026-10-02")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([
 			{ date: "2026-10-01", kind: "done" },
 			{ date: "2026-10-05", kind: "current" },
 		]);
 	});
 
 	it("a task that does not repeat projects nothing", () => {
-		expect(projectOccurrences(repeating(null), [], "2026-10-01", "2026-10-31", "MO")).toEqual([]);
+		expect(projectOccurrences(repeating(null), [], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([]);
 	});
 });
 
@@ -498,7 +614,7 @@ describe("indexOccurrenceRecords and scheduleResolver", () => {
 		const t = repeating(series("2026-10-01", rule()));
 		const plain = repeating(null, { id: "t2", scheduled: { kind: "date", date: "2026-10-09" } });
 		const map = new Map([["t1:2026-10-01", done("2026-10-01")]]);
-		const resolve = scheduleResolver({ occurrenceRecords: map }, ctx);
+		const resolve = scheduleResolver({ occurrenceRecords: map }, { ...ctx, today: "2026-10-01" });
 		expect(resolve(t)).toEqual({ kind: "date", date: "2026-10-02" });
 		expect(resolve(t)).toBe(resolve(t));
 		expect(resolve(plain)).toEqual({ kind: "date", date: "2026-10-09" });
@@ -631,7 +747,7 @@ describe("engine limits, counts and catch-up", () => {
 		for (const freq of ["weekly", "monthly"] as const) {
 			const rec = series("2026-10-01", rule({ freq, interval: 1e15 }));
 			expect(occurrencesBetween(rec, "2026-10-01", "2036-10-01", "MO")).toEqual(["2026-10-01"]);
-			expect(currentOccurrence(repeating(rec), [done("2026-10-01")], "2026-10-05", "MO")! > "2036-10-01").toBe(true);
+			expect(currentOccurrence(repeating(rec), [done("2026-10-01")], on("2026-10-05"))! > "2036-10-01").toBe(true);
 		}
 		const monthly = series("2026-10-31", rule({ freq: "monthly", interval: Number.MAX_SAFE_INTEGER }));
 		expect(occurrencesBetween(monthly, "2026-11-01", "2030-01-01", "MO")).toEqual([]);
@@ -641,12 +757,12 @@ describe("engine limits, counts and catch-up", () => {
 		const old = Array.from({ length: 34 }, (_, i) => ({ ...done(`2026-08-${String((i % 28) + 1).padStart(2, "0")}`), resolvedAt: `2026-09-01T00:00:${String(i).padStart(2, "0")}.000Z` }));
 		const base = series("2026-10-09", rule({ freq: "weekly" }), { kind: "count", count: 5 });
 		const rec = { ...base, anchoredAt: "2026-10-05T10:00:00.000Z", countFrom: "2026-10-05T10:00:00.000Z" };
-		expect(isSeriesEnded(rec, old)).toBe(false);
+		expect(isSeriesEnded(rec, old, on("2026-10-05"))).toBe(false);
 		expect(remainingCount(rec, old)).toBe(5);
 		const newer = [...old, { ...done("2026-10-09"), resolvedAt: "2026-10-09T09:00:00.000Z" }];
 		expect(remainingCount(rec, newer)).toBe(4);
 		const movedOnly = { ...base, anchoredAt: "2026-10-05T10:00:00.000Z" };
-		expect(isSeriesEnded(movedOnly, old)).toBe(true);
+		expect(isSeriesEnded(movedOnly, old, on("2026-10-05"))).toBe(true);
 		expect(remainingCount(movedOnly, old)).toBe(0);
 	});
 
@@ -654,12 +770,12 @@ describe("engine limits, counts and catch-up", () => {
 		// Every 2 weeks on Sun and Mon, anchored Sun Sep 6 2026.
 		const records = [done("2026-09-06"), done("2026-09-07")];
 		const without = series("2026-09-06", rule({ freq: "weekly", interval: 2, weekdays: ["SU", "MO"] }));
-		const a = currentOccurrence(repeating(without), records, "2026-09-10", "MO");
-		const b = currentOccurrence(repeating(without), records, "2026-09-10", "SU");
+		const a = currentOccurrence(repeating(without), records, on("2026-09-10"));
+		const b = currentOccurrence(repeating(without), records, on("2026-09-10", "SU"));
 		expect(a).not.toBe(b);
 		const frozen = series("2026-09-06", rule({ freq: "weekly", interval: 2, weekdays: ["SU", "MO"], weekStart: "SU" }));
-		expect(currentOccurrence(repeating(frozen), records, "2026-09-10", "MO")).toBe(currentOccurrence(repeating(frozen), records, "2026-09-10", "SU"));
-		expect(currentOccurrence(repeating(frozen), records, "2026-09-10", "MO")).toBe("2026-09-20");
+		expect(currentOccurrence(repeating(frozen), records, on("2026-09-10"))).toBe(currentOccurrence(repeating(frozen), records, on("2026-09-10", "SU")));
+		expect(currentOccurrence(repeating(frozen), records, on("2026-09-10"))).toBe("2026-09-20");
 	});
 
 	it("normalizeRepeatRule stamps the week start on weekly rules only, keeping one already set", () => {
@@ -670,47 +786,16 @@ describe("engine limits, counts and catch-up", () => {
 		expect(repeatRuleProblem(rule({ freq: "weekly", weekStart: "TU" as never }))).toEqual(expect.any(String));
 	});
 
-	it("fixed → after completion → fixed, all past: the catch-up passes the after-completion range", () => {
-		const t = repeating(
-			series("2026-09-01", [
-				["2026-09-01", rule()],
-				["2026-09-10", rule({ interval: 3, afterCompletion: true })],
-				["2026-09-20", rule()],
-			]),
-		);
-		const plan = completionPlan(t, [], "2026-10-05", "MO")!;
-		expect(plan.done).toBe("2026-09-01");
-		expect(plan.autoSkipped).toContain("2026-09-20");
-		expect(plan.autoSkipped).toContain("2026-10-04");
-		const at = "2026-10-05T10:00:00.000Z";
-		const written = [{ ...done(plan.done, "2026-10-05"), resolvedAt: at }, ...plan.autoSkipped.map((d) => ({ ...skipped(d, true), resolvedAt: at }))];
-		expect(currentOccurrence(t, written, "2026-10-05", "MO")).toBe("2026-10-05");
-	});
-
-	it("a catch-up followed by an after-completion version counts from the completion day", () => {
-		const t = repeating(
-			series("2026-10-01", [
-				["2026-10-01", rule()],
-				["2026-10-04", rule({ interval: 3, afterCompletion: true })],
-			]),
-		);
-		const plan = completionPlan(t, [], "2026-10-05", "MO")!;
-		const at = "2026-10-05T10:00:00.000Z";
-		const written = [{ ...done(plan.done, "2026-10-05"), resolvedAt: at }, ...plan.autoSkipped.map((d) => ({ ...skipped(d, true), resolvedAt: at }))];
-		expect(currentOccurrence(t, written, "2026-10-05", "MO")).toBe("2026-10-08");
-	});
-
-	it("with today, generated dates after the current one and before today are missed", () => {
+	it("missed dates before the current one are missed, later ones are future", () => {
 		const t = repeating(series("2026-10-01", rule()));
-		expect(projectOccurrences(t, [], "2026-10-01", "2026-10-06", "MO", "2026-10-04").map((p) => p.kind)).toEqual([
-			"current",
-			"missed",
-			"missed",
-			"future",
-			"future",
-			"future",
+		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-06", on("2026-10-04"))).toEqual([
+			{ date: "2026-10-01", kind: "missed" },
+			{ date: "2026-10-02", kind: "done" },
+			{ date: "2026-10-03", kind: "missed" },
+			{ date: "2026-10-04", kind: "current" },
+			{ date: "2026-10-05", kind: "future" },
+			{ date: "2026-10-06", kind: "future" },
 		]);
-		expect(projectOccurrences(t, [], "2026-10-01", "2026-10-03", "MO").map((p) => p.kind)).toEqual(["current", "future", "future"]);
 	});
 
 	it("explicitRule spells out the anchor's weekday and day of month; after completion is untouched", () => {
@@ -775,15 +860,15 @@ describe("yearly repeats", () => {
 
 		it("#12: a count end allows that many occurrences", () => {
 			const task = repeating(series("2026-03-14", yearly(), { kind: "count", count: 3 }));
-			const shown = projectOccurrences(task, [], "2026-01-01", "2035-12-31", "MO");
+			const shown = projectOccurrences(task, [], "2026-01-01", "2035-12-31", on("2026-10-05"));
 			expect(shown.map((o) => o.date)).toEqual(["2026-03-14", "2027-03-14", "2028-03-14"]);
 			const records = [done("2026-03-14"), done("2027-03-14"), done("2028-03-14")];
-			expect(currentOccurrence(task, records, "2028-03-14", "MO")).toBeNull();
+			expect(currentOccurrence(task, records, on("2028-03-14"))).toBeNull();
 		});
 
-		it("#12: completing an overdue yearly series skips the missed years before today", () => {
+		it("#12: an overdue yearly series is due on this year's date; the years before it are missed", () => {
 			const task = repeating(series("2024-03-14", yearly()));
-			expect(completionPlan(task, [], "2026-10-05", "MO")).toEqual({ done: "2024-03-14", autoSkipped: ["2025-03-14", "2026-03-14"] });
+			expect(currentOccurrence(task, [], on("2026-10-05"))).toBe("2026-03-14");
 		});
 
 		it("#12: a timed rule keeps its wall time and zone on every year", () => {
@@ -811,14 +896,14 @@ describe("yearly repeats", () => {
 	describe("yearly after completion (#12)", () => {
 		it("#12: the next date is the completion day one interval later", () => {
 			const task = repeating(series("2026-03-14", yearly({ afterCompletion: true })));
-			expect(currentOccurrence(task, [], "2026-03-01", "MO")).toBe("2026-03-14");
+			expect(currentOccurrence(task, [], on("2026-03-01"))).toBe("2026-03-14");
 			const records: OccurrenceRecord[] = [done("2026-03-14", "2026-03-20")];
-			expect(currentOccurrence(task, records, "2026-03-20", "MO")).toBe("2027-03-20");
+			expect(currentOccurrence(task, records, on("2026-03-20"))).toBe("2027-03-20");
 		});
 
 		it("#12: every 2 years, completed on Feb 29, comes back on Feb 28", () => {
 			const task = repeating(series("2028-02-20", yearly({ afterCompletion: true, interval: 2 })));
-			expect(currentOccurrence(task, [done("2028-02-20", "2028-02-29")], "2028-02-29", "MO")).toBe("2030-02-28");
+			expect(currentOccurrence(task, [done("2028-02-20", "2028-02-29")], on("2028-02-29"))).toBe("2030-02-28");
 		});
 
 		it("#12: a taken next date moves on by whole years", () => {
@@ -827,7 +912,7 @@ describe("yearly repeats", () => {
 				{ ...done("2027-03-20", "2026-01-10"), resolvedAt: "2026-01-10T09:00:00.000Z" },
 				{ ...done("2026-03-14", "2026-03-20"), resolvedAt: "2026-03-20T09:00:00.000Z" },
 			];
-			expect(currentOccurrence(task, records, "2026-03-20", "MO")).toBe("2028-03-20");
+			expect(currentOccurrence(task, records, on("2026-03-20"))).toBe("2028-03-20");
 		});
 	});
 
@@ -861,7 +946,7 @@ const yearly = (patch: Parameters<typeof rule>[0] = {}) => rule({ freq: "yearly"
 const withSeries = (rec: Recurrence) => repeating(rec) as Task & { recurrence: Recurrence };
 
 function copyOf(rec: Recurrence, records = [done(rec.anchor)]): Recurrence {
-	return restartedSeries(withSeries(rec), records, TODAY, "MO");
+	return restartedSeries(withSeries(rec), records, on(TODAY));
 }
 
 describe("Duplicate of a yearly series (#12)", () => {

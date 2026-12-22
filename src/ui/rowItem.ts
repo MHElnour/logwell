@@ -1,6 +1,6 @@
 import type { RefObject, TargetedKeyboardEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Task } from "../domain/types";
+import type { DateSpec, Task } from "../domain/types";
 import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
 import { reopenOccurrence } from "./repeatActions";
@@ -14,18 +14,22 @@ export const TOGGLE_COMPLETE_EVENT = "cp-toggle-complete";
 
 /**
  * The completion toggle of a task row or board item: the transient `is-completing` and
- * `is-just-completed` states, and the TOGGLE_COMPLETE_EVENT listener on `el`. `occurrenceDate` is set
- * for a Completed history row, where the toggle reopens that date instead.
+ * `is-just-completed` states, and the TOGGLE_COMPLETE_EVENT listener on `el`. `shown` is the schedule
+ * the row shows, so a repeating task completes the occurrence on screen; `occurrenceDate` is set for a
+ * Completed history row, where the toggle reopens that date instead.
  */
 export function useCompleteToggle(
 	host: UiHost,
 	task: Task,
+	shown: DateSpec | null,
 	el: RefObject<HTMLElement>,
 	occurrenceDate: string | null = null,
-	complete?: (task: Task) => Promise<void>,
+	complete?: (task: Task, shown: DateSpec | null) => Promise<void>,
 ) {
 	const taskRef = useRef(task);
 	taskRef.current = task;
+	const shownRef = useRef(shown);
+	shownRef.current = shown;
 	const occurrenceRef = useRef(occurrenceDate);
 	occurrenceRef.current = occurrenceDate;
 	const completeRef = useRef(complete);
@@ -44,7 +48,7 @@ export function useCompleteToggle(
 		if (t.status === "open") setCompleting(true);
 		// A dashboard block completes through its own handler (it adds the Undo notice and redraws at once).
 		const run = completeRef.current;
-		void (t.status === "open" && run !== undefined ? run(t) : toggleComplete(host, t)).finally(() => setCompleting(false));
+		void (t.status === "open" && run !== undefined ? run(t, shownRef.current) : toggleComplete(host, t, shownRef.current)).finally(() => setCompleting(false));
 	};
 	useEffect(() => {
 		const node = el.current;

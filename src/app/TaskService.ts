@@ -3,7 +3,7 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, isSeriesEnded, occurrenceRecordId, restartedSeries, ruleAt, startRecurrence } from "../domain/recurrence";
+import { currentOccurrence, isSeriesEnded, occurrenceRecordId, type OccurrenceContext, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { type WallTimeWarning, dateSpecDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf, wallDateOf } from "../domain/time";
 import {
 	type DateSpec,
@@ -17,12 +17,11 @@ import {
 	type RepeatRule,
 	type Task,
 	type TrashEntry,
-	type WeekStart,
 	isPriority,
 	syncLinkId,
 } from "../domain/types";
 import type { NotePort, SettingsPort } from "./ports";
-import { COMPLETE_OCCURRENCE_LABEL, RecurrenceService, requireEndInSeries, requireRepeatEnd, requireRepeatRule } from "./RecurrenceService";
+import { COMPLETE_OCCURRENCE_LABEL, RecurrenceService, requireEndInSeries, requireRepeatEnd, requireRepeatRule, versionsUpTo } from "./RecurrenceService";
 import { recordsOfTask, requireTask } from "./txReads";
 import { TRASH_RETENTION_DAYS } from "./settings";
 import { TagService } from "./CategoryService";
@@ -150,7 +149,10 @@ const NO_DEADLINE = "A repeating task has no deadline.";
 
 /**
  * A schedule edit of a repeating task edits the series. Null stops it repeating (a plain
- * undated task; its records are kept). A date re-anchors it: the series starts again on that date, in
+ * undated task; its records are kept). On the date a fixed rule is already due (`due`), only the time or zone changes:
+ * from that date on, or from today when it is still to come (so the repeat shows the new time at once), in the later
+ * versions too; the anchor and the dates before it stay. Another date, or a rule that
+ * counts from completion, re-anchors it: the series starts again on that date, in
  * force from it with the rule of that date, whose time and zone follow the spec (a date-only spec makes
  * it all-day). Versions after the new anchor stay; `scheduled` stays null. The move is stamped
  * (`anchoredAt`), so after completion counts from the picked date, not from records resolved before it:
@@ -158,30 +160,35 @@ const NO_DEADLINE = "A repeating task has no deadline.";
  * restart a count end (only `countFrom` does). Picking the date and time the series is already due on
  * changes nothing, whatever its anchor. `due` is the current occurrence. When the moved series would
  * have no occurrence left before its end (a date or count), the end is removed in the same write;
- * otherwise the hourly sweep would complete it with no Undo.
+ * otherwise the hourly sweep would complete it with no Undo. Reopened dates the moved series does not give are dropped.
  */
 function rescheduledSeries(
 	rec: Recurrence,
 	spec: DateSpec | null,
-	zone: string,
 	now: string,
 	due: LocalDate | null,
 	records: readonly OccurrenceRecord[],
-	weekStart: WeekStart,
+	ctx: OccurrenceContext,
 ): Recurrence | null {
 	if (spec === null) return null;
-	const anchor = spec.kind === "datetime" ? wallDateOf(spec.local) : dateSpecDate(spec, zone);
+	const anchor = spec.kind === "datetime" ? wallDateOf(spec.local) : dateSpecDate(spec, ctx.zone);
 	if (due === anchor) {
 		const dueRule = ruleAt(rec, due);
 		const sameTime = spec.kind === "datetime" ? dueRule.time === wallClockOf(spec.local) && dueRule.tz === spec.tz : dueRule.time === null;
 		if (sameTime) return rec;
 	}
+	const timed = (r: RepeatRule): RepeatRule =>
+		spec.kind === "datetime" ? { ...r, time: wallClockOf(spec.local), tz: spec.tz } : { ...r, time: null, tz: null };
 	const base = ruleAt(rec, anchor);
-	const rule =
-		spec.kind === "datetime" ? { ...base, time: wallClockOf(spec.local), tz: spec.tz } : { ...base, time: null, tz: null };
-	const versions = [{ effectiveFrom: anchor, rule }, ...rec.versions.filter((v) => v.effectiveFrom > anchor)];
-	const moved: Recurrence = { ...rec, anchor, versions, anchoredAt: now };
-	if (moved.end.kind !== "never" && isSeriesEnded({ ...moved, endedAt: null }, records, weekStart)) return { ...moved, end: { kind: "never" } };
+	if (due === anchor && !base.afterCompletion) {
+		const from = due < ctx.today ? due : ctx.today;
+		const eff = from > rec.anchor ? from : rec.anchor;
+		const later = rec.versions.filter((v) => v.effectiveFrom > eff).map((v) => ({ ...v, rule: timed(v.rule) }));
+		return { ...rec, versions: [...versionsUpTo(rec, eff, timed(ruleAt(rec, eff))), ...later] };
+	}
+	const versions = [{ effectiveFrom: anchor, rule: timed(base) }, ...rec.versions.filter((v) => v.effectiveFrom > anchor)];
+	const moved = withoutStaleReopened({ ...rec, anchor, versions, anchoredAt: now }, ctx.weekStart);
+	if (moved.end.kind !== "never" && isSeriesEnded({ ...moved, endedAt: null }, records, ctx)) return { ...moved, end: { kind: "never" } };
 	return moved;
 }
 
@@ -344,14 +351,12 @@ export class TaskService {
 				if (spec !== null && !isActiveSeries(current)) {
 					throw new DomainError("InvalidValue", "This repeat has ended. Reopen the task to change its date.");
 				}
-				const zone = this.settings.zone();
 				const records = recordsOfTask(tx, id);
-				const ws = this.settings.weekStart();
-				const today = todayIn(zone, this.store.clock);
-				const due = currentOccurrence(current, records, today, ws);
-				next.recurrence = rescheduledSeries(current.recurrence, spec, zone, tx.now, due, records, ws);
+				const ctx = this.recurrence.context();
+				const due = currentOccurrence(current, records, ctx);
+				next.recurrence = rescheduledSeries(current.recurrence, spec, tx.now, due, records, ctx);
 				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
-					const after = currentOccurrence(next, records, today, ws);
+					const after = currentOccurrence(next, records, ctx);
 					reanchored = {
 						date: after ?? next.recurrence.anchor,
 						endCleared: current.recurrence.end.kind !== "never" && next.recurrence.end.kind === "never",
@@ -531,7 +536,7 @@ export class TaskService {
 			// Reopening an ended series makes it repeat again. When its end is still reached (count or
 			// date) the end becomes "never", or the series would have no occurrence to show.
 			let rec: Recurrence = { ...task.recurrence, endedAt: null };
-			if (isSeriesEnded(rec, recordsOfTask(tx, id), this.settings.weekStart())) rec = { ...rec, end: { kind: "never" } };
+			if (isSeriesEnded(rec, recordsOfTask(tx, id), this.recurrence.context())) rec = { ...rec, end: { kind: "never" } };
 			next.recurrence = rec;
 		}
 		tx.put("tasks", next);
@@ -601,8 +606,7 @@ export class TaskService {
 	}
 
 	private copiedSeries(tx: Tx, source: Task & { recurrence: Recurrence }): Recurrence {
-		const today = todayIn(this.settings.zone(), this.store.clock);
-		return restartedSeries(source, recordsOfTask(tx, source.id), today, this.settings.weekStart());
+		return restartedSeries(source, recordsOfTask(tx, source.id), this.recurrence.context());
 	}
 
 	/** Subtask count (open and completed), for the delete and complete prompts. */

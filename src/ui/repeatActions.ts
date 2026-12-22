@@ -1,6 +1,6 @@
 import type { RecurrenceResult } from "../app/RecurrenceService";
-import type { ID, LocalDate, Task } from "../domain/types";
-import { plural } from "../domain/text";
+import { occurrenceDateOf } from "../domain/recurrence";
+import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import { formatDate } from "./format";
 import type { UiHost } from "./host";
 import { type RepeatChoice, ruleText } from "./repeat";
@@ -32,27 +32,30 @@ const today = (host: UiHost): LocalDate => host.app.queryContext().today;
 const dateText = (host: UiHost, date: LocalDate | null): string => (date === null ? "" : ` for ${formatDate(date, today(host))}`);
 const ENDED_TEXT = " The series has ended.";
 
+/** The date a row shows, for a write on that occurrence; the current one when it shows none. */
+const shownDate = (shown: DateSpec | null): LocalDate | undefined => (shown === null ? undefined : occurrenceDateOf(shown));
+
 /**
- * Completes the current occurrence: the checkbox of an open repeating task (the series stays, with its next
- * date). N earlier dates skipped by the catch-up and the end of the series are told in the notice.
+ * Completes the occurrence the row, card or pane `shown` (its effective schedule): the checkbox of an open repeating
+ * task. The series stays, with its next date; the notice tells when it ended. A row drawn before midnight still
+ * completes the date it shows.
  */
-export function completeOccurrence(host: UiHost, task: Task): Promise<boolean> {
+export function completeOccurrence(host: UiHost, task: Task, shown: DateSpec | null): Promise<boolean> {
 	return runWrite(
 		host,
-		() => host.app.recurrence.complete(task.id),
+		() => host.app.recurrence.complete(task.id, shownDate(shown)),
 		(r) => {
 			const result = r as RecurrenceResult;
-			const skipped = result.autoSkipped > 0 ? `, ${plural(result.autoSkipped, "earlier date")} skipped` : "";
-			return `Completed "${task.title}"${dateText(host, result.date)}${skipped}.${result.seriesEnded ? ENDED_TEXT : ""}`;
+			return `Completed "${task.title}"${dateText(host, result.date)}.${result.seriesEnded ? ENDED_TEXT : ""}`;
 		},
 	);
 }
 
-/** Skips the current occurrence. */
-export function skipOccurrence(host: UiHost, task: Task): Promise<boolean> {
+/** Skips the occurrence shown, as `completeOccurrence` completes it. */
+export function skipOccurrence(host: UiHost, task: Task, shown: DateSpec | null): Promise<boolean> {
 	return runWrite(
 		host,
-		() => host.app.recurrence.skip(task.id),
+		() => host.app.recurrence.skip(task.id, shownDate(shown)),
 		(r) => `Skipped "${task.title}"${dateText(host, (r as RecurrenceResult).date)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
 	);
 }

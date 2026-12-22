@@ -47,8 +47,8 @@ One row per task, subtasks included, ordered by `createdAt`. Tasks in the Trash 
 | `status` | `open` or `completed`. A repeating task is `open` until its series ends. |
 | `completedAt` | The completion time (UTC instant), else empty. |
 | `repeat` | The repeat rule in words, such as "every Mon, Fri", else empty. |
-| `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt` and `countFrom`. Else empty. |
-| `nextOccurrence` | The date of the current occurrence of a repeating series that has not ended, else empty. |
+| `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt`, `countFrom` and `reopened` (missed dates you reopened). Else empty. |
+| `nextOccurrence` | The date of the current occurrence, on the day of the export, of a repeating series that has not ended, else empty. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
 | `note` | The vault path of the linked description note, else empty. The note's text is not exported. |
@@ -63,10 +63,10 @@ One row per resolved occurrence of a repeating task, ordered by task and date.
 | `task` | Its title. For a series in the Trash, the title comes from the Trash. |
 | `trashed` | `true` when the series is in the Trash, else `false`. |
 | `occurrenceDate` | The date the occurrence belongs to. |
-| `status` | `done` or `skipped`. |
+| `status` | `done` or `skipped`. A missed date has no row. |
 | `resolvedAt` | The completion or skip time (UTC instant). |
-| `auto` | `true` when completing a later occurrence skipped it automatically. |
-| `completedOn` | The local day it is completed, or skipped by hand. Empty for automatic skips. |
+| `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |
+| `completedOn` | The local day it is completed, or skipped by hand. Empty when `auto` is `true`. |
 
 ## lists.csv
 

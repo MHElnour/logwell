@@ -64,11 +64,11 @@ function BoardItem(props: CommonProps & {
 	const { task } = entry;
 	const done = task.status === "completed";
 	const itemRef = useRef<HTMLDivElement>(null);
-	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, itemRef);
+	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, entry.schedule, itemRef);
 
 	const selected = task.id === props.selectedId;
 	const open = () => props.onSelect(task.id);
-	const menuFor = (el: HTMLElement) => taskMenu(host, task, ctx.today, open, el);
+	const menuFor = (el: HTMLElement) => taskMenu(host, task, entry.schedule, ctx.today, open, el);
 	const onKeyDown = (e: TargetedKeyboardEvent<HTMLDivElement>) => {
 		if (e.altKey) return;
 		onItemKeyDown(e, host, { listSelector: ".cp-board-col-body", itemSelector: ".cp-board-item", toggle: () => toggle(task), open, menu: menuFor });

@@ -3,7 +3,7 @@ import { addDays } from "../domain/time";
 import { plural } from "../domain/text";
 import { quadrantOf } from "../domain/queries";
 import { isActiveSeries } from "../domain/tasks";
-import { type LocalDate, PRIORITIES, type Priority, type Task } from "../domain/types";
+import { type DateSpec, type LocalDate, PRIORITIES, type Priority, type Task } from "../domain/types";
 import { PRIORITY_NAME } from "./format";
 import { ICON } from "./icons";
 import { QUADRANT_LIST } from "./matrix/quadrants";
@@ -40,8 +40,11 @@ export async function completeAsking(host: UiHost, task: Task): Promise<{ result
 	return { result, mark };
 }
 
-/** Complete or reopen, with the prompt for open subtasks: "Complete all (N)" or Cancel. */
-export async function toggleComplete(host: UiHost, task: Task): Promise<void> {
+/**
+ * Complete or reopen, with the prompt for open subtasks: "Complete all (N)" or Cancel. `shown` is the schedule the row
+ * shows, which says which occurrence of a repeating task is meant.
+ */
+export async function toggleComplete(host: UiHost, task: Task, shown: DateSpec | null = null): Promise<void> {
 	const { tasks } = host.app;
 	try {
 		if (task.status === "completed") {
@@ -52,7 +55,7 @@ export async function toggleComplete(host: UiHost, task: Task): Promise<void> {
 		// there is nothing to confirm. The notice (Undo, "Complete occurrence") says what was done. A series that
 		// has ended completes as a plain task.
 		if (isActiveSeries(task)) {
-			await completeOccurrence(host, task);
+			await completeOccurrence(host, task, shown);
 			return;
 		}
 		await completeAsking(host, task);
@@ -197,10 +200,10 @@ export function occurrenceMenu(host: UiHost, task: Task, date: LocalDate, onOpen
 	];
 }
 
-/** The row context menu. */
-export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => void, anchor: HTMLElement): MenuSpec {
+/** The row context menu. `shown` is the schedule the row shows: a repeating task's actions are about that occurrence. */
+export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today: string, onOpen: () => void, anchor: HTMLElement): MenuSpec {
 	// A series has no `scheduled` of its own; "Schedule for …" moves its current occurrence, keeping its time and zone.
-	const current = task.recurrence === null ? null : host.app.effectiveSchedule(task);
+	const current = task.recurrence === null ? null : shown;
 	const date = (d: string | null) => () =>
 		void updateTask(host, task, {
 			scheduled: d === null ? null : current === null ? { kind: "date", date: d } : moveToDate(current, d, host.app.queryContext().zone),
@@ -213,13 +216,13 @@ export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => 
 		{
 			title: task.status === "open" ? "Complete" : "Reopen",
 			icon: task.status === "open" ? "check" : "rotate-ccw",
-			run: () => void toggleComplete(host, task),
+			run: () => void toggleComplete(host, task, shown),
 		},
 		// The three repeat actions follow Complete. Edit repeat… opens the details pane on the
 		// task and its picker, so the editor is the one that holds the rule, the end and the Undo notice.
 		...(activeSeries
 			? [
-					{ title: "Skip this occurrence", icon: "skip-forward", run: () => void skipOccurrence(host, task) },
+					{ title: "Skip this occurrence", icon: "skip-forward", run: () => void skipOccurrence(host, task, shown) },
 					{
 						title: "Edit repeat…",
 						icon: "repeat",

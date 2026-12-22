@@ -638,6 +638,27 @@ describe("the block processor", () => {
 			expect(titles(el)).toEqual(["Due"]);
 		});
 
+		it("#264: a repeating task moves to the new day after midnight, and a row drawn before it completes the date it shows", async () => {
+			vi.useFakeTimers();
+			const s = await setup();
+			const daily = { rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } as never;
+			await s.h.app.tasks.create({ title: "Water", scheduled: { kind: "date", date: "2026-09-25" }, repeat: daily });
+			const { el } = s.block("scheduled: today");
+			expect(titles(el)).toEqual(["Water"]);
+			s.h.clock.set("2026-10-01T22:05:00.000Z"); // 00:05 on Oct 2 in Berlin
+			const recorded = () => [...s.h.app.store.state.occurrenceRecords.values()].map((r) => [r.occurrenceDate, r.status]);
+			const check = async () => {
+				el.querySelector("input.cp-task-checkbox")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+				await vi.advanceTimersByTimeAsync(0);
+			};
+			await check();
+			expect(recorded()).toEqual([["2026-10-01", "done"]]);
+			await vi.advanceTimersByTimeAsync(TICK_MS + REFRESH_MS + 10);
+			expect(titles(el)).toEqual(["Water"]);
+			await check();
+			expect(recorded()).toEqual([["2026-10-01", "done"], ["2026-10-02", "done"]]);
+		});
+
 		it("a due block follows the day for a deadline", async () => {
 			vi.useFakeTimers();
 			const s = await setup();

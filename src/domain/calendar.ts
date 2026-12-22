@@ -3,7 +3,7 @@ import { isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
 import { occurrenceSpec, projectOccurrences } from "./recurrence";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
-import { addDays, clockTimeOf, DAY_MIN, dateOf, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, weekStartOfDay } from "./time";
+import { addDays, clockTimeOf, DAY_MIN, dateOf, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, weekStartOfDay, ZONE_SHIFT_DAYS } from "./time";
 import type { DateSpec, ID, LocalDate, OccurrenceRecord, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
@@ -104,9 +104,8 @@ export interface CalendarContext {
 /**
  * What an entry stands for. null for a plain task. A repeating task shows each occurrence: the
  * "current" one (the next to do), "future" ones after it, and "done" ones (struck through like a completed
- * task). Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a generated
- * past date after the current one of an overdue series (completing it skips them): drawn like a future occurrence
- * with the overdue tint.
+ * task). Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
+ * left open that a later one took over from: drawn like a future occurrence with the overdue tint.
  */
 export type OccurrenceKind = "current" | "future" | "done" | "skipped" | "missed";
 
@@ -150,12 +149,6 @@ export interface WeekLayout {
 /** How long the calendar draws a timed task with no planned duration. */
 export const DEFAULT_DURATION_MIN = 30;
 const NO_RECORDS: readonly OccurrenceRecord[] = [];
-
-/**
- * Display and stored wall dates of one instant differ by at most 2 days: the zone offsets span
- * UTC-12 to UTC+14, 26 hours. The range pre-check widens by this much on both sides.
- */
-const ZONE_SHIFT_DAYS = 2;
 
 function compareAllDay(a: AllDayEntry, b: AllDayEntry): number {
 	if (a.kind !== b.kind) return a.kind === "date" ? -1 : 1;
@@ -320,7 +313,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
 			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
-			for (const o of projectOccurrences(task, ctx.records.get(task.id) ?? NO_RECORDS, from, to, ctx.weekStart, ctx.today)) {
+			for (const o of projectOccurrences(task, ctx.records.get(task.id) ?? NO_RECORDS, from, to, ctx)) {
 				if (o.kind !== "skipped") place(task, occurrenceSpec(task.recurrence, o.date), o.kind);
 			}
 		}

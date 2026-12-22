@@ -1,7 +1,7 @@
 import { useRef } from "preact/hooks";
 import type { ListEntry, QueryContext } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
-import type { ID, LocalDate, Task } from "../domain/types";
+import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { occurrenceMenu, taskMenu } from "./actions";
 import { TaskCheckbox } from "./common";
@@ -13,10 +13,10 @@ import { onItemKeyDown, useCompleteToggle } from "./rowItem";
 
 /**
  * A row in a dashboard block. It has no selection, no menu and no drag; a click opens the task through
- * `onSelect`, and the checkbox completes through `complete`. One object per block, so memoized rows stay equal.
+ * `onSelect`, and the checkbox completes through `complete`, with the schedule the row shows. One object per block, so memoized rows stay equal.
  */
 export interface BlockRowOps {
-	complete: (task: Task) => Promise<void>;
+	complete: (task: Task, shown: DateSpec | null) => Promise<void>;
 }
 
 interface RowProps {
@@ -108,8 +108,8 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 	const tone = toneOf(done, due, ctx);
 	const open = () => onSelect(task.id);
 	const rowRef = useRef<HTMLDivElement>(null);
-	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, rowRef, occurrence?.date ?? null, block?.complete);
-	const menuFor = (el: HTMLElement) => (occurrence === null ? taskMenu(host, task, ctx.today, open, el) : occurrenceMenu(host, task, occurrence.date, open));
+	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, entry.schedule, rowRef, occurrence?.date ?? null, block?.complete);
+	const menuFor = (el: HTMLElement) => (occurrence === null ? taskMenu(host, task, entry.schedule, ctx.today, open, el) : occurrenceMenu(host, task, occurrence.date, open));
 	return (
 		<div
 			class={`cp-task-row${selected ? " is-selected" : ""}${done ? " is-completed" : ""}${completing ? " is-completing" : ""}${justCompleted ? " is-just-completed" : ""}${entry.depth === 1 ? " is-subtask" : ""}${dragging === true ? " is-dragging" : ""}`}

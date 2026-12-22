@@ -400,6 +400,18 @@ export interface Recurrence {
 	 * when present.
 	 */
 	countFrom?: Instant;
+	/**
+	 * Dates the user reopened that a later date would leave missed: `date` can be current again, until another date
+	 * arrives after the day `on` it was reopened, except one that was already resolved then. Written only by a reopen that
+	 * needs it, which also drops the expired ones. Optional, written only when present.
+	 */
+	reopened?: ReopenedDate[];
+}
+
+export interface ReopenedDate {
+	date: LocalDate;
+	/** The day it was reopened, in the display zone. */
+	on: LocalDate;
 }
 
 export type OccurrenceStatus = "done" | "skipped";
@@ -410,7 +422,7 @@ export interface OccurrenceRecord {
 	occurrenceDate: LocalDate;
 	status: OccurrenceStatus;
 	resolvedAt: Instant;
-	/** True for the past occurrences that a catch-up completion skipped. */
+	/** True only on records of earlier versions, which skipped the missed dates automatically; new ones are false. */
 	auto: boolean;
 	/**
 	 * The local day the record was resolved: completed (done) or skipped by hand. After completion counts

@@ -275,7 +275,7 @@ export class ViewHost implements UiHost {
 	async exportCsv(): Promise<void> {
 		await this.session.store.flush();
 		// Refused (ReadOnly) before anything is created: a half-written export is worse than none.
-		const files = this.app.data.exportCsv(this.app.settings.weekStart());
+		const files = this.app.data.exportCsv(this.app.queryContext());
 		const vault = this.plugin.app.vault;
 		const base = exportFolderName(this.app.clock.now(), this.app.settings.zone());
 		let folder = normalizePath(base);

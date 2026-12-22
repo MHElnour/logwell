@@ -35,23 +35,23 @@ describe("fixed schedules", () => {
 		expect(kinds(t, WEEK, ctxFor())).toEqual({ "2026-10-05": ["current"], "2026-10-07": ["future"], "2026-10-09": ["future"] });
 	});
 
-	it("marks done ones, hides skipped ones, and an unresolved overdue date is still current/future", () => {
+	it("marks done ones, hides skipped ones; #264: a day left open is missed once the next one arrives", () => {
 		const t = repeating(series("2026-10-01", rule()));
 		const records = [done("2026-10-01"), done("2026-10-02"), skipped("2026-10-03", true)];
 		const k = kinds(t, WEEK, ctxFor(records));
-		// Records cover Oct 1-3, so Oct 4 is the current one and every later date is a future one.
-		expect(k["2026-10-05"]).toEqual(["future"]);
+		// Records cover Oct 1-3 and today is Oct 5: Oct 4 is missed, Oct 5 the current one.
+		expect(k["2026-10-05"]).toEqual(["current"]);
 		expect(k["2026-10-06"]).toEqual(["future"]);
 		const before = kinds(t, weekDays("2026-09-30", "MO"), ctxFor(records));
-		expect(before).toMatchObject({ "2026-10-01": ["done"], "2026-10-02": ["done"], "2026-10-04": ["current"] });
+		expect(before).toMatchObject({ "2026-10-01": ["done"], "2026-10-02": ["done"], "2026-10-04": ["missed"] });
 		expect(before["2026-10-03"]).toBeUndefined(); // skipped
 	});
 
 	it("a done occurrence is never past; an open overdue one is", () => {
-		const t = repeating(series("2026-10-03", rule()));
-		const layout = layoutWeek([t], weekDays("2026-10-05", "MO").slice(0, 1).concat(["2026-10-03", "2026-10-04"]), ctxFor([done("2026-10-03")]));
+		const t = repeating(series("2026-10-01", rule({ interval: 3 })));
+		const layout = layoutWeek([t], ["2026-10-01", "2026-10-04", "2026-10-05"], ctxFor([done("2026-10-01")]));
 		const entry = (d: string) => layout.allDay.get(d)![0] as { past: boolean; occurrence: string };
-		expect(entry("2026-10-03")).toMatchObject({ occurrence: "done", past: false });
+		expect(entry("2026-10-01")).toMatchObject({ occurrence: "done", past: false });
 		expect(entry("2026-10-04")).toMatchObject({ occurrence: "current", past: true });
 	});
 

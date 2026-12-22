@@ -279,7 +279,7 @@ describe("block matcher", () => {
 		});
 
 		it("a repeating task has no deadline, so due never matches it", () => {
-			const r = repeating(series("2026-10-10", rule()), { id: "r" });
+			const r = repeating(series("2026-10-10", rule({ freq: "weekly" })), { id: "r" });
 			const f = { tasks: [r] };
 			const ctx = ctxOf("MO", { schedule: scheduleResolver(stateOf(f), ctxOf("MO")) });
 			for (const value of ["today", "overdue", "this week", "next 7 days"]) expect(ids(`due: ${value}`, f, ctx), value).toEqual([]);
@@ -400,10 +400,13 @@ describe("block matcher", () => {
 		}
 		const daily = (id: string, anchor: string) => repeating(series(anchor, rule()), { id, sortKey: id });
 
-		it("an overdue occurrence is overdue", () => {
+		it("an overdue occurrence is overdue; #264: until the next one arrives", () => {
+			const weekly = repeating(series("2026-10-10", rule({ freq: "weekly" })), { id: "r", sortKey: "r" });
+			expect(ids("scheduled: overdue", { tasks: [weekly] }, resolved({ tasks: [weekly] }))).toEqual(["r"]);
+			expect(ids("scheduled: today", { tasks: [weekly] }, resolved({ tasks: [weekly] }))).toEqual([]);
 			const f = { tasks: [daily("r", "2026-10-10")], records: [done("2026-10-10", "2026-10-10", "r")] };
-			expect(ids("scheduled: overdue", f, resolved(f))).toEqual(["r"]);
-			expect(ids("scheduled: today", f, resolved(f))).toEqual([]);
+			expect(ids("scheduled: overdue", f, resolved(f))).toEqual([]);
+			expect(ids("scheduled: today", f, resolved(f))).toEqual(["r"]);
 		});
 
 		it("the occurrence of today is due today", () => {
