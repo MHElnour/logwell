@@ -592,6 +592,69 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--cp-accent-text);
 }
 
+/* Shared segmented switch (List | Board, Week | Month). */
+.checkpoint-view .cp-segmented {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-side-radius);
+	background: var(--cp-seg-bg);
+}
+
+.checkpoint-view .cp-segmented > button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	height: var(--cp-control-h);
+	padding: 0 10px;
+	border: none;
+	border-radius: calc(var(--cp-side-radius) - 2px);
+	box-shadow: none;
+	background: none;
+	color: var(--text-muted);
+	font-size: 13px;
+	font-weight: var(--font-semibold);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.checkpoint-view .cp-segmented > button::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: max(100%, var(--cp-hit));
+	height: max(100%, var(--cp-hit));
+	transform: translate(-50%, -50%);
+}
+
+.checkpoint-view .cp-segmented > button:hover {
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+	color: var(--text-normal);
+}
+
+.checkpoint-view .cp-segmented > button[aria-pressed="true"],
+.checkpoint-view .cp-segmented > button[aria-pressed="true"]:hover {
+	background: var(--cp-seg-active);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+
+.checkpoint-view .cp-segmented > button .cp-icon svg {
+	width: var(--cp-meta-icon);
+	height: var(--cp-meta-icon);
+}
+
+.checkpoint-view .cp-segmented > button:focus-visible {
+	outline: 2px solid var(--cp-accent);
+	outline-offset: 1px;
+}
+
 .checkpoint-view .cp-link-button {
 	padding: 0;
 	height: auto;
@@ -641,6 +704,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	.checkpoint-view .cp-icon-button,
 	.checkpoint-view .cp-sidebar-item,
 	.checkpoint-view .cp-task-row,
+	.checkpoint-view .cp-trash-entry,
 	.checkpoint-view .cp-sidebar-add {
 		transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 	}
@@ -913,6 +977,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: 600;
 }
 
+.checkpoint-view .cp-trash-entry,
 .checkpoint-view .cp-task-row {
 	display: flex;
 	align-items: flex-start;
@@ -920,18 +985,19 @@ body.is-tablet .checkpoint-view .cp-app {
 	min-height: var(--cp-hit);
 	box-sizing: border-box;
 	padding: var(--cp-row-pad-y) var(--cp-row-pad);
-	border: 1.5px solid transparent;
+	border: 1px solid transparent;
 	border-radius: var(--cp-row-radius);
 	cursor: pointer;
 }
 
+.checkpoint-view .cp-trash-entry:hover,
 .checkpoint-view .cp-task-row:hover {
 	background: var(--background-modifier-hover);
 }
 
 .checkpoint-view .cp-task-row.is-selected {
-	background: var(--cp-accent-soft);
-	border-color: var(--cp-accent);
+	background: var(--cp-active-bg);
+	border-color: var(--cp-accent-border);
 }
 
 .checkpoint-view .cp-task-row.is-subtask {
@@ -1510,7 +1576,11 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding: 0;
 }
 
-.checkpoint-view .cp-trash-entry,
+.checkpoint-view .cp-trash-entry {
+	align-items: center;
+	cursor: default;
+}
+
 .checkpoint-view .cp-backup-list li {
 	display: flex;
 	align-items: center;
@@ -2905,39 +2975,48 @@ body.is-tablet .checkpoint-view .cp-app {
 /* -- Header ---------------------------------------------------------------- */
 
 .checkpoint-view .cp-cal-header {
+	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-3);
+}
+
+.checkpoint-view .cp-cal-header .cp-icon-button {
+	width: var(--cp-control-h);
+	height: var(--cp-control-h);
+}
+
+/* The buttons sit close together: a wider touch target would lie over the next one. */
+.checkpoint-view .cp-cal-header .cp-icon-button::after {
+	width: calc(100% + 4px);
 }
 
 .checkpoint-view .cp-cal-nav {
 	display: inline-flex;
+	flex: 0 0 auto;
 	align-items: center;
-	gap: var(--size-4-1);
-}
-
-.checkpoint-view .cp-cal-mode {
-	display: inline-flex;
-	margin-left: auto;
-	padding: 3px;
 	gap: 2px;
-	border-radius: 10px;
-	background: var(--background-modifier-hover);
 }
 
-/* Text buttons: 40 px tall, with a 44 px hit area like the icon buttons. */
+.checkpoint-view .cp-cal-header .cp-segmented {
+	margin-left: auto;
+}
+
+/* Header controls: compact height with a 44 px hit area like the icon buttons. */
 .checkpoint-view .cp-cal-btn {
 	position: relative;
+	flex: 0 0 auto;
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	height: 40px;
-	padding: 0 12px;
+	gap: 4px;
+	height: var(--cp-control-h);
+	padding: 0 8px;
 	border: none;
 	box-shadow: none;
 	border-radius: var(--cp-side-radius);
 	background: none;
 	color: var(--text-muted);
-	font-size: 14px;
+	font-size: 13px;
 	font-weight: var(--font-semibold);
+	white-space: nowrap;
 	cursor: pointer;
 }
 
@@ -2957,15 +3036,9 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-normal);
 }
 
-.checkpoint-view .cp-cal-mode-btn {
-	height: 34px;
-	border-radius: 8px;
-}
-
-.checkpoint-view .cp-cal-mode-btn.is-on,
-.checkpoint-view .cp-cal-mode-btn.is-on:hover {
-	background: var(--background-primary);
-	color: var(--text-normal);
+.checkpoint-view .cp-cal-unscheduled-toggle .cp-count-pill {
+	padding: 1px 6px;
+	font-size: 12px;
 }
 
 .checkpoint-view .cp-cal-unscheduled-toggle.is-on,
@@ -3581,6 +3654,32 @@ body.is-tablet .checkpoint-view .cp-app {
 	}
 }
 
+/* Below 1160 px (including 900 px with the 236 px sidebar open), keep the calendar header on one row by
+   tightening padding/gaps/title and showing Unscheduled as icon + count. */
+@container cp-app (max-width: 1160px) {
+	.checkpoint-view .cp-cal-main {
+		padding: 20px var(--size-4-4) calc(var(--size-4-4) + var(--cp-status-bar-room));
+	}
+
+	.checkpoint-view .cp-cal-header {
+		gap: 6px;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-title {
+		flex: 0 1 auto;
+		min-width: 0;
+		font-size: 16px;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-segmented > button {
+		padding: 0 8px;
+	}
+
+	.checkpoint-view .cp-cal-unscheduled-label {
+		display: none;
+	}
+}
+
 /* Under 800 px the week keeps its 7 columns and scrolls sideways inside the grid; the month keeps
    7 columns with truncated titles. */
 @container cp-app (max-width: 800px) {
@@ -3592,7 +3691,7 @@ body.is-tablet .checkpoint-view .cp-app {
 		min-width: 720px;
 	}
 
-	.checkpoint-view .cp-cal-mode {
+	.checkpoint-view .cp-cal-header .cp-segmented {
 		margin-left: 0;
 	}
 
@@ -3601,6 +3700,28 @@ body.is-tablet .checkpoint-view .cp-app {
 	}
 
 	.checkpoint-view .cp-cal-entry.is-month .cp-cal-entry-time {
+		display: none;
+	}
+}
+
+/* Phone width: the title and the view menu share the first row, and the controls fit on the second. */
+@container cp-app (max-width: 560px) {
+	.checkpoint-view .cp-cal-header .cp-cal-title {
+		/* What the two icon buttons beside it and the 6 px gaps leave of the row, so the controls start a new one. */
+		flex: 0 0 calc(100% - 2 * var(--cp-control-h) - 12px);
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-nav,
+	.checkpoint-view .cp-cal-header .cp-segmented,
+	.checkpoint-view .cp-cal-header .cp-cal-unscheduled-toggle {
+		order: 1;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-nav {
+		margin-right: auto;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-today .cp-icon {
 		display: none;
 	}
 }
@@ -3798,22 +3919,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--cp-blue-text);
 }
 
-/* Cards are the shared rows, framed as cards. */
+/* Matrix cards reuse the shared calm task row. */
 .checkpoint-view .cp-matrix-q .cp-task-row {
 	margin-bottom: 4px;
-	border-color: var(--background-modifier-border);
-	border-radius: 10px;
-	background: var(--background-primary);
 	cursor: grab;
-}
-
-.checkpoint-view .cp-matrix-q .cp-task-row:hover {
-	background: var(--background-modifier-hover);
-}
-
-.checkpoint-view .cp-matrix-q .cp-task-row.is-selected {
-	background: var(--cp-accent-soft);
-	border-color: var(--cp-accent);
 }
 
 .checkpoint-view .cp-matrix-q .cp-task-row.is-subtask {
@@ -4013,45 +4122,6 @@ body.is-tablet .checkpoint-view .cp-app {
 /* == end Release B windowed lists == */
 
 /* == K1a board == */
-
-/* The List | Board switch in the list header: two buttons, the active one in the accent. */
-.checkpoint-view .cp-mode-switch {
-	display: inline-flex;
-	flex: 0 0 auto;
-	padding: 2px;
-	border-radius: var(--cp-side-radius);
-	background: var(--background-modifier-hover);
-}
-
-.checkpoint-view .cp-mode-button {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--size-2-3);
-	height: 36px;
-	padding: 0 var(--size-4-3);
-	border: none;
-	border-radius: calc(var(--cp-side-radius) - 2px);
-	box-shadow: none;
-	background: none;
-	color: var(--text-muted);
-	font-size: 13px;
-	font-weight: var(--font-semibold);
-	cursor: pointer;
-}
-
-.checkpoint-view .cp-mode-button:hover {
-	color: var(--text-normal);
-}
-
-.checkpoint-view .cp-mode-button.is-active {
-	background: var(--cp-accent-soft);
-	color: var(--cp-accent-text);
-}
-
-.checkpoint-view .cp-mode-button:focus-visible {
-	outline: 2px solid var(--cp-accent);
-	outline-offset: 1px;
-}
 
 /* In Board mode the list column stops scrolling as a whole: each board column scrolls by itself. */
 .checkpoint-view .cp-main.is-board {

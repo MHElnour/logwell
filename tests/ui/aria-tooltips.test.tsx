@@ -109,7 +109,7 @@ describe("aria-label tooltips", () => {
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);
 			// Board mode, with the name field open.
-			await click([...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-button")].find((b) => b.textContent.trim() === "Board"));
+			await click([...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.trim() === "Board"));
 			await click(m.root.querySelector(".cp-tasks .cp-board-add-section"));
 			expect(m.root.querySelector(".cp-tasks .cp-section-name-input")).not.toBeNull();
 			expect(strayAriaLabels(m.root)).toEqual([]);
@@ -194,7 +194,7 @@ describe("aria-label tooltips", () => {
 			const m = await mountApp();
 			await seed(m.h);
 			await settle();
-			const mode = m.root.querySelector<HTMLElement>(".cp-tasks .cp-mode-switch")!;
+			const mode = m.root.querySelector<HTMLElement>(".cp-tasks .cp-segmented")!;
 			expect(mode.hasAttribute("aria-label")).toBe(false);
 			expect(labelledBy(mode)).toBe("Layout");
 			await click([...mode.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Board"));

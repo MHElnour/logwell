@@ -139,6 +139,41 @@ describe("list column", () => {
 		expect(containerQueries("cp-list")).toEqual([]);
 		expect(uncommented(css)).not.toMatch(/(\.cp-meta-[\w-]+|\.cp-task-meta)[^{}]*\{[^}]*display:\s*none/);
 	});
+
+	it("#247: calm task rows have no visible rest border, matching 1px selected border, quiet hover, and shared Matrix/Trash row styling", () => {
+		const bare = uncommented(css);
+		const row = cssBlock(".checkpoint-view .cp-task-row {");
+		expect(row).toMatch(/border:\s*1px solid transparent/);
+		expect(row).toMatch(/border-radius:\s*var\(--cp-row-radius\)/);
+		expect(row).not.toMatch(/border-bottom/);
+		expect(cssBlock(".checkpoint-view .cp-task-row:hover {")).toMatch(/background:\s*var\(--background-modifier-hover\)/);
+		const sel = cssBlock(".checkpoint-view .cp-task-row.is-selected {");
+		expect(sel).toMatch(/background:\s*var\(--cp-active-bg\)/);
+		expect(sel).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		const matrixRow = cssBlock(".checkpoint-view .cp-matrix-q .cp-task-row {");
+		expect(matrixRow).not.toMatch(/border-color|background/);
+		expect(bare).not.toContain(".cp-matrix-q .cp-task-row.is-selected");
+		// Trash shares the row's own rules instead of a copy.
+		expect(bare).toMatch(/\.cp-trash-entry,\s*\.checkpoint-view \.cp-task-row \{/);
+		expect(bare).toMatch(/\.cp-trash-entry:hover,\s*\.checkpoint-view \.cp-task-row:hover \{/);
+		expect(cssBlock(".checkpoint-view .cp-trash-entry {")).not.toMatch(/border|padding/);
+	});
+
+	it("#247: List/Board and Week/Month share one .cp-segmented style block and old switch styles are removed", () => {
+		const bare = uncommented(css);
+		const seg = cssBlock(".checkpoint-view .cp-segmented {");
+		expect(seg).toMatch(/background:\s*var\(--cp-seg-bg\)/);
+		const btn = cssBlock(".checkpoint-view .cp-segmented > button {");
+		expect(btn).toMatch(/white-space:\s*nowrap/);
+		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
+		expect(cssBlock(".checkpoint-view .cp-segmented > button::after {")).toMatch(/var\(--cp-hit\)/);
+		expect(cssBlock('.checkpoint-view .cp-segmented > button[aria-pressed="true"],')).toMatch(/background:\s*var\(--cp-seg-active\)/);
+		for (const old of [".cp-mode-switch", ".cp-mode-button", ".cp-cal-mode", ".cp-cal-mode-btn"]) {
+			expect(bare, old).not.toContain(old);
+		}
+		expect(bare).toContain(".cp-seg,");
+		expect(bare).toContain(".cp-seg-tab");
+	});
 });
 
 describe("view header", () => {

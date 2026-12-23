@@ -56,6 +56,30 @@ describe("calendar stylesheet section", () => {
 		expect(section).toMatch(/\.cp-cal-entry\.is-completed\s*\{[^}]*line-through/);
 		expect(section).toMatch(/\.cp-cal-skipped\s*\{[^}]*repeating-linear-gradient/);
 	});
+
+	it("#247: calendar header keeps non-wrapping buttons and compacts Unscheduled below 1160 px so 900 px stays on one row", () => {
+		const btn = cssBlock(".checkpoint-view .cp-cal-btn {");
+		expect(btn).toMatch(/white-space:\s*nowrap/);
+		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
+		const start = section.indexOf("@container cp-app (max-width: 1160px)");
+		expect(start).toBeGreaterThan(-1);
+		expect(start).toBeGreaterThan(section.indexOf("@container cp-app (max-width: 1200px)"));
+		expect(start).toBeLessThan(section.indexOf("@container cp-app (max-width: 800px)"));
+		const q1160 = section.slice(start, section.indexOf("@container cp-app (max-width: 800px)"));
+		expect(q1160).toMatch(/\.cp-cal-unscheduled-label\s*\{[^}]*display:\s*none/);
+		expect(q1160).toMatch(/\.cp-cal-header\s*\{[^}]*gap:/);
+		expect(q1160).toMatch(/\.cp-cal-title\s*\{[^}]*font-size:/);
+		expect(q1160).toMatch(/\.cp-cal-main\s*\{[^}]*padding:/);
+		expect(section.slice(0, start)).toMatch(/\.cp-cal-header \.cp-segmented\s*\{[^}]*margin-left:\s*auto/);
+		expect(section.slice(section.indexOf("@container cp-app (max-width: 800px)"))).toMatch(/\.cp-cal-header \.cp-segmented\s*\{[^}]*margin-left:\s*0/);
+	});
+
+	it("#247: at phone width the view menu stays on the title's row, and no icon button lies over the one beside it", () => {
+		const phone = section.slice(section.indexOf("@container cp-app (max-width: 560px)"));
+		expect(phone).toMatch(/\.cp-cal-nav,[^{]*\.cp-segmented,[^{]*\.cp-cal-unscheduled-toggle\s*\{\s*order:\s*1/);
+		expect(phone).toMatch(/\.cp-cal-title\s*\{[^}]*flex:\s*0 0 calc\(100% - 2 \* var\(--cp-control-h\) - 12px\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-header .cp-icon-button::after {")).toMatch(/width:\s*calc\(100% \+ 4px\)/);
+	});
 });
 
 describe("initial scroll", () => {

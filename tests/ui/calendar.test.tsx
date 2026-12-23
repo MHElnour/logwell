@@ -888,9 +888,50 @@ describe("calendar section", () => {
 			for (const b of buttons(m.root)) {
 				expect(b.getAttribute("aria-label") !== null || (b.textContent ?? "").trim() !== "", `unnamed button ${b.className}`).toBe(true);
 			}
-			const group = cal(m.root).querySelector<HTMLElement>(".cp-cal-mode")!;
+			const group = cal(m.root).querySelector<HTMLElement>(".cp-segmented")!;
 			expect(group.hasAttribute("aria-label")).toBe(false);
 			expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe("Calendar view");
+		});
+
+		it("#247: Week/Month switch uses .cp-segmented and Unscheduled keeps its label, tooltip and 3-digit count", async () => {
+			const m = await mountApp();
+			await m.h.app.store.run("seed unscheduled", (tx) => {
+				for (let i = 0; i < 120; i++) {
+					void tx.put("tasks", {
+						id: `u-${i}`,
+						title: `Task ${i}`,
+						categoryId: "inbox",
+						sectionId: null,
+						parentId: null,
+						sortKey: `a${String(i).padStart(4, "0")}`,
+						status: "open",
+						priority: 0,
+						urgent: false,
+						important: false,
+						tagKeys: [],
+						scheduled: null,
+						deadline: null,
+						plannedDurationMin: null,
+						recurrence: null,
+						notes: [],
+						createdAt: "2026-10-01T00:00:00.000Z",
+						modifiedAt: "2026-10-01T00:00:00.000Z",
+						completedAt: null,
+						deletedAt: null,
+					} as never);
+				}
+			});
+			await openCalendar(m);
+			const group = cal(m.root).querySelector<HTMLElement>('.cp-segmented[role="group"]')!;
+			expect(group).not.toBeNull();
+			expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe("Calendar view");
+			const btns = [...group.querySelectorAll<HTMLButtonElement>("button")];
+			expect(btns.map((b) => b.textContent.trim())).toEqual(["Week", "Month"]);
+			expect(btns.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+			const toggle = cal(m.root).querySelector<HTMLButtonElement>(".cp-cal-unscheduled-toggle")!;
+			expect(toggle.getAttribute("aria-label")).toBe("Unscheduled");
+			expect(toggle.querySelector(".cp-cal-unscheduled-label")?.textContent).toBe("Unscheduled");
+			expect(toggle.querySelector(".cp-count-pill")?.textContent).toBe("120");
 		});
 	});
 
@@ -1361,7 +1402,7 @@ describe("repeating tasks on the calendar", () => {
 			const m = await mountApp();
 			await seed(m);
 			await openCalendar(m);
-			await click([...cal(m.root).querySelectorAll<HTMLButtonElement>(".cp-cal-mode button")].find((b) => b.textContent?.trim() === "Month"));
+			await click([...cal(m.root).querySelectorAll<HTMLButtonElement>(".cp-segmented button")].find((b) => b.textContent?.trim() === "Month"));
 			const on = (date: string) => entries(cell(cal(m.root), "cell", date), "Weekly review");
 			expect(on("2026-10-02")).toHaveLength(1);
 			expect(classes(on("2026-10-02")[0]!)).not.toContain("is-future");

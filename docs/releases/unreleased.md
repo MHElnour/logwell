@@ -25,6 +25,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) Refined colors, spacing, and typography for a calmer, more compact look in light and dark themes.
 - (#247) Replaced the icon rail with one compact sidebar shared across all pages, with the database file name and Data button at the bottom and a bottom bar on phones.
 - (#247) A deadline now shows a small alarm clock instead of an hourglass, and a repeating task shows a circular arrow.
+- (#247) Calmer task rows across lists, search, matrix and trash, one shared List/Board and Week/Month switch, and a single-row calendar header on medium windows.
 
 ## Fixed
 

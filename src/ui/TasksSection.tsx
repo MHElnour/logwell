@@ -174,13 +174,12 @@ export function TasksSection(props: {
 					{view.kind !== "trash" && <span class="cp-count-pill">{shownCount}</span>}
 					{sectionList !== null && host.tickTick !== undefined && isListSynced(state.syncLinks, sectionList) && <SyncStatusLine host={host} />}
 					{BOARD_VIEWS.has(view.kind) && (
-						<div class="cp-mode-switch" role="group" aria-labelledby={modeLabelId}>
+						<div class="cp-segmented" role="group" aria-labelledby={modeLabelId}>
 							<SrOnly id={modeLabelId}>Layout</SrOnly>
 							{([false, true] as const).map((board) => (
 								<button
 									key={String(board)}
 									type="button"
-									class={`cp-mode-button${boardOn === board ? " is-active" : ""}`}
 									aria-pressed={boardOn === board}
 									onClick={() => setUi((s) => ({ ...s, boardMode: { ...s.boardMode, [viewKey]: board } }))}
 								>

@@ -41,12 +41,11 @@ export function CalendarHeader(props: {
 				<IconButton host={host} icon={ICON.calNext} label={`Next ${unit}`} onClick={() => props.onStep(1)} />
 			</div>
 			<SrOnly id={modeLabelId}>Calendar view</SrOnly>
-			<div class="cp-cal-mode" role="group" aria-labelledby={modeLabelId}>
+			<div class="cp-segmented" role="group" aria-labelledby={modeLabelId}>
 				{(["week", "month"] as const).map((m) => (
 					<button
 						key={m}
 						type="button"
-						class={`cp-cal-btn cp-cal-mode-btn${mode === m ? " is-on" : ""}`}
 						aria-pressed={mode === m}
 						onClick={() => props.onMode(m)}
 					>
@@ -63,7 +62,7 @@ export function CalendarHeader(props: {
 				onClick={props.onToggleUnscheduled}
 			>
 				<Icon host={host} icon={ICON.calUnscheduled} />
-				<span aria-hidden="true">Unscheduled</span>
+				<span class="cp-cal-unscheduled-label" aria-hidden="true">Unscheduled</span>
 				<span class="cp-count-pill" aria-hidden="true">
 					{props.unscheduledCount}
 				</span>
