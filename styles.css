@@ -1754,6 +1754,7 @@ body.is-tablet .checkpoint-view .cp-app {
 /* The preset lengths and any other. */
 .checkpoint-view .cp-duration {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 10px;
 }
 
@@ -1763,7 +1764,9 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn {
+	min-width: 0;
 	height: var(--cp-details-field);
+	padding: 0 2px;
 	border-color: transparent;
 	border-radius: var(--radius-m);
 	background: var(--background-modifier-hover);

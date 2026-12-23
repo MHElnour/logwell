@@ -324,6 +324,17 @@ describe("details pane", () => {
 		expect(cssBlock("@container cp-qa-fields (max-width: 420px)")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 	});
 
+	it("#247: the lengths of the Duration popover share its width, also with a larger font", () => {
+		expect(cssBlock(".checkpoint-view .cp-duration {")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+		// Three classes, so the padding wins over Obsidian's rule for buttons on a tablet.
+		const btn = cssBlock(".checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn {");
+		expect(btn).toMatch(/min-width:\s*0/);
+		expect(btn).toMatch(/padding:\s*0 2px/);
+		expect(btn).toMatch(/white-space:\s*nowrap/);
+		// The Minutes input gives way by the rule of every field of a popover.
+		expect(cssBlock(".checkpoint-view .cp-pop .cp-details-field input[type=\"text\"] {")).toMatch(/min-width:\s*0/);
+	});
+
 	it("#247: in the footer a long list name gives way, and a narrow pane drops the word after the focus time", () => {
 		expect(cssBlock(".checkpoint-view .cp-details .cp-list-button {")).toMatch(/min-width:\s*0/);
 		expect(cssBlock(".checkpoint-view .cp-list-button-name {")).toMatch(/text-overflow:\s*ellipsis/);

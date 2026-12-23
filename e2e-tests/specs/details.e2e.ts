@@ -1,7 +1,7 @@
 // The property rows of the task details in the real app: each opens a popover in the browser's top layer, which has no
 // layout in the unit tests. Every DOM read is scoped to the visible Tasks section (background tabs keep hidden copies).
 import { browser, expect } from "@wdio/globals";
-import { appToday, createCategory, createTask, domClick, freshDatabase, getTask, pickDate, plusDays, setAppWidth, showInbox, visibleTasksSection } from "../helpers";
+import { appToday, createCategory, createTask, domClick, freshDatabase, getTask, pickDate, plusDays, showInbox, visibleTasksSection } from "../helpers";
 
 type Property = "scheduled" | "deadline" | "duration" | "list" | "matrix";
 
@@ -15,17 +15,11 @@ describe("task details", () => {
 		await freshDatabase();
 		id = await createTask("Call the bank");
 		section = await visibleTasksSection();
-		await setAppWidth(1300);
-		section = await visibleTasksSection();
 		await showInbox();
 		await section.$(`.cp-task-row[data-task-id="${id}"] .cp-task-title`).click();
 		await section.$(".cp-due-chip").waitForExist({ timeout: 5000, timeoutMsg: "the details did not open" });
 		await domClick(section.$(".cp-due-chip"));
 		await section.$(".cp-details-fields").waitForExist({ timeout: 5000, timeoutMsg: "the property rows did not open" });
-	});
-
-	afterEach(async function () {
-		await setAppWidth(null);
 	});
 
 	const valueOf = (prop: Property) => section.$(`[data-prop="${prop}"] .cp-prop-value`).getText();
