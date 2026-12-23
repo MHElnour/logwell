@@ -22,6 +22,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 ## Changed
 
 - (#13) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.
+- (#247) Refined colors, spacing, and typography for a calmer, more compact look in light and dark themes.
 
 ## Fixed
 
