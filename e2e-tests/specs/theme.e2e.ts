@@ -3,7 +3,7 @@
 // executed. Run `npm run e2e` locally and fix what the real app shows.
 // The accent setting and both Obsidian themes.
 import { browser, expect } from "@wdio/globals";
-import { closeQuickAdd, freshDatabase, openQuickAdd, setPluginSetting, setTheme, showInbox, visibleTasksSection } from "../helpers";
+import { closeQuickAdd, freshDatabase, openQuickAdd, setPluginSetting, setTheme, showInbox, visibleApp, visibleTasksSection } from "../helpers";
 
 /** The resolved value of a CSS variable on an element, or on the body when no selector is given. */
 async function cssVar(selector: string, name: string): Promise<string> {
@@ -76,7 +76,8 @@ describe("Dark and light themes", function () {
 			expect(classes).toContain(`theme-${mode}`);
 			const section = await visibleTasksSection();
 			await showInbox(section);
-			for (const sel of [".cp-sidebar", ".cp-main-header", ".cp-add-bar .cp-qa-bar", ".cp-add-bar .cp-qa-tool"]) {
+			await expect((await visibleApp()).$(".cp-sidebar")).toBeDisplayed();
+			for (const sel of [".cp-main-header", ".cp-add-bar .cp-qa-bar", ".cp-add-bar .cp-qa-tool"]) {
 				await expect(section.$(sel)).toBeDisplayed();
 			}
 			expect(await cssVar(".cp-app", "--cp-accent")).not.toBe("");

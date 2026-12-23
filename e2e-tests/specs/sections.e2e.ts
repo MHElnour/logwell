@@ -201,6 +201,7 @@ describe("Sections", function () {
 	});
 
 	it("the New list dialog creates a list with its name, icon and color in one step", async function () {
+		await visibleTasksSection();
 		const app = await visibleApp();
 		await domClick(app.$('.cp-sidebar [aria-label="New list"]'));
 		const dialog = browser.$(".checkpoint-new-list");

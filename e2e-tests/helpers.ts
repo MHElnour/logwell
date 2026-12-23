@@ -525,9 +525,9 @@ export async function pickMenuItem(title: string): Promise<void> {
 
 // -- Board helpers ----------------------------------------------------------------------------
 
-/** Clicks a sidebar view ("Today", "Upcoming", "Inbox") of the visible Tasks section. */
+/** Clicks a view ("Today", "Upcoming", "Inbox") in the sidebar and waits until the Tasks section shows it. */
 export async function showSidebarView(section: WebdriverIO.Element, label: string): Promise<void> {
-	await section.$(".cp-sidebar").$(`.//*[normalize-space(text())="${label}"]`).click();
+	await (await visibleApp()).$(".cp-sidebar").$(`.//*[normalize-space(text())="${label}"]`).click();
 	await browser.waitUntil(async () => (await section.$(".cp-main-title").getText()) === label, {
 		timeout: 5000,
 		timeoutMsg: `the ${label} view did not open`,

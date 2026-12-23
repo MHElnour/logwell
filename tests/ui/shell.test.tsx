@@ -150,6 +150,20 @@ describe("page navigation and unified sidebar", () => {
 		}
 	});
 
+	it("#247: on a narrow page a click outside the open sidebar only closes it", async () => {
+		const { root } = await mountApp();
+		const app = q(root, ".cp-app");
+		Object.defineProperty(app, "clientWidth", { configurable: true, value: 700 });
+		await click(q(root, ".cp-tasks .cp-sidebar-toggle"));
+		expect(app.classList.contains("is-sidebar-open")).toBe(true);
+		const board = [...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-switch button")].find((b) => b.textContent === "Board")!;
+		await click(board);
+		expect(app.classList.contains("is-sidebar-open")).toBe(false);
+		expect(board.getAttribute("aria-pressed")).toBe("false");
+		await click(board);
+		expect(board.getAttribute("aria-pressed")).toBe("true");
+	});
+
 	it("#247: phone bottom bar has the six page icons with 44px touch targets above Obsidian's phone bar", async () => {
 		const { root } = await mountApp();
 		const buttons = [...root.querySelectorAll<HTMLElement>(".cp-phone-nav button")];

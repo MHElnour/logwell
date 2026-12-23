@@ -180,6 +180,12 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		setSection(id);
 		setSidebarOpen(false);
 	};
+	/** The open sidebar lies over the page, its menu button too: a click beside it closes it and does nothing else. */
+	const closeSidebarOnly = (e: MouseEvent) => {
+		e.preventDefault();
+		e.stopPropagation();
+		setSidebarOpen(false);
+	};
 	const renderSidebarToggle = () => (
 		<IconButton
 			host={host}
@@ -247,7 +253,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						</button>
 					</div>
 				</div>
-				<div class="cp-body">
+				<div class="cp-body" onClickCapture={narrow && sidebarOpen ? closeSidebarOnly : undefined}>
 					{readOnly !== null && (
 						<ReadOnlyBanner
 							state={readOnly}

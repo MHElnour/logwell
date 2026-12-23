@@ -9,7 +9,7 @@ Views show your tasks from different angles: what is due today, what comes next,
 
 ## Find your way around
 
-The row of icons at the top of the sidebar opens **Tasks**, **Calendar**, **Focus**, **Habits**, **Matrix** and **Search**, with the database file name and **Data** at the bottom. Each page stays as you left it while you visit another. On narrow phones, the six page icons move to a bar at the bottom.
+The row of icons at the top of the sidebar opens **Tasks**, **Calendar**, **Focus**, **Habits**, **Matrix** and **Search**, with the database file name and **Data** at the bottom. Each page stays as you left it while you visit another. On narrow phones, the six page icons move to a bar at the bottom. The menu button in the header hides and shows the sidebar. On a narrow page it opens over the page, and a click beside it closes it.
 
 Below those icons, the sidebar lists **Today**, **Upcoming**, **Inbox**, your lists, your tags, **Completed** and **Trash**. Clicking one from another page switches to **Tasks** on it. The number next to a view counts its open tasks. Next to **Trash** it counts the deleted items.
 
