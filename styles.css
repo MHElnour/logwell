@@ -2078,6 +2078,52 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: none;
 }
 
+/* A question whose buttons say what they do ("Only this date"): large options, one above the other. Their text wraps. */
+.checkpoint-choice .cp-choice-option {
+	display: block;
+	width: 100%;
+	height: auto;
+	margin-bottom: var(--size-4-2);
+	padding: var(--size-4-3) var(--size-4-4);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+	box-shadow: none;
+	color: var(--text-normal);
+	line-height: var(--line-height-tight);
+	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.checkpoint-choice .cp-choice-option:hover {
+	border-color: var(--interactive-accent);
+}
+
+.checkpoint-choice .cp-choice-option:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.checkpoint-choice .cp-choice-option span {
+	display: block;
+	margin-top: var(--size-2-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+/* Off: its label is faint, its reason stays readable. */
+.checkpoint-choice .cp-choice-option[aria-disabled="true"] {
+	border-color: var(--background-modifier-border);
+	background: none;
+	cursor: default;
+}
+
+.checkpoint-choice .cp-choice-option[aria-disabled="true"] strong {
+	color: var(--text-faint);
+}
+
 .checkpoint-icon-picker :focus-visible {
 	outline: 2px solid var(--cp-accent);
 	outline-offset: 1px;
@@ -4009,9 +4055,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	box-shadow: inset 0 0 0 2px var(--cp-accent);
 }
 
-/* A drop that is not supported (a timed block on the all-day row, a date entry on the grid). */
+/* A drop that is not supported (a timed block on the all-day row, a date entry on the grid), or a day a date cannot move to. */
 .checkpoint-view .cp-cal-daycol.is-drop-refused,
-.checkpoint-view .cp-cal-allday-cell.is-drop-refused {
+.checkpoint-view .cp-cal-allday-cell.is-drop-refused,
+.checkpoint-view .cp-cal-cell.is-drop-refused {
 	background-color: var(--cp-red-soft);
 	box-shadow: inset 0 0 0 2px var(--cp-red);
 	cursor: not-allowed;
@@ -7909,11 +7956,9 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* -- The day a repeating task's details show ---------------------------------------------------------- */
 
-/* A sentence, not the small caps of the other headings: the day in bold, its state, and the way back. */
+/* A sentence, not the small caps of the other headings: the day in bold, its state, and where it was. One line: only a
+   very narrow pane cuts its end. */
 .checkpoint-view .cp-details .cp-day-heading {
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: var(--size-2-1) var(--size-4-3);
 	margin: var(--size-4-4) 0 0;
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
@@ -7926,7 +7971,50 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-normal);
 }
 
-.checkpoint-view .cp-day-heading + .cp-description {
+.checkpoint-view .cp-day-heading > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* What can be done with the day, on a line of its own: the last button gives way when the pane is too narrow. */
+.checkpoint-view .cp-day-actions {
+	display: flex;
+	gap: var(--size-4-4);
+	margin-top: var(--size-2-1);
+	font-size: var(--font-ui-small);
+}
+
+.checkpoint-view .cp-day-actions .cp-link-button {
+	flex: none;
+	min-height: 24px;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-day-actions .cp-link-button:last-child {
+	display: block;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.checkpoint-view .cp-day-move {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+	padding: var(--size-4-2);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+}
+
+.checkpoint-view .cp-day-heading + .cp-description,
+.checkpoint-view .cp-day-actions + .cp-description,
+.checkpoint-view .cp-day-move + .cp-description {
 	margin-top: var(--size-4-2);
 }
 
@@ -7942,8 +8030,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	opacity: 0.4;
 }
 
-/* An occurrence is not draggable: it opens, it does not grab. */
-.checkpoint-view .cp-calendar:not(.is-dragging) .cp-cal-entry.is-repeat {
+/* A day that is over or not due is not draggable: it opens, it does not grab. */
+.checkpoint-view .cp-calendar:not(.is-dragging) .cp-cal-entry.is-fixed {
 	cursor: pointer;
 }
 
@@ -7961,6 +8049,11 @@ body.is-tablet .checkpoint-view .cp-app {
 /* The day the details show is never faded. */
 .checkpoint-view .cp-cal-entry.is-repeat.is-selected {
 	opacity: 1;
+}
+
+/* The one being dragged is, also when it is that day or already faded. */
+.checkpoint-view .cp-cal-entry.is-repeat.is-dragging {
+	opacity: 0.35;
 }
 
 .checkpoint-view .cp-cal-repeat,

@@ -1,6 +1,7 @@
 import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
 import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf, specDate } from "../domain/queries";
+import { indexOccurrenceRecords, occurrenceDateOf } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
@@ -8,7 +9,7 @@ import type { DbData } from "../persistence/schema";
 import { Icon, IconButton, hueClass } from "./common";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
-import { type DateTone, absoluteDate, dateTone, formatDateSpec, formatDuration, rowDateText } from "./format";
+import { type DateTone, absoluteDate, dateTone, formatDateSpec, formatDuration, movedText, rowDateText } from "./format";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { quadrantWords } from "./matrix/quadrants";
@@ -157,8 +158,23 @@ export function matrixMark(task: Task) {
 	);
 }
 
+/** The moved icon on a repeating task whose date shown was moved alone; nothing otherwise. Compared by `sameMoves`. */
+export function movedMark(host: UiHost, state: DbData, { task, schedule }: ListEntry, ctx: QueryContext) {
+	// Most tasks have no moved date, and then this costs one lookup.
+	if (schedule === null || ctx.movesOf(task.id).size === 0) return null;
+	const records = indexOccurrenceRecords(state.occurrenceRecords).get(task.id) ?? [];
+	const text = movedText(task, occurrenceDateOf(task, records, schedule, ctx), ctx, records);
+	if (text === null) return null;
+	return (
+		<span class="cp-meta-moved" title={text}>
+			<Icon host={host} icon={ICON.moved} />
+			<span class="cp-sr-only">{text}</span>
+		</span>
+	);
+}
+
 /**
- * The second line of a row and the meta line of a card, the one order of the marks: list, tags, deadline, repeat,
+ * The second line of a row and the meta line of a card, the one order of the marks: list, tags, deadline, moved, repeat,
  * subtasks, note, time, matrix flags, "Not synced". `lead` is drawn first (a card's date). Nothing when there is
  * no mark. `showCategory` and `showMatrix` are the places where the list or the flags are said elsewhere; `subtasks` is the
  * parent's totals (a subtask shows none).
@@ -192,6 +208,7 @@ export function metaLine(
 			{list}
 			{tags}
 			{deadline}
+			{repeats && movedMark(host, state, entry, ctx)}
 			{repeats && <RepeatChip host={host} task={task} today={ctx.today} />}
 			{subtasks}
 			{note}

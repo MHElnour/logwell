@@ -95,6 +95,47 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 	);
 }
 
+/** A date input and, unless `time` is null, a time input, named "<label> date" and "<label> time". The caller holds the values. */
+export function DateTimeInputs(props: {
+	label: string;
+	id?: string;
+	date: string;
+	time: string | null;
+	onDate: (date: string) => void;
+	onTime: (time: string) => void;
+	onKeyDown?: (e: KeyboardEvent) => void;
+	onPointerDown?: () => void;
+	onBlur?: (e: FocusEvent) => void;
+}) {
+	const { onKeyDown, onPointerDown, onBlur } = props;
+	return (
+		<>
+			<input
+				id={props.id}
+				type="date"
+				value={props.date}
+				aria-label={`${props.label} date`}
+				onChange={(e: TargetedEvent<HTMLInputElement>) => props.onDate(e.currentTarget.value)}
+				onKeyDown={onKeyDown}
+				onPointerDown={onPointerDown}
+				onBlur={onBlur}
+			/>
+			{props.time !== null && (
+				<input
+					type="time"
+					value={props.time}
+					disabled={props.date === ""}
+					aria-label={`${props.label} time`}
+					onChange={(e: TargetedEvent<HTMLInputElement>) => props.onTime(e.currentTarget.value)}
+					onKeyDown={onKeyDown}
+					onPointerDown={onPointerDown}
+					onBlur={onBlur}
+				/>
+			)}
+		</>
+	);
+}
+
 /** Date + optional time inputs for a DateSpec in the display zone. */
 export function DateSpecField(props: {
 	host: UiHost;
@@ -104,6 +145,11 @@ export function DateSpecField(props: {
 	onChange: (spec: DateSpec | null) => void;
 	/** False hides the clear button (a repeating task's date cannot be cleared). */
 	clearable?: boolean;
+	/**
+	 * Wait until the entry is finished. An input reports a change with every part typed, so `onChange` runs for a typed
+	 * date and for any time only on Enter or when the focus leaves the field; a day picked from the calendar counts at once.
+	 */
+	whenDone?: boolean;
 }) {
 	const initial = specInputs(props.value, props.zone);
 	const key = `${initial.date}|${initial.time}`;
@@ -118,40 +164,50 @@ function DateSpecInputs(props: {
 	initialTime: string;
 	onChange: (spec: DateSpec | null) => void;
 	clearable?: boolean;
+	whenDone?: boolean;
 }) {
 	const [date, setDate] = useState(props.initialDate);
 	const [time, setTime] = useState(props.initialTime);
+	const isTyping = useRef(false);
+	/** With `whenDone`: the values entered and not reported yet. */
+	const waiting = useRef<{ date: string; time: string } | null>(null);
 	const commit = (d: string, t: string) => {
+		waiting.current = null;
 		if (d === props.initialDate && t === props.initialTime) return;
 		props.onChange(specFromInputs(d, t, props.zone));
+	};
+	const entered = (d: string, t: string, isDone: boolean) => {
+		setDate(d);
+		setTime(t);
+		if (props.whenDone !== true || isDone) commit(d, t);
+		else waiting.current = { date: d, time: t };
+	};
+	const finish = () => {
+		if (waiting.current !== null) commit(waiting.current.date, waiting.current.time);
 	};
 	const id = useUniqueId(`cp-${props.label.toLowerCase().replace(/\s+/g, "-")}-date`);
 	return (
 		<div class="cp-field cp-date-field">
 			<label for={id}>{props.label}</label>
 			<div class="cp-date-inputs">
-				<input
+				<DateTimeInputs
 					id={id}
-					type="date"
-					value={date}
-					aria-label={`${props.label} date`}
-					onChange={(e: TargetedEvent<HTMLInputElement>) => {
-						const d = e.currentTarget.value;
-						setDate(d);
-						const t = d === "" ? "" : time;
-						setTime(t);
-						commit(d, t);
+					label={props.label}
+					date={date}
+					time={time}
+					// A date being typed is empty for a moment: its time is kept for the finished one.
+					onDate={(d) => entered(d, d === "" && props.whenDone !== true ? "" : time, !isTyping.current)}
+					onTime={(t) => entered(date, t, false)}
+					onKeyDown={(e) => {
+						isTyping.current = true;
+						if (e.key === "Enter") finish();
 					}}
-				/>
-				<input
-					type="time"
-					value={time}
-					disabled={date === ""}
-					aria-label={`${props.label} time`}
-					onChange={(e: TargetedEvent<HTMLInputElement>) => {
-						const t = e.currentTarget.value;
-						setTime(t);
-						commit(date, t);
+					onPointerDown={() => (isTyping.current = false)}
+					onBlur={(e) => {
+						const el = e.currentTarget as HTMLElement;
+						// The other input of the field, or another window: the entry goes on.
+						if (el.parentElement?.contains(e.relatedTarget as Node | null) === true || el.ownerDocument.activeElement === el) return;
+						finish();
 					}}
 				/>
 				{date !== "" && props.clearable !== false && (

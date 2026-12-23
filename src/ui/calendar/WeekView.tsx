@@ -8,7 +8,7 @@ import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, dropClass, isDragged, isSelectedEntry } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 import { ALLDAY_LIMIT, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
 
@@ -46,14 +46,6 @@ function HourMark({ day, hours }: { day: LocalDate; hours: DayHours | undefined 
 
 /** Either half of a block that runs past midnight: resizing it would cut the task at the day end, so it has no handle. */
 const crossesMidnight = (seg: TimedSegment) => seg.continued || seg.endMin - seg.startMin < seg.durationMin;
-
-/** The drop-target class of a day column (area "grid") or an all-day cell (area "allday") while dragging. */
-function dropClass(ghost: CalDnd["ghost"], date: LocalDate, area: "grid" | "allday"): string {
-	if (ghost === null) return "";
-	if (ghost.kind === "slot") return area === "grid" && ghost.colDate === date ? " is-drop-target" : "";
-	if (ghost.kind === "cell") return area === "allday" && ghost.area === "allday" && ghost.date === date ? " is-drop-target" : "";
-	return ghost.area === area && ghost.date === date ? " is-drop-refused" : "";
-}
 
 /** The week grid. All geometry comes from layoutWeek; nothing is recomputed here. */
 export function WeekView(props: {
@@ -135,9 +127,9 @@ export function WeekView(props: {
 					"--cp-cols": String(seg.columns),
 				}}
 				onSelect={props.onSelect}
-				dragging={dnd.draggingId === task.id}
-				// An occurrence is neither moved nor resized; the series changes in the details pane.
-				onDragStart={view.repeat ? undefined : (e, el) => dnd.start(e, el, { kind: "timed", task, seg })}
+				dragging={isDragged(dnd.dragging, seg)}
+				// An occurrence is not resized: the length belongs to every date of the task.
+				onDragStart={view.movable ? (e, el) => dnd.start(e, el, { kind: "timed", task, day: seg.day, seg }) : undefined}
 				onResizeStart={view.repeat || crossesMidnight(seg) ? undefined : (e, el) => dnd.start(e, el, { kind: "resize", task, seg })}
 			>
 				<EntryMark host={host} view={view} />
@@ -163,8 +155,8 @@ export function WeekView(props: {
 							listColor={colorOf(e.task)}
 							selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
 							onSelect={props.onSelect}
-							dragging={dnd.draggingId === e.task.id}
-							onDragStart={e.kind === "date" && !view.repeat ? (ev, el) => dnd.start(ev, el, { kind: "allday", task: e.task }) : undefined}
+							dragging={isDragged(dnd.dragging, e)}
+							onDragStart={view.movable ? (ev, el) => dnd.start(ev, el, { kind: "allday", task: e.task, day: e.day }) : undefined}
 						>
 							<EntryMark host={host} view={view} />
 							<EntryTitle host={host} view={view} />

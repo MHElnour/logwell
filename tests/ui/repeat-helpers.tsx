@@ -1,6 +1,6 @@
 import type { ButtonSpec } from "../../src/ui/host";
 import type { Task } from "../../src/domain/types";
-import { type AppMount, click, mountApp, type Notice, q, recordNotices, sidebarItem, tasksEl } from "./app-helpers";
+import { type AppMount, click, mountApp, type Notice, q, recordNotices, type U1Host, sidebarItem, tasksEl } from "./app-helpers";
 
 // Shared by the repeating-task UI tests: a mounted app whose host records the Undo notices (message and store label) and
 // answers the confirmations it is asked (host.choose), plus the way to a task row and the details pane.
@@ -10,27 +10,34 @@ export interface Choice {
 	title: string;
 	message: string;
 	buttons: string[];
+	/** The explaining line of each button, when they have one; "(off)" after that of one that cannot be picked. */
+	lines?: string[];
 }
 
 export interface M7Mount extends AppMount {
 	notices: Notice[];
-	/** The confirmations asked, and the answer the next one gets (null cancels). */
+	/** The confirmations asked, and the answer the next one gets (null cancels; a function runs while it is open). */
 	asked: Choice[];
 	answer: { value: unknown };
 }
 
-export async function mountM7(): Promise<M7Mount> {
-	const m = await mountApp();
-	const notices = recordNotices(m.host);
+/** Records what the host is asked (`choose`) and gives `answer.value`, or what it resolves to when it is a function. */
+export function recordChoices(host: U1Host): Pick<M7Mount, "asked" | "answer"> {
 	const asked: Choice[] = [];
 	const answer = { value: null as unknown };
-	Object.assign(m.host, {
+	Object.assign(host, {
 		choose: async (title: string, message: string, buttons: ButtonSpec<unknown>[]) => {
-			asked.push({ title, message, buttons: buttons.map((b) => b.label) });
-			return answer.value;
+			const lines = buttons.flatMap((b) => (b.description === undefined ? [] : [`${b.description}${b.disabled === true ? " (off)" : ""}`]));
+			asked.push({ title, message, buttons: buttons.map((b) => b.label), ...(lines.length === 0 ? {} : { lines }) });
+			return typeof answer.value === "function" ? (answer.value as () => unknown)() : answer.value;
 		},
 	});
-	return Object.assign(m, { notices, asked, answer });
+	return { asked, answer };
+}
+
+export async function mountM7(): Promise<M7Mount> {
+	const m = await mountApp();
+	return Object.assign(m, { notices: recordNotices(m.host), ...recordChoices(m.host) });
 }
 
 /** Opens the Inbox of the Tasks section (the harness's tasks are all in it). */

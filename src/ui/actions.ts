@@ -1,19 +1,19 @@
-import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, REOPEN_TASK_LABEL, type TaskPatch } from "../app/TaskService";
+import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, REOPEN_TASK_LABEL, type TaskPatch } from "../app/TaskService";
 import { addDays } from "../domain/time";
 import { plural } from "../domain/text";
 import { quadrantOf } from "../domain/queries";
 import { isActiveSeries } from "../domain/tasks";
-import { type DateSpec, type LocalDate, PRIORITIES, type Priority, type Task } from "../domain/types";
+import { type DateSpec, type ID, type LocalDate, PRIORITIES, type Priority, type Task } from "../domain/types";
 import { PRIORITY_NAME } from "./format";
 import { ICON } from "./icons";
 import { QUADRANT_LIST } from "./matrix/quadrants";
 import type { MenuItemSpec, MenuSpec, UiHost } from "./host";
 import {
-	type Reanchored,
 	completeOccurrence,
-	notifyReanchored,
+	notifyMoved,
 	reopenOccurrence,
 	requestRepeatEdit,
+	resolveMove,
 	skipOccurrence,
 	stopRepeating,
 } from "./repeatActions";
@@ -94,37 +94,49 @@ export async function deleteTask(host: UiHost, task: Task): Promise<boolean> {
 	}
 }
 
-/**
- * One TaskService.update. "same" means the patch resolved to the current values (nothing written, no
- * undo entry), so a caller must not offer an Undo for it: that Undo would revert an earlier command.
- */
-export async function writeTask(host: UiHost, task: Task, patch: TaskPatch): Promise<"changed" | "same" | "failed"> {
-	const mark = host.app.store.undoMark();
-	const { outcome, reanchored } = await writeTaskResult(host, task, patch);
-	// A date change of a series re-anchors the whole series; say so (the caller's own notice, if any, is replaced
-	// by this one: use writeTaskResult to decide).
-	if (outcome === "changed" && reanchored !== null) notifyReanchored(host, task, reanchored, EDIT_TASK_LABEL, mark);
-	return outcome;
-}
+/** What became of a write: "same" when nothing changed (so there is no undo entry), "cancelled" when the user or a refused move stopped it. */
+type WriteOutcome = "changed" | "same" | "cancelled" | "failed";
 
-/** `writeTask` without the re-anchor notice: for callers that show their own and must replace it with that notice. */
-export async function writeTaskResult(
+/**
+ * The one write of a task's fields: one TaskService.update, or with `order` (its siblings after a drop) one `place`. A new
+ * date for a repeating task is settled first (`resolveMove`), which can ask, and stops the whole write when it is not
+ * taken; `day` is the date meant, else the current one. A change shows one Undo notice, bound to the write's own label:
+ * that of a moved date, else `message`, else none.
+ */
+export async function writeTask(
 	host: UiHost,
-	task: Task,
+	task: Pick<Task, "id" | "title">,
 	patch: TaskPatch,
-): Promise<{ outcome: "changed" | "same" | "failed"; reanchored: Reanchored | null }> {
+	o: { day?: LocalDate; order?: ID[]; message?: string } = {},
+): Promise<WriteOutcome> {
+	const { store, tasks } = host.app;
 	try {
-		const { warnings, changed, reanchored } = await host.app.tasks.update(task.id, patch);
-		for (const w of warnings) host.notify(DST_WARNING_TEXT[w]);
-		return { outcome: changed === false ? "same" : "changed", reanchored: reanchored ?? null };
+		let change: TaskPatch | null = patch;
+		let order = o.order;
+		if ((patch.scheduled ?? null) !== null) {
+			change = await resolveMove(host, task.id, patch, o.day);
+			if (change === null) return "cancelled";
+			// A sibling can be gone by the time a question is answered.
+			order = order?.filter((id) => id === task.id || store.state.tasks.has(id));
+		}
+		if (order === undefined && Object.keys(change).length === 0) return "same";
+		const mark = store.undoMark();
+		const result = await (order === undefined ? tasks.update(task.id, change) : tasks.place(task.id, order, change));
+		for (const w of result.warnings) host.notify(DST_WARNING_TEXT[w]);
+		if (result.changed === false) return "same";
+		const label = order === undefined ? EDIT_TASK_LABEL : MOVE_TASK_LABEL;
+		if (!notifyMoved(host, change, result, label, mark) && o.message !== undefined) host.notifyUndo(o.message, label, mark);
+		return "changed";
 	} catch (err) {
 		host.error(err);
-		return { outcome: "failed", reanchored: null };
+		return "failed";
 	}
 }
 
+/** `writeTask`, resolving whether the task now has the values of `patch`: a field that hears false shows the stored ones again. */
 export async function updateTask(host: UiHost, task: Task, patch: TaskPatch): Promise<boolean> {
-	return (await writeTask(host, task, patch)) !== "failed";
+	const outcome = await writeTask(host, task, patch);
+	return outcome === "changed" || outcome === "same";
 }
 
 export async function moveToCategory(host: UiHost, task: Task): Promise<void> {

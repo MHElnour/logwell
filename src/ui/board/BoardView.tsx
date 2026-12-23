@@ -1,15 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MOVE_SECTION_LABEL } from "../../app/SectionService";
-import { DST_WARNING_TEXT, EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskPatch } from "../../app/TaskService";
+import type { TaskPatch } from "../../app/TaskService";
 import type { BoardCard as BoardCardData, BoardColumn } from "../../domain/board";
 import { moveToDate, moveSameMoment } from "../../domain/calendar";
 import { hasPastScheduleAndDeadline, type ListEntry, type QueryContext } from "../../domain/queries";
 import type { SubtaskCount } from "../../domain/tasks";
 import type { DateSpec, ID, LocalDate, Task } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
-import { writeTaskResult } from "../actions";
-import { type Reanchored, notifyReanchored } from "../repeatActions";
+import { writeTask } from "../actions";
 import { CompletedGroup } from "../CompletedGroup";
 import { formatDate } from "../format";
 import { AddSectionField } from "../AddSectionField";
@@ -143,46 +142,23 @@ export function BoardView(props: {
 	});
 
 	/**
-	 * Writes a move; the store label of the write when something changed, else null. `to` is set only
-	 * when the card changes column: that is when its day changes. `order` is placed only under the
-	 * Default sort ("Move task"); otherwise the patch goes through `update` ("Edit task"). The Undo
-	 * notice must carry the same label, or its Undo throws UndoConflict (`undoFor`).
+	 * Writes a move; whether something changed. `to` is set only when the card changes column: that is when its day
+	 * changes. `order` is placed only under the Default sort. `message` is the text of the Undo notice; a moved date of
+	 * a repeating task has its own.
 	 */
-	const write = async (
-		id: ID,
-		order: ID[],
-		to: BoardColumn | null,
-	): Promise<{ label: typeof MOVE_TASK_LABEL | typeof EDIT_TASK_LABEL; reanchored: Reanchored | null } | null> => {
+	const write = async (id: ID, order: ID[], to: BoardColumn | null, message?: string): Promise<boolean> => {
 		const task = host.app.store.state.tasks.get(id);
-		if (task === undefined) return null;
+		if (task === undefined) return false;
 		// A series moves by its current occurrence (it has no `scheduled`), keeping the time.
 		const schedule = task.recurrence === null ? undefined : host.app.effectiveSchedule(task);
 		const patch = to !== null ? columnPatch(task, to, ctx, schedule) : {};
-		if (propsRef.current.manual) {
-			try {
-				const { changed, warnings, reanchored } = await host.app.tasks.place(id, order, patch);
-				for (const w of warnings) host.notify(DST_WARNING_TEXT[w]);
-				return changed !== false ? { label: MOVE_TASK_LABEL, reanchored: reanchored ?? null } : null;
-			} catch (err) {
-				host.error(err);
-				return null;
-			}
-		}
-		if (Object.keys(patch).length === 0) return null;
-		const r = await writeTaskResult(host, task, patch);
-		return r.outcome === "changed" ? { label: EDIT_TASK_LABEL, reanchored: r.reanchored } : null;
+		return (await writeTask(host, task, patch, { order: propsRef.current.manual ? order : undefined, message })) === "changed";
 	};
 
 	const drop = (d: BoardDrop) => {
 		const title = host.app.store.state.tasks.get(d.id)?.title ?? "Task";
 		const moved = d.to.id !== d.from;
-		const mark = host.app.store.undoMark();
-		void write(d.id, d.order, moved ? d.to : null).then((done) => {
-			if (done === null) return;
-			// A series' date change re-anchors it: that notice replaces the move notice.
-			if (done.reanchored !== null) notifyReanchored(host, { title }, done.reanchored, done.label, mark);
-			else host.notifyUndo(moved ? `Moved "${title}" to ${columnTitle(d.to, ctx.today)}.` : `Moved "${title}".`, done.label, mark);
-		});
+		void write(d.id, d.order, moved ? d.to : null, moved ? `Moved "${title}" to ${columnTitle(d.to, ctx.today)}.` : `Moved "${title}".`);
 	};
 
 	const drag = useBoardDrag({

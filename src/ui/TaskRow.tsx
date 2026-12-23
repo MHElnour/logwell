@@ -8,7 +8,7 @@ import { TaskCheckbox } from "./common";
 import { dueSpecOf, entryKey, formatDate } from "./format";
 import type { UiHost } from "./host";
 import { dueMark, metaLine, toneOf } from "./rowMeta";
-import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameSubtasks, sameSyncMark } from "./rowMemo";
+import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "./rowMemo";
 import { onItemKeyDown, useCompleteToggle } from "./rowItem";
 
 /**
@@ -95,7 +95,8 @@ function sameRow(a: RowProps, b: RowProps): boolean {
 		sameSubtasks(a.subtasks, b.subtasks) &&
 		sameLookups(a.state, b.state, b.entry.task) &&
 		sameFocusTotal(a.state, b.state, b.entry.task) &&
-		sameSyncMark(a.state, b.state, b.entry.task)
+		sameSyncMark(a.state, b.state, b.entry.task) &&
+		sameMoves(a.state, b.state, b.entry.task)
 	);
 }
 

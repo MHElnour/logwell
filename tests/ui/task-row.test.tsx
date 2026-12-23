@@ -8,6 +8,7 @@ import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
 import { TaskCheckbox } from "../../src/ui/common";
 import { metaLine } from "../../src/ui/rowMeta";
+import { movedDate, movesOf } from "../domain/recurrence-fixtures";
 import { css } from "./styles-helpers";
 
 describe("task row", () => {
@@ -111,7 +112,7 @@ describe("task row", () => {
 			expect(r.querySelector(".cp-task-meta")).toBeNull();
 		});
 
-		it("the second line keeps one order: list, tags, deadline, repeat, subtasks, note, time, matrix flags, Not synced", async () => {
+		it("the second line keeps one order: list, tags, deadline, moved, repeat, subtasks, note, time, matrix flags, Not synced", async () => {
 			const { h, root } = await mountApp();
 			const cat = await h.app.categories.create("Work", "briefcase");
 			await h.app.categories.setColor(cat.id, "green");
@@ -144,19 +145,19 @@ describe("task row", () => {
 			expect(meta.querySelector(".cp-meta-list")?.textContent).toContain("Work");
 		});
 
-		it("the repeat and Not synced marks sit between the deadline and the time and last of all", async () => {
-			// A repeating task has no deadline, so this order is read from `metaLine` on a record that has both.
+		it("the moved, repeat and Not synced marks sit between the deadline and the time and last of all", async () => {
+			// A repeating task has no deadline, so this order is read from `metaLine` on a record that has both. Its date was moved.
 			const m = await mountApp();
 			const cat = await m.h.app.categories.create("Work", "briefcase");
 			const { task } = await m.h.app.tasks.create({ title: "Review", categoryId: cat.id, scheduled: { kind: "date", date: "2026-10-09" }, repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } });
 			const withDeadline = { ...task, deadline: { kind: "date" as const, date: "2026-10-12" }, plannedDurationMin: 30, urgent: true };
 			const state = { ...m.h.app.store.state, syncLinks: new Map([[syncLinkId("list", cat.id), {} as SyncLink]]) };
-			const entry = { task: withDeadline, depth: 0, parentTitle: null, occurrence: null, schedule: { kind: "date" as const, date: "2026-10-09" } };
+			const entry = { task: withDeadline, depth: 0, parentTitle: null, occurrence: null, schedule: { kind: "date" as const, date: "2026-10-10" } };
 			const note = { path: "Plan.md", linkedAt: task.modifiedAt };
-			const ctx = { today: "2026-10-01", zone: "Europe/Berlin", note: () => note } as Partial<QueryContext> as QueryContext;
+			const ctx = { today: "2026-10-01", zone: "Europe/Berlin", note: () => note, movesOf: movesOf(movedDate("2026-10-09", "2026-10-10", task.id)) } as Partial<QueryContext> as QueryContext;
 			const line = mountNode(metaLine("cp-task-meta", m.host, state, entry as ListEntry, ctx, { showCategory: true, showMatrix: true, subtasks: { total: 2, done: 1 } }));
 			const order = [...line.querySelector(".cp-task-meta")!.children].map((c) => c.className.split(" ").find((x) => x.startsWith("cp-meta-")));
-			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);
+			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-moved", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);
 		});
 
 		it("a deadline-only task shows its deadline at the right edge with an alarm clock; a missed one is red", async () => {
