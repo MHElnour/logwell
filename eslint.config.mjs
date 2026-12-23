@@ -116,6 +116,9 @@ export default defineConfig([
 			// Tests run in Node or happy-dom, where Obsidian's DOM helpers do not exist.
 			"obsidianmd/prefer-create-el": "off",
 			"obsidianmd/prefer-window-timers": "off",
+			// They never run on a phone, so Node's modules and globals are fine; the type check finds undefined names.
+			"obsidianmd/no-nodejs-modules": "off",
+			"no-undef": "off",
 		},
 	},
 ]);
