@@ -4,6 +4,7 @@ import { browser, expect } from "@wdio/globals";
 import {
 	DAILY_RULE,
 	appToday,
+	appZone,
 	createCategory,
 	createRepeating,
 	createTask,
@@ -165,6 +166,42 @@ describe("task details", () => {
 		await browser.keys("Escape");
 		await waitClosed();
 		expect((await getTask(id))?.plannedDurationMin ?? null).toBeNull();
+	});
+
+	it("#247: Move… of a repeating task shows its whole popover in the window, over its line when it must, with the fields open", async function () {
+		const repeating = await createRepeating("Water the plants", { ...DAILY_RULE, time: "08:00", tz: await appZone() });
+		const title = section.$(`.cp-task-row[data-task-id="${repeating}"] .cp-task-title`);
+		await title.waitForDisplayed({ timeout: 5000, timeoutMsg: "the repeating task is not in the list" });
+		await title.click();
+		const move = section.$("button=Move…");
+		await move.waitForExist({ timeout: 5000, timeoutMsg: "the details do not show the day" });
+		await expect(section.$(".cp-details-fields")).toBeDisplayed();
+		const scrollTop = () => section.$(".cp-details-scroll").getProperty("scrollTop");
+		await move.scrollIntoView({ block: "center" });
+		const before = await scrollTop();
+		await domClick(move);
+		const popover = section.$(POPOVER);
+		await popover.waitForDisplayed({ timeout: 5000, timeoutMsg: "the date popover did not open" });
+		const shown = await browser.execute(
+			(el) => {
+				const pop = el as unknown as HTMLElement;
+				const body = pop.querySelector(".cp-pop-body")!.getBoundingClientRect();
+				const windowBottom = Math.min(window.innerHeight, document.querySelector(".status-bar")?.getBoundingClientRect().top || window.innerHeight);
+				const isShown = (sel: string) => {
+					const r = pop.querySelector(sel)!.getBoundingClientRect();
+					return r.height > 0 && r.top >= Math.max(0, body.top) - 1 && r.bottom <= Math.min(windowBottom, body.bottom) + 1;
+				};
+				// The time stands above the last line, not behind it.
+				const isTimeCovered = pop.querySelector(".cp-date-time")!.getBoundingClientRect().bottom > pop.querySelector(".cp-date-foot")!.getBoundingClientRect().top;
+				return { title: isShown(".cp-date-title"), time: isShown(".cp-date-time"), isTimeCovered, move: isShown(".cp-pop-ok") };
+			},
+			await popover.getElement(),
+		);
+		expect(shown).toEqual({ title: true, time: true, isTimeCovered: false, move: true });
+		// Nor does the pane scroll under it.
+		expect(await scrollTop()).toBe(before);
+		await browser.keys("Escape");
+		await waitClosed();
 	});
 
 	const scheduled = async () => (await getTask(id))?.scheduled as { date?: string; local?: string } | null | undefined;

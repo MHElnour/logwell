@@ -2,9 +2,10 @@
 import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "preact/hooks";
+import { DetailsPopover } from "../../src/ui/DetailsPopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
 import { popoverKeyDown } from "../../src/ui/popoverKeys";
-import { click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, q, settle } from "./app-helpers";
+import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, q, settle } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -362,6 +363,89 @@ describe("the popover layer", () => {
 			await settle();
 			expect(datePop(root)).not.toBeNull();
 			expect(prop(pop, "--cp-pop-top")).toBe("160px");
+		});
+	});
+
+	describe("#247: a popover of the task details shows whole wherever the window has room for it", () => {
+		/** A popover of the details, in an anchor inside `parent`. */
+		const mountDetailsPop = (parent: HTMLElement = document.body, onClose: () => void = () => undefined) =>
+			mountNode(
+				<div class="anchor">
+					<DetailsPopover titleId="t" onClose={onClose}>
+						<button>a</button>
+					</DetailsPopover>
+				</div>,
+				parent,
+			).querySelector<HTMLElement>(".cp-pop")!;
+		const px = (el: HTMLElement, name: string) => Number.parseFloat(prop(el, name));
+		/** Where a popover of the top layer shows in the window. */
+		const shown = (pop: HTMLElement, layout: PopoverLayout) => {
+			const height = Math.min(layout.popHeight, px(pop, "--cp-pop-max"));
+			return { top: pop.classList.contains("is-above") ? layout.windowHeight - px(pop, "--cp-pop-bottom") - height : px(pop, "--cp-pop-top"), height };
+		};
+		const statusBar = () => document.body.appendChild(Object.assign(document.createElement("div"), { className: "status-bar" }));
+
+		// The anchor is 52 px high; 4 px lie between it and the popover, and 12 px stay free at the ends of the window.
+		it.each<{ name: string; barTop: number; popHeight: number; statusTop?: number; top: number; height: number }>([
+			{ name: "below when it fits there", barTop: 100, popHeight: 300, top: 156, height: 300 },
+			{ name: "below when it just fits there", barTop: 100, popHeight: 632, top: 156, height: 632 },
+			{ name: "above when it fits only there", barTop: 600, popHeight: 400, top: 196, height: 400 },
+			{ name: "laid over the line when it fits on neither side", barTop: 350, popHeight: 500, top: 288, height: 500 },
+			{ name: "laid over the line, moved up only as far as needed", barTop: 100, popHeight: 640, top: 148, height: 640 },
+			{ name: "laid over the line, above the status bar", barTop: 350, popHeight: 500, statusTop: 770, top: 258, height: 500 },
+			{ name: "as high as the window when that is too short", barTop: 350, popHeight: 900, top: 12, height: 776 },
+			{ name: "as high as the window lets it above the status bar", barTop: 350, popHeight: 900, statusTop: 770, top: 12, height: 746 },
+		])("$name", ({ name: _name, top, height, ...place }) => {
+			fakePopoverApi();
+			if (place.statusTop !== undefined) statusBar();
+			const layout = fakePopoverLayout({ ...place, windowHeight: 800 });
+			expect(shown(mountDetailsPop(), layout)).toEqual({ top, height });
+		});
+
+		it("it goes back under its line when the window or its content lets it", () => {
+			fakePopoverApi();
+			const sizes = fakeResizeObserver();
+			const layout = fakePopoverLayout({ barTop: 350, popHeight: 500, windowHeight: 800 });
+			const pop = mountDetailsPop();
+			expect(shown(pop, layout)).toEqual({ top: 288, height: 500 });
+			layout.windowHeight = 1000;
+			Object.defineProperty(window, "innerHeight", { value: 1000, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+			expect(shown(pop, layout)).toEqual({ top: 406, height: 500 });
+			layout.popHeight = 620;
+			sizes.resize(pop);
+			expect(shown(pop, layout)).toEqual({ top: 368, height: 620 });
+			layout.popHeight = 300;
+			sizes.resize(pop);
+			expect(shown(pop, layout)).toEqual({ top: 406, height: 300 });
+		});
+
+		it("a scroll of the pane leaves it where it is over its line, and closes it only when the line is out of sight", () => {
+			fakePopoverApi();
+			const layout = fakePopoverLayout({ barTop: 350, popHeight: 500, windowHeight: 800 });
+			const onClose = vi.fn();
+			const pop = mountDetailsPop(document.body, onClose);
+			layout.barTop = 320;
+			document.body.dispatchEvent(new Event("scroll"));
+			expect([shown(pop, layout), onClose.mock.calls]).toEqual([{ top: 288, height: 500 }, []]);
+			layout.barTop = -60;
+			document.body.dispatchEvent(new Event("scroll"));
+			expect(onClose).toHaveBeenCalledTimes(1);
+		});
+
+		it("without the Popover API it is laid over its line inside its scroller", () => {
+			fakePopoverLayout({ barTop: 250, popHeight: 500, windowHeight: 800, clipBottom: 600 });
+			// Its top is at 600 - 12 - 500 = 88, and the line ends at 302.
+			expect(prop(mountDetailsPop(shortModal()), "--cp-pop-gap")).toBe("-214px");
+		});
+
+		it("any other popover never covers its anchor: it takes the roomier side and scrolls", () => {
+			fakePopoverApi();
+			const layout = fakePopoverLayout({ barTop: 350, popHeight: 500, windowHeight: 800 });
+			expect(shown(mountPop(document.body, 4), layout)).toEqual({ top: 406, height: 382 });
+			layout.barTop = 400;
+			document.body.dispatchEvent(new Event("scroll"));
+			expect(shown(document.querySelector<HTMLElement>(".pop")!, layout)).toEqual({ top: 12, height: 384 });
 		});
 	});
 

@@ -20,8 +20,9 @@ export function focusOpener(line: HTMLElement): void {
 }
 
 /**
- * A popover of the task details, inside the line it belongs to (its parent element), under it. Escape, a press or a focus
- * outside the line, and a dialog close it. The focus it holds then goes to the button that opened it.
+ * A popover of the task details, inside the line it belongs to (its parent element): under it, or above or over it where
+ * the window leaves no room under it. Escape, a press or a focus outside the line, and a dialog close it. The focus it
+ * holds then goes to the button that opened it.
  */
 export function DetailsPopover(props: PopoverLook & {
 	/** The id of the text that names it. */
@@ -44,7 +45,7 @@ export function DetailsPopover(props: PopoverLook & {
 			if (pop.contains(pop.ownerDocument.activeElement)) focusOpener(line);
 		};
 	}, []);
-	usePopoverFit(ref, onClose, GAP);
+	usePopoverFit(ref, onClose, GAP, true);
 	useLayoutEffect(() => {
 		const pop = ref.current;
 		if (pop === null) return;

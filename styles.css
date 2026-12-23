@@ -1804,10 +1804,8 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-date-editor-pop .cp-pop-body {
 	padding-bottom: 0;
-	/* What gets the focus is not left behind the last line. */
-	scroll-padding-bottom: calc(var(--cp-details-btn) + 30px);
-	/* A bar would make the days and the lines narrower. */
-	scrollbar-width: none;
+	/* What gets the focus, with its ring, is not left behind the last line; no more, so that the top stays in view. */
+	scroll-padding-bottom: calc(var(--cp-details-btn) + 24px);
 }
 
 .checkpoint-view .cp-date-editor {

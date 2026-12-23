@@ -8,6 +8,8 @@
 // parent element's) box in window coordinates: under it, right-aligned to it, kept 8 px inside the window. Only the
 // window and Obsidian's status bar limit it. It gets a max height from the space below the anchor and
 // flips above it when that is clearly roomier. Its body scrolls; the Clear / OK footer stays visible.
+// A popover that may cover its anchor (those of the task details) and fits neither under nor above it is laid over it
+// instead: moved up from its place under it only as far as it must, so that it scrolls only in a window that is too short.
 // Without the Popover API it stays where the stylesheet puts it (under the anchor, inside its container),
 // so every clipping container around the anchor limits it too.
 
@@ -31,18 +33,27 @@ interface FitInput {
 	/** The popover's height when it is not constrained by the available space. */
 	natural: number;
 	gap: number;
+	/** Whether it may cover its anchor when it fits neither under nor above it. */
+	canCover?: boolean;
 }
 
 interface Fit {
 	above: boolean;
 	maxHeight: number;
+	/** How far it is moved up from its place under the anchor, over the anchor; 0 when it does not cover it. */
+	lift: number;
 }
 
 export function fitPopover(i: FitInput): Fit {
 	const below = i.limitBottom - i.anchorBottom - i.gap - POP_MARGIN;
 	const above = i.anchorTop - i.limitTop - i.gap - POP_MARGIN;
+	const heightIn = (space: number) => Math.max(POP_MIN_HEIGHT, Math.floor(space));
+	if (i.canCover === true && i.natural > Math.max(below, above)) {
+		const top = Math.max(i.limitTop + POP_MARGIN, i.limitBottom - POP_MARGIN - i.natural);
+		return { above: false, maxHeight: heightIn(i.limitBottom - i.limitTop - 2 * POP_MARGIN), lift: i.anchorBottom + i.gap - top };
+	}
 	const flip = i.natural > below && above > below;
-	return { above: flip, maxHeight: Math.max(POP_MIN_HEIGHT, Math.floor(flip ? above : below)) };
+	return { above: flip, maxHeight: heightIn(flip ? above : below), lift: 0 };
 }
 
 /** The popover's left edge: right-aligned to the anchor, kept inside the window's 8 px margins. */
@@ -94,7 +105,7 @@ function inPlaceLimits(anchor: HTMLElement): Limits {
 }
 
 /** Measures and applies the fit to a popover element inside its anchor. */
-function applyPopoverFit(pop: HTMLElement, gap: number): void {
+function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean): void {
 	const anchor = pop.parentElement;
 	if (anchor === null) return;
 	const layered = pop.hasAttribute("popover");
@@ -104,7 +115,6 @@ function applyPopoverFit(pop: HTMLElement, gap: number): void {
 	const a = anchor.getBoundingClientRect();
 	// For a popover as wide as its anchor (the stylesheet decides); set first, as the width settles the height.
 	pop.style.setProperty("--cp-pop-anchor-w", `${a.width}px`);
-	pop.style.setProperty("--cp-pop-gap", `${gap}px`);
 	// Measure the unconstrained size and the default placement.
 	pop.style.removeProperty("--cp-pop-max");
 	pop.classList.remove("is-above");
@@ -112,7 +122,10 @@ function applyPopoverFit(pop: HTMLElement, gap: number): void {
 	if (box.height === 0 && a.height === 0) return; // no layout (not rendered)
 	const doc = pop.ownerDocument;
 	const limits = layered ? windowLimits(doc) : inPlaceLimits(anchor);
-	const fit = fitPopover({ anchorTop: a.top, anchorBottom: a.bottom, ...limits, natural: box.height, gap });
+	const fit = fitPopover({ anchorTop: a.top, anchorBottom: a.bottom, ...limits, natural: box.height, gap, canCover });
+	/** From the anchor to the popover; negative when it covers the anchor. */
+	const distance = gap - fit.lift;
+	pop.style.setProperty("--cp-pop-gap", `${distance}px`);
 	pop.style.setProperty("--cp-pop-max", `${fit.maxHeight}px`);
 	pop.classList.toggle("is-above", fit.above);
 	if (body !== null && body.scrollTop !== scrollTop) body.scrollTop = scrollTop;
@@ -121,8 +134,8 @@ function applyPopoverFit(pop: HTMLElement, gap: number): void {
 	const view = doc.defaultView;
 	const left = alignPopover({ anchorRight: a.right, width: box.width, viewportWidth: view?.innerWidth ?? a.right });
 	pop.style.setProperty("--cp-pop-left", `${left}px`);
-	pop.style.setProperty("--cp-pop-top", `${a.bottom + gap}px`);
-	pop.style.setProperty("--cp-pop-bottom", `${(view?.innerHeight ?? a.top) - a.top + gap}px`);
+	pop.style.setProperty("--cp-pop-top", `${a.bottom + distance}px`);
+	pop.style.setProperty("--cp-pop-bottom", `${(view?.innerHeight ?? a.top) - a.top + distance}px`);
 }
 
 /**
@@ -133,7 +146,7 @@ function applyPopoverFit(pop: HTMLElement, gap: number): void {
  * closes the popover). Returns the detach function, which removes the listeners and hides it.
  * Only the element's own document and window are used, so pop-out windows work.
  */
-function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number): () => void {
+function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, canCover: boolean): () => void {
 	const doc = pop.ownerDocument;
 	const view = doc.defaultView;
 	let layered = false;
@@ -150,7 +163,7 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number):
 	// Where the anchor was at the last fit: a scroll that did not move it needs no work.
 	const placeOf = (r: DOMRect) => `${r.top},${r.bottom},${r.right}`;
 	let placed = pop.parentElement === null ? "" : placeOf(pop.parentElement.getBoundingClientRect());
-	const onResize = () => applyPopoverFit(pop, gap);
+	const onResize = () => applyPopoverFit(pop, gap, canCover);
 	const onScroll = (e: Event) => {
 		// The popover's own body scrolling does not move it.
 		if (e.target instanceof Node && pop.contains(e.target)) return;
@@ -167,7 +180,7 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number):
 			onAnchorGone();
 			return;
 		}
-		applyPopoverFit(pop, gap);
+		applyPopoverFit(pop, gap, canCover);
 	};
 	view?.addEventListener("resize", onResize);
 	doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -189,16 +202,17 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number):
 
 /**
  * `attachPopover` for a component: attached while `ref` is mounted, and fitted after every render, because a tab or an
- * edit row changes the height. Fitting only touches the element's style, so it cannot cause another render.
+ * edit row changes the height. Fitting only touches the element's style, so it cannot cause another render. With
+ * `canCover` it is laid over its anchor when it fits neither under nor above it.
  */
-export function usePopoverFit(ref: { current: HTMLElement | null }, onAnchorGone: () => void, gap: number = POP_GAP): void {
+export function usePopoverFit(ref: { current: HTMLElement | null }, onAnchorGone: () => void, gap: number = POP_GAP, canCover = false): void {
 	// Declared first: on open the popover must be in the top layer before it is measured.
 	useLayoutEffect(() => {
 		const el = ref.current;
 		if (el === null) return;
-		return attachPopover(el, onAnchorGone, gap);
+		return attachPopover(el, onAnchorGone, gap, canCover);
 	}, []);
 	useLayoutEffect(() => {
-		if (ref.current !== null) applyPopoverFit(ref.current, gap);
+		if (ref.current !== null) applyPopoverFit(ref.current, gap, canCover);
 	});
 }
