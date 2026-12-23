@@ -20,8 +20,8 @@ A row has two lines. The first line is the title and, at its right edge, the dat
 | A colored dot and a name | The list (not shown inside that list's own view). |
 | `@name` in color | A tag. Every tag is listed. |
 | An alarm clock and a date | The deadline. A red alarm clock is a missed deadline. |
-| Two arrows | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
-| A checked box and `2/5` | Subtasks done out of total. |
+| A circular arrow | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
+| A checklist and `2/5` | Subtasks done out of total. |
 | A page | The task has a description note. For a repeating task, the one of its current day. On a completed day it is a button that opens the note of that day. |
 | A clock and `1h` | The planned time, when nothing has been focused yet. |
 | A target and `25m of 30m` | The time focused, with the planned time when there is one. |

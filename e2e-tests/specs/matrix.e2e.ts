@@ -133,7 +133,7 @@ describe("Matrix", function () {
 		await browser.releaseActions();
 	});
 
-	it("opens from the rail and from the command, and the rail lists Matrix after Focus", async function () {
+	it("opens from the sidebar and from the command, and the sidebar lists Matrix after Focus", async function () {
 		await browser.executeObsidian(async ({ plugins }) => {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			await (plugins as any).logwell.openApp("tasks");

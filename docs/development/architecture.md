@@ -148,7 +148,7 @@ Description notes run next (`src/app/syncNotes.ts`), then the push sends what di
 
 `CheckpointView` (`src/obsidian/CheckpointView.ts`) draws one component tree under `AppRoot`.
 
-- Shell: `src/ui/AppRoot.tsx` draws the rail and one panel per section (Tasks, Calendar, Focus, Habits, Matrix, Search, Data). `SectionId` is in `src/ui/host.ts`.
+- Shell: `src/ui/AppRoot.tsx` draws the shared sidebar (page icons, `Sidebar`, database footer), the bottom bar on phones and one panel per section (Tasks, Calendar, Focus, Habits, Matrix, Search, Data). `SectionId` is in `src/ui/host.ts`.
 - Hidden sections: every section stays mounted and hidden when inactive, so it keeps its state. Heavy work waits until it is visible (`useActiveMemo` in `src/ui/hooks.ts`). `SectionRelay` (`src/ui/sectionRelay.ts`) delivers "show this section" from commands.
 - Sections: one `<Name>Section.tsx` each, such as `src/ui/TasksSection.tsx`, with parts in folders (`src/ui/board/`, `calendar/`, `focus/`, `habits/`, `matrix/`, `quickadd/`). The Tasks section adds `Sidebar.tsx`, `TaskDetails.tsx` and `CompletedGroup.tsx`.
 - Views: pure selectors build what a section shows: `buildList` (a view's open rows and its Completed group from one filtering of the view's candidate tasks from the task index), `buildBoard`, the calendar's `calendarTasks` and `unscheduledTasks`, the matrix's `menuTasks` and `globalSearch` in `src/app/views.ts`, over the rules in `src/domain/queries.ts`, which holds the shared date rules (`scheduleOf`, `matchesTaskDate`, `isOverdue`).

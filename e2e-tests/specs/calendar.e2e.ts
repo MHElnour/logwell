@@ -230,7 +230,7 @@ describe("Calendar", function () {
 		if ((await appWeekStart()) !== "MO") await setPluginSetting("weekStart", "MO");
 	});
 
-	it("opens from the rail and from the command, and starts in the week view", async function () {
+	it("opens from the sidebar and from the command, and starts in the week view", async function () {
 		await browser.executeObsidian(async ({ plugins }) => {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			await (plugins as any).logwell.openApp("tasks");

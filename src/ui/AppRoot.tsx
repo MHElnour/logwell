@@ -175,6 +175,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 
 	const readOnly = host.app.store.readOnlyState;
 	const dbName = databaseFileName(host.settings().activeDatabasePath);
+	const setTasksView = (view: TaskView) => setTasksUi((s) => ({ ...s, view, text: "" }));
 	const openSection = (id: SectionId) => {
 		setSection(id);
 		setSidebarOpen(false);
@@ -219,12 +220,12 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 							state={state}
 							counts={counts}
 							view={tasksUi.view}
-							activeView={section === "tasks" ? tasksUi.view : null}
+							tasksShown={section === "tasks"}
 							onView={(v) => {
-								setSection("tasks");
-								setTasksUi((s) => ({ ...s, view: v, text: "" }));
-								setSidebarOpen(false);
+								setTasksView(v);
+								openSection("tasks");
 							}}
+							onViewMoved={setTasksView}
 						/>
 					</div>
 					<div class="cp-db-footer">

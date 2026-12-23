@@ -76,6 +76,16 @@ describe("app breakpoints", () => {
 		expect(q).toMatch(/\.cp-phone-nav \.cp-icon-button\s*\{[^}]*height:\s*var\(--cp-hit\)/);
 	});
 
+	it("#247: at phone width only the bottom bar keeps room for Obsidian's bar, not the page above it too", () => {
+		const q = cssBlock("@container cp-app (max-width: 560px)");
+		expect(q).toMatch(/\.cp-app-row\s*\{[^}]*--cp-status-bar-room:\s*0px/);
+		expect(q).toMatch(/\.cp-phone-nav\s*\{[^}]*var\(--cp-status-bar-room\)/);
+	});
+
+	it("#247: the click areas of the page icons in the sidebar do not overlap", () => {
+		expect(css).toMatch(/\.cp-mode-bar \.cp-icon-button::after\s*\{[^}]*width:\s*100%/);
+	});
+
 	it("the sidebar collapses behind the menu button below 800 px", () => {
 		expect(containerQueries("cp-app")).toContain(800);
 		const q = cssBlock("@container cp-app (max-width: 800px)");

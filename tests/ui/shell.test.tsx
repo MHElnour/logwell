@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { ACCENTS, DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
 import { accentClass } from "../../src/ui/accent";
 import { ICON, categoryIcon } from "../../src/ui/icons";
-import { click, mountApp, q, settle } from "./app-helpers";
+import { click, contextMenu, menuItem, mountApp, q, settle, tagRow } from "./app-helpers";
 import { css } from "./styles-helpers";
 
-// Design tokens' markup hooks, rail and sidebar, accent, empty states.
+// Design tokens' markup hooks, page icons and sidebar, accent, empty states.
 
 const iconOf = (el: Element | null) => el?.querySelector("[data-icon]")?.getAttribute("data-icon");
 
@@ -101,6 +101,27 @@ describe("page navigation and unified sidebar", () => {
 		expect(tasksSection().hidden).toBe(false);
 		expect(q(m.root, ".cp-search").closest<HTMLElement>(".cp-section")!.hidden).toBe(true);
 		expect(q(m.root, ".cp-tasks .cp-main-title").textContent).toContain("calls");
+	});
+
+	it.each([
+		{ name: "a list", open: "Work" },
+		{ name: "a tag", open: "calls" },
+	])("#247: deleting $name from another page stays on that page, and Tasks goes to Inbox", async ({ open }) => {
+		const m = await mountApp();
+		m.host.choose = (async () => true) as unknown as typeof m.host.choose;
+		await m.h.app.categories.create("Work");
+		await m.h.app.tags.create("calls");
+		await settle();
+		const row = () => (open === "calls" ? tagRow(m, "calls") : [...m.root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((e) => e.textContent.includes(open))!);
+		await click(row());
+		await click(q(m.root, '.cp-mode-bar [aria-label="Calendar"]'));
+		menuItem(await contextMenu(m, row()), "Delete").run();
+		await settle();
+		expect(q(m.root, ".cp-calendar").closest<HTMLElement>(".cp-section")!.hidden).toBe(false);
+		expect(q(m.root, ".cp-tasks").closest<HTMLElement>(".cp-section")!.hidden).toBe(true);
+		// The marked item, not the title: a list that is gone is titled Inbox too.
+		await click(q(m.root, '.cp-mode-bar [aria-label="Tasks"]'));
+		expect([...m.root.querySelectorAll(".cp-sidebar-item.is-active .cp-sidebar-label")].map((e) => e.textContent)).toEqual(["Inbox"]);
 	});
 
 	it("#247: every page has the Show/Hide sidebar button and toggling hides/shows the shared sidebar", async () => {

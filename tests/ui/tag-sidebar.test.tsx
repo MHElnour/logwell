@@ -152,7 +152,7 @@ describe("the tag tree", () => {
 			document.body.appendChild(holder);
 			const state = m.h.app.store.state;
 			const draw = (view: TaskView) =>
-				render(<Sidebar host={m.host} state={state} counts={sidebarCounts(state, { today: "2026-10-01", zone: "Europe/Berlin" } as never)} view={view} onView={() => undefined} />, holder);
+				render(<Sidebar host={m.host} state={state} counts={sidebarCounts(state, { today: "2026-10-01", zone: "Europe/Berlin" } as never)} view={view} tasksShown onView={() => undefined} onViewMoved={() => undefined} />, holder);
 			const names = () => [...holder.querySelectorAll(".cp-tag-tree .cp-sidebar-label")].map((e) => e.textContent);
 			const foldBtn = (l: string) => holder.querySelector<HTMLButtonElement>(`.cp-tag-fold[data-tag-label="${l}"]`)!;
 			try {

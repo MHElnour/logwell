@@ -217,7 +217,7 @@ body.is-phone .cp-theme {
 	line-height: 1.4;
 	/* Obsidian's status bar is fixed at the bottom right and exposes no height variable: its text
 	   (--status-bar-font-size) plus its 18 px minimum and padding come to about 28 px. Each column
-	   (rail, sidebar, scroll areas) keeps this room at its own bottom, inside its background, so the
+	   (sidebar, scroll areas) keeps this room at its own bottom, inside its background, so the
 	   backgrounds run to the window's bottom edge and no strip shows. */
 	--cp-status-bar-room: calc(var(--size-4-6) + var(--size-4-1));
 }
@@ -322,6 +322,11 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding: 0;
 	border-radius: 6px;
 	color: var(--text-muted);
+}
+
+/* The six icons sit side by side: a wider touch target would lie over the next one. */
+.checkpoint-view .cp-mode-bar .cp-icon-button::after {
+	width: 100%;
 }
 
 .checkpoint-view .cp-mode-bar .cp-icon-button:hover {
@@ -498,8 +503,9 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* On phone widths (560 px and below), the six page icons move to a bottom bar above Obsidian's own phone bar. */
 @container cp-app (max-width: 560px) {
-	.checkpoint-view .cp-sidebar-pane {
-		padding-bottom: 0;
+	/* The bottom bar below keeps the room for Obsidian's bar; the page above it needs none. */
+	.checkpoint-view .cp-app-row {
+		--cp-status-bar-room: 0px;
 	}
 
 	.checkpoint-view .cp-mode-bar {

@@ -1,8 +1,8 @@
 // Lucide icon names used by the UI. One set,
-// one stroke width, sized by CSS: 22 px rail, 20 px sidebar, 16 px meta.
+// one stroke width, sized by CSS: 15 px page icons (18 px in the phone bar), 20 px sidebar, 16 px meta.
 
 export const ICON = {
-	// Rail. `railFocus` is also the focus chip and button icon.
+	// Page icons. `railFocus` is also the focus chip and button icon.
 	railTasks: "square-check",
 	railCalendar: "calendar",
 	railFocus: "target",
