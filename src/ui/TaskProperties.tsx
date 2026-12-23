@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type QueryContext, quadrantOf } from "../domain/queries";
 import { quadrantFlags } from "../domain/matrix";
 import { explicitRule, ruleAt, ruleDay } from "../domain/recurrence";
-import { DURATION_RANGE_MESSAGE, isDurationMinutes } from "../domain/tasks";
+import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
 import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -11,6 +11,7 @@ import { updateTask } from "./actions";
 import { CategoryIcon, DateSpecField, Icon, SrOnly } from "./common";
 import { dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
+import { focusOpener } from "./DetailsPopover";
 import { DurationPresets } from "./DurationPresets";
 import { useStableCallback, useUniqueId } from "./hooks";
 import { ICON, categoryText } from "./icons";
@@ -20,6 +21,9 @@ import { type OpenProperty, type PropertyId, PropertyRow } from "./PropertyRow";
 import { type RepeatChoice, repeatLine, sameChoice } from "./repeat";
 import { setRepeat } from "./repeatActions";
 import { RepeatFaces } from "./RepeatPicker";
+
+/** The task can be deleted from elsewhere while its editor is open: there is nothing to save an entry to. */
+const isGone = (host: UiHost, task: Task): boolean => !host.app.store.state.tasks.has(task.id);
 
 /**
  * The task's properties in the details: one row each, edited in a popover, one at a time. Which one is open is the pane's,
@@ -57,11 +61,12 @@ export function TaskProperties(props: {
 	/** Closes the editor before a write that may ask something: the question then gives the focus back to the row. */
 	const leave = (id: PropertyId) => {
 		const el = rowOf(id);
-		if (el?.contains(el.ownerDocument.activeElement) === true) el.querySelector<HTMLElement>(".cp-prop-hit")?.focus();
+		if (el?.contains(el.ownerDocument.activeElement) === true) focusOpener(el);
 		if (open?.id === id) onClose(open.n);
 	};
 
 	const saveDate = async (id: "scheduled" | "deadline", spec: DateSpec | null) => {
+		if (isGone(host, task)) return;
 		const el = rowOf(id);
 		const input = [...(el?.querySelectorAll("input") ?? [])].findIndex((i) => i === i.ownerDocument.activeElement);
 		const isSeries = id === "scheduled" && rec !== null;
@@ -115,7 +120,7 @@ export function TaskProperties(props: {
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}
-							checks={host}
+							host={host}
 							value={repeatChoice}
 							anchor={repeatAnchor}
 							today={ctx.today}
@@ -166,7 +171,7 @@ export function TaskProperties(props: {
 							options={host.app.categories.list().map((c) => ({ id: c.id, label: categoryText(c), title: categoryText(c), icon: <CategoryIcon host={host} list={c} /> }))}
 							value={task.categoryId}
 							labelledBy={titleId}
-							checks={host}
+							host={host}
 							onPick={(categoryId) => {
 								leave("list");
 								void updateTask(host, task, { categoryId });
@@ -183,7 +188,7 @@ export function TaskProperties(props: {
 							options={QUADRANT_LIST.map((q) => ({ id: q.id, label: q.title }))}
 							value={quadrant}
 							labelledBy={titleId}
-							checks={host}
+							host={host}
 							onPick={(q) => {
 								leave("matrix");
 								void updateTask(host, task, quadrantFlags(q));
@@ -194,14 +199,6 @@ export function TaskProperties(props: {
 			</PropertyRow>
 		</div>
 	);
-}
-
-/** The duration typed: null for none, undefined when it is out of range or no number. */
-function minutesOf(text: string): number | null | undefined {
-	const typed = text.trim();
-	if (typed === "") return null;
-	const minutes = /^\d+$/.test(typed) ? Number(typed) : 0;
-	return isDurationMinutes(minutes) ? minutes : undefined;
 }
 
 /**
@@ -220,16 +217,15 @@ function DurationEditor(props: { host: UiHost; task: Task; entry: { current: str
 		entry.current = null;
 		setValue(stored);
 	}
-	const isBad = minutesOf(value) === undefined;
+	const isBad = durationMinutesOf(value) === undefined;
 	const enter = (text: string) => {
 		entry.current = text;
 		setValue(text);
 	};
 	const save = useStableCallback(() => {
-		const plannedDurationMin = entry.current === null ? undefined : minutesOf(entry.current);
+		const plannedDurationMin = entry.current === null ? undefined : durationMinutesOf(entry.current);
 		entry.current = null;
-		// The task can be deleted from elsewhere while its editor is open: there is nothing to save to.
-		if (!host.app.store.state.tasks.has(task.id)) return;
+		if (isGone(host, task)) return;
 		if (plannedDurationMin !== undefined && plannedDurationMin !== task.plannedDurationMin) void updateTask(host, task, { plannedDurationMin });
 	});
 	useLayoutEffect(() => save, []);
@@ -268,7 +264,7 @@ function DurationEditor(props: { host: UiHost; task: Task; entry: { current: str
 				/>
 			</label>
 			{isBad && (
-				<p class="cp-details-field-hint is-problem" id={`${minutesId}-problem`} role="alert">
+				<p class="cp-hint cp-details-field-hint is-problem" id={`${minutesId}-problem`} role="alert">
 					{DURATION_RANGE_MESSAGE}
 				</p>
 			)}

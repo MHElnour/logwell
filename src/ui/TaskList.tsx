@@ -189,7 +189,7 @@ export function TaskList(props: {
 					</button>
 					<IconButton
 						host={props.host}
-						icon="plus"
+						icon={ICON.add}
 						label={`Add task to ${section.name}`}
 						cls="cp-section-add"
 						disabled={props.readOnly === true}
@@ -198,7 +198,7 @@ export function TaskList(props: {
 					{stored !== undefined && (
 						<IconButton
 							host={props.host}
-							icon="more-horizontal"
+							icon={ICON.more}
 							label={`Options for section ${section.name}`}
 							cls="cp-section-menu"
 							disabled={props.readOnly === true}

@@ -6,6 +6,7 @@ import type { UiHost } from "./host";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
 import { OptionList } from "./OptionList";
+import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 
 interface TagEntryProps {
 	app: CheckpointApp;
@@ -69,7 +70,7 @@ function useTagEntry({ app, value, onChange, onError }: TagEntryProps) {
 }
 
 /** Tag chips plus an input, in Quick Add's "All fields". */
-export function TagInput(props: TagEntryProps) {
+export function TagInput(props: TagEntryProps & { setIcon: SetIcon }) {
 	const { app, value } = props;
 	const entry = useTagEntry(props);
 	const listId = useUniqueId("cp-tags");
@@ -86,7 +87,7 @@ export function TagInput(props: TagEntryProps) {
 							aria-label={`Remove tag ${tagLabel(tags, k)}`}
 							onClick={() => props.onChange(value.filter((x) => x !== k))}
 						>
-							×
+							<QaIcon setIcon={props.setIcon} name={ICON.close} />
 						</button>
 					</span>
 				))}
@@ -148,7 +149,7 @@ export function TagPicker(props: TagEntryProps & { host: UiHost; titleId: string
 				<Icon host={host} icon={ICON.tag} />
 				<input type="text" placeholder="Add tag" aria-label="Tag name" value={entry.text} onInput={(e) => entry.setText(e.currentTarget.value)} onKeyDown={entry.onKeyDown} />
 			</label>
-			{hint !== null && <p class="cp-details-field-hint">{hint}</p>}
+			{hint !== null && <p class="cp-hint cp-details-field-hint">{hint}</p>}
 			{(canCreate || options.length > 0) && (
 				<OptionList
 					options={canCreate ? [...options, { id: NEW_TAG, label: `New tag: ${key}`, title: key, icon: <Icon host={host} icon={ICON.add} /> }] : options}

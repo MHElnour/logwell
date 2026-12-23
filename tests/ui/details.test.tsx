@@ -47,6 +47,13 @@ describe("details pane", () => {
 			await click(q(d, ".cp-due-chip"));
 			return { m, d, id: task.id, notices, stored: () => m.h.app.store.state.tasks.get(task.id)! };
 		}
+		/** A repeating task: its date typed waits until the entry is finished. */
+		const daily: Partial<TaskInput> = { scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } };
+		const typeDate = async (d: HTMLElement, date: string) => {
+			const input = q<HTMLInputElement>(pop(d)!, 'input[type="date"]');
+			keydown(input, "1");
+			await typeInto(input, date, "change");
+		};
 		const everything: Partial<TaskInput> = {
 			scheduled: { kind: "date", date: "2026-09-30" },
 			deadline: { kind: "datetime", local: "2026-10-03T17:30", tz: "Europe/Berlin" },
@@ -242,14 +249,6 @@ describe("details pane", () => {
 				expect([pop(d), stored().plannedDurationMin]).toEqual([null, 60]);
 			});
 
-			it("#247: a task deleted from elsewhere with a duration typed closes without an error", async () => {
-				const { d, m, id } = await duration();
-				await typeInto(minutes(d), "20");
-				await m.h.app.tasks.delete(id);
-				await settle();
-				expect([m.root.querySelector(".cp-details-pop"), m.host.messages]).toEqual([null, []]);
-			});
-
 			it("the focus stays where the user clicked with 20 typed, and the × leaves one step to undo", async () => {
 				const { d, m, stored } = await duration();
 				await typeInto(minutes(d), "20");
@@ -267,7 +266,7 @@ describe("details pane", () => {
 			it.each(["0", "1441", "2.5", "x"])("%s is out of range: the popover says so and Enter keeps it open; leaving drops it", async (typed) => {
 				const { d, m, stored, writes } = await duration();
 				await typeInto(minutes(d), typed);
-				expect([q(pop(d)!, '[role="alert"]').textContent, minutes(d).getAttribute("aria-invalid")]).toEqual([DURATION_RANGE_MESSAGE, "true"]);
+				expect([q(pop(d)!, '.cp-hint[role="alert"]').textContent, minutes(d).getAttribute("aria-invalid")]).toEqual([DURATION_RANGE_MESSAGE, "true"]);
 				await pressKey(minutes(d), "Enter");
 				expect(minutes(d).value).toBe(typed);
 				await press(q(d, ".cp-details-title"));
@@ -286,6 +285,44 @@ describe("details pane", () => {
 			await settle();
 			expect(q(d, '[aria-label="Scheduled date"]')).toBe(date);
 			expect([date.value, document.activeElement === date]).toEqual(["2026-10-09", true]);
+		});
+
+		it.each<{ name: string; id: "duration" | "scheduled"; type: (d: HTMLElement) => Promise<void> }>([
+			{ name: "a duration", id: "duration", type: (d) => typeInto(q<HTMLInputElement>(pop(d)!, "input"), "20") },
+			{ name: "a date", id: "scheduled", type: (d) => typeDate(d, "2026-10-06") },
+		])("#247: a task deleted from elsewhere with $name typed closes without an error", async (c) => {
+			const { d, m, id } = await open("Gym", daily);
+			await openProp(d, c.id);
+			await c.type(d);
+			await m.h.app.tasks.delete(id);
+			await settle();
+			expect([m.root.querySelector(".cp-details-pop"), m.host.messages]).toEqual([null, []]);
+		});
+
+		it("#247: a press on the row that saves the date typed closes it, and the next one opens it", async () => {
+			const { d, m, id } = await open("Gym", daily);
+			const { answer } = recordChoices(m.host);
+			answer.value = "later";
+			const button = propButton(d, "scheduled");
+			/** A mouse click, which counts its presses; one of the keyboard counts none. */
+			const mouseClick = async () => {
+				await press(button);
+				button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+				await settle();
+			};
+			await openProp(d, "scheduled");
+			await typeDate(d, "2026-10-06");
+			await mouseClick();
+			expect([pop(d), button.getAttribute("aria-expanded")]).toEqual([null, "false"]);
+			expect(m.h.app.effectiveSchedule(m.h.app.store.state.tasks.get(id)!)).toEqual({ kind: "date", date: "2026-10-06" });
+			await mouseClick();
+			expect(pop(d)).not.toBeNull();
+			// A press that ends elsewhere is no click: the keyboard still opens the row.
+			await typeDate(d, "2026-10-07");
+			await press(button);
+			expect(pop(d)).toBeNull();
+			await click(button);
+			expect(pop(d)).not.toBeNull();
 		});
 
 		it("one press closes the popover and leaves the focus where it went; a dialog or a focus elsewhere closes it too", async () => {
@@ -335,15 +372,20 @@ describe("details pane", () => {
 			expect(document.activeElement).toBe(last);
 		});
 
-		it("the row comes into view before its popover is placed, and another task starts at the top", async () => {
+		it("#247: the row comes into view before its popover is placed, then the focused choice inside it; another task starts at the top", async () => {
 			const { d, m, id } = await open("Gym", { scheduled: { kind: "date", date: "2026-10-02" }, repeat: { rule: rule({ freq: "weekly" }) } });
 			await m.h.app.tasks.create({ title: "Other" });
 			const layout = fakePopoverLayout({ barTop: -200, popHeight: 100, windowHeight: 900 });
-			const shown = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => void (layout.barTop = 300));
+			const maxHeights: string[] = [];
+			const shown = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+				layout.barTop = 300;
+				maxHeights.push(pop(d)!.style.getPropertyValue("--cp-pop-max"));
+			});
 			requestRepeatEdit(id);
 			await settle();
-			expect(shown.mock.contexts).toEqual([propRow(d, "repeat")]);
-			expect(pop(d)!.style.getPropertyValue("--cp-pop-max")).toBe(`${900 - 352 - 4 - 12}px`);
+			expect(shown.mock.contexts).toEqual([propRow(d, "repeat"), option(d, "Weekly")]);
+			expect(shown.mock.calls).toEqual([[{ block: "nearest" }], [{ block: "nearest" }]]);
+			expect(maxHeights).toEqual(["", `${900 - 352 - 4 - 12}px`]);
 			shown.mockRestore();
 			q(d, ".cp-details-scroll").scrollTop = 120;
 			expect(q(await openTask(m.root, "Other"), ".cp-details-scroll").scrollTop).toBe(0);
@@ -441,7 +483,7 @@ describe("details pane", () => {
 			const { d } = await adding();
 			await typeInto(field(d), c.typed);
 			expect(names(d)).toEqual(c.names);
-			expect(picker(d)!.querySelector("p")?.textContent).toBe(c.says);
+			expect(picker(d)!.querySelector("p.cp-hint")?.textContent).toBe(c.says);
 		});
 
 		it.each<{ name: string; typed: string; pick: (d: HTMLElement) => Promise<unknown>; adds: string }>([

@@ -39,8 +39,9 @@ export const ICON = {
 	flag: "flag",
 	/** A deadline, never a priority. */
 	deadline: "alarm-clock",
+	/** A time of day, never a planned duration. */
 	clock: "clock",
-	/** A planned duration, in the details. */
+	/** A planned duration. */
 	duration: "timer",
 	tag: "tag",
 	note: "file-text",

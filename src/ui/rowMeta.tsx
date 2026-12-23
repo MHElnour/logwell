@@ -142,7 +142,7 @@ export function timeMark(host: UiHost, state: DbData, task: Task) {
 	if (planned === null) return null;
 	return (
 		<span class="cp-meta-duration" title="Planned time">
-			<Icon host={host} icon={ICON.clock} />
+			<Icon host={host} icon={ICON.duration} />
 			{formatDuration(planned)}
 		</span>
 	);

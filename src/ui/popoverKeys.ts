@@ -1,4 +1,5 @@
-// The keys every popover has: the add bar's, the repeat picker's and those of the task details.
+// The keys every popover has (the add bar's, the repeat picker's and those of the task details), and the press outside
+// that closes one.
 
 // tagName, not instanceof: the view can live in a popout window with its own HTMLElement classes.
 const isInput = (el: EventTarget | null): boolean => {
@@ -23,6 +24,16 @@ function wrapOnLeave(root: HTMLElement, to: HTMLElement): void {
 	root.addEventListener("focusout", onLeave, { once: true });
 	// The browser moves the focus right after the key's handlers.
 	root.ownerDocument.defaultView?.setTimeout(() => root.removeEventListener("focusout", onLeave), 0);
+}
+
+/** Calls `onPress` at each press outside `anchor`, the element that holds a popover and its button. Returns what ends it. */
+export function onPressOutside(anchor: HTMLElement, onPress: () => void): () => void {
+	const doc = anchor.ownerDocument;
+	const onMouseDown = (e: MouseEvent) => {
+		if (!anchor.contains(e.target as Node)) onPress();
+	};
+	doc.addEventListener("mousedown", onMouseDown, true);
+	return () => doc.removeEventListener("mousedown", onMouseDown, true);
 }
 
 /** The keys every popover shares. */

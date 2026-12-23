@@ -5,7 +5,7 @@ import type { TaskFilter, TaskSort } from "../domain/queries";
 import { tagsByLabel } from "../domain/tags";
 import { Icon } from "./common";
 import type { MenuSpec, UiHost } from "./host";
-import { categoryText } from "./icons";
+import { ICON, categoryText } from "./icons";
 
 // The ⋯ "View" menu. Tasks use it for sort and "Show completed"; the calendar and the
 // matrix use it for the lists and tags they narrow to, and "Show completed". It is a native menu
@@ -27,7 +27,7 @@ export function ViewMenuButton(props: { host: UiHost; open: (at: Anchor) => void
 				props.open({ x: rect.left, y: rect.bottom });
 			}}
 		>
-			<Icon host={props.host} icon="more-horizontal" />
+			<Icon host={props.host} icon={ICON.more} />
 			{props.narrowing === true && <span class="cp-view-dot" aria-hidden="true" />}
 		</button>
 	);
@@ -56,7 +56,7 @@ export function tasksViewMenu(opts: {
 		const open = opts.onGroupBy;
 		items.push("separator", { title: "Group by…", icon: "layout-list", run: open });
 	}
-	if (opts.onAddSection !== undefined) items.push("separator", { title: "Add section", icon: "plus", run: opts.onAddSection });
+	if (opts.onAddSection !== undefined) items.push("separator", { title: "Add section", icon: ICON.add, run: opts.onAddSection });
 	if (opts.showCompleted !== undefined && opts.onShowCompleted !== undefined) {
 		const on = opts.showCompleted;
 		const set = opts.onShowCompleted;

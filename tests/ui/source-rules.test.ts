@@ -70,9 +70,19 @@ describe("comments say the rule, never its number", () => {
 });
 
 describe("icon names", () => {
-	it("#247: the chevrons are named once, as ICON keys", () => {
-		const found = files(ROOT).filter((file) => !file.endsWith("icons.ts") && /["'`]chevron-(down|up|left|right)["'`]/u.test(readFileSync(file, "utf8")));
-		expect(found.map((file) => file.slice(ROOT.length + 1))).toEqual([]);
+	/** Names that are only ever an icon, and those that are also a word of the code (`kind: "tag"`, `role="timer"`). */
+	const ICON_ONLY = /["'`](chevron-(down|up|left|right)|plus|more-horizontal|layout-grid|file-text|clock)["'`]/u;
+	const AS_ICON = /\b(icon|name)(=\{?|:\s*)["'`](tag|inbox|timer|x)["'`]/u;
+
+	it("#247: the icons of the views are named once, as ICON keys", () => {
+		const found = files(ROOT)
+			.filter((file) => !file.endsWith("icons.ts"))
+			.flatMap((file) =>
+				readFileSync(file, "utf8")
+					.split("\n")
+					.flatMap((line, i) => (ICON_ONLY.test(line) || AS_ICON.test(line) ? [`${file.slice(ROOT.length + 1)}:${i + 1}: ${line.trim()}`] : [])),
+			);
+		expect(found).toEqual([]);
 	});
 });
 

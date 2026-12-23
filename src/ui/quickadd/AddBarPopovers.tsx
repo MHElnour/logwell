@@ -307,7 +307,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 						<div class="cp-pop-rows">
 							<Row
 								setIcon={setIcon}
-								icon="clock"
+								icon={ICON.clock}
 								label="Time"
 								row="time"
 								value={time === "" ? "None" : time}
@@ -471,7 +471,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				<div class="cp-pop-sep" role="separator" />
 				<Row
 					setIcon={setIcon}
-					icon="inbox"
+					icon={ICON.inbox}
 					label="List"
 					row="list"
 					value={categoryName}
@@ -489,7 +489,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				/>
 				<Row
 					setIcon={setIcon}
-					icon="file-text"
+					icon={ICON.note}
 					label="Description note"
 					row="note"
 					value={notePath === null ? "None" : noteDisplayName(notePath)}
@@ -497,7 +497,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				/>
 				<Row
 					setIcon={setIcon}
-					icon="layout-grid"
+					icon={ICON.railMatrix}
 					label="Matrix quadrant"
 					row="quadrant"
 					value={model.urgent || model.important ? quadrantWords(model.urgent, model.important) : "Not set"}

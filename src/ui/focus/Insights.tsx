@@ -294,7 +294,7 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 			{writable && (
 				<IconButton
 					host={host}
-					icon="more-horizontal"
+					icon={ICON.more}
 					label={`Actions for round ${round.number}, ${range}`}
 					cls="cp-focus-round-more"
 					onClick={(e) => host.showMenu(e, menu)}

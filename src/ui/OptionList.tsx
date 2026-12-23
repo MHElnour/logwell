@@ -28,10 +28,10 @@ export function OptionList<T extends string>(props: {
 	onPick: (id: T) => void;
 	/** Focus an option when the list appears: the selected one (true) or a given one. */
 	autoFocus?: boolean | T;
-	/** Draws a check before the selected option, with this host's icons. */
-	checks?: IconHost;
+	/** Draws the check before the selected option; without it there is none. */
+	host?: IconHost;
 }) {
-	const { options, value, checks } = props;
+	const { options, value, host } = props;
 	const listRef = useRef<HTMLDivElement>(null);
 	const items = () => [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
 	useEffect(() => {
@@ -68,7 +68,7 @@ export function OptionList<T extends string>(props: {
 						tabIndex={on || (value === null && i === 0) ? 0 : -1}
 						onClick={() => props.onPick(id)}
 					>
-						{checks !== undefined && <span class="cp-opt-check">{on && <Icon host={checks} icon={ICON.check} />}</span>}
+						{host !== undefined && <span class="cp-opt-check">{on && <Icon host={host} icon={ICON.check} />}</span>}
 						{icon}
 						<span class="cp-opt-label" title={title}>
 							{label}

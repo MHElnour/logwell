@@ -337,6 +337,19 @@ describe("the popover layer", () => {
 			expect(datePop(root)).toBeNull();
 		});
 
+		it("#247: a scroll reads the ancestors of the anchor only up to its nearest scroller", () => {
+			fakePopoverApi();
+			const layout = fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900, clipBottom: 600 });
+			const pop = mountPop(shortModal());
+			const styleReads = vi.spyOn(window, "getComputedStyle");
+			styleReads.mockClear();
+			layout.barTop = 150;
+			document.body.dispatchEvent(new Event("scroll"));
+			expect(prop(pop, "--cp-pop-top")).toBe("210px");
+			const read = styleReads.mock.calls.map(([el]) => el);
+			expect([read.at(-1)?.className, read.includes(document.body)]).toEqual(["fake-clip", false]);
+		});
+
 		it("a scroll inside the popover's own body does not re-place it", async () => {
 			fakePopoverApi();
 			const layout = fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });

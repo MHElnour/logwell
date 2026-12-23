@@ -64,8 +64,11 @@ describe("Quick Add chips", () => {
 		for (const chip of chips(m.root)) {
 			expect(chipMain(chip).tagName).toBe("BUTTON");
 			expect(chipMain(chip).getAttribute("aria-label")).toMatch(/Press Delete to keep as text/);
-			expect(chip.querySelector(".cp-qa-chip-remove")!.getAttribute("aria-label")).toMatch(/Keep .* as text/);
+			const remove = q(chip, ".cp-qa-chip-remove");
+			expect(remove.getAttribute("aria-label")).toMatch(/Keep .* as text/);
+			expect([remove.textContent, q(remove, ".cp-icon").dataset.icon]).toEqual(["", "x"]);
 		}
+		expect(chips(m.root).map((c) => q(c, ".cp-qa-chip-icon").dataset.icon)).toEqual(["calendar", "timer"]);
 	});
 
 	it("a recurrence phrase is a repeat chip, out of the title; the task repeats", async () => {

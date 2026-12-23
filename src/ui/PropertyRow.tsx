@@ -46,6 +46,8 @@ export function PropertyRow(props: {
 	const id = useUniqueId("cp-prop");
 	const hitRef = useRef<HTMLButtonElement>(null);
 	const isOpen = open !== null;
+	/** The row was open when the mouse was pressed on it. */
+	const wasOpen = useRef(false);
 	const state = `${isOpen ? " is-open" : ""}${onClear === undefined ? "" : " has-clear"}${offReason === undefined ? "" : " is-off"}`;
 	return (
 		<div class={`cp-prop${state}`} data-prop={props.id}>
@@ -58,7 +60,13 @@ export function PropertyRow(props: {
 				aria-expanded={isOpen}
 				disabled={offReason !== undefined}
 				title={offReason}
-				onClick={() => (open === null ? props.onOpen() : props.onClose(open.n))}
+				onMouseDown={() => (wasOpen.current = isOpen)}
+				onClick={(e) => {
+					if (open !== null) props.onClose(open.n);
+					// The press moves the focus, and saving what was typed can close the row before the click. A click of the
+					// keyboard (`detail` 0) has no press.
+					else if (e.detail === 0 || !wasOpen.current) props.onOpen();
+				}}
 			>
 				{props.icon}
 				<span class="cp-prop-label" id={`${id}-label`}>

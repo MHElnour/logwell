@@ -1,7 +1,23 @@
 // The property rows of the task details in the real app: each opens a popover in the browser's top layer, which has no
 // layout in the unit tests. Every DOM read is scoped to the visible Tasks section (background tabs keep hidden copies).
 import { browser, expect } from "@wdio/globals";
-import { appToday, createCategory, createTask, domClick, freshDatabase, getTask, pickDate, plusDays, showInbox, visibleTasksSection } from "../helpers";
+import {
+	DAILY_RULE,
+	appToday,
+	createCategory,
+	createRepeating,
+	createTask,
+	domClick,
+	freshDatabase,
+	getTask,
+	pickDate,
+	pickMenuItem,
+	plusDays,
+	restoreMenus,
+	showInbox,
+	useDomMenus,
+	visibleTasksSection,
+} from "../helpers";
 
 type Property = "scheduled" | "deadline" | "duration" | "list" | "matrix";
 
@@ -73,6 +89,61 @@ describe("task details", () => {
 		await section.$(`${POPOVER} [data-option="important"]`).click();
 		await waitClosed();
 		await waitForTask("important", true);
+	});
+
+	for (const { name, isOpen } of [
+		{ name: "the details closed", isOpen: false },
+		{ name: "the details open on another task", isOpen: true },
+	]) {
+		it(`#247: "Edit repeat…" in a task's menu opens its Repeat popover, which stays open with the focus in it, with ${name}`, async function () {
+			const repeating = await createRepeating("Water the plants", DAILY_RULE);
+			if (!isOpen) {
+				await domClick(section.$(".cp-details-close"));
+				await section.$(".cp-details").waitForExist({ reverse: true, timeout: 5000, timeoutMsg: "the details stayed open" });
+			}
+			const title = section.$(`.cp-task-row[data-task-id="${repeating}"] .cp-task-title`);
+			await title.waitForDisplayed({ timeout: 5000, timeoutMsg: "the repeating task is not in the list" });
+			const menus = await useDomMenus();
+			try {
+				await title.click({ button: "right" });
+				await pickMenuItem("Edit repeat…");
+			} finally {
+				await restoreMenus(menus);
+			}
+			await section.$(`[data-prop="repeat"] ${POPOVER}`).waitForDisplayed({ timeout: 5000, timeoutMsg: "the Repeat popover did not open" });
+			// The menu gives the focus back when it closes, which must not close the popover.
+			await browser.pause(500);
+			await expect(section.$(`[data-prop="repeat"] ${POPOVER}`)).toBeDisplayed();
+			expect(await browser.execute((sel) => document.activeElement?.closest(sel) != null, POPOVER)).toBe(true);
+			expect(await section.$(".cp-details-title").getValue()).toBe("Water the plants");
+		});
+	}
+
+	it("#247: List opens with the task's own list in view, also when it is the last of more than fit", async function () {
+		let last = "";
+		for (let i = 1; i <= 25; i++) last = await createCategory(`List ${i}`);
+		await browser.executeObsidian(
+			async ({ plugins }, taskId, categoryId) => {
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				await (plugins as any).logwell.session.app.tasks.update(taskId, { categoryId });
+			},
+			id,
+			last,
+		);
+		await browser.waitUntil(async () => (await valueOf("list")) === "List 25", { timeout: 5000, timeoutMsg: "the List row did not show the new list" });
+		await open("list");
+		const shown = await browser.execute(
+			(row, sel) => {
+				const body = (row as unknown as HTMLElement).querySelector<HTMLElement>(`${sel} .cp-pop-body`)!;
+				const option = body.querySelector('[aria-selected="true"]')!;
+				const a = body.getBoundingClientRect();
+				const b = option.getBoundingClientRect();
+				return { option: option.querySelector(".cp-opt-label")!.textContent, scrolls: body.scrollHeight > body.clientHeight, isInside: b.top >= a.top - 1 && b.bottom <= a.bottom + 1 };
+			},
+			await section.$('[data-prop="list"]').getElement(),
+			POPOVER,
+		);
+		expect(shown).toEqual({ option: "List 25", scrolls: true, isInside: true });
 	});
 
 	it("#247: a duration typed is saved by a press outside, with one step to undo, and one out of range is not", async function () {

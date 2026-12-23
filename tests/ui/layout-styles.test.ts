@@ -299,6 +299,25 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-prop-value.is-late {")).toMatch(/var\(--cp-red-text\)/);
 	});
 
+	it("#247: the lines of the pane reach out of its text by one length, and one gap follows their icons, also in the popovers", () => {
+		for (const line of [".cp-details-fields {", ".cp-details .cp-quiet-row {\n\twidth", ".cp-subtasks li {", ".cp-details .cp-add-subtask {", ".cp-details .cp-tag-pills {"])
+			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
+		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-details .cp-list-button {", ".cp-details-pop .cp-opts .cp-opt {"])
+			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/[\s;]gap:\s*var\(--cp-details-gap\)/);
+	});
+
+	it("#247: a field of a popover has the view's focus ring, inside it, and one that is wrong the same in red", () => {
+		const ring = (state: string) => cssBlock(`.checkpoint-view .cp-details-field${state} {`);
+		expect(ring(":focus-within")).toMatch(/outline:\s*2px solid var\(--cp-accent\);\s*outline-offset:\s*-2px/);
+		expect(ring(".is-bad")).toMatch(/outline:\s*2px solid var\(--text-error\);\s*outline-offset:\s*-2px/);
+	});
+
+	it("#247: the pane's main offers and a chosen length are tinted with the accent tokens, which a light theme makes paler", () => {
+		expect(cssBlock(".checkpoint-view .cp-details .cp-tint-button {")).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		for (const on of [".cp-tint-button:not(:disabled):hover", ".cp-details-pop .cp-duration .cp-dur-btn.is-on"])
+			expect(cssBlock(`.checkpoint-view ${on} {`), on).toMatch(/background:\s*var\(--cp-accent-soft-on\)/);
+	});
+
 	it("#247: the clear button has a place of its own that the value does not reach, and shows on hover and focus", () => {
 		expect(cssBlock(".checkpoint-view .cp-prop.has-clear .cp-prop-hit {")).toMatch(/padding-right:\s*calc\(var\(--cp-details-clear-btn\) \+ 8px\)/);
 		const clear = cssBlock(".checkpoint-view .cp-prop > .cp-prop-clear {");
@@ -378,7 +397,10 @@ describe("details pane", () => {
 		expect(pill).toMatch(/min-width:\s*0/);
 		expect(pill).toMatch(/max-width:\s*100%/);
 		expect(cssBlock(".checkpoint-view .cp-details .cp-tag-remove {")).toMatch(/flex:\s*none/);
-		expect(cssBlock(".checkpoint-view .cp-details-field-hint {")).toMatch(/overflow-wrap:\s*anywhere/);
+		const hint = cssBlock(".checkpoint-view .cp-details-field-hint {");
+		expect(hint).toMatch(/overflow-wrap:\s*anywhere/);
+		// Its color and size are those of every hint.
+		expect(hint).not.toMatch(/color|font-size/);
 	});
 
 	it("#247: the tag pills of the details wrap, centered on their line, by rules of their own", () => {
@@ -386,6 +408,12 @@ describe("details pane", () => {
 		expect(line).toMatch(/display:\s*flex/);
 		expect(line).toMatch(/flex-wrap:\s*wrap/);
 		expect(line).toMatch(/align-items:\s*center/);
+	});
+
+	it("#247: a tag of the sidebar keeps its space after the fold arrow, and a long name is cut, not wrapped", () => {
+		const row = cssBlock(".checkpoint-view .cp-tag-row {");
+		expect(row).toMatch(/gap:\s*var\(--size-4-2\)/);
+		expect(row).not.toMatch(/flex-wrap/);
 	});
 
 	it("#247: the title has no round corners, which would cut into its first letters on a phone", () => {

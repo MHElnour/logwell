@@ -165,7 +165,7 @@ export function TaskDetails(props: {
 						cls={`cp-priority-button${priorityHue === null ? "" : ` cp-hue-${priorityHue}`}`}
 						onClick={(e) => host.showMenu(e, priorityItems(host, task, priorityLabel))}
 					/>
-					<IconButton host={host} icon="more-horizontal" label="More task actions" onClick={menu} />
+					<IconButton host={host} icon={ICON.more} label="More task actions" onClick={menu} />
 					<IconButton host={host} icon={ICON.close} label="Close details" cls="cp-details-close" onClick={props.onClose} />
 				</div>
 			</div>

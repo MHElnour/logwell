@@ -65,8 +65,8 @@ export function RepeatPresets(props: SeriesProps & {
 	explicitFor?: LocalDate;
 	/** Focus an option when the list appears: the selected one (true) or a given preset (coming back from Custom…). */
 	autoFocus?: boolean | PresetId;
-	/** Draws a check before the current preset (see OptionList), and an arrow after "Custom…". */
-	checks?: IconHost;
+	/** Draws a check before the current preset (see OptionList), and an arrow after "Custom…"; without it there is neither. */
+	host?: IconHost;
 }) {
 	const { value, anchor } = props;
 	const current = presetOf(value, anchor);
@@ -82,12 +82,12 @@ export function RepeatPresets(props: SeriesProps & {
 				id,
 				label: PRESET_LABEL[id],
 				hint: presetHint(id, anchor, props.seriesAnchor),
-				tail: id === "custom" && props.checks !== undefined ? <Icon host={props.checks} icon={ICON.chevronRight} /> : undefined,
+				tail: id === "custom" && props.host !== undefined ? <Icon host={props.host} icon={ICON.chevronRight} /> : undefined,
 			}))}
 			value={current}
 			labelledBy={props.labelledBy}
 			autoFocus={props.autoFocus}
-			checks={props.checks}
+			host={props.host}
 			onPick={choose}
 		/>
 	);
@@ -331,12 +331,12 @@ export function RepeatCustom(props: PickerEnv & SeriesProps & { value: RepeatCho
 type FacesProps = PickerEnv & { value: RepeatChoice | null; onDone: (choice: RepeatChoice | null) => void };
 
 /**
- * Presets, then Custom, inside a popover of the caller's, which the hidden text `titleId` names. `checks` is for the details
+ * Presets, then Custom, inside a popover of the caller's, which the hidden text `titleId` names. `host` is for the details
  * pane: its row already says the rule, so the list stands without the Repeat line and checks the current preset instead,
  * and its Weekly and Monthly presets name the anchor's weekday and day in the rule.
  */
-export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string; setIcon?: SetIcon; checks?: IconHost }) {
-	const { titleId, checks } = props;
+export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string; setIcon?: SetIcon; host?: IconHost }) {
+	const { titleId, host } = props;
 	const [face, setFace] = useState<"presets" | "custom">("presets");
 	const lineId = useUniqueId("cp-repeat-line");
 	// Back from the editor puts focus on "Custom…", where the user was; a first open focuses the selected preset.
@@ -350,7 +350,7 @@ export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string;
 			<SrOnly id={titleId}>{face === "presets" ? "Repeat" : "Custom repeat"}</SrOnly>
 			{face === "presets" ? (
 				<div class="cp-repeat-presets">
-					{checks === undefined && (
+					{host === undefined && (
 						<div class="cp-repeat-line">
 							{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-pop-row-icon" />}
 							<span class="cp-repeat-line-k" id={lineId}>
@@ -362,11 +362,11 @@ export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string;
 					<RepeatPresets
 						value={props.value}
 						anchor={props.anchor}
-						labelledBy={checks === undefined ? lineId : titleId}
+						labelledBy={host === undefined ? lineId : titleId}
 						autoFocus={cameBack ? "custom" : true}
-						explicitFor={checks === undefined ? undefined : props.anchor}
+						explicitFor={host === undefined ? undefined : props.anchor}
 						seriesAnchor={props.seriesAnchor}
-						checks={checks}
+						host={host}
 						onPick={props.onDone}
 						onCustom={() => setFace("custom")}
 					/>

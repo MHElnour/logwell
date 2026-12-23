@@ -70,19 +70,17 @@ function windowLimits(doc: Document): Limits {
 
 const CLIPPING = new Set(["auto", "scroll", "hidden", "clip"]);
 
-/** The boxes of the containers that clip the anchor (a modal, a scroller), nearest first. */
-function clippingBoxes(anchor: HTMLElement): DOMRect[] {
+/** The boxes of the containers that clip the anchor (a modal, a scroller), nearest first; each is measured when it is asked for. */
+function* clippingBoxes(anchor: HTMLElement): Generator<DOMRect, undefined> {
 	const view = anchor.ownerDocument.defaultView;
-	const boxes: DOMRect[] = [];
 	for (let el = anchor.parentElement; el !== null; el = el.parentElement) {
 		const overflow = view?.getComputedStyle(el).overflowY ?? "";
 		if (!CLIPPING.has(overflow)) continue;
 		const r = el.getBoundingClientRect();
 		// An ancestor without layout (zero height) clips nothing we can measure.
 		if (r.height === 0) continue;
-		boxes.push(r);
+		yield r;
 	}
-	return boxes;
 }
 
 /** An in-place popover (no top layer) is also cut off by every clipping container around its anchor. */
@@ -163,7 +161,7 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number):
 		if (place === placed) return;
 		placed = place;
 		const height = view?.innerHeight ?? Number.POSITIVE_INFINITY;
-		const scroller = clippingBoxes(anchor)[0];
+		const scroller = clippingBoxes(anchor).next().value;
 		const outOfScroller = scroller !== undefined && (a.bottom <= scroller.top || a.top >= scroller.bottom);
 		if (a.bottom < 0 || a.top > height || outOfScroller) {
 			onAnchorGone();

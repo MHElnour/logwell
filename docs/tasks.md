@@ -24,7 +24,7 @@ A row has two lines. The first line is the title and, at its right edge, the dat
 | A circular arrow | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
 | A checklist and `2/5` | Subtasks done out of total. |
 | A page | The task has a description note. For a repeating task, the one of its current day. On a completed day it is a button that opens the note of that day. |
-| A clock and `1h` | The planned time, when nothing has been focused yet. |
+| A timer and `1h` | The planned time, when nothing has been focused yet. |
 | A target and `25m of 30m` | The time focused, with the planned time when there is one. |
 | `Urgent` or `Important` | The matrix flags. |
 | `Not synced` | An open task of a TickTick list that does not sync. |
