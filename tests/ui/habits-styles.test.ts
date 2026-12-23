@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cssSection, uncommented } from "./styles-helpers";
+import { css, cssBlock, cssSection, uncommented } from "./styles-helpers";
 
 // The Habits stylesheet section; the visual pass (dark and light, 1400 / 980 / 560 px) is done in real Obsidian.
 // Its scoping and hygiene are checked with the other sections in layout-styles.test.ts.
@@ -40,5 +40,34 @@ describe("habits stylesheet section", () => {
 		}
 		// Two classes and the attribute (0,3,0) against the two-class display rules (0,2,0).
 		expect(rule.match(/\.|\[/gu)).toHaveLength(3);
+	});
+
+	it("#247: Today habits strip uses elevated surface, wraps pills cleanly, stretches binary check ::after over its pill only, and reaches 44px on touch without shadows or old row overrides", () => {
+		const strip = cssBlock(".checkpoint-view .cp-today-habits {");
+		expect(strip).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(strip).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(strip).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(cssBlock(".checkpoint-view .cp-today-habits-pills {")).toMatch(/flex-wrap:\s*wrap/);
+		const pill = cssBlock(".checkpoint-view .cp-habit-pill {");
+		expect(pill).toMatch(/flex-wrap:\s*nowrap/);
+		expect(pill).toMatch(/max-width:\s*100%/);
+		expect(pill).toMatch(/min-height:\s*var\(--cp-habit-pill-h\)/);
+		const done = cssBlock(".checkpoint-view .cp-habit-pill.is-done {");
+		expect(done).toMatch(/background:\s*var\(--cp-green-soft\)/);
+		expect(done).toMatch(/color:\s*var\(--cp-green-text\)/);
+		expect(cssBlock(".checkpoint-view .cp-habit-pill.is-binary {")).toMatch(/position:\s*relative/);
+		expect(cssBlock(".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check {")).toMatch(/position:\s*static/);
+		expect(cssBlock(".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check::after {")).toMatch(/inset:\s*0/);
+		// Only the binary check button stretches ::after inside the Today strip.
+		const afters = [...bare.matchAll(/([^{}]*(?:\.cp-today-habits|\.cp-habit-pill)[^{}]*::after)/g)].map((m) => m[1]!.trim());
+		expect(afters).toEqual([".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check::after"]);
+		// Touch targets reach 44px on mobile, tablet, and coarse pointers.
+		const all = uncommented(css);
+		expect(all).toMatch(/body\.is-mobile[\s\S]*?--cp-habit-pill-h:\s*var\(--cp-hit\)/);
+		expect(all).toMatch(/body\.is-tablet[\s\S]*?--cp-habit-pill-h:\s*var\(--cp-hit\)/);
+		expect(all).toMatch(/@media \(pointer: coarse\)[\s\S]*?--cp-habit-pill-h:\s*var\(--cp-hit\)/);
+		// Old compact row overrides are removed.
+		expect(bare).not.toContain(".cp-today-habits .cp-habit-row");
+		expect(bare).not.toContain(".cp-habit-row.is-compact");
 	});
 });

@@ -44,6 +44,9 @@
 	--cp-menu-row: 44px;
 	--cp-addbar-h: 42px;
 	--cp-addbar-radius: 10px;
+	--cp-habit-pill-h: 30px;
+	--cp-habit-pill-ctl-h: 24px;
+	--cp-habit-pill-btn-w: 32px;
 	--cp-hit: 44px;
 
 	--cp-surface: var(--background-primary);
@@ -121,9 +124,19 @@ body.is-mobile .cp-theme {
 	--cp-side-row: 42px;
 	--cp-control-h: 40px;
 	--cp-addbar-h: 46px;
+	--cp-habit-pill-h: var(--cp-hit);
+	--cp-habit-pill-ctl-h: 36px;
+	--cp-habit-pill-btn-w: var(--cp-hit);
 	--cp-cb: 20px;
 	--cp-cb-radius: 6px;
 	--cp-row-pad-y: 10px;
+}
+
+body.is-tablet .checkpoint-view,
+body.is-tablet .cp-theme {
+	--cp-habit-pill-h: var(--cp-hit);
+	--cp-habit-pill-ctl-h: 36px;
+	--cp-habit-pill-btn-w: var(--cp-hit);
 }
 
 @media (pointer: coarse) {
@@ -134,6 +147,9 @@ body.is-mobile .cp-theme {
 		--cp-side-row: 42px;
 		--cp-control-h: 40px;
 		--cp-addbar-h: 46px;
+		--cp-habit-pill-h: var(--cp-hit);
+		--cp-habit-pill-ctl-h: 36px;
+		--cp-habit-pill-btn-w: var(--cp-hit);
 		--cp-cb: 20px;
 		--cp-cb-radius: 6px;
 		--cp-row-pad-y: 10px;
@@ -6749,30 +6765,36 @@ body.is-tablet .checkpoint-view .cp-app {
 	}
 }
 
-/* -- Today: the block above the list --------------------------------------------------- */
+/* -- Today: the strip of pills above the list ------------------------------------------ */
 
 .checkpoint-view .cp-today-habits {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 	margin: var(--size-4-2) 0 var(--size-4-3);
-	padding: 12px 12px 8px;
-	border-radius: 14px;
-	background: var(--background-secondary);
+	padding: 10px 12px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 }
 
 .checkpoint-view .cp-today-habits-head {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	margin-bottom: 6px;
+	min-width: 0;
 }
 
 .checkpoint-view .cp-today-habits-head h3 {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 6px;
+	min-width: 0;
 	margin: 0;
-	color: var(--text-muted);
-	font-size: 13px;
+	color: var(--text-normal);
+	font-size: 12.5px;
 	font-weight: var(--font-semibold);
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-today-habits-flame svg {
@@ -6783,19 +6805,24 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-today-habits-count {
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-weight: var(--font-normal);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-today-habits-link {
+	flex: none;
 	height: auto;
 	margin-left: auto;
 	padding: 2px 4px;
 	border: 0;
+	box-shadow: none;
 	background: transparent;
 	color: var(--cp-accent-text);
 	font-size: 12.5px;
 	font-weight: var(--font-medium);
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-today-habits-link:hover {
@@ -6803,45 +6830,193 @@ body.is-tablet .checkpoint-view .cp-app {
 	text-decoration: underline;
 }
 
-.checkpoint-view .cp-today-habits .cp-habit-row {
-	grid-template-columns: 32px minmax(0, 1fr) auto;
-	padding: 6px;
-	cursor: default;
+.checkpoint-view .cp-today-habits-pills {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
 }
 
-.checkpoint-view .cp-today-habits .cp-habit-row:hover {
+.checkpoint-view .cp-habit-pill {
+	display: inline-flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	min-width: 0;
+	min-height: var(--cp-habit-pill-h);
+	box-sizing: border-box;
+	padding: 3px 10px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: 8px;
+	box-shadow: none;
+	background: var(--cp-surface);
+	color: var(--text-normal);
+	font-size: 12.5px;
+	line-height: 1.25;
+}
+
+.checkpoint-view .cp-habit-pill.is-count,
+.checkpoint-view .cp-habit-pill.is-quantity {
+	padding: 3px 4px 3px 10px;
+}
+
+.checkpoint-view .cp-habit-pill.is-binary {
+	position: relative;
+	cursor: pointer;
+}
+
+.checkpoint-view .cp-habit-pill.is-binary:hover {
+	border-color: var(--background-modifier-border-hover);
+}
+
+.checkpoint-view .cp-habit-pill.is-binary .cp-habit-check {
+	position: static;
+	width: 18px;
+	height: 18px;
+	border-width: 1.5px;
+	box-shadow: none;
+}
+
+.checkpoint-view .cp-habit-pill.is-binary .cp-habit-check .cp-icon svg {
+	width: 11px;
+	height: 11px;
+	stroke-width: 2.5;
+}
+
+.checkpoint-view .cp-habit-pill.is-binary .cp-habit-check::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+
+.checkpoint-view .cp-habit-pill.is-done {
+	border-color: transparent;
+	background: var(--cp-green-soft);
+	color: var(--cp-green-text);
+}
+
+.checkpoint-view .cp-habit-pill.is-binary.is-done:hover {
+	border-color: var(--cp-good-mid);
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+	font-weight: var(--font-medium);
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-progress {
+	flex: none;
+	white-space: nowrap;
+	color: var(--text-muted);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-streak {
+	flex: none;
+	white-space: nowrap;
+	font-size: 11.5px;
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-ctl {
+	flex: none;
+	gap: 5px;
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-count {
+	flex: none;
+	min-width: 0;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-plus {
+	flex: none;
+	height: var(--cp-habit-pill-ctl-h);
+	min-width: var(--cp-habit-pill-btn-w);
+	padding: 0 8px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: 6px;
+	box-shadow: none;
+	background: var(--cp-surface-elevated);
+	color: var(--text-normal);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-plus[aria-disabled="true"] {
+	border-color: transparent;
+	background: transparent;
+	color: var(--text-faint);
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-amount {
+	flex: none;
+	gap: 3px;
+	padding: 0;
+	border-radius: 6px;
 	background: transparent;
 }
 
-.checkpoint-view .cp-today-habits .cp-habit-icon {
-	width: 32px;
-	height: 32px;
-	border-radius: 9px;
+.checkpoint-view .cp-habit-pill .cp-habit-amount input {
+	width: 34px;
+	height: var(--cp-habit-pill-ctl-h);
+	padding: 0 4px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: 5px;
+	box-shadow: none;
+	background: var(--cp-surface-elevated);
+	font-size: 12px;
 }
 
-.checkpoint-view .cp-today-habits .cp-habit-icon .cp-icon svg {
-	width: 17px;
-	height: 17px;
+.checkpoint-view .cp-habit-pill .cp-habit-unit {
+	flex: none;
+	font-size: 11.5px;
+	white-space: nowrap;
 }
 
-.checkpoint-view .cp-today-habits .cp-habit-check {
-	width: 30px;
-	height: 30px;
+.checkpoint-view .cp-habit-pill .cp-habit-add {
+	flex: none;
+	height: var(--cp-habit-pill-ctl-h);
+	min-width: var(--cp-habit-pill-btn-w);
+	padding: 0 8px;
+	border-radius: 6px;
+	box-shadow: none;
+	font-size: 12px;
+	white-space: nowrap;
 }
 
-.checkpoint-view .cp-today-habits .cp-habit-plus,
-.checkpoint-view .cp-today-habits .cp-habit-amount {
-	background: var(--background-primary);
-}
-
-.checkpoint-view .cp-today-habits .cp-habit-plus {
-	height: 30px;
+.checkpoint-view .cp-habit-pill.is-done .cp-habit-name,
+.checkpoint-view .cp-habit-pill.is-done .cp-habit-progress,
+.checkpoint-view .cp-habit-pill.is-done .cp-habit-count,
+.checkpoint-view .cp-habit-pill.is-done .cp-habit-count small,
+.checkpoint-view .cp-habit-pill.is-done .cp-habit-streak {
+	color: var(--cp-green-text);
 }
 
 .checkpoint-view .cp-today-habits-fold {
-	padding: 6px 6px 2px;
+	padding: 0;
 	color: var(--text-faint);
-	font-size: 12.5px;
+	font-size: 12px;
+}
+
+@container cp-app (max-width: 560px) {
+	.checkpoint-view .cp-today-habits {
+		padding: 10px;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.checkpoint-view .cp-habit-pill {
+		transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+	}
 }
 
 /* -- Today: the first board column ------------------------------------------------------- */

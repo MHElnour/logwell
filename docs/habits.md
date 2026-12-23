@@ -82,7 +82,7 @@ A habit can remind you at a set time when its goal is not met yet. See [Habit re
   <img src="images/today-habits-light.png" alt="The Today view with a Habits block above the task list">
 </picture>
 
-When you have a habit, the Today view shows a **Habits** block between the add bar and the task list. It lists the habits still to do, with their controls, a count such as "1 of 4 done" and an **Open habits** link. A line below names the habits already done or not scheduled today.
+When you have a habit, the Today view shows a **Habits** strip between the add bar and the task list, with one pill for each habit scheduled today, a count such as "1 of 4 done" and an **Open habits** link. Each pill keeps the habit's control (check button, **+1**, or number field and **Add**); a done habit stays in place in green so you can uncheck it there. A line below names any habits not scheduled today.
 
 In the board layout, **Habits** is the first column, with a card for each habit scheduled today. An amount card has one button that adds your last amount, or a third of the goal before your first check-in.
 

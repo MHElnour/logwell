@@ -6,7 +6,7 @@ import { ICON } from "../icons";
 import { HabitControl } from "./HabitControl";
 import { barShare, doneOn, habitIcon, progressText, streakText } from "./format";
 
-// One habit on the Habits page and in the Today block: icon with its color, name, streak, meta,
+// One habit on the Habits page: icon with its color, name, streak, meta,
 // reminder bell, progress bar and the control.
 
 /** The icon square with the habit's color (the accent when it has none). */
@@ -19,7 +19,7 @@ export function HabitIcon(props: { host: UiHost; habit: Habit; cls?: string }) {
 }
 
 /** The streak chip: the flame and "12 days"; nothing at 0. */
-function StreakChip(props: { host: UiHost; habit: Habit; index: HabitIndex; today: LocalDate }) {
+export function StreakChip(props: { host: UiHost; habit: Habit; index: HabitIndex; today: LocalDate }) {
 	const s = streaks(props.habit, props.index, props.today);
 	if (s.current <= 0) return null;
 	return (
@@ -48,10 +48,8 @@ export function HabitRow(props: {
 	date: LocalDate;
 	today: LocalDate;
 	selected?: boolean;
-	/** Selecting is a page thing: the Today block passes none and its name is plain text. */
+	/** Selecting is a page thing: without it the name is plain text. */
 	onSelect?: (id: string) => void;
-	/** The Today block's rows are a little smaller. */
-	compact?: boolean;
 }) {
 	const { host, habit, index, date, today } = props;
 	const progress = progressOn(habit, index, date);
@@ -59,7 +57,7 @@ export function HabitRow(props: {
 	const done = doneOn(habit, index, date, progress);
 	return (
 		<div
-			class={`cp-habit-row${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}${props.compact === true ? " is-compact" : ""}`}
+			class={`cp-habit-row${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}`}
 			data-habit-id={habit.id}
 			onClick={props.onSelect === undefined ? undefined : () => props.onSelect?.(habit.id)}
 		>
