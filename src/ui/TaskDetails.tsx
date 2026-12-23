@@ -218,7 +218,7 @@ export function TaskDetails(props: {
 						weekStart={host.settings().weekStart}
 						setIcon={(el, icon) => host.setIcon(el, icon)}
 						explicitPresets
-						seriesAnchor={rec?.anchor}
+						seriesAnchor={rec === null || version === null ? undefined : versionAnchor(rec, version)}
 						openRequest={repeatRequest.id === task.id ? repeatRequest.n : 0}
 						onChange={(choice) => {
 							// The picker hands back what it was given when nothing changed: that is no edit (no version, no notice).

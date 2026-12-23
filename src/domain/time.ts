@@ -346,6 +346,13 @@ export function dateSpecSortValue(spec: DateSpec, displayZone: string): string {
 	return spec.kind === "date" ? spec.date : (dateSpecDisplayLocal(spec, displayZone) ?? spec.local);
 }
 
+/** True when `next` is the value `current` already shows (same date, or same wall time in the display zone): a no-op drop. */
+export function moveSameMoment(current: DateSpec | null, next: DateSpec, zone: string): boolean {
+	if (current === null || current.kind !== next.kind) return false;
+	if (current.kind === "date" && next.kind === "date") return current.date === next.date;
+	return dateSpecDisplayLocal(current, zone) === dateSpecDisplayLocal(next, zone);
+}
+
 /** 1 = Monday … 7 = Sunday of a date: the same arithmetic as `isoWeekdayOfDay`, no Luxon. */
 export function isoWeekdayOf(date: LocalDate): number {
 	return isoWeekdayOfDay(dayNum(date));

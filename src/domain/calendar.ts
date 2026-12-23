@@ -422,13 +422,6 @@ export function moveToDate(spec: DateSpec, date: LocalDate, zone: string): DateS
 	return { kind: "datetime", local: `${date}T${wallClockOf(shown)}`, tz: zone };
 }
 
-/** True when `next` is the value `current` already shows (same date, or same wall time in the display zone): a no-op drop. */
-export function moveSameMoment(current: DateSpec | null, next: DateSpec, zone: string): boolean {
-	if (current === null || current.kind !== next.kind) return false;
-	if (current.kind === "date" && next.kind === "date") return current.date === next.date;
-	return dateSpecDisplayLocal(current, zone) === dateSpecDisplayLocal(next, zone);
-}
-
 /**
  * The planned duration after dragging the bottom edge to `rawEndMin` (minutes since midnight of
  * the start day): end snapped to 15 minutes, at least 15 minutes long, at most up to 24:00.

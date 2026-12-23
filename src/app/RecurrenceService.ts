@@ -9,6 +9,8 @@ import {
 	isOpenOccurrence,
 	isSeriesEnded,
 	missedBeforeCurrent,
+	type MoveChoices,
+	moveChoices,
 	movesResolver,
 	normalizeRepeatRule,
 	type OccurrenceContext,
@@ -19,15 +21,17 @@ import {
 	repeatRuleProblem,
 	ruleAt,
 	startRecurrence,
+	versionAnchor,
+	versionAt,
 } from "../domain/recurrence";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
 import { instantDay, isValidLocalDate, todayIn } from "../domain/time";
-import type { ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
+import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
 import { noteToShownDay, takeShownNote } from "./taskNotes";
 import type { Tx } from "./tx";
-import { recordsOfTask, requireTask } from "./txReads";
+import { movesIn, recordsOfTask, requireTask } from "./txReads";
 import type { WriteResult } from "./writes";
 
 // Repeating tasks. The only writer of occurrence records and,
@@ -104,19 +108,24 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * The versions of a series up to `eff`, with `rule` in force from there: the versions before it keep their dates and
- * times, one on `eff` is replaced. The rule in force on `eff` compared in explicit form ("the anchor's weekday" spelled
- * out) is no change and adds nothing, and an edit back to the rule before `eff` (A → B → A on one day) drops the version
- * on `eff`. With `anyWeekStart` a rule that differs only by its week start is the same.
+ * The versions of a series up to `from`, with `rule` in force from there: the versions before it keep their dates and
+ * times, one on `from` is replaced. The rule in force on `from` compared in explicit form ("the anchor's weekday" spelled
+ * out) is no change and adds nothing, and an edit back to the rule before `from` (A → B → A on one day) drops the version
+ * on `from`. With `anyWeekStart` a rule that differs only by its week start is the same. A version that starts the repeat
+ * anew from a date of its own (`anchor`) hands that date on: the new rule counts from it too, and replaces the version whole before that date.
  */
-export function versionsUpTo(rec: Recurrence, eff: LocalDate, rule: RepeatRule, anyWeekStart = false): RepeatVersion[] {
-	const explicit = (r: RepeatRule): RepeatRule => normalizeRepeatRule(explicitRule(r, rec.anchor));
-	const isSame = (other: RepeatRule): boolean => sameValue(explicit(other), explicit(anyWeekStart ? { ...rule, weekStart: other.weekStart } : rule));
+export function versionsUpTo(rec: Recurrence, from: LocalDate, rule: RepeatRule, anyWeekStart = false): RepeatVersion[] {
+	const inForce = versionAt(rec, from);
+	const eff = inForce.anchor !== undefined && inForce.anchor >= from ? inForce.effectiveFrom : from;
+	const anchor = versionAnchor(rec, inForce);
+	const explicit = (r: RepeatRule): RepeatRule => normalizeRepeatRule(explicitRule(r, anchor));
+	const isSame = (v: RepeatVersion): boolean =>
+		versionAnchor(rec, v) === anchor && sameValue(explicit(v.rule), explicit(anyWeekStart ? { ...rule, weekStart: v.rule.weekStart } : rule));
 	const before = rec.versions.filter((v) => v.effectiveFrom < eff);
 	const previous = before[before.length - 1];
-	if (isSame(ruleAt(rec, eff))) return rec.versions.filter((v) => v.effectiveFrom <= eff);
-	if (previous !== undefined && isSame(previous.rule)) return before;
-	return [...before, { effectiveFrom: eff, rule }];
+	if (isSame(inForce)) return rec.versions.filter((v) => v.effectiveFrom <= eff);
+	if (previous !== undefined && isSame(previous)) return before;
+	return [...before, { effectiveFrom: eff, ...(inForce.anchor === undefined ? {} : { anchor: inForce.anchor }), rule }];
 }
 
 export class RecurrenceService {
@@ -135,9 +144,9 @@ export class RecurrenceService {
 		return this.settings.weekStart();
 	}
 
-	/** What the current occurrence of a series depends on besides its records. The moved dates are the saved ones, also inside a command. */
-	context(): OccurrenceContext {
-		return { today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart(), movesOf: movesResolver(this.store.state) };
+	/** What the current occurrence of a series depends on besides its records. A command passes its `tx`, to see the dates it moved itself. */
+	context(tx?: Tx): OccurrenceContext {
+		return { today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart(), movesOf: tx === undefined ? movesResolver(this.store.state) : movesIn(tx) };
 	}
 
 	private result(label: string, patch: Partial<RecurrenceResult> = {}): RecurrenceResult {
@@ -161,7 +170,7 @@ export class RecurrenceService {
 
 	/** Ends the series when the records just written reached its end. */
 	private endIfReached(tx: Tx, task: Task & { recurrence: Recurrence }): boolean {
-		if (!isSeriesEnded(task, recordsOfTask(tx, task.id), this.context())) return false;
+		if (!isSeriesEnded(task, recordsOfTask(tx, task.id), this.context(tx))) return false;
 		this.endSeries(tx, task);
 		return true;
 	}
@@ -176,7 +185,7 @@ export class RecurrenceService {
 	private resolveIn(tx: Tx, label: string, taskId: ID, status: OccurrenceRecord["status"], shown: LocalDate | undefined): RecurrenceResult {
 		const task = requireActiveSeries(tx, taskId);
 		const records = recordsOfTask(tx, taskId);
-		const ctx = this.context();
+		const ctx = this.context(tx);
 		const current = currentOccurrence(task, records, ctx);
 		const date = shown ?? current;
 		if (date === null) {
@@ -228,7 +237,7 @@ export class RecurrenceService {
 			const id = occurrenceRecordId(taskId, date);
 			const record = tx.get("occurrenceRecords", id);
 			if (record === undefined) throw new DomainError("NotFound", "That occurrence is not done or skipped.");
-			const ctx = this.context();
+			const ctx = this.context(tx);
 			const next = this.reopened(task, record, recordsOfTask(tx, taskId), ctx);
 			if (typeof next === "string") invalidValue(next);
 			tx.remove("occurrenceRecords", id);
@@ -250,6 +259,12 @@ export class RecurrenceService {
 		return typeof this.reopened(task, record, indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], this.context()) !== "string";
 	}
 
+	/** Whether `date` can move to `to`, alone or with every later one: `TaskPatch.occurrence` asks the same again as it writes. */
+	moveChoices(taskId: ID, date: LocalDate, to: DateSpec): MoveChoices {
+		const { tasks, occurrenceRecords } = this.store.state;
+		return moveChoices(tasks.get(taskId), indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], date, to, this.context());
+	}
+
 	/** The running series once the date of `record` is open again, or why it cannot be reopened. */
 	private reopened(task: Task, record: OccurrenceRecord, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): Recurrence | string {
 		const date = record.occurrenceDate;
@@ -260,7 +275,7 @@ export class RecurrenceService {
 		// date; after completion ignores records resolved before a move) is history: reopening it would
 		// only delete it. An after-completion record done early before the anchor still counts.
 		if (date < rec.anchor) {
-			const fixed = !rec.versions[0]!.rule.afterCompletion;
+			const fixed = !ruleAt(rec, rec.anchor).afterCompletion;
 			const beforeMove = rec.anchoredAt !== undefined && record.resolvedAt <= rec.anchoredAt;
 			if (fixed || beforeMove) return "That occurrence is before the series' start date.";
 		}
@@ -309,22 +324,24 @@ export class RecurrenceService {
 				// (anchoredAt) and a count end counts from now (countFrom).
 				const recurrence = recordsOfTask(tx, taskId).length > 0 ? { ...started, anchoredAt: tx.now, countFrom: tx.now } : started;
 				const next: Task = { ...task, recurrence, scheduled: null, deadline: null, status: "open", completedAt: null, modifiedAt: tx.now };
-				tx.put("tasks", noteToShownDay(tx, next, this.context()));
+				tx.put("tasks", noteToShownDay(tx, next, this.context(tx)));
 				return this.result(EDIT_REPEAT_LABEL, { deadlineCleared: task.deadline !== null });
 			}
 			const records = recordsOfTask(tx, taskId);
 			if (stored === null) {
-				const ctx = this.context();
-				tx.put("tasks", { ...task, recurrence: null, scheduled: effectiveSchedule(task, records, ctx), descriptionNote: takeShownNote(tx, task, ctx), modifiedAt: tx.now });
+				const ctx = this.context(tx);
+				const scheduled = effectiveSchedule(task, records, ctx);
+				tx.put("tasks", { ...task, recurrence: null, scheduled, descriptionNote: takeShownNote(tx, task, ctx), modifiedAt: tx.now });
 				return this.result(EDIT_REPEAT_LABEL);
 			}
 			// The editor's rule carries no week start, so the picker's copy of a rule is no change: an end-only edit changes
-			// only the end.
-			const versions = versionsUpTo(rec, eff, stored, rule?.weekStart === undefined);
+			// only the end, and leaves the dates moved from a coming one on where they are.
+			const edited = versionsUpTo(rec, eff, stored, rule?.weekStart === undefined);
+			const versions = edited[edited.length - 1] === versionAt(rec, eff) ? rec.versions : edited;
 			// The end (new or kept) must leave the series a first date under the new rule; one its records reached ends it below.
 			requireEndInSeries(storedEnd ?? rec.end, { anchor: rec.anchor, versions }, this.weekStart());
 			let next: Recurrence = { ...rec, versions, end: storedEnd ?? rec.end, endedAt: null };
-			const ended = isSeriesEnded({ ...task, recurrence: next }, records, this.context());
+			const ended = isSeriesEnded({ ...task, recurrence: next }, records, this.context(tx));
 			if (ended) next = { ...next, endedAt: rec.endedAt ?? tx.now };
 			if (sameValue(next, rec) && (ended || task.status === "open")) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
 			tx.put("tasks", {

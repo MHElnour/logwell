@@ -3,8 +3,8 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, type OccurrenceContext, type ProjectedKind, dayKindOf, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
-import { type WallTimeWarning, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf } from "../domain/time";
+import { currentOccurrence, hasRuleTime, indexOccurrenceRecords, isSeriesEnded, moveChoices, movedRule, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, type OccurrenceContext, previousDateOf, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, restartedSeries, ruleAt, ruleSpec, startRecurrence, versionAt, withoutStaleReopened } from "../domain/recurrence";
+import { type WallTimeWarning, addDays, dateSpecWallDate, instantFromNow, isValidDateSpec, moveSameMoment, resolveWallTime, sameDateSpec, todayIn, wallClockOf } from "../domain/time";
 import {
 	type DateSpec,
 	type DescriptionNote,
@@ -26,7 +26,7 @@ import { recordsOfTask, requireTask } from "./txReads";
 import { TRASH_RETENTION_DAYS } from "./settings";
 import { TagService } from "./CategoryService";
 import { TaskIndex } from "./taskIndex";
-import { detachSyncNote, noteToShownDay, putDayNote, takeShownNote } from "./taskNotes";
+import { detachSyncNote, noteToShownDay, putDayNote, putMove, takeShownNote } from "./taskNotes";
 import { markGoneTaskLink } from "./tickTickLink";
 import type { AppStore } from "./store";
 import type { Tx } from "./tx";
@@ -66,6 +66,11 @@ export interface TaskPatch {
 	sectionId?: ID | null;
 	tagKeys?: string[];
 	scheduled?: DateSpec | null;
+	/**
+	 * With `scheduled`, of a repeating task: the date that moves there, alone or with every later one. Refused with the
+	 * reason `RecurrenceService.moveChoices` gives. Without it `scheduled` moves the current date and every later one.
+	 */
+	occurrence?: { date: LocalDate; scope: MoveScope };
 	deadline?: DateSpec | null;
 	plannedDurationMin?: number | null;
 	urgent?: boolean;
@@ -81,7 +86,7 @@ export interface TaskResult {
 	/** `update` only: false when the patch resolved to the current values and nothing (no undo entry) was written. */
 	changed?: boolean;
 	/**
-	 * Set by `update` and `place` when a schedule edit re-anchored a repeating task. `date` is the
+	 * Set by `update` and `place` when a schedule edit moved a repeating task, not only one date of it. `date` is the
 	 * day, in the display zone, of the series' current occurrence after the write; `endCleared` when its end date lay before the new date
 	 * and was removed.
 	 */
@@ -118,6 +123,13 @@ export const DST_WARNING_TEXT: Record<WallTimeWarning, string> = {
 export interface NoteLink {
 	task: Task;
 	day: LocalDate | null;
+}
+
+/** What a date change does to a repeating task: its changed fields, and whether a move of single dates was written or cleared. */
+interface MovedFields {
+	fields: Partial<Task>;
+	moved: boolean;
+	reanchored: TaskResult["reanchored"];
 }
 
 /** Validates a date and resolves DST for timed values. */
@@ -158,47 +170,69 @@ function requireSectionIn(tx: Tx, sectionId: ID, categoryId: ID): void {
 const NO_DEADLINE = "A repeating task has no deadline.";
 
 /**
- * A schedule edit of a repeating task edits the series. Null stops it repeating (a plain
- * undated task; its records are kept). On the date a fixed rule is already due (`due`), only the time or zone changes:
- * from that date on, or from today when it is still to come (so the repeat shows the new time at once), in the later
- * versions too; the anchor and the dates before it stay. Another date, or a rule that
- * counts from completion, re-anchors it: the series starts again on that date, in
- * force from it with the rule of that date, whose time and zone follow the spec (a date-only spec makes
- * it all-day). Versions after the new anchor stay; `scheduled` stays null. The move is stamped
- * (`anchoredAt`), so after completion counts from the picked date, not from records resolved before it:
- * moving earlier or later both make the picked date the next one until the next record. A move does not
- * restart a count end (only `countFrom` does). Picking the date and time the series is already due on
- * changes nothing, whatever its anchor. `due` is the current occurrence. When the moved series would
- * have no occurrence left before its end (a date or count), the end is removed in the same write;
- * otherwise the hourly sweep would complete it with no Undo. Reopened dates the moved series does not give are dropped.
+ * The series of a repeating task whose `date` moves to `spec` with every later one, whose time and zone follow the spec (a
+ * date-only spec makes them all-day); `scheduled` stays null. The day and time the date has anyway change nothing.
+ *
+ * - The same day at another time: the new time applies from that date on, in the later versions too; the start and the
+ *   dates before it stay.
+ * - Another day of a series that has dates before it (`isNamed`): a version that starts the repeat anew on the new day, in
+ *   force from the earlier of the two days. The dates before keep their rule and time.
+ * - Else the series starts again on the new day: its first date, a rule that counts from completion, or a change that does
+ *   not name the date (`isNamed` false; `date` is then the current one, and a new time shows at once when that is still to
+ *   come). After completion counts from the picked day (`anchoredAt`), not from records resolved before the move. The days
+ *   already done keep their time: the versions they were done under stay, though they give no dates any more.
+ *
+ * The versions after both days stay when the change does not name the date; "all later dates" include theirs. A move does
+ * not restart a count end (only `countFrom` does). When the moved series would have no occurrence left before its end (a
+ * date or count), the end is removed in the same write; otherwise the hourly sweep would complete it with no Undo.
+ * Reopened dates the moved series does not give are dropped.
  */
 function rescheduledSeries(
 	task: Task & { recurrence: Recurrence },
-	spec: DateSpec | null,
+	spec: DateSpec,
 	now: string,
-	due: LocalDate | null,
+	date: LocalDate | null,
+	isNamed: boolean,
 	records: readonly OccurrenceRecord[],
 	ctx: OccurrenceContext,
-): Recurrence | null {
-	if (spec === null) return null;
+): Recurrence {
 	const rec = task.recurrence;
-	const anchor = dateSpecWallDate(spec);
-	if (due === anchor) {
-		const dueRule = ruleAt(rec, due);
-		const sameTime = spec.kind === "datetime" ? dueRule.time === wallClockOf(spec.local) && dueRule.tz === spec.tz : dueRule.time === null;
-		if (sameTime) return rec;
-	}
+	const target = dateSpecWallDate(spec);
+	if (date === target && hasRuleTime(ruleAt(rec, date), spec)) return rec;
 	const timed = (r: RepeatRule): RepeatRule =>
 		spec.kind === "datetime" ? { ...r, time: wallClockOf(spec.local), tz: spec.tz } : { ...r, time: null, tz: null };
-	const base = ruleAt(rec, anchor);
-	if (due === anchor && !base.afterCompletion) {
-		const from = due < ctx.today ? due : ctx.today;
+	// The date takes its own rule along, also to an earlier day. Every later date goes with a named one, so no later version stays.
+	const end = date !== null && (isNamed || date > target) ? date : target;
+	const base = ruleAt(rec, end);
+	const previous = previousDateOf(task, records, date ?? target, ctx);
+	if (date === target && !base.afterCompletion) {
+		const start = isNamed && previous !== null && previous >= ctx.today ? addDays(previous, 1) : ctx.today;
+		const from = date < start ? date : start;
 		const eff = from > rec.anchor ? from : rec.anchor;
 		const later = rec.versions.filter((v) => v.effectiveFrom > eff).map((v) => ({ ...v, rule: timed(v.rule) }));
 		return { ...rec, versions: [...versionsUpTo(rec, eff, timed(ruleAt(rec, eff))), ...later] };
 	}
-	const versions = [{ effectiveFrom: anchor, rule: timed(base) }, ...rec.versions.filter((v) => v.effectiveFrom > anchor)];
-	const moved = withoutStaleReopened({ ...rec, anchor, versions, anchoredAt: now }, ctx.weekStart);
+	const rule = timed(movedRule(base, date, target));
+	const split = date !== null && date < target ? date : target;
+	let next: Recurrence;
+	if (isNamed && previous !== null && split > rec.anchor && !base.afterCompletion) {
+		const versions = [...rec.versions.filter((v) => v.effectiveFrom < split), { effectiveFrom: split, anchor: target, rule }];
+		next = { ...rec, versions };
+		// A date done ahead of time that the new rule does not give is history: it must not hide the new dates.
+		const isGone = (d: LocalDate) => d >= split && occurrencesBetween(next, d, d, ctx.weekStart).length === 0;
+		if (records.some((r) => isGone(r.occurrenceDate))) next = { ...next, anchoredAt: now };
+	} else {
+		// A repeat that counts from completion can come back to a day before the new one, but not to a resolved one.
+		const eff = rule.afterCompletion && previous !== null && previous < target ? addDays(previous, 1) : target;
+		const done = records.map((r) => r.occurrenceDate).filter((d) => d < eff);
+		const past = rec.versions.flatMap((v) => {
+			const first = done.find((d) => versionAt(rec, d) === v);
+			return first === undefined ? [] : [{ ...v, effectiveFrom: v.effectiveFrom < eff ? v.effectiveFrom : first }];
+		});
+		const later = isNamed ? [] : rec.versions.filter((v) => v.effectiveFrom > end);
+		next = { ...rec, anchor: target, versions: [...past, { effectiveFrom: eff, rule }, ...later], anchoredAt: now };
+	}
+	const moved = withoutStaleReopened(next, ctx.weekStart);
 	if (moved.end.kind !== "never" && isSeriesEnded({ ...task, recurrence: { ...moved, endedAt: null } }, records, ctx)) return { ...moved, end: { kind: "never" } };
 	return moved;
 }
@@ -326,44 +360,37 @@ export class TaskService {
 			createdAt: tx.now,
 			modifiedAt: tx.now,
 		};
-		const task = recurrence === null ? created : noteToShownDay(tx, created, this.recurrence.context());
+		const task = recurrence === null ? created : noteToShownDay(tx, created, this.recurrence.context(tx));
 		tx.put("tasks", task);
 		return { task, warnings };
 	}
 
-	/** Applies `patch` to the task `id` in `tx` (subtasks follow a category move) and returns the new record, not yet put. */
+	/**
+	 * Applies `patch` to the task `id` in `tx` (subtasks follow a category move) and returns the new record, not yet put.
+	 * `moved`: a date moved, which is an edit of the task that its record does not show; it is put all the same.
+	 */
 	private patched(
 		tx: Tx,
 		id: ID,
 		patch: TaskPatch,
 		warnings: WallTimeWarning[],
-	): { current: Task; next: Task; reanchored?: TaskResult["reanchored"] } {
+	): { current: Task; next: Task; moved: boolean; reanchored?: TaskResult["reanchored"] } {
 		const current = requireTask(tx, id);
 		const next: Task = { ...current };
 		let reanchored: TaskResult["reanchored"];
+		let moved = false;
 		if (patch.title !== undefined) next.title = requireTitle(patch.title);
 		if (patch.tagKeys !== undefined) next.tagKeys = requireTags(tx, patch.tagKeys);
 		if (patch.scheduled !== undefined) {
 			const spec = normalizeSpec(patch.scheduled, warnings);
 			// The schedule of a repeating task is its series.
 			if (current.recurrence !== null) {
-				// An ended series repeats again only through Reopen: a new date would move a series that stays ended.
-				if (spec !== null && !isActiveSeries(current)) {
-					throw new DomainError("InvalidValue", "This repeat has ended. Reopen the task to change its date.");
-				}
-				const records = recordsOfTask(tx, id);
-				const ctx = this.recurrence.context();
-				const due = currentOccurrence(current, records, ctx);
-				next.recurrence = rescheduledSeries({ ...current, recurrence: current.recurrence }, spec, tx.now, due, records, ctx);
-				if (next.recurrence === null) next.descriptionNote = takeShownNote(tx, current, ctx);
-				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
-					const after = currentOccurrence(next, records, ctx);
-					reanchored = {
-						date: occurrenceDay(next, after ?? next.recurrence.anchor, ctx, records),
-						endCleared: current.recurrence.end.kind !== "never" && next.recurrence.end.kind === "never",
-					};
-				}
-			} else next.scheduled = spec;
+				const before = { ...current, recurrence: current.recurrence };
+				const done = spec === null && patch.occurrence === undefined ? this.unrepeatedIn(tx, before) : this.movedIn(tx, before, spec, patch);
+				Object.assign(next, done.fields);
+				({ moved, reanchored } = done);
+			} else if (patch.occurrence !== undefined) invalidValue("This task does not repeat.");
+			else next.scheduled = spec;
 		}
 		if (patch.deadline !== undefined) {
 			next.deadline = normalizeSpec(patch.deadline, warnings);
@@ -396,7 +423,53 @@ export class TaskService {
 				tx.put("tasks", { ...sub, categoryId: next.categoryId, sectionId: next.sectionId, modifiedAt: tx.now });
 			}
 		}
-		return reanchored === undefined ? { current, next } : { current, next, reanchored };
+		return { current, next, moved, reanchored };
+	}
+
+	/** The fields of a repeating task whose date is cleared: a plain task without a date, with the note of the day it showed. */
+	private unrepeatedIn(tx: Tx, task: Task): MovedFields {
+		return { fields: { recurrence: null, descriptionNote: takeShownNote(tx, task, this.recurrence.context(tx)) }, moved: false, reanchored: undefined };
+	}
+
+	/**
+	 * Moves a date of a repeating task to `spec`: the one `patch.occurrence` names, alone or with every later one, else the
+	 * current one with every later one. A date moved alone keeps the repeat as it is; its own day and time again clear the
+	 * move. Moved with the later ones, the date and the day it lands on lose an earlier move of their own.
+	 */
+	private movedIn(tx: Tx, task: Task & { recurrence: Recurrence }, spec: DateSpec | null, { occurrence, scheduled }: TaskPatch): MovedFields {
+		if (spec === null) return invalidValue("The date is not valid.");
+		const rec = task.recurrence;
+		const records = recordsOfTask(tx, task.id);
+		const ctx = this.recurrence.context(tx);
+		if (occurrence !== undefined) {
+			const { date, scope } = occurrence;
+			const problem = moveChoices(task, records, date, spec, ctx)[scope];
+			if (problem !== null) return invalidValue(problem);
+			if (scope === "only") {
+				// As typed too: a time the clock skips that day was adjusted, but is still the date's own.
+				const own = ruleSpec(rec, date);
+				const isOwn = moveSameMoment(own, spec, ctx.zone) || sameDateSpec(own, scheduled ?? null);
+				return { fields: {}, moved: putMove(tx, task.id, date, isOwn ? null : spec), reanchored: undefined };
+			}
+		} else if (!isActiveSeries(task)) {
+			return invalidValue(REPEAT_ENDED_TEXT);
+		}
+		const due = currentOccurrence(task, records, ctx);
+		const isShown = occurrence === undefined && due !== null && sameDateSpec(occurrenceSpec(task, due, ctx), spec);
+		if (isShown) return { fields: {}, moved: false, reanchored: undefined };
+		const date = occurrence?.date ?? due;
+		let moved = false;
+		// A day already done or skipped stays on the day it was moved to.
+		const isResolved = (d: LocalDate) => records.some((r) => r.occurrenceDate === d);
+		for (const d of [date, dateSpecWallDate(spec)]) if (d !== null && !isResolved(d) && putMove(tx, task.id, d, null)) moved = true;
+		const recurrence = rescheduledSeries(task, spec, tx.now, date, occurrence !== undefined, records, ctx);
+		if (recurrence === rec) return { fields: {}, moved, reanchored: undefined };
+		const next = { ...task, recurrence };
+		const reanchored = {
+			date: occurrenceDay(next, currentOccurrence(next, records, ctx) ?? recurrence.anchor, ctx, records),
+			endCleared: rec.end.kind !== "never" && recurrence.end.kind === "never",
+		};
+		return { fields: { recurrence }, moved, reanchored };
 	}
 
 	/** A parent's category move takes its subtasks along in the same write. */
@@ -407,8 +480,8 @@ export class TaskService {
 	/** `update` inside the caller's transaction. */
 	updateIn(tx: Tx, id: ID, patch: TaskPatch): TaskResult {
 		const warnings: WallTimeWarning[] = [];
-		const { current, next, reanchored } = this.patched(tx, id, patch, warnings);
-		if (JSON.stringify(next) === JSON.stringify(current)) return { task: current, warnings, changed: false };
+		const { current, next, moved, reanchored } = this.patched(tx, id, patch, warnings);
+		if (!moved && JSON.stringify(next) === JSON.stringify(current)) return { task: current, warnings, changed: false };
 		next.modifiedAt = tx.now;
 		tx.put("tasks", next);
 		return reanchored === undefined ? { task: next, warnings, changed: true } : { task: next, warnings, changed: true, reanchored };
@@ -432,7 +505,7 @@ export class TaskService {
 				throw new DomainError("InvalidValue", "Only siblings with the same parent can be reordered together.");
 			}
 			const warnings: WallTimeWarning[] = [];
-			const { current, next, reanchored } = this.patched(tx, id, patch, warnings);
+			const { current, next, moved, reanchored } = this.patched(tx, id, patch, warnings);
 			const i = order.indexOf(id);
 			const sorted = tasks.every((t, n) => n === 0 || compareTasksBySortKey(tasks[n - 1]!, t) <= 0);
 			const rewritten = new Map<ID, string>();
@@ -456,7 +529,7 @@ export class TaskService {
 				const base = t.id === id ? next : t;
 				const sortKey = rewritten.get(t.id) ?? base.sortKey;
 				const record: Task = { ...base, sortKey };
-				if (JSON.stringify(record) === JSON.stringify(t)) continue;
+				if (!(moved && t.id === id) && JSON.stringify(record) === JSON.stringify(t)) continue;
 				record.modifiedAt = tx.now;
 				tx.put("tasks", record);
 				changed = true;
@@ -537,7 +610,7 @@ export class TaskService {
 			// Reopening an ended series makes it repeat again. When its end is still reached (count or
 			// date) the end becomes "never", or the series would have no occurrence to show.
 			let rec: Recurrence = { ...task.recurrence, endedAt: null };
-			if (isSeriesEnded({ ...task, recurrence: rec }, recordsOfTask(tx, id), this.recurrence.context())) rec = { ...rec, end: { kind: "never" } };
+			if (isSeriesEnded({ ...task, recurrence: rec }, recordsOfTask(tx, id), this.recurrence.context(tx))) rec = { ...rec, end: { kind: "never" } };
 			next.recurrence = rec;
 		}
 		tx.put("tasks", next);
@@ -601,7 +674,7 @@ export class TaskService {
 			// overdue, with only the rule in force then, no history and not ended.
 			const recurrence = source.recurrence === null ? null : this.copiedSeries(tx, source as Task & { recurrence: Recurrence });
 			const shown = copy({ ...source, descriptionNote: this.noteIn(tx, source) }, { sortKey: keyBetween(source.sortKey, nextKey), recurrence });
-			const top = recurrence === null ? shown : noteToShownDay(tx, shown, this.recurrence.context());
+			const top = recurrence === null ? shown : noteToShownDay(tx, shown, this.recurrence.context(tx));
 			tx.put("tasks", top);
 			if (source.parentId === null) {
 				for (const sub of subtasksOf(tx.all("tasks"), source.id)) tx.put("tasks", copy(sub, { parentId: top.id }));
@@ -611,7 +684,7 @@ export class TaskService {
 	}
 
 	private copiedSeries(tx: Tx, source: Task & { recurrence: Recurrence }): Recurrence {
-		return restartedSeries(source, recordsOfTask(tx, source.id), this.recurrence.context());
+		return restartedSeries(source, recordsOfTask(tx, source.id), this.recurrence.context(tx));
 	}
 
 	/** Subtask count (open and completed), for the delete and complete prompts. */
@@ -757,7 +830,7 @@ export class TaskService {
 	 */
 	private noteDayIn(tx: Tx, task: Task, day: LocalDate | undefined): LocalDate | null {
 		const records = recordsOfTask(tx, task.id);
-		const ctx = this.recurrence.context();
+		const ctx = this.recurrence.context(tx);
 		const shown = noteDayOf(task, records, ctx);
 		if (day === undefined || day === shown) return shown;
 		const own = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day));

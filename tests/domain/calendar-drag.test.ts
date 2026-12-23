@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { moveSameMoment, moveTimed, moveToDate, resizedDuration, slotRange, slotSpec } from "../../src/domain/calendar";
-import { resolveWallTime } from "../../src/domain/time";
+import { moveTimed, moveToDate, resizedDuration, slotRange, slotSpec } from "../../src/domain/calendar";
+import { moveSameMoment, resolveWallTime } from "../../src/domain/time";
 import { day, timed } from "../persistence/fixtures";
 
 // Pure drag helpers.

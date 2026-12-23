@@ -1,5 +1,5 @@
 import type { RecurrenceResult } from "../app/RecurrenceService";
-import { indexOccurrenceRecords, occurrenceDateOf, occurrenceDay } from "../domain/recurrence";
+import { indexOccurrenceRecords, occurrenceDateOf, occurrenceDay, versionAnchor, versionAt } from "../domain/recurrence";
 import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import { formatDate } from "./format";
 import type { UiHost } from "./host";
@@ -93,17 +93,16 @@ export async function stopRepeating(host: UiHost, task: Task): Promise<boolean> 
  * The details pane's picker: sets the repeat (null = Never) from today, with the end the picker returned.
  * `anchor` is the date the picker named its hints from (the series' first date), so the notice words the rule as
  * the task will have it ("every Fri", not the weekday of today). A yearly rule on a task that already repeats is
- * named from the series' own first date, which the edit keeps ("yearly on Jan 15").
+ * named from the first date of the rule in force, which the edit keeps ("yearly on Jan 15").
  */
 export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null, anchor: LocalDate): Promise<boolean> {
 	return runWrite(
 		host,
 		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
 		(r) => {
-			const base =
-				choice === null
-					? `"${task.title}" no longer repeats.`
-					: `"${task.title}" repeats ${ruleText(choice, anchor, task.recurrence?.anchor)}.`;
+			const rec = task.recurrence;
+			const seriesAnchor = rec === null ? undefined : versionAnchor(rec, versionAt(rec, host.app.queryContext().today));
+			const base = choice === null ? `"${task.title}" no longer repeats.` : `"${task.title}" repeats ${ruleText(choice, anchor, seriesAnchor)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);
