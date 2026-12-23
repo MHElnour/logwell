@@ -479,7 +479,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 	return (
 		<div class="cp-details-section cp-details-tags">
 			<div class="cp-section-heading">Tags</div>
-			<div class="cp-tag-row">
+			<div class="cp-tag-pills">
 				{task.tagKeys.map((k) => (
 					<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
 						<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>

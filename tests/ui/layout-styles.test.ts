@@ -370,6 +370,13 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-details-field-hint {")).toMatch(/overflow-wrap:\s*anywhere/);
 	});
 
+	it("#247: the tag pills of the details wrap, centered on their line, by rules of their own", () => {
+		const line = cssBlock(".checkpoint-view .cp-details .cp-tag-pills {");
+		expect(line).toMatch(/display:\s*flex/);
+		expect(line).toMatch(/flex-wrap:\s*wrap/);
+		expect(line).toMatch(/align-items:\s*center/);
+	});
+
 	it("#247: the title has no round corners, which would cut into its first letters on a phone", () => {
 		expect(cssBlock(".checkpoint-view .cp-details-title {")).toMatch(/border-radius:\s*0;/);
 	});

@@ -232,6 +232,24 @@ describe("details pane", () => {
 				expect([stored().plannedDurationMin, writes()]).toEqual([c.stored, c.writes]);
 			});
 
+			it("#247: a duration stored from elsewhere takes the place of what is typed, and closing keeps it", async () => {
+				const { d, m, id, stored } = await duration();
+				await typeInto(minutes(d), "20");
+				await m.h.app.tasks.update(id, { plannedDurationMin: 60 });
+				await settle();
+				expect(minutes(d).value).toBe("60");
+				await click(propButton(d, "duration"));
+				expect([pop(d), stored().plannedDurationMin]).toEqual([null, 60]);
+			});
+
+			it("#247: a task deleted from elsewhere with a duration typed closes without an error", async () => {
+				const { d, m, id } = await duration();
+				await typeInto(minutes(d), "20");
+				await m.h.app.tasks.delete(id);
+				await settle();
+				expect([m.root.querySelector(".cp-details-pop"), m.host.messages]).toEqual([null, []]);
+			});
+
 			it("the focus stays where the user clicked with 20 typed, and the × leaves one step to undo", async () => {
 				const { d, m, stored } = await duration();
 				await typeInto(minutes(d), "20");
@@ -257,6 +275,17 @@ describe("details pane", () => {
 				await openProp(d, "duration");
 				expect([minutes(d).value, pop(d)!.querySelector('[role="alert"]')]).toEqual(["45", null]);
 			});
+		});
+
+		it("#247: a date stored from elsewhere shows in the open field, which keeps the focus", async () => {
+			const { d, m, id } = await open("Plan", { scheduled: { kind: "date", date: "2026-10-02" } });
+			await openProp(d, "scheduled");
+			const date = q<HTMLInputElement>(d, '[aria-label="Scheduled date"]');
+			date.focus();
+			await m.h.app.tasks.update(id, { scheduled: { kind: "date", date: "2026-10-09" } });
+			await settle();
+			expect(q(d, '[aria-label="Scheduled date"]')).toBe(date);
+			expect([date.value, document.activeElement === date]).toEqual(["2026-10-09", true]);
 		});
 
 		it("one press closes the popover and leaves the focus where it went; a dialog or a focus elsewhere closes it too", async () => {
@@ -395,7 +424,7 @@ describe("details pane", () => {
 		it("opens under the tags with the focus in its field and offers the tags the task does not have", async () => {
 			const { d, add } = await adding();
 			expect([add.getAttribute("aria-haspopup"), add.getAttribute("aria-expanded")]).toEqual(["dialog", "true"]);
-			expect(labelledBy(q(d, ".cp-tag-row .cp-details-pop"))).toBe("Add tag");
+			expect(labelledBy(q(d, ".cp-tag-pills .cp-details-pop"))).toBe("Add tag");
 			expect(document.activeElement).toBe(field(d));
 			expect(names(d)).toEqual(["@Calls", "@Home", "@work"]);
 			await pressKey(field(d), "Escape");
@@ -405,7 +434,7 @@ describe("details pane", () => {
 		it.each<{ typed: string; names: string[]; says?: string }>([
 			{ typed: "Home", names: ["@Calls", "@Home"] },
 			{ typed: "@cal", names: ["@Calls", "New tag: cal"] },
-			{ typed: "garden", names: [] },
+			{ typed: "garden", names: [], says: "Already on this task" },
 			{ typed: "a/b/c", names: [], says: "Tags can be nested one level deep, like work/calls." },
 			{ typed: "work/calls", names: [], says: 'The name "Calls" is already used by another tag.' },
 		])("$typed finds $names", async (c) => {
@@ -436,6 +465,30 @@ describe("details pane", () => {
 			await pressKey(document.activeElement!, "ArrowDown");
 			expect(document.activeElement?.textContent).toBe("@Home");
 			expect(qa(picker(d)!, '[role="option"][tabindex="0"]').map((o) => o.textContent)).toEqual(["@Calls"]);
+		});
+
+		it("#247: Enter on a tag the task already has writes nothing and keeps the popover open", async () => {
+			const { d, h } = await adding();
+			const { state } = h.app.store;
+			await typeInto(field(d), "garden");
+			expect(picker(d)!.querySelector("p")?.textContent).toBe("Already on this task");
+			await pressKey(field(d), "Enter");
+			expect([field(d).value, h.app.store.state === state]).toEqual(["", true]);
+		});
+
+		it.each<{ name: string; reach: (d: HTMLElement) => Promise<unknown>; shiftKey: boolean; to: (d: HTMLElement) => HTMLElement }>([
+			{ name: "Tab from the second tag goes round to the field", reach: (d) => pressKey(field(d), "ArrowDown").then(() => pressKey(document.activeElement!, "ArrowDown")), shiftKey: false, to: field },
+			{ name: "Shift+Tab from the second tag goes to the first", reach: (d) => pressKey(field(d), "ArrowDown").then(() => pressKey(document.activeElement!, "ArrowDown")), shiftKey: true, to: (d) => q(picker(d)!, '[role="option"][tabindex="0"]') },
+			{ name: "Tab from the repeat choice after Never goes round to Never", reach: (d) => openProp(d, "repeat").then(() => pressKey(document.activeElement!, "ArrowDown")), shiftKey: false, to: (d) => q(d, '.cp-repeat-pop [role="option"][tabindex="0"]') },
+		])("#247: the focus stays in the popover: $name", async (c) => {
+			const { d } = await adding();
+			await c.reach(d);
+			const from = document.activeElement!;
+			expect(from.getAttribute("tabindex")).toBe("-1");
+			const target = c.to(d);
+			expect((await pressKey(from, "Tab", { shiftKey: c.shiftKey })).defaultPrevented).toBe(true);
+			expect(document.activeElement).toBe(target);
+			expect(d.querySelector(".cp-details-pop")).not.toBeNull();
 		});
 
 		it("a tag that cannot be made says why and stays open", async () => {
@@ -1249,13 +1302,10 @@ describe("duration in the details line", () => {
 				])("#13: an entry whose date is $name meanwhile moves no other date, and says why", async ({ meanwhile, says }) => {
 					const t = await monFri(null);
 					await fields(t);
-					const field = date(t);
-					field.focus();
-					await type(field, "2026-10-03");
+					date(t).focus();
+					await type(date(t), "2026-10-03");
 					await meanwhile(t);
 					const { state } = t.m.h.app.store;
-					// The browser reports the focus lost with the field, before the new one is drawn.
-					field.dispatchEvent(new FocusEvent("blur"));
 					await settle();
 					expect(t.asked).toEqual([]);
 					expect(t.m.host.messages).toEqual([says]);

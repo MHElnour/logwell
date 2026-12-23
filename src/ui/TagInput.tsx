@@ -45,7 +45,7 @@ function useTagEntry({ app, value, onChange, onError }: TagEntryProps) {
 	};
 	/** Enter adds the tag typed in full, or makes it. */
 	const onKeyDown = (e: KeyboardEvent) => {
-		if (e.key !== "Enter" || key === "") return;
+		if (e.isComposing || e.key !== "Enter" || key === "") return;
 		e.preventDefault();
 		e.stopPropagation();
 		if (exists) add(key);
@@ -130,7 +130,9 @@ const NEW_TAG = "+";
 export function TagPicker(props: TagEntryProps & { host: UiHost; titleId: string }) {
 	const { host, titleId } = props;
 	const entry = useTagEntry(props);
-	const { typed, key, canCreate, problem } = entry;
+	const { typed, key, canCreate } = entry;
+	// The task's own tags are not offered, so typing one would leave the popover empty without a word.
+	const hint = entry.exists && props.value.includes(key) ? "Already on this task" : entry.problem;
 	const options = entry.others.filter((t) => t.tag.key.includes(typed)).map((t) => ({ id: t.tag.key, label: `@${t.label}`, title: t.tag.displayName }));
 	return (
 		<div
@@ -146,7 +148,7 @@ export function TagPicker(props: TagEntryProps & { host: UiHost; titleId: string
 				<Icon host={host} icon={ICON.tag} />
 				<input type="text" placeholder="Add tag" aria-label="Tag name" value={entry.text} onInput={(e) => entry.setText(e.currentTarget.value)} onKeyDown={entry.onKeyDown} />
 			</label>
-			{problem !== null && <p class="cp-details-field-hint">{problem}</p>}
+			{hint !== null && <p class="cp-details-field-hint">{hint}</p>}
 			{(canCreate || options.length > 0) && (
 				<OptionList
 					options={canCreate ? [...options, { id: NEW_TAG, label: `New tag: ${key}`, title: key, icon: <Icon host={host} icon={ICON.add} /> }] : options}

@@ -430,7 +430,7 @@ export interface PopoverLayout {
 export function fakePopoverLayout(opts: PopoverLayout): PopoverLayout {
 	const box = (top: number, height: number, left = 0, width = 0) => rect(left, top, left + width, top + height);
 	const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-		if (this.matches(".cp-qa-barwrap, .cp-prop, .cp-tag-row, .anchor")) return box(opts.barTop, 52, (opts.barRight ?? 500) - 400, 400);
+		if (this.matches(".cp-qa-barwrap, .cp-prop, .cp-tag-pills, .anchor")) return box(opts.barTop, 52, (opts.barRight ?? 500) - 400, 400);
 		if (this.classList.contains("cp-pop") || this.classList.contains("pop")) return box(opts.barTop + 60, opts.popHeight, 0, opts.popWidth ?? 336);
 		if (this.classList.contains("fake-clip")) return box(0, opts.clipBottom ?? 0, 0, 600);
 		if (this.classList.contains("status-bar")) return box(opts.statusTop ?? 0, 30);
@@ -447,6 +447,35 @@ export function fakePopoverLayout(opts: PopoverLayout): PopoverLayout {
 		document.querySelectorAll(".fake-clip, .status-bar, .anchor").forEach((e) => e.remove());
 	});
 	return opts;
+}
+
+/**
+ * Stands in for ResizeObserver, which never reports without layout. `resize` reports a new size to whoever watches the
+ * element; `watched` is what is watched now. Removed after the test.
+ */
+export function fakeResizeObserver(): { resize: (el: Element) => void; watched: () => Element[] } {
+	const observers: { report: () => void; targets: Set<Element> }[] = [];
+	class FakeResizeObserver {
+		private readonly targets = new Set<Element>();
+		constructor(report: () => void) {
+			observers.push({ report, targets: this.targets });
+		}
+		observe(el: Element) {
+			this.targets.add(el);
+		}
+		unobserve(el: Element) {
+			this.targets.delete(el);
+		}
+		disconnect() {
+			this.targets.clear();
+		}
+	}
+	vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+	cleanups.push(() => void vi.unstubAllGlobals());
+	return {
+		resize: (el) => observers.filter((o) => o.targets.has(el)).forEach((o) => o.report()),
+		watched: () => observers.flatMap((o) => [...o.targets]),
+	};
 }
 
 // -- Events -------------------------------------------------------------------------------------------------------

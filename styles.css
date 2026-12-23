@@ -2534,8 +2534,10 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 /* As wide as the other lines, for its popover. */
-.checkpoint-view .cp-details .cp-tag-row {
+.checkpoint-view .cp-details .cp-tag-pills {
+	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: var(--cp-details-tag-gap);
 	margin: 0 -8px;
 	padding: 0 8px;

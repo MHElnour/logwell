@@ -46,6 +46,14 @@ export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close
 		}
 		const active = root.ownerDocument.activeElement;
 		const isOutside = !root.contains(active);
+		// An option reached with the arrow keys is no Tab stop: Tab goes on from where it stands, and round at the end.
+		if (!isOutside && !list.includes(active as HTMLElement)) {
+			const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+			const near = (e.shiftKey ? [...list].reverse() : list).find((el) => active!.compareDocumentPosition(el) & side);
+			e.preventDefault();
+			(near ?? (e.shiftKey ? last : first)).focus();
+			return;
+		}
 		if (!isOutside && active !== (e.shiftKey ? first : last)) return;
 		const to = e.shiftKey ? last : first;
 		if (!isOutside && hasParts(active)) {

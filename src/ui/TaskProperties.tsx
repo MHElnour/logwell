@@ -228,6 +228,8 @@ function DurationEditor(props: { host: UiHost; task: Task; entry: { current: str
 	const save = useStableCallback(() => {
 		const plannedDurationMin = entry.current === null ? undefined : minutesOf(entry.current);
 		entry.current = null;
+		// The task can be deleted from elsewhere while its editor is open: there is nothing to save to.
+		if (!host.app.store.state.tasks.has(task.id)) return;
 		if (plannedDurationMin !== undefined && plannedDurationMin !== task.plannedDurationMin) void updateTask(host, task, { plannedDurationMin });
 	});
 	useLayoutEffect(() => save, []);

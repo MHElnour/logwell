@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, openProp, q, releaseAt, settle, strayAriaLabels } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, fakeResizeObserver, keydown, mountApp, openProp, q, releaseAt, settle, strayAriaLabels } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { storeOverride } from "../app/harness";
 import { movedDate, movesOf } from "../domain/recurrence-fixtures";
@@ -711,19 +711,6 @@ describe("calendar section", () => {
 		});
 
 		it("keeps the drawers below the header: --cp-cal-drawer-top follows the header's bottom edge", async () => {
-			const observers: { cb: () => void; targets: Element[] }[] = [];
-			class FakeRO {
-				readonly rec: { cb: () => void; targets: Element[] };
-				constructor(cb: () => void) {
-					this.rec = { cb, targets: [] };
-					observers.push(this.rec);
-				}
-				observe(el: Element) {
-					this.rec.targets.push(el);
-				}
-				disconnect() {}
-				unobserve() {}
-			}
 			let headerHeight = 72;
 			const proto = HTMLElement.prototype;
 			const desc = (name: string) => Object.getOwnPropertyDescriptor(proto, name);
@@ -741,18 +728,16 @@ describe("calendar section", () => {
 					return this.classList.contains("cp-cal-header") ? 28 : 0;
 				},
 			});
-			vi.stubGlobal("ResizeObserver", FakeRO);
+			const sizes = fakeResizeObserver();
 			try {
 				const m = await mountApp();
 				await openCalendar(m);
 				expect(cal(m.root).style.getPropertyValue("--cp-cal-drawer-top")).toBe("100px");
 				// The header wraps onto a second line: the observer fires and the offset follows.
 				headerHeight = 120;
-				for (const o of observers) o.cb();
+				sizes.resize(q(cal(m.root), ".cp-cal-header"));
 				expect(cal(m.root).style.getPropertyValue("--cp-cal-drawer-top")).toBe("148px");
-				expect(observers.some((o) => o.targets.some((t) => t.classList.contains("cp-cal-header")))).toBe(true);
 			} finally {
-				vi.unstubAllGlobals();
 				if (savedH) Object.defineProperty(proto, "offsetHeight", savedH);
 				else delete (proto as unknown as Record<string, unknown>).offsetHeight;
 				if (savedT) Object.defineProperty(proto, "offsetTop", savedT);

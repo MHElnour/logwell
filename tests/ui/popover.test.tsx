@@ -3,7 +3,8 @@ import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "preact/hooks";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
-import { click, datePop, dateTool, fakePopoverLayout, morePop, moreTool, mountNode, mountQuickForm, settle } from "./app-helpers";
+import { popoverKeyDown } from "../../src/ui/popoverKeys";
+import { click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, q, settle } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -63,6 +64,39 @@ describe("the popover layer", () => {
 			</div>,
 			parent,
 		).querySelector<HTMLElement>(".pop")!;
+
+	it("#247: a popover that changes size is fitted again, and is no longer watched once closed", () => {
+		const sizes = fakeResizeObserver();
+		const layout = fakePopoverLayout({ barTop: 500, popHeight: 200, windowHeight: 900 });
+		const pop = mountPop(document.body);
+		const fit = () => [pop.classList.contains("is-above"), prop(pop, "--cp-pop-max")];
+		expect(fit()).toEqual([false, `${900 - 552 - 8 - 12}px`]);
+		layout.popHeight = 400;
+		sizes.resize(pop);
+		expect(fit()).toEqual([true, `${500 - 8 - 12}px`]);
+		render(null, pop.parentElement!.parentElement!);
+		expect(sizes.watched()).toEqual([]);
+	});
+
+	it.each<{ name: string; from: string; shiftKey: boolean; to: string }>([
+		{ name: "Tab goes to the next one", from: "b", shiftKey: false, to: "c" },
+		{ name: "Shift+Tab goes to the one before", from: "b", shiftKey: true, to: "a" },
+		{ name: "Tab with none after goes round to the first", from: "d", shiftKey: false, to: "a" },
+		{ name: "Shift+Tab from the popover itself goes round to the last", from: "pop", shiftKey: true, to: "c" },
+	])("#247: from an element that is no Tab stop, $name", (c) => {
+		const root = mountNode(
+			<div id="pop" tabIndex={-1} onKeyDown={(e) => popoverKeyDown(e, e.currentTarget, () => undefined)}>
+				<button id="a">a</button>
+				<button id="b" tabIndex={-1}>b</button>
+				<button id="c">c</button>
+				<button id="d" tabIndex={-1}>d</button>
+			</div>,
+		);
+		const from = q(root, `#${c.from}`);
+		from.focus();
+		expect(keydown(from, "Tab", { shiftKey: c.shiftKey }).defaultPrevented).toBe(true);
+		expect(document.activeElement).toBe(q(root, `#${c.to}`));
+	});
 
 	describe("#85: only the window limits a top-layer popover", () => {
 		it("a short modal around the bar does not shrink the date popover", async () => {
