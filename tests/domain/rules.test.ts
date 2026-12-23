@@ -4,7 +4,7 @@ import { isDomainError } from "../../src/domain/errors";
 import { basenameOf, fileNameOf, joinPath, noteDisplayName, noteLinkPath, noteNameCandidate, rewriteNotePath, sanitizeNoteName } from "../../src/domain/notes";
 import { compareSortKeys, keyAfter, keyBetween, rekeyOrder } from "../../src/domain/sortKey";
 import { isValidTagKey, normalizeTagKey, requireTagKey, tagDisplayName } from "../../src/domain/tags";
-import { assertCanBecomeSubtask, assertUniqueCategoryName, canBeParentOf, isSectionOf, requireTitle } from "../../src/domain/tasks";
+import { assertCanBecomeSubtask, assertUniqueCategoryName, canBeParentOf, durationMinutesOf, isSectionOf, requireTitle } from "../../src/domain/tasks";
 import type { Category, Task } from "../../src/domain/types";
 import { noteInsertName } from "../../src/obsidian/tokenChoice";
 
@@ -32,6 +32,24 @@ describe("rules", () => {
 			modifiedAt: "2026-10-01T00:00:00.000Z",
 		};
 	}
+
+	it.each<[typed: string, minutes: number | null | undefined]>([
+		["20", 20],
+		[" 20 ", 20],
+		["1", 1],
+		["1440", 1440],
+		["", null],
+		["  ", null],
+		["0", undefined],
+		["1441", undefined],
+		["2e1", undefined],
+		["20.0", undefined],
+		["2.5", undefined],
+		["-5", undefined],
+		["1h", undefined],
+	])("#247: the minutes typed as \"%s\" are %s: a whole number in digits, or none", (typed, minutes) => {
+		expect(durationMinutesOf(typed)).toBe(minutes);
+	});
 
 	describe("tags", () => {
 		it("normalizes keys: NFC, trimmed, lowercased", () => {

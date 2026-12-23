@@ -4,6 +4,7 @@ import type { ListEntry } from "../domain/queries";
 import { Icon } from "./common";
 import { entryKey } from "./format";
 import type { UiHost } from "./host";
+import { ICON } from "./icons";
 
 // The Completed group at the end of a task view and of each matrix quadrant: collapsed
 // by default, newest first, 20 at a time. The parent owns the expanded state, so a view keeps it for
@@ -47,7 +48,7 @@ export function CompletedGroup(props: {
 	return (
 		<div ref={groupRef} class={`cp-task-group cp-completed-group${props.cls === undefined ? "" : ` ${props.cls}`}`} role="group" aria-labelledby={headingId}>
 			<button type="button" class="cp-completed-toggle" aria-expanded={open} onClick={props.onToggle}>
-				<Icon host={props.host} icon={open ? "chevron-down" : "chevron-right"} />
+				<Icon host={props.host} icon={open ? ICON.chevronDown : ICON.chevronRight} />
 				<span id={headingId}>{`Completed · ${entries.length}`}</span>
 			</button>
 			{open && entries.length > 0 && (

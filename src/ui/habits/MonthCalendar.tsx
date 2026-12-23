@@ -29,9 +29,9 @@ export function MonthCalendar(props: {
 			<div class="cp-habit-sec-head">
 				<h4>History</h4>
 				<span class="cp-habit-month-nav">
-					<IconButton host={host} icon={ICON.calPrev} label="Previous month" disabled={!props.canPrev} onClick={() => props.onMonth(-1)} />
+					<IconButton host={host} icon={ICON.chevronLeft} label="Previous month" disabled={!props.canPrev} onClick={() => props.onMonth(-1)} />
 					<span class="cp-habit-month-title">{monthTitle(month)}</span>
-					<IconButton host={host} icon={ICON.calNext} label="Next month" disabled={!props.canNext} onClick={() => props.onMonth(1)} />
+					<IconButton host={host} icon={ICON.chevronRight} label="Next month" disabled={!props.canNext} onClick={() => props.onMonth(1)} />
 				</span>
 			</div>
 			<div class="cp-habit-cal">

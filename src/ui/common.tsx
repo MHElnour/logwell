@@ -1,9 +1,10 @@
 import type { ComponentChildren, TargetedEvent } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DateSpec, Priority, TagColor } from "../domain/types";
 import { specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
-import { useIcon, useUniqueId } from "./hooks";
+import { useIcon } from "./hooks";
+import { ICON, listIcon } from "./icons";
 
 /** What an icon needs from the host. A dashboard block draws its header before it has a database session. */
 export type IconHost = Pick<UiHost, "setIcon">;
@@ -98,7 +99,6 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 /** A date input and, unless `time` is null, a time input, named "<label> date" and "<label> time". The caller holds the values. */
 export function DateTimeInputs(props: {
 	label: string;
-	id?: string;
 	date: string;
 	time: string | null;
 	onDate: (date: string) => void;
@@ -111,7 +111,6 @@ export function DateTimeInputs(props: {
 	return (
 		<>
 			<input
-				id={props.id}
 				type="date"
 				value={props.date}
 				aria-label={`${props.label} date`}
@@ -136,15 +135,12 @@ export function DateTimeInputs(props: {
 	);
 }
 
-/** Date + optional time inputs for a DateSpec in the display zone. */
+/** The date and time inputs of a DateSpec in the display zone, named "<label> date" and "<label> time"; each entry is reported by itself. */
 export function DateSpecField(props: {
-	host: UiHost;
 	label: string;
 	value: DateSpec | null;
 	zone: string;
 	onChange: (spec: DateSpec | null) => void;
-	/** False hides the clear button (a repeating task's date cannot be cleared). */
-	clearable?: boolean;
 	/**
 	 * Wait until the entry is finished. An input reports a change with every part typed, so `onChange` runs for a typed
 	 * date and for any time only on Enter or when the focus leaves the field; a day picked from the calendar counts at once.
@@ -153,28 +149,19 @@ export function DateSpecField(props: {
 	whenDone?: boolean;
 }) {
 	const initial = specInputs(props.value, props.zone);
-	const key = `${initial.date}|${initial.time}`;
-	return <DateSpecInputs key={key} {...props} initialDate={initial.date} initialTime={initial.time} />;
-}
-
-function DateSpecInputs(props: {
-	host: UiHost;
-	label: string;
-	zone: string;
-	initialDate: string;
-	initialTime: string;
-	onChange: (spec: DateSpec | null) => void;
-	clearable?: boolean;
-	whenDone?: boolean;
-}) {
-	const [date, setDate] = useState(props.initialDate);
-	const [time, setTime] = useState(props.initialTime);
+	const [date, setDate] = useState(initial.date);
+	const [time, setTime] = useState(initial.time);
 	const isTyping = useRef(false);
 	/** With `whenDone`: the values entered and not reported yet. */
 	const waiting = useRef<{ date: string; time: string } | null>(null);
+	const reset = () => {
+		waiting.current = null;
+		setDate(initial.date);
+		setTime(initial.time);
+	};
 	const commit = (d: string, t: string) => {
 		waiting.current = null;
-		if (d === props.initialDate && t === props.initialTime) return;
+		if (d === initial.date && t === initial.time) return;
 		props.onChange(specFromInputs(d, t, props.zone));
 	};
 	const entered = (d: string, t: string, isDone: boolean) => {
@@ -186,52 +173,56 @@ function DateSpecInputs(props: {
 	const finish = () => {
 		if (waiting.current !== null) commit(waiting.current.date, waiting.current.time);
 	};
-	const id = useUniqueId(`cp-${props.label.toLowerCase().replace(/\s+/g, "-")}-date`);
+	// Another stored date shows in the same inputs, so the focus stays and typing goes on. An entry that waits belongs to
+	// the date it was typed over, and is reported for that one.
+	const stored = `${initial.date}|${initial.time}`;
+	const last = useRef({ stored, finish });
+	useLayoutEffect(() => {
+		const before = last.current;
+		last.current = { stored, finish };
+		if (before.stored === stored) return;
+		before.finish();
+		reset();
+	});
 	return (
-		<div class="cp-field cp-date-field">
-			<label for={id}>{props.label}</label>
-			<div class="cp-date-inputs">
-				<DateTimeInputs
-					id={id}
-					label={props.label}
-					date={date}
-					time={time}
-					// A date being typed is empty for a moment: its time is kept for the finished one.
-					onDate={(d) => entered(d, d === "" && props.whenDone !== true ? "" : time, !isTyping.current)}
-					onTime={(t) => entered(date, t, false)}
-					onKeyDown={(e) => {
-						isTyping.current = true;
-						if (e.key === "Enter") finish();
-						if (e.key !== "Escape" || waiting.current === null) return;
-						// It drops the entry only: the key must not reach Obsidian's handlers.
-						e.preventDefault();
-						e.stopPropagation();
-						waiting.current = null;
-						setDate(props.initialDate);
-						setTime(props.initialTime);
-					}}
-					onPointerDown={() => (isTyping.current = false)}
-					onBlur={(e) => {
-						const el = e.currentTarget as HTMLElement;
-						// The other input of the field, or another window: the entry goes on.
-						if (el.parentElement?.contains(e.relatedTarget as Node | null) === true || el.ownerDocument.activeElement === el) return;
-						finish();
-					}}
-				/>
-				{date !== "" && props.clearable !== false && (
-					<IconButton
-						host={props.host}
-						icon="x"
-						label={`Clear ${props.label.toLowerCase()}`}
-						onClick={() => {
-							setDate("");
-							setTime("");
-							commit("", "");
-						}}
-					/>
-				)}
-			</div>
+		<div class="cp-date-inputs">
+			<DateTimeInputs
+				label={props.label}
+				date={date}
+				time={time}
+				// A date being typed is empty for a moment: its time is kept for the finished one.
+				onDate={(d) => entered(d, d === "" && props.whenDone !== true ? "" : time, !isTyping.current)}
+				onTime={(t) => entered(date, t, false)}
+				onKeyDown={(e) => {
+					isTyping.current = true;
+					if (e.key === "Enter") finish();
+					if (e.key !== "Escape" || waiting.current === null) return;
+					// It drops the entry only: the key must not reach what is around the field.
+					e.preventDefault();
+					e.stopPropagation();
+					reset();
+				}}
+				onPointerDown={() => (isTyping.current = false)}
+				onBlur={(e) => {
+					const el = e.currentTarget as HTMLElement;
+					// The other input of the field, or another window: the entry goes on.
+					if (el.parentElement?.contains(e.relatedTarget as Node | null) === true || el.ownerDocument.activeElement === el) return;
+					finish();
+				}}
+			/>
 		</div>
+	);
+}
+
+/** The icon of a list (no list is Inbox): its Lucide name or a legacy emoji. */
+export function CategoryIcon({ host, list }: { host: IconHost; list: { icon: string | null; isInbox: boolean } | undefined }) {
+	const icon = listIcon(list);
+	return icon.kind === "emoji" ? (
+		<span class="cp-emoji" aria-hidden="true">
+			{icon.text}
+		</span>
+	) : (
+		<Icon host={host} icon={icon.name} fallback={ICON.list} />
 	);
 }
 

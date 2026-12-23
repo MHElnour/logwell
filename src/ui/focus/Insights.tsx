@@ -219,7 +219,7 @@ function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: F
 					</span>
 				</span>
 				<span class="cp-focus-set-sum">{focusedText(set.totalSec)}</span>
-				<Icon host={host} icon="chevron-down" cls="cp-focus-set-twisty" />
+				<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-set-twisty" />
 			</button>
 			{open && (
 				<ol id={bodyId} class="cp-focus-rounds">
@@ -294,7 +294,7 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 			{writable && (
 				<IconButton
 					host={host}
-					icon="more-horizontal"
+					icon={ICON.more}
 					label={`Actions for round ${round.number}, ${range}`}
 					cls="cp-focus-round-more"
 					onClick={(e) => host.showMenu(e, menu)}

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { render } from "preact";
+import { type ComponentChild, render } from "preact";
 import { describe, expect, it } from "vitest";
-import { normalizeTagKey } from "../../src/domain/tags";
-import { TagInput } from "../../src/ui/TagInput";
+import { TagInput, TagPicker } from "../../src/ui/TagInput";
 import { type AppHarness, appHarness } from "../app/harness";
 import { makeTag } from "../persistence/fixtures";
-import { mountNode, q, settle, typeInto } from "./app-helpers";
+import { mountNode, pressKey, q, settle, typeInto, U1Host } from "./app-helpers";
+
+const setIcon = (el: HTMLElement, icon: string) => el.setAttribute("data-icon", icon);
 
 /** The tag field on a real app (`seed` runs on the harness first), recording what it reports. */
 async function mountTagInput(seed?: (h: AppHarness) => Promise<unknown>, value: string[] = []) {
@@ -13,7 +14,7 @@ async function mountTagInput(seed?: (h: AppHarness) => Promise<unknown>, value: 
 	await seed?.(h);
 	const errors: unknown[] = [];
 	const changes: string[][] = [];
-	const root = mountNode(<TagInput app={h.app} value={value} onChange={(k) => changes.push(k)} onError={(e) => errors.push(e)} normalize={normalizeTagKey} />);
+	const root = mountNode(<TagInput app={h.app} value={value} onChange={(k) => changes.push(k)} onError={(e) => errors.push(e)} setIcon={setIcon} />);
 	await settle();
 	return { h, errors, changes, root };
 }
@@ -27,6 +28,27 @@ async function typeTag(root: HTMLElement, value: string): Promise<HTMLInputEleme
 
 const buttons = (root: HTMLElement) => [...root.querySelectorAll("button")].map((b) => b.textContent);
 const homeCalls = (h: AppHarness) => h.app.tags.create("Home/Calls");
+
+describe("typing with an input method", () => {
+	// Enter that ends a composition only takes the composed text into the field.
+
+	it.each<{ name: string; field: (h: AppHarness, onChange: (keys: string[]) => void) => ComponentChild }>([
+		{ name: "Quick Add's tag field", field: (h, onChange) => <TagInput app={h.app} value={[]} onChange={onChange} onError={() => undefined} setIcon={setIcon} /> },
+		{ name: "the tag popover", field: (h, onChange) => <TagPicker host={new U1Host(h)} titleId="t" app={h.app} value={[]} onChange={onChange} onError={() => undefined} /> },
+	])("#247: Enter during a composition neither adds nor makes a tag in $name", async ({ field }) => {
+		const h = await appHarness();
+		await homeCalls(h);
+		const changes: string[][] = [];
+		const root = mountNode(field(h, (keys) => changes.push(keys)));
+		await settle();
+		for (const typed of ["calls", "errand"]) {
+			const input = await typeTag(root, typed);
+			expect((await pressKey(input, "Enter", { isComposing: true })).defaultPrevented, typed).toBe(false);
+			expect(input.value, typed).toBe(typed);
+		}
+		expect([changes, h.app.tags.list().map((t) => t.key)]).toEqual([[], ["home", "home/calls"]]);
+	});
+});
 
 describe("a tag by its own name", () => {
 	// The tag field finds a child tag by its own name and shows tags by their own name (#11).
@@ -69,9 +91,10 @@ describe("a tag by its own name", () => {
 			const m = await mount(["home/calls"]);
 			expect(m.root.querySelector(".cp-chip")?.textContent).toContain("@Calls");
 			expect(m.root.querySelector(".cp-chip")?.textContent).not.toContain("Home");
-			expect(m.root.querySelector(".cp-chip-remove")?.getAttribute("aria-label")).toBe("Remove tag Calls");
+			const remove = q(m.root, ".cp-chip-remove");
+			expect([remove.getAttribute("aria-label"), remove.textContent, q(remove, ".cp-icon").dataset.icon]).toEqual(["Remove tag Calls", "", "x"]);
 			render(null, m.root);
-			render(<TagInput app={m.h.app} value={[]} onChange={() => undefined} onError={() => undefined} normalize={normalizeTagKey} />, m.root);
+			render(<TagInput app={m.h.app} value={[]} onChange={() => undefined} onError={() => undefined} setIcon={setIcon} />, m.root);
 			await settle();
 			const options = [...m.root.querySelectorAll<HTMLOptionElement>("datalist option")];
 			expect(options.map((o) => o.value)).toEqual(["Calls", "Home"]);

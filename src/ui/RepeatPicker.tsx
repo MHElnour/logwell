@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type LocalDate, REPEAT_FREQS, type RepeatFreq, type Weekday, type WeekStart } from "../domain/types";
-import { SrOnly } from "./common";
+import { Icon, type IconHost, SrOnly } from "./common";
 import { capitalize } from "../domain/text";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
+import { OptionList } from "./OptionList";
 import { popoverKeyDown } from "./popoverKeys";
 import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 import {
@@ -30,8 +31,8 @@ import {
 } from "./repeat";
 
 // The repeat picker. Two faces: the presets (a listbox) and
-// the custom editor (an aligned grid). `RepeatPresets` and `RepeatCustom` are the faces; `RepeatPicker` is the
-// two together for the places that open it on its own (the details pane and Quick Add's "All fields"), and the
+// the custom editor (an aligned grid). `RepeatPresets` and `RepeatCustom` are the faces, and `RepeatFaces` the two
+// together: in the popover of the details pane's Repeat row, and in `RepeatPicker` for Quick Add's "All fields". The
 // add bar's date popover uses the faces inside its own dialog. Containers are named with aria-labelledby, never
 // aria-label: Obsidian shows a tooltip for any element that has one.
 
@@ -40,23 +41,20 @@ interface PickerEnv {
 	anchor: LocalDate;
 	today: LocalDate;
 	weekStart: WeekStart;
-	setIcon?: SetIcon;
-	/** The Weekly and Monthly presets name the anchor's weekday and day in the rule (the details pane). */
-	explicitPresets?: boolean;
+}
+
+interface SeriesProps {
 	/**
 	 * The first date of the series being edited (the details pane), whose month and day a yearly rule keeps: a yearly
-	 * hint, summary and line name it instead of `anchor`. Absent for a task that does not repeat yet.
+	 * hint and summary name it instead of `anchor`. Absent for a task that does not repeat yet.
 	 */
 	seriesAnchor?: LocalDate;
 }
 
 // -- Presets ----------------------------------------------------------------------------
 
-/**
- * The preset listbox. Arrow keys, Home and End move focus; Enter or a click picks. A pick other than
- * "Custom…" applies at once (`onPick`, null = Never); "Custom…" opens the editor (`onCustom`).
- */
-export function RepeatPresets(props: {
+/** The preset listbox. A pick other than "Custom…" applies at once (`onPick`, null = Never); "Custom…" opens the editor (`onCustom`). */
+export function RepeatPresets(props: SeriesProps & {
 	value: RepeatChoice | null;
 	anchor: LocalDate;
 	/** Names the listbox (an element id). */
@@ -65,62 +63,33 @@ export function RepeatPresets(props: {
 	onCustom: () => void;
 	/** Weekly and Monthly store the weekday and day of this date instead of "the anchor's". */
 	explicitFor?: LocalDate;
-	/** The series' first date, which the Yearly hint names (see PickerEnv). */
-	seriesAnchor?: LocalDate;
 	/** Focus an option when the list appears: the selected one (true) or a given preset (coming back from Custom…). */
 	autoFocus?: boolean | PresetId;
+	/** Draws a check before the current preset (see OptionList), and an arrow after "Custom…"; without it there is neither. */
+	host?: IconHost;
 }) {
 	const { value, anchor } = props;
 	const current = presetOf(value, anchor);
-	const listRef = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		const want = props.autoFocus;
-		if (want === undefined || want === false) return;
-		listRef.current?.querySelector<HTMLElement>(want === true ? '[aria-selected="true"]' : `[data-preset="${want}"]`)?.focus();
-	}, []);
-
 	const choose = (id: PresetId) => {
 		if (id === "custom") props.onCustom();
 		// The preset the value already is stays as stored (a series made "every Friday" with no explicit weekday is not rewritten).
 		else if (id === current) props.onPick(value);
 		else props.onPick(presetChoice(id, value, props.explicitFor));
 	};
-	const onKeyDown = (e: KeyboardEvent) => {
-		if (e.isComposing) return;
-		const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-		const at = items.indexOf(listRef.current?.ownerDocument.activeElement as HTMLElement);
-		let next = -1;
-		if (e.key === "ArrowDown") next = Math.min(items.length - 1, at + 1);
-		else if (e.key === "ArrowUp") next = Math.max(0, at - 1);
-		else if (e.key === "Home") next = 0;
-		else if (e.key === "End") next = items.length - 1;
-		if (next < 0) return;
-		e.preventDefault();
-		e.stopPropagation();
-		items[next]?.focus();
-	};
 	return (
-		<div ref={listRef} class="cp-repeat-opts" role="listbox" aria-labelledby={props.labelledBy} onKeyDown={onKeyDown}>
-			{PRESET_IDS.map((id) => {
-				const on = id === current;
-				const hint = presetHint(id, anchor, props.seriesAnchor);
-				return (
-					<button
-						key={id}
-						type="button"
-						role="option"
-						class={`cp-repeat-opt${on ? " is-on" : ""}`}
-						data-preset={id}
-						aria-selected={on}
-						tabIndex={on ? 0 : -1}
-						onClick={() => choose(id)}
-					>
-						<span class="cp-repeat-opt-label">{PRESET_LABEL[id]}</span>
-						{hint !== null && <small class="cp-repeat-opt-hint">{hint}</small>}
-					</button>
-				);
-			})}
-		</div>
+		<OptionList
+			options={PRESET_IDS.map((id) => ({
+				id,
+				label: PRESET_LABEL[id],
+				hint: presetHint(id, anchor, props.seriesAnchor),
+				tail: id === "custom" && props.host !== undefined ? <Icon host={props.host} icon={ICON.chevronRight} /> : undefined,
+			}))}
+			value={current}
+			labelledBy={props.labelledBy}
+			autoFocus={props.autoFocus}
+			host={props.host}
+			onPick={choose}
+		/>
 	);
 }
 
@@ -135,7 +104,7 @@ const ENDS: readonly { kind: "never" | "date" | "count"; label: string }[] = [
 ];
 
 /** The custom editor: Every N unit, On (weekdays or the monthly form), Count from completion, Ends, summary, Back and Done. */
-export function RepeatCustom(props: PickerEnv & { value: RepeatChoice | null; onBack: () => void; onDone: (choice: RepeatChoice) => void }) {
+export function RepeatCustom(props: PickerEnv & SeriesProps & { value: RepeatChoice | null; onBack: () => void; onDone: (choice: RepeatChoice) => void }) {
 	const { anchor, today } = props;
 	const [draft, setDraft] = useState<RepeatDraft>(() => draftOf(props.value, anchor));
 	const base = useUniqueId("cp-repeat");
@@ -356,18 +325,20 @@ export function RepeatCustom(props: PickerEnv & { value: RepeatChoice | null; on
 	);
 }
 
-// -- The picker on its own ------------------------------------------------------------------
+// -- Both faces -----------------------------------------------------------------------------
+
+/** What the picker edits and what becomes of it: `onDone` gets the new value (null = Never). */
+type FacesProps = PickerEnv & { value: RepeatChoice | null; onDone: (choice: RepeatChoice | null) => void };
 
 /**
- * Presets, then Custom: the details pane's Repeat field and Quick Add's "All fields" open it in place under
- * their button. `onDone` gets the new value (null = Never); `onClose` closes it without a change (Escape).
- * Escape closes only the picker: the key stops here, so no dialog or view around it also acts.
+ * Presets, then Custom, inside a popover of the caller's, which the hidden text `titleId` names. `host` is for the details
+ * pane: its row already says the rule, so the list stands without the Repeat line and checks the current preset instead,
+ * and its Weekly and Monthly presets name the anchor's weekday and day in the rule.
  */
-export function RepeatPicker(props: PickerEnv & { value: RepeatChoice | null; onDone: (choice: RepeatChoice | null) => void; onClose: () => void }) {
+export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string; setIcon?: SetIcon; host?: IconHost }) {
+	const { titleId, host } = props;
 	const [face, setFace] = useState<"presets" | "custom">("presets");
-	const base = useUniqueId("cp-repeat-pop");
-	const [dialogId, lineId] = ["dialog", "line"].map((k) => `${base}-${k}`) as [string, string];
-	const rootRef = useRef<HTMLDivElement>(null);
+	const lineId = useUniqueId("cp-repeat-line");
 	// Back from the editor puts focus on "Custom…", where the user was; a first open focuses the selected preset.
 	const [cameBack, setCameBack] = useState(false);
 	const back = () => {
@@ -375,28 +346,54 @@ export function RepeatPicker(props: PickerEnv & { value: RepeatChoice | null; on
 		setFace("presets");
 	};
 	return (
-		<div
-			ref={rootRef}
-			class="cp-pop cp-repeat-pop is-inline"
-			role="dialog"
-			aria-labelledby={dialogId}
-			onKeyDown={(e) => popoverKeyDown(e, rootRef.current, props.onClose)}
-		>
-			<SrOnly id={dialogId}>{face === "presets" ? "Repeat" : "Custom repeat"}</SrOnly>
+		<>
+			<SrOnly id={titleId}>{face === "presets" ? "Repeat" : "Custom repeat"}</SrOnly>
 			{face === "presets" ? (
 				<div class="cp-repeat-presets">
-					<div class="cp-repeat-line">
-						{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-pop-row-icon" />}
-						<span class="cp-repeat-line-k" id={lineId}>
-							Repeat
-						</span>
-						<span class="cp-repeat-line-v">{repeatLine(props.value, props.anchor, props.today, false, props.seriesAnchor)}</span>
-					</div>
-					<RepeatPresets value={props.value} anchor={props.anchor} labelledBy={lineId} autoFocus={cameBack ? "custom" : true} explicitFor={props.explicitPresets === true ? props.anchor : undefined} seriesAnchor={props.seriesAnchor} onPick={props.onDone} onCustom={() => setFace("custom")} />
+					{host === undefined && (
+						<div class="cp-repeat-line">
+							{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-pop-row-icon" />}
+							<span class="cp-repeat-line-k" id={lineId}>
+								Repeat
+							</span>
+							<span class="cp-repeat-line-v">{repeatLine(props.value, props.anchor, props.today)}</span>
+						</div>
+					)}
+					<RepeatPresets
+						value={props.value}
+						anchor={props.anchor}
+						labelledBy={host === undefined ? lineId : titleId}
+						autoFocus={cameBack ? "custom" : true}
+						explicitFor={host === undefined ? undefined : props.anchor}
+						seriesAnchor={props.seriesAnchor}
+						host={host}
+						onPick={props.onDone}
+						onCustom={() => setFace("custom")}
+					/>
 				</div>
 			) : (
 				<RepeatCustom {...props} onBack={back} onDone={props.onDone} />
 			)}
+		</>
+	);
+}
+
+/**
+ * The faces in place under their button, in Quick Add's "All fields". `onClose` closes it without a change (Escape).
+ * Escape closes only the picker: the key stops here, so no dialog or view around it also acts.
+ */
+export function RepeatPicker(props: FacesProps & { setIcon: SetIcon; onClose: () => void }) {
+	const titleId = useUniqueId("cp-repeat-pop");
+	const rootRef = useRef<HTMLDivElement>(null);
+	return (
+		<div
+			ref={rootRef}
+			class="cp-pop cp-repeat-pop is-inline"
+			role="dialog"
+			aria-labelledby={titleId}
+			onKeyDown={(e) => popoverKeyDown(e, rootRef.current, props.onClose)}
+		>
+			<RepeatFaces {...props} titleId={titleId} />
 		</div>
 	);
 }
@@ -405,35 +402,26 @@ export function RepeatPicker(props: PickerEnv & { value: RepeatChoice | null; on
 
 /**
  * A `cp-field` whose button shows the rule ("Never" when none) and opens the picker in place under it: the
- * details pane's Repeat field and the Repeat field of Quick Add's "All fields". Focus returns to the button
+ * Repeat field of Quick Add's "All fields". Focus returns to the button
  * when the picker closes.
  */
 export function RepeatField(props: PickerEnv & {
+	setIcon: SetIcon;
 	value: RepeatChoice | null;
 	onChange: (choice: RepeatChoice | null) => void;
 	disabled?: boolean;
 	title?: string;
-	/** A number that grows each time something else asks for the picker to open ("Edit repeat…"). */
-	openRequest?: number;
 	/**
-	 * Lets the owner know and decide whether the picker is open: the Quick Add modal closes it on Escape before it
-	 * closes itself (Obsidian's Modal handles Escape before our own handlers do).
+	 * The owner decides whether the picker is open: the Quick Add modal closes it on Escape before it closes itself
+	 * (Obsidian's Modal handles Escape before our own handlers do).
 	 */
-	open?: boolean;
-	onOpenChange?: (open: boolean) => void;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 }) {
-	const [innerOpen, setInnerOpen] = useState(false);
-	const open = props.open ?? innerOpen;
-	const setOpen = (next: boolean) => {
-		setInnerOpen(next);
-		props.onOpenChange?.(next);
-	};
-	useEffect(() => {
-		if (props.openRequest !== undefined && props.openRequest > 0) setOpen(true);
-	}, [props.openRequest]);
+	const { open } = props;
 	const id = useUniqueId("cp-repeat-field");
 	const buttonRef = useRef<HTMLButtonElement>(null);
-	const close = () => setOpen(false);
+	const close = () => props.onOpenChange(false);
 	// Whoever closes the picker (Done, Escape, the Quick Add modal's Escape), focus goes back to its button.
 	const wasOpen = useRef(false);
 	useEffect(() => {
@@ -453,10 +441,10 @@ export function RepeatField(props: PickerEnv & {
 				aria-expanded={open}
 				disabled={props.disabled}
 				title={props.title}
-				onClick={() => setOpen(!open)}
+				onClick={() => props.onOpenChange(!open)}
 			>
-				{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-repeat-button-icon" />}
-				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today, false, props.seriesAnchor)}</span>
+				<QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-repeat-button-icon" />
+				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today)}</span>
 			</button>
 			{open && (
 				<RepeatPicker

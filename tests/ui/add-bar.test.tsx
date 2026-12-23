@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
+import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
-import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressKey, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressKey, q, settle, titleInput, typeInto } from "./app-helpers";
 
 // The add bar (highlighting, manual pills, tools), the date popover and the more menu.
 // Real services and parser, a fake host. The harness clock is 2026-10-01T10:00Z (Thursday),
@@ -314,6 +315,18 @@ describe("date popover", () => {
 		expect(formTasks(m)[0]!.plannedDurationMin).toBe(50);
 	});
 
+	it.each(["2e1", "2.5", "0", "1441"])("#247: %s minutes are refused when the task is saved, and the pill shows them as typed", async (typed) => {
+		const m = await mountQuickForm();
+		await typeInto(titleInput(m.root), "Pay rent");
+		await click(dateTool(m.root));
+		await click(byText(m.root, ".cp-seg button", "Duration"));
+		await typeInto(q(m.root, ".cp-dur-custom input"), typed);
+		expect(q(m.root, '.cp-qa-manual[data-kind="duration"] .cp-qa-manual-label').textContent).toBe(`Duration: ${typed}`);
+		await pressKey(titleInput(m.root), "Enter");
+		expect(q(m.root, ".cp-form-message").textContent).toBe(DURATION_RANGE_MESSAGE);
+		expect(formTasks(m)).toEqual([]);
+	});
+
 	it("two quick arrow keys on the same day both count (the second arrives before focus moves)", async () => {
 		const m = await mountQuickForm();
 		await click(dateTool(m.root));
@@ -384,6 +397,7 @@ describe("more menu", () => {
 	it.each([
 		{ name: "the deadline pill is an alarm clock", kind: "deadline", icon: "alarm-clock" },
 		{ name: "the priority pill is a flag", kind: "priority", icon: "flag" },
+		{ name: "the duration pill is a timer", kind: "duration", icon: "timer" },
 	])("one icon per meaning: $name", async ({ kind, icon }) => {
 		const m = await mountQuickForm();
 		await click(dateTool(m.root));
@@ -392,6 +406,8 @@ describe("more menu", () => {
 		dl.value = "2026-10-09";
 		dl.dispatchEvent(new Event("input", { bubbles: true }));
 		await settle();
+		await click(byText(m.root, ".cp-seg button", "Duration"));
+		await click(byText(m.root, ".cp-dur-presets button", "45m"));
 		await click(moreTool(m.root));
 		await click(m.root.querySelector('.cp-pri-flags [aria-label="High"]'));
 		expect(m.root.querySelector(`.cp-qa-manual[data-kind="${kind}"] [data-icon]`)?.getAttribute("data-icon")).toBe(icon);
@@ -569,6 +585,7 @@ describe("token highlighting and chips", () => {
 		expect(m.root.querySelectorAll(".cp-qa-chip")).toHaveLength(0);
 		const remove = m.root.querySelector<HTMLButtonElement>('.cp-qa-manual[data-kind="priority"] .cp-qa-manual-remove')!;
 		expect(remove.getAttribute("aria-label")).toMatch(/Remove/);
+		expect([remove.textContent, q(remove, ".cp-icon").dataset.icon]).toEqual(["", "x"]);
 		await click(remove);
 		expect(m.root.querySelector('.cp-qa-manual[data-kind="priority"]')).toBeNull();
 	});

@@ -137,12 +137,12 @@ describe("Popovers are never cut off (#85)", function () {
 		const pop = modal.$(".cp-date-pop");
 		await pop.waitForDisplayed({ timeout: 3000 });
 		await pop.$(".cp-pop-row[data-row='repeat']").click();
-		await pop.$(".cp-repeat-opts").waitForDisplayed({ timeout: 3000 });
-		const g = await popGeometry(".checkpoint-quick-add-modal .cp-date-pop", ".cp-repeat-opt");
+		await pop.$(".cp-opts").waitForDisplayed({ timeout: 3000 });
+		const g = await popGeometry(".checkpoint-quick-add-modal .cp-date-pop", ".cp-opt");
 		expectFullyShown(g, 5);
 		// The listbox itself ends above the status bar.
 		const listBottom = await browser.execute(
-			() => document.querySelector(".checkpoint-quick-add-modal .cp-repeat-opts")?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
+			() => document.querySelector(".checkpoint-quick-add-modal .cp-opts")?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
 		);
 		expect(listBottom).toBeLessThanOrEqual(g!.limit + 0.5);
 	});
@@ -173,8 +173,8 @@ describe("Popovers are never cut off (#85)", function () {
 		const pop = section.$(".cp-add-bar .cp-date-pop");
 		await pop.waitForDisplayed({ timeout: 3000 });
 		await pop.$(".cp-pop-row[data-row='repeat']").click();
-		await pop.$(".cp-repeat-opts").waitForDisplayed({ timeout: 3000 });
-		expectFullyShown(await popGeometry(".checkpoint-view .cp-add-bar .cp-date-pop", ".cp-repeat-opt"), 5);
+		await pop.$(".cp-opts").waitForDisplayed({ timeout: 3000 });
+		expectFullyShown(await popGeometry(".checkpoint-view .cp-add-bar .cp-date-pop", ".cp-opt"), 5);
 		const scrollAfter = await browser.execute(() => {
 			const main = Array.from(document.querySelectorAll<HTMLElement>(".cp-main")).find((m) => m.offsetParent !== null);
 			return main?.scrollHeight ?? 0;

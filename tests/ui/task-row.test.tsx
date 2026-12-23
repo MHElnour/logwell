@@ -249,7 +249,7 @@ describe("task row", () => {
 		});
 
 		it.each([
-			{ name: "planned time only", planned: 90, focusMin: 0, mark: ".cp-meta-duration", visible: "1h 30m", icon: "clock" },
+			{ name: "planned time only", planned: 90, focusMin: 0, mark: ".cp-meta-duration", visible: "1h 30m", icon: "timer" },
 			{ name: "focused time only", planned: null, focusMin: 25, mark: ".cp-meta-focus", visible: "25m", icon: "target", sr: "25m focused" },
 			{ name: "both: one mark with the focused time of the planned time", planned: 30, focusMin: 25, mark: ".cp-meta-focus", visible: "25m of 30m", icon: "target", sr: "25m focused of 30m planned" },
 		])("time mark: $name", async ({ planned, focusMin, mark, visible, icon, sr }) => {

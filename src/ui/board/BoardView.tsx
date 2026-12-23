@@ -15,6 +15,7 @@ import { AddSectionField } from "../AddSectionField";
 import { Icon, IconButton } from "../common";
 import { useStableCallback, useSubtaskCounts, useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
+import { ICON } from "../icons";
 import { routedMoves, useMoveEvent } from "../moveKeys";
 import { sectionMenu } from "../sectionActions";
 import { taskRowFor } from "../TaskRow";
@@ -310,7 +311,7 @@ export function BoardView(props: {
 							<AddSectionField host={host} categoryId={props.addCategoryId} cls="is-board" onClose={() => setAddingIn(null)} />
 						) : (
 							<button type="button" class="cp-board-add-section" onClick={() => setAddingIn(props.addCategoryId)}>
-								<Icon host={host} icon="plus" />
+								<Icon host={host} icon={ICON.add} />
 								<span>Add section</span>
 							</button>
 						)}
@@ -399,7 +400,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 				{column.acceptsDrop && (
 					<IconButton
 						host={host}
-						icon="plus"
+						icon={ICON.add}
 						label={`Add task to ${columnTitle(column, props.ctx.today)}`}
 						cls="cp-board-add"
 						disabled={props.readOnly}
@@ -415,7 +416,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 				{section !== undefined && (
 					<IconButton
 						host={host}
-						icon="more-horizontal"
+						icon={ICON.more}
 						label={`Options for section ${section.name}`}
 						cls="cp-board-menu"
 						disabled={props.readOnly}

@@ -28,9 +28,10 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#13) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.
 - (#247) Refined colors, spacing, and typography for a calmer, more compact look in light and dark themes.
 - (#247) Replaced the icon rail with one compact sidebar shared across all pages, with the database file name and Data button at the bottom and a bottom bar on phones.
-- (#247) A deadline now shows a small alarm clock instead of an hourglass, and a repeating task shows a circular arrow.
+- (#247) A deadline now shows a small alarm clock instead of an hourglass, a planned duration a timer instead of a clock, and a repeating task a circular arrow.
 - (#247) Calmer task rows across lists, search, matrix and trash, one shared List/Board and Week/Month switch, and a single-row calendar header on medium windows.
 - (#247) The Habits block in Today is now a compact strip of pills, with done habits staying in place in green so you can uncheck them there.
+- (#247) The task details are a calmer, narrower side panel, full width on phones. Date, repeat, deadline, duration, list and matrix are plain lines, and a click on one opens a small window to change it without moving the rest. Tags are picked or created in such a window too.
 
 ## Fixed
 

@@ -9,7 +9,7 @@ A repeating task, such as "Pay rent" every month, stays one task: each time you 
 
 ## Make a task repeat
 
-Type `every …` in Quick Add, such as `Pay rent every month on the 1st #Home`, or use the picker: the **Repeat** row in the add bar's date popover, or the **Repeat** field under **All fields** in the **Quick add task** window or in the details pane.
+Type `every …` in Quick Add, such as `Pay rent every month on the 1st #Home`, or use the picker: the **Repeat** row in the add bar's date popover, the **Repeat** field under **All fields** in the **Quick add task** window, or the **Repeat** line in the details pane.
 
 Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly** or **Custom…**. Weekly, Monthly and Yearly follow the task's date, which is also the first date (today if it has none). A weekly repeat on picked weekdays starts on the first of those weekdays on or after that date, so "every 2 weeks on Monday" made on a Wednesday first falls on the coming Monday. A yearly repeat on Feb 29 falls on Feb 28 in other years. Changing an existing repeat to Yearly keeps the month and day of the series' first date, which the picker shows. A task's time applies to every occurrence.
 
@@ -125,9 +125,9 @@ To complete a missed date later, click it in the calendar and tick the checkbox 
 
 ## Open one day of a repeating task
 
-Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Above the note you see the day, its time if it has one, and its state, such as "Mon, Dec 21 18:00 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow** or **Yesterday**, or only its date. A day you moved also says where it was, such as "Moved from Thu, Dec 31".
+Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Under **This day** you see the day, its time if it has one, and its state, such as "Mon, Dec 21 18:00 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow** or **Yesterday**, or only its date. A day you moved also says where it was, such as "Moved from Thu, Dec 31".
 
-Below it are the buttons for that day:
+Beside it are the actions for that day:
 
 - **Move…**, on the current day and the coming ones, moves it. **Move back** returns a day you moved. See [Move a repeating task to another day](#move-a-repeating-task-to-another-day).
 - **Back to Today**, or **Back to** and the date the task is on, such as **Back to Thu, Dec 24**, returns to the current day.
@@ -138,7 +138,7 @@ The checkbox at the top of the details acts on the day you see:
 - On a done day, it reopens that day.
 - On a coming day, a skipped day or a day that is not due, it does nothing.
 
-The date chip, the title and everything else belong to the task, whichever day you see.
+The title, the property lines and everything else belong to the task, whichever day you see.
 
 ## Keep a note for each day
 
@@ -161,7 +161,7 @@ Each day of a repeating task has its own linked note, such as the training log o
 
 You can move one date, or that date and every later one. There are four ways:
 
-- Change the **Scheduled** field in the details pane. A day picked from the calendar counts at once. For a typed date or any new time, press Enter or leave the field when it is complete; Escape drops it.
+- Click **Scheduled** in the details pane and change the date. A day picked from the calendar counts at once. For a typed date or any new time, press Enter or leave the field when it is complete; Escape drops it.
 - Choose **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week** in the row menu.
 - Drag the task in a list, on a board or in the [calendar](calendar.md#move-a-task-to-another-day-or-time).
 - [Open the day](#open-one-day-of-a-repeating-task) and choose **Move…**, enter the new date (and time, if it has one) and choose **Move**.
@@ -179,7 +179,7 @@ A coming date always moves alone, so Logwell does not ask. A completed, skipped 
 
 A date can move to a day after the date before it and before the next one. Outside that, Logwell says why, such as "Not possible: the next one is on Dec 31." The same day at another time is always possible.
 
-A moved date shows an arrow on its row or card and in the calendar, and the details say where it was: "Wed, Dec 30 · Moved from Thu, Dec 31". It stays the same date of the repeat: its note and its checkbox go with it. **Move back** in the details returns it to its own day and time. Changing the rule of the repeat also puts coming dates you moved back on their days.
+A moved date shows an arrow on its row or card and in the calendar, and the details say where it was: "Moved from Thu, Dec 31". It stays the same date of the repeat: its note and its checkbox go with it. **Move back** in the details returns it to its own day and time. Changing the rule of the repeat also puts coming dates you moved back on their days.
 
 ### Move this and all later dates
 

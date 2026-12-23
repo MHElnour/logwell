@@ -1,7 +1,7 @@
 import type { CheckpointApp } from "../../app/App";
 import { DST_WARNING_TEXT } from "../../app/TaskService";
 import { tagLabel, tagLeaf } from "../../domain/tags";
-import { DURATION_RANGE_MESSAGE, isDurationMinutes } from "../../domain/tasks";
+import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../../domain/tasks";
 import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
 import {
 	type Chip,
@@ -751,7 +751,6 @@ export class QuickAddModel {
 	}
 
 	private manualDuration(): number | "invalid" {
-		const n = Number(this.vals.duration);
-		return isDurationMinutes(n) ? n : "invalid";
+		return durationMinutesOf(this.vals.duration) ?? "invalid";
 	}
 }

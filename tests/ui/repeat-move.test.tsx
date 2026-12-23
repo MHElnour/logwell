@@ -5,7 +5,7 @@ import type { DateSpec, RepeatRule } from "../../src/domain/types";
 import { writeTask } from "../../src/ui/actions";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
-import { at, click, contextMenu, day, dragTo, lastNotice, menuItem, pressKey, q, settle, typeInto, undoDepth } from "./app-helpers";
+import { at, click, contextMenu, day, dragTo, lastNotice, menuItem, openProp, pressKey, q, settle, typeInto, undoDepth } from "./app-helpers";
 import { item, openBoard, stubBoardRects } from "./board-helpers";
 import { cal, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
@@ -32,7 +32,7 @@ const ENTRIES: { name: string; to: DateSpec; label: string; move: (m: M7Mount) =
 		name: "the Scheduled field",
 		to: at("2026-10-05", "18:00"),
 		label: "Edit task",
-		move: async (m) => typeInto(q<HTMLInputElement>(await openDetails(m, "Gym"), '[aria-label="Scheduled date"]'), "2026-10-05", "change"),
+		move: async (m) => typeInto(q<HTMLInputElement>(await openProp(await openDetails(m, "Gym"), "scheduled"), '[aria-label="Scheduled date"]'), "2026-10-05", "change"),
 	},
 	{
 		name: "a Schedule for… menu item",

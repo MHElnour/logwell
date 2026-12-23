@@ -8,6 +8,7 @@ import { SrOnly } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
+import { onPressOutside } from "../popoverKeys";
 import { chipActionHint, chipHint, chipLabel } from "./chipLabels";
 import { DatePopover, MorePopover } from "./AddBarPopovers";
 import { manualPills } from "./manualPills";
@@ -81,13 +82,7 @@ export function QuickAddEditor(props: {
 	useEffect(() => {
 		const wrap = wrapRef.current;
 		if (popover === null || wrap === null) return;
-		const doc = wrap.ownerDocument;
-		const onPress = (e: MouseEvent) => {
-			if (e.target instanceof Node && wrap.contains(e.target)) return;
-			model.closePopover(false);
-		};
-		doc.addEventListener("mousedown", onPress, true);
-		return () => doc.removeEventListener("mousedown", onPress, true);
+		return onPressOutside(wrap, () => model.closePopover(false));
 	}, [model, popover]);
 
 	// Keep the highlight layer aligned when a long input scrolls (onScroll) and when its own content changes
@@ -135,7 +130,7 @@ export function QuickAddEditor(props: {
 		<div ref={rootRef} class={`cp-qa${props.compact === true ? " is-compact" : ""}`}>
 			<div ref={wrapRef} class="cp-qa-barwrap">
 				<div class="cp-qa-bar">
-					<QaIcon setIcon={props.setIcon} name="plus" cls="cp-qa-lead" />
+					<QaIcon setIcon={props.setIcon} name={ICON.add} cls="cp-qa-lead" />
 					<div class="cp-qa-input-wrap">
 						<div ref={mirrorRef} class="cp-qa-mirror" aria-hidden="true">
 							{/* One inline wrapper: as direct flex items, the spaces between highlights were
@@ -191,7 +186,7 @@ export function QuickAddEditor(props: {
 						aria-expanded={popover === "more"}
 						onClick={() => model.togglePopover("more")}
 					>
-						<QaIcon setIcon={props.setIcon} name="chevron-down" />
+						<QaIcon setIcon={props.setIcon} name={ICON.chevronDown} />
 					</button>
 				</div>
 				{popover === "date" && <DatePopover model={model} setIcon={props.setIcon} weekStart={props.weekStart} />}
@@ -243,7 +238,7 @@ export function QuickAddEditor(props: {
 										aria-label={`Keep "${chip.text}" as text`}
 										onClick={() => model.dismiss(chip)}
 									>
-										×
+										<QaIcon setIcon={props.setIcon} name={ICON.close} />
 									</button>
 								</div>
 							);
@@ -259,7 +254,7 @@ export function QuickAddEditor(props: {
 								<QaIcon setIcon={props.setIcon} name={pill.icon} cls="cp-qa-chip-icon" />
 								<span class="cp-qa-manual-label">{pill.label}</span>
 								<button type="button" class="cp-qa-manual-remove" aria-label={`Remove ${pill.label}`} onClick={() => pill.remove()}>
-									×
+									<QaIcon setIcon={props.setIcon} name={ICON.close} />
 								</button>
 							</div>
 						))}
@@ -274,10 +269,10 @@ export function QuickAddEditor(props: {
 const CHIP_ICON: Record<Chip["kind"], string> = {
 	scheduled: "calendar",
 	deadline: ICON.deadline,
-	duration: "clock",
+	duration: ICON.duration,
 	category: "list",
-	tag: "tag",
-	note: "file-text",
+	tag: ICON.tag,
+	note: ICON.note,
 	priority: ICON.flag,
 	recurrence: ICON.repeat,
 	repeatEnd: ICON.repeat,

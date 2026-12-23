@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
@@ -7,6 +7,7 @@ import { type YearMonth, addDays, shiftMonth, yearMonthOf } from "../../domain/t
 import { noteDisplayName } from "../../domain/notes";
 import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
 import { SrOnly } from "../common";
+import { DurationPresets } from "../DurationPresets";
 import { formatDateSpec } from "../format";
 import { RepeatCustom, RepeatPresets } from "../RepeatPicker";
 import { repeatLine } from "../repeat";
@@ -18,7 +19,7 @@ import { monthTitle } from "../calendar/format";
 import { quadrantWords } from "../matrix/quadrants";
 import { pad2, weekdayInitials } from "../format";
 import { focusables, popoverKeyDown } from "../popoverKeys";
-import { applyPopoverFit, attachPopover } from "./popoverFit";
+import { usePopoverFit } from "../popoverFit";
 import { QaIcon, type SetIcon } from "./QaIcon";
 import type { QuickAddModel } from "./QuickAddModel";
 
@@ -34,24 +35,6 @@ import type { QuickAddModel } from "./QuickAddModel";
 interface PopoverProps {
 	model: QuickAddModel;
 	setIcon: SetIcon;
-}
-
-/**
- * Attaches the popover to its add bar while it is open (top layer, resize and scroll; see
- * popoverFit.ts) and fits it to the space it has after every render, because a tab or an edit row
- * changes the height. Fitting only touches the element's style, so it cannot cause another render.
- * A scroll that takes the bar out of the window closes the popover.
- */
-function usePopoverFit(ref: { current: HTMLElement | null }, model: QuickAddModel): void {
-	// Declared first: on open the popover must be in the top layer before it is measured.
-	useLayoutEffect(() => {
-		const el = ref.current;
-		if (el === null) return;
-		return attachPopover(el, () => model.closePopover(false));
-	}, []);
-	useLayoutEffect(() => {
-		if (ref.current !== null) applyPopoverFit(ref.current);
-	});
 }
 
 function Row(props: {
@@ -78,7 +61,7 @@ function Row(props: {
 			<QaIcon setIcon={props.setIcon} name={props.icon} cls="cp-pop-row-icon" />
 			<span class="cp-pop-grow">{props.label}</span>
 			{props.value !== undefined && <span class="cp-pop-val">{props.value}</span>}
-			<QaIcon setIcon={props.setIcon} name="chevron-right" cls="cp-pop-chevron" />
+			<QaIcon setIcon={props.setIcon} name={ICON.chevronRight} cls="cp-pop-chevron" />
 		</button>
 	);
 }
@@ -109,15 +92,6 @@ function FieldEdit(props: { type: "time" | "date"; label: string; value: string;
 }
 
 // -- Date popover ---------------------------------------------------------------
-
-const DURATION_PRESETS: { min: number; label: string }[] = [
-	{ min: 15, label: "15m" },
-	{ min: 30, label: "30m" },
-	{ min: 45, label: "45m" },
-	{ min: 60, label: "1h" },
-	{ min: 90, label: "1h30" },
-	{ min: 120, label: "2h" },
-];
 
 export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const { model, setIcon } = props;
@@ -158,7 +132,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 		rootRef.current?.querySelector<HTMLElement>(`.cp-cal-day[data-date="${focusDateRef.current}"]`)?.focus();
 	});
 
-	usePopoverFit(rootRef, model);
+	usePopoverFit(rootRef, () => model.closePopover(false));
 	const close = (refocus: boolean) => model.closePopover(refocus);
 	const show = (date: LocalDate, focus: boolean) => {
 		moveFocus.current = focus;
@@ -297,10 +271,10 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 							</span>
 							<span class="cp-cal-nav">
 								<button type="button" aria-label="Previous month" onClick={() => goMonth(-1)}>
-									<QaIcon setIcon={setIcon} name="chevron-left" />
+									<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
 								</button>
 								<button type="button" aria-label="Next month" onClick={() => goMonth(1)}>
-									<QaIcon setIcon={setIcon} name="chevron-right" />
+									<QaIcon setIcon={setIcon} name={ICON.chevronRight} />
 								</button>
 							</span>
 						</div>
@@ -333,7 +307,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 						<div class="cp-pop-rows">
 							<Row
 								setIcon={setIcon}
-								icon="clock"
+								icon={ICON.clock}
 								label="Time"
 								row="time"
 								value={time === "" ? "None" : time}
@@ -378,19 +352,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 				) : (
 					<div class="cp-dur">
 						<SrOnly id={durLabelId}>Duration</SrOnly>
-						<div class="cp-dur-presets" role="group" aria-labelledby={durLabelId}>
-							{DURATION_PRESETS.map((p) => (
-								<button
-									key={p.min}
-									type="button"
-									class={`cp-dur-btn${model.durationInput() === String(p.min) ? " is-on" : ""}`}
-									aria-pressed={model.durationInput() === String(p.min)}
-									onClick={() => model.setDuration(model.durationInput() === String(p.min) ? "" : String(p.min))}
-								>
-									{p.label}
-								</button>
-							))}
-						</div>
+						<DurationPresets labelledBy={durLabelId} value={model.durationInput()} onPick={(min) => model.setDuration(min)} />
 						<label class="cp-dur-custom">
 							<span>Custom (minutes)</span>
 							<input
@@ -440,7 +402,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const tagKeys = model.tagKeysValue();
 	const notePath = model.notePathValue();
 	const close = (refocus: boolean) => model.closePopover(refocus);
-	usePopoverFit(rootRef, model);
+	usePopoverFit(rootRef, () => model.closePopover(false));
 
 	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu.
 	useEffect(() => {
@@ -509,7 +471,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				<div class="cp-pop-sep" role="separator" />
 				<Row
 					setIcon={setIcon}
-					icon="inbox"
+					icon={ICON.inbox}
 					label="List"
 					row="list"
 					value={categoryName}
@@ -519,7 +481,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				/>
 				<Row
 					setIcon={setIcon}
-					icon="tag"
+					icon={ICON.tag}
 					label="Tags"
 					row="tags"
 					value={tagKeys.length === 0 ? "None" : `${tagKeys.length}`}
@@ -527,7 +489,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				/>
 				<Row
 					setIcon={setIcon}
-					icon="file-text"
+					icon={ICON.note}
 					label="Description note"
 					row="note"
 					value={notePath === null ? "None" : noteDisplayName(notePath)}
@@ -535,7 +497,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				/>
 				<Row
 					setIcon={setIcon}
-					icon="layout-grid"
+					icon={ICON.railMatrix}
 					label="Matrix quadrant"
 					row="quadrant"
 					value={model.urgent || model.important ? quadrantWords(model.urgent, model.important) : "Not set"}
@@ -549,7 +511,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 			<>
 				<button type="button" class="cp-pop-back" title="Back" onClick={() => setSub(null)}>
 					<span aria-hidden="true">
-						<QaIcon setIcon={setIcon} name="chevron-left" />
+						<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
 					</span>
 					<span id={subTitleId}>{title}</span>
 				</button>

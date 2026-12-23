@@ -183,13 +183,13 @@ export function TaskList(props: {
 			>
 				<div class="cp-group-heading cp-section-heading">
 					<button type="button" class="cp-section-toggle" aria-expanded={!collapsed} onClick={() => sections.onToggle(key)}>
-						<Icon host={props.host} icon={collapsed ? "chevron-right" : "chevron-down"} />
+						<Icon host={props.host} icon={collapsed ? ICON.chevronRight : ICON.chevronDown} />
 						<span id={headingId}>{section.name}</span>
 						<span class="cp-group-count">{g.entries.length}</span>
 					</button>
 					<IconButton
 						host={props.host}
-						icon="plus"
+						icon={ICON.add}
 						label={`Add task to ${section.name}`}
 						cls="cp-section-add"
 						disabled={props.readOnly === true}
@@ -198,7 +198,7 @@ export function TaskList(props: {
 					{stored !== undefined && (
 						<IconButton
 							host={props.host}
-							icon="more-horizontal"
+							icon={ICON.more}
 							label={`Options for section ${section.name}`}
 							cls="cp-section-menu"
 							disabled={props.readOnly === true}
@@ -269,7 +269,7 @@ export function TaskList(props: {
 				{completed.length > 0 && (
 					<div class="cp-task-group cp-completed-group" role="group" aria-labelledby={completedId}>
 						<button type="button" class="cp-completed-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-							<Icon host={props.host} icon={showDone ? "chevron-down" : "chevron-right"} />
+							<Icon host={props.host} icon={showDone ? ICON.chevronDown : ICON.chevronRight} />
 							<span id={completedId}>Completed</span>
 							<span class="cp-completed-count">{completed.length}</span>
 						</button>

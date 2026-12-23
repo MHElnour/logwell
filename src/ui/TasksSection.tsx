@@ -229,7 +229,7 @@ export function TasksSection(props: {
 					)}
 					<IconButton
 						host={host}
-						icon="plus"
+						icon={ICON.add}
 						label="Quick add task"
 						disabled={readOnly}
 						onClick={() =>

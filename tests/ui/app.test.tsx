@@ -4,7 +4,7 @@ import { CpbaseStore } from "../../src/persistence/CpbaseStore";
 import type { ButtonSpec, QuickAddPreset } from "../../src/ui/host";
 import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { appHarness, makeReadOnly } from "../app/harness";
-import { keydown, mountApp, mountQuickForm, settle, typeInto, U1Host } from "./app-helpers";
+import { keydown, mountApp, mountQuickForm, openProp, settle, typeInto, U1Host } from "./app-helpers";
 
 // Smoke tests of the real Preact UI against the real services, with a fake
 // host in place of Obsidian. They catch runtime errors and check the wiring of
@@ -103,7 +103,7 @@ describe("app UI (smoke)", () => {
 		h.notes.files.delete("Plan.md");
 		host.noteEvents.emit("note", "Plan.md");
 		await settle();
-		expect(root.querySelector(".cp-description.is-missing")?.textContent).toContain("Description note not found: Plan.md");
+		expect(root.querySelector(".cp-description.is-missing")?.textContent).toContain("Description note not foundPlan.md");
 		byText(root, "button", "Unlink").click();
 		await settle();
 		expect(h.app.store.state.tasks.get(task.id)?.descriptionNote).toBeNull();
@@ -282,18 +282,22 @@ describe("app UI (smoke)", () => {
 		await settle();
 		const details = root.querySelectorAll<HTMLElement>(".cp-details");
 		expect(details).toHaveLength(2);
-		// The date fields open from the date chip.
+		// The rows of both, and each editor in turn. Every name and label points at an element of its own pane.
 		for (const chip of root.querySelectorAll<HTMLButtonElement>(".cp-details .cp-due-chip")) chip.click();
 		await settle();
-		const ids = [...root.querySelectorAll("[id]")].map((e) => e.id);
-		expect(ids.length).toBeGreaterThan(0);
-		expect(new Set(ids).size).toBe(ids.length);
-		// Every label points at a control inside its own details pane.
+		const labels: string[] = [];
 		for (const pane of details) {
-			for (const label of pane.querySelectorAll<HTMLLabelElement>("label[for]")) {
-				expect(pane.querySelector(`#${CSS.escape(label.htmlFor)}`)).not.toBeNull();
+			for (const id of ["scheduled", "repeat", "deadline", "duration", "list", "matrix"] as const) {
+				const row = await openProp(pane, id);
+				expect(row.querySelector('[role="dialog"]'), id).not.toBeNull();
+				const ids = [...root.querySelectorAll("[id]")].map((e) => e.id);
+				expect(new Set(ids).size).toBe(ids.length);
+				const named = [...pane.querySelectorAll("[for], [aria-labelledby]")].flatMap((e) => (e.getAttribute("for") ?? e.getAttribute("aria-labelledby")!).split(" "));
+				for (const name of named) expect(pane.querySelector(`#${CSS.escape(name)}`), `${id}: ${name}`).not.toBeNull();
+				labels.push(...[...pane.querySelectorAll<HTMLLabelElement>("label[for]")].map((l) => l.htmlFor));
 			}
 		}
+		expect(labels).toHaveLength(2);
 	});
 
 	it("backups are listed only while the Data section is visible", async () => {

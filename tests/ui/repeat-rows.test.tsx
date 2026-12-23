@@ -12,7 +12,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { movedDate } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
-import { click, contextMenu, lastNotice, menuItem, mountNode, pressKey, q, settle, sidebarItem } from "./app-helpers";
+import { click, contextMenu, dayText, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -158,8 +158,8 @@ describe("the row menu", () => {
 		menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Edit repeat…").run();
 		await settle();
 		const pane = q(section, ".cp-details");
-		expect(q(pane, ".cp-repeat-field .cp-repeat-pop")).not.toBeNull();
-		expect(q(pane, ".cp-repeat-button").textContent).toBe("every Fri");
+		expect(q(propRow(pane, "repeat"), ".cp-repeat-pop")).not.toBeNull();
+		expect(propValue(pane, "repeat")).toBe("every Fri");
 	});
 
 	it("Stop repeating asks first; cancel changes nothing, confirm ends the series and keeps its history in Completed", async () => {
@@ -423,7 +423,7 @@ describe("Completed history rows", () => {
 		const m = await mountM7();
 		const { section } = await twoDone(m);
 		const marked = () => rowsFor(section, "Weekly review").filter((r) => r.classList.contains("is-selected")).map((r) => r.dataset.occurrence);
-		const heading = () => q(section, ".cp-day-heading > span").textContent;
+		const heading = () => dayText(section);
 		await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === FRIDAY));
 		expect([marked(), heading()]).toEqual([[FRIDAY], "Fri, Oct 9 · Done"]);
 		await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === undefined));
@@ -476,7 +476,7 @@ describe("Completed history rows", () => {
 			m.h.notes.delete("Friday.md");
 			await click(button());
 			expect(opened).toEqual([]);
-			expect(q(section, ".cp-day-heading > span").textContent).toBe("Fri, Oct 9 · Done");
+			expect(dayText(section)).toBe("Fri, Oct 9 · Done");
 			expect(q(section, ".cp-description").textContent).toContain("Description note not found");
 		});
 	});
@@ -500,8 +500,8 @@ describe("Completed history rows", () => {
 		expect(records()).toEqual(done);
 
 		const pane = await openDetails(m, "Weekly review");
-		await click(q(pane, ".cp-repeat-button"));
-		await click(q(pane, '.cp-repeat-pop [data-preset="weekday"]'));
+		await openProp(pane, "repeat");
+		await click(q(pane, '.cp-repeat-pop [data-option="weekday"]'));
 		expect(taskById(m, t.id).recurrence!.versions.map((v) => v.effectiveFrom)).toEqual(["2026-10-01", "2026-10-15"]);
 		expect(records()).toEqual(done);
 		const section = await showInbox(m);

@@ -178,7 +178,7 @@ export function TaskPicker(props: { host: UiHost; state: DbData; timer: ActiveTi
 					</option>
 				))}
 			</select>
-			<Icon host={host} icon="chevron-down" cls="cp-focus-task-chevron" />
+			<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-task-chevron" />
 		</div>
 	);
 }

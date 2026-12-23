@@ -49,7 +49,7 @@ Deleting a linked list unlinks it too, and its TickTick list can be linked again
 
 ## What syncs
 
-Title, list, section, subtask parent, priority, open or completed, tags and one date sync both ways. Urgent, important, **Duration (min)** and order stay in Logwell. Reminders and attachments stay in TickTick.
+Title, list, section, subtask parent, priority, open or completed, tags and one date sync both ways. Urgent, important, the duration and the order stay in Logwell. Reminders and attachments stay in TickTick.
 
 **Subtasks.** A subtask moves with its parent. A subtask you move on its own to another synced list in TickTick becomes a top-level task in that list, on both sides.
 

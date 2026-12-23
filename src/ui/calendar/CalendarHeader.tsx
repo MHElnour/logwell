@@ -33,12 +33,12 @@ export function CalendarHeader(props: {
 				{props.title}
 			</h2>
 			<div class="cp-cal-nav">
-				<IconButton host={host} icon={ICON.calPrev} label={`Previous ${unit}`} onClick={() => props.onStep(-1)} />
+				<IconButton host={host} icon={ICON.chevronLeft} label={`Previous ${unit}`} onClick={() => props.onStep(-1)} />
 				<button type="button" class="cp-cal-btn cp-cal-today" aria-label="Today" onClick={props.onToday}>
 					<Icon host={host} icon={ICON.calToday} />
 					<span aria-hidden="true">Today</span>
 				</button>
-				<IconButton host={host} icon={ICON.calNext} label={`Next ${unit}`} onClick={() => props.onStep(1)} />
+				<IconButton host={host} icon={ICON.chevronRight} label={`Next ${unit}`} onClick={() => props.onStep(1)} />
 			</div>
 			<SrOnly id={modeLabelId}>Calendar view</SrOnly>
 			<div class="cp-segmented" role="group" aria-labelledby={modeLabelId}>

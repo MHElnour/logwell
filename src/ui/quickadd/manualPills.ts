@@ -1,4 +1,5 @@
 import { tagLabel } from "../../domain/tags";
+import { durationMinutesOf } from "../../domain/tasks";
 import { INBOX_NAME, type Priority, priorityLabel } from "../../domain/types";
 import { formatDateSpec, formatDuration, specFromInputs } from "../format";
 import { ICON } from "../icons";
@@ -47,12 +48,12 @@ export function manualPills(model: QuickAddModel): ManualPill[] {
 		});
 	}
 	if (model.manual.has("duration")) {
-		const n = Number(vals.duration);
+		const minutes = durationMinutesOf(vals.duration) ?? null;
 		out.push({
 			key: "duration",
 			kind: "duration",
-			label: Number.isInteger(n) && n > 0 ? `Duration: ${formatDuration(n)}` : `Duration: ${vals.duration}`,
-			icon: ICON.clock,
+			label: `Duration: ${minutes === null ? vals.duration : formatDuration(minutes)}`,
+			icon: ICON.duration,
 			remove: () => model.revertManual("duration"),
 		});
 	}
@@ -91,12 +92,12 @@ export function manualPills(model: QuickAddModel): ManualPill[] {
 				key: `tag:${key}`,
 				kind: "tag",
 				label: `@${tagLabel(tags, key)}`,
-				icon: "tag",
+				icon: ICON.tag,
 				remove: () => model.setTags((model.tagKeys ?? []).filter((k) => k !== key)),
 			});
 		}
 	}
-	if (model.urgent) out.push({ key: "urgent", kind: "quadrant", label: "Urgent", icon: "layout-grid", remove: () => model.setFlag("urgent", false) });
-	if (model.important) out.push({ key: "important", kind: "quadrant", label: "Important", icon: "layout-grid", remove: () => model.setFlag("important", false) });
+	if (model.urgent) out.push({ key: "urgent", kind: "quadrant", label: "Urgent", icon: ICON.railMatrix, remove: () => model.setFlag("urgent", false) });
+	if (model.important) out.push({ key: "important", kind: "quadrant", label: "Important", icon: ICON.railMatrix, remove: () => model.setFlag("important", false) });
 	return out;
 }

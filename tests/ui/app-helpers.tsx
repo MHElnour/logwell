@@ -7,6 +7,7 @@ import type { Task } from "../../src/domain/types";
 import type { JournalOp } from "../../src/persistence/journal";
 import { AppRoot, type AppRootHandle } from "../../src/ui/AppRoot";
 import type { ButtonSpec, MenuSpec, QuickAddPreset, UiHost } from "../../src/ui/host";
+import type { PropertyId } from "../../src/ui/PropertyRow";
 import { QuickAddForm } from "../../src/ui/QuickAddForm";
 import { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
 import { type AppHarness, appHarness } from "../app/harness";
@@ -421,7 +422,7 @@ export interface PopoverLayout {
 }
 
 /**
- * Fake layout for the Quick Add popovers (happy-dom has none): the add bar (or an `.anchor`) is 52 px high at `barTop`,
+ * Fake layout for the anchored popovers (happy-dom has none): the anchor (the add bar, a line of the details or an `.anchor`) is 52 px high at `barTop`,
  * a popover is `popHeight` high below it, a `.fake-clip` container ends at `clipBottom`, a `.status-bar` starts at
  * `statusTop`; the window is `windowHeight` by `windowWidth`. Returns the layout, which a test may change (a scroll moves
  * the bar). Removed after the test, with those elements.
@@ -429,7 +430,7 @@ export interface PopoverLayout {
 export function fakePopoverLayout(opts: PopoverLayout): PopoverLayout {
 	const box = (top: number, height: number, left = 0, width = 0) => rect(left, top, left + width, top + height);
 	const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-		if (this.classList.contains("cp-qa-barwrap") || this.classList.contains("anchor")) return box(opts.barTop, 52, (opts.barRight ?? 500) - 400, 400);
+		if (this.matches(".cp-qa-barwrap, .cp-prop, .cp-tag-pills, .anchor")) return box(opts.barTop, 52, (opts.barRight ?? 500) - 400, 400);
 		if (this.classList.contains("cp-pop") || this.classList.contains("pop")) return box(opts.barTop + 60, opts.popHeight, 0, opts.popWidth ?? 336);
 		if (this.classList.contains("fake-clip")) return box(0, opts.clipBottom ?? 0, 0, 600);
 		if (this.classList.contains("status-bar")) return box(opts.statusTop ?? 0, 30);
@@ -446,6 +447,35 @@ export function fakePopoverLayout(opts: PopoverLayout): PopoverLayout {
 		document.querySelectorAll(".fake-clip, .status-bar, .anchor").forEach((e) => e.remove());
 	});
 	return opts;
+}
+
+/**
+ * Stands in for ResizeObserver, which never reports without layout. `resize` reports a new size to whoever watches the
+ * element; `watched` is what is watched now. Removed after the test.
+ */
+export function fakeResizeObserver(): { resize: (el: Element) => void; watched: () => Element[] } {
+	const observers: { report: () => void; targets: Set<Element> }[] = [];
+	class FakeResizeObserver {
+		private readonly targets = new Set<Element>();
+		constructor(report: () => void) {
+			observers.push({ report, targets: this.targets });
+		}
+		observe(el: Element) {
+			this.targets.add(el);
+		}
+		unobserve(el: Element) {
+			this.targets.delete(el);
+		}
+		disconnect() {
+			this.targets.clear();
+		}
+	}
+	vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+	cleanups.push(() => void vi.unstubAllGlobals());
+	return {
+		resize: (el) => observers.filter((o) => o.targets.has(el)).forEach((o) => o.report()),
+		watched: () => observers.flatMap((o) => [...o.targets]),
+	};
 }
 
 // -- Events -------------------------------------------------------------------------------------------------------
@@ -534,6 +564,26 @@ export const text = (el: Element | null | undefined): string => el?.textContent?
 export const byLabel = (root: ParentNode, label: string) => root.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 /** The Tasks section of a mounted app. */
 export const tasksEl = (m: { root: HTMLElement }) => q(m.root, ".cp-tasks");
+/** A property row of the details; its button opens the editor in a popover inside the row. */
+export const propRow = (pane: ParentNode, id: PropertyId) => q(pane, `.cp-prop[data-prop="${id}"]`);
+export const propButton = (pane: ParentNode, id: PropertyId) => q<HTMLButtonElement>(propRow(pane, id), ".cp-prop-hit");
+export const propValue = (pane: ParentNode, id: PropertyId) => q(propRow(pane, id), ".cp-prop-value").textContent;
+/** Opens the editor of a property, unfolding the rows first; returns the row. */
+export async function openProp(pane: HTMLElement, id: PropertyId): Promise<HTMLElement> {
+	if (pane.querySelector(".cp-details-fields") === null) await click(q(pane, ".cp-due-chip"));
+	const button = propButton(pane, id);
+	if (button.getAttribute("aria-expanded") !== "true") await click(button);
+	return propRow(pane, id);
+}
+
+/** What the details say about the day of a repeating task: "Mon, Oct 5 18:00 · Done · Moved from Fri, Oct 2"; null without one. */
+export const dayText = (pane: ParentNode): string | null => {
+	const lines = qa(pane, ".cp-day-line > span");
+	return lines.length === 0 ? null : lines.map((l) => l.textContent).join(" · ");
+};
+/** What can be done with that day, in the order shown: the heading's Back to…, then the actions of its lines. */
+export const dayButtons = (pane: ParentNode) => qa<HTMLButtonElement>(pane, ".cp-day .cp-section-heading button, .cp-day-line button");
+
 /** The sidebar entry whose text contains `name`. */
 export const sidebarItem = (root: ParentNode, name: string) =>
 	[...root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((e) => e.textContent?.includes(name))!;

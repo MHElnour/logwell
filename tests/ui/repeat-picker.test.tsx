@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
+import type { ComponentProps } from "preact";
+import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
 import { explicitRule, repeatRuleProblem } from "../../src/domain/recurrence";
@@ -12,7 +14,7 @@ import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, afterCompletionHint, draftOf, draftProblem, presetChoice, presetHint, presetOf, repeatLine, ruleOfDraft, ruleText, weekdaysFrom } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyReanchored, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
-import { click, contextMenu, keydown, lastNotice, menuItem, mountNode, q, settle, strayAriaLabels, typeInto } from "./app-helpers";
+import { click, contextMenu, keydown, lastNotice, menuItem, mountNode, openProp, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
@@ -23,6 +25,7 @@ describe("the repeat picker", () => {
 	const ANCHOR = "2026-10-09";
 	const TODAY = "2026-10-05";
 	const env: { anchor: string; today: string; weekStart: "MO" | "SU" | "SA" } = { anchor: ANCHOR, today: TODAY, weekStart: "MO" };
+	const setIcon = (el: HTMLElement, icon: string) => el.setAttribute("data-icon", icon);
 
 	const rule = (patch: Partial<RepeatRule> = {}): RepeatRule => ({
 		freq: "weekly",
@@ -40,7 +43,7 @@ describe("the repeat picker", () => {
 		vi.useRealTimers();
 	});
 
-	const opt = (root: ParentNode, id: string) => q<HTMLButtonElement>(root, `[data-preset="${id}"]`);
+	const opt = (root: ParentNode, id: string) => q<HTMLButtonElement>(root, `[data-option="${id}"]`);
 
 	describe("preset helpers", () => {
 		it("tells the preset of a value, ignoring time and the end", () => {
@@ -144,7 +147,7 @@ describe("the repeat picker", () => {
 			expect(list.getAttribute("aria-labelledby")).toBe("lbl");
 			expect(list.hasAttribute("aria-label")).toBe(false);
 			const options = [...list.querySelectorAll('[role="option"]')];
-			expect(options.map((o) => o.querySelector(".cp-repeat-opt-label")?.textContent)).toEqual([
+			expect(options.map((o) => o.querySelector(".cp-opt-label")?.textContent)).toEqual([
 				"Never",
 				"Daily",
 				"Every weekday",
@@ -431,7 +434,7 @@ describe("the repeat picker", () => {
 			const outer = vi.fn();
 			const root = mountNode(
 				<div onKeyDown={outer}>
-					<RepeatPicker {...env} value={value} onDone={onDone} onClose={onClose} />
+					<RepeatPicker {...env} setIcon={setIcon} value={value} onDone={onDone} onClose={onClose} />
 				</div>,
 			);
 			return { root, onDone, onClose, outer };
@@ -498,9 +501,16 @@ describe("the repeat picker", () => {
 	});
 
 	describe("the Repeat field", () => {
+		type FieldProps = Pick<ComponentProps<typeof RepeatField>, "value" | "onChange" | "disabled" | "title">;
+		/** The field with an owner that opens and closes it, as the Quick Add window does. */
+		function Field(props: FieldProps) {
+			const [open, setOpen] = useState(false);
+			return <RepeatField {...env} setIcon={setIcon} open={open} onOpenChange={setOpen} {...props} />;
+		}
+
 		it("shows the rule on its button, opens the picker in place and applies a pick", async () => {
 			const onChange = vi.fn();
-			const root = mountNode(<RepeatField {...env} value={null} onChange={onChange} />);
+			const root = mountNode(<Field value={null} onChange={onChange} />);
 			const button = q<HTMLButtonElement>(root, ".cp-repeat-button");
 			expect(button.textContent).toBe("Never");
 			expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -515,7 +525,7 @@ describe("the repeat picker", () => {
 		});
 
 		it("shows an existing rule with its end and returns focus to the button on Escape", async () => {
-			const root = mountNode(<RepeatField {...env} value={{ rule: rule(), end: { kind: "count", count: 3 } }} onChange={() => undefined} />);
+			const root = mountNode(<Field value={{ rule: rule(), end: { kind: "count", count: 3 } }} onChange={() => undefined} />);
 			const button = q<HTMLButtonElement>(root, ".cp-repeat-button");
 			expect(button.textContent).toBe("every Fri · ends after 3 times");
 			await click(button);
@@ -526,16 +536,10 @@ describe("the repeat picker", () => {
 		});
 
 		it("can be disabled with a title (a subtask does not repeat)", () => {
-			const root = mountNode(<RepeatField {...env} value={null} onChange={() => undefined} disabled title="A subtask cannot repeat" />);
+			const root = mountNode(<Field value={null} onChange={() => undefined} disabled title="A subtask cannot repeat" />);
 			const button = q<HTMLButtonElement>(root, ".cp-repeat-button");
 			expect(button.disabled).toBe(true);
 			expect(button.title).toBe("A subtask cannot repeat");
-		});
-
-		it("opens when something else asks for it", async () => {
-			const root = mountNode(<RepeatField {...env} value={null} onChange={() => undefined} openRequest={1} />);
-			await settle();
-			expect(root.querySelector(".cp-repeat-pop")).not.toBeNull();
 		});
 	});
 });
@@ -693,15 +697,14 @@ describe("the picker with series, panes and the calendar", () => {
 			const b = await create(m, "Bravo", { repeat: { rule: { ...weeklyFriday.rule, freq: "daily", weekdays: null } } });
 			const section = await showInbox(m);
 			await click(rowFor(section, "Alpha"));
-			await click(q(section, ".cp-details .cp-due-chip"));
-			await click(q(section, ".cp-details .cp-repeat-button"));
-			await click(q(section, '.cp-details [data-preset="custom"]'));
+			await openProp(q(section, ".cp-details"), "repeat");
+			await click(q(section, '.cp-details [data-option="custom"]'));
 			expect(section.querySelector(".cp-details .cp-repeat-custom")).not.toBeNull();
 			const rule = taskById(m, b.id).recurrence;
 			await click(rowFor(section, "Bravo"));
 			expect(q<HTMLInputElement>(section, ".cp-details .cp-details-title").value).toBe("Bravo");
 			expect(section.querySelector(".cp-details .cp-repeat-pop")).toBeNull();
-			expect(section.querySelector(".cp-details .cp-repeat-button")?.textContent).toContain("every day");
+			expect(propValue(q(section, ".cp-details"), "repeat")).toContain("every day");
 			expect(taskById(m, b.id).recurrence).toBe(rule);
 		});
 
@@ -739,15 +742,14 @@ describe("the picker with series, panes and the calendar", () => {
 			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: FRIDAY });
 			const section = await showInbox(m);
 			await click(rowFor(section, "Review"));
-			await click(q(section, ".cp-details .cp-due-chip"));
-			await click(q(section, ".cp-details .cp-repeat-button"));
-			const opt = (id: string) => q(section, `.cp-details [data-preset="${id}"]`);
+			await openProp(q(section, ".cp-details"), "repeat");
+			const opt = (id: string) => q(section, `.cp-details [data-option="${id}"]`);
 			// The series' own anchor (Monday the 5th) must not be what the hints say.
 			expect(opt("weekly").querySelector("small")?.textContent).toBe("on Friday");
 			expect(opt("monthly").querySelector("small")?.textContent).toBe("on the 9th");
 			await click(opt("weekly"));
 			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.weekdays).toEqual(["FR"]);
-			await click(q(section, ".cp-details .cp-repeat-button"));
+			await openProp(q(section, ".cp-details"), "repeat");
 			await click(opt("monthly"));
 			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day: 9 } });
 		});
@@ -761,20 +763,19 @@ describe("the picker with series, panes and the calendar", () => {
 			const section = await showInbox(m);
 			await click(rowFor(section, "Rent"));
 			await click(q(section, ".cp-details .cp-due-chip"));
-			const button = q(section, ".cp-details .cp-repeat-button");
-			expect(button.textContent).toBe("monthly on the 31st");
+			expect(propValue(q(section, ".cp-details"), "repeat")).toBe("monthly on the 31st");
 			expect(rowFor(section, "Rent").querySelector(".cp-meta-repeat")?.getAttribute("aria-label")).toContain("31st");
 			// Custom → Done with nothing changed is no edit; in particular it never stores the 30th (Dec 30, Jan 30, Mar 30).
-			await click(button);
-			await click(q(section, '.cp-details [data-preset="custom"]'));
+			await openProp(q(section, ".cp-details"), "repeat");
+			await click(q(section, '.cp-details [data-option="custom"]'));
 			expect(q(section, ".cp-details .cp-repeat-custom").textContent).toContain("Day 31");
 			const before = JSON.stringify(taskById(m, t.id).recurrence);
 			await click(q(section, ".cp-details .cp-repeat-done"));
 			expect(JSON.stringify(taskById(m, t.id).recurrence)).toBe(before);
 			expect(m.notices).toEqual([]);
 			// Changing something else in Custom keeps the 31st.
-			await click(q(section, ".cp-details .cp-repeat-button"));
-			await click(q(section, '.cp-details [data-preset="custom"]'));
+			await openProp(q(section, ".cp-details"), "repeat");
+			await click(q(section, '.cp-details [data-option="custom"]'));
 			await click(q(section, '.cp-details .cp-repeat-seg [data-end="count"]'));
 			await click(q(section, ".cp-details .cp-repeat-done"));
 			const rec = taskById(m, t.id).recurrence!;
@@ -789,9 +790,8 @@ describe("the picker with series, panes and the calendar", () => {
 			const t = await create(m, "Weekly review");
 			const section = await showInbox(m);
 			await click(rowFor(section, "Weekly review"));
-			await click(q(section, ".cp-details .cp-due-chip"));
-			await click(q(section, ".cp-details .cp-repeat-button"));
-			await click(q(section, '.cp-details [data-preset="custom"]'));
+			await openProp(q(section, ".cp-details"), "repeat");
+			await click(q(section, '.cp-details [data-option="custom"]'));
 			expect(q(section, ".cp-details .cp-repeat-day[data-day='FR']").getAttribute("aria-pressed")).toBe("true");
 			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.weekdays).toBeNull();
 		});
@@ -1016,33 +1016,33 @@ describe("Yearly in the details pane", () => {
 		await m.h.app.recurrence.complete(task.id);
 		await settle();
 		const pane = await openDetails(m, "Pay rent");
-		expect(q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]').value).toBe("2026-10-15");
+		expect(propValue(pane, "scheduled")).toBe("Thu, Oct 15");
 		return { m, id: task.id, pane };
 	}
 
-	const field = (pane: HTMLElement) => q(pane, ".cp-repeat-field");
-	const button = (pane: HTMLElement) => q<HTMLButtonElement>(field(pane), ".cp-repeat-button");
+	const field = (pane: HTMLElement) => propRow(pane, "repeat");
+	const button = (pane: HTMLElement) => propButton(pane, "repeat");
 
 	describe("Yearly on an existing series in the details pane (#12)", () => {
 		it("#12: the preset hint, the field and the notice name the series' Jan 15; the anchor stays", async () => {
 			const { m, id, pane } = await monthlySeries();
 			await click(button(pane));
-			expect(q(field(pane), '[data-preset="yearly"] small').textContent).toBe("on Jan 15");
+			expect(q(field(pane), '[data-option="yearly"] small').textContent).toBe("on Jan 15");
 			// Other presets keep naming the current occurrence.
-			expect(q(field(pane), '[data-preset="monthly"] small').textContent).toBe("on the 15th");
-			expect(q(field(pane), '[data-preset="weekly"] small').textContent).toBe("on Thursday");
-			await click(q(field(pane), '[data-preset="yearly"]'));
+			expect(q(field(pane), '[data-option="monthly"] small').textContent).toBe("on the 15th");
+			expect(q(field(pane), '[data-option="weekly"] small').textContent).toBe("on Thursday");
+			await click(q(field(pane), '[data-option="yearly"]'));
 			const rec = taskById(m, id).recurrence!;
 			expect(rec.anchor).toBe(ANCHOR);
 			expect(rec.versions.at(-1)?.rule).toMatchObject({ freq: "yearly", interval: 1, weekdays: null, monthly: null });
 			expect(lastNotice(m)?.message).toBe('"Pay rent" repeats yearly on Jan 15.');
-			expect(button(pane).textContent).toBe("yearly on Jan 15");
+			expect(propValue(pane, "repeat")).toBe("yearly on Jan 15");
 		});
 
 		it("#12: Custom with the years unit: the summary and the notice name Jan 15", async () => {
 			const { m, id, pane } = await monthlySeries();
 			await click(button(pane));
-			await click(q(field(pane), '[data-preset="custom"]'));
+			await click(q(field(pane), '[data-option="custom"]'));
 			const interval = q<HTMLInputElement>(field(pane), 'input[aria-label="Interval"]');
 			interval.value = "2";
 			interval.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1056,7 +1056,7 @@ describe("Yearly in the details pane", () => {
 			expect(rec.anchor).toBe(ANCHOR);
 			expect(rec.versions.at(-1)?.rule).toMatchObject({ freq: "yearly", interval: 2 });
 			expect(lastNotice(m)?.message).toBe('"Pay rent" repeats every 2 years on Jan 15.');
-			expect(button(pane).textContent).toBe("every 2 years on Jan 15");
+			expect(propValue(pane, "repeat")).toBe("every 2 years on Jan 15");
 		});
 	});
 });
@@ -1067,10 +1067,9 @@ describe("the details date chip and the Repeat field", () => {
 
 	const create = async (m: M7Mount, title: string, extra: Record<string, unknown> = {}) =>
 		(await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: FRIDAY }, repeat: weeklyFriday, ...extra } as never)).task;
-	const field = (pane: HTMLElement) => q(pane, ".cp-repeat-field");
-	const button = (pane: HTMLElement) => q<HTMLButtonElement>(field(pane), ".cp-repeat-button");
-	const opt = (pane: HTMLElement, id: string) => q<HTMLButtonElement>(field(pane), `[data-preset="${id}"]`);
-	const labelOf = (pane: HTMLElement, text: string) => [...pane.querySelectorAll<HTMLElement>(".cp-field")].find((f) => f.textContent?.startsWith(text));
+	const field = (pane: HTMLElement) => propRow(pane, "repeat");
+	const button = (pane: HTMLElement) => propButton(pane, "repeat");
+	const opt = (pane: HTMLElement, id: string) => q<HTMLButtonElement>(field(pane), `[data-option="${id}"]`);
 
 	describe("the details date chip", () => {
 		it("shows the current occurrence and the rule: Fri, Oct 9 · every Fri", async () => {
@@ -1097,11 +1096,12 @@ describe("the details date chip and the Repeat field", () => {
 			const m = await mountM7();
 			await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review");
-			const labels = [...pane.querySelectorAll(".cp-details-fields > .cp-field")].map((f) => f.firstElementChild?.textContent);
+			const labels = qa(pane, ".cp-details-fields .cp-prop-label").map((l) => l.textContent);
 			expect(labels.slice(0, 2)).toEqual(["Scheduled", "Repeat"]);
 			expect(labels).not.toContain("Deadline");
-			expect(button(pane).textContent).toBe("every Fri");
+			expect(propValue(pane, "repeat")).toBe("every Fri");
 			// The Scheduled field shows the current occurrence and cannot be cleared.
+			await openProp(pane, "scheduled");
 			expect(q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]').value).toBe(FRIDAY);
 			expect(pane.querySelector('[aria-label="Clear scheduled"]')).toBeNull();
 		});
@@ -1110,8 +1110,8 @@ describe("the details date chip and the Repeat field", () => {
 			const m = await mountM7();
 			await m.h.app.tasks.create({ title: "Plain" });
 			const pane = await openDetails(m, "Plain");
-			expect(button(pane).textContent).toBe("Never");
-			expect(labelOf(pane, "Deadline")).toBeDefined();
+			expect(propValue(pane, "repeat")).toBe("Never");
+			expect(propValue(pane, "deadline")).toBe("None");
 		});
 
 		it("a subtask has no Repeat field", async () => {
@@ -1122,7 +1122,7 @@ describe("the details date chip and the Repeat field", () => {
 			await click(q(pane, ".cp-subtasks .cp-link-button"));
 			const sub = q(m.root, ".cp-tasks .cp-details");
 			expect(sub.querySelector(".cp-details-fields")).not.toBeNull();
-			expect(sub.querySelector(".cp-repeat-field")).toBeNull();
+			expect(sub.querySelector('[data-prop="repeat"]')).toBeNull();
 		});
 
 		it("round trip: a preset changes the rule, the Undo notice carries the label and the store undoes it", async () => {
@@ -1133,7 +1133,7 @@ describe("the details date chip and the Repeat field", () => {
 			await click(opt(pane, "daily"));
 			expect(field(pane).querySelector(".cp-repeat-pop")).toBeNull();
 			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "daily", interval: 1 });
-			expect(button(pane).textContent).toBe("every day");
+			expect(propValue(pane, "repeat")).toBe("every day");
 			expect(lastNotice(m)).toEqual({ message: '"Weekly review" repeats every day.', label: EDIT_REPEAT_LABEL });
 			expect(lastNotice(m)?.label).toBe(m.h.app.store.undoLabel);
 			await m.h.app.store.undo();
@@ -1169,7 +1169,7 @@ describe("the details date chip and the Repeat field", () => {
 			expect(rec.versions.at(-1)?.rule.weekdays).toEqual(["MO", "WE", "FR"]);
 			expect(rec.end).toEqual({ kind: "count", count: 8 });
 			expect(lastNotice(m)?.message).toBe('"Weekly review" repeats every Mon, Wed, Fri.');
-			expect(button(pane).textContent).toBe("every Mon, Wed, Fri · ends after 8 times");
+			expect(propValue(pane, "repeat")).toBe("every Mon, Wed, Fri · ends after 8 times");
 		});
 
 		it("Never stops it repeating: a plain task on its current date", async () => {
@@ -1196,7 +1196,7 @@ describe("the details date chip and the Repeat field", () => {
 			expect(after.recurrence?.anchor).toBe(FRIDAY);
 			expect(lastNotice(m)?.message).toBe(`"Report" repeats every Fri. ${DEADLINE_CLEARED_TEXT}`);
 			expect(DEADLINE_CLEARED_TEXT).toBe("The deadline was cleared: a repeating task has no deadline.");
-			expect(pane.querySelector('input[aria-label="Deadline date"]')).toBeNull();
+			expect(pane.querySelector('[data-prop="deadline"]')).toBeNull();
 		});
 
 		it("shows no notice when the write changed nothing", async () => {
@@ -1223,13 +1223,32 @@ describe("the details date chip and the Repeat field", () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review");
+			await openProp(pane, "scheduled");
 			const date = q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
 			date.value = "";
 			date.dispatchEvent(new Event("change", { bubbles: true }));
 			await settle();
+			// The editor is back with the stored date, and the focus in it.
+			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("true");
+			expect(document.activeElement).toBe(q(pane, 'input[aria-label="Scheduled date"]'));
 			expect(taskById(m, t.id).recurrence).not.toBeNull();
 			expect(m.host.messages).toContain("Change the repeat instead of clearing the date.");
 			expect(q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]').value).toBe(FRIDAY);
+		});
+
+		it("#247: a refused clear does not open the editor again once the user has left it", async () => {
+			const m = await mountM7();
+			await create(m, "Weekly review");
+			const pane = await openDetails(m, "Weekly review");
+			await openProp(pane, "scheduled");
+			const date = q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
+			keydown(date, "Backspace");
+			await typeInto(date, "", "change");
+			q(pane, ".cp-details-title").focus();
+			await settle();
+			expect(m.host.messages).toEqual(["Change the repeat instead of clearing the date."]);
+			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("false");
+			expect(document.activeElement).toBe(q(pane, ".cp-details-title"));
 		});
 
 		it("#124: a stopped series refuses a new date, says to reopen it and shows its date field as before", async () => {
@@ -1239,12 +1258,13 @@ describe("the details date chip and the Repeat field", () => {
 			const section = await showInbox(m);
 			await click(rowFor(section, "Weekly review"));
 			const pane = q(section, ".cp-details");
-			if (pane.querySelector(".cp-details-fields") === null) await click(q(pane, ".cp-due-chip"));
+			await openProp(pane, "scheduled");
 			const date = () => q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
 			const shown = date().value;
 			date().value = "2026-10-20";
 			date().dispatchEvent(new Event("change", { bubbles: true }));
 			await settle();
+			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("true");
 			expect(m.host.messages).toContain("This repeat has ended. Reopen the task to change its date.");
 			expect(m.notices).toEqual([]);
 			expect(taskById(m, t.id)).toMatchObject({ status: "completed", recurrence: { anchor: FRIDAY } });

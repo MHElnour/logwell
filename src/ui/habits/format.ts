@@ -19,7 +19,7 @@ export const TIME_OF_DAY_ICON: Readonly<Record<TimeOfDay, string>> = {
 	morning: "sunrise",
 	afternoon: "sun",
 	evening: "moon",
-	anytime: "clock",
+	anytime: ICON.clock,
 };
 
 /** The icon a habit shows: its own Lucide name, else the flame. */

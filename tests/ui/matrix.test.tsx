@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Quadrant } from "../../src/domain/queries";
 import type { MenuItemSpec } from "../../src/ui/host";
 import { routeMatrixMove } from "../../src/ui/matrix/keys";
-import { type AppMount, at, byLabel, click, day, dragTo, mountApp, pressKey, quickModel, releaseAt, settle, taskOf } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, taskOf } from "./app-helpers";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
 import { card, cardsIn, completedToggle, groupLabels, matrix, openMatrix, quadrantEl, quadrantOfCard, stubQuadrantRects, titlesIn } from "./matrix-helpers";
 import { QUADRANT_ORDER, quadrantFlags } from "../../src/domain/matrix";
@@ -261,10 +261,8 @@ describe("matrix section", () => {
 			expect(taskOf(m, "Sort photos")).toMatchObject({ id, urgent: true, important: true });
 			expect(moved.querySelector(".cp-meta-matrix")).toBeNull();
 			await click(moved);
-			await click(matrix(m.root).querySelector(".cp-details .cp-due-chip"));
-			const field = [...matrix(m.root).querySelectorAll<HTMLElement>(".cp-details .cp-field")].find((f) => f.querySelector("label")?.textContent === "Matrix")!;
-			const select = field.querySelector<HTMLSelectElement>("select")!;
-			expect(select.value).toBe("urgent-important");
+			await openProp(q(matrix(m.root), ".cp-details"), "matrix");
+			expect(q(matrix(m.root), '.cp-details-pop [aria-selected="true"]').dataset.option).toBe("urgent-important");
 		});
 	});
 

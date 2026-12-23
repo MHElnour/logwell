@@ -1,13 +1,12 @@
-import { categoryText } from "./icons";
+import { ICON, categoryText } from "./icons";
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
 import type { WeekStart } from "../app/settings";
-import { normalizeTagKey } from "../domain/tags";
 import { MAX_DURATION_MIN } from "../domain/tasks";
 import type { DateLocale } from "../parsing";
 import type { QuickAddPreset, UiHost } from "./host";
-import type { SetIcon } from "./quickadd/QaIcon";
+import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 import { QuickAddEditor } from "./quickadd/QuickAddEditor";
 import { RepeatField } from "./RepeatPicker";
 import { useQuickAdd } from "./quickadd/useQuickAdd";
@@ -193,7 +192,7 @@ export function QuickAddForm(props: {
 						value={model.tagKeysValue()}
 						onChange={(keys) => model.setTags(keys)}
 						onError={props.onError}
-						normalize={normalizeTagKey}
+						setIcon={props.setIcon}
 					/>
 				</div>
 				<div class="cp-quick-add-note cp-field-row">
@@ -211,7 +210,7 @@ export function QuickAddForm(props: {
 							{notePath}
 							{model.manual.has("note") ? (
 								<button type="button" class="cp-chip-remove" aria-label="Remove note link" onClick={() => model.setNote(null)}>
-									×
+									<QaIcon setIcon={props.setIcon} name={ICON.close} />
 								</button>
 							) : (
 								<span class="cp-hint"> (from the text)</span>

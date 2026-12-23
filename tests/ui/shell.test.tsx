@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCENTS, DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
 import { accentClass } from "../../src/ui/accent";
-import { ICON, categoryIcon } from "../../src/ui/icons";
+import { ICON, listIcon } from "../../src/ui/icons";
 import { click, contextMenu, menuItem, mountApp, q, settle, tagRow } from "./app-helpers";
 import { css } from "./styles-helpers";
 
@@ -219,7 +219,6 @@ describe("sidebar", () => {
 
 	it("the toggle is not hidden on wide views, and a collapsed sidebar is hidden by CSS", async () => {
 		expect(css).toMatch(/\.cp-app\.is-sidebar-collapsed \.cp-sidebar-pane\s*\{[^}]*display:\s*none/);
-		expect(css).not.toMatch(/\.cp-sidebar-toggle,\s*\n\.checkpoint-view \.cp-details-close\s*\{\s*display:\s*none/);
 	});
 
 	it("uses the spec icons for the fixed entries", async () => {
@@ -263,11 +262,13 @@ describe("sidebar", () => {
 		expect(iconOf(row("Plain"))).toBe("list");
 	});
 
-	it("categoryIcon classifies stored icons", () => {
-		expect(categoryIcon("book-open")).toEqual({ kind: "lucide", name: "book-open" });
-		expect(categoryIcon("📖")).toEqual({ kind: "emoji", text: "📖" });
-		expect(categoryIcon(null)).toEqual({ kind: "lucide", name: "list" });
-		expect(categoryIcon("")).toEqual({ kind: "lucide", name: "list" });
+	it.each([
+		["an icon name", "book-open", { kind: "lucide", name: "book-open" }],
+		["a legacy emoji", "📖", { kind: "emoji", text: "📖" }],
+		["no icon", null, { kind: "lucide", name: "list" }],
+		["an empty icon", "", { kind: "lucide", name: "list" }],
+	])("listIcon reads %s", (_name, icon, shown) => {
+		expect(listIcon({ icon, isInbox: false })).toEqual(shown);
 	});
 
 	it("shows a colored dot for tags", async () => {

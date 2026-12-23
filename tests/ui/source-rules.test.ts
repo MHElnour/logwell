@@ -69,6 +69,23 @@ describe("comments say the rule, never its number", () => {
 	}
 });
 
+describe("icon names", () => {
+	/** Names that are only ever an icon, and those that are also a word of the code (`kind: "tag"`, `role="timer"`). */
+	const ICON_ONLY = /["'`](chevron-(down|up|left|right)|plus|more-horizontal|layout-grid|file-text|clock)["'`]/u;
+	const AS_ICON = /\b(icon|name)(=\{?|:\s*)["'`](tag|inbox|timer|x)["'`]/u;
+
+	it("#247: the icons of the views are named once, as ICON keys", () => {
+		const found = files(ROOT)
+			.filter((file) => !file.endsWith("icons.ts"))
+			.flatMap((file) =>
+				readFileSync(file, "utf8")
+					.split("\n")
+					.flatMap((line, i) => (ICON_ONLY.test(line) || AS_ICON.test(line) ? [`${file.slice(ROOT.length + 1)}:${i + 1}: ${line.trim()}`] : [])),
+			);
+		expect(found).toEqual([]);
+	});
+});
+
 describe("the UI and the store host", () => {
 	// The UI reaches the restore, conflict and write paths through the command queue, never through the store host.
 	it("the UI never calls the mutating host methods directly", () => {

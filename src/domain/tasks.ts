@@ -213,6 +213,14 @@ export function assertCanBecomeSubtask(task: Task, parent: Task, tasks: Iterable
 /** A planned duration is a whole number of minutes from 1 to MAX_DURATION_MIN. */
 export const isDurationMinutes = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= MAX_DURATION_MIN;
 
+/** The minutes typed for a planned duration, in digits: null for none, undefined when it is not one. */
+export function durationMinutesOf(text: string): number | null | undefined {
+	const typed = text.trim();
+	if (typed === "") return null;
+	const minutes = /^\d+$/.test(typed) ? Number(typed) : 0;
+	return isDurationMinutes(minutes) ? minutes : undefined;
+}
+
 export const DURATION_RANGE_MESSAGE = `Duration must be between 1 and ${MAX_DURATION_MIN} minutes.`;
 
 export function requireDuration(value: number | null): number | null {

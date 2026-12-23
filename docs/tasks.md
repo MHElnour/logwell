@@ -24,7 +24,7 @@ A row has two lines. The first line is the title and, at its right edge, the dat
 | A circular arrow | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
 | A checklist and `2/5` | Subtasks done out of total. |
 | A page | The task has a description note. For a repeating task, the one of its current day. On a completed day it is a button that opens the note of that day. |
-| A clock and `1h` | The planned time, when nothing has been focused yet. |
+| A timer and `1h` | The planned time, when nothing has been focused yet. |
 | A target and `25m of 30m` | The time focused, with the planned time when there is one. |
 | `Urgent` or `Important` | The matrix flags. |
 | `Not synced` | An open task of a TickTick list that does not sync. |
@@ -42,17 +42,21 @@ On the keyboard, Up and Down move between rows, Enter or Space opens the details
 
 Click a row to open its details. From top to bottom you see:
 
-- The checkbox, the date chip, a priority flag, **More task actions** and **Close details**. Click the date chip to show or hide the date fields.
-- The title. Edit it in place; an empty title brings back the old one.
+- The checkbox, the date, a priority flag, **More task actions** and **Close details**. Click the date to show the fields; it then says **Details**, and another click hides them.
 - **Subtask of** and the parent's title, for a subtask.
-- The date fields: **Scheduled**, **Repeat**, **Deadline**, **Duration (min)**, **List** and **Matrix**.
+- The title. Edit it in place; an empty title brings back the old one.
+- The fields, one line each: **Scheduled**, **Repeat**, **Deadline**, **Duration**, **List** and **Matrix**.
 - For a repeating task, the day shown and its state, with **Move…** to move that day. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
-- The description note.
+- The note. See [Link a description note](#link-a-description-note).
 - **Tags**, with a plus button to add one.
 - **Subtasks**, with the **Add subtask** bar.
 - The list button, the time focused and **Focus**, which starts a [focus timer](focus.md).
 
-Selecting another task closes an open repeat picker and empties the tag box, so nothing you started for one task is saved to the next.
+Click a field to change it in a small window below it. Escape or a click outside closes the window. The × that appears at the end of the line when you point at it clears a date, a deadline or a duration; on a touch screen it always shows. A date that has passed is red.
+
+A duration you type is saved when the window closes; Escape drops it. It is a whole number of minutes from 1 to 1440. Any other entry shows a message in the window and is not saved.
+
+Selecting another task closes an open window, so nothing you started for one task is saved to the next.
 
 **More task actions** holds **Duplicate**, **Make subtask of…**, **Make top-level task**, **Urgent**, **Important**, **Show ID and timestamps** and **Delete**.
 
@@ -62,7 +66,7 @@ Right-click a row for the row menu: **Open details**, **Complete**, **Start focu
 
 - **Scheduled** is when you plan to do the task: a date, or a date and a time.
 - **Deadline** is when it must be done. It is separate from the scheduled date.
-- **Duration (min)** is the planned length, from 1 to 1440 minutes. The [calendar](calendar.md) sizes the task's block by it.
+- **Duration** is the planned length: pick one, or type 1 to 1440 minutes. The [calendar](calendar.md) sizes the task's block by it.
 
 Times show in the zone of the **Time zone** setting, your device zone unless you set one. [Views](views.md) explains which tasks Today and Upcoming show.
 
