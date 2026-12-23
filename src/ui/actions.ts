@@ -134,8 +134,8 @@ export async function writeTask(
 }
 
 /** `writeTask`, resolving whether the task now has the values of `patch`: a field that hears false shows the stored ones again. */
-export async function updateTask(host: UiHost, task: Task, patch: TaskPatch): Promise<boolean> {
-	const outcome = await writeTask(host, task, patch);
+export async function updateTask(host: UiHost, task: Task, patch: TaskPatch, day?: LocalDate): Promise<boolean> {
+	const outcome = await writeTask(host, task, patch, { day });
 	return outcome === "changed" || outcome === "same";
 }
 

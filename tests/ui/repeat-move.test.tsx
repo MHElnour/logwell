@@ -201,6 +201,20 @@ describe("what the question says", () => {
 			lines: ["The repeat stays as it is.", "Repeats every Tue from Tue, Oct 6."],
 		},
 		{
+			name: "the next date is done already: the one after it is named",
+			start: day(FRI),
+			rule: rule({ freq: "weekly", weekdays: ["MO", "FR"] }),
+			to: day("2026-10-03"),
+			setUp: async (m, id) => {
+				const { recurrence } = m.h.app;
+				await recurrence.complete(id, FRI);
+				await recurrence.complete(id, "2026-10-05");
+				await recurrence.reopen(id, FRI);
+			},
+			title: 'Move "Gym" to Sat, Oct 3?',
+			lines: ["The next one stays on Fri, Oct 9.", "Repeats every Mon, Sat from Sat, Oct 3."],
+		},
+		{
 			name: "past the next date, which was moved: that alone is off",
 			start: day(FRI),
 			to: day("2026-10-08"),
@@ -311,6 +325,21 @@ describe("one write", () => {
 		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
 		expect(movesOf(m, id)).toEqual([]);
 		expect([...m.h.app.store.state.tasks.values()].map((t) => t.title)).toContain("Other");
+	});
+
+	it("#13: a second move while the question is open asks nothing and writes nothing; the next one asks again", async () => {
+		const { m, id } = await gym();
+		const move = (date: string) => writeTask(m.host, taskById(m, id), { scheduled: at(date, "18:00") });
+		let second: string | null = null;
+		m.answer.value = async () => {
+			second = await move("2026-10-07");
+			return "only";
+		};
+		expect([await move("2026-10-06"), second, m.asked.length]).toEqual(["changed", "cancelled", 1]);
+		expect(movesOf(m, id)).toEqual([[FRI, at("2026-10-06", "18:00")]]);
+		m.answer.value = null;
+		await move("2026-10-07");
+		expect(m.asked).toHaveLength(2);
 	});
 
 	it("#13: a sibling deleted while the question is open does not stop the drop", async () => {

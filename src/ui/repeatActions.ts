@@ -96,13 +96,23 @@ export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch, da
 	return scope === null ? null : { ...patch, occurrence: { date, scope } };
 }
 
-/** Asks whether the current `date` moves to `to` alone or with every later one; null when it stays. */
-function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: LocalDate, to: DateSpec, choices: MoveChoices): Promise<MoveScope | null> {
+/** The hosts with a question open. */
+const asking = new WeakSet<UiHost>();
+
+/**
+ * Asks whether the current `date` moves to `to` alone or with every later one; null when it stays. One question at a time:
+ * a drag that began by leaving a date field, whose entry asks, does not ask a second one on top.
+ */
+async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: LocalDate, to: DateSpec, choices: MoveChoices): Promise<MoveScope | null> {
+	if (asking.has(host)) return null;
 	const ctx = host.app.queryContext();
 	const records = recordsOf(host, task);
 	const rec = task.recurrence;
 	const at = (spec: DateSpec) => absoluteDateSpec(spec, ctx.zone, ctx.today, " at ");
-	const next = nextDateOf(task, records, date, ctx);
+	// The next one to do: a date done or skipped ahead of time is over.
+	const settled = new Set(records.map((r) => r.occurrenceDate));
+	let next = nextDateOf(task, records, date, ctx);
+	while (next !== null && settled.has(next)) next = nextDateOf(task, records, next, ctx);
 	const stays = next === null ? "The repeat stays as it is." : `The next one stays on ${at(occurrenceSpec(task, next, ctx, records))}.`;
 	// The rule the repeat will have: on its own day it goes on at the new time, else it starts again there.
 	const target = dateSpecWallDate(to);
@@ -110,7 +120,12 @@ function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: L
 	const rule = isRestart ? restartedRule(rec, date, to) : ruleAtTimeOf(ruleAt(rec, date), to);
 	const repeats = `Repeats ${ruleText({ rule, end: rec.end }, isRestart ? target : rec.anchor)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
-	return host.choose<MoveScope>(`Move "${task.title}" to ${at(to)}?`, "", [option("Only this date", "only", stays), option("This and all later dates", "later", repeats)]);
+	asking.add(host);
+	try {
+		return await host.choose<MoveScope>(`Move "${task.title}" to ${at(to)}?`, "", [option("Only this date", "only", stays), option("This and all later dates", "later", repeats)]);
+	} finally {
+		asking.delete(host);
+	}
 }
 
 function recordsOf(host: UiHost, task: Task): readonly OccurrenceRecord[] {

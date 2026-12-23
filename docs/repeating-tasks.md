@@ -161,7 +161,7 @@ Each day of a repeating task has its own linked note, such as the training log o
 
 You can move one date, or that date and every later one. There are four ways:
 
-- Change the **Scheduled** field in the details pane. With the keyboard, press Enter or leave the field when the date and time are complete.
+- Change the **Scheduled** field in the details pane. A day picked from the calendar counts at once. For a typed date or any new time, press Enter or leave the field when it is complete; Escape drops it.
 - Choose **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week** in the row menu.
 - Drag the task in a list, on a board or in the [calendar](calendar.md#move-a-task-to-another-day-or-time).
 - [Open the day](#open-one-day-of-a-repeating-task) and choose **Move…**, enter the new date (and time, if it has one) and choose **Move**.

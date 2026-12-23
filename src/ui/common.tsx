@@ -148,6 +148,7 @@ export function DateSpecField(props: {
 	/**
 	 * Wait until the entry is finished. An input reports a change with every part typed, so `onChange` runs for a typed
 	 * date and for any time only on Enter or when the focus leaves the field; a day picked from the calendar counts at once.
+	 * Escape drops the entry.
 	 */
 	whenDone?: boolean;
 }) {
@@ -201,6 +202,13 @@ function DateSpecInputs(props: {
 					onKeyDown={(e) => {
 						isTyping.current = true;
 						if (e.key === "Enter") finish();
+						if (e.key !== "Escape" || waiting.current === null) return;
+						// It drops the entry only: the key must not reach Obsidian's handlers.
+						e.preventDefault();
+						e.stopPropagation();
+						waiting.current = null;
+						setDate(props.initialDate);
+						setTime(props.initialTime);
 					}}
 					onPointerDown={() => (isTyping.current = false)}
 					onBlur={(e) => {

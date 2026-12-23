@@ -58,6 +58,17 @@ export function TaskDetails(props: {
 	// field shows the stored date again.
 	const [scheduleResets, setScheduleResets] = useState(0);
 	const rootRef = useRef<HTMLDivElement>(null);
+	// Which input of that field had the focus: the new one takes it over.
+	const resetFocus = useRef(-1);
+	const scheduleInputs = () => [...(rootRef.current?.querySelector(".cp-date-field")?.querySelectorAll("input") ?? [])];
+	const resetSchedule = (focused: number) => {
+		resetFocus.current = focused;
+		setScheduleResets((n) => n + 1);
+	};
+	useLayoutEffect(() => {
+		scheduleInputs()[resetFocus.current]?.focus();
+		resetFocus.current = -1;
+	}, [scheduleResets]);
 	useEffect(() => {
 		// Background sections keep hidden copies of this pane: only a visible one takes the request.
 		const visible = () => isPaneShown(rootRef.current);
@@ -198,13 +209,15 @@ export function TaskDetails(props: {
 					// It can ask which dates move, so not while a date or time is still being typed.
 					whenDone={rec !== null}
 					onChange={(spec) => {
+						const focused = scheduleInputs().findIndex((el) => el === el.ownerDocument.activeElement);
 						if (spec === null && rec !== null) {
 							host.notify("Change the repeat instead of clearing the date.");
-							setScheduleResets((n) => n + 1);
+							resetSchedule(focused);
 							return;
 						}
-						void updateTask(host, task, { scheduled: spec }).then((ok) => {
-							if (!ok) setScheduleResets((n) => n + 1);
+						// The date the field shows, which may no longer be the current one when a waiting entry arrives.
+						void updateTask(host, task, { scheduled: spec }, current ?? undefined).then((ok) => {
+							if (!ok) resetSchedule(focused);
 						});
 					}}
 				/>

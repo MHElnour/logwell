@@ -760,6 +760,65 @@ describe("duration in the details line", () => {
 					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
 				});
 
+				it.each<{ name: string; meanwhile: (t: Awaited<ReturnType<typeof monFri>>) => unknown; says: string }>([
+					{ name: "done", meanwhile: (t) => t.m.h.app.recurrence.complete(t.id, "2026-10-02"), says: "A completed day cannot be moved." },
+					{ name: "missed", meanwhile: (t) => (t.m.h.clock.set("2026-10-05T10:00:00.000Z"), t.m.rerender()), says: "A missed day cannot be moved." },
+				])("#13: an entry whose date is $name meanwhile moves no other date, and says why", async ({ meanwhile, says }) => {
+					const t = await monFri(null);
+					await fields(t);
+					const field = date(t);
+					field.focus();
+					await type(field, "2026-10-03");
+					await meanwhile(t);
+					const { state } = t.m.h.app.store;
+					// The browser reports the focus lost with the field, before the new one is drawn.
+					field.dispatchEvent(new FocusEvent("blur"));
+					await settle();
+					expect(t.asked).toEqual([]);
+					expect(t.m.host.messages).toEqual([says]);
+					expect(t.m.h.app.store.state).toBe(state);
+				});
+
+				it("#13: Escape drops the entry: the stored date is back and leaving the field asks nothing", async () => {
+					const t = await monFri(null);
+					await fields(t);
+					date(t).focus();
+					await type(date(t), "2026-10-03");
+					// Obsidian must not see the Escape that drops an entry; with nothing to drop it is Obsidian's again.
+					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
+					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
+					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(false);
+					date(t).blur();
+					await settle();
+					expect(t.asked).toEqual([]);
+				});
+
+				it("#13: Cancel after Enter gives the focus back to the same input", async () => {
+					const t = await monFri(null);
+					await fields(t);
+					time(t).focus();
+					await type(time(t), "19:00");
+					await pressKey(time(t), "Enter");
+					expect(t.asked).toHaveLength(1);
+					expect(time(t).value).toBe("18:00");
+					expect(document.activeElement).toBe(time(t));
+				});
+
+				it.each<{ name: string; leave: (t: Awaited<ReturnType<typeof monFri>>) => Element }>([
+					{ name: "another control", leave: (t) => (q(t.d(), ".cp-due-chip").focus(), q(t.d(), ".cp-due-chip")) },
+					{ name: "empty space", leave: (t) => (time(t).blur(), document.body) },
+				])("#13: Cancel after leaving the field for $name does not take the focus back", async ({ leave }) => {
+					const t = await monFri(null);
+					await fields(t);
+					time(t).focus();
+					await type(time(t), "19:00");
+					const there = leave(t);
+					await settle();
+					expect(t.asked).toHaveLength(1);
+					expect(time(t).value).toBe("18:00");
+					expect(document.activeElement).toBe(there);
+				});
+
 				it("#13: another window taking the focus does not finish the entry", async () => {
 					const t = await monFri(null);
 					await fields(t);
