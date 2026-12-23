@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
 import { currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
-import { type DateSpec, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatRule, type Task } from "../../src/domain/types";
+import { type DateSpec, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task } from "../../src/domain/types";
+import { dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
 import { dateRange, done, movedDate, movesOf, noted, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
@@ -1063,6 +1064,9 @@ describe("moved dates", () => {
 	const to21 = movedDate("2026-12-18", "2026-12-21");
 	const to22 = movedDate("2026-12-25", "2026-12-22");
 	const dec3 = movedDate("2026-12-28", "2026-12-03");
+	const mondays = repeating(series("2026-10-05", rule({ freq: "weekly" })));
+	const toWednesdays = repeating(series("2026-10-05", [["2026-10-05", rule({ freq: "weekly" })], ["2026-10-07", rule({ freq: "weekly", weekdays: ["WE"] })]]));
+	const oct5 = movedDate("2026-10-05", "2026-10-07");
 
 	describe("which date is current", () => {
 		it.each<[string, Task, OccurrenceRecord[], ReturnType<typeof on>, string | null, string | null, Record<string, string>]>([
@@ -1145,6 +1149,36 @@ describe("moved dates", () => {
 			expect(isSeriesEnded(task, [...settled, done("2026-12-18", "2026-12-21")], at("2026-12-21", to21))).toBe(true);
 		});
 
+		// Dec 12 on daily; the last date, Friday Dec 18, shows on Monday Dec 14.
+		const lastEarly = movedDate("2026-12-18", "2026-12-14");
+		const toDaily = (end: RepeatEnd) => repeating(series("2026-12-04", [["2026-12-04", rule({ freq: "weekly" })], ["2026-12-12", rule()]], end));
+		const untilThe17th = [...settled, ...dateRange("2026-12-12", "2026-12-17").map((d) => done(d))];
+		it.each<[string, Task & { recurrence: Recurrence }, OccurrenceRecord[], OccurrenceOverride, string]>([
+			["moved earlier, before an end date", toDaily({ kind: "date", date: "2026-12-18" }), untilThe17th, lastEarly, "2026-12-18"],
+			["moved earlier, the last of a count", toDaily({ kind: "count", count: 9 }), untilThe17th, lastEarly, "2026-12-18"],
+			["not moved, with the one before it moved past it and done", toDaily({ kind: "date", date: "2026-12-18" }), [...untilThe17th.slice(0, -1), done("2026-12-17", "2026-12-21")], movedDate("2026-12-17", "2026-12-21"), "2026-12-18"],
+		])("#13: the last date stays current until it is done or skipped: %s", (_name, task, records, move, last) => {
+			for (const today of ["2026-12-21", "2027-02-01"]) {
+				const ctx = at(today, move);
+				expect(currentOccurrence(task, records, ctx)).toBe(last);
+				expect(isOpenOccurrence(task, records, last, ctx)).toBe(true);
+				expect(dayKindOf(task, records, last, ctx, undefined)).toBe("current");
+				expect(isSeriesEnded(task, records, ctx)).toBe(false);
+				for (const record of [done(last, today), skipped(last)]) expect(isSeriesEnded(task, [...records, record], ctx)).toBe(true);
+			}
+		});
+
+		it("#13: a missed date that is not the last keeps no series open, moved or not", () => {
+			const task = toDaily({ kind: "date", date: "2026-12-18" });
+			const all = [...untilThe17th, done("2026-12-18")];
+			for (const date of ["2026-12-15", "2026-12-16"]) {
+				expect(isSeriesEnded(task, all.filter((r) => r.occurrenceDate !== date), at("2026-12-19", movedDate("2026-12-16", "2026-12-14")))).toBe(true);
+			}
+			// Done past an end that was set later: nothing after the last record is left.
+			const shortened = repeating(series("2026-12-04", rule({ freq: "weekly" }), { kind: "date", date: "2026-12-18" }));
+			expect(isSeriesEnded(shortened, [...settled, done("2026-12-25")], at("2026-12-25", lastEarly))).toBe(true);
+		});
+
 		it("#13: a moved date uses one of the count's times", () => {
 			const task = repeating(series("2026-12-04", rule({ freq: "weekly" }), { kind: "count", count: 4 }));
 			const ctx = at("2026-12-12", to21);
@@ -1193,9 +1227,10 @@ describe("moved dates", () => {
 			// Its note stays on the date itself.
 			const both = { ...noted("2026-12-18"), movedTo: to21.movedTo };
 			expect(projectOccurrences(tuesdays, settled, "2026-12-16", "2026-12-19", ctx, [both])).toEqual([{ date: "2026-12-18", kind: "noted" }]);
-			expect(occurrenceDay(tuesdays, "2026-12-18", ctx, "noted")).toBe("2026-12-18");
+			expect(occurrenceDay(tuesdays, "2026-12-18", ctx, settled)).toBe("2026-12-18");
 			const records = [...settled, done("2026-12-18", "2026-12-21")];
 			expect(projectOccurrences(tuesdays, records, "2026-12-20", "2026-12-21", at("2026-12-21", to21))).toEqual([{ date: "2026-12-18", kind: "done" }]);
+			expect(occurrenceDay(tuesdays, "2026-12-18", ctx, records)).toBe("2026-12-21");
 		});
 	});
 
@@ -1225,6 +1260,36 @@ describe("moved dates", () => {
 			const records = [...settled, done("2026-12-18", "2026-12-21")];
 			expect(projectOccurrences(stopped, records, "2026-12-20", "2026-12-22", at("2026-12-23", to21))).toEqual([{ date: "2026-12-18", kind: "done" }]);
 			expect(occurrenceSpec(repeating(null), "2026-12-18", at("2026-12-23", to21))).toEqual({ kind: "date", date: "2026-12-21" });
+		});
+
+		const afterDone = repeating(series("2026-12-01", rule({ interval: 3, afterCompletion: true })));
+		const dec4 = movedDate("2026-12-04", "2026-12-06");
+		const stop = (task: Task & { recurrence: Recurrence }, day: string) => repeating({ ...task.recurrence, endedAt: `${day}T09:00:00.000Z` });
+		it.each<[string, Task, OccurrenceRecord[], OccurrenceOverride, string, boolean]>([
+			["stopped before its new day", stop(fridays, "2026-12-19"), settled, to21, "2026-12-19", true],
+			["stopped before its own day", stop(fridays, "2026-12-13"), settled, to21, "2026-12-13", true],
+			["stopped, counting from completion", stop(afterDone, "2026-12-05"), [done("2026-12-01")], dec4, "2026-12-05", true],
+			["stopped, counting from completion, when the next date was another one", stop(afterDone, "2026-12-05"), [done("2026-12-01", "2026-12-02")], dec4, "2026-12-05", false],
+			["running, counting from completion, when the next date is another one", afterDone, [done("2026-12-01", "2026-12-02")], dec4, "2026-12-05", false],
+			["no longer repeating", repeating(null), [], to21, "2026-12-19", false],
+		])("#13: an open date with a note keeps its move while the repeat gives it: %s", (_name, task, records, move, today, isKept) => {
+			const both = { ...noted(move.occurrenceDate), movedTo: move.movedTo };
+			const ctx = at(today, both);
+			const [own, to] = [move.occurrenceDate, dateSpecWallDate(move.movedTo!)];
+			expect(occurrenceDay(task, own, ctx, records)).toBe(isKept ? to : own);
+			const shownOn = (day: string) => projectOccurrences(task, records, day, day, ctx, [both]).filter((o) => o.date === own);
+			expect(shownOn(isKept ? to : own)).toEqual([{ date: own, kind: "noted" }]);
+			expect(shownOn(isKept ? own : to)).toEqual([]);
+		});
+
+		it.each<[string, Task, OccurrenceRecord[], OccurrenceOverride[], string, string, string]>([
+			// Every Monday, on Wednesdays from Oct 7 on, the day Monday Oct 5 was moved to.
+			["a date of the repeat before one moved there", toWednesdays, [], [oct5], "2026-10-14", "2026-10-07", "2026-10-07"],
+			["a date of the repeat, the one moved there done", toWednesdays, [done("2026-10-05")], [oct5], "2026-10-14", "2026-10-07", "2026-10-07"],
+			["no date is left there: its own day", mondays, [done("2026-10-05", "2026-10-07")], [oct5], "2026-10-12", "2026-10-07", "2026-10-07"],
+			["the one moved there, when the date of that day was moved on", repeating(series("2026-10-05", rule())), [], [oct5, movedDate("2026-10-07", "2026-10-08")], "2026-10-14", "2026-10-07", "2026-10-05"],
+		])("#13: the date behind a row drawn before a later date took over: %s", (_name, task, records, moves, today, shown, expected) => {
+			expect(occurrenceDateOf(task, records, { kind: "date", date: shown }, at(today, ...moves))).toBe(expected);
 		});
 
 		it.each<[string, Task, OccurrenceOverride[], DateSpec, string]>([
@@ -1303,6 +1368,15 @@ describe("a version with its own first date", () => {
 		const records = [done("2026-12-01"), done("2026-12-08"), done("2026-12-15")];
 		expect(currentOccurrence(repeating(fixedFirst), records, on("2026-12-16"))).toBe("2026-12-20");
 		expect(currentOccurrence(repeating(fixedFirst), [...records, done("2026-12-20", "2026-12-21")], on("2026-12-21"))).toBe("2026-12-26");
+	});
+
+	it("#13: a first version that counts from completion starts on its own first date and gives none before it", () => {
+		const r = rule({ interval: 3, afterCompletion: true });
+		const task = repeating({ ...series("2026-10-01", r), versions: [{ effectiveFrom: "2026-10-01", anchor: "2026-10-10", rule: r }] });
+		expect(currentOccurrence(task, [], on("2026-10-02"))).toBe("2026-10-10");
+		expect(currentOccurrence(task, [done("2026-10-10")], on("2026-10-10"))).toBe("2026-10-13");
+		// Done 5 days early, the next date counted from that day would be Oct 8.
+		expect(currentOccurrence(task, [done("2026-10-10", "2026-10-05")], on("2026-10-05"))).toBe("2026-10-11");
 	});
 
 	it("#13: the repeat mark and a copy name the weekday and the day of that date", () => {

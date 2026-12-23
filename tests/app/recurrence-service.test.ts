@@ -1651,6 +1651,20 @@ describe("a moved date", () => {
 		expect(await h.app.recurrence.complete(id)).toMatchObject({ date: "2026-10-05", seriesEnded: true });
 	});
 
+	it("#13: the last date, moved before others that are done, is still to complete and only then ends the series", async () => {
+		const h = await setup();
+		const t = await repeatingTask(h, rule(), "2026-10-05");
+		await h.app.recurrence.setRepeat(t.id, rule(), undefined, { kind: "date", date: "2026-10-07" });
+		await storeOverride(h, movedDate("2026-10-07", "2026-10-05", t.id));
+		await h.app.recurrence.complete(t.id, "2026-10-05");
+		h.clock.set("2026-10-06T10:00:00.000Z");
+		expect(await h.app.recurrence.complete(t.id, "2026-10-06")).toMatchObject({ seriesEnded: false });
+		h.clock.set("2026-10-09T10:00:00.000Z");
+		expect(await h.app.recurrence.endExhaustedSeries()).toBe(0);
+		expect(current(h, t.id)).toBe("2026-10-07");
+		expect(await h.app.recurrence.complete(t.id)).toMatchObject({ date: "2026-10-07", seriesEnded: true });
+	});
+
 	it("#13: subtasks checked for a moved date stay checked until the next date arrives", async () => {
 		const { h, id } = await moved();
 		const sub = (await h.app.tasks.create({ title: "Pack the bag", parentId: id })).task;

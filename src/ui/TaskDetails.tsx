@@ -2,7 +2,7 @@ import { categoryText } from "./icons";
 import type { TargetedEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf, quadrantOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, explicitRule, occurrenceDay, ruleDay, versionAnchor, versionAt } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, explicitRule, indexOccurrenceRecords, occurrenceDay, ruleDay, versionAnchor, versionAt } from "../domain/recurrence";
 import { normalizeTagKey, tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { DURATION_RANGE_MESSAGE, MAX_DURATION_MIN, isDurationMinutes, subtasksOf } from "../domain/tasks";
@@ -410,14 +410,14 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 	const current = tasks.noteDay(task.id);
 	const day = selectedDay ?? current;
 	if (day === null) return null;
-	const kindOf = (d: LocalDate) => tasks.dayKind(task.id, d);
-	const shownDay = (d: LocalDate, kind: ProjectedKind | null) => occurrenceDay(task, d, ctx, kind ?? "noted");
-	const kind = kindOf(day);
-	const date = absoluteDate(shownDay(day, kind), ctx.today);
-	const name = formatDate(shownDay(day, kind), ctx.today);
+	const records = indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
+	const shownDay = (d: LocalDate) => occurrenceDay(task, d, ctx, records);
+	const kind = tasks.dayKind(task.id, day);
+	const date = absoluteDate(shownDay(day), ctx.today);
+	const name = formatDate(shownDay(day), ctx.today);
 	// The last day of a series that ended without it is neither open nor recorded: not due either.
 	const state = kind === "current" ? (name === date ? "" : name) : DAY_STATE[kind ?? "noted"];
-	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : formatDate(shownDay(current, kindOf(current)), ctx.today) };
+	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : formatDate(shownDay(current), ctx.today) };
 }
 
 const canReopenDay = (host: UiHost, task: Task, { day, kind }: DayView): boolean => kind === "done" && host.app.recurrence.canReopen(task.id, day);

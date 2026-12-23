@@ -430,11 +430,14 @@ describe("the migration steps", () => {
 			expect(r.issues).toEqual(issues);
 		});
 
-		it("#13: a note left on a repeating task joins the move of its current day, on the date it was moved from", () => {
+		it.each([
+			["later than the link", "2026-10-06T08:00:00.000Z", "2026-10-06T08:00:00.000Z"],
+			["earlier than the link", "2026-09-30T08:00:00.000Z", GYM_NOTE.linkedAt],
+		])("#13: a note left on a repeating task joins the move of its current day, on the date it was moved from, with the later time of the two: moved %s", (_name, movedAt, modifiedAt) => {
 			// Oct 6 was moved back to Oct 5, so on Oct 5 it is the current one.
-			const own = { ...movedDate("2026-10-06", { kind: "date" as const, date: "2026-10-05" }) };
+			const own = { ...movedDate("2026-10-06", { kind: "date" as const, date: "2026-10-05" }), modifiedAt: movedAt };
 			const r = loadWithIssues(serializeDb({ ...load(emptyDbText()), tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }), NOW);
-			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-06", { ...own, note: GYM_NOTE, modifiedAt: GYM_NOTE.linkedAt }]]);
+			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-06", { ...own, note: GYM_NOTE, modifiedAt }]]);
 			expect(r.issues).toEqual(['The note of the repeating task "Task t1" now belongs to October 6.']);
 		});
 

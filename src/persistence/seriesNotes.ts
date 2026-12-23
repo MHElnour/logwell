@@ -33,8 +33,9 @@ export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }:
 		const own = overrides.get(id);
 		const there = own?.note ?? null;
 		const keep = there === null || there.linkedAt < note.linkedAt;
-		// `linkedAt`, not `now`: two devices that move the same note write the same record.
-		if (keep) overrides.set(id, { ...own, taskId: task.id, occurrenceDate: day, note, modifiedAt: note.linkedAt });
+		// `linkedAt`, not `now`: two devices that move the same note write the same record. A day changed later keeps its time.
+		const modifiedAt = own !== undefined && own.modifiedAt > note.linkedAt ? own.modifiedAt : note.linkedAt;
+		if (keep) overrides.set(id, { ...own, taskId: task.id, occurrenceDate: day, note, modifiedAt });
 		const date = monthDayText(day, true);
 		if (there === null || there.path === note.path) moved.push(`The note of the repeating task "${task.title}" now belongs to ${date}.`);
 		else {

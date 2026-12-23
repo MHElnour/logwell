@@ -4,7 +4,7 @@ import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
 import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, type OccurrenceContext, type ProjectedKind, dayKindOf, restartedSeries, ruleAt, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
-import { type WallTimeWarning, dateSpecDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf, wallDateOf } from "../domain/time";
+import { type WallTimeWarning, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, todayIn, wallClockOf } from "../domain/time";
 import {
 	type DateSpec,
 	type DescriptionNote,
@@ -182,7 +182,7 @@ function rescheduledSeries(
 ): Recurrence | null {
 	if (spec === null) return null;
 	const rec = task.recurrence;
-	const anchor = spec.kind === "datetime" ? wallDateOf(spec.local) : dateSpecDate(spec, ctx.zone);
+	const anchor = dateSpecWallDate(spec);
 	if (due === anchor) {
 		const dueRule = ruleAt(rec, due);
 		const sameTime = spec.kind === "datetime" ? dueRule.time === wallClockOf(spec.local) && dueRule.tz === spec.tz : dueRule.time === null;
@@ -359,7 +359,7 @@ export class TaskService {
 				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
 					const after = currentOccurrence(next, records, ctx);
 					reanchored = {
-						date: occurrenceDay(next, after ?? next.recurrence.anchor, ctx),
+						date: occurrenceDay(next, after ?? next.recurrence.anchor, ctx, records),
 						endCleared: current.recurrence.end.kind !== "never" && next.recurrence.end.kind === "never",
 					};
 				}

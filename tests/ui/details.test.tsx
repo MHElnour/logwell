@@ -531,6 +531,19 @@ describe("duration in the details line", () => {
 			expect([...m.h.app.store.state.occurrenceRecords.keys()]).toEqual([`${task.id}:2026-09-18`]);
 		});
 
+		it("#13: a repeat stopped before the day its date was moved to still names that day", async () => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule({ freq: "weekly" }) } });
+			await storeOverride(m.h, movedDate("2026-10-01", "2026-10-05", task.id));
+			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
+			await settle();
+			const named = () => q(m.root, ".cp-tasks .cp-day-heading > span").textContent;
+			expect(named()).toBe("Mon, Oct 5");
+			await m.h.app.recurrence.stop(task.id);
+			await settle();
+			expect(named()).toBe("Mon, Oct 5 · Not due");
+		});
+
 		it("#221: a second click on Unlink never reaches the note of the day the pane falls back to", async () => {
 			const { m, id } = await gym(async (h, id) => {
 				await h.app.tasks.linkNote(id, "Wed.md", "2026-10-03");

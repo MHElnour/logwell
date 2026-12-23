@@ -69,6 +69,7 @@ One row per resolved occurrence of a repeating task, ordered by task and date.
 | `completedOn` | The local day it is completed, or skipped by hand. Empty when `auto` is `true`. |
 | `note` | The vault path of the note linked to that day, else empty. A day that is not done or skipped has no row: the note of the current day is in `tasks.csv`, those of other days are in the [backup](your-data.md#export-a-backup) only. |
 | `movedTo` | The date, or the date and wall time, that date was moved to, else empty. `occurrenceDate` stays the date the repeat gives. |
+| `movedToTz` | The IANA zone of a timed `movedTo`, else empty. |
 
 ## lists.csv
 

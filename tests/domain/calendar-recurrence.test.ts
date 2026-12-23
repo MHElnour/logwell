@@ -232,6 +232,12 @@ describe("a moved date in the calendar", () => {
 		expect(all.get("2026-10-07")!.map((e) => e.day).sort()).toEqual(["2026-10-06", "2026-10-07"]);
 	});
 
+	it("#13: a repeat stopped before the new day shows that day's note on the new day", () => {
+		const stopped = repeating({ ...mondays.recurrence, endedAt: "2026-10-06T09:00:00.000Z" });
+		const own = { ...noted("2026-10-05"), movedTo: { kind: "date" as const, date: "2026-10-08" } };
+		expect(kinds(stopped, WEEK, ctxFor([], "2026-10-06", [own]))).toEqual({ "2026-10-08": ["noted"] });
+	});
+
 	it("#13: a day with a note and an ignored move keeps showing the note on its own date", () => {
 		const tuesdays = repeating(series("2026-10-06", rule({ freq: "weekly" })));
 		const own = { ...noted("2026-10-07"), movedTo: { kind: "date" as const, date: "2026-10-09" } };

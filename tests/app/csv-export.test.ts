@@ -128,7 +128,7 @@ describe("DataService.exportCsv", () => {
 		const h = await populated();
 		const files = h.app.data.exportCsv(h.app.queryContext());
 		const occ = csvValues(files.find((f) => f.name === "occurrences.csv")!.content.slice(1));
-		expect(occ[0]).toEqual(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note", "movedTo"]);
+		expect(occ[0]).toEqual(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note", "movedTo", "movedToTz"]);
 		expect(occ.slice(1).map((r) => [r[1], r[2], r[3], r[4]])).toEqual([
 			["Gym", "false", "2026-10-05", "done"],
 			["Gym", "false", "2026-10-09", "skipped"],
@@ -166,7 +166,7 @@ describe("DataService.exportCsv", () => {
 		expect(column("tasks.csv", "note")).toEqual(["Monday.md"]);
 	});
 
-	it("#13: movedTo is what a resolved date was moved to, occurrenceDate stays its own date, and nextOccurrence is the day the current one is due", async () => {
+	it("#13: movedTo and movedToTz are what a resolved date was moved to, occurrenceDate stays its own date, and nextOccurrence is the day the current one is due", async () => {
 		const h = await appHarness({ now: "2026-10-05T10:00:00.000Z" });
 		const { task } = await h.app.tasks.create({ title: "Water", scheduled: { kind: "date", date: "2026-10-03" }, repeat: { rule: rule({ interval: 2 }) } });
 		await storeOverride(h, movedDate("2026-10-03", { kind: "datetime", local: "2026-10-04T18:30", tz: "Europe/Berlin" }, task.id));
@@ -175,7 +175,7 @@ describe("DataService.exportCsv", () => {
 		await storeOverride(h, movedDate("2026-10-07", "2026-10-08", task.id));
 		const files = h.app.data.exportCsv(h.app.queryContext());
 		const [header, ...rows] = csvValues(files.find((f) => f.name === "occurrences.csv")!.content.slice(1));
-		expect(rows.map((r) => [r[header!.indexOf("occurrenceDate")], r[header!.indexOf("movedTo")]])).toEqual([["2026-10-03", "2026-10-04T18:30"], ["2026-10-05", ""]]);
+		expect(rows.map((r) => [r[header!.indexOf("occurrenceDate")], r[header!.indexOf("movedTo")], r[header!.indexOf("movedToTz")]])).toEqual([["2026-10-03", "2026-10-04T18:30", "Europe/Berlin"], ["2026-10-05", "", ""]]);
 		const [names, row] = csvValues(files.find((f) => f.name === "tasks.csv")!.content.slice(1));
 		expect(row![names!.indexOf("nextOccurrence")]).toBe("2026-10-08");
 	});
