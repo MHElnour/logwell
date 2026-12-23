@@ -6,8 +6,8 @@ import { ICON } from "../icons";
 import { HabitControl } from "./HabitControl";
 import { barShare, doneOn, habitIcon, progressText, streakText } from "./format";
 
-// One habit on the Habits page: icon with its color, name, streak, meta,
-// reminder bell, progress bar and the control.
+// One habit on the Habits page: icon with its color, name, streak, meta, reminder bell,
+// progress bar and the control.
 
 /** The icon square with the habit's color (the accent when it has none). */
 export function HabitIcon(props: { host: UiHost; habit: Habit; cls?: string }) {
@@ -48,8 +48,7 @@ export function HabitRow(props: {
 	date: LocalDate;
 	today: LocalDate;
 	selected?: boolean;
-	/** Selecting is a page thing: without it the name is plain text. */
-	onSelect?: (id: string) => void;
+	onSelect: (id: string) => void;
 }) {
 	const { host, habit, index, date, today } = props;
 	const progress = progressOn(habit, index, date);
@@ -59,17 +58,13 @@ export function HabitRow(props: {
 		<div
 			class={`cp-habit-row${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}`}
 			data-habit-id={habit.id}
-			onClick={props.onSelect === undefined ? undefined : () => props.onSelect?.(habit.id)}
+			onClick={() => props.onSelect(habit.id)}
 		>
 			<HabitIcon host={host} habit={habit} />
 			<span class="cp-habit-what">
-				{props.onSelect === undefined ? (
-					<span class="cp-habit-name">{habit.name}</span>
-				) : (
-					<button type="button" class="cp-habit-name" aria-current={props.selected === true ? "true" : undefined}>
-						{habit.name}
-					</button>
-				)}
+				<button type="button" class="cp-habit-name" aria-current={props.selected === true ? "true" : undefined}>
+					{habit.name}
+				</button>
 				<span class="cp-habit-meta">
 					<StreakChip host={host} habit={habit} index={index} today={today} />
 					<span class="cp-habit-progress">{progressText(habit, index, date, progress)}</span>

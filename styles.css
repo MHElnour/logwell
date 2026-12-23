@@ -132,13 +132,6 @@ body.is-mobile .cp-theme {
 	--cp-row-pad-y: 10px;
 }
 
-body.is-tablet .checkpoint-view,
-body.is-tablet .cp-theme {
-	--cp-habit-pill-h: var(--cp-hit);
-	--cp-habit-pill-ctl-h: 36px;
-	--cp-habit-pill-btn-w: var(--cp-hit);
-}
-
 @media (pointer: coarse) {
 	.checkpoint-view,
 	.checkpoint-quick-add-modal,

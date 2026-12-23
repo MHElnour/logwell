@@ -61,10 +61,9 @@ describe("habits stylesheet section", () => {
 		// Only the binary check button stretches ::after inside the Today strip.
 		const afters = [...bare.matchAll(/([^{}]*(?:\.cp-today-habits|\.cp-habit-pill)[^{}]*::after)/g)].map((m) => m[1]!.trim());
 		expect(afters).toEqual([".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check::after"]);
-		// Touch targets reach 44px on mobile, tablet, and coarse pointers.
+		// Touch targets reach 44px on phones and tablets (both are is-mobile) and coarse pointers.
 		const all = uncommented(css);
 		expect(all).toMatch(/body\.is-mobile[\s\S]*?--cp-habit-pill-h:\s*var\(--cp-hit\)/);
-		expect(all).toMatch(/body\.is-tablet[\s\S]*?--cp-habit-pill-h:\s*var\(--cp-hit\)/);
 		expect(all).toMatch(/@media \(pointer: coarse\)[\s\S]*?--cp-habit-pill-h:\s*var\(--cp-hit\)/);
 		// Old compact row overrides are removed.
 		expect(bare).not.toContain(".cp-today-habits .cp-habit-row");

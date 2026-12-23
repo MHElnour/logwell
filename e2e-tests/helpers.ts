@@ -675,7 +675,7 @@ export async function visibleHabits(): Promise<WebdriverIO.Element> {
 	return found!;
 }
 
-/** The row of a habit on the Habits page or in the Today block, by its name. */
+/** The row of a habit on the Habits page, by its name. */
 export function habitRow(scope: WebdriverIO.Element, name: string): ChainablePromiseElement {
 	return scope.$(`.//div[contains(concat(" ", normalize-space(@class), " "), " cp-habit-row ")][.//*[contains(@class, "cp-habit-name")][normalize-space()="${name}"]]`);
 }

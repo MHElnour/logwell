@@ -70,38 +70,19 @@ export function TodayHabitsBlock(props: { host: UiHost; today: LocalDate }) {
 	);
 }
 
+/** One habit of the strip. A count shows its progress inside its control, so only an amount adds the progress text. */
 function HabitPill(props: { host: UiHost; habit: Habit; index: HabitIndex; today: LocalDate }) {
 	const { host, habit, index, today } = props;
-	const version = versionAt(habit, today);
 	const progress = progressOn(habit, index, today);
-	const done = doneOn(habit, index, today, progress);
-	const type = version?.goal.type ?? "binary";
-	if (type === "binary") {
-		return (
-			<div class={`cp-habit-pill is-binary${done ? " is-done" : ""}`} data-habit-id={habit.id}>
-				<HabitControl host={host} habit={habit} index={index} date={today} today={today} />
-				<span class="cp-habit-name">{habit.name}</span>
-				<StreakChip host={host} habit={habit} index={index} today={today} />
-			</div>
-		);
-	}
-	if (type === "count") {
-		return (
-			<div class={`cp-habit-pill is-count${done ? " is-done" : ""}`} data-habit-id={habit.id}>
-				<span class="cp-habit-name">{habit.name}</span>
-				<span class="cp-habit-ctl">
-					<HabitControl host={host} habit={habit} index={index} date={today} today={today} />
-				</span>
-			</div>
-		);
-	}
+	const type = versionAt(habit, today)?.goal.type ?? "binary";
+	const control = <HabitControl host={host} habit={habit} index={index} date={today} today={today} />;
 	return (
-		<div class={`cp-habit-pill is-quantity${done ? " is-done" : ""}`} data-habit-id={habit.id}>
+		<div class={`cp-habit-pill is-${type}${doneOn(habit, index, today, progress) ? " is-done" : ""}`} data-habit-id={habit.id}>
+			{type === "binary" && control}
 			<span class="cp-habit-name">{habit.name}</span>
-			<span class="cp-habit-progress">{progressText(habit, index, today, progress)}</span>
-			<span class="cp-habit-ctl">
-				<HabitControl host={host} habit={habit} index={index} date={today} today={today} />
-			</span>
+			{type === "binary" && <StreakChip host={host} habit={habit} index={index} today={today} />}
+			{type === "quantity" && <span class="cp-habit-progress">{progressText(habit, index, today, progress)}</span>}
+			{type !== "binary" && <span class="cp-habit-ctl">{control}</span>}
 		</div>
 	);
 }
