@@ -20,6 +20,7 @@ A row has two lines. The first line is the title and, at its right edge, the dat
 | A colored dot and a name | The list (not shown inside that list's own view). |
 | `@name` in color | A tag. Every tag is listed. |
 | An alarm clock and a date | The deadline. A red alarm clock is a missed deadline. |
+| An arrow | The date shown is one of a repeating task that you moved to another day. Hover the icon to read where it was. |
 | A circular arrow | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
 | A checklist and `2/5` | Subtasks done out of total. |
 | A page | The task has a description note. For a repeating task, the one of its current day. On a completed day it is a button that opens the note of that day. |
@@ -45,7 +46,7 @@ Click a row to open its details. From top to bottom you see:
 - The title. Edit it in place; an empty title brings back the old one.
 - **Subtask of** and the parent's title, for a subtask.
 - The date fields: **Scheduled**, **Repeat**, **Deadline**, **Duration (min)**, **List** and **Matrix**.
-- For a repeating task, the day shown and its state. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
+- For a repeating task, the day shown and its state, with **Move…** to move that day. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
 - The description note.
 - **Tags**, with a plus button to add one.
 - **Subtasks**, with the **Add subtask** bar.

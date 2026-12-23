@@ -95,7 +95,7 @@ By default the schedule is fixed: "every Monday" stays on Mondays however late y
 
 ## End a repeat
 
-**On date** allows occurrences up to that date. **After** N times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. If you [move the task to another day](#move-a-repeating-task-to-another-day), the dates you missed before that no longer count. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
+**On date** allows occurrences up to that date. **After** N times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
 
 ## Complete or skip an occurrence
 
@@ -125,7 +125,12 @@ To complete a missed date later, click it in the calendar and tick the checkbox 
 
 ## Open one day of a repeating task
 
-Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Above the note you see the day and its state, such as "Mon, Dec 21 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow**, **Yesterday** or its date. **Back to Today** (or the date the task is on) returns to the current day.
+Click a day in the [calendar](calendar.md), or a completed day in the **Completed** group, to open the details on that day. Above the note you see the day, its time if it has one, and its state, such as "Mon, Dec 21 18:00 · Done". The state is **Done**, **Skipped**, **Missed**, **Coming up**, or **Not due** for a day that only shows because it has a note. The current day says **Today**, **Tomorrow** or **Yesterday**, or only its date. A day you moved also says where it was, such as "Moved from Thu, Dec 31".
+
+Below it are the buttons for that day:
+
+- **Move…**, on the current day and the coming ones, moves it. **Move back** returns a day you moved. See [Move a repeating task to another day](#move-a-repeating-task-to-another-day).
+- **Back to Today**, or **Back to** and the date the task is on, such as **Back to Thu, Dec 24**, returns to the current day.
 
 The checkbox at the top of the details acts on the day you see:
 
@@ -154,7 +159,39 @@ Each day of a repeating task has its own linked note, such as the training log o
 
 ## Move a repeating task to another day
 
-Changing the date in the **Scheduled** field, with **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week**, or by dragging on a board or list moves the whole series to repeat from that date. A repeat on picked weekdays moves the current weekday to the new one: "every Monday" moved to a Wednesday becomes every Wednesday, and Monday and Friday become Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. A repeat on a day of the month moves to the new day in the same way; one on the 31st, moved to the last day of a shorter month, stays on the 31st. The repeat starts again on the new day: the dates you missed before it are gone from the calendar and no longer count toward an end after a number of times. The days you completed keep the day and time they had and can no longer be reopened. An end date that leaves no occurrence is removed. Changing only the time keeps the series where it is: the new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date. You cannot move one occurrence alone, clear the date, or move the task to a day you already completed or skipped. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date: reopen the task first.
+You can move one date, or that date and every later one. There are four ways:
+
+- Change the **Scheduled** field in the details pane. With the keyboard, press Enter or leave the field when the date and time are complete.
+- Choose **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week** in the row menu.
+- Drag the task in a list, on a board or in the [calendar](calendar.md#move-a-task-to-another-day-or-time).
+- [Open the day](#open-one-day-of-a-repeating-task) and choose **Move…**, enter the new date (and time, if it has one) and choose **Move**.
+
+When you move the current date, Logwell asks what to move:
+
+- **Only this date**: the repeat stays as it is. "Gym" on Thursday goes to Wednesday this week, and the next one is on Thursday again.
+- **This and all later dates**: the repeat starts again on the new day. The question names the new repeat, such as "Repeats every Wed from Wed, Dec 30."
+
+**Cancel** or Escape changes nothing, also when a drop would have changed the list or the section too. A choice that is not possible is off and says why. When neither is possible, a notice says why instead. A repeat that counts from completion does not ask when both choices come to the same. Every move has an Undo button.
+
+A coming date always moves alone, so Logwell does not ask. A completed, skipped or missed day cannot be moved.
+
+### Move only one date
+
+A date can move to a day after the date before it and before the next one. Outside that, Logwell says why, such as "Not possible: the next one is on Dec 31." The same day at another time is always possible.
+
+A moved date shows an arrow on its row or card and in the calendar, and the details say where it was: "Wed, Dec 30 · Moved from Thu, Dec 31". It stays the same date of the repeat: its note and its checkbox go with it. **Move back** in the details returns it to its own day and time. Changing the rule of the repeat also puts coming dates you moved back on their days.
+
+### Move this and all later dates
+
+A repeat on picked weekdays moves the current weekday to the new one: "every Monday" moved to a Wednesday becomes every Wednesday, and Monday and Friday become Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. A repeat on a day of the month moves to the new day in the same way; one on the 31st, moved to the last day of a shorter month, stays on the 31st.
+
+The repeat starts again on the new day: the dates you missed before it are gone from the calendar and no longer count toward an end after a number of times. The days you completed keep the day and time they had and can no longer be reopened. An end date that leaves no occurrence is removed.
+
+Changing only the time keeps the series where it is: the new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date.
+
+### What is not possible
+
+You cannot clear the date of a repeating task, or move it to a day you already completed or skipped. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date: reopen the task first.
 
 ## Review and reopen past occurrences
 
@@ -164,7 +201,7 @@ When you reopen an earlier date, today comes first if it is still open: the task
 
 ## In lists and the calendar
 
-**Today** lists the task while its current date is today or earlier, and **Upcoming** lists it once. The [matrix](matrix.md) uses its current date. The [calendar](calendar.md) shows its occurrences: completed ones struck through, missed ones faded with a red edge, and the coming ones faded. A day with a note has a page icon after the title, and a day that only shows because it has a note is an outline without color.
+**Today** lists the task while its current date is today or earlier, and **Upcoming** lists it once. The [matrix](matrix.md) uses its current date. The [calendar](calendar.md) shows its occurrences: completed ones struck through, missed ones faded with a red edge, and the coming ones faded. A day you moved has an arrow in place of the repeat icon. A day with a note has a page icon after the title, and a day that only shows because it has a note is an outline without color.
 
 ## Duplicate or delete a repeating task
 

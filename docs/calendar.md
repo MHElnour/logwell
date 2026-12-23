@@ -57,7 +57,9 @@ Drag an entry with the mouse or a pen. Each drop is one change, with an Undo not
 - **An all-day entry** moves to another day in the all-day row and stays without a time.
 - **In the month view** drag an entry to another day. A timed task keeps its time.
 
-A timed block cannot go onto the all-day row, and an all-day entry cannot go onto the hour grid. The calendar marks such a spot as refused and the drop does nothing. Entries that show only a deadline and repeating tasks cannot be dragged. To change them, use the details pane. Dragging a task whose date and deadline are the same day moves its date; the deadline stays. A drop works from the task as it is when you let go, so a change that came in during the drag, such as from TickTick sync, is kept; a task that started repeating during the drag does not move.
+A timed block cannot go onto the all-day row, and an all-day entry cannot go onto the hour grid. The calendar marks such a spot as refused and the drop does nothing. Entries that show only a deadline cannot be dragged: change them in the details pane. Dragging a task whose date and deadline are the same day moves its date; the deadline stays. A drop works from the task as it is when you let go, so a change that came in during the drag, such as from TickTick sync, is kept.
+
+For a [repeating task](repeating-tasks.md#move-a-repeating-task-to-another-day), drag the current date or a coming one; completed, skipped and missed days stay where they are. Dropping the current date asks whether to move only that date or all later ones too. A coming date moves alone. A day it cannot go to is marked as refused, and a drop there changes nothing and says why. If the date was completed or the repeat changed during the drag, the drop does nothing.
 
 Touch drag is not supported. On a touch screen, use the details pane to change dates.
 
@@ -82,6 +84,6 @@ In a narrow window, the Unscheduled drawer and the details pane float over the g
 
 ## Repeating tasks
 
-A repeating task shows every occurrence in the range with a repeat icon. Click one to open the details on that day: you can read its note there, link one, or complete a day you missed. A page icon after the title marks a day that has a note.
+A repeating task shows every occurrence in the range with a repeat icon, or an arrow for one you moved to another day. Click one to open the details on that day: you can read its note there, link one, or complete a day you missed. A page icon after the title marks a day that has a note.
 
 A day the repeat no longer falls on stays when it has a note, as an outline without color. When you set the repeat to **Never**, the days you completed and those with a note stay too, without the repeat icon. When you choose **Stop repeating**, the task is completed, so its days show only with **Show completed** on. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).
