@@ -3,6 +3,7 @@ import { type LocalDate, REPEAT_FREQS, type RepeatFreq, type Weekday, type WeekS
 import { SrOnly } from "./common";
 import { capitalize } from "../domain/text";
 import { useUniqueId } from "./hooks";
+import { ICON } from "./icons";
 import { popoverKeyDown } from "./popoverKeys";
 import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 import {
@@ -385,7 +386,7 @@ export function RepeatPicker(props: PickerEnv & { value: RepeatChoice | null; on
 			{face === "presets" ? (
 				<div class="cp-repeat-presets">
 					<div class="cp-repeat-line">
-						{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name="repeat" cls="cp-pop-row-icon" />}
+						{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-pop-row-icon" />}
 						<span class="cp-repeat-line-k" id={lineId}>
 							Repeat
 						</span>
@@ -454,7 +455,7 @@ export function RepeatField(props: PickerEnv & {
 				title={props.title}
 				onClick={() => setOpen(!open)}
 			>
-				{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name="repeat" cls="cp-repeat-button-icon" />}
+				{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-repeat-button-icon" />}
 				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today, false, props.seriesAnchor)}</span>
 			</button>
 			{open && (

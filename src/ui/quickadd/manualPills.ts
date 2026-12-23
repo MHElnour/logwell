@@ -63,7 +63,7 @@ export function manualPills(model: QuickAddModel): ManualPill[] {
 			key: "recurrence",
 			kind: "recurrence",
 			label: `Repeat: ${repeatLine(model.repeatValue(), model.repeatAnchor(), today)}`,
-			icon: "repeat",
+			icon: ICON.repeat,
 			remove: () => model.revertManual("recurrence"),
 		});
 	}

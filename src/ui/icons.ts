@@ -18,6 +18,9 @@ export const ICON = {
 	trash: "trash-2",
 	add: "plus",
 	list: "list",
+	board: "kanban",
+	/** A repeating task (clockwise arrow). */
+	repeat: "rotate-cw",
 	/** A list synced with TickTick. */
 	sync: "refresh-cw",
 	// Calendar header.
@@ -29,11 +32,11 @@ export const ICON = {
 	/** Priority only; a deadline is `deadline`. */
 	flag: "flag",
 	/** A deadline, never a priority. */
-	deadline: "hourglass",
+	deadline: "alarm-clock",
 	clock: "clock",
 	note: "file-text",
 	/** Subtasks done, in a row or card meta. */
-	subtasks: "square-check",
+	subtasks: "list-checks",
 	openNote: "external-link",
 	// Habits.
 	check: "check",

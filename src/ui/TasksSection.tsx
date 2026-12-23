@@ -184,7 +184,7 @@ export function TasksSection(props: {
 									aria-pressed={boardOn === board}
 									onClick={() => setUi((s) => ({ ...s, boardMode: { ...s.boardMode, [viewKey]: board } }))}
 								>
-									<Icon host={host} icon={board ? "layout-dashboard" : ICON.list} />
+									<Icon host={host} icon={board ? ICON.board : ICON.list} />
 									<span>{board ? "Board" : "List"}</span>
 								</button>
 							))}

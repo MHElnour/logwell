@@ -53,7 +53,7 @@ describe("the row", () => {
 		const section = await showInbox(m);
 		for (const [title, label] of [["Gym", "Repeats every Fri · ends after 4 times"], ["Weekly review", "Repeats every Fri"]] as const) {
 			const mark = q(rowFor(section, title), ".cp-meta-repeat");
-			expect(mark.querySelector('[data-icon="repeat"]')).not.toBeNull();
+			expect(mark.querySelector('[data-icon="rotate-cw"]')).not.toBeNull();
 			expect(mark.textContent).toBe("");
 			expect(mark.getAttribute("role")).toBe("img");
 			expect(mark.getAttribute("aria-label")).toBe(label);
@@ -98,7 +98,7 @@ describe("the row menu", () => {
 		const at = names.indexOf("Complete");
 		expect(names.slice(at, at + 4)).toEqual(["Complete", "Skip this occurrence", "Edit repeat…", "Stop repeating"]);
 		expect(menuItem(menu, "Skip this occurrence").icon).toBe("skip-forward");
-		expect(menuItem(menu, "Edit repeat…").icon).toBe("repeat");
+		expect(menuItem(menu, "Edit repeat…").icon).toBe("rotate-cw");
 		expect(menuItem(menu, "Stop repeating").icon).toBe("ban");
 		const clear = menuItem(menu, "Clear schedule (change the repeat instead)");
 		expect(clear.disabled).toBe(true);

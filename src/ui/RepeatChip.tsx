@@ -3,6 +3,7 @@ import { isActiveSeries } from "../domain/tasks";
 import type { LocalDate, Task } from "../domain/types";
 import { Icon } from "./common";
 import type { UiHost } from "./host";
+import { ICON } from "./icons";
 import { withTime } from "./repeat";
 
 /**
@@ -19,7 +20,7 @@ export function RepeatChip({ host, task, today }: { host: UiHost; task: Task; to
 	const end = describeEnd(rec, today);
 	return (
 		<span class="cp-meta-repeat" role="img" aria-label={end === null ? `Repeats ${full}` : `Repeats ${full} · ${end}`}>
-			<Icon host={host} icon="repeat" />
+			<Icon host={host} icon={ICON.repeat} />
 		</span>
 	);
 }

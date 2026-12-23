@@ -1061,7 +1061,24 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: var(--font-semibold);
 }
 
-.checkpoint-view .cp-meta-deadline.is-missed {
+.checkpoint-view .cp-meta-deadline .cp-icon,
+.checkpoint-view .cp-meta-date.is-deadline .cp-icon {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	color: var(--text-muted);
+}
+
+.checkpoint-view .cp-meta-deadline .cp-icon svg,
+.checkpoint-view .cp-meta-date.is-deadline .cp-icon svg {
+	width: 12px;
+	height: 12px;
+	stroke-width: 1.5px;
+}
+
+.checkpoint-view .cp-meta-deadline.is-missed,
+.checkpoint-view .cp-meta-deadline.is-missed .cp-icon,
+.checkpoint-view .cp-meta-date.is-overdue.is-deadline .cp-icon {
 	color: var(--cp-red-text);
 }
 
@@ -3082,7 +3099,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	border-left: 3px dashed var(--cp-hue, var(--cp-accent));
 }
 
-/* Deadline: an outline pill with the hourglass, unlike the filled schedule entries. */
+/* Deadline: an outline pill with the alarm clock, unlike the filled schedule entries. */
 .checkpoint-view .cp-cal-entry.is-deadline {
 	--cp-cal-bg: transparent;
 	border: 1px solid var(--cp-hue, var(--cp-accent));
@@ -3100,14 +3117,20 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
+	color: var(--text-muted);
 }
 
 .checkpoint-view .cp-cal-deadline svg {
 	width: 12px;
 	height: 12px;
+	stroke-width: 1.5px;
 }
 
-/* The hourglass on a schedule entry, whose body wraps: the title leaves the icon and the body's 6 px gap their room,
+.checkpoint-view .cp-cal-entry.is-missed .cp-cal-deadline {
+	color: var(--cp-red-text);
+}
+
+/* The alarm clock on a schedule entry, whose body wraps: the title leaves the icon and the body's 6 px gap their room,
    or it would drop below the icon (as after .cp-cal-repeat). */
 .checkpoint-view .cp-cal-entry:not(.is-deadline) .cp-cal-deadline + .cp-cal-entry-text {
 	max-width: calc(100% - 18px);

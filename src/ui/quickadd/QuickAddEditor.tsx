@@ -279,8 +279,8 @@ const CHIP_ICON: Record<Chip["kind"], string> = {
 	tag: "tag",
 	note: "file-text",
 	priority: ICON.flag,
-	recurrence: "repeat",
-	repeatEnd: "repeat",
+	recurrence: ICON.repeat,
+	repeatEnd: ICON.repeat,
 };
 
 /** The highlight class of a span by kind: date blue, duration neutral, list accent, priority by level. */

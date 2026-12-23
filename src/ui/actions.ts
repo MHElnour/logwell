@@ -233,7 +233,7 @@ export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today
 					{ title: "Skip this occurrence", icon: "skip-forward", run: () => void skipOccurrence(host, task, shown) },
 					{
 						title: "Edit repeat…",
-						icon: "repeat",
+						icon: ICON.repeat,
 						run: () => {
 							onOpen();
 							requestRepeatEdit(task.id);

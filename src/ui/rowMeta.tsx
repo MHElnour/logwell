@@ -27,8 +27,8 @@ export function toneOf(done: boolean, due: DateSpec | null, ctx: QueryContext): 
 
 /**
  * The date (colored by its tone), without the day the row's group heading already names (`groupDay`); nothing when
- * that leaves no text. A task with only a deadline shows it here, with the hourglass (alone when the heading names its day):
- * the hourglass always means "deadline", and a missed one is red by its tone.
+ * that leaves no text. A task with only a deadline shows it here, with the alarm clock (alone when the heading names its day):
+ * the alarm clock always means "deadline", and a missed one is red by its tone.
  */
 export function dueMark(host: UiHost, entry: ListEntry, due: DateSpec, tone: DateTone, ctx: QueryContext, groupDay: LocalDate | null) {
 	const text = rowDateText(due, ctx.zone, ctx.today, groupDay);
@@ -42,7 +42,7 @@ export function dueMark(host: UiHost, entry: ListEntry, due: DateSpec, tone: Dat
 	);
 }
 
-/** The deadline hourglass, beside a schedule; nothing for a task without both. */
+/** The deadline alarm clock, beside a schedule; nothing for a task without both. */
 export function deadlineMark(host: UiHost, entry: ListEntry, ctx: QueryContext) {
 	const { task } = entry;
 	if (entry.schedule === null || task.deadline === null) return null;
