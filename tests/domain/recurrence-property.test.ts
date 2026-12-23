@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { currentOccurrence, isOpenOccurrence, missedBeforeCurrent, noteDayOf, occurrencesBetween, occurrenceSpec, projectOccurrences, reopenedSeries } from "../../src/domain/recurrence";
+import { currentOccurrence, isOpenOccurrence, missedBeforeCurrent, noteDayOf, occurrencesBetween, occurrenceSpec, projectedSpec, projectOccurrences, reopenedSeries } from "../../src/domain/recurrence";
 import type { MonthlyOn, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, WeekStart, Weekday } from "../../src/domain/types";
 import { WEEKDAYS, WEEK_STARTS } from "../../src/domain/types";
 import { done, movedDate, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
@@ -268,6 +268,7 @@ describe("recurrence properties", () => {
 					});
 					const expected = read(plain);
 					expect(read(same)).toEqual(expected);
+					for (const o of expected.shown) expect(o.spec).toEqual(projectedSpec(task, o, plain, records));
 					if (what === "wait" || expected.current === null) continue;
 					if (what === "reopen" && records.length > 0) {
 						const { occurrenceDate } = records[picks[0]! % records.length]!;

@@ -486,7 +486,7 @@ describe("a missed date stops being current when the next one arrives", () => {
 	});
 
 	it("#264: a future date of a series is never missed on the calendar, and a count end includes the missed ones", () => {
-		expect(projectOccurrences(repeating(three), [], "2026-09-28", "2026-10-31", on("2026-10-02"))).toEqual([
+		expect(projectOccurrences(repeating(three), [], "2026-09-28", "2026-10-31", on("2026-10-02"))).toMatchObject([
 			{ date: "2026-10-01", kind: "missed" },
 			{ date: "2026-10-02", kind: "current" },
 			{ date: "2026-10-03", kind: "future" },
@@ -568,7 +568,7 @@ describe("projectOccurrences", () => {
 
 	it("records, the current occurrence and the later dates", () => {
 		const t = repeating(fridays);
-		expect(projectOccurrences(t, [done("2026-10-02"), skipped("2026-10-09")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([
+		expect(projectOccurrences(t, [done("2026-10-02"), skipped("2026-10-09")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toMatchObject([
 			{ date: "2026-10-02", kind: "done" },
 			{ date: "2026-10-09", kind: "skipped" },
 			{ date: "2026-10-16", kind: "current" },
@@ -579,17 +579,17 @@ describe("projectOccurrences", () => {
 
 	it("a count end limits the later dates, counting those before the window", () => {
 		const t = repeating(series("2026-10-02", rule({ freq: "weekly" }), { kind: "count", count: 4 }));
-		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-20", "2026-11-30", on("2026-10-05"))).toEqual([{ date: "2026-10-23", kind: "future" }]);
+		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-20", "2026-11-30", on("2026-10-05"))).toMatchObject([{ date: "2026-10-23", kind: "future" }]);
 	});
 
 	it("an ended series shows its records only", () => {
 		const t = repeating(series("2026-10-02", rule({ freq: "weekly" }), { kind: "never" }, "2026-10-10T09:00:00.000Z"));
-		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([{ date: "2026-10-02", kind: "done" }]);
+		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toMatchObject([{ date: "2026-10-02", kind: "done" }]);
 	});
 
 	it("after completion shows only its next date", () => {
 		const t = repeating(series("2026-10-01", rule({ interval: 3, afterCompletion: true })));
-		expect(projectOccurrences(t, [done("2026-10-01", "2026-10-02")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toEqual([
+		expect(projectOccurrences(t, [done("2026-10-01", "2026-10-02")], "2026-10-01", "2026-10-31", on("2026-10-05"))).toMatchObject([
 			{ date: "2026-10-01", kind: "done" },
 			{ date: "2026-10-05", kind: "current" },
 		]);
@@ -789,7 +789,7 @@ describe("engine limits, counts and catch-up", () => {
 
 	it("missed dates before the current one are missed, later ones are future", () => {
 		const t = repeating(series("2026-10-01", rule()));
-		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-06", on("2026-10-04"))).toEqual([
+		expect(projectOccurrences(t, [done("2026-10-02")], "2026-10-01", "2026-10-06", on("2026-10-04"))).toMatchObject([
 			{ date: "2026-10-01", kind: "missed" },
 			{ date: "2026-10-02", kind: "done" },
 			{ date: "2026-10-03", kind: "missed" },
@@ -994,7 +994,7 @@ describe("the notes of a series' days", () => {
 		const t = repeating(series("2026-10-04", [["2026-10-04", rule()], ["2026-10-05", rule({ freq: "weekly", weekdays: ["MO"] })]], { kind: "count", count: 3 }));
 		const ctxOn = on("2026-10-06");
 		const shown = projectOccurrences(t, [], "2026-10-04", "2026-10-31", ctxOn, [noted("2026-10-06")]);
-		expect(shown).toEqual([
+		expect(shown).toMatchObject([
 			{ date: "2026-10-04", kind: "missed" },
 			{ date: "2026-10-05", kind: "current" },
 			{ date: "2026-10-06", kind: "noted" },
@@ -1007,7 +1007,7 @@ describe("the notes of a series' days", () => {
 	it("#221: when the series ended, a missed day and a coming one stay for their notes; days of other tasks and outside the range do not show", () => {
 		const ended = repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z"));
 		const notes = [noted("2026-09-30"), noted("2026-10-02"), noted("2026-10-07"), noted("2026-10-03", "x.md", "other")];
-		expect(projectOccurrences(ended, [done("2026-10-01")], "2026-10-01", "2026-10-31", on("2026-10-05"), notes)).toEqual([
+		expect(projectOccurrences(ended, [done("2026-10-01")], "2026-10-01", "2026-10-31", on("2026-10-05"), notes)).toMatchObject([
 			{ date: "2026-10-01", kind: "done" },
 			{ date: "2026-10-02", kind: "noted" },
 			{ date: "2026-10-07", kind: "noted" },
@@ -1016,7 +1016,7 @@ describe("the notes of a series' days", () => {
 
 	it("#221: a task that no longer repeats has its recorded days and its days with a note, and no other", () => {
 		const read = (records: OccurrenceRecord[], notes = [noted("2026-10-02"), noted("2026-10-03")]) => projectOccurrences(repeating(null), records, "2026-10-01", "2026-10-31", on("2026-10-05"), notes);
-		expect(read([done("2026-10-01"), done("2026-10-03"), skipped("2026-10-04")])).toEqual([
+		expect(read([done("2026-10-01"), done("2026-10-03"), skipped("2026-10-04")])).toMatchObject([
 			{ date: "2026-10-01", kind: "done" },
 			{ date: "2026-10-02", kind: "noted" },
 			{ date: "2026-10-03", kind: "done" },
@@ -1226,10 +1226,10 @@ describe("moved dates", () => {
 			expect(projectOccurrences(tuesdays, settled, "2026-12-16", "2026-12-21", ctx, [to21])).toEqual([]);
 			// Its note stays on the date itself.
 			const both = { ...noted("2026-12-18"), movedTo: to21.movedTo };
-			expect(projectOccurrences(tuesdays, settled, "2026-12-16", "2026-12-19", ctx, [both])).toEqual([{ date: "2026-12-18", kind: "noted" }]);
+			expect(projectOccurrences(tuesdays, settled, "2026-12-16", "2026-12-19", ctx, [both])).toMatchObject([{ date: "2026-12-18", kind: "noted" }]);
 			expect(occurrenceDay(tuesdays, "2026-12-18", ctx, settled)).toBe("2026-12-18");
 			const records = [...settled, { ...done("2026-12-18", "2026-12-21"), due: to21.movedTo! }];
-			expect(projectOccurrences(tuesdays, records, "2026-12-20", "2026-12-21", at("2026-12-21", to21))).toEqual([{ date: "2026-12-18", kind: "done" }]);
+			expect(projectOccurrences(tuesdays, records, "2026-12-20", "2026-12-21", at("2026-12-21", to21))).toMatchObject([{ date: "2026-12-18", kind: "done" }]);
 			expect(occurrenceDay(tuesdays, "2026-12-18", ctx, records)).toBe("2026-12-21");
 		});
 	});
@@ -1258,7 +1258,7 @@ describe("moved dates", () => {
 		it("#13: a stopped series shows a resolved date on the day it was moved to", () => {
 			const stopped = repeating({ ...fridays.recurrence, endedAt: "2026-12-22T09:00:00.000Z" });
 			const records = [...settled, { ...done("2026-12-18", "2026-12-21"), due: to21.movedTo! }];
-			expect(projectOccurrences(stopped, records, "2026-12-20", "2026-12-22", at("2026-12-23", to21))).toEqual([{ date: "2026-12-18", kind: "done" }]);
+			expect(projectOccurrences(stopped, records, "2026-12-20", "2026-12-22", at("2026-12-23", to21))).toMatchObject([{ date: "2026-12-18", kind: "done" }]);
 			expect(occurrenceSpec(repeating(null), "2026-12-18", at("2026-12-23", to21), records)).toEqual({ kind: "date", date: "2026-12-21" });
 		});
 
@@ -1278,7 +1278,7 @@ describe("moved dates", () => {
 			const [own, to] = [move.occurrenceDate, dateSpecWallDate(move.movedTo!)];
 			expect(occurrenceDay(task, own, ctx, records)).toBe(isKept ? to : own);
 			const shownOn = (day: string) => projectOccurrences(task, records, day, day, ctx, [both]).filter((o) => o.date === own);
-			expect(shownOn(isKept ? to : own)).toEqual([{ date: own, kind: "noted" }]);
+			expect(shownOn(isKept ? to : own)).toEqual([{ date: own, kind: "noted", spec: { kind: "date", date: isKept ? to : own } }]);
 			expect(shownOn(isKept ? own : to)).toEqual([]);
 		});
 
@@ -1348,6 +1348,7 @@ describe("a repeat that starts again on another day", () => {
 		["only the weekday that moved changes", weekly(["MO", "WE", "FR"]), "2026-10-07", "2026-10-08", weekly(["MO", "TH", "FR"])],
 		["a weekday that is picked already changes nothing", weekly([...EVERY_WEEKDAY]), "2026-10-05", "2026-10-06", weekly([...EVERY_WEEKDAY])],
 		["a picked weekday in another week changes nothing", weekly(["MO"]), "2026-10-05", "2026-10-12", weekly(["MO"])],
+		["one picked weekday becomes the new one, whatever weekday moved", weekly(["FR"]), "2026-10-05", "2026-10-08", weekly(["TH"])],
 		["the weekday of the first date needs no change", weekly(null), "2026-10-05", "2026-10-07", weekly(null)],
 		["the day of the first date needs no change", monthly(null), "2026-10-15", "2026-10-17", monthly(null)],
 		["a picked day of the month", monthly({ kind: "day", day: 15 }), "2026-10-15", "2026-10-17", monthly({ kind: "day", day: 17 })],

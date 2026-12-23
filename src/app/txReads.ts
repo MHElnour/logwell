@@ -20,14 +20,17 @@ export function recordsOfTask(tx: Tx, taskId: ID): OccurrenceRecord[] {
 	return out.sort((a, b) => compareSortKeys(a.occurrenceDate, b.occurrenceDate));
 }
 
-/**
- * The moved dates as the command sees them, also those it wrote itself, read anew on each call. A map the command writes
- * to is copied: an index kept for it (`indexOccurrenceRecords`) would miss the writes after it.
- */
+/** The moved dates as the command sees them, read anew on each call: the saved ones, with what it wrote itself on top. */
 export function movesIn(tx: Tx): OccurrenceContext["movesOf"] {
+	const saved = movesResolver(tx.base);
 	return (taskId) => {
-		const all = tx.map("occurrenceOverrides");
-		const occurrenceOverrides = all === tx.base.occurrenceOverrides ? all : new Map([...all].filter(([, o]) => o.taskId === taskId));
-		return movesResolver({ occurrenceOverrides })(taskId);
+		const moves = new Map(saved(taskId));
+		for (const { before, after } of tx.changesIn("occurrenceOverrides")) {
+			const own = after ?? before;
+			if (own?.taskId !== taskId) continue;
+			if (after?.movedTo === undefined) moves.delete(own.occurrenceDate);
+			else moves.set(own.occurrenceDate, after.movedTo);
+		}
+		return moves;
 	};
 }

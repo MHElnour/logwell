@@ -22,6 +22,7 @@ import {
 	repeatRuleProblem,
 	ruleAt,
 	startRecurrence,
+	takenProblem,
 } from "../domain/recurrence";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
 import { instantDay, isValidLocalDate, todayIn } from "../domain/time";
@@ -188,7 +189,8 @@ export class RecurrenceService {
 			return this.result(label, { seriesEnded: true });
 		}
 		if (date !== current) {
-			if (tx.get("occurrenceRecords", occurrenceRecordId(taskId, date)) !== undefined) invalidValue("That date is already completed or skipped.");
+			const taken = takenProblem(taskId, date, records);
+			if (taken !== null) invalidValue(taken);
 			if (!isOpenOccurrence(task, records, date, ctx)) invalidValue("This task is not due on that date.");
 		}
 		// The current one takes every checked subtask with it; a missed one only those the sweep would uncheck, so what is
@@ -290,7 +292,8 @@ export class RecurrenceService {
 	 * scheduled date, else `from`, else today; `scheduled` becomes null and a deadline is cleared in the
 	 * same write. On a repeating task, `rule` adds a version from `from` (default today, never before the
 	 * anchor): a version on the same date is replaced and later ones are dropped, past records stay.
-	 * A moved date the new rule does not give loses its move, unless it was done or skipped.
+	 * With a new rule the coming dates from then on lose their moves; the current one, a missed one the rule still gives and
+	 * a done or skipped one keep theirs.
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
 	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task (a done or
@@ -346,7 +349,7 @@ export class RecurrenceService {
 				completedAt: ended ? (task.completedAt ?? tx.now) : null,
 				modifiedAt: tx.now,
 			});
-			dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx));
+			dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx), sameValue(versions, rec.versions) ? undefined : { before: task, from: eff });
 			return this.result(EDIT_REPEAT_LABEL, { seriesEnded: ended && rec.endedAt === null });
 		});
 	}
