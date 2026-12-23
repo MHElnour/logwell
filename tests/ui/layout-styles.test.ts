@@ -246,3 +246,54 @@ describe("details date chip", () => {
 		expect(cssBlock(".checkpoint-view .cp-due-chip.is-overdue {")).toMatch(/--cp-red-text/);
 	});
 });
+
+describe("details pane", () => {
+	it("#247: details pane is 340px inline on --cp-surface-pane, a min(360px, 94%) drawer from 561 to 1200px, and full width at 560px and below", () => {
+		expect(px("--cp-details-w")).toBe(340);
+		const pane = cssBlock(".checkpoint-view .cp-details-pane {");
+		expect(pane).toMatch(/background:\s*var\(--cp-surface-pane\)/);
+		expect(pane).toMatch(/overflow-x:\s*hidden/);
+		const q1200 = cssBlock("@container cp-app (max-width: 1200px)");
+		expect(q1200).toMatch(/\.cp-details-pane\s*\{[^}]*width:\s*min\(360px,\s*94%\)/);
+		const q560 = cssBlock("@container cp-app (max-width: 560px)");
+		expect(q560).toMatch(/\.cp-details-pane\s*\{[^}]*width:\s*100%/);
+		expect(q560).toMatch(/\.cp-details-pane\s*\{[^}]*left:\s*0/);
+		expect(css).toMatch(/\.cp-calendar \.cp-details-pane\s*\{[^}]*top:\s*var\(--cp-cal-drawer-top/);
+	});
+
+	it("#247: details top row keeps action buttons visible, shrinks the date chip with ellipsis, and keeps non-overlapping click areas", () => {
+		expect(cssBlock(".checkpoint-view .cp-details-top-actions {")).toMatch(/flex:\s*none/);
+		expect(cssBlock(".checkpoint-view .cp-due-chip {")).toMatch(/min-width:\s*0/);
+		const textRule = cssBlock(".checkpoint-view .cp-due-chip-text {");
+		expect(textRule).toMatch(/overflow:\s*hidden/);
+		expect(textRule).toMatch(/text-overflow:\s*ellipsis/);
+		expect(cssBlock(".checkpoint-view .cp-due-chip > .cp-icon {")).toMatch(/flex:\s*none/);
+		const after = cssBlock(".checkpoint-view .cp-details-top-actions .cp-icon-button::after {");
+		expect(after).toMatch(/width:\s*100%/);
+		expect(after).toMatch(/height:\s*100%/);
+		const bare = uncommented(css);
+		expect(bare).toMatch(/body\.is-mobile[\s\S]*?--cp-details-btn:\s*var\(--cp-hit\)/);
+		expect(bare).toMatch(/body\.is-tablet[\s\S]*?--cp-details-btn:\s*var\(--cp-hit\)/);
+		expect(bare).toMatch(/@media \(pointer: coarse\)[\s\S]*?--cp-details-btn:\s*var\(--cp-hit\)/);
+	});
+
+	it("#247: details fields render as one card without clipping focus rings, stack date rows, and leave Quick Add's field grid unchanged", () => {
+		const card = cssBlock(".checkpoint-view .cp-details-fields {");
+		expect(card).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(card).toMatch(/flex-direction:\s*column/);
+		expect(card).not.toMatch(/overflow:\s*hidden/);
+		const field = cssBlock(".checkpoint-view .cp-details-fields > .cp-field {");
+		expect(field).toMatch(/flex-direction:\s*row/);
+		expect(field).toMatch(/border-bottom:/);
+		expect(cssBlock(".checkpoint-view .cp-details-fields > .cp-field:last-child {")).toMatch(/border-bottom:\s*0/);
+		expect(cssBlock(".checkpoint-view .cp-details-fields > .cp-date-field {")).toMatch(/flex-direction:\s*column/);
+		const qa = cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields {");
+		expect(qa).toMatch(/display:\s*grid/);
+		expect(css).toMatch(/container-name:\s*cp-qa-fields[\s\S]*?\.checkpoint-quick-add-modal \.cp-quick-add-fields\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+		expect(cssBlock("@container cp-qa-fields (max-width: 420px)")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+		expect(cssBlock(".checkpoint-view .cp-details-foot {")).toMatch(/flex-wrap:\s*nowrap/);
+		expect(cssBlock(".checkpoint-view .cp-list-button {")).toMatch(/min-width:\s*0/);
+		expect(cssBlock(".checkpoint-view .cp-list-button > span:not(.cp-icon) {")).toMatch(/text-overflow:\s*ellipsis/);
+	});
+});

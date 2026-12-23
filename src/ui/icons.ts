@@ -30,6 +30,9 @@ export const ICON = {
 	calNext: "chevron-right",
 	calToday: "calendar-check",
 	calUnscheduled: "list-todo",
+	// Chevrons.
+	chevronDown: "chevron-down",
+	chevronUp: "chevron-up",
 	// Popovers and meta.
 	/** Priority only; a deadline is `deadline`. */
 	flag: "flag",

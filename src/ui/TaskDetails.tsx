@@ -170,7 +170,8 @@ export function TaskDetails(props: {
 					onClick={() => setShowFields(!showFields)}
 				>
 					<Icon host={host} icon={ICON.clock} />
-					<span>{dateText}</span>
+					<span class="cp-due-chip-text">{dateText}</span>
+					<Icon host={host} icon={showFields ? ICON.chevronUp : ICON.chevronDown} cls="cp-due-chip-chevron" />
 				</button>
 				<div class="cp-details-top-actions">
 					<IconButton

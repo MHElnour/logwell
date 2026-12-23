@@ -42,10 +42,10 @@ On the keyboard, Up and Down move between rows, Enter or Space opens the details
 
 Click a row to open its details. From top to bottom you see:
 
-- The checkbox, the date chip, a priority flag, **More task actions** and **Close details**. Click the date chip to show or hide the date fields.
+- The checkbox, the date chip (with a chevron), a priority flag, **More task actions** and **Close details**. Click the date chip to show or hide the fields card.
 - The title. Edit it in place; an empty title brings back the old one.
 - **Subtask of** and the parent's title, for a subtask.
-- The date fields: **Scheduled**, **Repeat**, **Deadline**, **Duration (min)**, **List** and **Matrix**.
+- The fields card: **Scheduled**, **Repeat**, **Deadline**, **Duration (min)**, **List** and **Matrix**.
 - For a repeating task, the day shown and its state, with **Move…** to move that day. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
 - The description note.
 - **Tags**, with a plus button to add one.

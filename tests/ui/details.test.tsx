@@ -97,6 +97,28 @@ describe("details pane", () => {
 			expect(d.querySelector('[aria-label="Priority: none"]')).not.toBeNull();
 		});
 
+		it("#247: the date chip shows a hidden chevron-down when fields are closed and chevron-up when open", async () => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Plan" });
+			const d = await openTask(root, "Plan");
+			const chip = q<HTMLButtonElement>(d, ".cp-due-chip");
+			const chevron = () => q(chip, ".cp-due-chip-chevron");
+			expect(chip.getAttribute("aria-expanded")).toBe("false");
+			expect(chevron().getAttribute("aria-hidden")).toBe("true");
+			expect(chevron().getAttribute("data-icon")).toBe("chevron-down");
+			expect(q(chip, ".cp-due-chip-text").textContent).toBe("No date");
+
+			await click(chip);
+			expect(chip.getAttribute("aria-expanded")).toBe("true");
+			expect(d.querySelector(".cp-details-fields")).not.toBeNull();
+			expect(chevron().getAttribute("data-icon")).toBe("chevron-up");
+
+			await click(chip);
+			expect(chip.getAttribute("aria-expanded")).toBe("false");
+			expect(d.querySelector(".cp-details-fields")).toBeNull();
+			expect(chevron().getAttribute("data-icon")).toBe("chevron-down");
+		});
+
 		it("body: dashed add-tag button, tag pills, subtasks n / m", async () => {
 			const { h, root } = await mountApp();
 			const tag = await h.app.tags.create("work", "blue");
