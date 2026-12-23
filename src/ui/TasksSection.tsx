@@ -180,8 +180,6 @@ export function TasksSection(props: {
 								<button
 									key={String(board)}
 									type="button"
-									/* cp-mode-button is an unstyled hook queried by tests/ui/perf-renders.test.tsx. */
-									class="cp-mode-button"
 									aria-pressed={boardOn === board}
 									onClick={() => setUi((s) => ({ ...s, boardMode: { ...s.boardMode, [viewKey]: board } }))}
 								>

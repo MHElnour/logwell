@@ -282,7 +282,7 @@ describe("render passes", () => {
 	describe("board cards", () => {
 		it("one edit re-renders only the changed card, and selecting a card re-renders the two it concerns", async () => {
 			const { m, ids } = await mountWithTasks(["A", "B", "C"]);
-			const board = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-button")].find((b) => b.textContent.includes("Board"))!;
+			const board = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.includes("Board"))!;
 			await click(board);
 			await flushEffects();
 			const cards = () => [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-board-card")];
@@ -302,7 +302,7 @@ describe("render passes", () => {
 
 		it("#135: a card shows its focused time, as the row does, and redraws when only that changes", async () => {
 			const { m, ids } = await mountWithTasks(["A", "B"]);
-			const board = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-button")].find((b) => b.textContent.includes("Board"))!;
+			const board = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.includes("Board"))!;
 			await click(board);
 			await flushEffects();
 			const session = (minutes: number) => ({
@@ -337,7 +337,7 @@ describe("render passes", () => {
 			const parent = await m.h.app.tasks.create({ title: "Parent", scheduled: { kind: "date", date: "2026-10-01" } });
 			const sub = await m.h.app.tasks.create({ title: "Sub", parentId: parent.task.id, scheduled: { kind: "date", date: "2026-10-01" } });
 			await flushEffects();
-			const board = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-button")].find((b) => b.textContent.includes("Board"))!;
+			const board = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.includes("Board"))!;
 			await click(board);
 			await flushEffects();
 			const subTitles = () => [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-board-subs .cp-board-title")].map((e) => e.textContent.trim());

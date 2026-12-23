@@ -642,7 +642,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-segmented > button[aria-pressed="true"]:hover {
 	background: var(--cp-seg-active);
 	color: var(--text-normal);
-	box-shadow: var(--shadow-s);
+	box-shadow: none;
 }
 
 .checkpoint-view .cp-segmented > button .cp-icon svg {
@@ -977,6 +977,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: 600;
 }
 
+.checkpoint-view .cp-trash-entry,
 .checkpoint-view .cp-task-row {
 	display: flex;
 	align-items: flex-start;
@@ -989,6 +990,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	cursor: pointer;
 }
 
+.checkpoint-view .cp-trash-entry:hover,
 .checkpoint-view .cp-task-row:hover {
 	background: var(--background-modifier-hover);
 }
@@ -1575,18 +1577,8 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-trash-entry {
-	display: flex;
 	align-items: center;
-	gap: var(--cp-row-pad);
-	min-height: var(--cp-hit);
-	box-sizing: border-box;
-	padding: var(--cp-row-pad-y) var(--cp-row-pad);
-	border: 1px solid transparent;
-	border-radius: var(--cp-row-radius);
-}
-
-.checkpoint-view .cp-trash-entry:hover {
-	background: var(--background-modifier-hover);
+	cursor: default;
 }
 
 .checkpoint-view .cp-backup-list li {
@@ -2992,6 +2984,11 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: var(--cp-control-h);
 }
 
+/* The buttons sit close together: a wider touch target would lie over the next one. */
+.checkpoint-view .cp-cal-header .cp-icon-button::after {
+	width: calc(100% + 4px);
+}
+
 .checkpoint-view .cp-cal-nav {
 	display: inline-flex;
 	flex: 0 0 auto;
@@ -3703,6 +3700,27 @@ body.is-tablet .checkpoint-view .cp-app {
 	}
 
 	.checkpoint-view .cp-cal-entry.is-month .cp-cal-entry-time {
+		display: none;
+	}
+}
+
+/* Phone width: the title and the view menu share the first row, and the controls fit on the second. */
+@container cp-app (max-width: 560px) {
+	.checkpoint-view .cp-cal-header .cp-cal-title {
+		flex: 1 1 0;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-nav,
+	.checkpoint-view .cp-cal-header .cp-segmented,
+	.checkpoint-view .cp-cal-header .cp-cal-unscheduled-toggle {
+		order: 1;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-nav {
+		margin-right: auto;
+	}
+
+	.checkpoint-view .cp-cal-header .cp-cal-today .cp-icon {
 		display: none;
 	}
 }

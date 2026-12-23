@@ -153,11 +153,10 @@ describe("list column", () => {
 		const matrixRow = cssBlock(".checkpoint-view .cp-matrix-q .cp-task-row {");
 		expect(matrixRow).not.toMatch(/border-color|background/);
 		expect(bare).not.toContain(".cp-matrix-q .cp-task-row.is-selected");
-		const trash = cssBlock(".checkpoint-view .cp-trash-entry {");
-		expect(trash).toMatch(/border:\s*1px solid transparent/);
-		expect(trash).toMatch(/border-radius:\s*var\(--cp-row-radius\)/);
-		expect(trash).not.toMatch(/border-bottom/);
-		expect(cssBlock(".checkpoint-view .cp-trash-entry:hover {")).toMatch(/background:\s*var\(--background-modifier-hover\)/);
+		// Trash shares the row's own rules instead of a copy.
+		expect(bare).toMatch(/\.cp-trash-entry,\s*\.checkpoint-view \.cp-task-row \{/);
+		expect(bare).toMatch(/\.cp-trash-entry:hover,\s*\.checkpoint-view \.cp-task-row:hover \{/);
+		expect(cssBlock(".checkpoint-view .cp-trash-entry {")).not.toMatch(/border|padding/);
 	});
 
 	it("#247: List/Board and Week/Month share one .cp-segmented style block and old switch styles are removed", () => {

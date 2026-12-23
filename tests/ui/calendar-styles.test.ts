@@ -73,6 +73,13 @@ describe("calendar stylesheet section", () => {
 		expect(section.slice(0, start)).toMatch(/\.cp-cal-header \.cp-segmented\s*\{[^}]*margin-left:\s*auto/);
 		expect(section.slice(section.indexOf("@container cp-app (max-width: 800px)"))).toMatch(/\.cp-cal-header \.cp-segmented\s*\{[^}]*margin-left:\s*0/);
 	});
+
+	it("#247: at phone width the view menu stays on the title's row, and no icon button lies over the one beside it", () => {
+		const phone = section.slice(section.indexOf("@container cp-app (max-width: 560px)"));
+		expect(phone).toMatch(/\.cp-cal-nav,[^{]*\.cp-segmented,[^{]*\.cp-cal-unscheduled-toggle\s*\{\s*order:\s*1/);
+		expect(phone).toMatch(/\.cp-cal-title\s*\{[^}]*flex:\s*1 1 0/);
+		expect(cssBlock(".checkpoint-view .cp-cal-header .cp-icon-button::after {")).toMatch(/width:\s*calc\(100% \+ 4px\)/);
+	});
 });
 
 describe("initial scroll", () => {
