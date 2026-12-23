@@ -1418,7 +1418,8 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-field select.dropdown:focus-visible,
-.checkpoint-quick-add-modal .cp-field select.dropdown:focus-visible {
+.checkpoint-quick-add-modal .cp-field select.dropdown:focus-visible,
+.checkpoint-view .cp-date-inputs input[type="time"]:focus-visible {
 	border-color: var(--background-modifier-border-focus);
 	box-shadow: 0 0 0 var(--input-border-width-focus) var(--background-modifier-border-focus);
 }
@@ -1431,6 +1432,24 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-1);
+}
+
+/* Obsidian styles a date input and leaves a time input to the browser: this one is drawn like the date beside it. */
+.checkpoint-view .cp-date-inputs input[type="time"] {
+	height: var(--input-height);
+	padding: var(--input-padding);
+	border: var(--input-border-width) solid var(--background-modifier-border);
+	border-radius: var(--input-radius);
+	background: var(--background-modifier-form-field);
+	color: var(--text-normal);
+	font-family: inherit;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
+}
+
+.checkpoint-view .cp-date-inputs input[type="time"]:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
 }
 
 .checkpoint-view .cp-details-section {
