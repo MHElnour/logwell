@@ -3707,7 +3707,8 @@ body.is-tablet .checkpoint-view .cp-app {
 /* Phone width: the title and the view menu share the first row, and the controls fit on the second. */
 @container cp-app (max-width: 560px) {
 	.checkpoint-view .cp-cal-header .cp-cal-title {
-		flex: 1 1 0;
+		/* What the two icon buttons beside it and the 6 px gaps leave of the row, so the controls start a new one. */
+		flex: 0 0 calc(100% - 2 * var(--cp-control-h) - 12px);
 	}
 
 	.checkpoint-view .cp-cal-header .cp-cal-nav,

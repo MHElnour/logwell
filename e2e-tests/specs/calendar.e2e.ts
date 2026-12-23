@@ -631,7 +631,7 @@ describe("Calendar", function () {
 				expect(style.todayBg).not.toBe("rgba(0, 0, 0, 0)");
 				expect(style.otherBg).toBe("rgba(0, 0, 0, 0)");
 
-				await calendar.$(".cp-segmented button=Month").click();
+				await calendar.$(".cp-segmented").$("button=Month").click();
 				await calendar.$(".cp-cal-month").waitForExist({ timeout: 5000 });
 				await expect(calendar.$(".cp-cal-month-head")).toBeDisplayed();
 				await expect(calendar.$(".cp-cal-cell.is-today")).toBeDisplayed();

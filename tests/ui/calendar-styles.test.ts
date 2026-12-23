@@ -77,7 +77,7 @@ describe("calendar stylesheet section", () => {
 	it("#247: at phone width the view menu stays on the title's row, and no icon button lies over the one beside it", () => {
 		const phone = section.slice(section.indexOf("@container cp-app (max-width: 560px)"));
 		expect(phone).toMatch(/\.cp-cal-nav,[^{]*\.cp-segmented,[^{]*\.cp-cal-unscheduled-toggle\s*\{\s*order:\s*1/);
-		expect(phone).toMatch(/\.cp-cal-title\s*\{[^}]*flex:\s*1 1 0/);
+		expect(phone).toMatch(/\.cp-cal-title\s*\{[^}]*flex:\s*0 0 calc\(100% - 2 \* var\(--cp-control-h\) - 12px\)/);
 		expect(cssBlock(".checkpoint-view .cp-cal-header .cp-icon-button::after {")).toMatch(/width:\s*calc\(100% \+ 4px\)/);
 	});
 });
