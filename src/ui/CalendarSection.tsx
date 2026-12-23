@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CalendarTasks, type ViewGroup, calendarTasks, unscheduledRows } from "../app/views";
 import { type CalendarContext, monthGrid, weekDays } from "../domain/calendar";
@@ -80,6 +81,7 @@ export function CalendarSection(props: {
 	setUi: (update: (s: CalendarSectionState) => CalendarSectionState) => void;
 	/** True while the section is shown (a hidden one cannot scroll). */
 	visible: boolean;
+	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, state, ctx, ui, setUi } = props;
 	const nowIso = useNowIso(host, props.visible);
@@ -171,6 +173,7 @@ export function CalendarSection(props: {
 					onToggleUnscheduled={() => setUi((s) => ({ ...s, unscheduledOpen: !s.unscheduledOpen }))}
 					toggleRef={toggleRef}
 					viewMenu={<ScopeMenuButton host={host} visible={props.visible} filter={ui.filter} onChange={(update) => setUi((s) => ({ ...s, filter: update(s.filter) }))} />}
+					sidebarToggle={props.sidebarToggle}
 				/>
 				<div class="cp-cal-content">
 					{ui.mode === "week" ? (

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { EDIT_TASK_LABEL } from "../app/TaskService";
 import { groupDay, menuTasks } from "../app/views";
@@ -56,6 +57,7 @@ export function MatrixSection(props: {
 	setUi: (update: (s: MatrixSectionState) => MatrixSectionState) => void;
 	/** True while the section is shown. */
 	visible: boolean;
+	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, state, ctx, ui, setUi } = props;
 	const baseId = useUniqueId("cp-matrix");
@@ -160,6 +162,7 @@ export function MatrixSection(props: {
 		<div class={`cp-matrix${ui.selectedId !== null ? " has-details" : ""}`}>
 			<div class="cp-matrix-main">
 				<header class="cp-main-header cp-matrix-header">
+					{props.sidebarToggle}
 					<h2 class="cp-main-title">Eisenhower matrix</h2>
 						<ScopeMenuButton host={host} visible={props.visible} filter={ui.filter} onChange={(update) => setUi((s) => ({ ...s, filter: update(s.filter) }))} />
 				</header>

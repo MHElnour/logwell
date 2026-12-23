@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { QueryContext } from "../domain/queries";
 import { isOpen } from "../domain/tasks";
@@ -12,12 +13,13 @@ import type { UiHost } from "./host";
 // overview and the focus record. One column below about 860 px (a container query in styles.css).
 // The timer itself lives in app.focus; this component only draws it and sends commands.
 
-export function FocusSection(props: { host: UiHost; state: DbData; ctx: QueryContext; visible: boolean }) {
+export function FocusSection(props: { host: UiHost; state: DbData; ctx: QueryContext; visible: boolean; sidebarToggle?: ComponentChildren }) {
 	const { host, state, ctx } = props;
 	const titleId = useUniqueId("cp-focus-title");
 	return (
 		<div class="cp-focus">
 			<div class="cp-focus-main">
+				{props.sidebarToggle !== undefined && <div class="cp-focus-bar">{props.sidebarToggle}</div>}
 				<h2 id={titleId} class="cp-sr-only">
 					Focus
 				</h2>

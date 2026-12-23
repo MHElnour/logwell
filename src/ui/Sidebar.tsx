@@ -99,7 +99,7 @@ function TagBranch(props: {
 	host: UiHost;
 	node: TagNode;
 	depth: number;
-	view: TaskView;
+	view: TaskView | null;
 	folded: ReadonlySet<string>;
 	onFold: (key: string) => void;
 	onView: (v: TaskView) => void;
@@ -131,7 +131,7 @@ function TagBranch(props: {
 					icon={null}
 					label={node.name}
 					count={node.count}
-					active={sameView(props.view, { kind: "tag", key: node.key })}
+					active={props.view !== null && sameView(props.view, { kind: "tag", key: node.key })}
 					onClick={() => props.onView({ kind: "tag", key: node.key })}
 					onContextMenu={props.menuFor(tag)}
 				>
@@ -360,15 +360,24 @@ export function Sidebar(props: {
 	host: UiHost;
 	state: DbData;
 	counts: SidebarCounts;
+	/** The Tasks page's view, kept while another page is shown. */
 	view: TaskView;
+	/** True while the Tasks page is shown; on another page no item is marked active. */
+	tasksShown: boolean;
+	/** The user opened a view. */
 	onView: (v: TaskView) => void;
+	/** The Tasks page's view was renamed or deleted: it moves to this one, and the page shown stays. */
+	onViewMoved: (v: TaskView) => void;
 }) {
-	const { host, state, counts, view, onView } = props;
+	const { host, state, counts, view, onView, onViewMoved } = props;
+	const activeView = props.tasksShown ? view : null;
+	// The latest view, for a dialog that stays open across renders.
+	const viewRef = useRef(view);
+	viewRef.current = view;
 	const labelId = useUniqueId("cp-sidebar-label");
-	const is = (v: TaskView) => sameView(view, v);
+	const is = (v: TaskView) => activeView !== null && sameView(activeView, v);
 	const categories = host.app.categories.list().filter((c) => c.id !== INBOX_ID);
 	const inbox = state.categories.get(INBOX_ID);
-	const toInbox = () => onView({ kind: "inbox" });
 	// Folded parent tags; per mounted view, not saved.
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
 	const toggleFold = (key: string) =>
@@ -408,25 +417,22 @@ export function Sidebar(props: {
 					title: "Delete",
 					icon: "trash-2",
 					warning: true,
-					run: () => void deleteCategory(host, c, () => is({ kind: "category", id: c.id }) && toInbox()),
+					run: () => void deleteCategory(host, c, () => sameView(viewRef.current, { kind: "category", id: c.id }) && onViewMoved({ kind: "inbox" })),
 				},
 			);
 		}
 		host.showMenu(e, items);
 	};
 
-	// After an edit or a delete: an open tag view at or under a moved key follows to the new one (the latest view,
-	// since the dialog stays open across renders); a view whose tag is gone goes to Inbox.
-	const viewRef = useRef(view);
-	viewRef.current = view;
+	// After an edit or a delete: an open tag view at or under a moved key follows to the new one; a view whose tag is gone goes to Inbox.
 	const followMovedTags = (moves: readonly TagMove[]) => {
 		const current = viewRef.current;
 		if (current.kind !== "tag") return;
 		// The view's own tag, else its closest moved ancestor: a delete moves each child to the top on its own.
 		let move: TagMove | undefined;
 		for (const m of moves) if (isUnderTag(current.key, m.from) && (move === undefined || m.from.length > move.from.length)) move = m;
-		if (move !== undefined) onView({ kind: "tag", key: move.to + current.key.slice(move.from.length) });
-		else if (!host.app.store.state.tags.has(current.key)) toInbox();
+		if (move !== undefined) onViewMoved({ kind: "tag", key: move.to + current.key.slice(move.from.length) });
+		else if (!host.app.store.state.tags.has(current.key)) onViewMoved({ kind: "inbox" });
 	};
 
 	const tagMenu = (t: Tag) => (e: MouseEvent) =>
@@ -469,7 +475,7 @@ export function Sidebar(props: {
 					synced={isListSynced(state.syncLinks, INBOX_ID)}
 					active={is({ kind: "inbox" })}
 					color={inbox?.color}
-					onClick={toInbox}
+					onClick={() => onView({ kind: "inbox" })}
 					onContextMenu={inbox === undefined ? undefined : categoryMenu(inbox)}
 				/>
 			</ul>
@@ -507,7 +513,7 @@ export function Sidebar(props: {
 							host={host}
 							node={n}
 							depth={0}
-							view={view}
+							view={activeView}
 							folded={folded}
 							onFold={toggleFold}
 							onView={onView}

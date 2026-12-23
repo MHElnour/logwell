@@ -31,7 +31,7 @@ interface EntryView {
 	range: string | null;
 	classes: string[];
 	noDuration: boolean;
-	/** Drawn with the hourglass: a deadline entry, or the entry of a scheduled day that is also the deadline. */
+	/** Drawn with the alarm clock: a deadline entry, or the entry of a scheduled day that is also the deadline. */
 	deadline: boolean;
 	/** An occurrence of a task that repeats, or did (never draggable). */
 	repeat: boolean;
@@ -212,12 +212,12 @@ export function isSelectedEntry(view: EntryView, selectedId: ID | null, selected
 }
 
 /**
- * The icon before the title: the hourglass of a deadline or the repeat icon of an occurrence (a repeating task has no
+ * The icon before the title: the alarm clock of a deadline or the repeat icon of an occurrence (a repeating task has no
  * deadline). A day kept by a task that no longer repeats has none.
  */
 export function EntryMark({ host, view }: { host: UiHost; view: EntryView }) {
 	if (view.deadline) return <Icon host={host} icon={ICON.deadline} cls="cp-cal-deadline" />;
-	return view.repeat && view.task.recurrence !== null ? <Icon host={host} icon="repeat" cls="cp-cal-repeat" /> : null;
+	return view.repeat && view.task.recurrence !== null ? <Icon host={host} icon={ICON.repeat} cls="cp-cal-repeat" /> : null;
 }
 
 /** The title, and after it the note icon of an occurrence whose day has a note. */

@@ -4,7 +4,7 @@
 
 ## Export your data
 
-1. Open the Data page with **Data** at the bottom of the rail.
+1. Open the Data page with **Data** at the bottom of the sidebar.
 2. Under **Backup and export**, choose **Export CSV**.
 
 Logwell saves any pending change first, then creates a folder in the root of your vault named `Logwell export YYYY-MM-DD HHmm`, for example `Logwell export 2026-10-05 1434`. The time is in the zone of the **Time zone** setting, or the device's zone when that is empty. If the name exists, ` (2)`, ` (3)` and so on are added. Existing files are never overwritten.

@@ -22,10 +22,6 @@
 	--cp-label-spacing: 0.05em;
 	--cp-icon-stroke: 1.8px;
 
-	--cp-rail-w: 52px;
-	--cp-rail-btn: 36px;
-	--cp-rail-icon: 18px;
-	--cp-rail-radius: 8px;
 	--cp-side-w: 236px;
 	--cp-side-row: 32px;
 	--cp-side-icon: 16px;
@@ -122,7 +118,6 @@ body.is-mobile .checkpoint-view,
 body.is-mobile .checkpoint-quick-add-modal,
 body.is-mobile .checkpoint-icon-picker,
 body.is-mobile .cp-theme {
-	--cp-rail-btn: 44px;
 	--cp-side-row: 42px;
 	--cp-control-h: 40px;
 	--cp-addbar-h: 46px;
@@ -136,7 +131,6 @@ body.is-mobile .cp-theme {
 	.checkpoint-quick-add-modal,
 	.checkpoint-icon-picker,
 	.cp-theme {
-		--cp-rail-btn: 44px;
 		--cp-side-row: 42px;
 		--cp-control-h: 40px;
 		--cp-addbar-h: 46px;
@@ -212,6 +206,7 @@ body.is-phone .cp-theme {
 
 .checkpoint-view .cp-app {
 	display: flex;
+	flex-direction: column;
 	height: 100%;
 	container-type: inline-size;
 	container-name: cp-app;
@@ -222,9 +217,17 @@ body.is-phone .cp-theme {
 	line-height: 1.4;
 	/* Obsidian's status bar is fixed at the bottom right and exposes no height variable: its text
 	   (--status-bar-font-size) plus its 18 px minimum and padding come to about 28 px. Each column
-	   (rail, sidebar, scroll areas) keeps this room at its own bottom, inside its background, so the
+	   (sidebar, scroll areas) keeps this room at its own bottom, inside its background, so the
 	   backgrounds run to the window's bottom edge and no strip shows. */
 	--cp-status-bar-room: calc(var(--size-4-6) + var(--size-4-1));
+}
+
+.checkpoint-view .cp-app-row {
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+	display: flex;
+	position: relative;
 }
 
 /* The mobile app has no status bar. */
@@ -261,47 +264,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	border: 0;
 }
 
-.checkpoint-view .cp-rail {
-	flex: 0 0 var(--cp-rail-w);
-	box-sizing: border-box;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--size-4-2);
-	padding: var(--size-4-4) 0 calc(var(--size-4-4) + var(--cp-status-bar-room));
-	border-right: var(--border-width) solid var(--background-modifier-border);
-	background: var(--background-secondary);
-}
-
-.checkpoint-view .cp-rail-spacer {
-	flex: 1 1 auto;
-}
-
-.checkpoint-view .cp-rail .cp-icon-button {
-	width: var(--cp-rail-btn);
-	height: var(--cp-rail-btn);
-	border-radius: var(--cp-rail-radius);
-	color: var(--text-faint);
-}
-
-.checkpoint-view .cp-rail .cp-icon-button:hover {
-	background: var(--background-modifier-hover);
-	color: var(--text-normal);
-}
-
-.checkpoint-view .cp-rail .cp-icon-button.is-active {
-	color: var(--cp-accent-text);
-	background: var(--cp-accent-soft);
-}
-
-.checkpoint-view .cp-rail .cp-icon svg {
-	width: var(--cp-rail-icon);
-	height: var(--cp-rail-icon);
-}
-
 .checkpoint-view .cp-body {
 	flex: 1 1 auto;
 	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	position: relative;
@@ -327,15 +293,144 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-sidebar-pane {
 	flex: 0 0 var(--cp-side-w);
+	width: var(--cp-side-w);
 	box-sizing: border-box;
-	overflow-y: auto;
-	padding: var(--size-4-4) var(--size-4-3) calc(var(--size-4-4) + var(--cp-status-bar-room));
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: var(--size-4-3) 0 var(--cp-status-bar-room);
 	border-right: var(--border-width) solid var(--background-modifier-border);
 	background: var(--background-secondary);
 }
 
-/* The list column is a size container named cp-list. At 1200 px (rail 64 + sidebar 268 + details 420) it is about
-   448 px; it never gets narrower than that. A row needs no width rules: its second line wraps. */
+.checkpoint-view .cp-mode-bar {
+	flex: 0 0 auto;
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 2px;
+	margin: 0 var(--size-4-3) var(--size-4-3);
+	padding: 3px;
+	border-radius: 8px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+
+.checkpoint-view .cp-mode-bar .cp-icon-button {
+	width: 100%;
+	min-width: 0;
+	height: 28px;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--text-muted);
+}
+
+/* The six icons sit side by side: a wider touch target would lie over the next one. */
+.checkpoint-view .cp-mode-bar .cp-icon-button::after {
+	width: 100%;
+}
+
+.checkpoint-view .cp-mode-bar .cp-icon-button:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.checkpoint-view .cp-mode-bar .cp-icon-button.is-active {
+	background: var(--cp-accent-soft);
+	color: var(--cp-accent-text);
+}
+
+.checkpoint-view .cp-mode-bar .cp-icon svg {
+	width: 15px;
+	height: 15px;
+}
+
+.checkpoint-view .cp-sidebar-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 0 var(--size-4-3) var(--size-4-2);
+}
+
+.checkpoint-view .cp-db-footer {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-top: var(--border-width) solid var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+.checkpoint-view .cp-db-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-db-warning {
+	flex: none;
+	white-space: nowrap;
+	color: var(--cp-red-text);
+	font-size: 11px;
+	font-weight: var(--font-semibold);
+}
+
+.checkpoint-view .cp-db-data-btn {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 26px;
+	padding: 0 8px;
+	border: var(--border-width) solid transparent;
+	border-radius: 6px;
+	box-shadow: none;
+	background: none;
+	color: var(--text-muted);
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.checkpoint-view .cp-db-data-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.checkpoint-view .cp-db-data-btn.is-active {
+	border-color: var(--cp-accent-border);
+	background: var(--cp-accent-soft);
+	color: var(--cp-accent-text);
+}
+
+.checkpoint-view .cp-db-data-btn .cp-icon svg {
+	width: 13px;
+	height: 13px;
+}
+
+.checkpoint-view .cp-phone-nav {
+	display: none;
+}
+
+.checkpoint-view .cp-focus-bar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	padding: var(--size-4-3) var(--size-4-4) 0;
+}
+
+.checkpoint-view .cp-habits-head-left {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+/* The list column is a size container named cp-list. At 1200 px (sidebar 236 + details 420) it keeps well over 440 px; a row needs no width rules because its second line wraps. */
 .checkpoint-view .cp-main {
 	flex: 1 1 auto;
 	min-width: min(440px, 100%);
@@ -359,12 +454,11 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 /* Wide views: the ☰ button collapses the sidebar (the narrow overlay rules below win under 800 px). */
-.checkpoint-view .cp-tasks.is-sidebar-collapsed .cp-sidebar-pane {
+.checkpoint-view .cp-app.is-sidebar-collapsed .cp-sidebar-pane {
 	display: none;
 }
 
-/* Under ~1200 px the details pane becomes a drawer: rail 64 + sidebar 268 + details 420 leaves the
-   list about 448 px at 1200 px, and the list would get squeezed below that. */
+/* Under ~1200 px the details pane becomes a drawer so the list keeps enough room. */
 @container cp-app (max-width: 1200px) {
 	.checkpoint-view .cp-details-pane {
 		position: absolute;
@@ -387,8 +481,8 @@ body.is-tablet .checkpoint-view .cp-app {
 		display: none;
 	}
 
-	.checkpoint-view .cp-tasks.is-sidebar-open .cp-sidebar-pane {
-		display: block;
+	.checkpoint-view .cp-app.is-sidebar-open .cp-sidebar-pane {
+		display: flex;
 		position: absolute;
 		top: 0;
 		left: 0;
@@ -404,6 +498,50 @@ body.is-tablet .checkpoint-view .cp-app {
 
 	.checkpoint-view .cp-main {
 		padding: var(--size-4-4) var(--size-4-4) var(--cp-status-bar-room);
+	}
+}
+
+/* On phone widths (560 px and below), the six page icons move to a bottom bar above Obsidian's own phone bar. */
+@container cp-app (max-width: 560px) {
+	/* The bottom bar below keeps the room for Obsidian's bar; the page above it needs none. */
+	.checkpoint-view .cp-app-row {
+		--cp-status-bar-room: 0px;
+	}
+
+	.checkpoint-view .cp-mode-bar {
+		display: none;
+	}
+
+	.checkpoint-view .cp-phone-nav {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		justify-content: space-around;
+		padding: var(--size-2-2) var(--size-4-2) calc(var(--size-2-2) + var(--cp-status-bar-room));
+		border-top: var(--border-width) solid var(--background-modifier-border);
+		background: var(--background-secondary);
+	}
+
+	.checkpoint-view .cp-phone-nav .cp-icon-button {
+		width: var(--cp-hit);
+		height: var(--cp-hit);
+		border-radius: var(--cp-side-radius);
+		color: var(--text-muted);
+	}
+
+	.checkpoint-view .cp-phone-nav .cp-icon-button:hover {
+		background: var(--background-modifier-hover);
+		color: var(--text-normal);
+	}
+
+	.checkpoint-view .cp-phone-nav .cp-icon-button.is-active {
+		background: var(--cp-accent-soft);
+		color: var(--cp-accent-text);
+	}
+
+	.checkpoint-view .cp-phone-nav .cp-icon svg {
+		width: 18px;
+		height: 18px;
 	}
 }
 
@@ -734,7 +872,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: 0 0 auto;
 	width: 40px;
 	height: 40px;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 }
 
 .checkpoint-view .cp-main-header .cp-icon-button:hover {
@@ -929,7 +1067,24 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: var(--font-semibold);
 }
 
-.checkpoint-view .cp-meta-deadline.is-missed {
+.checkpoint-view .cp-meta-deadline .cp-icon,
+.checkpoint-view .cp-meta-date.is-deadline .cp-icon {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	color: var(--text-muted);
+}
+
+.checkpoint-view .cp-meta-deadline .cp-icon svg,
+.checkpoint-view .cp-meta-date.is-deadline .cp-icon svg {
+	width: 12px;
+	height: 12px;
+	stroke-width: 1.5px;
+}
+
+.checkpoint-view .cp-meta-deadline.is-missed,
+.checkpoint-view .cp-meta-deadline.is-missed .cp-icon,
+.checkpoint-view .cp-meta-date.is-overdue.is-deadline .cp-icon {
 	color: var(--cp-red-text);
 }
 
@@ -1108,7 +1263,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-details-top-actions .cp-icon-button {
 	width: 40px;
 	height: 40px;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 }
 
 .checkpoint-view .cp-priority-button.cp-hue-red { color: var(--cp-red); }
@@ -1723,7 +1878,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-list-button {
 	padding: 8px 12px;
 	border: none;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 	box-shadow: none;
 	background: none;
 	color: var(--text-normal);
@@ -1735,7 +1890,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-focus-button {
 	padding: 9px 16px;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 	background: var(--cp-accent);
 	color: var(--text-on-accent);
 	font-weight: var(--font-semibold);
@@ -2778,7 +2933,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding: 0 12px;
 	border: none;
 	box-shadow: none;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 	background: none;
 	color: var(--text-muted);
 	font-size: 14px;
@@ -2950,7 +3105,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	border-left: 3px dashed var(--cp-hue, var(--cp-accent));
 }
 
-/* Deadline: an outline pill with the hourglass, unlike the filled schedule entries. */
+/* Deadline: an outline pill with the alarm clock, unlike the filled schedule entries. */
 .checkpoint-view .cp-cal-entry.is-deadline {
 	--cp-cal-bg: transparent;
 	border: 1px solid var(--cp-hue, var(--cp-accent));
@@ -2968,14 +3123,20 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
+	color: var(--text-muted);
 }
 
 .checkpoint-view .cp-cal-deadline svg {
 	width: 12px;
 	height: 12px;
+	stroke-width: 1.5px;
 }
 
-/* The hourglass on a schedule entry, whose body wraps: the title leaves the icon and the body's 6 px gap their room,
+.checkpoint-view .cp-cal-entry.is-missed .cp-cal-deadline {
+	color: var(--cp-red-text);
+}
+
+/* The alarm clock on a schedule entry, whose body wraps: the title leaves the icon and the body's 6 px gap their room,
    or it would drop below the icon (as after .cp-cal-repeat). */
 .checkpoint-view .cp-cal-entry:not(.is-deadline) .cp-cal-deadline + .cp-cal-entry-text {
 	max-width: calc(100% - 18px);
@@ -3858,7 +4019,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: inline-flex;
 	flex: 0 0 auto;
 	padding: 2px;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 	background: var(--background-modifier-hover);
 }
 
@@ -3869,7 +4030,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: 36px;
 	padding: 0 var(--size-4-3);
 	border: none;
-	border-radius: calc(var(--cp-rail-radius) - 2px);
+	border-radius: calc(var(--cp-side-radius) - 2px);
 	box-shadow: none;
 	background: none;
 	color: var(--text-muted);
@@ -3978,7 +4139,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: 0 0 auto;
 	width: 32px;
 	height: 32px;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 	color: var(--text-muted);
 }
 
@@ -4244,7 +4405,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: 0 0 auto;
 	width: 32px;
 	height: 32px;
-	border-radius: var(--cp-rail-radius);
+	border-radius: var(--cp-side-radius);
 	color: var(--text-muted);
 }
 

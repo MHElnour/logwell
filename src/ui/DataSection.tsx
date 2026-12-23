@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { QueryContext } from "../domain/queries";
 import { RELOAD_LABEL, REPLACE_ALL_LABEL } from "../app/store";
@@ -32,7 +33,7 @@ function conflictName(c: BackupInfo): string {
  * the backup files, so an edit, a focus round or a check-in made elsewhere in the app does not repeat it. A snapshot
  * taken while the section stays open shows when it is opened again.
  */
-export function DataSection({ host, ctx, visible }: { host: UiHost; ctx: QueryContext; visible: boolean }) {
+export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHost; ctx: QueryContext; visible: boolean; sidebarToggle?: ComponentChildren }) {
 	const store = host.app.store;
 	const [snapshots, setSnapshots] = useState<BackupInfo[]>([]);
 	const [conflicts, setConflicts] = useState<BackupInfo[]>([]);
@@ -105,6 +106,7 @@ export function DataSection({ host, ctx, visible }: { host: UiHost; ctx: QueryCo
 	return (
 		<main class="cp-main cp-data">
 			<header class="cp-main-header">
+				{sidebarToggle}
 				<h2 class="cp-main-title">Data</h2>
 			</header>
 

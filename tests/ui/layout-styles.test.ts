@@ -59,14 +59,31 @@ describe("app breakpoints", () => {
 	});
 
 	it("the details pane is a drawer below 1200 px, so the list keeps at least 440 px", () => {
-		const rail = px("--cp-rail-w");
 		const side = px("--cp-side-w");
 		const details = px("--cp-details-w");
 		expect(containerQueries("cp-app")).toContain(1200);
-		expect(rail + side + details + MIN_LIST).toBeLessThanOrEqual(1200);
+		expect(side + details + MIN_LIST).toBeLessThanOrEqual(1200);
 		const q = cssBlock("@container cp-app (max-width: 1200px)");
 		expect(q).toMatch(/\.cp-details-pane\s*\{[^}]*position:\s*absolute/);
 		expect(q).toMatch(/\.cp-details-close\s*\{[^}]*display:\s*inline-flex/);
+	});
+
+	it("#247: the phone bottom bar shows at 560 px and below with 44 px targets", () => {
+		expect(containerQueries("cp-app")).toContain(560);
+		const q = cssBlock("@container cp-app (max-width: 560px)");
+		expect(q).toMatch(/\.cp-phone-nav\s*\{[^}]*display:\s*flex/);
+		expect(q).toMatch(/\.cp-phone-nav \.cp-icon-button\s*\{[^}]*width:\s*var\(--cp-hit\)/);
+		expect(q).toMatch(/\.cp-phone-nav \.cp-icon-button\s*\{[^}]*height:\s*var\(--cp-hit\)/);
+	});
+
+	it("#247: at phone width only the bottom bar keeps room for Obsidian's bar, not the page above it too", () => {
+		const q = cssBlock("@container cp-app (max-width: 560px)");
+		expect(q).toMatch(/\.cp-app-row\s*\{[^}]*--cp-status-bar-room:\s*0px/);
+		expect(q).toMatch(/\.cp-phone-nav\s*\{[^}]*var\(--cp-status-bar-room\)/);
+	});
+
+	it("#247: the click areas of the page icons in the sidebar do not overlap", () => {
+		expect(css).toMatch(/\.cp-mode-bar \.cp-icon-button::after\s*\{[^}]*width:\s*100%/);
 	});
 
 	it("the sidebar collapses behind the menu button below 800 px", () => {

@@ -33,10 +33,10 @@ If the app tab is already open, Logwell switches to it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/today-dark.png">
-  <img src="images/today-light.png" alt="The Today view with the rail of icons on the left, the sidebar of views, lists and tags, and the task list">
+  <img src="images/today-light.png" alt="The Today view with the compact sidebar of page icons, views, lists and tags on the left, and the task list">
 </picture>
 
-The rail on the left switches between **Tasks**, **Calendar**, **Focus**, **Habits**, **Matrix** and **Search**. In Tasks, the sidebar lists **Today**, **Upcoming**, **Inbox**, your lists and your tags. The app opens on **Today**. See [Views](views.md#find-your-way-around) for a full tour.
+The compact sidebar on the left switches between **Tasks**, **Calendar**, **Focus**, **Habits**, **Matrix** and **Search** with the row of icons at the top, lists **Today**, **Upcoming**, **Inbox**, your lists and your tags in the middle, and shows the database file name and **Data** at the bottom. On narrow phones, the six page icons move to a bar at the bottom. The app opens on **Today**. See [Views](views.md#find-your-way-around) for a full tour.
 
 ## Make a list
 

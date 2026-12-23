@@ -840,7 +840,7 @@ describe("repeats in Quick Add", () => {
 			const rows = [...m.root.querySelectorAll<HTMLElement>(".cp-pop-row")].map((r) => r.dataset.row);
 			expect(rows).toEqual(["time", "deadline", "repeat"]);
 			expect(repeatRow(m.root).querySelector(".cp-pop-val")?.textContent).toBe("Never");
-			expect(repeatRow(m.root).querySelector('[data-icon="repeat"]')).not.toBeNull();
+			expect(repeatRow(m.root).querySelector('[data-icon="rotate-cw"]')).not.toBeNull();
 			expect(repeatRow(m.root).getAttribute("aria-expanded")).toBe("false");
 			await click(repeatRow(m.root));
 			expect(repeatRow(m.root).getAttribute("aria-expanded")).toBe("true");
@@ -859,7 +859,7 @@ describe("repeats in Quick Add", () => {
 			expect(m.root.querySelector(".cp-repeat-opts")).toBeNull();
 			expect(repeatRow(m.root).querySelector(".cp-pop-val")?.textContent).toBe("every weekday");
 			expect(pills(m.root)).toContain("Repeat: every weekday");
-			expect(q(m.root, '.cp-qa-manual[data-kind="recurrence"]').querySelector('[data-icon="repeat"]')).not.toBeNull();
+			expect(q(m.root, '.cp-qa-manual[data-kind="recurrence"]').querySelector('[data-icon="rotate-cw"]')).not.toBeNull();
 			await typeInto(titleInput(m.root), "Standup");
 			titleInput(m.root).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 			await settle();

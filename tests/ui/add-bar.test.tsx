@@ -382,7 +382,7 @@ describe("more menu", () => {
 	});
 
 	it.each([
-		{ name: "the deadline pill is an hourglass", kind: "deadline", icon: "hourglass" },
+		{ name: "the deadline pill is an alarm clock", kind: "deadline", icon: "alarm-clock" },
 		{ name: "the priority pill is a flag", kind: "priority", icon: "flag" },
 	])("one icon per meaning: $name", async ({ kind, icon }) => {
 		const m = await mountQuickForm();

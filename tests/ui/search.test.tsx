@@ -20,10 +20,10 @@ const searchBox = (m: AppMount) => m.root.querySelector<HTMLInputElement>('.cp-s
 const type = (m: AppMount, text: string) => typeInto(searchBox(m), text);
 
 async function openSearch(m: AppMount) {
-	await click(m.root.querySelector('.cp-rail [aria-label="Search"]'));
+	await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 }
 async function openTasks(m: AppMount) {
-	await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+	await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 }
 
 /** Makes every note read wait until it is released, so a scan can be held half way. Reads are still recorded in `reads`. */

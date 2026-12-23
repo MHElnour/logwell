@@ -139,7 +139,7 @@ describe("task row", () => {
 			expect(meta.querySelector(".cp-meta-note")?.hasAttribute("title")).toBe(false);
 			expect(meta.querySelector(".cp-meta-note [data-icon]")?.getAttribute("data-icon")).toBe("file-text");
 			expect(meta.querySelector(".cp-meta-subtasks")?.textContent).toBe("0/1");
-			expect(meta.querySelector(".cp-meta-subtasks [data-icon]")?.getAttribute("data-icon")).toBe("square-check");
+			expect(meta.querySelector(".cp-meta-subtasks [data-icon]")?.getAttribute("data-icon")).toBe("list-checks");
 			expect(meta.querySelector(".cp-meta-list .cp-list-dot.cp-hue-green")).not.toBeNull();
 			expect(meta.querySelector(".cp-meta-list")?.textContent).toContain("Work");
 		});
@@ -159,7 +159,7 @@ describe("task row", () => {
 			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);
 		});
 
-		it("a deadline-only task shows its deadline at the right edge with an hourglass; a missed one is red", async () => {
+		it("a deadline-only task shows its deadline at the right edge with an alarm clock; a missed one is red", async () => {
 			const { h, root } = await mountApp();
 			await h.app.tasks.create({ title: "Pay rent", deadline: { kind: "date", date: "2026-10-20" } });
 			await h.app.tasks.create({ title: "File the form", deadline: { kind: "date", date: "2026-09-29" } });
@@ -168,23 +168,23 @@ describe("task row", () => {
 			const rent = row(root, "Pay rent").querySelector(".cp-task-top .cp-meta-date")!;
 			expect(rent.classList.contains("is-deadline")).toBe(true);
 			expect(rent.getAttribute("title")).toBe("Deadline");
-			expect(rent.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("hourglass");
+			expect(rent.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("alarm-clock");
 			expect(rent.querySelector(".cp-sr-only")?.textContent).toBe("Deadline");
 			expect(rent.textContent).toContain("Oct 20");
 			expect(row(root, "Pay rent").querySelector(".cp-task-meta")).toBeNull();
 			const missed = row(root, "File the form").querySelector(".cp-task-top .cp-meta-date")!;
 			expect(missed.classList.contains("is-overdue")).toBe(true);
-			expect(missed.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("hourglass");
-			// A task with a schedule keeps its schedule on the right and its hourglass on the second line.
+			expect(missed.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("alarm-clock");
+			// A task with a schedule keeps its schedule on the right and its alarm clock on the second line.
 			const both = row(root, "Both");
 			expect(both.querySelector(".cp-task-top .cp-meta-date")!.classList.contains("is-deadline")).toBe(false);
 			expect(both.querySelector(".cp-task-top .cp-meta-date [data-icon]")).toBeNull();
-			expect(both.querySelector(".cp-task-meta .cp-meta-deadline [data-icon]")?.getAttribute("data-icon")).toBe("hourglass");
+			expect(both.querySelector(".cp-task-meta .cp-meta-deadline [data-icon]")?.getAttribute("data-icon")).toBe("alarm-clock");
 		});
 
 		it.each([
-			{ name: "a deadline-only date at the right edge", title: "Pay rent", input: {}, pick: ".cp-task-top .cp-meta-date", icon: "hourglass" },
-			{ name: "a second-line deadline beside a schedule", title: "Both", input: { scheduled: { kind: "date", date: "2026-10-20" } }, pick: ".cp-task-meta .cp-meta-deadline", icon: "hourglass" },
+			{ name: "a deadline-only date at the right edge", title: "Pay rent", input: {}, pick: ".cp-task-top .cp-meta-date", icon: "alarm-clock" },
+			{ name: "a second-line deadline beside a schedule", title: "Both", input: { scheduled: { kind: "date", date: "2026-10-20" } }, pick: ".cp-task-meta .cp-meta-deadline", icon: "alarm-clock" },
 		] as const)("one icon per meaning: $name shows the $icon", async ({ title, input, pick, icon }) => {
 			const { h, root } = await mountApp();
 			await h.app.tasks.create({ title, deadline: { kind: "date", date: "2026-10-25" }, ...input });
@@ -197,9 +197,9 @@ describe("task row", () => {
 			{ name: "an all-day task under Today", view: "Today", input: { scheduled: { kind: "date", date: "2026-10-01" } }, shown: null },
 			{ name: "a timed task under an Upcoming day", view: "Upcoming", input: { scheduled: { kind: "datetime", local: "2026-10-03T09:30", tz: "Europe/Berlin" } }, shown: "09:30" },
 			{ name: "an all-day task under an Upcoming day", view: "Upcoming", input: { scheduled: { kind: "date", date: "2026-10-03" } }, shown: null },
-			{ name: "a deadline-only task on the group's day: the hourglass alone", view: "Today", input: { deadline: { kind: "date", date: "2026-10-01" } }, shown: "" },
-			{ name: "a deadline-only task on an Upcoming day: the hourglass alone", view: "Upcoming", input: { deadline: { kind: "date", date: "2026-10-05" } }, shown: "" },
-			{ name: "a deadline-only task under the Overdue group: the hourglass and the date", view: "Today", input: { deadline: { kind: "date", date: "2026-09-30" } }, shown: "date" },
+			{ name: "a deadline-only task on the group's day: the alarm clock alone", view: "Today", input: { deadline: { kind: "date", date: "2026-10-01" } }, shown: "" },
+			{ name: "a deadline-only task on an Upcoming day: the alarm clock alone", view: "Upcoming", input: { deadline: { kind: "date", date: "2026-10-05" } }, shown: "" },
+			{ name: "a deadline-only task under the Overdue group: the alarm clock and the date", view: "Today", input: { deadline: { kind: "date", date: "2026-09-30" } }, shown: "date" },
 			{ name: "a repeating task, by its current occurrence", view: "Today", input: { scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } }, shown: null },
 			{ name: "a task under the Overdue group keeps its date", view: "Today", input: { scheduled: { kind: "date", date: "2026-09-30" } }, shown: "date" },
 			{ name: "a task in the Inbox keeps its date", view: "Inbox", input: { scheduled: { kind: "date", date: "2026-10-01" } }, shown: "Today" },
@@ -208,7 +208,7 @@ describe("task row", () => {
 			const { h, root } = await mountApp();
 			await h.app.tasks.create({ title: "Call the bank", ...input } as never);
 			if (view === "Search") {
-				await click(root.querySelector('.cp-rail [aria-label="Search"]'));
+				await click(root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 				const box = root.querySelector<HTMLInputElement>('.cp-search input[type="search"]')!;
 				box.value = "bank";
 				box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -221,7 +221,7 @@ describe("task row", () => {
 			if (shown === null) {
 				expect(date).toBeNull();
 			} else if (shown === "") {
-				// The hourglass alone: no text but the icon and the screen-reader word.
+				// The alarm clock alone: no text but the icon and the screen-reader word.
 				expect(date!.classList.contains("is-deadline")).toBe(true);
 				expect([...date!.children].filter((c) => !c.matches(".cp-icon, .cp-sr-only"))).toEqual([]);
 			} else if (shown === "date") {
@@ -379,7 +379,7 @@ describe("task row", () => {
 			const b = await h.app.tasks.create({ title: "Alpha done" });
 			await h.app.tasks.complete(b.task.id);
 			void a;
-			root.querySelector<HTMLElement>('.cp-rail [aria-label="Search"]')!.click();
+			root.querySelector<HTMLElement>('.cp-mode-bar [aria-label="Search"]')!.click();
 			await settle();
 			const input = root.querySelector<HTMLInputElement>('.cp-search input[type="search"]')!;
 			input.value = "alpha";

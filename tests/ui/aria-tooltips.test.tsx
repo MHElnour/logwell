@@ -34,7 +34,8 @@ describe("aria-label tooltips", () => {
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);
 			// Accessibility did not regress: the landmarks keep their names.
-			expect(nameOf(m.root, ".cp-rail")).toBe("Sections");
+			expect(nameOf(m.root, ".cp-mode-bar")).toBe("Sections");
+			expect(nameOf(m.root, ".cp-phone-nav")).toBe("Sections");
 			expect(nameOf(m.root, ".cp-sidebar")).toBe("Task lists");
 			expect(nameOf(m.root, ".cp-tasks .cp-task-list")).toBe("Today");
 			expect(m.root.querySelector(".cp-sidebar")!.hasAttribute("aria-label")).toBe(false);
@@ -72,7 +73,7 @@ describe("aria-label tooltips", () => {
 			expect(m.root.querySelector(".cp-tasks .cp-details")).not.toBeNull();
 			expect(nameOf(m.root, ".cp-tasks .cp-details")).toBe("Task details");
 			// Search section: mounted a second time next to Tasks, so ids must not collide.
-			await click(m.root.querySelector('.cp-rail [aria-label="Search"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 			const search = m.root.querySelector<HTMLInputElement>('.cp-search input[type="search"]')!;
 			search.value = "task";
 			search.dispatchEvent(new Event("input", { bubbles: true }));
@@ -176,7 +177,7 @@ describe("aria-label tooltips", () => {
 			const m = await mountApp();
 			await seed(m.h);
 			await settle();
-			await click(m.root.querySelector('.cp-rail [aria-label="Matrix"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Matrix"]'));
 			const sections = [...m.root.querySelectorAll<HTMLElement>(".cp-matrix section.cp-matrix-q")];
 			expect(sections.map((s) => labelledBy(s))).toEqual(["Urgent and important", "Important, not urgent", "Urgent, not important", "Neither"]);
 			for (const s of sections) expect(s.hasAttribute("aria-label")).toBe(false);
@@ -277,11 +278,11 @@ describe("aria-label and title", () => {
 			expect(both(m.root)).toEqual([]);
 
 			for (const section of ["Calendar", "Matrix", "Search"]) {
-				await click(m.root.querySelector(`.cp-rail [aria-label="${section}"]`));
+				await click(m.root.querySelector(`.cp-mode-bar [aria-label="${section}"]`));
 				expect(both(m.root), section).toEqual([]);
 			}
 			// The calendar's other mode and its Unscheduled drawer.
-			await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
 			await click(m.root.querySelector(".cp-cal-unscheduled-toggle, [aria-label='Unscheduled']"));
 			expect(both(m.root), "Calendar drawer").toEqual([]);
 		});

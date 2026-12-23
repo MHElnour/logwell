@@ -55,8 +55,8 @@ describe("the List | Board switch", () => {
 		}
 		// The mode survives a section switch.
 		await click(sidebarItem(m.root, "Today"));
-		await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
-		await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+		await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
+		await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 		expect(board(m.root)).not.toBeNull();
 		await click(modeButton(m.root, "List"));
 		expect(board(m.root)).toBeNull();
@@ -193,12 +193,12 @@ describe("columns and cards", () => {
 		expect(calls.at(-1)).toMatchObject({ date: null });
 	});
 
-	it("one icon per meaning: a card with only a deadline shows the hourglass", async () => {
+	it("one icon per meaning: a card with only a deadline shows the alarm clock", async () => {
 		const m = await mountApp();
 		await m.h.app.tasks.create({ title: "Pay rent", deadline: day("2026-10-20") });
 		await settle();
 		await openBoard(m, "Inbox");
-		expect(item(m.root, "Pay rent").querySelector(".cp-meta-date [data-icon]")?.getAttribute("data-icon")).toBe("hourglass");
+		expect(item(m.root, "Pay rent").querySelector(".cp-meta-date [data-icon]")?.getAttribute("data-icon")).toBe("alarm-clock");
 	});
 });
 

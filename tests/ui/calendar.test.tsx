@@ -44,8 +44,8 @@ describe("calendar section", () => {
 			await click(modeButton(m.root, "Month"));
 			await click(byLabel(cal(m.root), "Next month"));
 			expect(title(m.root)).toBe("November 2026");
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
-			await click(m.root.querySelector('.cp-rail [aria-label="Search"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 			await click(byLabel(m.root, "Calendar"));
 			expect(title(m.root)).toBe("November 2026");
 			expect(modeButton(m.root, "Month").getAttribute("aria-pressed")).toBe("true");
@@ -54,7 +54,7 @@ describe("calendar section", () => {
 			await click(modeButton(m.root, "Week"));
 			await click(entry(cal(m.root), "Dentist"));
 			expect(cal(m.root).querySelector(".cp-details")).not.toBeNull();
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await click(byLabel(m.root, "Calendar"));
 			expect(cal(m.root).querySelector<HTMLTextAreaElement>(".cp-details-title")?.value).toBe("Dentist");
 		});
@@ -65,7 +65,7 @@ describe("calendar section", () => {
 			let menu = await openViewMenu(m, cal(m.root));
 			expect(checkedOf(menu, "Show completed")).toBe(false);
 			await pickItem(m, menu, "Show completed");
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await click(byLabel(m.root, "Calendar"));
 			menu = await openViewMenu(m, cal(m.root));
 			expect(checkedOf(menu, "Show completed")).toBe(true);
@@ -202,7 +202,7 @@ describe("calendar section", () => {
 
 			const report = entry(cell(r, "allday-cell", "2026-10-03"), "Report");
 			expect(report.classList.contains("is-deadline")).toBe(true);
-			expect(iconOf(report)).toBe("hourglass");
+			expect(iconOf(report)).toBe("alarm-clock");
 			expect(report.classList.contains("is-missed")).toBe(false);
 
 			const old = entry(cell(r, "allday-cell", "2026-09-29"), "Old");
@@ -237,7 +237,7 @@ describe("calendar section", () => {
 			const menu = await openViewMenu(m, cal(m.root));
 			expect(menuTitles(menu)).toEqual(["Lists…", "Tags…", "Show completed"]);
 			// The tasks list has no filter bar either: sort and Show completed live in its menu.
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			expect(m.root.querySelector(".cp-tasks .cp-filter-bar")).toBeNull();
 		});
 
@@ -437,7 +437,7 @@ describe("calendar section", () => {
 			vi.advanceTimersByTime(60_000);
 			await settle();
 			expect(vi.getTimerCount()).toBe(hidden + 1);
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			expect(vi.getTimerCount()).toBe(hidden);
 			vi.advanceTimersByTime(5 * 60_000);
 			await settle();
@@ -455,7 +455,7 @@ describe("calendar section", () => {
 			expect(entries(cal(m.root), "Early bird")).toHaveLength(0);
 			await openCalendar(m);
 			expect(entries(cal(m.root), "Early bird")).toHaveLength(1);
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await m.h.app.tasks.create({ title: "While away", scheduled: day("2026-10-01") });
 			await settle();
 			expect(entries(cal(m.root), "While away")).toHaveLength(0);
@@ -485,7 +485,7 @@ describe("calendar section", () => {
 			const scroller = () => cal(m.root).querySelector<HTMLElement>(".cp-cal-scroller")!;
 			scroller().scrollTop = 200;
 			scroller().dispatchEvent(new Event("scroll"));
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			scroller().scrollTop = 0; // a hidden element loses its offset
 			scroller().dispatchEvent(new Event("scroll"));
 			await click(byLabel(m.root, "Calendar"));
@@ -649,7 +649,7 @@ describe("calendar section", () => {
 			expect(cal(m.root).querySelector(".cp-cal-unscheduled")).toBeNull();
 		});
 
-		it("a deadline-only task is an hourglass entry in the grid and a row in the drawer, and the toggle counts the drawer's rows", async () => {
+		it("a deadline-only task is an alarm clock entry in the grid and a row in the drawer, and the toggle counts the drawer's rows", async () => {
 			const m = await mountApp();
 			await m.h.app.tasks.create({ title: "Someday" });
 			await m.h.app.tasks.create({ title: "Report", deadline: day("2026-10-03") });
@@ -827,7 +827,7 @@ describe("calendar section", () => {
 			expect(nameIn(cell(r, "daycol", "2026-10-01"), "Earlier")).toBe("Earlier, Thu Oct 1, 08:00–08:30, overdue");
 		});
 
-		it("#83: a task due on its own day is one entry in the week and in the month, with the hourglass, the deadline in its name, and red once missed", async () => {
+		it("#83: a task due on its own day is one entry in the week and in the month, with the alarm clock, the deadline in its name, and red once missed", async () => {
 			const m = await mountApp();
 			const T = m.h.app.tasks;
 			await T.create({ title: "Pay rent", scheduled: day("2026-10-02"), deadline: day("2026-10-02") });
@@ -844,7 +844,7 @@ describe("calendar section", () => {
 					expect(entries(cal(m.root), title), title).toHaveLength(1);
 					const el = entry(cal(m.root), title);
 					expect(entryName(el)).toBe(name);
-					expect(iconOf(el), title).toBe("hourglass");
+					expect(iconOf(el), title).toBe("alarm-clock");
 					expect(el.classList.contains(kind), title).toBe(true);
 					expect(el.classList.contains("is-deadline"), title).toBe(false);
 					expect(el.classList.contains("is-missed"), title).toBe(missed);
@@ -1021,7 +1021,7 @@ describe("calendar section", () => {
 			await openCalendar(m);
 			expect(allday(m.root).classList.contains("is-expanded")).toBe(false);
 			await click(moreBtn(dayCell(m.root)));
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await click(byLabel(m.root, "Calendar"));
 			expect(allday(m.root).classList.contains("is-expanded")).toBe(true);
 			expect(names(dayCell(m.root))).toHaveLength(6);
@@ -1165,7 +1165,7 @@ describe("repeating tasks on the calendar", () => {
 			expect(entryName(e)).toBe("Weekly review, Fri Oct 2, all day, repeats");
 			const body = e.querySelector(".cp-cal-entry-body")!;
 			expect(body.firstElementChild?.classList.contains("cp-cal-repeat")).toBe(true);
-			expect(body.querySelector('.cp-cal-repeat[data-icon="repeat"]')).not.toBeNull();
+			expect(body.querySelector('.cp-cal-repeat[data-icon="rotate-cw"]')).not.toBeNull();
 			// A task that does not repeat has no icon and no repeat class.
 			const plain = entry(cal(m.root), "Dentist");
 			expect(classes(plain)).not.toContain("is-repeat");
@@ -1314,7 +1314,7 @@ describe("repeating tasks on the calendar", () => {
 			await click([...m.root.querySelectorAll<HTMLElement>(".cp-calendar button")].find((b) => b.textContent === mode));
 			const of = (day: string) => entries(cal(m.root), "Weekly review").find((e) => entryName(e).includes(day))!;
 			const icons = (day: string) => [...of(day).querySelectorAll("[data-icon], .cp-cal-entry-text")].map((e) => e.getAttribute("data-icon") ?? "title");
-			expect(["Oct 2", "Oct 3", "Oct 4"].map(icons)).toEqual([["repeat", "title", "file-text"], ["repeat", "title"], ["repeat", "title", "file-text"]]);
+			expect(["Oct 2", "Oct 3", "Oct 4"].map(icons)).toEqual([["rotate-cw", "title", "file-text"], ["rotate-cw", "title"], ["rotate-cw", "title", "file-text"]]);
 			expect(["Oct 2", "Oct 3", "Oct 4"].map((d) => entryName(of(d)).split("all day, ")[1])).toEqual(["repeats, completed, has a note", "repeats", "repeats, future occurrence, has a note"]);
 			expect(classes(of("Oct 2"))).toContain("has-note");
 		});

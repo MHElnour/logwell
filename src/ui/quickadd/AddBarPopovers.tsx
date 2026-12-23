@@ -357,7 +357,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 								<>
 									<Row
 										setIcon={setIcon}
-										icon="repeat"
+										icon={ICON.repeat}
 										label="Repeat"
 										row="repeat"
 										value={repeatLine(repeat, repeatAnchor, today)}

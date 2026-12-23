@@ -23,6 +23,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 - (#13) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.
 - (#247) Refined colors, spacing, and typography for a calmer, more compact look in light and dark themes.
+- (#247) Replaced the icon rail with one compact sidebar shared across all pages, with the database file name and Data button at the bottom and a bottom bar on phones.
+- (#247) A deadline now shows a small alarm clock instead of an hourglass, and a repeating task shows a circular arrow.
 
 ## Fixed
 

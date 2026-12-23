@@ -6,7 +6,7 @@ import { type AppMount, click, rect } from "./app-helpers";
 export const cal = (root: HTMLElement) => root.querySelector<HTMLElement>(".cp-calendar")!;
 
 export async function openCalendar(m: AppMount): Promise<HTMLElement> {
-	await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
+	await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
 	return cal(m.root);
 }
 

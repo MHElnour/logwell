@@ -2,7 +2,7 @@
 
 Habits are things you do again and again, such as reading every evening or going to the gym three times a week. Logwell counts them, shows your streaks and can remind you. Habits never appear in your task lists or counts.
 
-Open the page with **Habits** in the rail or the **Open habits** command.
+Open the page with **Habits** at the top of the sidebar (or the bottom bar on phones), or the **Open habits** command.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/habits-dark.png">

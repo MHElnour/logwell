@@ -177,7 +177,7 @@ describe("showing tasks from a block", () => {
 			const work = await m.h.app.categories.create("Work");
 			await m.h.app.tasks.create({ title: "Other", categoryId: work.id });
 			const a = (await m.h.app.tasks.create({ title: "Target", categoryId: work.id })).task;
-			await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
 			m.handle.current!.showTasks({ kind: "category", id: work.id }, a.id);
 			await settle();
 			expect(visibleSection(m)).toHaveLength(1);

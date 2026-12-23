@@ -9,9 +9,9 @@ Views show your tasks from different angles: what is due today, what comes next,
 
 ## Find your way around
 
-The rail on the left opens the sections: **Tasks**, **Calendar**, **Focus**, **Habits**, **Matrix** and **Search**, with **Data** at the bottom. Each section stays as you left it while you visit another.
+The row of icons at the top of the sidebar opens **Tasks**, **Calendar**, **Focus**, **Habits**, **Matrix** and **Search**, with the database file name and **Data** at the bottom. Each page stays as you left it while you visit another. On narrow phones, the six page icons move to a bar at the bottom. The menu button in the header hides and shows the sidebar. On a narrow page it opens over the page, and a click beside it closes it.
 
-In the Tasks section, the sidebar lists **Today**, **Upcoming**, **Inbox**, your lists, your tags, **Completed** and **Trash**. The number next to a view counts its open tasks. Next to **Trash** it counts the deleted items.
+Below those icons, the sidebar lists **Today**, **Upcoming**, **Inbox**, your lists, your tags, **Completed** and **Trash**. Clicking one from another page switches to **Tasks** on it. The number next to a view counts its open tasks. Next to **Trash** it counts the deleted items.
 
 Click a task to open its details. See [Tasks](tasks.md).
 
@@ -96,7 +96,7 @@ Today, Upcoming, Inbox and lists have a **List** and **Board** switch in the hea
 
 ## Search everything
 
-Open **Search** from the rail, or run **Open search**, and type in the box. Results come under **Lists**, **Habits** and **Tasks**. Click a result to open it. When the results mix open and completed tasks, the completed ones sit in a collapsed **Completed** group at the end.
+Open **Search** from the top of the sidebar (or the bottom bar on phones), or run **Open search**, and type in the box. Results come under **Lists**, **Habits** and **Tasks**. Click a result to open it. When the results mix open and completed tasks, the completed ones sit in a collapsed **Completed** group at the end.
 
 Turn on **Also search description notes** to match linked notes too. Logwell never stores their text. Matches update when you type, when a linked note changes, and when you return to Search.
 

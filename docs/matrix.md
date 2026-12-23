@@ -2,7 +2,7 @@
 
 The Eisenhower matrix sorts your tasks by two questions: is it urgent, and is it important? Each task lands in one of four quadrants, so you can see what to do first, what to plan, what to hand off and what to drop.
 
-Open it with **Matrix** in the rail, or with the command **Open matrix**.
+Open it with **Matrix** at the top of the sidebar (or the bottom bar on phones), or with the command **Open matrix**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/matrix-dark.png">

@@ -1,5 +1,5 @@
 import { browser, expect } from "@wdio/globals";
-import { createTask, freshDatabase, getTask, MOD_KEY, setAppWidth, showInbox, visibleTasksSection } from "../helpers";
+import { createTask, freshDatabase, getTask, MOD_KEY, setAppWidth, showInbox, visibleApp, visibleTasksSection } from "../helpers";
 
 // The responsive layout and the keyboard pass.
 describe("Layout and keyboard", function () {
@@ -32,20 +32,21 @@ describe("Layout and keyboard", function () {
 
 		await visibleTasksSection();
 		await setAppWidth(1100);
+		const app = await visibleApp();
 		section = await visibleTasksSection();
 		expect((await section.$(".cp-details-pane").getCSSProperty("position")).value).toBe("absolute");
 		await expect(section.$(".cp-details-close")).toBeDisplayed();
-		await expect(section.$(".cp-sidebar-pane")).toBeDisplayed();
+		await expect(app.$(".cp-sidebar-pane")).toBeDisplayed();
 
 		await visibleTasksSection();
 		await setAppWidth(700);
 		section = await visibleTasksSection();
-		await expect(section.$(".cp-sidebar-pane")).not.toBeDisplayed();
+		await expect(app.$(".cp-sidebar-pane")).not.toBeDisplayed();
 		await expect(section.$(".cp-sidebar-toggle")).toBeDisplayed();
 		// The details drawer overlays the view; close it before using the menu button.
 		await section.$(".cp-details-close").click();
 		await section.$(".cp-sidebar-toggle").click();
-		await expect(section.$(".cp-sidebar-pane")).toBeDisplayed();
+		await expect(app.$(".cp-sidebar-pane")).toBeDisplayed();
 	});
 
 	it("hovering inside the sidebar or a task row shows no container tooltip", async function () {
@@ -55,7 +56,8 @@ describe("Layout and keyboard", function () {
 		const section = await visibleTasksSection();
 		const tooltipText = async () =>
 			browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>(".tooltip")).map((t) => t.textContent ?? "").join("|"));
-		await section.$(".cp-sidebar").$(`.//*[normalize-space(text())="Inbox"]`).moveTo();
+		const app = await visibleApp();
+		await app.$(".cp-sidebar").$(`.//*[normalize-space(text())="Inbox"]`).moveTo();
 		await browser.pause(900);
 		expect(await tooltipText()).not.toContain("Task lists");
 		await showInbox(section);
