@@ -20,7 +20,8 @@ async function today() {
 
 const block = (m: HabitMount) => m.root.querySelector<HTMLElement>(".cp-tasks .cp-today-habits");
 const nameOf = (el: HTMLElement) => text(el.ownerDocument.getElementById(el.getAttribute("aria-labelledby")!));
-const rowNames = (el: ParentNode) => qa(el, ".cp-habit-row .cp-habit-name").map(text);
+const pillNames = (el: ParentNode) => qa(el, ".cp-habit-pill .cp-habit-name").map(text);
+const pillOf = (el: ParentNode, name: string) => qa(el, ".cp-habit-pill").find((p) => text(q(p, ".cp-habit-name")) === name)!;
 
 describe("the Habits block in the Today list (List mode)", () => {
 	it("sits between the add bar and the task list, as a group named by its heading", async () => {
@@ -39,18 +40,82 @@ describe("the Habits block in the Today list (List mode)", () => {
 		expect(qa(list, ".cp-task-row")).toHaveLength(2);
 	});
 
-	it("lists the open habits with the page's controls and folds the done and unscheduled ones into one line", async () => {
+	it("lists all scheduled habits as pills with the page's controls and only unscheduled ones in the line below", async () => {
 		const { m } = await today();
 		const b = block(m)!;
-		// In time-of-day order: Gym (afternoon), Read (evening), Drink water (anytime). Meditate is done, Walk is off.
-		expect(rowNames(b)).toEqual(["Gym", "Read", "Drink water"]);
-		expect(text(q(b, ".cp-today-habits-fold"))).toBe("✓ Meditate done · Walk not scheduled today");
+		// In time-of-day order: Meditate (morning, done), Gym (afternoon), Read (evening), Drink water (anytime). Walk is off.
+		expect(pillNames(b)).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
+		expect(pillOf(b, "Meditate").classList.contains("is-done")).toBe(true);
+		expect(pillOf(b, "Gym").classList.contains("is-done")).toBe(false);
+		expect(text(q(b, ".cp-today-habits-fold"))).toBe("Walk not scheduled today");
 		expect(q(b, ".cp-habit-check")).not.toBeNull();
 		expect(text(q(b, ".cp-habit-count"))).toBe("5 / 8");
 		expect(q<HTMLInputElement>(b, ".cp-habit-amount input").placeholder).toBe("10");
-		// The rows are not selectable here: the name is plain text.
+		// Pills are not selectable here: the name is plain text.
 		expect(b.querySelector("button.cp-habit-name")).toBeNull();
-		expect(b.querySelector(".cp-habit-row")!.classList.contains("is-compact")).toBe(true);
+		expect(b.querySelector(".cp-habit-row")).toBeNull();
+	});
+
+	it("#247: renders one pill per scheduled habit in time-of-day order without icon tile, progress bar or reminder bell, and never duplicates progress or count", async () => {
+		const { m, habits } = await today();
+		const b = block(m)!;
+		const pills = qa(b, ".cp-habit-pill");
+		expect(pills.map((p) => p.dataset.habitId)).toEqual([habits.meditate.id, habits.gym.id, habits.read.id, habits.water.id]);
+		expect(b.querySelector(".cp-habit-icon")).toBeNull();
+		expect(b.querySelector(".cp-habit-bar")).toBeNull();
+		expect(b.querySelector(".cp-habit-bell")).toBeNull();
+		expect(b.querySelector(".cp-habit-row")).toBeNull();
+		expect(b.querySelector(".is-compact")).toBeNull();
+
+		const meditate = pillOf(b, "Meditate");
+		expect(meditate.classList.contains("is-binary")).toBe(true);
+		expect(q(meditate, ".cp-habit-check").getAttribute("aria-pressed")).toBe("true");
+		expect(text(q(meditate, ".cp-habit-name"))).toBe("Meditate");
+		expect(meditate.querySelector(".cp-habit-streak")).not.toBeNull();
+
+		const water = pillOf(b, "Drink water");
+		expect(water.classList.contains("is-count")).toBe(true);
+		expect(water.querySelectorAll(".cp-habit-count")).toHaveLength(1);
+		expect(water.querySelector(".cp-habit-progress")).toBeNull();
+		expect(text(q(water, ".cp-habit-count"))).toBe("5 / 8");
+		expect(text(q(water, ".cp-habit-plus"))).toBe("+1");
+		expect(text(water).match(/5\s*\/\s*8/g)).toHaveLength(1);
+		expect(text(water)).not.toContain("5 of 8");
+
+		const read = pillOf(b, "Read");
+		expect(read.classList.contains("is-quantity")).toBe(true);
+		expect(read.querySelectorAll(".cp-habit-progress")).toHaveLength(1);
+		expect(text(q(read, ".cp-habit-progress"))).toBe("20 of 30 min");
+		expect(text(read).match(/20 of 30 min/g)).toHaveLength(1);
+		expect(q(read, ".cp-habit-amount input")).not.toBeNull();
+		expect(text(q(read, ".cp-habit-amount .cp-habit-unit"))).toBe("min");
+		expect(text(q(read, ".cp-habit-amount .cp-habit-add"))).toBe("Add");
+	});
+
+	it("#247: done habits stay in place as done pills and can be unchecked there with Undo; fold line shows only unscheduled habits and disappears when none", async () => {
+		const { m, habits } = await today();
+		const b = () => block(m)!;
+		expect(pillNames(b())).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
+		expect(pillOf(b(), "Meditate").classList.contains("is-done")).toBe(true);
+		expect(text(q(b(), ".cp-today-habits-fold"))).toBe("Walk not scheduled today");
+
+		// Uncheck Meditate directly on its done pill.
+		await click(q(pillOf(b(), "Meditate"), ".cp-habit-check"));
+		expect(pillOf(b(), "Meditate").classList.contains("is-done")).toBe(false);
+		expect(q(pillOf(b(), "Meditate"), ".cp-habit-check").getAttribute("aria-pressed")).toBe("false");
+		expect(nameOf(b())).toBe("Habits · 0 of 4 done");
+		expect(pillNames(b())).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
+
+		// Undo brings it back as done.
+		await expect(m.host.undoButtons.at(-1)!()).resolves.toBe(true);
+		await settle();
+		expect(pillOf(b(), "Meditate").classList.contains("is-done")).toBe(true);
+		expect(nameOf(b())).toBe("Habits · 1 of 4 done");
+
+		// Archiving the only unscheduled habit removes the fold line entirely.
+		await m.h.app.habits.archive(habits.walk.id);
+		await settle();
+		expect(b().querySelector(".cp-today-habits-fold")).toBeNull();
 	});
 
 	it("opens the Habits page from 'Open habits'", async () => {
@@ -60,10 +125,10 @@ describe("the Habits block in the Today list (List mode)", () => {
 		expect(text(q(block(m)!, ".cp-today-habits-link"))).toBe("Open habits");
 	});
 
-	it("writes through the same controls: +1 counts, the amount field adds, the check folds the habit away", async () => {
+	it("writes through the same controls: +1 counts, the amount field adds, the check marks the pill done", async () => {
 		const { m, habits } = await today();
 		const b = () => block(m)!;
-		const water = () => qa(b(), ".cp-habit-row").find((r) => text(q(r, ".cp-habit-name")) === "Drink water")!;
+		const water = () => pillOf(b(), "Drink water");
 		await click(q(water(), ".cp-habit-plus"));
 		expect(text(q(water(), ".cp-habit-count"))).toBe("6 / 8");
 		expect(m.notices.at(-1)).toEqual({ message: "Checked in Drink water.", label: "Check in" });
@@ -74,13 +139,14 @@ describe("the Habits block in the Today list (List mode)", () => {
 		await click(q(b(), ".cp-habit-amount .cp-habit-add"));
 		expect(m.h.app.habits.index().active(habits.read.id).map((c) => c.value)).toEqual([30, 30, 30, 30, 30, 20, 10]);
 		expect(nameOf(b())).toBe("Habits · 2 of 4 done");
-		// Checking Gym in folds it into the line.
-		await click(q(b(), ".cp-habit-check"));
-		expect(rowNames(b())).not.toContain("Gym");
-		expect(text(q(b(), ".cp-today-habits-fold"))).toBe("✓ Meditate, Gym, Read done · Walk not scheduled today");
+		// Checking Gym keeps its pill in place as done; the fold line keeps only unscheduled habits.
+		await click(q(pillOf(b(), "Gym"), ".cp-habit-check"));
+		expect(pillNames(b())).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
+		expect(pillOf(b(), "Gym").classList.contains("is-done")).toBe(true);
+		expect(text(q(b(), ".cp-today-habits-fold"))).toBe("Walk not scheduled today");
 		await expect(m.host.undoButtons.at(-1)!()).resolves.toBe(true);
 		await settle();
-		expect(rowNames(b())).toContain("Gym");
+		expect(pillOf(b(), "Gym").classList.contains("is-done")).toBe(false);
 	});
 
 	it("keeps the Today count, the sidebar badge and the empty state about tasks only", async () => {
@@ -128,15 +194,17 @@ describe("the Habits block in the Today list (List mode)", () => {
 		expect(block(m)).not.toBeNull();
 	});
 
-	it("leaves a block with only a fold line when every scheduled habit is done", async () => {
+	it("keeps all scheduled pills marked done when every scheduled habit is done", async () => {
 		const { m, habits } = await today();
 		await m.h.app.habits.toggle(habits.gym.id, "2026-10-04", true);
 		await m.h.app.habits.add(habits.read.id, "2026-10-04", 10);
 		for (let i = 0; i < 3; i++) await m.h.app.habits.add(habits.water.id, "2026-10-04", 1);
 		await settle();
-		expect(rowNames(block(m)!)).toEqual([]);
-		expect(nameOf(block(m)!)).toBe("Habits · 4 of 4 done");
-		expect(text(q(block(m)!, ".cp-today-habits-fold"))).toBe("✓ Meditate, Gym, Read, Drink water done · Walk not scheduled today");
+		const b = block(m)!;
+		expect(pillNames(b)).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
+		expect(qa(b, ".cp-habit-pill.is-done")).toHaveLength(4);
+		expect(nameOf(b)).toBe("Habits · 4 of 4 done");
+		expect(text(q(b, ".cp-today-habits-fold"))).toBe("Walk not scheduled today");
 	});
 });
 
@@ -225,8 +293,13 @@ describe("the Habits column in the Today board (Board mode)", () => {
 });
 
 describe("a count habit at its goal", () => {
-	/** The control of one habit where a met habit stays visible: the page row and the board card (the Today block folds a met habit away). */
+	/** The control of one habit where a met habit stays visible: the Today block pill, the page row and the board card. */
 	const places: { place: string; open: (m: HabitMount) => Promise<void>; control: (m: HabitMount, name: string) => HTMLElement }[] = [
+		{
+			place: "the Today block pill",
+			open: async () => undefined,
+			control: (m, name) => pillOf(block(m)!, name),
+		},
 		{
 			place: "the Habits page row",
 			open: async (m) => void (await openHabits(m)),

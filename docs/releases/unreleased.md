@@ -26,6 +26,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) Replaced the icon rail with one compact sidebar shared across all pages, with the database file name and Data button at the bottom and a bottom bar on phones.
 - (#247) A deadline now shows a small alarm clock instead of an hourglass, and a repeating task shows a circular arrow.
 - (#247) Calmer task rows across lists, search, matrix and trash, one shared List/Board and Week/Month switch, and a single-row calendar header on medium windows.
+- (#247) The Habits block in Today is now a compact strip of pills, with done habits staying in place in green so you can uncheck them there.
 
 ## Fixed
 
