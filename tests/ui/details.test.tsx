@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../../src/app/settings";
 import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, at, click, dayButtons, dayText, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, recordNotices, settle, sidebarItem, typeInto } from "./app-helpers";
+import { type AppMount, at, click, dateLine, dayButtons, dayText, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
-import { detailsDateText } from "../../src/ui/format";
+import { detailsDateText, fullDate } from "../../src/ui/format";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
 import { recordChoices } from "./repeat-helpers";
@@ -47,13 +48,8 @@ describe("details pane", () => {
 			await click(q(d, ".cp-due-chip"));
 			return { m, d, id: task.id, notices, stored: () => m.h.app.store.state.tasks.get(task.id)! };
 		}
-		/** A repeating task: its date typed waits until the entry is finished. */
 		const daily: Partial<TaskInput> = { scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } };
-		const typeDate = async (d: HTMLElement, date: string) => {
-			const input = q<HTMLInputElement>(pop(d)!, 'input[type="date"]');
-			keydown(input, "1");
-			await typeInto(input, date, "change");
-		};
+		const typeDate = (d: HTMLElement, date: string) => typeInto(dateLine(d), date);
 		const everything: Partial<TaskInput> = {
 			scheduled: { kind: "date", date: "2026-09-30" },
 			deadline: { kind: "datetime", local: "2026-10-03T17:30", tz: "Europe/Berlin" },
@@ -186,19 +182,194 @@ describe("details pane", () => {
 			expect(document.activeElement).toBe(option(d, "Custom…"));
 		});
 
-		it("Enter in a date saves it and closes; the time follows as it is entered", async () => {
-			const { d, stored } = await open("Plan", { scheduled: { kind: "date", date: "2026-10-02" } });
-			await openProp(d, "scheduled");
-			const date = q<HTMLInputElement>(d, '[aria-label="Scheduled date"]');
-			expect(document.activeElement).toBe(date);
-			await typeInto(date, "2026-10-05", "change");
-			// The same input: typing goes on after the write.
-			expect(document.activeElement).toBe(q(d, '[aria-label="Scheduled date"]'));
-			await typeInto(q(d, '[aria-label="Scheduled time"]'), "09:15", "change");
-			expect(stored().scheduled).toEqual(at("2026-10-05", "09:15"));
-			await pressKey(q(d, '[aria-label="Scheduled time"]'), "Enter");
-			expect([pop(d), propValue(d, "scheduled")]).toEqual([null, "Mon, Oct 5, 09:15"]);
-			expect(document.activeElement).toBe(propButton(d, "scheduled"));
+		describe("the date popover", () => {
+			const day = (d: HTMLElement, date: string) => q<HTMLButtonElement>(pop(d)!, `.cp-cal-day[data-date="${date}"]`);
+			const picked = (d: HTMLElement) => qa(pop(d)!, ".cp-cal-day.is-picked").map((b) => b.dataset.date);
+			const quick = (d: HTMLElement, name: string) => qa(pop(d)!, ".cp-quick-btn").find((b) => b.textContent === name)!;
+			const foot = (d: HTMLElement) => qa<HTMLButtonElement>(pop(d)!, ".cp-date-foot button");
+			const ok = (d: HTMLElement) => foot(d).at(-1)!;
+			const monthName = (d: HTMLElement) => q(pop(d)!, ".cp-cal-title").textContent;
+			/** Plan on Friday Oct 2 at 18:00 unless told otherwise, one of its dates open, and how often the store wrote since. */
+			async function dates(input: Partial<TaskInput> = { scheduled: at("2026-10-02", "18:00") }, id: "scheduled" | "deadline" = "scheduled") {
+				const o = await open("Plan", input);
+				o.m.host.settings = () => ({ ...DEFAULT_SETTINGS, eveningTime: "19:30" });
+				await openProp(o.d, id);
+				let writes = 0;
+				o.m.h.app.store.bus.on("changed", () => void writes++);
+				return { ...o, writes: () => writes };
+			}
+
+			it("shows the date in words, the quick picks, the month on the chosen day, the time, and Clear and OK", async () => {
+				const { d } = await dates();
+				expect([dateLine(d).value, dateLine(d).placeholder, timeLine(d).value, timeLine(d).type]).toEqual(["Fri, Oct 2, 2026", "Type a date, such as Friday 6pm", "18:00", "text"]);
+				expect(qa(pop(d)!, ".cp-quick-btn").map((b) => b.textContent)).toEqual(["Today", "Tomorrow", "Next week", "Tonight"]);
+				expect([monthName(d), picked(d), foot(d).map((b) => b.textContent)]).toEqual(["October 2026", ["2026-10-02"], ["Clear", "OK"]]);
+				expect(document.activeElement).toBe(day(d, "2026-10-02"));
+			});
+
+			it("without a date it starts on today, with nothing chosen, and OK is off", async () => {
+				const { d } = await dates({});
+				expect([dateLine(d).value, timeLine(d).value, timeLine(d).placeholder, picked(d), ok(d).disabled]).toEqual(["", "", "None", [], true]);
+				expect(document.activeElement).toBe(day(d, "2026-10-01"));
+				expect(pop(d)!.querySelector('[aria-label="Clear time"]')).toBeNull();
+			});
+
+			it("has six weeks in every month, so that it never changes its height", async () => {
+				const { d } = await dates({ scheduled: { kind: "date", date: "2027-02-03" } });
+				for (const name of ["February 2027", "March 2027", "April 2027", "May 2027"]) {
+					expect([monthName(d), qa(pop(d)!, ".cp-cal-day").length]).toEqual([name, 42]);
+					await click(q(pop(d)!, '[aria-label="Next month"]'));
+				}
+			});
+
+			it.each<{ name: string; id?: "deadline"; stored: DateSpec | null }>([
+				{ name: "Today", stored: at("2026-10-01", "18:00") },
+				{ name: "Tomorrow", stored: at("2026-10-02", "18:00") },
+				{ name: "Next week", stored: at("2026-10-08", "18:00") },
+				{ name: "Tonight", stored: at("2026-10-01", "19:30") },
+				{ name: "Next week", id: "deadline", stored: at("2026-10-08", "17:00") },
+				{ name: "Clear", stored: null },
+				{ name: "Clear", id: "deadline", stored: null },
+			])("$name saves at once and closes, in one write ($id)", async (c) => {
+				const { d, stored, writes } = await dates({ scheduled: at("2026-10-05", "18:00"), deadline: at("2026-10-09", "17:00") }, c.id);
+				await click(quick(d, c.name) ?? foot(d)[0]);
+				expect([stored()[c.id ?? "scheduled"], writes(), pop(d)]).toEqual([c.stored, 1, null]);
+				expect(document.activeElement).toBe(propButton(d, c.id ?? "scheduled"));
+			});
+
+			it("Clear on a row with no date writes nothing", async () => {
+				const { d, writes } = await dates({});
+				await typeInto(dateLine(d), "Friday");
+				await click(foot(d)[0]);
+				expect([writes(), pop(d), propValue(d, "scheduled")]).toEqual([0, null, "None"]);
+			});
+
+			const enter: Record<string, (d: HTMLElement) => Promise<unknown>> = {
+				"a day of the month": (d) => click(day(d, "2026-10-14")),
+				"a typed date": (d) => typeInto(dateLine(d), "Oct 14"),
+				"a typed date and time": (d) => typeInto(dateLine(d), "Oct 14 7pm"),
+				"a typed time": (d) => typeInto(timeLine(d), "7pm"),
+			};
+			const saved: Record<string, DateSpec> = {
+				"a day of the month": at("2026-10-14", "18:00"),
+				"a typed date": at("2026-10-14", "18:00"),
+				"a typed date and time": at("2026-10-14", "19:00"),
+				"a typed time": at("2026-10-02", "19:00"),
+			};
+			const ends: Record<string, { end: (d: HTMLElement) => Promise<unknown>; isSaved: boolean }> = {
+				OK: { end: (d) => click(ok(d)), isSaved: true },
+				"Enter in the date": { end: (d) => pressKey(dateLine(d), "Enter"), isSaved: true },
+				"Enter in the time": { end: (d) => pressKey(timeLine(d), "Enter"), isSaved: true },
+				"a press outside": { end: (d) => press(q(d, ".cp-details-title")), isSaved: true },
+				"the focus elsewhere": { end: async (d) => (q(d, ".cp-due-chip").focus(), settle()), isSaved: true },
+				"a dialog over it": { end: async () => (openDialog(), settle()), isSaved: true },
+				"the row's button": { end: (d) => click(propButton(d, "scheduled")), isSaved: true },
+				Escape: { end: () => pressKey(document.activeElement!, "Escape"), isSaved: false },
+			};
+			it.each(Object.keys(enter).flatMap((entry) => Object.keys(ends).map((end) => ({ entry, end }))))("$entry changes only the popover until $end", async ({ entry, end }) => {
+				const { d, stored, writes } = await dates();
+				await enter[entry]!(d);
+				expect([writes(), pop(d) === null, ok(d).disabled]).toEqual([0, false, false]);
+				await ends[end]!.end(d);
+				const { isSaved } = ends[end]!;
+				expect([stored().scheduled, writes(), pop(d)]).toEqual([isSaved ? saved[entry] : at("2026-10-02", "18:00"), isSaved ? 1 : 0, null]);
+			});
+
+			it("shows a typed date and time in the month and the time line, and a picked day in words", async () => {
+				const { d } = await dates();
+				await typeInto(dateLine(d), "Nov 20 9am");
+				expect([monthName(d), picked(d), timeLine(d).value]).toEqual(["November 2026", ["2026-11-20"], "09:00"]);
+				// A time in the date line counts while it stands there.
+				await typeInto(dateLine(d), "Nov 20");
+				expect(timeLine(d).value).toBe("18:00");
+				await typeInto(dateLine(d), "Nov 20 9am");
+				await click(day(d, "2026-12-01"));
+				expect([dateLine(d).value, monthName(d), timeLine(d).value]).toEqual(["Tue, Dec 1, 2026", "December 2026", "09:00"]);
+				expect(document.activeElement).toBe(day(d, "2026-12-01"));
+			});
+
+			it.each<{ name: string; line: (d: HTMLElement) => HTMLInputElement; typed: string; says: string }>([
+				{ name: "more than a date", line: dateLine, typed: "Friday buy milk", says: "This is not a date." },
+				{ name: "a day that does not exist", line: dateLine, typed: "Feb 30", says: "This is not a date." },
+				{ name: "no time", line: timeLine, typed: "25:00", says: "This is not a time." },
+			])("$name is marked as wrong and turns OK off, Enter keeps the popover open, and leaving drops it", async (c) => {
+				const { d, stored, writes } = await dates();
+				await click(day(d, "2026-10-14"));
+				await typeInto(c.line(d), c.typed);
+				const line = c.line(d);
+				expect([line.getAttribute("aria-invalid"), document.getElementById(line.getAttribute("aria-describedby")!)?.textContent, line.parentElement!.classList.contains("is-bad")]).toEqual(["true", c.says, true]);
+				expect(ok(d).disabled).toBe(true);
+				await pressKey(line, "Enter");
+				expect([pop(d) === null, c.line(d).value]).toEqual([false, c.typed]);
+				await press(q(d, ".cp-details-title"));
+				expect([pop(d), stored().scheduled, writes()]).toEqual([null, at("2026-10-02", "18:00"), 0]);
+			});
+
+			it("an entry that is what is stored, or an emptied date line, writes nothing", async () => {
+				const { d, writes, stored } = await dates();
+				await typeInto(dateLine(d), "Oct 9");
+				await typeInto(dateLine(d), "tomorrow 6pm");
+				await click(ok(d));
+				await openProp(d, "scheduled");
+				await typeInto(dateLine(d), "");
+				expect(ok(d).disabled).toBe(true);
+				await press(q(d, ".cp-details-title"));
+				expect([pop(d), writes(), stored().scheduled]).toEqual([null, 0, at("2026-10-02", "18:00")]);
+			});
+
+			it("a time without a date is one of today, and its × leaves the date without a time", async () => {
+				const { d, stored } = await dates({});
+				await typeInto(timeLine(d), "0915");
+				expect([dateLine(d).value, picked(d)]).toEqual(["Thu, Oct 1, 2026", ["2026-10-01"]]);
+				await click(q(pop(d)!, '[aria-label="Clear time"]'));
+				expect([document.activeElement === timeLine(d), timeLine(d).value]).toEqual([true, ""]);
+				await click(ok(d));
+				expect(stored().scheduled).toEqual({ kind: "date", date: "2026-10-01" });
+			});
+
+			it("the arrow keys, PageUp and PageDown move over the days, Enter picks one without saving, a letter starts a date", async () => {
+				const { d, writes } = await dates();
+				for (const [key, to] of [["ArrowRight", "2026-10-03"], ["ArrowDown", "2026-10-10"], ["PageDown", "2026-11-10"], ["PageUp", "2026-10-10"], ["ArrowLeft", "2026-10-09"], ["ArrowUp", "2026-10-02"], ["ArrowDown", "2026-10-09"]] as const) {
+					await pressKey(document.activeElement!, key);
+					expect(document.activeElement, key).toBe(day(d, to));
+				}
+				expect(picked(d)).toEqual(["2026-10-02"]);
+				await pressKey(document.activeElement!, "Enter");
+				expect([picked(d), dateLine(d).value, writes()]).toEqual([["2026-10-09"], "Fri, Oct 9, 2026", 0]);
+				expect((await pressKey(document.activeElement!, "f")).defaultPrevented).toBe(false);
+				expect(document.activeElement).toBe(dateLine(d));
+			});
+
+			it("Tab stays inside", async () => {
+				const { d } = await dates();
+				ok(d).focus();
+				expect(keydown(ok(d), "Tab").defaultPrevented).toBe(true);
+				expect(document.activeElement).toBe(dateLine(d));
+				expect(keydown(dateLine(d), "Tab", { shiftKey: true }).defaultPrevented).toBe(true);
+				expect(document.activeElement).toBe(ok(d));
+			});
+
+			it("a phone enters the time with its own picker", async () => {
+				document.body.classList.add("is-phone");
+				try {
+					const { d, stored } = await dates();
+					expect([timeLine(d).type, timeLine(d).value]).toEqual(["time", "18:00"]);
+					await typeInto(timeLine(d), "07:45");
+					await click(ok(d));
+					expect(stored().scheduled).toEqual(at("2026-10-02", "07:45"));
+				} finally {
+					document.body.classList.remove("is-phone");
+				}
+			});
+
+			it("Scheduled and Deadline keep their entries apart", async () => {
+				const { d, stored } = await dates({ scheduled: { kind: "date", date: "2026-10-05" }, deadline: { kind: "date", date: "2026-10-09" } }, "deadline");
+				await typeInto(dateLine(d), "Oct 20");
+				await click(propButton(d, "scheduled"));
+				expect([dateLine(d).value, stored().deadline]).toEqual(["Mon, Oct 5, 2026", { kind: "date", date: "2026-10-20" }]);
+				await click(propButton(d, "scheduled"));
+				expect(stored().scheduled).toEqual({ kind: "date", date: "2026-10-05" });
+			});
 		});
 
 		describe("Duration", () => {
@@ -276,15 +447,22 @@ describe("details pane", () => {
 			});
 		});
 
-		it("#247: a date stored from elsewhere shows in the open field, which keeps the focus", async () => {
-			const { d, m, id } = await open("Plan", { scheduled: { kind: "date", date: "2026-10-02" } });
+		it("#247: a date stored from elsewhere takes the place of what is typed, the focus stays, and closing keeps it", async () => {
+			const { d, m, id, stored } = await open("Plan", { scheduled: { kind: "date", date: "2026-10-02" } });
 			await openProp(d, "scheduled");
-			const date = q<HTMLInputElement>(d, '[aria-label="Scheduled date"]');
+			const date = dateLine(d);
 			date.focus();
-			await m.h.app.tasks.update(id, { scheduled: { kind: "date", date: "2026-10-09" } });
+			await typeInto(date, "Oct 20");
+			await m.h.app.tasks.update(id, { scheduled: { kind: "date", date: "2026-11-09" } });
 			await settle();
-			expect(q(d, '[aria-label="Scheduled date"]')).toBe(date);
-			expect([date.value, document.activeElement === date]).toEqual(["2026-10-09", true]);
+			expect([dateLine(d) === date, date.value, document.activeElement === date]).toEqual([true, "Mon, Nov 9, 2026", true]);
+			// A focused day that goes away with its month gives the focus to the new one.
+			q(d, '.cp-cal-day[data-date="2026-11-09"]').focus();
+			await m.h.app.tasks.update(id, { scheduled: { kind: "date", date: "2027-01-20" } });
+			await settle();
+			expect((document.activeElement as HTMLElement).dataset.date).toBe("2027-01-20");
+			await click(propButton(d, "scheduled"));
+			expect(stored().scheduled).toEqual({ kind: "date", date: "2027-01-20" });
 		});
 
 		it.each<{ name: string; id: "duration" | "scheduled"; type: (d: HTMLElement) => Promise<void> }>([
@@ -299,29 +477,18 @@ describe("details pane", () => {
 			expect([m.root.querySelector(".cp-details-pop"), m.host.messages]).toEqual([null, []]);
 		});
 
-		it("#247: a press on the row that saves the date typed closes it, and the next one opens it", async () => {
-			const { d, m, id } = await open("Gym", daily);
-			const { answer } = recordChoices(m.host);
-			answer.value = "later";
+		it("#247: a mouse click on the row saves the date typed and closes it, and the next one opens it", async () => {
+			const { d, stored } = await open("Plan");
 			const button = propButton(d, "scheduled");
-			/** A mouse click, which counts its presses; one of the keyboard counts none. */
 			const mouseClick = async () => {
 				await press(button);
-				button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-				await settle();
+				await click(button);
 			};
 			await openProp(d, "scheduled");
 			await typeDate(d, "2026-10-06");
 			await mouseClick();
-			expect([pop(d), button.getAttribute("aria-expanded")]).toEqual([null, "false"]);
-			expect(m.h.app.effectiveSchedule(m.h.app.store.state.tasks.get(id)!)).toEqual({ kind: "date", date: "2026-10-06" });
+			expect([pop(d), button.getAttribute("aria-expanded"), stored().scheduled]).toEqual([null, "false", { kind: "date", date: "2026-10-06" }]);
 			await mouseClick();
-			expect(pop(d)).not.toBeNull();
-			// A press that ends elsewhere is no click: the keyboard still opens the row.
-			await typeDate(d, "2026-10-07");
-			await press(button);
-			expect(pop(d)).toBeNull();
-			await click(button);
 			expect(pop(d)).not.toBeNull();
 		});
 
@@ -339,30 +506,7 @@ describe("details pane", () => {
 			expect(document.activeElement?.className).toBe("prompt");
 		});
 
-		it("Tab goes through the parts of a date and a time, and stays in the popover when it leaves them", async () => {
-			const { d } = await open("Plan", { scheduled: at("2026-10-02", "18:00") });
-			await openProp(d, "scheduled");
-			const [date, time] = qa<HTMLInputElement>(pop(d)!, "input") as [HTMLInputElement, HTMLInputElement];
-			/** A Tab the browser handles: whether it may, and where the focus is after it left `from` for the row's button. */
-			const tab = async (from: HTMLElement, shiftKey: boolean) => {
-				from.focus();
-				const { defaultPrevented } = keydown(from, "Tab", { shiftKey });
-				from.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: propButton(d, "scheduled") }));
-				const to = document.activeElement;
-				await settle();
-				return [defaultPrevented, to === date ? "date" : to === time ? "time" : to?.className];
-			};
-			expect(await tab(date, true)).toEqual([false, "time"]);
-			expect(await tab(time, false)).toEqual([false, "date"]);
-			// Between two parts nothing leaves, and later focus moves are free.
-			time.focus();
-			expect(keydown(time, "Tab").defaultPrevented).toBe(false);
-			await settle();
-			propButton(d, "scheduled").focus();
-			expect(document.activeElement).toBe(propButton(d, "scheduled"));
-		});
-
-		it("Tab goes round in a popover without a date", async () => {
+		it("Tab goes round in a popover", async () => {
 			const { d } = await open("Plan");
 			await openProp(d, "duration");
 			const last = q(pop(d)!, "input");
@@ -409,7 +553,7 @@ describe("details pane", () => {
 
 		it.each<{ name: string; id: "scheduled" | "duration"; type: (d: HTMLElement) => Promise<void>; value: string }>([
 			{ name: "a duration", id: "duration", type: (d) => typeInto(q<HTMLInputElement>(pop(d)!, "input"), "20"), value: "20m" },
-			{ name: "a date", id: "scheduled", type: (d) => typeInto(q<HTMLInputElement>(pop(d)!, "input"), "2026-10-05", "change"), value: "Mon, Oct 5" },
+			{ name: "a date", id: "scheduled", type: (d) => typeDate(d, "2026-10-05"), value: "Mon, Oct 5" },
 		])("$name being typed is saved for its own task when another task is shown", async (c) => {
 			const { d, m, id } = await open("Plan");
 			const other = await m.h.app.tasks.create({ title: "Other" });
@@ -428,13 +572,14 @@ describe("details pane", () => {
 		it("an open date editor goes on when the day turns", async () => {
 			const { d, m } = await open("Gym", { scheduled: { kind: "date", date: "2026-10-02" }, repeat: { rule: rule({ freq: "weekly" }) } });
 			await openProp(d, "scheduled");
-			const time = q<HTMLInputElement>(d, '[aria-label="Scheduled time"]');
+			const time = timeLine(d);
 			time.focus();
+			await typeInto(time, "18");
 			m.h.clock.set("2026-10-02T00:30:00.000Z");
 			await m.rerender();
 			expect(propValue(d, "scheduled")).toBe("Today");
 			expect(document.activeElement).toBe(time);
-			expect(q(d, '[aria-label="Scheduled time"]')).toBe(time);
+			expect([timeLine(d) === time, time.value]).toEqual([true, "18"]);
 		});
 
 		it("a repeat asked for from a row menu does not start an open Repeat editor again", async () => {
@@ -1161,7 +1306,7 @@ describe("duration in the details line", () => {
 					line: () => dayText(d()),
 					names: () => buttons().map((b) => b.textContent),
 					button: (text: string) => buttons().find((b) => b.textContent === text),
-					editor: () => d().querySelector<HTMLFormElement>(".cp-day-move"),
+					editor: () => d().querySelector<HTMLElement>(".cp-day .cp-date-editor"),
 					moves: () => [...m.h.app.queryContext().movesOf(task.id)],
 					...recordChoices(m.host),
 				};
@@ -1198,33 +1343,70 @@ describe("duration in the details line", () => {
 				expect(t.d().querySelectorAll(".cp-day-line")).toHaveLength(c.line.includes("Moved from") ? 2 : 1);
 			});
 
-			it("#13: Move… opens an editor on the date and time, and Escape and Cancel give the focus back", async () => {
+			const moveButton = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLButtonElement>(t.editor()!, ".cp-pop-ok");
+			const quickPick = (t: Awaited<ReturnType<typeof monFri>>, name: string) => click(qa(t.editor()!, ".cp-quick-btn").find((b) => b.textContent === name));
+
+			it("#247: Move… opens the date popover on the date and time, and everything but Move drops the entry and gives the focus back", async () => {
 				const t = await monFri(null);
-				for (const close of [() => pressKey(q(t.editor()!, "input"), "Escape"), () => click(t.editor()!.querySelectorAll("button")[1])]) {
+				const { state } = t.m.h.app.store;
+				for (const [name, close] of [
+					["Escape", () => pressKey(dateLine(t.editor()!), "Escape")],
+					["Cancel", () => click(qa(t.editor()!, ".cp-date-foot button")[0])],
+					["the button again", () => click(t.button("Move…"))],
+					["a press outside", async () => {
+						q(t.d(), ".cp-details-title").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+						(document.activeElement as HTMLElement).blur();
+						await settle();
+					}],
+				] as const) {
 					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("false");
 					await click(t.button("Move…"));
 					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("true");
-					const inputs = [...t.editor()!.querySelectorAll("input")];
-					expect(inputs.map((i) => [i.getAttribute("aria-label"), i.value])).toEqual([["New date", "2026-10-02"], ["New time", "18:00"]]);
-					expect(document.activeElement).toBe(inputs[0]);
+					const editor = t.editor()!;
+					expect([q(editor, ".cp-date-title").textContent, dateLine(editor).value, timeLine(editor).value]).toEqual(["Move Fri, Oct 2", "Fri, Oct 2, 2026", "18:00"]);
+					expect(qa(editor, ".cp-date-foot button").map((b) => b.textContent)).toEqual(["Cancel", "Move"]);
+					expect((document.activeElement as HTMLElement).dataset.date).toBe("2026-10-02");
+					await typeInto(dateLine(editor), "Oct 3");
 					const e = await close();
 					// Obsidian must not see the Escape: it would leave the view.
 					if (e instanceof KeyboardEvent) expect(e.defaultPrevented).toBe(true);
-					expect(t.editor()).toBeNull();
-					expect(document.activeElement).toBe(t.button("Move…"));
+					expect(t.editor(), name).toBeNull();
+					expect(document.activeElement, name).toBe(t.button("Move…"));
 				}
-				expect(t.asked).toEqual([]);
+				expect([t.asked, t.m.host.messages, t.m.h.app.store.state === state]).toEqual([[], [], true]);
 			});
 
-			it("#13: the editor of an all-day date has no time, and an unfinished entry cannot be moved", async () => {
+			it("#247: a quick pick only fills the Move popover; Tonight brings the evening time", async () => {
+				const t = await monFri("2026-10-05");
+				await click(t.button("Move…"));
+				for (const [name, date, time] of [["Today", "Thu, Oct 1, 2026", "18:00"], ["Next week", "Thu, Oct 8, 2026", "18:00"], ["Tonight", "Thu, Oct 1, 2026", "20:00"]] as const) {
+					await quickPick(t, name);
+					expect([dateLine(t.editor()!).value, timeLine(t.editor()!).value], name).toEqual([date, time]);
+				}
+				expect([t.asked, t.moves()]).toEqual([[], []]);
+			});
+
+			it("#247: an all-day date is moved to a day, not to a time, and an unfinished entry cannot be moved", async () => {
 				const t = await monFri(null, undefined, null);
 				await click(t.button("Move…"));
-				expect(t.editor()!.querySelectorAll("input")).toHaveLength(1);
-				await typeInto(q<HTMLInputElement>(t.editor()!, "input"), "", "change");
-				expect(q<HTMLButtonElement>(t.editor()!, "button").disabled).toBe(true);
-				t.editor()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-				await settle();
-				expect([t.asked, t.m.host.messages, t.editor() !== null]).toEqual([[], [], true]);
+				expect(t.editor()!.querySelector(".cp-date-time")).toBeNull();
+				expect(qa(t.editor()!, ".cp-quick-btn").map((b) => b.textContent)).toEqual(["Today", "Tomorrow", "Next week"]);
+				for (const [typed, isWrong] of [["", false], ["Oct 3 6pm", true], ["soon", true]] as const) {
+					await typeInto(dateLine(t.editor()!), typed);
+					await pressKey(dateLine(t.editor()!), "Enter");
+					expect([moveButton(t).disabled, dateLine(t.editor()!).getAttribute("aria-invalid")], typed).toEqual([true, String(isWrong)]);
+				}
+				expect([t.asked, t.m.host.messages]).toEqual([[], []]);
+			});
+
+			it("#247: a date with a time needs one to be moved, so its time has no ×", async () => {
+				const t = await monFri(null);
+				await click(t.button("Move…"));
+				expect(t.editor()!.querySelector('[aria-label="Clear time"]')).toBeNull();
+				await typeInto(timeLine(t.editor()!), "");
+				expect(moveButton(t).disabled).toBe(true);
+				await typeInto(timeLine(t.editor()!), "7pm");
+				expect(moveButton(t).disabled).toBe(false);
 			});
 
 			it("#13: another day or another task closes the editor, and it stays closed on the way back", async () => {
@@ -1245,9 +1427,8 @@ describe("duration in the details line", () => {
 
 			const submit = async (t: Awaited<ReturnType<typeof monFri>>, date: string) => {
 				await click(t.button("Move…"));
-				await typeInto(q<HTMLInputElement>(t.editor()!, "input"), date, "change");
-				t.editor()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-				await settle();
+				await typeInto(dateLine(t.editor()!), date);
+				await click(moveButton(t));
 			};
 
 			it("#13: a coming date moves and moves back; the pane keeps showing it and the focus stays on Move…", async () => {
@@ -1268,13 +1449,20 @@ describe("duration in the details line", () => {
 
 			it("#13: a refused or cancelled move leaves the editor open with what was entered", async () => {
 				const t = await monFri(null);
+				// Who has the focus when the question opens gets it back when it closes.
+				let asker: Element | null = null;
+				t.answer.value = () => {
+					asker = document.activeElement;
+					return null;
+				};
 				await submit(t, "2026-10-03");
-				expect(t.asked).toHaveLength(1);
-				expect(q<HTMLInputElement>(t.editor()!, "input").value).toBe("2026-10-03");
+				expect([t.asked.length, asker]).toEqual([1, t.button("Move…")]);
+				expect(dateLine(t.editor()!).value).toBe(fullDate("2026-10-03"));
+				expect(t.editor()!.contains(document.activeElement)).toBe(true);
 				await t.show("2026-10-05");
 				await submit(t, "2026-10-09");
 				expect(t.m.host.messages).toEqual(["Not possible: the next one is on Oct 9."]);
-				expect(q<HTMLInputElement>(t.editor()!, "input").value).toBe("2026-10-09");
+				expect(dateLine(t.editor()!).value).toBe(fullDate("2026-10-09"));
 			});
 
 			it("#13: after all later dates moved the pane shows the current date", async () => {
@@ -1299,43 +1487,41 @@ describe("duration in the details line", () => {
 			describe("the Scheduled field", () => {
 				const fields = (t: Awaited<ReturnType<typeof monFri>>) => openProp(t.d(), "scheduled");
 				const isOpen = (t: Awaited<ReturnType<typeof monFri>>) => propButton(t.d(), "scheduled").getAttribute("aria-expanded") === "true";
-				const date = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLInputElement>(t.d(), '[aria-label="Scheduled date"]');
-				const time = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLInputElement>(t.d(), '[aria-label="Scheduled time"]');
-				/** One typed part of a date or time: the key, then the change the browser reports for it. */
-				const type = async (el: HTMLInputElement, value: string) => {
-					keydown(el, value.slice(-1));
-					await typeInto(el, value, "change");
-				};
+				const date = (t: Awaited<ReturnType<typeof monFri>>) => dateLine(t.d());
+				const time = (t: Awaited<ReturnType<typeof monFri>>) => timeLine(t.d());
 
-				it.each<{ name: string; finish: (t: Awaited<ReturnType<typeof monFri>>) => Promise<unknown>; isBack: boolean }>([
-					{ name: "Enter", finish: (t) => pressKey(time(t), "Enter"), isBack: true },
-					{ name: "leaving the field", finish: (t) => (time(t).blur(), settle()), isBack: false },
-				])("#13: asks only when the entry is finished with $name, once, with the whole entry", async ({ finish, isBack }) => {
+				it.each<{ name: string; finish: (t: Awaited<ReturnType<typeof monFri>>) => Promise<unknown>; focus: (t: Awaited<ReturnType<typeof monFri>>) => Element }>([
+					{ name: "Enter", finish: (t) => pressKey(time(t), "Enter"), focus: (t) => propButton(t.d(), "scheduled") },
+					{ name: "OK", finish: (t) => click(q(t.d(), ".cp-date-foot .cp-pop-ok")), focus: (t) => propButton(t.d(), "scheduled") },
+					{ name: "leaving the popover", finish: (t) => (q(t.d(), ".cp-due-chip").focus(), settle()), focus: (t) => q(t.d(), ".cp-due-chip") },
+				])("#13: asks only when the entry is finished with $name, once, with the popover closed; Cancel keeps the stored date and the focus", async ({ finish, focus }) => {
 					const t = await monFri(null);
+					// Who has the focus when the question opens gets it back when it closes.
+					let asker: Element | null = null;
+					t.answer.value = () => {
+						asker = document.activeElement;
+						return null;
+					};
 					await fields(t);
 					date(t).focus();
-					// A date input is empty while one of its parts is; the time must survive that.
-					for (const part of ["2026-10-01", "", "2026-10-03"]) await type(date(t), part);
+					for (const part of ["Oct", "Oct 1", "Oct 3"]) await typeInto(date(t), part);
 					time(t).focus();
-					await settle();
-					for (const part of ["01:00", "19:00", "19:03", "19:30"]) await type(time(t), part);
+					for (const part of ["1", "19", "19:3", "19:30"]) await typeInto(time(t), part);
 					expect(t.asked).toEqual([]);
 					await finish(t);
-					// Cancel after Enter opens the editor again; leaving it then asks nothing more.
-					expect(isOpen(t)).toBe(isBack);
-					if (isBack) time(t).blur();
-					await settle();
 					expect(t.asked.map((a) => a.title)).toEqual(['Move "Gym" to Sat, Oct 3 at 19:30?']);
+					expect(asker).toBe(focus(t));
+					expect([isOpen(t), propValue(t.d(), "scheduled")]).toEqual([false, "Tomorrow, 18:00"]);
+					expect(document.activeElement).toBe(focus(t));
 				});
 
-				it("#13: a day picked from the calendar asks at once; Cancel puts the stored date back", async () => {
+				it("#247: a quick pick asks at once, and a day of the month only with OK", async () => {
 					const t = await monFri(null);
 					await fields(t);
-					keydown(date(t), "Tab");
-					date(t).dispatchEvent(new Event("pointerdown", { bubbles: true }));
-					await typeInto(date(t), "2026-10-03", "change");
-					expect(t.asked).toHaveLength(1);
-					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
+					await click(q(t.d(), '.cp-cal-day[data-date="2026-10-03"]'));
+					expect(t.asked).toEqual([]);
+					await click(qa(t.d(), ".cp-quick-btn")[0]);
+					expect(t.asked.map((a) => a.title)).toEqual(['Move "Gym" to Thu, Oct 1 at 18:00?']);
 				});
 
 				it.each<{ name: string; meanwhile: (t: Awaited<ReturnType<typeof monFri>>) => unknown; says: string }>([
@@ -1344,74 +1530,36 @@ describe("duration in the details line", () => {
 				])("#13: an entry whose date is $name meanwhile moves no other date, and says why", async ({ meanwhile, says }) => {
 					const t = await monFri(null);
 					await fields(t);
-					date(t).focus();
-					await type(date(t), "2026-10-03");
+					await typeInto(date(t), "2026-10-03");
 					await meanwhile(t);
 					const { state } = t.m.h.app.store;
 					await settle();
 					expect(t.asked).toEqual([]);
 					expect(t.m.host.messages).toEqual([says]);
 					expect(t.m.h.app.store.state).toBe(state);
+					// The popover goes on with the date that is current now.
+					expect(date(t).value).toBe(fullDate("2026-10-05"));
+					await pressKey(date(t), "Enter");
+					expect([t.asked, t.m.host.messages]).toEqual([[], [says]]);
 				});
 
-				it("#13: Escape drops the entry: the stored date is back and leaving the field asks nothing", async () => {
+				it("#13: Escape drops the entry and closes, and nothing is asked", async () => {
 					const t = await monFri(null);
 					await fields(t);
-					date(t).focus();
-					await type(date(t), "2026-10-03");
-					// The first Escape drops the entry, the next closes the editor; Obsidian must see neither.
+					await typeInto(date(t), "2026-10-03");
+					// Obsidian must not see it.
 					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
-					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
-					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
-					expect(isOpen(t)).toBe(false);
-					expect(t.asked).toEqual([]);
-				});
-
-				it("#13: Cancel after Enter gives the focus back to the same input", async () => {
-					const t = await monFri(null);
-					await fields(t);
-					time(t).focus();
-					await type(time(t), "19:00");
-					await pressKey(time(t), "Enter");
-					expect(t.asked).toHaveLength(1);
-					expect(time(t).value).toBe("18:00");
-					expect(document.activeElement).toBe(time(t));
-				});
-
-				it.each<{ name: string; leave: (t: Awaited<ReturnType<typeof monFri>>) => Element }>([
-					{ name: "another control", leave: (t) => (q(t.d(), ".cp-due-chip").focus(), q(t.d(), ".cp-due-chip")) },
-					{ name: "empty space", leave: (t) => (time(t).blur(), document.body) },
-				])("#13: Cancel after leaving the field for $name does not take the focus back", async ({ leave }) => {
-					const t = await monFri(null);
-					await fields(t);
-					time(t).focus();
-					await type(time(t), "19:00");
-					const there = leave(t);
-					await settle();
-					expect(t.asked).toHaveLength(1);
-					expect([isOpen(t), propValue(t.d(), "scheduled")]).toEqual([false, "Tomorrow, 18:00"]);
-					expect(document.activeElement).toBe(there);
+					expect([isOpen(t), t.asked, propValue(t.d(), "scheduled")]).toEqual([false, [], "Tomorrow, 18:00"]);
 				});
 
 				it("#13: another window taking the focus does not finish the entry", async () => {
 					const t = await monFri(null);
 					await fields(t);
 					date(t).focus();
-					await type(date(t), "2026-10-03");
+					await typeInto(date(t), "2026-10-03");
 					date(t).dispatchEvent(new FocusEvent("blur"));
 					await settle();
-					expect(t.asked).toEqual([]);
-				});
-
-				it("#13: a plain task still takes every change at once", async () => {
-					const m = await mountApp();
-					const { task } = await m.h.app.tasks.create({ title: "Call", scheduled: at("2026-10-02", "18:00") });
-					m.handle.current!.showTasks({ kind: "inbox" }, task.id);
-					await settle();
-					const d = q(m.root, ".cp-tasks .cp-details");
-					await openProp(d, "scheduled");
-					await type(q<HTMLInputElement>(d, '[aria-label="Scheduled time"]'), "19:00");
-					expect(m.h.app.store.state.tasks.get(task.id)?.scheduled).toEqual(at("2026-10-02", "19:00"));
+					expect([t.asked, isOpen(t), date(t).value]).toEqual([[], true, "2026-10-03"]);
 				});
 			});
 		});

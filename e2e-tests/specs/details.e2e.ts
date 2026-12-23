@@ -167,29 +167,48 @@ describe("task details", () => {
 		expect((await getTask(id))?.plannedDurationMin ?? null).toBeNull();
 	});
 
-	it("#247: a date is entered in its popover, Tab goes through its parts, and × clears it", async function () {
+	const scheduled = async () => (await getTask(id))?.scheduled as { date?: string; local?: string } | null | undefined;
+	const waitForScheduled = (value: string | null) =>
+		browser.waitUntil(async () => ((s) => (s?.date ?? s?.local ?? null) === value)(await scheduled()), { timeout: 5000, timeoutMsg: `the date did not become ${String(value)}` });
+
+	it("#247: a date and a time are typed in the date popover, which stands in the window with OK in sight; Enter saves them", async function () {
 		const tomorrow = plusDays(await appToday(), 1);
 		await open("scheduled");
-		await pickDate(section.$(`${POPOVER} input[type="date"]`), tomorrow);
-		await browser.waitUntil(async () => ((await getTask(id))?.scheduled as { date?: string } | null)?.date === tomorrow, { timeout: 5000, timeoutMsg: "the date was not saved" });
-		await expect(section.$(POPOVER)).toBeDisplayed();
+		expect(await placement("scheduled")).toMatchObject({ right: 0, narrower: 0, isInside: true });
+		await expect(section.$(`${POPOVER} .cp-date-foot .cp-pop-ok`)).toBeDisplayed();
+		// The focus starts on today; a letter goes to the date line.
+		expect(await browser.execute(() => document.activeElement?.classList.contains("cp-cal-day") === true)).toBe(true);
+		await browser.keys([..."tomorrow 6pm"]);
+		await browser.waitUntil(async () => (await section.$(`${POPOVER} .cp-date-time input`).getValue()) === "18:00", { timeout: 5000, timeoutMsg: "the typed time does not show" });
+		expect(await scheduled()).toBeNull();
+		await browser.keys("Enter");
+		await waitClosed();
+		await waitForScheduled(`${tomorrow}T18:00`);
+		expect(await focusedRow()).toBe("scheduled");
+	});
 
-		const focused = () => browser.execute(() => (document.activeElement as HTMLInputElement | null)?.type ?? "");
-		expect(await focused()).toBe("date");
-		await browser.keys("Tab");
-		expect(await focused()).toBe("date");
-		// The other parts of the date and those of the time: the focus never leaves the popover.
-		for (let i = 0; i < 8; i++) {
+	it("#247: a day of the month waits for OK, Tab stays inside, Today saves at once, and × clears the date", async function () {
+		const today = await appToday();
+		const tomorrow = plusDays(today, 1);
+		await open("scheduled");
+		await pickDate(section.$(POPOVER), tomorrow);
+		expect(await scheduled()).toBeNull();
+		for (let i = 0; i < 14; i++) {
 			await browser.keys("Tab");
 			expect(await focusedRow()).toBe("scheduled");
-			expect(["date", "time"]).toContain(await focused());
 		}
-		await browser.keys("Escape");
+		await section.$(`${POPOVER} .cp-date-foot .cp-pop-ok`).click();
 		await waitClosed();
+		await waitForScheduled(tomorrow);
+
+		await open("scheduled");
+		await section.$(POPOVER).$("button=Today").click();
+		await waitClosed();
+		await waitForScheduled(today);
 
 		await section.$('[data-prop="scheduled"]').moveTo();
 		await section.$('[data-prop="scheduled"] .cp-prop-clear').click();
-		await browser.waitUntil(async () => ((await getTask(id))?.scheduled ?? null) === null, { timeout: 5000, timeoutMsg: "the date was not cleared" });
+		await waitForScheduled(null);
 		expect(await valueOf("scheduled")).toBe("None");
 	});
 });

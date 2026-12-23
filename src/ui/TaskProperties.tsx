@@ -8,8 +8,9 @@ import { dateSpecDate } from "../domain/time";
 import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { updateTask } from "./actions";
-import { CategoryIcon, DateSpecField, Icon, SrOnly } from "./common";
-import { dateTone, formatDateSpec, formatDuration } from "./format";
+import { CategoryIcon, Icon, SrOnly } from "./common";
+import { DATE_FOCUS, DateEditor } from "./DateEditor";
+import { type DateInputs, dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
 import { focusOpener } from "./DetailsPopover";
 import { DurationPresets } from "./DurationPresets";
@@ -37,8 +38,7 @@ export function TaskProperties(props: {
 	/** The date a repeating task stands on, or a single task's own. */
 	schedule: DateSpec | null;
 	open: OpenProperty | null;
-	/** Opens the row, with the focus in its input `input` when given. */
-	onOpen: (id: PropertyId, input?: number) => void;
+	onOpen: (id: PropertyId) => void;
 	onClose: (n: number) => void;
 }) {
 	const { host, state, ctx, task, schedule, open, onOpen, onClose } = props;
@@ -46,6 +46,8 @@ export function TaskProperties(props: {
 	const listRef = useRef<HTMLDivElement>(null);
 	/** The minutes typed in the Duration row and not saved yet. */
 	const minutes = useRef<string | null>(null);
+	/** The dates entered in the Scheduled and Deadline rows and not saved yet. */
+	const dates = { scheduled: useRef<DateInputs | null>(null), deadline: useRef<DateInputs | null>(null) };
 	// The day the date row shows, which names what an entry moves.
 	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
 	// Spelled out from the rule's own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
@@ -65,25 +67,16 @@ export function TaskProperties(props: {
 		if (open?.id === id) onClose(open.n);
 	};
 
-	const saveDate = async (id: "scheduled" | "deadline", spec: DateSpec | null) => {
-		if (isGone(host, task)) return;
-		const el = rowOf(id);
-		const input = [...(el?.querySelectorAll("input") ?? [])].findIndex((i) => i === i.ownerDocument.activeElement);
-		const isSeries = id === "scheduled" && rec !== null;
-		// It can ask which dates move.
-		if (isSeries) leave(id);
-		// Clearing the date of a repeating task would end the series: the repeat is changed in the Repeat row.
-		if (isSeries && spec === null) host.notify("Change the repeat instead of clearing the date.");
-		// `current` is the date the row shows, which may no longer be the current one when a waiting entry arrives.
-		else if (await updateTask(host, task, id === "scheduled" ? { scheduled: spec } : { deadline: spec }, id === "scheduled" ? (current ?? undefined) : undefined)) return;
-		// Refused: the editor starts again with the stored date, unless the user has left it before or since, or the row is gone.
-		if (el === null || !el.isConnected || input < 0) return;
-		const { activeElement, body } = el.ownerDocument;
-		if (activeElement === body || el.contains(activeElement)) onOpen(id, input);
+	// `current` is the date the row shows, which may no longer be the current one when a waiting entry arrives. It can ask which
+	// dates move. Refused or cancelled, the row still shows the stored date.
+	const saveDate = (id: "scheduled" | "deadline", spec: DateSpec | null) => {
+		if (!isGone(host, task)) void updateTask(host, task, { [id]: spec }, id === "scheduled" ? (current ?? undefined) : undefined);
 	};
 	const dateRow = (id: "scheduled" | "deadline", label: string, icon: ComponentChildren, value: DateSpec | null, isSeries: boolean) => (
 		<PropertyRow
 			{...row(id)}
+			popCls="cp-date-editor-pop"
+			popFocus={DATE_FOCUS}
 			icon={icon}
 			label={label}
 			value={value === null ? "None" : formatDateSpec(value, ctx.zone, ctx.today, ", ")}
@@ -93,20 +86,26 @@ export function TaskProperties(props: {
 				value === null || isSeries
 					? undefined
 					: () => {
+							dates[id].current = null;
 							leave(id);
-							void saveDate(id, null);
+							saveDate(id, null);
 						}
 			}
 		>
 			{(titleId) => (
-				<div
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.isComposing) leave(id);
-					}}
-				>
-					<SrOnly id={titleId}>{label}</SrOnly>
-					<DateSpecField label={label} value={value} zone={ctx.zone} whenDone={isSeries} onChange={(spec) => void saveDate(id, spec)} />
-				</div>
+				<DateEditor
+					host={host}
+					ctx={ctx}
+					titleId={titleId}
+					title={label}
+					value={value}
+					day={id === "scheduled" ? current : null}
+					waiting={dates[id]}
+					// Clearing the date of a repeating task would end the series: the repeat is changed in the Repeat row.
+					canClear={!isSeries}
+					onSave={(spec) => saveDate(id, spec)}
+					onClose={() => leave(id)}
+				/>
 			)}
 		</PropertyRow>
 	);
@@ -139,7 +138,7 @@ export function TaskProperties(props: {
 			{rec === null && dateRow("deadline", "Deadline", <Icon host={host} icon={ICON.deadline} />, task.deadline, false)}
 			<PropertyRow
 				{...row("duration")}
-				onOpen={() => onOpen("duration", 0)}
+				popFocus="input"
 				icon={<Icon host={host} icon={ICON.duration} />}
 				label="Duration"
 				value={task.plannedDurationMin === null ? "None" : formatDuration(task.plannedDurationMin)}

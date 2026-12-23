@@ -300,7 +300,7 @@ describe("details pane", () => {
 	});
 
 	it("#247: the lines of the pane reach out of its text by one length, and one gap follows their icons, also in the popovers", () => {
-		for (const line of [".cp-details-fields {", ".cp-details .cp-quiet-row {\n\twidth", ".cp-subtasks li {", ".cp-details .cp-add-subtask {", ".cp-details .cp-tag-pills {"])
+		for (const line of [".cp-details-fields {", ".cp-details .cp-quiet-row {\n\twidth", ".cp-subtasks li {", ".cp-details .cp-add-subtask {", ".cp-details .cp-tag-pills {", ".cp-day-line {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
 		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-details .cp-list-button {", ".cp-details-pop .cp-opts .cp-opt {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/[\s;]gap:\s*var\(--cp-details-gap\)/);
@@ -351,7 +351,7 @@ describe("details pane", () => {
 		expect(btn).toMatch(/padding:\s*0 2px/);
 		expect(btn).toMatch(/white-space:\s*nowrap/);
 		// The Minutes input gives way by the rule of every field of a popover.
-		expect(cssBlock(".checkpoint-view .cp-pop .cp-details-field input[type=\"text\"] {")).toMatch(/min-width:\s*0/);
+		expect(cssBlock(".checkpoint-view .cp-pop .cp-details-field input:is([type=\"text\"], [type=\"time\"]) {")).toMatch(/min-width:\s*0/);
 	});
 
 	it("#247: in the footer a long list name gives way, and a narrow pane drops the word after the focus time", () => {
@@ -420,18 +420,22 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-details-title {")).toMatch(/border-radius:\s*0;/);
 	});
 
-	it("#247: date and time inputs are one kind of field with the view's one focus ring, never narrower than what they show", () => {
-		const head = (state = "") => `${["date", "time"].map((type) => `.checkpoint-view .cp-date-inputs input[type="${type}"]${state}`).join(",\n")} {`;
-		const look = cssBlock(head());
-		// The plain field color is the popover's own in a dark theme.
-		expect(look).toMatch(/background:\s*var\(--background-modifier-hover\)/);
-		expect(look).toMatch(/min-width:\s*max-content/);
-		// With a larger font the time takes a line of its own.
-		expect(cssBlock(".checkpoint-view .cp-date-inputs {")).toMatch(/flex-wrap:\s*wrap/);
-		const focus = cssBlock(head(":focus-visible"));
-		expect(focus).toMatch(/box-shadow:\s*none/);
-		expect(focus).not.toMatch(/outline/);
-		expect(cssBlock(".checkpoint-view :focus-visible,")).toMatch(/outline:\s*2px solid var\(--cp-accent\)/);
+	it("#247: the date editor fits a narrow pane and a touch screen, and its last line stays in sight", () => {
+		const editor = ".checkpoint-view .cp-date-editor-pop .cp-date-editor";
+		// Only the window limits its height; what is over scrolls, under the line with OK.
+		expect(cssBlock(".checkpoint-view .cp-pop.cp-date-editor-pop {")).toMatch(/max-height:\s*var\(--cp-pop-max, none\)/);
+		expect(cssBlock(".checkpoint-view .cp-date-foot {")).toMatch(/position:\s*sticky;[^}]*bottom:\s*0;/);
+		// Each quick pick is at least as wide as its words, on one line.
+		expect(cssBlock(".checkpoint-view .cp-date-editor .cp-quick {")).toMatch(/grid-auto-columns:\s*minmax\(max-content, 1fr\)/);
+		expect(cssBlock(`${editor} .cp-quick-btn {`)).toMatch(/white-space:\s*nowrap/);
+		// 32 px and nothing around it, or 36 px and 4 px around it where a field is 44 px high.
+		const day = cssBlock(`${editor} .cp-cal-day {`);
+		expect(day).toMatch(/--cp-day-room:\s*calc\(\(var\(--cp-details-field\) - 32px\) \/ 3\)/);
+		expect(day).toMatch(/[\s;]height:\s*calc\(32px \+ var\(--cp-day-room\)\)/);
+		expect(cssBlock(".checkpoint-view .cp-date-editor .cp-cal-day::after {")).toMatch(/inset:\s*calc\(-1 \* var\(--cp-day-room\)\)/);
+		expect(cssBlock(`${editor} .cp-cal-nav button {`)).toMatch(/width:\s*var\(--cp-details-tool\);\s*height:\s*var\(--cp-details-tool\)/);
+		for (const button of [".cp-pop .cp-date-foot .cp-small-action {", ".cp-pop.cp-details-pop .cp-date-foot .cp-pop-ok {"])
+			expect(cssBlock(`.checkpoint-view ${button}`), button).toMatch(/[\s;]height:\s*var\(--cp-details-btn\)/);
 	});
 
 	it.each([".checkpoint-view .cp-repeat-presets,", ".checkpoint-view .cp-opts,"])(
@@ -466,6 +470,6 @@ describe("details pane", () => {
 
 	it("#247: the pane's small controls have no shadow", () => {
 		const shadows = [...uncommented(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /box-shadow:(?!\s*none)/.test(m[2]!)).flatMap((m) => selectors(`${m[1]!}{`));
-		expect(shadows.filter((s) => /\.cp-(details(?!-pane)|prop|tag-(pill|remove|row|picker)|add-tag|quiet-row|small-action|tint-button|day-move|due-chip|list-button)\b/.test(s))).toEqual([]);
+		expect(shadows.filter((s) => /\.cp-(details(?!-pane)|prop|tag-(pill|remove|row|picker)|add-tag|quiet-row|small-action|tint-button|due-chip|list-button)\b/.test(s))).toEqual([]);
 	});
 });

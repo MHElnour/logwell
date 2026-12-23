@@ -29,14 +29,15 @@ export function weekDays(anchor: LocalDate, weekStart: WeekStart): LocalDate[] {
 
 /**
  * The whole weeks that cover the month of `anchor`: as many rows as the month
- * needs (4 to 6; February 2026 with a Sunday start is exactly 4).
+ * needs (4 to 6; February 2026 with a Sunday start is exactly 4), and at least
+ * `minWeeks`, with the weeks after it.
  */
-export function monthGrid(anchor: LocalDate, weekStart: WeekStart): LocalDate[][] {
+export function monthGrid(anchor: LocalDate, weekStart: WeekStart, minWeeks = 0): LocalDate[][] {
 	const month = yearMonthOf(anchor);
 	const first = monthStart(month);
 	const last = addDays(monthStart(shiftMonth(month, 1)), -1);
 	const start = weekStartOf(first, weekStart);
-	const rows = Math.floor(daysBetween(start, last) / 7) + 1;
+	const rows = Math.max(minWeeks, Math.floor(daysBetween(start, last) / 7) + 1);
 	return Array.from({ length: rows }, (_, r) => Array.from({ length: 7 }, (_, c) => addDays(start, r * 7 + c)));
 }
 

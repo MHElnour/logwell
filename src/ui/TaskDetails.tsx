@@ -9,8 +9,9 @@ import { dateSpecDate } from "../domain/time";
 import { type DateSpec, type ID, INBOX_NAME, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { deleteTask, duplicateTask, moveToCategory, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
-import { CategoryIcon, DateTimeInputs, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
-import { PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatInstant, movedText, specFromInputs, specInputs } from "./format";
+import { CategoryIcon, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
+import { DATE_FOCUS, DateEditor } from "./DateEditor";
+import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatInstant, movedText } from "./format";
 import type { UiHost } from "./host";
 import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
@@ -52,7 +53,7 @@ export function TaskDetails(props: {
 	/** The property being edited, of the task it was opened for: another task's rows start closed. */
 	const [opened, setOpened] = useState<{ task: ID; property: OpenProperty } | null>(null);
 	const openings = useRef(0);
-	const newOpening = (id: PropertyId, input?: number) => ({ task: props.taskId, property: { id, input, n: ++openings.current } });
+	const newOpening = (id: PropertyId) => ({ task: props.taskId, property: { id, n: ++openings.current } });
 	const rootRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		// "Edit repeat…" in a row menu opens this pane's Repeat row (repeatActions.requestRepeatEdit), for the task it
@@ -192,7 +193,7 @@ export function TaskDetails(props: {
 						task={task}
 						schedule={schedule}
 						open={opened?.task === task.id ? opened.property : null}
-						onOpen={(id, input) => setOpened(newOpening(id, input))}
+						onOpen={(id) => setOpened(newOpening(id))}
 						onClose={(n) => setOpened((o) => (o?.property.n === n ? null : o))}
 					/>
 				)}
@@ -202,7 +203,7 @@ export function TaskDetails(props: {
 						host={host}
 						task={task}
 						view={day}
-						zone={ctx.zone}
+						ctx={ctx}
 						onBack={() => {
 							// The button goes away with the day: focus stays in the pane.
 							rootRef.current?.querySelector<HTMLElement>(".cp-due-chip")?.focus();
@@ -311,19 +312,28 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 
 /**
  * The day of a repeating task the pane shows: which one and what became of it, and where it was when it was moved. Each line
- * ends with what can be done about it; "Move…" opens an editor below.
+ * ends with what can be done about it; "Move…" opens the date popover, which changes nothing without its Move button.
  */
-function DayArea({ host, task, view, zone, onBack }: { host: UiHost; task: Task; view: DayView; zone: string; onBack: () => void }) {
+function DayArea({ host, task, view, ctx, onBack }: { host: UiHost; task: Task; view: DayView; ctx: QueryContext; onBack: () => void }) {
 	const { day, movable, back, moved } = view;
 	const moveRef = useRef<HTMLButtonElement>(null);
+	const titleId = useUniqueId("cp-move");
 	// The date being edited, so another task or day closes the editor, and coming back does not open it.
 	const key = `${task.id}:${day}`;
 	const [editing, setEditing] = useState<string | null>(null);
 	useLayoutEffect(() => setEditing(null), [key]);
 	const isEditing = editing === key;
-	const close = () => {
-		setEditing(null);
+	/** The date entered in the editor, with which it opens again when nothing came of the move. */
+	const entered = useRef<DateInputs | null>(null);
+	const shownKey = useRef(key);
+	shownKey.current = key;
+	const close = () => setEditing(null);
+	const move = async (scheduled: DateSpec | null) => {
+		// Closed first: the question a move can ask then gives the focus back to the button.
 		moveRef.current?.focus();
+		close();
+		const outcome = await writeTask(host, task, { scheduled }, { day });
+		if ((outcome === "cancelled" || outcome === "failed") && shownKey.current === key) setEditing(key);
 	};
 	return (
 		<div class="cp-details-section cp-day">
@@ -341,9 +351,35 @@ function DayArea({ host, task, view, zone, onBack }: { host: UiHost; task: Task;
 					{view.state !== null && ` · ${view.state}`}
 				</span>
 				{movable !== null && (
-					<button type="button" class="cp-small-action" ref={moveRef} aria-expanded={isEditing} onClick={() => setEditing(isEditing ? null : key)}>
+					<button
+						type="button"
+						class="cp-small-action"
+						ref={moveRef}
+						aria-haspopup="dialog"
+						aria-expanded={isEditing}
+						onClick={() => {
+							entered.current = null;
+							setEditing(isEditing ? null : key);
+						}}
+					>
 						Move…
 					</button>
+				)}
+				{isEditing && movable !== null && (
+					<DetailsPopover cls="cp-date-editor-pop" titleId={titleId} focus={DATE_FOCUS} onClose={close}>
+						<DateEditor
+							host={host}
+							ctx={ctx}
+							titleId={titleId}
+							title={`Move ${absoluteDate(dateSpecDate(movable, ctx.zone), ctx.today)}`}
+							value={movable}
+							day={day}
+							waiting={entered}
+							onSave={(spec) => void move(spec)}
+							onClose={close}
+							isMove
+						/>
+					</DetailsPopover>
 				)}
 			</div>
 			{moved !== null && (
@@ -365,51 +401,7 @@ function DayArea({ host, task, view, zone, onBack }: { host: UiHost; task: Task;
 					)}
 				</div>
 			)}
-			{isEditing && movable !== null && <MoveEditor key={key} host={host} task={task} day={day} shown={movable} zone={zone} onClose={close} />}
 		</div>
-	);
-}
-
-/** Moves the date `day` of a repeating task to the day, and the time when it has one, entered here. Stays open when nothing came of it. */
-function MoveEditor({ host, task, day, shown, zone, onClose }: { host: UiHost; task: Task; day: LocalDate; shown: DateSpec; zone: string; onClose: () => void }) {
-	const initial = specInputs(shown, zone);
-	const isTimed = initial.time !== "";
-	const [date, setDate] = useState(initial.date);
-	const [time, setTime] = useState(initial.time);
-	const formRef = useRef<HTMLFormElement>(null);
-	useLayoutEffect(() => formRef.current?.querySelector("input")?.focus(), []);
-	const isIncomplete = date === "" || (isTimed && time === "");
-	const move = async () => {
-		if (isIncomplete) return;
-		const outcome = await writeTask(host, task, { scheduled: specFromInputs(date, time, zone) }, { day });
-		if (outcome === "changed" || outcome === "same") onClose();
-	};
-	return (
-		<form
-			class="cp-day-move"
-			ref={formRef}
-			onSubmit={(e) => {
-				e.preventDefault();
-				void move();
-			}}
-			onKeyDown={(e) => {
-				// Escape closes only the editor: the key must not reach Obsidian's handlers.
-				if (e.key !== "Escape") return;
-				e.preventDefault();
-				e.stopPropagation();
-				onClose();
-			}}
-		>
-			<div class="cp-date-inputs">
-				<DateTimeInputs label="New" date={date} time={isTimed ? time : null} onDate={setDate} onTime={setTime} />
-			</div>
-			<button type="submit" class="cp-tint-button" disabled={isIncomplete}>
-				Move
-			</button>
-			<button type="button" onClick={onClose}>
-				Cancel
-			</button>
-		</form>
 	);
 }
 

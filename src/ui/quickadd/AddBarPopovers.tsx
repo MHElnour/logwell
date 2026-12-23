@@ -3,21 +3,18 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
-import { type YearMonth, addDays, shiftMonth, yearMonthOf } from "../../domain/time";
 import { noteDisplayName } from "../../domain/notes";
 import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
 import { SrOnly } from "../common";
 import { DurationPresets } from "../DurationPresets";
 import { formatDateSpec } from "../format";
+import { MonthGrid, QuickDates, useMonthView } from "../MonthPicker";
 import { RepeatCustom, RepeatPresets } from "../RepeatPicker";
 import { repeatLine } from "../repeat";
 import { useUniqueId } from "../hooks";
 import { ICON } from "../icons";
 
-import { dayLabel, monthGrid, shiftDateByMonths } from "./calendar";
-import { monthTitle } from "../calendar/format";
 import { quadrantWords } from "../matrix/quadrants";
-import { pad2, weekdayInitials } from "../format";
 import { focusables, popoverKeyDown } from "../popoverKeys";
 import { usePopoverFit } from "../popoverFit";
 import { QaIcon, type SetIcon } from "./QaIcon";
@@ -97,7 +94,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const { model, setIcon } = props;
 	// Containers are named with aria-labelledby: Obsidian tooltips any element with an aria-label.
 	const id = useUniqueId("cp-date-pop");
-	const [dialogLabelId, tabsLabelId, calTitleId, durLabelId] = ["dialog", "tabs", "cal-title", "dur"].map((k) => `${id}-${k}`) as [string, string, string, string];
+	const [dialogLabelId, tabsLabelId, durLabelId] = ["dialog", "tabs", "dur"].map((k) => `${id}-${k}`) as [string, string, string];
 	const rootRef = useRef<HTMLDivElement>(null);
 	const app = model.env.app;
 	const today = app.queryContext().today;
@@ -105,11 +102,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const { date: picked, time } = model.dateInputs();
 	const deadline = model.deadlineInput();
 	const [tab, setTab] = useState<"date" | "duration">("date");
-	const [focusDate, setFocusDate] = useState<LocalDate>(picked !== "" ? picked : today);
-	// The roving day, updated at once: a second arrow key can arrive before the re-render moves
-	// focus, so keys are based on this, not on the day that received the event (found by e2e).
-	const focusDateRef = useRef<LocalDate>(focusDate);
-	const [ym, setYm] = useState<YearMonth>(() => yearMonthOf(picked !== "" ? picked : today));
+	const month = useMonthView(picked !== "" ? picked : today);
 	const [editing, setEditing] = useState<"time" | "deadline" | null>(null);
 	// The Repeat row opens the presets in place; "Custom…" swaps the whole popover for the custom editor.
 	const [repeatOpen, setRepeatOpen] = useState(false);
@@ -123,76 +116,18 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 		const root = rootRef.current;
 		root?.ownerDocument.defaultView?.setTimeout(() => root.querySelector<HTMLElement>(`.cp-pop-row[data-row="${row}"]`)?.focus(), 0);
 	};
-	// True when the next render should put focus on the roving day (on open and after arrow keys).
-	const moveFocus = useRef(true);
-
-	useEffect(() => {
-		if (!moveFocus.current || tab !== "date") return;
-		moveFocus.current = false;
-		rootRef.current?.querySelector<HTMLElement>(`.cp-cal-day[data-date="${focusDateRef.current}"]`)?.focus();
-	});
-
 	usePopoverFit(rootRef, () => model.closePopover(false));
 	const close = (refocus: boolean) => model.closePopover(refocus);
-	const show = (date: LocalDate, focus: boolean) => {
-		moveFocus.current = focus;
-		focusDateRef.current = date;
-		setFocusDate(date);
-		setYm(yearMonthOf(date));
-	};
 	const pick = (date: LocalDate) => {
 		model.setDate(date);
-		show(date, false);
+		month.show(date, false);
 	};
-	const goMonth = (delta: number) => {
-		setYm(shiftMonth(ym, delta));
-		focusDateRef.current = shiftDateByMonths(focusDateRef.current, delta);
-		setFocusDate(focusDateRef.current);
-	};
-
-	const onDayKey = (e: KeyboardEvent, eventDate: LocalDate) => {
-		if (e.isComposing) return;
-		const date = e.key === "Enter" || e.key === " " ? eventDate : focusDateRef.current;
-		let next: LocalDate | null = null;
-		if (e.key === "ArrowLeft") next = addDays(date, -1);
-		else if (e.key === "ArrowRight") next = addDays(date, 1);
-		else if (e.key === "ArrowUp") next = addDays(date, -7);
-		else if (e.key === "ArrowDown") next = addDays(date, 7);
-		else if (e.key === "PageUp") next = shiftDateByMonths(date, -1);
-		else if (e.key === "PageDown") next = shiftDateByMonths(date, 1);
-		else if (e.key === "Enter" || e.key === " ") {
-			e.preventDefault();
-			e.stopPropagation();
-			pick(date);
-			return;
-		}
-		if (next === null) return;
-		e.preventDefault();
-		e.stopPropagation();
-		show(next, true);
-	};
-
-	const quick: { label: string; icon: string; run: () => void }[] = [
-		{ label: "Today", icon: "sun", run: () => pick(today) },
-		{ label: "Tomorrow", icon: "sunrise", run: () => pick(addDays(today, 1)) },
-		{ label: "Next week", icon: "calendar-plus", run: () => pick(addDays(today, 7)) },
-		// Today at the evening time setting, the same as the typed word "tonight".
-		{
-			label: "Tonight",
-			icon: "moon",
-			run: () => {
-				pick(today);
-				model.setTime(model.eveningTime());
-			},
-		},
-	];
 
 	const setTimeValue = (v: string) => {
 		if (v !== "" && picked === "") pick(today);
 		model.setTime(v);
 	};
 	const deadlineText = deadline === "" ? "None" : formatDateSpec({ kind: "date", date: deadline }, zone, today);
-	const cells = monthGrid(ym, props.weekStart);
 	// A subtask does not repeat, so its bar has no Repeat row.
 	const canRepeat = model.parent === undefined;
 	const pickRepeat = (choice: Parameters<QuickAddModel["setRepeat"]>[0]) => {
@@ -257,53 +192,15 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 				</div>
 				{tab === "date" ? (
 					<>
-						<div class="cp-quick">
-							{quick.map((q) => (
-								<button key={q.label} type="button" class="cp-quick-btn" onClick={q.run}>
-									<QaIcon setIcon={setIcon} name={q.icon} cls="cp-quick-icon" />
-									{q.label}
-								</button>
-							))}
-						</div>
-						<div class="cp-cal-head">
-							<span id={calTitleId} class="cp-cal-title" aria-live="polite">
-								{monthTitle(`${String(ym.year).padStart(4, "0")}-${pad2(ym.month)}`)}
-							</span>
-							<span class="cp-cal-nav">
-								<button type="button" aria-label="Previous month" onClick={() => goMonth(-1)}>
-									<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
-								</button>
-								<button type="button" aria-label="Next month" onClick={() => goMonth(1)}>
-									<QaIcon setIcon={setIcon} name={ICON.chevronRight} />
-								</button>
-							</span>
-						</div>
-						<div class="cp-cal" role="group" aria-labelledby={calTitleId}>
-							{weekdayInitials(props.weekStart).map((w, i) => (
-								<span key={`wd${i}`} class="cp-cal-wd" aria-hidden="true">
-									{w}
-								</span>
-							))}
-							{cells.map((c) => (
-								<button
-									key={c.date}
-									type="button"
-									class={`cp-cal-day${c.inMonth ? "" : " is-muted"}${c.date === today ? " is-today" : ""}${c.date === picked ? " is-picked" : ""}`}
-									data-date={c.date}
-									aria-label={dayLabel(c.date)}
-									aria-pressed={c.date === picked}
-									tabIndex={c.date === focusDate ? 0 : -1}
-									onFocus={() => {
-										focusDateRef.current = c.date;
-										setFocusDate(c.date);
-									}}
-									onClick={() => pick(c.date)}
-									onKeyDown={(e) => onDayKey(e, c.date)}
-								>
-									{Number(c.date.slice(8, 10))}
-								</button>
-							))}
-						</div>
+						<QuickDates
+							setIcon={setIcon}
+							today={today}
+							onPick={(date, isTonight) => {
+								pick(date);
+								if (isTonight) model.setTime(model.eveningTime());
+							}}
+						/>
+						<MonthGrid setIcon={setIcon} view={month} picked={picked} today={today} weekStart={props.weekStart} onPick={pick} />
 						<div class="cp-pop-rows">
 							<Row
 								setIcon={setIcon}

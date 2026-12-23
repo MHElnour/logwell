@@ -1723,7 +1723,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	outline-offset: -2px;
 }
 
-.checkpoint-view .cp-pop .cp-details-field input[type="text"] {
+.checkpoint-view .cp-pop .cp-details-field input:is([type="text"], [type="time"]) {
 	flex: 1 1 0;
 	min-width: 0;
 	height: 100%;
@@ -1733,6 +1733,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	box-shadow: none;
 	background: none;
 	font-size: inherit;
+	text-overflow: ellipsis;
 }
 
 /* What is wrong with the entry of the field above; a `.cp-hint` too. */
@@ -1792,48 +1793,182 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: var(--font-bold);
 }
 
-.checkpoint-view .cp-duration .cp-details-field input[type="text"] {
+.checkpoint-view .cp-duration .cp-details-field input[type="text"],
+.checkpoint-view .cp-pop .cp-date-time input:is([type="text"], [type="time"]) {
 	text-align: end;
 }
 
-.checkpoint-view .cp-date-inputs {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
+/* The date editor: a line to type in, quick picks, a month of six weeks and the time. Its last line stays in sight. */
+.checkpoint-view .cp-pop.cp-date-editor-pop {
+	max-height: var(--cp-pop-max, none);
+}
+
+.checkpoint-view .cp-date-editor-pop .cp-pop-body {
+	padding-bottom: 0;
+	/* What gets the focus is not left behind the last line. */
+	scroll-padding-bottom: calc(var(--cp-details-btn) + 30px);
+}
+
+.checkpoint-view .cp-date-editor {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+}
+
+.checkpoint-view .cp-date-title {
 	min-width: 0;
-}
-
-/* Obsidian styles a date input and leaves a time input to the browser: here they are one kind of field. Each is as wide as
-   its content needs, sharing what is left; with a larger font the time goes below the date. On desktop Obsidian's own
-   rule keeps a date input's start padding for the calendar icon it places there; it is more specific, on purpose. */
-.checkpoint-view .cp-date-inputs input[type="date"],
-.checkpoint-view .cp-date-inputs input[type="time"] {
-	flex: 1 1 0;
-	box-sizing: border-box;
-	min-width: max-content;
-	height: var(--cp-details-field);
-	padding: 0 8px;
-	border: var(--input-border-width) solid transparent;
-	border-radius: var(--radius-m);
-	box-shadow: none;
-	background: var(--background-modifier-hover);
+	padding: 2px 2px 0;
+	overflow: hidden;
 	color: var(--text-normal);
-	font-family: inherit;
-	font-size: var(--font-ui-small);
-	font-variant-numeric: tabular-nums;
+	font-weight: var(--font-semibold);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.checkpoint-view .cp-date-inputs input[type="time"]:disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
+.checkpoint-view .cp-date-editor .cp-quick {
+	grid-template-columns: none;
+	grid-auto-columns: minmax(max-content, 1fr);
+	grid-auto-flow: column;
+	gap: 4px;
+	margin: 0;
 }
 
-/* The ring is the view's own `:focus-visible` outline. */
-.checkpoint-view .cp-date-inputs input[type="date"]:focus-visible,
-.checkpoint-view .cp-date-inputs input[type="time"]:focus-visible {
-	border-color: var(--background-modifier-border-focus);
-	box-shadow: none;
+.checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-quick-btn {
+	justify-content: center;
+	min-height: max(46px, calc(var(--font-ui-small) * 3.5));
+	padding: 0;
+	border-radius: var(--radius-m);
+	font-size: 0.9em;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-date-editor .cp-quick-icon svg {
+	width: 17px;
+	height: 17px;
+}
+
+.checkpoint-view .cp-date-editor .cp-cal-head {
+	height: var(--cp-details-tool);
+	margin-bottom: -6px;
+	padding: 0 0 0 9px;
+}
+
+.checkpoint-view .cp-date-editor .cp-cal-nav {
+	gap: 0;
+}
+
+.checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-cal-nav button {
+	width: var(--cp-details-tool);
+	height: var(--cp-details-tool);
+}
+
+/* The buttons are next to each other: the hit area is the button. */
+.checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-cal-nav button::after {
+	width: 100%;
+	height: 100%;
+}
+
+.checkpoint-view .cp-date-editor .cp-cal {
+	gap: 1px 0;
+}
+
+.checkpoint-view .cp-date-editor .cp-cal-wd {
+	height: 24px;
+	padding: 0;
+	font-size: 0.85em;
+	line-height: 24px;
+}
+
+/* A round day of 32 px, on touch 36 px with a hit area of 44 px around it. */
+.checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-cal-day {
+	--cp-day-room: calc((var(--cp-details-field) - 32px) / 3);
+	position: relative;
+	justify-self: center;
+	width: calc(32px + var(--cp-day-room));
+	max-width: 100%;
+	height: calc(32px + var(--cp-day-room));
+	margin: var(--cp-day-room) 0;
+	border-radius: 50%;
+	font-size: 0.96em;
+}
+
+.checkpoint-view .cp-date-editor .cp-cal-day::after {
+	position: absolute;
+	inset: calc(-1 * var(--cp-day-room));
+	content: "";
+}
+
+.checkpoint-view .cp-date-editor .cp-cal-day.is-picked:focus-visible {
+	outline-offset: 2px;
+}
+
+.checkpoint-view .cp-date-time {
+	padding-inline-end: 4px;
+}
+
+.checkpoint-view .cp-date-time label {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	height: 100%;
+}
+
+.checkpoint-view .cp-pop .cp-date-time input:is([type="text"], [type="time"]) {
+	padding-inline-end: 6px;
+}
+
+/* iOS centers the value of its own time input. */
+.checkpoint-view .cp-date-time input::-webkit-date-and-time-value {
+	text-align: end;
+}
+
+.checkpoint-view .cp-pop .cp-date-time .cp-date-time-clear {
+	flex: none;
+	width: var(--cp-details-clear-btn);
+	height: var(--cp-details-clear-btn);
+	color: var(--text-muted);
+}
+
+.checkpoint-view .cp-date-time-clear svg {
+	width: 14px;
+	height: 14px;
+}
+
+.checkpoint-view .cp-date-foot {
+	position: sticky;
+	z-index: 1;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	margin: 1px -11px 0;
+	padding: 9px 11px;
+	border-top: 1px solid var(--background-modifier-border);
+	/* Inside the round corners of the popover. */
+	border-radius: 0 0 10px 10px;
+	background: var(--cp-surface-pop);
+}
+
+.checkpoint-view .cp-pop .cp-date-foot .cp-small-action {
+	height: var(--cp-details-btn);
+	margin-inline-start: -5px;
+	padding: 0 7px;
+	font-size: inherit;
+}
+
+.checkpoint-view .cp-pop.cp-details-pop .cp-date-foot .cp-pop-ok {
+	min-width: max(60px, calc(var(--cp-details-btn) * 1.7));
+	height: var(--cp-details-btn);
+	min-height: 0;
+	margin-inline-start: auto;
+	padding: 0 14px;
+	border-radius: var(--cp-side-radius);
+}
+
+.checkpoint-view .cp-pop.cp-details-pop .cp-date-foot .cp-pop-ok:disabled {
+	background: var(--background-modifier-hover);
+	color: var(--text-faint);
+	cursor: default;
 }
 
 .checkpoint-quick-add-modal .cp-quick-add-fields {
@@ -1943,7 +2078,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	cursor: pointer;
 }
 
-.checkpoint-view .cp-small-action:last-child {
+.checkpoint-view .cp-small-action:last-of-type {
 	margin-right: -7px;
 }
 
@@ -1960,7 +2095,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-normal);
 }
 
-/* The pane's main offers: Focus, Relink to a found note, Move. */
+/* The pane's main offers: Focus, Relink to a found note. */
 .checkpoint-view .cp-details .cp-tint-button {
 	display: inline-flex;
 	align-items: center;
@@ -8791,6 +8926,9 @@ body.is-tablet .checkpoint-view .cp-app {
 	justify-content: space-between;
 	gap: 8px;
 	min-height: 28px;
+	/* As wide as the other lines of the pane, and so is its popover. */
+	margin: 0 calc(-1 * var(--cp-details-bleed));
+	padding: 0 var(--cp-details-bleed);
 	color: var(--text-muted);
 }
 
@@ -8805,38 +8943,6 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-day-line strong {
 	color: var(--text-normal);
 	font-weight: var(--font-semibold);
-}
-
-.checkpoint-view .cp-day-move {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--size-4-2);
-	margin-top: 4px;
-	padding: 11px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-card-radius);
-	background: var(--cp-surface);
-}
-
-.checkpoint-view .cp-day-move .cp-date-inputs {
-	width: 100%;
-}
-
-.checkpoint-view .cp-details .cp-day-move > button:not(.cp-tint-button) {
-	height: var(--cp-details-btn);
-	padding: 0 12px;
-	border: none;
-	border-radius: var(--cp-side-radius);
-	box-shadow: none;
-	background: none;
-	color: var(--text-muted);
-	font-size: inherit;
-}
-
-.checkpoint-view .cp-details .cp-day-move > button:not(.cp-tint-button):hover {
-	background: var(--background-modifier-hover);
-	color: var(--text-normal);
 }
 
 /* -- Calendar occurrences ---------------------------------------------------------------------------- */

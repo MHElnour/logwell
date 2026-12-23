@@ -1,7 +1,6 @@
-import type { ComponentChildren, TargetedEvent } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { DateSpec, Priority, TagColor } from "../domain/types";
-import { specFromInputs, specInputs } from "./format";
+import type { ComponentChildren } from "preact";
+import { useRef } from "preact/hooks";
+import type { Priority, TagColor } from "../domain/types";
 import type { UiHost } from "./host";
 import { useIcon } from "./hooks";
 import { ICON, listIcon } from "./icons";
@@ -93,124 +92,6 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 			}}
 			onKeyDown={(e) => e.stopPropagation()}
 		/>
-	);
-}
-
-/** A date input and, unless `time` is null, a time input, named "<label> date" and "<label> time". The caller holds the values. */
-export function DateTimeInputs(props: {
-	label: string;
-	date: string;
-	time: string | null;
-	onDate: (date: string) => void;
-	onTime: (time: string) => void;
-	onKeyDown?: (e: KeyboardEvent) => void;
-	onPointerDown?: () => void;
-	onBlur?: (e: FocusEvent) => void;
-}) {
-	const { onKeyDown, onPointerDown, onBlur } = props;
-	return (
-		<>
-			<input
-				type="date"
-				value={props.date}
-				aria-label={`${props.label} date`}
-				onChange={(e: TargetedEvent<HTMLInputElement>) => props.onDate(e.currentTarget.value)}
-				onKeyDown={onKeyDown}
-				onPointerDown={onPointerDown}
-				onBlur={onBlur}
-			/>
-			{props.time !== null && (
-				<input
-					type="time"
-					value={props.time}
-					disabled={props.date === ""}
-					aria-label={`${props.label} time`}
-					onChange={(e: TargetedEvent<HTMLInputElement>) => props.onTime(e.currentTarget.value)}
-					onKeyDown={onKeyDown}
-					onPointerDown={onPointerDown}
-					onBlur={onBlur}
-				/>
-			)}
-		</>
-	);
-}
-
-/** The date and time inputs of a DateSpec in the display zone, named "<label> date" and "<label> time"; each entry is reported by itself. */
-export function DateSpecField(props: {
-	label: string;
-	value: DateSpec | null;
-	zone: string;
-	onChange: (spec: DateSpec | null) => void;
-	/**
-	 * Wait until the entry is finished. An input reports a change with every part typed, so `onChange` runs for a typed
-	 * date and for any time only on Enter or when the focus leaves the field; a day picked from the calendar counts at once.
-	 * Escape drops the entry.
-	 */
-	whenDone?: boolean;
-}) {
-	const initial = specInputs(props.value, props.zone);
-	const [date, setDate] = useState(initial.date);
-	const [time, setTime] = useState(initial.time);
-	const isTyping = useRef(false);
-	/** With `whenDone`: the values entered and not reported yet. */
-	const waiting = useRef<{ date: string; time: string } | null>(null);
-	const reset = () => {
-		waiting.current = null;
-		setDate(initial.date);
-		setTime(initial.time);
-	};
-	const commit = (d: string, t: string) => {
-		waiting.current = null;
-		if (d === initial.date && t === initial.time) return;
-		props.onChange(specFromInputs(d, t, props.zone));
-	};
-	const entered = (d: string, t: string, isDone: boolean) => {
-		setDate(d);
-		setTime(t);
-		if (props.whenDone !== true || isDone) commit(d, t);
-		else waiting.current = { date: d, time: t };
-	};
-	const finish = () => {
-		if (waiting.current !== null) commit(waiting.current.date, waiting.current.time);
-	};
-	// Another stored date shows in the same inputs, so the focus stays and typing goes on. An entry that waits belongs to
-	// the date it was typed over, and is reported for that one.
-	const stored = `${initial.date}|${initial.time}`;
-	const last = useRef({ stored, finish });
-	useLayoutEffect(() => {
-		const before = last.current;
-		last.current = { stored, finish };
-		if (before.stored === stored) return;
-		before.finish();
-		reset();
-	});
-	return (
-		<div class="cp-date-inputs">
-			<DateTimeInputs
-				label={props.label}
-				date={date}
-				time={time}
-				// A date being typed is empty for a moment: its time is kept for the finished one.
-				onDate={(d) => entered(d, d === "" && props.whenDone !== true ? "" : time, !isTyping.current)}
-				onTime={(t) => entered(date, t, false)}
-				onKeyDown={(e) => {
-					isTyping.current = true;
-					if (e.key === "Enter") finish();
-					if (e.key !== "Escape" || waiting.current === null) return;
-					// It drops the entry only: the key must not reach what is around the field.
-					e.preventDefault();
-					e.stopPropagation();
-					reset();
-				}}
-				onPointerDown={() => (isTyping.current = false)}
-				onBlur={(e) => {
-					const el = e.currentTarget as HTMLElement;
-					// The other input of the field, or another window: the entry goes on.
-					if (el.parentElement?.contains(e.relatedTarget as Node | null) === true || el.ownerDocument.activeElement === el) return;
-					finish();
-				}}
-			/>
-		</div>
 	);
 }
 

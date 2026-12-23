@@ -297,7 +297,8 @@ describe("app UI (smoke)", () => {
 				labels.push(...[...pane.querySelectorAll<HTMLLabelElement>("label[for]")].map((l) => l.htmlFor));
 			}
 		}
-		expect(labels).toHaveLength(2);
+		// In each pane the time of both dates, and the minutes.
+		expect(labels).toHaveLength(6);
 	});
 
 	it("backups are listed only while the Data section is visible", async () => {

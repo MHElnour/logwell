@@ -20,8 +20,8 @@ export function DetailsPopover(props: {
 	cls?: string;
 	/** The id of the text that names it. */
 	titleId: string;
-	/** The input that gets the focus; without it, the first control does. */
-	input?: number;
+	/** The selector of what gets the focus; without it, the first control does. */
+	focus?: string;
 	onClose: () => void;
 	children: ComponentChildren;
 }) {
@@ -42,8 +42,7 @@ export function DetailsPopover(props: {
 	useLayoutEffect(() => {
 		const pop = ref.current;
 		if (pop === null) return;
-		const input = props.input === undefined ? undefined : pop.querySelectorAll("input")[props.input];
-		const control = input ?? focusables(pop)[0] ?? pop;
+		const control = (props.focus === undefined ? null : pop.querySelector<HTMLElement>(props.focus)) ?? focusables(pop)[0] ?? pop;
 		control.focus({ preventScroll: true });
 		// The chosen one of many options can be below the part of the popover that shows.
 		control.scrollIntoView({ block: "nearest" });

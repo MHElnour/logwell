@@ -14,11 +14,11 @@ interface CalDay {
 
 export const WEEKDAY_NAMES = WEEKDAYS.map((d) => WEEKDAY_LONG[d]);
 
-/** Whole weeks (4 to 6 rows) covering the month, starting on the week-start day. */
-export function monthGrid(ym: YearMonth, weekStart: WeekStart): CalDay[] {
+/** Whole weeks (4 to 6 rows, at least `minWeeks`) covering the month, starting on the week-start day. */
+export function monthGrid(ym: YearMonth, weekStart: WeekStart, minWeeks?: number): CalDay[] {
 	const first = monthStart(ym);
 	const prefix = first.slice(0, 8);
-	return domainMonthGrid(first, weekStart)
+	return domainMonthGrid(first, weekStart, minWeeks)
 		.flat()
 		.map((date) => ({ date, inMonth: date.startsWith(prefix) }));
 }

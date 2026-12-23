@@ -161,10 +161,10 @@ Each day of a repeating task has its own linked note, such as the training log o
 
 You can move one date, or that date and every later one. There are four ways:
 
-- Click **Scheduled** in the details pane and change the date. A day picked from the calendar counts at once. For a typed date or any new time, press Enter or leave the field when it is complete; Escape drops it.
+- Click **Scheduled** in the details pane and choose **Today**, **Tomorrow**, **Next week** or **Tonight**, or enter another date or time and choose **OK**. Escape drops what you entered.
 - Choose **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week** in the row menu.
 - Drag the task in a list, on a board or in the [calendar](calendar.md#move-a-task-to-another-day-or-time).
-- [Open the day](#open-one-day-of-a-repeating-task) and choose **Move…**, enter the new date (and time, if it has one) and choose **Move**.
+- [Open the day](#open-one-day-of-a-repeating-task) and choose **Move…**, enter the new date (and time, if it has one) and choose **Move**. Nothing changes without **Move**.
 
 When you move the current date, Logwell asks what to move:
 
