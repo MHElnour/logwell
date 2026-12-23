@@ -44,7 +44,7 @@
 	--cp-menu-row: 44px;
 	--cp-addbar-h: 42px;
 	--cp-addbar-radius: 10px;
-	--cp-habit-pill-h: 30px;
+	--cp-habit-pill-h: 32px;
 	--cp-habit-pill-ctl-h: 24px;
 	--cp-habit-pill-btn-w: 32px;
 	--cp-hit: 44px;
@@ -6218,6 +6218,11 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--cp-good);
 }
 
+/* The icon's wrapper is a flex box too: as a text line it would hold the check above the middle. */
+.checkpoint-view .cp-habit-met > [aria-hidden] {
+	display: flex;
+}
+
 .checkpoint-view .cp-habit-met .cp-icon svg {
 	width: 16px;
 	height: 16px;
@@ -6959,7 +6964,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-habit-pill .cp-habit-amount input {
-	width: 34px;
+	width: 44px;
 	height: var(--cp-habit-pill-ctl-h);
 	padding: 0 4px;
 	border: var(--border-width) solid var(--background-modifier-border);
