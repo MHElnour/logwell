@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type Weekday } from "../../src/domain/types";
 import { dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
@@ -1067,6 +1067,25 @@ describe("moved dates", () => {
 	const mondays = repeating(series("2026-10-05", rule({ freq: "weekly" })));
 	const toWednesdays = repeating(series("2026-10-05", [["2026-10-05", rule({ freq: "weekly" })], ["2026-10-07", rule({ freq: "weekly", weekdays: ["WE"] })]]));
 	const oct5 = movedDate("2026-10-05", "2026-10-07");
+
+	describe("where a moved date came from", () => {
+		const fivePm = { kind: "datetime", local: "2026-12-18T17:00", tz: "Europe/Berlin" } as const;
+		const doneAt = (date: string, spec: DateSpec): OccurrenceRecord => ({ ...done(date), due: spec });
+		const restarted = { ...fridays, recurrence: { ...fridays.recurrence, anchoredAt: "2027-01-01T08:00:00.000Z" } };
+		it.each<[string, Task, string, OccurrenceRecord[], OccurrenceOverride[], DateSpec | null]>([
+			["no moves at all", fridays, "2026-12-18", settled, [], null],
+			["another date of the series was moved", fridays, "2026-12-25", settled, [to21], null],
+			["an open date moved to another day", fridays, "2026-12-18", settled, [to21], { kind: "date", date: "2026-12-18" }],
+			["an open date moved to a time on its own day", fridays, "2026-12-18", settled, [movedDate("2026-12-18", fivePm)], { kind: "date", date: "2026-12-18" }],
+			["an open date moved back to where it was", fridays, "2026-12-18", settled, [movedDate("2026-12-18", "2026-12-18")], null],
+			["a date the repeat no longer gives", fridays, "2026-12-17", settled, [movedDate("2026-12-17", "2026-12-21")], null],
+			["a moved date that is done", fridays, "2026-12-18", [...settled, doneAt("2026-12-18", { kind: "date", date: "2026-12-21" })], [to21], { kind: "date", date: "2026-12-18" }],
+			["done on its own day, and moved by an edit elsewhere", fridays, "2026-12-18", [...settled, doneAt("2026-12-18", { kind: "date", date: "2026-12-18" })], [to21], null],
+			["done before the series was set again", restarted, "2026-12-18", [doneAt("2026-12-18", { kind: "date", date: "2026-12-21" })], [to21], { kind: "date", date: "2026-12-18" }],
+		])("#13: %s", (_name, task, date, records, moves, from) => {
+			expect(movedFrom(task, date, at("2026-12-19", ...moves), records)).toEqual(from);
+		});
+	});
 
 	describe("which date is current", () => {
 		it.each<[string, Task, OccurrenceRecord[], ReturnType<typeof on>, string | null, string | null, Record<string, string>]>([
