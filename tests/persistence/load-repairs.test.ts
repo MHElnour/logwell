@@ -573,6 +573,40 @@ describe("the notes of a repeating task's days", () => {
 		expect(r.issues[0]).toContain("damaged");
 	});
 
+	const movedTo = { kind: "date", date: "2026-10-07" };
+	const timed = { kind: "datetime", local: "2026-10-07T18:00", tz: "Europe/Berlin" };
+	const { note: _note, ...bare } = good;
+
+	it.each([
+		["a day", movedTo],
+		["a day and time in a zone", timed],
+		["a day with a field this version does not know", { ...movedTo, later: 1 }],
+	])("#13: a date moved to %s, without a note, is kept with no issue and written back as it was", (_name, to) => {
+		const row = { taskId: "gone", occurrenceDate: "2026-10-05", movedTo: to, modifiedAt: good.modifiedAt, later: 1 };
+		const r = loadWithIssues(text(row));
+		expect(r.issues).toEqual([]);
+		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...row, note: null });
+		const again = loadWithIssues(serializeDb(r.data));
+		expect(again.issues).toEqual([]);
+		expect(serializeDb(again.data)).toBe(serializeDb(r.data));
+		expect(serializeDb(r.data)).not.toContain('"note":null');
+	});
+
+	it.each<[string, object, object | null, string]>([
+		["an unreadable moved date keeps the note", { ...good, movedTo: { kind: "date", date: "2026-02-30" } }, good, "The moved date of a repeating task's day (2026-10-05)"],
+		["a moved date in an unknown zone keeps the note", { ...good, movedTo: { ...timed, tz: "Nowhere/Land" } }, good, "The moved date of a repeating task's day (2026-10-05)"],
+		["a moved date that is no value keeps the note", { ...good, movedTo: null }, good, "The moved date of a repeating task's day (2026-10-05)"],
+		["an unreadable note keeps the moved date", { ...good, note: { path: "" }, movedTo }, { ...good, note: null, movedTo }, "The note link of a repeating task's day (2026-10-05)"],
+		["an unreadable moved date without a note is removed", { ...bare, movedTo: "2026-10-07" }, null, "The moved date of a repeating task's day (2026-10-05)"],
+		["an unreadable moved date with an unreadable note is removed", { ...good, note: 5, movedTo: 5 }, null, "The moved date of a repeating task's day (2026-10-05)"],
+		["a record with neither is removed", bare, null, "The note link of a repeating task's day (2026-10-05)"],
+	])("#13: %s, with one issue", (_name, row, kept, issue) => {
+		const r = loadWithIssues(text(row));
+		expect([...r.data.occurrenceOverrides.values()]).toEqual(kept === null ? [] : [kept]);
+		expect(r.issues).toHaveLength(1);
+		expect(r.issues[0]).toContain(`${issue} was damaged and has been removed`);
+	});
+
 	it("#221: an unreadable time is set to the oldest possible, and the link is kept", () => {
 		const r = loadWithIssues(text({ ...good, modifiedAt: 5 }));
 		expect(r.issues).toHaveLength(1);

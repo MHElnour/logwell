@@ -10,7 +10,9 @@ import {
 } from "../../src/app/RecurrenceService";
 import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
-import { click, contextMenu, lastNotice, menuItem, mountNode, pressKey, q, settle } from "./app-helpers";
+import { movedDate } from "../domain/recurrence-fixtures";
+import { storeOverride } from "../app/harness";
+import { click, contextMenu, lastNotice, menuItem, mountNode, pressKey, q, settle, sidebarItem } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -178,6 +180,35 @@ describe("completing an occurrence", () => {
 		expect(checkbox(row).checked).toBe(false);
 		expect(taskById(m, t.id).status).toBe("open");
 		expect(taskById(m, sub.id).status).toBe("open");
+	});
+
+	it.each<[string, string, (m: M7Mount, row: HTMLElement) => Promise<unknown>]>([
+		["the checkbox completes", "Completed", (_m, row) => click(checkbox(row))],
+		["Skip this occurrence skips", "Skipped", async (m, row) => {
+			menuItem(await contextMenu(m, row), "Skip this occurrence").run();
+			await settle();
+		}],
+	])("#13: a row that shows a moved date: %s the date it was moved from, and the notice names the day shown", async (_name, verb, act) => {
+		const m = await mountM7();
+		const t = await create(m, "Weekly review");
+		await storeOverride(m.h, movedDate(FRIDAY, "2026-10-12", t.id));
+		const section = await showInbox(m);
+		expect(dateOf(rowFor(section, "Weekly review"))).toBe("Mon, Oct 12");
+		await act(m, rowFor(section, "Weekly review"));
+		expect(lastNotice(m)?.message).toBe(`${verb} "Weekly review" for Mon, Oct 12.`);
+		expect([...m.h.app.store.state.occurrenceRecords.keys()]).toEqual([`${t.id}:${FRIDAY}`]);
+		expect(dateOf(rowFor(section, "Weekly review"))).toBe("Fri, Oct 16");
+	});
+
+	it("#13: moving a date alone updates the count of Today in the sidebar", async () => {
+		const m = await mountM7();
+		const t = await create(m, "Weekly review", { scheduled: { kind: "date", date: "2026-10-02" } });
+		await showInbox(m);
+		const today = () => sidebarItem(m.root, "Today").querySelector(".cp-count")?.textContent ?? "";
+		expect(today()).toBe("");
+		await storeOverride(m.h, movedDate("2026-10-02", "2026-10-01", t.id));
+		await settle();
+		expect(today()).toBe("1");
 	});
 
 	it("#264: a daily task left for days shows today; completing it writes one record and names today", async () => {

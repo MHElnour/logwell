@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
+import { buildList, sidebarCounts } from "../../src/app/views";
+import { emptyFilter, isOverdue, matchesOccurrenceDate } from "../../src/domain/queries";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, END_REPEAT_LABEL, REOPEN_OCCURRENCE_LABEL, REOPEN_SUBTASKS_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
 import { currentOccurrence, effectiveSchedule, indexOccurrenceRecords, occurrencesBetween, remainingCount, versionAt } from "../../src/domain/recurrence";
 import type { DateSpec, OccurrenceRecord, RepeatRule, Task, WeekStart } from "../../src/domain/types";
-import { rule } from "../domain/recurrence-fixtures";
+import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { sequentialIds } from "../helpers";
-import { type AppHarness, FakeNotes, appHarness, expectDomainError, makeReadOnly } from "./harness";
+import { type AppHarness, FakeNotes, appHarness, expectDomainError, makeReadOnly, storeOverride } from "./harness";
 
 // RecurrenceService. Europe/Berlin;
 // 2026-10-05 is a Monday. Every write is one run whose label is the store's undo label.
@@ -1590,5 +1592,73 @@ describe("an end before the start is refused", () => {
 			const copy = await h.app.tasks.duplicate(task.id);
 			expect(copy.recurrence?.end).toEqual({ kind: "date", date: "2026-10-20" });
 		});
+	});
+});
+
+describe("a moved date", () => {
+	/** Every Monday from Oct 5; today is Monday, Oct 5, and that date was moved to Wednesday. */
+	async function moved(to = "2026-10-07") {
+		const h = await setup();
+		const t = await repeatingTask(h, rule({ freq: "weekly" }), "2026-10-05");
+		await storeOverride(h, movedDate("2026-10-05", to, t.id));
+		return { h, id: t.id };
+	}
+	const rows = (h: AppHarness, kind: "today" | "upcoming", completed = false) => {
+		const list = buildList(h.app.store.state, { kind }, h.app.queryContext(), emptyFilter("all"), "", undefined, { completed: true });
+		return completed ? list.completed.map((e) => [e.occurrence?.date, e.schedule]) : list.groups.flatMap((g) => g.entries.map((e) => [g.date ?? g.key, e.schedule]));
+	};
+
+	it("#13: lists, counts and filters place it on the day it was moved to, never overdue before", async () => {
+		const { h, id } = await moved();
+		const wednesday = { kind: "date", date: "2026-10-07" };
+		expect(rows(h, "today")).toEqual([]);
+		expect(rows(h, "upcoming")).toEqual([["2026-10-07", wednesday]]);
+		expect(sidebarCounts(h.app.store.state, h.app.queryContext()).today).toBe(0);
+		h.clock.set("2026-10-06T10:00:00.000Z");
+		expect(isOverdue(task(h, id), h.app.queryContext())).toBe(false);
+		h.clock.set("2026-10-07T10:00:00.000Z");
+		expect(rows(h, "today").map((r) => r[1])).toEqual([wednesday]);
+		expect(sidebarCounts(h.app.store.state, h.app.queryContext()).today).toBe(1);
+		h.clock.set("2026-10-08T10:00:00.000Z");
+		expect(isOverdue(task(h, id), h.app.queryContext())).toBe(true);
+	});
+
+	it("#13: completed on its new day, the record keeps the date it was moved from and the Completed row its new day", async () => {
+		const { h, id } = await moved();
+		h.clock.set("2026-10-07T10:00:00.000Z");
+		const r = await labelledAndUndoable(h, () => h.app.recurrence.complete(id), COMPLETE_OCCURRENCE_LABEL);
+		expect(r).toMatchObject({ date: "2026-10-05", seriesEnded: false });
+		expect(records(h, id)).toMatchObject([{ occurrenceDate: "2026-10-05", status: "done", completedOn: "2026-10-07" }]);
+		expect(current(h, id)).toBe("2026-10-12");
+		expect(rows(h, "today", true)).toEqual([["2026-10-05", { kind: "date", date: "2026-10-07" }]]);
+		const day = { ...emptyFilter("completed"), date: "range" as const, from: "2026-10-07", to: "2026-10-07" };
+		expect(matchesOccurrenceDate(task(h, id), records(h, id)[0]!, day, h.app.queryContext())).toBe(true);
+		await h.app.recurrence.reopen(id, "2026-10-05");
+		expect(h.app.effectiveSchedule(task(h, id))).toEqual({ kind: "date", date: "2026-10-07" });
+	});
+
+	it("#13: the day it was moved to is no date of its own to complete, skip or reopen", async () => {
+		const { h, id } = await moved();
+		for (const write of [h.app.recurrence.complete(id, "2026-10-07"), h.app.recurrence.skip(id, "2026-10-07")]) await expectDomainError(write, "InvalidValue", "This task is not due on that date.");
+		await expectDomainError(h.app.recurrence.reopen(id, "2026-10-07"), "NotFound");
+	});
+
+	it("#13: the last date moved past the end date is not ended by the sweep; completing it ends the series", async () => {
+		const { h, id } = await moved("2026-10-14");
+		await h.app.recurrence.setRepeat(id, task(h, id).recurrence!.versions[0]!.rule, undefined, { kind: "date", date: "2026-10-06" });
+		h.clock.set("2026-10-15T10:00:00.000Z");
+		expect(await h.app.recurrence.endExhaustedSeries()).toBe(0);
+		expect(await h.app.recurrence.complete(id)).toMatchObject({ date: "2026-10-05", seriesEnded: true });
+	});
+
+	it("#13: subtasks checked for a moved date stay checked until the next date arrives", async () => {
+		const { h, id } = await moved();
+		const sub = (await h.app.tasks.create({ title: "Pack the bag", parentId: id })).task;
+		h.clock.set("2026-10-06T10:00:00.000Z");
+		await h.app.tasks.complete(sub.id);
+		h.clock.set("2026-10-11T10:00:00.000Z");
+		expect(await h.app.recurrence.reopenMissedSubtasks()).toBe(0);
+		h.clock.set("2026-10-12T10:00:00.000Z");
+		expect(await h.app.recurrence.reopenMissedSubtasks()).toBe(1);
 	});
 });

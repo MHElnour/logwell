@@ -88,6 +88,12 @@ function deadlineWords(task: Task, missed: boolean, zone: string): string[] {
 	return [local === null ? "deadline" : `deadline ${wallClockOf(local)}`, ...(missed ? ["missed deadline"] : [])];
 }
 
+/**
+ * The occurrence an entry stands for, in its key. One day can hold several entries of a task: a date moved there beside
+ * the day's own, or the task itself on a day it keeps from an earlier repeat.
+ */
+const dayKey = (e: CalendarEntry): string => (e.day === null ? "" : `-${e.day}`);
+
 export function describeAllDay(e: AllDayEntry, ctx: EntryContext): EntryView {
 	const { task } = e;
 	const occurrence = e.occurrence;
@@ -101,8 +107,7 @@ export function describeAllDay(e: AllDayEntry, ctx: EntryContext): EntryView {
 	}
 	if (deadline !== null) parts.push(...deadlineWords(task, deadline.missed, ctx.zone));
 	return {
-		// A task that no longer repeats can itself be on a day it keeps: two entries of one task and date.
-		key: `${e.kind}-${task.id}-${e.date}${occurrence !== null && task.recurrence === null ? "-kept" : ""}`,
+		key: `${e.kind}-${task.id}-${e.date}${dayKey(e)}`,
 		task,
 		time: null,
 		range: null,
@@ -125,7 +130,7 @@ export function describeTimed(seg: TimedSegment, ctx: EntryContext): EntryView {
 	if (seg.past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
 	if (seg.deadline !== null) parts.push(...deadlineWords(task, seg.deadline.missed, ctx.zone));
 	return {
-		key: `timed-${task.id}-${seg.date}-${seg.startMin}`,
+		key: `timed-${task.id}-${seg.date}-${seg.startMin}${dayKey(seg)}`,
 		task,
 		time: start,
 		range,

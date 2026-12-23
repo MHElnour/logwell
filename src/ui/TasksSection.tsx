@@ -116,8 +116,8 @@ export function TasksSection(props: {
 	const counts = useActiveMemo(
 		props.visible,
 		() => sidebarCounts(state, ctx, index),
-		// `sidebarCounts` reads `tasks`, `trash` and, for a repeating task, `occurrenceRecords`; `ctx` only its day, zone and upcoming range (the week start moves a series' occurrence).
-		[index, state.tasks, state.occurrenceRecords, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		// `sidebarCounts` reads `tasks`, `trash` and, for a repeating task, `occurrenceRecords` and `occurrenceOverrides` (its moved dates); `ctx` only its day, zone and upcoming range (the week start moves a series' occurrence).
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_COUNTS,
 	);
 	const { view } = ui;

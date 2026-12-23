@@ -375,6 +375,12 @@ export interface RepeatRule {
 /** One rule of a series, in force from `effectiveFrom` until the next version. */
 export interface RepeatVersion {
 	effectiveFrom: LocalDate;
+	/**
+	 * The first date of a version that starts the repeat anew from there: it counts its interval, weekday, day of the
+	 * month and year from this date, and gives none before it. Optional, written only when present; without it the version
+	 * counts from the series' anchor.
+	 */
+	anchor?: LocalDate;
 	rule: RepeatRule;
 }
 
@@ -434,12 +440,15 @@ export interface OccurrenceRecord {
 }
 
 /**
- * What one day of a repeating task has of its own, whatever its state: the note linked to that day. Stored id, as an
- * occurrence record's: `${taskId}:${occurrenceDate}`. A day with nothing of its own has no record.
+ * What one date of a repeating task has of its own, whatever its state: the note linked to it, and when it is due
+ * instead if it was moved. Stored id, as an occurrence record's: `${taskId}:${occurrenceDate}`, always the date the repeat
+ * gives, never the day it was moved to. A date with nothing of its own has no record.
  */
 export interface OccurrenceOverride {
 	taskId: ID;
 	occurrenceDate: LocalDate;
-	note: DescriptionNote;
+	note: DescriptionNote | null;
+	/** When the date was moved: the day, or the day and time, it is due instead. Optional, written only when present. */
+	movedTo?: DateSpec;
 	modifiedAt: Instant;
 }

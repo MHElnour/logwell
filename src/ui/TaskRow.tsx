@@ -146,7 +146,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 					<div class="cp-task-title">
 						{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
 						{task.title}
-						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrenceDay(task.recurrence, occurrence.date, ctx.zone), ctx.today)}`}</span>}
+						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrenceDay(task, occurrence.date, ctx), ctx.today)}`}</span>}
 					</div>
 					{due !== null && dueMark(host, entry, due, tone, ctx, groupDay ?? null)}
 				</div>

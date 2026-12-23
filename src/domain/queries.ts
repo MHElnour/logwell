@@ -1,4 +1,4 @@
-import { indexOccurrenceRecords, occurrenceDay, occurrenceSpec } from "./recurrence";
+import { indexOccurrenceRecords, type OccurrenceMoves, occurrenceDay, occurrenceSpec } from "./recurrence";
 import { addDays, dateSpecDate, dateSpecSortValue } from "./time";
 import { compareSortKeys } from "./sortKey";
 import { isUnderTag } from "./tags";
@@ -15,6 +15,8 @@ export interface QueryContext {
 	upcomingDays: number;
 	/** The "Week starts on" setting; weekly repeats with an interval count weeks from it. */
 	weekStart: WeekStart;
+	/** The one reader of the moved dates of a repeating task (the engine's movesResolver). */
+	movesOf: (taskId: ID) => OccurrenceMoves;
 	/**
 	 * The one reader of "when is it due" (the engine's effectiveSchedule): the current occurrence of
 	 * a repeating task, `task.scheduled` otherwise. CheckpointApp.queryContext() supplies it; a context
@@ -375,7 +377,7 @@ export function completedRows(done: readonly Task[], occurrences: readonly DoneO
 	return items.map(({ task, record }) => {
 		const entry = entryOf(task, byId, ctx);
 		if (record === null) return entry;
-		return { ...entry, schedule: occurrenceSpec(task.recurrence, record.occurrenceDate), occurrence: { date: record.occurrenceDate, status: "done" } };
+		return { ...entry, schedule: occurrenceSpec(task, record.occurrenceDate, ctx), occurrence: { date: record.occurrenceDate, status: "done" } };
 	});
 }
 
@@ -504,7 +506,7 @@ export function matchesTaskDate(task: Task, f: Pick<TaskFilter, "date" | "from" 
  * never one). It is never overdue. Only `date`, `from` and `to` are read. Shared with the dashboard block.
  */
 export function matchesOccurrenceDate(task: Task, record: OccurrenceRecord, f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryContext): boolean {
-	return f.date === "any" || matchesDate(f, ctx, occurrenceDay(task.recurrence, record.occurrenceDate, ctx.zone), null, () => false);
+	return f.date === "any" || matchesDate(f, ctx, occurrenceDay(task, record.occurrenceDate, ctx), null, () => false);
 }
 
 /**

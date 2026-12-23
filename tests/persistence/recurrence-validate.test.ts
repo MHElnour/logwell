@@ -287,6 +287,22 @@ describe("recurrence reader", () => {
 		expect(r.issues).toHaveLength(1);
 	});
 
+	it("#13: the own first date of a version is kept when it is a date, dropped with an issue otherwise, and written only when present", () => {
+		const withAnchor = (anchor: unknown) => loadRec(rec({ versions: [{ effectiveFrom: "2026-10-05", rule: rule() }, { effectiveFrom: "2026-10-12", anchor, rule: rule() }] }));
+		const ok = withAnchor("2026-10-14");
+		expect(ok.value?.versions.map((v) => v.anchor)).toEqual([undefined, "2026-10-14"]);
+		expect(ok.issues).toEqual([]);
+		for (const anchor of ["2026-02-30", 5, null]) {
+			const r = withAnchor(anchor);
+			expect(r.value?.versions).toHaveLength(2);
+			expect(r.value?.versions[1]).not.toHaveProperty("anchor");
+			expect(r.issues).toEqual(['Repeating task "Gym" had an unreadable first date of a rule change, which was removed.']);
+		}
+		const task = (anchor: unknown) => serializeRecord("tasks", load({ tasks: [taskWith(withAnchor(anchor).value)] }).tasks.get("t1")!);
+		expect(task("2026-10-14")).toContain('{"anchor":"2026-10-14","effectiveFrom":"2026-10-12",');
+		expect(task(undefined).match(/"anchor"/gu)).toHaveLength(1);
+	});
+
 	it("versions are sorted by effectiveFrom; a duplicate date keeps the last one", () => {
 		const r = loadRec(
 			rec({

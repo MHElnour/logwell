@@ -18,7 +18,7 @@ const COLLECTION_LABELS: Record<CollectionName, string> = {
 	tags: "Tags",
 	tasks: "Tasks",
 	occurrenceRecords: "Occurrence records",
-	occurrenceOverrides: "Notes of repeating tasks' days",
+	occurrenceOverrides: "Notes and moved dates of repeating tasks",
 	habits: "Habits",
 	checkins: "Check-ins",
 	focusSessions: "Focus sessions",

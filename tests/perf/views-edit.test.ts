@@ -36,7 +36,7 @@ describe(`#41: one edit with the calendar, the matrix or Search at ${TASKS} task
 		const open = emptyFilter("open");
 		const all = emptyFilter("all");
 		const oneList = { ...emptyFilter("all"), categoryIds: [lists[1] as ID] };
-		const calCtx = (state: DbData): CalendarContext => ({ zone: ctx.zone, today: ctx.today, now: h.app.clock.now().toISOString(), weekStart: ctx.weekStart, records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides) });
+		const calCtx = (state: DbData): CalendarContext => ({ zone: ctx.zone, today: ctx.today, now: h.app.clock.now().toISOString(), weekStart: ctx.weekStart, records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: ctx.movesOf });
 		const week = weekDays(ctx.today, ctx.weekStart);
 		const grid = monthGrid(ctx.today, ctx.weekStart);
 		const month = ctx.today.slice(0, 7);

@@ -173,7 +173,7 @@ const NO_DEADLINE = "A repeating task has no deadline.";
  * otherwise the hourly sweep would complete it with no Undo. Reopened dates the moved series does not give are dropped.
  */
 function rescheduledSeries(
-	rec: Recurrence,
+	task: Task & { recurrence: Recurrence },
 	spec: DateSpec | null,
 	now: string,
 	due: LocalDate | null,
@@ -181,6 +181,7 @@ function rescheduledSeries(
 	ctx: OccurrenceContext,
 ): Recurrence | null {
 	if (spec === null) return null;
+	const rec = task.recurrence;
 	const anchor = spec.kind === "datetime" ? wallDateOf(spec.local) : dateSpecDate(spec, ctx.zone);
 	if (due === anchor) {
 		const dueRule = ruleAt(rec, due);
@@ -198,7 +199,7 @@ function rescheduledSeries(
 	}
 	const versions = [{ effectiveFrom: anchor, rule: timed(base) }, ...rec.versions.filter((v) => v.effectiveFrom > anchor)];
 	const moved = withoutStaleReopened({ ...rec, anchor, versions, anchoredAt: now }, ctx.weekStart);
-	if (moved.end.kind !== "never" && isSeriesEnded({ ...moved, endedAt: null }, records, ctx)) return { ...moved, end: { kind: "never" } };
+	if (moved.end.kind !== "never" && isSeriesEnded({ ...task, recurrence: { ...moved, endedAt: null } }, records, ctx)) return { ...moved, end: { kind: "never" } };
 	return moved;
 }
 
@@ -353,12 +354,12 @@ export class TaskService {
 				const records = recordsOfTask(tx, id);
 				const ctx = this.recurrence.context();
 				const due = currentOccurrence(current, records, ctx);
-				next.recurrence = rescheduledSeries(current.recurrence, spec, tx.now, due, records, ctx);
+				next.recurrence = rescheduledSeries({ ...current, recurrence: current.recurrence }, spec, tx.now, due, records, ctx);
 				if (next.recurrence === null) next.descriptionNote = takeShownNote(tx, current, ctx);
 				if (next.recurrence !== null && next.recurrence !== current.recurrence) {
 					const after = currentOccurrence(next, records, ctx);
 					reanchored = {
-						date: occurrenceDay(next.recurrence, after ?? next.recurrence.anchor, ctx.zone),
+						date: occurrenceDay(next, after ?? next.recurrence.anchor, ctx),
 						endCleared: current.recurrence.end.kind !== "never" && next.recurrence.end.kind === "never",
 					};
 				}
@@ -536,7 +537,7 @@ export class TaskService {
 			// Reopening an ended series makes it repeat again. When its end is still reached (count or
 			// date) the end becomes "never", or the series would have no occurrence to show.
 			let rec: Recurrence = { ...task.recurrence, endedAt: null };
-			if (isSeriesEnded(rec, recordsOfTask(tx, id), this.recurrence.context())) rec = { ...rec, end: { kind: "never" } };
+			if (isSeriesEnded({ ...task, recurrence: rec }, recordsOfTask(tx, id), this.recurrence.context())) rec = { ...rec, end: { kind: "never" } };
 			next.recurrence = rec;
 		}
 		tx.put("tasks", next);
@@ -808,7 +809,7 @@ export class TaskService {
 		const { tasks, occurrenceOverrides } = this.store.state;
 		const days = new Map<ID, LocalDate>();
 		for (const o of occurrenceOverrides.values()) {
-			if (o.note.path === path && o.occurrenceDate > (days.get(o.taskId) ?? "")) days.set(o.taskId, o.occurrenceDate);
+			if (o.note?.path === path && o.occurrenceDate > (days.get(o.taskId) ?? "")) days.set(o.taskId, o.occurrenceDate);
 		}
 		const out: NoteLink[] = [];
 		for (const task of tasks.values()) {

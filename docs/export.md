@@ -48,7 +48,7 @@ One row per task, subtasks included, ordered by `createdAt`. Tasks in the Trash 
 | `completedAt` | The completion time (UTC instant), else empty. |
 | `repeat` | The repeat rule in words, such as "every Mon, Fri", else empty. |
 | `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt`, `countFrom` and `reopened` (missed dates you reopened). Else empty. |
-| `nextOccurrence` | The date of the current occurrence, on the day of the export, of a repeating series that has not ended, else empty. |
+| `nextOccurrence` | The date of the current occurrence, on the day of the export, of a repeating series that has not ended, else empty. A date that was moved shows the day it was moved to. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
 | `note` | The vault path of the linked description note, else empty. The note's text is not exported. For a repeating task, the note of the day it is on; the notes of its other days are in `occurrences.csv`. |
@@ -68,6 +68,7 @@ One row per resolved occurrence of a repeating task, ordered by task and date.
 | `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |
 | `completedOn` | The local day it is completed, or skipped by hand. Empty when `auto` is `true`. |
 | `note` | The vault path of the note linked to that day, else empty. A day that is not done or skipped has no row: the note of the current day is in `tasks.csv`, those of other days are in the [backup](your-data.md#export-a-backup) only. |
+| `movedTo` | The date, or the date and wall time, that date was moved to, else empty. `occurrenceDate` stays the date the repeat gives. |
 
 ## lists.csv
 

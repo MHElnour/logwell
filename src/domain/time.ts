@@ -319,6 +319,11 @@ export function utcDateOf(at: Date | Instant): LocalDate | null {
 	return Number.isNaN(ms) ? null : new Date(ms).toISOString().slice(0, 10);
 }
 
+/** The calendar date a spec is written with, in its own zone. */
+export function dateSpecWallDate(spec: DateSpec): LocalDate {
+	return spec.kind === "date" ? spec.date : wallDateOf(spec.local);
+}
+
 /** The calendar date a spec falls on, seen from the display zone. */
 export function dateSpecDate(spec: DateSpec, displayZone: string): LocalDate {
 	if (spec.kind === "date") return spec.date;

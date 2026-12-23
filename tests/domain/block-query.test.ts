@@ -5,7 +5,7 @@ import { emptyFilter, filterTasks, hasPastScheduleAndDeadline, isDayMissed, isDe
 import { noteResolver, scheduleResolver } from "../../src/domain/recurrence";
 import type { Category, DateSpec, ID, OccurrenceRecord, Priority, Section, Tag, Task, WeekStart } from "../../src/domain/types";
 import { type BlockDate, type BlockFilters, parseBlockQuery } from "../../src/parsing/blockQuery";
-import { done, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { done, movesOf, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 import { resolveTagNames, TagNames } from "../../src/domain/tags";
 import { day, timed } from "../persistence/fixtures";
 
@@ -19,7 +19,7 @@ const NOTE = "Projects/Plan.md";
 const TS = "2026-09-01T09:00:00.000Z";
 
 function ctxOf(weekStart: WeekStart = "MO", extra: Partial<QueryContext> = {}): QueryContext {
-	return { today: TODAY, zone: ZONE, upcomingDays: 7, weekStart, ...extra };
+	return { today: TODAY, zone: ZONE, upcomingDays: 7, weekStart, movesOf: movesOf(), ...extra };
 }
 
 function list(id: string, name: string): Category {

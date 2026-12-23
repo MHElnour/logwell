@@ -477,7 +477,7 @@ export function buildBoard(
 			const done = new Map<LocalDate, ListEntry[]>();
 			for (const e of doneOf(p)) {
 				// A done occurrence is listed under its own day, not the series' next one.
-				const d = e.occurrence === null ? keyDate(e.task, ctx) : occurrenceDay(e.task.recurrence, e.occurrence.date, ctx.zone);
+				const d = e.occurrence === null ? keyDate(e.task, ctx) : occurrenceDay(e.task, e.occurrence.date, ctx);
 				if (d !== null) done.set(d, [...(done.get(d) ?? []), e]);
 			}
 			const { start, end } = upcomingRange(ctx);

@@ -52,7 +52,7 @@ function datesInclude(task: Task, date: LocalDate, ctx: QueryContext): boolean {
  */
 function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: CompletedScope, ctx: QueryContext): boolean {
 	if (record.status !== "done") return false;
-	const day = occurrenceDay(task.recurrence, record.occurrenceDate, ctx.zone);
+	const day = occurrenceDay(task, record.occurrenceDate, ctx);
 	switch (scope.kind) {
 		case "today":
 			return day === ctx.today || (day < ctx.today && resolvedDay(record, ctx.zone) === ctx.today);

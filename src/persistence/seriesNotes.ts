@@ -1,5 +1,5 @@
 import type { QueryContext } from "../domain/queries";
-import { indexOccurrenceRecords, monthDayText, noteDayOf, occurrenceRecordId } from "../domain/recurrence";
+import { indexOccurrenceRecords, monthDayText, movesResolver, noteDayOf, occurrenceRecordId } from "../domain/recurrence";
 import { instantDay, utcDateOf } from "../domain/time";
 import type { Instant, Task } from "../domain/types";
 import { type DbData, someTask } from "./schema";
@@ -20,6 +20,7 @@ export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }:
 	const hasNote = (t: Task): boolean => t.recurrence !== null && t.descriptionNote !== null;
 	if (!someTask(data, hasNote)) return { data, moved: [], dropped: [] };
 	const records = indexOccurrenceRecords(data.occurrenceRecords);
+	const movesOf = movesResolver(data);
 	const today = instantDay(now, zone) ?? utcDateOf(now);
 	const overrides = new Map(data.occurrenceOverrides);
 	const moved: string[] = [];
@@ -27,16 +28,17 @@ export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }:
 	const withoutNote = (task: Task): Task => {
 		const note = task.descriptionNote;
 		if (task.recurrence === null || note === null) return task;
-		const day = noteDayOf(task, records.get(task.id) ?? [], { today: today ?? task.recurrence.anchor, zone, weekStart }) ?? task.recurrence.anchor;
+		const day = noteDayOf(task, records.get(task.id) ?? [], { today: today ?? task.recurrence.anchor, zone, weekStart, movesOf }) ?? task.recurrence.anchor;
 		const id = occurrenceRecordId(task.id, day);
-		const there = overrides.get(id);
-		const keep = there === undefined || there.note.linkedAt < note.linkedAt;
+		const own = overrides.get(id);
+		const there = own?.note ?? null;
+		const keep = there === null || there.linkedAt < note.linkedAt;
 		// `linkedAt`, not `now`: two devices that move the same note write the same record.
-		if (keep) overrides.set(id, { ...there, taskId: task.id, occurrenceDate: day, note, modifiedAt: note.linkedAt });
+		if (keep) overrides.set(id, { ...own, taskId: task.id, occurrenceDate: day, note, modifiedAt: note.linkedAt });
 		const date = monthDayText(day, true);
-		if (there === undefined || there.note.path === note.path) moved.push(`The note of the repeating task "${task.title}" now belongs to ${date}.`);
+		if (there === null || there.path === note.path) moved.push(`The note of the repeating task "${task.title}" now belongs to ${date}.`);
 		else {
-			const [stays, goes] = keep ? [note.path, there.note.path] : [there.note.path, note.path];
+			const [stays, goes] = keep ? [note.path, there.path] : [there.path, note.path];
 			dropped.push(`The repeating task "${task.title}" had two notes on ${date}: "${stays}" stays linked, the link to "${goes}" was removed.`);
 		}
 		return { ...task, descriptionNote: null };
