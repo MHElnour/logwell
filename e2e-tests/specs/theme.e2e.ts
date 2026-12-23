@@ -82,7 +82,7 @@ describe("Dark and light themes", function () {
 			expect(await cssVar(".cp-app", "--cp-accent")).not.toBe("");
 			expect(await cssVar(".cp-app", "--cp-accent-soft")).not.toBe("");
 			// Soft hues need less alpha on a light theme (styles.css tokens).
-			expect(await cssVar(".cp-app", "--cp-hue-a")).toBe(mode === "light" ? "12%" : "18%");
+			expect(await cssVar(".cp-app", "--cp-hue-a")).toBe(mode === "light" ? "11%" : "14%");
 			const bar = await section.$(".cp-add-bar .cp-qa-bar").getCSSProperty("border-top-color");
 			expect(bar.value).not.toBe("rgba(0,0,0,0)");
 		});

@@ -10,43 +10,55 @@
 .checkpoint-icon-picker,
 .cp-theme {
 	--cp-accent: var(--interactive-accent);
-	--cp-soft-a: 17%;
-	--cp-hue-a: 18%;
+	--cp-soft-a: 14%;
+	--cp-hue-a: 14%;
 
-	--cp-font: 15px;
+	--cp-font: 14px;
 	--cp-font-family: var(--font-interface);
-	--cp-title-size: 28px;
-	--cp-details-title-size: 22px;
-	--cp-label-size: 12px;
-	--cp-label-spacing: 0.04em;
-	--cp-icon-stroke: 1.75px;
+	--cp-title-size: 24px;
+	--cp-details-title-size: 18px;
+	--cp-section-title-size: 14px;
+	--cp-label-size: 11px;
+	--cp-label-spacing: 0.05em;
+	--cp-icon-stroke: 1.8px;
 
-	--cp-rail-w: 64px;
-	--cp-rail-btn: 44px;
-	--cp-rail-icon: 22px;
-	--cp-rail-radius: 10px;
-	--cp-side-w: 268px;
-	--cp-side-row: 42px;
-	--cp-side-icon: 20px;
-	--cp-side-radius: 10px;
-	--cp-meta-icon: 16px;
-	--cp-row-pad-y: 10px;
-	--cp-row-date-size: 13px;
-	--cp-row-meta-size: 12.5px;
-	--cp-row-meta-icon: 13px;
-	--cp-row-pad: 14px;
-	--cp-row-radius: 12px;
-	--cp-cb: 20px;
-	--cp-cb-radius: 6px;
+	--cp-rail-w: 52px;
+	--cp-rail-btn: 36px;
+	--cp-rail-icon: 18px;
+	--cp-rail-radius: 8px;
+	--cp-side-w: 236px;
+	--cp-side-row: 32px;
+	--cp-side-icon: 16px;
+	--cp-side-radius: 7px;
+	--cp-meta-icon: 14px;
+	--cp-row-pad-y: 8px;
+	--cp-row-date-size: 12px;
+	--cp-row-meta-size: 12px;
+	--cp-row-meta-icon: 12.5px;
+	--cp-row-pad: 12px;
+	--cp-row-radius: 10px;
+	--cp-card-radius: 10px;
+	--cp-control-h: 30px;
+	--cp-board-col-w: 280px;
+	--cp-cb: 18px;
+	--cp-cb-radius: 5px;
 	--cp-cb-border: 2px;
 	--cp-details-w: 420px;
 	--cp-pop-radius: 14px;
 	--cp-menu-row: 44px;
-	--cp-addbar-h: 52px;
-	--cp-addbar-radius: 12px;
+	--cp-addbar-h: 42px;
+	--cp-addbar-radius: 10px;
 	--cp-hit: 44px;
 
+	--cp-surface: var(--background-primary);
+	--cp-surface-pane: var(--background-secondary);
+	--cp-surface-elevated: color-mix(in srgb, var(--background-secondary) 75%, var(--background-primary));
+	--cp-active-bg: color-mix(in srgb, var(--text-normal) 7%, transparent);
+	--cp-seg-bg: var(--background-secondary);
+	--cp-seg-active: var(--background-primary);
+
 	--cp-accent-soft: color-mix(in srgb, var(--cp-accent) var(--cp-soft-a), transparent);
+	--cp-accent-border: color-mix(in srgb, var(--cp-accent) 36%, transparent);
 	--cp-accent-text: color-mix(in srgb, var(--cp-accent) 75%, var(--text-normal));
 
 	--cp-red: var(--color-red);
@@ -76,17 +88,17 @@
 	--cp-purple-text: color-mix(in srgb, var(--color-purple) 75%, var(--text-normal));
 	--cp-pink-text: color-mix(in srgb, var(--color-pink) 75%, var(--text-normal));
 
-	/* Eisenhower quadrants: I red, II yellow, III blue, IV green. */
+	/* Eisenhower quadrants: I red, II orange, III blue, IV green. */
 	--cp-q1: var(--cp-red);
-	--cp-q2: var(--cp-yellow);
+	--cp-q2: var(--cp-orange);
 	--cp-q3: var(--cp-blue);
 	--cp-q4: var(--cp-green);
 	--cp-q1-soft: var(--cp-red-soft);
-	--cp-q2-soft: var(--cp-yellow-soft);
+	--cp-q2-soft: var(--cp-orange-soft);
 	--cp-q3-soft: var(--cp-blue-soft);
 	--cp-q4-soft: var(--cp-green-soft);
 	--cp-q1-text: var(--cp-red-text);
-	--cp-q2-text: var(--cp-yellow-text);
+	--cp-q2-text: var(--cp-orange-text);
 	--cp-q3-text: var(--cp-blue-text);
 	--cp-q4-text: var(--cp-green-text);
 
@@ -98,8 +110,47 @@ body.theme-light .checkpoint-view,
 body.theme-light .checkpoint-quick-add-modal,
 body.theme-light .checkpoint-icon-picker,
 body.theme-light .cp-theme {
-	--cp-soft-a: 11%;
-	--cp-hue-a: 12%;
+	--cp-soft-a: 10%;
+	--cp-hue-a: 11%;
+	--cp-surface-elevated: color-mix(in srgb, var(--background-secondary) 70%, var(--background-primary));
+	--cp-active-bg: color-mix(in srgb, var(--text-normal) 6%, transparent);
+	--cp-accent-border: color-mix(in srgb, var(--cp-accent) 30%, transparent);
+}
+
+/* Touch and mobile contexts keep comfortable hit sizes and reading scale. */
+body.is-mobile .checkpoint-view,
+body.is-mobile .checkpoint-quick-add-modal,
+body.is-mobile .checkpoint-icon-picker,
+body.is-mobile .cp-theme {
+	--cp-rail-btn: 44px;
+	--cp-side-row: 42px;
+	--cp-control-h: 40px;
+	--cp-addbar-h: 46px;
+	--cp-cb: 20px;
+	--cp-cb-radius: 6px;
+	--cp-row-pad-y: 10px;
+}
+
+@media (pointer: coarse) {
+	.checkpoint-view,
+	.checkpoint-quick-add-modal,
+	.checkpoint-icon-picker,
+	.cp-theme {
+		--cp-rail-btn: 44px;
+		--cp-side-row: 42px;
+		--cp-control-h: 40px;
+		--cp-addbar-h: 46px;
+		--cp-cb: 20px;
+		--cp-cb-radius: 6px;
+		--cp-row-pad-y: 10px;
+	}
+}
+
+body.is-phone .checkpoint-view,
+body.is-phone .checkpoint-quick-add-modal,
+body.is-phone .checkpoint-icon-picker,
+body.is-phone .cp-theme {
+	--cp-font: 15px;
 }
 
 /* Accent setting: after the base block, same specificity, so these win. */
