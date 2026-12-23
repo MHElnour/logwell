@@ -1,10 +1,10 @@
-import type { WeekStart } from "../../app/settings";
-import { monthGrid as domainMonthGrid } from "../../domain/calendar";
-import { type YearMonth, dateOf, dayNumOf, isoWeekdayOf, monthLength, monthStart, shiftMonth, yearMonthOf } from "../../domain/time";
-import { monthDayText } from "../../domain/recurrence";
-import { type LocalDate, WEEKDAYS, WEEKDAY_LONG } from "../../domain/types";
+import type { WeekStart } from "../app/settings";
+import { monthGrid as domainMonthGrid } from "../domain/calendar";
+import { type YearMonth, dateOf, dayNumOf, isoWeekdayOf, monthLength, monthStart, shiftMonth, yearMonthOf } from "../domain/time";
+import { monthDayText } from "../domain/recurrence";
+import { type LocalDate, WEEKDAYS, WEEKDAY_LONG } from "../domain/types";
 
-// Month grid of the date popover. Pure calendar arithmetic on YYYY-MM-DD strings:
+// Month grid of the date popovers. Pure calendar arithmetic on YYYY-MM-DD strings:
 // no zone is involved, because "today" is passed in by the caller.
 
 interface CalDay {
@@ -12,7 +12,7 @@ interface CalDay {
 	inMonth: boolean;
 }
 
-export const WEEKDAY_NAMES = WEEKDAYS.map((d) => WEEKDAY_LONG[d]);
+const WEEKDAY_NAMES = WEEKDAYS.map((d) => WEEKDAY_LONG[d]);
 
 /** Whole weeks (4 to 6 rows, at least `minWeeks`) covering the month, starting on the week-start day. */
 export function monthGrid(ym: YearMonth, weekStart: WeekStart, minWeeks?: number): CalDay[] {

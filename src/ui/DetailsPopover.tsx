@@ -7,6 +7,13 @@ import { focusables, onPressOutside, popoverKeyDown } from "./popoverKeys";
 /** The space between a line of the details and its popover. */
 const GAP = 4;
 
+/** What differs between the popovers of the details. */
+export interface PopoverLook {
+	cls?: string;
+	/** The selector of what gets the focus; without it, the first control does. */
+	focus?: string;
+}
+
 /** Gives the focus to the button that opens the popover of `line`: its first one with `aria-haspopup`. */
 export function focusOpener(line: HTMLElement): void {
 	line.querySelector<HTMLElement>("[aria-haspopup]")?.focus({ preventScroll: true });
@@ -16,13 +23,12 @@ export function focusOpener(line: HTMLElement): void {
  * A popover of the task details, inside the line it belongs to (its parent element), under it. Escape, a press or a focus
  * outside the line, and a dialog close it. The focus it holds then goes to the button that opened it.
  */
-export function DetailsPopover(props: {
-	cls?: string;
+export function DetailsPopover(props: PopoverLook & {
 	/** The id of the text that names it. */
 	titleId: string;
-	/** The selector of what gets the focus; without it, the first control does. */
-	focus?: string;
 	onClose: () => void;
+	/** Runs before Escape closes it, wherever in it the focus is. */
+	onEscape?: () => void;
 	children: ComponentChildren;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
@@ -75,8 +81,12 @@ export function DetailsPopover(props: {
 			doc.removeEventListener("focusin", onFocus);
 		};
 	}, []);
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (e.key === "Escape" && !e.isComposing) props.onEscape?.();
+		popoverKeyDown(e, ref.current, onClose);
+	};
 	return (
-		<div ref={ref} class={`cp-pop cp-details-pop ${props.cls ?? ""}`} role="dialog" aria-labelledby={props.titleId} tabIndex={-1} onKeyDown={(e) => popoverKeyDown(e, ref.current, onClose)}>
+		<div ref={ref} class={`cp-pop cp-details-pop ${props.cls ?? ""}`} role="dialog" aria-labelledby={props.titleId} tabIndex={-1} onKeyDown={onKeyDown}>
 			<div class="cp-pop-body">{props.children}</div>
 		</div>
 	);

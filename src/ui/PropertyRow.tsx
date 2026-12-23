@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { IconButton } from "./common";
-import { DetailsPopover } from "./DetailsPopover";
+import { DetailsPopover, type PopoverLook } from "./DetailsPopover";
 import type { UiHost } from "./host";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
@@ -36,9 +36,9 @@ export function PropertyRow(props: {
 	/** Closes the opening `n`; one that came after it stays. */
 	onClose: (n: number) => void;
 	onClear?: () => void;
-	popCls?: string;
-	/** What gets the focus in the popover (`focus` of DetailsPopover). */
-	popFocus?: string;
+	/** What is entered in the editor and not saved yet: Escape and the clear button drop it. */
+	entry?: { current: unknown };
+	pop?: PopoverLook;
 	/** The editor; `titleId` is the id to name it with. */
 	children: (titleId: string) => ComponentChildren;
 }) {
@@ -46,6 +46,9 @@ export function PropertyRow(props: {
 	const id = useUniqueId("cp-prop");
 	const hitRef = useRef<HTMLButtonElement>(null);
 	const isOpen = open !== null;
+	const dropEntry = () => {
+		if (props.entry !== undefined) props.entry.current = null;
+	};
 	const state = `${isOpen ? " is-open" : ""}${onClear === undefined ? "" : " has-clear"}${offReason === undefined ? "" : " is-off"}`;
 	return (
 		<div class={`cp-prop${state}`} data-prop={props.id}>
@@ -75,6 +78,7 @@ export function PropertyRow(props: {
 					label={`Clear ${props.label.toLowerCase()}`}
 					cls="cp-prop-clear"
 					onClick={() => {
+						dropEntry();
 						onClear();
 						// The button goes away with the value.
 						hitRef.current?.focus();
@@ -82,7 +86,7 @@ export function PropertyRow(props: {
 				/>
 			)}
 			{open !== null && (
-				<DetailsPopover key={open.n} cls={props.popCls} titleId={`${id}-title`} focus={props.popFocus} onClose={() => props.onClose(open.n)}>
+				<DetailsPopover key={open.n} {...props.pop} titleId={`${id}-title`} onClose={() => props.onClose(open.n)} onEscape={dropEntry}>
 					{props.children(`${id}-title`)}
 				</DetailsPopover>
 			)}

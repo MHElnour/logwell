@@ -3,19 +3,22 @@ import type { QueryContext } from "../domain/queries";
 import type { DateSpec, LocalDate } from "../domain/types";
 import { readDateText, readTimeText } from "../parsing";
 import { Icon, IconButton, SrOnly } from "./common";
+import type { PopoverLook } from "./DetailsPopover";
 import { type DateInputs, fullDate, specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
 import { useStableCallback, useUniqueId } from "./hooks";
 import { ICON } from "./icons";
 import { MonthGrid, QuickDates, useMonthView } from "./MonthPicker";
 
-/** What gets the focus when a popover with a DateEditor opens: the chosen day, or today. */
-export const DATE_FOCUS = '.cp-cal-day[tabindex="0"]';
+/** The popover of a DateEditor: it opens with the focus on the chosen day, or on today. */
+export const DATE_POPOVER: PopoverLook = { cls: "cp-date-editor-pop", focus: '.cp-cal-day[tabindex="0"]' };
 
 /** What the editor shows. */
 interface Entry {
 	/** "" for none. */
 	date: LocalDate;
+	/** The last day the user chose, "" for none: the day of a time alone, which is else only today. */
+	chosen: LocalDate;
 	/** The date line. */
 	text: string;
 	/** Why the date line cannot be saved. */
@@ -26,15 +29,15 @@ interface Entry {
 	timeText: string;
 }
 
-const entryOf = (date: LocalDate, timeText: string): Entry => ({ date, text: date === "" ? "" : fullDate(date), problem: null, typedTime: "", timeText });
+const entryOf = (date: LocalDate, timeText: string): Entry => ({ date, chosen: date, text: date === "" ? "" : fullDate(date), problem: null, typedTime: "", timeText });
 const timeTextOf = (e: Entry): string => (e.typedTime === "" ? e.timeText : e.typedTime);
 /** "" for none, null for a text that is no time. */
 const timeOf = (e: Entry): string | null => (timeTextOf(e).trim() === "" ? "" : readTimeText(timeTextOf(e)));
 
 /**
  * Edits a date with an optional time, for a popover of the task details: a line to type a date, quick picks, a month and
- * a line for the time. What is entered waits in `waiting` and is saved when the editor closes, however it does; Escape
- * drops it, and so does closing with a text that is no date. Today, Tomorrow, Next week, Tonight and Clear close it at once.
+ * a line for the time. What is entered waits in `waiting` and is saved when the editor closes, however it does,
+ * unless a text in it is no date or no time, or the popover dropped it. Today, Tomorrow, Next week, Tonight and Clear close it at once.
  *
  * With `isMove` it asks where a day of a repeating task goes: only the Move button (and Enter) saves, and a day with a
  * time keeps having one, a day without one gets none.
@@ -78,21 +81,27 @@ export function DateEditor(props: {
 		setEntry(next);
 	};
 	const typeDate = (text: string) => {
-		const typed = specInputs(readDateText(text, { now: host.app.clock.now(), zone, locale: dateLocale, eveningTime }), zone);
-		const problem = text.trim() === "" ? null : typed.date === "" ? "This is not a date." : typed.time !== "" && !hasTime ? "This date has no time." : null;
+		const read = readDateText(text, { now: host.app.clock.now(), zone, locale: dateLocale, eveningTime });
+		const typed = specInputs(read?.spec ?? null, zone);
+		const problem = text.trim() === "" ? null : read === null ? "This is not a date." : typed.time !== "" && !hasTime ? "This date has no time." : null;
 		if (problem !== null) {
 			// The day chosen before stays in the month.
 			change({ ...entry, text, problem, typedTime: "" });
 			return;
 		}
-		if (typed.date !== "") month.show(typed.date, false);
-		change({ ...entry, text, problem, date: typed.date, typedTime: typed.time });
+		// A time alone changes no chosen day, and chooses none.
+		const isTimeAlone = read?.isTimeAlone === true;
+		const date = isTimeAlone && entry.chosen !== "" ? entry.chosen : typed.date;
+		if (date !== "") month.show(date, false);
+		change({ ...entry, text, problem, date, chosen: isTimeAlone || date === "" ? entry.chosen : date, typedTime: typed.time });
 	};
 	const typeTime = (timeText: string) => {
 		const next = { ...entry, timeText, typedTime: "" };
+		const time = timeOf(next);
 		if (entry.problem !== null) change(next);
-		// A time alone is one of today.
-		else change(entryOf(entry.date === "" && (timeOf(next) ?? "") !== "" ? today : entry.date, timeText));
+		// Without a date a time is one of today, for as long as there is one.
+		else if (entry.chosen === "" && time === "") change(entryOf("", timeText));
+		else change({ ...entryOf(entry.date === "" && time !== null && time !== "" ? entry.chosen || today : entry.date, timeText), chosen: entry.chosen });
 	};
 	const quickPick = (date: LocalDate, isTonight: boolean) => {
 		if (isMove) {
@@ -141,16 +150,13 @@ export function DateEditor(props: {
 	const onLineKey = (e: KeyboardEvent) => {
 		if (e.key === "Enter" && !e.isComposing) submit();
 	};
-	const isPhone = document.body.classList.contains("is-phone");
 	return (
 		<div
 			class="cp-date-editor"
 			ref={rootRef}
 			onKeyDown={(e) => {
-				if (e.isComposing) return;
-				if (e.key === "Escape") waiting.current = null;
 				// A letter or digit on a day starts a new text in the date line, which the browser then types it into.
-				else if (/^[a-z0-9]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target as HTMLElement).matches(".cp-cal-day")) textRef.current?.focus();
+				if (/^[a-z0-9]$/i.test(e.key) && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target as HTMLElement).matches(".cp-cal-day")) textRef.current?.focus();
 			}}
 		>
 			{isMove ? (
@@ -178,7 +184,7 @@ export function DateEditor(props: {
 				{entry.problem !== null && <SrOnly id={`${id}-date-problem`}>{entry.problem}</SrOnly>}
 			</div>
 			<QuickDates setIcon={setIcon} today={today} hasTonight={hasTime} onPick={quickPick} />
-			<div class="cp-date-month">
+			<div>
 				<MonthGrid
 					setIcon={setIcon}
 					view={month}
@@ -201,7 +207,7 @@ export function DateEditor(props: {
 					<input
 						ref={timeRef}
 						id={`${id}-time`}
-						type={isPhone ? "time" : "text"}
+						type={host.isPhone() ? "time" : "text"}
 						placeholder="None"
 						autocomplete="off"
 						spellcheck={false}

@@ -10,7 +10,7 @@ import { type DateSpec, type ID, INBOX_NAME, type LocalDate, priorityLabel, type
 import type { DbData } from "../persistence/schema";
 import { deleteTask, duplicateTask, moveToCategory, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
 import { CategoryIcon, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
-import { DATE_FOCUS, DateEditor } from "./DateEditor";
+import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatInstant, movedText } from "./format";
 import type { UiHost } from "./host";
 import { type Select, useUniqueId } from "./hooks";
@@ -366,7 +366,7 @@ function DayArea({ host, task, view, ctx, onBack }: { host: UiHost; task: Task; 
 					</button>
 				)}
 				{isEditing && movable !== null && (
-					<DetailsPopover cls="cp-date-editor-pop" titleId={titleId} focus={DATE_FOCUS} onClose={close}>
+					<DetailsPopover {...DATE_POPOVER} titleId={titleId} onClose={close}>
 						<DateEditor
 							host={host}
 							ctx={ctx}

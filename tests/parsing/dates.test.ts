@@ -1,6 +1,6 @@
 import { DateTime, Settings } from "luxon";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { addDays, resetTimeCaches } from "../../src/domain/time";
+import { addDays, fmtMin, resetTimeCaches } from "../../src/domain/time";
 import { parseQuickAdd, readDateText, readTimeText } from "../../src/parsing";
 import type { DateLocale, ParseResult } from "../../src/parsing/types";
 import { fullDate } from "../../src/ui/format";
@@ -251,8 +251,9 @@ describe("a leap day without a year or a repeat", () => {
 // The lines of the date popover: a text that is a date or a time and nothing else, read as Quick Add reads it.
 // Wednesday 2026-12-23 10:00 in Berlin; the evening time is 19:30.
 describe("a text that is only a date", () => {
+	const env = (locale: DateLocale) => ({ now: at(BERLIN, "2026-12-23T10:00"), zone: BERLIN, locale, eveningTime: "19:30" });
 	const read = (text: string, locale: DateLocale = "en"): string | null => {
-		const spec = readDateText(text, { now: at(BERLIN, "2026-12-23T10:00"), zone: BERLIN, locale, eveningTime: "19:30" });
+		const spec = readDateText(text, env(locale))?.spec ?? null;
 		if (spec?.kind === "datetime") expect(spec.tz).toBe(BERLIN);
 		return spec === null ? null : spec.kind === "date" ? spec.date : spec.local;
 	};
@@ -296,6 +297,25 @@ describe("a text that is only a date", () => {
 		expect([read(text), read(text, "en-GB")]).toEqual([value, british]);
 	});
 
+	it.each<[string, boolean]>([
+		["6pm", true],
+		["6:30 pm", true],
+		["18:00", true],
+		["at 6pm", true],
+		["@6pm", true],
+		["at 0900", true],
+		["noon", true],
+		["at midnight", true],
+		["Friday 6pm", false],
+		["6pm today", false],
+		["2027-01-05 09:30", false],
+		["Friday", false],
+		["tonight", false],
+		["in 2 hours", false],
+	])("#247: %j is a time alone: %j", (text, isTimeAlone) => {
+		for (const locale of ["en", "en-GB"] as const) expect(readDateText(text, env(locale))?.isTimeAlone, locale).toBe(isTimeAlone);
+	});
+
 	it("#247: the date a popover writes reads back as that date, in every month of any year", () => {
 		for (const locale of ["en", "en-GB"] as const) {
 			for (let date = "1999-01-31"; date < "2042"; date = addDays(date, 97)) expect(read(fullDate(date), locale), fullDate(date)).toBe(date);
@@ -322,7 +342,7 @@ describe("a text that is only a time", () => {
 
 	it("#247: every stored time reads back as itself", () => {
 		for (let min = 0; min < 1440; min++) {
-			const time = `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+			const time = fmtMin(min);
 			expect(readTimeText(time), time).toBe(time);
 		}
 	});

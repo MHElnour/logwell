@@ -60,6 +60,9 @@ export class U1Host implements UiHost {
 	settings() {
 		return DEFAULT_SETTINGS;
 	}
+	isPhone() {
+		return false;
+	}
 	notify(m: string) {
 		this.messages.push(m);
 	}
@@ -362,6 +365,8 @@ export const moreTool = (root: ParentNode) => qaTool(root, "Priority, list, tags
 export const datePop = (root: ParentNode) => root.querySelector<HTMLElement>(".cp-date-pop");
 export const morePop = (root: ParentNode) => root.querySelector<HTMLElement>(".cp-more-pop");
 export const popDay = (root: ParentNode, date: string) => root.querySelector<HTMLButtonElement>(`.cp-cal-day[data-date="${date}"]`)!;
+/** The quick pick "Today", "Tomorrow", "Next week" or "Tonight" of a date popover. */
+export const quickPick = (root: ParentNode, name: string) => qa<HTMLButtonElement>(root, ".cp-quick-btn").find((b) => b.textContent === name)!;
 /** The tasks the form's app holds. */
 export const formTasks = (m: { app: CheckpointApp }) => [...m.app.store.state.tasks.values()];
 

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../app/settings";
-import { type YearMonth, addDays, shiftMonth, yearMonthOf } from "../domain/time";
+import { type YearMonth, addDays, monthStart, shiftMonth, yearMonthOf } from "../domain/time";
 import type { LocalDate } from "../domain/types";
 import { monthTitle } from "./calendar/format";
-import { pad2, weekdayInitials } from "./format";
+import { weekdayInitials } from "./format";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
-import { dayLabel, monthGrid, shiftDateByMonths } from "./quickadd/calendar";
+import { dayLabel, monthGrid, shiftDateByMonths } from "./monthDays";
 import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 
 // The quick picks and the month grid of a date popover: the add bar's and that of the task details.
@@ -117,7 +117,7 @@ export function MonthGrid(props: {
 		<>
 			<div class="cp-cal-head">
 				<span id={titleId} class="cp-cal-title" aria-live="polite">
-					{monthTitle(`${String(ym.year).padStart(4, "0")}-${pad2(ym.month)}`)}
+					{monthTitle(monthStart(ym))}
 				</span>
 				<span class="cp-cal-nav">
 					<button type="button" aria-label="Previous month" onClick={() => view.goMonth(-1)}>

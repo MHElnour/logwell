@@ -1,5 +1,5 @@
 import { categoryText } from "../ui/icons";
-import { Component, Keymap, MarkdownRenderer, Menu, Notice, TFile, normalizePath, setIcon } from "obsidian";
+import { Component, Keymap, MarkdownRenderer, Menu, Notice, Platform, TFile, normalizePath, setIcon } from "obsidian";
 import { exportFileName, exportFolderName } from "../app/DataService";
 import type { CheckpointApp } from "../app/App";
 import type { CheckpointSettings } from "../app/settings";
@@ -56,6 +56,10 @@ export class ViewHost implements UiHost {
 
 	settings(): CheckpointSettings {
 		return this.plugin.settings;
+	}
+
+	isPhone(): boolean {
+		return Platform.isPhone;
 	}
 
 	/** The running-timer prompts live in the focus host; the Focus page opens after. */

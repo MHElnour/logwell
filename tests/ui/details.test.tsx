@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, at, click, dateLine, dayButtons, dayText, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -183,9 +183,7 @@ describe("details pane", () => {
 		});
 
 		describe("the date popover", () => {
-			const day = (d: HTMLElement, date: string) => q<HTMLButtonElement>(pop(d)!, `.cp-cal-day[data-date="${date}"]`);
 			const picked = (d: HTMLElement) => qa(pop(d)!, ".cp-cal-day.is-picked").map((b) => b.dataset.date);
-			const quick = (d: HTMLElement, name: string) => qa(pop(d)!, ".cp-quick-btn").find((b) => b.textContent === name)!;
 			const foot = (d: HTMLElement) => qa<HTMLButtonElement>(pop(d)!, ".cp-date-foot button");
 			const ok = (d: HTMLElement) => foot(d).at(-1)!;
 			const monthName = (d: HTMLElement) => q(pop(d)!, ".cp-cal-title").textContent;
@@ -204,13 +202,13 @@ describe("details pane", () => {
 				expect([dateLine(d).value, dateLine(d).placeholder, timeLine(d).value, timeLine(d).type]).toEqual(["Fri, Oct 2, 2026", "Type a date, such as Friday 6pm", "18:00", "text"]);
 				expect(qa(pop(d)!, ".cp-quick-btn").map((b) => b.textContent)).toEqual(["Today", "Tomorrow", "Next week", "Tonight"]);
 				expect([monthName(d), picked(d), foot(d).map((b) => b.textContent)]).toEqual(["October 2026", ["2026-10-02"], ["Clear", "OK"]]);
-				expect(document.activeElement).toBe(day(d, "2026-10-02"));
+				expect(document.activeElement).toBe(popDay(pop(d)!, "2026-10-02"));
 			});
 
 			it("without a date it starts on today, with nothing chosen, and OK is off", async () => {
 				const { d } = await dates({});
 				expect([dateLine(d).value, timeLine(d).value, timeLine(d).placeholder, picked(d), ok(d).disabled]).toEqual(["", "", "None", [], true]);
-				expect(document.activeElement).toBe(day(d, "2026-10-01"));
+				expect(document.activeElement).toBe(popDay(pop(d)!, "2026-10-01"));
 				expect(pop(d)!.querySelector('[aria-label="Clear time"]')).toBeNull();
 			});
 
@@ -232,7 +230,7 @@ describe("details pane", () => {
 				{ name: "Clear", id: "deadline", stored: null },
 			])("$name saves at once and closes, in one write ($id)", async (c) => {
 				const { d, stored, writes } = await dates({ scheduled: at("2026-10-05", "18:00"), deadline: at("2026-10-09", "17:00") }, c.id);
-				await click(quick(d, c.name) ?? foot(d)[0]);
+				await click(quickPick(d, c.name) ?? foot(d)[0]);
 				expect([stored()[c.id ?? "scheduled"], writes(), pop(d)]).toEqual([c.stored, 1, null]);
 				expect(document.activeElement).toBe(propButton(d, c.id ?? "scheduled"));
 			});
@@ -245,7 +243,7 @@ describe("details pane", () => {
 			});
 
 			const enter: Record<string, (d: HTMLElement) => Promise<unknown>> = {
-				"a day of the month": (d) => click(day(d, "2026-10-14")),
+				"a day of the month": (d) => click(popDay(pop(d)!, "2026-10-14")),
 				"a typed date": (d) => typeInto(dateLine(d), "Oct 14"),
 				"a typed date and time": (d) => typeInto(dateLine(d), "Oct 14 7pm"),
 				"a typed time": (d) => typeInto(timeLine(d), "7pm"),
@@ -283,9 +281,9 @@ describe("details pane", () => {
 				await typeInto(dateLine(d), "Nov 20");
 				expect(timeLine(d).value).toBe("18:00");
 				await typeInto(dateLine(d), "Nov 20 9am");
-				await click(day(d, "2026-12-01"));
+				await click(popDay(pop(d)!, "2026-12-01"));
 				expect([dateLine(d).value, monthName(d), timeLine(d).value]).toEqual(["Tue, Dec 1, 2026", "December 2026", "09:00"]);
-				expect(document.activeElement).toBe(day(d, "2026-12-01"));
+				expect(document.activeElement).toBe(popDay(pop(d)!, "2026-12-01"));
 			});
 
 			it.each<{ name: string; line: (d: HTMLElement) => HTMLInputElement; typed: string; says: string }>([
@@ -294,7 +292,7 @@ describe("details pane", () => {
 				{ name: "no time", line: timeLine, typed: "25:00", says: "This is not a time." },
 			])("$name is marked as wrong and turns OK off, Enter keeps the popover open, and leaving drops it", async (c) => {
 				const { d, stored, writes } = await dates();
-				await click(day(d, "2026-10-14"));
+				await click(popDay(pop(d)!, "2026-10-14"));
 				await typeInto(c.line(d), c.typed);
 				const line = c.line(d);
 				expect([line.getAttribute("aria-invalid"), document.getElementById(line.getAttribute("aria-describedby")!)?.textContent, line.parentElement!.classList.contains("is-bad")]).toEqual(["true", c.says, true]);
@@ -317,21 +315,94 @@ describe("details pane", () => {
 				expect([pop(d), writes(), stored().scheduled]).toEqual([null, 0, at("2026-10-02", "18:00")]);
 			});
 
-			it("a time without a date is one of today, and its × leaves the date without a time", async () => {
-				const { d, stored } = await dates({});
-				await typeInto(timeLine(d), "0915");
-				expect([dateLine(d).value, picked(d)]).toEqual(["Thu, Oct 1, 2026", ["2026-10-01"]]);
+			it("the × of the time leaves the date without one, and the focus in the time line", async () => {
+				const { d, stored } = await dates();
 				await click(q(pop(d)!, '[aria-label="Clear time"]'));
 				expect([document.activeElement === timeLine(d), timeLine(d).value]).toEqual([true, ""]);
 				await click(ok(d));
-				expect(stored().scheduled).toEqual({ kind: "date", date: "2026-10-01" });
+				expect(stored().scheduled).toEqual({ kind: "date", date: "2026-10-02" });
+			});
+
+			it.each<{ name: string; line: (d: HTMLElement) => HTMLInputElement; erase: (d: HTMLElement) => Promise<unknown> }>([
+				{ name: "typed in the time line and erased", line: timeLine, erase: (d) => typeInto(timeLine(d), "") },
+				{ name: "typed in the time line and cleared with ×", line: timeLine, erase: (d) => click(q(pop(d)!, '[aria-label="Clear time"]')) },
+				{ name: "typed in the date line and erased in the time line", line: dateLine, erase: (d) => typeInto(timeLine(d), "") },
+			])("#247: without a date a time is one of today, which goes again with a time $name", async (c) => {
+				const { d } = await dates({});
+				await typeInto(c.line(d), "6pm");
+				expect([picked(d), timeLine(d).value, ok(d).disabled]).toEqual([["2026-10-01"], c.line === timeLine ? "6pm" : "18:00", false]);
+				// Another time on the way is one of today too.
+				await typeInto(timeLine(d), "7pm");
+				expect([dateLine(d).value, picked(d)]).toEqual(["Thu, Oct 1, 2026", ["2026-10-01"]]);
+				await c.erase(d);
+				expect([dateLine(d).value, picked(d), ok(d).disabled]).toEqual(["", [], true]);
+			});
+
+			it("#247: a day the user chose stays when its time is erased, also when it was today for a time alone before", async () => {
+				const { d } = await dates({});
+				await typeInto(timeLine(d), "6pm");
+				await click(popDay(pop(d)!, "2026-10-01"));
+				await typeInto(timeLine(d), "");
+				expect([dateLine(d).value, picked(d), ok(d).disabled]).toEqual(["Thu, Oct 1, 2026", ["2026-10-01"], false]);
+			});
+
+			it.each<{ name: string; steps: string[]; time: string }>([
+				{ name: "6pm", steps: ["6pm"], time: "18:00" },
+				{ name: "18:00, key by key", steps: ["1", "18", "18:", "18:0", "18:00"], time: "18:00" },
+				{ name: "at 6pm, key by key", steps: ["a", "at", "at ", "at 6", "at 6p", "at 6pm"], time: "18:00" },
+				{ name: "noon", steps: ["n", "no", "noo", "noon"], time: "12:00" },
+				{ name: "midnight", steps: ["midnight"], time: "00:00" },
+				{ name: "a time that is over today", steps: ["9:15am"], time: "09:15" },
+				{ name: "a time after the line was emptied", steps: ["", "6", "6p", "6pm"], time: "18:00" },
+			])("#247: a time alone in the date line keeps the chosen day: $name", async (c) => {
+				const { d, stored } = await dates({ scheduled: at("2026-10-14", "08:00") });
+				for (const step of c.steps) await typeInto(dateLine(d), step);
+				expect([picked(d), timeLine(d).value]).toEqual([["2026-10-14"], c.time]);
+				await pressKey(dateLine(d), "Enter");
+				expect(stored().scheduled).toEqual(at("2026-10-14", c.time));
+			});
+
+			it("#247: a time alone keeps the day just picked or typed; other words for a time name their own day", async () => {
+				const { d } = await dates();
+				await click(popDay(pop(d)!, "2026-10-14"));
+				expect((await pressKey(document.activeElement!, "6")).defaultPrevented).toBe(false);
+				for (const step of ["6", "6p", "6pm"]) await typeInto(dateLine(d), step);
+				expect([picked(d), timeLine(d).value]).toEqual([["2026-10-14"], "18:00"]);
+				await typeInto(dateLine(d), "Oct 20");
+				await typeInto(dateLine(d), "7pm");
+				expect([picked(d), timeLine(d).value]).toEqual([["2026-10-20"], "19:00"]);
+				for (const [text, time] of [["tonight", "19:30"], ["today 6pm", "18:00"], ["in 2 hours", "14:00"]] as const) {
+					await click(popDay(pop(d)!, "2026-10-14"));
+					await typeInto(dateLine(d), text);
+					expect([picked(d), timeLine(d).value], text).toEqual([["2026-10-01"], time]);
+				}
+			});
+
+			it("#247: Escape with the focus on the popover itself, as after a click on the month's name, drops the date and gives the focus back", async () => {
+				const { d, stored, writes } = await dates();
+				await click(popDay(pop(d)!, "2026-10-14"));
+				pop(d)!.focus();
+				expect(document.activeElement).toBe(pop(d));
+				await pressKey(pop(d)!, "Escape");
+				expect([pop(d), writes(), stored().scheduled]).toEqual([null, 0, at("2026-10-02", "18:00")]);
+				expect(document.activeElement).toBe(propButton(d, "scheduled"));
+			});
+
+			it("Tab goes into the popover when the focus is on the popover itself", async () => {
+				const { d } = await dates();
+				pop(d)!.focus();
+				expect(keydown(pop(d)!, "Tab").defaultPrevented).toBe(true);
+				expect(document.activeElement).toBe(dateLine(d));
+				pop(d)!.focus();
+				keydown(pop(d)!, "Tab", { shiftKey: true });
+				expect(document.activeElement).toBe(ok(d));
 			});
 
 			it("the arrow keys, PageUp and PageDown move over the days, Enter picks one without saving, a letter starts a date", async () => {
 				const { d, writes } = await dates();
 				for (const [key, to] of [["ArrowRight", "2026-10-03"], ["ArrowDown", "2026-10-10"], ["PageDown", "2026-11-10"], ["PageUp", "2026-10-10"], ["ArrowLeft", "2026-10-09"], ["ArrowUp", "2026-10-02"], ["ArrowDown", "2026-10-09"]] as const) {
 					await pressKey(document.activeElement!, key);
-					expect(document.activeElement, key).toBe(day(d, to));
+					expect(document.activeElement, key).toBe(popDay(pop(d)!, to));
 				}
 				expect(picked(d)).toEqual(["2026-10-02"]);
 				await pressKey(document.activeElement!, "Enter");
@@ -350,16 +421,13 @@ describe("details pane", () => {
 			});
 
 			it("a phone enters the time with its own picker", async () => {
-				document.body.classList.add("is-phone");
-				try {
-					const { d, stored } = await dates();
-					expect([timeLine(d).type, timeLine(d).value]).toEqual(["time", "18:00"]);
-					await typeInto(timeLine(d), "07:45");
-					await click(ok(d));
-					expect(stored().scheduled).toEqual(at("2026-10-02", "07:45"));
-				} finally {
-					document.body.classList.remove("is-phone");
-				}
+				const isPhone = vi.spyOn(U1Host.prototype, "isPhone").mockReturnValue(true);
+				const { d, stored } = await dates();
+				expect([timeLine(d).type, timeLine(d).value]).toEqual(["time", "18:00"]);
+				await typeInto(timeLine(d), "07:45");
+				await click(ok(d));
+				expect(stored().scheduled).toEqual(at("2026-10-02", "07:45"));
+				isPhone.mockRestore();
 			});
 
 			it("Scheduled and Deadline keep their entries apart", async () => {
@@ -400,6 +468,7 @@ describe("details pane", () => {
 				{ name: "a dialog opening over it saves it", end: async () => (openDialog(), settle()), stored: 20, writes: 1 },
 				{ name: "closing with the row saves it", end: (d) => click(propButton(d, "duration")), stored: 20, writes: 1 },
 				{ name: "Escape drops it", end: (d) => pressKey(minutes(d), "Escape"), stored: 45, writes: 0 },
+				{ name: "#247: Escape with the focus on the popover itself drops it", end: (d) => (pop(d)!.focus(), pressKey(pop(d)!, "Escape")), stored: 45, writes: 0 },
 				{ name: "a preset replaces it", end: (d) => (preset(d, "1h").focus(), click(preset(d, "1h"))), stored: 60, writes: 1 },
 				{ name: "the pressed preset clears it", end: async (d) => (await typeInto(minutes(d), "45"), click(preset(d, "45m"))), stored: null, writes: 1 },
 			])("20 is typed: $name, in one write", async (c) => {
@@ -457,7 +526,7 @@ describe("details pane", () => {
 			await settle();
 			expect([dateLine(d) === date, date.value, document.activeElement === date]).toEqual([true, "Mon, Nov 9, 2026", true]);
 			// A focused day that goes away with its month gives the focus to the new one.
-			q(d, '.cp-cal-day[data-date="2026-11-09"]').focus();
+			popDay(pop(d)!, "2026-11-09").focus();
 			await m.h.app.tasks.update(id, { scheduled: { kind: "date", date: "2027-01-20" } });
 			await settle();
 			expect((document.activeElement as HTMLElement).dataset.date).toBe("2027-01-20");
@@ -1344,7 +1413,6 @@ describe("duration in the details line", () => {
 			});
 
 			const moveButton = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLButtonElement>(t.editor()!, ".cp-pop-ok");
-			const quickPick = (t: Awaited<ReturnType<typeof monFri>>, name: string) => click(qa(t.editor()!, ".cp-quick-btn").find((b) => b.textContent === name));
 
 			it("#247: Move… opens the date popover on the date and time, and everything but Move drops the entry and gives the focus back", async () => {
 				const t = await monFri(null);
@@ -1380,7 +1448,7 @@ describe("duration in the details line", () => {
 				const t = await monFri("2026-10-05");
 				await click(t.button("Move…"));
 				for (const [name, date, time] of [["Today", "Thu, Oct 1, 2026", "18:00"], ["Next week", "Thu, Oct 8, 2026", "18:00"], ["Tonight", "Thu, Oct 1, 2026", "20:00"]] as const) {
-					await quickPick(t, name);
+					await click(quickPick(t.editor()!, name));
 					expect([dateLine(t.editor()!).value, timeLine(t.editor()!).value], name).toEqual([date, time]);
 				}
 				expect([t.asked, t.moves()]).toEqual([[], []]);
@@ -1391,7 +1459,7 @@ describe("duration in the details line", () => {
 				await click(t.button("Move…"));
 				expect(t.editor()!.querySelector(".cp-date-time")).toBeNull();
 				expect(qa(t.editor()!, ".cp-quick-btn").map((b) => b.textContent)).toEqual(["Today", "Tomorrow", "Next week"]);
-				for (const [typed, isWrong] of [["", false], ["Oct 3 6pm", true], ["soon", true]] as const) {
+				for (const [typed, isWrong] of [["", false], ["Oct 3 6pm", true], ["6pm", true], ["soon", true]] as const) {
 					await typeInto(dateLine(t.editor()!), typed);
 					await pressKey(dateLine(t.editor()!), "Enter");
 					expect([moveButton(t).disabled, dateLine(t.editor()!).getAttribute("aria-invalid")], typed).toEqual([true, String(isWrong)]);
@@ -1518,9 +1586,9 @@ describe("duration in the details line", () => {
 				it("#247: a quick pick asks at once, and a day of the month only with OK", async () => {
 					const t = await monFri(null);
 					await fields(t);
-					await click(q(t.d(), '.cp-cal-day[data-date="2026-10-03"]'));
+					await click(popDay(t.d(), "2026-10-03"));
 					expect(t.asked).toEqual([]);
-					await click(qa(t.d(), ".cp-quick-btn")[0]);
+					await click(quickPick(t.d(), "Today"));
 					expect(t.asked.map((a) => a.title)).toEqual(['Move "Gym" to Thu, Oct 1 at 18:00?']);
 				});
 
@@ -1543,12 +1611,16 @@ describe("duration in the details line", () => {
 					expect([t.asked, t.m.host.messages]).toEqual([[], [says]]);
 				});
 
-				it("#13: Escape drops the entry and closes, and nothing is asked", async () => {
+				it.each<{ name: string; focused: (t: Awaited<ReturnType<typeof monFri>>) => HTMLElement }>([
+					{ name: "#13: Escape", focused: date },
+					{ name: "#247: Escape with the focus on the popover itself", focused: (t) => q(t.d(), ".cp-details-pop") },
+				])("$name drops the entry and closes, and nothing is asked", async ({ focused }) => {
 					const t = await monFri(null);
 					await fields(t);
 					await typeInto(date(t), "2026-10-03");
+					focused(t).focus();
 					// Obsidian must not see it.
-					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
+					expect((await pressKey(focused(t), "Escape")).defaultPrevented).toBe(true);
 					expect([isOpen(t), t.asked, propValue(t.d(), "scheduled")]).toEqual([false, [], "Tomorrow, 18:00"]);
 				});
 

@@ -54,7 +54,7 @@ Click a row to open its details. From top to bottom you see:
 
 Click a field to change it in a small window below it. Escape or a click outside closes the window. The × that appears at the end of the line when you point at it clears a date, a deadline or a duration; on a touch screen it always shows. A date that has passed is red.
 
-In the window of a date, **Today**, **Tomorrow**, **Next week**, **Tonight** and **Clear** save at once. You can also pick a day, or type a date as in [Quick Add](quick-add.md), such as "Friday 6pm", and set a time below the month. **OK**, Enter or a click outside then saves what you entered, and Escape drops it. A text that is not a date or a time gets a red frame and is not saved. On a phone the time opens the phone's own time picker.
+In the window of a date, **Today**, **Tomorrow**, **Next week**, **Tonight** and **Clear** save at once; the date of a repeating task has no **Clear**. You can also pick a day, or type a date as in [Quick Add](quick-add.md), such as "Friday 6pm", and set a time below the month. A time alone, such as "6pm", keeps the chosen day. **OK**, Enter or a click outside then saves what you entered, and Escape drops it. A text that is not a date or a time gets a red frame and is not saved. On a phone the time opens the phone's own time picker.
 
 A duration you type is saved when the window closes; Escape drops it. It is a whole number of minutes from 1 to 1440. Any other entry shows a message in the window and is not saved.
 

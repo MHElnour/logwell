@@ -9,7 +9,7 @@ import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { updateTask } from "./actions";
 import { CategoryIcon, Icon, SrOnly } from "./common";
-import { DATE_FOCUS, DateEditor } from "./DateEditor";
+import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { type DateInputs, dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
 import { focusOpener } from "./DetailsPopover";
@@ -75,8 +75,8 @@ export function TaskProperties(props: {
 	const dateRow = (id: "scheduled" | "deadline", label: string, icon: ComponentChildren, value: DateSpec | null, isSeries: boolean) => (
 		<PropertyRow
 			{...row(id)}
-			popCls="cp-date-editor-pop"
-			popFocus={DATE_FOCUS}
+			pop={DATE_POPOVER}
+			entry={dates[id]}
 			icon={icon}
 			label={label}
 			value={value === null ? "None" : formatDateSpec(value, ctx.zone, ctx.today, ", ")}
@@ -86,7 +86,6 @@ export function TaskProperties(props: {
 				value === null || isSeries
 					? undefined
 					: () => {
-							dates[id].current = null;
 							leave(id);
 							saveDate(id, null);
 						}
@@ -115,7 +114,7 @@ export function TaskProperties(props: {
 			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, rec !== null)}
 			{/* A subtask does not repeat. */}
 			{task.parentId === null && (
-				<PropertyRow {...row("repeat")} popCls="cp-repeat-pop" icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatLine(repeatChoice, repeatAnchor, ctx.today, false, rec?.anchor)} isNone={rec === null}>
+				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatLine(repeatChoice, repeatAnchor, ctx.today, false, rec?.anchor)} isNone={rec === null}>
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}
@@ -138,7 +137,8 @@ export function TaskProperties(props: {
 			{rec === null && dateRow("deadline", "Deadline", <Icon host={host} icon={ICON.deadline} />, task.deadline, false)}
 			<PropertyRow
 				{...row("duration")}
-				popFocus="input"
+				pop={{ focus: "input" }}
+				entry={minutes}
 				icon={<Icon host={host} icon={ICON.duration} />}
 				label="Duration"
 				value={task.plannedDurationMin === null ? "None" : formatDuration(task.plannedDurationMin)}
@@ -147,7 +147,6 @@ export function TaskProperties(props: {
 					task.plannedDurationMin === null
 						? undefined
 						: () => {
-								minutes.current = null;
 								leave("duration");
 								void updateTask(host, task, { plannedDurationMin: null });
 							}
@@ -157,7 +156,7 @@ export function TaskProperties(props: {
 			</PropertyRow>
 			<PropertyRow
 				{...row("list")}
-				popCls="cp-list-pop"
+				pop={{ cls: "cp-list-pop" }}
 				icon={<CategoryIcon host={host} list={category} />}
 				label="List"
 				value={category?.name ?? INBOX_NAME}
@@ -179,7 +178,7 @@ export function TaskProperties(props: {
 					</>
 				)}
 			</PropertyRow>
-			<PropertyRow {...row("matrix")} popCls="cp-list-pop" icon={<Icon host={host} icon={ICON.railMatrix} />} label="Matrix" value={QUADRANT_INFO[quadrant].title} isNone={quadrant === "neither"}>
+			<PropertyRow {...row("matrix")} pop={{ cls: "cp-list-pop" }} icon={<Icon host={host} icon={ICON.railMatrix} />} label="Matrix" value={QUADRANT_INFO[quadrant].title} isNone={quadrant === "neither"}>
 				{(titleId) => (
 					<>
 						<SrOnly id={titleId}>Matrix</SrOnly>
@@ -202,7 +201,7 @@ export function TaskProperties(props: {
 
 /**
  * Preset lengths, and any other in minutes. What is typed waits in `entry` and is saved when the editor closes, however it
- * does; Escape drops it, and so does closing with one out of range.
+ * does, unless it is out of range or the row dropped it.
  */
 function DurationEditor(props: { host: UiHost; task: Task; entry: { current: string | null }; titleId: string; onClose: () => void }) {
 	const { host, task, entry, titleId, onClose } = props;
@@ -229,12 +228,7 @@ function DurationEditor(props: { host: UiHost; task: Task; entry: { current: str
 	});
 	useLayoutEffect(() => save, []);
 	return (
-		<div
-			class="cp-duration"
-			onKeyDown={(e) => {
-				if (e.key === "Escape") entry.current = null;
-			}}
-		>
+		<div class="cp-duration">
 			<SrOnly id={titleId}>Duration</SrOnly>
 			<DurationPresets
 				labelledBy={titleId}

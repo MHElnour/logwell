@@ -118,6 +118,8 @@ export interface TickTickUi {
 export interface UiHost {
 	readonly app: CheckpointApp;
 	settings(): CheckpointSettings;
+	/** On a phone (not a tablet) a time is entered with the system's own picker. */
+	isPhone(): boolean;
 
 	notify(message: string): void;
 	/** Shows the error message of a failed command; `context`, when given, says first what failed. */

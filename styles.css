@@ -1793,8 +1793,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: var(--font-bold);
 }
 
-.checkpoint-view .cp-duration .cp-details-field input[type="text"],
-.checkpoint-view .cp-pop .cp-date-time input:is([type="text"], [type="time"]) {
+.checkpoint-view .cp-duration .cp-details-field input[type="text"] {
 	text-align: end;
 }
 
@@ -1807,6 +1806,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding-bottom: 0;
 	/* What gets the focus is not left behind the last line. */
 	scroll-padding-bottom: calc(var(--cp-details-btn) + 30px);
+	/* A bar would make the days and the lines narrower. */
+	scrollbar-width: none;
 }
 
 .checkpoint-view .cp-date-editor {
@@ -1860,6 +1861,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-cal-nav button {
 	width: var(--cp-details-tool);
 	height: var(--cp-details-tool);
+	border-radius: var(--cp-side-radius);
 }
 
 /* The buttons are next to each other: the hit area is the button. */
@@ -1898,6 +1900,16 @@ body.is-tablet .checkpoint-view .cp-app {
 	content: "";
 }
 
+/* Fainter than the days of the month; the faint text color would be too weak to read. */
+.checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-cal-day.is-muted:not(.is-today, .is-picked) {
+	color: var(--text-muted);
+	opacity: 0.75;
+}
+
+.checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-cal-day.is-picked {
+	font-weight: var(--font-semibold);
+}
+
 .checkpoint-view .cp-date-editor .cp-cal-day.is-picked:focus-visible {
 	outline-offset: 2px;
 }
@@ -1916,6 +1928,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-pop .cp-date-time input:is([type="text"], [type="time"]) {
 	padding-inline-end: 6px;
+	text-align: end;
 }
 
 /* iOS centers the value of its own time input. */
@@ -1931,8 +1944,8 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-date-time-clear svg {
-	width: 14px;
-	height: 14px;
+	width: 15px;
+	height: 15px;
 }
 
 .checkpoint-view .cp-date-foot {
@@ -1945,15 +1958,13 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding: 9px 11px;
 	border-top: 1px solid var(--background-modifier-border);
 	/* Inside the round corners of the popover. */
-	border-radius: 0 0 10px 10px;
+	border-radius: 0 0 var(--cp-card-radius) var(--cp-card-radius);
 	background: var(--cp-surface-pop);
 }
 
 .checkpoint-view .cp-pop .cp-date-foot .cp-small-action {
 	height: var(--cp-details-btn);
 	margin-inline-start: -5px;
-	padding: 0 7px;
-	font-size: inherit;
 }
 
 .checkpoint-view .cp-pop.cp-details-pop .cp-date-foot .cp-pop-ok {
@@ -1963,6 +1974,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	margin-inline-start: auto;
 	padding: 0 14px;
 	border-radius: var(--cp-side-radius);
+}
+
+.checkpoint-view .cp-date-foot .cp-pop-ok:not(:disabled):hover {
+	filter: brightness(1.06);
 }
 
 .checkpoint-view .cp-pop.cp-details-pop .cp-date-foot .cp-pop-ok:disabled {
