@@ -535,6 +535,27 @@ export const byLabel = (root: ParentNode, label: string) => root.querySelector<H
 /** The Tasks section of a mounted app. */
 export const tasksEl = (m: { root: HTMLElement }) => q(m.root, ".cp-tasks");
 /** The sidebar entry whose text contains `name`. */
+type PropertyId = "scheduled" | "repeat" | "deadline" | "duration" | "list" | "matrix";
+/** A property row of the details; its button opens the editor in a popover inside the row. */
+export const propRow = (pane: ParentNode, id: PropertyId) => q(pane, `.cp-prop[data-prop="${id}"]`);
+export const propButton = (pane: ParentNode, id: PropertyId) => q<HTMLButtonElement>(propRow(pane, id), ".cp-prop-hit");
+export const propValue = (pane: ParentNode, id: PropertyId) => q(propRow(pane, id), ".cp-prop-value").textContent;
+/** Opens the editor of a property, unfolding the rows first; returns the row. */
+export async function openProp(pane: HTMLElement, id: PropertyId): Promise<HTMLElement> {
+	if (pane.querySelector(".cp-details-fields") === null) await click(q(pane, ".cp-due-chip"));
+	const button = propButton(pane, id);
+	if (button.getAttribute("aria-expanded") !== "true") await click(button);
+	return propRow(pane, id);
+}
+
+/** What the details say about the day of a repeating task: "Mon, Oct 5 18:00 · Done · Moved from Fri, Oct 2"; null without one. */
+export const dayText = (pane: ParentNode): string | null => {
+	const lines = qa(pane, ".cp-day-line > span");
+	return lines.length === 0 ? null : lines.map((l) => l.textContent).join(" · ");
+};
+/** What can be done with that day: the actions of its lines, then the heading's Back to…. */
+export const dayButtons = (pane: ParentNode) => [...qa<HTMLButtonElement>(pane, ".cp-day-line button"), ...qa<HTMLButtonElement>(pane, ".cp-day .cp-section-heading button")];
+
 export const sidebarItem = (root: ParentNode, name: string) =>
 	[...root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((e) => e.textContent?.includes(name))!;
 

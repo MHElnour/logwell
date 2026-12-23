@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
@@ -18,7 +18,7 @@ import { monthTitle } from "../calendar/format";
 import { quadrantWords } from "../matrix/quadrants";
 import { pad2, weekdayInitials } from "../format";
 import { focusables, popoverKeyDown } from "../popoverKeys";
-import { applyPopoverFit, attachPopover } from "./popoverFit";
+import { usePopoverFit } from "./popoverFit";
 import { QaIcon, type SetIcon } from "./QaIcon";
 import type { QuickAddModel } from "./QuickAddModel";
 
@@ -34,24 +34,6 @@ import type { QuickAddModel } from "./QuickAddModel";
 interface PopoverProps {
 	model: QuickAddModel;
 	setIcon: SetIcon;
-}
-
-/**
- * Attaches the popover to its add bar while it is open (top layer, resize and scroll; see
- * popoverFit.ts) and fits it to the space it has after every render, because a tab or an edit row
- * changes the height. Fitting only touches the element's style, so it cannot cause another render.
- * A scroll that takes the bar out of the window closes the popover.
- */
-function usePopoverFit(ref: { current: HTMLElement | null }, model: QuickAddModel): void {
-	// Declared first: on open the popover must be in the top layer before it is measured.
-	useLayoutEffect(() => {
-		const el = ref.current;
-		if (el === null) return;
-		return attachPopover(el, () => model.closePopover(false));
-	}, []);
-	useLayoutEffect(() => {
-		if (ref.current !== null) applyPopoverFit(ref.current);
-	});
 }
 
 function Row(props: {
@@ -119,6 +101,22 @@ const DURATION_PRESETS: { min: number; label: string }[] = [
 	{ min: 120, label: "2h" },
 ];
 
+/** The preset lengths of the date popover and of the details; a second press on the chosen one clears it (""). */
+export function DurationPresets(props: { labelledBy: string; value: string; onPick: (minutes: string) => void }) {
+	return (
+		<div class="cp-dur-presets" role="group" aria-labelledby={props.labelledBy}>
+			{DURATION_PRESETS.map((p) => {
+				const on = props.value === String(p.min);
+				return (
+					<button key={p.min} type="button" class={`cp-dur-btn${on ? " is-on" : ""}`} aria-pressed={on} onClick={() => props.onPick(on ? "" : String(p.min))}>
+						{p.label}
+					</button>
+				);
+			})}
+		</div>
+	);
+}
+
 export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const { model, setIcon } = props;
 	// Containers are named with aria-labelledby: Obsidian tooltips any element with an aria-label.
@@ -158,7 +156,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 		rootRef.current?.querySelector<HTMLElement>(`.cp-cal-day[data-date="${focusDateRef.current}"]`)?.focus();
 	});
 
-	usePopoverFit(rootRef, model);
+	usePopoverFit(rootRef, () => model.closePopover(false));
 	const close = (refocus: boolean) => model.closePopover(refocus);
 	const show = (date: LocalDate, focus: boolean) => {
 		moveFocus.current = focus;
@@ -378,19 +376,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 				) : (
 					<div class="cp-dur">
 						<SrOnly id={durLabelId}>Duration</SrOnly>
-						<div class="cp-dur-presets" role="group" aria-labelledby={durLabelId}>
-							{DURATION_PRESETS.map((p) => (
-								<button
-									key={p.min}
-									type="button"
-									class={`cp-dur-btn${model.durationInput() === String(p.min) ? " is-on" : ""}`}
-									aria-pressed={model.durationInput() === String(p.min)}
-									onClick={() => model.setDuration(model.durationInput() === String(p.min) ? "" : String(p.min))}
-								>
-									{p.label}
-								</button>
-							))}
-						</div>
+						<DurationPresets labelledBy={durLabelId} value={model.durationInput()} onPick={(min) => model.setDuration(min)} />
 						<label class="cp-dur-custom">
 							<span>Custom (minutes)</span>
 							<input
@@ -440,7 +426,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const tagKeys = model.tagKeysValue();
 	const notePath = model.notePathValue();
 	const close = (refocus: boolean) => model.closePopover(refocus);
-	usePopoverFit(rootRef, model);
+	usePopoverFit(rootRef, () => model.closePopover(false));
 
 	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu.
 	useEffect(() => {

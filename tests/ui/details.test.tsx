@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { TaskInput } from "../../src/app/TaskService";
+import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, at, click, keydown, menuItem, mountApp, pressKey, q, settle, sidebarItem, typeInto } from "./app-helpers";
+import { type AppMount, at, click, dayButtons, dayText, keydown, labelledBy, menuItem, mountApp, openProp, pressKey, propButton, propRow, propValue, q, qa, recordNotices, settle, sidebarItem, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
-import { setRepeat } from "../../src/ui/repeatActions";
+import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
 import { detailsDateText } from "../../src/ui/format";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
@@ -22,6 +24,243 @@ describe("details pane", () => {
 		return root.querySelector<HTMLElement>(".cp-tasks .cp-details")!;
 	}
 	const icon = (el: Element | null) => el?.querySelector("[data-icon]")?.getAttribute("data-icon");
+
+	describe("#247: the property rows", () => {
+		const rows = (d: HTMLElement) => qa(d, ".cp-prop").map((r) => [q(r, ".cp-prop-label").textContent, q(r, ".cp-prop-value").textContent, q(r, ".cp-prop-value").className.replace(/cp-prop-value ?/, "")]);
+		const pop = (d: HTMLElement) => d.querySelector<HTMLElement>(".cp-prop-pop");
+		const optionsOf = (d: HTMLElement) => qa(pop(d)!, '[role="option"]').map((o) => q(o, ".cp-opt-label").textContent);
+		const option = (d: HTMLElement, name: string) => qa(pop(d)!, '[role="option"]').find((o) => o.textContent.startsWith(name))!;
+
+		async function open(title: string, input: Partial<TaskInput> = {}, setUp?: (h: AppMount["h"], id: string) => Promise<unknown>) {
+			const m = await mountApp();
+			const notices = recordNotices(m.host);
+			const { task } = await m.h.app.tasks.create({ title, ...input });
+			await setUp?.(m.h, task.id);
+			const d = await openTask(m.root, title);
+			await click(q(d, ".cp-due-chip"));
+			return { m, d, id: task.id, notices, stored: () => m.h.app.store.state.tasks.get(task.id)! };
+		}
+		const everything: Partial<TaskInput> = {
+			scheduled: { kind: "date", date: "2026-09-30" },
+			deadline: { kind: "datetime", local: "2026-10-03T17:30", tz: "Europe/Berlin" },
+			plannedDurationMin: 90,
+			important: true,
+		};
+
+		it.each<{ name: string; input: Partial<TaskInput>; rows: [string, string, string][] }>([
+			{ name: "nothing set", input: {}, rows: [["Scheduled", "None", "is-none"], ["Repeat", "Never", "is-none"], ["Deadline", "None", "is-none"], ["Duration", "None", "is-none"], ["List", "Inbox", ""], ["Matrix", "Neither", "is-none"]] },
+			{ name: "everything set, the date passed", input: everything, rows: [["Scheduled", "Yesterday", "is-late"], ["Repeat", "Never", "is-none"], ["Deadline", "Sat, Oct 3, 17:30", ""], ["Duration", "1h 30m", ""], ["List", "Inbox", ""], ["Matrix", "Important, not urgent", ""]] },
+			{ name: "a repeating task, which has no deadline", input: { scheduled: at("2026-10-02", "18:00"), repeat: { rule: rule({ freq: "weekly" }) } }, rows: [["Scheduled", "Tomorrow, 18:00", ""], ["Repeat", "every Fri at 18:00", ""], ["Duration", "None", "is-none"], ["List", "Inbox", ""], ["Matrix", "Neither", "is-none"]] },
+		])("read in one order as label and value: $name", async (c) => {
+			const { d } = await open("Plan", c.input);
+			expect(rows(d)).toEqual(c.rows);
+			expect(pop(d)).toBeNull();
+		});
+
+		it("a finished task's passed date is not marked late", async () => {
+			const { d } = await open("Plan", { scheduled: { kind: "date", date: "2026-09-30" } });
+			expect(propRow(d, "scheduled").querySelector(".is-late")).not.toBeNull();
+			await click(q(d, ".cp-details-top .cp-task-checkbox"));
+			expect(propRow(d, "scheduled").querySelector(".is-late")).toBeNull();
+		});
+
+		it("a subtask has no Repeat, and its List row says why it is off", async () => {
+			const { m, d } = await open("Parent", {}, (h, id) => h.app.tasks.create({ title: "Child", parentId: id }));
+			await click(q(d, ".cp-subtasks .cp-link-button"));
+			const child = q(m.root, ".cp-tasks .cp-details");
+			expect(rows(child).map((r) => r[0])).toEqual(["Scheduled", "Deadline", "Duration", "List", "Matrix"]);
+			const list = propButton(child, "list");
+			expect([list.disabled, list.title]).toEqual([true, "A subtask stays in its parent's list"]);
+		});
+
+		it("the clear button is there only with a value that can be cleared, writes one step to undo and gives its focus to the row", async () => {
+			const { m, d, stored } = await open("Plan", everything);
+			expect(qa(d, ".cp-prop-clear").map((b) => b.getAttribute("aria-label"))).toEqual(["Clear scheduled", "Clear deadline", "Clear duration"]);
+			for (const [id, field] of [["scheduled", "scheduled"], ["deadline", "deadline"], ["duration", "plannedDurationMin"]] as const) {
+				const before = stored()[field];
+				const button = q(propRow(d, id), ".cp-prop-clear");
+				button.focus();
+				await click(button);
+				expect([stored()[field], propValue(d, id)], id).toEqual([null, "None"]);
+				expect(document.activeElement, id).toBe(propButton(d, id));
+				expect(m.h.app.store.undoLabel, id).toBe("Edit task");
+				await m.h.app.store.undo();
+				await settle();
+				expect(stored()[field], id).toEqual(before);
+			}
+		});
+
+		it("a repeating task's date cannot be cleared", async () => {
+			const { d } = await open("Gym", { scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } });
+			expect(qa(d, ".cp-prop-clear")).toEqual([]);
+		});
+
+		it("a click opens the editor over the pane, one at a time; the same row, Escape and a press outside close it", async () => {
+			const { d } = await open("Plan");
+			const button = propButton(d, "matrix");
+			expect([button.getAttribute("aria-haspopup"), button.getAttribute("aria-expanded")]).toEqual(["dialog", "false"]);
+			await click(button);
+			expect(button.getAttribute("aria-expanded")).toBe("true");
+			expect(labelledBy(pop(d)!)).toBe("Matrix");
+			expect(pop(d)!.contains(document.activeElement)).toBe(true);
+			await click(propButton(d, "list"));
+			expect(qa(d, ".cp-prop-pop").map((p) => labelledBy(p))).toEqual(["List"]);
+			await click(propButton(d, "list"));
+			expect(pop(d)).toBeNull();
+
+			await click(button);
+			expect((await pressKey(document.activeElement!, "Escape")).defaultPrevented).toBe(true);
+			expect(pop(d)).toBeNull();
+			expect(document.activeElement).toBe(button);
+
+			await click(button);
+			q(d, ".cp-section-heading").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+			await settle();
+			await settle();
+			expect(pop(d)).toBeNull();
+			expect(document.activeElement).toBe(button);
+		});
+
+		it("folding the rows or selecting another task closes the editor, and it stays closed on the way back", async () => {
+			const { m, d } = await open("Plan");
+			await m.h.app.tasks.create({ title: "Other" });
+			await settle();
+			await click(propButton(d, "matrix"));
+			await click(q(d, ".cp-due-chip"));
+			await click(q(d, ".cp-due-chip"));
+			expect(pop(d)).toBeNull();
+			await click(propButton(d, "matrix"));
+			for (const title of ["Other", "Plan"]) {
+				const shown = await openTask(m.root, title);
+				expect(shown.querySelector(".cp-prop-pop"), title).toBeNull();
+			}
+		});
+
+		it("List shows every list with its icon and checks the task's own; a pick moves the task and closes", async () => {
+			const { d, m, stored } = await open("Plan", {}, (h) => h.app.categories.create("Home", "home"));
+			await openProp(d, "list");
+			expect(optionsOf(d)).toEqual(["Inbox", "Home"]);
+			const icons = qa(pop(d)!, '[role="option"]').map((o) => qa(o, "[data-icon]").map((i) => i.getAttribute("data-icon")));
+			expect(icons).toEqual([["check", "inbox"], ["home"]]);
+			expect(document.activeElement).toBe(option(d, "Inbox"));
+			await click(option(d, "Home"));
+			expect([m.h.app.store.state.categories.get(stored().categoryId)?.name, propValue(d, "list"), pop(d)]).toEqual(["Home", "Home", null]);
+			expect(document.activeElement).toBe(propButton(d, "list"));
+		});
+
+		it("Matrix sets both flags; picking the current one writes nothing", async () => {
+			const { d, m, stored } = await open("Plan", { urgent: true });
+			await openProp(d, "matrix");
+			expect(optionsOf(d)).toEqual(["Urgent and important", "Important, not urgent", "Urgent, not important", "Neither"]);
+			await click(option(d, "Important, not urgent"));
+			expect([stored().urgent, stored().important, propValue(d, "matrix")]).toEqual([false, true, "Important, not urgent"]);
+			const { state } = m.h.app.store;
+			await openProp(d, "matrix");
+			await click(option(d, "Important, not urgent"));
+			expect(m.h.app.store.state).toBe(state);
+		});
+
+		it("Repeat checks the current preset and does not repeat the rule above the list", async () => {
+			const { d } = await open("Gym", { scheduled: { kind: "date", date: "2026-10-02" }, repeat: { rule: rule({ freq: "weekly" }) } });
+			await openProp(d, "repeat");
+			expect(labelledBy(pop(d)!)).toBe("Repeat");
+			expect(q(pop(d)!, ".cp-opt-check .cp-icon").closest<HTMLElement>("[role=option]")?.dataset.option).toBe("weekly");
+			expect(d.querySelector(".cp-repeat-line")).toBeNull();
+			await click(option(d, "Custom…"));
+			expect(labelledBy(pop(d)!)).toBe("Custom repeat");
+			await click(q(d, ".cp-repeat-back"));
+			expect(document.activeElement).toBe(option(d, "Custom…"));
+		});
+
+		it("Enter in a date saves it and closes; the time follows as it is entered", async () => {
+			const { d, stored } = await open("Plan", { scheduled: { kind: "date", date: "2026-10-02" } });
+			await openProp(d, "scheduled");
+			const date = q<HTMLInputElement>(d, '[aria-label="Scheduled date"]');
+			expect(document.activeElement).toBe(date);
+			await typeInto(date, "2026-10-05", "change");
+			// The same input: typing goes on after the write.
+			expect(document.activeElement).toBe(q(d, '[aria-label="Scheduled date"]'));
+			await typeInto(q(d, '[aria-label="Scheduled time"]'), "09:15", "change");
+			expect(stored().scheduled).toEqual(at("2026-10-05", "09:15"));
+			await pressKey(q(d, '[aria-label="Scheduled time"]'), "Enter");
+			expect([pop(d), propValue(d, "scheduled")]).toEqual([null, "Mon, Oct 5, 09:15"]);
+			expect(document.activeElement).toBe(propButton(d, "scheduled"));
+		});
+
+		describe("Duration", () => {
+			const minutes = (d: HTMLElement) => q<HTMLInputElement>(pop(d)!, 'input[type="number"]');
+			const preset = (d: HTMLElement, name: string) => qa(pop(d)!, ".cp-dur-btn").find((b) => b.textContent === name)!;
+			/** Plan with 45 minutes, its Duration open, and how often the store wrote since. */
+			async function duration() {
+				const o = await open("Plan", { plannedDurationMin: 45 });
+				await openProp(o.d, "duration");
+				let writes = 0;
+				o.m.h.app.store.bus.on("changed", () => void writes++);
+				return { ...o, writes: () => writes };
+			}
+
+			it("starts in the minutes, selected so that typing replaces them, with the preset that fits pressed", async () => {
+				const select = vi.spyOn(HTMLInputElement.prototype, "select");
+				const { d } = await duration();
+				expect(select.mock.contexts).toEqual([minutes(d)]);
+				select.mockRestore();
+				expect([document.activeElement === minutes(d), minutes(d).value]).toEqual([true, "45"]);
+				expect(qa(pop(d)!, '[aria-pressed="true"]').map((b) => b.textContent)).toEqual(["45m"]);
+			});
+
+			it.each<{ name: string; end: (d: HTMLElement) => Promise<unknown>; stored: number | null; writes: number }>([
+				{ name: "Enter saves it", end: (d) => pressKey(minutes(d), "Enter"), stored: 20, writes: 1 },
+				{ name: "leaving the field saves it", end: async (d) => (q(d, ".cp-due-chip").focus(), settle()), stored: 20, writes: 1 },
+				{ name: "closing with the row saves it", end: (d) => click(propButton(d, "duration")), stored: 20, writes: 1 },
+				{ name: "Escape drops it", end: (d) => pressKey(minutes(d), "Escape"), stored: 45, writes: 0 },
+				{ name: "a preset replaces it", end: (d) => (preset(d, "1h").focus(), click(preset(d, "1h"))), stored: 60, writes: 1 },
+				{ name: "the pressed preset clears it", end: async (d) => (await typeInto(minutes(d), "45"), click(preset(d, "45m"))), stored: null, writes: 1 },
+			])("20 is typed: $name, in one write", async (c) => {
+				const { d, stored, writes } = await duration();
+				await typeInto(minutes(d), "20");
+				await c.end(d);
+				await settle();
+				expect([stored().plannedDurationMin, writes()]).toEqual([c.stored, c.writes]);
+			});
+
+			it.each(["0", "1441", "2.5"])("%s is refused with a message; the editor stays open with the stored value", async (typed) => {
+				const { d, m, stored, writes } = await duration();
+				await typeInto(minutes(d), typed);
+				await pressKey(minutes(d), "Enter");
+				expect(m.host.messages).toEqual([DURATION_RANGE_MESSAGE]);
+				expect([minutes(d).value, stored().plannedDurationMin, writes()]).toEqual(["45", 45, 0]);
+			});
+		});
+
+		it("a repeat asked for from a row menu does not start an open Repeat editor again", async () => {
+			const { d, id } = await open("Gym", { scheduled: { kind: "date", date: "2026-10-02" }, repeat: { rule: rule({ freq: "weekly" }) } });
+			await openProp(d, "repeat");
+			await click(option(d, "Custom…"));
+			requestRepeatEdit(id);
+			await settle();
+			expect(d.querySelector(".cp-repeat-custom")).not.toBeNull();
+		});
+	});
+
+	describe("#247: the note area's actions", () => {
+		const named = (root: ParentNode, sel: string) => qa(root, sel).map((b) => b.textContent);
+
+		it("no note: two quiet rows; linked: Change and Unlink in the heading; missing: Relink and Unlink there", async () => {
+			const { h, host, root } = await mountApp();
+			h.notes.files.set("Plan.md", "body");
+			const { task } = await h.app.tasks.create({ title: "Noted" });
+			const d = await openTask(root, "Noted");
+			expect(named(d, ".cp-description .cp-quiet-row")).toEqual(["Link existing note", "Create description note"]);
+			await h.app.tasks.linkNote(task.id, "Plan.md");
+			await settle();
+			expect(named(d, ".cp-description .cp-section-heading button")).toEqual(["Change", "Unlink"]);
+			h.notes.files.delete("Plan.md");
+			host.noteEvents.emit("note", "Plan.md");
+			await settle();
+			expect(named(d, ".cp-description .cp-section-heading button")).toEqual(["Relink", "Unlink"]);
+			expect(q(d, ".cp-note-card").getAttribute("role")).toBe("status");
+		});
+	});
 
 	describe("details pane", () => {
 		it("top bar: priority checkbox, date chip, priority flag, more menu", async () => {
@@ -64,7 +303,7 @@ describe("details pane", () => {
 			await h.app.tasks.linkNote(task.id, "Today.md");
 			await settle();
 			expect(d.querySelector(".cp-description.is-linked .cp-note-name")?.textContent).toBe("Today");
-			[...d.querySelectorAll<HTMLButtonElement>(".cp-description-actions button")].find((b) => b.textContent === "Unlink")!.click();
+			[...d.querySelectorAll<HTMLButtonElement>(".cp-description button")].find((b) => b.textContent === "Unlink")!.click();
 			await settle();
 			expect([...h.app.store.state.occurrenceOverrides.keys()]).toEqual([`${task.id}:2026-09-30`]);
 			expect(d.querySelector(".cp-description.is-empty")).not.toBeNull();
@@ -83,7 +322,7 @@ describe("details pane", () => {
 			await h.app.tasks.linkNote(task.id, "Tomorrow.md", "2026-10-02");
 			const d = await openTask(root, "Gym");
 			h.clock.set("2026-10-02T08:00:00.000Z");
-			[...d.querySelectorAll<HTMLButtonElement>(".cp-description-actions button")].find((b) => b.textContent === button)!.click();
+			[...d.querySelectorAll<HTMLButtonElement>(".cp-description button")].find((b) => b.textContent === button)!.click();
 			await settle();
 			const days = [...h.app.store.state.occurrenceOverrides.values()].map((o) => `${o.occurrenceDate} ${o.note?.path}`);
 			expect(days.sort()).toEqual([...(linked === null ? [] : [linked]), "2026-10-02 Tomorrow.md"]);
@@ -112,36 +351,14 @@ describe("details pane", () => {
 			expect(chip.getAttribute("aria-expanded")).toBe("true");
 			expect(d.querySelector(".cp-details-fields")).not.toBeNull();
 			expect(chevron().getAttribute("data-icon")).toBe("chevron-up");
+			// Open, the rows say the date: the line above says only what it opens.
+			expect(q(chip, ".cp-due-chip-text").textContent).toBe("Details");
+			expect(chip.getAttribute("aria-label")).toBe("Date and details: No date");
 
 			await click(chip);
 			expect(chip.getAttribute("aria-expanded")).toBe("false");
 			expect(d.querySelector(".cp-details-fields")).toBeNull();
 			expect(chevron().getAttribute("data-icon")).toBe("chevron-down");
-		});
-
-		it("#247: a date field without a date keeps the clear button's place with an empty, unfocusable one", async () => {
-			const { h, root } = await mountApp();
-			await h.app.tasks.create({ title: "Plan", scheduled: { kind: "date", date: "2026-10-01" } });
-			await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } });
-			const d = await openTask(root, "Plan");
-			await click(q(d, ".cp-due-chip"));
-			const [scheduled, deadline] = [...d.querySelectorAll(".cp-date-field .cp-date-inputs")];
-			expect(scheduled!.querySelector("button")?.getAttribute("aria-label")).toBe("Clear scheduled");
-			expect(scheduled!.querySelector(".cp-clear-slot")).toBeNull();
-			const slot = q(deadline!, ".cp-clear-slot");
-			expect(slot.getAttribute("aria-hidden")).toBe("true");
-			expect(slot.hasAttribute("tabindex")).toBe(false);
-			expect([slot.tagName, slot.childNodes.length]).toEqual(["SPAN", 0]);
-			expect(deadline!.querySelector("button")).toBeNull();
-
-			await click(q(scheduled!, "button"));
-			expect(q(d, ".cp-date-field .cp-date-inputs").querySelector(".cp-clear-slot")).not.toBeNull();
-
-			// A repeating task's date cannot be cleared: there is no button to keep a place for.
-			const gym = await openTask(root, "Gym");
-			if (gym.querySelector(".cp-details-fields") === null) await click(q(gym, ".cp-due-chip"));
-			const inputs = q(gym, ".cp-date-field .cp-date-inputs");
-			expect(inputs.querySelector("button, .cp-clear-slot")).toBeNull();
 		});
 
 		it("#247: a tag pill holds its name in an element of its own, with the whole name on hover", async () => {
@@ -162,11 +379,11 @@ describe("details pane", () => {
 			const { task } = await h.app.tasks.create({ title: "Noted" });
 			await h.app.tasks.linkNote(task.id, "Plan.md");
 			const d = await openTask(root, "Noted");
-			const relink = q<HTMLButtonElement>(d, ".cp-description.is-missing .mod-cta");
+			const relink = q<HTMLButtonElement>(d, ".cp-description.is-missing .cp-tint-button");
 			expect([relink.textContent, relink.title]).toEqual(["Relink to Archive/Plan.md", "Archive/Plan.md"]);
 		});
 
-		it("body: dashed add-tag button, tag pills, subtasks n / m", async () => {
+		it("body: add-tag button, tag pills, subtasks n / m", async () => {
 			const { h, root } = await mountApp();
 			const tag = await h.app.tags.create("work", "blue");
 			const { task } = await h.app.tasks.create({ title: "Parent", tagKeys: [tag.key] });
@@ -445,8 +662,8 @@ describe("duration in the details line", () => {
 		}
 		const openDay = (m: AppMount, day: string) => click(entries(cal(m.root), "Gym").find((e) => entryName(e).includes(day)));
 		const pane = (m: AppMount) => q(cal(m.root), ".cp-details");
-		const heading = (m: AppMount) => pane(m).querySelector(".cp-day-heading > span")?.textContent ?? null;
-		const back = (m: AppMount) => [...pane(m).querySelectorAll<HTMLButtonElement>(".cp-day-actions button")].find((b) => b.textContent.startsWith("Back to")) ?? null;
+		const heading = (m: AppMount) => dayText(pane(m));
+		const back = (m: AppMount) => dayButtons(pane(m)).find((b) => b.textContent.startsWith("Back to")) ?? null;
 		const box = (m: AppMount) => {
 			const { checked, disabled } = q<HTMLInputElement>(pane(m), ".cp-details-top .cp-task-checkbox");
 			return [q(pane(m), ".cp-details-top .cp-task-checkbox").getAttribute("aria-label"), checked, disabled];
@@ -503,7 +720,7 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, id);
 			await settle();
 			const d = q(m.root, ".cp-tasks .cp-details");
-			expect(d.querySelector(".cp-day-heading > span")?.textContent ?? null).toBe(expected);
+			expect(dayText(d)).toBe(expected);
 			expect(d.textContent).not.toContain("Back to");
 		});
 
@@ -552,7 +769,7 @@ describe("duration in the details line", () => {
 			await settle();
 			const checkbox = q<HTMLInputElement>(m.root, ".cp-tasks .cp-details-top .cp-task-checkbox");
 			expect([checkbox.getAttribute("aria-label"), checkbox.checked, checkbox.disabled]).toEqual(['Reopen "Gym" for Tue, Sep 29', true, true]);
-			expect(q(m.root, ".cp-tasks .cp-day-heading > span").textContent).toBe("Tue, Sep 29 · Done");
+			expect(dayText(q(m.root, ".cp-tasks"))).toBe("Tue, Sep 29 · Done");
 		});
 
 		it("#221: the last done day of a stopped repeat has the task's own checkbox, however it was opened", async () => {
@@ -597,8 +814,8 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id, "2026-09-18");
 			await settle();
 			const shown = q(m.root, ".cp-tasks .cp-details");
-			expect(q(shown, ".cp-day-heading > span").textContent).toBe("Mon, Sep 21 · Missed · Moved from Fri, Sep 18");
-			expect([...shown.querySelectorAll(".cp-day-actions button")].map((b) => b.textContent)).toEqual(["Back to Today"]);
+			expect(dayText(shown)).toBe("Mon, Sep 21 · Missed · Moved from Fri, Sep 18");
+			expect(dayButtons(shown).map((b) => b.textContent)).toEqual(["Back to Today"]);
 			await click(q(shown, ".cp-details-top .cp-task-checkbox"));
 			expect(m.host.messages.at(-1)).toBe('Completed "Gym" for Mon, Sep 21.');
 			expect([...m.h.app.store.state.occurrenceRecords.keys()]).toEqual([`${task.id}:2026-09-18`]);
@@ -611,7 +828,7 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
 			await settle();
 			await click(q(m.root, ".cp-tasks .cp-details .cp-due-chip"));
-			expect(q(m.root, ".cp-tasks .cp-repeat-button-text").textContent).toBe("yearly on Oct 2");
+			expect(propValue(q(m.root, ".cp-tasks"), "repeat")).toBe("yearly on Oct 2");
 			await setRepeat(m.host, m.h.app.store.state.tasks.get(task.id)!, { rule: rule({ freq: "yearly", interval: 2 }), end: { kind: "never" } }, "2026-10-02");
 			expect(m.host.messages.at(-1)).toBe('"Renew" repeats every 2 years on Oct 2.');
 		});
@@ -622,7 +839,7 @@ describe("duration in the details line", () => {
 			await storeOverride(m.h, movedDate("2026-10-01", "2026-10-05", task.id));
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
 			await settle();
-			const named = () => q(m.root, ".cp-tasks .cp-day-heading > span").textContent;
+			const named = () => dayText(q(m.root, ".cp-tasks"));
 			expect(named()).toBe("Mon, Oct 5 · Moved from Thu, Oct 1");
 			await m.h.app.recurrence.stop(task.id);
 			await settle();
@@ -643,13 +860,13 @@ describe("duration in the details line", () => {
 				};
 				await show(day);
 				const d = () => q(m.root, ".cp-tasks .cp-details");
-				const buttons = () => [...d().querySelectorAll<HTMLButtonElement>(".cp-day-actions button")];
+				const buttons = () => dayButtons(d());
 				return {
 					m,
 					id: task.id,
 					show,
 					d,
-					line: () => d().querySelector(".cp-day-heading")!.textContent,
+					line: () => dayText(d()),
 					names: () => buttons().map((b) => b.textContent),
 					button: (text: string) => buttons().find((b) => b.textContent === text),
 					editor: () => d().querySelector<HTMLFormElement>(".cp-day-move"),
@@ -679,15 +896,14 @@ describe("duration in the details line", () => {
 				},
 				{ name: "a missed date that had been moved", day: "2026-10-02", setUp: moved("2026-10-02", at("2026-10-03", "18:00")), now: "2026-10-05T10:00:00.000Z", line: "Sat, Oct 3 18:00 · Missed · Moved from Fri, Oct 2", buttons: ["Back to Today"] },
 				{ name: "a repeat that was stopped", day: null, setUp: (h, id) => h.app.recurrence.stop(id), line: "Mon, Sep 28 18:00 · Done", buttons: [] },
-			])("#13: $name says what it is on one line and offers its actions on the next", async (c) => {
+			])("#13: $name says what it is and offers its actions", async (c) => {
 				const t = await monFri(null, c.setUp);
 				if (c.now !== undefined) t.m.h.clock.set(c.now);
 				await t.m.rerender();
 				await t.show(c.day);
 				expect({ line: t.line(), buttons: t.names() }).toEqual({ line: c.line, buttons: c.buttons });
-				// No empty second line, and nothing of it on the first.
-				expect(t.d().querySelectorAll(".cp-day-actions")).toHaveLength(c.buttons.length === 0 ? 0 : 1);
-				expect(t.d().querySelector(".cp-day-heading button")).toBeNull();
+				// A second line only for a moved date.
+				expect(t.d().querySelectorAll(".cp-day-line")).toHaveLength(c.line.includes("Moved from") ? 2 : 1);
 			});
 
 			it("#13: Move… opens an editor on the date and time, and Escape and Cancel give the focus back", async () => {
@@ -789,9 +1005,8 @@ describe("duration in the details line", () => {
 			});
 
 			describe("the Scheduled field", () => {
-				const fields = async (t: Awaited<ReturnType<typeof monFri>>) => {
-					if (t.d().querySelector(".cp-details-fields") === null) await click(q(t.d(), ".cp-due-chip"));
-				};
+				const fields = (t: Awaited<ReturnType<typeof monFri>>) => openProp(t.d(), "scheduled");
+				const isOpen = (t: Awaited<ReturnType<typeof monFri>>) => propButton(t.d(), "scheduled").getAttribute("aria-expanded") === "true";
 				const date = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLInputElement>(t.d(), '[aria-label="Scheduled date"]');
 				const time = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLInputElement>(t.d(), '[aria-label="Scheduled time"]');
 				/** One typed part of a date or time: the key, then the change the browser reports for it. */
@@ -814,7 +1029,8 @@ describe("duration in the details line", () => {
 					for (const part of ["01:00", "19:00", "19:03", "19:30"]) await type(time(t), part);
 					expect(t.asked).toEqual([]);
 					await finish(t);
-					time(t).blur();
+					// Cancel after Enter opens the editor again; leaving it then asks nothing more.
+					if (isOpen(t)) time(t).blur();
 					await settle();
 					expect(t.asked.map((a) => a.title)).toEqual(['Move "Gym" to Sat, Oct 3 at 19:30?']);
 				});
@@ -853,12 +1069,11 @@ describe("duration in the details line", () => {
 					await fields(t);
 					date(t).focus();
 					await type(date(t), "2026-10-03");
-					// Obsidian must not see the Escape that drops an entry; with nothing to drop it is Obsidian's again.
+					// The first Escape drops the entry, the next closes the editor; Obsidian must see neither.
 					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
 					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
-					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(false);
-					date(t).blur();
-					await settle();
+					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
+					expect(isOpen(t)).toBe(false);
 					expect(t.asked).toEqual([]);
 				});
 
@@ -884,7 +1099,7 @@ describe("duration in the details line", () => {
 					const there = leave(t);
 					await settle();
 					expect(t.asked).toHaveLength(1);
-					expect(time(t).value).toBe("18:00");
+					expect([isOpen(t), propValue(t.d(), "scheduled")]).toEqual([false, "Tomorrow, 18:00"]);
 					expect(document.activeElement).toBe(there);
 				});
 
@@ -904,7 +1119,7 @@ describe("duration in the details line", () => {
 					m.handle.current!.showTasks({ kind: "inbox" }, task.id);
 					await settle();
 					const d = q(m.root, ".cp-tasks .cp-details");
-					await click(q(d, ".cp-due-chip"));
+					await openProp(d, "scheduled");
 					await type(q<HTMLInputElement>(d, '[aria-label="Scheduled time"]'), "19:00");
 					expect(m.h.app.store.state.tasks.get(task.id)?.scheduled).toEqual(at("2026-10-02", "19:00"));
 				});
@@ -939,7 +1154,7 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id, "2026-09-29");
 			await settle();
 			const tasks = q(m.root, ".cp-tasks");
-			expect(q(tasks, ".cp-day-heading > span").textContent).toBe("Wed, Sep 30 05:00 · Done");
+			expect(dayText(tasks)).toBe("Wed, Sep 30 05:00 · Done");
 			const toggle = q(tasks, ".cp-completed-toggle");
 			if (toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
 			const row = q(tasks, '.cp-task-row[data-occurrence="2026-09-29"]');
@@ -1003,10 +1218,10 @@ describe("duration in the details line", () => {
 			expect(heading(m)).toBe("Thu, Oct 1 · Today");
 			m.handle.current!.showTasks({ kind: "inbox" }, id, "2026-09-29");
 			await settle();
-			expect(q(m.root, ".cp-tasks .cp-day-heading > span").textContent).toBe("Tue, Sep 29 · Done");
+			expect(dayText(q(m.root, ".cp-tasks"))).toBe("Tue, Sep 29 · Done");
 			m.handle.current!.showTasks({ kind: "inbox" }, id);
 			await settle();
-			expect(q(m.root, ".cp-tasks .cp-day-heading > span").textContent).toBe("Thu, Oct 1 · Today");
+			expect(dayText(q(m.root, ".cp-tasks"))).toBe("Thu, Oct 1 · Today");
 		});
 
 		describe("when the day shown goes away", () => {

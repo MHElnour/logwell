@@ -1,27 +1,25 @@
-import { categoryText } from "./icons";
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type QueryContext, isDeadlineMissed, isOverdue, noteOf, quadrantOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, explicitRule, indexOccurrenceRecords, projectedSpec, ruleAt, ruleDay, ruleSpec } from "../domain/recurrence";
+import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
+import { type ProjectedKind, describeRule, indexOccurrenceRecords, projectedSpec, ruleSpec } from "../domain/recurrence";
 import { normalizeTagKey, tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
-import { DURATION_RANGE_MESSAGE, MAX_DURATION_MIN, isDurationMinutes, subtasksOf } from "../domain/tasks";
+import { subtasksOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
 import { type DateSpec, type ID, INBOX_NAME, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { deleteTask, duplicateTask, moveToCategory, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
-import { DateSpecField, DateTimeInputs, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
+import { CategoryIcon, DateTimeInputs, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
 import { PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatInstant, movedText, specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
 import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
-import { ICON, categoryIcon } from "./icons";
-import { QUADRANT_LIST } from "./matrix/quadrants";
-import { type RepeatChoice, sameChoice } from "./repeat";
-import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence, setRepeat } from "./repeatActions";
-import { RepeatField } from "./RepeatPicker";
+import { ICON } from "./icons";
+import type { OpenProperty, PropertyId } from "./PropertyRow";
+import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence } from "./repeatActions";
 import { TagInput } from "./TagInput";
+import { TaskProperties } from "./TaskProperties";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
 
 // The shared details pane.
@@ -51,41 +49,26 @@ export function TaskDetails(props: {
 	const [showInfo, setShowInfo] = useState(false);
 	const [showFields, setShowFields] = useState(false);
 	const [addingTag, setAddingTag] = useState(false);
-	// "Edit repeat…" in a row menu opens this pane's Repeat picker (repeatActions.requestRepeatEdit), for the task it
-	// names only: another task's Repeat field starts closed.
-	const [repeatRequest, setRepeatRequest] = useState({ id: props.taskId, n: 0 });
-	// Bumped when the date field refuses to clear a repeating task's schedule, or a date write is refused, so the
-	// field shows the stored date again.
-	const [scheduleResets, setScheduleResets] = useState(0);
+	/** The property being edited, of the task it was opened for: another task's rows start closed. */
+	const [opened, setOpened] = useState<{ task: ID; property: OpenProperty } | null>(null);
+	const openings = useRef(0);
+	const newOpening = (id: PropertyId, input?: number) => ({ task: props.taskId, property: { id, input, n: ++openings.current } });
 	const rootRef = useRef<HTMLDivElement>(null);
-	// Which input of that field had the focus: the new one takes it over.
-	const resetFocus = useRef(-1);
-	const scheduleInputs = () => [...(rootRef.current?.querySelector(".cp-date-field")?.querySelectorAll("input") ?? [])];
-	const resetSchedule = (focused: number) => {
-		resetFocus.current = focused;
-		setScheduleResets((n) => n + 1);
-	};
-	useLayoutEffect(() => {
-		scheduleInputs()[resetFocus.current]?.focus();
-		resetFocus.current = -1;
-	}, [scheduleResets]);
 	useEffect(() => {
-		// Background sections keep hidden copies of this pane: only a visible one takes the request.
+		// "Edit repeat…" in a row menu opens this pane's Repeat row (repeatActions.requestRepeatEdit), for the task it
+		// names only. Background sections keep hidden copies of this pane: only a visible one takes the request.
 		const visible = () => isPaneShown(rootRef.current);
 		const open = (id: ID): boolean => {
 			if (id !== props.taskId || !visible()) return false;
 			setShowFields(true);
-			setRepeatRequest((r) => ({ id, n: r.n + 1 }));
+			setOpened((o) => (o?.task === id && o.property.id === "repeat" ? o : newOpening("repeat")));
 			return true;
 		};
-		// A request spent on an earlier task does not open the picker when that task is selected again.
-		setRepeatRequest((r) => (r.id === props.taskId ? r : { id: props.taskId, n: 0 }));
+		setOpened(null);
 		if (hasRepeatEditRequest(props.taskId, visible())) open(props.taskId);
 		return onRepeatEditRequest(open);
 	}, [props.taskId]);
 	// Details are mounted in more than one section at a time.
-	const categoryId = useUniqueId("cp-details-category");
-	const quadrantId = useUniqueId("cp-details-quadrant");
 	const labelId = useUniqueId("cp-details-label");
 	if (task === undefined) {
 		return (
@@ -104,15 +87,8 @@ export function TaskDetails(props: {
 	const dueSpec = dueSpecOf(task, schedule);
 	// The rule in force today (a later version that has not started yet is not the repeat the task has now).
 	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: rec === null ? null : describeRule(rec, ctx.today) });
-	// Spelled out from the rule's own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
-	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(ruleAt(rec, ctx.today), rec.anchor), end: rec.end };
-	// The picker names weekdays and days from the current occurrence (the series' first date may be long past), and
-	// its Weekly and Monthly presets store them, so the hint and the stored rule agree. A moved date counts as the rule gives it.
-	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
-	const repeatAnchor = current !== null ? ruleDay(rec, current, ctx.zone) : rec !== null ? rec.anchor : schedule !== null ? dateSpecDate(schedule, ctx.zone) : ctx.today;
 	const tone = task.status === "completed" ? "none" : dateTone(dueSpec, ctx.zone, ctx.today);
 	const category = state.categories.get(task.categoryId);
-	const listIcon = categoryIcon(category?.icon);
 	const priorityHue = PRIORITY_HUE[task.priority];
 	const day = dayView(host, task, ctx, selectedDay);
 	const focusSec = focusTotalsOf(state).get(task.id) ?? 0;
@@ -164,13 +140,16 @@ export function TaskDetails(props: {
 				/>
 				<button
 					type="button"
-					class={`cp-due-chip is-${tone}${isOverdue(task, ctx) ? " is-overdue" : ""}${isDeadlineMissed(task, ctx) ? " is-missed" : ""}${dueSpec === null ? " is-empty" : ""}`}
+					class={`cp-due-chip${showFields ? "" : ` is-${tone}${isOverdue(task, ctx) ? " is-overdue" : ""}${isDeadlineMissed(task, ctx) ? " is-missed" : ""}`}`}
 					aria-expanded={showFields}
 					aria-label={`Date and details: ${dateText}`}
-					onClick={() => setShowFields(!showFields)}
+					onClick={() => {
+						setOpened(null);
+						setShowFields(!showFields);
+					}}
 				>
-					<Icon host={host} icon={ICON.clock} />
-					<span class="cp-due-chip-text">{dateText}</span>
+					{/* Open, the rows say the date. */}
+					<span class="cp-due-chip-text">{showFields ? "Details" : dateText}</span>
 					<Icon host={host} icon={showFields ? ICON.chevronUp : ICON.chevronDown} cls="cp-due-chip-chevron" />
 				</button>
 				<div class="cp-details-top-actions">
@@ -186,213 +165,134 @@ export function TaskDetails(props: {
 				</div>
 			</div>
 
-			<TitleEditor key={task.id} host={host} task={task} />
+			<div class="cp-details-scroll">
+				{parent !== undefined && (
+					<div class="cp-parent-link">
+						<span>Subtask of</span>
+						<button type="button" class="cp-link-button" title={parent.title} onClick={() => props.onSelect(parent.id)}>
+							{parent.title}
+						</button>
+					</div>
+				)}
 
-			{parent !== undefined && (
-				<div class="cp-parent-link">
-					Subtask of{" "}
-					<button type="button" class="cp-link-button" onClick={() => props.onSelect(parent.id)}>
-						{parent.title}
-					</button>
-				</div>
-			)}
+				<TitleEditor key={task.id} host={host} task={task} />
 
-			{showFields && (
-			<div class="cp-details-fields">
-				<DateSpecField
-					key={`scheduled-${task.id}-${scheduleResets}`}
-					host={host}
-					label="Scheduled"
-					value={schedule}
-					zone={ctx.zone}
-					// Clearing the date of a repeating task would end the series: the repeat is changed in the Repeat field.
-					clearable={rec === null}
-					// It can ask which dates move, so not while a date or time is still being typed.
-					whenDone={rec !== null}
-					onChange={(spec) => {
-						const focused = scheduleInputs().findIndex((el) => el === el.ownerDocument.activeElement);
-						if (spec === null && rec !== null) {
-							host.notify("Change the repeat instead of clearing the date.");
-							resetSchedule(focused);
-							return;
-						}
-						// The date the field shows, which may no longer be the current one when a waiting entry arrives.
-						void updateTask(host, task, { scheduled: spec }, current ?? undefined).then((ok) => {
-							if (!ok) resetSchedule(focused);
-						});
-					}}
-				/>
-				{/* A subtask does not repeat. */}
-				{task.parentId === null && (
-					<RepeatField
+				{showFields && (
+					<TaskProperties
 						// Per task, like the title: a Custom draft built for one task is never Done on another.
 						key={task.id}
-						value={repeatChoice}
-						anchor={repeatAnchor}
-						today={ctx.today}
-						weekStart={host.settings().weekStart}
-						setIcon={(el, icon) => host.setIcon(el, icon)}
-						explicitPresets
-						seriesAnchor={rec?.anchor}
-						openRequest={repeatRequest.id === task.id ? repeatRequest.n : 0}
-						onChange={(choice) => {
-							// The picker hands back what it was given when nothing changed: that is no edit (no version, no notice).
-							if (sameChoice(choice, repeatChoice)) return;
-							void setRepeat(host, task, choice, repeatAnchor);
-						}}
-					/>
-				)}
-				{/* A repeating task has no deadline, so the field is not offered (a deadline is cleared when it starts repeating). */}
-				{rec === null && (
-					<DateSpecField
 						host={host}
-						label="Deadline"
-						value={task.deadline}
+						state={state}
+						ctx={ctx}
+						task={task}
+						schedule={schedule}
+						open={opened?.task === task.id ? opened.property : null}
+						onOpen={(id, input) => setOpened(newOpening(id, input))}
+						onClose={(n) => setOpened((o) => (o?.property.n === n ? null : o))}
+					/>
+				)}
+
+				{day !== null && (
+					<DayArea
+						host={host}
+						task={task}
+						view={day}
 						zone={ctx.zone}
-						onChange={(spec) => void updateTask(host, task, { deadline: spec })}
-					/>
-				)}
-				<DurationField key={`${task.id}-${task.plannedDurationMin}`} host={host} task={task} />
-				<div class="cp-field">
-					<label for={categoryId}>List</label>
-					<select
-						id={categoryId}
-						class="dropdown"
-						value={task.categoryId}
-						disabled={task.parentId !== null}
-						title={task.parentId !== null ? "A subtask stays in its parent's list" : undefined}
-						onChange={(e: TargetedEvent<HTMLSelectElement>) =>
-							void updateTask(host, task, { categoryId: e.currentTarget.value })
-						}
-					>
-						{host.app.categories.list().map((c) => (
-							<option key={c.id} value={c.id}>
-								{categoryText(c)}
-							</option>
-						))}
-					</select>
-				</div>
-				<div class="cp-field">
-					<label for={quadrantId}>Matrix</label>
-					<select
-						id={quadrantId}
-						class="dropdown"
-						value={quadrantOf(task)}
-						onChange={(e: TargetedEvent<HTMLSelectElement>) => {
-							const q = QUADRANT_LIST.find((x) => x.id === e.currentTarget.value);
-							if (q !== undefined) void updateTask(host, task, { urgent: q.urgent, important: q.important });
+						onBack={() => {
+							// The button goes away with the day: focus stays in the pane.
+							rootRef.current?.querySelector<HTMLElement>(".cp-due-chip")?.focus();
+							props.onSelect(task.id);
 						}}
-					>
-						{QUADRANT_LIST.map((q) => (
-							<option key={q.id} value={q.id}>
-								{q.title}
-							</option>
-						))}
-					</select>
-				</div>
-			</div>
-			)}
-
-			{day !== null && (
-				<DayArea
-					host={host}
-					task={task}
-					view={day}
-					zone={ctx.zone}
-					onBack={() => {
-						// The button goes away with the day: focus stays in the pane.
-						rootRef.current?.querySelector<HTMLElement>(".cp-due-chip")?.focus();
-						props.onSelect(task.id);
-					}}
-				/>
-			)}
-			<DescriptionArea key={`${task.id}:${day?.day ?? ""}`} host={host} task={task} day={day?.day} onSelect={props.onSelect} />
-
-			<div class="cp-details-section cp-details-tags">
-				<div class="cp-section-heading">Tags</div>
-				<div class="cp-tag-row">
-					{task.tagKeys.map((k) => (
-						<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
-							<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
-								@{tagLabel(state.tags, k)}
-							</span>
-							<button
-								type="button"
-								class="cp-tag-remove"
-								aria-label={`Remove tag ${tagLabel(state.tags, k)}`}
-								onClick={() => void updateTask(host, task, { tagKeys: task.tagKeys.filter((x) => x !== k) })}
-							>
-								×
-							</button>
-						</span>
-					))}
-					<button
-						type="button"
-						class="cp-add-tag"
-						aria-label="Add tag"
-						aria-expanded={addingTag}
-						onClick={() => setAddingTag(!addingTag)}
-					>
-						<Icon host={host} icon={ICON.add} />
-					</button>
-				</div>
-				{addingTag && (
-					<TagInput
-						key={task.id}
-						app={host.app}
-						value={task.tagKeys}
-						hideChips={true}
-						inputLabel="Tag name"
-						onChange={(keys) => void updateTask(host, task, { tagKeys: keys })}
-						onError={(err) => host.error(err)}
-						normalize={normalizeTagKey}
 					/>
 				)}
-			</div>
+				<DescriptionArea key={`${task.id}:${day?.day ?? ""}`} host={host} task={task} day={day?.day} onSelect={props.onSelect} />
 
-			{task.parentId === null && <Subtasks key={task.id} host={host} state={state} task={task} onSelect={props.onSelect} />}
+				<div class="cp-details-section cp-details-tags">
+					<div class="cp-section-heading">Tags</div>
+					<div class="cp-tag-row">
+						{task.tagKeys.map((k) => (
+							<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
+								<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
+									@{tagLabel(state.tags, k)}
+								</span>
+								<button
+									type="button"
+									class="cp-tag-remove"
+									aria-label={`Remove tag ${tagLabel(state.tags, k)}`}
+									onClick={() => void updateTask(host, task, { tagKeys: task.tagKeys.filter((x) => x !== k) })}
+								>
+									×
+								</button>
+							</span>
+						))}
+						<button
+							type="button"
+							class={`cp-add-tag${task.tagKeys.length === 0 ? " cp-quiet-row" : ""}`}
+							aria-label="Add tag"
+							aria-expanded={addingTag}
+							onClick={() => setAddingTag(!addingTag)}
+						>
+							<Icon host={host} icon={ICON.add} />
+							{task.tagKeys.length === 0 && <span>Add tag</span>}
+						</button>
+					</div>
+					{addingTag && (
+						<TagInput
+							key={task.id}
+							app={host.app}
+							value={task.tagKeys}
+							hideChips={true}
+							inputLabel="Tag name"
+							onChange={(keys) => void updateTask(host, task, { tagKeys: keys })}
+							onError={(err) => host.error(err)}
+							normalize={normalizeTagKey}
+						/>
+					)}
+				</div>
+
+				{task.parentId === null && <Subtasks key={task.id} host={host} state={state} task={task} onSelect={props.onSelect} />}
+
+				{showInfo && (
+					<dl class="cp-details-info">
+						<dt>ID</dt>
+						<dd>
+							<code>{task.id}</code>
+						</dd>
+						<dt>Created</dt>
+						<dd>{formatInstant(task.createdAt, ctx.zone)}</dd>
+						<dt>Modified</dt>
+						<dd>{formatInstant(task.modifiedAt, ctx.zone)}</dd>
+						{task.completedAt !== null && (
+							<>
+								<dt>Completed</dt>
+								<dd>{formatInstant(task.completedAt, ctx.zone)}</dd>
+							</>
+						)}
+					</dl>
+				)}
+			</div>
 
 			<div class="cp-details-foot">
 				<button type="button" class="cp-list-button" onClick={() => void moveToCategory(host, task)} disabled={task.parentId !== null}>
-					{listIcon.kind === "emoji" ? (
-						<span class="cp-emoji" aria-hidden="true">
-							{listIcon.text}
-						</span>
-					) : (
-						<Icon host={host} icon={listIcon.name} fallback={ICON.list} />
-					)}
-					<span>{category?.name ?? INBOX_NAME}</span>
+					<CategoryIcon host={host} list={category} />
+					<span class="cp-list-button-name">{category?.name ?? INBOX_NAME}</span>
 				</button>
 				<span class="cp-foot-spacer" />
-				{focusSec > 0 && <span class="cp-focus-total">{`${focusedText(focusSec)} focused`}</span>}
+				{focusSec > 0 && (
+					<span class="cp-focus-total" title={`${focusedText(focusSec)} focused`}>
+						{focusedText(focusSec)}
+						<span class="cp-focus-total-word"> focused</span>
+					</span>
+				)}
 				<button
 					type="button"
-					class="cp-focus-button mod-cta"
+					class="cp-focus-button cp-tint-button"
 					onClick={() => void host.startFocus(task.id).catch((err: unknown) => host.error(err))}
 				>
 					<Icon host={host} icon={ICON.railFocus} />
 					<span>Focus</span>
 				</button>
 			</div>
-
-			{showInfo && (
-				<dl class="cp-details-info">
-					<dt>ID</dt>
-					<dd>
-						<code>{task.id}</code>
-					</dd>
-					<dt>Created</dt>
-					<dd>{formatInstant(task.createdAt, ctx.zone)}</dd>
-					<dt>Modified</dt>
-					<dd>{formatInstant(task.modifiedAt, ctx.zone)}</dd>
-					{task.completedAt !== null && (
-						<>
-							<dt>Completed</dt>
-							<dd>{formatInstant(task.completedAt, ctx.zone)}</dd>
-						</>
-					)}
-				</dl>
-			)}
 		</div>
 	);
 }
@@ -405,11 +305,12 @@ interface DayView {
 	date: string;
 	/** The day in words: "Today", "Yesterday", else as `date`, without a time. */
 	name: string;
-	/** After `date`: "Done", or for the current day "Yesterday", "Today" or "Tomorrow", and where a moved one was; empty when `date` says it all. */
-	notes: string[];
+	/** After `date`: "Done", or for the current day "Yesterday", "Today" or "Tomorrow"; null when `date` says it all. */
+	state: string | null;
+	/** Where a moved day was: "Moved from Fri, Oct 9". */
+	moved: string | null;
 	/** What it shows, while it can move; else null. */
 	movable: DateSpec | null;
-	isMoved: boolean;
 	/** What "Back to" leads to: "Today", else the date itself; null when the task's current day is shown. */
 	back: string | null;
 }
@@ -438,19 +339,19 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 		kind,
 		date: absoluteDateSpec(spec, ctx.zone, ctx.today),
 		name,
-		notes: [state, moved].filter((x) => x !== null),
+		state,
+		moved,
 		movable: movableSpec(host, task, day),
-		isMoved: moved !== null,
 		back: day === current ? null : currentDay === null ? "task" : currentDay === ctx.today ? "Today" : absoluteDate(currentDay, ctx.today),
 	};
 }
 
 /**
- * The day of a repeating task the pane shows: one line that says which and what became of it, and under it, on a line of
- * its own, what can be done with it. "Move…" opens an editor below.
+ * The day of a repeating task the pane shows: which one and what became of it, and where it was when it was moved. Each line
+ * ends with what can be done about it; "Move…" opens an editor below.
  */
 function DayArea({ host, task, view, zone, onBack }: { host: UiHost; task: Task; view: DayView; zone: string; onBack: () => void }) {
-	const { day, movable, back } = view;
+	const { day, movable, back, moved } = view;
 	const moveRef = useRef<HTMLButtonElement>(null);
 	// The date being edited, so another task or day closes the editor, and coming back does not open it.
 	const key = `${task.id}:${day}`;
@@ -461,27 +362,34 @@ function DayArea({ host, task, view, zone, onBack }: { host: UiHost; task: Task;
 		setEditing(null);
 		moveRef.current?.focus();
 	};
-	const text = [view.date, ...view.notes].join(" · ");
-	const canMoveBack = movable !== null && view.isMoved;
 	return (
-		<>
-			<div class="cp-section-heading cp-day-heading">
-				<span title={text}>
-					<strong>{view.date}</strong>
-					{text.slice(view.date.length)}
-				</span>
+		<div class="cp-details-section cp-day">
+			<div class="cp-section-heading">
+				<span>This day</span>
+				{back !== null && (
+					<button type="button" class="cp-small-action is-accent" onClick={onBack}>
+						{`Back to ${back}`}
+					</button>
+				)}
 			</div>
-			{(movable !== null || back !== null) && (
-				<div class="cp-day-actions">
+			<div class="cp-day-line">
+				<span title={view.state === null ? view.date : `${view.date} · ${view.state}`}>
+					<strong>{view.date}</strong>
+					{view.state !== null && ` · ${view.state}`}
+				</span>
+				{movable !== null && (
+					<button type="button" class="cp-small-action" ref={moveRef} aria-expanded={isEditing} onClick={() => setEditing(isEditing ? null : key)}>
+						Move…
+					</button>
+				)}
+			</div>
+			{moved !== null && (
+				<div class="cp-day-line">
+					<span title={moved}>{moved}</span>
 					{movable !== null && (
-						<button type="button" class="cp-link-button" ref={moveRef} aria-expanded={isEditing} onClick={() => setEditing(isEditing ? null : key)}>
-							Move…
-						</button>
-					)}
-					{canMoveBack && (
 						<button
 							type="button"
-							class="cp-link-button"
+							class="cp-small-action"
 							onClick={() =>
 								void updateTask(host, task, { scheduled: ruleSpec(task.recurrence, day), occurrence: { date: day, scope: "only" } }).then((ok) => {
 									// The button goes away with the move.
@@ -492,15 +400,10 @@ function DayArea({ host, task, view, zone, onBack }: { host: UiHost; task: Task;
 							Move back
 						</button>
 					)}
-					{back !== null && (
-						<button type="button" class="cp-link-button" onClick={onBack}>
-							{`Back to ${back}`}
-						</button>
-					)}
 				</div>
 			)}
 			{isEditing && movable !== null && <MoveEditor key={key} host={host} task={task} day={day} shown={movable} zone={zone} onClose={close} />}
-		</>
+		</div>
 	);
 }
 
@@ -537,7 +440,7 @@ function MoveEditor({ host, task, day, shown, zone, onClose }: { host: UiHost; t
 			<div class="cp-date-inputs">
 				<DateTimeInputs label="New" date={date} time={isTimed ? time : null} onDate={setDate} onTime={setTime} />
 			</div>
-			<button type="submit" class="mod-cta" disabled={isIncomplete}>
+			<button type="submit" class="cp-tint-button" disabled={isIncomplete}>
 				Move
 			</button>
 			<button type="button" onClick={onClose}>
@@ -605,38 +508,6 @@ function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
 	);
 }
 
-function DurationField({ host, task }: { host: UiHost; task: Task }) {
-	const [value, setValue] = useState(task.plannedDurationMin?.toString() ?? "");
-	const id = useUniqueId("cp-details-duration");
-	const commit = () => {
-		const text = value.trim();
-		const next = text === "" ? null : Number(text);
-		if (next === task.plannedDurationMin) return;
-		if (next !== null && !isDurationMinutes(next)) {
-			host.notify(DURATION_RANGE_MESSAGE);
-			setValue(task.plannedDurationMin?.toString() ?? "");
-			return;
-		}
-		void updateTask(host, task, { plannedDurationMin: next });
-	};
-	return (
-		<div class="cp-field">
-			<label for={id}>Duration (min)</label>
-			<input
-				id={id}
-				type="number"
-				min={1}
-				max={MAX_DURATION_MIN}
-				step={1}
-				value={value}
-				onInput={(e) => setValue(e.currentTarget.value)}
-				onBlur={commit}
-				onKeyDown={(e) => e.key === "Enter" && commit()}
-			/>
-		</div>
-	);
-}
-
 /**
  * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
  * it parses like the other bars. A typed #Category is shown as not applicable and ignored.
@@ -653,7 +524,7 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 				{subs.map((s) => (
 					<li key={s.id} class={s.status === "completed" ? "is-completed" : ""}>
 						<TaskCheckbox done={s.status === "completed"} title={s.title} priority={s.priority} onToggle={() => void toggleComplete(host, s)} />
-						<button type="button" class="cp-link-button" onClick={() => onSelect(s.id)}>
+						<button type="button" class="cp-link-button" title={s.title} onClick={() => onSelect(s.id)}>
 							{s.title}
 						</button>
 					</li>
@@ -702,38 +573,53 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 
 	if (note === null) {
 		return (
-			<div class="cp-description is-empty">
-				<button type="button" onClick={() => void link()}>
-					Link existing note
+			<div class="cp-details-section cp-description is-empty">
+				<div class="cp-section-heading">Note</div>
+				<button type="button" class="cp-quiet-row" onClick={() => void link()}>
+					<Icon host={host} icon={ICON.linkNote} />
+					<span>Link existing note</span>
 				</button>
 				{day === undefined && (
-					<button type="button" onClick={() => void create()}>
-						Create description note
+					<button type="button" class="cp-quiet-row" onClick={() => void create()}>
+						<Icon host={host} icon={ICON.createNote} />
+						<span>Create description note</span>
 					</button>
 				)}
 			</div>
 		);
 	}
 
-	if (!tasks.noteExists(note.path)) {
+	const isMissing = !tasks.noteExists(note.path);
+	const heading = (
+		<div class="cp-section-heading">
+			<span>Note</span>
+			<span class="cp-description-actions">
+				<button type="button" class="cp-small-action" onClick={() => void link()}>
+					{isMissing ? "Relink" : "Change"}
+				</button>
+				<button type="button" class="cp-small-action" onClick={(e) => void unlink(e)}>
+					Unlink
+				</button>
+			</span>
+		</div>
+	);
+
+	if (isMissing) {
 		const suggestion = tasks.relinkSuggestion(task.id, day);
 		return (
-			<div class="cp-description is-missing" role="status">
-				<p>
-					Description note not found: <code>{note.path}</code>
-				</p>
-				<div class="cp-description-actions">
+			<div class="cp-details-section cp-description is-missing">
+				{heading}
+				<div class="cp-note-card" role="status">
+					<div class="cp-note-head">
+						<Icon host={host} icon={ICON.note} />
+						<span class="cp-note-name">Description note not found:</span>
+					</div>{" "}
+					<p>{note.path}</p>
 					{suggestion !== null && (
-						<button type="button" class="mod-cta" title={suggestion} onClick={() => relink(suggestion)}>
-							Relink to {suggestion}
+						<button type="button" class="cp-tint-button" title={suggestion} onClick={() => relink(suggestion)}>
+							<span>Relink to {suggestion}</span>
 						</button>
 					)}
-					<button type="button" onClick={() => void link()}>
-						Relink
-					</button>
-					<button type="button" onClick={(e) => void unlink(e)}>
-						Unlink
-					</button>
 				</div>
 			</div>
 		);
@@ -741,41 +627,36 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 
 	const also = tasks.alsoLinkedFrom(task.id, day);
 	return (
-		<div class="cp-description is-linked">
-			<div class="cp-note-head">
-				<Icon host={host} icon={ICON.note} />
-				<span class="cp-note-name" title={note.path}>
-					{noteDisplayName(note.path)}
-				</span>
-				<IconButton
-					host={host}
-					icon={ICON.openNote}
-					label="Open note"
-					onClick={(e) => host.openNote(note.path, e.altKey)}
-				/>
-			</div>
-			<NotePreview host={host} path={note.path} />
-			{also.length > 0 && (
-				<div class="cp-also-linked">
-					<span class="cp-also-linked-label">Also linked from</span>
-					<ul>
-						{also.map(({ task: t, day: on }) => (
-							<li key={t.id}>
-								<button type="button" class="cp-link-button" title={t.title} onClick={() => onSelect(t.id, on)}>
-									{t.title}
-								</button>
-							</li>
-						))}
-					</ul>
+		<div class="cp-details-section cp-description is-linked">
+			{heading}
+			<div class="cp-note-card">
+				<div class="cp-note-head">
+					<Icon host={host} icon={ICON.note} />
+					<span class="cp-note-name" title={note.path}>
+						{noteDisplayName(note.path)}
+					</span>
+					<IconButton
+						host={host}
+						icon={ICON.openNote}
+						label="Open note"
+						onClick={(e) => host.openNote(note.path, e.altKey)}
+					/>
 				</div>
-			)}
-			<div class="cp-description-actions">
-				<button type="button" onClick={() => void link()}>
-					Change
-				</button>
-				<button type="button" onClick={(e) => void unlink(e)}>
-					Unlink
-				</button>
+				<NotePreview host={host} path={note.path} />
+				{also.length > 0 && (
+					<div class="cp-also-linked">
+						<span class="cp-also-linked-label">Also linked from</span>
+						<ul>
+							{also.map(({ task: t, day: on }) => (
+								<li key={t.id}>
+									<button type="button" class="cp-link-button" title={t.title} onClick={() => onSelect(t.id, on)}>
+										{t.title}
+									</button>
+								</li>
+							))}
+						</ul>
+					</div>
+				)}
 			</div>
 		</div>
 	);

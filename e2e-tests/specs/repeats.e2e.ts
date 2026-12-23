@@ -134,10 +134,10 @@ describe("Recurrence", function () {
 		const entry = calendar.$(`[data-date="${today}"] .cp-cal-entry[data-task-id="${id}"]`);
 		await entry.waitForExist({ timeout: 6000, timeoutMsg: "no entry for today" });
 		await domClick(entry);
-		const actions = calendar.$(".cp-day-actions");
-		await actions.waitForExist({ timeout: 5000, timeoutMsg: "the details do not show the day" });
+		const day = calendar.$(".cp-day");
+		await day.waitForExist({ timeout: 5000, timeoutMsg: "the details do not show the day" });
 
-		await domClick(actions.$("button=Move…"));
+		await domClick(day.$("button=Move…"));
 		const date = calendar.$('.cp-day-move input[type="date"]');
 		await date.waitForExist({ timeout: 5000, timeoutMsg: "no date to move to" });
 		await browser.execute(
@@ -157,13 +157,12 @@ describe("Recurrence", function () {
 		await waitForNotice('Moved "Gym" to');
 		await browser.waitUntil(async () => (await current()) === tomorrow, { timeout: 5000, timeoutMsg: "the date did not move" });
 		expect(await recurrenceOf(id)).toEqual(before);
-		const heading = calendar.$(".cp-day-heading > span");
-		await browser.waitUntil(async () => (await heading.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details do not say where the date came from" });
+		await browser.waitUntil(async () => (await day.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details do not say where the date came from" });
 
-		await domClick(actions.$("button=Move back"));
+		await domClick(day.$("button=Move back"));
 		await waitForNotice('Moved "Gym" back to');
 		await browser.waitUntil(async () => (await current()) === today, { timeout: 5000, timeoutMsg: "the date did not move back" });
-		await browser.waitUntil(async () => !(await heading.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details still show the move" });
+		await browser.waitUntil(async () => !(await day.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details still show the move" });
 	});
 
 	it("#264: a daily task left alone for three days shows today, and a reopened yesterday comes back after it", async function () {
@@ -249,10 +248,10 @@ describe("Recurrence", function () {
 
 		const { calendar, entry } = await openYesterday();
 		await domClick(entry());
-		const heading = calendar.$(".cp-day-heading > span");
+		const heading = calendar.$(".cp-day-line > span");
 		await browser.waitUntil(async () => (await heading.getText()).endsWith("Missed"), { timeout: 5000, timeoutMsg: "the details do not show the missed day" });
 
-		await domClick(calendar.$(".cp-description").$("button=Link existing note"));
+		await domClick(calendar.$(".cp-description").$("span=Link existing note"));
 		const input = browser.$(".prompt input.prompt-input");
 		await input.waitForDisplayed({ timeout: 5000, timeoutMsg: "no note picker" });
 		await input.setValue("Plan");
@@ -286,7 +285,7 @@ describe("Recurrence", function () {
 		await browser.waitUntil(async () => !(await kept.entry().$(".cp-cal-repeat").isExisting()), { timeout: 5000, timeoutMsg: "the kept day still has the repeat icon" });
 		expect(await kept.entry().getAttribute("class")).toContain("is-completed");
 		await domClick(kept.entry());
-		await browser.waitUntil(async () => (await kept.calendar.$(".cp-day-heading > span").getText()).endsWith("Done"), { timeout: 5000, timeoutMsg: "the details do not show the kept day" });
+		await browser.waitUntil(async () => (await kept.calendar.$(".cp-day-line > span").getText()).endsWith("Done"), { timeout: 5000, timeoutMsg: "the details do not show the kept day" });
 		expect(await kept.calendar.$(".cp-description .cp-note-name").getText()).toBe("Plan");
 		expect(await kept.calendar.$(".cp-details-top .cp-task-checkbox").isEnabled()).toBe(false);
 	});

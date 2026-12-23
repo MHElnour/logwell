@@ -10,7 +10,7 @@ const bare = uncommented(section);
 
 describe("the repeat stylesheet section", () => {
 	it("gives the picker's own controls a visible focus outline", () => {
-		for (const part of [".cp-repeat-button", ".cp-repeat-opt", ".cp-repeat-day", ".cp-repeat-seg button", ".cp-repeat-custom select", ".cp-repeat-custom input"]) {
+		for (const part of [".cp-repeat-button", ".cp-opt", ".cp-repeat-day", ".cp-repeat-seg button", ".cp-repeat-custom select", ".cp-repeat-custom input"]) {
 			expect(section, part).toMatch(new RegExp(`${part.replace(/[.]/g, "\\.")}:focus-visible`));
 		}
 		expect(section).toMatch(/:focus-visible,?[^{}]*\{[^}]*outline:\s*2px solid var\(--cp-accent\)/);
@@ -37,9 +37,9 @@ describe("the repeat stylesheet section", () => {
 
 	it("styles every part of the picker, the chip and the calendar states of the mockup", () => {
 		for (const cls of [
-			".cp-repeat-opts",
-			".cp-repeat-opt.is-on",
-			".cp-repeat-opt-hint",
+			".cp-opts",
+			".cp-opt.is-on",
+			".cp-opt-hint",
 			".cp-repeat-grid",
 			".cp-repeat-lbl",
 			".cp-repeat-days",
@@ -53,8 +53,7 @@ describe("the repeat stylesheet section", () => {
 			".cp-cal-repeat",
 			".cp-cal-entry.is-noted",
 			".cp-cal-note",
-			".cp-day-heading",
-			".cp-day-actions",
+			".cp-day-line",
 			".cp-day-move",
 		]) {
 			expect(bare, cls).toContain(cls);
@@ -71,8 +70,8 @@ describe("the repeat stylesheet section", () => {
 	});
 
 	it("restyles the popover's buttons with selectors one class stronger than its reset", () => {
-		// `.checkpoint-view .cp-pop button` is (0,2,1); the picker's buttons are `.checkpoint-view .cp-pop .cp-repeat-x` (0,3,0).
-		for (const sel of selectors(bare).filter((s) => /\.cp-repeat-(opt|day)(?![\w-])/.test(s) && s.startsWith(".checkpoint-view"))) {
+		// `.checkpoint-view .cp-pop button` is (0,2,1); the picker's buttons are `.checkpoint-view .cp-pop .cp-opt` (0,3,0).
+		for (const sel of selectors(bare).filter((s) => /\.cp-(opt|repeat-day)(?![\w-])/.test(s) && s.startsWith(".checkpoint-view"))) {
 			expect(sel, sel).toMatch(/^\.checkpoint-view \.cp-pop /);
 		}
 	});

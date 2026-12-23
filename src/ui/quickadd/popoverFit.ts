@@ -11,6 +11,7 @@
 // Without the Popover API it stays where the stylesheet puts it (under the bar, inside its container),
 // so every clipping container around the bar limits it too, as before.
 
+import { useLayoutEffect } from "preact/hooks";
 import { clamp } from "../../domain/text";
 
 const POP_GAP = 8;
@@ -100,11 +101,13 @@ export function applyPopoverFit(pop: HTMLElement): void {
 	// Resetting the max height can clamp the scrolling body; its position is put back afterwards.
 	const body = pop.querySelector<HTMLElement>(".cp-pop-body");
 	const scrollTop = body?.scrollTop ?? 0;
+	const a = anchor.getBoundingClientRect();
+	// For a popover as wide as its anchor (the stylesheet decides); set first, as the width settles the height.
+	pop.style.setProperty("--cp-pop-anchor-w", `${a.width}px`);
 	// Measure the unconstrained size and the default placement.
 	pop.style.removeProperty("--cp-pop-max");
 	pop.classList.remove("is-above");
 	const box = pop.getBoundingClientRect();
-	const a = anchor.getBoundingClientRect();
 	if (box.height === 0 && a.height === 0) return; // no layout (not rendered)
 	const doc = pop.ownerDocument;
 	const limits = layered ? windowLimits(doc) : inPlaceLimits(anchor);
@@ -123,8 +126,8 @@ export function applyPopoverFit(pop: HTMLElement): void {
 
 /**
  * Attaches a popover to its anchor for as long as it is open: puts it in the top layer when the
- * Popover API exists, and fits it again when its window is resized or a scroll in its document moves
- * the anchor. When a scroll takes the anchor out of the window or out of the visible box of its
+ * Popover API exists, and fits it again when its own size changes, its window is resized or a scroll in
+ * its document moves the anchor. When a scroll takes the anchor out of the window or out of the visible box of its
  * nearest clipping container (under a view's header, say), `onAnchorGone` is called (the caller
  * closes the popover). Returns the detach function, which removes the listeners and hides it.
  * Only the element's own document and window are used, so pop-out windows work.
@@ -167,7 +170,11 @@ export function attachPopover(pop: HTMLElement, onAnchorGone: () => void): () =>
 	};
 	view?.addEventListener("resize", onResize);
 	doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
+	// Content with a state of its own (the repeat editor) changes the height without a render of the popover.
+	const sizes = typeof view?.ResizeObserver === "function" ? new view.ResizeObserver(onResize) : null;
+	sizes?.observe(pop);
 	return () => {
+		sizes?.disconnect();
 		view?.removeEventListener("resize", onResize);
 		doc.removeEventListener("scroll", onScroll, { capture: true });
 		if (!layered) return;
@@ -177,4 +184,20 @@ export function attachPopover(pop: HTMLElement, onAnchorGone: () => void): () =>
 			// Already hidden: removing the element from the document hides it.
 		}
 	};
+}
+
+/**
+ * `attachPopover` for a component: attached while `ref` is mounted, and fitted after every render, because a tab or an
+ * edit row changes the height. Fitting only touches the element's style, so it cannot cause another render.
+ */
+export function usePopoverFit(ref: { current: HTMLElement | null }, onAnchorGone: () => void): void {
+	// Declared first: on open the popover must be in the top layer before it is measured.
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (el === null) return;
+		return attachPopover(el, onAnchorGone);
+	}, []);
+	useLayoutEffect(() => {
+		if (ref.current !== null) applyPopoverFit(ref.current);
+	});
 }

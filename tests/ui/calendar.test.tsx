@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, releaseAt, settle, strayAriaLabels } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, openProp, q, releaseAt, settle, strayAriaLabels } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { storeOverride } from "../app/harness";
 import { movedDate, movesOf } from "../domain/recurrence-fixtures";
@@ -597,7 +597,7 @@ describe("calendar section", () => {
 			const { task } = await m.h.app.tasks.create({ title: "Standup", scheduled: at("2026-10-01", "19:00"), plannedDurationMin: 45 });
 			await openCalendar(m);
 			await click(entry(cal(m.root), "Standup"));
-			await click(cal(m.root).querySelector(".cp-due-chip"));
+			await openProp(q(cal(m.root), ".cp-details"), "scheduled");
 			const input = (label: string) => cal(m.root).querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 			input("Scheduled date").value = "2026-10-02";
 			input("Scheduled date").dispatchEvent(new Event("change", { bubbles: true }));

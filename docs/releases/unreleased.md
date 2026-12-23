@@ -31,7 +31,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) A deadline now shows a small alarm clock instead of an hourglass, and a repeating task shows a circular arrow.
 - (#247) Calmer task rows across lists, search, matrix and trash, one shared List/Board and Week/Month switch, and a single-row calendar header on medium windows.
 - (#247) The Habits block in Today is now a compact strip of pills, with done habits staying in place in green so you can uncheck them there.
-- (#247) Narrowed the task details pane to a calmer side panel with a single fields card, a chevron on the date chip, and full-width layout on phones.
+- (#247) The task details are a calmer, narrower side panel, full width on phones. Date, repeat, deadline, duration, list and matrix are plain lines, and a click on one opens a small window to change it without moving the rest.
 
 ## Fixed
 

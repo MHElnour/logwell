@@ -21,10 +21,11 @@ export function absoluteDate(date: LocalDate, today: LocalDate): string {
 	return utcDay(date).toFormat(sameYear ? "EEE, MMM d" : "MMM d, yyyy");
 }
 
-export function formatDateSpec(spec: DateSpec, zone: string, today: LocalDate): string {
+/** The day in words and its time when it has one: "Today 19:00"; the details write `at` as ", ". */
+export function formatDateSpec(spec: DateSpec, zone: string, today: LocalDate, at = " "): string {
 	const date = formatDate(dateSpecDate(spec, zone), today);
 	const local = dateSpecDisplayLocal(spec, zone);
-	return local === null ? date : `${date} ${wallClockOf(local)}`;
+	return local === null ? date : `${date}${at}${wallClockOf(local)}`;
 }
 
 /** The date itself and its time when it has one: "Wed, Dec 30 18:00"; in a sentence, with `at` as " at ". */
@@ -167,11 +168,7 @@ export function detailsDateText(
 	const spec = dueSpecOf(task, opts.schedule);
 	const repeat = opts.repeat ?? null;
 	const extras = [...(repeat === null ? [] : [repeat]), ...(task.plannedDurationMin === null ? [] : [formatDuration(task.plannedDurationMin)])];
-	if (spec === null) return ["No date", ...extras].join(" · ");
-	const local = dateSpecDisplayLocal(spec, zone);
-	const date = formatDate(dateSpecDate(spec, zone), today);
-	const when = local === null ? date : `${date}, ${wallClockOf(local)}`;
-	return [when, ...extras].join(" · ");
+	return [spec === null ? "No date" : formatDateSpec(spec, zone, today, ", "), ...extras].join(" · ");
 }
 
 /** The key of a list row: a Completed history row shares its task's id, so its date is part of the key. */

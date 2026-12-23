@@ -830,7 +830,7 @@ describe("repeats in Quick Add", () => {
 	// (Thursday), zone Europe/Berlin.
 
 	const repeatRow = (root: HTMLElement) => q<HTMLButtonElement>(root, '.cp-pop-row[data-row="repeat"]');
-	const opt = (root: ParentNode, id: string) => q<HTMLButtonElement>(root, `[data-preset="${id}"]`);
+	const opt = (root: ParentNode, id: string) => q<HTMLButtonElement>(root, `[data-option="${id}"]`);
 	const pills = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".cp-qa-manual-label")].map((p) => p.textContent);
 
 	describe("the date popover's Repeat row", () => {
@@ -856,7 +856,7 @@ describe("repeats in Quick Add", () => {
 			await click(repeatRow(m.root));
 			expect(opt(m.root, "weekly").querySelector("small")?.textContent).toBe("on Monday");
 			await click(opt(m.root, "weekday"));
-			expect(m.root.querySelector(".cp-repeat-opts")).toBeNull();
+			expect(m.root.querySelector(".cp-opts")).toBeNull();
 			expect(repeatRow(m.root).querySelector(".cp-pop-val")?.textContent).toBe("every weekday");
 			expect(pills(m.root)).toContain("Repeat: every weekday");
 			expect(q(m.root, '.cp-qa-manual[data-kind="recurrence"]').querySelector('[data-icon="rotate-cw"]')).not.toBeNull();

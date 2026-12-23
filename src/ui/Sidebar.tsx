@@ -22,7 +22,7 @@ import { Icon, IconButton, SrOnly, hueClass } from "./common";
 import { capitalize } from "../domain/text";
 import { useUniqueId } from "./hooks";
 import type { MenuSpec, UiHost } from "./host";
-import { ICON, categoryIcon } from "./icons";
+import { ICON, listIcon } from "./icons";
 import { notifyWrite } from "./writeNotice";
 
 // The Tasks section sidebar: Today, Upcoming, Inbox, categories,
@@ -347,12 +347,9 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 	}
 }
 
-/** The emoji a new database seeds Inbox with (persistence/schema); the design shows the Lucide inbox instead. */
-const SEEDED_INBOX_ICON = "\u{1F4E5}";
-
-/** The icon props of a category row: Lucide name, legacy emoji, or the fallback. */
-function listIconProps(stored: string | null, fallback: string): { icon: string | null; emoji: string | null } {
-	const i = categoryIcon(stored, fallback);
+/** The icon props of a list's row: a Lucide name or a legacy emoji. */
+function listIconProps(list: Category | undefined): { icon: string | null; emoji: string | null } {
+	const i = listIcon(list);
 	return i.kind === "emoji" ? { icon: null, emoji: i.text } : { icon: i.name, emoji: null };
 }
 
@@ -469,7 +466,7 @@ export function Sidebar(props: {
 				/>
 				<Item
 					host={host}
-					{...listIconProps(inbox?.icon === SEEDED_INBOX_ICON ? null : (inbox?.icon ?? null), ICON.inbox)}
+					{...listIconProps(inbox)}
 					label={inbox?.name ?? INBOX_NAME}
 					count={counts.categories.get(INBOX_ID)}
 					synced={isListSynced(state.syncLinks, INBOX_ID)}
@@ -488,7 +485,7 @@ export function Sidebar(props: {
 					<Item
 						key={c.id}
 						host={host}
-						{...listIconProps(c.icon, ICON.list)}
+						{...listIconProps(c)}
 						label={c.name}
 						color={c.color}
 						count={counts.categories.get(c.id)}
