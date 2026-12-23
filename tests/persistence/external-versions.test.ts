@@ -16,7 +16,6 @@ function asOlder(version: OlderVersion, base: string, revision: string): string 
 		const tasks = new Map<string, Task>();
 		for (const [id, t] of d.tasks) {
 			if (version === 5 && t.recurrence?.versions.some((v) => v.rule.freq === "yearly")) continue;
-			if (version === 7 && t.recurrence?.versions.some((v) => v.anchor !== undefined)) continue;
 			tasks.set(id, { ...t, ...(version === 2 ? { sectionId: null } : {}), ...(version === 3 ? { recurrence: null } : {}) });
 		}
 		return {
@@ -152,13 +151,6 @@ describe("a file from an older schema arriving externally", () => {
 			},
 			'"movedTo":{"date":"2026-10-09","kind":"date"}',
 			(h) => expect(h.store.data.occurrenceOverrides.size).toBe(0),
-		],
-		[
-			7,
-			"a version that counts from its own first date (#13)",
-			(h) => h.addTask(makeTask("t1", { recurrence: { ...daily, versions: [...daily.versions, { ...daily.versions[0]!, effectiveFrom: "2026-10-08", anchor: "2026-10-09" }] } })),
-			'"anchor":"2026-10-09"',
-			(h) => expect(h.store.data.tasks.has("t1")).toBe(false),
 		],
 	])("a v%i file keeps a conflict copy first when memory holds %s", async (version, _held, seed, inCopy, after, older) => {
 		const h = await arriving(version, seed, older);

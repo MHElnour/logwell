@@ -1,11 +1,29 @@
 import type { QueryContext } from "../domain/queries";
-import { indexOccurrenceRecords, monthDayText, movesResolver, noteDayOf, occurrenceRecordId } from "../domain/recurrence";
+import { indexOccurrenceRecords, monthDayText, movesResolver, noteDayOf, occurrenceRecordId, ruleSpec } from "../domain/recurrence";
 import { instantDay, utcDateOf } from "../domain/time";
-import type { Instant, Task } from "../domain/types";
+import type { ID, Instant, Recurrence, Task } from "../domain/types";
 import { type DbData, someTask } from "./schema";
 
-// A repeating task has no note of its own: each of its days links its own (`occurrenceOverrides`). Files before schema 7
-// kept one note on the task. Its link moves to the day the task stands on, in the Trash too.
+// What an older file's repeating tasks still need once their records are read, in the Trash too. Files before schema 8 read
+// the time of a done date from the rule: it goes on the record. Files before schema 7 kept one note on the task, where each
+// day links its own now (`occurrenceOverrides`): its link moves to the day the task stands on.
+
+/**
+ * `data` of a file from before schema 8 with the time each done or skipped date was due on its record
+ * (`OccurrenceRecord.due`), as its own rule gives it; tasks in the Trash included. Until then it was read from the rule. A
+ * record that has it, an all-day one and one whose task no longer repeats stay as they are: all day is what none means.
+ */
+export function fillDueDates(data: DbData, migratedFrom: number | null): DbData {
+	if (migratedFrom === null || migratedFrom >= 8) return data;
+	const series = new Map<ID, Recurrence | null>();
+	for (const t of [...[...data.trash.values()].flatMap((e) => e.tasks), ...data.tasks.values()]) series.set(t.id, t.recurrence);
+	const occurrenceRecords = new Map(data.occurrenceRecords);
+	for (const [id, r] of data.occurrenceRecords) {
+		const due = ruleSpec(series.get(r.taskId) ?? null, r.occurrenceDate);
+		if (r.due === undefined && due.kind === "datetime") occurrenceRecords.set(id, { ...r, due });
+	}
+	return { ...data, occurrenceRecords };
+}
 
 /** What "today" and the dates of a repeat depend on besides the clock. */
 export type LoadCalendar = Pick<QueryContext, "zone" | "weekStart">;

@@ -62,13 +62,13 @@ describe("fixed schedules", () => {
 		expect(k).toEqual({ "2026-10-01": ["done"], "2026-10-02": ["done"] });
 	});
 
-	it("#221: a day the rule no longer gives shows for its note and is never past", () => {
+	it("#221: a day the rule no longer gives shows for its note, all day, and is never past", () => {
 		const t = repeating(series("2026-10-01", [["2026-10-01", rule()], ["2026-10-03", rule({ freq: "weekly", weekdays: ["FR"], time: "09:00", tz: BERLIN })]]));
 		const days = weekDays("2026-09-30", "MO");
 		// Friday Oct 2 is the last date that arrived; the note of Saturday Oct 3 was linked before the rule changed.
 		const ctx = ctxFor([], "2026-10-04", [noted("2026-10-03")]);
-		expect(kinds(t, days, ctx)).toEqual({ "2026-10-01": ["missed"], "2026-10-02": ["current"], "2026-10-03": ["noted@9:00"] });
-		expect(layoutWeek([t], days, ctx).timed.get("2026-10-03")![0]).toMatchObject({ occurrence: "noted", past: false });
+		expect(kinds(t, days, ctx)).toEqual({ "2026-10-01": ["missed"], "2026-10-02": ["current"], "2026-10-03": ["noted"] });
+		expect(layoutWeek([t], days, ctx).allDay.get("2026-10-03")![0]).toMatchObject({ occurrence: "noted", past: false });
 	});
 
 	it("#221: a skipped day stays hidden when it has a note", () => {
@@ -161,7 +161,7 @@ describe("timed series and DST", () => {
 
 	it("a timed occurrence is past once its end has passed, a done one never", () => {
 		const t = repeating(series("2026-10-05", nine), { plannedDurationMin: 60 });
-		const c = ctxFor([done("2026-10-05")], "2026-10-06");
+		const c = ctxFor([{ ...done("2026-10-05"), due: { kind: "datetime", local: "2026-10-05T09:00", tz: BERLIN } }], "2026-10-06");
 		const layout = layoutWeek([t], ["2026-10-05", "2026-10-06"], { ...c, now: "2026-10-06T12:00:00.000Z" });
 		expect(layout.timed.get("2026-10-05")![0]).toMatchObject({ occurrence: "done", past: false });
 		expect(layout.timed.get("2026-10-06")![0]).toMatchObject({ occurrence: "current", past: true });

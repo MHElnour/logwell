@@ -214,9 +214,9 @@ describe("target-scale views with 500 repeating tasks", () => {
 		for (const t of full.tasks.values()) {
 			if (t.recurrence === null) continue;
 			const given = occurrencesBetween(t.recurrence, day(-60), day(60), "MO");
-			// Three dates near today, a day late each, and a hundred days with a note.
+			// A hundred days with a note, all of the drawn month among them, and three dates near today a day late each.
 			const from = given.findIndex((d) => d >= TODAY);
-			const own = [...given.slice(Math.max(0, from - 1), from + 2).map((d) => movedDate(d, addDays(d, 1), t.id)), ...Array.from({ length: 100 }, (_, i) => noted(day(-200 + i), "Log.md", t.id))];
+			const own = [...Array.from({ length: 100 }, (_, i) => noted(day(i - 50), "Log.md", t.id)), ...given.slice(Math.max(0, from - 1), from + 2).map((d) => movedDate(d, addDays(d, 1), t.id))];
 			for (const o of own) overrides.set(occurrenceRecordId(t.id, o.occurrenceDate), o);
 		}
 		expect([...overrides.values()].filter((o) => o.movedTo !== undefined).length).toBeGreaterThan(REPEATING);

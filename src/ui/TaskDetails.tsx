@@ -2,7 +2,7 @@ import { categoryText } from "./icons";
 import type { TargetedEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf, quadrantOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, explicitRule, indexOccurrenceRecords, occurrenceDay, ruleDay, versionAnchor, versionAt } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, explicitRule, indexOccurrenceRecords, projectedSpec, ruleAt, ruleDay } from "../domain/recurrence";
 import { normalizeTagKey, tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { DURATION_RANGE_MESSAGE, MAX_DURATION_MIN, isDurationMinutes, subtasksOf } from "../domain/tasks";
@@ -94,8 +94,7 @@ export function TaskDetails(props: {
 	// The rule in force today (a later version that has not started yet is not the repeat the task has now).
 	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: rec === null ? null : describeRule(rec, ctx.today) });
 	// Spelled out from the rule's own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
-	const version = rec === null ? null : versionAt(rec, ctx.today);
-	const repeatChoice: RepeatChoice | null = rec === null || version === null ? null : { rule: explicitRule(version.rule, versionAnchor(rec, version)), end: rec.end };
+	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(ruleAt(rec, ctx.today), rec.anchor), end: rec.end };
 	// The picker names weekdays and days from the current occurrence (the series' first date may be long past), and
 	// its Weekly and Monthly presets store them, so the hint and the stored rule agree. A moved date counts as the rule gives it.
 	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
@@ -411,10 +410,12 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 	const day = selectedDay ?? current;
 	if (day === null) return null;
 	const records = indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
-	const shownDay = (d: LocalDate) => occurrenceDay(task, d, ctx, records);
+	// As the calendar draws it: a day that is not due is there for its note only.
+	const shownDay = (d: LocalDate) => dateSpecDate(projectedSpec(task, { date: d, kind: tasks.dayKind(task.id, d) ?? "noted" }, ctx, records), ctx.zone);
 	const kind = tasks.dayKind(task.id, day);
-	const date = absoluteDate(shownDay(day), ctx.today);
-	const name = formatDate(shownDay(day), ctx.today);
+	const shown = shownDay(day);
+	const date = absoluteDate(shown, ctx.today);
+	const name = formatDate(shown, ctx.today);
 	// The last day of a series that ended without it is neither open nor recorded: not due either.
 	const state = kind === "current" ? (name === date ? "" : name) : DAY_STATE[kind ?? "noted"];
 	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : formatDate(shownDay(current), ctx.today) };

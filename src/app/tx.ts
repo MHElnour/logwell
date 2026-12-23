@@ -50,6 +50,12 @@ export class Tx {
 		return this.view(c);
 	}
 
+	/** What this command wrote to `c` so far. */
+	*changesIn<C extends CollectionName>(c: C): Generator<{ before: RecordOf<C> | undefined; after: RecordOf<C> | undefined }> {
+		if (!this.maps.has(c)) return;
+		for (const ch of this.changes.values()) if (ch.c === c) yield { before: ch.before as RecordOf<C> | undefined, after: ch.after as RecordOf<C> | undefined };
+	}
+
 	private record(c: CollectionName, id: string, after: unknown): void {
 		const key = `${c}\u0000${id}`;
 		const existing = this.changes.get(key);

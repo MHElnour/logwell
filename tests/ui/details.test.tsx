@@ -4,6 +4,7 @@ import { addDays } from "../../src/domain/time";
 import { type AppMount, click, menuItem, mountApp, pressKey, q, settle, sidebarItem, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
+import { setRepeat } from "../../src/ui/repeatActions";
 import { detailsDateText } from "../../src/ui/format";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
@@ -529,6 +530,18 @@ describe("duration in the details line", () => {
 			await click(q(shown, ".cp-details-top .cp-task-checkbox"));
 			expect(m.host.messages.at(-1)).toBe('Completed "Gym" for Mon, Sep 21.');
 			expect([...m.h.app.store.state.occurrenceRecords.keys()]).toEqual([`${task.id}:2026-09-18`]);
+		});
+
+		it("#13: a yearly repeat moved to another day from a later date on is named by that day, not by its first date", async () => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "Renew", scheduled: { kind: "date", date: "2025-09-28" }, repeat: { rule: rule({ freq: "yearly" }) } });
+			await m.h.app.tasks.update(task.id, { scheduled: { kind: "date", date: "2026-10-02" }, occurrence: { date: "2026-09-28", scope: "later" } });
+			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
+			await settle();
+			await click(q(m.root, ".cp-tasks .cp-details .cp-due-chip"));
+			expect(q(m.root, ".cp-tasks .cp-repeat-button-text").textContent).toBe("yearly on Oct 2");
+			await setRepeat(m.host, m.h.app.store.state.tasks.get(task.id)!, { rule: rule({ freq: "yearly", interval: 2 }), end: { kind: "never" } }, "2026-10-02");
+			expect(m.host.messages.at(-1)).toBe('"Renew" repeats every 2 years on Oct 2.');
 		});
 
 		it("#13: a repeat stopped before the day its date was moved to still names that day", async () => {

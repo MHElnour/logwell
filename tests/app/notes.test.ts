@@ -11,6 +11,7 @@ import { buildList, calendarTasks, linkedNotes } from "../../src/app/views";
 import { layoutWeek } from "../../src/domain/calendar";
 import { emptyFilter, noteOf, type StatusFilter } from "../../src/domain/queries";
 import { indexOccurrenceRecords, projectOccurrences } from "../../src/domain/recurrence";
+import type { DateSpec } from "../../src/domain/types";
 import { dateRange, movedDate, rule } from "../domain/recurrence-fixtures";
 import { type AppHarness, appHarness, expectDomainError, makeReadOnly, makeWritable, reopen, storeOverride, waitFor } from "./harness";
 import { readHeader } from "../../src/persistence/serializer";
@@ -1067,6 +1068,21 @@ describe("the notes of a repeating task's days", () => {
 			expect(h.app.store.state).toBe(state);
 		});
 
+		it.each(["the note first", "the move first"])("#13: a note goes along with its date; %s cleared, then the other, the day's record is gone", async (first) => {
+			const { h, id } = await gym({ "2026-10-05": "Monday.md" });
+			const move = (scheduled: DateSpec) => h.app.tasks.update(id, { scheduled, occurrence: { date: "2026-10-05", scope: "only" } });
+			const later: DateSpec = { kind: "datetime", local: "2026-10-05T18:00", tz: "Europe/Berlin" };
+			await undoable(h, () => move(later));
+			expect(shown(h, id)).toBe("Monday.md");
+			expect(own(h, id, "2026-10-05")).toMatchObject({ note: { path: "Monday.md" }, movedTo: later });
+			const clear = [() => h.app.tasks.unlinkNote(id), () => move(day("2026-10-05"))];
+			if (first === "the move first") clear.reverse();
+			await undoable(h, clear[0]!);
+			expect(own(h, id, "2026-10-05")).toBeDefined();
+			await undoable(h, clear[1]!);
+			expect(own(h, id, "2026-10-05")).toBeUndefined();
+		});
+
 		it("#13: a note rename and Also linked from pass over a moved date without a note", async () => {
 			const { h, id } = await gym({ "2026-10-03": "Log.md" });
 			await storeOverride(h, movedDate("2026-10-05", to, id));
@@ -1083,7 +1099,7 @@ describe("the notes of a repeating task's days", () => {
 			await storeOverride(h, { ...own(h, id, "2026-10-05")!, movedTo: to });
 			await undoable(h, () => h.app.recurrence.setRepeat(id, null));
 			expect(task(h, id)).toMatchObject({ recurrence: null, scheduled: to, descriptionNote: { path: "Monday.md" } });
-			expect(own(h, id, "2026-10-05")).toMatchObject({ note: null, movedTo: to });
+			expect(own(h, id, "2026-10-05")).toBeUndefined();
 			expect(drawn(h, id)).toEqual({});
 		});
 

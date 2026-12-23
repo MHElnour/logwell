@@ -1102,7 +1102,8 @@ describe("status: completed", () => {
 		["not the day it is dated", "scheduled: 11-10-2026", []],
 	])("#222: a timed occurrence in another zone is matched by scheduled on %s", (_name, source, expected) => {
 		const night = repeating(series("2026-10-10", rule({ time: "23:30", tz: "America/New_York" })), { id: "night", sortKey: "n" });
-		expect(rowsOf(`status: completed\n${source}`, { tasks: [night], records: [done("2026-10-11", "2026-10-11", "night")] })).toEqual(expected);
+		const record: OccurrenceRecord = { ...done("2026-10-11", "2026-10-11", "night"), due: { kind: "datetime", local: "2026-10-11T23:30", tz: "America/New_York" } };
+		expect(rowsOf(`status: completed\n${source}`, { tasks: [night], records: [record] })).toEqual(expected);
 	});
 
 	describe("the per-task tests of a completed block", () => {

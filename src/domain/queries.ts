@@ -1,4 +1,4 @@
-import { indexOccurrenceRecords, type OccurrenceMoves, occurrenceDay, occurrenceSpec } from "./recurrence";
+import { indexOccurrenceRecords, type OccurrenceMoves, recordSpec } from "./recurrence";
 import { addDays, dateSpecDate, dateSpecSortValue } from "./time";
 import { compareSortKeys } from "./sortKey";
 import { isUnderTag } from "./tags";
@@ -125,7 +125,7 @@ export function quadrantOf(task: Task): Quadrant {
 	return "neither";
 }
 
-function specDate(spec: DateSpec | null, zone: string): LocalDate | null {
+export function specDate(spec: DateSpec | null, zone: string): LocalDate | null {
 	return spec === null ? null : dateSpecDate(spec, zone);
 }
 
@@ -377,7 +377,7 @@ export function completedRows(done: readonly Task[], occurrences: readonly DoneO
 	return items.map(({ task, record }) => {
 		const entry = entryOf(task, byId, ctx);
 		if (record === null) return entry;
-		return { ...entry, schedule: occurrenceSpec(task, record.occurrenceDate, ctx), occurrence: { date: record.occurrenceDate, status: "done" } };
+		return { ...entry, schedule: recordSpec(record), occurrence: { date: record.occurrenceDate, status: "done" } };
 	});
 }
 
@@ -505,8 +505,8 @@ export function matchesTaskDate(task: Task, f: Pick<TaskFilter, "date" | "from" 
  * The date criterion of a filter on one done occurrence: its own day, read as a schedule day (a deadline is
  * never one). It is never overdue. Only `date`, `from` and `to` are read. Shared with the dashboard block.
  */
-export function matchesOccurrenceDate(task: Task, record: OccurrenceRecord, f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryContext): boolean {
-	return f.date === "any" || matchesDate(f, ctx, occurrenceDay(task, record.occurrenceDate, ctx), null, () => false);
+export function matchesOccurrenceDate(record: OccurrenceRecord, f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryContext): boolean {
+	return f.date === "any" || matchesDate(f, ctx, dateSpecDate(recordSpec(record), ctx.zone), null, () => false);
 }
 
 /**
@@ -516,7 +516,7 @@ export function matchesOccurrenceDate(task: Task, record: OccurrenceRecord, f: P
  */
 export function matchesOccurrence(task: Task, record: OccurrenceRecord, f: TaskFilter, ctx: QueryContext): boolean {
 	if (!statusAccepts(f.status, "completed") || !matchesFields(task, f, ctx, record.occurrenceDate)) return false;
-	return matchesOccurrenceDate(task, record, f, ctx);
+	return matchesOccurrenceDate(record, f, ctx);
 }
 
 /** Sort rank: high (1), medium (2), low (3), then none (0). */

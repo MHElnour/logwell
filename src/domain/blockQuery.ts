@@ -174,7 +174,7 @@ export function compileBlockQuery(filters: BlockFilters, state: BlockQueryState,
 	const listsOccurrences = statusAccepts(status, "completed") && due === null;
 	const occurrenceTask = (task: Task): boolean => listsOccurrences && (task.recurrence !== null || indexOccurrenceRecords(state.occurrenceRecords).has(task.id)) && fieldsMatch(task);
 	const doneOccurrences = (): DoneOccurrence[] =>
-		listsOccurrences ? collectDoneOccurrences(state, occurrenceTask, (task, record) => linksNote(task, record.occurrenceDate) && (scheduled === null || matchesOccurrenceDate(task, record, scheduled, ctx))) : [];
+		listsOccurrences ? collectDoneOccurrences(state, occurrenceTask, (task, record) => linksNote(task, record.occurrenceDate) && (scheduled === null || matchesOccurrenceDate(record, scheduled, ctx))) : [];
 	const mayShow = (task: Task): boolean => matches(task) || occurrenceTask(task);
 	return { kind: "ok", matches, doneOccurrences, mayShow };
 }

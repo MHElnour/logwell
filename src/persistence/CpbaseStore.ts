@@ -18,7 +18,7 @@ import {
 	someTask,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb } from "./serializer";
-import { type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
+import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
 import { CollectionError, validateDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write
@@ -123,12 +123,12 @@ export function loadText(text: string, now: string, calendar: LoadCalendar, { mi
 	const result = readText(text, now, migrations);
 	if (result.kind !== "ok") return result;
 	const { writtenAt } = result.data.meta;
-	const { data, moved, dropped } = moveSeriesNotes(result.data, asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
+	const { data, moved, dropped } = moveSeriesNotes(fillDueDates(result.data, result.migratedFrom), asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
 	// A move is part of the migration, but a repair in a file that should not hold such a note any more; a lost link is always told.
 	return { ...result, data, issues: [...result.issues, ...(result.migratedFrom === null ? moved : []), ...dropped] };
 }
 
-/** `loadText` before the notes of repeating tasks move to their days: what a journal of the same file is replayed on. */
+/** `loadText` before `fillDueDates` and `moveSeriesNotes`: what a journal of the same file is replayed on. */
 function readText(text: string, now: string, migrations: readonly Migration[] = MIGRATIONS): LoadResult {
 	const parsed = parseDbText(text);
 	if (!parsed.ok) return { kind: "failed", failure: parsed.reason, detail: parsed.detail };
@@ -467,7 +467,8 @@ export class CpbaseStore {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
 		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
-		return moveSeriesNotes({ ...replay.data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
+		const data = fillDueDates(replay.data, loaded.migratedFrom);
+		return moveSeriesNotes({ ...data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
 	}
 
 	/**
@@ -847,8 +848,8 @@ export class CpbaseStore {
 	/**
 	 * True when memory holds data a file of schema `version` cannot have kept: a section or a task (live
 	 * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
-	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one, or a
-	 * version that counts from its own first date, before v8.
+	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one before
+	 * v8 (not what a done date was due: loading an older file fills that in).
 	 */
 	private holdsDataNewerThan(version: number): boolean {
 		const data = this.data;
@@ -858,7 +859,6 @@ export class CpbaseStore {
 		if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
 		if (version < 7 && data.occurrenceOverrides.size > 0) return true;
 		if (version < 8 && [...data.occurrenceOverrides.values()].some((o) => o.movedTo !== undefined)) return true;
-		if (version < 8 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.anchor !== undefined))) return true;
 		return false;
 	}
 

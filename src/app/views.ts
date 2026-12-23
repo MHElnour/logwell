@@ -26,6 +26,7 @@ import {
 	priorityRank,
 	sortEntriesByDate,
 	sortEntriesByPriority,
+	specDate,
 	statusAccepts,
 	todayEntries,
 	upcomingGroups,
@@ -33,7 +34,7 @@ import {
 } from "../domain/queries";
 import { type BoardColumn, toCards } from "../domain/board";
 import { type GroupBy, effectiveGroupBy } from "../domain/groupBy";
-import { indexOccurrenceRecords, occurrenceDay } from "../domain/recurrence";
+import { indexOccurrenceRecords } from "../domain/recurrence";
 import { sectionsOfList } from "../domain/sections";
 import { tagLabel, tagPrefixes } from "../domain/tags";
 import { addDays } from "../domain/time";
@@ -477,7 +478,7 @@ export function buildBoard(
 			const done = new Map<LocalDate, ListEntry[]>();
 			for (const e of doneOf(p)) {
 				// A done occurrence is listed under its own day, not the series' next one.
-				const d = e.occurrence === null ? keyDate(e.task, ctx) : occurrenceDay(e.task, e.occurrence.date, ctx);
+				const d = e.occurrence === null ? keyDate(e.task, ctx) : specDate(e.schedule, ctx.zone);
 				if (d !== null) done.set(d, [...(done.get(d) ?? []), e]);
 			}
 			const { start, end } = upcomingRange(ctx);

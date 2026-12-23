@@ -28,4 +28,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#13) Fixed a repeat on picked weekdays, such as every Monday, skipping the day you moved it to. Moved from Monday to Wednesday, it now falls on that Wednesday and repeats every Wednesday. A repeat on a day of the month now moves to the new day too.
+- (#13) Fixed the days you already completed changing their time when you changed the time, the day or the repeat of a task, or set the repeat to **Never**. They keep the day and time they had.
+- (#13) Fixed a repeating task landing on another day when you moved it to a day you already completed or skipped. Logwell now says that the day is taken.
+
 ## Security

@@ -309,6 +309,24 @@ describe("views, export and import", () => {
 			expect(h.app.data.previewImport("not json").ok).toBe(false);
 		});
 
+		it.each(["importReplace", "importMerge"] as const)("#13: a backup from before done days kept their time brings it along (%s), and a later rule change leaves it", async (how) => {
+			const source = await appHarness();
+			const nine = rule({ freq: "weekly", time: "09:00", tz: "Europe/Berlin" });
+			const { task } = await source.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: TODAY }, repeat: { rule: nine } });
+			await source.app.recurrence.complete(task.id);
+			const backup = source.app.data
+				.exportJson()
+				.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7')
+				.replace(/,"due":\{[^}]*\}/u, "");
+			expect(backup).not.toContain('"due"');
+			const h = await appHarness();
+			const r = h.app.data.previewImport(backup);
+			if (!r.ok) throw new Error(r.message);
+			await h.app.data[how](r.preview);
+			await h.app.recurrence.setRepeat(task.id, { ...nine, time: "18:00" });
+			expect(h.app.store.state.occurrenceRecords.get(`${task.id}:${TODAY}`)?.due).toEqual({ kind: "datetime", local: `${TODAY}T09:00`, tz: "Europe/Berlin" });
+		});
+
 		it("merge: a deletion newer than the last edit wins over the live copy", async () => {
 			const h = await appHarness();
 			const a = (await h.app.tasks.create({ title: "A" })).task;

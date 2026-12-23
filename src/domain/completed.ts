@@ -9,7 +9,7 @@ import {
 	inViewScope,
 	scheduleOf,
 } from "./queries";
-import { occurrenceDay, resolvedDay } from "./recurrence";
+import { recordSpec, resolvedDay } from "./recurrence";
 import { compareTasksBySortKey, isOpen } from "./tasks";
 import { dateSpecDate, instantDay } from "./time";
 import type { ID, LocalDate, OccurrenceRecord, Task } from "./types";
@@ -52,7 +52,7 @@ function datesInclude(task: Task, date: LocalDate, ctx: QueryContext): boolean {
  */
 function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: CompletedScope, ctx: QueryContext): boolean {
 	if (record.status !== "done") return false;
-	const day = occurrenceDay(task, record.occurrenceDate, ctx);
+	const day = dateSpecDate(recordSpec(record), ctx.zone);
 	switch (scope.kind) {
 		case "today":
 			return day === ctx.today || (day < ctx.today && resolvedDay(record, ctx.zone) === ctx.today);

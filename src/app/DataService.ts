@@ -1,7 +1,7 @@
 import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
-import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId } from "../domain/recurrence";
+import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId, recordSpec } from "../domain/recurrence";
 import { compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
 import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
@@ -207,7 +207,7 @@ export class DataService {
 				const live = state.tasks.get(r.taskId);
 				const title = live?.title ?? trashedTitles.get(r.taskId) ?? "";
 				const own = state.occurrenceOverrides.get(occurrenceRecordId(r.taskId, r.occurrenceDate));
-				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn), cell(own?.note?.path), ...specParts(own?.movedTo ?? null)];
+				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn), cell(own?.note?.path), ...specParts(recordSpec(r))];
 			});
 
 		const sessions = [...state.focusSessions.values()]
@@ -271,7 +271,7 @@ export class DataService {
 			{ name: "lists.csv", content: toCsv(["id", "name", "icon", "color", "isInbox", "sortKey", "createdAt", "modifiedAt"], lists) },
 			{ name: "sections.csv", content: toCsv(["id", "list", "listId", "name", "sortKey", "createdAt", "modifiedAt"], sections) },
 			{ name: "tags.csv", content: toCsv(["key", "displayName", "color", "createdAt", "modifiedAt"], tags) },
-			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note", "movedTo", "movedToTz"], occurrences) },
+			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note", "due", "dueTz"], occurrences) },
 			{
 				name: "focus-sessions.csv",
 				content: toCsv(
