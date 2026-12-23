@@ -1,8 +1,8 @@
 import { expect } from "vitest";
 
 // Obsidian's element additions that the UI and the modals call and happy-dom does not have, installed before every
-// tests/ui file that runs in a DOM (`ObsidianElement` in app-helpers.tsx types them). Files elsewhere (tests/obsidian,
-// tests/perf) install their own, so they are left alone.
+// tests/ui and tests/obsidian file that runs in a DOM (`ObsidianElement` in app-helpers.tsx types them). Files elsewhere
+// (tests/perf) install their own, so they are left alone.
 
 interface ElementOptions {
 	cls?: string;
@@ -11,9 +11,9 @@ interface ElementOptions {
 	attr?: Record<string, string>;
 }
 
-const inUiTests = /[\\/]tests[\\/]ui[\\/]/u.test(expect.getState().testPath ?? "");
+const usesElements = /[\\/]tests[\\/](ui|obsidian)[\\/]/u.test(expect.getState().testPath ?? "");
 
-if (inUiTests && typeof HTMLElement !== "undefined") {
+if (usesElements && typeof HTMLElement !== "undefined") {
 	const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
 	proto.empty = function (this: HTMLElement) {
 		this.replaceChildren();

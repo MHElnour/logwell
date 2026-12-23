@@ -12,6 +12,23 @@ let iconGridSeq = 0;
 
 // Small reusable modals. Each returns a promise that resolves on close.
 
+/**
+ * The options of a question whose buttons say what they do: large buttons one above the other, each a bold label and its
+ * line. One that is off stays reachable with Tab, so its reason is read, and does nothing. `focus` goes to the first that is on.
+ */
+export function buildOptions<T>(container: HTMLElement, buttons: readonly ButtonSpec<T>[], onPick: (value: T) => void): { focus: () => void } {
+	const options = buttons.map((b) => {
+		const option = el(container, "button", "cp-choice-option", { type: "button", ...(b.disabled === true ? { "aria-disabled": "true" } : {}) });
+		el(option, "strong", "", {}, b.label);
+		// The space keeps the two apart in the button's accessible name.
+		option.append(" ");
+		el(option, "span", "", {}, b.description ?? "");
+		if (b.disabled !== true) option.addEventListener("click", () => onPick(b.value));
+		return option;
+	});
+	return { focus: () => options.find((_, i) => buttons[i]?.disabled !== true)?.focus() };
+}
+
 export class ChoiceModal<T> extends ResolvingModal<T | null> {
 	private cpOnAbort: (() => void) | null = null;
 
@@ -33,9 +50,15 @@ export class ChoiceModal<T> extends ResolvingModal<T | null> {
 			this.cpOnAbort = onAbort;
 			this.cpSignal.addEventListener("abort", onAbort, { once: true });
 		}
-		this.contentEl.createEl("p", { text: this.message });
+		if (this.message !== "") this.contentEl.createEl("p", { text: this.message });
+		const areOptions = this.buttons.some((b) => b.description !== undefined);
+		if (areOptions) {
+			this.modalEl.addClass("checkpoint-choice");
+			const options = buildOptions(this.contentEl, this.buttons, (value) => this.cpAnswer(value));
+			window.setTimeout(options.focus, 0);
+		}
 		const setting = new Setting(this.contentEl);
-		for (const b of this.buttons) {
+		for (const b of areOptions ? [] : this.buttons) {
 			setting.addButton((btn) => {
 				btn.setButtonText(b.label);
 				if (b.cta === true) btn.setCta();

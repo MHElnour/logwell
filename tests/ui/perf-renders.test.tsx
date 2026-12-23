@@ -9,6 +9,8 @@ import { type AppMount, click, flushEffects, mountApp, mountNode, settle, unmoun
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
 import { syncLinkId } from "../../src/domain/types";
+import { storeOverride } from "../app/harness";
+import { movedDate } from "../domain/recurrence-fixtures";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
@@ -276,6 +278,35 @@ describe("render passes", () => {
 			await m.rerender();
 			await flushEffects();
 			expect(date()).not.toBe(before);
+		});
+	});
+
+	describe("a moved date of a repeating task", () => {
+		it.each(["List", "Board"] as const)("#13: %s: a move redraws the row of its task alone, also when the task record does not change", async (mode) => {
+			const { m } = await mountWithTasks(["Plain"]);
+			const rule = { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null };
+			const repeating = async (title: string) => (await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule } } as never)).task;
+			const [gym] = [await repeating("Gym"), await repeating("Piano")];
+			await flushEffects();
+			if (mode === "Board") await click([...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.includes("Board")));
+			await flushEffects();
+			const marks = () => [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-meta-moved")].map((e) => e.textContent.trim());
+			expect(marks()).toEqual([]);
+
+			const r0 = rowRenders();
+			await m.h.app.tasks.update(gym.id, { scheduled: { kind: "datetime", local: "2026-10-01T18:00", tz: "Europe/Berlin" }, occurrence: { date: "2026-10-01", scope: "only" } });
+			await flushEffects();
+			expect(marks()).toEqual(["Moved from Thu, Oct 1"]);
+			expect(rowRenders() - r0).toBe(1);
+
+			// The same move arriving with the database file: only the override changes.
+			const task = m.h.app.store.state.tasks.get(gym.id);
+			const r1 = rowRenders();
+			await storeOverride(m.h, movedDate("2026-10-01", "2026-10-01", gym.id));
+			await flushEffects();
+			expect(m.h.app.store.state.tasks.get(gym.id)).toBe(task);
+			expect(marks()).toEqual([]);
+			expect(rowRenders() - r1).toBe(1);
 		});
 	});
 

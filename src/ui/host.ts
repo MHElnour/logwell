@@ -24,6 +24,10 @@ export interface ButtonSpec<T> {
 	value: T;
 	cta?: boolean;
 	warning?: boolean;
+	/** What picking it does, under its label: the dialog then shows its buttons as large options, one above the other. */
+	description?: string;
+	/** It cannot be picked; its `description` says why, and stays readable. */
+	disabled?: boolean;
 }
 
 export interface QuickAddPreset {

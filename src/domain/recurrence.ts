@@ -809,6 +809,22 @@ export function occurrenceSpec(task: Pick<Task, "id" | "recurrence">, date: Loca
 	return ctx.movesOf(task.id).has(date) && datesOf(task, records, ctx.weekStart)(date) ? openSpec(task, date, ctx) : ruleSpec(task.recurrence, date);
 }
 
+/**
+ * What `date` was before it was moved alone: what the rule gives it. Null when it was not moved, or is no date of the task
+ * (any more). A move outlives completing the date. One done or skipped before the repeat last started again was given by a
+ * rule that is gone, so only its day is known.
+ */
+export function movedFrom(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[]): DateSpec | null {
+	const to = ctx.movesOf(task.id).get(date);
+	if (to === undefined) return null;
+	const record = recordOf(task.id, date, records);
+	if (record === undefined && !datesOf(task, records, ctx.weekStart)(date)) return null;
+	const shown = record === undefined ? to : recordSpec(record);
+	if (record !== undefined && !counts(record, task.recurrence?.anchoredAt)) return dateSpecWallDate(shown) === date ? null : { kind: "date", date };
+	const own = ruleSpec(task.recurrence, date);
+	return sameDateSpec(own, shown) ? null : own;
+}
+
 /** The display-zone day of one occurrence, moved or not (`occurrenceSpec`). */
 export function occurrenceDay(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart" | "zone">, records: readonly OccurrenceRecord[]): LocalDate {
 	return dateSpecDate(occurrenceSpec(task, date, ctx, records), ctx.zone);
@@ -964,6 +980,16 @@ export function movedRule(r: RepeatRule, from: LocalDate | null, to: LocalDate):
 	return { ...r, monthly: { kind: "nth", n: isLast ? -1 : nthOfMonth(to), weekday } };
 }
 
+/** `rule` at the time and zone of `spec`; all day when it has none. */
+export function ruleAtTimeOf(rule: RepeatRule, spec: DateSpec): RepeatRule {
+	return spec.kind === "datetime" ? { ...rule, time: wallClockOf(spec.local), tz: spec.tz } : { ...rule, time: null, tz: null };
+}
+
+/** The rule of a repeat that starts again on `to`, where its date `from` moves: the one last chosen, on the day and at the time of `to`. */
+export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateSpec): RepeatRule {
+	return ruleAtTimeOf(movedRule(explicitRule(newestRule(rec), rec.anchor), from, dateSpecWallDate(to)), to);
+}
+
 /**
  * The date before `date` in the history of the task: the newest one the series gives or that was done or skipped, also in
  * an earlier repeat. Null when `date` is the first.
@@ -979,7 +1005,7 @@ function previousDateOf(task: Series, records: readonly OccurrenceRecord[], date
 }
 
 /** The date after `date` that the end still allows, or that was done or skipped ahead of time; null when `date` is the last. */
-function nextDateOf(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): LocalDate | null {
+export function nextDateOf(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): LocalDate | null {
 	const rec = task.recurrence;
 	const c = compile(rec);
 	const past = pastOf(c, ownRecords(task.id, records), rec.anchoredAt, ctx.weekStart);

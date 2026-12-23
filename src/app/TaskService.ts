@@ -3,9 +3,9 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, explicitRule, indexOccurrenceRecords, isSeriesEnded, moveChoices, movedRule, type MoveScope, newestRule, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, restartedSeries, ruleAt, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
+import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
-import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn, wallClockOf } from "../domain/time";
+import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
 import {
 	type DateSpec,
 	type DescriptionNote,
@@ -178,7 +178,7 @@ const NO_DEADLINE = "A repeating task has no deadline.";
  * - Without `isRestart`, its own day of a fixed rule at another time: from that date on, or from today when it is still to
  *   come (so the repeat shows the new time at once), in the later versions too. The anchor and the dates before it stay.
  * - With it, another day or a rule that counts from completion: the repeat starts again on the new day with the rule last
- *   chosen (`movedRule`), and gives no date before it. The move is stamped (`anchoredAt`), so after completion counts from
+ *   chosen (`restartedRule`), and gives no date before it. The move is stamped (`anchoredAt`), so after completion counts from
  *   the picked day, not from records resolved before it. A count end goes on counting (only `countFrom` starts it again).
  *   When no date is left before the end, the end is removed in the same write; otherwise the hourly sweep would complete
  *   the task with no Undo. Reopened dates the series no longer gives are dropped.
@@ -194,15 +194,13 @@ function rescheduledSeries(
 ): Recurrence {
 	const rec = task.recurrence;
 	const target = dateSpecWallDate(spec);
-	const timed = (r: RepeatRule): RepeatRule =>
-		spec.kind === "datetime" ? { ...r, time: wallClockOf(spec.local), tz: spec.tz } : { ...r, time: null, tz: null };
 	if (!isRestart) {
 		const from = target < ctx.today ? target : ctx.today;
 		const eff = from > rec.anchor ? from : rec.anchor;
-		const later = rec.versions.filter((v) => v.effectiveFrom > eff).map((v) => ({ ...v, rule: timed(v.rule) }));
-		return { ...rec, versions: [...versionsUpTo(rec, eff, timed(ruleAt(rec, eff))), ...later] };
+		const later = rec.versions.filter((v) => v.effectiveFrom > eff).map((v) => ({ ...v, rule: ruleAtTimeOf(v.rule, spec) }));
+		return { ...rec, versions: [...versionsUpTo(rec, eff, ruleAtTimeOf(ruleAt(rec, eff), spec)), ...later] };
 	}
-	const versions = [{ effectiveFrom: target, rule: timed(movedRule(explicitRule(newestRule(rec), rec.anchor), due, target)) }];
+	const versions = [{ effectiveFrom: target, rule: restartedRule(rec, due, spec) }];
 	const moved = withoutStaleReopened({ ...rec, anchor: target, versions, anchoredAt: now }, ctx.weekStart);
 	if (moved.end.kind !== "never" && isSeriesEnded({ ...task, recurrence: { ...moved, endedAt: null } }, records, ctx)) return { ...moved, end: { kind: "never" } };
 	return moved;

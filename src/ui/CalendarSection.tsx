@@ -158,7 +158,7 @@ export function CalendarSection(props: {
 	};
 
 	return (
-		<div ref={rootRef} class={`cp-calendar${ui.selectedId !== null ? " has-details" : ""}${dnd.draggingId !== null ? " is-dragging" : ""}`}>
+		<div ref={rootRef} class={`cp-calendar${ui.selectedId !== null ? " has-details" : ""}${dnd.dragging !== null ? " is-dragging" : ""}`}>
 			<div class="cp-cal-main">
 				<CalendarHeader
 					host={host}

@@ -39,25 +39,28 @@ interface Recurrence {
 }
 const recurrenceOf = async (id: string): Promise<Recurrence | null> => ((await getTask(id))?.recurrence ?? null) as Recurrence | null;
 
+/** The entries of a task in the visible calendar, in the order of their days. */
+const entriesOf = (id: string) =>
+	browser.execute((taskId) => {
+		const root = Array.from(document.querySelectorAll<HTMLElement>(".cp-calendar")).find((e) => e.offsetParent !== null);
+		return Array.from(root?.querySelectorAll<HTMLElement>(`.cp-cal-entry[data-task-id="${taskId}"]`) ?? []).map((el) => ({
+			date: el.closest("[data-date]")?.getAttribute("data-date") ?? "",
+			classes: el.className,
+			name: el.querySelector(".cp-sr-only")?.textContent ?? "",
+			icon: el.querySelector(".cp-cal-repeat") !== null,
+		}));
+	}, id);
+
 describe("Recurrence", function () {
 	beforeEach(async function () {
 		await freshDatabase();
 	});
 
-	it("the calendar draws the current occurrence solid and the later ones faded and dashed, and refuses a drag", async function () {
+	it("the calendar draws the current occurrence solid and the later ones faded", async function () {
 		const today = await appToday();
 		const id = await createRepeating("Calendar series", DAILY_RULE, { scheduled: { kind: "date", date: today } });
 		const calendar = await visibleCalendar();
-		const entries = () =>
-			browser.execute((taskId) => {
-				const root = Array.from(document.querySelectorAll<HTMLElement>(".cp-calendar")).find((e) => e.offsetParent !== null);
-				return Array.from(root?.querySelectorAll<HTMLElement>(`.cp-cal-entry[data-task-id="${taskId}"]`) ?? []).map((el) => ({
-					date: el.closest("[data-date]")?.getAttribute("data-date") ?? "",
-					classes: el.className,
-					name: el.querySelector(".cp-sr-only")?.textContent ?? "",
-					icon: el.querySelector(".cp-cal-repeat") !== null,
-				}));
-			}, id);
+		const entries = () => entriesOf(id);
 		await browser.waitUntil(async () => (await entries()).some((e) => e.date === today), { timeout: 6000, timeoutMsg: "no entry for today" });
 		const current = (await entries()).find((e) => e.date === today)!;
 		expect(current.classes).not.toContain("is-future");
@@ -72,24 +75,95 @@ describe("Recurrence", function () {
 		// Next week: every entry is a future occurrence.
 		await domClick(calendar.$('[aria-label="Next week"]'));
 		await browser.waitUntil(async () => (await entries()).length > 0 && (await entries()).every((e) => e.date > today), { timeout: 6000, timeoutMsg: "next week's entries did not render" });
-		const future = (await entries())[0]!;
-		const target = (await entries())[1]!;
-		expect(future.classes).toContain("is-future");
-		expect(target.date).not.toBe(future.date);
+		for (const e of await entries()) expect(e.classes).toContain("is-future");
+	});
 
-		// A drag from one future entry to another day changes nothing and starts no drag.
+	it("#13: a coming date dragged to a free day moves alone and Undo puts it back, and one dragged onto the next date's day does not move", async function () {
+		const today = await appToday();
+		const id = await createRepeating("Gym", { ...DAILY_RULE, freq: "weekly", weekdays: ["MO", "TH"] }, { scheduled: { kind: "date", date: today } });
+		const calendar = await visibleCalendar();
+		const dates = async () => (await entriesOf(id)).map((e) => e.date);
+		// In two weeks every date is a coming one, whatever day it is today.
+		await domClick(calendar.$('[aria-label="Next week"]'));
+		await domClick(calendar.$('[aria-label="Next week"]'));
+		await browser.waitUntil(async () => (await dates()).length === 2 && (await dates()).every((date) => date > plusDays(today, 7)), { timeout: 6000, timeoutMsg: "the week after the next did not render" });
+		const [monday, thursday] = (await dates()) as [string, string];
+		const tuesday = plusDays(monday, 1);
 		const before = await recurrenceOf(id);
-		const grab = calendar.$(`.cp-cal-allday-cell[data-date="${future.date}"] .cp-cal-entry[data-task-id="${id}"]`);
-		const drop = calendar.$(`.cp-cal-allday-cell[data-date="${target.date}"]`);
-		await waitForStableRect(grab);
-		await dragPointer(
-			() => centerOf(grab),
-			() => centerOf(drop),
-		);
-		await browser.pause(300);
-		await expect(calendar.$(".cp-cal-ghost")).not.toExist();
+		const cell = (date: string) => calendar.$(`.cp-cal-allday-cell[data-date="${date}"]`);
+		const drag = async (from: string, to: string, opts: { release?: boolean } = {}) => {
+			const entry = cell(from).$(`.cp-cal-entry[data-task-id="${id}"]`);
+			await waitForStableRect(entry);
+			await dragPointer(
+				() => centerOf(entry),
+				() => centerOf(cell(to)),
+				opts,
+			);
+		};
+
+		await drag(monday, tuesday);
+		await waitForNotice('Moved "Gym" to');
+		await browser.waitUntil(async () => (await dates()).join() === [tuesday, thursday].join(), { timeout: 5000, timeoutMsg: "the date did not move alone" });
+		expect((await entriesOf(id))[0]!.name).toContain("moved from");
 		expect(await recurrenceOf(id)).toEqual(before);
-		expect((await getTask(id))!.scheduled).toBeNull();
+		await clickUndoNotice();
+		await browser.waitUntil(async () => (await dates()).join() === [monday, thursday].join(), { timeout: 5000, timeoutMsg: "Undo did not put the date back" });
+
+		// Held over the day of the next date, the day is marked as refused.
+		await drag(monday, thursday, { release: false });
+		await browser.waitUntil(async () => ((await cell(thursday).getAttribute("class")) ?? "").includes("is-drop-refused"), { timeout: 5000, timeoutMsg: "the day is not marked as refused" });
+		await browser.keys("Escape");
+		await browser.releaseActions();
+		await drag(monday, thursday);
+		await waitForNotice("Not possible: the next one is on");
+		expect(await dates()).toEqual([monday, thursday]);
+		expect(await recurrenceOf(id)).toEqual(before);
+	});
+
+	it("#13: Move… in the details moves only this date, and Move back returns it", async function () {
+		const today = await appToday();
+		const tomorrow = plusDays(today, 1);
+		const id = await createRepeating("Gym", { ...DAILY_RULE, freq: "weekly" }, { scheduled: { kind: "date", date: today } });
+		const before = await recurrenceOf(id);
+		const current = () =>
+			browser.executeObsidian(({ plugins }, taskId) => {
+				const app = (plugins as any).logwell.session.app;
+				return app.effectiveSchedule(app.store.state.tasks.get(taskId))?.date ?? null;
+			}, id) as Promise<string | null>;
+		const calendar = await visibleCalendar();
+		const entry = calendar.$(`[data-date="${today}"] .cp-cal-entry[data-task-id="${id}"]`);
+		await entry.waitForExist({ timeout: 6000, timeoutMsg: "no entry for today" });
+		await domClick(entry);
+		const actions = calendar.$(".cp-day-actions");
+		await actions.waitForExist({ timeout: 5000, timeoutMsg: "the details do not show the day" });
+
+		await domClick(actions.$("button=Move…"));
+		const date = calendar.$('.cp-day-move input[type="date"]');
+		await date.waitForExist({ timeout: 5000, timeoutMsg: "no date to move to" });
+		await browser.execute(
+			(input, value) => {
+				const field = input as unknown as HTMLInputElement;
+				field.value = value;
+				field.dispatchEvent(new Event("change", { bubbles: true }));
+			},
+			await date,
+			tomorrow,
+		);
+		await domClick(calendar.$(".cp-day-move").$("button=Move"));
+		const option = browser.$(".checkpoint-choice .cp-choice-option");
+		await option.waitForDisplayed({ timeout: 5000, timeoutMsg: "the question did not open" });
+		expect(await option.getText()).toContain("Only this date");
+		await domClick(option);
+		await waitForNotice('Moved "Gym" to');
+		await browser.waitUntil(async () => (await current()) === tomorrow, { timeout: 5000, timeoutMsg: "the date did not move" });
+		expect(await recurrenceOf(id)).toEqual(before);
+		const heading = calendar.$(".cp-day-heading > span");
+		await browser.waitUntil(async () => (await heading.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details do not say where the date came from" });
+
+		await domClick(actions.$("button=Move back"));
+		await waitForNotice('Moved "Gym" back to');
+		await browser.waitUntil(async () => (await current()) === today, { timeout: 5000, timeoutMsg: "the date did not move back" });
+		await browser.waitUntil(async () => !(await heading.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details still show the move" });
 	});
 
 	it("#264: a daily task left alone for three days shows today, and a reopened yesterday comes back after it", async function () {

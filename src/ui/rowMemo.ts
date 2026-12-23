@@ -1,5 +1,6 @@
 import { Component, type FunctionComponent, h } from "preact";
 import type { ListEntry, QueryContext } from "../domain/queries";
+import { movesResolver } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import type { SubtaskCount } from "../domain/tasks";
 import { sameDateSpec } from "../domain/time";
@@ -67,6 +68,16 @@ export function sameLookups(prev: DbData, next: DbData, task: Task): boolean {
 /** The focused time of `task` is the same in both states. */
 export function sameFocusTotal(prev: DbData, next: DbData, task: Task): boolean {
 	return prev === next || focusTotalsOf(prev).get(task.id) === focusTotalsOf(next).get(task.id);
+}
+
+/**
+ * The dates of `task` that were moved are the same in both states. A move made here writes the task as well, but one that
+ * arrives in the database file may not. Most changes move nothing, and then this costs one comparison.
+ */
+export function sameMoves(prev: DbData, next: DbData, task: Task): boolean {
+	if (task.recurrence === null || prev.occurrenceOverrides === next.occurrenceOverrides) return true;
+	const [a, b] = [movesResolver(prev)(task.id), movesResolver(next)(task.id)];
+	return a === b || (a.size === b.size && [...a].every(([date, to]) => sameDateSpec(to, b.get(date) ?? null)));
 }
 
 /**

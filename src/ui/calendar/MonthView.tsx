@@ -6,7 +6,7 @@ import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, EntryTitle, describeEntry, isAllDay, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeEntry, dropClass, isDragged, isSelectedEntry } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 
 /** Whole weeks around the month; the first three titles per day, then "+k more". */
@@ -51,7 +51,7 @@ export function MonthView(props: {
 							return (
 								<div
 									key={c.date}
-									class={`cp-cal-cell${c.inMonth ? "" : " is-out"}${today ? " is-today" : ""}${dnd.ghost?.kind === "cell" && dnd.ghost.area === "month" && dnd.ghost.date === c.date ? " is-drop-target" : ""}`}
+									class={`cp-cal-cell${c.inMonth ? "" : " is-out"}${today ? " is-today" : ""}${dropClass(dnd.ghost, c.date, "month")}`}
 									data-date={c.date}
 									role="group"
 									aria-labelledby={labelId}
@@ -83,12 +83,8 @@ export function MonthView(props: {
 															selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
 															extraClass="is-month"
 															onSelect={props.onSelect}
-															dragging={dnd.draggingId === e.task.id}
-															onDragStart={
-																(isAllDay(e) && e.kind === "deadline") || view.repeat
-																	? undefined
-																	: (ev, el) => dnd.start(ev, el, { kind: "month", task: e.task })
-															}
+															dragging={isDragged(dnd.dragging, e)}
+															onDragStart={view.movable ? (ev, el) => dnd.start(ev, el, { kind: "month", task: e.task, day: e.day }) : undefined}
 														>
 															<EntryMark host={props.host} view={view} />
 															{view.time !== null && <span class="cp-cal-entry-time">{view.time}</span>}

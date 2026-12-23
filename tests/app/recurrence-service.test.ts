@@ -2319,15 +2319,19 @@ describe("moving a date", () => {
 							const date = step.what === "only" ? ([cur, ...coming][step.pick] ?? cur) : cur;
 							const target = addDays(step.what === "only" ? date : today, step.offset);
 							const to: DateSpec = step.time === null ? day(target) : timed(target, step.time);
-							const missedDays = () => missed().map((d) => [d, specOf(d)]);
+							const missedDays = () => missed().map((d) => [d, specOf(d)] as const);
 							const before = missedDays();
 							const isMoved = own(h, id, date)?.movedTo !== undefined;
+							// A date that counts from completion starts the repeat again, even at a new time alone.
+							const isFromCompletion = versionAt(task(h, id).recurrence!, date).rule.afterCompletion;
 							const isAway = versionAt(task(h, id).recurrence!, date).rule.tz === "America/New_York";
 							const dayOf = (d: string) => dateSpecDate(specOf(d), "Europe/Berlin");
 							const earlier = [...settled.keys(), ...missed()].filter((d) => d < date).sort().at(-1);
 							const write1 = (reasons?: RegExp) => write(() => (step.what === "schedule" ? h.app.tasks.update(id, { scheduled: to }) : move(h, id, date, to, step.what === "only" ? "only" : "later")), reasons);
 							if (step.what === "only") {
-								if (await write1(/^It has to stay after|^Not possible: the next one/u)) expect(specOf(date)).toEqual(to);
+								// Onto a day done or skipped before is refused as well, and only then for that reason.
+								const refusals = settled.has(target) ? /^It has to stay after|^Not possible: the next one|^That date is already completed or skipped\.$/u : /^It has to stay after|^Not possible: the next one/u;
+								if (await write1(refusals)) expect(specOf(date)).toEqual(to);
 							} else if (step.what === "schedule" && isMoved && dayOf(date) === target) {
 								// Moved alone before: a new time changes that date alone.
 								const { recurrence } = task(h, id);
@@ -2339,16 +2343,17 @@ describe("moving a date", () => {
 							else if (await write1(step.what === "later" ? /^It has to stay after/u : undefined)) {
 								expect(task(h, id)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
 								// A new time alone: nothing before it changes.
-								if (target === date && !isMoved && !versionAt(task(h, id).recurrence!, date).rule.afterCompletion) expect(missedDays().filter(([d]) => d !== date)).toEqual(before);
+								if (target === date && !isMoved && !isFromCompletion) expect(missedDays().filter(([d]) => d < date)).toEqual(before.filter(([d]) => d < date));
 								// In a repeat set in another time zone, a new time can make an older date arrive that was moved ahead.
 								if (target < today || (target === date && isAway)) continue;
 								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
 								expect(missed().filter((d) => !before.some(([b]) => b === d))).toEqual([]);
-								// The next date has the picked time too.
+								// The next date has the picked time too. A reopened day from before comes back as it was.
 								tick();
+								const done = current(h, id)!;
 								await h.app.recurrence.complete(id);
 								const next = current(h, id);
-								if (next !== null && own(h, id, next)?.movedTo === undefined) {
+								if (next !== null && next > done && own(h, id, next)?.movedTo === undefined) {
 									const spec = specOf(next);
 									expect(spec.kind === "date" ? null : wallClockOf(spec.local)).toBe(step.time);
 								}

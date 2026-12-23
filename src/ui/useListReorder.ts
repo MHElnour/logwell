@@ -1,10 +1,8 @@
 import { useRef, useState } from "preact/hooks";
 import type { ViewGroup } from "../app/views";
 import type { ListEntry } from "../domain/queries";
-import { DST_WARNING_TEXT, EDIT_TASK_LABEL, MOVE_TASK_LABEL } from "../app/TaskService";
 import type { ID } from "../domain/types";
-import { writeTaskResult } from "./actions";
-import { notifyReanchored } from "./repeatActions";
+import { writeTask } from "./actions";
 import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller } from "./drag";
 import { groupPatch, groupTitle } from "./groupDrop";
 import { pressedItem, useDragController } from "./useDragController";
@@ -14,8 +12,8 @@ import { virtualHandle } from "./virtual";
 // Dragging a list row up or down to reorder it. The gesture is the shared src/ui/drag.ts; this
 // file finds the sibling blocks (from the data; in a windowed list a row that is not drawn is
 // placed by its offset), draws the drop line and, on release, makes one
-// TaskService.place call with the new order of the row's siblings in its group. Under a sort other than
-// Default a row only changes group, through `update`; a same-group drop does nothing.
+// write (`writeTask`) with the new order of the row's siblings in its group. Under a sort other than
+// Default a row only changes group, without an order; a same-group drop does nothing.
 
 interface ListReorder {
 	/** The pointerdown handler for the list (event delegation: one per list). */
@@ -226,31 +224,11 @@ export function useListReorder(deps: {
 				const ctx = host.app.queryContext();
 				// A series moves by its current occurrence (it has no `scheduled`), keeping the time.
 				const schedule = task.recurrence === null ? undefined : host.app.effectiveSchedule(task);
-				const mark = host.app.store.undoMark();
-				if (!manual) {
-					// Only a group change gets here (`locate` refuses the rest): one `update` with the group's patch.
-					const change = target?.drop === undefined ? {} : groupPatch(task, target.drop, ctx, schedule);
-					if (target === undefined || Object.keys(change).length === 0) return;
-					void writeTaskResult(host, task, change).then((r) => {
-						if (r.outcome !== "changed") return;
-						// `update` runs as "Edit task"; a series' date change re-anchors it and says so instead.
-						if (r.reanchored !== null) notifyReanchored(host, task, r.reanchored, EDIT_TASK_LABEL, mark);
-						else host.notifyUndo(`Moved "${title}" to ${groupTitle(target, ctx)}.`, EDIT_TASK_LABEL, mark);
-					});
-					return;
-				}
-				// A move between groups is one write: the group's change (section, list, priority or date) and the
-				// position together. A drop that changes nothing is left alone.
+				// A move between groups is one write: the group's change (section, list, priority or date) and, in the
+				// Default sort, the position together. A drop that changes nothing is left alone.
 				const patch = target?.drop === undefined ? {} : groupPatch(task, target.drop, ctx, schedule);
-				void host.app.tasks
-					.place(id, drop.order, patch)
-					.then(({ changed, warnings, reanchored }) => {
-						for (const w of warnings) host.notify(DST_WARNING_TEXT[w]);
-						if (changed !== true) return;
-						if (reanchored !== undefined) notifyReanchored(host, task, reanchored, MOVE_TASK_LABEL, mark);
-						else host.notifyUndo(target === undefined ? `Moved "${title}".` : `Moved "${title}" to ${groupTitle(target, ctx)}.`, MOVE_TASK_LABEL, mark);
-					})
-					.catch((err) => host.error(err));
+				const message = target === undefined ? `Moved "${title}".` : `Moved "${title}" to ${groupTitle(target, ctx)}.`;
+				void writeTask(host, task, patch, { order: manual ? drop.order : undefined, message });
 			},
 			onCancel: clear,
 		});

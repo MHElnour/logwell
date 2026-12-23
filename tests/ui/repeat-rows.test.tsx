@@ -85,6 +85,30 @@ describe("the row", () => {
 		const item = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-board-item")].find((i) => i.textContent?.includes("Weekly review"))!;
 		expect(q(item, ".cp-meta-date").textContent).toBe("Fri, Oct 9");
 	});
+
+	it.each([
+		["to another day", { kind: "date", date: "2026-10-10" }, "Moved from Fri, Oct 9"],
+		["to a time on its own day", { kind: "datetime", local: "2026-10-09T18:00", tz: "Europe/Berlin" }, "Moved from Fri, Oct 9"],
+	] as const)("#13: a current date moved %s has a mark before the repeat mark that names the old day (row and card)", async (_name, to, text) => {
+		const m = await mountM7();
+		const t = await create(m, "Gym");
+		await create(m, "Piano");
+		await m.h.app.tasks.update(t.id, { scheduled: to, occurrence: { date: FRIDAY, scope: "only" } });
+		const section = await showInbox(m);
+		const check = (el: HTMLElement) => {
+			const mark = q(el, ".cp-meta-moved");
+			expect(mark.querySelector('[data-icon="arrow-right"]')).not.toBeNull();
+			expect(mark.title).toBe(text);
+			expect(q(mark, ".cp-sr-only").textContent).toBe(text);
+			expect(mark.nextElementSibling?.className).toBe("cp-meta-repeat");
+		};
+		check(rowFor(section, "Gym"));
+		expect(rowFor(section, "Piano").querySelector(".cp-meta-moved")).toBeNull();
+		await openBoard(m, "Inbox");
+		const card = (title: string) => [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-board-item")].find((i) => i.textContent?.includes(title))!;
+		check(card("Gym"));
+		expect(card("Piano").querySelector(".cp-meta-moved")).toBeNull();
+	});
 });
 
 describe("the row menu", () => {

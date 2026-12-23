@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type AppMount, at, byLabel, click, day, dragTo, keydown, mountApp, pointer, rect, settle, taskOf } from "./app-helpers";
+import { movedDate, noted, rule } from "../domain/recurrence-fixtures";
+import { storeOverride } from "../app/harness";
+import { type AppMount, at, byLabel, click, day, dragTo, keydown, mountApp, pointer, recordNotices, rect, releaseAt, settle, taskOf } from "./app-helpers";
 import { cal, cell, entries, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
+import { recordChoices } from "./repeat-helpers";
 import { css } from "./styles-helpers";
 
 // Calendar drag and drop. happy-dom has no layout, so the day columns,
@@ -57,6 +60,26 @@ describe("week: move a timed block", () => {
 		await settle();
 		expect(update).not.toHaveBeenCalled();
 		expect(taskOf(m, "Standup")).toBe(series);
+	});
+
+	it.each([
+		{ name: "was deleted", change: (m: AppMount, id: string) => m.h.app.tasks.delete(id) },
+		{ name: "stopped repeating", change: (m: AppMount, id: string) => m.h.app.recurrence.setRepeat(id, null) },
+		{ name: "had that date completed", change: (m: AppMount, id: string) => m.h.app.recurrence.complete(id, "2026-10-01") },
+	])("#13: a repeating task that $name during the drag is not moved", async ({ change }) => {
+		const m = await mountApp();
+		const { asked } = recordChoices(m.host);
+		const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: at("2026-10-01", "19:00"), repeat: { rule: rule({ freq: "weekly" }) } });
+		await openCalendar(m);
+		stubWeek(m.root);
+		const block = entry(cal(m.root), "Gym", ".cp-cal-daycol");
+		await dragTo(block, { x: colX(THU), y: y(19 * 60 + 10) }, { x: colX(FRI), y: y(19 * 60 + 10) }, false);
+		await change(m, task.id);
+		const { state } = m.h.app.store;
+		up(block, { x: colX(FRI), y: y(19 * 60 + 10) });
+		await settle();
+		expect(m.h.app.store.state).toBe(state);
+		expect([asked, m.host.messages]).toEqual([[], []]);
 	});
 
 	it("moves to another day and slot, keeps the duration, one update and one undo entry", async () => {
@@ -363,6 +386,96 @@ describe("week: all-day entries and refused drops", () => {
 		await settle();
 		expect(update).not.toHaveBeenCalled();
 		expect(details(m)).not.toBeNull();
+	});
+});
+
+describe("dates of a repeating task", () => {
+	// "Gym" repeats every Monday and Friday from Monday 2026-09-28, which is done: Friday Oct 2 is current, Monday Oct 5 comes.
+	async function gym(time: string | null, mode: "Week" | "Month" = "Week") {
+		const m = await mountApp();
+		const choices = recordChoices(m.host);
+		const notices = recordNotices(m.host);
+		const spec = time === null ? day("2026-09-28") : at("2026-09-28", time);
+		const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: spec, repeat: { rule: rule({ freq: "weekly", weekdays: ["MO", "FR"] }) } });
+		await m.h.app.recurrence.complete(task.id, "2026-09-28");
+		await openCalendar(m);
+		if (mode === "Month") {
+			await click([...cal(m.root).querySelectorAll("button")].find((b) => b.textContent === "Month"));
+			stubMonth(m.root);
+		} else stubWeek(m.root);
+		const on = (date: string) => entries(cal(m.root), "Gym").find((e) => e.closest(`[data-date="${date}"]`) !== null)!;
+		return { m, id: task.id, ...choices, notices, on, moves: () => [...m.h.app.queryContext().movesOf(task.id)] };
+	}
+	const refusedDays = (m: AppMount) => [...cal(m.root).querySelectorAll(".is-drop-refused")].map((e) => e.getAttribute("data-date"));
+	const monthCell = (i: number) => ({ x: 100 * (i % 7) + 50, y: 100 * Math.floor(i / 7) + 50 });
+
+	it("#13: a coming date moves alone, without a question; only its own entry is dimmed while dragged", async () => {
+		const { m, asked, notices, on, moves } = await gym("18:00", "Month");
+		const pill = on("2026-10-09");
+		// Oct 9 is cell 11 of the Monday-first month that starts on Sep 28; Oct 7 is cell 9.
+		await dragTo(pill, monthCell(11), monthCell(9), false);
+		expect(entries(cal(m.root), "Gym").filter((e) => e.classList.contains("is-dragging"))).toEqual([pill]);
+		await releaseAt(pill, monthCell(9));
+		expect([asked, notices]).toEqual([[], [{ message: 'Moved "Gym" to Wed, Oct 7 at 18:00.', label: "Edit task" }]]);
+		expect(moves()).toEqual([["2026-10-09", at("2026-10-07", "18:00")]]);
+	});
+
+	it("#13: a moved date is dragged from where it stands", async () => {
+		const { m, id, on, answer, moves } = await gym("18:00");
+		await storeOverride(m.h, movedDate("2026-10-02", at("2026-10-03", "10:00"), id));
+		await settle();
+		stubWeek(m.root);
+		answer.value = "only";
+		await dragTo(on("2026-10-03"), { x: colX(SAT), y: y(610) }, { x: colX(FRI), y: y(670) });
+		expect(moves()).toEqual([["2026-10-02", at("2026-10-02", "11:00")]]);
+	});
+
+	it.each([
+		{ name: "the month", time: null, mode: "Month" as const, from: "2026-10-05", points: [monthCell(7), monthCell(11), monthCell(8)] },
+		{ name: "the month, a timed one", time: "18:00", mode: "Month" as const, from: "2026-10-05", points: [monthCell(7), monthCell(11), monthCell(8)] },
+		{ name: "the all-day row", time: null, mode: "Week" as const, from: "2026-10-02", points: [{ x: colX(FRI), y: -75 }, { x: colX(0), y: -75 }, { x: colX(SAT), y: -75 }] },
+		{ name: "the week grid", time: "18:00", mode: "Week" as const, from: "2026-10-02", points: [{ x: colX(FRI), y: y(1090) }, { x: colX(0), y: y(1090) }, { x: colX(SAT), y: y(1090) }] },
+	])("#13: in $name a day the date cannot move to is refused while dragging, and the drop there only says why", async ({ time, mode, from, points }) => {
+		const { m, asked, notices, on } = await gym(time, mode);
+		const [start, bad, good] = points as [Pt, Pt, Pt];
+		const { state } = m.h.app.store;
+		const el = on(from);
+		const choices = vi.spyOn(m.h.app.recurrence, "moveChoices");
+		await dragTo(el, start, good, false);
+		expect(refusedDays(m)).toEqual([]);
+		expect(cal(m.root).querySelectorAll(".is-drop-target")).toHaveLength(1);
+		move(el, bad);
+		await settle();
+		const day = mode === "Month" ? "2026-10-09" : "2026-09-28";
+		expect(refusedDays(m)).toEqual([day]);
+		expect(cal(m.root).querySelector(".is-drop-target, .cp-cal-ghost")).toBeNull();
+		// The rule is asked once per target, not once per pointer move.
+		const calls = choices.mock.calls.length;
+		for (const dx of [1, 2, 3]) move(el, { x: bad.x + dx, y: bad.y });
+		expect(choices.mock.calls.length).toBe(calls);
+		await releaseAt(el, bad);
+		expect(m.h.app.store.state).toBe(state);
+		expect([asked, notices]).toEqual([[], []]);
+		expect(m.host.messages).toEqual([mode === "Month" ? "Not possible: the next one is on Oct 9." : "It has to stay after the date before it, Sep 28."]);
+	});
+
+	it.each<{ name: string; date: string; from: Pt; setUp?: (m: AppMount, id: string) => Promise<unknown> }>([
+		{ name: "a done day", date: "2026-09-28", from: { x: colX(0), y: -75 } },
+		{ name: "a missed day", date: "2026-09-28", from: { x: colX(0), y: -75 }, setUp: (m, id) => m.h.app.recurrence.reopen(id, "2026-09-28").then(() => m.h.clock.set("2026-10-03T10:00:00.000Z")) },
+		{ name: "a day kept for its note", date: "2026-10-03", from: { x: colX(SAT), y: -75 }, setUp: (m, id) => storeOverride(m.h, noted("2026-10-03", "Plan.md", id)) },
+	])("#13: $name does not drag", async ({ date, from, setUp }) => {
+		const { m, id, asked, on } = await gym(null);
+		await setUp?.(m, id);
+		await m.rerender();
+		stubWeek(m.root);
+		const { state } = m.h.app.store;
+		const el = on(date);
+		expect(el.classList.contains("is-fixed")).toBe(true);
+		await dragTo(el, from, { x: colX(SAT - 1), y: -75 }, false);
+		expect(cal(m.root).classList.contains("is-dragging")).toBe(false);
+		await releaseAt(el, { x: colX(SAT - 1), y: -75 });
+		expect(m.h.app.store.state).toBe(state);
+		expect(asked).toEqual([]);
 	});
 });
 

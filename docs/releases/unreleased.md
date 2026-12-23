@@ -19,6 +19,10 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Added
 
+- (#13) You can now move one date of a repeating task. When you change its date, Logwell asks whether to move only this date or this and all later dates.
+- (#13) In the details of a repeating task, **Move…** moves the day you see, and **Move back** returns it. A moved date shows an arrow and where it was, such as "Moved from Thu, Dec 31".
+- (#13) You can drag the current and coming dates of a repeating task in the calendar.
+
 ## Changed
 
 - (#13) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.

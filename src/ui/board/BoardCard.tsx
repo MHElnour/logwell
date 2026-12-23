@@ -11,7 +11,7 @@ import { dueSpecOf } from "../format";
 import type { UiHost } from "../host";
 import { onItemKeyDown, useCompleteToggle } from "../rowItem";
 import { dueMark, metaLine, toneOf } from "../rowMeta";
-import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameSubtasks, sameSyncMark } from "../rowMemo";
+import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "../rowMemo";
 
 // A board card: the checkbox and title on one line, a meta line under it, and the parent's subtasks
 // nested inside the same box. It reuses the row's checkbox, meta colors and context menu.
@@ -169,7 +169,8 @@ function sameCard(a: BoardCardProps, b: BoardCardProps): boolean {
 			sameSubtasks(a.counts.get(id), b.counts.get(id)) &&
 			sameLookups(a.state, b.state, entry.task) &&
 			sameFocusTotal(a.state, b.state, entry.task) &&
-			sameSyncMark(a.state, b.state, entry.task)
+			sameSyncMark(a.state, b.state, entry.task) &&
+			sameMoves(a.state, b.state, entry.task)
 		);
 	});
 }

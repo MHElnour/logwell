@@ -54,6 +54,8 @@ describe("the repeat stylesheet section", () => {
 			".cp-cal-entry.is-noted",
 			".cp-cal-note",
 			".cp-day-heading",
+			".cp-day-actions",
+			".cp-day-move",
 		]) {
 			expect(bare, cls).toContain(cls);
 		}

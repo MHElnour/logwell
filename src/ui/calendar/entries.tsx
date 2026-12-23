@@ -4,16 +4,28 @@ import { noteOf } from "../../domain/queries";
 import { dateSpecDisplayLocal, wallClockOf } from "../../domain/time";
 import type { ID, LocalDate, TagColor, Task } from "../../domain/types";
 import { Icon, hueClass } from "../common";
+import { movedText } from "../format";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
+import type { CalDnd } from "./dnd";
 import { fmtDay, fmtMin } from "./format";
 
 // One calendar entry: a real <button>. Its accessible name is visually hidden text, so the
 // button needs no aria-label (and Obsidian shows no tooltip); the visible text is aria-hidden.
 
 type CalendarEntry = AllDayEntry | TimedSegment;
+/** The drop class of a day column ("grid"), an all-day cell ("allday") or a month cell ("month") while dragging. */
+export function dropClass(ghost: CalDnd["ghost"], date: LocalDate, area: "grid" | "allday" | "month"): string {
+	if (ghost === null) return "";
+	if (ghost.kind === "slot") return area === "grid" && ghost.colDate === date ? " is-drop-target" : "";
+	return ghost.area !== area || ghost.date !== date ? "" : ghost.kind === "cell" ? " is-drop-target" : " is-drop-refused";
+}
+
 /** What an entry's text and marks read of the calendar's context. */
-type EntryContext = Pick<CalendarContext, "zone" | "note">;
+type EntryContext = Pick<CalendarContext, "zone" | "today" | "weekStart" | "note" | "records" | "movesOf">;
+
+/** Whether `e` is what a drag moves: the task, and of a repeating one that date only. */
+export const isDragged = (dragging: CalDnd["dragging"], e: CalendarEntry): boolean => dragging !== null && dragging.id === e.task.id && dragging.day === e.day;
 
 /** Entries are told apart by `kind`; a timed segment has none. */
 export function isAllDay(e: CalendarEntry): e is AllDayEntry {
@@ -33,8 +45,12 @@ interface EntryView {
 	noDuration: boolean;
 	/** Drawn with the alarm clock: a deadline entry, or the entry of a scheduled day that is also the deadline. */
 	deadline: boolean;
-	/** An occurrence of a task that repeats, or did (never draggable). */
+	/** An occurrence of a task that repeats, or did. */
 	repeat: boolean;
+	/** It can be dragged to another day: a plain task's own entry, or a date of a repeating task that is still to come. */
+	movable: boolean;
+	/** "Moved from Thu, Dec 31": an occurrence that was moved alone (drawn with the moved icon). */
+	moved: string | null;
 	/** The day the entry opens the details on; null for a plain task and for the current occurrence, which the details follow. */
 	day: LocalDate | null;
 	/** An occurrence whose day has a note (drawn with the note icon). */
@@ -70,13 +86,17 @@ function occurrenceWords(task: Task, occurrence: Occurrence): string[] {
 }
 
 /** What an occurrence adds to the view of its entry; `parts` is the accessible name so far. */
-function occurrenceView(e: CalendarEntry, ctx: EntryContext, parts: string[], classes: string[]): Pick<EntryView, "name" | "classes" | "repeat" | "day" | "hasNote"> {
+function occurrenceView(e: CalendarEntry, ctx: EntryContext, parts: string[], classes: string[]): Pick<EntryView, "name" | "classes" | "repeat" | "movable" | "moved" | "day" | "hasNote"> {
 	const { task, occurrence, day } = e;
 	const hasNote = day !== null && noteOf(task, ctx, day) !== null;
+	const movable = occurrence === null ? !(isAllDay(e) && e.kind === "deadline") : occurrence === "current" || occurrence === "future";
+	const moved = day === null ? null : movedText(task, day, ctx, ctx.records.get(task.id) ?? []);
 	return {
-		name: [...parts, ...occurrenceWords(task, occurrence), ...(done(task, occurrence) ? ["completed"] : []), ...(hasNote ? ["has a note"] : [])].join(", "),
-		classes: hasNote ? [...classes, "has-note"] : classes,
+		name: [...parts, ...occurrenceWords(task, occurrence), ...(moved === null ? [] : [moved.replace("Moved", "moved")]), ...(done(task, occurrence) ? ["completed"] : []), ...(hasNote ? ["has a note"] : [])].join(", "),
+		classes: [...classes, ...(hasNote ? ["has-note"] : []), ...(occurrence !== null && !movable ? ["is-fixed"] : [])],
 		repeat: occurrence !== null,
+		movable,
+		moved,
 		day: occurrence === "current" ? null : day,
 		hasNote,
 	};
@@ -153,11 +173,11 @@ export function EntryButton(props: {
 	extraClass?: string;
 	style?: Vars;
 	onSelect: (id: ID, day?: LocalDate) => void;
-	/** Mouse and pen press on the entry: starts a move. Deadline entries pass nothing. */
+	/** Mouse and pen press on the entry: starts a move. Only a `movable` entry passes it. */
 	onDragStart?: (e: PointerEvent, el: HTMLElement) => void;
 	/** The bottom-edge resize handle; decorative, not focusable. */
 	onResizeStart?: (e: PointerEvent, el: HTMLElement) => void;
-	/** This task is being dragged: the original is dimmed, not the days kept from its repeat. */
+	/** This entry is being dragged (`isDragged`): the original is dimmed. */
 	dragging?: boolean;
 	children: ComponentChildren;
 }) {
@@ -166,7 +186,7 @@ export function EntryButton(props: {
 	return (
 		<button
 			type="button"
-			class={`cp-cal-entry ${hueClass(props.listColor)} ${view.classes.join(" ")}${props.selected ? " is-selected" : ""}${props.dragging === true && !view.repeat ? " is-dragging" : ""}${props.extraClass === undefined ? "" : ` ${props.extraClass}`}`}
+			class={`cp-cal-entry ${hueClass(props.listColor)} ${view.classes.join(" ")}${props.selected ? " is-selected" : ""}${props.dragging === true ? " is-dragging" : ""}${props.extraClass === undefined ? "" : ` ${props.extraClass}`}`}
 			data-task-id={view.task.id}
 			style={props.style}
 			onClick={open}
@@ -212,12 +232,12 @@ export function isSelectedEntry(view: EntryView, selectedId: ID | null, selected
 }
 
 /**
- * The icon before the title: the alarm clock of a deadline or the repeat icon of an occurrence (a repeating task has no
- * deadline). A day kept by a task that no longer repeats has none.
+ * The icon before the title: the alarm clock of a deadline, or of an occurrence the repeat icon (a repeating task has no
+ * deadline), the moved one in its place when that date was moved. A day kept by a task that no longer repeats has none.
  */
 export function EntryMark({ host, view }: { host: UiHost; view: EntryView }) {
 	if (view.deadline) return <Icon host={host} icon={ICON.deadline} cls="cp-cal-deadline" />;
-	return view.repeat && view.task.recurrence !== null ? <Icon host={host} icon={ICON.repeat} cls="cp-cal-repeat" /> : null;
+	return view.repeat && view.task.recurrence !== null ? <Icon host={host} icon={view.moved === null ? ICON.repeat : ICON.moved} cls="cp-cal-repeat" /> : null;
 }
 
 /** The title, and after it the note icon of an occurrence whose day has a note. */

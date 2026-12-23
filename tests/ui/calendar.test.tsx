@@ -2,10 +2,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, recordNotices, releaseAt, settle, strayAriaLabels } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, releaseAt, settle, strayAriaLabels } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { storeOverride } from "../app/harness";
-import { movedDate } from "../domain/recurrence-fixtures";
+import { movedDate, movesOf } from "../domain/recurrence-fixtures";
 import { describeEntry } from "../../src/ui/calendar/entries";
 import { fmtMin, monthTitle, shiftAnchor, weekTitle } from "../../src/ui/calendar/format";
 
@@ -1247,7 +1247,8 @@ describe("repeating tasks on the calendar", () => {
 			await storeOverride(m.h, movedDate("2026-10-09", to, t.id));
 			await openCalendar(m);
 			const both = () => entries(cal(m.root), "Weekly review", within);
-			expect(both().map((e) => entryName(e).replace(", future occurrence", ""))).toEqual([entryName(both()[0]!), entryName(both()[0]!)]);
+			expect(both().map((e) => entryName(e).split("repeats")[1])).toEqual(["", ", future occurrence, moved from Fri, Oct 9"]);
+			expect(both().map((e) => e.querySelector(".cp-cal-repeat")?.getAttribute("data-icon"))).toEqual(["rotate-cw", "arrow-right"]);
 			await click(both()[1]);
 			expect(both().map((e) => classes(e).includes("is-selected"))).toEqual([false, true]);
 			await click(byLabel(cal(m.root), "Next week"));
@@ -1257,11 +1258,11 @@ describe("repeating tasks on the calendar", () => {
 		it("#13: two dates of one task on one day have entry keys of their own", () => {
 			const task = { id: "t1", title: "Gym", recurrence: null } as never;
 			const entryOn = (own: string | null) => ({ kind: "date" as const, task, date: "2026-10-02", past: false, occurrence: own === null ? null : ("done" as const), day: own, deadline: null });
-			const keys = [null, "2026-10-02", "2026-10-09"].map((own) => describeEntry(entryOn(own), { zone: "Europe/Berlin" }).key);
+			const keys = [null, "2026-10-02", "2026-10-09"].map((own) => describeEntry(entryOn(own), { zone: "Europe/Berlin", today: "2026-10-01", weekStart: "MO", records: new Map(), movesOf: movesOf() }).key);
 			expect(new Set(keys).size).toBe(3);
 		});
 
-		it("a timed series draws blocks with the icon too, and they cannot be resized or moved", async () => {
+		it("a timed series draws blocks with the icon too, and they cannot be resized", async () => {
 			const m = await mountApp();
 			await seed(m, timedRule);
 			await openCalendar(m);
@@ -1274,23 +1275,7 @@ describe("repeating tasks on the calendar", () => {
 		});
 	});
 
-	describe("no drag", () => {
-		it("pressing and dragging an all-day occurrence changes nothing and starts no drag", async () => {
-			const m = await mountApp();
-			const t = await seed(m);
-			await openCalendar(m);
-			stubWeek(m.root);
-			const before = JSON.stringify(m.h.app.store.state.tasks.get(t.id));
-			const notices = recordNotices(m.host);
-			const e = entry(cal(m.root), "Weekly review");
-			await dragTo(e, { x: 450, y: -75 }, { x: 50, y: -75 });
-			expect(cal(m.root).classList.contains("is-dragging")).toBe(false);
-			expect(e.classList.contains("is-dragging")).toBe(false);
-			expect(cal(m.root).querySelector(".cp-cal-ghost")).toBeNull();
-			expect(JSON.stringify(m.h.app.store.state.tasks.get(t.id))).toBe(before);
-			expect(notices).toEqual([]);
-		});
-
+	describe("days that do not move", () => {
 		it("#221: a day kept for its note after the repeat moved is drawn as no open work and named so", async () => {
 			const m = await mountApp();
 			const t = await seed(m);
@@ -1373,18 +1358,6 @@ describe("repeating tasks on the calendar", () => {
 			expect(classes(e)).toContain("is-noted");
 			expect(e.querySelector(".cp-cal-repeat")).toBeNull();
 			expect(e.querySelector(".cp-cal-note")).not.toBeNull();
-		});
-
-		it("a timed occurrence is not moved either", async () => {
-			const m = await mountApp();
-			const t = await seed(m, timedRule);
-			await openCalendar(m);
-			stubWeek(m.root);
-			const before = JSON.stringify(m.h.app.store.state.tasks.get(t.id));
-			const block = entry(cal(m.root), "Weekly review", ".cp-cal-daycol");
-			await dragTo(block, { x: 450, y: 450 }, { x: 150, y: 600 });
-			expect(cal(m.root).classList.contains("is-dragging")).toBe(false);
-			expect(JSON.stringify(m.h.app.store.state.tasks.get(t.id))).toBe(before);
 		});
 
 		it("opens the details pane on a click, as for any task", async () => {

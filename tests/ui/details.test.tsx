@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { addDays } from "../../src/domain/time";
-import { type AppMount, click, menuItem, mountApp, pressKey, q, settle, sidebarItem, typeInto } from "./app-helpers";
+import type { DateSpec } from "../../src/domain/types";
+import { type AppMount, at, click, keydown, menuItem, mountApp, pressKey, q, settle, sidebarItem, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { setRepeat } from "../../src/ui/repeatActions";
 import { detailsDateText } from "../../src/ui/format";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
+import { recordChoices } from "./repeat-helpers";
 
 describe("details pane", () => {
 	// The details pane, sidebar list icon and color editing.
@@ -375,7 +377,7 @@ describe("duration in the details line", () => {
 		const openDay = (m: AppMount, day: string) => click(entries(cal(m.root), "Gym").find((e) => entryName(e).includes(day)));
 		const pane = (m: AppMount) => q(cal(m.root), ".cp-details");
 		const heading = (m: AppMount) => pane(m).querySelector(".cp-day-heading > span")?.textContent ?? null;
-		const back = (m: AppMount) => pane(m).querySelector<HTMLButtonElement>(".cp-day-heading button");
+		const back = (m: AppMount) => [...pane(m).querySelectorAll<HTMLButtonElement>(".cp-day-actions button")].find((b) => b.textContent.startsWith("Back to")) ?? null;
 		const box = (m: AppMount) => {
 			const { checked, disabled } = q<HTMLInputElement>(pane(m), ".cp-details-top .cp-task-checkbox");
 			return [q(pane(m), ".cp-details-top .cp-task-checkbox").getAttribute("aria-label"), checked, disabled];
@@ -404,7 +406,7 @@ describe("duration in the details line", () => {
 				},
 			},
 			{ name: "a done day of a task that no longer repeats", open: "Sep 29", heading: "Tue, Sep 29 · Done", back: "Back to task", note: "Tue", box: ['Reopen "Gym" for Tue, Sep 29', true, true], extra: never },
-			{ name: "a done day before the date the series was moved to", open: "Sep 29", heading: "Tue, Sep 29 · Done", back: "Back to Tomorrow", note: "Tue", box: ['Reopen "Gym" for Tue, Sep 29', true, true], extra: (h: AppMount["h"], id: string) => h.app.tasks.update(id, { scheduled: { kind: "date", date: "2026-10-02" } }) },
+			{ name: "a done day before the date the series was moved to", open: "Sep 29", heading: "Tue, Sep 29 · Done", back: "Back to Fri, Oct 2", note: "Tue", box: ['Reopen "Gym" for Tue, Sep 29', true, true], extra: (h: AppMount["h"], id: string) => h.app.tasks.update(id, { scheduled: { kind: "date", date: "2026-10-02" } }) },
 			{ name: "a missed day of a task that no longer repeats", open: "Sep 30", heading: "Wed, Sep 30 · Not due", back: "Back to task", note: "Wed", box: ['Complete "Gym" for Yesterday', false, true], extra: never },
 		])("#221: $name opened from the calendar shows its state, its note and what the checkbox does", async (c) => {
 			const { m } = await gym(c.extra);
@@ -433,7 +435,7 @@ describe("duration in the details line", () => {
 			await settle();
 			const d = q(m.root, ".cp-tasks .cp-details");
 			expect(d.querySelector(".cp-day-heading > span")?.textContent ?? null).toBe(expected);
-			expect(d.querySelector(".cp-day-heading button")).toBeNull();
+			expect(d.textContent).not.toContain("Back to");
 		});
 
 		it("#221: the checkbox completes a missed day and stays on it with its note; Undo and a second click take it back", async () => {
@@ -513,6 +515,7 @@ describe("duration in the details line", () => {
 		it("#221: moving a repeat timed in another zone names the day shown here", async () => {
 			const m = await mountApp();
 			const { task } = await m.h.app.tasks.create({ title: "Call", scheduled: { kind: "datetime", local: "2026-10-01T20:00", tz: "America/Los_Angeles" }, repeat: { rule: rule() } });
+			recordChoices(m.host).answer.value = "later";
 			await updateTask(m.host, task, { scheduled: { kind: "datetime", local: "2026-10-05T20:00", tz: "America/Los_Angeles" } });
 			expect(m.host.messages.at(-1)).toBe('"Call" now repeats from Tue, Oct 6.');
 		});
@@ -525,8 +528,8 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id, "2026-09-18");
 			await settle();
 			const shown = q(m.root, ".cp-tasks .cp-details");
-			expect(q(shown, ".cp-day-heading > span").textContent).toBe("Mon, Sep 21 · Missed");
-			expect(q(shown, ".cp-day-heading button").textContent).toContain("Today");
+			expect(q(shown, ".cp-day-heading > span").textContent).toBe("Mon, Sep 21 · Missed · Moved from Fri, Sep 18");
+			expect([...shown.querySelectorAll(".cp-day-actions button")].map((b) => b.textContent)).toEqual(["Back to Today"]);
 			await click(q(shown, ".cp-details-top .cp-task-checkbox"));
 			expect(m.host.messages.at(-1)).toBe('Completed "Gym" for Mon, Sep 21.');
 			expect([...m.h.app.store.state.occurrenceRecords.keys()]).toEqual([`${task.id}:2026-09-18`]);
@@ -551,10 +554,292 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
 			await settle();
 			const named = () => q(m.root, ".cp-tasks .cp-day-heading > span").textContent;
-			expect(named()).toBe("Mon, Oct 5");
+			expect(named()).toBe("Mon, Oct 5 · Moved from Thu, Oct 1");
 			await m.h.app.recurrence.stop(task.id);
 			await settle();
-			expect(named()).toBe("Mon, Oct 5 · Not due");
+			expect(named()).toBe("Mon, Oct 5 · Not due · Moved from Thu, Oct 1");
+		});
+
+		describe("moving the day shown", () => {
+			// Gym repeats every Monday and Friday at 18:00 from Monday 2026-09-28, which is done: Friday Oct 2 is current.
+			async function monFri(day: string | null, setUp: (h: AppMount["h"], id: string) => Promise<unknown> = async () => undefined, time: string | null = "18:00") {
+				const m = await mountApp();
+				const scheduled = time === null ? { kind: "date" as const, date: "2026-09-28" } : at("2026-09-28", time);
+				const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled, repeat: { rule: rule({ freq: "weekly", weekdays: ["MO", "FR"] }) } });
+				await m.h.app.recurrence.complete(task.id, "2026-09-28");
+				await setUp(m.h, task.id);
+				const show = async (d: string | null) => {
+					m.handle.current!.showTasks({ kind: "inbox" }, task.id, d ?? undefined);
+					await settle();
+				};
+				await show(day);
+				const d = () => q(m.root, ".cp-tasks .cp-details");
+				const buttons = () => [...d().querySelectorAll<HTMLButtonElement>(".cp-day-actions button")];
+				return {
+					m,
+					id: task.id,
+					show,
+					d,
+					line: () => d().querySelector(".cp-day-heading")!.textContent,
+					names: () => buttons().map((b) => b.textContent),
+					button: (text: string) => buttons().find((b) => b.textContent === text),
+					editor: () => d().querySelector<HTMLFormElement>(".cp-day-move"),
+					moves: () => [...m.h.app.queryContext().movesOf(task.id)],
+					...recordChoices(m.host),
+				};
+			}
+			const moved = (date: string, to: DateSpec) => (h: AppMount["h"], id: string) => storeOverride(h, movedDate(date, to, id));
+			const both = (...steps: ((h: AppMount["h"], id: string) => Promise<unknown>)[]) => async (h: AppMount["h"], id: string) => {
+				for (const step of steps) await step(h, id);
+			};
+			const done = (date: string) => (h: AppMount["h"], id: string) => h.app.recurrence.complete(id, date);
+
+			it.each<{ name: string; day: string | null; setUp?: (h: AppMount["h"], id: string) => Promise<unknown>; now?: string; line: string; buttons: string[] }>([
+				{ name: "the current date", day: null, line: "Fri, Oct 2 18:00 · Tomorrow", buttons: ["Move…"] },
+				{ name: "a coming date", day: "2026-10-05", line: "Mon, Oct 5 18:00 · Coming up", buttons: ["Move…", "Back to Fri, Oct 2"] },
+				{ name: "the current date, moved", day: null, setUp: moved("2026-10-02", at("2026-10-03", "18:00")), line: "Sat, Oct 3 18:00 · Moved from Fri, Oct 2", buttons: ["Move…", "Move back"] },
+				{ name: "the current date, moved to another time too", day: null, setUp: moved("2026-10-02", at("2026-10-03", "09:00")), line: "Sat, Oct 3 09:00 · Moved from Fri, Oct 2 18:00", buttons: ["Move…", "Move back"] },
+				{ name: "a coming date, moved", day: "2026-10-05", setUp: moved("2026-10-05", at("2026-10-06", "18:00")), line: "Tue, Oct 6 18:00 · Moved from Mon, Oct 5", buttons: ["Move…", "Move back", "Back to Fri, Oct 2"] },
+				{ name: "a done date", day: "2026-09-28", line: "Mon, Sep 28 18:00 · Done", buttons: ["Back to Fri, Oct 2"] },
+				{
+					name: "a done date that had been moved",
+					day: "2026-10-02",
+					setUp: both(moved("2026-10-02", at("2026-10-01", "18:00")), done("2026-10-02")),
+					line: "Thu, Oct 1 18:00 · Done · Moved from Fri, Oct 2",
+					buttons: ["Back to Mon, Oct 5"],
+				},
+				{ name: "a missed date that had been moved", day: "2026-10-02", setUp: moved("2026-10-02", at("2026-10-03", "18:00")), now: "2026-10-05T10:00:00.000Z", line: "Sat, Oct 3 18:00 · Missed · Moved from Fri, Oct 2", buttons: ["Back to Today"] },
+				{ name: "a repeat that was stopped", day: null, setUp: (h, id) => h.app.recurrence.stop(id), line: "Mon, Sep 28 18:00 · Done", buttons: [] },
+			])("#13: $name says what it is on one line and offers its actions on the next", async (c) => {
+				const t = await monFri(null, c.setUp);
+				if (c.now !== undefined) t.m.h.clock.set(c.now);
+				await t.m.rerender();
+				await t.show(c.day);
+				expect({ line: t.line(), buttons: t.names() }).toEqual({ line: c.line, buttons: c.buttons });
+				// No empty second line, and nothing of it on the first.
+				expect(t.d().querySelectorAll(".cp-day-actions")).toHaveLength(c.buttons.length === 0 ? 0 : 1);
+				expect(t.d().querySelector(".cp-day-heading button")).toBeNull();
+			});
+
+			it("#13: Move… opens an editor on the date and time, and Escape and Cancel give the focus back", async () => {
+				const t = await monFri(null);
+				for (const close of [() => pressKey(q(t.editor()!, "input"), "Escape"), () => click(t.editor()!.querySelectorAll("button")[1])]) {
+					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("false");
+					await click(t.button("Move…"));
+					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("true");
+					const inputs = [...t.editor()!.querySelectorAll("input")];
+					expect(inputs.map((i) => [i.getAttribute("aria-label"), i.value])).toEqual([["New date", "2026-10-02"], ["New time", "18:00"]]);
+					expect(document.activeElement).toBe(inputs[0]);
+					const e = await close();
+					// Obsidian must not see the Escape: it would leave the view.
+					if (e instanceof KeyboardEvent) expect(e.defaultPrevented).toBe(true);
+					expect(t.editor()).toBeNull();
+					expect(document.activeElement).toBe(t.button("Move…"));
+				}
+				expect(t.asked).toEqual([]);
+			});
+
+			it("#13: the editor of an all-day date has no time, and an unfinished entry cannot be moved", async () => {
+				const t = await monFri(null, undefined, null);
+				await click(t.button("Move…"));
+				expect(t.editor()!.querySelectorAll("input")).toHaveLength(1);
+				await typeInto(q<HTMLInputElement>(t.editor()!, "input"), "", "change");
+				expect(q<HTMLButtonElement>(t.editor()!, "button").disabled).toBe(true);
+				t.editor()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+				await settle();
+				expect([t.asked, t.m.host.messages, t.editor() !== null]).toEqual([[], [], true]);
+			});
+
+			it("#13: another day or another task closes the editor, and it stays closed on the way back", async () => {
+				const t = await monFri(null);
+				const other = await t.m.h.app.tasks.create({ title: "Call the bank" });
+				for (const go of [() => t.show("2026-10-05"), async () => {
+					t.m.handle.current!.showTasks({ kind: "inbox" }, other.task.id);
+					await settle();
+				}]) {
+					await click(t.button("Move…"));
+					expect(t.editor()).not.toBeNull();
+					await go();
+					expect(t.editor()).toBeNull();
+					await t.show(null);
+					expect(t.editor()).toBeNull();
+				}
+			});
+
+			const submit = async (t: Awaited<ReturnType<typeof monFri>>, date: string) => {
+				await click(t.button("Move…"));
+				await typeInto(q<HTMLInputElement>(t.editor()!, "input"), date, "change");
+				t.editor()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+				await settle();
+			};
+
+			it("#13: a coming date moves and moves back; the pane keeps showing it and the focus stays on Move…", async () => {
+				const t = await monFri("2026-10-05");
+				await submit(t, "2026-10-07");
+				expect([t.line(), t.names(), t.editor()]).toEqual(["Wed, Oct 7 18:00 · Moved from Mon, Oct 5", ["Move…", "Move back", "Back to Fri, Oct 2"], null]);
+				expect(document.activeElement).toBe(t.button("Move…"));
+				await click(t.button("Move back"));
+				expect([t.line(), t.moves()]).toEqual(["Mon, Oct 5 18:00 · Coming up", []]);
+				expect(document.activeElement).toBe(t.button("Move…"));
+				expect(t.asked).toEqual([]);
+				expect(t.m.host.messages).toEqual(['Moved "Gym" to Wed, Oct 7 at 18:00.', 'Moved "Gym" back to Mon, Oct 5.']);
+				// Undo of the way back, then of the move.
+				await t.m.host.undoButtons.at(-1)!();
+				await settle();
+				expect(t.line()).toBe("Wed, Oct 7 18:00 · Moved from Mon, Oct 5");
+			});
+
+			it("#13: a refused or cancelled move leaves the editor open with what was entered", async () => {
+				const t = await monFri(null);
+				await submit(t, "2026-10-03");
+				expect(t.asked).toHaveLength(1);
+				expect(q<HTMLInputElement>(t.editor()!, "input").value).toBe("2026-10-03");
+				await t.show("2026-10-05");
+				await submit(t, "2026-10-09");
+				expect(t.m.host.messages).toEqual(["Not possible: the next one is on Oct 9."]);
+				expect(q<HTMLInputElement>(t.editor()!, "input").value).toBe("2026-10-09");
+			});
+
+			it("#13: after all later dates moved the pane shows the current date", async () => {
+				const t = await monFri(null);
+				t.answer.value = "later";
+				await submit(t, "2026-10-03");
+				expect([t.line(), t.names()]).toEqual(["Sat, Oct 3 18:00", ["Move…"]]);
+				expect(document.activeElement).toBe(t.button("Move…"));
+			});
+
+			it("#13: Move back says why when the way is blocked, and changes nothing", async () => {
+				const t = await monFri("2026-10-05", moved("2026-10-05", at("2026-10-08", "18:00")));
+				const { state } = t.m.h.app.store;
+				// The date was done elsewhere a moment ago: the write refuses what the pane still offers.
+				t.m.h.app.tasks.update = () => Promise.reject(new Error("A completed day cannot be moved."));
+				await click(t.button("Move back"));
+				expect(t.m.host.messages).toEqual(["A completed day cannot be moved."]);
+				expect(t.m.h.app.store.state).toBe(state);
+				expect(t.button("Move back")).toBeDefined();
+			});
+
+			describe("the Scheduled field", () => {
+				const fields = async (t: Awaited<ReturnType<typeof monFri>>) => {
+					if (t.d().querySelector(".cp-details-fields") === null) await click(q(t.d(), ".cp-due-chip"));
+				};
+				const date = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLInputElement>(t.d(), '[aria-label="Scheduled date"]');
+				const time = (t: Awaited<ReturnType<typeof monFri>>) => q<HTMLInputElement>(t.d(), '[aria-label="Scheduled time"]');
+				/** One typed part of a date or time: the key, then the change the browser reports for it. */
+				const type = async (el: HTMLInputElement, value: string) => {
+					keydown(el, value.slice(-1));
+					await typeInto(el, value, "change");
+				};
+
+				it.each<{ name: string; finish: (t: Awaited<ReturnType<typeof monFri>>) => Promise<unknown> }>([
+					{ name: "Enter", finish: (t) => pressKey(time(t), "Enter") },
+					{ name: "leaving the field", finish: (t) => (time(t).blur(), settle()) },
+				])("#13: asks only when the entry is finished with $name, once, with the whole entry", async ({ finish }) => {
+					const t = await monFri(null);
+					await fields(t);
+					date(t).focus();
+					// A date input is empty while one of its parts is; the time must survive that.
+					for (const part of ["2026-10-01", "", "2026-10-03"]) await type(date(t), part);
+					time(t).focus();
+					await settle();
+					for (const part of ["01:00", "19:00", "19:03", "19:30"]) await type(time(t), part);
+					expect(t.asked).toEqual([]);
+					await finish(t);
+					time(t).blur();
+					await settle();
+					expect(t.asked.map((a) => a.title)).toEqual(['Move "Gym" to Sat, Oct 3 at 19:30?']);
+				});
+
+				it("#13: a day picked from the calendar asks at once; Cancel puts the stored date back", async () => {
+					const t = await monFri(null);
+					await fields(t);
+					keydown(date(t), "Tab");
+					date(t).dispatchEvent(new Event("pointerdown", { bubbles: true }));
+					await typeInto(date(t), "2026-10-03", "change");
+					expect(t.asked).toHaveLength(1);
+					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
+				});
+
+				it.each<{ name: string; meanwhile: (t: Awaited<ReturnType<typeof monFri>>) => unknown; says: string }>([
+					{ name: "done", meanwhile: (t) => t.m.h.app.recurrence.complete(t.id, "2026-10-02"), says: "A completed day cannot be moved." },
+					{ name: "missed", meanwhile: (t) => (t.m.h.clock.set("2026-10-05T10:00:00.000Z"), t.m.rerender()), says: "A missed day cannot be moved." },
+				])("#13: an entry whose date is $name meanwhile moves no other date, and says why", async ({ meanwhile, says }) => {
+					const t = await monFri(null);
+					await fields(t);
+					const field = date(t);
+					field.focus();
+					await type(field, "2026-10-03");
+					await meanwhile(t);
+					const { state } = t.m.h.app.store;
+					// The browser reports the focus lost with the field, before the new one is drawn.
+					field.dispatchEvent(new FocusEvent("blur"));
+					await settle();
+					expect(t.asked).toEqual([]);
+					expect(t.m.host.messages).toEqual([says]);
+					expect(t.m.h.app.store.state).toBe(state);
+				});
+
+				it("#13: Escape drops the entry: the stored date is back and leaving the field asks nothing", async () => {
+					const t = await monFri(null);
+					await fields(t);
+					date(t).focus();
+					await type(date(t), "2026-10-03");
+					// Obsidian must not see the Escape that drops an entry; with nothing to drop it is Obsidian's again.
+					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(true);
+					expect([date(t).value, time(t).value]).toEqual(["2026-10-02", "18:00"]);
+					expect((await pressKey(date(t), "Escape")).defaultPrevented).toBe(false);
+					date(t).blur();
+					await settle();
+					expect(t.asked).toEqual([]);
+				});
+
+				it("#13: Cancel after Enter gives the focus back to the same input", async () => {
+					const t = await monFri(null);
+					await fields(t);
+					time(t).focus();
+					await type(time(t), "19:00");
+					await pressKey(time(t), "Enter");
+					expect(t.asked).toHaveLength(1);
+					expect(time(t).value).toBe("18:00");
+					expect(document.activeElement).toBe(time(t));
+				});
+
+				it.each<{ name: string; leave: (t: Awaited<ReturnType<typeof monFri>>) => Element }>([
+					{ name: "another control", leave: (t) => (q(t.d(), ".cp-due-chip").focus(), q(t.d(), ".cp-due-chip")) },
+					{ name: "empty space", leave: (t) => (time(t).blur(), document.body) },
+				])("#13: Cancel after leaving the field for $name does not take the focus back", async ({ leave }) => {
+					const t = await monFri(null);
+					await fields(t);
+					time(t).focus();
+					await type(time(t), "19:00");
+					const there = leave(t);
+					await settle();
+					expect(t.asked).toHaveLength(1);
+					expect(time(t).value).toBe("18:00");
+					expect(document.activeElement).toBe(there);
+				});
+
+				it("#13: another window taking the focus does not finish the entry", async () => {
+					const t = await monFri(null);
+					await fields(t);
+					date(t).focus();
+					await type(date(t), "2026-10-03");
+					date(t).dispatchEvent(new FocusEvent("blur"));
+					await settle();
+					expect(t.asked).toEqual([]);
+				});
+
+				it("#13: a plain task still takes every change at once", async () => {
+					const m = await mountApp();
+					const { task } = await m.h.app.tasks.create({ title: "Call", scheduled: at("2026-10-02", "18:00") });
+					m.handle.current!.showTasks({ kind: "inbox" }, task.id);
+					await settle();
+					const d = q(m.root, ".cp-tasks .cp-details");
+					await click(q(d, ".cp-due-chip"));
+					await type(q<HTMLInputElement>(d, '[aria-label="Scheduled time"]'), "19:00");
+					expect(m.h.app.store.state.tasks.get(task.id)?.scheduled).toEqual(at("2026-10-02", "19:00"));
+				});
+			});
 		});
 
 		it("#221: a second click on Unlink never reaches the note of the day the pane falls back to", async () => {
@@ -585,7 +870,7 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id, "2026-09-29");
 			await settle();
 			const tasks = q(m.root, ".cp-tasks");
-			expect(q(tasks, ".cp-day-heading > span").textContent).toBe("Wed, Sep 30 · Done");
+			expect(q(tasks, ".cp-day-heading > span").textContent).toBe("Wed, Sep 30 05:00 · Done");
 			const toggle = q(tasks, ".cp-completed-toggle");
 			if (toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
 			const row = q(tasks, '.cp-task-row[data-occurrence="2026-09-29"]');

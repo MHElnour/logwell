@@ -1,6 +1,7 @@
 import { dateTone as dayTone } from "../app/views";
 import { NAME_LOCALE, dateSpecDate, dateSpecDisplayLocal, daysBetween, instantInZone, utcDay, wallClockOf, wallDateOf } from "../domain/time";
-import type { DateSpec, LocalDate, Priority, Task, WeekStart } from "../domain/types";
+import { type OccurrenceContext, movedFrom, occurrenceSpec } from "../domain/recurrence";
+import type { DateSpec, LocalDate, OccurrenceRecord, Priority, Task, WeekStart } from "../domain/types";
 import { plural } from "../domain/text";
 
 // Display formatting. Date-only values are shown as-is; timed values in the
@@ -24,6 +25,25 @@ export function formatDateSpec(spec: DateSpec, zone: string, today: LocalDate): 
 	const date = formatDate(dateSpecDate(spec, zone), today);
 	const local = dateSpecDisplayLocal(spec, zone);
 	return local === null ? date : `${date} ${wallClockOf(local)}`;
+}
+
+/** The date itself and its time when it has one: "Wed, Dec 30 18:00"; in a sentence, with `at` as " at ". */
+export function absoluteDateSpec(spec: DateSpec, zone: string, today: LocalDate, at = " "): string {
+	const local = dateSpecDisplayLocal(spec, zone);
+	const date = absoluteDate(dateSpecDate(spec, zone), today);
+	return local === null ? date : `${date}${at}${wallClockOf(local)}`;
+}
+
+/**
+ * What a date of a repeating task that was moved alone says of where it was: "Moved from Thu, Dec 31", with the time it had
+ * when it shows another one now. Null for a date that was not moved.
+ */
+export function movedText(task: Task, date: LocalDate, ctx: OccurrenceContext, records: readonly OccurrenceRecord[]): string | null {
+	const from = movedFrom(task, date, ctx, records);
+	if (from === null) return null;
+	const { zone, today } = ctx;
+	const isSameTime = specInputs(from, zone).time === specInputs(occurrenceSpec(task, date, ctx, records), zone).time;
+	return `Moved from ${isSameTime ? absoluteDate(dateSpecDate(from, zone), today) : absoluteDateSpec(from, zone, today)}`;
 }
 
 /** What an Undo that cannot be done says. */

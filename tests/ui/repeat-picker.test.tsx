@@ -571,6 +571,7 @@ describe("the picker with series, panes and the calendar", () => {
 
 		it("'Schedule for tomorrow' on a timed series re-anchors it at the same time", async () => {
 			const m = await mountM7();
+			m.answer.value = "later";
 			const t = await create(m, "Gym", { scheduled: timedWeekly });
 			const section = await showInbox(m);
 			menuItem(await contextMenu(m, rowFor(section, "Gym")), "Schedule for tomorrow").run();
@@ -591,6 +592,7 @@ describe("the picker with series, panes and the calendar", () => {
 
 		it("a Schedule for… item on a series says the series now repeats from the new date, and whether its end was removed", async () => {
 			const m = await mountM7();
+			m.answer.value = "later";
 			await create(m, "Weekly review");
 			reanchoring(m, { date: "2026-10-02", endCleared: true });
 			const section = await showInbox(m);
@@ -602,6 +604,7 @@ describe("the picker with series, panes and the calendar", () => {
 
 		it("without endCleared the notice has no end sentence; a plain task's date change has no notice", async () => {
 			const m = await mountM7();
+			m.answer.value = "later";
 			await create(m, "Weekly review");
 			await m.h.app.tasks.create({ title: "Plain" });
 			const section = await showInbox(m);
@@ -618,6 +621,7 @@ describe("the picker with series, panes and the calendar", () => {
 
 		it("no notice when the write changed nothing", async () => {
 			const m = await mountM7();
+			m.answer.value = "later";
 			await create(m, "Weekly review");
 			const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
 			vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), changed: false, reanchored: { date: FRIDAY, endCleared: false } }));
