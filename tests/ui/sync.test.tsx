@@ -254,7 +254,7 @@ describe("sync screens", () => {
 			await s.sync.sync();
 			sidebarItem(root, "Work").click();
 			await settle();
-			[...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-button")].find((b) => b.textContent?.trim() === "Board")!.click();
+			[...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent?.trim() === "Board")!.click();
 			await settle();
 			const cardChip = () =>
 				[...root.querySelectorAll<HTMLElement>(".cp-board-item")]

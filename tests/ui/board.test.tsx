@@ -25,13 +25,29 @@ async function seed(m: AppMount) {
 }
 
 describe("the List | Board switch", () => {
+	it("#247: List/Board switch uses the shared .cp-segmented container and keeps aria-pressed and labels", async () => {
+		const m = await mountApp();
+		await seed(m);
+		await settle();
+		const seg = m.root.querySelector<HTMLElement>(".cp-tasks .cp-segmented")!;
+		expect(seg).not.toBeNull();
+		expect(seg.getAttribute("role")).toBe("group");
+		expect(seg.hasAttribute("aria-label")).toBe(false);
+		expect(document.getElementById(seg.getAttribute("aria-labelledby")!)?.textContent).toBe("Layout");
+		const btns = [...seg.querySelectorAll<HTMLButtonElement>("button")];
+		expect(btns.map((b) => b.textContent.trim())).toEqual(["List", "Board"]);
+		expect(btns.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+		await click(btns[1]);
+		expect(btns.map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+	});
+
 	it("is in Today, Upcoming, Inbox and lists, remembered per view, and absent in Tags, Completed and Trash", async () => {
 		const m = await mountApp();
 		await seed(m);
 		await m.h.app.categories.create("Work", "briefcase");
 		await m.h.app.tags.create("urgent", "red");
 		await settle();
-		const group = () => m.root.querySelector(".cp-tasks .cp-mode-switch");
+		const group = () => m.root.querySelector(".cp-tasks .cp-segmented");
 		expect(modeButton(m.root, "List")!.getAttribute("aria-pressed")).toBe("true");
 		expect(modeButton(m.root, "Board")!.getAttribute("aria-pressed")).toBe("false");
 		expect(board(m.root)).toBeNull();

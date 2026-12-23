@@ -149,7 +149,7 @@ window.__limits = {
 				break;
 			}
 			case "mode": {
-				const btn = need(Array.from(appRoot().querySelectorAll(".cp-mode-button")).find((b) => textOf(b) === arg), "mode button " + arg);
+				const btn = need(Array.from(appRoot().querySelectorAll(".cp-tasks .cp-segmented button")).find((b) => textOf(b) === arg), "mode button " + arg);
 				ms = await timed("mode " + arg, timeoutMs, () => btn.click(), () =>
 					btn.getAttribute("aria-pressed") === "true" && (arg === "Board" ? q(".cp-board") !== null : q(".cp-task-list") !== null));
 				break;
@@ -161,7 +161,7 @@ window.__limits = {
 				break;
 			}
 			case "cal": {
-				const btn = need(Array.from(appRoot().querySelectorAll(".cp-cal-mode-btn")).find((b) => textOf(b) === arg), "calendar mode " + arg);
+				const btn = need(Array.from(appRoot().querySelectorAll(".cp-calendar .cp-segmented button")).find((b) => textOf(b) === arg), "calendar mode " + arg);
 				ms = await timed("calendar " + arg, timeoutMs, () => btn.click(), () =>
 					btn.getAttribute("aria-pressed") === "true" && q(arg === "Month" ? ".cp-cal-month" : ".cp-cal-week") !== null);
 				break;

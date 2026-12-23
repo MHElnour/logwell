@@ -156,7 +156,7 @@ describe("page navigation and unified sidebar", () => {
 		Object.defineProperty(app, "clientWidth", { configurable: true, value: 700 });
 		await click(q(root, ".cp-tasks .cp-sidebar-toggle"));
 		expect(app.classList.contains("is-sidebar-open")).toBe(true);
-		const board = [...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-mode-switch button")].find((b) => b.textContent === "Board")!;
+		const board = [...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent === "Board")!;
 		await click(board);
 		expect(app.classList.contains("is-sidebar-open")).toBe(false);
 		expect(board.getAttribute("aria-pressed")).toBe("false");

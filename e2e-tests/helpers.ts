@@ -536,7 +536,7 @@ export async function showSidebarView(section: WebdriverIO.Element, label: strin
 
 /** Clicks the List or Board button of the layout switch and waits until the view shows that layout. */
 export async function setLayout(section: WebdriverIO.Element, layout: "List" | "Board"): Promise<void> {
-	await section.$(".cp-mode-switch").$(`button=${layout}`).click();
+	await section.$(".cp-segmented").$(`button=${layout}`).click();
 	await browser.waitUntil(async () => (await section.$(".cp-board").isExisting()) === (layout === "Board"), {
 		timeout: 5000,
 		timeoutMsg: `the view did not switch to ${layout}`,

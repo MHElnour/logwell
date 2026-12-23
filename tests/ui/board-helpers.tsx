@@ -1,7 +1,7 @@
 import { type AppMount, click, rect, sidebarItem } from "./app-helpers";
 
 export const modeButton = (root: ParentNode, label: "List" | "Board") =>
-	[...root.querySelectorAll<HTMLButtonElement>(".cp-tasks .cp-mode-button")].find((b) => b.textContent.trim() === label) ?? null;
+	[...root.querySelectorAll<HTMLButtonElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.trim() === label) ?? null;
 
 /** Opens a sidebar view and switches it to Board. */
 export async function openBoard(m: AppMount, view: string): Promise<HTMLElement> {
