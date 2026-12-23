@@ -3,61 +3,22 @@ import type { App } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { choose } from "../../src/obsidian/modals";
 import type { ButtonSpec } from "../../src/ui/host";
-import { click, obsidianElement, settle } from "./app-helpers";
+import { dialogs } from "../obsidian/fake-dialog";
+import { click, settle } from "./app-helpers";
 
 // The one question dialog (`choose`): plain buttons, or, when they say what they do, large options one above the other.
 
-interface Dialog {
-	modalEl: HTMLElement;
-	title: string;
-	close(): void;
-}
-const open = vi.hoisted((): { last: Dialog | null } => ({ last: null }));
 vi.mock("obsidian", async (importOriginal) => {
-	class FakeModal {
-		readonly modalEl = obsidianElement();
-		readonly contentEl = this.modalEl.createDiv();
-		title = "";
-		constructor(readonly app: unknown) {}
-		setTitle(title: string): void {
-			this.title = title;
-		}
-		open(): void {
-			open.last = this;
-			document.body.appendChild(this.modalEl);
-			(this as unknown as { onOpen(): void }).onOpen();
-		}
-		close(): void {
-			(this as unknown as { onClose(): void }).onClose();
-			this.modalEl.remove();
-		}
-	}
-	class FakeSetting {
-		private readonly row: HTMLElement;
-		constructor(parent: HTMLElement) {
-			this.row = (parent as ReturnType<typeof obsidianElement>).createDiv({ cls: "setting-item" });
-		}
-		addButton(cb: (b: unknown) => void): this {
-			const button = this.row.appendChild(document.createElement("button"));
-			const spec = {
-				setButtonText: (t: string) => ((button.textContent = t), spec),
-				setCta: () => (button.classList.add("mod-cta"), spec),
-				setDestructive: () => (button.classList.add("mod-warning"), spec),
-				onClick: (fn: () => void) => (button.addEventListener("click", fn), spec),
-			};
-			cb(spec);
-			return this;
-		}
-	}
+	const { FakeModal, FakeSetting } = await import("../obsidian/fake-dialog");
 	return { ...(await importOriginal<Record<string, unknown>>()), Modal: FakeModal, Setting: FakeSetting };
 });
 
-afterEach(() => open.last?.modalEl.remove());
+afterEach(() => dialogs.last?.modalEl.remove());
 
 async function ask(message: string, buttons: ButtonSpec<string>[]) {
 	const answer = choose({} as App, "Move it?", message, buttons);
 	await settle();
-	const dialog = open.last!;
+	const dialog = dialogs.last!;
 	const all = () => [...dialog.modalEl.querySelectorAll("button")];
 	return { answer, dialog, all, button: (text: string) => all().find((b) => b.textContent.startsWith(text))! };
 }
