@@ -5,9 +5,10 @@ import { buildList, sidebarCounts } from "../../src/app/views";
 import type { TaskResult } from "../../src/app/TaskService";
 import { emptyFilter, isOverdue, matchesOccurrenceDate } from "../../src/domain/queries";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, END_REPEAT_LABEL, REOPEN_OCCURRENCE_LABEL, REOPEN_SUBTASKS_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
-import { currentOccurrence, effectiveSchedule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, versionAt } from "../../src/domain/recurrence";
+import { currentOccurrence, effectiveSchedule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectedSpec, projectOccurrences, remainingCount, versionAt } from "../../src/domain/recurrence";
 import type { MoveScope } from "../../src/domain/recurrence";
-import { addDays } from "../../src/domain/time";
+import { DomainError } from "../../src/domain/errors";
+import { addDays, wallClockOf } from "../../src/domain/time";
 import type { DateSpec, OccurrenceRecord, RepeatRule, Task, WeekStart, Weekday } from "../../src/domain/types";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { sequentialIds } from "../helpers";
@@ -230,7 +231,7 @@ describe("complete", () => {
 		const t = await repeatingTask(h, rule(), "2026-10-01");
 		const r = await labelledAndUndoable(h, () => h.app.recurrence.complete(t.id), COMPLETE_OCCURRENCE_LABEL);
 		expect(r).toMatchObject({ date: "2026-10-05", seriesEnded: false });
-		expect(records(h, t.id)).toEqual([{ taskId: t.id, occurrenceDate: "2026-10-05", status: "done", resolvedAt: NOW, auto: false, completedOn: "2026-10-05" }]);
+		expect(records(h, t.id)).toEqual([{ taskId: t.id, occurrenceDate: "2026-10-05", status: "done", resolvedAt: NOW, auto: false, completedOn: "2026-10-05", due: { kind: "date", date: "2026-10-05" } }]);
 		expect(current(h, t.id)).toBe("2026-10-06");
 		expect(task(h, t.id).status).toBe("open");
 	});
@@ -321,7 +322,7 @@ describe("skip", () => {
 		const t = await repeatingTask(h, rule({ freq: "weekly" }), "2026-10-05");
 		const r = await labelledAndUndoable(h, () => h.app.recurrence.skip(t.id), SKIP_OCCURRENCE_LABEL);
 		expect(r).toMatchObject({ date: "2026-10-05", seriesEnded: false });
-		expect(records(h, t.id)).toEqual([{ taskId: t.id, occurrenceDate: "2026-10-05", status: "skipped", resolvedAt: NOW, auto: false, completedOn: "2026-10-05" }]);
+		expect(records(h, t.id)).toEqual([{ taskId: t.id, occurrenceDate: "2026-10-05", status: "skipped", resolvedAt: NOW, auto: false, completedOn: "2026-10-05", due: { kind: "date", date: "2026-10-05" } }]);
 		expect(current(h, t.id)).toBe("2026-10-12");
 	});
 
@@ -1129,15 +1130,12 @@ describe("the repeating branches of TaskService", () => {
 			expect(current(h, t.id)).toBe("2026-10-08");
 		});
 
-		it("a timed date gives the series its time; a date-only one makes it all-day; later versions stay", async () => {
+		it("a timed date gives the series its time; a date-only one makes it all-day; a new day starts the newest rule there", async () => {
 			const h = await setup();
 			const t = await daily(h);
 			await h.app.recurrence.setRepeat(t.id, rule({ interval: 2 }), "2026-10-20");
 			await h.app.tasks.update(t.id, { scheduled: { kind: "datetime", local: "2026-10-07T18:00", tz: "Europe/Berlin" } });
-			expect(task(h, t.id).recurrence?.versions).toEqual([
-				{ effectiveFrom: "2026-10-07", rule: rule({ time: "18:00", tz: "Europe/Berlin" }) },
-				{ effectiveFrom: "2026-10-20", rule: rule({ interval: 2 }) },
-			]);
+			expect(task(h, t.id).recurrence?.versions).toEqual([{ effectiveFrom: "2026-10-07", rule: rule({ interval: 2, time: "18:00", tz: "Europe/Berlin" }) }]);
 			await h.app.tasks.update(t.id, { scheduled: { kind: "date", date: "2026-10-07" } });
 			expect(task(h, t.id).recurrence?.versions[0]?.rule).toMatchObject({ time: null, tz: null });
 		});
@@ -1636,7 +1634,7 @@ describe("a moved date", () => {
 		expect(current(h, id)).toBe("2026-10-12");
 		expect(rows(h, "today", true)).toEqual([["2026-10-05", { kind: "date", date: "2026-10-07" }]]);
 		const day = { ...emptyFilter("completed"), date: "range" as const, from: "2026-10-07", to: "2026-10-07" };
-		expect(matchesOccurrenceDate(task(h, id), records(h, id)[0]!, day, h.app.queryContext())).toBe(true);
+		expect(matchesOccurrenceDate(records(h, id)[0]!, day, h.app.queryContext())).toBe(true);
 		await h.app.recurrence.reopen(id, "2026-10-05");
 		expect(h.app.effectiveSchedule(task(h, id))).toEqual({ kind: "date", date: "2026-10-07" });
 	});
@@ -1698,7 +1696,7 @@ describe("moving a date", () => {
 	const drawn = (h: AppHarness, id: string, from: string, to: string) => {
 		const ctx = h.app.queryContext();
 		return projectOccurrences(task(h, id), records(h, id), from, to, ctx, [...h.app.store.state.occurrenceOverrides.values()]).map(
-			(o) => `${specText(occurrenceSpec(task(h, id), o.date, ctx, records(h, id)))}${o.kind === "future" ? "" : ` ${o.kind}`}`,
+			(o) => `${specText(projectedSpec(task(h, id), o, ctx, records(h, id)))}${o.kind === "future" ? "" : ` ${o.kind}`}`,
 		);
 	};
 	const written = (h: AppHarness) => JSON.stringify([h.app.store.state.tasks, h.app.store.state.occurrenceRecords, h.app.store.state.occurrenceOverrides].map((m) => [...m].sort()));
@@ -1836,6 +1834,31 @@ describe("moving a date", () => {
 			expect(h.app.store.state.occurrenceOverrides.size).toBe(0);
 		});
 
+		it.each<[string, (h: AppHarness, id: string, to: DateSpec) => Promise<TaskResult>]>([
+			["alone", (h, id, to) => move(h, id, "2027-03-28", to, "only")],
+			["with every later one", (h, id, to) => move(h, id, "2027-03-28", to, "later")],
+			["without naming the date", (h, id, to) => h.app.tasks.update(id, { scheduled: to })],
+		])("#13: the same time on the night the clock skips it is no change: %s", async (_name, change) => {
+			const h = await setup("2027-03-24T10:00:00.000Z");
+			const { id } = await repeatingTask(h, weekly(["SU"], { time: "02:30", tz: "Europe/Berlin" }), "2027-03-28");
+			const { state } = h.app.store;
+			expect((await change(h, id, timed("2027-03-28", "02:30"))).changed).toBe(false);
+			expect(h.app.store.state).toBe(state);
+		});
+
+		it("#13: a moved date done on its new day, reopened there and moved back is as if nothing happened", async () => {
+			const { h, id } = await mondays();
+			await move(h, id, "2026-10-05", timed("2026-10-07", "18:00"), "only");
+			at(h, "2026-10-07");
+			await h.app.recurrence.complete(id);
+			expect(drawn(h, id, "2026-10-01", "2026-10-12")).toEqual(["2026-10-07T18:00 done", "2026-10-12T09:00 current"]);
+			await h.app.recurrence.reopen(id, "2026-10-05");
+			expect(shown(h, id)).toBe("2026-10-07T18:00");
+			await undoable(h, () => move(h, id, "2026-10-05", timed("2026-10-05", "09:00"), "only"));
+			expect(drawn(h, id, "2026-10-01", "2026-10-12")).toEqual(["2026-10-05T09:00 current", "2026-10-12T09:00"]);
+			expect(h.app.store.state.occurrenceOverrides.size).toBe(0);
+		});
+
 		it("#13: the day and time it already has writes nothing, moved or not", async () => {
 			const { h, id } = await mondays();
 			expect((await move(h, id, "2026-10-05", timed("2026-10-05", "09:00"), "only")).changed).toBe(false);
@@ -1872,131 +1895,215 @@ describe("moving a date", () => {
 	});
 
 	describe("this and all later dates", () => {
-		it.each<[string, RepeatRule, string, string, string, string[]]>([
-			["Wednesday to Thursday, of Mon, Wed and Fri", weekly(["MO", "WE", "FR"]), "2026-10-05", "2026-10-07", "2026-10-08", ["2026-10-05", "2026-10-08", "2026-10-09", "2026-10-12", "2026-10-15"]],
-			["Friday to Thursday, earlier", weekly(["MO", "WE", "FR"]), "2026-10-05", "2026-10-09", "2026-10-08", ["2026-10-05", "2026-10-07", "2026-10-08", "2026-10-12", "2026-10-14"]],
-			["Wednesday to Friday, already a day of the repeat", weekly(["MO", "WE", "FR"]), "2026-10-05", "2026-10-07", "2026-10-09", ["2026-10-05", "2026-10-09", "2026-10-12", "2026-10-16"]],
-			["over New Year", weekly(), "2026-12-14", "2026-12-28", "2027-01-01", ["2026-12-14", "2026-12-21", "2027-01-01", "2027-01-08"]],
-			["every 3 days", rule({ interval: 3 }), "2026-10-05", "2026-10-08", "2026-10-09", ["2026-10-05", "2026-10-09", "2026-10-12", "2026-10-15"]],
-			["every 2 weeks", weekly(["MO"], { interval: 2 }), "2026-10-05", "2026-10-19", "2026-10-28", ["2026-10-05", "2026-10-28", "2026-11-11"]],
-			["yearly", rule({ freq: "yearly" }), "2026-10-10", "2027-10-10", "2027-10-12", ["2026-10-10", "2027-10-12", "2028-10-12"]],
-			["monthly on the day of the first date", rule({ freq: "monthly" }), "2026-10-15", "2026-11-15", "2026-11-17", ["2026-10-15", "2026-11-17", "2026-12-17"]],
-			["monthly on a picked day", rule({ freq: "monthly", monthly: { kind: "day", day: 15 } }), "2026-10-15", "2026-11-15", "2026-11-17", ["2026-10-15", "2026-11-17", "2026-12-17"]],
-			["the last day of the month", rule({ freq: "monthly", monthly: { kind: "lastDay" } }), "2026-10-31", "2026-11-30", "2026-11-27", ["2026-10-31", "2026-11-27", "2026-12-27"]],
-			["the last day of the month, a month on", rule({ freq: "monthly", monthly: { kind: "lastDay" } }), "2026-10-31", "2026-11-30", "2026-12-31", ["2026-10-31", "2026-12-31", "2027-01-31"]],
-			["the 2nd Tuesday to the 2nd Wednesday", rule({ freq: "monthly", monthly: { kind: "nth", n: 2, weekday: "TU" } }), "2026-10-13", "2026-11-10", "2026-11-11", ["2026-10-13", "2026-11-11", "2026-12-09"]],
-			["the last Friday to the last Thursday", rule({ freq: "monthly", monthly: { kind: "nth", n: -1, weekday: "FR" } }), "2026-10-30", "2026-11-27", "2026-11-26", ["2026-10-30", "2026-11-26", "2026-12-31"]],
-			["the 4th Tuesday to a 5th Monday", rule({ freq: "monthly", monthly: { kind: "nth", n: 4, weekday: "TU" } }), "2026-10-27", "2026-11-24", "2026-11-30", ["2026-10-27", "2026-11-30", "2026-12-28"]],
-		])("#13: %s: the date lands on the new day, the later ones follow, the earlier ones stay", async (_name, r, anchor, date, to, expected) => {
-			const h = await setup();
-			const { id } = await repeatingTask(h, r, anchor);
+		const first = (h: AppHarness, id: string, n: number) => occurrencesBetween(task(h, id).recurrence!, "2026-09-01", "2029-01-01", "MO").slice(0, n);
+
+		it.each<[string, RepeatRule, string, string, string[]]>([
+			["one of several weekdays", weekly(["MO", "WE", "FR"]), "2026-10-05", "2026-10-06", ["2026-10-06", "2026-10-07", "2026-10-09", "2026-10-13"]],
+			["Monday to Tuesday of every weekday", weekly(["MO", "TU", "WE", "TH", "FR"]), "2026-10-05", "2026-10-06", ["2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-12"]],
+			["every Monday, a picked weekday, to Wednesday", weekly(["MO"]), "2026-10-05", "2026-10-07", ["2026-10-07", "2026-10-14"]],
+			["every Monday, the weekday of the first date, to Wednesday", weekly(), "2026-10-05", "2026-10-07", ["2026-10-07", "2026-10-14"]],
+			["an earlier day", weekly(["MO"]), "2026-10-05", "2026-10-03", ["2026-10-03", "2026-10-10"]],
+			["over New Year", weekly(), "2026-12-28", "2027-01-01", ["2027-01-01", "2027-01-08"]],
+			["every 3 days", rule({ interval: 3 }), "2026-10-05", "2026-10-06", ["2026-10-06", "2026-10-09", "2026-10-12"]],
+			["every 2 weeks", weekly(["MO"], { interval: 2 }), "2026-10-05", "2026-10-14", ["2026-10-14", "2026-10-28"]],
+			["yearly", rule({ freq: "yearly" }), "2026-10-05", "2026-10-07", ["2026-10-07", "2027-10-07"]],
+			["monthly on a picked day", rule({ freq: "monthly", monthly: { kind: "day", day: 5 } }), "2026-10-05", "2026-10-07", ["2026-10-07", "2026-11-07"]],
+			["the 2nd Tuesday to the 2nd Wednesday", rule({ freq: "monthly", monthly: { kind: "nth", n: 2, weekday: "TU" } }), "2026-10-13", "2026-10-14", ["2026-10-14", "2026-11-11"]],
+			["the last Friday to the last Thursday", rule({ freq: "monthly", monthly: { kind: "nth", n: -1, weekday: "FR" } }), "2026-10-30", "2026-10-29", ["2026-10-29", "2026-11-26"]],
+		])("#13: %s: the repeat starts again on the new day, and a date change that names no date does the same", async (_name, r, date, to, expected) => {
+			const h = await setup(`${date}T10:00:00.000Z`);
+			const { id } = await repeatingTask(h, r, date);
 			const result = await undoable(h, () => move(h, id, date, day(to), "later"));
-			expect(result.reanchored).toEqual({ date: anchor, endCleared: false });
-			const dates = occurrencesBetween(task(h, id).recurrence!, "2026-10-01", "2029-01-01", "MO");
-			expect(dates.slice(0, expected.length)).toEqual(expected);
-			expect(task(h, id).recurrence).toMatchObject({ anchor });
+			expect(result.reanchored).toEqual({ date: to, endCleared: false });
+			expect(shown(h, id)).toBe(to);
+			expect(first(h, id, expected.length)).toEqual(expected);
+			expect(task(h, id).recurrence).toMatchObject({ anchor: to, anchoredAt: `${date}T10:00:00.000Z` });
+			const named = task(h, id).recurrence;
+			await h.app.store.undo();
+			await h.app.tasks.update(id, { scheduled: day(to) });
+			expect(task(h, id).recurrence).toEqual(named);
 		});
 
-		it("#13: the days before it keep their time, done or missed, and can still be reopened or completed", async () => {
-			const h = await setup("2026-10-05T10:00:00.000Z");
+		it.each(["2026-10-10", "2026-10-06"])("#13: with an older date still open, the moved date stays the current one when it moves again (to %s)", async (to) => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-09-28");
+			await undoable(h, () => move(h, id, "2026-10-05", day("2026-10-08"), "later"));
+			expect(shown(h, id)).toBe("2026-10-08");
+			await undoable(h, () => move(h, id, "2026-10-08", day(to), "later"));
+			expect(drawn(h, id, "2026-09-01", addDays(to, 7))).toEqual([`${to} current`, addDays(to, 7)]);
+			at(h, to);
+			await h.app.recurrence.complete(id);
+			expect(drawn(h, id, "2026-09-01", addDays(to, 7))).toEqual([`${to} done`, `${addDays(to, 7)} current`]);
+		});
+
+		it("#13: a later change to a repeat that counts from completion takes over at once, and moving a date keeps it", async () => {
+			const h = await setup();
 			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
 			await h.app.recurrence.complete(id);
-			at(h, "2026-10-19");
-			await undoable(h, () => move(h, id, "2026-10-19", timed("2026-10-21", "18:00"), "later"));
-			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05T09:00 done", "2026-10-12T09:00 missed", "2026-10-21T18:00 current", "2026-10-28T18:00"]);
-			expect(h.app.recurrence.canReopen(id, "2026-10-05")).toBe(true);
-			await h.app.recurrence.complete(id, "2026-10-12");
+			await undoable(h, () => move(h, id, "2026-10-12", timed("2026-10-20", "09:00"), "later"));
+			await h.app.recurrence.setRepeat(id, rule({ interval: 2, afterCompletion: true, time: "18:00", tz: "Europe/Berlin" }));
+			at(h, "2026-10-06");
 			await h.app.recurrence.complete(id);
-			expect(shown(h, id)).toBe("2026-10-28T18:00");
-		});
-
-		it("#13: moved on its day, the task waits for the new day and does not go back to the date missed before it", async () => {
-			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05");
-			await move(h, id, "2026-10-12", day("2026-10-28"), "later");
-			expect(shown(h, id)).toBe("2026-10-05");
-			at(h, "2026-10-12");
-			expect(shown(h, id)).toBe("2026-10-28");
-			await h.app.recurrence.complete(id, "2026-10-05");
-			expect(shown(h, id)).toBe("2026-10-28");
-			await h.app.recurrence.reopen(id, "2026-10-05");
-			// Reopened after the date that replaced it had come, it is current again and stays until the next one.
-			expect(drawn(h, id, "2026-10-01", "2026-11-05")).toEqual(["2026-10-05 missed", "2026-10-28 current", "2026-11-04"]);
+			expect(shown(h, id)).toBe("2026-10-08T18:00");
+			await undoable(h, () => move(h, id, "2026-10-08", timed("2026-10-09", "18:00"), "later"));
+			expect(shown(h, id)).toBe("2026-10-09T18:00");
+			at(h, "2026-10-09");
 			await h.app.recurrence.complete(id);
-			expect(shown(h, id)).toBe("2026-10-05");
+			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05T09:00 done", "2026-10-09T18:00 done", "2026-10-11T18:00 current", "2026-10-20T18:00 done"]);
 		});
 
-		it("#13: a new time from a coming date on leaves the current one and those between at the old time", async () => {
+		it.each(["2026-10-12", "2026-10-09"])("#13: counting from completion, postponed and done early twice, the next date has the last picked time (postponed to %s)", async (to) => {
 			const h = await setup();
-			const { id } = await repeatingTask(h, rule(at9), "2026-10-05");
-			await undoable(h, () => move(h, id, "2026-10-07", timed("2026-10-07", "18:00"), "later"));
-			expect(drawn(h, id, "2026-10-05", "2026-10-08")).toEqual(["2026-10-05T09:00 current", "2026-10-06T09:00", "2026-10-07T18:00", "2026-10-08T18:00"]);
+			const { id } = await repeatingTask(h, rule({ interval: 3, afterCompletion: true, ...at9 }), "2026-10-05");
+			await undoable(h, () => move(h, id, "2026-10-05", timed("2026-10-10", "09:00"), "later"));
+			at(h, "2026-10-06");
+			await h.app.recurrence.complete(id);
+			expect(shown(h, id)).toBe("2026-10-09T09:00");
+			await undoable(h, () => move(h, id, "2026-10-09", timed(to, "18:00"), "later"));
+			at(h, "2026-10-07");
+			await h.app.recurrence.complete(id);
+			// Done on Oct 7, but Oct 10 is done already: the one after it.
+			expect(shown(h, id)).toBe("2026-10-13T18:00");
 		});
 
-		it("#13: a note stays on its own day, and a date moved alone before keeps no old move", async () => {
+		it("#13: a day done ahead of time keeps its day and time when the next date moves before it", async () => {
 			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05");
-			await h.app.tasks.linkNote(id, "Plan.md", "2026-10-12");
-			await move(h, id, "2026-10-12", day("2026-10-13"), "only");
-			await undoable(h, () => move(h, id, "2026-10-12", day("2026-10-14"), "later"));
-			expect(own(h, id, "2026-10-12")).toMatchObject({ note: { path: "Plan.md" } });
-			expect(own(h, id, "2026-10-12")).not.toHaveProperty("movedTo");
-			expect(drawn(h, id, "2026-10-01", "2026-10-22")).toEqual(["2026-10-05 current", "2026-10-12 noted", "2026-10-14", "2026-10-21"]);
+			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
+			await move(h, id, "2026-10-05", timed("2026-10-07", "09:00"), "later");
+			await h.app.recurrence.complete(id);
+			await undoable(h, () => h.app.tasks.update(id, { scheduled: timed("2026-10-06", "18:00") }));
+			expect(drawn(h, id, "2026-10-01", "2026-10-14")).toEqual(["2026-10-06T18:00 current", "2026-10-07T09:00 done", "2026-10-13T18:00"]);
+		});
+
+		it.each([
+			["2026-10-16", ["2026-10-05 done", "2026-10-07 done", "2026-10-16 current", "2026-10-21 done", "2026-10-23", "2026-10-30"]],
+			["2026-10-22", ["2026-10-05 done", "2026-10-07 done", "2026-10-21 done", "2026-10-22 current", "2026-10-29"]],
+		])("#13: a day done and reopened moves to %s after the repeat stopped counting from completion: no date appears that never existed", async (to, expected) => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, rule({ interval: 2, afterCompletion: true }), "2026-10-05");
+			await h.app.recurrence.complete(id);
+			at(h, "2026-10-10");
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.setRepeat(id, weekly(["WE"]));
+			at(h, "2026-10-14");
+			await h.app.recurrence.complete(id);
+			at(h, "2026-10-21");
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.reopen(id, "2026-10-14");
+			expect(shown(h, id)).toBe("2026-10-14");
+			await undoable(h, () => move(h, id, "2026-10-14", day(to), "later"));
+			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(expected);
+		});
+
+		it("#13: moved past the end date it keeps its date, and the end is removed and reported", async () => {
+			const h = await setup("2026-10-26T10:00:00.000Z");
+			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05", { kind: "date", date: "2026-10-26" });
+			expect((await undoable(h, () => move(h, id, "2026-10-26", day("2026-10-28"), "later"))).reanchored).toEqual({ date: "2026-10-28", endCleared: true });
+			expect(task(h, id).recurrence?.end).toEqual({ kind: "never" });
+			expect(shown(h, id)).toBe("2026-10-28");
+			expect(await h.app.recurrence.endExhaustedSeries()).toBe(0);
+		});
+
+		it.each([
+			["none done", 0, ["2026-10-07 current", "2026-10-14", "2026-10-21"]],
+			["the first one done", 1, ["2026-09-21 done", "2026-10-07 current", "2026-10-14"]],
+		])("#13: a count end keeps the times that were not done, and the missed days before the change use none up: %s", async (_name, count, expected) => {
+			const h = await setup("2026-09-21T10:00:00.000Z");
+			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-09-21", { kind: "count", count: 3 });
+			for (let i = 0; i < count; i++) await h.app.recurrence.complete(id);
+			at(h, "2026-10-05");
+			await undoable(h, () => move(h, id, "2026-10-05", day("2026-10-07"), "later"));
+			expect(remainingCount(task(h, id).recurrence!, records(h, id))).toBe(3 - count);
+			expect(drawn(h, id, "2026-09-01", "2026-12-31")).toEqual(expected);
+		});
+
+		it("#13: the rule chosen last goes on from the new day, not the one the moved date still had", async () => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
+			at(h, "2026-10-08");
+			await h.app.recurrence.setRepeat(id, weekly(["FR"], at9));
+			expect(shown(h, id)).toBe("2026-10-05T09:00");
+			await undoable(h, () => move(h, id, "2026-10-05", timed("2026-10-08", "09:00"), "later"));
+			expect(shown(h, id)).toBe("2026-10-08T09:00");
+			expect(first(h, id, 4)).toEqual(["2026-10-08", "2026-10-09", "2026-10-15", "2026-10-16"]);
+			expect(task(h, id).recurrence?.versions).toHaveLength(1);
+		});
+
+		it.each<[string, (h: AppHarness, id: string, to: DateSpec) => Promise<unknown>]>([
+			["named", (h, id, to) => move(h, id, "2026-10-12", to, "later")],
+			["not named", (h, id, to) => h.app.tasks.update(id, { scheduled: to })],
+		])("#13: a new time on the same day leaves the day already done today at its own time (the date %s)", async (_name, change) => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
+			await h.app.recurrence.complete(id);
+			await undoable(h, () => change(h, id, timed("2026-10-12", "18:00")) as Promise<TaskResult>);
+			expect(drawn(h, id, "2026-10-01", "2026-10-19")).toEqual(["2026-10-05T09:00 done", "2026-10-12T18:00 current", "2026-10-19T18:00"]);
+			expect(task(h, id).recurrence?.anchor).toBe("2026-10-05");
+		});
+
+		it("#13: a note stays on its own day, all day, and no open date the repeat lost keeps a move", async () => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
+			await h.app.tasks.linkNote(id, "Plan.md", "2026-10-05");
+			await move(h, id, "2026-10-05", timed("2026-10-06", "09:00"), "only");
+			await move(h, id, "2026-10-12", timed("2026-10-13", "09:00"), "only");
+			await undoable(h, () => move(h, id, "2026-10-05", timed("2026-10-07", "18:00"), "later"));
+			expect([...h.app.store.state.occurrenceOverrides.values()]).toMatchObject([{ occurrenceDate: "2026-10-05", note: { path: "Plan.md" } }]);
+			expect(own(h, id, "2026-10-05")).not.toHaveProperty("movedTo");
+			expect(drawn(h, id, "2026-10-01", "2026-10-15")).toEqual(["2026-10-05 noted", "2026-10-07T18:00 current", "2026-10-14T18:00"]);
 		});
 
 		it("#13: moved onto a day of the repeat that was itself moved away, it lands on that day", async () => {
 			const h = await setup();
 			const { id } = await repeatingTask(h, weekly(["MO", "WE", "FR"]), "2026-10-05");
 			await move(h, id, "2026-10-09", day("2026-10-10"), "only");
-			await undoable(h, () => move(h, id, "2026-10-07", day("2026-10-09"), "later"));
-			expect(drawn(h, id, "2026-10-05", "2026-10-14")).toEqual(["2026-10-05 current", "2026-10-09", "2026-10-12"]);
+			await undoable(h, () => move(h, id, "2026-10-05", day("2026-10-09"), "later"));
+			expect(drawn(h, id, "2026-10-01", "2026-10-14")).toEqual(["2026-10-09 current", "2026-10-12", "2026-10-14"]);
 		});
 
-		it("#13: the first date of a series starts it again on the new day, on the moved weekday", async () => {
-			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(["MO", "FR"]), "2026-10-05");
-			await undoable(h, () => move(h, id, "2026-10-05", day("2026-10-03"), "later"));
-			expect(task(h, id).recurrence).toMatchObject({ anchor: "2026-10-03", versions: [{ effectiveFrom: "2026-10-03", rule: { weekdays: ["FR", "SA"] } }] });
-			expect(task(h, id).recurrence?.versions).toHaveLength(1);
-		});
-
-		it("#13: a repeat that counts from completion starts again on the new day, and its done days keep their time", async () => {
-			const h = await setup();
-			const { id } = await repeatingTask(h, rule({ interval: 3, afterCompletion: true, ...at9 }), "2026-10-05");
-			await h.app.recurrence.complete(id);
-			await undoable(h, () => move(h, id, "2026-10-08", timed("2026-10-10", "18:00"), "later"));
-			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05T09:00 done", "2026-10-10T18:00 current"]);
-			// Done ahead of its day, the next one counts from today, before the day it was moved to.
-			at(h, "2026-10-06");
-			await h.app.recurrence.complete(id);
-			expect(shown(h, id)).toBe("2026-10-09T18:00");
-		});
-
-		it("#13: the dates of a later change go along: moved to another day they follow it, a new time keeps their days", async () => {
-			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
-			await move(h, id, "2026-10-19", timed("2026-10-20", "09:00"), "later");
-			await undoable(h, () => move(h, id, "2026-10-12", timed("2026-10-12", "18:00"), "later"));
-			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05T09:00 current", "2026-10-12T18:00", "2026-10-20T18:00", "2026-10-27T18:00"]);
-			await undoable(h, () => move(h, id, "2026-10-12", timed("2026-10-14", "18:00"), "later"));
-			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05T09:00 current", "2026-10-14T18:00", "2026-10-21T18:00", "2026-10-28T18:00"]);
-		});
-
-		it("#13: an end edited before the moved dates come leaves them where they are", async () => {
+		it("#13: moved onto the day an earlier date was moved to and done, it is the current one there", async () => {
 			const h = await setup();
 			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05");
-			await move(h, id, "2026-10-12", day("2026-10-13"), "later");
-			await h.app.recurrence.setRepeat(id, weekly(["MO"]), undefined, { kind: "count", count: 3 });
-			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05 current", "2026-10-13", "2026-10-20"]);
+			await h.app.recurrence.complete(id);
+			await move(h, id, "2026-10-12", day("2026-10-08"), "only");
+			at(h, "2026-10-08");
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.setRepeat(id, rule());
+			await undoable(h, () => h.app.tasks.update(id, { scheduled: day("2026-10-08") }));
+			expect(drawn(h, id, "2026-10-01", "2026-10-10")).toEqual(["2026-10-05 done", "2026-10-08 current", "2026-10-09", "2026-10-10", "2026-10-08 done"]);
 		});
 
-		it("#13: moved to a day before its rule came into force, it takes that rule along", async () => {
-			const h = await setup("2026-10-08T10:00:00.000Z");
+		it("#13: a coming date that was moved to an earlier day than the new one goes back to its own day, so the moved date is the current one", async () => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, rule({ interval: 7 }), "2026-10-05");
+			await move(h, id, "2026-10-12", day("2026-10-08"), "only");
+			await h.app.recurrence.setRepeat(id, rule());
+			await undoable(h, () => move(h, id, "2026-10-05", day("2026-10-09"), "later"));
+			expect(drawn(h, id, "2026-10-01", "2026-10-12")).toEqual(["2026-10-09 current", "2026-10-10", "2026-10-11", "2026-10-12"]);
+		});
+
+		it.each([
+			["its own time", "09:00"],
+			["another time", "18:00"],
+		])("#13: a date moved ahead and current, back on its own day at %s, stays the current one with an older date open", async (_name, time) => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
+			await move(h, id, "2026-10-12", timed("2026-10-10", "09:00"), "only");
+			at(h, "2026-10-10");
+			expect(shown(h, id)).toBe("2026-10-10T09:00");
+			await undoable(h, () => h.app.tasks.update(id, { scheduled: timed("2026-10-12", time) }));
+			expect(shown(h, id)).toBe(`2026-10-12T${time}`);
+			expect(h.app.store.state.occurrenceOverrides.size).toBe(0);
+		});
+
+		it("#13: the days done before it stay as they were and are no longer reopened", async () => {
+			const h = await setup();
 			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
 			await h.app.recurrence.complete(id);
-			await h.app.recurrence.setRepeat(id, weekly(["FR"], at9));
-			await undoable(h, () => move(h, id, "2026-10-09", timed("2026-10-07", "18:00"), "later"));
-			expect(drawn(h, id, "2026-10-01", "2026-10-25")).toEqual(["2026-10-05T09:00 done", "2026-10-07T18:00 current", "2026-10-14T18:00", "2026-10-21T18:00"]);
+			at(h, "2026-10-19");
+			await undoable(h, () => move(h, id, "2026-10-19", timed("2026-10-21", "18:00"), "later"));
+			expect(drawn(h, id, "2026-10-01", "2026-10-31")).toEqual(["2026-10-05T09:00 done", "2026-10-21T18:00 current", "2026-10-28T18:00"]);
+			expect(h.app.recurrence.canReopen(id, "2026-10-05")).toBe(false);
 		});
 
 		it("#13: a day done ahead of time does not hide the new dates", async () => {
@@ -2010,81 +2117,168 @@ describe("moving a date", () => {
 			expect(shown(h, id)).toBe("2026-10-13");
 		});
 
-		it("#13: an end that leaves no date is removed, a count keeps what is left", async () => {
-			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05", { kind: "date", date: "2026-10-12" });
-			await h.app.recurrence.complete(id);
-			expect((await undoable(h, () => move(h, id, "2026-10-12", day("2026-10-14"), "later"))).reanchored).toEqual({ date: "2026-10-14", endCleared: true });
-			const counted = (await repeatingTask(h, weekly(["MO"]), "2026-10-05", { kind: "count", count: 3 })).id;
-			await h.app.recurrence.complete(counted);
-			await move(h, counted, "2026-10-12", day("2026-10-14"), "later");
-			expect(remainingCount(task(h, counted).recurrence!, records(h, counted))).toBe(2);
-			expect(drawn(h, counted, "2026-10-01", "2026-11-30")).toEqual(["2026-10-05 done", "2026-10-14 current", "2026-10-21"]);
-		});
-
 		it("#13: the new day is taken in the zone it is given in", async () => {
 			const h = await setup();
 			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
-			await undoable(h, () => move(h, id, "2026-10-12", timed("2026-10-13", "20:00", "America/New_York"), "later"));
+			await undoable(h, () => move(h, id, "2026-10-05", timed("2026-10-06", "20:00", "America/New_York"), "later"));
+			expect(drawn(h, id, "2026-10-01", "2026-10-14")).toEqual(["2026-10-06T20:00 current", "2026-10-13T20:00"]);
 			// 20:00 in New York is 02:00 the next day in Berlin.
-			expect(drawn(h, id, "2026-10-12", "2026-10-21")).toEqual(["2026-10-13T20:00", "2026-10-20T20:00"]);
-			expect(h.app.recurrence.moveChoices(id, "2026-10-20", timed("2026-10-14", "09:00")).later).toBe("It has to stay after the date before it, Oct 14.");
+			expect(h.app.recurrence.moveChoices(id, "2026-10-13", timed("2026-10-07", "09:00")).only).toBe("It has to stay after the date before it, Oct 7.");
 		});
 
-		it("#13: a rule, time or end changed afterwards counts from the new date, not from the first one", async () => {
+		it("#13: a rule or time changed afterwards counts from the new date, and the picker's copy of the rule is no change", async () => {
 			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(["MO"], { interval: 2 }), "2026-10-05");
-			await h.app.recurrence.complete(id);
-			await move(h, id, "2026-10-19", day("2026-10-26"), "later");
-			at(h, "2026-10-26");
-			const next = () => occurrencesBetween(task(h, id).recurrence!, "2026-10-20", "2026-11-30", "MO");
-			expect(next()).toEqual(["2026-10-26", "2026-11-09", "2026-11-23"]);
-			await h.app.tasks.update(id, { scheduled: timed("2026-10-26", "18:00") });
-			expect(next()).toEqual(["2026-10-26", "2026-11-09", "2026-11-23"]);
+			const { id } = await repeatingTask(h, weekly(null, { interval: 2 }), "2026-10-05");
+			await move(h, id, "2026-10-05", day("2026-10-14"), "later");
+			expect((await h.app.recurrence.setRepeat(id, weekly(["WE"], { interval: 2 }))).wrote).toBe(false);
+			await h.app.tasks.update(id, { scheduled: timed("2026-10-14", "18:00") });
+			expect(first(h, id, 3)).toEqual(["2026-10-14", "2026-10-28", "2026-11-11"]);
 			await h.app.recurrence.setRepeat(id, rule({ interval: 5 }));
-			expect(next().slice(0, 3)).toEqual(["2026-10-26", "2026-10-31", "2026-11-05"]);
+			expect(first(h, id, 3)).toEqual(["2026-10-14", "2026-10-19", "2026-10-24"]);
 		});
 
-		it("#13: the picker's copy of a rule that starts at a moved date is no change", async () => {
+		it("#13: a removed move does not come back when a later rule gives its date again", async () => {
 			const h = await setup();
-			const { id } = await repeatingTask(h, weekly(), "2026-10-05");
-			await h.app.recurrence.complete(id);
-			await move(h, id, "2026-10-12", day("2026-10-14"), "later");
-			at(h, "2026-10-14");
-			expect((await h.app.recurrence.setRepeat(id, weekly(["WE"]))).wrote).toBe(false);
+			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05");
+			await move(h, id, "2026-10-12", day("2026-10-14"), "only");
+			const before = written(h);
+			await h.app.recurrence.setRepeat(id, weekly(["TU"]));
+			expect(h.app.store.state.occurrenceOverrides.size).toBe(0);
+			await h.app.store.undo();
+			expect(written(h)).toBe(before);
+			await h.app.recurrence.setRepeat(id, weekly(["TU"]));
+			await h.app.recurrence.setRepeat(id, weekly(["MO"]));
+			expect(drawn(h, id, "2026-10-01", "2026-10-14")).toEqual(["2026-10-05 current", "2026-10-12"]);
 		});
 
-		it("#13: any date of any fixed repeat lands on the new day, and every date before it stays as it was", async () => {
-			const weekday = fc.constantFrom<Weekday>("MO", "TU", "WE", "TH", "FR", "SA", "SU");
-			const rules = fc.oneof(
-				fc.integer({ min: 1, max: 9 }).map((interval) => rule({ interval, ...at9 })),
-				fc.record({ interval: fc.integer({ min: 1, max: 3 }), weekdays: fc.option(fc.uniqueArray(weekday, { minLength: 1 }), { nil: null }) }).map((r) => rule({ freq: "weekly", ...r, ...at9 })),
-				fc.record({ interval: fc.integer({ min: 1, max: 3 }), monthly: fc.oneof(fc.constant(null), fc.constant({ kind: "lastDay" as const }), fc.integer({ min: 1, max: 31 }).map((d) => ({ kind: "day" as const, day: d })), fc.record({ kind: fc.constant("nth" as const), n: fc.constantFrom(1, 2, 3, 4, -1) as fc.Arbitrary<1>, weekday })) }).map((r) => rule({ freq: "monthly", ...r, ...at9 })),
-				fc.integer({ min: 1, max: 2 }).map((interval) => rule({ freq: "yearly", interval, ...at9 })),
-			);
+		it.each<[string, RepeatRule]>([
+			["daily", rule({ interval: 2 })],
+			["one weekday, that of the first date", weekly()],
+			["one picked weekday", weekly(["MO"], { interval: 2 })],
+			["a day of the month", rule({ freq: "monthly", monthly: { kind: "day", day: 5 } })],
+			["the day of the first date", rule({ freq: "monthly" })],
+			["yearly", rule({ freq: "yearly" })],
+			["counting from completion", rule({ interval: 3, afterCompletion: true })],
+		])("#13: moved twice it is as if moved once to the last day: %s", async (_name, r) => {
 			await fc.assert(
-				fc.asyncProperty(rules, fc.integer({ min: 0, max: 3 }), fc.array(fc.tuple(fc.nat({ max: 2 }), fc.integer({ min: 1, max: 60 })), { minLength: 1, maxLength: 3 }), async (r, doneDays, moves) => {
+				// Days up to the 28th: a day of the month that a month is too short for falls on its last day.
+				fc.asyncProperty(fc.integer({ min: 1, max: 23 }), fc.integer({ min: 1, max: 23 }), async (a, b) => {
 					const h = await setup();
 					const { id } = await repeatingTask(h, r, "2026-10-05");
-					for (let i = 0; i < doneDays; i++) await h.app.recurrence.complete(id);
-					const all = () => {
-						const ctx = h.app.queryContext();
-						return projectOccurrences(task(h, id), records(h, id), "2026-10-01", "2039-12-31", ctx).map((o) => [o.date, specText(occurrenceSpec(task(h, id), o.date, ctx)), o.kind === "done"] as const);
+					const [between, last] = [addDays("2026-10-05", a), addDays("2026-10-05", b)];
+					await h.app.tasks.update(id, { scheduled: day(last) });
+					const once = task(h, id).recurrence;
+					await h.app.store.undo();
+					await h.app.tasks.update(id, { scheduled: day(between) });
+					await h.app.tasks.update(id, { scheduled: day(last) });
+					expect(task(h, id).recurrence).toEqual(once);
+				}),
+				{ numRuns: 15 },
+			);
+		});
+
+		it("#13: whatever is done, skipped, reopened, moved, waited for or edited: done days stay, a move lands and misses nothing, and Undo puts everything back", async () => {
+			const weekday = fc.constantFrom<Weekday>("MO", "TU", "WE", "TH", "FR", "SA", "SU");
+			const times = fc.constantFrom({ time: null, tz: null }, at9, { time: "23:00", tz: "America/New_York" });
+			const rules = fc
+				.oneof(
+					fc.integer({ min: 1, max: 5 }).map((interval) => rule({ interval })),
+					fc.integer({ min: 1, max: 5 }).map((interval) => rule({ interval, afterCompletion: true })),
+					fc.record({ interval: fc.integer({ min: 1, max: 2 }), weekdays: fc.option(fc.uniqueArray(weekday, { minLength: 1 }), { nil: null }) }).map((r) => rule({ freq: "weekly", ...r })),
+					fc.record({ monthly: fc.oneof(fc.constant(null), fc.constant({ kind: "lastDay" as const }), fc.integer({ min: 1, max: 31 }).map((d) => ({ kind: "day" as const, day: d })), fc.record({ kind: fc.constant("nth" as const), n: fc.constantFrom(1, 2, 3, 4, -1) as fc.Arbitrary<1>, weekday })) }).map((r) => rule({ freq: "monthly", ...r })),
+					fc.constant(rule({ freq: "yearly" })),
+				)
+				.chain((r) => times.map((t) => ({ ...r, ...t })));
+			const ends = fc.oneof({ weight: 3, arbitrary: fc.constant({ kind: "never" as const }) }, fc.integer({ min: 1, max: 6 }).map((count) => ({ kind: "count" as const, count })), fc.integer({ min: 0, max: 60 }).map((n) => ({ kind: "date" as const, date: addDays("2026-10-05", n) })));
+			const offset = fc.integer({ min: -4, max: 20 });
+			const steps = fc.array(
+				fc.oneof(
+					fc.record({ what: fc.constantFrom("complete" as const, "skip" as const, "reopen" as const), pick: fc.nat({ max: 5 }), offset: fc.constant(0), time: fc.constant(null) }),
+					fc.record({ what: fc.constant("wait" as const), days: fc.integer({ min: 1, max: 12 }) }),
+					fc.record({ what: fc.constant("rule" as const), rule: rules }),
+					fc.record({ what: fc.constantFrom("only" as const, "later" as const, "later" as const, "schedule" as const), pick: fc.nat({ max: 3 }), offset, time: fc.constantFrom(null, "07:00", "18:00") }),
+				),
+				{ minLength: 1, maxLength: 12 },
+			);
+			await fc.assert(
+				fc.asyncProperty(rules, ends, steps, async (r, end, list) => {
+					const h = await setup();
+					const { id } = await plainTask(h, day("2026-10-05"));
+					try {
+						await h.app.recurrence.setRepeat(id, r, undefined, end);
+					} catch {
+						return; // the end leaves no date
+					}
+					let today = "2026-10-05";
+					let minute = 0;
+					const tick = () => h.clock.set(`${today}T10:${String(++minute).padStart(2, "0")}:00.000Z`);
+					const settled = new Map<string, DateSpec>();
+					const ctx = () => h.app.queryContext();
+					const specOf = (date: string) => occurrenceSpec(task(h, id), date, ctx(), records(h, id));
+					const missed = () => projectOccurrences(task(h, id), records(h, id), "2026-09-01", "2027-12-31", ctx()).filter((o) => o.kind === "missed").map((o) => o.date);
+					/** Runs a write, checks that Undo restores everything, and runs it again; false when it is refused or changes nothing. */
+					const write = async (run: () => Promise<unknown>): Promise<boolean> => {
+						const before = written(h);
+						const mark = h.app.store.undoMark();
+						try {
+							await run();
+						} catch (e) {
+							if (!(e instanceof DomainError)) throw e;
+							expect(written(h)).toBe(before);
+							return false;
+						}
+						if (h.app.store.undoMark() === mark) return false;
+						await h.app.store.undo();
+						expect(written(h)).toBe(before);
+						await run();
+						return true;
 					};
-					for (const [n, [pick, days]] of moves.entries()) {
-						const time = `1${n}:00`;
-						const before = all();
-						const i = doneDays + pick;
-						const [date] = before[i]!;
-						const target = addDays(i === 0 ? date : before[i - 1]![0], days);
-						await undoable(h, () => move(h, id, date, timed(target, time), "later"));
-						const after = all();
-						expect(after.slice(0, i)).toEqual(before.slice(0, i));
-						expect(after[i]!.slice(0, 2)).toEqual([target, `${target}T${time}`]);
-						expect(after[i + 1]![1].slice(11)).toBe(time);
+					for (const step of list) {
+						tick();
+						const cur = current(h, id);
+						if (cur === null || task(h, id).status === "completed") return;
+						if (step.what === "wait") {
+							today = addDays(today, step.days);
+							tick();
+						} else if (step.what === "complete" || step.what === "skip") {
+							const dates = [cur, ...missed()];
+							const date = dates[step.pick % dates.length]!;
+							const due = specOf(date);
+							if (await write(() => h.app.recurrence[step.what === "skip" ? "skip" : "complete"](id, date))) settled.set(date, due);
+						} else if (step.what === "reopen") {
+							const date = [...settled.keys()][step.pick];
+							if (date !== undefined && (await write(() => h.app.recurrence.reopen(id, date)))) settled.delete(date);
+						} else if (step.what === "rule") await write(() => h.app.recurrence.setRepeat(id, step.rule));
+						else {
+							const coming = projectOccurrences(task(h, id), records(h, id), today, "2027-12-31", ctx()).filter((o) => o.kind === "future").map((o) => o.date);
+							const date = step.what === "only" ? ([cur, ...coming][step.pick] ?? cur) : cur;
+							const target = addDays(step.what === "only" ? date : today, step.offset);
+							const to: DateSpec = step.time === null ? day(target) : timed(target, step.time);
+							const before = missed();
+							const isFree = !records(h, id).some((x) => x.occurrenceDate === target);
+							const scope = step.what === "only" ? "only" : "later";
+							if (!(await write(() => (step.what === "schedule" ? h.app.tasks.update(id, { scheduled: to }) : move(h, id, date, to, scope))))) continue;
+							expect(task(h, id)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
+							if (scope === "only") expect(specOf(date)).toEqual(to);
+							else if (target >= today && isFree) {
+								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
+								expect(missed().filter((d) => !before.includes(d))).toEqual([]);
+								// The next date has the picked time too.
+								tick();
+								await h.app.recurrence.complete(id);
+								const next = current(h, id);
+								if (next !== null && own(h, id, next)?.movedTo === undefined) {
+									const spec = specOf(next);
+									expect(spec.kind === "date" ? null : wallClockOf(spec.local)).toBe(step.time);
+								}
+								await h.app.store.undo();
+							}
+						}
+						for (const [date, due] of settled) expect(specOf(date)).toEqual(due);
+						expect(records(h, id).map((x) => x.occurrenceDate).sort()).toEqual([...settled.keys()].sort());
 					}
 				}),
-				{ numRuns: 60 },
+				{ numRuns: 200 },
 			);
 		}, 60_000);
 	});
@@ -2093,18 +2287,24 @@ describe("moving a date", () => {
 		const PAST = (d: string) => `It has to stay after the date before it, ${d}.`;
 		const NEXT = (d: string) => `Not possible: the next one is on ${d}.`;
 
-		it.each<[string, RepeatRule, string, string, string | null, string | null]>([
-			["between the date before and the next one", weekly(["MO"]), "2026-10-12", "2026-10-15", null, null],
-			["on the date before it", weekly(["MO"]), "2026-10-12", "2026-10-05", PAST("Oct 5"), PAST("Oct 5")],
-			["before the date before it", weekly(["MO"]), "2026-10-12", "2026-10-02", PAST("Oct 5"), PAST("Oct 5")],
-			["on the next one", weekly(["MO"]), "2026-10-12", "2026-10-19", NEXT("Oct 19"), null],
-			["after the next one", weekly(["MO"]), "2026-10-12", "2026-10-22", NEXT("Oct 19"), null],
-			["a daily date to the next day", rule(), "2026-10-07", "2026-10-08", NEXT("Oct 8"), null],
+		const ONLY_CURRENT = "Only the current date can move with every later one.";
+		it.each<[string, RepeatRule, string, string, string | null, string | null, number?]>([
+			["between the date before and the next one", weekly(["MO"]), "2026-10-12", "2026-10-15", null, ONLY_CURRENT],
+			["on the date before it", weekly(["MO"]), "2026-10-12", "2026-10-05", PAST("Oct 5"), ONLY_CURRENT],
+			["before the date before it", weekly(["MO"]), "2026-10-12", "2026-10-02", PAST("Oct 5"), ONLY_CURRENT],
+			["on the next one", weekly(["MO"]), "2026-10-12", "2026-10-19", NEXT("Oct 19"), ONLY_CURRENT],
+			["after the next one", weekly(["MO"]), "2026-10-12", "2026-10-22", NEXT("Oct 19"), ONLY_CURRENT],
+			["a daily date to the next day", rule(), "2026-10-07", "2026-10-08", NEXT("Oct 8"), ONLY_CURRENT],
+			["the current date, the one before it done, between the two around it", weekly(["MO"]), "2026-10-12", "2026-10-15", null, null, 1],
+			["the current date onto the done one before it", weekly(["MO"]), "2026-10-12", "2026-10-05", PAST("Oct 5"), PAST("Oct 5"), 1],
+			["the current date before the done one before it", weekly(["MO"]), "2026-10-12", "2026-10-02", PAST("Oct 5"), PAST("Oct 5"), 1],
+			["the current date after the next one", weekly(["MO"]), "2026-10-12", "2026-10-22", NEXT("Oct 19"), null, 1],
 			["the first date to an earlier day", weekly(["MO"]), "2026-10-05", "2026-09-20", null, null],
 			["a day the repeat does not have", weekly(["MO"]), "2026-10-13", "2026-10-15", "This task is not due on that date.", "This task is not due on that date."],
-		])("#13: %s", async (_name, r, date, to, only, later) => {
+		])("#13: %s", async (_name, r, date, to, only, later, done = 0) => {
 			const h = await setup();
 			const { id } = await repeatingTask(h, r, "2026-10-05");
+			for (let i = 0; i < done; i++) await h.app.recurrence.complete(id);
 			expect(h.app.recurrence.moveChoices(id, date, day(to))).toEqual({ only, later, isSame: false });
 			for (const [scope, reason] of [["only", only], ["later", later]] as const) {
 				if (reason !== null) await refused(h, move(h, id, date, day(to), scope), reason);
@@ -2116,7 +2316,8 @@ describe("moving a date", () => {
 		it("#13: a new time on the same day is always possible, for a daily task too", async () => {
 			const h = await setup();
 			const { id } = await repeatingTask(h, rule(), "2026-10-05");
-			expect(h.app.recurrence.moveChoices(id, "2026-10-06", timed("2026-10-06", "18:00"))).toEqual({ only: null, later: null, isSame: false });
+			expect(h.app.recurrence.moveChoices(id, "2026-10-05", timed("2026-10-05", "18:00"))).toEqual({ only: null, later: null, isSame: false });
+			expect(h.app.recurrence.moveChoices(id, "2026-10-06", timed("2026-10-06", "18:00")).only).toBeNull();
 		});
 
 		it("#13: a neighbour that was moved holds both its days, so it can always go back", async () => {
@@ -2170,10 +2371,10 @@ describe("moving a date", () => {
 			expect(h.app.store.state.occurrenceOverrides.size).toBe(0);
 		});
 
-		it("#13: a date is never cleared by a move", async () => {
+		it("#13: a move without a day to move to is refused, and writes nothing else of the edit either", async () => {
 			const h = await setup();
 			const { id } = await repeatingTask(h, weekly(["MO"]), "2026-10-05");
-			await refused(h, h.app.tasks.update(id, { scheduled: null, occurrence: { date: "2026-10-05", scope: "only" } }), "The date is not valid.");
+			for (const patch of [{ scheduled: null }, {}]) await refused(h, h.app.tasks.update(id, { title: "Gym class", ...patch, occurrence: { date: "2026-10-05", scope: "only" } }), "The date is not valid.");
 		});
 	});
 
@@ -2223,6 +2424,14 @@ describe("moving a date", () => {
 			await h.app.recurrence.complete(id);
 			await undoable(h, () => h.app.tasks.update(id, { scheduled: day("2026-10-05") }));
 			expect(drawn(h, id, "2026-10-01", "2026-10-13")).toEqual(["2026-10-07 done", "2026-10-12 current"]);
+		});
+
+		it("#13: Never: a done day keeps the time it was due", async () => {
+			const h = await setup();
+			const { id } = await repeatingTask(h, weekly(["MO"], at9), "2026-10-05");
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.setRepeat(id, null);
+			expect(drawn(h, id, "2026-10-01", "2026-10-11")).toEqual(["2026-10-05T09:00 done"]);
 		});
 
 		it.each([

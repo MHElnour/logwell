@@ -1,4 +1,4 @@
-import { EVERY_WEEKDAY, MAX_INTERVAL, describeEnd, describeRule, monthDayText, normalizeRepeatRule, ordinal, periodsAfter, repeatEndProblem, repeatRuleProblem, seriesAnchor, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
+import { EVERY_WEEKDAY, MAX_INTERVAL, describeEnd, describeRule, monthDayText, normalizeRepeatRule, nthOfMonth, ordinal, periodsAfter, repeatEndProblem, repeatRuleProblem, seriesAnchor, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
 import { addDays, isValidLocalDate } from "../domain/time";
 import { canonical } from "../domain/text";
 import {
@@ -179,12 +179,6 @@ export interface RepeatDraft {
 	/** Kept from the value being edited: the picker does not change them. */
 	time: string | null;
 	tz: string | null;
-}
-
-/** The nth of the anchor's weekday in its month (the 5th becomes "last"). */
-function nthOfMonth(anchor: LocalDate): NthValue {
-	const n = Math.ceil(Number(anchor.slice(8, 10)) / 7);
-	return n >= 5 ? -1 : (n as NthValue);
 }
 
 /** The editor's starting point: the value being edited, or every week on the picked date. */

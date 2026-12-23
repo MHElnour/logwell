@@ -1,5 +1,5 @@
 import { invalidValue } from "../domain/errors";
-import { monthDayText, noteDayOf, occurrenceRecordId, type OccurrenceContext } from "../domain/recurrence";
+import { monthDayText, noteDayOf, occurrenceRecordId, type OccurrenceContext, staleMoves } from "../domain/recurrence";
 import { sameDateSpec } from "../domain/time";
 import { type DateSpec, type DescriptionNote, type ID, type LocalDate, type OccurrenceOverride, type SyncLink, type Task, syncLinkId } from "../domain/types";
 import type { Tx } from "./tx";
@@ -41,6 +41,14 @@ export function putMove(tx: Tx, taskId: ID, date: LocalDate, to: DateSpec | null
 }
 
 /**
+ * Removes the moves of dates `task`, as it is now, no longer has (`staleMoves`), so none comes back with a later rule. A
+ * done or skipped date keeps its move: reopened, it goes back to that day.
+ */
+export function dropStaleMoves(tx: Tx, task: Pick<Task, "id" | "recurrence">, ctx: OccurrenceContext): void {
+	for (const date of staleMoves(task, recordsOfTask(tx, task.id), ctx)) putMove(tx, task.id, date, null);
+}
+
+/**
  * The note of `task`, which starts to repeat, goes to the day the task now shows (`noteDayOf`), never to one already
  * missed; returns the task without it, not yet put. TickTick sync has no notes for repeating tasks, so it lets go of one
  * it made. A day that kept another note from an earlier repeat is refused: neither link is dropped unasked.
@@ -69,9 +77,7 @@ export function takeShownNote(tx: Tx, task: Task, ctx: OccurrenceContext): Descr
 	const id = occurrenceRecordId(task.id, day);
 	const note = tx.get("occurrenceOverrides", id)?.note ?? null;
 	if (tx.get("occurrenceRecords", id) === undefined) putDayNote(tx, task.id, day, null);
-	for (const { taskId, occurrenceDate } of tx.all("occurrenceOverrides")) {
-		if (taskId === task.id && tx.get("occurrenceRecords", occurrenceRecordId(taskId, occurrenceDate)) === undefined) putMove(tx, taskId, occurrenceDate, null);
-	}
+	dropStaleMoves(tx, { id: task.id, recurrence: null }, ctx);
 	return note;
 }
 

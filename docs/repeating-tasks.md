@@ -95,7 +95,7 @@ By default the schedule is fixed: "every Monday" stays on Mondays however late y
 
 ## End a repeat
 
-**On date** allows occurrences up to that date. **After** N times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
+**On date** allows occurrences up to that date. **After** N times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. If you [move the task to another day](#move-a-repeating-task-to-another-day), the dates you missed before that no longer count. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
 
 ## Complete or skip an occurrence
 
@@ -148,13 +148,13 @@ Each day of a repeating task has its own linked note, such as the training log o
 
 ## Change or stop a repeat
 
-**Edit repeat…** in the row menu opens the picker in the details pane. A change applies from today; past records keep their rule. **Never** turns the task into a plain task on its current date, with the note of that day. The days you completed stay in the calendar and under **Completed** as they were and can no longer be reopened; other days with a note stay in the calendar.
+**Edit repeat…** in the row menu opens the picker in the details pane. A change applies from today; the days you completed keep the day and time they had. **Never** turns the task into a plain task on its current date, with the note of that day. The days you completed stay in the calendar and under **Completed** as they were and can no longer be reopened; other days with a note stay in the calendar.
 
 **Stop repeating** asks you to confirm, then completes the task, keeping its history. The days you completed can no longer be reopened on their own. Reopening the task makes it repeat again.
 
 ## Move a repeating task to another day
 
-Changing the date in the **Scheduled** field, with **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week**, or by dragging on a board or list moves the whole series to repeat from that date. A repeat on picked weekdays moves the current weekday to the new one: "every Monday" moved to a Wednesday becomes every Wednesday, and Monday and Friday become Wednesday and Friday. A repeat on a day of the month moves to the new day in the same way. The days you already completed keep the time they had. An end that leaves no occurrence is removed. Changing only the time keeps the series where it is: the new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date. You cannot move one occurrence alone or clear the date. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date: reopen the task first.
+Changing the date in the **Scheduled** field, with **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week**, or by dragging on a board or list moves the whole series to repeat from that date. A repeat on picked weekdays moves the current weekday to the new one: "every Monday" moved to a Wednesday becomes every Wednesday, and Monday and Friday become Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. A repeat on a day of the month moves to the new day in the same way. The repeat starts again on the new day: the dates you missed before it are gone from the calendar and no longer count toward an end after a number of times. The days you completed keep the day and time they had and can no longer be reopened. An end date that leaves no occurrence is removed. Changing only the time keeps the series where it is: the new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date. You cannot move one occurrence alone or clear the date. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date: reopen the task first.
 
 ## Review and reopen past occurrences
 

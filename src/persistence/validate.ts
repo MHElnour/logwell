@@ -492,10 +492,7 @@ function readRecurrence(raw: unknown, title: string, issues: string[]): Recurren
 			continue;
 		}
 		if (byDate.has(v.effectiveFrom)) duplicates++;
-		const { anchor, ...rest } = v;
-		// Optional; without a readable one the version counts from the series' anchor.
-		if (anchor !== undefined && !isValidLocalDate(anchor)) fix("an unreadable first date of a rule change, which was removed");
-		byDate.set(v.effectiveFrom, { ...rest, effectiveFrom: v.effectiveFrom, ...(isValidLocalDate(anchor) ? { anchor } : {}), rule });
+		byDate.set(v.effectiveFrom, { ...v, effectiveFrom: v.effectiveFrom, rule });
 	}
 	if (byDate.size === 0) {
 		issues.push(`Repeating task "${title}" had no readable repeat rule; the task no longer repeats.`);
@@ -556,7 +553,10 @@ function readOccurrenceRecord(o: Obj, issues: string[]): OccurrenceRecord | null
 	let completedOn: string | null = null;
 	if (isValidLocalDate(o.completedOn)) completedOn = o.completedOn;
 	else if (o.completedOn !== null) issues.push(`${label} had an unreadable completion day, which was cleared.`);
-	return { ...o, taskId, occurrenceDate: o.occurrenceDate, status: o.status, resolvedAt, auto, completedOn };
+	const { due, ...rest } = o;
+	const isDue = isValidDateSpec(due);
+	if (due !== undefined && !isDue) issues.push(`${label} had an unreadable due date, which was removed; it shows all day on its own date.`);
+	return { ...rest, taskId, occurrenceDate: o.occurrenceDate, status: o.status, resolvedAt, auto, completedOn, ...(isDue ? { due } : {}) };
 }
 
 /**

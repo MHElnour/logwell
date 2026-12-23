@@ -85,10 +85,10 @@ export const MIGRATIONS: readonly Migration[] = [
 		migrate: (raw) => ("occurrenceOverrides" in raw ? { ...raw } : { ...raw, occurrenceOverrides: [] }),
 	},
 	{
-		// v7 to v8 changes no record: a v7 file has no moved date. The step exists for the header alone, so a schema 7
-		// device opens a database that can hold moved dates read-only instead of rewriting it without them.
+		// A v7 file has no moved date, and a schema 7 device opens a file that can hold them read-only instead of rewriting
+		// it without them. What each done date was due goes on its record once the records are read (`fillDueDates`).
 		from: 7,
-		describe: "moved dates of repeating tasks (header only)",
+		describe: "moved dates of repeating tasks, and when their done dates were due",
 		migrate: (raw) => ({ ...raw }),
 	},
 ];

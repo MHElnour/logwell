@@ -1,6 +1,5 @@
 import { useRef } from "preact/hooks";
-import type { ListEntry, QueryContext } from "../domain/queries";
-import { occurrenceDay } from "../domain/recurrence";
+import { type ListEntry, type QueryContext, specDate } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
 import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -146,7 +145,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 					<div class="cp-task-title">
 						{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
 						{task.title}
-						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(occurrenceDay(task, occurrence.date, ctx), ctx.today)}`}</span>}
+						{occurrence !== null && <span class="cp-occurrence-date">{` · ${formatDate(specDate(entry.schedule, ctx.zone) ?? occurrence.date, ctx.today)}`}</span>}
 					</div>
 					{due !== null && dueMark(host, entry, due, tone, ctx, groupDay ?? null)}
 				</div>

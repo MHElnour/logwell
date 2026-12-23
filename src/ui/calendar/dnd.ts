@@ -4,13 +4,14 @@ import {
 	type CalendarContext,
 	DEFAULT_DURATION_MIN,
 	type TimedSegment,
+	moveSameMoment,
 	moveTimed,
 	moveToDate,
 	resizedDuration,
 	slotRange,
 	slotSpec,
 } from "../../domain/calendar";
-import { DAY_MIN, daysBetween, fmtMin, moveSameMoment, wallDateOf, wallMinutesOf } from "../../domain/time";
+import { DAY_MIN, daysBetween, fmtMin, wallDateOf, wallMinutesOf } from "../../domain/time";
 import type { DateSpec, ID, LocalDate, Task } from "../../domain/types";
 import { writeTask } from "../actions";
 import { type DragPoint, beginPointerDrag, createAutoScroller, hitTest, overElement } from "../drag";

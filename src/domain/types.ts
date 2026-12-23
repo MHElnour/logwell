@@ -375,12 +375,6 @@ export interface RepeatRule {
 /** One rule of a series, in force from `effectiveFrom` until the next version. */
 export interface RepeatVersion {
 	effectiveFrom: LocalDate;
-	/**
-	 * The first date of a version that starts the repeat anew from there: it counts its interval, weekday, day of the
-	 * month and year from this date, and gives none before it. Optional, written only when present; without it the version
-	 * counts from the series' anchor.
-	 */
-	anchor?: LocalDate;
 	rule: RepeatRule;
 }
 
@@ -437,6 +431,11 @@ export interface OccurrenceRecord {
 	 * those count from their date.
 	 */
 	completedOn: LocalDate | null;
+	/**
+	 * What the date was due when it was resolved: its day, or its day and time, moved or not. No later change of the
+	 * repeat alters it. Absent (a file from before schema 8): all day on its own date.
+	 */
+	due?: DateSpec;
 }
 
 /**

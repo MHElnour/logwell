@@ -1,6 +1,6 @@
 import type { RecurrenceResult } from "../app/RecurrenceService";
-import { indexOccurrenceRecords, occurrenceDateOf, occurrenceDay, versionAnchor, versionAt } from "../domain/recurrence";
-import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
+import { indexOccurrenceRecords, occurrenceDateOf, occurrenceDay } from "../domain/recurrence";
+import type { DateSpec, ID, LocalDate, OccurrenceRecord, Task } from "../domain/types";
 import { formatDate } from "./format";
 import type { UiHost } from "./host";
 import { type RepeatChoice, ruleText } from "./repeat";
@@ -28,18 +28,20 @@ export function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Rea
 	host.notifyUndo(`"${task.title}" now repeats from ${formatDate(r.date, host.app.queryContext().today)}.${end}`, label, mark);
 }
 
+function recordsOf(host: UiHost, task: Task): readonly OccurrenceRecord[] {
+	return indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
+}
+
 /** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */
 function dateText(host: UiHost, task: Task, date: LocalDate | null): string {
 	const ctx = host.app.queryContext();
-	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx), ctx.today)}`;
+	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx, recordsOf(host, task)), ctx.today)}`;
 }
 const ENDED_TEXT = " The series has ended.";
 
 /** The occurrence behind the schedule a row shows, a moved one by the date it was moved from; the current one when it shows none. */
 function shownDate(host: UiHost, task: Task, shown: DateSpec | null): LocalDate | undefined {
-	if (shown === null) return undefined;
-	const { app } = host;
-	return occurrenceDateOf(task, indexOccurrenceRecords(app.store.state.occurrenceRecords).get(task.id) ?? [], shown, app.queryContext());
+	return shown === null ? undefined : occurrenceDateOf(task, recordsOf(host, task), shown, host.app.queryContext());
 }
 
 /**
@@ -93,16 +95,17 @@ export async function stopRepeating(host: UiHost, task: Task): Promise<boolean> 
  * The details pane's picker: sets the repeat (null = Never) from today, with the end the picker returned.
  * `anchor` is the date the picker named its hints from (the series' first date), so the notice words the rule as
  * the task will have it ("every Fri", not the weekday of today). A yearly rule on a task that already repeats is
- * named from the first date of the rule in force, which the edit keeps ("yearly on Jan 15").
+ * named from the series' own first date, which the edit keeps ("yearly on Jan 15").
  */
 export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null, anchor: LocalDate): Promise<boolean> {
 	return runWrite(
 		host,
 		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
 		(r) => {
-			const rec = task.recurrence;
-			const seriesAnchor = rec === null ? undefined : versionAnchor(rec, versionAt(rec, host.app.queryContext().today));
-			const base = choice === null ? `"${task.title}" no longer repeats.` : `"${task.title}" repeats ${ruleText(choice, anchor, seriesAnchor)}.`;
+			const base =
+				choice === null
+					? `"${task.title}" no longer repeats.`
+					: `"${task.title}" repeats ${ruleText(choice, anchor, task.recurrence?.anchor)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);

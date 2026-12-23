@@ -1,8 +1,6 @@
 import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
-import type { ListEntry, QueryContext } from "../domain/queries";
-import { isDeadlineMissed, noteOf } from "../domain/queries";
-import { occurrenceDay } from "../domain/recurrence";
+import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf, specDate } from "../domain/queries";
 import { tagLabel } from "../domain/tags";
 import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
@@ -85,12 +83,13 @@ export function subtaskMark(host: UiHost, total: number, counts: SubtaskCount | 
 }
 
 /**
- * The description-note mark. On the row of a done day (`day`) it is a button that opens the note of that day, without
+ * The description-note mark. On the row of a done day it is a button that opens the note of that day, without
  * selecting the row. The note is looked up at the click: a rename does not redraw the row, and a note that is gone is
  * left to the row, whose details offer to relink it.
  */
-export function noteMark(host: UiHost, task: Task, ctx: QueryContext, day: LocalDate | undefined) {
-	if (day !== undefined) {
+export function noteMark(host: UiHost, { task, occurrence, schedule }: ListEntry, ctx: QueryContext) {
+	if (occurrence !== null) {
+		const day = occurrence.date;
 		const open = (e: MouseEvent) => {
 			const note = noteOf(task, host.app.queryContext(), day);
 			if (note === null || !host.app.tasks.noteExists(note.path)) return;
@@ -99,7 +98,7 @@ export function noteMark(host: UiHost, task: Task, ctx: QueryContext, day: Local
 		};
 		return (
 			<span class="cp-meta-note" onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !e.metaKey && !e.ctrlKey && e.stopPropagation()}>
-				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(occurrenceDay(task, day, ctx), ctx.today)}`} onClick={open} />
+				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(specDate(schedule, ctx.zone) ?? day, ctx.today)}`} onClick={open} />
 			</span>
 		);
 	}
@@ -180,8 +179,7 @@ export function metaLine(
 	const deadline = deadlineMark(host, entry, ctx);
 	const repeats = entry.occurrence === null && isActiveSeries(task);
 	const subtasks = subtaskMark(host, task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks);
-	const day = entry.occurrence?.date;
-	const note = noteOf(task, ctx, day) === null ? null : noteMark(host, task, ctx, day);
+	const note = noteOf(task, ctx, entry.occurrence?.date) === null ? null : noteMark(host, entry, ctx);
 	const time = timeMark(host, state, task);
 	const matrix = o.showMatrix ? matrixMark(task) : null;
 	const notSynced = entry.occurrence === null ? notSyncedMark(state, task) : null;

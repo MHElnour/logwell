@@ -8,7 +8,7 @@ import { parseDbText, serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
 import { journalLine, type JournalOp } from "../../src/persistence/journal";
 import type { OccurrenceRecord, Task } from "../../src/domain/types";
-import { done, movedDate, noted, rule, series } from "../domain/recurrence-fixtures";
+import { done, movedDate, noted, rule, series, skipped } from "../domain/recurrence-fixtures";
 import { asSchema6, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, type Harness, harness, load, loadWithIssues, makeTask } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema
@@ -29,6 +29,12 @@ const withEmptySyncLinks = (text: string): string => {
 const withEmptyOverrides = (text: string): string => {
 	if (!text.includes(',\n"habits":[')) throw new Error("the fixture's habits line changed");
 	return text.replace(',\n"habits":[', ',\n"occurrenceOverrides":[],\n"habits":[');
+};
+/** The text of an older fixture as the v8 serializer writes it: the done and skipped days of Gym keep the time they were due. */
+const withDueTimes = (text: string): string => {
+	const out = text.replace(/^(\{"taskId":"4f5a6b7c-[^"]+","occurrenceDate":"([\d-]+)","status":.*)\}(,?)$/gmu, '$1,"due":{"kind":"datetime","local":"$2T07:00","tz":"Europe/Berlin"}}$3');
+	if (out === text) throw new Error("the fixture's occurrence record lines changed");
+	return out;
 };
 /**
  * Habits are typed without a schema bump (still v3). The frozen fixtures' one habit was written by the
@@ -51,7 +57,7 @@ const NEWS = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
 
 interface Frozen {
 	version: number;
-	/** The text it serializes to once loaded: the version moved, later empty collections added, typed habits. */
+	/** The text it serializes to once loaded: the version moved, later empty collections added, typed habits, due times. */
 	written: (text: string) => string;
 	/** The typed values that version brought. */
 	read: (data: DbData) => void;
@@ -102,7 +108,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 4,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(atCurrent(t, 4))),
+		written: (t) => withDueTimes(withEmptyOverrides(withEmptySyncLinks(atCurrent(t, 4)))),
 		read: (d) => {
 			expect(d.syncLinks.size).toBe(0);
 			const gym = d.tasks.get(GYM)?.recurrence;
@@ -115,14 +121,14 @@ const FROZEN: Frozen[] = [
 			expect(rent?.versions[0]?.rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day: 31 }, afterCompletion: true });
 			expect(d.tasks.get(NEWS)?.recurrence?.endedAt).toBe("2026-10-03T09:00:00.000Z");
 			expect(d.occurrenceRecords.size).toBe(6);
-			expect(d.occurrenceRecords.get(`${GYM}:2026-09-30`)).toEqual({ taskId: GYM, occurrenceDate: "2026-09-30", status: "skipped", resolvedAt: "2026-10-02T06:00:00.000Z", auto: true, completedOn: null });
+			expect(d.occurrenceRecords.get(`${GYM}:2026-09-30`)).toEqual({ taskId: GYM, occurrenceDate: "2026-09-30", status: "skipped", resolvedAt: "2026-10-02T06:00:00.000Z", auto: true, completedOn: null, due: { kind: "datetime", local: "2026-09-30T07:00", tz: "Europe/Berlin" } });
 			expect(d.occurrenceRecords.get(`${GYM}:2026-10-05`)).toMatchObject({ status: "skipped", auto: false });
-			expect(d.occurrenceRecords.get(`${RENT}:2026-08-31`)).toMatchObject({ status: "done", completedOn: "2026-09-01", auto: false });
+			expect(d.occurrenceRecords.get(`${RENT}:2026-08-31`)).toEqual({ taskId: RENT, occurrenceDate: "2026-08-31", status: "done", resolvedAt: "2026-09-01T18:00:00.000Z", auto: false, completedOn: "2026-09-01" });
 		},
 	},
 	{
 		version: 5,
-		written: (t) => withEmptyOverrides(atCurrent(t, 5)),
+		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t, 5))),
 		read: (d) => {
 			// One link of each kind as typed values, unknown fields kept.
 			expect(d.syncLinks.size).toBe(4);
@@ -156,7 +162,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 6,
-		written: (t) => withEmptyOverrides(atCurrent(t, 6)),
+		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t, 6))),
 		read: (d) => {
 			expect(d.tasks.get("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f")?.recurrence?.versions[0]?.rule.freq).toBe("yearly");
 			expect(d.occurrenceOverrides.size).toBe(0);
@@ -164,7 +170,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 7,
-		written: (t) => atCurrent(t, 7),
+		written: (t) => withDueTimes(atCurrent(t, 7)),
 		read: (d) => {
 			// The notes of two days of one repeating task, unknown fields kept; the task itself has none.
 			expect([...d.occurrenceOverrides]).toEqual([
@@ -178,7 +184,7 @@ const FROZEN: Frozen[] = [
 		version: 8,
 		written: (t) => t,
 		read: (d) => {
-			// A moved date with a note and one without; a version that counts from its own first date.
+			// A moved date with a note and one without; a done day with the time it was due, one with its day and one with neither.
 			expect(d.occurrenceOverrides.size).toBe(4);
 			expect(d.occurrenceOverrides.get(`${GYM}:2026-10-07`)).not.toHaveProperty("movedTo");
 			expect(d.occurrenceOverrides.get(`${GYM}:2026-10-13`)).toEqual({
@@ -189,7 +195,8 @@ const FROZEN: Frozen[] = [
 				modifiedAt: "2026-10-06T18:06:00.000Z",
 			});
 			expect(d.occurrenceOverrides.get(`${GYM}:2026-10-15`)).toEqual({ taskId: GYM, occurrenceDate: "2026-10-15", note: null, movedTo: { kind: "date", date: "2026-10-17" }, modifiedAt: "2026-10-06T18:10:00.000Z" });
-			expect(d.tasks.get("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f")?.recurrence?.versions.map((v) => v.anchor)).toEqual([undefined, "2027-03-20"]);
+			const due = (id: string) => d.occurrenceRecords.get(id)?.due;
+			expect([due(`${GYM}:2026-09-28`), due(`${NEWS}:2026-09-20`), due(`${RENT}:2026-08-31`)]).toEqual([{ kind: "datetime", local: "2026-09-28T07:00", tz: "Europe/Berlin" }, { kind: "date", date: "2026-09-20" }, undefined]);
 		},
 	},
 ];
@@ -202,7 +209,7 @@ describe.each(FROZEN)("the frozen v$version fixture", ({ version, written, read 
 		return r;
 	};
 
-	it("loads with no issues and writes back byte for byte (only the version and later empty collections change)", () => {
+	it("loads with no issues and writes back byte for byte (only the version, later empty collections and due times change)", () => {
 		const r = loaded();
 		expect(r.issues).toEqual([]);
 		expect(r.migratedFrom).toBe(version === CURRENT_SCHEMA_VERSION ? null : version);
@@ -231,9 +238,9 @@ describe("opening an older file", () => {
 		expect(dbWrite).toBeGreaterThan(snapshotWrite);
 		const out = h.fs.files.get(DB_PATH) ?? "";
 		expect(out).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`);
-		// Apart from the header (new revision, history, writer) and the later empty collections, the records are the v4 text's.
+		// Apart from the header (new revision, history, writer), the later empty collections and the due times, the records are the v4 text's.
 		const body = (t: string) => t.slice(t.indexOf("\n"));
-		expect(body(out)).toBe(body(withEmptyOverrides(withEmptySyncLinks(text))));
+		expect(body(out)).toBe(body(withDueTimes(withEmptyOverrides(withEmptySyncLinks(text)))));
 	});
 
 	it("a v1 file runs every step in one load: one snapshot, one notice from 1 to the current schema", async () => {
@@ -539,6 +546,55 @@ describe("the migration steps", () => {
 		const parsed = parseDbText(fixture(8));
 		if (!parsed.ok) throw new Error("fixture unreadable");
 		expect(planMigration(parsed.raw.schemaVersion as number, MIGRATIONS.filter((m) => m.from < 7), 7)).toEqual({ kind: "newer", version: 8 });
+	});
+
+	describe("v7 to v8", () => {
+		const timedRule = rule({ time: "07:00", tz: "Europe/Berlin" });
+		const later = rule({ time: "18:00", tz: "Europe/Berlin" });
+		const at = (local: string) => ({ kind: "datetime" as const, local, tz: "Europe/Berlin" });
+		const data = (): DbData => {
+			const of = (id: string, recurrence: Task["recurrence"]) => makeTask(id, { recurrence });
+			const records = [done("2026-10-01"), done("2026-10-03"), skipped("2026-10-04"), done("2026-10-01", "2026-10-01", "plain"), done("2026-10-01", "2026-10-01", "allday"), done("2026-10-01", "2026-10-01", "trashed"), done("2026-10-01", "2026-10-01", "gone")];
+			const live = [of("t1", series("2026-10-01", [["2026-10-01", timedRule], ["2026-10-03", later]])), of("plain", null), of("allday", series("2026-10-01", rule()))];
+			return {
+				...load(emptyDbText()),
+				tasks: new Map(live.map((t) => [t.id, t])),
+				trash: new Map([["b1", { batchId: "b1", deletedAt: NOW, tasks: [of("trashed", series("2026-10-01", timedRule))] }]]),
+				occurrenceRecords: new Map(records.map((x) => [`${x.taskId}:${x.occurrenceDate}`, x])),
+			};
+		};
+		const v7 = () => serializeDb(data()).replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7');
+		const FILLED = {
+			"t1:2026-10-01": at("2026-10-01T07:00"),
+			"t1:2026-10-03": at("2026-10-03T18:00"),
+			"t1:2026-10-04": at("2026-10-04T18:00"),
+			"trashed:2026-10-01": at("2026-10-01T07:00"),
+		};
+		const filled = (d: DbData) => Object.fromEntries([...d.occurrenceRecords].flatMap(([id, x]) => (x.due === undefined ? [] : [[id, x.due]])));
+
+		it("#13: a done or skipped day keeps the time its rule gave it then, in the Trash too; an all-day one, one of a task that no longer repeats and one without a task need none", () => {
+			const r = loadWithIssues(v7(), NOW);
+			expect(r.issues).toEqual([]);
+			expect(filled(r.data)).toEqual(FILLED);
+			expect(r.data.occurrenceRecords.size).toBe(7);
+		});
+
+		it("#13: a current file is taken as it is: a day without a time stays all day", () => {
+			expect(filled(load(serializeDb(data())))).toEqual({});
+		});
+
+		it("#13: a damaged file recovered from a schema 7 snapshot and its journal has the times too, also of a day done after the snapshot", async () => {
+			const h = harness(null);
+			h.clock.set("2026-10-05T10:00:00.000Z");
+			const text = v7();
+			const base = data().meta.revision;
+			h.fs.files.set(DB_PATH, text.slice(0, 200));
+			h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261005T080000000-${base}.cpbase`, text);
+			h.fs.files.set(`${BACKUP_ROOT}/db-1/journal.ndjson`, journalLine({ rev: "r-1", base, at: NOW, ops: [{ c: "occurrenceRecords", id: "t1:2026-10-05", v: done("2026-10-05") }] }));
+			await h.store.open();
+			expect(h.store.data.meta.revision).toBe("r-1");
+			expect(filled(h.store.data)).toEqual({ ...FILLED, "t1:2026-10-05": at("2026-10-05T18:00") });
+		});
 	});
 
 	describe("v4 to v5", () => {

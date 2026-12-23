@@ -32,8 +32,9 @@ import { isActiveSeries } from "./tasks";
 // Rules of the engine, in one place:
 // - A version is in force from its effectiveFrom until the next version; the first one is in force from
 //   the anchor whatever its effectiveFrom. Every version counts its period (weeks, months, years, every N
-//   days) from the anchor, so editing a rule never shifts the dates of the versions before it. A version with an
-//   `anchor` of its own counts from that one and gives no date before it.
+//   days) from the anchor, so editing a rule never shifts the dates of the versions before it.
+// - A date that was done or skipped shows what it was due then, kept on its record (`recordSpec`): the rules only give
+//   the dates without one, so no later change alters it.
 // - Yearly is every 12·N months on the anchor's month and day: a Feb 29 anchor falls on Feb 28 in other
 //   years, as a monthly day 29 to 31 falls on a shorter month's last day.
 // - Fixed mode: a date has arrived when the day it shows in the display zone is today or earlier. The current
@@ -46,9 +47,7 @@ import { isActiveSeries } from "./tasks";
 //   once a later date arrived and the day it was moved to is not ahead. "Later" goes by the day it was moved to, once
 //   that has come, so a date moved far ahead of its day never holds back the dates between them. A series whose last
 //   date was left behind that way does not end before it is resolved. A move is ignored when the rules no longer give
-//   its date and nothing is recorded there; a series that was stopped still gives its dates (`hasDate`). A date moved with
-//   every later one, the first of a version with an `anchor`, arrives the same way: on the day its version comes into
-//   force, so the date before it stays missed.
+//   its date and nothing is recorded there; a series that was stopped still gives its dates (`hasDate`).
 // - After completion: the next date is the completion day plus
 //   the interval, early or late. The base is the most recently resolved record (greatest resolvedAt, ties
 //   by occurrenceDate): its completedOn (done) or its date (skipped). Before any record it is the anchor.
@@ -113,17 +112,15 @@ interface Span {
 	/** First day of the next version (exclusive); Infinity for the last. */
 	to: number;
 	v: RepeatVersion;
-	/** The day its periods count from: the version's own anchor, else the series'. */
-	anchor: number;
-	/** Day of month of that anchor (monthly without a form). */
-	anchorDay: number;
-	anchorMonth: number;
 	/** Weekly: bit n set when ISO weekday n is a repeat day. */
 	mask: number;
 }
 
 interface Compiled {
 	anchor: number;
+	/** Day of month of the anchor (monthly without a form). */
+	anchorDay: number;
+	anchorMonth: number;
 	/** Non-empty spans in date order. */
 	spans: Span[];
 	/** Last allowed day (inclusive); Infinity without a date end. */
@@ -135,15 +132,15 @@ const compiledCache = new WeakMap<Recurrence, Compiled>();
 function compile(rec: Recurrence): Compiled {
 	let c = compiledCache.get(rec);
 	if (c !== undefined) return c;
-	const start = dayNum(rec.anchor);
+	const anchor = dayNum(rec.anchor);
+	const { mi, day } = monthIndexOf(anchor);
 	const spans: Span[] = [];
 	const versions = rec.versions;
 	for (let i = 0; i < versions.length; i++) {
 		const v = versions[i]!;
-		const anchor = dayNum(versionAnchor(rec, v));
-		const from = Math.max(start, anchor, i === 0 ? start : dayNum(v.effectiveFrom));
+		const from = i === 0 ? anchor : Math.max(anchor, dayNum(v.effectiveFrom));
 		const next = versions[i + 1];
-		const to = next === undefined ? Infinity : Math.max(start, dayNum(next.effectiveFrom));
+		const to = next === undefined ? Infinity : Math.max(anchor, dayNum(next.effectiveFrom));
 		if (to <= from) continue;
 		let mask = 0;
 		if (v.rule.freq === "weekly") {
@@ -151,11 +148,10 @@ function compile(rec: Recurrence): Compiled {
 			else for (const w of v.rule.weekdays) mask |= 1 << (WEEKDAY_ISO[w] ?? 0);
 			if (mask === 1) mask = 1 << isoWeekday(anchor);
 		}
-		const { mi, day } = monthIndexOf(anchor);
-		spans.push({ from, to, v, anchor, anchorDay: day, anchorMonth: mi, mask });
+		spans.push({ from, to, v, mask });
 	}
 	const endDay = rec.end.kind === "date" ? dayNum(rec.end.date) : Infinity;
-	c = { anchor: start, spans, endDay };
+	c = { anchor, anchorDay: day, anchorMonth: mi, spans, endDay };
 	compiledCache.set(rec, c);
 	return c;
 }
@@ -175,14 +171,14 @@ function monthlyDay(mi: number, monthly: MonthlyOn | null, anchorDay: number): n
 	return first + ((target - isoWeekday(first) + 7) % 7) + 7 * (monthly.n - 1);
 }
 
-/** The first date >= n (n >= its anchor) the fixed rule of `span` generates, ignoring the span's bounds. */
-function ruleNext(span: Span, n: number, weekStart: WeekStart): number {
+/** The first date >= n (n >= anchor) the fixed rule of `span` generates, ignoring the span's bounds. */
+function ruleNext(c: Compiled, span: Span, n: number, weekStart: WeekStart): number {
 	const r = span.v.rule;
 	const k = intervalOf(r);
-	if (r.freq === "daily") return span.anchor + Math.ceil((n - span.anchor) / k) * k;
+	if (r.freq === "daily") return c.anchor + Math.ceil((n - c.anchor) / k) * k;
 	if (r.freq === "weekly") {
 		// A rule carries the week start it was made with; the setting is the fallback.
-		const origin = weekStartNum(span.anchor, r.weekStart ?? weekStart);
+		const origin = weekStartNum(c.anchor, r.weekStart ?? weekStart);
 		let w = Math.floor((n - origin) / 7);
 		let start = n;
 		if (w % k !== 0) {
@@ -198,12 +194,12 @@ function ruleNext(span: Span, n: number, weekStart: WeekStart): number {
 	}
 	// Monthly and yearly: a yearly rule is every 12·k months with no form (the anchor's month and day).
 	const step = monthStep(r);
-	const off = monthIndexOf(n).mi - span.anchorMonth;
+	const off = monthIndexOf(n).mi - c.anchorMonth;
 	let j = Math.max(0, Math.ceil(off / step) * step);
 	const form = r.freq === "monthly" ? r.monthly : null;
 	// `n` is a finite day (the callers stop before a span's end), and each step's day is later: the loop ends.
 	for (;;) {
-		const d = monthlyDay(span.anchorMonth + j, form, span.anchorDay);
+		const d = monthlyDay(c.anchorMonth + j, form, c.anchorDay);
 		if (d >= n) return d;
 		j += step;
 	}
@@ -334,11 +330,10 @@ function timesAfter(base: number, r: RepeatRule, d: number): number {
 	return times;
 }
 
-/** The after-completion next date of `span` on or after `floor`, moved on by whole intervals past taken dates. */
-function afterCompletionNext(span: Span, past: Past, floor: number): number {
-	const r = span.v.rule;
+/** The after-completion next date on or after `floor`, moved on by whole intervals past taken dates. */
+function afterCompletionNext(c: Compiled, r: RepeatRule, past: Past, floor: number): number {
 	// Without a base the anchor itself is the start, so a taken anchor moves on by whole intervals from it.
-	const base = past.base ?? span.anchor;
+	const base = past.base ?? c.anchor;
 	const times = past.base === null ? 0 : 1;
 	let d = Math.max(plusInterval(base, r, times), floor);
 	while (past.taken.has(d)) d = plusInterval(base, r, timesAfter(base, r, d));
@@ -349,20 +344,20 @@ function afterCompletionNext(span: Span, past: Past, floor: number): number {
 function* spanDates(c: Compiled, span: Span, from: number, to: number, weekStart: WeekStart): Generator<number> {
 	const last = Math.min(to, span.to - 1, c.endDay);
 	for (let n = Math.max(from, span.from); n <= last; ) {
-		const d = ruleNext(span, n, weekStart);
+		const d = ruleNext(c, span, n, weekStart);
 		if (d > last) return;
 		yield d;
 		n = d + 1;
 	}
 }
 
-/** How many dates of the fixed rule of `span` are at or before `d`, counted from its anchor's week or month: only a difference of two counts means anything. */
-function ruleCount(span: Span, d: number, weekStart: WeekStart): number {
+/** How many dates of the fixed rule of `span` are at or before `d`, counted from the anchor's week or month: only a difference of two counts means anything. */
+function ruleCount(c: Compiled, span: Span, d: number, weekStart: WeekStart): number {
 	const r = span.v.rule;
 	const k = intervalOf(r);
-	if (r.freq === "daily") return Math.floor((d - span.anchor) / k) + 1;
+	if (r.freq === "daily") return Math.floor((d - c.anchor) / k) + 1;
 	if (r.freq === "weekly") {
-		const origin = weekStartNum(span.anchor, r.weekStart ?? weekStart);
+		const origin = weekStartNum(c.anchor, r.weekStart ?? weekStart);
 		const w = Math.floor((d - origin) / 7);
 		let perWeek = 0;
 		let thisWeek = 0;
@@ -375,8 +370,8 @@ function ruleCount(span: Span, d: number, weekStart: WeekStart): number {
 	}
 	// One date per step of months; the one of `d`'s own month may still be ahead.
 	const step = monthStep(r);
-	const off = monthIndexOf(d).mi - span.anchorMonth;
-	const ahead = off % step === 0 && monthlyDay(span.anchorMonth + off, r.freq === "monthly" ? r.monthly : null, span.anchorDay) > d;
+	const off = monthIndexOf(d).mi - c.anchorMonth;
+	const ahead = off % step === 0 && monthlyDay(c.anchorMonth + off, r.freq === "monthly" ? r.monthly : null, c.anchorDay) > d;
 	return Math.floor(off / step) + (ahead ? 0 : 1);
 }
 
@@ -385,7 +380,7 @@ function givenUpTo(c: Compiled, d: number, weekStart: WeekStart): number {
 	let n = 0;
 	for (const span of c.spans) {
 		const last = Math.min(d, span.to - 1, c.endDay);
-		if (!span.v.rule.afterCompletion && last >= span.from) n += ruleCount(span, last, weekStart) - ruleCount(span, span.from - 1, weekStart);
+		if (!span.v.rule.afterCompletion && last >= span.from) n += ruleCount(c, span, last, weekStart) - ruleCount(c, span, span.from - 1, weekStart);
 	}
 	return n;
 }
@@ -393,8 +388,7 @@ function givenUpTo(c: Compiled, d: number, weekStart: WeekStart): number {
 /**
  * The open date of each after-completion version, by the index of its span; null for a fixed one, when the next version
  * or the end date comes first, and while an earlier one is still open: only a fixed date between them starts another.
- * The first version has no floor (the series' anchor is not one for after completion) unless it has an anchor of its own;
- * a later one starts at its own start.
+ * The first version has no floor (the anchor is not one for after completion); a later one starts at its own start.
  */
 function afterDates(c: Compiled, past: Past, weekStart: WeekStart): (number | null)[] {
 	let waiting = false;
@@ -404,7 +398,7 @@ function afterDates(c: Compiled, past: Past, weekStart: WeekStart): (number | nu
 			return null;
 		}
 		if (waiting) return null;
-		const d = afterCompletionNext(span, past, i === 0 && span.v.anchor === undefined ? -Infinity : span.from);
+		const d = afterCompletionNext(c, span.v.rule, past, i === 0 ? -Infinity : span.from);
 		if (d >= span.to || d > c.endDay) return null;
 		waiting = true;
 		return d;
@@ -485,21 +479,6 @@ function movedDays(moves: OccurrenceMoves, zone: string, isDate: (d: number) => 
 	return out;
 }
 
-/**
- * The first date of every version that starts the repeat anew (`RepeatVersion.anchor`), with the day it was moved from:
- * where its version comes into force. It arrives as a date moved alone does (`standing`).
- */
-function firstDates(rec: Recurrence, c: Compiled, zone: string, weekStart: WeekStart): ReadonlyMap<number, LocalDate> {
-	if (c.spans.every((span) => span.v.anchor === undefined)) return NO_MOVED_DAYS;
-	const out = new Map<number, LocalDate>();
-	for (const span of c.spans) {
-		if (span.v.anchor === undefined || span.v.rule.afterCompletion || span.v.effectiveFrom >= span.v.anchor) continue;
-		const first = spanDates(c, span, span.from, Infinity, weekStart).next();
-		if (first.done !== true) out.set(first.value, ruleDay(rec, span.v.effectiveFrom, zone));
-	}
-	return out;
-}
-
 /** Where a series stands today. */
 interface Standing {
 	current: number | null;
@@ -529,13 +508,13 @@ function standing(task: Series, records: readonly OccurrenceRecord[], ctx: Occur
 	const after = afterDates(c, past, weekStart);
 	const today = dayNum(ctx.today);
 	const horizon = today + ZONE_SHIFT_DAYS;
-	const firsts = firstDates(rec, c, zone, weekStart);
-	const alone = movedDays(ctx.movesOf(task.id), zone, (d) => hasDate(c, past, after, d, weekStart));
-	const moved = firsts.size === 0 ? alone : new Map([...[...firsts.keys()].map((d) => [d, ruleDay(rec, dateOf(d), zone)] as const), ...alone]);
+	// A date resolved before the series moved is history: it settles its own day only, not the one it was moved to.
+	const isMovable = (d: number) => (taken.has(d) ? counts(past.records[days.indexOf(d)]!, rec.anchoredAt) : hasDate(c, past, after, d, weekStart));
+	const moved = movedDays(ctx.movesOf(task.id), zone, isMovable);
 	const limit = countLimit(c, rec, past, after, Math.max(horizon, until, ...moved.keys()), weekStart);
 	const last = Math.min(limit, horizon);
-	const dayOf = (d: number) => firsts.get(d) ?? ruleDay(rec, dateOf(d), zone);
-	const arrivedOnOwnDay = (d: number) => d <= today - ZONE_SHIFT_DAYS || ((d <= horizon || firsts.has(d)) && dayOf(d) <= ctx.today);
+	const dayOf = (d: number) => ruleDay(rec, dateOf(d), zone);
+	const arrivedOnOwnDay = (d: number) => d <= today - ZONE_SHIFT_DAYS || (d <= horizon && dayOf(d) <= ctx.today);
 	/** Whether `d` was moved to a day that is still ahead. */
 	const isAhead = (d: number) => (moved.get(d) ?? "") > ctx.today;
 	const arrived = (d: number) => arrivedOnOwnDay(d) || (moved.has(d) && !isAhead(d));
@@ -662,9 +641,9 @@ export function ruleAt(rec: Recurrence, date: LocalDate): RepeatRule {
 	return versionAt(rec, date).rule;
 }
 
-/** The date `v` counts its periods from, and takes its weekday, day of the month and month from: its own, else the series'. */
-export function versionAnchor(rec: Pick<Recurrence, "anchor">, v: RepeatVersion): LocalDate {
-	return v.anchor ?? rec.anchor;
+/** The rule last chosen, in force from the last version on. */
+export function newestRule(rec: Recurrence): RepeatRule {
+	return rec.versions[rec.versions.length - 1]!.rule;
 }
 
 function* generate(c: Compiled, from: number, to: number, weekStart: WeekStart): Generator<number> {
@@ -757,11 +736,14 @@ export function noteDayOf(task: Task, records: readonly OccurrenceRecord[], ctx:
 	return dates[dates.length - 1] ?? (last === null ? rec.anchor : dateOf(last));
 }
 
-/** What the rule gives for a date, whatever it was moved to: the wall time and zone in force that day, else date-only, as for a task that no longer repeats. */
-export function ruleSpec(rec: Recurrence | null, date: LocalDate): DateSpec {
-	if (rec === null) return { kind: "date", date };
-	const r = ruleAt(rec, date);
+/** What `r` gives for a date: its wall time and zone, else date-only. */
+function specOf(r: RepeatRule, date: LocalDate): DateSpec {
 	return r.time !== null && r.tz !== null ? { kind: "datetime", local: `${date}T${r.time}`, tz: r.tz } : { kind: "date", date };
+}
+
+/** What the rule in force gives for a date, whatever it was moved to; date-only for a task that no longer repeats. */
+export function ruleSpec(rec: Recurrence | null, date: LocalDate): DateSpec {
+	return rec === null ? { kind: "date", date } : specOf(ruleAt(rec, date), date);
 }
 
 /** The display-zone day the rule gives a date, whatever it was moved to; the date itself when the task no longer repeats. */
@@ -769,28 +751,51 @@ export function ruleDay(rec: Recurrence | null, date: LocalDate, zone: string): 
 	return rec === null ? date : dateSpecDate(ruleSpec(rec, date), zone);
 }
 
-/** What `date` was moved to; undefined when it was not, or when the series no longer has it (`hasDate`), which `records` tell. */
-function moveOf(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[] | undefined): DateSpec | undefined {
-	const to = ctx.movesOf(task.id).get(date);
-	if (to === undefined || records === undefined) return to;
+/** What a done or skipped date was due then: the day, or the day and time, its record keeps. No rule changes it afterwards. */
+export function recordSpec(record: OccurrenceRecord): DateSpec {
+	return record.due ?? { kind: "date", date: record.occurrenceDate };
+}
+
+/** The record of `date`, among records that may be those of other tasks too. */
+function recordOf(taskId: ID, date: LocalDate, records: readonly OccurrenceRecord[]): OccurrenceRecord | undefined {
+	return records.find((r) => r.occurrenceDate === date && r.taskId === taskId);
+}
+
+/** Tells whether a task has a date (`hasDate`); one that no longer repeats has only those done or skipped. */
+function datesOf(task: Pick<Task, "id" | "recurrence">, records: readonly OccurrenceRecord[], weekStart: WeekStart): (date: LocalDate) => boolean {
 	const rec = task.recurrence;
-	const own = ownRecords(task.id, records);
-	if (rec === null) return own.some((r) => r.occurrenceDate === date) ? to : undefined;
+	if (rec === null) return (date) => recordOf(task.id, date, records) !== undefined;
 	const c = compile(rec);
-	const past = pastOf(c, own, rec.anchoredAt, ctx.weekStart);
-	return hasDate(c, past, afterDates(c, past, ctx.weekStart), dayNum(date), ctx.weekStart) ? to : undefined;
+	const past = pastOf(c, ownRecords(task.id, records), rec.anchoredAt, weekStart);
+	const after = afterDates(c, past, weekStart);
+	return (date) => hasDate(c, past, after, dayNum(date), weekStart);
+}
+
+/** The moved dates of `task` that it no longer has: a later rule could give one again, and with it the old move. */
+export function staleMoves(task: Pick<Task, "id" | "recurrence">, records: readonly OccurrenceRecord[], ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">): LocalDate[] {
+	const moves = ctx.movesOf(task.id);
+	if (moves.size === 0) return [];
+	const isKept = datesOf(task, records, ctx.weekStart);
+	return [...moves.keys()].filter((date) => !isKept(date));
+}
+
+/** The spec of an open date the series has: what it was moved to, else what the rule gives. */
+function openSpec(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf">): DateSpec {
+	return ctx.movesOf(task.id).get(date) ?? ruleSpec(task.recurrence, date);
 }
 
 /**
- * The spec of one occurrence: what it was moved to, else what the rule gives. A move is ignored when the series no longer
- * gives the date: pass the task's `records` for a day that may be such a one, not only a current, done or skipped date.
+ * The spec of one occurrence: what a done or skipped one was due (`recordSpec`), else what the date was moved to, else what
+ * the rule gives. A move of a date the series no longer gives is ignored.
  */
-export function occurrenceSpec(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records?: readonly OccurrenceRecord[]): DateSpec {
-	return moveOf(task, date, ctx, records) ?? ruleSpec(task.recurrence, date);
+export function occurrenceSpec(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[]): DateSpec {
+	const record = recordOf(task.id, date, records);
+	if (record !== undefined) return recordSpec(record);
+	return ctx.movesOf(task.id).has(date) && datesOf(task, records, ctx.weekStart)(date) ? openSpec(task, date, ctx) : ruleSpec(task.recurrence, date);
 }
 
 /** The display-zone day of one occurrence, moved or not (`occurrenceSpec`). */
-export function occurrenceDay(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart" | "zone">, records?: readonly OccurrenceRecord[]): LocalDate {
+export function occurrenceDay(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart" | "zone">, records: readonly OccurrenceRecord[]): LocalDate {
 	return dateSpecDate(occurrenceSpec(task, date, ctx, records), ctx.zone);
 }
 
@@ -804,14 +809,14 @@ export function occurrenceDateOf(task: Task, records: readonly OccurrenceRecord[
 	const s = moves.size === 0 ? null : standingOf(task, records, ctx, dayNum(day));
 	if (s === null) return day;
 	const dates = [...(s.current === null ? [] : [dateOf(s.current)]), day, ...[...moves.keys()].reverse()];
-	return dates.find((date) => sameDateSpec(occurrenceSpec(task, date, ctx), shown) && s.isOpen(dayNum(date))) ?? day;
+	return dates.find((date) => sameDateSpec(openSpec(task, date, ctx), shown) && s.isOpen(dayNum(date))) ?? day;
 }
 
 /** When the task is due. `task.scheduled` when it does not repeat; the current occurrence when it does. */
 export function effectiveSchedule(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): DateSpec | null {
 	if (task.recurrence === null) return task.scheduled;
 	const date = currentOccurrence(task, records, ctx);
-	return date === null ? null : occurrenceSpec(task, date, ctx);
+	return date === null ? null : openSpec(task, date, ctx);
 }
 
 /** True when the stored end applies: `endedAt` set, the count reached, or no date left before `end.date`. */
@@ -879,7 +884,7 @@ function describeVersion(r: RepeatRule, anchor: LocalDate): string {
 /** "every Fri", "3 days after done", "monthly on the 1st", "yearly on Mar 14" (the repeat mark's label). `at` picks the version (default: the last). */
 export function describeRule(rec: Recurrence, at?: LocalDate): string {
 	const v = at === undefined ? rec.versions[rec.versions.length - 1]! : versionAt(rec, at);
-	return describeVersion(v.rule, versionAnchor(rec, v));
+	return describeVersion(v.rule, rec.anchor);
 }
 
 /** "ends Dec 31", "ends after 10 times", or null when it never ends. The year shows when it differs from `today`'s. */
@@ -916,20 +921,22 @@ export function withoutStaleReopened(rec: Recurrence, weekStart: WeekStart): Rec
 	return kept.length === 0 ? rest : { ...rest, reopened: kept };
 }
 
-/** Whether `spec` has the time and zone the rule gives its dates, or none as the rule does. */
-export function hasRuleTime(r: RepeatRule, spec: DateSpec): boolean {
-	return spec.kind === "datetime" ? r.time === wallClockOf(spec.local) && r.tz === spec.tz : r.time === null;
+/** Which one of its weekday `date` is in its month; the 5th is the last. */
+export function nthOfMonth(date: LocalDate): Extract<MonthlyOn, { kind: "nth" }>["n"] {
+	const n = Math.ceil(Number(date.slice(8, 10)) / 7);
+	return n >= 5 ? -1 : (n as 1 | 2 | 3 | 4);
 }
 
 /**
- * The rule of a series whose date `from` moves to `to` with every later one. Only the weekday that moved changes, of
- * several picked ones. A day of the month that does not give `to` becomes the one of `to`: its date, or its place among
- * its weekday ("the 2nd Wednesday"). Every other rule counts from the new first date.
+ * The rule of a series that starts again on `to`, where its date `from` moves. Picked weekdays stay when `to` is one of
+ * them; else only the weekday that moved changes. A day of the month that does not give `to` becomes the one of `to`: its
+ * date, or its place among its weekday ("the 2nd Wednesday"). Every other rule counts from the new first date.
  */
 export function movedRule(r: RepeatRule, from: LocalDate | null, to: LocalDate): RepeatRule {
 	if (r.afterCompletion) return r;
 	const weekday = weekdayOf(to);
 	if (r.freq === "weekly" && r.weekdays !== null) {
+		if (r.weekdays.includes(weekday)) return r;
 		const kept = r.weekdays.filter((d) => from === null || d !== weekdayOf(from));
 		return { ...r, weekdays: WEEKDAYS.filter((d) => d === weekday || kept.includes(d)) };
 	}
@@ -937,16 +944,15 @@ export function movedRule(r: RepeatRule, from: LocalDate | null, to: LocalDate):
 	const { mi, day } = monthIndexOf(dayNum(to));
 	if (m === null || monthlyDay(mi, m, day) === dayNum(to)) return r;
 	if (m.kind !== "nth") return { ...r, monthly: { kind: "day", day } };
-	const isLast = day + 7 > daysInMonth(mi);
-	const n = Math.ceil(day / 7);
-	return { ...r, monthly: { kind: "nth", n: isLast && (m.n === -1 || n === 5) ? -1 : (n as 1 | 2 | 3 | 4), weekday } };
+	const isLast = m.n === -1 && day + 7 > daysInMonth(mi);
+	return { ...r, monthly: { kind: "nth", n: isLast ? -1 : nthOfMonth(to), weekday } };
 }
 
 /**
  * The date before `date` in the history of the task: the newest one the series gives or that was done or skipped, also in
  * an earlier repeat. Null when `date` is the first.
  */
-export function previousDateOf(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): LocalDate | null {
+function previousDateOf(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): LocalDate | null {
 	const rec = task.recurrence;
 	const c = compile(rec);
 	const past = pastOf(c, ownRecords(task.id, records), rec.anchoredAt, ctx.weekStart);
@@ -969,7 +975,7 @@ function nextDateOf(task: Series, records: readonly OccurrenceRecord[], date: Lo
 	return after.length === 0 ? null : dateOf(Math.min(...after));
 }
 
-/** What a move of one date takes along: nothing ("only" this date), or every "later" date too. */
+/** What a move of one date takes along: nothing ("only" this date), or every "later" date too: the repeat starts again there. */
 export type MoveScope = "only" | "later";
 
 /** Per scope why a date cannot move there, or null when it can; `isSame` when both come to the same, so there is nothing to choose. */
@@ -985,25 +991,24 @@ const UNMOVABLE: Readonly<Record<Exclude<ProjectedKind, "current" | "future">, s
 	noted: "This task is not due on that date.",
 };
 
-/** Why no date of this task can move, whatever the day; null when it can. */
-function moveProblem(task: Task | undefined, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): string | null {
-	if (task === undefined) return "The task no longer exists.";
-	if (task.recurrence === null) return "This task does not repeat.";
-	if (!isActiveSeries(task)) return REPEAT_ENDED_TEXT;
-	const kind = dayKindOf(task, records, date, ctx, undefined) ?? "noted";
-	return kind === "current" || kind === "future" ? null : UNMOVABLE[kind];
-}
-
 /**
  * The one rule of where one `date` of a repeating task can move: the current date or a coming one, to a day after the
- * date before it and, for that date alone, before the next one. A neighbour that was moved counts with both its days, so
- * it can always go back. The same day at another time is always possible. Days are those of the display zone.
+ * date before it and, for that date alone, before the next one. Only the current date takes the later ones along. A
+ * neighbour that was moved counts with both its days, so it can always go back. The same day at another time is always
+ * possible. Days are those of the display zone.
  */
 export function moveChoices(task: Task | undefined, records: readonly OccurrenceRecord[], date: LocalDate, to: DateSpec, ctx: OccurrenceContext): MoveChoices {
-	const problem = moveProblem(task, records, date, ctx);
-	if (problem !== null || task === undefined || !isActiveSeries(task)) return { only: problem, later: problem, isSame: false };
+	const refused = (reason: string): MoveChoices => ({ only: reason, later: reason, isSame: false });
+	if (task === undefined) return refused("The task no longer exists.");
+	if (task.recurrence === null) return refused("This task does not repeat.");
+	if (!isActiveSeries(task)) return refused(REPEAT_ENDED_TEXT);
+	const kind = dayKindOf(task, records, date, ctx, undefined) ?? "noted";
+	if (kind !== "current" && kind !== "future") return refused(UNMOVABLE[kind]);
 	const rec = task.recurrence;
-	const daysOf = (d: LocalDate) => [ruleDay(rec, d, ctx.zone), occurrenceDay(task, d, ctx, records)].sort(compareSortKeys) as [LocalDate, LocalDate];
+	const daysOf = (d: LocalDate) => {
+		const own = recordOf(task.id, d, records) === undefined ? ruleDay(rec, d, ctx.zone) : d;
+		return [own, occurrenceDay(task, d, ctx, records)].sort(compareSortKeys) as [LocalDate, LocalDate];
+	};
 	const previous = previousDateOf(task, records, date, ctx);
 	const next = nextDateOf(task, records, date, ctx);
 	const day = dateSpecDate(to, ctx.zone);
@@ -1012,12 +1017,12 @@ export function moveChoices(task: Task | undefined, records: readonly Occurrence
 	const [ceiling] = next === null ? [null] : daysOf(next);
 	const early = floor !== null && (day <= floor || target <= previous!) ? `It has to stay after the date before it, ${monthDayText(floor)}.` : null;
 	const late = ceiling !== null && day >= ceiling ? `Not possible: the next one is on ${monthDayText(ceiling)}.` : null;
-	const taken = records.some((r) => r.taskId === task.id && r.occurrenceDate === target) ? "That date is already completed or skipped." : null;
-	const rule = ruleAt(rec, date);
+	const taken = recordOf(task.id, target, records) === undefined ? null : "That date is already completed or skipped.";
+	const rule = newestRule(rec);
 	return {
 		only: daysOf(date).includes(day) ? null : (early ?? late),
-		later: target === date ? null : (early ?? taken),
-		isSame: rule.afterCompletion && hasRuleTime(rule, to),
+		later: kind === "future" ? "Only the current date can move with every later one." : target === date ? null : (early ?? taken),
+		isSame: kind === "current" && rule.afterCompletion && ruleAt(rec, date) === rule && sameDateSpec(specOf(rule, target), to),
 	};
 }
 
@@ -1032,11 +1037,10 @@ export interface ProjectedOccurrence {
 	kind: ProjectedKind;
 }
 
-/** The dates of a task in [from, to] by their own date, whatever they were moved to; `s` is where its series stands. */
-function datesIn(task: Task, records: readonly OccurrenceRecord[], s: Standing | null, from: LocalDate, to: LocalDate, overrides: readonly OccurrenceOverride[]): ProjectedOccurrence[] {
+/** The dates of a task in [from, to] without a record, by their own date, whatever they were moved to; `s` is where its series stands. */
+function openDaysIn(task: Task, records: readonly OccurrenceRecord[], s: Standing | null, from: LocalDate, to: LocalDate, overrides: readonly OccurrenceOverride[]): ProjectedOccurrence[] {
 	const rec = task.recurrence;
 	const out: ProjectedOccurrence[] = [];
-	for (const r of ownRecords(task.id, records)) if (r.occurrenceDate >= from && r.occurrenceDate <= to) out.push({ date: r.occurrenceDate, kind: r.status });
 	if (rec !== null && s !== null) {
 		const start = dayNum(from);
 		const last = dayNum(to);
@@ -1049,9 +1053,10 @@ function datesIn(task: Task, records: readonly OccurrenceRecord[], s: Standing |
 			if (kind !== "future" || (showsFuture && !isAfter(d))) out.push({ date: dateOf(d), kind });
 		}
 	}
-	if (overrides.length > 0) {
-		const shown = new Set(out.map((o) => o.date));
-		for (const { taskId, occurrenceDate: date, note } of overrides) if (note !== null && taskId === task.id && date >= from && date <= to && !shown.has(date)) out.push({ date, kind: "noted" });
+	const noted = overrides.filter((o) => o.note !== null && o.taskId === task.id && o.occurrenceDate >= from && o.occurrenceDate <= to);
+	if (noted.length > 0) {
+		const shown = new Set([...out, ...records.filter((r) => r.taskId === task.id).map((r) => ({ date: r.occurrenceDate }))].map((o) => o.date));
+		for (const { occurrenceDate: date } of noted) if (!shown.has(date)) out.push({ date, kind: "noted" });
 	}
 	return out;
 }
@@ -1061,7 +1066,7 @@ function datesIn(task: Task, records: readonly OccurrenceRecord[], s: Standing |
  * the missed dates, and (fixed mode) the later dates the end still allows. An ended series shows its records only;
  * after completion shows its next date only. A date of `overrides` (what its days have of their own) with a note that is
  * none of these is "noted", so a day with a note stays on its date whatever happens to the repeat. A task that no longer
- * repeats keeps its records and those days. A moved date is in the range of the day it was moved to (`occurrenceSpec`).
+ * repeats keeps its records and those days. A date is in the range of the day it shows (`projectedSpec`).
  */
 export function projectOccurrences(
 	task: Task,
@@ -1073,24 +1078,37 @@ export function projectOccurrences(
 ): ProjectedOccurrence[] {
 	if (to < from) return [];
 	const s = standingOf(task, records, ctx, dayNum(to));
-	const isIn = (date: LocalDate) => date >= from && date <= to;
-	let out = datesIn(task, records, s, from, to, overrides);
+	const isIn = (spec: DateSpec) => {
+		const day = dateSpecWallDate(spec);
+		return day >= from && day <= to;
+	};
+	const out: ProjectedOccurrence[] = [];
+	for (const r of records) if (r.taskId === task.id && isIn(recordSpec(r))) out.push({ date: r.occurrenceDate, kind: r.status });
+	const open = openDaysIn(task, records, s, from, to, overrides);
 	const moves = ctx.movesOf(task.id);
-	if (moves.size > 0) {
-		const isShown = (date: LocalDate) => {
-			const to = moveOf(task, date, ctx, records);
-			return isIn(to === undefined ? date : dateSpecWallDate(to));
-		};
-		out = out.filter(({ date }) => isShown(date));
-		for (const [date, spec] of moves) if (!isIn(date) && isIn(dateSpecWallDate(spec)) && isShown(date)) out.push(...datesIn(task, records, s, date, date, overrides));
+	if (moves.size === 0) out.push(...open);
+	else {
+		for (const [date, spec] of moves) if ((date < from || date > to) && isIn(spec)) open.push(...openDaysIn(task, records, s, date, date, overrides));
+		out.push(...open.filter(({ date }) => isIn(occurrenceSpec(task, date, ctx, records))));
 	}
 	return out.sort((a, b) => compareSortKeys(a.date, b.date));
+}
+
+/**
+ * What one projected date shows: its spec (`occurrenceSpec`). A day that only shows for its note is all day, on the day it
+ * was moved to if it was: the repeat gives it no time.
+ */
+export function projectedSpec(task: Task, { date, kind }: ProjectedOccurrence, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[]): DateSpec {
+	const spec = occurrenceSpec(task, date, ctx, records);
+	return kind === "noted" ? { kind: "date", date: dateSpecWallDate(spec) } : spec;
 }
 
 /** What one `day` of a task is, `own` being its override; null for a day the task does not have (any more). */
 export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day: LocalDate, ctx: OccurrenceContext, own: OccurrenceOverride | undefined): ProjectedKind | null {
 	if (!isValidLocalDate(day)) return null;
-	return datesIn(task, records, standingOf(task, records, ctx, dayNum(day)), day, day, own === undefined ? [] : [own])[0]?.kind ?? null;
+	const record = recordOf(task.id, day, records);
+	if (record !== undefined) return record.status;
+	return openDaysIn(task, records, standingOf(task, records, ctx, dayNum(day)), day, day, own === undefined ? [] : [own])[0]?.kind ?? null;
 }
 
 // -- copies --------------------------------------------------------------------------
@@ -1127,8 +1145,7 @@ export function restartedSeries(task: Task & { recurrence: Recurrence }, records
 	}
 	// A yearly rule takes its month and day from the anchor: a copy of a Feb 29 series is anchored on its clamped
 	// date (Feb 28), so it falls on Feb 28 in leap years too.
-	const kept = versionAt(rec, anchor);
-	const versions = [{ effectiveFrom: anchor, rule: explicitRule(kept.rule, versionAnchor(rec, kept)) }];
+	const versions = [{ effectiveFrom: anchor, rule: explicitRule(ruleAt(rec, anchor), rec.anchor) }];
 	// An end date that leaves the copy no date of its own is dropped: the sweep would end the copy at once.
 	const end: RepeatEnd = rec.end.kind === "date" && repeatEndProblem(rec.end, { anchor, versions }, weekStart) !== null ? { kind: "never" } : rec.end;
 	const { anchoredAt: _moved, countFrom: _counted, reopened: _reopened, ...rest } = rec;

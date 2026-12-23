@@ -257,7 +257,7 @@ describe("recurrence properties", () => {
 					const to = plusDays(today, 60);
 					const plain = on(today, ws);
 					const dates = projectOccurrences(task, records, from, to, plain).map((o) => o.date);
-					const same = on(today, ws, "Europe/Berlin", picks.flatMap((p) => (dates.length === 0 ? [] : [dates[p % dates.length]!])).map((d) => movedDate(d, occurrenceSpec(task, d, plain))));
+					const same = on(today, ws, "Europe/Berlin", picks.flatMap((p) => (dates.length === 0 ? [] : [dates[p % dates.length]!])).map((d) => movedDate(d, occurrenceSpec(task, d, plain, records))));
 					const read = (ctx: typeof plain) => ({
 						current: currentOccurrence(task, records, ctx),
 						shown: projectOccurrences(task, records, from, to, ctx),
@@ -275,9 +275,10 @@ describe("recurrence properties", () => {
 						task = repeating(reopenedSeries(task, records, occurrenceDate, plain));
 						continue;
 					}
-					records.push(done(expected.current, today));
+					const resolve = (date: string, time: string) => records.push({ ...done(date, today), resolvedAt: `${today}T${time}:00.000Z`, due: occurrenceSpec(task, date, plain, records) });
+					resolve(expected.current, "09:00");
 					const next = currentOccurrence(task, records, plain);
-					if (what === "ahead" && next !== null) records.push({ ...done(next, today), resolvedAt: `${today}T09:30:00.000Z` });
+					if (what === "ahead" && next !== null) resolve(next, "09:30");
 				}
 			}),
 		);

@@ -287,22 +287,6 @@ describe("recurrence reader", () => {
 		expect(r.issues).toHaveLength(1);
 	});
 
-	it("#13: the own first date of a version is kept when it is a date, dropped with an issue otherwise, and written only when present", () => {
-		const withAnchor = (anchor: unknown) => loadRec(rec({ versions: [{ effectiveFrom: "2026-10-05", rule: rule() }, { effectiveFrom: "2026-10-12", anchor, rule: rule() }] }));
-		const ok = withAnchor("2026-10-14");
-		expect(ok.value?.versions.map((v) => v.anchor)).toEqual([undefined, "2026-10-14"]);
-		expect(ok.issues).toEqual([]);
-		for (const anchor of ["2026-02-30", 5, null]) {
-			const r = withAnchor(anchor);
-			expect(r.value?.versions).toHaveLength(2);
-			expect(r.value?.versions[1]).not.toHaveProperty("anchor");
-			expect(r.issues).toEqual(['Repeating task "Gym" had an unreadable first date of a rule change, which was removed.']);
-		}
-		const task = (anchor: unknown) => serializeRecord("tasks", load({ tasks: [taskWith(withAnchor(anchor).value)] }).tasks.get("t1")!);
-		expect(task("2026-10-14")).toContain('{"anchor":"2026-10-14","effectiveFrom":"2026-10-12",');
-		expect(task(undefined).match(/"anchor"/gu)).toHaveLength(1);
-	});
-
 	it("versions are sorted by effectiveFrom; a duplicate date keeps the last one", () => {
 		const r = loadRec(
 			rec({
@@ -397,6 +381,21 @@ describe("occurrence record reader", () => {
 		const r = loadRecords([record({ resolvedAt: 7 })]);
 		expect(r.records.get("t1:2026-10-05")?.resolvedAt).toBe("1970-01-01T00:00:00.000Z");
 		expect(r.issues).toHaveLength(1);
+	});
+
+	it.each([
+		["a day", { kind: "date", date: "2026-10-07" }],
+		["a day and time", { kind: "datetime", local: "2026-10-07T18:00", tz: "Europe/Berlin" }],
+	])("#13: what the date was due is kept: %s", (_name, due) => {
+		const r = loadRecords([record({ due })]);
+		expect(r.issues).toEqual([]);
+		expect(r.records.get("t1:2026-10-05")?.due).toEqual(due);
+	});
+
+	it.each([[null], ["2026-10-07"], [{ kind: "date", date: "2026-02-30" }], [{ kind: "datetime", local: "2026-10-07T18:00", tz: "Nowhere/City" }]])("#13: an unreadable due date is removed with an issue, and the record stays: %j", (due) => {
+		const r = loadRecords([record({ due })]);
+		expect(r.records.get("t1:2026-10-05")).toEqual({ ...record(), auto: false });
+		expect(r.issues).toEqual([expect.stringContaining("had an unreadable due date, which was removed; it shows all day on its own date.")]);
 	});
 
 	it("fields this version does not know are kept", () => {

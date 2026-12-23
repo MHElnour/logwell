@@ -17,8 +17,8 @@ export const DB_EXTENSION = "cpbase";
  * dropping the yearly repeats it cannot read.
  * v7 adds `occurrenceOverrides`: each day of a repeating task links its own note, and the task none. A schema 6
  * device opens it read-only instead of writing the file back without the notes of the days.
- * v8 allows a moved date (`OccurrenceOverride.movedTo`, with or without a note) and a version that counts from its own
- * first date (`RepeatVersion.anchor`), so a schema 7 device opens it read-only instead of dropping the moved dates.
+ * v8 allows a moved date (`OccurrenceOverride.movedTo`, with or without a note) and keeps what a done or skipped date was
+ * due (`OccurrenceRecord.due`), so a schema 7 device opens it read-only instead of dropping the moved dates.
  */
 export const CURRENT_SCHEMA_VERSION = 8;
 export const HISTORY_LIMIT = 50;
@@ -183,9 +183,9 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 		idOf: byField("key"),
 	},
 	tasks: TASK_SPEC,
-	// Typed in v4. `auto: false` and `completedOn: null` are left out on write.
+	// Typed in v4; v8 adds `due`. `auto: false` and `completedOn: null` are left out on write.
 	occurrenceRecords: {
-		keyOrder: ["taskId", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn"],
+		keyOrder: ["taskId", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "due"],
 		defaults: { auto: false, completedOn: null },
 		idOf: byTaskDay,
 	},

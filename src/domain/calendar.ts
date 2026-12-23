@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
-import { occurrenceSpec, projectOccurrences } from "./recurrence";
+import { projectedSpec, projectOccurrences } from "./recurrence";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
 import { addDays, clockTimeOf, DAY_MIN, dateOf, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, weekStartOfDay, ZONE_SHIFT_DAYS } from "./time";
@@ -325,7 +325,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
 			for (const o of projectOccurrences(task, records, from, to, ctx, overrides)) {
-				if (o.kind !== "skipped") place(task, occurrenceSpec(task, o.date, ctx, records), o.kind, o.date);
+				if (o.kind !== "skipped") place(task, projectedSpec(task, o, ctx, records), o.kind, o.date);
 			}
 		}
 		const deadline = task.deadline;
@@ -420,6 +420,13 @@ export function moveToDate(spec: DateSpec, date: LocalDate, zone: string): DateS
 	if (spec.kind === "date") return { kind: "date", date };
 	const shown = dateSpecDisplayLocal(spec, zone) ?? spec.local;
 	return { kind: "datetime", local: `${date}T${wallClockOf(shown)}`, tz: zone };
+}
+
+/** True when `next` is the value `current` already shows (same date, or same wall time in the display zone): a no-op drop. */
+export function moveSameMoment(current: DateSpec | null, next: DateSpec, zone: string): boolean {
+	if (current === null || current.kind !== next.kind) return false;
+	if (current.kind === "date" && next.kind === "date") return current.date === next.date;
+	return dateSpecDisplayLocal(current, zone) === dateSpecDisplayLocal(next, zone);
 }
 
 /**
