@@ -1,5 +1,5 @@
 import type { RecurrenceResult } from "../app/RecurrenceService";
-import { occurrenceDateOf, occurrenceDay } from "../domain/recurrence";
+import { indexOccurrenceRecords, occurrenceDateOf, occurrenceDay } from "../domain/recurrence";
 import type { DateSpec, ID, LocalDate, Task } from "../domain/types";
 import { formatDate } from "./format";
 import type { UiHost } from "./host";
@@ -31,22 +31,26 @@ export function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Rea
 /** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */
 function dateText(host: UiHost, task: Task, date: LocalDate | null): string {
 	const ctx = host.app.queryContext();
-	return date === null ? "" : ` for ${formatDate(occurrenceDay(task.recurrence, date, ctx.zone), ctx.today)}`;
+	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx), ctx.today)}`;
 }
 const ENDED_TEXT = " The series has ended.";
 
-/** The date a row shows, for a write on that occurrence; the current one when it shows none. */
-const shownDate = (shown: DateSpec | null): LocalDate | undefined => (shown === null ? undefined : occurrenceDateOf(shown));
+/** The occurrence behind the schedule a row shows, a moved one by the date it was moved from; the current one when it shows none. */
+function shownDate(host: UiHost, task: Task, shown: DateSpec | null): LocalDate | undefined {
+	if (shown === null) return undefined;
+	const { app } = host;
+	return occurrenceDateOf(task, indexOccurrenceRecords(app.store.state.occurrenceRecords).get(task.id) ?? [], shown, app.queryContext());
+}
 
 /**
  * Completes the occurrence the row, card or pane `shown` (its effective schedule): the checkbox of an open repeating
  * task. The series stays, with its next date; the notice tells when it ended. A row drawn before midnight still
- * completes the date it shows.
+ * completes the date it shows. The details pane, which knows the occurrence, gives its date (`day`).
  */
-export function completeOccurrence(host: UiHost, task: Task, shown: DateSpec | null): Promise<boolean> {
+export function completeOccurrence(host: UiHost, task: Task, shown: DateSpec | null, day?: LocalDate): Promise<boolean> {
 	return runWrite(
 		host,
-		() => host.app.recurrence.complete(task.id, shownDate(shown)),
+		() => host.app.recurrence.complete(task.id, day ?? shownDate(host, task, shown)),
 		(r) => {
 			const result = r as RecurrenceResult;
 			return `Completed "${task.title}"${dateText(host, task, result.date)}.${result.seriesEnded ? ENDED_TEXT : ""}`;
@@ -58,7 +62,7 @@ export function completeOccurrence(host: UiHost, task: Task, shown: DateSpec | n
 export function skipOccurrence(host: UiHost, task: Task, shown: DateSpec | null): Promise<boolean> {
 	return runWrite(
 		host,
-		() => host.app.recurrence.skip(task.id, shownDate(shown)),
+		() => host.app.recurrence.skip(task.id, shownDate(host, task, shown)),
 		(r) => `Skipped "${task.title}"${dateText(host, task, (r as RecurrenceResult).date)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
 	);
 }

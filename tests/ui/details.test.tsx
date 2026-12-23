@@ -5,7 +5,8 @@ import { type AppMount, click, menuItem, mountApp, pressKey, q, settle, sidebarI
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { detailsDateText } from "../../src/ui/format";
-import { rule } from "../domain/recurrence-fixtures";
+import { movedDate, rule } from "../domain/recurrence-fixtures";
+import { storeOverride } from "../app/harness";
 
 describe("details pane", () => {
 	// The details pane, sidebar list icon and color editing.
@@ -81,7 +82,7 @@ describe("details pane", () => {
 			h.clock.set("2026-10-02T08:00:00.000Z");
 			[...d.querySelectorAll<HTMLButtonElement>(".cp-description-actions button")].find((b) => b.textContent === button)!.click();
 			await settle();
-			const days = [...h.app.store.state.occurrenceOverrides.values()].map((o) => `${o.occurrenceDate} ${o.note.path}`);
+			const days = [...h.app.store.state.occurrenceOverrides.values()].map((o) => `${o.occurrenceDate} ${o.note?.path}`);
 			expect(days.sort()).toEqual([...(linked === null ? [] : [linked]), "2026-10-02 Tomorrow.md"]);
 		});
 
@@ -515,6 +516,34 @@ describe("duration in the details line", () => {
 			expect(m.host.messages.at(-1)).toBe('"Call" now repeats from Tue, Oct 6.');
 		});
 
+		it("#13: a moved date is named by the day it was moved to, and its checkbox completes the date it was moved from", async () => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-09-18" }, repeat: { rule: rule({ freq: "weekly" }) } });
+			await storeOverride(m.h, movedDate("2026-09-18", "2026-09-21", task.id));
+			await storeOverride(m.h, movedDate("2026-09-25", "2026-10-01", task.id));
+			m.handle.current!.showTasks({ kind: "inbox" }, task.id, "2026-09-18");
+			await settle();
+			const shown = q(m.root, ".cp-tasks .cp-details");
+			expect(q(shown, ".cp-day-heading > span").textContent).toBe("Mon, Sep 21 · Missed");
+			expect(q(shown, ".cp-day-heading button").textContent).toContain("Today");
+			await click(q(shown, ".cp-details-top .cp-task-checkbox"));
+			expect(m.host.messages.at(-1)).toBe('Completed "Gym" for Mon, Sep 21.');
+			expect([...m.h.app.store.state.occurrenceRecords.keys()]).toEqual([`${task.id}:2026-09-18`]);
+		});
+
+		it("#13: a repeat stopped before the day its date was moved to still names that day", async () => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule({ freq: "weekly" }) } });
+			await storeOverride(m.h, movedDate("2026-10-01", "2026-10-05", task.id));
+			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
+			await settle();
+			const named = () => q(m.root, ".cp-tasks .cp-day-heading > span").textContent;
+			expect(named()).toBe("Mon, Oct 5");
+			await m.h.app.recurrence.stop(task.id);
+			await settle();
+			expect(named()).toBe("Mon, Oct 5 · Not due");
+		});
+
 		it("#221: a second click on Unlink never reaches the note of the day the pane falls back to", async () => {
 			const { m, id } = await gym(async (h, id) => {
 				await h.app.tasks.linkNote(id, "Wed.md", "2026-10-03");
@@ -580,7 +609,7 @@ describe("duration in the details line", () => {
 			m.host.pickNote = () => Promise.resolve("Tue.md");
 			await openDay(m, "Oct 2");
 			await click(q(pane(m), ".cp-description button"));
-			expect(m.h.app.store.state.occurrenceOverrides.get(`${id}:2026-10-02`)?.note.path).toBe("Tue.md");
+			expect(m.h.app.store.state.occurrenceOverrides.get(`${id}:2026-10-02`)?.note?.path).toBe("Tue.md");
 			expect([heading(m), note(m)]).toEqual(["Fri, Oct 2 · Coming up", "Tue"]);
 			await click([...pane(m).querySelectorAll("button")].find((b) => b.textContent === "Unlink"));
 			expect([...m.h.app.store.state.occurrenceOverrides.keys()].sort()).toEqual(["2026-09-29", "2026-09-30", "2026-10-01"].map((d) => `${id}:${d}`));

@@ -1,8 +1,12 @@
-import type { OccurrenceContext } from "../../src/domain/recurrence";
-import type { OccurrenceOverride, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
+import { type OccurrenceContext, movesResolver, occurrenceRecordId } from "../../src/domain/recurrence";
+import type { DateSpec, OccurrenceOverride, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
 
-/** What the engine reads to tell which date is current: `today` seen from `zone`. */
-export const on = (today: string, weekStart: WeekStart = "MO", zone = "Europe/Berlin"): OccurrenceContext => ({ today, zone, weekStart });
+/** The `movesOf` of a context over these overrides; none by default. */
+export const movesOf = (...overrides: OccurrenceOverride[]): OccurrenceContext["movesOf"] =>
+	movesResolver({ occurrenceOverrides: new Map(overrides.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o])) });
+
+/** What the engine reads to tell which date is current: `today` seen from `zone`, with these moved dates. */
+export const on = (today: string, weekStart: WeekStart = "MO", zone = "Europe/Berlin", moves: OccurrenceOverride[] = []): OccurrenceContext => ({ today, zone, weekStart, movesOf: movesOf(...moves) });
 
 export const rule = (patch: Partial<RepeatRule> = {}): RepeatRule => ({
 	freq: "daily",
@@ -26,7 +30,7 @@ export function series(
 	return { anchor, versions, end, endedAt };
 }
 
-export function repeating(recurrence: Recurrence | null, patch: Partial<Task> = {}): Task {
+export function repeating<R extends Recurrence | null>(recurrence: R, patch: Partial<Omit<Task, "recurrence">> = {}): Task & { recurrence: R } {
 	return {
 		id: "t1",
 		title: "Gym",
@@ -43,11 +47,11 @@ export function repeating(recurrence: Recurrence | null, patch: Partial<Task> = 
 		priority: 0,
 		status: recurrence?.endedAt ? "completed" : "open",
 		completedAt: recurrence?.endedAt ?? null,
-		recurrence,
 		sortKey: "V",
 		createdAt: "2026-09-01T09:00:00.000Z",
 		modifiedAt: "2026-09-01T09:00:00.000Z",
 		...patch,
+		recurrence,
 	};
 }
 
@@ -62,6 +66,11 @@ export function skipped(date: string, auto = false, taskId = "t1"): OccurrenceRe
 /** The note linked to one day of a repeating task. */
 export function noted(date: string, path = `${date}.md`, taskId = "t1"): OccurrenceOverride {
 	return { taskId, occurrenceDate: date, note: { path, linkedAt: `${date}T08:00:00.000Z` }, modifiedAt: `${date}T08:00:00.000Z` };
+}
+
+/** One date of a repeating task moved to `to`, a day or a whole spec, without a note. */
+export function movedDate(date: string, to: string | DateSpec, taskId = "t1"): OccurrenceOverride {
+	return { taskId, occurrenceDate: date, note: null, movedTo: typeof to === "string" ? { kind: "date", date: to } : to, modifiedAt: `${date}T08:00:00.000Z` };
 }
 
 /** Every date from `from` to `to`, inclusive. */

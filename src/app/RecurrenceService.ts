@@ -9,6 +9,7 @@ import {
 	isOpenOccurrence,
 	isSeriesEnded,
 	missedBeforeCurrent,
+	movesResolver,
 	normalizeRepeatRule,
 	type OccurrenceContext,
 	occurrenceRecordId,
@@ -134,9 +135,9 @@ export class RecurrenceService {
 		return this.settings.weekStart();
 	}
 
-	/** What the current occurrence of a series depends on besides its records. */
+	/** What the current occurrence of a series depends on besides its records. The moved dates are the saved ones, also inside a command. */
 	context(): OccurrenceContext {
-		return { today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart() };
+		return { today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart(), movesOf: movesResolver(this.store.state) };
 	}
 
 	private result(label: string, patch: Partial<RecurrenceResult> = {}): RecurrenceResult {
@@ -160,7 +161,7 @@ export class RecurrenceService {
 
 	/** Ends the series when the records just written reached its end. */
 	private endIfReached(tx: Tx, task: Task & { recurrence: Recurrence }): boolean {
-		if (!isSeriesEnded(task.recurrence, recordsOfTask(tx, task.id), this.context())) return false;
+		if (!isSeriesEnded(task, recordsOfTask(tx, task.id), this.context())) return false;
 		this.endSeries(tx, task);
 		return true;
 	}
@@ -231,7 +232,7 @@ export class RecurrenceService {
 			const next = this.reopened(task, record, recordsOfTask(tx, taskId), ctx);
 			if (typeof next === "string") invalidValue(next);
 			tx.remove("occurrenceRecords", id);
-			if (task.recurrence?.endedAt !== null && !isSeriesEnded(next, recordsOfTask(tx, taskId), ctx)) {
+			if (task.recurrence?.endedAt !== null && !isSeriesEnded({ ...task, recurrence: next }, recordsOfTask(tx, taskId), ctx)) {
 				tx.put("tasks", { ...task, recurrence: next, status: "open", completedAt: null, modifiedAt: tx.now });
 			} else if (task.recurrence?.endedAt === null && next.reopened !== task.recurrence.reopened) {
 				tx.put("tasks", { ...task, recurrence: next, modifiedAt: tx.now });
@@ -254,7 +255,7 @@ export class RecurrenceService {
 		const date = record.occurrenceDate;
 		const rec = task.recurrence;
 		if (rec === null) return "This task no longer repeats, so its done days cannot be reopened.";
-		if (rec.endedAt !== null && !isSeriesEnded({ ...rec, endedAt: null }, records, ctx)) return "This repeat was stopped. Reopen the task to change its done days.";
+		if (rec.endedAt !== null && !isSeriesEnded({ ...task, recurrence: { ...rec, endedAt: null } }, records, ctx)) return "This repeat was stopped. Reopen the task to change its done days.";
 		// A record before the series' start that no longer counts (a fixed series never generates the
 		// date; after completion ignores records resolved before a move) is history: reopening it would
 		// only delete it. An after-completion record done early before the anchor still counts.
@@ -269,7 +270,7 @@ export class RecurrenceService {
 		// and reopening it would only delete the record. In a repeat that counts from completion an older record may go: the
 		// next date counts from the latest one and does not move.
 		const left = records.filter((r) => r.occurrenceDate !== date);
-		const next: Recurrence = { ...reopenedSeries(rec, left, date, ctx), endedAt: null };
+		const next: Recurrence = { ...reopenedSeries({ ...task, recurrence: rec }, left, date, ctx), endedAt: null };
 		const isOpenAgain = afterCompletion || dayKindOf({ ...task, recurrence: next, status: "open", completedAt: null }, left, date, ctx, undefined) !== null;
 		return isOpenAgain ? next : "The repeat has moved on, so this day cannot be reopened.";
 	}
@@ -323,7 +324,7 @@ export class RecurrenceService {
 			// The end (new or kept) must leave the series a first date under the new rule; one its records reached ends it below.
 			requireEndInSeries(storedEnd ?? rec.end, { anchor: rec.anchor, versions }, this.weekStart());
 			let next: Recurrence = { ...rec, versions, end: storedEnd ?? rec.end, endedAt: null };
-			const ended = isSeriesEnded(next, records, this.context());
+			const ended = isSeriesEnded({ ...task, recurrence: next }, records, this.context());
 			if (ended) next = { ...next, endedAt: rec.endedAt ?? tx.now };
 			if (sameValue(next, rec) && (ended || task.status === "open")) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
 			tx.put("tasks", {
@@ -343,7 +344,7 @@ export class RecurrenceService {
 		const ctx = this.context();
 		const out: (Task & { recurrence: Recurrence })[] = [];
 		for (const t of tasks) {
-			if (isActiveSeries(t) && isSeriesEnded(t.recurrence, index.get(t.id) ?? [], ctx)) out.push(t);
+			if (isActiveSeries(t) && isSeriesEnded(t, index.get(t.id) ?? [], ctx)) out.push(t);
 		}
 		return out;
 	}

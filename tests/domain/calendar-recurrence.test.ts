@@ -3,7 +3,7 @@ import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } fr
 import { completedRows } from "../../src/domain/queries";
 import { indexOccurrenceRecords, occurrenceRecordId } from "../../src/domain/recurrence";
 import type { OccurrenceOverride, OccurrenceRecord, Task } from "../../src/domain/types";
-import { dateRange, done, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
+import { dateRange, done, movedDate, movesOf, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 // A repeating task shows every occurrence in the visible range (fixed mode), the current one first
 // among them; done ones are marked, skipped ones are hidden, an after-completion series shows its next date only.
@@ -12,7 +12,7 @@ const BERLIN = "Europe/Berlin";
 
 function ctxFor(records: OccurrenceRecord[] = [], today = "2026-10-05", notes: OccurrenceOverride[] = []): CalendarContext {
 	const map = new Map<string, OccurrenceRecord>(records.map((r) => [occurrenceRecordId(r.taskId, r.occurrenceDate), r]));
-	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map), overrides: indexOccurrenceRecords(new Map(notes.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o]))) };
+	return { zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO", records: indexOccurrenceRecords(map), overrides: indexOccurrenceRecords(new Map(notes.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o]))), movesOf: movesOf(...notes) };
 }
 
 /** Kinds by date over the days of a range, for one series. */
@@ -104,7 +104,7 @@ describe("fixed schedules", () => {
 
 		it("#221: its done days are Completed rows of their own, without a time", () => {
 			const t = plain({ scheduled: { kind: "date", date: "2026-10-12" } });
-			const rows = completedRows([], [{ task: t, record: records[0]! }], new Map([[t.id, t]]), { today: "2026-10-09", zone: BERLIN, upcomingDays: 14, weekStart: "MO" });
+			const rows = completedRows([], [{ task: t, record: records[0]! }], new Map([[t.id, t]]), { today: "2026-10-09", zone: BERLIN, upcomingDays: 14, weekStart: "MO", movesOf: movesOf() });
 			expect(rows).toMatchObject([{ schedule: { kind: "date", date: "2026-10-05" }, occurrence: { date: "2026-10-05", status: "done" } }]);
 		});
 	});
@@ -197,8 +197,50 @@ describe("the Completed rows do not depend on date order", () => {
 		const t = repeating(series("2026-10-10", rule({ interval: 3, afterCompletion: true })));
 		const late = { ...done("2026-10-10", "2026-10-05"), resolvedAt: "2026-10-05T10:00:00.000Z" };
 		const early = { ...done("2026-10-08", "2026-10-08"), resolvedAt: "2026-10-08T10:00:00.000Z" };
-		const ctx = { today: "2026-10-09", zone: BERLIN, upcomingDays: 14, weekStart: "MO" as const };
+		const ctx = { today: "2026-10-09", zone: BERLIN, upcomingDays: 14, weekStart: "MO" as const, movesOf: movesOf() };
 		const rows = completedRows([], [{ task: t, record: late }, { task: t, record: early }], new Map([[t.id, t]]), ctx);
 		expect(rows.map((r) => r.occurrence!.date)).toEqual(["2026-10-08", "2026-10-10"]);
+	});
+});
+
+describe("a moved date in the calendar", () => {
+	// Every Monday from Oct 5; today is Monday, Oct 5.
+	const mondays = repeating(series("2026-10-05", rule({ freq: "weekly" })));
+
+	it("#13: shows once, on the day it was moved to, by the date it was moved from", () => {
+		const to = movedDate("2026-10-12", "2026-10-14");
+		expect(kinds(mondays, dateRange("2026-10-05", "2026-10-18"), ctxFor([], "2026-10-05", [to]))).toEqual({ "2026-10-05": ["current"], "2026-10-14": ["future"] });
+		const day = layoutWeek([mondays], ["2026-10-14"], ctxFor([], "2026-10-05", [to])).allDay.get("2026-10-14")!;
+		expect(day).toMatchObject([{ day: "2026-10-12", date: "2026-10-14" }]);
+	});
+
+	it.each<[string, string, Record<string, string[]>]>([
+		["out of the week", "2026-10-12", {}],
+		["into the week, with a time", "2026-10-07T18:30", { "2026-10-07": ["future@18:30"] }],
+	])("#13: a date moved %s", (_name, to, expected) => {
+		const from = to < "2026-10-12" ? "2026-10-12" : "2026-10-05";
+		const spec = to.includes("T") ? { kind: "datetime" as const, local: to, tz: BERLIN } : to;
+		const shown = kinds(mondays, WEEK, ctxFor([], "2026-10-04", [movedDate(from, spec)]));
+		expect(shown).toEqual(from === "2026-10-05" ? expected : { "2026-10-05": ["current"], ...expected });
+	});
+
+	it("#13: moved onto a day the repeat has, both show", () => {
+		const daily = repeating(series("2026-10-05", rule()));
+		const ctx = ctxFor([], "2026-10-05", [movedDate("2026-10-06", "2026-10-07")]);
+		const all = layoutWeek([daily], ["2026-10-06", "2026-10-07"], ctx).allDay;
+		expect(all.get("2026-10-06")).toEqual([]);
+		expect(all.get("2026-10-07")!.map((e) => e.day).sort()).toEqual(["2026-10-06", "2026-10-07"]);
+	});
+
+	it("#13: a repeat stopped before the new day shows that day's note on the new day", () => {
+		const stopped = repeating({ ...mondays.recurrence, endedAt: "2026-10-06T09:00:00.000Z" });
+		const own = { ...noted("2026-10-05"), movedTo: { kind: "date" as const, date: "2026-10-08" } };
+		expect(kinds(stopped, WEEK, ctxFor([], "2026-10-06", [own]))).toEqual({ "2026-10-08": ["noted"] });
+	});
+
+	it("#13: a day with a note and an ignored move keeps showing the note on its own date", () => {
+		const tuesdays = repeating(series("2026-10-06", rule({ freq: "weekly" })));
+		const own = { ...noted("2026-10-07"), movedTo: { kind: "date" as const, date: "2026-10-09" } };
+		expect(kinds(tuesdays, WEEK, ctxFor([], "2026-10-05", [own]))).toEqual({ "2026-10-06": ["current"], "2026-10-07": ["noted"] });
 	});
 });

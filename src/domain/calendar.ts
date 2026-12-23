@@ -101,6 +101,8 @@ export interface CalendarContext {
 	records: ReadonlyMap<ID, readonly OccurrenceRecord[]>;
 	/** What the days of repeating tasks have of their own, by task (indexOccurrenceRecords): a day with a note always shows. */
 	overrides: ReadonlyMap<ID, readonly OccurrenceOverride[]>;
+	/** The reader of the moved dates of a repeating task: each is placed on the day it was moved to. */
+	movesOf: QueryContext["movesOf"];
 	/** The reader behind `noteOf`, for the note icon of an occurrence; the layout does not use it. */
 	note?: QueryContext["note"];
 }
@@ -228,7 +230,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		if (d > maxDay) maxDay = d;
 	}
 	const nowMs = DateTime.fromISO(ctx.now).toMillis();
-	const queryCtx = { today: ctx.today, zone: ctx.zone, upcomingDays: 0, weekStart: ctx.weekStart };
+	const queryCtx = { today: ctx.today, zone: ctx.zone, upcomingDays: 0, weekStart: ctx.weekStart, movesOf: ctx.movesOf };
 	// Cheap pre-check for tasks far outside the visible days (most of a large store): compare the
 	// stored date, with no Luxon call, before doing any zone math.
 	const minNum = dayNum(minDay) - ZONE_SHIFT_DAYS;
@@ -313,17 +315,17 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	for (const task of tasks) {
 		// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
 		const own = task.recurrence === null && task.scheduled !== null ? place(task, task.scheduled, null, null) : null;
-		const records = ctx.records.get(task.id);
+		const records = ctx.records.get(task.id) ?? NO_RECORDS;
 		const overrides = ctx.overrides.get(task.id);
-		if (task.recurrence !== null || records !== undefined || overrides !== undefined) {
+		if (task.recurrence !== null || records.length > 0 || overrides !== undefined) {
 			// Every occurrence in range; of a task that no longer repeats, the days it keeps, also beside its own entry.
 			// The window is widened like the zone pre-check and a timed block that started before the first day; a
 			// skipped occurrence is not shown.
 			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
 			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
-			for (const o of projectOccurrences(task, records ?? NO_RECORDS, from, to, ctx, overrides)) {
-				if (o.kind !== "skipped") place(task, occurrenceSpec(task.recurrence, o.date), o.kind, o.date);
+			for (const o of projectOccurrences(task, records, from, to, ctx, overrides)) {
+				if (o.kind !== "skipped") place(task, occurrenceSpec(task, o.date, ctx, records), o.kind, o.date);
 			}
 		}
 		const deadline = task.deadline;

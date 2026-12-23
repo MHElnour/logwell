@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { buildList, sidebarCounts } from "../../src/app/views";
 import { type CalendarContext, layoutMonth, monthGrid } from "../../src/domain/calendar";
 import { type QueryContext, emptyFilter } from "../../src/domain/queries";
-import { indexOccurrenceRecords, scheduleResolver } from "../../src/domain/recurrence";
-import type { OccurrenceRecord, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
+import { indexOccurrenceRecords, movesResolver, occurrenceRecordId, occurrencesBetween, scheduleResolver } from "../../src/domain/recurrence";
+import type { OccurrenceOverride, OccurrenceRecord, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { createEmptyDb } from "../../src/persistence/schema";
 import type { DbData } from "../../src/persistence/schema";
 import { elapsed, measured, median, perfLog, timeBoth } from "./measure";
 import { addDays } from "../../src/domain/time";
 import { taskId } from "./view-edit-fixture";
+import { movedDate, movesOf, noted } from "../domain/recurrence-fixtures";
 
 // The target-scale check with repeating tasks. 5,000 tasks, 500 of them repeating with mixed rules,
 // a hundred with 50 or more records. Today, Upcoming, a month of the calendar and the sidebar counts grow linearly
@@ -23,7 +24,7 @@ const NOISE_MS = 25;
 const TODAY = "2026-10-05";
 const ZONE = "Europe/Berlin";
 
-const ctxBase: QueryContext = { today: TODAY, zone: ZONE, upcomingDays: 14, weekStart: "MO" };
+const ctxBase: QueryContext = { today: TODAY, zone: ZONE, upcomingDays: 14, weekStart: "MO", movesOf: movesOf() };
 
 const day = (n: number): string => addDays("2026-10-05", n);
 const uuid = taskId;
@@ -139,7 +140,7 @@ function monthTime(s: Seed): number {
 	const grid = monthGrid("2026-10-01", "MO");
 	return medianRun(() => {
 		const state = stateOf(s);
-		const cal: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides) };
+		const cal: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: movesResolver(state) };
 		const { result: cells, ms } = measured(() => layoutMonth(state.tasks.values(), grid, "2026-10", cal).flat());
 		expect(cells.reduce((n, c) => n + c.count, 0)).toBeGreaterThan(s === full ? REPEATING : REPEATING / 4);
 		return ms;
@@ -204,6 +205,32 @@ describe("target-scale views with 500 repeating tasks", () => {
 		};
 		const { small, large } = timeBoth(() => resolve(recent), () => resolve(old));
 		perfLog(`recurrence 500 series, untouched for a month: ${small.toFixed(1)} ms, for ten years: ${large.toFixed(1)} ms`);
+		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * 4 + 5);
+	});
+
+	it("#13: series with moved dates and a hundred noted days each take about as long as series without", () => {
+		const plain = stateOf(full);
+		const overrides = new Map<string, OccurrenceOverride>();
+		for (const t of full.tasks.values()) {
+			if (t.recurrence === null) continue;
+			const given = occurrencesBetween(t.recurrence, day(-60), day(60), "MO");
+			// Three dates near today, a day late each, and a hundred days with a note.
+			const from = given.findIndex((d) => d >= TODAY);
+			const own = [...given.slice(Math.max(0, from - 1), from + 2).map((d) => movedDate(d, addDays(d, 1), t.id)), ...Array.from({ length: 100 }, (_, i) => noted(day(-200 + i), "Log.md", t.id))];
+			for (const o of own) overrides.set(occurrenceRecordId(t.id, o.occurrenceDate), o);
+		}
+		expect([...overrides.values()].filter((o) => o.movedTo !== undefined).length).toBeGreaterThan(REPEATING);
+		const moved: DbData = { ...stateOf(full), occurrenceOverrides: overrides };
+		const grid = monthGrid("2026-10-01", "MO");
+		// A fresh resolver each time, as after a change; the index by task belongs to the map and is built once.
+		const read = (state: DbData) => {
+			const movesOf = movesResolver(state);
+			const schedule = scheduleResolver(state, { ...ctxBase, movesOf });
+			for (const t of state.tasks.values()) schedule(t);
+			layoutMonth(state.tasks.values(), grid, "2026-10", { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf });
+		};
+		const { small, large } = timeBoth(() => read(plain), () => read(moved));
+		perfLog(`recurrence 500 series, without moved dates: ${small.toFixed(1)} ms, with 1,500 and 50,000 noted days: ${large.toFixed(1)} ms`);
 		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * 4 + 5);
 	});
 

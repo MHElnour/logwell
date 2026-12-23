@@ -5,6 +5,7 @@ import { isDeadlineMissed } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
 import { dateOf, dayNum, weekStartOfDay } from "../../src/domain/time";
+import { movesOf } from "./recurrence-fixtures";
 
 describe("calendar layout", () => {
 	function task(id: string, patch: Partial<Task> = {}): Task {
@@ -33,7 +34,7 @@ describe("calendar layout", () => {
 	}
 
 	// 2026-10-02 is a Friday; the week Mon Sep 28 .. Sun Oct 4 crosses a month.
-	const ctx: CalendarContext = { zone: "Europe/Berlin", today: "2026-10-02", now: "2026-10-02T10:00:00.000Z", weekStart: "MO", records: new Map(), overrides: new Map() };
+	const ctx: CalendarContext = { zone: "Europe/Berlin", today: "2026-10-02", now: "2026-10-02T10:00:00.000Z", weekStart: "MO", records: new Map(), overrides: new Map(), movesOf: movesOf() };
 	const WEEK = weekDays("2026-10-02", "MO");
 
 	function seg(layoutTasks: Task[], day: string, c: CalendarContext = ctx, days = WEEK): TimedSegment[] {
@@ -329,7 +330,7 @@ describe("calendar layout", () => {
 		it("a block at 01:30 for 60 min on a fall-back day has height 60", () => {
 			const zone = "America/New_York";
 			const days = ["2026-11-01"];
-			const c = { zone, today: "2026-11-01", now: "2026-11-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map() };
+			const c = { zone, today: "2026-11-01", now: "2026-11-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map(), movesOf: movesOf() };
 			const t = task("fb", { scheduled: timed("2026-11-01T01:30", zone), plannedDurationMin: 60 });
 			const [s] = seg([t], "2026-11-01", c, days);
 			expect(s).toMatchObject({ startMin: 90, endMin: 150 });
@@ -339,7 +340,7 @@ describe("calendar layout", () => {
 		describe("endLocal: the real end of the whole block in the display zone (DST)", () => {
 			const zone = "America/New_York";
 			const run = (t: Task, day: string) => {
-				const c = { zone, today: day, now: "2026-01-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map() };
+				const c = { zone, today: day, now: "2026-01-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map(), movesOf: movesOf() };
 				return layoutWeek([t], [day], c).timed.get(day) ?? [];
 			};
 
@@ -379,7 +380,7 @@ describe("calendar layout", () => {
 				// 23:30 EST on Mar 7 + 180 min = 02:30 EST = 03:30 EDT on Mar 8.
 				const t = task("m", { scheduled: timed("2026-03-07T23:30", zone), plannedDurationMin: 180 });
 				const days = ["2026-03-07", "2026-03-08"];
-				const c = { zone, today: "2026-03-07", now: "2026-01-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map() };
+				const c = { zone, today: "2026-03-07", now: "2026-01-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map(), movesOf: movesOf() };
 				const layout = layoutWeek([t], days, c);
 				expect(layout.timed.get("2026-03-07")?.[0]).toMatchObject({ startMin: 1410, endMin: 1440, continued: false, endLocal: "03:30" });
 				expect(layout.timed.get("2026-03-08")?.[0]).toMatchObject({ startMin: 0, continued: true, endLocal: "03:30" });
@@ -389,7 +390,7 @@ describe("calendar layout", () => {
 				// 23:30 EDT on Oct 31 + 180 min = 02:30 EDT = 01:30 EST on Nov 1.
 				const t = task("m2", { scheduled: timed("2026-10-31T23:30", zone), plannedDurationMin: 180 });
 				const days = ["2026-10-31", "2026-11-01"];
-				const c = { zone, today: "2026-10-31", now: "2026-01-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map() };
+				const c = { zone, today: "2026-10-31", now: "2026-01-01T00:00:00.000Z", weekStart: "MO" as const, records: new Map(), overrides: new Map(), movesOf: movesOf() };
 				const layout = layoutWeek([t], days, c);
 				expect(layout.timed.get("2026-10-31")?.[0]?.endLocal).toBe("01:30");
 				expect(layout.timed.get("2026-11-01")?.[0]).toMatchObject({ continued: true, endLocal: "01:30" });
@@ -674,7 +675,7 @@ describe("calendar layout", () => {
 			for (const e of entries) {
 				expect(e.kind).toBe("deadline");
 				if (e.kind !== "deadline") continue;
-				expect(e.missed).toBe(isDeadlineMissed(e.task, { today: ctx.today, zone: ctx.zone, upcomingDays: 0, weekStart: "MO" }));
+				expect(e.missed).toBe(isDeadlineMissed(e.task, { today: ctx.today, zone: ctx.zone, upcomingDays: 0, weekStart: "MO", movesOf: movesOf() }));
 			}
 			const missed = entries.filter((e) => e.kind === "deadline" && e.missed).map((e) => e.task.id);
 			expect(missed.sort()).toEqual(["yd", "ydt"]);

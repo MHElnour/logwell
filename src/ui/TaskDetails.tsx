@@ -2,7 +2,7 @@ import { categoryText } from "./icons";
 import type { TargetedEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf, quadrantOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, explicitRule, occurrenceDay, occurrenceSpec, versionAt } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, explicitRule, indexOccurrenceRecords, occurrenceDay, ruleDay, versionAnchor, versionAt } from "../domain/recurrence";
 import { normalizeTagKey, tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { DURATION_RANGE_MESSAGE, MAX_DURATION_MIN, isDurationMinutes, subtasksOf } from "../domain/tasks";
@@ -93,11 +93,13 @@ export function TaskDetails(props: {
 	const dueSpec = dueSpecOf(task, schedule);
 	// The rule in force today (a later version that has not started yet is not the repeat the task has now).
 	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: rec === null ? null : describeRule(rec, ctx.today) });
-	// Spelled out from the series' own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
-	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(versionAt(rec, ctx.today).rule, rec.anchor), end: rec.end };
+	// Spelled out from the rule's own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
+	const version = rec === null ? null : versionAt(rec, ctx.today);
+	const repeatChoice: RepeatChoice | null = rec === null || version === null ? null : { rule: explicitRule(version.rule, versionAnchor(rec, version)), end: rec.end };
 	// The picker names weekdays and days from the current occurrence (the series' first date may be long past), and
-	// its Weekly and Monthly presets store them, so the hint and the stored rule agree.
-	const repeatAnchor = schedule !== null ? dateSpecDate(schedule, ctx.zone) : rec !== null ? rec.anchor : ctx.today;
+	// its Weekly and Monthly presets store them, so the hint and the stored rule agree. A moved date counts as the rule gives it.
+	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
+	const repeatAnchor = current !== null ? ruleDay(rec, current, ctx.zone) : rec !== null ? rec.anchor : schedule !== null ? dateSpecDate(schedule, ctx.zone) : ctx.today;
 	const tone = task.status === "completed" ? "none" : dateTone(dueSpec, ctx.zone, ctx.today);
 	const category = state.categories.get(task.categoryId);
 	const listIcon = categoryIcon(category?.icon);
@@ -408,13 +410,14 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 	const current = tasks.noteDay(task.id);
 	const day = selectedDay ?? current;
 	if (day === null) return null;
-	const nameOf = (d: LocalDate) => formatDate(occurrenceDay(task.recurrence, d, ctx.zone), ctx.today);
+	const records = indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
+	const shownDay = (d: LocalDate) => occurrenceDay(task, d, ctx, records);
 	const kind = tasks.dayKind(task.id, day);
-	const date = absoluteDate(occurrenceDay(task.recurrence, day, ctx.zone), ctx.today);
-	const name = nameOf(day);
+	const date = absoluteDate(shownDay(day), ctx.today);
+	const name = formatDate(shownDay(day), ctx.today);
 	// The last day of a series that ended without it is neither open nor recorded: not due either.
 	const state = kind === "current" ? (name === date ? "" : name) : DAY_STATE[kind ?? "noted"];
-	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : nameOf(current) };
+	return { day, kind, date, name, state, back: day === current ? null : current === null ? "task" : formatDate(shownDay(current), ctx.today) };
 }
 
 const canReopenDay = (host: UiHost, task: Task, { day, kind }: DayView): boolean => kind === "done" && host.app.recurrence.canReopen(task.id, day);
@@ -430,7 +433,7 @@ function dayCheckbox(host: UiHost, task: Task, view: DayView) {
 		done,
 		day: back === null ? undefined : name,
 		disabled: done ? !canReopenDay(host, task, view) : kind !== "missed",
-		onToggle: () => void (done ? reopenOccurrence(host, task, day) : completeOccurrence(host, task, occurrenceSpec(task.recurrence, day))),
+		onToggle: () => void (done ? reopenOccurrence(host, task, day) : completeOccurrence(host, task, null, day)),
 	};
 }
 

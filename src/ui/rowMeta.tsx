@@ -99,7 +99,7 @@ export function noteMark(host: UiHost, task: Task, ctx: QueryContext, day: Local
 		};
 		return (
 			<span class="cp-meta-note" onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !e.metaKey && !e.ctrlKey && e.stopPropagation()}>
-				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(occurrenceDay(task.recurrence, day, ctx.zone), ctx.today)}`} onClick={open} />
+				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(occurrenceDay(task, day, ctx), ctx.today)}`} onClick={open} />
 			</span>
 		);
 	}

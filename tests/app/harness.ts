@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
 import type { NotePort, RenameQueuePort } from "../../src/app/ports";
 import { type DomainErrorCode, isDomainError } from "../../src/domain/errors";
+import type { OccurrenceOverride } from "../../src/domain/types";
 import { basenameOf, joinPath, noteNameCandidate } from "../../src/domain/notes";
 import { readHeader } from "../../src/persistence/serializer";
 import type { DbFile } from "../../src/persistence/gateway";
@@ -143,6 +144,11 @@ export async function appHarness(options: AppHarnessOptions = {}): Promise<AppHa
 	const notes = new FakeNotes();
 	const app = new CheckpointApp(h.store, h.clock, sequentialIds("a"), { ...SETTINGS }, notes, options.renames);
 	return { ...h, app, notes };
+}
+
+/** Stores what one date of a repeating task has of its own, such as the day it was moved to (`movedDate`), as one command. */
+export async function storeOverride(h: Pick<AppHarness, "app">, own: OccurrenceOverride): Promise<void> {
+	await h.app.store.run("Move date", (tx) => tx.put("occurrenceOverrides", own));
 }
 
 /**

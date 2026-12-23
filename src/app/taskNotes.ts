@@ -9,12 +9,15 @@ import { recordsOfTask } from "./txReads";
 // to the day it then shows, and one that stops being a repeating task takes back the note of the day it
 // showed, or links it too when that day is done or skipped.
 
-/** Links `note` to one day of a task that repeats, or did; null removes the link, and with it the day's record. */
+/** Links `note` to one day of a task that repeats, or did; null removes the link, and with it the day's record unless the date was moved. */
 export function putDayNote(tx: Tx, taskId: ID, day: LocalDate, note: DescriptionNote | null): void {
 	const id = occurrenceRecordId(taskId, day);
 	const own = tx.get("occurrenceOverrides", id);
 	if (note !== null) tx.put("occurrenceOverrides", { ...own, taskId, occurrenceDate: day, note, modifiedAt: tx.now });
-	else if (own !== undefined) tx.remove("occurrenceOverrides", id);
+	else if (own !== undefined && own.note !== null) {
+		if (own.movedTo === undefined) tx.remove("occurrenceOverrides", id);
+		else tx.put("occurrenceOverrides", { ...own, note: null, modifiedAt: tx.now });
+	}
 }
 
 /**
@@ -27,8 +30,8 @@ export function noteToShownDay(tx: Tx, task: Task, ctx: OccurrenceContext): Task
 	const note = task.descriptionNote;
 	const day = note === null ? null : noteDayOf(task, recordsOfTask(tx, task.id), ctx);
 	if (note === null || day === null) return task;
-	const there = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day))?.note;
-	if (there !== undefined && there.path !== note.path) invalidValue(`${monthDayText(day, true)} already has its own note. Unlink this task's note first.`);
+	const there = tx.get("occurrenceOverrides", occurrenceRecordId(task.id, day))?.note ?? null;
+	if (there !== null && there.path !== note.path) invalidValue(`${monthDayText(day, true)} already has its own note. Unlink this task's note first.`);
 	putDayNote(tx, task.id, day, note);
 	return { ...task, descriptionNote: null };
 }

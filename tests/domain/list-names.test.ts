@@ -5,6 +5,7 @@ import type { Category } from "../../src/domain/types";
 import { parseBlockQuery } from "../../src/parsing/blockQuery";
 import { parseQuickAdd } from "../../src/parsing";
 import { makeCtx } from "../parsing/helpers";
+import { movesOf } from "./recurrence-fixtures";
 
 // One list-name rule for Quick Add `#list` and the block `list:` filter:
 // the exact name ignoring case first, else ignoring case, spaces, "-" and "_"; several loose matches are ambiguous.
@@ -76,7 +77,7 @@ describe("task block list filter", () => {
 		tags: new Map(),
 		occurrenceRecords: new Map(),
 	});
-	const ctx = { today: "2026-10-14", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" as const };
+	const ctx = { today: "2026-10-14", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" as const, movesOf: movesOf() };
 	const run = (source: string, lists: Category[]) => runBlockQuery(parseBlockQuery(source).filters, state(lists), ctx, "Plan.md");
 
 	it("finds a list typed without its spaces", () => {

@@ -84,6 +84,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		describe: "add the notes of a repeating task's days",
 		migrate: (raw) => ("occurrenceOverrides" in raw ? { ...raw } : { ...raw, occurrenceOverrides: [] }),
 	},
+	{
+		// v7 to v8 changes no record: a v7 file has no moved date. The step exists for the header alone, so a schema 7
+		// device opens a database that can hold moved dates read-only instead of rewriting it without them.
+		from: 7,
+		describe: "moved dates of repeating tasks (header only)",
+		migrate: (raw) => ({ ...raw }),
+	},
 ];
 
 export type MigrationPlan =

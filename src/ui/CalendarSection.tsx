@@ -86,13 +86,13 @@ export function CalendarSection(props: {
 	const weekStart = host.settings().weekStart;
 	// The occurrence records, indexed by task, let the projection place a series' occurrences.
 	const records = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceRecords), [state.occurrenceRecords], new Map());
-	// So do the notes of its days: a day with a note always shows.
+	// So do its moved dates and the notes of its days: a day with a note always shows.
 	const overrides = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceOverrides), [state.occurrenceOverrides], new Map());
 	const calCtx: CalendarContext = useActiveMemo(
 		props.visible,
-		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, note: ctx.note }),
-		[ctx.zone, ctx.today, nowIso, weekStart, records, overrides, ctx.note],
-		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, note: ctx.note },
+		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, movesOf: ctx.movesOf, note: ctx.note }),
+		[ctx.zone, ctx.today, nowIso, weekStart, records, overrides, ctx.movesOf, ctx.note],
+		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, movesOf: ctx.movesOf, note: ctx.note },
 	);
 	// Only the open Unscheduled drawer lists tasks with a subtask count.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && ui.unscheduledOpen);

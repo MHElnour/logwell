@@ -751,7 +751,7 @@ describe("description note bookkeeping", () => {
 });
 
 describe("a task that repeats", () => {
-	const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note.path);
+	const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note?.path);
 
 	it("#221: a task made to repeat while the sync creates its note links no note", async () => {
 		const s = await ready();

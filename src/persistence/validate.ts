@@ -492,7 +492,10 @@ function readRecurrence(raw: unknown, title: string, issues: string[]): Recurren
 			continue;
 		}
 		if (byDate.has(v.effectiveFrom)) duplicates++;
-		byDate.set(v.effectiveFrom, { ...v, effectiveFrom: v.effectiveFrom, rule });
+		const { anchor, ...rest } = v;
+		// Optional; without a readable one the version counts from the series' anchor.
+		if (anchor !== undefined && !isValidLocalDate(anchor)) fix("an unreadable first date of a rule change, which was removed");
+		byDate.set(v.effectiveFrom, { ...rest, effectiveFrom: v.effectiveFrom, ...(isValidLocalDate(anchor) ? { anchor } : {}), rule });
 	}
 	if (byDate.size === 0) {
 		issues.push(`Repeating task "${title}" had no readable repeat rule; the task no longer repeats.`);
@@ -557,19 +560,31 @@ function readOccurrenceRecord(o: Obj, issues: string[]): OccurrenceRecord | null
 }
 
 /**
- * What one day of a repeating task has of its own. Without a readable task id, date or note there is nothing to keep, so
- * it is dropped with an issue. One whose task is missing or no longer repeats is kept silently, as an occurrence record is.
+ * What one date of a repeating task has of its own: its note, the day it was moved to, or both. An unreadable one is
+ * dropped with an issue and the other stays. Without a readable task id or date, or with neither of the two, there is
+ * nothing to keep, so the record is dropped with an issue. One whose task is missing or no longer repeats is kept
+ * silently, as an occurrence record is.
  */
 function readOccurrenceOverride(o: Obj, issues: string[]): OccurrenceOverride | null {
-	const { note } = o;
-	if (!isNonEmptyString(o.taskId) || !isValidLocalDate(o.occurrenceDate) || !isRecord(note) || !isNonEmptyString(note.path)) {
-		const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
-		issues.push(`The note link of a repeating task's day${date} was damaged and has been removed.`);
+	const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
+	const { note: rawNote, movedTo, ...rest } = o;
+	const note: (Obj & { path: string }) | null = isRecord(rawNote) && isNonEmptyString(rawNote.path) ? { ...rawNote, path: rawNote.path } : null;
+	const isMoved = isValidDateSpec(movedTo);
+	if (!isNonEmptyString(o.taskId) || !isValidLocalDate(o.occurrenceDate) || (note === null && !isMoved)) {
+		issues.push(`${movedTo === undefined ? "The note link" : "The moved date"} of a repeating task's day${date} was damaged and has been removed.`);
 		return null;
 	}
-	const label = `The note link of a repeating task's day (${o.taskId}:${o.occurrenceDate})`;
-	const linkedAt = readTime(note.linkedAt, label, issues);
-	return { ...o, taskId: o.taskId, occurrenceDate: o.occurrenceDate, note: { ...note, path: note.path, linkedAt }, modifiedAt: readTime(o.modifiedAt, label, issues) };
+	if (note === null && rawNote !== null) issues.push(`The note link of a repeating task's day${date} was damaged and has been removed.`);
+	if (!isMoved && movedTo !== undefined) issues.push(`The moved date of a repeating task's day${date} was damaged and has been removed; the day is back on its own date.`);
+	const label = `${note === null ? "The moved date" : "The note link"} of a repeating task's day (${o.taskId}:${o.occurrenceDate})`;
+	return {
+		...rest,
+		taskId: o.taskId,
+		occurrenceDate: o.occurrenceDate,
+		note: note === null ? null : { ...note, linkedAt: readTime(note.linkedAt, label, issues) },
+		...(isMoved ? { movedTo } : {}),
+		modifiedAt: readTime(o.modifiedAt, label, issues),
+	};
 }
 
 /**

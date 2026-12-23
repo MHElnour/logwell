@@ -41,7 +41,7 @@ function loaded(text: string) {
 
 describe("focus sessions in the file", () => {
 	it("adds no schema version of its own", () => {
-		expect(CURRENT_SCHEMA_VERSION).toBe(7); // other features bumped it; focus sessions added none
+		expect(CURRENT_SCHEMA_VERSION).toBe(8); // other features bumped it; focus sessions added none
 	});
 
 	it("round-trips byte for byte, defaults included", () => {
@@ -190,7 +190,7 @@ describe("focus sessions in the file", () => {
 		expect(Object.keys(rec)).not.toContain("setId");
 		expect(Object.keys(rec)).not.toContain("setRounds");
 		expect(serializeDb(r.data)).toBe(text);
-		expect(CURRENT_SCHEMA_VERSION).toBe(7); // other features bumped it; focus sessions added none
+		expect(CURRENT_SCHEMA_VERSION).toBe(8); // other features bumped it; focus sessions added none
 	});
 
 	it("an unreadable setId or setRounds is dropped with an issue", () => {

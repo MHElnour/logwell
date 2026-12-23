@@ -1,6 +1,6 @@
 import type { Clock, IdGenerator } from "../domain/ports";
 import type { QueryContext } from "../domain/queries";
-import { noteResolver, scheduleResolver } from "../domain/recurrence";
+import { movesResolver, noteResolver, scheduleResolver } from "../domain/recurrence";
 import { todayIn } from "../domain/time";
 import type { DateSpec, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -29,7 +29,7 @@ import { NoteRenameTracker } from "./noteRenames";
 import { TaskService } from "./TaskService";
 
 /** The readers of a query context that need the store. */
-type Readers = Required<Pick<QueryContext, "schedule" | "note">>;
+type Readers = Required<Pick<QueryContext, "schedule" | "note" | "movesOf">>;
 
 /** The app-layer composition root: one store and its services. */
 export class CheckpointApp {
@@ -92,12 +92,12 @@ export class CheckpointApp {
 	}
 
 	/** The readers in use, valid for one day, zone and week start (see readers). */
-	private reader: { ctx: QueryContext; read: Readers } | null = null;
+	private reader: { ctx: Omit<QueryContext, keyof Readers>; read: Readers } | null = null;
 
 	/**
 	 * The context every view reads. `schedule` is the single reader of "when is it due": it resolves
 	 * a repeating task's current occurrence against the store as it is when called, so a context a view kept
-	 * across renders never shows stale data. Its day is the context's own. `note` reads the note of a day the same way.
+	 * across renders never shows stale data. Its day is the context's own. `note` reads the note of a day the same way, `movesOf` the moved dates.
 	 */
 	queryContext(): QueryContext {
 		const ctx = this.baseContext();
@@ -105,7 +105,7 @@ export class CheckpointApp {
 	}
 
 	/** The context without its readers. */
-	private baseContext(): QueryContext {
+	private baseContext(): Omit<QueryContext, keyof Readers> {
 		const zone = this.settings.zone();
 		return { today: todayIn(zone, this.clock), zone, upcomingDays: this.settings.upcomingDays(), weekStart: this.settings.weekStart() };
 	}
@@ -114,7 +114,7 @@ export class CheckpointApp {
 	 * The readers for the context's day, zone and week start (the current occurrence depends on all three): the same
 	 * functions while they stay the same. Their resolvers are rebuilt when the state changes.
 	 */
-	private readers(ctx: QueryContext): Readers {
+	private readers(ctx: Omit<QueryContext, keyof Readers>): Readers {
 		const last = this.reader;
 		if (last !== null && last.ctx.today === ctx.today && last.ctx.zone === ctx.zone && last.ctx.weekStart === ctx.weekStart) return last.read;
 		const ofState = <T,>(make: (state: DbData) => T): (() => T) => {
@@ -125,9 +125,12 @@ export class CheckpointApp {
 				return cache.value;
 			};
 		};
-		const schedules = ofState((state) => scheduleResolver(state, ctx));
-		const notes = ofState((state) => noteResolver(state, ctx));
+		const moves = ofState(movesResolver);
+		const movesOf: Readers["movesOf"] = (taskId) => moves()(taskId);
+		const schedules = ofState((state) => scheduleResolver(state, { ...ctx, movesOf }));
+		const notes = ofState((state) => noteResolver(state, { ...ctx, movesOf }));
 		const read: Readers = {
+			movesOf,
 			// A plain task needs no resolver; this is the raw read of the fallback.
 			schedule: (task) => (task.recurrence === null ? task.scheduled : schedules()(task)),
 			note: (task, day) => notes()(task, day),

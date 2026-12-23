@@ -4,6 +4,9 @@ import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
 import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, keydown, mountApp, q, recordNotices, releaseAt, settle, strayAriaLabels } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
+import { storeOverride } from "../app/harness";
+import { movedDate } from "../domain/recurrence-fixtures";
+import { describeEntry } from "../../src/ui/calendar/entries";
 import { fmtMin, monthTitle, shiftAnchor, weekTitle } from "../../src/ui/calendar/format";
 
 describe("calendar section", () => {
@@ -1192,6 +1195,29 @@ describe("repeating tasks on the calendar", () => {
 			await click(byLabel(cal(m.root), "Next week"));
 			// The new current occurrence (Oct 9) is solid.
 			expect(classes(entry(cal(m.root), "Weekly review"))).not.toContain("is-future");
+		});
+
+		it.each([
+			["all day", rule, "2026-10-02", ".cp-cal-allday-cell"],
+			["timed", timedRule, { kind: "datetime", local: "2026-10-02T09:00", tz: "Europe/Berlin" }, ".cp-cal-daycol"],
+		] as const)("#13: a date moved onto another date of the task shows beside it, and a click selects only that one (%s)", async (_name, r, to, within) => {
+			const m = await mountApp();
+			const t = await seed(m, r);
+			await storeOverride(m.h, movedDate("2026-10-09", to, t.id));
+			await openCalendar(m);
+			const both = () => entries(cal(m.root), "Weekly review", within);
+			expect(both().map((e) => entryName(e).replace(", future occurrence", ""))).toEqual([entryName(both()[0]!), entryName(both()[0]!)]);
+			await click(both()[1]);
+			expect(both().map((e) => classes(e).includes("is-selected"))).toEqual([false, true]);
+			await click(byLabel(cal(m.root), "Next week"));
+			expect(entries(cal(m.root), "Weekly review")).toEqual([]);
+		});
+
+		it("#13: two dates of one task on one day have entry keys of their own", () => {
+			const task = { id: "t1", title: "Gym", recurrence: null } as never;
+			const entryOn = (own: string | null) => ({ kind: "date" as const, task, date: "2026-10-02", past: false, occurrence: own === null ? null : ("done" as const), day: own, deadline: null });
+			const keys = [null, "2026-10-02", "2026-10-09"].map((own) => describeEntry(entryOn(own), { zone: "Europe/Berlin" }).key);
+			expect(new Set(keys).size).toBe(3);
 		});
 
 		it("a timed series draws blocks with the icon too, and they cannot be resized or moved", async () => {

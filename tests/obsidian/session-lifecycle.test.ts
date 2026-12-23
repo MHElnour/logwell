@@ -132,7 +132,7 @@ describe("opening a database", () => {
 		fake.files.set(PATH, fixture(1));
 		await loadPlugin(fake, PATH);
 		expect(upgrades()).toHaveLength(1);
-		expect(upgrades()[0]).toContain("from schema 1 to 7");
+		expect(upgrades()[0]).toContain("from schema 1 to 8");
 	});
 
 	it("the modify event for the migration's own save does not announce it again", async () => {
@@ -165,7 +165,7 @@ describe("opening a database", () => {
 
 	it("opening a current-schema database shows no upgrade notice", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(7));
+		fake.files.set(PATH, fixture(8));
 		await loadPlugin(fake, PATH);
 		expect(upgrades()).toHaveLength(0);
 	});
@@ -179,7 +179,7 @@ describe("opening a database", () => {
 		await plugin.ready();
 		await plugin.setActiveDatabase(PATH);
 		expect(upgrades()).toHaveLength(1);
-		expect(upgrades()[0]).toContain("from schema 3 to 7");
+		expect(upgrades()[0]).toContain("from schema 3 to 8");
 	});
 
 	it("opening a v2 database shows the upgrade notice once", async () => {
@@ -188,13 +188,13 @@ describe("opening a database", () => {
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.setActiveDatabase(PATH);
 		expect(upgrades()).toHaveLength(1);
-		expect(upgrades()[0]).toContain("from schema 2 to 7");
+		expect(upgrades()[0]).toContain("from schema 2 to 8");
 	});
 
 	it("#104: two sections with one name: opening says so on each open and leaves the file as it is", async () => {
 		vi.setSystemTime(FIXTURE_WRITTEN_AT);
 		// Week 2 renamed to Week 1 in the same list, as a merge or another device can leave it.
-		const text = fixture(7).replace('"name":"Week 2","nameKey":"week 2"', '"name":"Week 1","nameKey":"week 1"');
+		const text = fixture(8).replace('"name":"Week 2","nameKey":"week 2"', '"name":"Week 1","nameKey":"week 1"');
 		const fake = fakeApp();
 		fake.files.set(PATH, text);
 		const plugin = await loadPlugin(fake, PATH);
@@ -227,13 +227,13 @@ describe("opening a database", () => {
 		expect(fake.files.get(PATH)).not.toContain('"title":"Pay rent","categoryId":"inbox","status":"open"');
 	});
 
-	it("an untouched current-schema (v7) database is not rewritten", async () => {
+	it("an untouched current-schema (v8) database is not rewritten", async () => {
 		vi.setSystemTime(FIXTURE_WRITTEN_AT);
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(7));
+		fake.files.set(PATH, fixture(8));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.session!.store.flush();
-		expect(fake.files.get(PATH)).toBe(fixture(7));
+		expect(fake.files.get(PATH)).toBe(fixture(8));
 	});
 });
 

@@ -847,7 +847,8 @@ export class CpbaseStore {
 	/**
 	 * True when memory holds data a file of schema `version` cannot have kept: a section or a task (live
 	 * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
-	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7.
+	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one, or a
+	 * version that counts from its own first date, before v8.
 	 */
 	private holdsDataNewerThan(version: number): boolean {
 		const data = this.data;
@@ -856,6 +857,8 @@ export class CpbaseStore {
 		if (version < 5 && data.syncLinks.size > 0) return true;
 		if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
 		if (version < 7 && data.occurrenceOverrides.size > 0) return true;
+		if (version < 8 && [...data.occurrenceOverrides.values()].some((o) => o.movedTo !== undefined)) return true;
+		if (version < 8 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.anchor !== undefined))) return true;
 		return false;
 	}
 

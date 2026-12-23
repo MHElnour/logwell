@@ -11,8 +11,8 @@ import { buildList, calendarTasks, linkedNotes } from "../../src/app/views";
 import { layoutWeek } from "../../src/domain/calendar";
 import { emptyFilter, noteOf, type StatusFilter } from "../../src/domain/queries";
 import { indexOccurrenceRecords, projectOccurrences } from "../../src/domain/recurrence";
-import { dateRange, rule } from "../domain/recurrence-fixtures";
-import { type AppHarness, appHarness, expectDomainError, makeReadOnly, makeWritable, reopen, waitFor } from "./harness";
+import { dateRange, movedDate, rule } from "../domain/recurrence-fixtures";
+import { type AppHarness, appHarness, expectDomainError, makeReadOnly, makeWritable, reopen, storeOverride, waitFor } from "./harness";
 import { readHeader } from "../../src/persistence/serializer";
 
 describe("note renames", () => {
@@ -720,7 +720,7 @@ describe("the notes of a repeating task's days", () => {
 	const endToday = (h: AppHarness, id: string) => h.app.recurrence.setRepeat(id, rule(), undefined, { kind: "date", date: "2026-10-05" });
 	/** Every linked day of a task as "date path". */
 	const days = (h: AppHarness, id: string): string[] =>
-		(indexOccurrenceRecords(h.app.store.state.occurrenceOverrides).get(id) ?? []).map((o) => `${o.occurrenceDate} ${o.note.path}`);
+		(indexOccurrenceRecords(h.app.store.state.occurrenceOverrides).get(id) ?? []).map((o) => `${o.occurrenceDate} ${o.note?.path}`);
 	const task = (h: AppHarness, id: string) => h.app.store.state.tasks.get(id)!;
 	const shown = (h: AppHarness, id: string) => noteOf(task(h, id), h.app.queryContext())?.path ?? null;
 	/** What the calendar shows of the task from Oct 1 to Oct 7, by date. */
@@ -949,7 +949,7 @@ describe("the notes of a repeating task's days", () => {
 			h.clock.advance(60_000);
 			await undoable(h, () => h.app.recurrence.setRepeat(t.id, rule()));
 			expect(days(h, t.id)).toEqual(["2026-10-07 Gym.md"]);
-			expect(h.app.store.state.occurrenceOverrides.get(`${t.id}:2026-10-07`)?.note.linkedAt).toBe(linkedAt);
+			expect(h.app.store.state.occurrenceOverrides.get(`${t.id}:2026-10-07`)?.note?.linkedAt).toBe(linkedAt);
 			expect(task(h, t.id).descriptionNote).toBeNull();
 		});
 
@@ -1045,6 +1045,65 @@ describe("the notes of a repeating task's days", () => {
 			await h.app.tasks.purge((await h.app.tasks.delete(id)).batchId);
 			expect(days(h, id)).toEqual([]);
 			expect(days(h, other.id)).toEqual(["2026-10-05 Other.md"]);
+		});
+	});
+
+	describe("a moved date", () => {
+		const own = (h: AppHarness, id: string, date: string) => h.app.store.state.occurrenceOverrides.get(`${id}:${date}`);
+		const to = day("2026-10-09");
+
+		it("#13: linking, changing and unlinking its note keeps the day it was moved to, each undoable", async () => {
+			const { h, id } = await gym();
+			await storeOverride(h, movedDate("2026-10-05", to, id));
+			expect(shown(h, id)).toBeNull();
+			await undoable(h, () => h.app.tasks.linkNote(id, "Monday.md"), LINK_NOTE_LABEL);
+			expect(own(h, id, "2026-10-05")).toMatchObject({ note: { path: "Monday.md" }, movedTo: to });
+			await undoable(h, () => h.app.tasks.linkNote(id, "Monday 2.md", "2026-10-05"), LINK_NOTE_LABEL);
+			await undoable(h, () => h.app.tasks.unlinkNote(id), UNLINK_NOTE_LABEL);
+			expect(own(h, id, "2026-10-05")).toMatchObject({ note: null, movedTo: to });
+			// There is no note left to unlink: nothing is written.
+			const { state } = h.app.store;
+			await h.app.tasks.unlinkNote(id);
+			expect(h.app.store.state).toBe(state);
+		});
+
+		it("#13: a note rename and Also linked from pass over a moved date without a note", async () => {
+			const { h, id } = await gym({ "2026-10-03": "Log.md" });
+			await storeOverride(h, movedDate("2026-10-05", to, id));
+			const plain = (await h.app.tasks.create({ title: "Plain", notePath: "Log.md" })).task;
+			expect(h.app.tasks.alsoLinkedFrom(plain.id).map((l) => [l.task.id, l.day])).toEqual([[id, "2026-10-03"]]);
+			const before = own(h, id, "2026-10-05");
+			await expect(h.app.noteRenames.rewriteNotePaths("Log.md", "Logs/Log.md", false)).resolves.toBe(2);
+			expect(own(h, id, "2026-10-05")).toBe(before);
+			expect(own(h, id, "2026-10-03")?.note?.path).toBe("Logs/Log.md");
+		});
+
+		it("#13: Never leaves the task on the day its date was moved to, with that date's note", async () => {
+			const { h, id } = await gym({ "2026-10-05": "Monday.md" });
+			await storeOverride(h, { ...own(h, id, "2026-10-05")!, movedTo: to });
+			await undoable(h, () => h.app.recurrence.setRepeat(id, null));
+			expect(task(h, id)).toMatchObject({ recurrence: null, scheduled: to, descriptionNote: { path: "Monday.md" } });
+			expect(own(h, id, "2026-10-05")).toMatchObject({ note: null, movedTo: to });
+			expect(drawn(h, id)).toEqual({});
+		});
+
+		it("#13: a task made to repeat links its note to its first day, moved or not", async () => {
+			const h = await appHarness({ now: NOW });
+			const { task: t } = await h.app.tasks.create({ title: "Gym", scheduled: day("2026-10-07"), notePath: "Gym.md" });
+			await storeOverride(h, movedDate("2026-10-07", to, t.id));
+			await undoable(h, () => h.app.recurrence.setRepeat(t.id, rule({ freq: "weekly" })));
+			expect(own(h, t.id, "2026-10-07")).toMatchObject({ note: { path: "Gym.md" }, movedTo: to });
+		});
+
+		it("#13: a copy follows the rule without the move; deleting the task for good removes its moved dates", async () => {
+			const { h, id } = await gym();
+			await storeOverride(h, movedDate("2026-10-05", to, id));
+			await h.app.tasks.duplicate(id);
+			const copy = [...h.app.store.state.tasks.values()].find((t) => t.id !== id)!;
+			expect(h.app.effectiveSchedule(copy)).toEqual(day("2026-10-05"));
+			expect(days(h, copy.id)).toEqual([]);
+			await h.app.tasks.purge((await h.app.tasks.delete(id)).batchId);
+			expect(h.app.store.state.occurrenceOverrides.size).toBe(0);
 		});
 	});
 

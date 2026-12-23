@@ -1,10 +1,10 @@
 import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
-import { currentOccurrence, describeRule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId } from "../domain/recurrence";
+import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId } from "../domain/recurrence";
 import { compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
-import { formatLatin, utcDateOf } from "../domain/time";
+import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
 import type { Section, Task } from "../domain/types";
 import { type LoadResult, loadText } from "../persistence/CpbaseStore";
 import { serializeRecord } from "../persistence/serializer";
@@ -158,7 +158,7 @@ export class DataService {
 				// Raw on purpose: the file shows what is stored (null for a repeating task; see nextOccurrence).
 				const [scheduled, scheduledTz] = specParts(t.scheduled);
 				const [deadline, deadlineTz] = specParts(t.deadline);
-				const next = t.recurrence === null ? null : currentOccurrence(t, records.get(t.id) ?? [], ctx);
+				const next = t.recurrence === null ? null : effectiveSchedule(t, records.get(t.id) ?? [], ctx);
 				return [
 					t.id,
 					t.title,
@@ -178,7 +178,7 @@ export class DataService {
 					cell(t.completedAt),
 					t.recurrence === null ? "" : describeRule(t.recurrence),
 					json(t.recurrence),
-					cell(next),
+					next === null ? "" : dateSpecWallDate(next),
 					t.sortKey,
 					t.createdAt,
 					t.modifiedAt,
@@ -206,8 +206,8 @@ export class DataService {
 			.map((r) => {
 				const live = state.tasks.get(r.taskId);
 				const title = live?.title ?? trashedTitles.get(r.taskId) ?? "";
-				const note = state.occurrenceOverrides.get(occurrenceRecordId(r.taskId, r.occurrenceDate))?.note;
-				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn), cell(note?.path)];
+				const own = state.occurrenceOverrides.get(occurrenceRecordId(r.taskId, r.occurrenceDate));
+				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn), cell(own?.note?.path), ...specParts(own?.movedTo ?? null)];
 			});
 
 		const sessions = [...state.focusSessions.values()]
@@ -271,7 +271,7 @@ export class DataService {
 			{ name: "lists.csv", content: toCsv(["id", "name", "icon", "color", "isInbox", "sortKey", "createdAt", "modifiedAt"], lists) },
 			{ name: "sections.csv", content: toCsv(["id", "list", "listId", "name", "sortKey", "createdAt", "modifiedAt"], sections) },
 			{ name: "tags.csv", content: toCsv(["key", "displayName", "color", "createdAt", "modifiedAt"], tags) },
-			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note"], occurrences) },
+			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note", "movedTo", "movedToTz"], occurrences) },
 			{
 				name: "focus-sessions.csv",
 				content: toCsv(
