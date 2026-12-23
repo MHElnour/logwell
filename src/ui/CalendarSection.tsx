@@ -16,6 +16,7 @@ import { type CalendarMode, monthTitle, shiftAnchor, weekTitle } from "./calenda
 import { IconButton } from "./common";
 import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
+import { ICON } from "./icons";
 import { DetailsPane } from "./TaskDetails";
 import { TaskList } from "./TaskList";
 import { ScopeMenuButton } from "./ViewMenu";
@@ -237,7 +238,7 @@ export function CalendarSection(props: {
 						<h3 class="cp-cal-unscheduled-title" id={unscheduledTitleId}>
 							Unscheduled
 						</h3>
-						<IconButton host={host} icon="x" label="Close unscheduled tasks" cls="cp-cal-unscheduled-close" onClick={closeUnscheduled} />
+						<IconButton host={host} icon={ICON.close} label="Close unscheduled tasks" cls="cp-cal-unscheduled-close" onClick={closeUnscheduled} />
 					</div>
 					<TaskList
 						host={host}

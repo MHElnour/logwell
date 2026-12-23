@@ -2,7 +2,7 @@ import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
 import { type ProjectedKind, describeRule, indexOccurrenceRecords, projectedSpec, ruleSpec } from "../domain/recurrence";
-import { normalizeTagKey, tagLabel } from "../domain/tags";
+import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
@@ -16,9 +16,10 @@ import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { ICON } from "./icons";
+import { DetailsPopover } from "./DetailsPopover";
 import type { OpenProperty, PropertyId } from "./PropertyRow";
 import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence } from "./repeatActions";
-import { TagInput } from "./TagInput";
+import { TagPicker } from "./TagInput";
 import { TaskProperties } from "./TaskProperties";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
 
@@ -48,7 +49,6 @@ export function TaskDetails(props: {
 	const task = state.tasks.get(props.taskId);
 	const [showInfo, setShowInfo] = useState(false);
 	const [showFields, setShowFields] = useState(false);
-	const [addingTag, setAddingTag] = useState(false);
 	/** The property being edited, of the task it was opened for: another task's rows start closed. */
 	const [opened, setOpened] = useState<{ task: ID; property: OpenProperty } | null>(null);
 	const openings = useRef(0);
@@ -67,6 +67,11 @@ export function TaskDetails(props: {
 		setOpened(null);
 		if (hasRepeatEditRequest(props.taskId, visible())) open(props.taskId);
 		return onRepeatEditRequest(open);
+	}, [props.taskId]);
+	useLayoutEffect(() => {
+		// Another task starts at its title.
+		const middle = rootRef.current?.querySelector(".cp-details-scroll");
+		if (middle != null) middle.scrollTop = 0;
 	}, [props.taskId]);
 	// Details are mounted in more than one section at a time.
 	const labelId = useUniqueId("cp-details-label");
@@ -87,7 +92,7 @@ export function TaskDetails(props: {
 	const dueSpec = dueSpecOf(task, schedule);
 	// The rule in force today (a later version that has not started yet is not the repeat the task has now).
 	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: rec === null ? null : describeRule(rec, ctx.today) });
-	const tone = task.status === "completed" ? "none" : dateTone(dueSpec, ctx.zone, ctx.today);
+	const isDueToday = task.status !== "completed" && dateTone(dueSpec, ctx.zone, ctx.today) === "today";
 	const category = state.categories.get(task.categoryId);
 	const priorityHue = PRIORITY_HUE[task.priority];
 	const day = dayView(host, task, ctx, selectedDay);
@@ -140,7 +145,7 @@ export function TaskDetails(props: {
 				/>
 				<button
 					type="button"
-					class={`cp-due-chip${showFields ? "" : ` is-${tone}${isOverdue(task, ctx) ? " is-overdue" : ""}${isDeadlineMissed(task, ctx) ? " is-missed" : ""}`}`}
+					class={`cp-due-chip${showFields ? "" : ` ${isDueToday ? "is-today" : ""}${isOverdue(task, ctx) ? " is-overdue" : ""}${isDeadlineMissed(task, ctx) ? " is-missed" : ""}`}`}
 					aria-expanded={showFields}
 					aria-label={`Date and details: ${dateText}`}
 					onClick={() => {
@@ -161,7 +166,7 @@ export function TaskDetails(props: {
 						onClick={(e) => host.showMenu(e, priorityItems(host, task, priorityLabel))}
 					/>
 					<IconButton host={host} icon="more-horizontal" label="More task actions" onClick={menu} />
-					<IconButton host={host} icon="x" label="Close details" cls="cp-details-close" onClick={props.onClose} />
+					<IconButton host={host} icon={ICON.close} label="Close details" cls="cp-details-close" onClick={props.onClose} />
 				</div>
 			</div>
 
@@ -207,48 +212,7 @@ export function TaskDetails(props: {
 				)}
 				<DescriptionArea key={`${task.id}:${day?.day ?? ""}`} host={host} task={task} day={day?.day} onSelect={props.onSelect} />
 
-				<div class="cp-details-section cp-details-tags">
-					<div class="cp-section-heading">Tags</div>
-					<div class="cp-tag-row">
-						{task.tagKeys.map((k) => (
-							<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
-								<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
-									@{tagLabel(state.tags, k)}
-								</span>
-								<button
-									type="button"
-									class="cp-tag-remove"
-									aria-label={`Remove tag ${tagLabel(state.tags, k)}`}
-									onClick={() => void updateTask(host, task, { tagKeys: task.tagKeys.filter((x) => x !== k) })}
-								>
-									×
-								</button>
-							</span>
-						))}
-						<button
-							type="button"
-							class={`cp-add-tag${task.tagKeys.length === 0 ? " cp-quiet-row" : ""}`}
-							aria-label="Add tag"
-							aria-expanded={addingTag}
-							onClick={() => setAddingTag(!addingTag)}
-						>
-							<Icon host={host} icon={ICON.add} />
-							{task.tagKeys.length === 0 && <span>Add tag</span>}
-						</button>
-					</div>
-					{addingTag && (
-						<TagInput
-							key={task.id}
-							app={host.app}
-							value={task.tagKeys}
-							hideChips={true}
-							inputLabel="Tag name"
-							onChange={(keys) => void updateTask(host, task, { tagKeys: keys })}
-							onError={(err) => host.error(err)}
-							normalize={normalizeTagKey}
-						/>
-					)}
-				</div>
+				<TagsSection key={`tags-${task.id}`} host={host} state={state} task={task} />
 
 				{task.parentId === null && <Subtasks key={task.id} host={host} state={state} task={task} onSelect={props.onSelect} />}
 
@@ -277,7 +241,6 @@ export function TaskDetails(props: {
 					<CategoryIcon host={host} list={category} />
 					<span class="cp-list-button-name">{category?.name ?? INBOX_NAME}</span>
 				</button>
-				<span class="cp-foot-spacer" />
 				{focusSec > 0 && (
 					<span class="cp-focus-total" title={`${focusedText(focusSec)} focused`}>
 						{focusedText(focusSec)}
@@ -508,6 +471,56 @@ function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
 	);
 }
 
+/** The task's tags, and a button that adds one in a popover below them. */
+function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task: Task }) {
+	const [isAdding, setAdding] = useState(false);
+	const titleId = useUniqueId("cp-add-tag");
+	const save = (tagKeys: string[]) => void updateTask(host, task, { tagKeys });
+	return (
+		<div class="cp-details-section cp-details-tags">
+			<div class="cp-section-heading">Tags</div>
+			<div class="cp-tag-row">
+				{task.tagKeys.map((k) => (
+					<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
+						<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
+							@{tagLabel(state.tags, k)}
+						</span>
+						<button type="button" class="cp-tag-remove" aria-label={`Remove tag ${tagLabel(state.tags, k)}`} onClick={() => save(task.tagKeys.filter((x) => x !== k))}>
+							<Icon host={host} icon={ICON.close} />
+						</button>
+					</span>
+				))}
+				<button
+					type="button"
+					class={`cp-add-tag${task.tagKeys.length === 0 ? " cp-quiet-row" : ""}`}
+					aria-label="Add tag"
+					aria-haspopup="dialog"
+					aria-expanded={isAdding}
+					onClick={() => setAdding(!isAdding)}
+				>
+					<Icon host={host} icon={ICON.add} />
+					{task.tagKeys.length === 0 && <span>Add tag</span>}
+				</button>
+				{isAdding && (
+					<DetailsPopover cls="cp-tag-pop" titleId={titleId} onClose={() => setAdding(false)}>
+						<TagPicker
+							host={host}
+							app={host.app}
+							titleId={titleId}
+							value={task.tagKeys}
+							onChange={(keys) => {
+								setAdding(false);
+								save(keys);
+							}}
+							onError={(err) => host.error(err)}
+						/>
+					</DetailsPopover>
+				)}
+			</div>
+		</div>
+	);
+}
+
 /**
  * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
  * it parses like the other bars. A typed #Category is shown as not applicable and ignored.
@@ -612,8 +625,8 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 				<div class="cp-note-card" role="status">
 					<div class="cp-note-head">
 						<Icon host={host} icon={ICON.note} />
-						<span class="cp-note-name">Description note not found:</span>
-					</div>{" "}
+						<span class="cp-note-name">Description note not found</span>
+					</div>
 					<p>{note.path}</p>
 					{suggestion !== null && (
 						<button type="button" class="cp-tint-button" title={suggestion} onClick={() => relink(suggestion)}>

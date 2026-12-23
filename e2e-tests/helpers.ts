@@ -734,6 +734,19 @@ export async function domClick(el: WebdriverIO.Element | ChainablePromiseElement
 	await browser.execute((e) => (e as unknown as HTMLElement).click(), element);
 }
 
+/** Gives a date input a day, as its calendar does. */
+export async function pickDate(input: ElementLike, date: string): Promise<void> {
+	await browser.execute(
+		(el, value) => {
+			const field = el as unknown as HTMLInputElement;
+			field.value = value;
+			field.dispatchEvent(new Event("change", { bubbles: true }));
+		},
+		await input,
+		date,
+	);
+}
+
 // -- Layout and theme helpers -----------------------------------------------------------------------
 
 /** Closes every Logwell tab, so the next openApp starts from a fresh view. */

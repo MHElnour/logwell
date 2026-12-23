@@ -138,7 +138,7 @@ The checkbox at the top of the details acts on the day you see:
 - On a done day, it reopens that day.
 - On a coming day, a skipped day or a day that is not due, it does nothing.
 
-The date chip, the title and everything else belong to the task, whichever day you see.
+The title, the property lines and everything else belong to the task, whichever day you see.
 
 ## Keep a note for each day
 

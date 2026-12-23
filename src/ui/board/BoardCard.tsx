@@ -106,7 +106,7 @@ function BoardItem(props: CommonProps & {
 							props.collapse?.toggle();
 						}}
 					>
-						<Icon host={host} icon={props.collapse.collapsed ? "chevron-right" : ICON.chevronDown} />
+						<Icon host={host} icon={props.collapse.collapsed ? ICON.chevronRight : ICON.chevronDown} />
 					</button>
 				)}
 				<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} onToggle={() => toggle(task)} />

@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { alignPopover, applyPopoverFit, attachPopover, fitPopover } from "../../src/ui/quickadd/popoverFit";
-import { click, datePop, dateTool, fakePopoverLayout, morePop, moreTool, mountQuickForm, settle } from "./app-helpers";
+import { useRef } from "preact/hooks";
+import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
+import { click, datePop, dateTool, fakePopoverLayout, morePop, moreTool, mountNode, mountQuickForm, settle } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -48,6 +50,20 @@ describe("the popover layer", () => {
 		return clip;
 	}
 
+	function Pop({ gap }: { gap: number | undefined }) {
+		const ref = useRef<HTMLDivElement>(null);
+		usePopoverFit(ref, () => undefined, gap);
+		return <div class="pop" ref={ref} />;
+	}
+	/** A popover of its own, in an anchor inside `parent`. */
+	const mountPop = (parent: HTMLElement, gap?: number) =>
+		mountNode(
+			<div class="anchor">
+				<Pop gap={gap} />
+			</div>,
+			parent,
+		).querySelector<HTMLElement>(".pop")!;
+
 	describe("#85: only the window limits a top-layer popover", () => {
 		it("a short modal around the bar does not shrink the date popover", async () => {
 			fakePopoverApi();
@@ -59,18 +75,17 @@ describe("the popover layer", () => {
 			expect(datePop(root)!.classList.contains("is-above")).toBe(false);
 		});
 
-		it("applyPopoverFit ignores an overflow:auto parent and uses the window height", () => {
+		it("any popover ignores an overflow:auto parent and uses the window height", () => {
+			fakePopoverApi();
 			fakePopoverLayout({ barTop: 200, popHeight: 480, windowHeight: 800, clipBottom: 260 });
-			const clip = shortModal();
-			const anchor = document.createElement("div");
-			anchor.className = "anchor";
-			const pop = document.createElement("div");
-			pop.className = "pop";
-			anchor.appendChild(pop);
-			clip.appendChild(anchor);
-			pop.setAttribute("popover", "manual");
-			applyPopoverFit(pop);
-			expect(prop(pop, "--cp-pop-max")).toBe(`${800 - 252 - 8 - 12}px`);
+			expect(prop(mountPop(shortModal()), "--cp-pop-max")).toBe(`${800 - 252 - 8 - 12}px`);
+		});
+
+		it("#247: a popover can stand closer to its anchor", () => {
+			fakePopoverApi();
+			fakePopoverLayout({ barTop: 200, popHeight: 480, windowHeight: 800 });
+			const pop = mountPop(document.body, 4);
+			expect([prop(pop, "--cp-pop-top"), prop(pop, "--cp-pop-max"), prop(pop, "--cp-pop-gap")]).toEqual(["256px", `${800 - 252 - 4 - 12}px`, "4px"]);
 		});
 
 		it("the status bar still limits the popover", async () => {
@@ -95,17 +110,9 @@ describe("the popover layer", () => {
 			expect(prop(datePop(root)!, "--cp-pop-max")).toBe(`${420 - 152 - 8 - 12}px`);
 		});
 
-		it("applyPopoverFit on an in-place popover stops at an overflow:auto parent", () => {
+		it("any in-place popover stops at an overflow:auto parent", () => {
 			fakePopoverLayout({ barTop: 200, popHeight: 480, windowHeight: 800, clipBottom: 600 });
-			const clip = shortModal();
-			const anchor = document.createElement("div");
-			anchor.className = "anchor";
-			const pop = document.createElement("div");
-			pop.className = "pop";
-			anchor.appendChild(pop);
-			clip.appendChild(anchor);
-			applyPopoverFit(pop);
-			expect(prop(pop, "--cp-pop-max")).toBe(`${600 - 252 - 8 - 12}px`);
+			expect(prop(mountPop(shortModal()), "--cp-pop-max")).toBe(`${600 - 252 - 8 - 12}px`);
 		});
 	});
 
@@ -151,17 +158,14 @@ describe("the popover layer", () => {
 		});
 
 		it("a failing showPopover falls back to the in-place popover", () => {
-			const pop = document.createElement("div");
-			const anchor = document.createElement("div");
-			anchor.appendChild(pop);
-			document.body.appendChild(anchor);
-			(pop as unknown as { showPopover: () => void }).showPopover = () => {
+			const calls = fakePopoverApi();
+			vi.spyOn(HTMLElement.prototype, "showPopover").mockImplementation(() => {
 				throw new Error("InvalidStateError");
-			};
-			const detach = attachPopover(pop, () => undefined);
+			});
+			const pop = mountPop(document.body);
 			expect(pop.hasAttribute("popover")).toBe(false);
-			detach();
-			anchor.remove();
+			render(null, pop.parentElement!.parentElement!);
+			expect(calls.hidden).toEqual([]);
 		});
 
 		it("places the popover in window coordinates: right-aligned under the bar", async () => {
@@ -375,7 +379,7 @@ describe("the popover layer", () => {
 // views and of the Quick Add modal, or OK would hide under Obsidian's status bar.
 
 describe("fitPopover", () => {
-	const base = { anchorTop: 100, anchorBottom: 152, limitTop: 0, limitBottom: 1000, natural: 480 };
+	const base = { anchorTop: 100, anchorBottom: 152, limitTop: 0, limitBottom: 1000, natural: 480, gap: 8 };
 
 	it.each([
 		["opens below with no constraint beyond the 480 px cap when there is room", {}, { above: false, maxHeight: 1000 - 152 - 8 - 12 }],

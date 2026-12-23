@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type LocalDate, REPEAT_FREQS, type RepeatFreq, type Weekday, type WeekStart } from "../domain/types";
-import { type IconHost, SrOnly } from "./common";
+import { Icon, type IconHost, SrOnly } from "./common";
 import { capitalize } from "../domain/text";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
@@ -41,12 +41,12 @@ interface PickerEnv {
 	anchor: LocalDate;
 	today: LocalDate;
 	weekStart: WeekStart;
-	setIcon?: SetIcon;
-	/** The Weekly and Monthly presets name the anchor's weekday and day in the rule (the details pane). */
-	explicitPresets?: boolean;
+}
+
+interface SeriesProps {
 	/**
 	 * The first date of the series being edited (the details pane), whose month and day a yearly rule keeps: a yearly
-	 * hint, summary and line name it instead of `anchor`. Absent for a task that does not repeat yet.
+	 * hint and summary name it instead of `anchor`. Absent for a task that does not repeat yet.
 	 */
 	seriesAnchor?: LocalDate;
 }
@@ -54,7 +54,7 @@ interface PickerEnv {
 // -- Presets ----------------------------------------------------------------------------
 
 /** The preset listbox. A pick other than "Custom…" applies at once (`onPick`, null = Never); "Custom…" opens the editor (`onCustom`). */
-export function RepeatPresets(props: {
+export function RepeatPresets(props: SeriesProps & {
 	value: RepeatChoice | null;
 	anchor: LocalDate;
 	/** Names the listbox (an element id). */
@@ -63,11 +63,9 @@ export function RepeatPresets(props: {
 	onCustom: () => void;
 	/** Weekly and Monthly store the weekday and day of this date instead of "the anchor's". */
 	explicitFor?: LocalDate;
-	/** The series' first date, which the Yearly hint names (see PickerEnv). */
-	seriesAnchor?: LocalDate;
 	/** Focus an option when the list appears: the selected one (true) or a given preset (coming back from Custom…). */
 	autoFocus?: boolean | PresetId;
-	/** Draws a check before the current preset (see OptionList). */
+	/** Draws a check before the current preset (see OptionList), and an arrow after "Custom…". */
 	checks?: IconHost;
 }) {
 	const { value, anchor } = props;
@@ -80,7 +78,12 @@ export function RepeatPresets(props: {
 	};
 	return (
 		<OptionList
-			options={PRESET_IDS.map((id) => ({ id, label: PRESET_LABEL[id], hint: presetHint(id, anchor, props.seriesAnchor) }))}
+			options={PRESET_IDS.map((id) => ({
+				id,
+				label: PRESET_LABEL[id],
+				hint: presetHint(id, anchor, props.seriesAnchor),
+				tail: id === "custom" && props.checks !== undefined ? <Icon host={props.checks} icon={ICON.chevronRight} /> : undefined,
+			}))}
 			value={current}
 			labelledBy={props.labelledBy}
 			autoFocus={props.autoFocus}
@@ -101,7 +104,7 @@ const ENDS: readonly { kind: "never" | "date" | "count"; label: string }[] = [
 ];
 
 /** The custom editor: Every N unit, On (weekdays or the monthly form), Count from completion, Ends, summary, Back and Done. */
-export function RepeatCustom(props: PickerEnv & { value: RepeatChoice | null; onBack: () => void; onDone: (choice: RepeatChoice) => void }) {
+export function RepeatCustom(props: PickerEnv & SeriesProps & { value: RepeatChoice | null; onBack: () => void; onDone: (choice: RepeatChoice) => void }) {
 	const { anchor, today } = props;
 	const [draft, setDraft] = useState<RepeatDraft>(() => draftOf(props.value, anchor));
 	const base = useUniqueId("cp-repeat");
@@ -329,9 +332,10 @@ type FacesProps = PickerEnv & { value: RepeatChoice | null; onDone: (choice: Rep
 
 /**
  * Presets, then Custom, inside a popover of the caller's, which the hidden text `titleId` names. `checks` is for the details
- * pane: its row already says the rule, so the list stands without the Repeat line and checks the current preset instead.
+ * pane: its row already says the rule, so the list stands without the Repeat line and checks the current preset instead,
+ * and its Weekly and Monthly presets name the anchor's weekday and day in the rule.
  */
-export function RepeatFaces(props: FacesProps & { titleId: string; checks?: IconHost }) {
+export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string; setIcon?: SetIcon; checks?: IconHost }) {
 	const { titleId, checks } = props;
 	const [face, setFace] = useState<"presets" | "custom">("presets");
 	const lineId = useUniqueId("cp-repeat-line");
@@ -352,7 +356,7 @@ export function RepeatFaces(props: FacesProps & { titleId: string; checks?: Icon
 							<span class="cp-repeat-line-k" id={lineId}>
 								Repeat
 							</span>
-							<span class="cp-repeat-line-v">{repeatLine(props.value, props.anchor, props.today, false, props.seriesAnchor)}</span>
+							<span class="cp-repeat-line-v">{repeatLine(props.value, props.anchor, props.today)}</span>
 						</div>
 					)}
 					<RepeatPresets
@@ -360,7 +364,7 @@ export function RepeatFaces(props: FacesProps & { titleId: string; checks?: Icon
 						anchor={props.anchor}
 						labelledBy={checks === undefined ? lineId : titleId}
 						autoFocus={cameBack ? "custom" : true}
-						explicitFor={props.explicitPresets === true ? props.anchor : undefined}
+						explicitFor={checks === undefined ? undefined : props.anchor}
 						seriesAnchor={props.seriesAnchor}
 						checks={checks}
 						onPick={props.onDone}
@@ -378,7 +382,7 @@ export function RepeatFaces(props: FacesProps & { titleId: string; checks?: Icon
  * The faces in place under their button, in Quick Add's "All fields". `onClose` closes it without a change (Escape).
  * Escape closes only the picker: the key stops here, so no dialog or view around it also acts.
  */
-export function RepeatPicker(props: FacesProps & { onClose: () => void }) {
+export function RepeatPicker(props: FacesProps & { setIcon: SetIcon; onClose: () => void }) {
 	const titleId = useUniqueId("cp-repeat-pop");
 	const rootRef = useRef<HTMLDivElement>(null);
 	return (
@@ -402,26 +406,22 @@ export function RepeatPicker(props: FacesProps & { onClose: () => void }) {
  * when the picker closes.
  */
 export function RepeatField(props: PickerEnv & {
+	setIcon: SetIcon;
 	value: RepeatChoice | null;
 	onChange: (choice: RepeatChoice | null) => void;
 	disabled?: boolean;
 	title?: string;
 	/**
-	 * Lets the owner know and decide whether the picker is open: the Quick Add modal closes it on Escape before it
-	 * closes itself (Obsidian's Modal handles Escape before our own handlers do).
+	 * The owner decides whether the picker is open: the Quick Add modal closes it on Escape before it closes itself
+	 * (Obsidian's Modal handles Escape before our own handlers do).
 	 */
-	open?: boolean;
-	onOpenChange?: (open: boolean) => void;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
 }) {
-	const [innerOpen, setInnerOpen] = useState(false);
-	const open = props.open ?? innerOpen;
-	const setOpen = (next: boolean) => {
-		setInnerOpen(next);
-		props.onOpenChange?.(next);
-	};
+	const { open } = props;
 	const id = useUniqueId("cp-repeat-field");
 	const buttonRef = useRef<HTMLButtonElement>(null);
-	const close = () => setOpen(false);
+	const close = () => props.onOpenChange(false);
 	// Whoever closes the picker (Done, Escape, the Quick Add modal's Escape), focus goes back to its button.
 	const wasOpen = useRef(false);
 	useEffect(() => {
@@ -441,10 +441,10 @@ export function RepeatField(props: PickerEnv & {
 				aria-expanded={open}
 				disabled={props.disabled}
 				title={props.title}
-				onClick={() => setOpen(!open)}
+				onClick={() => props.onOpenChange(!open)}
 			>
-				{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-repeat-button-icon" />}
-				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today, false, props.seriesAnchor)}</span>
+				<QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-repeat-button-icon" />
+				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today)}</span>
 			</button>
 			{open && (
 				<RepeatPicker

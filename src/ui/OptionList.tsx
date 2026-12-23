@@ -3,21 +3,26 @@ import { useEffect, useRef } from "preact/hooks";
 import { Icon, type IconHost } from "./common";
 import { ICON } from "./icons";
 
-export interface Option<T extends string> {
+interface Option<T extends string> {
 	id: T;
 	label: string;
 	/** A small text at the right. */
 	hint?: string | null;
 	icon?: ComponentChildren;
+	/** An icon at the end: what the option leads to. */
+	tail?: ComponentChildren;
+	/** The tooltip of a label that can be too long for its line. */
+	title?: string;
 }
 
 /**
- * A short list to pick one of: the repeat presets, and a task's list and matrix quadrant in the details. Arrow keys, Home
- * and End move focus; Enter or a click picks.
+ * A short list to pick one of: the repeat presets, and a task's list, matrix quadrant and tags in the details. Arrow keys,
+ * Home and End move focus; Enter or a click picks.
  */
 export function OptionList<T extends string>(props: {
 	options: readonly Option<T>[];
-	value: T;
+	/** The selected one; null for a list that only adds. */
+	value: T | null;
 	/** Names the listbox (an element id). */
 	labelledBy: string;
 	onPick: (id: T) => void;
@@ -50,7 +55,7 @@ export function OptionList<T extends string>(props: {
 	};
 	return (
 		<div ref={listRef} class="cp-opts" role="listbox" aria-labelledby={props.labelledBy} onKeyDown={onKeyDown}>
-			{options.map(({ id, label, hint, icon }) => {
+			{options.map(({ id, label, hint, icon, tail, title }, i) => {
 				const on = id === value;
 				return (
 					<button
@@ -60,15 +65,16 @@ export function OptionList<T extends string>(props: {
 						class={`cp-opt${on ? " is-on" : ""}`}
 						data-option={id}
 						aria-selected={on}
-						tabIndex={on ? 0 : -1}
+						tabIndex={on || (value === null && i === 0) ? 0 : -1}
 						onClick={() => props.onPick(id)}
 					>
 						{checks !== undefined && <span class="cp-opt-check">{on && <Icon host={checks} icon={ICON.check} />}</span>}
 						{icon}
-						<span class="cp-opt-label" title={checks === undefined ? undefined : label}>
+						<span class="cp-opt-label" title={title}>
 							{label}
 						</span>
 						{hint != null && <small class="cp-opt-hint">{hint}</small>}
+						{tail}
 					</button>
 				);
 			})}

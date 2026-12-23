@@ -7,6 +7,7 @@ import { type YearMonth, addDays, shiftMonth, yearMonthOf } from "../../domain/t
 import { noteDisplayName } from "../../domain/notes";
 import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
 import { SrOnly } from "../common";
+import { DurationPresets } from "../DurationPresets";
 import { formatDateSpec } from "../format";
 import { RepeatCustom, RepeatPresets } from "../RepeatPicker";
 import { repeatLine } from "../repeat";
@@ -18,7 +19,7 @@ import { monthTitle } from "../calendar/format";
 import { quadrantWords } from "../matrix/quadrants";
 import { pad2, weekdayInitials } from "../format";
 import { focusables, popoverKeyDown } from "../popoverKeys";
-import { usePopoverFit } from "./popoverFit";
+import { usePopoverFit } from "../popoverFit";
 import { QaIcon, type SetIcon } from "./QaIcon";
 import type { QuickAddModel } from "./QuickAddModel";
 
@@ -60,7 +61,7 @@ function Row(props: {
 			<QaIcon setIcon={props.setIcon} name={props.icon} cls="cp-pop-row-icon" />
 			<span class="cp-pop-grow">{props.label}</span>
 			{props.value !== undefined && <span class="cp-pop-val">{props.value}</span>}
-			<QaIcon setIcon={props.setIcon} name="chevron-right" cls="cp-pop-chevron" />
+			<QaIcon setIcon={props.setIcon} name={ICON.chevronRight} cls="cp-pop-chevron" />
 		</button>
 	);
 }
@@ -91,31 +92,6 @@ function FieldEdit(props: { type: "time" | "date"; label: string; value: string;
 }
 
 // -- Date popover ---------------------------------------------------------------
-
-const DURATION_PRESETS: { min: number; label: string }[] = [
-	{ min: 15, label: "15m" },
-	{ min: 30, label: "30m" },
-	{ min: 45, label: "45m" },
-	{ min: 60, label: "1h" },
-	{ min: 90, label: "1h30" },
-	{ min: 120, label: "2h" },
-];
-
-/** The preset lengths of the date popover and of the details; a second press on the chosen one clears it (""). */
-export function DurationPresets(props: { labelledBy: string; value: string; onPick: (minutes: string) => void }) {
-	return (
-		<div class="cp-dur-presets" role="group" aria-labelledby={props.labelledBy}>
-			{DURATION_PRESETS.map((p) => {
-				const on = props.value === String(p.min);
-				return (
-					<button key={p.min} type="button" class={`cp-dur-btn${on ? " is-on" : ""}`} aria-pressed={on} onClick={() => props.onPick(on ? "" : String(p.min))}>
-						{p.label}
-					</button>
-				);
-			})}
-		</div>
-	);
-}
 
 export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const { model, setIcon } = props;
@@ -295,10 +271,10 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 							</span>
 							<span class="cp-cal-nav">
 								<button type="button" aria-label="Previous month" onClick={() => goMonth(-1)}>
-									<QaIcon setIcon={setIcon} name="chevron-left" />
+									<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
 								</button>
 								<button type="button" aria-label="Next month" onClick={() => goMonth(1)}>
-									<QaIcon setIcon={setIcon} name="chevron-right" />
+									<QaIcon setIcon={setIcon} name={ICON.chevronRight} />
 								</button>
 							</span>
 						</div>
@@ -505,7 +481,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				/>
 				<Row
 					setIcon={setIcon}
-					icon="tag"
+					icon={ICON.tag}
 					label="Tags"
 					row="tags"
 					value={tagKeys.length === 0 ? "None" : `${tagKeys.length}`}
@@ -535,7 +511,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 			<>
 				<button type="button" class="cp-pop-back" title="Back" onClick={() => setSub(null)}>
 					<span aria-hidden="true">
-						<QaIcon setIcon={setIcon} name="chevron-left" />
+						<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
 					</span>
 					<span id={subTitleId}>{title}</span>
 				</button>

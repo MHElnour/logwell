@@ -242,9 +242,9 @@ describe("group headings", () => {
 
 describe("details date chip", () => {
 	it("tomorrow in the details date chip is muted like later, not orange; late stays red", () => {
-		expect(cssBlock(".checkpoint-view .cp-due-chip {")).toMatch(/color:\s*var\(--text-muted\)/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip {")).toMatch(/color:\s*var\(--text-muted\)/);
 		expect(css).not.toMatch(/\.cp-due-chip\.is-(tomorrow|later)/);
-		expect(cssBlock(".checkpoint-view .cp-due-chip.is-overdue {")).toMatch(/--cp-red-text/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip.is-overdue,")).toMatch(/--cp-red-text/);
 	});
 });
 
@@ -268,7 +268,7 @@ describe("details pane", () => {
 
 	it("#247: details top row keeps action buttons visible, shrinks the date chip with ellipsis, and keeps non-overlapping click areas", () => {
 		expect(cssBlock(".checkpoint-view .cp-details-top-actions {")).toMatch(/flex:\s*none/);
-		expect(cssBlock(".checkpoint-view .cp-due-chip {")).toMatch(/min-width:\s*0/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip {")).toMatch(/min-width:\s*0/);
 		const textRule = cssBlock(".checkpoint-view .cp-due-chip-text {");
 		expect(textRule).toMatch(/overflow:\s*hidden/);
 		expect(textRule).toMatch(/text-overflow:\s*ellipsis/);
@@ -280,8 +280,7 @@ describe("details pane", () => {
 		const mobile = cssBlock("body.is-mobile .checkpoint-view,\nbody.is-mobile .checkpoint-quick-add-modal,\nbody.is-mobile .checkpoint-icon-picker,\nbody.is-mobile .cp-theme {");
 		const coarse = cssBlock(".checkpoint-view,", cssBlock("@media (pointer: coarse)"));
 		for (const block of [mobile, coarse]) {
-			expect(block).toMatch(/--cp-details-btn:\s*var\(--cp-hit\)/);
-			for (const size of ["clear-btn", "action"]) expect(block, size).toMatch(new RegExp(`--cp-details-${size}:\\s*var\\(--cp-hit\\)`));
+			for (const size of ["btn", "field", "tool", "clear-btn", "action", "line"]) expect(block, size).toMatch(new RegExp(`--cp-details-${size}:\\s*var\\(--cp-hit\\)`));
 			expect(block).toMatch(/--cp-details-row:\s*max\(var\(--cp-hit\),/);
 			// What shows on hover is always there on a touch screen.
 			expect(block).toMatch(/--cp-details-quiet:\s*1/);
@@ -289,10 +288,11 @@ describe("details pane", () => {
 	});
 
 	it("#247: a property is one line of text: one height for all, one column for the values, no card and no boxes", () => {
-		for (const rule of [".cp-prop {", ".cp-prop-hit,"]) expect(cssBlock(`.checkpoint-view ${rule}`), rule).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
-		expect(cssBlock(".checkpoint-view .cp-prop-hit,")).toMatch(/border:\s*none/);
+		for (const rule of [".cp-prop {", ".cp-details .cp-prop-hit,"]) expect(cssBlock(`.checkpoint-view ${rule}`), rule).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-prop-hit,")).toMatch(/border:\s*none/);
 		expect(cssBlock(".checkpoint-view .cp-details-fields {")).not.toMatch(/border|background/);
-		expect(cssBlock(".checkpoint-view .cp-prop-label {")).toMatch(/flex:\s*none;\s*width:\s*[\d.]+em/);
+		expect(cssBlock(".checkpoint-view .cp-prop-label {")).toMatch(/flex:\s*none;\s*width:\s*var\(--cp-details-label\)/);
+		expect(cssBlock(".checkpoint-view .cp-details {")).toMatch(/--cp-details-label:\s*[\d.]+em/);
 		const value = cssBlock(".checkpoint-view .cp-prop-value {");
 		for (const cut of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(value).toMatch(cut);
 		expect(cssBlock(".checkpoint-view .cp-prop-value.is-none {")).toMatch(/var\(--text-faint\)/);
@@ -307,11 +307,12 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-prop:hover > .cp-prop-clear,\n.checkpoint-view .cp-prop:focus-within > .cp-prop-clear {")).toMatch(/opacity:\s*1/);
 	});
 
-	it("#247: a row's popover is as wide as the row, scrolls inside, and a long option ends in an ellipsis", () => {
-		const pop = cssBlock(".checkpoint-view .cp-pop.cp-prop-pop {");
+	it("#247: a line's popover is as wide as the line, List and Matrix as wide as its value, and a long option ends in an ellipsis", () => {
+		const pop = cssBlock(".checkpoint-view .cp-pop.cp-details-pop {");
 		expect(pop).toMatch(/width:\s*var\(--cp-pop-anchor-w, 100%\)/);
 		expect(pop).toMatch(/flex-direction:\s*column/);
-		const label = cssBlock(".checkpoint-view .cp-prop-pop .cp-opt-label {");
+		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {")).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) - var\(--cp-details-label\) - 3px\)/);
+		const label = cssBlock(".checkpoint-view .cp-details-pop .cp-opt-label {");
 		for (const cut of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(label).toMatch(cut);
 	});
 
@@ -324,21 +325,19 @@ describe("details pane", () => {
 	});
 
 	it("#247: in the footer a long list name gives way, and a narrow pane drops the word after the focus time", () => {
-		expect(cssBlock(".checkpoint-view .cp-list-button {")).toMatch(/min-width:\s*0/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-list-button {")).toMatch(/min-width:\s*0/);
 		expect(cssBlock(".checkpoint-view .cp-list-button-name {")).toMatch(/text-overflow:\s*ellipsis/);
 		expect(cssBlock(".checkpoint-view .cp-details-foot {")).toMatch(/container:\s*cp-foot \/ inline-size/);
 		expect(cssBlock("@container cp-foot (max-width: 290px)")).toMatch(/\.cp-focus-total-word\s*\{\s*display:\s*none/);
 	});
 
 	/** The one rule that cuts a long name; its first selector finds it. */
-	const CLIP = ".checkpoint-view .cp-also-linked .cp-link-button,";
+	const CLIP = ".checkpoint-view .cp-details .cp-link-button,";
 
 	it.each([
-		["a long subtask title", ".checkpoint-view .cp-details .cp-subtasks .cp-link-button"],
-		["a long parent title", ".checkpoint-view .cp-parent-link .cp-link-button"],
+		["the title of a subtask, a parent or a task with the same note", ".checkpoint-view .cp-details .cp-link-button"],
 		["a long path on the relink button", ".checkpoint-view .cp-tint-button > span:not(.cp-icon)"],
 		["a long tag in its pill", ".checkpoint-view .cp-details .cp-tag-pill-name"],
-		["a long new tag on its button", ".checkpoint-view .cp-details .cp-tag-entry button"],
 	])("#247: %s ends in an ellipsis on one line", (_name, selector) => {
 		const rule = cssBlock(CLIP);
 		const start = css.indexOf(CLIP);
@@ -367,8 +366,8 @@ describe("details pane", () => {
 		expect(pill).toMatch(/box-sizing:\s*border-box/);
 		expect(pill).toMatch(/min-width:\s*0/);
 		expect(pill).toMatch(/max-width:\s*100%/);
-		expect(cssBlock(".checkpoint-view .cp-tag-remove {")).toMatch(/flex:\s*none/);
-		expect(cssBlock(".checkpoint-view .cp-details .cp-tag-entry .cp-hint {")).toMatch(/overflow-wrap:\s*anywhere/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-tag-remove {")).toMatch(/flex:\s*none/);
+		expect(cssBlock(".checkpoint-view .cp-details-field-hint {")).toMatch(/overflow-wrap:\s*anywhere/);
 	});
 
 	it("#247: the title has no round corners, which would cut into its first letters on a phone", () => {
@@ -393,14 +392,13 @@ describe("details pane", () => {
 		"#247: the grid %s has one column no wider than the picker, so a long rule cannot widen it",
 		(head) => {
 			expect(cssBlock(head)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-			expect(cssBlock(".checkpoint-view .cp-repeat-line-v,")).toMatch(/text-overflow:\s*ellipsis/);
 		},
 	);
 
 	it("#247: the custom repeat editor is closer set in the details, to keep each of its lines whole in a 300 px pane", () => {
-		expect(cssBlock(".checkpoint-view .cp-prop-pop .cp-repeat-grid {")).toMatch(/grid-template-columns:\s*3\.2em minmax\(0, 1fr\);\s*gap:\s*12px 8px/);
-		expect(cssBlock(".checkpoint-view .cp-prop-pop .cp-repeat-days {")).toMatch(/gap:\s*2px/);
-		expect(cssBlock(".checkpoint-view .cp-pop.cp-prop-pop .cp-repeat-seg button {")).toMatch(/padding:\s*5px 6px/);
+		expect(cssBlock(".checkpoint-view .cp-details-pop .cp-repeat-grid {")).toMatch(/grid-template-columns:\s*3\.2em minmax\(0, 1fr\);\s*gap:\s*12px 8px/);
+		expect(cssBlock(".checkpoint-view .cp-details-pop .cp-repeat-days {")).toMatch(/gap:\s*2px/);
+		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop .cp-repeat-seg button {")).toMatch(/padding:\s*5px 6px/);
 		expect(cssBlock(".checkpoint-view .cp-pop .cp-repeat-seg button,")).toMatch(/padding:\s*5px 10px/);
 	});
 
@@ -408,6 +406,20 @@ describe("details pane", () => {
 		const heading = cssBlock(".checkpoint-view .cp-details .cp-section-heading {");
 		expect(heading).toMatch(/display:\s*flex/);
 		expect(heading).toMatch(/white-space:\s*nowrap/);
-		expect(cssBlock(".checkpoint-view .cp-small-action {")).toMatch(/flex:\s*none/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-small-action {")).toMatch(/flex:\s*none/);
+	});
+
+	it("#247: a button of the pane keeps its own padding on a tablet, where Obsidian's rule for buttons wins over two classes", () => {
+		const own = ["cp-due-chip", "cp-prop-hit", "cp-quiet-row", "cp-small-action", "cp-tint-button", "cp-link-button", "cp-tag-remove", "cp-add-tag", "cp-list-button", "cp-prop-clear"];
+		const rules = [...uncommented(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /(^|[\s;])padding:/.test(m[2]!)).flatMap((m) => selectors(`${m[1]!}{`));
+		for (const name of own) {
+			const strongest = rules.filter((s) => new RegExp(`\\.${name}(:not\\([^)]*\\))?$`).test(s)).map((s) => s.match(/\.[\w-]+/g)!.length);
+			expect(Math.max(0, ...strongest), name).toBeGreaterThanOrEqual(3);
+		}
+	});
+
+	it("#247: the pane's small controls have no shadow", () => {
+		const shadows = [...uncommented(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /box-shadow:(?!\s*none)/.test(m[2]!)).flatMap((m) => selectors(`${m[1]!}{`));
+		expect(shadows.filter((s) => /\.cp-(details(?!-pane)|prop|tag-(pill|remove|row|picker)|add-tag|quiet-row|small-action|tint-button|day-move|due-chip|list-button)\b/.test(s))).toEqual([]);
 	});
 });

@@ -1,8 +1,9 @@
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type QueryContext, quadrantOf } from "../domain/queries";
+import { quadrantFlags } from "../domain/matrix";
 import { explicitRule, ruleAt, ruleDay } from "../domain/recurrence";
-import { DURATION_RANGE_MESSAGE, MAX_DURATION_MIN, isDurationMinutes } from "../domain/tasks";
+import { DURATION_RANGE_MESSAGE, isDurationMinutes } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
 import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -10,7 +11,8 @@ import { updateTask } from "./actions";
 import { CategoryIcon, DateSpecField, Icon, SrOnly } from "./common";
 import { dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
-import { useUniqueId } from "./hooks";
+import { DurationPresets } from "./DurationPresets";
+import { useStableCallback, useUniqueId } from "./hooks";
 import { ICON, categoryText } from "./icons";
 import { QUADRANT_INFO, QUADRANT_LIST } from "./matrix/quadrants";
 import { OptionList } from "./OptionList";
@@ -18,7 +20,6 @@ import { type OpenProperty, type PropertyId, PropertyRow } from "./PropertyRow";
 import { type RepeatChoice, repeatLine, sameChoice } from "./repeat";
 import { setRepeat } from "./repeatActions";
 import { RepeatFaces } from "./RepeatPicker";
-import { DurationPresets } from "./quickadd/AddBarPopovers";
 
 /**
  * The task's properties in the details: one row each, edited in a popover, one at a time. Which one is open is the pane's,
@@ -39,8 +40,8 @@ export function TaskProperties(props: {
 	const { host, state, ctx, task, schedule, open, onOpen, onClose } = props;
 	const rec = task.recurrence;
 	const listRef = useRef<HTMLDivElement>(null);
-	const latestOpen = useRef(open);
-	latestOpen.current = open;
+	/** The minutes typed in the Duration row and not saved yet. */
+	const minutes = useRef<string | null>(null);
 	// The day the date row shows, which names what an entry moves.
 	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
 	// Spelled out from the rule's own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
@@ -52,19 +53,17 @@ export function TaskProperties(props: {
 	const quadrant = quadrantOf(task);
 
 	const row = (id: PropertyId) => ({ host, id, open: open?.id === id ? open : null, onOpen: () => onOpen(id), onClose });
-	const close = (id: PropertyId) => {
-		if (open?.id === id) onClose(open.n);
-	};
 	const rowOf = (id: PropertyId) => listRef.current?.querySelector<HTMLElement>(`[data-prop="${id}"]`) ?? null;
 	/** Closes the editor before a write that may ask something: the question then gives the focus back to the row. */
 	const leave = (id: PropertyId) => {
 		const el = rowOf(id);
 		if (el?.contains(el.ownerDocument.activeElement) === true) el.querySelector<HTMLElement>(".cp-prop-hit")?.focus();
-		close(id);
+		if (open?.id === id) onClose(open.n);
 	};
 
 	const saveDate = async (id: "scheduled" | "deadline", spec: DateSpec | null) => {
-		const input = [...(rowOf(id)?.querySelectorAll("input") ?? [])].findIndex((i) => i === i.ownerDocument.activeElement);
+		const el = rowOf(id);
+		const input = [...(el?.querySelectorAll("input") ?? [])].findIndex((i) => i === i.ownerDocument.activeElement);
 		const isSeries = id === "scheduled" && rec !== null;
 		// It can ask which dates move.
 		if (isSeries) leave(id);
@@ -72,16 +71,15 @@ export function TaskProperties(props: {
 		if (isSeries && spec === null) host.notify("Change the repeat instead of clearing the date.");
 		// `current` is the date the row shows, which may no longer be the current one when a waiting entry arrives.
 		else if (await updateTask(host, task, id === "scheduled" ? { scheduled: spec } : { deadline: spec }, id === "scheduled" ? (current ?? undefined) : undefined)) return;
-		// Refused: the editor starts again with the stored date, unless the user has left it, or the rows are gone.
-		if (listRef.current === null) return;
-		const now = latestOpen.current;
-		if (now === null ? input >= 0 : now.id === id) onOpen(id, Math.max(input, 0));
+		// Refused: the editor starts again with the stored date, unless the user has left it before or since, or the row is gone.
+		if (el === null || !el.isConnected || input < 0) return;
+		const { activeElement, body } = el.ownerDocument;
+		if (activeElement === body || el.contains(activeElement)) onOpen(id, input);
 	};
 	const dateRow = (id: "scheduled" | "deadline", label: string, icon: ComponentChildren, value: DateSpec | null, isSeries: boolean) => (
 		<PropertyRow
 			{...row(id)}
 			icon={icon}
-			editorKey={isSeries && value !== null ? formatDateSpec(value, ctx.zone, ctx.today) : undefined}
 			label={label}
 			value={value === null ? "None" : formatDateSpec(value, ctx.zone, ctx.today, ", ")}
 			isNone={value === null}
@@ -113,7 +111,7 @@ export function TaskProperties(props: {
 			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, rec !== null)}
 			{/* A subtask does not repeat. */}
 			{task.parentId === null && (
-				<PropertyRow {...row("repeat")} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatLine(repeatChoice, repeatAnchor, ctx.today, false, rec?.anchor)} isNone={rec === null}>
+				<PropertyRow {...row("repeat")} popCls="cp-repeat-pop" icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatLine(repeatChoice, repeatAnchor, ctx.today, false, rec?.anchor)} isNone={rec === null}>
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}
@@ -122,7 +120,6 @@ export function TaskProperties(props: {
 							anchor={repeatAnchor}
 							today={ctx.today}
 							weekStart={host.settings().weekStart}
-							explicitPresets
 							seriesAnchor={rec?.anchor}
 							onDone={(choice) => {
 								leave("repeat");
@@ -142,20 +139,21 @@ export function TaskProperties(props: {
 				label="Duration"
 				value={task.plannedDurationMin === null ? "None" : formatDuration(task.plannedDurationMin)}
 				isNone={task.plannedDurationMin === null}
-				editorKey={String(task.plannedDurationMin)}
 				onClear={
 					task.plannedDurationMin === null
 						? undefined
 						: () => {
+								minutes.current = null;
 								leave("duration");
 								void updateTask(host, task, { plannedDurationMin: null });
 							}
 				}
 			>
-				{(titleId) => <DurationEditor host={host} task={task} titleId={titleId} onClose={() => leave("duration")} />}
+				{(titleId) => <DurationEditor host={host} task={task} entry={minutes} titleId={titleId} onClose={() => leave("duration")} />}
 			</PropertyRow>
 			<PropertyRow
 				{...row("list")}
+				popCls="cp-list-pop"
 				icon={<CategoryIcon host={host} list={category} />}
 				label="List"
 				value={category?.name ?? INBOX_NAME}
@@ -165,7 +163,7 @@ export function TaskProperties(props: {
 					<>
 						<SrOnly id={titleId}>List</SrOnly>
 						<OptionList
-							options={host.app.categories.list().map((c) => ({ id: c.id, label: categoryText(c), icon: <CategoryIcon host={host} list={c} /> }))}
+							options={host.app.categories.list().map((c) => ({ id: c.id, label: categoryText(c), title: categoryText(c), icon: <CategoryIcon host={host} list={c} /> }))}
 							value={task.categoryId}
 							labelledBy={titleId}
 							checks={host}
@@ -177,7 +175,7 @@ export function TaskProperties(props: {
 					</>
 				)}
 			</PropertyRow>
-			<PropertyRow {...row("matrix")} icon={<Icon host={host} icon={ICON.railMatrix} />} label="Matrix" value={QUADRANT_INFO[quadrant].title} isNone={quadrant === "neither"}>
+			<PropertyRow {...row("matrix")} popCls="cp-list-pop" icon={<Icon host={host} icon={ICON.railMatrix} />} label="Matrix" value={QUADRANT_INFO[quadrant].title} isNone={quadrant === "neither"}>
 				{(titleId) => (
 					<>
 						<SrOnly id={titleId}>Matrix</SrOnly>
@@ -188,7 +186,7 @@ export function TaskProperties(props: {
 							checks={host}
 							onPick={(q) => {
 								leave("matrix");
-								void updateTask(host, task, { urgent: QUADRANT_INFO[q].urgent, important: QUADRANT_INFO[q].important });
+								void updateTask(host, task, quadrantFlags(q));
 							}}
 						/>
 					</>
@@ -198,70 +196,80 @@ export function TaskProperties(props: {
 	);
 }
 
-/** Preset lengths, and any other in minutes. What is typed is saved on Enter or when the focus leaves; Escape drops it. */
-function DurationEditor({ host, task, titleId, onClose }: { host: UiHost; task: Task; titleId: string; onClose: () => void }) {
+/** The duration typed: null for none, undefined when it is out of range or no number. */
+function minutesOf(text: string): number | null | undefined {
+	const typed = text.trim();
+	if (typed === "") return null;
+	const minutes = /^\d+$/.test(typed) ? Number(typed) : 0;
+	return isDurationMinutes(minutes) ? minutes : undefined;
+}
+
+/**
+ * Preset lengths, and any other in minutes. What is typed waits in `entry` and is saved when the editor closes, however it
+ * does; Escape drops it, and so does closing with one out of range.
+ */
+function DurationEditor(props: { host: UiHost; task: Task; entry: { current: string | null }; titleId: string; onClose: () => void }) {
+	const { host, task, entry, titleId, onClose } = props;
 	const stored = task.plannedDurationMin?.toString() ?? "";
 	const [value, setValue] = useState(stored);
-	/** What the field holds and what is saved: leaving after Enter, a pick or Escape finds them equal and saves nothing more. */
-	const entry = useRef(stored);
-	const saved = useRef(stored);
 	const minutesId = useUniqueId("cp-duration");
+	// Another stored duration takes the place of what is typed.
+	const shown = useRef(stored);
+	if (shown.current !== stored) {
+		shown.current = stored;
+		entry.current = null;
+		setValue(stored);
+	}
+	const isBad = minutesOf(value) === undefined;
 	const enter = (text: string) => {
-		entry.current = text.trim();
+		entry.current = text;
 		setValue(text);
 	};
-	/** False when the entry is not a duration: a message says so, and the stored one is back. */
-	const save = (): boolean => {
-		const text = entry.current;
-		if (text === saved.current) return true;
-		const minutes = text === "" ? null : Number(text);
-		if (minutes !== null && !isDurationMinutes(minutes)) {
-			host.notify(DURATION_RANGE_MESSAGE);
-			enter(stored);
-			return false;
-		}
-		saved.current = text;
-		void updateTask(host, task, { plannedDurationMin: minutes });
-		return true;
-	};
+	const save = useStableCallback(() => {
+		const plannedDurationMin = entry.current === null ? undefined : minutesOf(entry.current);
+		entry.current = null;
+		if (plannedDurationMin !== undefined && plannedDurationMin !== task.plannedDurationMin) void updateTask(host, task, { plannedDurationMin });
+	});
+	useLayoutEffect(() => save, []);
 	return (
 		<div
 			class="cp-duration"
 			onKeyDown={(e) => {
-				if (e.key === "Escape") entry.current = saved.current;
-			}}
-			onFocusOut={(e) => {
-				if (!e.currentTarget.contains(e.relatedTarget as Node | null)) save();
+				if (e.key === "Escape") entry.current = null;
 			}}
 		>
 			<SrOnly id={titleId}>Duration</SrOnly>
 			<DurationPresets
 				labelledBy={titleId}
 				value={value}
-				onPick={(minutes) => {
-					enter(minutes);
-					save();
+				onPick={(picked) => {
+					entry.current = picked;
 					onClose();
 				}}
 			/>
-			<label class="cp-duration-minutes" for={minutesId}>
+			<label class={`cp-details-field${isBad ? " is-bad" : ""}`} for={minutesId}>
 				<Icon host={host} icon={ICON.duration} />
 				<span>Minutes</span>
 				<input
 					id={minutesId}
-					type="number"
-					min={1}
-					max={MAX_DURATION_MIN}
-					step={1}
+					type="text"
+					inputMode="numeric"
 					placeholder="None"
 					value={value}
+					aria-invalid={isBad}
+					aria-describedby={isBad ? `${minutesId}-problem` : undefined}
 					onFocus={(e) => e.currentTarget.select()}
 					onInput={(e) => enter(e.currentTarget.value)}
 					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.isComposing && save()) onClose();
+						if (e.key === "Enter" && !e.isComposing && !isBad) onClose();
 					}}
 				/>
 			</label>
+			{isBad && (
+				<p class="cp-details-field-hint is-problem" id={`${minutesId}-problem`} role="alert">
+					{DURATION_RANGE_MESSAGE}
+				</p>
+			)}
 		</div>
 	);
 }

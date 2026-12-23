@@ -13,6 +13,7 @@ import {
 	dragPointer,
 	freshDatabase,
 	getTask,
+	pickDate,
 	plusDays,
 	railButton,
 	showInbox,
@@ -140,15 +141,7 @@ describe("Recurrence", function () {
 		await domClick(day.$("button=Move…"));
 		const date = calendar.$('.cp-day-move input[type="date"]');
 		await date.waitForExist({ timeout: 5000, timeoutMsg: "no date to move to" });
-		await browser.execute(
-			(input, value) => {
-				const field = input as unknown as HTMLInputElement;
-				field.value = value;
-				field.dispatchEvent(new Event("change", { bubbles: true }));
-			},
-			await date,
-			tomorrow,
-		);
+		await pickDate(date, tomorrow);
 		await domClick(calendar.$(".cp-day-move").$("button=Move"));
 		const option = browser.$(".checkpoint-choice .cp-choice-option");
 		await option.waitForDisplayed({ timeout: 5000, timeoutMsg: "the question did not open" });

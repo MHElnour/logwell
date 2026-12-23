@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { describe, expect, it } from "vitest";
-import { normalizeTagKey } from "../../src/domain/tags";
 import { TagInput } from "../../src/ui/TagInput";
 import { type AppHarness, appHarness } from "../app/harness";
 import { makeTag } from "../persistence/fixtures";
@@ -13,7 +12,7 @@ async function mountTagInput(seed?: (h: AppHarness) => Promise<unknown>, value: 
 	await seed?.(h);
 	const errors: unknown[] = [];
 	const changes: string[][] = [];
-	const root = mountNode(<TagInput app={h.app} value={value} onChange={(k) => changes.push(k)} onError={(e) => errors.push(e)} normalize={normalizeTagKey} />);
+	const root = mountNode(<TagInput app={h.app} value={value} onChange={(k) => changes.push(k)} onError={(e) => errors.push(e)} />);
 	await settle();
 	return { h, errors, changes, root };
 }
@@ -71,7 +70,7 @@ describe("a tag by its own name", () => {
 			expect(m.root.querySelector(".cp-chip")?.textContent).not.toContain("Home");
 			expect(m.root.querySelector(".cp-chip-remove")?.getAttribute("aria-label")).toBe("Remove tag Calls");
 			render(null, m.root);
-			render(<TagInput app={m.h.app} value={[]} onChange={() => undefined} onError={() => undefined} normalize={normalizeTagKey} />, m.root);
+			render(<TagInput app={m.h.app} value={[]} onChange={() => undefined} onError={() => undefined} />, m.root);
 			await settle();
 			const options = [...m.root.querySelectorAll<HTMLOptionElement>("datalist option")];
 			expect(options.map((o) => o.value)).toEqual(["Calls", "Home"]);

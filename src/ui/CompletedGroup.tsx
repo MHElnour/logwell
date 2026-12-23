@@ -48,7 +48,7 @@ export function CompletedGroup(props: {
 	return (
 		<div ref={groupRef} class={`cp-task-group cp-completed-group${props.cls === undefined ? "" : ` ${props.cls}`}`} role="group" aria-labelledby={headingId}>
 			<button type="button" class="cp-completed-toggle" aria-expanded={open} onClick={props.onToggle}>
-				<Icon host={props.host} icon={open ? ICON.chevronDown : "chevron-right"} />
+				<Icon host={props.host} icon={open ? ICON.chevronDown : ICON.chevronRight} />
 				<span id={headingId}>{`Completed · ${entries.length}`}</span>
 			</button>
 			{open && entries.length > 0 && (

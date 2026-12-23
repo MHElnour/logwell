@@ -262,7 +262,7 @@ describe("matrix section", () => {
 			expect(moved.querySelector(".cp-meta-matrix")).toBeNull();
 			await click(moved);
 			await openProp(q(matrix(m.root), ".cp-details"), "matrix");
-			expect(q(matrix(m.root), '.cp-matrix-pop [aria-selected="true"]').dataset.option).toBe("urgent-important");
+			expect(q(matrix(m.root), '.cp-details-pop [aria-selected="true"]').dataset.option).toBe("urgent-important");
 		});
 	});
 

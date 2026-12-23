@@ -1,5 +1,5 @@
 import type { ComponentChildren, TargetedEvent } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DateSpec, Priority, TagColor } from "../domain/types";
 import { specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
@@ -149,35 +149,19 @@ export function DateSpecField(props: {
 	whenDone?: boolean;
 }) {
 	const initial = specInputs(props.value, props.zone);
-	// An entry that waits belongs to the date it was typed over: another date gets inputs of its own. Without waiting,
-	// what is typed comes back here as the stored date: the inputs stay, so the focus does and typing goes on.
-	const key = props.whenDone === true ? `${initial.date}|${initial.time}` : "";
-	return <DateSpecInputs key={key} {...props} initialDate={initial.date} initialTime={initial.time} />;
-}
-
-function DateSpecInputs(props: {
-	label: string;
-	zone: string;
-	initialDate: string;
-	initialTime: string;
-	onChange: (spec: DateSpec | null) => void;
-	whenDone?: boolean;
-}) {
-	const [date, setDate] = useState(props.initialDate);
-	const [time, setTime] = useState(props.initialTime);
-	const stored = `${props.initialDate}|${props.initialTime}`;
-	const shown = useRef(stored);
-	if (shown.current !== stored) {
-		shown.current = stored;
-		setDate(props.initialDate);
-		setTime(props.initialTime);
-	}
+	const [date, setDate] = useState(initial.date);
+	const [time, setTime] = useState(initial.time);
 	const isTyping = useRef(false);
 	/** With `whenDone`: the values entered and not reported yet. */
 	const waiting = useRef<{ date: string; time: string } | null>(null);
+	const reset = () => {
+		waiting.current = null;
+		setDate(initial.date);
+		setTime(initial.time);
+	};
 	const commit = (d: string, t: string) => {
 		waiting.current = null;
-		if (d === props.initialDate && t === props.initialTime) return;
+		if (d === initial.date && t === initial.time) return;
 		props.onChange(specFromInputs(d, t, props.zone));
 	};
 	const entered = (d: string, t: string, isDone: boolean) => {
@@ -189,6 +173,17 @@ function DateSpecInputs(props: {
 	const finish = () => {
 		if (waiting.current !== null) commit(waiting.current.date, waiting.current.time);
 	};
+	// Another stored date shows in the same inputs, so the focus stays and typing goes on. An entry that waits belongs to
+	// the date it was typed over, and is reported for that one.
+	const stored = `${initial.date}|${initial.time}`;
+	const last = useRef({ stored, finish });
+	useLayoutEffect(() => {
+		const before = last.current;
+		last.current = { stored, finish };
+		if (before.stored === stored) return;
+		before.finish();
+		reset();
+	});
 	return (
 		<div class="cp-date-inputs">
 			<DateTimeInputs
@@ -205,9 +200,7 @@ function DateSpecInputs(props: {
 					// It drops the entry only: the key must not reach what is around the field.
 					e.preventDefault();
 					e.stopPropagation();
-					waiting.current = null;
-					setDate(props.initialDate);
-					setTime(props.initialTime);
+					reset();
 				}}
 				onPointerDown={() => (isTyping.current = false)}
 				onBlur={(e) => {

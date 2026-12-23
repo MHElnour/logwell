@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
+import type { ComponentProps } from "preact";
+import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
 import { explicitRule, repeatRuleProblem } from "../../src/domain/recurrence";
@@ -23,6 +25,7 @@ describe("the repeat picker", () => {
 	const ANCHOR = "2026-10-09";
 	const TODAY = "2026-10-05";
 	const env: { anchor: string; today: string; weekStart: "MO" | "SU" | "SA" } = { anchor: ANCHOR, today: TODAY, weekStart: "MO" };
+	const setIcon = (el: HTMLElement, icon: string) => el.setAttribute("data-icon", icon);
 
 	const rule = (patch: Partial<RepeatRule> = {}): RepeatRule => ({
 		freq: "weekly",
@@ -431,7 +434,7 @@ describe("the repeat picker", () => {
 			const outer = vi.fn();
 			const root = mountNode(
 				<div onKeyDown={outer}>
-					<RepeatPicker {...env} value={value} onDone={onDone} onClose={onClose} />
+					<RepeatPicker {...env} setIcon={setIcon} value={value} onDone={onDone} onClose={onClose} />
 				</div>,
 			);
 			return { root, onDone, onClose, outer };
@@ -498,9 +501,16 @@ describe("the repeat picker", () => {
 	});
 
 	describe("the Repeat field", () => {
+		type FieldProps = Pick<ComponentProps<typeof RepeatField>, "value" | "onChange" | "disabled" | "title">;
+		/** The field with an owner that opens and closes it, as the Quick Add window does. */
+		function Field(props: FieldProps) {
+			const [open, setOpen] = useState(false);
+			return <RepeatField {...env} setIcon={setIcon} open={open} onOpenChange={setOpen} {...props} />;
+		}
+
 		it("shows the rule on its button, opens the picker in place and applies a pick", async () => {
 			const onChange = vi.fn();
-			const root = mountNode(<RepeatField {...env} value={null} onChange={onChange} />);
+			const root = mountNode(<Field value={null} onChange={onChange} />);
 			const button = q<HTMLButtonElement>(root, ".cp-repeat-button");
 			expect(button.textContent).toBe("Never");
 			expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -515,7 +525,7 @@ describe("the repeat picker", () => {
 		});
 
 		it("shows an existing rule with its end and returns focus to the button on Escape", async () => {
-			const root = mountNode(<RepeatField {...env} value={{ rule: rule(), end: { kind: "count", count: 3 } }} onChange={() => undefined} />);
+			const root = mountNode(<Field value={{ rule: rule(), end: { kind: "count", count: 3 } }} onChange={() => undefined} />);
 			const button = q<HTMLButtonElement>(root, ".cp-repeat-button");
 			expect(button.textContent).toBe("every Fri · ends after 3 times");
 			await click(button);
@@ -526,7 +536,7 @@ describe("the repeat picker", () => {
 		});
 
 		it("can be disabled with a title (a subtask does not repeat)", () => {
-			const root = mountNode(<RepeatField {...env} value={null} onChange={() => undefined} disabled title="A subtask cannot repeat" />);
+			const root = mountNode(<Field value={null} onChange={() => undefined} disabled title="A subtask cannot repeat" />);
 			const button = q<HTMLButtonElement>(root, ".cp-repeat-button");
 			expect(button.disabled).toBe(true);
 			expect(button.title).toBe("A subtask cannot repeat");
@@ -1218,10 +1228,27 @@ describe("the details date chip and the Repeat field", () => {
 			date.value = "";
 			date.dispatchEvent(new Event("change", { bubbles: true }));
 			await settle();
-			await openProp(pane, "scheduled");
+			// The editor is back with the stored date, and the focus in it.
+			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("true");
+			expect(document.activeElement).toBe(q(pane, 'input[aria-label="Scheduled date"]'));
 			expect(taskById(m, t.id).recurrence).not.toBeNull();
 			expect(m.host.messages).toContain("Change the repeat instead of clearing the date.");
 			expect(q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]').value).toBe(FRIDAY);
+		});
+
+		it("#247: a refused clear does not open the editor again once the user has left it", async () => {
+			const m = await mountM7();
+			await create(m, "Weekly review");
+			const pane = await openDetails(m, "Weekly review");
+			await openProp(pane, "scheduled");
+			const date = q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
+			keydown(date, "Backspace");
+			await typeInto(date, "", "change");
+			q(pane, ".cp-details-title").focus();
+			await settle();
+			expect(m.host.messages).toEqual(["Change the repeat instead of clearing the date."]);
+			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("false");
+			expect(document.activeElement).toBe(q(pane, ".cp-details-title"));
 		});
 
 		it("#124: a stopped series refuses a new date, says to reopen it and shows its date field as before", async () => {
@@ -1237,7 +1264,7 @@ describe("the details date chip and the Repeat field", () => {
 			date().value = "2026-10-20";
 			date().dispatchEvent(new Event("change", { bubbles: true }));
 			await settle();
-			await openProp(pane, "scheduled");
+			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("true");
 			expect(m.host.messages).toContain("This repeat has ended. Reopen the task to change its date.");
 			expect(m.notices).toEqual([]);
 			expect(taskById(m, t.id)).toMatchObject({ status: "completed", recurrence: { anchor: FRIDAY } });

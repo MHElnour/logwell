@@ -54,7 +54,9 @@ Click a row to open its details. From top to bottom you see:
 
 Click a field to change it in a small window below it. Escape or a click outside closes the window. The × that appears at the end of the line when you point at it clears a date, a deadline or a duration; on a touch screen it always shows. A date that has passed is red.
 
-Selecting another task closes an open field and empties the tag box, so nothing you started for one task is saved to the next.
+A duration you type is saved when the window closes; Escape drops it. It is a whole number of minutes from 1 to 1440. Any other entry shows a message in the window and is not saved.
+
+Selecting another task closes an open window, so nothing you started for one task is saved to the next.
 
 **More task actions** holds **Duplicate**, **Make subtask of…**, **Make top-level task**, **Urgent**, **Important**, **Show ID and timestamps** and **Delete**.
 

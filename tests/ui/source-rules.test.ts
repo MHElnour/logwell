@@ -70,8 +70,8 @@ describe("comments say the rule, never its number", () => {
 });
 
 describe("icon names", () => {
-	it("#247: the down and up chevrons are named once, as ICON keys", () => {
-		const found = files(ROOT).filter((file) => !file.endsWith("icons.ts") && /["'`]chevron-(down|up)["'`]/u.test(readFileSync(file, "utf8")));
+	it("#247: the chevrons are named once, as ICON keys", () => {
+		const found = files(ROOT).filter((file) => !file.endsWith("icons.ts") && /["'`]chevron-(down|up|left|right)["'`]/u.test(readFileSync(file, "utf8")));
 		expect(found.map((file) => file.slice(ROOT.length + 1))).toEqual([]);
 	});
 });

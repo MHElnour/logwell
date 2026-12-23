@@ -17,6 +17,7 @@ export const ICON = {
 	completed: "circle-check",
 	trash: "trash-2",
 	add: "plus",
+	close: "x",
 	list: "list",
 	board: "kanban",
 	/** A repeating task (clockwise arrow). */
@@ -26,13 +27,13 @@ export const ICON = {
 	/** A list synced with TickTick. */
 	sync: "refresh-cw",
 	// Calendar header.
-	calPrev: "chevron-left",
-	calNext: "chevron-right",
 	calToday: "calendar-check",
 	calUnscheduled: "list-todo",
 	// Chevrons.
 	chevronDown: "chevron-down",
 	chevronUp: "chevron-up",
+	chevronLeft: "chevron-left",
+	chevronRight: "chevron-right",
 	// Popovers and meta.
 	/** Priority only; a deadline is `deadline`. */
 	flag: "flag",
@@ -41,6 +42,7 @@ export const ICON = {
 	clock: "clock",
 	/** A planned duration, in the details. */
 	duration: "timer",
+	tag: "tag",
 	note: "file-text",
 	linkNote: "link",
 	createNote: "file-plus",
@@ -64,24 +66,18 @@ export const ICON = {
 
 type StoredIcon = { kind: "lucide"; name: string } | { kind: "emoji"; text: string };
 
-/**
- * A category's stored icon: a Lucide name renders through setIcon, a legacy
- * emoji stays text, none falls back to `fallback` (default: the list icon).
- */
-export function categoryIcon(stored: string | null | undefined, fallback: string = ICON.list): StoredIcon {
-	if (stored === null || stored === undefined || stored === "") return { kind: "lucide", name: fallback };
-	if (/^[a-z0-9-]+$/.test(stored)) return { kind: "lucide", name: stored };
-	return { kind: "emoji", text: stored };
-}
-
 /** The emoji a new database seeds Inbox with (persistence/schema); the design shows the Lucide inbox instead. */
 const SEEDED_INBOX_ICON = "\u{1F4E5}";
 
-/** A list's own icon, or the one it has without any; no list is Inbox. */
+/**
+ * A list's own icon, or the one it has without any; no list is Inbox. A Lucide name renders through setIcon, a legacy
+ * emoji stays text.
+ */
 export function listIcon(list: { icon: string | null; isInbox: boolean } | undefined): StoredIcon {
 	const isInbox = list?.isInbox ?? true;
-	const stored = isInbox && list?.icon === SEEDED_INBOX_ICON ? null : list?.icon;
-	return categoryIcon(stored, isInbox ? ICON.inbox : ICON.list);
+	const stored = list?.icon ?? "";
+	if (stored === "" || (isInbox && stored === SEEDED_INBOX_ICON)) return { kind: "lucide", name: isInbox ? ICON.inbox : ICON.list };
+	return /^[a-z0-9-]+$/.test(stored) ? { kind: "lucide", name: stored } : { kind: "emoji", text: stored };
 }
 
 /** The curated Lucide names offered for a list icon. */

@@ -69,7 +69,7 @@ In a list, the board shows each section as a column of cards that you drag betwe
 ## Tag a task
 
 - Type `@name` in Quick Add, such as `Buy groceries @errands`. A tag that does not exist is created when you add the task.
-- In the details pane, click **Add tag** (the plus button) under **Tags** and type a name. Click **Add** for an existing tag or **New tag: name** to create one. The × on a tag removes it.
+- In the details pane, click **Add tag** (the plus button) under **Tags**. A small window lists your tags: pick one, or type to narrow the list. **New tag: name** creates the tag you typed. The × on a tag removes it.
 - In the add bar, open **Priority, list, tags and note**, then **Tags**, to pick existing tags.
 
 A tag name may contain letters, digits, `-`, `_` and `/`, and a new name has at most 64 characters. Tags ignore capitals: `@Home` and `@home` are the same tag, shown with the spelling you used first. In Quick Add, a name that is too long stays in the title as text. A longer tag already in your database keeps working.

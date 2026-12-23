@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DELETE_LIST_LABEL, type TagMove } from "../app/CategoryService";
 import { isListSynced } from "../app/syncMarks";
@@ -18,11 +18,11 @@ import {
 } from "../domain/tags";
 import { TAG_COLORS, type Category, INBOX_ID, INBOX_NAME, type Tag, type TagColor, paletteColor } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { Icon, IconButton, SrOnly, hueClass } from "./common";
+import { CategoryIcon, Icon, IconButton, SrOnly, hueClass } from "./common";
 import { capitalize } from "../domain/text";
 import { useUniqueId } from "./hooks";
 import type { MenuSpec, UiHost } from "./host";
-import { ICON, listIcon } from "./icons";
+import { ICON } from "./icons";
 import { notifyWrite } from "./writeNotice";
 
 // The Tasks section sidebar: Today, Upcoming, Inbox, categories,
@@ -30,8 +30,8 @@ import { notifyWrite } from "./writeNotice";
 
 type ItemProps = {
 	host: UiHost;
-	icon: string | null;
-	emoji?: string | null;
+	/** Before the label: an icon name, or a mark of its own. */
+	icon: string | JSX.Element;
 	/** The list color: the `cp-hue-*` class sets --cp-list-color for the icon. */
 	color?: TagColor | null;
 	label: string;
@@ -41,7 +41,6 @@ type ItemProps = {
 	active: boolean;
 	onClick: () => void;
 	onContextMenu?: (e: MouseEvent) => void;
-	children?: ComponentChildren;
 };
 
 function ItemButton(props: ItemProps) {
@@ -64,14 +63,7 @@ function ItemButton(props: ItemProps) {
 				}
 			}}
 		>
-			{props.emoji ? (
-				<span class="cp-emoji" aria-hidden="true">
-					{props.emoji}
-				</span>
-			) : props.icon !== null ? (
-				<Icon host={props.host} icon={props.icon} cls="cp-nav-icon" fallback={ICON.list} />
-			) : null}
-			{props.children}
+			{typeof props.icon === "string" ? <Icon host={props.host} icon={props.icon} /> : props.icon}
 			<span class="cp-sidebar-label">{props.label}</span>
 			{props.synced === true && (
 				<span class="cp-sync-mark" role="img" aria-label="Synced with TickTick">
@@ -121,22 +113,20 @@ function TagBranch(props: {
 						aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
 						onClick={() => props.onFold(node.key)}
 					>
-						<Icon host={host} icon={open ? ICON.chevronDown : "chevron-right"} />
+						<Icon host={host} icon={open ? ICON.chevronDown : ICON.chevronRight} />
 					</button>
 				) : (
 					<span class="cp-tag-fold-spacer" aria-hidden="true" />
 				)}
 				<ItemButton
 					host={host}
-					icon={null}
+					icon={<span class={`cp-tag-dot cp-tag-${tag.color ?? "none"}`} aria-hidden="true" />}
 					label={node.name}
 					count={node.count}
 					active={props.view !== null && sameView(props.view, { kind: "tag", key: node.key })}
 					onClick={() => props.onView({ kind: "tag", key: node.key })}
 					onContextMenu={props.menuFor(tag)}
-				>
-					<span class={`cp-tag-dot cp-tag-${tag.color ?? "none"}`} aria-hidden="true" />
-				</ItemButton>
+				/>
 			</div>
 			{hasChildren && open && (
 				<ul class="cp-sidebar-list cp-tag-children">
@@ -347,12 +337,6 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 	}
 }
 
-/** The icon props of a list's row: a Lucide name or a legacy emoji. */
-function listIconProps(list: Category | undefined): { icon: string | null; emoji: string | null } {
-	const i = listIcon(list);
-	return i.kind === "emoji" ? { icon: null, emoji: i.text } : { icon: i.name, emoji: null };
-}
-
 export function Sidebar(props: {
 	host: UiHost;
 	state: DbData;
@@ -466,7 +450,7 @@ export function Sidebar(props: {
 				/>
 				<Item
 					host={host}
-					{...listIconProps(inbox)}
+					icon={<CategoryIcon host={host} list={inbox} />}
 					label={inbox?.name ?? INBOX_NAME}
 					count={counts.categories.get(INBOX_ID)}
 					synced={isListSynced(state.syncLinks, INBOX_ID)}
@@ -485,7 +469,7 @@ export function Sidebar(props: {
 					<Item
 						key={c.id}
 						host={host}
-						{...listIconProps(c)}
+						icon={<CategoryIcon host={host} list={c} />}
 						label={c.name}
 						color={c.color}
 						count={counts.categories.get(c.id)}

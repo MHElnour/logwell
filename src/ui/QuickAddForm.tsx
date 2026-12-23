@@ -3,7 +3,6 @@ import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
 import type { WeekStart } from "../app/settings";
-import { normalizeTagKey } from "../domain/tags";
 import { MAX_DURATION_MIN } from "../domain/tasks";
 import type { DateLocale } from "../parsing";
 import type { QuickAddPreset, UiHost } from "./host";
@@ -193,7 +192,6 @@ export function QuickAddForm(props: {
 						value={model.tagKeysValue()}
 						onChange={(keys) => model.setTags(keys)}
 						onError={props.onError}
-						normalize={normalizeTagKey}
 					/>
 				</div>
 				<div class="cp-quick-add-note cp-field-row">
