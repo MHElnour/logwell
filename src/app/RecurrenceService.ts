@@ -349,7 +349,11 @@ export class RecurrenceService {
 				completedAt: ended ? (task.completedAt ?? tx.now) : null,
 				modifiedAt: tx.now,
 			});
-			dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx), sameValue(versions, rec.versions) ? undefined : { before: task, from: eff });
+			// Only a changed rule puts moved dates back. The old series is read as open: a stopped one still has its current date.
+			if (!sameValue(versions, rec.versions)) {
+				const before: Task = { ...task, status: "open", recurrence: { ...rec, endedAt: null } };
+				dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx), { before, from: eff });
+			}
 			return this.result(EDIT_REPEAT_LABEL, { seriesEnded: ended && rec.endedAt === null });
 		});
 	}

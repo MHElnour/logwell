@@ -1035,7 +1035,7 @@ export function moveChoices(task: Task | undefined, records: readonly Occurrence
 	const late = ceiling !== null && day >= ceiling ? `Not possible: the next one is on ${monthDayText(ceiling)}.` : null;
 	const rule = newestRule(rec);
 	return {
-		only: daysOf(date).includes(day) ? null : (early ?? late),
+		only: daysOf(date).includes(day) ? null : (early ?? late ?? takenProblem(task.id, target, records)),
 		later: kind === "future" ? "Only the current date can move with every later one." : target === date ? null : (takenProblem(task.id, target, records) ?? early),
 		isSame: kind === "current" && rule.afterCompletion && ruleAt(rec, date) === rule && sameDateSpec(specOf(rule, target), to),
 	};
