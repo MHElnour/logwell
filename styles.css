@@ -59,7 +59,7 @@
 
 	--cp-accent-soft: color-mix(in srgb, var(--cp-accent) var(--cp-soft-a), transparent);
 	--cp-accent-border: color-mix(in srgb, var(--cp-accent) 36%, transparent);
-	--cp-accent-text: color-mix(in srgb, var(--cp-accent) 78%, var(--text-normal));
+	--cp-accent-text: color-mix(in srgb, var(--cp-accent) 75%, var(--text-normal));
 
 	--cp-red: var(--color-red);
 	--cp-orange: var(--color-orange);
@@ -79,14 +79,14 @@
 	--cp-purple-soft: color-mix(in srgb, var(--color-purple) var(--cp-hue-a), transparent);
 	--cp-pink-soft: color-mix(in srgb, var(--color-pink) var(--cp-hue-a), transparent);
 
-	--cp-red-text: color-mix(in srgb, var(--color-red) 84%, var(--text-normal));
-	--cp-orange-text: color-mix(in srgb, var(--color-orange) 84%, var(--text-normal));
-	--cp-yellow-text: color-mix(in srgb, var(--color-yellow) 84%, var(--text-normal));
-	--cp-green-text: color-mix(in srgb, var(--color-green) 84%, var(--text-normal));
-	--cp-cyan-text: color-mix(in srgb, var(--color-cyan) 84%, var(--text-normal));
-	--cp-blue-text: color-mix(in srgb, var(--color-blue) 84%, var(--text-normal));
-	--cp-purple-text: color-mix(in srgb, var(--color-purple) 84%, var(--text-normal));
-	--cp-pink-text: color-mix(in srgb, var(--color-pink) 84%, var(--text-normal));
+	--cp-red-text: color-mix(in srgb, var(--color-red) 75%, var(--text-normal));
+	--cp-orange-text: color-mix(in srgb, var(--color-orange) 75%, var(--text-normal));
+	--cp-yellow-text: color-mix(in srgb, var(--color-yellow) 75%, var(--text-normal));
+	--cp-green-text: color-mix(in srgb, var(--color-green) 75%, var(--text-normal));
+	--cp-cyan-text: color-mix(in srgb, var(--color-cyan) 75%, var(--text-normal));
+	--cp-blue-text: color-mix(in srgb, var(--color-blue) 75%, var(--text-normal));
+	--cp-purple-text: color-mix(in srgb, var(--color-purple) 75%, var(--text-normal));
+	--cp-pink-text: color-mix(in srgb, var(--color-pink) 75%, var(--text-normal));
 
 	/* Eisenhower quadrants: I red, II orange, III blue, IV green. */
 	--cp-q1: var(--cp-red);
@@ -115,15 +115,6 @@ body.theme-light .cp-theme {
 	--cp-surface-elevated: color-mix(in srgb, var(--background-secondary) 70%, var(--background-primary));
 	--cp-active-bg: color-mix(in srgb, var(--text-normal) 6%, transparent);
 	--cp-accent-border: color-mix(in srgb, var(--cp-accent) 30%, transparent);
-	--cp-accent-text: color-mix(in srgb, var(--cp-accent) 85%, var(--text-normal));
-	--cp-red-text: color-mix(in srgb, var(--color-red) 82%, var(--text-normal));
-	--cp-orange-text: color-mix(in srgb, var(--color-orange) 76%, var(--text-normal));
-	--cp-yellow-text: color-mix(in srgb, var(--color-yellow) 76%, var(--text-normal));
-	--cp-green-text: color-mix(in srgb, var(--color-green) 78%, var(--text-normal));
-	--cp-cyan-text: color-mix(in srgb, var(--color-cyan) 78%, var(--text-normal));
-	--cp-blue-text: color-mix(in srgb, var(--color-blue) 84%, var(--text-normal));
-	--cp-purple-text: color-mix(in srgb, var(--color-purple) 84%, var(--text-normal));
-	--cp-pink-text: color-mix(in srgb, var(--color-pink) 82%, var(--text-normal));
 }
 
 /* Touch and mobile contexts keep comfortable hit sizes and reading scale. */
