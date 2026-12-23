@@ -59,7 +59,7 @@ describe("render passes", () => {
 
 		it("#41: Search reads the titles once per change while shown, and not again on a render without a change", async () => {
 			const { m, ids } = await mountWithTasks(["Call the bank", "Buy milk", "Call mom"]);
-			await click(m.root.querySelector('.cp-rail [aria-label="Search"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 			const box = m.root.querySelector<HTMLInputElement>('.cp-search-box input[type="search"]')!;
 			box.value = "call";
 			box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -127,7 +127,7 @@ describe("render passes", () => {
 
 		it("showing Today from another view still switches to Today", async () => {
 			const { m } = await mountWithTasks(["A"]);
-			await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
 			m.handle.current!.showSection("today");
 			await settle();
 			const shown = [...m.root.querySelectorAll<HTMLElement>(".cp-section")].filter((s) => !s.hidden);

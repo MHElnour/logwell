@@ -208,7 +208,7 @@ describe("task row", () => {
 			const { h, root } = await mountApp();
 			await h.app.tasks.create({ title: "Call the bank", ...input } as never);
 			if (view === "Search") {
-				await click(root.querySelector('.cp-rail [aria-label="Search"]'));
+				await click(root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 				const box = root.querySelector<HTMLInputElement>('.cp-search input[type="search"]')!;
 				box.value = "bank";
 				box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -379,7 +379,7 @@ describe("task row", () => {
 			const b = await h.app.tasks.create({ title: "Alpha done" });
 			await h.app.tasks.complete(b.task.id);
 			void a;
-			root.querySelector<HTMLElement>('.cp-rail [aria-label="Search"]')!.click();
+			root.querySelector<HTMLElement>('.cp-mode-bar [aria-label="Search"]')!.click();
 			await settle();
 			const input = root.querySelector<HTMLInputElement>('.cp-search input[type="search"]')!;
 			input.value = "alpha";

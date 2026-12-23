@@ -1,6 +1,7 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isListSynced } from "../app/syncMarks";
-import { type SidebarCounts, type TaskView, type ViewList, buildBoard, buildList, completedScope, sidebarCounts, viewPreset, viewTitle } from "../app/views";
+import { type TaskView, type ViewList, buildBoard, buildList, completedScope, viewPreset, viewTitle } from "../app/views";
 import type { BoardColumn } from "../domain/board";
 import { type GroupBy, effectiveGroupBy, groupByOptions } from "../domain/groupBy";
 import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
@@ -12,7 +13,6 @@ import { Icon, IconButton, SrOnly } from "./common";
 import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
-import { Sidebar } from "./Sidebar";
 import { SyncStatusLine } from "./SyncStatusLine";
 import { DetailsPane } from "./TaskDetails";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
@@ -68,10 +68,6 @@ const BOARD_VIEWS: ReadonlySet<TaskView["kind"]> = new Set(["today", "upcoming",
 const DRAG_VIEWS: ReadonlySet<TaskView["kind"]> = new Set(["today", "upcoming", "inbox", "category", "tag"]);
 const NO_LIST: ViewList = { groups: [], completed: [] };
 const NO_COLUMNS: BoardColumn[] = [];
-const NO_COUNTS: SidebarCounts = { today: 0, upcoming: 0, categories: new Map(), tags: new Map(), completed: 0, trash: 0 };
-
-/** Matches the 800 px container query in styles.css under which the sidebar is hidden. */
-const NARROW_SIDEBAR_PX = 800;
 
 const EMPTY_TEXT: Record<TaskView["kind"], string> = {
 	today: "Nothing due today.",
@@ -106,20 +102,11 @@ export function TasksSection(props: {
 	setUi: (update: (s: TasksSectionState) => TasksSectionState) => void;
 	/** True while the section is shown; a hidden one holds no just-completed rows. */
 	visible: boolean;
-	sidebarOpen: boolean;
-	setSidebarOpen: (open: boolean) => void;
+	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, state, ctx, ui, setUi } = props;
-	// Which tasks can be in each view, kept up to date by the store's changes: the views and counts read only those.
+	// Which tasks can be in each view, kept up to date by the store's changes: the views read only those.
 	const index = host.app.tasks.lists;
-	// Rebuilt only when what they read changes, not on every render (selecting a row, typing in a bar). The app mounts a hidden section too, which keeps its last value (`useActiveMemo`).
-	const counts = useActiveMemo(
-		props.visible,
-		() => sidebarCounts(state, ctx, index),
-		// `sidebarCounts` reads `tasks`, `trash` and, for a repeating task, `occurrenceRecords` and `occurrenceOverrides` (its moved dates); `ctx` only its day, zone and upcoming range (the week start moves a series' occurrence).
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
-		NO_COUNTS,
-	);
 	const { view } = ui;
 	// A task completed a moment ago stays among the open rows until its check animation ends.
 	const held = useLingering(host.app.store, state.tasks, props.visible);
@@ -178,54 +165,11 @@ export function TasksSection(props: {
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 	const showCategory = view.kind !== "category" && view.kind !== "inbox";
 
-	// The ☰ button works at every width.
-	// Wide: it collapses the sidebar so the list gets the room. Narrow (the sidebar is already
-	// hidden under ~800 px): it opens the sidebar as an overlay.
-	const rootRef = useRef<HTMLDivElement>(null);
-	const [collapsed, setCollapsed] = useState(false);
-	const [narrow, setNarrow] = useState(false);
-	useEffect(() => {
-		const el = rootRef.current;
-		if (el === null || typeof ResizeObserver === "undefined") return;
-		const ro = new ResizeObserver(() => setNarrow(el.clientWidth <= NARROW_SIDEBAR_PX));
-		ro.observe(el);
-		return () => ro.disconnect();
-	}, []);
-	const listsShown = narrow ? props.sidebarOpen : !collapsed;
-	const toggleLists = () => {
-		const isNarrow = (rootRef.current?.clientWidth ?? Infinity) <= NARROW_SIDEBAR_PX && rootRef.current?.clientWidth !== 0;
-		setNarrow(isNarrow);
-		if (isNarrow) props.setSidebarOpen(!props.sidebarOpen);
-		else setCollapsed(!collapsed);
-	};
-
 	return (
-		<div
-			ref={rootRef}
-			class={`cp-tasks${ui.selectedId !== null ? " has-details" : ""}${props.sidebarOpen ? " is-sidebar-open" : ""}${collapsed ? " is-sidebar-collapsed" : ""}`}
-		>
-			<div class="cp-sidebar-pane">
-				<Sidebar
-					host={host}
-					state={state}
-					counts={counts}
-					view={view}
-					onView={(v) => {
-						setUi((s) => ({ ...s, view: v, text: "" }));
-						props.setSidebarOpen(false);
-					}}
-				/>
-			</div>
+		<div class={`cp-tasks${ui.selectedId !== null ? " has-details" : ""}`}>
 			<main class={`cp-main${boardOn ? " is-board" : ""}`}>
 				<header class="cp-main-header">
-					<IconButton
-						host={host}
-						icon="menu"
-						label={listsShown ? "Hide lists" : "Show lists"}
-						cls="cp-sidebar-toggle"
-						pressed={listsShown}
-						onClick={toggleLists}
-					/>
+					{props.sidebarToggle}
 					<h2 class="cp-main-title">{viewTitle(view, state)}</h2>
 					{view.kind !== "trash" && <span class="cp-count-pill">{shownCount}</span>}
 					{sectionList !== null && host.tickTick !== undefined && isListSynced(state.syncLinks, sectionList) && <SyncStatusLine host={host} />}

@@ -156,16 +156,16 @@ describe("app UI (smoke)", () => {
 
 		byText(root, ".cp-task-row", "Beta").click();
 		await settle();
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Search"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-mode-bar [aria-label="Search"]')!.click();
 		await settle();
 		const search = root.querySelector<HTMLInputElement>('.cp-search-box input[type="search"]')!;
 		await typeInto(search, "alp");
 		await settle();
 		expect(byText(root, ".cp-search .cp-task-row", "Alpha")).toBeDefined();
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 		await settle();
 		expect(byText(root, "button", "Export backup")).toBeDefined();
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Tasks"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-mode-bar [aria-label="Tasks"]')!.click();
 		await settle();
 		expect(root.querySelector(".cp-main-title")?.textContent).toBe("Inbox");
 		expect(root.querySelector<HTMLTextAreaElement>(".cp-details-title")?.value).toBe("Beta");
@@ -218,13 +218,13 @@ describe("app UI (smoke)", () => {
 		expect(count("Trash")).toBeUndefined();
 
 		// Leave Tasks (it stays mounted but hidden), then change what it shows.
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 		await settle();
 		await h.app.tasks.complete(done.id);
 		await h.app.tasks.delete(gone.id);
 		await settle();
 
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Tasks"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-mode-bar [aria-label="Tasks"]')!.click();
 		await settle();
 		expect(root.querySelector(".cp-main-title")?.textContent).toBe("Inbox");
 		const titles = [...root.querySelectorAll(".cp-task-row")].map((r) => r.textContent ?? "");
@@ -237,11 +237,11 @@ describe("app UI (smoke)", () => {
 		expect(byText(root, ".cp-trash-entry", "Bin me")).toBeDefined();
 
 		// Emptying the Trash changes only `trash`, not `tasks`: the Trash count must follow it too.
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 		await settle();
 		await h.app.tasks.emptyTrash();
 		await settle();
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Tasks"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-mode-bar [aria-label="Tasks"]')!.click();
 		await settle();
 		expect(count("Trash")).toBeUndefined();
 		expect(root.querySelector(".cp-trash-entry")).toBeNull();
@@ -275,7 +275,7 @@ describe("app UI (smoke)", () => {
 		await settle();
 		byText(root, ".cp-tasks .cp-task-row", "Alpha").click();
 		await settle();
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Search"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-mode-bar [aria-label="Search"]')!.click();
 		await settle();
 		await typeInto(root.querySelector<HTMLInputElement>('.cp-search-box input[type="search"]')!, "alp");
 		byText(root, ".cp-search .cp-task-row", "Alpha").click();
@@ -305,11 +305,11 @@ describe("app UI (smoke)", () => {
 			await settle();
 			expect(list).not.toHaveBeenCalled();
 
-			root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+			root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 			await settle();
 			expect(list).toHaveBeenCalled();
 
-			root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Tasks"]')!.click();
+			root.querySelector<HTMLButtonElement>('.cp-mode-bar [aria-label="Tasks"]')!.click();
 			await settle();
 			const calls = list.mock.calls.length;
 			await h.app.tasks.create({ title: "Three" });
@@ -324,7 +324,7 @@ describe("app UI (smoke)", () => {
 		const list = vi.spyOn(CpbaseStore.prototype, "listSnapshots");
 		try {
 			const { h, root } = await mount();
-			root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+			root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 			await settle();
 			const opened = list.mock.calls.length;
 			expect(opened).toBeGreaterThan(0);
@@ -345,7 +345,7 @@ describe("app UI (smoke)", () => {
 		const list = vi.spyOn(CpbaseStore.prototype, "listSnapshots");
 		try {
 			const { root } = await mount();
-			const rail = (name: string) => root.querySelector<HTMLButtonElement>(`.cp-rail [aria-label="${name}"]`)!;
+			const rail = (name: string) => root.querySelector<HTMLButtonElement>(`.cp-mode-bar [aria-label="${name}"], .cp-db-footer [aria-label="${name}"]`)!;
 			rail("Data").click();
 			await settle();
 			const first = list.mock.calls.length;
@@ -365,7 +365,7 @@ describe("app UI (smoke)", () => {
 		const conflicts = vi.spyOn(CpbaseStore.prototype, "listConflicts");
 		try {
 			const { h, root } = await mount();
-			root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+			root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 			await settle();
 			expect(root.querySelector(".cp-data")?.textContent).toContain("No open conflicts.");
 			let calls = list.mock.calls.length;
@@ -399,7 +399,7 @@ describe("app UI (smoke)", () => {
 		const { h, root } = await mount();
 		await makeReadOnly(h);
 		h.app.store.notifyStatus();
-		root.querySelector<HTMLButtonElement>('.cp-rail [aria-label="Data"]')!.click();
+		root.querySelector<HTMLButtonElement>('.cp-db-footer [aria-label="Data"]')!.click();
 		await settle();
 		const exportButton = byText(root, "button", "Export backup") as HTMLButtonElement;
 		expect(exportButton.disabled).toBe(true);

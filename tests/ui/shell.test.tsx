@@ -37,38 +37,111 @@ describe("accent setting", () => {
 	});
 });
 
-describe("rail", () => {
-	it("shows only the built sections with the spec icons and labels", async () => {
+describe("page navigation and unified sidebar", () => {
+	it("#247: top bar has the six page icons with labels, tooltips and pressed state, and no icon rail", async () => {
 		const { root } = await mountApp();
-		const buttons = [...root.querySelectorAll<HTMLElement>(".cp-rail button")];
-		expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Tasks", "Calendar", "Focus", "Habits", "Matrix", "Search", "Data"]);
-		expect(buttons.map(iconOf)).toEqual([ICON.railTasks, ICON.railCalendar, ICON.railFocus, ICON.railHabits, ICON.railMatrix, ICON.railSearch, ICON.railData]);
+		expect(root.querySelector(".cp-rail")).toBeNull();
+		const buttons = [...root.querySelectorAll<HTMLElement>(".cp-mode-bar button")];
+		expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Tasks", "Calendar", "Focus", "Habits", "Matrix", "Search"]);
+		expect(buttons.map(iconOf)).toEqual([ICON.railTasks, ICON.railCalendar, ICON.railFocus, ICON.railHabits, ICON.railMatrix, ICON.railSearch]);
 		expect([ICON.railTasks, ICON.railCalendar, ICON.railFocus, ICON.railHabits, ICON.railMatrix]).toEqual(["square-check", "calendar", "target", "flame", "layout-grid"]);
 		expect(buttons[0]!.classList.contains("is-active")).toBe(true);
 		expect(buttons[0]!.getAttribute("aria-pressed")).toBe("true");
 		expect(buttons[1]!.classList.contains("is-active")).toBe(false);
 		expect(buttons[2]!.classList.contains("is-active")).toBe(false);
+		const dataBtn = q(root, '.cp-db-footer [aria-label="Data"]');
+		expect(iconOf(dataBtn)).toBe(ICON.railData);
+		expect(dataBtn.getAttribute("aria-pressed")).toBe("false");
 	});
 
-	it("puts Data last, at the bottom, after a flexible spacer (mockup .rail-spacer)", async () => {
-		const { root } = await mountApp();
-		const rail = root.querySelector<HTMLElement>(".cp-rail")!;
-		const kids = [...rail.children] as HTMLElement[];
-		expect(kids.map((k) => k.getAttribute("aria-label") ?? k.className)).toEqual(["Tasks", "Calendar", "Focus", "Habits", "Matrix", "Search", "cp-rail-spacer", "Data"]);
-		expect(kids[6]!.getAttribute("aria-hidden")).toBe("true");
-		// Keyboard order stays the DOM order, and the spacer is not focusable.
-		expect(rail.querySelectorAll("button")).toHaveLength(7);
-		expect(kids[7]!.getAttribute("aria-label")).toBe("Data");
-		expect(css).toMatch(/\.cp-rail-spacer\s*\{[^}]*flex:\s*1 1 auto/);
+	it("#247: sidebar footer shows the database filename and Data button, never 'synced', and shows a warning only when read-only", async () => {
+		const { host, root, h, rerender } = await mountApp();
+		host.settings = () => ({ ...DEFAULT_SETTINGS, activeDatabasePath: "Notes/Work tasks.cpbase" });
+		await rerender();
+		const footer = q(root, ".cp-db-footer");
+		expect(footer.querySelector(".cp-db-name")?.textContent).toBe("Work tasks.cpbase");
+		expect(footer.textContent).not.toMatch(/synced/i);
+		expect(footer.querySelector(".cp-db-warning")).toBeNull();
+
+		const dataBtn = q(footer, '[aria-label="Data"]');
+		await click(dataBtn);
+		expect(dataBtn.classList.contains("is-active")).toBe(true);
+		expect(dataBtn.getAttribute("aria-pressed")).toBe("true");
+
+		// Simulate a known read-only state: warning appears in the footer beside the existing banner.
+		Object.defineProperty(h.app.store, "readOnlyState", { configurable: true, get: () => ({ reason: "newer-schema", message: "Updated elsewhere" }) });
+		await rerender();
+		expect(footer.querySelector(".cp-db-warning")?.textContent).toBe("Read-only");
+		expect(footer.textContent).not.toMatch(/synced/i);
+		expect(root.querySelector(".cp-banner")).not.toBeNull();
 	});
 
-	it("Data keeps its active state after the spacer", async () => {
-		const { root } = await mountApp();
-		root.querySelector<HTMLElement>('.cp-rail [aria-label="Data"]')!.click();
+	it("#247: clicking a view, list or tag from another page opens Tasks on it (and tags open their tag view)", async () => {
+		const m = await mountApp();
+		const work = await m.h.app.categories.create("Work");
+		const tag = await m.h.app.tags.create("calls");
+		await m.h.app.tasks.create({ title: "Call Sam", categoryId: work.id, tagKeys: [tag.key] });
 		await settle();
-		const data = root.querySelector<HTMLElement>('.cp-rail [aria-label="Data"]')!;
-		expect(data.classList.contains("is-active")).toBe(true);
-		expect(data.getAttribute("aria-pressed")).toBe("true");
+
+		const tasksSection = () => q(m.root, ".cp-tasks").closest<HTMLElement>(".cp-section")!;
+		const sidebarItemByText = (text: string) => [...m.root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((e) => e.textContent?.includes(text))!;
+
+		await click(q(m.root, '.cp-mode-bar [aria-label="Calendar"]'));
+		expect(tasksSection().hidden).toBe(true);
+		// Outside Tasks, no Tasks sidebar item shows active/current.
+		expect(m.root.querySelectorAll(".cp-sidebar-item.is-active")).toHaveLength(0);
+
+		await click(sidebarItemByText("Work"));
+		expect(tasksSection().hidden).toBe(false);
+		expect(q(m.root, ".cp-tasks .cp-main-title").textContent).toBe("Work");
+
+		await click(q(m.root, '.cp-mode-bar [aria-label="Focus"]'));
+		expect(tasksSection().hidden).toBe(true);
+		await click(sidebarItemByText("calls"));
+		expect(tasksSection().hidden).toBe(false);
+		expect(q(m.root, ".cp-search").closest<HTMLElement>(".cp-section")!.hidden).toBe(true);
+		expect(q(m.root, ".cp-tasks .cp-main-title").textContent).toContain("calls");
+	});
+
+	it("#247: every page has the Show/Hide sidebar button and toggling hides/shows the shared sidebar", async () => {
+		const m = await mountApp();
+		const app = q(m.root, ".cp-app");
+		const pages = [
+			["tasks", ".cp-tasks"],
+			["calendar", ".cp-calendar"],
+			["focus", ".cp-focus"],
+			["habits", ".cp-habits"],
+			["matrix", ".cp-matrix"],
+			["search", ".cp-search"],
+			["data", ".cp-data"],
+		] as const;
+
+		for (const [id, sel] of pages) {
+			m.handle.current!.showSection(id);
+			await settle();
+			const toggle = q(q(m.root, sel), ".cp-sidebar-toggle");
+			expect(toggle.getAttribute("aria-label"), id).toBe("Hide lists");
+			await click(toggle);
+			expect(app.classList.contains("is-sidebar-collapsed"), id).toBe(true);
+			expect(toggle.getAttribute("aria-label"), id).toBe("Show lists");
+			await click(toggle);
+			expect(app.classList.contains("is-sidebar-collapsed"), id).toBe(false);
+		}
+	});
+
+	it("#247: phone bottom bar has the six page icons with 44px touch targets above Obsidian's phone bar", async () => {
+		const { root } = await mountApp();
+		const buttons = [...root.querySelectorAll<HTMLElement>(".cp-phone-nav button")];
+		expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Tasks", "Calendar", "Focus", "Habits", "Matrix", "Search"]);
+		expect(buttons.map(iconOf)).toEqual([ICON.railTasks, ICON.railCalendar, ICON.railFocus, ICON.railHabits, ICON.railMatrix, ICON.railSearch]);
+		expect(buttons[0]!.getAttribute("aria-pressed")).toBe("true");
+		expect(buttons[1]!.getAttribute("aria-pressed")).toBe("false");
+		expect(css).toMatch(/@container cp-app \(max-width: 560px\)/);
+		const q560 = css.slice(css.indexOf("@container cp-app (max-width: 560px)"));
+		expect(q560).toMatch(/\.cp-phone-nav\s*\{[^}]*display:\s*flex/);
+		expect(q560).toMatch(/var\(--cp-status-bar-room\)/);
+		expect(q560).toMatch(/\.cp-phone-nav \.cp-icon-button\s*\{[^}]*width:\s*var\(--cp-hit\)/);
+		expect(q560).toMatch(/\.cp-phone-nav \.cp-icon-button\s*\{[^}]*height:\s*var\(--cp-hit\)/);
 	});
 
 	it.each([
@@ -76,16 +149,16 @@ describe("rail", () => {
 		["focus", "Focus", ".cp-focus"],
 		["habits", "Habits", ".cp-habits"],
 		["matrix", "Matrix", ".cp-matrix"],
-	] as const)("the %s section is shown only while its rail button is active, and the app handle shows it", async (id, label, root) => {
+	] as const)("the %s section is shown only while its page button is active, and the app handle shows it", async (id, label, root) => {
 		const m = await mountApp();
 		const section = () => q(m.root, root).closest<HTMLElement>(".cp-section")!;
-		const button = () => q(m.root, `.cp-rail [aria-label="${label}"]`);
+		const button = () => q(m.root, `.cp-mode-bar [aria-label="${label}"]`);
 		expect(section().hidden).toBe(true);
 		await click(button());
 		expect(section().hidden).toBe(false);
 		expect(button().getAttribute("aria-pressed")).toBe("true");
 		expect(button().classList.contains("is-active")).toBe(true);
-		await click(q(m.root, '.cp-rail [aria-label="Tasks"]'));
+		await click(q(m.root, '.cp-mode-bar [aria-label="Tasks"]'));
 		expect(section().hidden).toBe(true);
 		expect(button().getAttribute("aria-pressed")).toBe("false");
 		m.handle.current!.showSection(id);
@@ -97,20 +170,20 @@ describe("rail", () => {
 describe("sidebar", () => {
 	it("the ☰ button collapses the sidebar on a wide view and brings it back", async () => {
 		const { root } = await mountApp();
-		const tasks = root.querySelector<HTMLElement>(".cp-tasks")!;
+		const app = root.querySelector<HTMLElement>(".cp-app")!;
 		const toggle = root.querySelector<HTMLButtonElement>(".cp-sidebar-toggle")!;
 		expect(toggle.getAttribute("aria-label")).toBe("Hide lists");
 		toggle.click();
 		await settle();
-		expect(tasks.classList.contains("is-sidebar-collapsed")).toBe(true);
+		expect(app.classList.contains("is-sidebar-collapsed")).toBe(true);
 		expect(toggle.getAttribute("aria-label")).toBe("Show lists");
 		toggle.click();
 		await settle();
-		expect(tasks.classList.contains("is-sidebar-collapsed")).toBe(false);
+		expect(app.classList.contains("is-sidebar-collapsed")).toBe(false);
 	});
 
 	it("the toggle is not hidden on wide views, and a collapsed sidebar is hidden by CSS", async () => {
-		expect(css).toMatch(/\.cp-tasks\.is-sidebar-collapsed \.cp-sidebar-pane\s*\{[^}]*display:\s*none/);
+		expect(css).toMatch(/\.cp-app\.is-sidebar-collapsed \.cp-sidebar-pane\s*\{[^}]*display:\s*none/);
 		expect(css).not.toMatch(/\.cp-sidebar-toggle,\s*\n\.checkpoint-view \.cp-details-close\s*\{\s*display:\s*none/);
 	});
 
@@ -182,7 +255,7 @@ describe("empty states", () => {
 		expect(iconOf(empty)).toBe("trash-2");
 		expect(empty.querySelector(".cp-empty-text")?.textContent).toBe("Trash is empty.");
 
-		root.querySelector<HTMLElement>('.cp-rail [aria-label="Search"]')!.click();
+		root.querySelector<HTMLElement>('.cp-mode-bar [aria-label="Search"]')!.click();
 		await settle();
 		const search = root.querySelector<HTMLElement>(".cp-search .cp-empty-state")!;
 		expect(iconOf(search)).toBe("search");
@@ -201,7 +274,7 @@ describe("main header", () => {
 	it("search header carries the title and a result count pill once a query is typed", async () => {
 		const { h, root } = await mountApp();
 		await h.app.tasks.create({ title: "Alpha beta" });
-		root.querySelector<HTMLElement>('.cp-rail [aria-label="Search"]')!.click();
+		root.querySelector<HTMLElement>('.cp-mode-bar [aria-label="Search"]')!.click();
 		await settle();
 		expect(root.querySelector(".cp-search .cp-main-title")!.textContent).toBe("Search");
 		expect(root.querySelector(".cp-search .cp-count-pill")).toBeNull();

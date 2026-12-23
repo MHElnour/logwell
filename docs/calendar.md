@@ -1,6 +1,6 @@
 # Calendar
 
-The calendar shows your scheduled tasks by day and hour, so you can see what each day holds and move work around by dragging it. Open it with **Calendar** in the rail or the **Open calendar** command.
+The calendar shows your scheduled tasks by day and hour, so you can see what each day holds and move work around by dragging it. Open it with **Calendar** at the top of the sidebar (or the bottom bar on phones), or the **Open calendar** command.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/calendar-week-dark.png">

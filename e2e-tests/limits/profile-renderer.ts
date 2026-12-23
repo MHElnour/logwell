@@ -242,7 +242,7 @@ window.__prof = {
 		const session = await p.ready();
 		if (session === null || session === undefined) throw new Error("no session after ready()");
 		await p.openApp("today");
-		await waitFor(() => q(".cp-rail") !== null && q(".cp-task-list") !== null, timeoutMs, "the warm-up view");
+		await waitFor(() => q(".cp-mode-bar") !== null && q(".cp-task-list") !== null, timeoutMs, "the warm-up view");
 		await frames(2);
 		const leaf = window.app.workspace.getLeavesOfType("checkpoint-app")[0];
 		const count = installWraps(session, leaf ? leaf.view : null);
@@ -283,7 +283,7 @@ window.__prof = {
 		mark("ready resolved");
 		await p.openApp("today");
 		mark("openApp resolved");
-		await waitFor(() => q(".cp-rail") !== null && textOf(q(".cp-tasks .cp-main-title")) === "Today" && q(".cp-task-list") !== null, timeoutMs, "the first rendered view");
+		await waitFor(() => q(".cp-mode-bar") !== null && textOf(q(".cp-tasks .cp-main-title")) === "Today" && q(".cp-task-list") !== null, timeoutMs, "the first rendered view");
 		mark("poll: view found (visible)");
 		await frames(2);
 		mark("two frames after poll");

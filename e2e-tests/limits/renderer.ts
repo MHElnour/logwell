@@ -99,7 +99,7 @@ window.__limits = {
 		const readyMs = performance.now() - t0;
 		await p.openApp("today");
 		await waitFor(
-			() => q(".cp-rail") !== null && textOf(q(".cp-tasks .cp-main-title")) === "Today" && q(".cp-task-list") !== null,
+			() => q(".cp-mode-bar") !== null && textOf(q(".cp-tasks .cp-main-title")) === "Today" && q(".cp-task-list") !== null,
 			timeoutMs,
 			"the first rendered view",
 		);
@@ -155,7 +155,7 @@ window.__limits = {
 				break;
 			}
 			case "rail": {
-				const btn = need(appRoot().querySelector('.cp-rail button[aria-label="' + arg + '"]'), "rail button " + arg);
+				const btn = need(appRoot().querySelector('.cp-mode-bar button[aria-label="' + arg + '"], .cp-db-footer button[aria-label="' + arg + '"]'), "section button " + arg);
 				const root = need(RAIL_ROOT[arg], "root of " + arg);
 				ms = await timed("section " + arg, timeoutMs, () => btn.click(), () => q(root) !== null);
 				break;

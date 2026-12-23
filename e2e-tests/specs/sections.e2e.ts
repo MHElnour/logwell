@@ -26,6 +26,7 @@ import {
 	showSidebarView,
 	useDomMenus,
 	type ViewportPoint,
+	visibleApp,
 	visibleTasksSection,
 	waitForStableRect,
 } from "../helpers";
@@ -200,8 +201,8 @@ describe("Sections", function () {
 	});
 
 	it("the New list dialog creates a list with its name, icon and color in one step", async function () {
-		const section = await visibleTasksSection();
-		await domClick(section.$('.cp-sidebar [aria-label="New list"]'));
+		const app = await visibleApp();
+		await domClick(app.$('.cp-sidebar [aria-label="New list"]'));
 		const dialog = browser.$(".checkpoint-new-list");
 		await dialog.waitForExist({ timeout: 5000, timeoutMsg: "the New list dialog did not open" });
 		await browser.waitUntil(async () => (await browser.execute(() => document.activeElement?.classList.contains("cp-new-list-name") ?? false)) === true, {
@@ -216,7 +217,7 @@ describe("Sections", function () {
 			await browser.executeObsidian(({ plugins }) => (plugins as any).logwell.session.app.store.state.categories.size as number), // eslint-disable-line @typescript-eslint/no-explicit-any
 		).toBe(before);
 
-		await domClick(section.$('.cp-sidebar [aria-label="New list"]'));
+		await domClick(app.$('.cp-sidebar [aria-label="New list"]'));
 		await dialog.waitForExist({ timeout: 5000 });
 		await dialog.$("input.cp-new-list-name").setValue("Rocketry");
 		// The icon search covers every Lucide icon.
@@ -246,6 +247,6 @@ describe("Sections", function () {
 		});
 		expect(made.icon).toContain("rocket");
 		expect(made.color).toBe("green");
-		await section.$(".cp-sidebar").$(`.//*[normalize-space(text())="Rocketry"]`).waitForExist({ timeout: 5000, timeoutMsg: "the list is not in the sidebar" });
+		await app.$(".cp-sidebar").$(`.//*[normalize-space(text())="Rocketry"]`).waitForExist({ timeout: 5000, timeoutMsg: "the list is not in the sidebar" });
 	});
 });

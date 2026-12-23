@@ -113,7 +113,7 @@ describe("status bar room", () => {
 		expect(before).not.toMatch(/\.checkpoint-view \.cp-body\s*\{[^}]*padding-bottom/);
 		expect(before).toMatch(/\.checkpoint-view \.cp-app\s*\{[^}]*--cp-status-bar-room:\s*calc\(/);
 		const all = uncommented(css);
-		for (const sel of ["cp-rail", "cp-sidebar-pane", "cp-main", "cp-details-pane", "cp-cal-main", "cp-cal-unscheduled", "cp-matrix-main"]) {
+		for (const sel of ["cp-sidebar-pane", "cp-main", "cp-details-pane", "cp-cal-main", "cp-cal-unscheduled", "cp-matrix-main"]) {
 			const m = new RegExp(`\\.checkpoint-view \\.${sel}\\s*\\{([^}]*)\\}`).exec(all);
 			expect(m?.[1], sel).toMatch(/padding:[^;]*var\(--cp-status-bar-room\)/);
 		}

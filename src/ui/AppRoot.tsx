@@ -1,5 +1,4 @@
-import { Fragment } from "preact";
-import type { TaskView } from "../app/views";
+import { type SidebarCounts, type TaskView, sidebarCounts } from "../app/views";
 import { type TaskFilter, existingTagFilter } from "../domain/queries";
 import type { ID, LocalDate } from "../domain/types";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -8,16 +7,17 @@ import { CalendarSection, type CalendarSectionState, initialCalendarState } from
 import { cancelMoveToSection } from "./actions";
 import { ReadOnlyBanner } from "./Banners";
 import { accentClass } from "./accent";
-import { IconButton, SrOnly } from "./common";
+import { Icon, IconButton, SrOnly } from "./common";
 import { DataSection } from "./DataSection";
 import { FocusSection } from "./FocusSection";
 import { type HabitFocusRequest, HabitsSection, type HabitsSectionState, initialHabitsState } from "./HabitsSection";
 import type { SectionId, UiHost } from "./host";
 import { ICON } from "./icons";
 import { undoneText } from "./format";
-import { useAppState, useQueryContext, useUniqueId } from "./hooks";
+import { useActiveMemo, useAppState, useQueryContext, useUniqueId } from "./hooks";
 import { MatrixSection, type MatrixSectionState, initialMatrixState } from "./MatrixSection";
 import { SearchSection, type SearchSectionState, initialSearchState } from "./SearchSection";
+import { Sidebar } from "./Sidebar";
 import { TasksSection, type TasksSectionState, initialTasksState, revealInTasks } from "./TasksSection";
 
 export interface AppRootHandle {
@@ -33,24 +33,33 @@ export interface AppRootHandle {
 	showTasks(view: TaskView, selectedId: ID | null, day?: LocalDate): void;
 }
 
-const SECTIONS: { id: SectionId; icon: string; label: string }[] = [
+const MODE_SECTIONS: { id: SectionId; icon: string; label: string }[] = [
 	{ id: "tasks", icon: ICON.railTasks, label: "Tasks" },
 	{ id: "calendar", icon: ICON.railCalendar, label: "Calendar" },
 	{ id: "focus", icon: ICON.railFocus, label: "Focus" },
 	{ id: "habits", icon: ICON.railHabits, label: "Habits" },
 	{ id: "matrix", icon: ICON.railMatrix, label: "Matrix" },
 	{ id: "search", icon: ICON.railSearch, label: "Search" },
-	{ id: "data", icon: ICON.railData, label: "Data" },
 ];
 
+const NO_COUNTS: SidebarCounts = { today: 0, upcoming: 0, categories: new Map(), tags: new Map(), completed: 0, trash: 0 };
+
+/** Matches the 800 px container query in styles.css under which the sidebar collapses behind the menu button. */
+const NARROW_SIDEBAR_PX = 800;
+
+function databaseFileName(path: string): string {
+	return (path.split(/[\\/]/).pop() ?? "").trim() || "Database";
+}
+
 /**
- * The full-page app: icon rail, sections and a shared details pane.
+ * The full-page app: one compact sidebar shared by every page, the sections and a shared details pane.
  * Inactive sections stay mounted (hidden), so each keeps its state.
  */
 export function AppRoot(props: { host: UiHost; initialSection: SectionId | "today" | null; handle: (h: AppRootHandle) => void }) {
 	const { host } = props;
 	const state = useAppState(host);
-	const railLabelId = useUniqueId("cp-rail-label");
+	const modeLabelId = useUniqueId("cp-mode-bar-label");
+	const phoneNavLabelId = useUniqueId("cp-phone-nav-label");
 	const ctx = useQueryContext(host);
 	const initial = props.initialSection;
 	const [section, setSection] = useState<SectionId>(initial === "today" || initial === null ? "tasks" : initial);
@@ -61,6 +70,35 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	const [matrixUi, setMatrixUi] = useState<MatrixSectionState>(initialMatrixState);
 	const [searchUi, setSearchUi] = useState<SearchSectionState>(initialSearchState);
 	const [sidebarOpen, setSidebarOpen] = useState(false);
+	const [collapsed, setCollapsed] = useState(false);
+	const [narrow, setNarrow] = useState(false);
+	const appRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		const el = appRef.current;
+		if (el === null || typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(() => setNarrow(el.clientWidth <= NARROW_SIDEBAR_PX));
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
+
+	const sidebarShown = narrow ? sidebarOpen : !collapsed;
+	const toggleSidebar = () => {
+		const width = appRef.current?.clientWidth ?? Infinity;
+		const isNarrow = width <= NARROW_SIDEBAR_PX && width !== 0;
+		setNarrow(isNarrow);
+		if (isNarrow) setSidebarOpen(!sidebarOpen);
+		else setCollapsed(!collapsed);
+	};
+
+	const index = host.app.tasks.lists;
+	const counts = useActiveMemo(
+		sidebarShown,
+		() => sidebarCounts(state, ctx, index),
+		// `sidebarCounts` reads `tasks`, `trash` and, for a repeating task, `occurrenceRecords` and `occurrenceOverrides` (its moved dates); `ctx` only its day, zone and upcoming range (the week start moves a series' occurrence).
+		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		NO_COUNTS,
+	);
 
 	// The handle reads the selection through a ref, so it always sees the latest state.
 	const live = useRef({ section, tasksUi, calendarUi, matrixUi, searchUi });
@@ -136,97 +174,156 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	};
 
 	const readOnly = host.app.store.readOnlyState;
+	const dbName = databaseFileName(host.settings().activeDatabasePath);
+	const openSection = (id: SectionId) => {
+		setSection(id);
+		setSidebarOpen(false);
+	};
+	const renderSidebarToggle = () => (
+		<IconButton
+			host={host}
+			icon="menu"
+			label={sidebarShown ? "Hide lists" : "Show lists"}
+			cls="cp-sidebar-toggle"
+			pressed={sidebarShown}
+			onClick={toggleSidebar}
+		/>
+	);
+	const renderModeButtons = () =>
+		MODE_SECTIONS.map((s) => (
+			<IconButton
+				key={s.id}
+				host={host}
+				icon={s.icon}
+				label={s.label}
+				pressed={section === s.id}
+				cls={section === s.id ? "is-active" : ""}
+				onClick={() => openSection(s.id)}
+			/>
+		));
 	return (
-		<div class={`cp-app cp-theme ${accentClass(host.settings())}`} onKeyDown={onKeyDown}>
-			{/* Outside the nav so the rail's children stay buttons and the spacer. */}
-			<SrOnly id={railLabelId}>Sections</SrOnly>
-			<nav class="cp-rail" aria-labelledby={railLabelId}>
-				{SECTIONS.map((s) => (
-					<Fragment key={s.id}>
-						{/* Data sits at the bottom of the rail. */}
-						{s.id === "data" && <div class="cp-rail-spacer" aria-hidden="true" />}
-						<IconButton
+		<div
+			ref={appRef}
+			class={`cp-app cp-theme ${accentClass(host.settings())}${sidebarOpen ? " is-sidebar-open" : ""}${collapsed ? " is-sidebar-collapsed" : ""}`}
+			onKeyDown={onKeyDown}
+		>
+			<div class="cp-app-row">
+				<div class="cp-sidebar-pane">
+					<SrOnly id={modeLabelId}>Sections</SrOnly>
+					<nav class="cp-mode-bar" aria-labelledby={modeLabelId}>
+						{renderModeButtons()}
+					</nav>
+					<div class="cp-sidebar-scroll">
+						<Sidebar
 							host={host}
-							icon={s.icon}
-							label={s.label}
-							pressed={section === s.id}
-							cls={section === s.id ? "is-active" : ""}
-							onClick={() => setSection(s.id)}
+							state={state}
+							counts={counts}
+							view={tasksUi.view}
+							activeView={section === "tasks" ? tasksUi.view : null}
+							onView={(v) => {
+								setSection("tasks");
+								setTasksUi((s) => ({ ...s, view: v, text: "" }));
+								setSidebarOpen(false);
+							}}
 						/>
-					</Fragment>
-				))}
-			</nav>
-			<div class="cp-body">
-				{readOnly !== null && (
-					<ReadOnlyBanner
-						state={readOnly}
-						onRestore={() =>
-							void host.app.store.restoreRecovered().catch((err: unknown) => host.error(err))
-						}
-						onOpenConflicts={() => setSection("data")}
-					/>
-				)}
-				<div class="cp-section" hidden={section !== "tasks"}>
-					<TasksSection
-						host={host}
-						state={state}
-						ctx={ctx}
-						ui={tasksUi}
-						setUi={setTasksUi}
-						visible={section === "tasks"}
-						sidebarOpen={sidebarOpen}
-						setSidebarOpen={setSidebarOpen}
-					/>
+					</div>
+					<div class="cp-db-footer">
+						<span class="cp-db-name">{dbName}</span>
+						{readOnly !== null && (
+							<span class="cp-db-warning" role="status">
+								Read-only
+							</span>
+						)}
+						<button
+							type="button"
+							class={`cp-db-data-btn${section === "data" ? " is-active" : ""}`}
+							aria-label="Data"
+							aria-pressed={section === "data"}
+							onClick={() => openSection("data")}
+						>
+							<Icon host={host} icon={ICON.railData} />
+							<span aria-hidden="true">Data</span>
+						</button>
+					</div>
 				</div>
-				<div class="cp-section" hidden={section !== "calendar"}>
-					<CalendarSection
-						host={host}
-						state={state}
-						ctx={ctx}
-						ui={calendarUi}
-						setUi={setCalendarUi}
-						visible={section === "calendar"}
-					/>
-				</div>
-				<div class="cp-section" hidden={section !== "focus"}>
-					<FocusSection host={host} state={state} ctx={ctx} visible={section === "focus"} />
-				</div>
-				<div class="cp-section" hidden={section !== "habits"}>
-					<HabitsSection host={host} state={state} ctx={ctx} ui={habitsUi} setUi={setHabitsUi} focusRequest={habitFocus} />
-				</div>
-				<div class="cp-section" hidden={section !== "matrix"}>
-					<MatrixSection
-						host={host}
-						state={state}
-						ctx={ctx}
-						ui={matrixUi}
-						setUi={setMatrixUi}
-						visible={section === "matrix"}
-					/>
-				</div>
-				<div class="cp-section" hidden={section !== "search"}>
-					<SearchSection
-						host={host}
-						state={state}
-						ctx={ctx}
-						ui={searchUi}
-						setUi={setSearchUi}
-						visible={section === "search"}
-						onOpenCategory={(id) => {
-							setTasksUi((ui) => ({ ...ui, view: { kind: "category", id }, selectedId: null, selectedDay: null }));
-							setSection("tasks");
-						}}
-						onOpenHabit={(id) => {
-							const habit = host.app.habits.list().find((h) => h.id === id);
-							setHabitsUi((ui) => ({ ...ui, selectedId: id, day: null, showArchived: habit !== undefined && habit.archivedAt !== null }));
-							setSection("habits");
-						}}
-					/>
-				</div>
-				<div class="cp-section" hidden={section !== "data"}>
-					<DataSection host={host} ctx={ctx} visible={section === "data"} />
+				<div class="cp-body">
+					{readOnly !== null && (
+						<ReadOnlyBanner
+							state={readOnly}
+							onRestore={() =>
+								void host.app.store.restoreRecovered().catch((err: unknown) => host.error(err))
+							}
+							onOpenConflicts={() => openSection("data")}
+						/>
+					)}
+					<div class="cp-section" hidden={section !== "tasks"}>
+						<TasksSection
+							host={host}
+							state={state}
+							ctx={ctx}
+							ui={tasksUi}
+							setUi={setTasksUi}
+							visible={section === "tasks"}
+							sidebarToggle={renderSidebarToggle()}
+						/>
+					</div>
+					<div class="cp-section" hidden={section !== "calendar"}>
+						<CalendarSection
+							host={host}
+							state={state}
+							ctx={ctx}
+							ui={calendarUi}
+							setUi={setCalendarUi}
+							visible={section === "calendar"}
+							sidebarToggle={renderSidebarToggle()}
+						/>
+					</div>
+					<div class="cp-section" hidden={section !== "focus"}>
+						<FocusSection host={host} state={state} ctx={ctx} visible={section === "focus"} sidebarToggle={renderSidebarToggle()} />
+					</div>
+					<div class="cp-section" hidden={section !== "habits"}>
+						<HabitsSection host={host} state={state} ctx={ctx} ui={habitsUi} setUi={setHabitsUi} focusRequest={habitFocus} sidebarToggle={renderSidebarToggle()} />
+					</div>
+					<div class="cp-section" hidden={section !== "matrix"}>
+						<MatrixSection
+							host={host}
+							state={state}
+							ctx={ctx}
+							ui={matrixUi}
+							setUi={setMatrixUi}
+							visible={section === "matrix"}
+							sidebarToggle={renderSidebarToggle()}
+						/>
+					</div>
+					<div class="cp-section" hidden={section !== "search"}>
+						<SearchSection
+							host={host}
+							state={state}
+							ctx={ctx}
+							ui={searchUi}
+							setUi={setSearchUi}
+							visible={section === "search"}
+							sidebarToggle={renderSidebarToggle()}
+							onOpenCategory={(id) => {
+								setTasksUi((ui) => ({ ...ui, view: { kind: "category", id }, selectedId: null, selectedDay: null }));
+								openSection("tasks");
+							}}
+							onOpenHabit={(id) => {
+								const habit = host.app.habits.list().find((h) => h.id === id);
+								setHabitsUi((ui) => ({ ...ui, selectedId: id, day: null, showArchived: habit !== undefined && habit.archivedAt !== null }));
+								openSection("habits");
+							}}
+						/>
+					</div>
+					<div class="cp-section" hidden={section !== "data"}>
+						<DataSection host={host} ctx={ctx} visible={section === "data"} sidebarToggle={renderSidebarToggle()} />
+					</div>
 				</div>
 			</div>
+			<SrOnly id={phoneNavLabelId}>Sections</SrOnly>
+			<nav class="cp-phone-nav" aria-labelledby={phoneNavLabelId}>
+				{renderModeButtons()}
+			</nav>
 		</div>
 	);
 }

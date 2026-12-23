@@ -5,7 +5,7 @@ import { type AppMount, click, rect } from "./app-helpers";
 export const matrix = (root: ParentNode) => root.querySelector<HTMLElement>(".cp-matrix")!;
 
 export async function openMatrix(m: AppMount): Promise<HTMLElement> {
-	await click(m.root.querySelector('.cp-rail [aria-label="Matrix"]'));
+	await click(m.root.querySelector('.cp-mode-bar [aria-label="Matrix"]'));
 	return matrix(m.root);
 }
 

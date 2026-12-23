@@ -21,12 +21,14 @@ export function CalendarHeader(props: {
 	toggleRef?: Ref<HTMLButtonElement>;
 	/** The ⋯ view menu, last in the row. */
 	viewMenu?: ComponentChildren;
+	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, mode } = props;
 	const modeLabelId = useUniqueId("cp-cal-mode-label");
 	const unit = mode === "week" ? "week" : "month";
 	return (
 		<header class="cp-main-header cp-cal-header">
+			{props.sidebarToggle}
 			<h2 class="cp-main-title cp-cal-title" id={props.titleId}>
 				{props.title}
 			</h2>

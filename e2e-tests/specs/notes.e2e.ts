@@ -8,6 +8,7 @@ import {
 	getTask,
 	markdownCount,
 	readVaultFile,
+	visibleApp,
 } from "../helpers";
 
 /** Opens the app on Inbox, clicks the task's row, and returns the visible Tasks section. */
@@ -25,7 +26,7 @@ async function openTaskDetails(id: string): Promise<WebdriverIO.Element> {
 		},
 		{ timeout: 5000, timeoutMsg: "no visible Tasks section" },
 	);
-	await section!.$(".cp-sidebar").$(`.//*[normalize-space(text())="Inbox"]`).click();
+	await (await visibleApp()).$(".cp-sidebar").$(`.//*[normalize-space(text())="Inbox"]`).click();
 	const row = section!.$(`.cp-task-row[data-task-id="${id}"]`);
 	await row.waitForExist({ timeout: 5000 });
 	await row.click();

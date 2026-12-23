@@ -22,7 +22,7 @@ describe("Export CSV", () => {
 		const calls: string[] = [];
 		m.host.exportCsv = async () => void calls.push("csv");
 		m.host.exportBackup = async () => void calls.push("backup");
-		await click(m.root.querySelector('.cp-rail [aria-label="Data"]'));
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		const csv = button(m, "Export CSV");
 		const names = [...csv.parentElement!.querySelectorAll("button")].map((b) => b.textContent?.trim());
 		expect(names.indexOf("Export CSV")).toBe(names.indexOf("Export backup") + 1);
@@ -38,7 +38,7 @@ describe("Export CSV", () => {
 		m.host.exportCsv = async () => {
 			throw new Error("Could not write the export.");
 		};
-		await click(m.root.querySelector('.cp-rail [aria-label="Data"]'));
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		await click(button(m, "Export CSV"));
 		expect(m.host.messages).toContain("Could not write the export.");
 		expect(button(m, "Export CSV").disabled).toBe(false);
@@ -48,7 +48,7 @@ describe("Export CSV", () => {
 		const m = await mountApp();
 		await makeReadOnly(m.h);
 		m.h.app.store.notifyStatus();
-		await click(m.root.querySelector('.cp-rail [aria-label="Data"]'));
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		const csv = button(m, "Export CSV");
 		expect(csv.disabled).toBe(true);
 		expect(m.root.querySelector(`#${CSS.escape(csv.getAttribute("aria-describedby") ?? "none")}`)?.textContent).toContain("read-only");
@@ -58,7 +58,7 @@ describe("Export CSV", () => {
 describe("Backups", () => {
 	it("#258: the text names the limits the backups use", async () => {
 		const m = await mountApp();
-		await click(m.root.querySelector('.cp-rail [aria-label="Data"]'));
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		expect(q(m.root, ".cp-data").textContent).toContain("the newest 41, plus the newest 42 daily ones");
 	});
 });
@@ -69,7 +69,7 @@ describe("#224: a file with Git merge markers", () => {
 
 	async function openData(m: AppMount) {
 		m.h.app.store.notifyStatus();
-		await click(m.root.querySelector('.cp-rail [aria-label="Data"]'));
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 	}
 
 	it("the banner says Git merged the database, what Restore backup does, and where the Git setting is; it offers no conflict view", async () => {

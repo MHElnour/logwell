@@ -188,9 +188,24 @@ export async function visibleTasksSection(): Promise<WebdriverIO.Element> {
 	return section!;
 }
 
+/** The visible `.cp-app` container (background tabs keep hidden copies). */
+export async function visibleApp(): Promise<WebdriverIO.Element> {
+	let found: WebdriverIO.Element | undefined;
+	await browser.waitUntil(
+		async () => {
+			found = undefined;
+			for (const el of await browser.$$(".cp-app")) if (await el.isDisplayed()) found = el;
+			return found !== undefined;
+		},
+		{ timeout: 5000, timeoutMsg: "no visible Logwell app" },
+	);
+	return found!;
+}
+
 /** Shows the Inbox list (it has no preset date, unlike Today). */
-export async function showInbox(section: WebdriverIO.Element): Promise<void> {
-	await section.$(".cp-sidebar").$(`.//*[normalize-space(text())="Inbox"]`).click();
+export async function showInbox(_section?: WebdriverIO.Element): Promise<void> {
+	const app = await visibleApp();
+	await app.$(".cp-sidebar").$(`.//*[normalize-space(text())="Inbox"]`).click();
 }
 
 /** Today's date in the plugin's zone, as the app computes it. */
@@ -278,18 +293,21 @@ export async function waitForVisibleCalendar(): Promise<WebdriverIO.Element> {
 	return calendar!;
 }
 
-/** A rail button of the visible app by its label ("Tasks", "Calendar", "Search", "Data"). */
+/** A page button of the visible app by its label ("Tasks", "Calendar", "Search", "Data"). */
 export async function railButton(label: string): Promise<WebdriverIO.Element> {
 	let button: WebdriverIO.Element | undefined;
 	await browser.waitUntil(
 		async () => {
 			button = undefined;
-			for (const rail of await browser.$$(".cp-rail")) {
-				if (await rail.isDisplayed()) button = await rail.$(`button[aria-label="${label}"]`).getElement();
+			for (const bar of await browser.$$(".cp-mode-bar, .cp-db-footer, .cp-phone-nav")) {
+				if (await bar.isDisplayed()) {
+					const found = await bar.$(`button[aria-label="${label}"]`).getElement();
+					if (await found.isExisting()) button = found;
+				}
 			}
 			return button !== undefined;
 		},
-		{ timeout: 5000, timeoutMsg: `no visible rail button "${label}"` },
+		{ timeout: 5000, timeoutMsg: `no visible page button "${label}"` },
 	);
 	return button!;
 }

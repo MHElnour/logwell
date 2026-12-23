@@ -1,6 +1,6 @@
 # Focus
 
-Focus helps you work in timed rounds with short breaks in between. You start a focus set, and Logwell runs the rounds and breaks for you and records every round, on a task or on none. Open the page with **Focus** in the rail or with the command **Open focus**. Your saved rounds and what to do after a crash are on [Focus record](focus-record.md).
+Focus helps you work in timed rounds with short breaks in between. You start a focus set, and Logwell runs the rounds and breaks for you and records every round, on a task or on none. Open the page with **Focus** at the top of the sidebar (or the bottom bar on phones), or with the command **Open focus**. Your saved rounds and what to do after a crash are on [Focus record](focus-record.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.png">

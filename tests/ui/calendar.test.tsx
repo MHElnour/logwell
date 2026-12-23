@@ -44,8 +44,8 @@ describe("calendar section", () => {
 			await click(modeButton(m.root, "Month"));
 			await click(byLabel(cal(m.root), "Next month"));
 			expect(title(m.root)).toBe("November 2026");
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
-			await click(m.root.querySelector('.cp-rail [aria-label="Search"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 			await click(byLabel(m.root, "Calendar"));
 			expect(title(m.root)).toBe("November 2026");
 			expect(modeButton(m.root, "Month").getAttribute("aria-pressed")).toBe("true");
@@ -54,7 +54,7 @@ describe("calendar section", () => {
 			await click(modeButton(m.root, "Week"));
 			await click(entry(cal(m.root), "Dentist"));
 			expect(cal(m.root).querySelector(".cp-details")).not.toBeNull();
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await click(byLabel(m.root, "Calendar"));
 			expect(cal(m.root).querySelector<HTMLTextAreaElement>(".cp-details-title")?.value).toBe("Dentist");
 		});
@@ -65,7 +65,7 @@ describe("calendar section", () => {
 			let menu = await openViewMenu(m, cal(m.root));
 			expect(checkedOf(menu, "Show completed")).toBe(false);
 			await pickItem(m, menu, "Show completed");
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await click(byLabel(m.root, "Calendar"));
 			menu = await openViewMenu(m, cal(m.root));
 			expect(checkedOf(menu, "Show completed")).toBe(true);
@@ -237,7 +237,7 @@ describe("calendar section", () => {
 			const menu = await openViewMenu(m, cal(m.root));
 			expect(menuTitles(menu)).toEqual(["Lists…", "Tags…", "Show completed"]);
 			// The tasks list has no filter bar either: sort and Show completed live in its menu.
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			expect(m.root.querySelector(".cp-tasks .cp-filter-bar")).toBeNull();
 		});
 
@@ -437,7 +437,7 @@ describe("calendar section", () => {
 			vi.advanceTimersByTime(60_000);
 			await settle();
 			expect(vi.getTimerCount()).toBe(hidden + 1);
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			expect(vi.getTimerCount()).toBe(hidden);
 			vi.advanceTimersByTime(5 * 60_000);
 			await settle();
@@ -455,7 +455,7 @@ describe("calendar section", () => {
 			expect(entries(cal(m.root), "Early bird")).toHaveLength(0);
 			await openCalendar(m);
 			expect(entries(cal(m.root), "Early bird")).toHaveLength(1);
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await m.h.app.tasks.create({ title: "While away", scheduled: day("2026-10-01") });
 			await settle();
 			expect(entries(cal(m.root), "While away")).toHaveLength(0);
@@ -485,7 +485,7 @@ describe("calendar section", () => {
 			const scroller = () => cal(m.root).querySelector<HTMLElement>(".cp-cal-scroller")!;
 			scroller().scrollTop = 200;
 			scroller().dispatchEvent(new Event("scroll"));
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			scroller().scrollTop = 0; // a hidden element loses its offset
 			scroller().dispatchEvent(new Event("scroll"));
 			await click(byLabel(m.root, "Calendar"));
@@ -1021,7 +1021,7 @@ describe("calendar section", () => {
 			await openCalendar(m);
 			expect(allday(m.root).classList.contains("is-expanded")).toBe(false);
 			await click(moreBtn(dayCell(m.root)));
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			await click(byLabel(m.root, "Calendar"));
 			expect(allday(m.root).classList.contains("is-expanded")).toBe(true);
 			expect(names(dayCell(m.root))).toHaveLength(6);

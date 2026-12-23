@@ -80,7 +80,7 @@ export async function seedMockup(h: AppHarness): Promise<Seeded> {
 }
 
 export async function openHabits(m: AppMount): Promise<HTMLElement> {
-	await click(m.root.querySelector('.cp-rail [aria-label="Habits"]'));
+	await click(m.root.querySelector('.cp-mode-bar [aria-label="Habits"]'));
 	return m.root.querySelector<HTMLElement>(".cp-habits")!;
 }
 

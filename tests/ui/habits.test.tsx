@@ -49,7 +49,7 @@ describe("Habits page", () => {
 		it("New habit opens an empty dialog; saving creates the habit, selects it and shows an Undo notice with the store label", async () => {
 			const m = await mountHabits();
 			const el = await openHabits(m);
-			await click(q(el, ".cp-habits-head button"));
+			await click(q(el, ".cp-habits-head > button"));
 			const d = m.dialogs[0]!;
 			expect(d.initial).toBeNull();
 			expect(d.defaultColor).toBe("red");
@@ -65,7 +65,7 @@ describe("Habits page", () => {
 		it("saving with a reminder on asks for the notification permission in that click; a refusal keeps the dialog open with the message", async () => {
 			const m = await mountHabits();
 			const el = await openHabits(m);
-			await click(q(el, ".cp-habits-head button"));
+			await click(q(el, ".cp-habits-head > button"));
 			const d = m.dialogs[0]!;
 			expect(await d.save(input({ name: "", reminder: { time: "20:00" } }))).toBe("Enter a name.");
 			expect(m.gestures.n).toBe(1);
@@ -82,7 +82,7 @@ describe("Habits page", () => {
 			const { el } = await page();
 			expect(text(q(el, ".cp-habits-title"))).toBe("Habits");
 			expect(text(q(el, ".cp-habits-sub"))).toBe("Sunday, Oct 4 · 1 of 4 done today");
-			expect(text(q(el, ".cp-habits-head button"))).toBe("New habit");
+			expect(text(q(el, ".cp-habits-head > button"))).toBe("New habit");
 		});
 
 		it("groups habits under Morning, Afternoon, Evening and Anytime with 'n of m' and hides empty groups", async () => {
@@ -724,7 +724,7 @@ describe("Habits page", () => {
 	describe("showHabit and the handle", () => {
 		it("opens the section with the habit selected, an archived one in the archived list", async () => {
 			const { m, el, habits } = await page();
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			m.handle.current!.showHabit(habits.water.id);
 			await settle();
 			expect(q(el, ".cp-habit-detail h3").textContent).toBe("Drink water");
@@ -739,7 +739,7 @@ describe("Habits page", () => {
 
 		it("focusControl focuses the row's control after the render: the amount field, the check, or the name when there is none", async () => {
 			const { m, el, habits } = await page();
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			m.handle.current!.showHabit(habits.read.id, true);
 			await settle();
 			expect(el.ownerDocument.activeElement).toBe(q(rowOf(el, "Read"), ".cp-habit-amount input"));
@@ -839,7 +839,7 @@ describe("Habits page", () => {
 
 	describe("global search", () => {
 		async function search(m: HabitMount, query: string): Promise<HTMLElement> {
-			await click(m.root.querySelector('.cp-rail [aria-label="Search"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 			const box = q<HTMLInputElement>(m.root, '.cp-search input[type="search"]');
 			fill(box, query);
 			await settle();

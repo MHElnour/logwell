@@ -99,7 +99,7 @@ function TagBranch(props: {
 	host: UiHost;
 	node: TagNode;
 	depth: number;
-	view: TaskView;
+	view: TaskView | null;
 	folded: ReadonlySet<string>;
 	onFold: (key: string) => void;
 	onView: (v: TaskView) => void;
@@ -131,7 +131,7 @@ function TagBranch(props: {
 					icon={null}
 					label={node.name}
 					count={node.count}
-					active={sameView(props.view, { kind: "tag", key: node.key })}
+					active={props.view !== null && sameView(props.view, { kind: "tag", key: node.key })}
 					onClick={() => props.onView({ kind: "tag", key: node.key })}
 					onContextMenu={props.menuFor(tag)}
 				>
@@ -361,11 +361,14 @@ export function Sidebar(props: {
 	state: DbData;
 	counts: SidebarCounts;
 	view: TaskView;
+	/** The active Tasks view, or null while another page is shown (no item is marked active). */
+	activeView?: TaskView | null;
 	onView: (v: TaskView) => void;
 }) {
 	const { host, state, counts, view, onView } = props;
+	const activeView = props.activeView === undefined ? view : props.activeView;
 	const labelId = useUniqueId("cp-sidebar-label");
-	const is = (v: TaskView) => sameView(view, v);
+	const is = (v: TaskView) => activeView !== null && sameView(activeView, v);
 	const categories = host.app.categories.list().filter((c) => c.id !== INBOX_ID);
 	const inbox = state.categories.get(INBOX_ID);
 	const toInbox = () => onView({ kind: "inbox" });
@@ -507,7 +510,7 @@ export function Sidebar(props: {
 							host={host}
 							node={n}
 							depth={0}
-							view={view}
+							view={activeView}
 							folded={folded}
 							onFold={toggleFold}
 							onView={onView}

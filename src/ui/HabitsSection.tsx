@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { dayShare, groupHabits, timeOfDayNow } from "../domain/habits";
 import type { HabitInput } from "../domain/habits";
@@ -45,6 +46,7 @@ export function HabitsSection(props: {
 	ui: HabitsSectionState;
 	setUi: (update: (s: HabitsSectionState) => HabitsSectionState) => void;
 	focusRequest: HabitFocusRequest | null;
+	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, ctx, ui, setUi } = props;
 	const { today, zone } = ctx;
@@ -94,11 +96,14 @@ export function HabitsSection(props: {
 	/** The page header: the title, an optional line under it and the New habit button. */
 	const head = (sub: string | null) => (
 		<div class="cp-habits-head">
-			<div>
-				<h2 class="cp-habits-title" id={titleId}>
-					Habits
-				</h2>
-				{sub !== null && <div class="cp-habits-sub">{sub}</div>}
+			<div class="cp-habits-head-left">
+				{props.sidebarToggle}
+				<div>
+					<h2 class="cp-habits-title" id={titleId}>
+						Habits
+					</h2>
+					{sub !== null && <div class="cp-habits-sub">{sub}</div>}
+				</div>
 			</div>
 			{newButton}
 		</div>

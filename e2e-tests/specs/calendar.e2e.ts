@@ -235,10 +235,11 @@ describe("Calendar", function () {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			await (plugins as any).logwell.openApp("tasks");
 		});
-		// The rail: Tasks, Calendar, Matrix, Search, Data in that order.
+		// The navigation buttons: Tasks, Calendar, Focus, Habits, Matrix, Search, Data in that order.
 		const labels = await browser.execute(() => {
-			const rail = Array.from(document.querySelectorAll<HTMLElement>(".cp-rail")).find((e) => e.offsetParent !== null);
-			return Array.from(rail?.querySelectorAll("button") ?? []).map((b) => b.getAttribute("aria-label"));
+			const bar = Array.from(document.querySelectorAll<HTMLElement>(".cp-mode-bar")).find((e) => e.offsetParent !== null);
+			const footer = Array.from(document.querySelectorAll<HTMLElement>(".cp-db-footer")).find((e) => e.offsetParent !== null);
+			return [...Array.from(bar?.querySelectorAll("button") ?? []), ...Array.from(footer?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"));
 		});
 		expect(labels).toEqual(["Tasks", "Calendar", "Focus", "Habits", "Matrix", "Search", "Data"]);
 

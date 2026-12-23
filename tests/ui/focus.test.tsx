@@ -17,7 +17,7 @@ describe("Focus page", () => {
 	const cfg = (rounds = 1, focusSec = 60): FocusSetConfig => ({ rounds, focusSec, breakSec: 60, longBreakSec: 60 });
 
 	async function openFocus(m: AppMount): Promise<HTMLElement> {
-		await click(m.root.querySelector('.cp-rail [aria-label="Focus"]'));
+		await click(m.root.querySelector('.cp-mode-bar [aria-label="Focus"]'));
 		return m.root.querySelector<HTMLElement>(".cp-focus")!;
 	}
 
@@ -259,7 +259,7 @@ describe("Focus page", () => {
 				"a set ends while another page is shown",
 				async (m, page) => {
 					await pressButton(page, "Start");
-					await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+					await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 					await tickFor(m, 60);
 					await openFocus(m);
 				},
@@ -425,9 +425,9 @@ describe("Focus page", () => {
 			expect(m.handle.current!.selectedTaskId()).toBeNull();
 			await click(m.root.querySelector(`.cp-tasks [data-task-id="${t.id}"]`));
 			expect(m.handle.current!.selectedTaskId()).toBe(t.id);
-			await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
 			expect(m.handle.current!.selectedTaskId()).toBeNull();
-			await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 			expect(m.handle.current!.selectedTaskId()).toBe(t.id);
 		});
 	});

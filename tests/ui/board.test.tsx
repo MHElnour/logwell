@@ -55,8 +55,8 @@ describe("the List | Board switch", () => {
 		}
 		// The mode survives a section switch.
 		await click(sidebarItem(m.root, "Today"));
-		await click(m.root.querySelector('.cp-rail [aria-label="Calendar"]'));
-		await click(m.root.querySelector('.cp-rail [aria-label="Tasks"]'));
+		await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
+		await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 		expect(board(m.root)).not.toBeNull();
 		await click(modeButton(m.root, "List"));
 		expect(board(m.root)).toBeNull();

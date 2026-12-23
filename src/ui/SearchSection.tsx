@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type LinkedNotes, type SearchResults, globalSearch, linkedNotes, searchNoteContent } from "../app/views";
 import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
@@ -47,6 +48,7 @@ export function SearchSection(props: {
 	onOpenHabit: (id: ID) => void;
 	/** True while the section is shown. */
 	visible: boolean;
+	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, state, ctx, ui, setUi } = props;
 	const [found, setFound] = useState(NO_FOUND);
@@ -143,6 +145,7 @@ export function SearchSection(props: {
 		<div class={`cp-search${ui.selectedId !== null ? " has-details" : ""}`}>
 			<main class="cp-main">
 				<header class="cp-main-header">
+					{props.sidebarToggle}
 					<h2 class="cp-main-title">Search</h2>
 					{searching && <span class="cp-count-pill">{results.tasks.length}</span>}
 				</header>

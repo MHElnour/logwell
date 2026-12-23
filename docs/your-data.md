@@ -22,7 +22,7 @@ To take back a change, see [Undo](tasks.md#undo).
 
 ## Back up and restore
 
-Logwell keeps snapshots of each database on this device. The Data page, opened with **Data** at the bottom of the rail, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
+Logwell keeps snapshots of each database on this device. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
 
 | Group | Labels and when they are taken | Kept |
 | --- | --- | --- |
