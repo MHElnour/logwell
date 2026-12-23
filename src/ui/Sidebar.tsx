@@ -121,7 +121,7 @@ function TagBranch(props: {
 						aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
 						onClick={() => props.onFold(node.key)}
 					>
-						<Icon host={host} icon={open ? "chevron-down" : "chevron-right"} />
+						<Icon host={host} icon={open ? ICON.chevronDown : "chevron-right"} />
 					</button>
 				) : (
 					<span class="cp-tag-fold-spacer" aria-hidden="true" />

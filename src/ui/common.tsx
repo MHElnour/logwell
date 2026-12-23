@@ -218,18 +218,22 @@ function DateSpecInputs(props: {
 						finish();
 					}}
 				/>
-				{date !== "" && props.clearable !== false && (
-					<IconButton
-						host={props.host}
-						icon="x"
-						label={`Clear ${props.label.toLowerCase()}`}
-						onClick={() => {
-							setDate("");
-							setTime("");
-							commit("", "");
-						}}
-					/>
-				)}
+				{props.clearable !== false &&
+					(date !== "" ? (
+						<IconButton
+							host={props.host}
+							icon="x"
+							label={`Clear ${props.label.toLowerCase()}`}
+							onClick={() => {
+								setDate("");
+								setTime("");
+								commit("", "");
+							}}
+						/>
+					) : (
+						// Keeps the button's place, so setting or clearing a date resizes nothing.
+						<span class="cp-clear-slot" aria-hidden="true" />
+					))}
 			</div>
 		</div>
 	);

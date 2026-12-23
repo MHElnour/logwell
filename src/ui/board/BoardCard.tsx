@@ -9,6 +9,7 @@ import { taskMenu } from "../actions";
 import { Icon, TaskCheckbox } from "../common";
 import { dueSpecOf } from "../format";
 import type { UiHost } from "../host";
+import { ICON } from "../icons";
 import { onItemKeyDown, useCompleteToggle } from "../rowItem";
 import { dueMark, metaLine, toneOf } from "../rowMeta";
 import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "../rowMemo";
@@ -105,7 +106,7 @@ function BoardItem(props: CommonProps & {
 							props.collapse?.toggle();
 						}}
 					>
-						<Icon host={host} icon={props.collapse.collapsed ? "chevron-right" : "chevron-down"} />
+						<Icon host={host} icon={props.collapse.collapsed ? "chevron-right" : ICON.chevronDown} />
 					</button>
 				)}
 				<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} onToggle={() => toggle(task)} />

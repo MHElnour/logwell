@@ -119,6 +119,53 @@ describe("details pane", () => {
 			expect(chevron().getAttribute("data-icon")).toBe("chevron-down");
 		});
 
+		it("#247: a date field without a date keeps the clear button's place with an empty, unfocusable one", async () => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Plan", scheduled: { kind: "date", date: "2026-10-01" } });
+			await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: rule() } });
+			const d = await openTask(root, "Plan");
+			await click(q(d, ".cp-due-chip"));
+			const [scheduled, deadline] = [...d.querySelectorAll(".cp-date-field .cp-date-inputs")];
+			expect(scheduled!.querySelector("button")?.getAttribute("aria-label")).toBe("Clear scheduled");
+			expect(scheduled!.querySelector(".cp-clear-slot")).toBeNull();
+			const slot = q(deadline!, ".cp-clear-slot");
+			expect(slot.getAttribute("aria-hidden")).toBe("true");
+			expect(slot.hasAttribute("tabindex")).toBe(false);
+			expect([slot.tagName, slot.childNodes.length]).toEqual(["SPAN", 0]);
+			expect(deadline!.querySelector("button")).toBeNull();
+
+			await click(q(scheduled!, "button"));
+			expect(q(d, ".cp-date-field .cp-date-inputs").querySelector(".cp-clear-slot")).not.toBeNull();
+
+			// A repeating task's date cannot be cleared: there is no button to keep a place for.
+			const gym = await openTask(root, "Gym");
+			if (gym.querySelector(".cp-details-fields") === null) await click(q(gym, ".cp-due-chip"));
+			const inputs = q(gym, ".cp-date-field .cp-date-inputs");
+			expect(inputs.querySelector("button, .cp-clear-slot")).toBeNull();
+		});
+
+		it("#247: a tag pill holds its name in an element of its own, with the whole name on hover", async () => {
+			const { h, root } = await mountApp();
+			const long = "a".repeat(64);
+			const tag = await h.app.tags.create(long, "blue");
+			await h.app.tasks.create({ title: "Tagged", tagKeys: [tag.key] });
+			const d = await openTask(root, "Tagged");
+			const pill = q(d, ".cp-details-tags .cp-tag-pill");
+			const name = q(pill, ".cp-tag-pill-name");
+			expect([name.textContent, name.title]).toEqual([`@${long}`, long]);
+			expect(q(pill, ".cp-tag-remove").parentElement).toBe(pill);
+		});
+
+		it("#247: the relink button carries the whole path on hover", async () => {
+			const { h, root } = await mountApp();
+			h.notes.files.set("Archive/Plan.md", "");
+			const { task } = await h.app.tasks.create({ title: "Noted" });
+			await h.app.tasks.linkNote(task.id, "Plan.md");
+			const d = await openTask(root, "Noted");
+			const relink = q<HTMLButtonElement>(d, ".cp-description.is-missing .mod-cta");
+			expect([relink.textContent, relink.title]).toEqual(["Relink to Archive/Plan.md", "Archive/Plan.md"]);
+		});
+
 		it("body: dashed add-tag button, tag pills, subtasks n / m", async () => {
 			const { h, root } = await mountApp();
 			const tag = await h.app.tags.create("work", "blue");

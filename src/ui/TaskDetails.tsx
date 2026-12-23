@@ -313,7 +313,9 @@ export function TaskDetails(props: {
 				<div class="cp-tag-row">
 					{task.tagKeys.map((k) => (
 						<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
-							@{tagLabel(state.tags, k)}
+							<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
+								@{tagLabel(state.tags, k)}
+							</span>
 							<button
 								type="button"
 								class="cp-tag-remove"
@@ -722,7 +724,7 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 				</p>
 				<div class="cp-description-actions">
 					{suggestion !== null && (
-						<button type="button" class="mod-cta" onClick={() => relink(suggestion)}>
+						<button type="button" class="mod-cta" title={suggestion} onClick={() => relink(suggestion)}>
 							Relink to {suggestion}
 						</button>
 					)}

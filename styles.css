@@ -136,12 +136,6 @@ body.is-mobile .cp-theme {
 	--cp-row-pad-y: 10px;
 }
 
-body.is-tablet .checkpoint-view,
-body.is-tablet .cp-theme {
-	--cp-details-btn: var(--cp-hit);
-	--cp-details-clear-btn: var(--cp-hit);
-}
-
 @media (pointer: coarse) {
 	.checkpoint-view,
 	.checkpoint-quick-add-modal,
@@ -451,7 +445,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	min-width: 0;
 }
 
-/* The list column is a size container named cp-list. At 1200 px (sidebar 236 + details 420) it keeps well over 440 px; a row needs no width rules because its second line wraps. */
+/* The list column is a size container named cp-list. At 1200 px (sidebar 236 + details 340) it keeps well over 440 px; a row needs no width rules because its second line wraps. */
 .checkpoint-view .cp-main {
 	flex: 1 1 auto;
 	min-width: min(440px, 100%);
@@ -1335,7 +1329,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	min-height: var(--cp-details-btn);
 	padding: 4px 8px;
 	border: none;
-	border-radius: 7px;
+	border-radius: var(--cp-side-radius);
 	box-shadow: none;
 	background: none;
 	font-size: 13px;
@@ -1413,6 +1407,10 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-parent-link {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-2-2);
+	white-space: nowrap;
 	margin-bottom: var(--size-4-2);
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
@@ -1467,44 +1465,38 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding: 8px 10px;
 }
 
+/* One height with and without a date: the clear button, or its empty place, is the tallest control on touch. */
 .checkpoint-view .cp-details-fields .cp-date-inputs {
 	width: 100%;
 	min-width: 0;
+	min-height: var(--cp-details-clear-btn);
 	gap: 4px;
 }
 
+/* On desktop Obsidian's own rule keeps a date input's start padding for the calendar icon it places there; it is more
+   specific than this one, on purpose. */
 .checkpoint-view .cp-details-fields .cp-date-inputs input[type="date"],
-.checkpoint-view .cp-details-fields .cp-date-inputs input[type="time"] {
+.checkpoint-view .cp-details-fields .cp-date-inputs input[type="time"],
+.checkpoint-view .cp-details-fields > .cp-field > input[type="number"] {
 	box-sizing: border-box;
-	min-width: 0;
 	height: var(--cp-control-h);
 	padding: 0 6px;
-	border: var(--input-border-width) solid var(--background-modifier-border);
-	border-radius: var(--input-radius);
 	box-shadow: none;
-	background: var(--background-modifier-form-field);
-	color: var(--text-normal);
-	font-family: inherit;
 	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
 }
 
 .checkpoint-view .cp-details-fields .cp-date-inputs input[type="date"] {
 	flex: 1.35 1 0;
+	min-width: 0;
 }
 
 .checkpoint-view .cp-details-fields .cp-date-inputs input[type="time"] {
 	flex: 1 1 0;
+	min-width: 0;
 }
 
-.checkpoint-view .cp-details-fields .cp-date-inputs input:focus-visible {
-	border-color: var(--background-modifier-border-focus);
-	outline: 2px solid var(--cp-accent);
-	outline-offset: 1px;
-	box-shadow: none;
-}
-
-.checkpoint-view .cp-details-fields .cp-date-inputs .cp-icon-button {
+.checkpoint-view .cp-details-fields .cp-date-inputs .cp-icon-button,
+.checkpoint-view .cp-details-fields .cp-date-inputs .cp-clear-slot {
 	flex: none;
 	width: var(--cp-details-clear-btn);
 	height: var(--cp-details-clear-btn);
@@ -1522,24 +1514,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	width: 92px;
 	min-width: 64px;
 	max-width: 100%;
-	box-sizing: border-box;
-	height: var(--cp-control-h);
 	padding: 0 8px;
-	border: var(--input-border-width) solid var(--background-modifier-border);
-	border-radius: var(--input-radius);
-	box-shadow: none;
-	background: var(--background-modifier-form-field);
-	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
-	font-variant-numeric: tabular-nums;
 	text-align: right;
-}
-
-.checkpoint-view .cp-details-fields > .cp-field > input[type="number"]:focus-visible {
-	border-color: var(--background-modifier-border-focus);
-	outline: 2px solid var(--cp-accent);
-	outline-offset: 1px;
-	box-shadow: none;
 }
 
 .checkpoint-view .cp-details-fields > .cp-field > select.dropdown {
@@ -1567,10 +1543,13 @@ body.is-tablet .checkpoint-view .cp-app {
 	}
 }
 
+/* The ring is the view's own `:focus-visible` outline; this only drops the glow the field rules add. Both input types
+   are named, so this also outranks the older time rule further down. */
+.checkpoint-view .cp-details-fields .cp-date-inputs input[type="date"]:focus-visible,
+.checkpoint-view .cp-details-fields .cp-date-inputs input[type="time"]:focus-visible,
+.checkpoint-view .cp-details-fields > .cp-field > input[type="number"]:focus-visible,
 .checkpoint-view .cp-details-fields > .cp-field > select.dropdown:focus-visible {
 	border-color: var(--background-modifier-border-focus);
-	outline: 2px solid var(--cp-accent);
-	outline-offset: 1px;
 	box-shadow: none;
 }
 
@@ -1644,17 +1623,23 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: var(--size-4-1);
 }
 
-/* Obsidian styles a date input and leaves a time input to the browser: this one is drawn like the date beside it. */
-.checkpoint-view .cp-date-inputs input[type="time"] {
-	height: var(--input-height);
-	padding: var(--input-padding);
+/* Obsidian styles a date input and leaves a time input to the browser: this one is drawn like the date beside it. The
+   details card draws its date and number inputs as the same field. */
+.checkpoint-view .cp-date-inputs input[type="time"],
+.checkpoint-view .cp-details-fields .cp-date-inputs input[type="date"],
+.checkpoint-view .cp-details-fields > .cp-field > input[type="number"] {
 	border: var(--input-border-width) solid var(--background-modifier-border);
 	border-radius: var(--input-radius);
 	background: var(--background-modifier-form-field);
 	color: var(--text-normal);
 	font-family: inherit;
-	font-size: var(--font-ui-small);
 	font-variant-numeric: tabular-nums;
+}
+
+.checkpoint-view .cp-date-inputs input[type="time"] {
+	height: var(--input-height);
+	padding: var(--input-padding);
+	font-size: var(--font-ui-small);
 }
 
 .checkpoint-view .cp-date-inputs input[type="time"]:disabled {
@@ -1695,19 +1680,11 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-details .cp-subtasks li {
 	min-width: 0;
 	padding: 4px 6px;
-	border-radius: 7px;
+	border-radius: var(--cp-side-radius);
 }
 
 .checkpoint-view .cp-details .cp-subtasks li:hover {
 	background: var(--background-modifier-hover);
-}
-
-.checkpoint-view .cp-details .cp-subtasks .cp-link-button {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	text-align: left;
 }
 
 .checkpoint-view .cp-add-subtask {
@@ -1766,6 +1743,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	border-color: var(--background-modifier-error);
 }
 
+.checkpoint-view .cp-description code {
+	overflow-wrap: anywhere;
+}
+
 .checkpoint-view .cp-description-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -1794,8 +1775,16 @@ body.is-tablet .checkpoint-view .cp-app {
 	min-width: 0;
 }
 
-.checkpoint-view .cp-also-linked .cp-link-button {
+/* A long name on a button: one line with an ellipsis. Block, because Obsidian lays a button out as a centred flex box,
+   which cuts both ends. */
+.checkpoint-view .cp-also-linked .cp-link-button,
+.checkpoint-view .cp-details .cp-subtasks .cp-link-button,
+.checkpoint-view .cp-parent-link .cp-link-button,
+.checkpoint-view .cp-description.is-missing .cp-description-actions .mod-cta,
+.checkpoint-view .cp-details .cp-tag-pill-name,
+.checkpoint-view .cp-details .cp-tag-entry button {
 	display: block;
+	min-width: 0;
 	max-width: 100%;
 	overflow: hidden;
 	white-space: nowrap;
@@ -2179,6 +2168,22 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-details .cp-tag-input input {
 	background: var(--cp-surface);
+}
+
+/* A long tag stays inside the pane: the name gives way, the remove button does not. */
+.checkpoint-view .cp-details .cp-tag-pill {
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.checkpoint-view .cp-details .cp-tag-remove {
+	flex: none;
+}
+
+.checkpoint-view .cp-details .cp-tag-entry .cp-hint {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .checkpoint-view .cp-details .cp-section-heading {
@@ -8053,10 +8058,11 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-details-fields .cp-repeat-button {
-	flex: 0 1 auto;
+	flex: 1 1 0;
 	width: auto;
-	max-width: calc(100% - 58px);
+	max-width: max-content;
 	min-width: 0;
+	margin-left: auto;
 	height: var(--cp-control-h);
 	padding: 0 6px;
 	border: var(--input-border-width) solid transparent;
@@ -8079,6 +8085,11 @@ body.is-tablet .checkpoint-view .cp-app {
 	border: var(--border-width) solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
 	background: var(--cp-surface-pane);
+}
+
+/* At a 300 px pane the custom editor's second column is about 166 px (calculated): the Ends switch fits on one line. */
+.checkpoint-view .cp-details-fields .cp-pop .cp-repeat-seg button {
+	padding: 5px 6px;
 }
 
 /* The date popover shows the custom editor in place of its date body. */

@@ -191,7 +191,7 @@ export function QuickAddEditor(props: {
 						aria-expanded={popover === "more"}
 						onClick={() => model.togglePopover("more")}
 					>
-						<QaIcon setIcon={props.setIcon} name="chevron-down" />
+						<QaIcon setIcon={props.setIcon} name={ICON.chevronDown} />
 					</button>
 				</div>
 				{popover === "date" && <DatePopover model={model} setIcon={props.setIcon} weekStart={props.weekStart} />}

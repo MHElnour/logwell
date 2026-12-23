@@ -219,7 +219,7 @@ function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: F
 					</span>
 				</span>
 				<span class="cp-focus-set-sum">{focusedText(set.totalSec)}</span>
-				<Icon host={host} icon="chevron-down" cls="cp-focus-set-twisty" />
+				<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-set-twisty" />
 			</button>
 			{open && (
 				<ol id={bodyId} class="cp-focus-rounds">

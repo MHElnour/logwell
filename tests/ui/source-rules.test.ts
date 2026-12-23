@@ -69,6 +69,13 @@ describe("comments say the rule, never its number", () => {
 	}
 });
 
+describe("icon names", () => {
+	it("#247: the down and up chevrons are named once, as ICON keys", () => {
+		const found = files(ROOT).filter((file) => !file.endsWith("icons.ts") && /["'`]chevron-(down|up)["'`]/u.test(readFileSync(file, "utf8")));
+		expect(found.map((file) => file.slice(ROOT.length + 1))).toEqual([]);
+	});
+});
+
 describe("the UI and the store host", () => {
 	// The UI reaches the restore, conflict and write paths through the command queue, never through the store host.
 	it("the UI never calls the mutating host methods directly", () => {
