@@ -1450,6 +1450,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-details-top {
+	position: relative;
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -1460,12 +1461,20 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding: 0 8px 0 16px;
 }
 
+/* The hairline under the header, as wide as the boxes below it. */
+.checkpoint-view .cp-details-top::after {
+	content: "";
+	position: absolute;
+	left: 16px;
+	right: 16px;
+	bottom: 0;
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
 .checkpoint-view .cp-details-scroll {
 	flex: 1 1 auto;
 	min-height: 0;
-	/* The focus ring of the first line needs the 4 px above it. */
-	margin-top: -4px;
-	padding: 4px 16px 16px;
+	padding: 10px 16px 16px;
 	overflow-x: hidden;
 	overflow-y: auto;
 	/* A bar that comes with the fields would push every line aside. */

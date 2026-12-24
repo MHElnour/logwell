@@ -526,7 +526,7 @@ describe("details pane", () => {
 
 	it("#247: the foot's two buttons are one height, lined up with the boxes, bordered, and Delete stands at the far edge in red", () => {
 		expect(cssBlock(".checkpoint-view .cp-details-foot {")).toMatch(/padding:\s*0 16px;/);
-		expect(cssBlock(".checkpoint-view .cp-details-scroll {")).toMatch(/padding:\s*4px 16px 16px/);
+		expect(cssBlock(".checkpoint-view .cp-details-scroll {")).toMatch(/padding:\s*\d+px 16px 16px/);
 		const shared = cssBlock(".checkpoint-view .cp-details .cp-tint-button,\n.checkpoint-view .cp-details .cp-delete-button {");
 		expect(shared).toMatch(/[\s;]height:\s*var\(--cp-details-btn\)/);
 		expect(shared).toMatch(/border-radius:\s*var\(--cp-side-radius\)/);
@@ -562,6 +562,16 @@ describe("details pane", () => {
 		expect(hover).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
 		expect(hover).not.toMatch(/(^|[\s;])background:/);
 		expect(cssBlock(".checkpoint-view .cp-due-chip > .cp-icon svg {")).toMatch(/width:\s*13px;\s*height:\s*13px/);
+	});
+
+	it("#247: a hairline as wide as the boxes parts the header from the scrolling part, which starts under it", () => {
+		expect(cssBlock(".checkpoint-view .cp-details-top {")).toMatch(/position:\s*relative/);
+		const line = cssBlock(".checkpoint-view .cp-details-top::after {");
+		expect(line).toMatch(/left:\s*16px;\s*right:\s*16px;\s*bottom:\s*0/);
+		expect(line).toMatch(/border-bottom:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		const scroll = cssBlock(".checkpoint-view .cp-details-scroll {");
+		expect(scroll).toMatch(/padding:\s*10px 16px 16px/);
+		expect(scroll).not.toMatch(/margin-top/);
 	});
 
 	/** The one rule that cuts a long name; its first selector finds it. */
