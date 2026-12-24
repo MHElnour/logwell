@@ -10,6 +10,7 @@ import { DurationPresets } from "../DurationPresets";
 import { formatDateSpec } from "../format";
 import { MonthGrid, QuickDates, useMonthView } from "../MonthPicker";
 import { RepeatCustom, RepeatPresets } from "../RepeatPicker";
+import { Segmented } from "../Segmented";
 import { useUniqueId } from "../hooks";
 import { ICON } from "../icons";
 
@@ -89,11 +90,16 @@ function FieldEdit(props: { type: "time" | "date"; label: string; value: string;
 
 // -- Date popover ---------------------------------------------------------------
 
+const DATE_SWITCH = [
+	{ id: "date", label: "Date" },
+	{ id: "duration", label: "Duration" },
+] as const;
+
 export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const { model, setIcon } = props;
 	// Containers are named with aria-labelledby: Obsidian tooltips any element with an aria-label.
 	const id = useUniqueId("cp-date-pop");
-	const [dialogLabelId, tabsLabelId, durLabelId] = ["dialog", "tabs", "dur"].map((k) => `${id}-${k}`) as [string, string, string];
+	const [dialogLabelId, switchLabelId, durLabelId] = ["dialog", "switch", "dur"].map((k) => `${id}-${k}`) as [string, string, string];
 	const rootRef = useRef<HTMLDivElement>(null);
 	const app = model.env.app;
 	const today = app.queryContext().today;
@@ -174,22 +180,8 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 		>
 			<SrOnly id={dialogLabelId}>Date and duration</SrOnly>
 			<div class="cp-pop-body">
-				{/* A sibling, not a child: a tablist owns only tabs. */}
-				<SrOnly id={tabsLabelId}>Date or duration</SrOnly>
-				<div class="cp-seg" role="tablist" aria-labelledby={tabsLabelId}>
-					{(["date", "duration"] as const).map((t) => (
-						<button
-							key={t}
-							type="button"
-							role="tab"
-							class={`cp-seg-tab${tab === t ? " is-on" : ""}`}
-							aria-selected={tab === t}
-							onClick={() => setTab(t)}
-						>
-							{t === "date" ? "Date" : "Duration"}
-						</button>
-					))}
-				</div>
+				<SrOnly id={switchLabelId}>Date or duration</SrOnly>
+				<Segmented cls="is-even" options={DATE_SWITCH} value={tab} labelledBy={switchLabelId} onPick={setTab} />
 				{tab === "date" ? (
 					<>
 						<QuickDates

@@ -72,7 +72,7 @@ Typing `#`, `@` or `[[` opens suggestions of your lists, tags and notes. After `
 
 The add bar has two buttons.
 
-- **Date** opens a popover with **Date** and **Duration** tabs. On **Date**, pick **Today**, **Tomorrow**, **Next week** or **Tonight**, or a day in the month, and set **Time**, **Deadline** and **Repeat**. On **Duration**, pick 15m, 30m, 45m, 1h, 1h30 or 2h, or type minutes. **Clear** removes the values and **OK** closes the popover.
+- **Date** opens a popover with a switch between **Date** and **Duration**. On **Date**, pick **Today**, **Tomorrow**, **Next week** or **Tonight**, or a day in the month, and set **Time**, **Deadline** and **Repeat**. On **Duration**, pick 15m, 30m, 45m, 1h, 1h30 or 2h, or type minutes. **Clear** removes the values and **OK** closes the popover.
 - **Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**.
 
 Picked values show as pills next to the chips, with × to remove them. A value set by hand wins: typed text for it shows as a suggestion such as "Replace date?".

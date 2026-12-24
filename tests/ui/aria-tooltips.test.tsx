@@ -142,13 +142,16 @@ describe("aria-label tooltips", () => {
 			await click(tool("Date"));
 			const date = bar.querySelector<HTMLElement>(".cp-date-pop")!;
 			expect(labelledBy(date)).toBe("Date and duration");
-			expect(nameOf(date, '[role="tablist"]')).toBe("Date or duration");
+			expect(nameOf(date, '.cp-segmented[role="group"]')).toBe("Date or duration");
+			const choices = () => [...date.querySelectorAll<HTMLElement>(".cp-segmented button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+			expect(choices()).toEqual([["Date", "true"], ["Duration", "false"]]);
 			const cal = date.querySelector<HTMLElement>(".cp-cal")!;
 			expect(labelledBy(cal)).toBe(date.querySelector(".cp-cal-title")!.textContent);
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);
 
-			await click([...date.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Duration"));
+			await click([...date.querySelectorAll<HTMLElement>(".cp-segmented button")].find((t) => t.textContent === "Duration"));
+			expect(choices()).toEqual([["Date", "false"], ["Duration", "true"]]);
 			expect(nameOf(date, ".cp-dur-presets")).toBe("Duration");
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);

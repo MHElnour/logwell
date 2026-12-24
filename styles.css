@@ -689,7 +689,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	left: calc(var(--cp-switch-w) - var(--cp-switch-h) + var(--cp-switch-inset));
 }
 
-/* Shared segmented switch (List | Board, Week | Month, and those of the repeat picker). */
+/* Shared segmented switch (List | Board, Week | Month, Date | Duration, and those of the repeat picker). */
 .checkpoint-quick-add-modal .cp-segmented,
 .checkpoint-view .cp-segmented {
 	display: inline-flex;
@@ -3595,29 +3595,13 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: 1 1 auto;
 }
 
-/* Date / Duration tabs */
-.checkpoint-view .cp-seg,
-.checkpoint-quick-add-modal .cp-seg {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+/* The space below the Date / Duration switch of Quick Add. */
+.checkpoint-view .cp-date-pop .cp-pop-body > .cp-segmented,
+.checkpoint-quick-add-modal .cp-date-pop .cp-pop-body > .cp-segmented {
 	margin-bottom: 14px;
-	padding: 3px;
-	border-radius: 10px;
-	background: var(--background-modifier-hover);
 }
 
-.checkpoint-view .cp-pop .cp-seg-tab,
-.checkpoint-quick-add-modal .cp-pop .cp-seg-tab {
-	position: relative;
-	height: 34px;
-	border-radius: 8px;
-	color: var(--text-muted);
-	font-size: 14px;
-}
-
-/* The visible tab stays 34 px; its hit area reaches 44 px. */
-.checkpoint-view .cp-pop .cp-seg-tab::after,
-.checkpoint-quick-add-modal .cp-pop .cp-seg-tab::after,
+/* A month button's hit area reaches 44 px. */
 .checkpoint-view .cp-pop .cp-cal-nav button::after,
 .checkpoint-quick-add-modal .cp-pop .cp-cal-nav button::after {
 	content: "";
@@ -3627,13 +3611,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	width: max(100%, var(--cp-hit));
 	height: max(100%, var(--cp-hit));
 	transform: translate(-50%, -50%);
-}
-
-.checkpoint-view .cp-pop .cp-seg-tab.is-on,
-.checkpoint-quick-add-modal .cp-pop .cp-seg-tab.is-on {
-	background: var(--background-primary);
-	color: var(--text-normal);
-	font-weight: var(--font-semibold);
 }
 
 /* Quick picks */
@@ -4000,8 +3977,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	.checkpoint-quick-add-modal .cp-pop .cp-cal-day { height: var(--cp-hit); }
 	.checkpoint-view .cp-pop .cp-cal-nav button,
 	.checkpoint-quick-add-modal .cp-pop .cp-cal-nav button { width: var(--cp-hit); height: var(--cp-hit); }
-	.checkpoint-view .cp-pop .cp-seg-tab,
-	.checkpoint-quick-add-modal .cp-pop .cp-seg-tab { height: var(--cp-hit); }
 }
 
 @media (prefers-reduced-motion: reduce) {

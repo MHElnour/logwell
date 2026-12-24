@@ -160,7 +160,7 @@ describe("list column", () => {
 		expect(cssBlock(".checkpoint-view .cp-trash-entry {")).not.toMatch(/border|padding/);
 	});
 
-	it("#247: List/Board and Week/Month share one .cp-segmented style block and old switch styles are removed", () => {
+	it("#247: every switch shares one .cp-segmented style block, with 44 px touch targets, and old switch styles are removed", () => {
 		const bare = uncommented(css);
 		const seg = cssBlock(".checkpoint-view .cp-segmented {");
 		expect(seg).toMatch(/background:\s*var\(--cp-seg-bg\)/);
@@ -172,8 +172,14 @@ describe("list column", () => {
 		for (const old of [".cp-mode-switch", ".cp-mode-button", ".cp-cal-mode", ".cp-cal-mode-btn"]) {
 			expect(bare, old).not.toContain(old);
 		}
-		expect(bare).toContain(".cp-seg,");
-		expect(bare).toContain(".cp-seg-tab");
+		// In a popover the switch is as high as a field, which is a full touch target on touch and mobile.
+		expect(cssBlock(".checkpoint-view .cp-pop .cp-segmented {")).toMatch(/height:\s*var\(--cp-details-field\)/);
+		expect(cssBlock(".checkpoint-view .cp-pop .cp-segmented > button::after {")).toMatch(/inset:\s*-2px 0/);
+		for (const touch of ["body.is-mobile .checkpoint-view,", "@media (pointer: coarse) {"]) {
+			expect(cssBlock(touch), touch).toMatch(/--cp-details-field:\s*var\(--cp-hit\)/);
+		}
+		// The space below the Date / Duration switch of Quick Add; the switches of the repeat editor have none.
+		expect(cssBlock(".checkpoint-view .cp-date-pop .cp-pop-body > .cp-segmented,")).toMatch(/margin-bottom:\s*14px/);
 	});
 });
 
