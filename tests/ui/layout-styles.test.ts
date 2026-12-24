@@ -574,6 +574,15 @@ describe("details pane", () => {
 		expect(scroll).not.toMatch(/margin-top/);
 	});
 
+	it("#247: the note card takes no space from the rendered note before its first block or after its last", () => {
+		const own = "not\\(\\.mod-header, \\.mod-footer, \\.markdown-preview-pusher, \\.frontmatter\\)";
+		for (const [end, side] of [["child", "start"], ["last-child", "end"]]) {
+			const rule = new RegExp(`\\.cp-note-preview > div > :nth-${end}\\(1 of :${own}\\),\\s*\\.checkpoint-view \\.cp-note-preview > div > :nth-${end}\\(1 of :${own}\\) > :${end === "child" ? "first-child" : "last-child"} \\{\\s*margin-block-${side}:\\s*0;`);
+			expect(css).toMatch(rule);
+		}
+		expect(cssBlock(".checkpoint-view .cp-note-preview {")).not.toMatch(/margin/);
+	});
+
 	/** The one rule that cuts a long name; its first selector finds it. */
 	const CLIP = ".checkpoint-view .cp-details .cp-link-button,";
 
