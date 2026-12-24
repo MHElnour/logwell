@@ -300,7 +300,12 @@ describe("date popover", () => {
 	it("Duration tab: presets and a custom value set the duration", async () => {
 		const m = await mountQuickForm();
 		await click(dateTool(m.root));
-		await click(byText(m.root, ".cp-seg button", "Duration"));
+		const toDuration = byText(m.root, ".cp-date-pop .cp-segmented button", "Duration")!;
+		toDuration.focus();
+		await click(toDuration);
+		// The switch keeps the keyboard focus on the choice that was clicked.
+		expect(toDuration.ownerDocument.activeElement).toBe(toDuration);
+		expect(toDuration.getAttribute("aria-pressed")).toBe("true");
 		expect([...m.root.querySelectorAll(".cp-dur-presets button")].map((b) => b.textContent)).toEqual(["15m", "30m", "45m", "1h", "1h30", "2h"]);
 		const p45 = byText(m.root, ".cp-dur-presets button", "45m")!;
 		await click(p45);
@@ -319,7 +324,7 @@ describe("date popover", () => {
 		const m = await mountQuickForm();
 		await typeInto(titleInput(m.root), "Pay rent");
 		await click(dateTool(m.root));
-		await click(byText(m.root, ".cp-seg button", "Duration"));
+		await click(byText(m.root, ".cp-date-pop .cp-segmented button", "Duration"));
 		await typeInto(q(m.root, ".cp-dur-custom input"), typed);
 		expect(q(m.root, '.cp-qa-manual[data-kind="duration"] .cp-qa-manual-label').textContent).toBe(`Duration: ${typed}`);
 		await pressKey(titleInput(m.root), "Enter");
@@ -406,7 +411,7 @@ describe("more menu", () => {
 		dl.value = "2026-10-09";
 		dl.dispatchEvent(new Event("input", { bubbles: true }));
 		await settle();
-		await click(byText(m.root, ".cp-seg button", "Duration"));
+		await click(byText(m.root, ".cp-date-pop .cp-segmented button", "Duration"));
 		await click(byText(m.root, ".cp-dur-presets button", "45m"));
 		await click(moreTool(m.root));
 		await click(m.root.querySelector('.cp-pri-flags [aria-label="High"]'));

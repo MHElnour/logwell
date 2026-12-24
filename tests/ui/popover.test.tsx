@@ -162,7 +162,7 @@ describe("the popover layer", () => {
 			expect(pop.getAttribute("popover")).toBe("manual");
 			expect(calls.shown).toEqual([pop]);
 			// Another render (the Duration tab) does not show it again.
-			[...pop.querySelectorAll<HTMLElement>(".cp-seg-tab")].find((t) => t.textContent === "Duration")!.click();
+			[...pop.querySelectorAll<HTMLElement>(".cp-segmented button")].find((t) => t.textContent === "Duration")!.click();
 			await settle();
 			expect(calls.shown).toHaveLength(1);
 			dateTool(root).click();

@@ -23,7 +23,7 @@ import { ScopeMenuButton } from "./ViewMenu";
 
 // The calendar section. The layout comes from src/domain/calendar.ts; this file only
 // feeds it the filtered tasks and draws the result. Nothing here keeps a copy of task data: an
-// edit made in the details form changes the store and the next render moves the entry.
+// edit made in the details pane changes the store and the next render moves the entry.
 
 export interface CalendarSectionState extends Selection {
 	mode: CalendarMode;
