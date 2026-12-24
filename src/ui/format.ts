@@ -1,5 +1,5 @@
 import { dateTone as dayTone } from "../app/views";
-import { NAME_LOCALE, dateSpecDate, dateSpecDisplayLocal, daysBetween, instantInZone, utcDay, wallClockOf, wallDateOf } from "../domain/time";
+import { NAME_LOCALE, clockTimeOf, dateSpecDate, dateSpecDisplayLocal, daysBetween, formatLatin, instantInZone, utcDay, wallClockOf, wallDateOf } from "../domain/time";
 import { type OccurrenceContext, movedFrom, occurrenceSpec } from "../domain/recurrence";
 import type { DateSpec, LocalDate, OccurrenceRecord, Priority, Task, WeekStart } from "../domain/types";
 import { plural } from "../domain/text";
@@ -82,9 +82,15 @@ export function formatDuration(min: number): string {
 	return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-export function formatInstant(iso: string, zone: string): string {
+/**
+ * Formats an instant in `zone`. With `today`, uses the relative day ("Today 20:41", "Yesterday 21:30",
+ * "Tue, Dec 22 09:12"); without it, uses "Dec 22, 2026, 09:12".
+ */
+export function formatInstant(iso: string, zone: string, today?: LocalDate): string {
 	const dt = instantInZone(iso, zone).setLocale(NAME_LOCALE);
-	return dt.isValid ? dt.toFormat("MMM d, yyyy, HH:mm") : iso;
+	if (!dt.isValid) return iso;
+	if (today === undefined) return dt.toFormat("MMM d, yyyy, HH:mm");
+	return `${formatDate(formatLatin(dt, "yyyy-MM-dd"), today)} ${clockTimeOf(dt)}`;
 }
 
 /** "just now", "5 minutes ago", "2 hours ago", "3 days ago": how long before `nowMs` an instant was. */

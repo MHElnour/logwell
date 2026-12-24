@@ -111,6 +111,14 @@ export const Modal = Stub;
 export const Notice = Stub;
 export const Platform = { isDesktop: false };
 export const PluginSettingTab = Stub;
+export class SettingPage {
+	rootEl!: HTMLElement;
+	titlebarEl!: HTMLElement;
+	containerEl!: HTMLElement;
+	title = "";
+	display(): void {}
+	hide(): void {}
+}
 export const Setting = Stub;
 /** Obsidian's secret field: remembers what the code under test sets and lets a test pick a secret. */
 export class SecretComponent {

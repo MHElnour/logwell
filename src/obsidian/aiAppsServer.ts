@@ -2,6 +2,7 @@ import { type App, Platform } from "obsidian";
 import type { CheckpointApp } from "../app/App";
 import { AccessKeyStore, ActivityLog, RateLimiter, type StoredAiActivity, type StoredAiKeys } from "../app/integrations/keys";
 import { handleMcpRequest } from "../app/integrations/mcp";
+import { DEFAULT_AI_APPS_PORT } from "../app/integrations/setup";
 import type { AiActivityPort, AiKeysPort } from "../app/ports";
 import { invalidValue } from "../domain/errors";
 import { type Clock, systemClock } from "../domain/ports";
@@ -13,9 +14,9 @@ import { plainNotice } from "./notices";
 // All MCP protocol rules live in src/app/integrations/mcp.ts; this file handles HTTP transport and lifecycle only.
 
 export const AI_APPS_STORAGE_KEY = "logwell-ai-apps";
-export const DEFAULT_AI_APPS_PORT = 27125;
-const MIN_AI_APPS_PORT = 1024;
-const MAX_AI_APPS_PORT = 65535;
+export { DEFAULT_AI_APPS_PORT };
+export const MIN_AI_APPS_PORT = 1024;
+export const MAX_AI_APPS_PORT = 65535;
 
 const LOOPBACK_HOST = "127.0.0.1";
 const MCP_PATH = "/mcp";
