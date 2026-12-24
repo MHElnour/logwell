@@ -50,7 +50,7 @@ By default, a round that you end with **Stop** or **Finish** after less than a m
 
 A set can have a task, or none. Choose it in the **Focus on** box above the timer, or start focus from the task itself:
 
-- the **Focus** button at the bottom of the task's details,
+- the **Start focus** button at the bottom of the task's details,
 - **Start focus** in the task's row menu,
 - the command **Start focus on selected task**, which needs a selected task and otherwise says "Select a task first."
 

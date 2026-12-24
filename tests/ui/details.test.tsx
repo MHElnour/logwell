@@ -983,34 +983,48 @@ describe("details pane", () => {
 			expect(d.querySelector(".cp-note-name")?.textContent).toBe("report.pdf");
 		});
 
-		it("footer: list button and an enabled Focus button that starts focus", async () => {
+		const footButtons = (root: HTMLElement) => qa<HTMLButtonElement>(root, ".cp-tasks .cp-details-foot > *");
+
+		it("#247: the foot holds Start focus, which starts focus on the task, then Delete, and nothing else", async () => {
 			const { h, host, root } = await mountApp();
-			const cat = await h.app.categories.create("Work", "briefcase");
-			const { task } = await h.app.tasks.create({ title: "Footed", categoryId: cat.id });
-			sidebarItem(root, "Work").click();
-			await settle();
-			[...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-task-row")].find((e) => e.textContent?.includes("Footed"))!.click();
-			await settle();
-			const foot = root.querySelector<HTMLElement>(".cp-tasks .cp-details-foot")!;
-			const listBtn = foot.querySelector<HTMLButtonElement>(".cp-list-button")!;
-			expect(listBtn.textContent).toContain("Work");
-			expect(icon(listBtn)).toBe("briefcase");
-			host.nextCategory = "inbox";
-			listBtn.click();
-			await settle();
-			expect(h.app.store.state.tasks.get(task.id)?.categoryId).toBe("inbox");
-			const focus = foot.querySelector<HTMLButtonElement>(".cp-focus-button")!;
+			const { task } = await h.app.tasks.create({ title: "Footed" });
+			await openTask(root, "Footed");
+			const [focus, del] = footButtons(root);
+			expect(footButtons(root).map((b) => [b.tagName, b.textContent])).toEqual([["BUTTON", "Start focus"], ["BUTTON", "Delete"]]);
+			expect(icon(focus!)).toBe("play");
+			expect(icon(del!)).toBeUndefined();
 			const started: (string | null)[] = [];
 			host.startFocus = async (id: string | null) => {
 				started.push(id);
 			};
-			expect(focus.disabled).toBe(false);
-			expect(focus.getAttribute("aria-disabled")).toBeNull();
-			expect(focus.textContent).toContain("Focus");
-			expect(icon(focus)).toBe("target");
-			expect(focus.getAttribute("title")).toBeNull();
-			focus.click();
+			await click(focus);
 			expect(started).toEqual([task.id]);
+		});
+
+		it("#247: Delete in the foot moves the task to Trash and closes the pane, and Undo brings it back", async () => {
+			const { h, host, root } = await mountApp();
+			const notices = recordNotices(host);
+			const { task } = await h.app.tasks.create({ title: "Doomed" });
+			await openTask(root, "Doomed");
+			await click(footButtons(root)[1]);
+			expect(h.app.store.state.tasks.has(task.id)).toBe(false);
+			expect(root.querySelector(".cp-tasks .cp-details")).toBeNull();
+			expect(notices).toHaveLength(1);
+			await h.app.store.undo();
+			expect(h.app.store.state.tasks.has(task.id)).toBe(true);
+		});
+
+		it("#247: Delete in the foot asks first for a task with subtasks, and cancelling changes nothing", async () => {
+			const { h, host, root } = await mountApp();
+			const { asked } = recordChoices(host);
+			const { task } = await h.app.tasks.create({ title: "Parent" });
+			await h.app.tasks.create({ title: "Child", parentId: task.id });
+			await openTask(root, "Parent");
+			const before = h.app.store.state;
+			await click(footButtons(root)[1]);
+			expect(asked.map((a) => a.title)).toEqual(["Delete task"]);
+			expect(h.app.store.state).toBe(before);
+			expect(root.querySelector(".cp-tasks .cp-details")).not.toBeNull();
 		});
 	});
 

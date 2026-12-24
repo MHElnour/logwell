@@ -2633,8 +2633,9 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-normal);
 }
 
-/* The pane's main offers: Focus, Relink to a found note. */
-.checkpoint-view .cp-details .cp-tint-button {
+/* The pane's main offers: Start focus, Relink to a found note; Delete beside the first has their shape. */
+.checkpoint-view .cp-details .cp-tint-button,
+.checkpoint-view .cp-details .cp-delete-button {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -3080,72 +3081,26 @@ body.is-tablet .checkpoint-view .cp-app {
 	box-sizing: border-box;
 	min-width: 0;
 	min-height: max(50px, calc(var(--cp-details-btn) + 16px));
-	padding: 0 16px 0 8px;
+	padding: 0 16px;
 	border-top: var(--border-width) solid var(--background-modifier-border);
-	container: cp-foot / inline-size;
 }
 
-.checkpoint-view .cp-details .cp-list-button {
-	display: inline-flex;
-	flex: 0 1 auto;
-	align-items: center;
-	gap: var(--cp-details-gap);
-	min-width: 0;
-	max-width: 100%;
-	height: var(--cp-details-btn);
-	padding: 0 8px;
-	border: none;
-	border-radius: var(--cp-side-radius);
-	box-shadow: none;
-	background: none;
-	color: var(--text-muted);
-	font-size: inherit;
-	white-space: nowrap;
+.checkpoint-view .cp-details .cp-focus-button,
+.checkpoint-view .cp-details .cp-delete-button {
+	border: var(--border-width) solid var(--cp-accent-border);
+	font-weight: var(--font-medium);
 }
 
-.checkpoint-view .cp-list-button:disabled {
-	opacity: 1;
-	cursor: default;
-}
-
-.checkpoint-view .cp-list-button .cp-icon,
-.checkpoint-view .cp-list-button .cp-emoji {
-	flex: none;
-}
-
-.checkpoint-view .cp-list-button-name {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.checkpoint-view .cp-list-button:not(:disabled):hover {
-	background: var(--background-modifier-hover);
-	color: var(--text-normal);
-}
-
-.checkpoint-view .cp-details-foot .cp-focus-total {
-	flex: none;
+.checkpoint-view .cp-details .cp-delete-button {
 	margin-left: auto;
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-	white-space: nowrap;
+	border-color: var(--background-modifier-border);
+	background: var(--cp-surface);
+	color: var(--cp-red-text);
 }
 
-/* A narrow pane shows the time alone; its tooltip keeps the word. */
-@container cp-foot (max-width: 290px) {
-	.checkpoint-view .cp-focus-total-word {
-		display: none;
-	}
-}
-
-.checkpoint-view .cp-focus-button {
-	flex: none;
-	margin-left: auto;
-}
-
-.checkpoint-view .cp-focus-total + .cp-focus-button {
-	margin-left: 0;
+.checkpoint-view .cp-details .cp-delete-button:hover {
+	border-color: var(--cp-red-soft);
+	background: var(--cp-red-soft);
 }
 
 /* A completed group at the end of a mixed list: collapsed, faint. */
@@ -6952,15 +6907,21 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: 6px;
 }
 
-/* The focus chip on a row and the total next to the details Focus button. */
+/* The focus chip on a row and the time focused in the details. */
 .checkpoint-view .cp-meta-focus {
 	font-variant-numeric: tabular-nums;
 }
 
 .checkpoint-view .cp-focus-total {
+	margin: 18px 0 0;
 	color: var(--text-muted);
-	font-size: 14px;
+	font-size: var(--font-ui-smaller);
 	font-variant-numeric: tabular-nums;
+}
+
+.checkpoint-view .cp-focus-total strong {
+	color: var(--cp-accent-text);
+	font-weight: var(--font-medium);
 }
 /* Keyboard focus on the small controls. The status-bar item lives outside the view. */
 .checkpoint-view .cp-focus-gap button:focus-visible,
