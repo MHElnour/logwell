@@ -178,8 +178,8 @@ describe("list column", () => {
 		for (const touch of ["body.is-mobile .checkpoint-view,", "@media (pointer: coarse) {"]) {
 			expect(cssBlock(touch), touch).toMatch(/--cp-details-field:\s*var\(--cp-hit\)/);
 		}
-		// The space below the Date / Duration switch of Quick Add; the switches of the repeat editor have none.
-		expect(cssBlock(".checkpoint-view .cp-date-pop .cp-pop-body > .cp-segmented,")).toMatch(/margin-bottom:\s*14px/);
+		// The Date / Duration switch of Quick Add sits in its own header outside the scrolling body; the repeat editor's switches have none.
+		expect(cssBlock(".checkpoint-view .cp-date-pop-head,")).toMatch(/flex:\s*0 0 auto/);
 	});
 });
 
@@ -341,12 +341,65 @@ describe("details pane", () => {
 		for (const cut of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(label).toMatch(cut);
 	});
 
-	it("#247: Quick Add's field grid is unchanged", () => {
-		const qa = cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields {");
-		expect(qa).toMatch(/display:\s*grid/);
-		expect(cssBlock(".checkpoint-quick-add-modal .cp-quick-add-all {")).toMatch(/container-name:\s*cp-qa-fields/);
-		expect(cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields {\n\tgrid-template-columns: repeat(3")).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-		expect(cssBlock("@container cp-qa-fields (max-width: 420px)")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+	it("#247: Quick Add's All fields is one card with hairline lines, no field grid, and quiet borderless controls", () => {
+		const bare = uncommented(css);
+		const fields = cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields {");
+		expect(fields).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(fields).toMatch(/border:\s*1px solid var\(--background-modifier-border\)/);
+		expect(fields).not.toMatch(/grid-template-columns/);
+		expect(containerQueries("cp-qa-fields")).toEqual([]);
+		expect(bare).not.toContain(".cp-field-row");
+		const line = cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields > .cp-field {");
+		expect(line).toMatch(/display:\s*flex/);
+		expect(line).toMatch(/border-bottom:\s*1px solid var\(--background-modifier-border\)/);
+	});
+
+	it("#247: the add bar and its chips sit in one card with accent focus, plus badge, quiet tools, and touch targets", () => {
+		const card = cssBlock(".checkpoint-view .cp-qa-card,");
+		expect(card).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(card).toMatch(/box-shadow:\s*var\(--shadow-s\)/);
+		const focus = cssBlock(".checkpoint-view .cp-qa-card:focus-within,");
+		expect(focus).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		expect(focus).not.toMatch(/box-shadow/);
+		const lead = cssBlock(".checkpoint-view .cp-qa-lead,");
+		expect(lead).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(lead).toMatch(/color:\s*var\(--cp-accent-text\)/);
+		const chips = cssBlock(".checkpoint-view .cp-qa-chips,");
+		expect(chips).toMatch(/border-top:\s*1px solid var\(--background-modifier-border\)/);
+		const chip = cssBlock(".checkpoint-view .cp-qa-chip,");
+		expect(chip).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(chip).toMatch(/border-radius:\s*6px/);
+		expect(chip).toMatch(/font-size:\s*12px/);
+	});
+
+	it.each<[string, string, RegExp[]]>([
+		["applied date and time", '.checkpoint-view .cp-qa-chip-applied[data-kind="scheduled"],', [/background:\s*var\(--cp-accent-soft\)/, /border-color:\s*var\(--cp-accent-border\)/, /color:\s*var\(--cp-accent-text\)/]],
+		["suggestion and choice", ".checkpoint-view .cp-qa-chip-suggestion,", [/border-style:\s*dashed/]],
+		["unresolved and collision", ".checkpoint-view .cp-qa-chip-unresolved,", [/border-color:\s*var\(--text-warning\)/, /color:\s*var\(--text-warning\)/]],
+		["missing, invalid, superseded and unsupported", ".checkpoint-view .cp-qa-chip-missing,", [/border-style:\s*dotted/, /color:\s*var\(--text-muted\)/]],
+		["deadline icon", '.checkpoint-view .cp-qa-chip-applied[data-kind="deadline"] .cp-qa-chip-icon,', [/color:\s*var\(--cp-orange\)/]],
+		["tag icon", '.checkpoint-view .cp-qa-chip-applied[data-kind="tag"] .cp-qa-chip-icon,', [/color:\s*var\(--cp-cyan\)/]],
+		["high priority icon", '.checkpoint-view .cp-qa-chip-applied[data-kind="priority"][data-priority="1"] .cp-qa-chip-icon,', [/color:\s*var\(--cp-red\)/]],
+	])("#247: Quick Add chip look for %s", (_name, head, patterns) => {
+		const block = cssBlock(head);
+		for (const p of patterns) expect(block).toMatch(p);
+	});
+
+	it("#247: Add subtask in the details keeps its quiet borderless look without a card box or accent badge", () => {
+		const card = cssBlock(".checkpoint-view .cp-details .cp-add-subtask .cp-qa-card {");
+		expect(card).toMatch(/border:\s*none/);
+		expect(card).toMatch(/box-shadow:\s*none/);
+		expect(card).toMatch(/background:\s*none/);
+		const lead = cssBlock(".checkpoint-view .cp-details .cp-add-subtask .cp-qa-lead {");
+		expect(lead).toMatch(/background:\s*none/);
+		expect(lead).toMatch(/color:\s*var\(--text-faint\)/);
+	});
+
+	it("#247: the date popover's Custom (minutes) input has an explicit field box on desktop and mobile", () => {
+		const input = cssBlock(".checkpoint-view .cp-pop .cp-dur-custom input,");
+		expect(input).toMatch(/border:\s*1px solid var\(--background-modifier-border\)/);
+		expect(input).toMatch(/background:\s*var\(--background-modifier-form-field\)/);
 	});
 
 	it("#247: the lengths of the Duration popover share its width, also with a larger font", () => {
@@ -429,7 +482,7 @@ describe("details pane", () => {
 	it("#247: the date editor fits a narrow pane and a touch screen, and its last line stays in sight", () => {
 		const month = ".checkpoint-view .cp-pop .cp-month";
 		// Only the window limits its height; what is over scrolls, under the line with OK.
-		expect(cssBlock(".checkpoint-view .cp-pop.cp-date-editor-pop {")).toMatch(/max-height:\s*var\(--cp-pop-max, none\)/);
+		expect(cssBlock(".checkpoint-view .cp-pop,")).toMatch(/max-height:\s*var\(--cp-pop-max, none\)/);
 		expect(cssBlock(".checkpoint-view .cp-pop-foot {")).toMatch(/position:\s*sticky;[^}]*bottom:\s*0;/);
 		// Each quick pick is at least as wide as its words, on one line.
 		expect(cssBlock(".checkpoint-view .cp-date-editor .cp-quick {")).toMatch(/grid-auto-columns:\s*minmax\(max-content, 1fr\)/);

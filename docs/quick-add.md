@@ -75,9 +75,9 @@ The add bar has two buttons.
 - **Date** opens a popover with a switch between **Date** and **Duration**. On **Date**, pick **Today**, **Tomorrow**, **Next week** or **Tonight**, or a day in the month, and set **Time**, **Deadline** and **Repeat**. On **Duration**, pick 15m, 30m, 45m, 1h, 1h30 or 2h, or type minutes. **Clear** removes the values and **OK** closes the popover.
 - **Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**.
 
-Picked values show as pills next to the chips, with × to remove them. A value set by hand wins: typed text for it shows as a suggestion such as "Replace date?".
+Picked values show as chips alongside the recognized ones, with × to remove them. A value set by hand wins: typed text for it shows as a suggestion such as "Replace date?".
 
-In the Quick add task window, **All fields** shows plain fields for **Date**, **Time**, **Deadline**, **Repeat**, **Duration (min)**, **List**, **Urgent** and **Important**, plus tags and **Link existing note**. **Time** needs a date first.
+In the Quick add task window, **All fields** lists **Date** (with **Time** beside it), **Deadline**, **Repeat**, **Duration (min)**, **List**, **Matrix** (**Urgent** and **Important**), **Tags** and **Note** (**Link existing note**). **Time** needs a date first.
 
 A repeating task has no deadline. If you add both, the task is saved without the deadline and a notice says so.
 

@@ -480,8 +480,9 @@ describe("the popover layer", () => {
 	});
 
 	describe("#85: the stylesheet", () => {
-		it("caps the popover with the variable, scrolls the body and pins the footer", () => {
-			expect(css).toMatch(/\.cp-pop,[^{]*\{[^}]*max-height:\s*min\(480px,\s*var\(--cp-pop-max,\s*480px\)\)/);
+		it("#247: the popover's height is limited only by the window, scrolls the body and pins the footer", () => {
+			expect(css).toMatch(/\.cp-pop,[^{]*\{[^}]*max-height:\s*var\(--cp-pop-max,\s*none\)/);
+			expect(css).not.toMatch(/min\(480px,\s*var\(--cp-pop-max/);
 			expect(css).toMatch(/\.cp-pop-body[^{]*\{[^}]*overflow-y:\s*auto/);
 			expect(css).toMatch(/\.cp-pop\.is-above[^{]*\{[^}]*bottom:/);
 			expect(css).toMatch(/\.cp-more-pop[^{]*\{[^}]*overflow-y:\s*auto/);

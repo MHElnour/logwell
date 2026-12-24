@@ -127,138 +127,140 @@ export function QuickAddEditor(props: {
 
 	return (
 		<div ref={rootRef} class={`cp-qa${props.compact === true ? " is-compact" : ""}`}>
-			<div ref={wrapRef} class="cp-qa-barwrap">
-				<div class="cp-qa-bar">
-					<QaIcon setIcon={props.setIcon} name={ICON.add} cls="cp-qa-lead" />
-					<div class="cp-qa-input-wrap">
-						<div ref={mirrorRef} class="cp-qa-mirror" aria-hidden="true">
-							{/* One inline wrapper: as direct flex items, the spaces between highlights were
-							    dropped and every highlight after them drifted left (found in manual testing). */}
-							<span class="cp-qa-mirror-text">{mirrorSegments(model.input, chips)}</span>
-						</div>
-						<input
-							ref={inputRef}
-							class={`cp-qa-input ${props.inputClass ?? ""}`}
-							type="text"
-							placeholder={props.placeholder}
-							aria-label={props.ariaLabel}
-							autocomplete="off"
-							spellcheck={false}
-							value={model.input}
-							onInput={(e) => model.setInput(e.currentTarget.value)}
-							onScroll={() => {
-								if (mirrorRef.current !== null && inputRef.current !== null) mirrorRef.current.scrollLeft = inputRef.current.scrollLeft;
-							}}
-							onKeyDown={(e) => {
-								if (e.isComposing || e.defaultPrevented) return;
-								if (e.key === "Escape") {
-									// Escape closes only an open popover; otherwise the host's own handling applies.
-									if (model.closePopover(false)) {
-										e.preventDefault();
-										e.stopPropagation();
+			<div class="cp-qa-card">
+				<div ref={wrapRef} class="cp-qa-barwrap">
+					<div class="cp-qa-bar">
+						<QaIcon setIcon={props.setIcon} name={ICON.add} cls="cp-qa-lead" />
+						<div class="cp-qa-input-wrap">
+							<div ref={mirrorRef} class="cp-qa-mirror" aria-hidden="true">
+								{/* One inline wrapper: as direct flex items, the spaces between highlights were
+								    dropped and every highlight after them drifted left (found in manual testing). */}
+								<span class="cp-qa-mirror-text">{mirrorSegments(model.input, chips)}</span>
+							</div>
+							<input
+								ref={inputRef}
+								class={`cp-qa-input ${props.inputClass ?? ""}`}
+								type="text"
+								placeholder={props.placeholder}
+								aria-label={props.ariaLabel}
+								autocomplete="off"
+								spellcheck={false}
+								value={model.input}
+								onInput={(e) => model.setInput(e.currentTarget.value)}
+								onScroll={() => {
+									if (mirrorRef.current !== null && inputRef.current !== null) mirrorRef.current.scrollLeft = inputRef.current.scrollLeft;
+								}}
+								onKeyDown={(e) => {
+									if (e.isComposing || e.defaultPrevented) return;
+									if (e.key === "Escape") {
+										// Escape closes only an open popover; otherwise the host's own handling applies.
+										if (model.closePopover(false)) {
+											e.preventDefault();
+											e.stopPropagation();
+										}
+										return;
 									}
-									return;
-								}
-								if (e.key !== "Enter") return;
-								e.preventDefault();
-								void model.requestSave();
-							}}
-						/>
+									if (e.key !== "Enter") return;
+									e.preventDefault();
+									void model.requestSave();
+								}}
+							/>
+						</div>
+						<button
+							type="button"
+							class={`cp-qa-tool${popover === "date" ? " is-on" : ""}`}
+							data-tool="date"
+							aria-label="Date"
+							aria-haspopup="dialog"
+							aria-expanded={popover === "date"}
+							onClick={() => model.togglePopover("date")}
+						>
+							<QaIcon setIcon={props.setIcon} name="calendar" />
+						</button>
+						<button
+							type="button"
+							class={`cp-qa-tool${popover === "more" ? " is-on" : ""}`}
+							data-tool="more"
+							aria-label="Priority, list, tags and note"
+							aria-haspopup="dialog"
+							aria-expanded={popover === "more"}
+							onClick={() => model.togglePopover("more")}
+						>
+							<QaIcon setIcon={props.setIcon} name={ICON.chevronDown} />
+						</button>
 					</div>
-					<button
-						type="button"
-						class={`cp-qa-tool${popover === "date" ? " is-on" : ""}`}
-						data-tool="date"
-						aria-label="Date"
-						aria-haspopup="dialog"
-						aria-expanded={popover === "date"}
-						onClick={() => model.togglePopover("date")}
-					>
-						<QaIcon setIcon={props.setIcon} name="calendar" />
-					</button>
-					<button
-						type="button"
-						class={`cp-qa-tool${popover === "more" ? " is-on" : ""}`}
-						data-tool="more"
-						aria-label="Priority, list, tags and note"
-						aria-haspopup="dialog"
-						aria-expanded={popover === "more"}
-						onClick={() => model.togglePopover("more")}
-					>
-						<QaIcon setIcon={props.setIcon} name={ICON.chevronDown} />
-					</button>
+					{popover === "date" && <DatePopover model={model} setIcon={props.setIcon} weekStart={props.weekStart} />}
+					{popover === "more" && <MorePopover model={model} setIcon={props.setIcon} pickNote={props.pickNote} />}
 				</div>
-				{popover === "date" && <DatePopover model={model} setIcon={props.setIcon} weekStart={props.weekStart} />}
-				{popover === "more" && <MorePopover model={model} setIcon={props.setIcon} pickNote={props.pickNote} />}
+				{(chips.length > 0 || pills.length > 0) && (
+					<>
+						{/* A sibling, not a child: a list owns only list items. */}
+						<SrOnly id={chipsLabelId}>Recognized items</SrOnly>
+						<div class="cp-qa-chips" role="list" aria-labelledby={chipsLabelId}>
+							{chips.map((chip, index) => {
+								const notice = model.noticeFor(chip);
+								const hint = chipHint(chip, notice);
+								const fixed = model.isFixedCategory(chip);
+								const label = chipLabel(chip, chip.rule === undefined ? labelEnv : { ...labelEnv, anchor: model.chipRepeatStart(chip) });
+								const name = `${chipActionHint(chip, model.panelKind(chip) !== null, fixed)}${label}${hint === null ? "" : `. ${hint}`}. Press Delete to keep as text`;
+								return (
+									<div
+										key={chip.id}
+										role="listitem"
+										class={`cp-qa-chip cp-qa-chip-${chip.status}${chip.warning !== undefined ? " has-warning" : ""}`}
+										data-chip-id={chip.id}
+										data-status={chip.status}
+										data-kind={chip.kind}
+										data-priority={chip.kind === "priority" ? chip.priority : undefined}
+									>
+										<QaIcon setIcon={props.setIcon} name={CHIP_ICON[chip.kind]} cls="cp-qa-chip-icon" />
+										<button
+											type="button"
+											class="cp-qa-chip-main"
+											aria-label={name}
+											tabIndex={chip.id === active ? 0 : -1}
+											onFocus={() => setRoving(chip.id)}
+											onKeyDown={(e) => onChipKey(e, chip, index)}
+											onClick={() => model.activate(chip)}
+										>
+											<span class="cp-qa-chip-label">{label}</span>
+											{hint !== null && <span class="cp-qa-chip-hint">{hint}</span>}
+										</button>
+										<button
+											type="button"
+											class="cp-qa-chip-remove"
+											tabIndex={-1}
+											aria-label={`Keep "${chip.text}" as text`}
+											onClick={() => model.dismiss(chip)}
+										>
+											<QaIcon setIcon={props.setIcon} name={ICON.close} />
+										</button>
+									</div>
+								);
+							})}
+							{pills.map((pill) => (
+								<div
+									key={pill.key}
+									role="listitem"
+									class="cp-qa-manual"
+									data-kind={pill.kind}
+									data-priority={pill.priority}
+								>
+									<QaIcon setIcon={props.setIcon} name={pill.icon} cls="cp-qa-chip-icon" />
+									<span class="cp-qa-manual-label">{pill.label}</span>
+									<button type="button" class="cp-qa-manual-remove" aria-label={`Remove ${pill.label}`} onClick={() => pill.remove()}>
+										<QaIcon setIcon={props.setIcon} name={ICON.close} />
+									</button>
+								</div>
+							))}
+						</div>
+					</>
+				)}
 			</div>
 			{model.message !== null && (
 				<div class="cp-form-message" role="alert">
 					{model.message}
 				</div>
-			)}
-			{(chips.length > 0 || pills.length > 0) && (
-				<>
-					{/* A sibling, not a child: a list owns only list items. */}
-					<SrOnly id={chipsLabelId}>Recognized items</SrOnly>
-					<div class="cp-qa-chips" role="list" aria-labelledby={chipsLabelId}>
-						{chips.map((chip, index) => {
-							const notice = model.noticeFor(chip);
-							const hint = chipHint(chip, notice);
-							const fixed = model.isFixedCategory(chip);
-							const label = chipLabel(chip, chip.rule === undefined ? labelEnv : { ...labelEnv, anchor: model.chipRepeatStart(chip) });
-							const name = `${chipActionHint(chip, model.panelKind(chip) !== null, fixed)}${label}${hint === null ? "" : `. ${hint}`}. Press Delete to keep as text`;
-							return (
-								<div
-									key={chip.id}
-									role="listitem"
-									class={`cp-qa-chip cp-qa-chip-${chip.status}${chip.warning !== undefined ? " has-warning" : ""}`}
-									data-chip-id={chip.id}
-									data-status={chip.status}
-									data-kind={chip.kind}
-									data-priority={chip.kind === "priority" ? chip.priority : undefined}
-								>
-									<QaIcon setIcon={props.setIcon} name={CHIP_ICON[chip.kind]} cls="cp-qa-chip-icon" />
-									<button
-										type="button"
-										class="cp-qa-chip-main"
-										aria-label={name}
-										tabIndex={chip.id === active ? 0 : -1}
-										onFocus={() => setRoving(chip.id)}
-										onKeyDown={(e) => onChipKey(e, chip, index)}
-										onClick={() => model.activate(chip)}
-									>
-										<span class="cp-qa-chip-label">{label}</span>
-										{hint !== null && <span class="cp-qa-chip-hint">{hint}</span>}
-									</button>
-									<button
-										type="button"
-										class="cp-qa-chip-remove"
-										tabIndex={-1}
-										aria-label={`Keep "${chip.text}" as text`}
-										onClick={() => model.dismiss(chip)}
-									>
-										<QaIcon setIcon={props.setIcon} name={ICON.close} />
-									</button>
-								</div>
-							);
-						})}
-						{pills.map((pill) => (
-							<div
-								key={pill.key}
-								role="listitem"
-								class="cp-qa-manual"
-								data-kind={pill.kind}
-								data-priority={pill.priority}
-							>
-								<QaIcon setIcon={props.setIcon} name={pill.icon} cls="cp-qa-chip-icon" />
-								<span class="cp-qa-manual-label">{pill.label}</span>
-								<button type="button" class="cp-qa-manual-remove" aria-label={`Remove ${pill.label}`} onClick={() => pill.remove()}>
-									<QaIcon setIcon={props.setIcon} name={ICON.close} />
-								</button>
-							</div>
-						))}
-					</div>
-				</>
 			)}
 			{open !== undefined && <ChipPanel key={open.id} model={model} chip={open} />}
 		</div>

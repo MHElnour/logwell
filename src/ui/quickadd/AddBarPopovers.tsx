@@ -179,9 +179,11 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 			onKeyDown={(e) => popoverKeyDown(e, rootRef.current, () => close(true))}
 		>
 			<SrOnly id={dialogLabelId}>Date and duration</SrOnly>
-			<div class="cp-pop-body">
+			<div class="cp-date-pop-head">
 				<SrOnly id={switchLabelId}>Date or duration</SrOnly>
 				<Segmented cls="is-even" options={DATE_SWITCH} value={tab} labelledBy={switchLabelId} onPick={setTab} />
+			</div>
+			<div class="cp-pop-body">
 				{tab === "date" ? (
 					<>
 						<QuickDates
@@ -192,7 +194,9 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 								if (isTonight) model.setTime(model.eveningTime());
 							}}
 						/>
-						<MonthGrid setIcon={setIcon} view={month} picked={picked} today={today} weekStart={props.weekStart} onPick={pick} />
+						<div class="cp-month">
+							<MonthGrid setIcon={setIcon} view={month} picked={picked} today={today} weekStart={props.weekStart} onPick={pick} />
+						</div>
 						<div class="cp-pop-rows">
 							<Row
 								setIcon={setIcon}
@@ -259,7 +263,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 					</div>
 				)}
 			</div>
-			<div class="cp-pbtns">
+			<div class="cp-pop-foot cp-pbtns">
 				<button
 					type="button"
 					class="cp-pop-clear"

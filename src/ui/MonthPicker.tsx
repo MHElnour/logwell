@@ -40,8 +40,9 @@ export function useMonthView(start: LocalDate) {
 	// focus, so keys are based on this, not on the day that received the event (found by e2e).
 	const focusDateRef = useRef<LocalDate>(start);
 	const [ym, setYm] = useState<YearMonth>(() => yearMonthOf(start));
-	// True when the next render should put focus on the roving day (on open and after arrow keys).
-	const moveFocus = useRef(true);
+	// Where the next render puts focus on the roving day: without scrolling on open (so a short
+	// popover opens at its top), and with scrolling after arrow keys.
+	const moveFocus = useRef<"no-scroll" | "scroll" | null>("no-scroll");
 	const rove = (date: LocalDate) => {
 		focusDateRef.current = date;
 		setFocusDate(date);
@@ -54,7 +55,7 @@ export function useMonthView(start: LocalDate) {
 		rove,
 		/** Shows the month of `date` and makes it the roving day, with the focus on it when `focus`. */
 		show: (date: LocalDate, focus: boolean) => {
-			moveFocus.current = focus;
+			moveFocus.current = focus ? "scroll" : null;
 			rove(date);
 			setYm(yearMonthOf(date));
 		},
@@ -83,12 +84,14 @@ export function MonthGrid(props: {
 	const gridRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
-		if (!moveFocus.current) return;
+		const mode = moveFocus.current;
+		if (mode === null) return;
 		// Not there yet: the day is in the month of the next render.
 		const day = gridRef.current?.querySelector<HTMLElement>(`.cp-cal-day[data-date="${focusDateRef.current}"]`);
 		if (day == null) return;
-		moveFocus.current = false;
-		day.focus();
+		moveFocus.current = null;
+		if (mode === "no-scroll") day.focus({ preventScroll: true });
+		else day.focus();
 	});
 
 	const onDayKey = (e: KeyboardEvent, eventDate: LocalDate) => {

@@ -192,28 +192,34 @@ describe("Quick Add All fields lines up (#85)", function () {
 		await closeQuickAdd();
 	});
 
-	it("three aligned columns, Link existing note below the tag box, List drawn like an input, Time says it needs a date", async function () {
+	it("one aligned list of lines, Link existing note below Tags, List drawn like an input, Time says it needs a date", async function () {
 		const modal = await openQuickAdd();
 		await modal.$(".cp-quick-add-all > summary").click();
 		await modal.$(".cp-quick-add-fields").waitForDisplayed({ timeout: 3000 });
 		const r = await browser.execute(() => {
 			const root = document.querySelector<HTMLElement>(".checkpoint-quick-add-modal")!;
-			const fields = Array.from(root.querySelectorAll<HTMLElement>(".cp-quick-add-fields > .cp-field:not(.cp-field-row)"));
+			const fields = Array.from(root.querySelectorAll<HTMLElement>(".cp-quick-add-fields > .cp-field"));
 			const lefts = [...new Set(fields.map((f) => Math.round(f.getBoundingClientRect().left)))];
+			const tops = fields.map((f) => Math.round(f.getBoundingClientRect().top));
+			const stacked = tops.every((t, i) => i === 0 || t > tops[i - 1]!);
 			const tagBottom = root.querySelector(".cp-tag-input")!.getBoundingClientRect().bottom;
 			const noteTop = root.querySelector(".cp-quick-add-note")!.getBoundingClientRect().top;
 			const select = root.querySelector<HTMLElement>(".cp-quick-add-fields select")!;
 			const input = root.querySelector<HTMLElement>('.cp-quick-add-fields input[type="number"]')!;
 			const hint = root.querySelector<HTMLElement>(".cp-quick-add-fields .cp-field-hint");
 			return {
+				rows: fields.length,
 				columns: lefts.length,
+				stacked,
 				gap: noteTop - tagBottom,
 				selectBg: getComputedStyle(select).backgroundColor,
 				inputBg: getComputedStyle(input).backgroundColor,
 				hint: hint?.textContent ?? "",
 			};
 		});
-		expect(r.columns).toBe(3);
+		expect(r.rows).toBe(8);
+		expect(r.columns).toBe(1);
+		expect(r.stacked).toBe(true);
 		expect(r.gap).toBeGreaterThanOrEqual(4);
 		expect(r.selectBg).toBe(r.inputBg);
 		expect(r.hint).toContain("needs a date");

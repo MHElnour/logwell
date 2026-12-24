@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { INBOX_ID } from "../../src/domain/types";
-import { type AppMount, click, expectLabelsResolve, labelledBy, mountApp, obsidianElement, type ObsidianElement, settle, sidebarItem, strayAriaLabels } from "./app-helpers";
+import { type AppMount, click, expectLabelsResolve, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, settle, sidebarItem, strayAriaLabels } from "./app-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { Modal } from "obsidian";
 import { pickListIcon } from "../../src/obsidian/modals";
@@ -114,6 +114,13 @@ describe("aria-label tooltips", () => {
 			expect(m.root.querySelector(".cp-tasks .cp-section-name-input")).not.toBeNull();
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);
+		});
+
+		it("#247: Quick Add All fields carries no stray aria-label tooltips and no element has both aria-label and title", async () => {
+			const m = await mountQuickForm();
+			expect(strayAriaLabels(m.root)).toEqual([]);
+			expectLabelsResolve(m.root);
+			expect(m.root.querySelectorAll("[aria-label][title]")).toHaveLength(0);
 		});
 
 		it("the add-bar chip list and its open chip panel", async () => {
