@@ -32,6 +32,9 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) Calmer task rows across lists, search, matrix and trash, one shared List/Board and Week/Month switch, and a single-row calendar header on medium windows.
 - (#247) The Habits block in Today is now a compact strip of pills, with done habits staying in place in green so you can uncheck them there.
 - (#247) The task details are a calmer, narrower side panel, full width on phones. Date, repeat, deadline, duration, list and matrix are plain lines, and a click on one opens a small window to change it without moving the rest. Tags are picked or created in such a window too. In the window of a date you pick a day, choose Today, Tomorrow, Next week or Tonight, or type it, such as "Friday 6pm".
+- (#247) A new editor for custom repeats, the same in the task details and Quick Add. It shows the repeat in words and its next dates before you save, says what is missing, and lets you type or pick the end date.
+- (#247) You can always turn on **Count from when I complete it** for a custom repeat. Picking a weekday or a day of the month turns it off again.
+- (#247) The **Repeat** line in the task details is shorter, such as "Weekly · Mon, Thu · ends Mar 31". The time is on the **Scheduled** line.
 
 ## Fixed
 
