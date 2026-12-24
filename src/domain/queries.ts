@@ -1,5 +1,5 @@
 import { indexOccurrenceRecords, type OccurrenceMoves, recordSpec } from "./recurrence";
-import { addDays, dateSpecDate, dateSpecSortValue } from "./time";
+import { addDays, dateOf, dateSpecDate, dateSpecSortValue, dayNum, weekStartOfDay } from "./time";
 import { compareSortKeys } from "./sortKey";
 import { isUnderTag } from "./tags";
 import { compareTasksBySortKey, isOpen } from "./tasks";
@@ -437,6 +437,12 @@ export function matchesText(title: string, query: string): boolean {
 /** The last day of "Next 7 days": today and the next six days. The filter, task blocks and the matrix all end here. */
 export function nextSevenDaysEnd(ctx: QueryContext): LocalDate {
 	return addDays(ctx.today, 6);
+}
+
+/** The seven days of the week that holds today, starting on `ctx.weekStart`. Shared by task blocks and read queries. */
+export function thisWeekRange(ctx: Pick<QueryContext, "today" | "weekStart">): { start: LocalDate; end: LocalDate } {
+	const start = weekStartOfDay(dayNum(ctx.today), ctx.weekStart);
+	return { start: dateOf(start), end: dateOf(start + 6) };
 }
 
 /** The date criterion on a schedule day `s` and a deadline day `d`; `overdue` is only asked for the "overdue" criterion. */

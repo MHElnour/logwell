@@ -50,7 +50,7 @@ function datesInclude(task: Task, date: LocalDate, ctx: QueryContext): boolean {
  * - Upcoming: its day is in the range (done ahead of time);
  * - Inbox, a list or a tag: its task belongs there.
  */
-function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: CompletedScope, ctx: QueryContext): boolean {
+export function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: CompletedScope, ctx: QueryContext): boolean {
 	if (record.status !== "done") return false;
 	const day = dateSpecDate(recordSpec(record), ctx.zone);
 	switch (scope.kind) {
