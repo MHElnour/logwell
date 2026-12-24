@@ -1,6 +1,6 @@
 # TickTick sync
 
-TickTick sync keeps the lists you choose in step with TickTick, both ways. It stays off until you add a TickTick token and turn it on for a device. See [Privacy](privacy.md) for what is sent.
+TickTick sync keeps the lists you choose in step with TickTick, both ways. It stays off until you add a TickTick token and turn it on for a device. See [Connections and privacy](#connections-and-privacy) for what is sent.
 
 ## Set up sync
 
@@ -95,6 +95,14 @@ Changes to different fields both apply. A TickTick change Logwell cannot take, s
 - A synced list holds at most 999 open tasks. Adding, moving in or reopening a task past that is refused, and so is deleting a list whose open tasks would take a synced Inbox past it. TickTick can still bring tasks in.
 - TickTick's free plan allows 9 lists and 99 open tasks per list. Going over shows an error. Logwell cannot see your plan, so when TickTick refuses a change to a list with 99 or more open tasks, the notice names that limit as the likely cause and gives TickTick's reason.
 - After 200 or more tasks of one list were completed at almost the same time, Logwell completes them over the next few syncs, a few dozen per sync beyond the first 200, and tasks deleted in TickTick wait until about five minutes after that burst.
+
+## Connections and privacy
+
+- **When:** After you edit a linked list or a note that sync created (about 5 seconds later), when Obsidian opens, at the pull interval you set (5 to 60 minutes), and when you choose **Sync now**. A device with the switch off makes no request.
+- **To where:** Only `api.ticktick.com`, over HTTPS.
+- **What is sent:** Your TickTick token with each request; the fields listed in [What syncs](#what-syncs) for linked lists (deleting such a task in Logwell deletes it in TickTick); list, section, and tag names you create there; and, only with **Create notes from TickTick descriptions** on, the text of notes sync created (without frontmatter, with links as text and embeds left out). Logwell also reads your TickTick list names for the link window without saving them. Nothing else is sent: not other lists, habits, focus records, settings, or notes you linked yourself.
+- **What is kept:** Your token lives in Obsidian's secret storage, under a secret you choose. Logwell's settings keep only the secret's name; the token is never in your database, a backup, or an export, and never appears in a notice. TickTick's own policies cover what TickTick keeps.
+- **How to stop:** Turn off **Sync with TickTick on this device** to stop all requests. To remove the token, clear **TickTick token** in Logwell settings or delete the secret in Obsidian.
 
 ## Fix a sync error
 
