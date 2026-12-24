@@ -80,6 +80,122 @@ describe("calendar stylesheet section", () => {
 		expect(phone).toMatch(/\.cp-cal-title\s*\{[^}]*flex:\s*0 0 calc\(100% - 2 \* var\(--cp-control-h\) - 12px\)/);
 		expect(cssBlock(".checkpoint-view .cp-cal-header .cp-icon-button::after {")).toMatch(/width:\s*calc\(100% \+ 4px\)/);
 	});
+
+	it("#247: week and month cards use --cp-card-radius, bordered header buttons, --cp-surface-pane drawer, and accent today styling with no blue", () => {
+		const bare = uncommented(section);
+		expect(bare).not.toContain("--cp-blue");
+		expect(bare).not.toMatch(/\.cp-cal-daycol\.is-today\s*\{/);
+		const btn = cssBlock(".checkpoint-view .cp-cal-btn {", section);
+		expect(btn).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(btn).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-week,\n.checkpoint-view .cp-cal-month {", section)).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		const dayhead = cssBlock(".checkpoint-view .cp-cal-dayhead {", section);
+		expect(dayhead).not.toMatch(/flex-direction:\s*column/);
+		expect(cssBlock(".checkpoint-view .cp-cal-dow {", section)).toMatch(/color:\s*var\(--text-faint\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-dayhead.is-today {", section)).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-dayhead.is-today .cp-cal-dow {", section)).toMatch(/color:\s*var\(--cp-accent-text\)/);
+		const todayDom = cssBlock(".checkpoint-view .cp-cal-dayhead.is-today .cp-cal-dom {", section);
+		expect(todayDom).toMatch(/background:\s*var\(--cp-accent\)/);
+		expect(todayDom).toMatch(/color:\s*var\(--text-on-accent\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-sticky {", section)).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-allday {", section)).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		const now = cssBlock(".checkpoint-view .cp-cal-now {", section);
+		expect(now).toMatch(/border-top:\s*1px solid var\(--cp-accent\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-now::before {", section)).toMatch(/background:\s*var\(--cp-accent\)/);
+		const selZ = Number(/z-index:\s*(\d+)/.exec(cssBlock(".checkpoint-view .cp-cal-entry.is-selected {", section))?.[1] ?? 1);
+		const nowZ = Number(/z-index:\s*(\d+)/.exec(now)?.[1] ?? 0);
+		expect(nowZ).toBeGreaterThan(selZ);
+		expect(cssBlock(".checkpoint-view .cp-cal-cell.is-today {", section)).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		const monthToday = cssBlock(".checkpoint-view .cp-cal-cell.is-today .cp-cal-daynum,", section);
+		expect(monthToday).toMatch(/background:\s*var\(--cp-accent\)/);
+		expect(monthToday).toMatch(/color:\s*var\(--text-on-accent\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-daynum {", section)).toMatch(/margin-left:\s*auto/);
+		expect(cssBlock(".checkpoint-view .cp-cal-unscheduled {", section)).toMatch(/background:\s*var\(--cp-surface-pane\)/);
+	});
+
+	it.each<[string, string, string, RegExp[], RegExp[]]>([
+		[
+			"all-day and month entry",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry {",
+			[/--cp-cal-bg:\s*var\(--cp-surface\)/, /--cp-cal-edge:\s*var\(--cp-hue,\s*var\(--cp-accent\)\)/, /border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/, /border-left:\s*3px solid var\(--cp-cal-edge\)/, /border-radius:\s*5px/],
+			[/--cp-hue-soft/, /--cp-red-soft/],
+		],
+		[
+			"timed block",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-block:not(.is-month) {",
+			[/--cp-cal-bg:\s*var\(--cp-surface-elevated\)/, /--cp-cal-shadow:\s*var\(--shadow-s\)/, /border-radius:\s*7px/],
+			[],
+		],
+		[
+			"deadline",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-deadline {",
+			[/--cp-cal-edge:\s*var\(--cp-orange\)/, /color:\s*var\(--cp-orange-text\)/],
+			[/999px/, /transparent/],
+		],
+		[
+			"past and still open",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-past {",
+			[/--cp-cal-edge:\s*var\(--cp-red\)/, /color:\s*var\(--text-muted\)/],
+			[/--cp-cal-bg/, /--cp-red-soft/],
+		],
+		[
+			"missed deadline",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-missed {",
+			[/--cp-cal-edge:\s*var\(--cp-red\)/, /color:\s*var\(--cp-red-text\)/],
+			[/--cp-cal-bg/, /--cp-red-soft/],
+		],
+		[
+			"no duration",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-noduration {",
+			[/border-style:\s*dashed/],
+			[/--cp-cal-bg/],
+		],
+		[
+			"coming date of a repeat",
+			"M7 recurrence",
+			".checkpoint-view .cp-cal-entry.is-future {",
+			[/opacity:\s*0\.55/, /border-left-style:\s*dashed/],
+			[/--cp-cal-bg/],
+		],
+		[
+			"skipped repeat",
+			"M7 recurrence",
+			".checkpoint-view .cp-cal-entry.is-skipped {",
+			[/opacity:\s*0\.4/],
+			[/--cp-cal-bg/],
+		],
+		[
+			"only a note",
+			"M7 recurrence",
+			".checkpoint-view .cp-cal-entry.is-noted {",
+			[/--cp-cal-bg:\s*transparent/, /--cp-cal-edge:\s*var\(--text-faint\)/, /color:\s*var\(--text-muted\)/],
+			[],
+		],
+		[
+			"completed",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-completed {",
+			[/opacity:\s*0\.55/, /text-decoration:\s*line-through/],
+			[/--cp-cal-bg/],
+		],
+		[
+			"selected",
+			"M3 calendar",
+			".checkpoint-view .cp-cal-entry.is-selected {",
+			[/outline:\s*1px solid var\(--cp-accent\)/],
+			[/--cp-cal-bg/, /--cp-cal-edge/, /border-left/],
+		],
+	])("#247: entry look for %s uses neutral fill and left-edge color", (_name, secName, head, present, absent) => {
+		const block = cssBlock(head, cssSection(secName));
+		for (const p of present) expect(block).toMatch(p);
+		for (const p of absent) expect(block).not.toMatch(p);
+	});
 });
 
 describe("initial scroll", () => {

@@ -5,7 +5,7 @@ import { storeOverride } from "../app/harness";
 import { type AppMount, at, byLabel, click, day, dragTo, keydown, mountApp, pointer, recordNotices, rect, releaseAt, settle, taskOf } from "./app-helpers";
 import { cal, cell, entries, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
 import { recordChoices } from "./repeat-helpers";
-import { css } from "./styles-helpers";
+import { css, cssBlock, cssSection } from "./styles-helpers";
 
 // Calendar drag and drop. happy-dom has no layout, so the day columns,
 // all-day cells and month cells get fake rectangles: column i is x 100 i to 100 i + 100, minute m of a
@@ -736,6 +736,32 @@ describe("scrolling, notices and styles", () => {
 		expect(z(".checkpoint-view .cp-cal-ghost")).toBeLessThan(z(".checkpoint-view .cp-cal-sticky"));
 		expect(z(".checkpoint-view .cp-cal-ghost")).toBeGreaterThan(2);
 		expect(/\.cp-cal-entry \.cp-cal-resize \{[^}]*height: min\(8px, 33%\)/.test(css)).toBe(true);
+	});
+
+	it.each<[string, string, RegExp[]]>([
+		[
+			"drop target",
+			".checkpoint-view .cp-cal-daycol.is-drop-target,",
+			[/background-color:\s*var\(--cp-accent-soft-on\)/, /box-shadow:\s*inset 0 0 0 2px var\(--cp-accent\)/],
+		],
+		[
+			"refused drop",
+			".checkpoint-view .cp-cal-daycol.is-drop-refused,",
+			[/background-color:\s*var\(--cp-red-soft\)/, /box-shadow:\s*inset 0 0 0 2px var\(--cp-red\)/, /cursor:\s*not-allowed/],
+		],
+		[
+			"dashed preview",
+			".checkpoint-view .cp-cal-ghost {",
+			[/border:\s*2px dashed var\(--cp-accent\)/, /background:\s*var\(--cp-accent-soft\)/],
+		],
+		[
+			"resize grip",
+			".checkpoint-view .cp-cal-entry .cp-cal-resize::after {",
+			[/background:\s*var\(--text-muted\)/],
+		],
+	])("#247: calendar drag %s keeps its distinct look", (_name, head, patterns) => {
+		const block = cssBlock(head, cssSection("M4 drag"));
+		for (const p of patterns) expect(block).toMatch(p);
 	});
 });
 

@@ -563,6 +563,64 @@ describe("calendar section", () => {
 			await click(b);
 			expect(cal(m.root).querySelector<HTMLTextAreaElement>(".cp-details-title")?.value).toBe("Solo");
 		});
+
+		it("#247: month cell head places the count before the day number", async () => {
+			const m = await mountApp();
+			await m.h.app.tasks.create({ title: "Solo", scheduled: day("2026-10-02") });
+			await openMonth(m);
+			const head = cell(m.root, "cell", "2026-10-02").querySelector(".cp-cal-cell-head")!;
+			expect([...head.children].map((el) => el.className)).toEqual(["cp-cal-count", "cp-cal-daynum"]);
+		});
+	});
+
+	describe("combined entry states", () => {
+		it.each<[string, (m: AppMount) => Promise<void>, string, string[]]>([
+			[
+				"past timed block without a duration",
+				async (m) => {
+					await m.h.app.tasks.create({ title: "Combo", scheduled: at("2026-10-01", "08:00") });
+				},
+				"2026-10-01",
+				["is-block", "is-noduration", "is-past"],
+			],
+			[
+				"selected missed deadline",
+				async (m) => {
+					await m.h.app.tasks.create({ title: "Combo", deadline: day("2026-09-30") });
+				},
+				"2026-09-30",
+				["is-deadline", "is-missed", "is-selected"],
+			],
+			[
+				"missed date of a repeat",
+				async (m) => {
+					await m.h.app.tasks.create({
+						title: "Combo",
+						scheduled: day("2026-09-29"),
+						repeat: { rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } },
+					} as never);
+				},
+				"2026-09-29",
+				["is-allday", "is-repeat", "is-future", "is-past"],
+			],
+			[
+				"timed block carrying a missed deadline",
+				async (m) => {
+					await m.h.app.tasks.create({ title: "Combo", scheduled: at("2026-09-30", "10:00"), plannedDurationMin: 60, deadline: day("2026-09-30") });
+				},
+				"2026-09-30",
+				["is-block", "is-past", "is-missed"],
+			],
+		])("#247: %s carries all expected state classes together", async (name, setup, date, expected) => {
+			const m = await mountApp();
+			await setup(m);
+			await openCalendar(m);
+			const within = expected.includes("is-block") ? `.cp-cal-daycol[data-date="${date}"]` : `.cp-cal-allday-cell[data-date="${date}"]`;
+			const el = entry(cal(m.root), "Combo", within);
+			if (name === "selected missed deadline") await click(el);
+			const current = entry(cal(m.root), "Combo", within);
+			for (const cls of expected) expect(current.classList.contains(cls), `${name} -> ${cls}`).toBe(true);
+		});
 	});
 
 	describe("entries, details and the unscheduled drawer", () => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { describe, expect, it, vi } from "vitest";
+import * as focusDomain from "../../src/domain/focus";
 import type { FocusSetConfig } from "../../src/domain/focus";
 import type { FocusSession } from "../../src/domain/types";
 import { useFocus } from "../../src/ui/hooks";
@@ -67,8 +68,44 @@ describe("Focus page", () => {
 			expect(text(page, ".cp-focus-time")).toBe("25:00");
 			expect(text(page, ".cp-focus-phase")).toBe("Ready");
 			expect(text(page, ".cp-focus-round")).toBe("4 rounds");
-			expect(buttonByText(page, "Start")).toBeDefined();
+			expect(buttonByText(page, "Start focus")).toBeDefined();
 			expect(buttonByText(page, "Pause")).toBeUndefined();
+		});
+
+		it("#247: shows a visible Focus header with today's focused time, starting at 0m today and updating after a round is saved", async () => {
+			const m = await mountApp();
+			const page = await openFocus(m);
+			const header = page.querySelector<HTMLElement>(".cp-main-header")!;
+			expect(header).not.toBeNull();
+			expect(text(header, ".cp-main-title")).toBe("Focus");
+			expect(header.querySelector(".cp-main-title")?.classList.contains("cp-sr-only")).toBe(false);
+			expect(text(header, ".cp-focus-today")).toBe("0m today");
+			await finishedRound(m, null);
+			expect(text(header, ".cp-focus-today")).toBe("1m today");
+		});
+
+		it("#247: a tick of the clock does not redraw the header, the overview or the record", async () => {
+			const m = await mountApp();
+			await finishedRound(m, null);
+			const page = await openFocus(m);
+			await m.h.app.focus.start(cfg(2, 60), null);
+			await settle();
+			const overviewSpy = vi.spyOn(focusDomain, "focusOverview");
+			const historySpy = vi.spyOn(focusDomain, "focusHistoryTree");
+			const mutated: string[] = [];
+			const watch = (sel: string) => {
+				const el = page.querySelector(sel)!;
+				const obs = new MutationObserver(() => mutated.push(sel));
+				obs.observe(el, { childList: true, characterData: true, attributes: true, subtree: true });
+				return obs;
+			};
+			const observers = [watch(".cp-focus-header"), watch(".cp-focus-overview"), watch(".cp-focus-history")];
+			await tickFor(m, 5);
+			for (const obs of observers) obs.disconnect();
+			expect(text(page, ".cp-focus-time")).toBe("0:55");
+			expect(mutated).toEqual([]);
+			expect(overviewSpy).not.toHaveBeenCalled();
+			expect(historySpy).not.toHaveBeenCalled();
 		});
 	});
 
@@ -77,14 +114,14 @@ describe("Focus page", () => {
 			const m = await mountApp();
 			const gesture = vi.spyOn(m.host, "focusGesture");
 			const page = await openFocus(m);
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			expect(gesture).toHaveBeenCalledTimes(1);
 		});
 
 		it("Start begins a set: the ring counts down, the settings lock and the controls change", async () => {
 			const m = await mountApp();
 			const page = await openFocus(m);
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			expect(m.h.app.focus.timer()).not.toBeNull();
 			expect(text(page, ".cp-focus-time")).toBe("25:00");
 			await tickFor(m, 5);
@@ -93,7 +130,7 @@ describe("Focus page", () => {
 			// The settings panel gives way to a static summary line while the set runs.
 			expect(page.querySelector(".cp-focus-settings")).toBeNull();
 			expect(text(page, ".cp-focus-setline")).toBe("4 rounds · 25m focus · 5m break");
-			expect(buttonByText(page, "Start")).toBeUndefined();
+			expect(buttonByText(page, "Start focus")).toBeUndefined();
 			expect(buttonByText(page, "Pause")).toBeDefined();
 			expect(buttonByText(page, "Finish")).toBeDefined();
 			expect(buttonByText(page, "Skip")).toBeUndefined();
@@ -103,7 +140,7 @@ describe("Focus page", () => {
 		it("Pause freezes the ring and Resume continues it", async () => {
 			const m = await mountApp();
 			const page = await openFocus(m);
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			await tickFor(m, 10);
 			await pressButton(page, "Pause");
 			expect(m.h.app.focus.timer()?.state).toBe("paused");
@@ -124,7 +161,7 @@ describe("Focus page", () => {
 			await pressButton(page, "Finish");
 			expect(text(page, ".cp-focus-phase")).toBe("Short break");
 			expect(m.h.app.store.state.focusSessions.size).toBe(1);
-			// In a break the left control says what it skips.
+			// In a break the control says what it skips.
 			expect(buttonByText(page, "Skip break")).toBeDefined();
 			expect(buttonByText(page, "Skip")).toBeUndefined();
 			await pressButton(page, "Skip break");
@@ -134,16 +171,128 @@ describe("Focus page", () => {
 		it("Stop ends the set and saves the focus", async () => {
 			const m = await mountApp();
 			const page = await openFocus(m);
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			await tickFor(m, 120);
 			await pressButton(page, "Stop");
 			expect(m.h.app.focus.timer()).toBeNull();
 			expect([...m.h.app.store.state.focusSessions.values()][0]?.status).toBe("stopped");
-			expect(buttonByText(page, "Start")).toBeDefined();
+			expect(buttonByText(page, "Start focus")).toBeDefined();
 			// The record shows the stopped dot and a note, since it did not complete.
 			await openSets(page);
 			expect(text(page, ".cp-focus-round-status em")).toBe("Stopped early");
 			expect(page.querySelector(".cp-focus-rec .cp-focus-status-dot")?.classList.contains("is-stopped")).toBe(true);
+		});
+
+		it("#247: the ring shows remaining time in every state, orders badge then time then marks, and hides the empty cap", async () => {
+			const m = await mountApp();
+			const page = await openFocus(m);
+			const bar = () => page.querySelector<SVGCircleElement>(".cp-focus-ring-bar")!;
+			const ratio = () => {
+				const dash = Number(bar().getAttribute("stroke-dasharray"));
+				const off = Number(bar().getAttribute("stroke-dashoffset"));
+				return (dash - off) / dash;
+			};
+			// Badge, time, marks order inside face.
+			expect([...page.querySelector(".cp-focus-face")!.children].map((c) => c.className)).toEqual(["cp-focus-phase-line", "cp-focus-time", "cp-focus-dots"]);
+			// At rest: full ring.
+			expect(ratio()).toBeCloseTo(1, 3);
+			expect(bar().classList.contains("is-empty")).toBe(false);
+			// Start of phase: full ring.
+			await m.h.app.focus.start(cfg(1, 60), null);
+			await settle();
+			expect(ratio()).toBeCloseTo(1, 3);
+			expect(bar().classList.contains("is-empty")).toBe(false);
+			// Middle of phase: half ring.
+			await tickFor(m, 30);
+			expect(ratio()).toBeCloseTo(0.5, 2);
+			expect(bar().classList.contains("is-empty")).toBe(false);
+			// Paused keeps the same remaining arc and marks paused.
+			await pressButton(page, "Pause");
+			expect(ratio()).toBeCloseTo(0.5, 2);
+			expect(page.querySelector(".cp-focus-ring-wrap")?.classList.contains("is-paused")).toBe(true);
+			await pressButton(page, "Resume");
+			// At 0 remaining (before tick finishes the round): empty ring with is-empty so no cap dot stays.
+			m.h.clock.advance(30_000);
+			await m.rerender();
+			expect(ratio()).toBeCloseTo(0, 3);
+			expect(bar().classList.contains("is-empty")).toBe(true);
+			// Finished set: full ring with the check.
+			await m.h.app.focus.tick();
+			await settle();
+			expect(ratio()).toBeCloseTo(1, 3);
+			expect(bar().classList.contains("is-empty")).toBe(false);
+			expect(page.querySelector(".cp-focus-check")).not.toBeNull();
+		});
+
+		it.each<[string, (m: AppMount, page: HTMLElement) => Promise<void>, string[], string]>([
+			["at rest", async () => undefined, ["Start focus"], "Start focus"],
+			[
+				"after a finished set",
+				async (m) => {
+					await m.h.app.focus.start(cfg(1, 60), null);
+					await tickFor(m, 60);
+				},
+				["Start again"],
+				"Start again",
+			],
+			[
+				"running focus round",
+				async (m) => {
+					await m.h.app.focus.start(cfg(2, 60), null);
+					await settle();
+				},
+				["Pause", "Finish", "Stop"],
+				"Pause",
+			],
+			[
+				"paused focus round",
+				async (m, page) => {
+					await m.h.app.focus.start(cfg(2, 60), null);
+					await settle();
+					await pressButton(page, "Pause");
+				},
+				["Resume", "Finish", "Stop"],
+				"Resume",
+			],
+			[
+				"running break",
+				async (m) => {
+					await m.h.app.focus.start(cfg(2, 60), null);
+					await tickFor(m, 60);
+				},
+				["Pause", "Skip break", "Stop"],
+				"Pause",
+			],
+			[
+				"paused break",
+				async (m, page) => {
+					await m.h.app.focus.start(cfg(2, 60), null);
+					await tickFor(m, 60);
+					await pressButton(page, "Pause");
+				},
+				["Resume", "Skip break", "Stop"],
+				"Resume",
+			],
+			[
+				"recovery banner waiting",
+				async (m) => {
+					await m.h.app.focus.open();
+					await m.h.app.focus.start(cfg(1, 600), null);
+					await tickFor(m, 30);
+					m.h.clock.advance(5 * 60_000);
+					await m.h.app.focus.open();
+					await settle();
+				},
+				["Stop"],
+				"",
+			],
+		])("#247: buttons in order when %s", async (_name, setup, expected, mainLabel) => {
+			const m = await mountApp();
+			const page = await openFocus(m);
+			await setup(m, page);
+			const ctls = [...page.querySelectorAll<HTMLButtonElement>(".cp-focus-controls .cp-focus-ctl")];
+			expect(ctls.map((b) => b.textContent?.trim())).toEqual(expected);
+			expect(ctls.filter((b) => b.classList.contains("is-main")).map((b) => b.textContent?.trim())).toEqual(mainLabel === "" ? [] : [mainLabel]);
 		});
 
 		it("shows the dots and the long-break phase", async () => {
@@ -208,7 +357,7 @@ describe("Focus page", () => {
 			expect(step(page, "Increase rounds").getAttribute("aria-disabled")).toBe("true");
 			await click(step(page, "Increase focus"));
 			expect(set).toHaveBeenLastCalledWith({ rounds: 8, focusSec: 1800, breakSec: 300, longBreakSec: 900 });
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			expect(m.h.app.focus.timer()?.config).toEqual({ rounds: 8, focusSec: 1800, breakSec: 300, longBreakSec: 900 });
 		});
 
@@ -225,7 +374,7 @@ describe("Focus page", () => {
 			expect(valueOf(page, "Focus")).toBe("1min");
 			expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ focusSec: 60 }));
 			expect(valueOf(page, "Long break")).toBe("15min");
-			expect(page.querySelector(".cp-focus-settings")?.textContent).toContain("After round 4, in sets over 4");
+			expect(text(page, ".cp-focus-settings .cp-focus-hint")).toBe("Long break: after round 4, in sets over 4");
 		});
 
 		it("starts on the chosen task (also none)", async () => {
@@ -238,8 +387,31 @@ describe("Focus page", () => {
 			pick.value = task.id;
 			pick.dispatchEvent(new Event("change", { bubbles: true }));
 			await settle();
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			expect(m.h.app.focus.timer()?.taskId).toBe(task.id);
+		});
+
+		it.each<[string, { duration?: number; run?: boolean; saveRound?: boolean; pick?: boolean }, [string, string] | null]>([
+			["without a task", { pick: false }, null],
+			["picked task with a duration and no focus yet", { duration: 90, pick: true }, ["Planned: 1h 30m", "Focused: 0m"]],
+			["picked task without a duration, after a saved round", { pick: true, saveRound: true }, ["Planned: —", "Focused: 1m"]],
+			["running task with a duration and saved focus", { duration: 45, run: true, saveRound: true }, ["Planned: 45m", "Focused: 1m"]],
+		])("#247: task card meta line (%s)", async (_name, opts, expected) => {
+			const m = await mountApp();
+			const task = (await m.h.app.tasks.create({ title: "Deep work", ...(opts.duration === undefined ? {} : { plannedDurationMin: opts.duration }) })).task;
+			if (opts.saveRound) await finishedRound(m, task.id);
+			if (opts.run) await m.h.app.focus.start(cfg(2, 60), task.id);
+			await settle();
+			const page = await openFocus(m);
+			expect(text(page, ".cp-focus-task-label")).toBe("Focus on");
+			if (opts.pick) await pickTask(page, task.id);
+			const meta = page.querySelector(".cp-focus-task-meta");
+			if (expected === null) {
+				expect(meta).toBeNull();
+			} else {
+				expect(meta).not.toBeNull();
+				expect([text(meta!, ".cp-focus-task-planned"), text(meta!, ".cp-focus-task-focused")]).toEqual(expected);
+			}
 		});
 
 		const oneMinuteHost = (h: AppHarness) => Object.assign(new U1Host(h), { focusConfig: () => cfg(1, 60) });
@@ -250,15 +422,15 @@ describe("Focus page", () => {
 			await settle();
 			return select;
 		};
-		const startButton = (page: HTMLElement) => buttonByText(page, "Start again") ?? buttonByText(page, "Start");
+		const startButton = (page: HTMLElement) => buttonByText(page, "Start again") ?? buttonByText(page, "Start focus");
 
 		it.each<[string, (m: AppMount, page: HTMLElement, taskId: string) => Promise<void>]>([
-			["a set runs to its end", async (m, page) => { await pressButton(page, "Start"); await tickFor(m, 60); }],
-			["a set is stopped", async (m, page) => { await pressButton(page, "Start"); await tickFor(m, 5); await pressButton(page, "Stop"); }],
+			["a set runs to its end", async (m, page) => { await pressButton(page, "Start focus"); await tickFor(m, 60); }],
+			["a set is stopped", async (m, page) => { await pressButton(page, "Start focus"); await tickFor(m, 5); await pressButton(page, "Stop"); }],
 			[
 				"a set ends while another page is shown",
 				async (m, page) => {
-					await pressButton(page, "Start");
+					await pressButton(page, "Start focus");
 					await click(m.root.querySelector('.cp-mode-bar [aria-label="Tasks"]'));
 					await tickFor(m, 60);
 					await openFocus(m);
@@ -286,7 +458,7 @@ describe("Focus page", () => {
 			const task = (await m.h.app.tasks.create({ title: "Write report" })).task;
 			await settle();
 			const page = await openFocus(m);
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			await tickFor(m, 60);
 			expect(m.h.app.focus.timer()).toBeNull();
 			const select = await pickTask(page, task.id);
@@ -383,17 +555,14 @@ describe("Focus page", () => {
 			expect(setConfig).toHaveBeenLastCalledWith({ rounds: 6, focusSec: 1500, breakSec: 600, longBreakSec: 900 });
 		});
 
-		it("each setting has an icon tile beside its label, in its own hue", async () => {
+		it("#247: the settings card holds the four settings without icon tiles and one hint line below", async () => {
 			const m = await mountApp();
 			const page = await openFocus(m);
 			const fields = [...page.querySelectorAll<HTMLElement>(".cp-focus-settings .cp-focus-field")];
 			expect(fields.length).toBe(4);
-			const tiles = fields.map((f) => f.firstElementChild!);
-			expect(tiles.every((t) => t.classList.contains("cp-habit-icon"))).toBe(true);
-			expect(tiles.map((t) => [...t.classList].filter((c) => c.startsWith("cp-hue-")))).toEqual([["cp-hue-purple"], [], ["cp-hue-green"], ["cp-hue-blue"]]);
-			expect(tiles.map((t) => t.querySelector(".cp-icon")?.getAttribute("data-icon"))).toEqual(["repeat", "target", "coffee", "sofa"]);
-			// The tile adds nothing to the name of its group.
+			expect(page.querySelector(".cp-focus-settings .cp-habit-icon")).toBeNull();
 			expect(fields.map((f) => page.ownerDocument.getElementById(f.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Rounds", "Focus", "Break", "Long break"]);
+			expect(text(page, ".cp-focus-settings > .cp-focus-hint")).toBe("Long break: after round 4, in sets over 4");
 		});
 
 		it("the stepper buttons draw their minus and plus with icons", async () => {
@@ -506,21 +675,30 @@ describe("Focus page", () => {
 	});
 
 	describe("overview and history", () => {
-		it("the overview shows Pomos and Focused for Today and All time as two labelled groups", async () => {
+		it("#247: the overview shows Today and All time as neutral cards with focused time and pomo counts", async () => {
 			const m = await mountApp();
-			await finishedRound(m, null);
-			await settle();
 			const page = await openFocus(m);
 			expect(page.querySelector(".cp-focus-stats table")).toBeNull();
-			const groups = [...page.querySelectorAll<HTMLElement>(".cp-focus-stat")];
-			expect(groups.map((g) => g.getAttribute("role"))).toEqual(["group", "group"]);
-			expect(groups.map((g) => page.ownerDocument.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Today", "All time"]);
-			for (const g of groups) {
+			const groups = () => [...page.querySelectorAll<HTMLElement>(".cp-focus-stat")];
+			expect(groups().map((g) => g.getAttribute("role"))).toEqual(["group", "group"]);
+			expect(groups().map((g) => page.ownerDocument.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Today", "All time"]);
+			for (const g of groups()) {
 				expect(g.hasAttribute("aria-label")).toBe(false);
-				expect([...g.querySelectorAll(".cp-focus-fig")].map((f) => [text(f, "dt"), text(f, "dd")])).toEqual([["Pomos", "1"], ["Focused", "1m"]]);
+				expect(g.querySelector(".cp-icon")).toBeNull();
+				expect([...g.classList].filter((c) => c.startsWith("cp-hue-"))).toEqual([]);
+				expect(text(g, ".cp-focus-stat-time")).toBe("Focused: 0m");
+				expect(text(g, ".cp-focus-stat-pomos")).toBe("0 pomos");
 			}
-			expect(groups.map((g) => g.querySelector(".cp-focus-stat-label .cp-icon")?.getAttribute("data-icon"))).toEqual(["sun", "sigma"]);
-			expect(groups.map((g) => [...g.classList].filter((c) => c.startsWith("cp-hue-")))).toEqual([[], ["cp-hue-blue"]]);
+			await finishedRound(m, null);
+			for (const g of groups()) {
+				expect(text(g, ".cp-focus-stat-time")).toBe("Focused: 1m");
+				expect(text(g, ".cp-focus-stat-pomos")).toBe("1 pomo");
+			}
+			await finishedRound(m, null);
+			for (const g of groups()) {
+				expect(text(g, ".cp-focus-stat-time")).toBe("Focused: 2m");
+				expect(text(g, ".cp-focus-stat-pomos")).toBe("2 pomos");
+			}
 		});
 
 		it("groups by day, newest first, then by set, with range, task, time and status", async () => {
@@ -751,7 +929,7 @@ describe("Focus page", () => {
 		it("the running set reads in progress; a finished early round says so with the half dot", async () => {
 			const m = await mountApp();
 			const page = await openFocus(m);
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			await tickFor(m, 120);
 			await pressButton(page, "Finish");
 			await openSets(page);
@@ -1023,16 +1201,16 @@ describe("Focus page", () => {
 			const m = await mountApp();
 			const page = await openFocus(m);
 			expect(buttonByText(page, "Finish")).toBeUndefined();
-			await pressButton(page, "Start");
+			await pressButton(page, "Start focus");
 			await tickFor(m, 120);
-			const names = [...page.querySelectorAll(".cp-focus-controls .cp-focus-ctl-cap")].map((e) => e.textContent);
-			expect(names).toEqual(["Finish", "Pause", "Stop"]);
+			const names = [...page.querySelectorAll(".cp-focus-controls .cp-focus-ctl")].map((e) => e.textContent?.trim());
+			expect(names).toEqual(["Pause", "Finish", "Stop"]);
 			await pressButton(page, "Finish");
 			expect(m.h.app.focus.timer()?.phase).toBe("short-break");
 			expect([...m.h.app.store.state.focusSessions.values()][0]?.status).toBe("completed");
 			expect(buttonByText(page, "Finish")).toBeUndefined();
-			const breakNames = [...page.querySelectorAll(".cp-focus-controls .cp-focus-ctl-cap")].map((e) => e.textContent);
-			expect(breakNames).toEqual(["Skip break", "Pause", "Stop"]);
+			const breakNames = [...page.querySelectorAll(".cp-focus-controls .cp-focus-ctl")].map((e) => e.textContent?.trim());
+			expect(breakNames).toEqual(["Pause", "Skip break", "Stop"]);
 		});
 
 		it("is hidden while the recovery banner waits", async () => {

@@ -11,7 +11,7 @@ Focus helps you work in timed rounds with short breaks in between. You start a f
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-start-dark.png">
-  <img src="images/focus-start-light.png" alt="The Focus page before a set starts: the ready timer, the Start button and the Rounds, Focus, Break and Long break settings">
+  <img src="images/focus-start-light.png" alt="The Focus page before a set starts: the ready timer, the Start focus button and the Rounds, Focus, Break and Long break settings">
 </picture>
 
 A set is a number of focus rounds, with a break after each one except the last. Before you start, set its length with the minus and plus buttons under the timer:
@@ -23,7 +23,7 @@ A set is a number of focus rounds, with a break after each one except the last. 
 | Break | The length of a short break, from 1 to 60 minutes. | 5 |
 | Long break | The break after round 4, used only in sets of more than four rounds. From 1 to 60 minutes. | 15 |
 
-Logwell remembers these values for your next set. Click **Start**.
+Logwell remembers these values for your next set. Click **Start focus**.
 
 The set then runs by itself: each break and each next round starts on its own. After the last round the page shows a summary such as "4 rounds · 1h 40m focused", and **Start again** begins a new set with the same values and no task.
 
@@ -48,13 +48,13 @@ By default, a round that you end with **Stop** or **Finish** after less than a m
 
 ## Focus on a task
 
-A set can have a task, or none. Choose it in the **Focus on** box above the timer, or start focus from the task itself:
+A set can have a task, or none. Choose it in the **Focus on** card above the timer, or start focus from the task itself:
 
 - the **Start focus** button at the bottom of the task's details,
 - **Start focus** in the task's row menu,
 - the command **Start focus on selected task**, which needs a selected task and otherwise says "Select a task first."
 
-The box goes back to **No task** when a set ends, and when you complete or delete the task you picked before starting.
+When a task is picked or running, the card also shows its planned duration and the time focused on it so far. The card goes back to **No task** when a set ends, and when you complete or delete the task you picked before starting.
 
 Each saved round counts toward its task. The task's rows and details show the time focused. Time on a subtask counts toward the subtask only.
 

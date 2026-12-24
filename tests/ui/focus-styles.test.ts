@@ -23,33 +23,46 @@ describe("focus stylesheet section", () => {
 		expect(rule(".checkpoint-view .cp-focus-status-dot.is-early")).toContain("background: var(--cp-blue)");
 		expect(rule(".checkpoint-view .cp-focus-status-dot.is-stopped")).toContain("background: var(--cp-orange)");
 		expect(rule(".checkpoint-view .cp-focus-status-dot.is-recovered")).toContain("background: var(--cp-purple)");
-		expect(section).toContain("grid-template-columns: minmax(0, 1fr) 430px");
+		expect(section).toContain("grid-template-columns: minmax(0, 1fr) 360px");
 		expect(section).toContain(".checkpoint-view .cp-focus-set-head:focus-visible");
 		expect(section).toContain(".checkpoint-view .cp-focus-round-more:focus-visible");
 	});
 
 	const rule = (sel: string): string => cssBlock(`${sel} {`, section);
 
-	it("the ring has one tone in every phase", () => {
+	it("#247: the ring is 230 px with a 6 px stroke on a hairline track, uses one tone in every phase, and hides an empty bar", () => {
 		expect(section).not.toContain("is-break");
 		const stage = rule(".checkpoint-view .cp-focus-stage");
 		expect(stage).toContain("--cp-focus-tone: var(--cp-accent);");
 		expect(stage).toContain("--cp-focus-tone-soft: var(--cp-accent-soft);");
 		expect(stage).toContain("--cp-focus-tone-text: var(--cp-accent-text);");
 		expect(rule(".checkpoint-view .cp-focus-ring-wrap")).not.toContain("--cp-focus-tone");
-		expect(rule(".checkpoint-view .cp-focus-ring-track")).toContain("stroke: var(--cp-focus-tone-soft)");
-		expect(rule(".checkpoint-view .cp-focus-ring-bar")).toContain("stroke: var(--cp-focus-tone)");
-		expect(rule(".checkpoint-view .cp-focus-dot")).toContain("background: var(--cp-focus-tone-soft)");
+		const ring = rule(".checkpoint-view .cp-focus-ring");
+		expect(ring).toContain("width: min(230px, 100%)");
+		expect(ring).toContain("--cp-focus-face: 46px");
+		const track = rule(".checkpoint-view .cp-focus-ring-track");
+		expect(track).toContain("stroke: var(--background-modifier-border)");
+		expect(track).toContain("stroke-width: 6");
+		const bar = rule(".checkpoint-view .cp-focus-ring-bar");
+		expect(bar).toContain("stroke: var(--cp-focus-tone)");
+		expect(bar).toContain("stroke-width: 6");
+		expect(rule(".checkpoint-view .cp-focus-ring-bar.is-empty")).toContain("opacity: 0");
+		const badge = rule(".checkpoint-view .cp-focus-phase-line");
+		expect(badge).toContain("background: var(--cp-focus-tone-soft)");
+		expect(badge).toContain("color: var(--cp-focus-tone-text)");
+		expect(badge).toContain("text-transform: uppercase");
+		expect(badge).toContain("font-size: 11px");
+		expect(badge).toContain("font-weight: var(--font-semibold)");
+		expect(badge).toContain("white-space: nowrap");
+		expect(rule(".checkpoint-view .cp-focus-time")).toContain("font-weight: var(--font-semibold)");
+		const dot = rule(".checkpoint-view .cp-focus-dot");
+		expect(dot).toContain("width: 16px");
+		expect(dot).toContain("height: 3px");
 		expect(rule(".checkpoint-view .cp-focus-dot.is-done")).toContain("background: var(--cp-focus-tone)");
-		expect(rule(".checkpoint-view .cp-focus-phase")).toContain("color: var(--cp-focus-tone-text)");
-		expect(rule(".checkpoint-view .cp-focus-ctl.is-main .cp-focus-ctl-disc")).toContain("background: var(--cp-focus-tone)");
+		expect(rule(".checkpoint-view .cp-focus-ctl.is-main")).toContain("background: var(--cp-focus-tone)");
 		expect(rule(".checkpoint-view .cp-focus-summary-main")).toContain("color: var(--cp-focus-tone-text)");
-		const pill = rule(".checkpoint-view .cp-focus-task");
-		expect(pill).toContain("background: var(--cp-focus-tone-soft)");
-		expect(pill).toContain("color: var(--cp-focus-tone-text)");
-		// A paused ring is the same hue, dimmed; the track keeps its tint.
+		// A paused ring keeps the accent hue, dimmed.
 		expect(rule(".checkpoint-view .cp-focus-ring-wrap.is-paused")).toContain("--cp-focus-tone: color-mix(in srgb, var(--cp-accent) 45%, transparent)");
-		expect(rule(".checkpoint-view .cp-focus-ring-wrap.is-paused .cp-focus-phase")).toContain("color: var(--text-muted)");
 	});
 
 	it("the finished-set check is a disc as tall as the time, so the phase line does not move", () => {
@@ -60,31 +73,65 @@ describe("focus stylesheet section", () => {
 		expect(rule(".checkpoint-view .cp-focus-time")).toContain("font-size: var(--cp-focus-face)");
 	});
 
-	it("the control discs are centered on one line and the captions sit on another", () => {
-		expect(rule(".checkpoint-view .cp-focus-controls")).toContain("align-items: flex-start");
+	it("#247: controls are a row of 34 px buttons with accent primary, quiet bordered secondaries, and equal width for Pause and Resume", () => {
+		const row = rule(".checkpoint-view .cp-focus-controls");
+		expect(row).toContain("display: flex");
+		expect(row).toContain("align-items: center");
 		const ctl = rule(".checkpoint-view .cp-focus-ctl");
-		expect(ctl).toContain("display: grid");
-		expect(ctl).toContain("grid-template-rows: var(--cp-focus-main-disc) auto");
-		expect(ctl).toContain("justify-items: center");
-		expect(rule(".checkpoint-view .cp-focus-ctl-disc")).toContain("align-self: center");
-		const main = rule(".checkpoint-view .cp-focus-ctl.is-main .cp-focus-ctl-disc");
-		expect(main).toContain("width: var(--cp-focus-main-disc)");
-		expect(main).toContain("height: var(--cp-focus-main-disc)");
+		expect(ctl).toContain("height: 34px");
+		expect(ctl).toContain("border: var(--border-width) solid var(--background-modifier-border)");
+		expect(ctl).toContain("background: var(--cp-surface)");
+		expect(ctl).toContain("white-space: nowrap");
+		const main = rule(".checkpoint-view .cp-focus-ctl.is-main");
+		expect(main).toContain("background: var(--cp-focus-tone)");
+		expect(main).toContain("color: var(--text-on-accent)");
+		expect(rule(".checkpoint-view .cp-focus-ctl.is-toggle")).toMatch(/min-width:\s*[\d.]+(?:px|em)/);
+		for (const dead of [".cp-focus-ctl-disc", ".cp-focus-ctl-cap", "--cp-focus-main-disc", ".cp-focus-bar", "--cp-focus-tile"]) {
+			expect(section, dead).not.toContain(dead);
+		}
 	});
 
-	it("a set dot takes its place from the tokens of the day line and half the head height", () => {
+	it("#247: task card, recovery box and finished-set summary use the neutral card look", () => {
+		const card = rule(".checkpoint-view .cp-focus-task");
+		expect(card).toContain("width: min(420px, 100%)");
+		expect(card).toContain("background: var(--cp-surface-elevated)");
+		expect(card).toContain("border: var(--border-width) solid var(--background-modifier-border)");
+		expect(card).toContain("border-radius: var(--cp-card-radius)");
+		expect(rule(".checkpoint-view .cp-focus-task-label")).toContain("font-size: 11.5px");
+		expect(rule(".checkpoint-view .cp-focus-task-meta")).toContain("border-top: var(--border-width) solid var(--background-modifier-border)");
+		expect(rule(".checkpoint-view .cp-focus-task-meta")).toContain("font-variant-numeric: tabular-nums");
+		const banner = rule(".checkpoint-view .cp-focus-banner");
+		expect(banner).toContain("border-radius: var(--cp-card-radius)");
+		expect(banner).toContain("background: var(--cp-orange-soft)");
+		expect(banner).toContain("var(--cp-orange)");
+		const summary = rule(".checkpoint-view .cp-focus-summary");
+		expect(summary).toContain("background: var(--cp-surface-elevated)");
+		expect(summary).toContain("border: var(--border-width) solid var(--background-modifier-border)");
+		expect(summary).toContain("border-radius: var(--cp-card-radius)");
+	});
+
+	it("#247: a set card keeps a hairline border while its dot stays centered on the day line with a side-pane halo", () => {
 		const line = rule(".checkpoint-view .cp-focus-sets::before");
 		expect(line).toContain("left: calc(var(--cp-focus-axis) - var(--cp-focus-line-w) / 2)");
 		expect(line).toContain("width: var(--cp-focus-line-w)");
 		const dot = rule(".checkpoint-view .cp-focus-set-head::before");
-		expect(dot).toContain("left: calc(var(--cp-focus-axis) - var(--cp-focus-rail) - var(--cp-focus-set-dot) / 2)");
+		expect(dot).toContain("left: calc(var(--cp-focus-axis) - var(--cp-focus-rail) - var(--border-width) - var(--cp-focus-set-dot) / 2)");
 		expect(dot).toContain("top: calc(50% - var(--cp-focus-set-dot) / 2)");
+		expect(dot).toContain("box-shadow: 0 0 0 3px var(--cp-surface-pane)");
 		expect(rule(".checkpoint-view .cp-focus-set-head")).toContain("position: relative");
 		expect(rule(".checkpoint-view .cp-focus-sets")).toContain("padding-left: var(--cp-focus-rail)");
-		// The head left edge is the card left edge: the card has no padding and no border.
 		const card = rule(".checkpoint-view .cp-focus-set");
+		expect(card).toContain("background: var(--cp-surface-elevated)");
+		expect(card).toContain("border: var(--border-width) solid var(--background-modifier-border)");
+		expect(card).toContain("border-radius: var(--cp-card-radius)");
 		expect(card).not.toContain("padding");
-		expect(card).not.toContain("border:");
+		expect(card).not.toContain("overflow: hidden");
+		expect(rule(".checkpoint-view .cp-focus-set-name")).toContain("font-size: 13px");
+		expect(rule(".checkpoint-view .cp-focus-set-name")).toContain("font-weight: var(--font-medium)");
+		expect(rule(".checkpoint-view .cp-focus-set-meta")).toContain("font-size: 11.5px");
+		expect(rule(".checkpoint-view .cp-focus-set-meta")).toContain("color: var(--text-faint)");
+		expect(rule(".checkpoint-view .cp-focus-set-sum")).toContain("color: var(--cp-accent-text)");
+		expect(cssBlock(".checkpoint-view .cp-focus-insights {\n\tdisplay: flex;", section)).toContain("background: var(--cp-surface-pane)");
 	});
 
 	it("the status dot has one size and no halo, and the set head and legend do not restyle it", () => {
@@ -109,22 +156,33 @@ describe("focus stylesheet section", () => {
 		expect(section).not.toContain("--cp-dot-y");
 	});
 
-	it("the overview figures align on the baseline and the two tiles share one grid row", () => {
-		expect(rule(".checkpoint-view .cp-focus-figs")).toContain("align-items: baseline");
-		expect(rule(".checkpoint-view .cp-focus-stats")).toContain("repeat(auto-fit, minmax(150px, 1fr))");
-		expect(rule(".checkpoint-view .cp-focus-stat")).toContain("background: var(--cp-hue-soft)");
-		expect(rule(".checkpoint-view .cp-focus-fig-value")).toContain("grid-row: 1");
-		expect(rule(".checkpoint-view .cp-focus-fig-cap")).toContain("grid-row: 2");
-		expect(section).not.toContain("cp-focus-stat-count");
-		expect(section).not.toContain("border-spacing");
+	it("#247: the overview cards are two equal neutral hairline cards without tint or dl layout", () => {
+		expect(rule(".checkpoint-view .cp-focus-stats")).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+		const stat = rule(".checkpoint-view .cp-focus-stat");
+		expect(stat).toContain("background: var(--cp-surface)");
+		expect(stat).toContain("border: var(--border-width) solid var(--background-modifier-border)");
+		expect(stat).toContain("border-radius: var(--cp-card-radius)");
+		expect(rule(".checkpoint-view .cp-focus-stat-label")).toContain("font-size: 11.5px");
+		expect(rule(".checkpoint-view .cp-focus-stat-label")).toContain("color: var(--text-faint)");
+		expect(rule(".checkpoint-view .cp-focus-stat-time")).toContain("font-size: 18px");
+		expect(rule(".checkpoint-view .cp-focus-stat-time")).toContain("font-weight: var(--font-semibold)");
+		expect(rule(".checkpoint-view .cp-focus-stat-pomos")).toContain("font-size: 11.5px");
+		expect(rule(".checkpoint-view .cp-focus-stat-pomos")).toContain("color: var(--text-muted)");
+		for (const old of ["cp-focus-stat-count", "border-spacing", "cp-focus-figs", "cp-focus-fig-value"]) {
+			expect(section, old).not.toContain(old);
+		}
 	});
 
-	it("the steppers are three fixed columns and the settings line centers its parts", () => {
-		const field = rule(".checkpoint-view .cp-focus-field");
-		expect(field).toContain("grid-template-columns: var(--cp-focus-tile) minmax(0, 1fr) auto");
-		expect(field).toContain("align-items: center");
+	it("#247: the settings card lays out four steppers in one row or two by two, with no icon tiles", () => {
+		const settings = rule(".checkpoint-view .cp-focus-settings");
+		expect(settings).toContain("background: var(--cp-surface-elevated)");
+		expect(settings).toContain("border: var(--border-width) solid var(--background-modifier-border)");
+		expect(settings).toContain("border-radius: var(--cp-card-radius)");
+		const grid = rule(".checkpoint-view .cp-focus-settings-grid");
+		expect(grid).toContain("grid-template-columns: repeat(4, minmax(0, 1fr))");
+		expect(section).toMatch(/@container cp-focus-timer \(max-width:\s*\d+px\)\s*\{[^}]*\.cp-focus-settings-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 		const stepper = rule(".checkpoint-view .cp-focus-stepper");
-		expect(stepper).toContain("grid-template-columns: var(--cp-focus-step) var(--cp-focus-value-w) var(--cp-focus-step)");
+		expect(stepper).toContain("grid-template-columns: var(--cp-focus-step) minmax(0, 1fr) var(--cp-focus-step)");
 		expect(stepper).toContain("align-items: center");
 		const step = rule(".checkpoint-view .cp-focus-step");
 		expect(step).toContain("display: grid");
@@ -134,7 +192,6 @@ describe("focus stylesheet section", () => {
 		const value = rule(".checkpoint-view .cp-focus-value");
 		expect(value).toContain("text-align: center");
 		expect(value).toContain("font-variant-numeric: tabular-nums");
-		expect(rule(".checkpoint-view .cp-focus-field .cp-habit-icon")).toContain("width: var(--cp-focus-tile)");
-		expect(rule(".checkpoint-view .cp-focus-settings")).toContain("width: min(420px, 100%)");
+		expect(section).not.toContain(".cp-focus-field .cp-habit-icon");
 	});
 });

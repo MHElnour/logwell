@@ -5,9 +5,9 @@ import { Icon } from "../common";
 import type { UiHost } from "../host";
 import { PHASE_LABEL, clockText, roundText, roundsText, summaryText } from "./format";
 
-// The ring timer: time left, the phase, "Round n of N" and the round bars.
+// The ring timer: phase badge, time left, and the round marks.
 
-const RADIUS = 140;
+const RADIUS = 112;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /**
@@ -34,6 +34,8 @@ export function Ring(props: {
 	const finishedSet = timer === null && summary !== null;
 	const planned = timer === null ? idle.focusSec : timer.plannedSec;
 	const left = timer === null ? idle.focusSec : remainingSec(timer, now);
+	// The ring shows what is left: full at rest, at the start of a phase, and after a finished set; empty at the end.
+	const remaining = finishedSet || timer === null ? 1 : planned > 0 ? clamp(left / planned, 0, 1) : 0;
 	const elapsed = finishedSet ? 1 : planned > 0 ? clamp(1 - left / planned, 0, 1) : 0;
 	const rounds = timer !== null ? timer.config.rounds : finishedSet ? summary.rounds : idle.rounds;
 	// Rounds finished: all before the current focus round, or the current one once its break began.
@@ -45,19 +47,24 @@ export function Ring(props: {
 	return (
 		<div class={`cp-focus-ring-wrap${paused ? " is-paused" : ""}${finishedSet ? " is-done" : ""}`}>
 			<div class="cp-focus-ring">
-				<svg viewBox="0 0 300 300" aria-hidden="true" focusable="false">
-					<circle class="cp-focus-ring-track" cx="150" cy="150" r={RADIUS} />
+				<svg viewBox="0 0 230 230" aria-hidden="true" focusable="false">
+					<circle class="cp-focus-ring-track" cx="115" cy="115" r={RADIUS} />
 					<circle
-						class="cp-focus-ring-bar"
-						cx="150"
-						cy="150"
+						class={`cp-focus-ring-bar${remaining <= 0 ? " is-empty" : ""}`}
+						cx="115"
+						cy="115"
 						r={RADIUS}
 						stroke-dasharray={String(CIRCUMFERENCE)}
-						stroke-dashoffset={String(CIRCUMFERENCE * (1 - elapsed))}
-						transform="rotate(-90 150 150)"
+						stroke-dashoffset={String(CIRCUMFERENCE * (1 - remaining))}
+						transform="rotate(-90 115 115)"
 					/>
 				</svg>
 				<div class="cp-focus-face">
+					<div class="cp-focus-phase-line">
+						<span class="cp-focus-phase">{name}</span>
+						{round !== "" && <span class="cp-focus-dim">·</span>}
+						{round !== "" && <span class="cp-focus-round">{round}</span>}
+					</div>
 					{finishedSet ? (
 						<div class="cp-focus-check">
 							<Icon host={host} icon="check" />
@@ -67,11 +74,6 @@ export function Ring(props: {
 							{clockText(left)}
 						</div>
 					)}
-					<div class="cp-focus-phase-line">
-						<span class="cp-focus-phase">{name}</span>
-						{round !== "" && <span class="cp-focus-dim">·</span>}
-						{round !== "" && <span class="cp-focus-round">{round}</span>}
-					</div>
 					<ol class="cp-focus-dots" aria-hidden="true">
 						{Array.from({ length: rounds }, (_, i) => (
 							<li

@@ -2,17 +2,17 @@ import { useMemo, useRef } from "preact/hooks";
 import { FOCUS_RANGES } from "../../app/settings";
 import type { ActiveTimer, FocusSetConfig } from "../../domain/focus";
 import { clamp } from "../../domain/text";
-import type { TagColor } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
-import { Icon, hueClass } from "../common";
+import { Icon } from "../common";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
 import { StepButton } from "../NumberStepper";
 import { PHASE_LABEL, focusedText, gapSec, roundsText, summaryText } from "./format";
+import { focusTotalsOf } from "./totals";
 import { formatDuration } from "../format";
 
-// The stage around the ring: the "Focus on" pill, the buttons, the set settings or the set line,
+// The stage around the ring: the "Focus on" card, the buttons, the set settings or the set line,
 // the set-done summary and the recovery banner.
 
 /** The four set values in minutes, the way the form shows them. */
@@ -45,26 +45,13 @@ interface Field {
 	unit: string;
 	/** Steps by 5 above 5 (and by 1 at or below it) so a long range is quick to cross. */
 	coarse: boolean;
-	hint?: string;
-	icon: string;
-	/** The tile's hue; null is the accent. */
-	hue: TagColor | null;
 }
 
 const FIELDS: Field[] = [
-	{ key: "rounds", label: "Rounds", ...FOCUS_RANGES.focusRounds, unit: "", coarse: false, icon: ICON.focusRounds, hue: "purple" },
-	{ key: "focusMin", label: "Focus", ...FOCUS_RANGES.focusMin, unit: "min", coarse: true, icon: ICON.railFocus, hue: null },
-	{ key: "breakMin", label: "Break", ...FOCUS_RANGES.breakMin, unit: "min", coarse: true, icon: ICON.focusBreak, hue: "green" },
-	{
-		key: "longBreakMin",
-		label: "Long break",
-		...FOCUS_RANGES.longBreakMin,
-		unit: "min",
-		coarse: true,
-		hint: "After round 4, in sets over 4",
-		icon: ICON.focusLongBreak,
-		hue: "blue",
-	},
+	{ key: "rounds", label: "Rounds", ...FOCUS_RANGES.focusRounds, unit: "", coarse: false },
+	{ key: "focusMin", label: "Focus", ...FOCUS_RANGES.focusMin, unit: "min", coarse: true },
+	{ key: "breakMin", label: "Break", ...FOCUS_RANGES.breakMin, unit: "min", coarse: true },
+	{ key: "longBreakMin", label: "Long break", ...FOCUS_RANGES.longBreakMin, unit: "min", coarse: true },
 ];
 
 /**
@@ -91,15 +78,9 @@ function Stepper(props: { host: UiHost; field: Field; value: number; onCommit: (
 	const button = (by: 1 | -1) => <StepButton host={props.host} by={by} label={field.label} isOff={by < 0 ? value <= field.min : value >= field.max} cls="cp-focus-step" onStep={() => bump(by)} />;
 	return (
 		<div class="cp-focus-field" role="group" aria-labelledby={labelId}>
-			<span class={`cp-habit-icon${field.hue === null ? "" : ` ${hueClass(field.hue)}`}`}>
-				<Icon host={props.host} icon={field.icon} />
+			<span id={labelId} class="cp-focus-field-label">
+				{field.label}
 			</span>
-			<div class="cp-focus-field-text">
-				<span id={labelId} class="cp-focus-field-label">
-					{field.label}
-				</span>
-				{field.hint !== undefined && <span class="cp-focus-hint">{field.hint}</span>}
-			</div>
 			<div class="cp-focus-stepper">
 				{button(-1)}
 				<span class="cp-focus-value">
@@ -112,13 +93,16 @@ function Stepper(props: { host: UiHost; field: Field; value: number; onCommit: (
 	);
 }
 
-/** The compact settings panel, shown before a set. Changes arrive as patches so quick clicks on two fields do not lose one. */
+/** The compact settings card, shown before a set. Changes arrive as patches so quick clicks on two fields do not lose one. */
 export function SetSettings(props: { host: UiHost; minutes: SetMinutes; onChange: (patch: Partial<SetMinutes>) => void }) {
 	return (
 		<div class="cp-focus-settings">
-			{FIELDS.map((f) => (
-				<Stepper key={f.key} host={props.host} field={f} value={props.minutes[f.key]} onCommit={(n) => props.onChange({ [f.key]: n })} />
-			))}
+			<div class="cp-focus-settings-grid">
+				{FIELDS.map((f) => (
+					<Stepper key={f.key} host={props.host} field={f} value={props.minutes[f.key]} onCommit={(n) => props.onChange({ [f.key]: n })} />
+				))}
+			</div>
+			<p class="cp-focus-hint">Long break: after round 4, in sets over 4</p>
 		</div>
 	);
 }
@@ -129,7 +113,7 @@ export function SetLine(props: { minutes: SetMinutes }) {
 	return <div class="cp-focus-setline">{`${roundsText(m.rounds)} · ${formatDuration(m.focusMin)} focus · ${formatDuration(m.breakMin)} break`}</div>;
 }
 
-/** "Focus on:" a task or none, drawn as a pill above the ring. During a focus the change goes through the host's Split or Reassign prompt. */
+/** "Focus on" card above the ring. During a focus the change goes through the host's Split or Reassign prompt. */
 export function TaskPicker(props: { host: UiHost; state: DbData; timer: ActiveTimer | null; picked: string; onPick: (id: string) => void }) {
 	const { host, state, timer } = props;
 	const id = useUniqueId("cp-focus-task");
@@ -142,6 +126,7 @@ export function TaskPicker(props: { host: UiHost; state: DbData; timer: ActiveTi
 	const current = timer === null ? props.picked : running;
 	const extra = current === "" || options.some((t) => t.id === current) ? undefined : state.tasks.get(current);
 	const value = current === "" || options.some((t) => t.id === current) || extra !== undefined ? current : "";
+	const task = value === "" ? undefined : state.tasks.get(value);
 	// The select always shows the running task: after a Split or Reassign prompt that was cancelled, nothing
 	// re-renders, so the control is put back by hand.
 	const shown = useRef(value);
@@ -160,41 +145,52 @@ export function TaskPicker(props: { host: UiHost; state: DbData; timer: ActiveTi
 				select.value = shown.current;
 			});
 	};
+	const planned = task !== undefined && task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? formatDuration(task.plannedDurationMin) : "—";
+	const focused = task !== undefined ? focusedText(focusTotalsOf(state).get(task.id) ?? 0) : "";
 	return (
 		<div class={`cp-focus-task${value === "" ? " is-none" : ""}`}>
-			<Icon host={host} icon={ICON.railFocus} cls="cp-focus-task-icon" />
-			<label for={id} class="cp-sr-only">
+			<label for={id} class="cp-focus-task-label">
 				Focus on
 			</label>
-			<select id={id} value={value} onChange={(e) => change(e.currentTarget)}>
-				<option value="">No task</option>
-				{extra !== undefined && <option value={extra.id}>{extra.title}</option>}
-				{options.map((t) => (
-					<option key={t.id} value={t.id}>
-						{t.title}
-					</option>
-				))}
-			</select>
-			<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-task-chevron" />
+			<div class="cp-focus-task-select">
+				<select id={id} value={value} onChange={(e) => change(e.currentTarget)}>
+					<option value="">No task</option>
+					{extra !== undefined && <option value={extra.id}>{extra.title}</option>}
+					{options.map((t) => (
+						<option key={t.id} value={t.id}>
+							{t.title}
+						</option>
+					))}
+				</select>
+				<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-task-chevron" />
+			</div>
+			{task !== undefined && (
+				<div class="cp-focus-task-meta">
+					<span class="cp-focus-task-planned">{`Planned: ${planned}`}</span>
+					<span class="cp-focus-task-focused">{`Focused: ${focused}`}</span>
+				</div>
+			)}
 		</div>
 	);
 }
 
-function Ctl(props: { host: UiHost; icon: string; label: string; main?: boolean; disabled?: boolean; onClick: () => void }) {
+function Ctl(props: { label: string; main?: boolean; toggle?: boolean; disabled?: boolean; onClick: () => void }) {
 	return (
-		<button type="button" class={`cp-focus-ctl${props.main === true ? " is-main" : ""}`} disabled={props.disabled} onClick={props.onClick}>
-			<span class="cp-focus-ctl-disc">
-				<Icon host={props.host} icon={props.icon} />
-			</span>
-			<span class="cp-focus-ctl-cap">{props.label}</span>
+		<button
+			type="button"
+			class={`cp-focus-ctl${props.main === true ? " is-main" : ""}${props.toggle === true ? " is-toggle" : ""}`}
+			disabled={props.disabled}
+			onClick={props.onClick}
+		>
+			{props.label}
 		</button>
 	);
 }
 
 /**
- * Start (or Start again after a finished set). While a set runs the row is symmetric around Pause / Resume:
- * Finish on the left during a focus round (Skip break during a break), Stop on the right. While the recovery
- * banner waits only Stop stays.
+ * Primary button first, followed by quiet bordered controls: Start focus (or Start again after a finished set),
+ * Pause or Resume / Finish / Stop in a focus round, Pause or Resume / Skip break / Stop in a break, and Stop
+ * alone while the recovery box waits.
  */
 export function Buttons(props: { host: UiHost; timer: ActiveTimer | null; again: boolean; start: () => void }) {
 	const { host, timer } = props;
@@ -203,7 +199,7 @@ export function Buttons(props: { host: UiHost; timer: ActiveTimer | null; again:
 	if (timer === null) {
 		return (
 			<div class="cp-focus-controls">
-				<Ctl host={host} icon={ICON.play} label={props.again ? "Start again" : "Start"} main onClick={props.start} />
+				<Ctl label={props.again ? "Start again" : "Start focus"} main onClick={props.start} />
 			</div>
 		);
 	}
@@ -211,18 +207,18 @@ export function Buttons(props: { host: UiHost; timer: ActiveTimer | null; again:
 	return (
 		<div class="cp-focus-controls">
 			{!prompt &&
-				(timer.phase === "focus" ? (
-					<Ctl host={host} icon="check" label="Finish" onClick={() => fail(focus.finish())} />
+				(timer.state === "running" ? (
+					<Ctl label="Pause" main toggle onClick={() => fail(focus.pause())} />
 				) : (
-					<Ctl host={host} icon="skip-forward" label="Skip break" onClick={() => fail(focus.skip())} />
+					<Ctl label="Resume" main toggle onClick={() => fail(focus.resume())} />
 				))}
 			{!prompt &&
-				(timer.state === "running" ? (
-					<Ctl host={host} icon="pause" label="Pause" main onClick={() => fail(focus.pause())} />
+				(timer.phase === "focus" ? (
+					<Ctl label="Finish" onClick={() => fail(focus.finish())} />
 				) : (
-					<Ctl host={host} icon={ICON.play} label="Resume" main onClick={() => fail(focus.resume())} />
+					<Ctl label="Skip break" onClick={() => fail(focus.skip())} />
 				))}
-			<Ctl host={host} icon="square" label="Stop" onClick={() => fail(focus.stop())} />
+			<Ctl label="Stop" onClick={() => fail(focus.stop())} />
 		</div>
 	);
 }

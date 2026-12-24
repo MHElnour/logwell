@@ -62,14 +62,14 @@ export function MonthView(props: {
 										{c.count > 0 ? `, ${plural(c.count, "entry", "entries")}` : ""}
 									</span>
 									<div class="cp-cal-cell-head">
-										<button type="button" class="cp-cal-daynum" aria-label={`Open week, ${fmtDay(c.date)}`} onClick={() => props.onOpenWeek(c.date)}>
-											{fmtDom(c.date)}
-										</button>
 										{c.count > 0 && (
 											<span class="cp-cal-count" aria-hidden="true">
 												{c.count}
 											</span>
 										)}
+										<button type="button" class="cp-cal-daynum" aria-label={`Open week, ${fmtDay(c.date)}`} onClick={() => props.onOpenWeek(c.date)}>
+											{fmtDom(c.date)}
+										</button>
 									</div>
 									{c.shown.length > 0 && (
 										<ul class="cp-cal-cell-list">
