@@ -93,7 +93,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			const appRow = el(form, "div", "cp-settings-field");
 			el(appRow, "span", "cp-settings-label", {}, "App");
 			const appWrap = el(appRow, "span", "cp-settings-grow");
-			const appSelect = el(appWrap, "select", "", { "aria-label": "App" });
+			const appSelect = el(appWrap, "select", "dropdown", { "aria-label": "App" });
 			for (const appKey of APP_ORDER) {
 				const opt = el(appSelect, "option", "", { value: appKey }, APP_NAMES[appKey]);
 				if (appKey === selectedApp) opt.selected = true;
@@ -119,7 +119,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			const listsRow = el(form, "div", "cp-settings-field");
 			el(listsRow, "span", "cp-settings-label", {}, "Lists");
 			const listsWrap = el(listsRow, "span", "cp-settings-grow");
-			const scopeSelect = el(listsWrap, "select", "", { "aria-label": "Lists" });
+			const scopeSelect = el(listsWrap, "select", "dropdown", { "aria-label": "Lists" });
 			el(scopeSelect, "option", "", { value: "all" }, "All lists");
 			el(scopeSelect, "option", "", { value: "some" }, "Only the lists I choose");
 

@@ -162,8 +162,10 @@ async function setup(options: {
 		return { sw, port };
 	};
 
+	const keysHeadingGroup = () => pageItems()[1] as SettingDefinitionGroup;
+
 	const renderKeysHeading = () => {
-		const row = pageItems()[1] as unknown as RenderRow;
+		const row = keysHeadingGroup().items![0] as unknown as RenderRow;
 		const s = new FakeSetting();
 		row.render!(s as never, {} as never);
 		return s;
@@ -204,6 +206,7 @@ async function setup(options: {
 		topGroup,
 		appsPage,
 		renderConnection,
+		keysHeadingGroup,
 		renderKeysHeading,
 		renderKeysList,
 		openActivityPage,
@@ -228,6 +231,19 @@ describe("AI apps settings page (#282)", () => {
 		expect(vis()).toBe(true);
 		Platform.isDesktop = false;
 		expect(vis()).toBe(false);
+	});
+
+	it("puts the Access keys heading in a named group of its own, so it can be styled as a plain heading", async () => {
+		const t = await setup();
+		expect(t.keysHeadingGroup().cls).toBe("cp-settings-heading-group");
+		expect(t.renderKeysHeading().name).toBe("Access keys");
+	});
+
+	it("draws both choices of New access key as Obsidian dropdowns", async () => {
+		const t = await setup();
+		t.renderKeysHeading().buttons[0]!.click();
+		const selects = [...dialogs.last!.contentEl.querySelectorAll("select")];
+		expect(selects.map((s) => s.className)).toEqual(["dropdown", "dropdown"]);
 	});
 
 	it("toggles the switch via device-local storage, opens New access key on first switch-on, and never mutates plugin.settings", async () => {

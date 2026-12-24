@@ -9364,24 +9364,33 @@ body.is-tablet .checkpoint-view .cp-app {
 	margin-top: 20px;
 }
 
-.cp-settings-card .setting-item::before {
+.cp-settings-card .setting-items > .setting-item:not(.setting-item-heading)::before {
 	left: 0;
 	right: 0;
 }
 
-.cp-settings-card .setting-item-info {
+.cp-settings-card .setting-item {
+	align-items: center;
+}
+
+.cp-settings-card .setting-item-info,
+.cp-settings-heading .setting-item-info {
 	min-width: 0;
 }
 
-.cp-settings-card .setting-item-control {
+.cp-settings-card .setting-item-control,
+.cp-settings-heading .setting-item-control {
 	flex-shrink: 0;
-	gap: 8px;
 }
 
-.cp-settings-card button,
-.cp-settings-heading button,
-.cp-settings-dialog button {
-	white-space: nowrap;
+.cp-settings-card button.mod-destructive {
+	background-color: var(--interactive-normal);
+}
+
+@media (hover: hover) {
+	.cp-settings-card button.mod-destructive:hover {
+		background-color: var(--interactive-hover);
+	}
 }
 
 .cp-settings-card .cp-settings-one-line,
@@ -9417,10 +9426,23 @@ body.is-tablet .checkpoint-view .cp-app {
 	width: 88px;
 }
 
-.cp-settings-heading {
-	border-top: 0;
-	padding-top: 20px;
-	padding-bottom: 8px;
+.cp-settings-heading-group {
+	--setting-items-background: transparent;
+	--setting-items-border-width: 0;
+}
+
+.cp-settings-heading-group .setting-item.cp-settings-heading {
+	flex-wrap: nowrap;
+	margin-bottom: 0;
+	padding: 0;
+}
+
+.cp-settings-heading .setting-item-name {
+	white-space: nowrap;
+}
+
+.cp-settings-heading-group + .cp-settings-card {
+	margin-top: 8px;
 }
 
 .cp-settings-card .cp-settings-empty-row .setting-item-name {
@@ -9471,7 +9493,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 @container (max-width: 420px) {
 	.cp-settings-page .cp-activity-row {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: fit-content(70%) minmax(0, 1fr);
 		gap: 2px 12px;
 		padding: 8px 16px;
 	}
@@ -9494,11 +9516,14 @@ body.is-tablet .checkpoint-view .cp-app {
 	container-type: inline-size;
 }
 
+.cp-settings-dialog .modal-content {
+	font-size: var(--font-ui-small);
+}
+
 .cp-settings-dialog .cp-settings-intro,
 .cp-settings-dialog .cp-settings-footer-note {
 	margin: 6px 0 10px;
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
 }
 
 .cp-settings-dialog .cp-settings-footer-note {
@@ -9521,7 +9546,6 @@ body.is-tablet .checkpoint-view .cp-app {
 .cp-settings-dialog .cp-settings-label {
 	flex: 0 0 88px;
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
 }
 
 .cp-settings-dialog .cp-settings-grow {
@@ -9563,7 +9587,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	border-radius: var(--radius-m);
 	background: var(--background-secondary);
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
 }
 
 .cp-settings-dialog .cp-settings-note strong {
@@ -9626,7 +9649,6 @@ body.is-tablet .checkpoint-view .cp-app {
 .cp-settings-dialog .cp-settings-sub {
 	margin-top: 2px;
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
 }
 
 .cp-settings-dialog .cp-settings-code {

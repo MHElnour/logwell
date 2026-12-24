@@ -210,7 +210,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 	const categories = dbApp?.store.state.categories;
 	const keys = dbId === null ? [] : deps.aiApps.keys.list(dbId, categories);
 
-	const keysHeadingRow: SettingDefinitionItem = {
+	const keysHeadingRow: SettingGroupItem = {
 		name: "Access keys",
 		render: (setting: Setting) => {
 			setting
@@ -289,7 +289,12 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 			cls: "cp-settings-card",
 			items: connectionRows,
 		},
-		keysHeadingRow,
+		// Obsidian would wrap the loose row in an unnamed group; naming it lets the styles undo the card look.
+		{
+			type: "group",
+			cls: "cp-settings-heading-group",
+			items: [keysHeadingRow],
+		},
 		{
 			type: "group",
 			cls: "cp-settings-card",
