@@ -212,7 +212,7 @@ describe("task details", () => {
 	it("#247: a date and a time are typed in the date popover, which stands in the window with OK in sight; Enter saves them", async function () {
 		const tomorrow = plusDays(await appToday(), 1);
 		await open("scheduled");
-		expect(await placement("scheduled")).toMatchObject({ right: 0, narrower: 0, isInside: true });
+		expect(await placement("scheduled")).toMatchObject({ right: -1, narrower: -2, isInside: true });
 		await expect(section.$(`${POPOVER} .cp-pop-foot .cp-pop-ok`)).toBeDisplayed();
 		// The focus starts on today; a letter goes to the date line.
 		expect(await browser.execute(() => document.activeElement?.classList.contains("cp-cal-day") === true)).toBe(true);

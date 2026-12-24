@@ -351,9 +351,14 @@ describe("details pane", () => {
 		expect(hover).not.toMatch(/(^|[\s;])background:/);
 		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask {")).toMatch(/margin:\s*5px 0 0/);
 		// Its plus stands under the checkboxes, which the box's border moves in; opened, its chips stay in line.
-		const left = "calc\\(var\\(--cp-details-card-pad\\) \\+ var\\(--border-width\\)\\)";
+		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask {")).toMatch(/--cp-details-add-inset:\s*calc\(var\(--cp-details-card-pad\) \+ var\(--border-width\)\)/);
+		const left = "var\\(--cp-details-add-inset\\)";
 		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask .cp-qa-bar {")).toMatch(new RegExp(`padding:\\s*0 4px 0 ${left}`));
 		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask .cp-qa-chips {")).toMatch(new RegExp(`padding:\\s*6px var\\(--cp-details-bleed\\) 2px ${left}`));
+		// With no subtasks there are no boxes to follow: it is placed like the other quiet lines of the pane.
+		const alone = cssBlock(".checkpoint-view .cp-details .cp-subtasks:empty + .cp-add-subtask {");
+		expect(alone).toMatch(/--cp-details-add-inset:\s*var\(--cp-details-bleed\)/);
+		expect(alone).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
 	});
 
 	it("#247: the quiet lines of the pane reach out of its text by one length, and one gap follows the icons of all lines, also in the popovers", () => {

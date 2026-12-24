@@ -2696,7 +2696,15 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* The add bar of the list views, drawn as a quiet line under the boxes; its tools show when it is used. */
 .checkpoint-view .cp-details .cp-add-subtask {
+	/* Left of its plus: under the checkboxes of the boxes. */
+	--cp-details-add-inset: calc(var(--cp-details-card-pad) + var(--border-width));
 	margin: 5px 0 0;
+}
+
+/* With no subtasks there are no boxes to follow: it stands like the other quiet lines of the pane. */
+.checkpoint-view .cp-details .cp-subtasks:empty + .cp-add-subtask {
+	--cp-details-add-inset: var(--cp-details-bleed);
+	margin: 0 calc(-1 * var(--cp-details-bleed));
 }
 
 .checkpoint-view .cp-details .cp-add-subtask .cp-qa-card {
@@ -2709,7 +2717,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-details .cp-add-subtask .cp-qa-bar {
 	gap: var(--cp-details-gap);
 	height: var(--cp-details-row);
-	padding: 0 4px 0 calc(var(--cp-details-card-pad) + var(--border-width));
+	padding: 0 4px 0 var(--cp-details-add-inset);
 	border-radius: var(--cp-side-radius);
 	background: none;
 }
@@ -2723,7 +2731,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-details .cp-add-subtask .cp-qa-chips {
-	padding: 6px var(--cp-details-bleed) 2px calc(var(--cp-details-card-pad) + var(--border-width));
+	padding: 6px var(--cp-details-bleed) 2px var(--cp-details-add-inset);
 	border-top: none;
 }
 
