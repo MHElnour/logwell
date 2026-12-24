@@ -4,6 +4,7 @@ import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf, specDate }
 import { indexOccurrenceRecords, occurrenceDateOf } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
+import { pluralWord } from "../domain/text";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { Icon, IconButton, hueClass } from "./common";
@@ -15,9 +16,10 @@ import { ICON } from "./icons";
 import { quadrantWords } from "./matrix/quadrants";
 import { RepeatChip } from "./RepeatChip";
 
-// The marks of a task's meta line, and their one order (`metaLine`), for a list row (TaskRow) and a board card
-// (BoardCard) alike. Plain functions returning markup, not components: a row renders them inline, without a
-// component per piece. The row's and the card's memo comparators (`rowMemo.ts`) name what these read.
+// The marks of a task, and their one order (`metaMarks`), for a list row (TaskRow) and a board card (BoardCard)
+// alike: a row and a nested subtask draw them as one line (`metaLine`), a card lays them out in lines of its own.
+// Plain functions returning markup, not components: a row renders them inline, without a component per piece.
+// The row's and the card's memo comparators (`rowMemo.ts`) name what these read.
 
 /** The color of a row's date: a done task has none. */
 export function toneOf(done: boolean, due: DateSpec | null, ctx: QueryContext): DateTone {
@@ -72,15 +74,10 @@ export function tagMarks(state: DbData, tagKeys: readonly string[]) {
 	));
 }
 
-/** The "done/total" of a parent's subtasks; nothing for a count of 0. */
-export function subtaskMark(host: UiHost, total: number, counts: SubtaskCount | undefined) {
+/** How many of a parent's subtasks are done, in words ("1/3 subtasks"); nothing for a count of 0. */
+export function subtaskMark(total: number, counts: SubtaskCount | undefined) {
 	if (total <= 0) return null;
-	return (
-		<span class="cp-meta-subtasks" title="Subtasks done">
-			<Icon host={host} icon={ICON.subtasks} />
-			{counts?.done ?? 0}/{total}
-		</span>
-	);
+	return <span class="cp-meta-subtasks">{`${counts?.done ?? 0}/${total} ${pluralWord(total, "subtask")}`}</span>;
 }
 
 /**
@@ -173,48 +170,50 @@ export function movedMark(host: UiHost, state: DbData, { task, schedule }: ListE
 	);
 }
 
+interface MarkOptions {
+	showCategory: boolean;
+	showMatrix: boolean;
+	subtasks: SubtaskCount | undefined;
+}
+
 /**
- * The second line of a row and the meta line of a card, the one order of the marks: list, tags, deadline, moved, repeat,
- * subtasks, note, time, matrix flags, "Not synced". `lead` is drawn first (a card's date). Nothing when there is
- * no mark. `showCategory` and `showMatrix` are the places where the list or the flags are said elsewhere; `subtasks` is the
- * parent's totals (a subtask shows none).
+ * A task's marks, in their one order: list, tags, then `rest` (deadline, moved, repeat, subtasks, note, time, matrix
+ * flags, "Not synced"), which is null when none of those is there. `showCategory` and `showMatrix` are false in the places
+ * where the list or the flags are said elsewhere; `subtasks` is the parent's totals (a subtask shows none).
  */
-export function metaLine(
-	cls: string,
-	host: UiHost,
-	state: DbData,
-	entry: ListEntry,
-	ctx: QueryContext,
-	o: { showCategory: boolean; showMatrix: boolean; subtasks: SubtaskCount | undefined; lead?: ComponentChild },
-) {
+export function metaMarks(host: UiHost, state: DbData, entry: ListEntry, ctx: QueryContext, o: MarkOptions) {
 	const { task } = entry;
 	const category = o.showCategory ? state.categories.get(task.categoryId) : undefined;
-	const lead = o.lead ?? null;
 	const list = category === undefined ? null : listMark(category);
 	const tags = tagMarks(state, task.tagKeys);
-	const deadline = deadlineMark(host, entry, ctx);
 	const repeats = entry.occurrence === null && isActiveSeries(task);
-	const subtasks = subtaskMark(host, task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks);
-	const note = noteOf(task, ctx, entry.occurrence?.date) === null ? null : noteMark(host, entry, ctx);
-	const time = timeMark(host, state, task);
-	const matrix = o.showMatrix ? matrixMark(task) : null;
-	const notSynced = entry.occurrence === null ? notSyncedMark(state, task) : null;
-	if (lead === null && list === null && tags.length === 0 && deadline === null && !repeats && subtasks === null && note === null && time === null && matrix === null && notSynced === null) {
-		return null;
-	}
+	const rest = [
+		deadlineMark(host, entry, ctx),
+		repeats ? movedMark(host, state, entry, ctx) : null,
+		repeats ? <RepeatChip host={host} task={task} today={ctx.today} /> : null,
+		subtaskMark(task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks),
+		noteOf(task, ctx, entry.occurrence?.date) === null ? null : noteMark(host, entry, ctx),
+		timeMark(host, state, task),
+		o.showMatrix ? matrixMark(task) : null,
+		entry.occurrence === null ? notSyncedMark(state, task) : null,
+	];
+	return { list, tags, rest: rest.every((mark) => mark === null) ? null : rest };
+}
+
+/**
+ * The marks of `metaMarks` on one line that wraps: the second line of a row, and the meta line of a nested subtask on a
+ * board card. `lead` is drawn first (the subtask's date). Nothing when there is no mark.
+ */
+export function metaLine(cls: string, host: UiHost, state: DbData, entry: ListEntry, ctx: QueryContext, o: MarkOptions & { lead?: ComponentChild }) {
+	const lead = o.lead ?? null;
+	const { list, tags, rest } = metaMarks(host, state, entry, ctx, o);
+	if (lead === null && list === null && tags.length === 0 && rest === null) return null;
 	return (
 		<div class={cls}>
 			{lead}
 			{list}
 			{tags}
-			{deadline}
-			{repeats && movedMark(host, state, entry, ctx)}
-			{repeats && <RepeatChip host={host} task={task} today={ctx.today} />}
-			{subtasks}
-			{note}
-			{time}
-			{matrix}
-			{notSynced}
+			{rest}
 		</div>
 	);
 }

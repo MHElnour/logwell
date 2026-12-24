@@ -284,9 +284,9 @@ describe("subtask counts in block mode", () => {
 		const rebuilds = m.h.app.tasks.lists.rebuilds;
 		vi.mocked(domainTasks.subtaskCounts).mockClear();
 		await m.draw("");
-		const label = (title: string) => rows(m).find((r) => r.querySelector(".cp-task-title")!.textContent.trim() === title)!.querySelector(".cp-meta-subtasks")?.textContent.replace(/\s/g, "");
-		expect(label("Parent")).toBe("1/2");
-		expect(label("Other")).toBe("0/1");
+		const label = (title: string) => rows(m).find((r) => r.querySelector(".cp-task-title")!.textContent.trim() === title)!.querySelector(".cp-meta-subtasks")?.textContent;
+		expect(label("Parent")).toBe("1/2 subtasks");
+		expect(label("Other")).toBe("0/1 subtask");
 		expect(allTaskCounts()).toBe(0);
 		expect(m.h.app.tasks.lists.rebuilds).toBe(rebuilds);
 	});
@@ -401,7 +401,7 @@ describe("completing from the block", () => {
 		await m.draw("");
 		expect(titles(m)).toContain("Parent");
 		const row = rowByTitle(m, "Parent");
-		expect(row.querySelector(".cp-meta-subtasks")!.textContent.replace(/\s/g, "")).toBe("1/1");
+		expect(row.querySelector(".cp-meta-subtasks")!.textContent).toBe("1/1 subtask");
 	});
 
 	it("keeps the last completed row too, instead of switching to the empty message at once", async () => {

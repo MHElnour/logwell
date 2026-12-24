@@ -13,7 +13,7 @@ import { CompletedGroup } from "../CompletedGroup";
 import { formatDate } from "../format";
 import { AddSectionField } from "../AddSectionField";
 import { Icon, IconButton } from "../common";
-import { useStableCallback, useSubtaskCounts, useUniqueId } from "../hooks";
+import { useSubtaskCounts, useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
 import { routedMoves, useMoveEvent } from "../moveKeys";
@@ -101,7 +101,6 @@ export function BoardView(props: {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const ownCounts = useSubtaskCounts(host, state.tasks, props.subtaskCounts === undefined);
 	const counts = props.subtaskCounts ?? ownCounts;
-	const [collapsed, setCollapsed] = useState<ReadonlySet<ID>>(new Set());
 	const [announcement, setAnnouncement] = useState("");
 	// Sections exist on Inbox and list boards only; the "+ Add section" column is their last column.
 	const sectioned = columns.some((c) => c.sectionId !== undefined);
@@ -133,13 +132,6 @@ export function BoardView(props: {
 		if (el === undefined || el.closest<HTMLElement>(".cp-board-col")?.dataset.column !== p.column) return;
 		pending.current = null;
 		el.focus();
-	});
-
-	// A fixed identity, so a card skips its render while nothing it draws changed.
-	const toggleCollapse = useStableCallback((id: ID) => {
-		const next = new Set(collapsed);
-		if (!next.delete(id)) next.add(id);
-		setCollapsed(next);
 	});
 
 	/**
@@ -296,8 +288,6 @@ export function BoardView(props: {
 						column={col}
 						idBase={`${baseId}-${col.id}`}
 						counts={counts}
-						collapsed={collapsed}
-						onToggleCollapse={toggleCollapse}
 						draggingId={drag.draggingId}
 						over={overFor(col.id)}
 						draggingColumn={columnDrag.draggingId !== null && columnDrag.draggingId === col.sectionId}
@@ -329,8 +319,6 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 	column: BoardColumn;
 	idBase: string;
 	counts: ReadonlyMap<ID, SubtaskCount>;
-	collapsed: ReadonlySet<ID>;
-	onToggleCollapse: (id: ID) => void;
 	draggingId: ID | null;
 	over: { beforeId: ID | null; endKey: string; refused: boolean } | null;
 	/** This section column is being dragged / the dragged column would land before it. */
@@ -351,13 +339,13 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 		props.movingId,
 	];
 	// Windowed, each item tells assistive technology the column's size and its position (cards and the
-	// subtasks they show), since not every card is in the DOM. A plain column's markup carries neither.
+	// subtasks), since not every card is in the DOM. A plain column's markup carries neither.
 	let positions: number[] | null = null;
 	let setSize = 0;
 	if (windowed) {
 		positions = column.cards.map((c) => {
 			const at = setSize + 1;
-			setSize += 1 + (props.collapsed.has(c.entry.task.id) ? 0 : c.subtasks.length);
+			setSize += 1 + c.subtasks.length;
 			return at;
 		});
 	}
@@ -376,8 +364,6 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 			draggingId={props.draggingId}
 			dropBeforeId={over?.beforeId ?? null}
 			groupDay={column.date}
-			collapsed={props.collapsed.has(data.entry.task.id)}
-			onToggleCollapse={props.onToggleCollapse}
 			dropEnd={over?.endKey === data.entry.task.id}
 			setSize={positions === null ? undefined : setSize}
 			posInSet={positions === null || index === undefined ? undefined : positions[index]}

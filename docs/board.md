@@ -21,7 +21,7 @@ To create sections, see [Lists, sections and tags](lists-and-tags.md#add-a-secti
 
 ## Read a card
 
-A card shows the task's title, with its date first, then its list, tags, deadline, repeat icon, subtask count, note, planned or focused time, matrix flags and **Not synced** on a second line, in the same order and with the same marks as the list rows (see [Tasks](tasks.md#read-a-task-row)). In a day column, a card shows only its time (nothing for an all-day task), because the column's heading already names the day. Click a card to open its details. A subtask sits inside its parent's card when both are in the same column; the chevron folds it away. Otherwise the subtask has its own card, with the parent's name in front.
+A card shows the task's title. Under it are its tags, then its deadline, repeat icon, subtask count, note, planned or focused time, matrix flags and **Not synced**, in the same order and with the same marks as the list rows (see [Tasks](tasks.md#read-a-task-row)). The bottom line of the card has the list on the left and the date on the right; a long list name ends in "…". In a day column, a card shows only its time (nothing for an all-day task), because the column's heading already names the day. Click a card to open its details. A subtask sits inside its parent's card when both are in the same column, and always shows there, with its date first on one line under its title. Otherwise the subtask has its own card, with the parent's name in front.
 
 Each column except Overdue has a plus button that adds a task to that column.
 
