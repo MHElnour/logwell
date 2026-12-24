@@ -4,7 +4,7 @@ import { tagLabel } from "../../domain/tags";
 import { type Category, type LocalDate, priorityLabel, type Section, type Tag } from "../../domain/types";
 import type { Chip } from "../../parsing";
 import { formatDateSpec, formatDuration } from "../format";
-import { NEVER_END, ruleText } from "../repeat";
+import { ruleText } from "../repeat";
 
 // Text of the Quick Add chips. Sentence case; no state, so it is easy to test.
 
@@ -15,8 +15,8 @@ interface LabelEnv {
 	/** The sections, for a `#list/section` chip; absent shows the typed text. */
 	sections?: ReadonlyMap<string, Section>;
 	tags: ReadonlyMap<string, Tag>;
-	/** The date a typed repeat starts from (the picked date, else today); it names "on the 9th" for "every month". */
-	anchor?: LocalDate;
+	/** The first date of the typed repeat (`chipRepeatStart`), which names "on the 9th" for "every month"; absent: today. */
+	anchor?: LocalDate | undefined;
 }
 
 function dateText(chip: Chip, env: LabelEnv): string {
@@ -51,7 +51,7 @@ export function chipLabel(chip: Chip, env: LabelEnv): string {
 			return chip.priority === undefined ? `Priority: ${chip.text}` : priorityLabel(chip.priority);
 		case "recurrence":
 			// An applied chip shows the rule it became ("every Fri"); a chip that is not applied keeps the typed text.
-			return chip.rule === undefined ? `Repeat: ${chip.text}` : `Repeat: ${ruleText({ rule: chip.rule, end: NEVER_END }, env.anchor ?? env.today)}`;
+			return chip.rule === undefined ? `Repeat: ${chip.text}` : `Repeat: ${ruleText({ rule: chip.rule }, env.anchor ?? env.today)}`;
 		case "repeatEnd": {
 			// "Repeat: ends Dec 1", "Repeat: ends after 5 times".
 			const end = chip.end === undefined ? null : describeEnd({ end: chip.end }, env.today);

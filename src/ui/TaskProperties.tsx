@@ -116,7 +116,7 @@ export function TaskProperties(props: {
 			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, rec !== null)}
 			{/* A subtask does not repeat. */}
 			{task.parentId === null && (
-				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, repeatAnchor, ctx.today, weekStart, rec?.anchor)} isNone={rec === null}>
+				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, rec?.anchor ?? repeatAnchor, ctx.today, weekStart)} isNone={rec === null}>
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}

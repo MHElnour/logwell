@@ -133,10 +133,10 @@ export function QuickAddForm(props: {
 				</label>
 				{/* The same picker as the date popover's Repeat row, in place under its button. A subtask does not repeat. */}
 				<RepeatField
-					value={model.repeatValue()}
-					{...model.repeatEnv()}
 					host={iconHost}
-					weekStart={props.weekStart()}
+					text={model.repeatText()}
+					value={model.repeatValue()}
+					env={() => ({ ...model.repeatEnv(), host: iconHost, weekStart: props.weekStart() })}
 					onChange={(choice) => model.setRepeat(choice)}
 					open={repeatOpen}
 					onOpenChange={setRepeatOpen}

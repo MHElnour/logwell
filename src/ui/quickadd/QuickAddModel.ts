@@ -1,21 +1,22 @@
 import type { CheckpointApp } from "../../app/App";
 import { DST_WARNING_TEXT } from "../../app/TaskService";
-import { comingDates } from "../../domain/recurrence";
+import { comingDates, plainRule } from "../../domain/recurrence";
 import { tagLabel, tagLeaf } from "../../domain/tags";
 import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../../domain/tasks";
-import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
+import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type Recurrence, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
 import {
 	type Chip,
 	type DateLocale,
 	type ParsedField,
 	type ParseResult,
 	type SpanDecision,
+	choiceDay,
 	parseQuickAdd,
 	readDateText,
 	rebaseDecisions,
 } from "../../parsing";
 import { type DateInputs, specFromInputs, specInputs } from "../format";
-import { NEVER_END, type RepeatChoice, recurrenceOf } from "../repeat";
+import { NEVER_END, type RepeatChoice, repeatLine, sameChoice } from "../repeat";
 import type { PickerEnv } from "../RepeatPicker";
 import { DEADLINE_CLEARED_TEXT } from "../repeatActions";
 import type { QuickAddPreset } from "../host";
@@ -454,6 +455,13 @@ export class QuickAddModel {
 		return { date: this.presetDate() ?? "", time: "" };
 	}
 
+	/** The date the task will get, or the start of its repeat. */
+	private scheduledValue(): DateSpec | null {
+		if (this.manual.has("scheduled")) return specFromInputs(this.vals.date, this.vals.time, this.zone());
+		const preset = this.presetDate();
+		return this.result.fields.scheduled ?? (preset === null ? null : { kind: "date", date: preset });
+	}
+
 	deadlineInput(): string {
 		if (this.manual.has("deadline")) return this.vals.deadline;
 		const parsed = this.result.fields.deadline;
@@ -483,19 +491,67 @@ export class QuickAddModel {
 		return parsed === undefined ? null : { rule: parsed, end: typedEnd ?? NEVER_END };
 	}
 
-	/** The date a rule starts from, for the picker's hints: the picked date, else today. */
-	repeatAnchor(): LocalDate {
-		const { date } = this.dateInputs();
-		return date === "" ? this.today() : date;
+	/**
+	 * The series the task would be saved with, or null when it would not repeat: as the form stands, or with `choice` picked
+	 * by hand. This is the one answer to when a repeat starts and ends here. Picking a repeat makes Quick Add read the text
+	 * again, and a typed date or end may then mean something else ("oct 20 until dec 1" is only offered), so `choice` is
+	 * read on a copy of the form with that pick, and the service that saves it makes the series. `problem`: why it would not
+	 * be saved.
+	 */
+	private repeatSeries(choice?: RepeatChoice): { recurrence: Recurrence; problem: string | null } | null {
+		const form = choice === undefined ? this : this.withRepeat(choice);
+		const repeat = form.repeatValue();
+		if (repeat === null) return null;
+		// A typed date whose hour is still asked for has its day.
+		const day = choiceDay(form.result.chips, this.zone());
+		const { recurrence, problem } = this.env.app.tasks.startSeries(day === undefined ? form.scheduledValue() : { kind: "date", date: day }, repeat);
+		return { recurrence, problem: form.refusedEnd()?.notice ?? problem };
 	}
 
-	/** What the repeat picker needs besides the repeat: where the series starts, the dates it will have and how a typed date is read. */
-	repeatEnv(): Pick<PickerEnv, "anchor" | "today" | "datesOf" | "readDate"> {
-		const anchor = this.repeatAnchor();
+	/** The form as it would be with `choice` picked by hand, or with `chip` used. */
+	private withRepeat(step: RepeatChoice | Chip): QuickAddModel {
+		const copy = new QuickAddModel(this.env, () => undefined);
+		copy.input = this.input;
+		copy.decisions = this.decisions;
+		for (const field of this.manual) copy.manual.add(field);
+		copy.vals = { ...this.vals };
+		copy.result = this.result;
+		if ("span" in step) copy.accept(step);
+		else copy.setRepeat(step);
+		return copy;
+	}
+
+	/** The chip of a typed end that leaves the repeat no date: saving waits until it is changed. */
+	private refusedEnd(): Chip | undefined {
+		return this.result.chips.find((c) => c.kind === "repeatEnd" && c.status === "invalid");
+	}
+
+	/** The Repeat row, field and pill: "every Fri · ends Dec 1", or "Never". */
+	repeatText(): string {
+		const today = this.today();
+		return repeatLine(this.repeatValue(), this.repeatSeries()?.recurrence.anchor ?? today, today);
+	}
+
+	/** The first date of the repeat a chip stands for: the one that is saved, or would be once the chip is used. */
+	chipRepeatStart(chip: Chip): LocalDate | undefined {
+		return (chip.status === "applied" ? this : this.withRepeat(chip)).repeatSeries()?.recurrence.anchor;
+	}
+
+	/**
+	 * What the repeat picker needs besides the repeat. A preset names the day a repeat picked now would start on, and the
+	 * editor opens with the end the text gives it.
+	 */
+	repeatEnv(): Pick<PickerEnv, "anchor" | "today" | "end" | "datesOf" | "readDate"> {
+		const picked = this.withRepeat({ rule: plainRule("weekly"), end: NEVER_END });
+		const { recurrence } = picked.repeatSeries()!;
 		return {
-			anchor,
+			anchor: recurrence.anchor,
 			today: this.today(),
-			datesOf: (choice, n) => comingDates({ id: "", recurrence: recurrenceOf(choice, anchor) }, [], n, this.env.app.queryContext()),
+			end: picked.refusedEnd()?.end ?? recurrence.end,
+			datesOf: (choice, n) => {
+				const { recurrence, problem } = this.repeatSeries(choice)!;
+				return problem ?? comingDates({ id: "", recurrence }, [], n, this.env.app.queryContext());
+			},
 			readDate: (text) => readDateText(text, this.dateEnv()),
 		};
 	}
@@ -572,15 +628,18 @@ export class QuickAddModel {
 	/**
 	 * The picker's choice (null = Never). It behaves like a manual date: a typed `every …` becomes a
 	 * "Replace repeat?" suggestion instead of overriding it. Never with nothing typed to override is not a
-	 * choice at all, so a later typed `every …` still applies.
+	 * choice at all, so a later typed `every …` still applies. An end the text itself gives stays the text's, so the
+	 * typed `until …` keeps applying and stays out of the title.
 	 */
 	setRepeat(choice: RepeatChoice | null): void {
 		if (choice === null && !this.result.chips.some((c) => c.kind === "recurrence")) {
 			this.manual.delete("recurrence");
 			this.vals.repeat = null;
 		} else {
+			const open = choice === null || choice.end.kind === "never" ? null : { rule: choice.rule, end: NEVER_END };
+			const isTypedEnd = open !== null && sameChoice(this.withRepeat(open).repeatValue(), choice);
 			this.pickManual("recurrence");
-			this.vals.repeat = choice;
+			this.vals.repeat = isTypedEnd ? open : choice;
 		}
 		this.update();
 	}
@@ -703,12 +762,9 @@ export class QuickAddModel {
 			this.notify();
 			return "invalid";
 		}
-		const zone = this.zone();
 		const f = this.result.fields;
-		const scheduled = this.manual.has("scheduled")
-			? specFromInputs(this.vals.date, this.vals.time, zone)
-			: (f.scheduled ?? (this.presetDate() === null ? null : { kind: "date" as const, date: this.presetDate()! }));
-		const typedDeadline = this.manual.has("deadline") ? specFromInputs(this.vals.deadline, "", zone) : (f.deadline ?? null);
+		const scheduled = this.scheduledValue();
+		const typedDeadline = this.manual.has("deadline") ? specFromInputs(this.vals.deadline, "", this.zone()) : (f.deadline ?? null);
 		const repeat = this.repeatValue();
 		// A subtask does not repeat: say so here, before the write.
 		if (repeat !== null && this.parent !== undefined) {

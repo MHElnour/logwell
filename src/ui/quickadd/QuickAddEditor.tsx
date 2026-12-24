@@ -123,7 +123,6 @@ export function QuickAddEditor(props: {
 		categories: model.env.app.categories.list(),
 		sections: model.env.app.store.state.sections,
 		tags: model.env.app.store.state.tags,
-		anchor: model.repeatAnchor(),
 	};
 
 	return (
@@ -206,7 +205,7 @@ export function QuickAddEditor(props: {
 							const notice = model.noticeFor(chip);
 							const hint = chipHint(chip, notice);
 							const fixed = model.isFixedCategory(chip);
-							const label = chipLabel(chip, labelEnv);
+							const label = chipLabel(chip, chip.rule === undefined ? labelEnv : { ...labelEnv, anchor: model.chipRepeatStart(chip) });
 							const name = `${chipActionHint(chip, model.panelKind(chip) !== null, fixed)}${label}${hint === null ? "" : `. ${hint}`}. Press Delete to keep as text`;
 							return (
 								<div

@@ -4,7 +4,7 @@ import type { ComponentProps } from "preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
-import { comingDates, explicitRule, repeatRuleProblem } from "../../src/domain/recurrence";
+import { comingDates, explicitRule, repeatEndProblem, repeatRuleProblem, startRecurrence } from "../../src/domain/recurrence";
 import type { LocalDate, RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
 import { type Chip, readDateText } from "../../src/parsing";
 import { type PickerEnv, RepeatCustom, RepeatField, RepeatPicker, RepeatPresets } from "../../src/ui/RepeatPicker";
@@ -12,9 +12,9 @@ import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
 import { detailsDateText, fullDate } from "../../src/ui/format";
 import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
-import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, recurrenceOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom } from "../../src/ui/repeat";
+import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyReanchored, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
-import { click, contextMenu, dateLine, keydown, lastNotice, menuItem, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
+import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
@@ -29,7 +29,10 @@ function envOf(anchor: LocalDate, today: LocalDate, weekStart: WeekStart = "MO")
 		anchor,
 		today,
 		weekStart,
-		datesOf: (choice, n) => comingDates({ id: "t", recurrence: recurrenceOf(choice, anchor) }, [], n, ctx),
+		datesOf: (choice, n) => {
+			const { recurrence } = startRecurrence({ kind: "date", date: anchor }, choice.rule, choice.end, today, ZONE, weekStart);
+			return repeatEndProblem(recurrence.end, recurrence, weekStart) ?? comingDates({ id: "t", recurrence }, [], n, ctx);
+		},
 		readDate: (text) => readDateText(text, { now: new Date(`${today}T10:00:00.000Z`), zone: ZONE, locale: "en" }),
 	};
 }
@@ -38,8 +41,8 @@ function envOf(anchor: LocalDate, today: LocalDate, weekStart: WeekStart = "MO")
 const seg = (root: ParentNode, id: string) => q<HTMLButtonElement>(root, `.cp-segmented [data-option="${id}"]`);
 const interval = (root: ParentNode) => q<HTMLInputElement>(root, 'input[aria-label="Interval"]');
 const times = (root: ParentNode) => q<HTMLInputElement>(root, 'input[aria-label="Times"]');
-const less = (input: HTMLElement) => q<HTMLButtonElement>(input.closest(".cp-stepper")!, '[aria-label="Less"]');
-const more = (input: HTMLElement) => q<HTMLButtonElement>(input.closest(".cp-stepper")!, '[aria-label="More"]');
+const less = (input: HTMLElement) => q<HTMLButtonElement>(input.closest(".cp-stepper")!, '[aria-label^="Decrease "]');
+const more = (input: HTMLElement) => q<HTMLButtonElement>(input.closest(".cp-stepper")!, '[aria-label^="Increase "]');
 const done = (root: ParentNode) => q<HTMLButtonElement>(root, ".cp-repeat-done");
 const sumText = (root: ParentNode) => q(root, ".cp-repeat-sum > div").textContent;
 const nextText = (root: ParentNode) => q(root, ".cp-repeat-sum > small").textContent;
@@ -129,7 +132,7 @@ describe("the repeat picker", () => {
 		it("says the time of a timed rule in Quick Add's line, chips and notices", () => {
 			expect(repeatLine(timed(), ANCHOR, TODAY)).toBe("every Mon at 17:00");
 			expect(ruleText(timed(), ANCHOR)).toBe("every Mon at 17:00");
-			expect(ruleText({ rule: rule(), end: never }, ANCHOR)).toBe("every Fri");
+			expect(ruleText({ rule: rule() }, ANCHOR)).toBe("every Fri");
 		});
 
 		it.each<[string, Partial<RepeatRule>, string, WeekStart?, LocalDate?]>([
@@ -160,11 +163,11 @@ describe("the repeat picker", () => {
 			["from completion", { interval: 2, afterCompletion: true }, "2 weeks after done"],
 			["a time, which it leaves out", { weekdays: ["MO"], time: "17:00", tz: ZONE }, "Every Monday"],
 		])("#247: the short text says %s", (_name, patch, text, weekStart = "MO", anchor = ANCHOR) => {
-			expect(shortRuleText({ rule: rule(patch), end: never }, anchor, weekStart)).toBe(text);
+			expect(shortRuleText({ rule: rule(patch) }, anchor, weekStart)).toBe(text);
 		});
 
 		it("#247: a rule that names no day has the short text of the series' first date, which it follows", () => {
-			const text = (freq: RepeatRule["freq"]) => shortRuleText({ rule: rule({ freq }), end: never }, ANCHOR, "MO", "2026-01-15");
+			const text = (freq: RepeatRule["freq"]) => shortRuleText({ rule: rule({ freq }) }, "2026-01-15", "MO");
 			expect([text("weekly"), text("monthly"), text("yearly")]).toEqual(["Every Thursday", "Monthly · 15th", "Yearly · Jan 15"]);
 		});
 
@@ -496,7 +499,7 @@ describe("the repeat picker", () => {
 				expect(qa(group, '[role="radio"]').map((r) => r.textContent)).toEqual(["On the 31st or the last day", "On the", "On the last day"]);
 				expect(qa(select(root, "Which one"), "option").map((o) => o.textContent)).toEqual(["1st", "2nd", "3rd", "4th", "last"]);
 				expect(sumText(root)).toBe("Monthly · 31st");
-				expect((await chosenBy()).rule.monthly).toEqual({ kind: "day", day: 31 });
+				expect((await chosenBy()).rule.monthly).toBeNull();
 
 				await click(radio(root, "nth"));
 				await typeInto(select(root, "Which one"), "-1", "change");
@@ -507,6 +510,10 @@ describe("the repeat picker", () => {
 				await click(radio(root, "lastDay"));
 				expect(sumText(root)).toBe("Monthly · last day");
 				expect((await chosenBy()).rule.monthly).toEqual({ kind: "lastDay" });
+
+				await click(radio(root, "day"));
+				await click(seg(root, "count"));
+				expect((await chosenBy()).rule.monthly).toEqual({ kind: "day", day: 31 });
 			});
 
 			it.each([
@@ -649,6 +656,17 @@ describe("the repeat picker", () => {
 			expect(await chosenBy()).toEqual(value);
 		});
 
+		it("#247: Done without a change hands back the value as it is stored, also when something was changed and changed back", async () => {
+			// A day number has no meaning while the repeat counts from completion; a file may still hold one.
+			const stored: RepeatChoice = { rule: rule({ freq: "monthly", monthly: { kind: "day", day: 15 }, afterCompletion: true }), end: never };
+			const { chosenBy, root } = custom(stored);
+			expect(await chosenBy()).toBe(stored);
+			await click(more(interval(root)));
+			expect((await chosenBy()).rule).toMatchObject({ interval: 2, monthly: null });
+			await click(less(interval(root)));
+			expect(await chosenBy()).toBe(stored);
+		});
+
 		it("Back leaves without a value; the interval has the focus and is selected at the start", async () => {
 			const { root, onBack, onDone } = custom({ rule: rule({ interval: 12 }), end: never });
 			await settle();
@@ -665,7 +683,7 @@ describe("the repeat picker", () => {
 				for (const monthKind of ["day", "nth", "lastDay"] as const)
 					for (const after of [false, true]) {
 						const draft = { ...d, freq, monthKind, after, days: ["MO" as const] };
-						expect(draftProblem(draft, ANCHOR)).toBeNull();
+						expect(draftProblem(draft)).toBeNull();
 						expect(repeatRuleProblem(choiceOfDraft(draft).rule)).toBeNull();
 						expect(choiceOfDraft(draft).rule.afterCompletion).toBe(after);
 					}
@@ -684,7 +702,7 @@ describe("the repeat picker", () => {
 			);
 			return { root, onDone, onClose, outer };
 		}
-		const nameOf = (root: HTMLElement) => document.getElementById(q(root, '[role="dialog"]').getAttribute("aria-labelledby")!)?.textContent;
+		const nameOf = (root: HTMLElement) => labelledBy(q(root, '[role="dialog"]'));
 
 		it("#247: is a dialog named by what it shows: the presets, the editor or the end date", async () => {
 			const { root } = picker({ rule: rule(), end: never });
@@ -754,7 +772,7 @@ describe("the repeat picker", () => {
 		/** The field with an owner that opens and closes it, as the Quick Add window does. */
 		function Field(props: FieldProps) {
 			const [open, setOpen] = useState(false);
-			return <RepeatField {...env} open={open} onOpenChange={setOpen} {...props} />;
+			return <RepeatField host={env.host} text={repeatLine(props.value, ANCHOR, TODAY)} env={() => env} open={open} onOpenChange={setOpen} {...props} />;
 		}
 
 		it("shows the rule on its button, opens the picker in place and applies a pick", async () => {
@@ -1193,17 +1211,14 @@ describe("the Yearly preset and the years unit", () => {
 			expect(presetHint("yearly", ANCHOR, "2026-01-15")).toBe("on Jan 15");
 			expect(presetHint("monthly", ANCHOR, "2026-01-15")).toBe("on the 9th");
 			expect(presetHint("weekly", ANCHOR, "2026-01-15")).toBe("on Friday");
-			expect(shortRuleText({ rule: rule(), end: never }, ANCHOR, "MO", "2026-01-15")).toBe("Yearly · Jan 15");
-			expect(ruleText({ rule: rule({ interval: 2 }), end: never }, ANCHOR, "2028-02-29")).toBe("every 2 years on Feb 29");
-			expect(ruleText({ rule: rule({ freq: "weekly" }), end: never }, ANCHOR, "2026-01-15")).toBe("every Fri");
 		});
 
 		it("#12: words the Repeat line, and the custom editor notes the Feb 28 fallback of Feb 29", () => {
 			expect(repeatLine({ rule: rule(), end: never }, ANCHOR, TODAY)).toBe("yearly on Oct 9");
 			expect(repeatLine({ rule: rule(), end: never }, "2028-02-29", TODAY)).toBe("yearly on Feb 29");
-			expect(shortRuleText({ rule: rule(), end: never }, "2028-02-29", "MO")).toBe("Yearly · Feb 29 (or Feb 28)");
-			expect(shortRuleText({ rule: rule({ interval: 4 }), end: never }, "2028-02-29", "MO")).toBe("Every 4 years · Feb 29 (or Feb 28)");
-			expect(shortRuleText({ rule: rule({ afterCompletion: true }), end: never }, "2028-02-29", "MO")).toBe("1 year after done");
+			expect(shortRuleText({ rule: rule() }, "2028-02-29", "MO")).toBe("Yearly · Feb 29 (or Feb 28)");
+			expect(shortRuleText({ rule: rule({ interval: 4 }) }, "2028-02-29", "MO")).toBe("Every 4 years · Feb 29 (or Feb 28)");
+			expect(shortRuleText({ rule: rule({ afterCompletion: true }) }, "2028-02-29", "MO")).toBe("1 year after done");
 		});
 
 		it("#12: opens a stored yearly rule on the years unit", () => {
@@ -1416,6 +1431,48 @@ describe("the details date chip and the Repeat field", () => {
 			expect(m.h.app.store.state).toBe(state);
 		});
 
+		it("#247: an end before the current date is fine when the edited repeat still has a date before it", async () => {
+			const m = await mountM7();
+			// Every Monday from Sep 28; on Thursday Oct 1 the next one after it is Oct 5.
+			const t = await create(m, "Weekly review", { scheduled: { kind: "date", date: "2026-09-28" }, repeat: { rule: { ...weeklyFriday.rule, weekdays: ["MO"] } } });
+			await m.h.app.recurrence.complete(t.id);
+			const pane = await openDetails(m, "Weekly review");
+			expect(propValue(pane, "scheduled")).toBe("Mon, Oct 5");
+			await click(button(pane));
+			await click(opt(pane, "custom"));
+			await click(seg(pane, "daily"));
+			await click(seg(pane, "date"));
+			await typeInto(endLine(pane), "Oct 3");
+			await pressKey(endLine(pane), "Enter");
+			expect([sumText(pane), nextText(pane), done(pane).disabled]).toEqual(["Every day", "Next Oct 1, 2, 3", false]);
+			await click(done(pane));
+			expect(taskById(m, t.id).recurrence?.end).toEqual({ kind: "date", date: "2026-10-03" });
+		});
+
+		it("#247: a repeat timed in another zone opens without a problem on its last date", async () => {
+			const m = await mountM7();
+			// 23:00 in New York is 05:00 of the next day here, after the day the repeat ends on.
+			await create(m, "Call", { scheduled: { kind: "datetime", local: "2026-10-01T23:00", tz: "America/New_York" }, repeat: { rule: { ...weeklyFriday.rule, freq: "daily", weekdays: null }, end: { kind: "date", date: "2026-10-01" } } });
+			const pane = await openDetails(m, "Call");
+			await click(button(pane));
+			await click(opt(pane, "custom"));
+			expect([sumText(pane), nextText(pane), done(pane).disabled]).toEqual(["Every day", "Next Oct 2", false]);
+		});
+
+		it("#247: with no weekday left the notice names the weekday the series follows, as the row does", async () => {
+			const m = await mountM7();
+			// Monday and Friday from Monday Oct 5; the current one is Friday Oct 9.
+			const t = await create(m, "Review", { scheduled: { kind: "date", date: "2026-10-05" }, repeat: { rule: { ...weeklyFriday.rule, weekdays: ["MO", "FR"] } } });
+			await m.h.app.recurrence.complete(t.id);
+			const pane = await openDetails(m, "Review");
+			await click(button(pane));
+			await click(opt(pane, "custom"));
+			for (const d of ["MO", "FR"]) await click(day(pane, d));
+			await click(done(pane));
+			expect(propValue(pane, "repeat")).toBe("Every Monday");
+			expect(lastNotice(m)?.message).toBe('"Review" repeats every Mon.');
+		});
+
 		it("Never stops it repeating: a plain task on its current date", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
@@ -1503,17 +1560,11 @@ describe("the details date chip and the Repeat field", () => {
 const friday = { freq: "weekly" as const, interval: 1, weekdays: ["FR" as const], monthly: null, afterCompletion: false, time: null, tz: null };
 
 describe("the repeat picker and a repeat's end (#12)", () => {
-	it("#12: refuses an end before the first occurrence (a Monday task, weekly on Friday, ending Wednesday)", () => {
-		const d = { ...draftOf(null, "2026-10-05"), freq: "weekly" as const, days: ["FR" as const], endKind: "date" as const, endDate: "2026-10-07" };
-		expect(draftProblem(d, "2026-10-05", "MO")).toBe("Ends before its first date.");
-		expect(draftProblem({ ...d, endDate: "2026-10-09" }, "2026-10-05", "MO")).toBeNull();
-	});
-
 	it("#12: keeps a stored count above 999 while it is unchanged, as the services do", () => {
 		const stored = { rule: friday, end: { kind: "count" as const, count: 1500 } };
 		const d = draftOf(stored, "2026-10-07");
-		expect(draftProblem(d, "2026-10-07", "MO", stored.end)).toBeNull();
-		expect(draftProblem({ ...d, endCount: "1501" }, "2026-10-07", "MO", stored.end)).toBe("End after 1 to 999 times.");
-		expect(draftProblem(d, "2026-10-07", "MO")).toBe("End after 1 to 999 times.");
+		expect(draftProblem(d, stored.end)).toBeNull();
+		expect(draftProblem({ ...d, endCount: "1501" }, stored.end)).toBe("End after 1 to 999 times.");
+		expect(draftProblem(d)).toBe("End after 1 to 999 times.");
 	});
 });

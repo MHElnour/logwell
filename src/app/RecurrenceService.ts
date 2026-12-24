@@ -83,7 +83,7 @@ export function requireRepeatEnd(end: RepeatEnd, kept?: RepeatEnd): RepeatEnd {
  * Throws InvalidValue when an end date leaves `series` no occurrence (repeatEndProblem): the sweep would end it at
  * once. A count is checked by requireRepeatEnd.
  */
-export function requireEndInSeries(end: RepeatEnd, series: Pick<Recurrence, "anchor" | "versions">, weekStart: WeekStart): void {
+function requireEndInSeries(end: RepeatEnd, series: Pick<Recurrence, "anchor" | "versions">, weekStart: WeekStart): void {
 	if (end.kind !== "date") return;
 	const problem = repeatEndProblem(end, series, weekStart);
 	if (problem !== null) invalidValue(problem);

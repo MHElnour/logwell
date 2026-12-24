@@ -8,6 +8,7 @@ import { Icon, hueClass } from "../common";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
+import { StepButton } from "../NumberStepper";
 import { PHASE_LABEL, focusedText, gapSec, roundsText, summaryText } from "./format";
 import { formatDuration } from "../format";
 
@@ -87,7 +88,7 @@ function Stepper(props: { host: UiHost; field: Field; value: number; onCommit: (
 		latest.current = next;
 		props.onCommit(next);
 	};
-	const name = field.label.toLowerCase();
+	const button = (by: 1 | -1) => <StepButton host={props.host} by={by} label={field.label} isOff={by < 0 ? value <= field.min : value >= field.max} cls="cp-focus-step" onStep={() => bump(by)} />;
 	return (
 		<div class="cp-focus-field" role="group" aria-labelledby={labelId}>
 			<span class={`cp-habit-icon${field.hue === null ? "" : ` ${hueClass(field.hue)}`}`}>
@@ -100,16 +101,12 @@ function Stepper(props: { host: UiHost; field: Field; value: number; onCommit: (
 				{field.hint !== undefined && <span class="cp-focus-hint">{field.hint}</span>}
 			</div>
 			<div class="cp-focus-stepper">
-				<button type="button" class="cp-focus-step" aria-label={`Decrease ${name}`} aria-disabled={value <= field.min} onClick={() => bump(-1)}>
-					<Icon host={props.host} icon={ICON.minus} />
-				</button>
+				{button(-1)}
 				<span class="cp-focus-value">
 					{value}
 					{field.unit !== "" && <span class="cp-focus-unit">{field.unit}</span>}
 				</span>
-				<button type="button" class="cp-focus-step" aria-label={`Increase ${name}`} aria-disabled={value >= field.max} onClick={() => bump(1)}>
-					<Icon host={props.host} icon={ICON.add} />
-				</button>
+				{button(1)}
 			</div>
 		</div>
 	);

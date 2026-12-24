@@ -10,7 +10,6 @@ import { DurationPresets } from "../DurationPresets";
 import { formatDateSpec } from "../format";
 import { MonthGrid, QuickDates, useMonthView } from "../MonthPicker";
 import { RepeatCustom, RepeatPresets } from "../RepeatPicker";
-import { repeatLine } from "../repeat";
 import { useUniqueId } from "../hooks";
 import { ICON } from "../icons";
 
@@ -109,7 +108,8 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const [face, setFace] = useState<"date" | "custom">("date");
 	const [cameBack, setCameBack] = useState(false);
 	const repeat = model.repeatValue();
-	const repeatEnv = { ...model.repeatEnv(), host: useMemo(() => ({ setIcon }), [setIcon]), weekStart: props.weekStart };
+	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
+	const repeatEnv = () => ({ ...model.repeatEnv(), host: iconHost, weekStart: props.weekStart });
 	const repeatLineId = `${id}-repeat`;
 	const doneEditing = (row: "time" | "deadline" | "repeat") => {
 		setEditing(null);
@@ -150,7 +150,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 			>
 				<div class="cp-pop-body">
 					<RepeatCustom
-						{...repeatEnv}
+						{...repeatEnv()}
 						titleId={dialogLabelId}
 						value={repeat}
 						onBack={() => {
@@ -231,7 +231,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 										icon={ICON.repeat}
 										label="Repeat"
 										row="repeat"
-										value={repeatLine(repeat, repeatEnv.anchor, today)}
+										value={model.repeatText()}
 										expanded={repeatOpen}
 										onClick={() => {
 											setCameBack(false);
@@ -241,7 +241,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 									{repeatOpen && (
 										<>
 											<SrOnly id={repeatLineId}>Repeat</SrOnly>
-											<RepeatPresets {...repeatEnv} value={repeat} labelledBy={repeatLineId} cameBack={cameBack} onPick={pickRepeat} onCustom={() => setFace("custom")} />
+											<RepeatPresets {...repeatEnv()} value={repeat} labelledBy={repeatLineId} cameBack={cameBack} onPick={pickRepeat} onCustom={() => setFace("custom")} />
 										</>
 									)}
 									{repeat !== null && deadline !== "" && <p class="cp-pop-empty">A repeating task has no deadline.</p>}

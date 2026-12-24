@@ -10,9 +10,23 @@ const bare = uncommented(section);
 const all = uncommented(css);
 
 describe("the repeat stylesheet section", () => {
-	it("leaves the picker's controls the focus outline of every control, and gives the Repeat field one", () => {
-		expect(cssBlock(".checkpoint-quick-add-modal .cp-repeat-button:focus-visible {")).toMatch(/outline:\s*2px solid var\(--cp-accent\)/);
-		expect(bare).not.toMatch(/outline:\s*(none|0)/);
+	const ring = /outline:\s*2px solid var\(--cp-accent\)/;
+
+	it("#247: no control of the picker loses its focus ring; the number of a stepper shows its own around the field", () => {
+		expect(cssBlock(".checkpoint-quick-add-modal .cp-repeat-button:focus-visible {")).toMatch(ring);
+		expect(cssBlock(".checkpoint-view .cp-pop input:focus-visible,\n.checkpoint-quick-add-modal .cp-pop input:focus-visible {")).toMatch(ring);
+		const withoutRing = [...all.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => /outline:\s*(none|0)/.test(m[2]!))
+			.flatMap((m) => selectors(`${m[1]}{}`))
+			.filter((s) => /\.cp-(opts?|stepper|month|segmented|switch|repeat-[\w-]+)(?![\w-])/.test(s));
+		expect(withoutRing.filter((s) => !s.endsWith(".cp-pop .cp-stepper input:focus-visible") && !/\.cp-pop\.cp-repeat-pop:focus$/.test(s))).toEqual([]);
+		expect(cssBlock(".checkpoint-view .cp-stepper label:focus-within::after {")).toMatch(ring);
+	});
+
+	it("#247: the switch of the picker and of the habit dialog share one style, each with its size", () => {
+		expect(selectors(all).filter((s) => /switch/.test(s) && /::after/.test(s)).every((s) => s.includes(".cp-switch"))).toBe(true);
+		expect(cssBlock(".checkpoint-view .cp-switch {")).toMatch(/--cp-switch-w:\s*30px;\s*--cp-switch-h:\s*18px;\s*--cp-switch-inset:\s*2px;/);
+		expect(cssBlock(".checkpoint-habit-dialog .cp-habit-switch {")).toMatch(/--cp-switch-w:\s*40px;\s*--cp-switch-h:\s*24px;\s*--cp-switch-inset:\s*3px;\s*--cp-switch-off:\s*var\(--background-modifier-border\)/);
 	});
 
 	it("#218: a calendar entry's title sits beside its repeat icon, leaving the icon and the gap its room", () => {
@@ -46,7 +60,7 @@ describe("the repeat stylesheet section", () => {
 			".cp-repeat-month.is-faded",
 			".cp-repeat-radio[aria-checked=\"true\"]",
 			".cp-repeat-select",
-			".cp-repeat-switch[aria-checked=\"true\"]",
+			".cp-repeat-switch",
 			".cp-repeat-end",
 			".cp-repeat-sum.is-problem",
 			".cp-cal-entry.is-future",
@@ -77,7 +91,7 @@ describe("the repeat stylesheet section", () => {
 	it("#247: the picker looks the same in the details and in Quick Add: each of its rules is for both", () => {
 		const of = (scope: string) =>
 			selectors(all)
-				.filter((s) => s.startsWith(`${scope} `) && /\.cp-(opts?|stepper|month|repeat-(pop|presets|custom|head|back|every|days?|month|radio|select|switch|end|foot|sum))(?![\w-])/.test(s))
+				.filter((s) => s.startsWith(`${scope} `) && /\.cp-(opts?|stepper|switch|month|repeat-(pop|presets|custom|head|back|every|days?|month|radio|select|switch|end|foot|sum))(?![\w-])/.test(s))
 				.map((s) => s.slice(scope.length + 1))
 				// The panel under the Repeat field is in Quick Add only.
 				.filter((s) => !s.includes(".is-inline"))

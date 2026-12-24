@@ -171,7 +171,7 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	const remLabel = id("rem");
 	el(remField, "span", "cp-habit-label", { id: remLabel }, "Reminder");
 	const rem = el(remField, "div", "cp-habit-rem", { role: "group", "aria-labelledby": remLabel });
-	const remSwitch = el(rem, "button", "cp-habit-switch", { type: "button", role: "switch", "aria-label": "Remind me", "aria-checked": String(reminderOn) });
+	const remSwitch = el(rem, "button", "cp-switch cp-habit-switch", { type: "button", role: "switch", "aria-label": "Remind me", "aria-checked": String(reminderOn) });
 	el(rem, "span", "cp-habit-rem-text", {}, "Remind me at");
 	const remTime = el(rem, "input", "cp-habit-time", { type: "time", "aria-label": "Reminder time" });
 	remTime.value = init?.reminder?.time ?? "20:00";
@@ -194,7 +194,6 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 
 	function syncReminder(): void {
 		remSwitch.setAttribute("aria-checked", String(reminderOn));
-		remSwitch.classList.toggle("is-on", reminderOn);
 		remTime.disabled = !reminderOn;
 	}
 

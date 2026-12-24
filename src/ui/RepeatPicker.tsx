@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type ComingDates, MAX_END_COUNT, MAX_INTERVAL, ordinal, weekdayOf } from "../domain/recurrence";
-import { wholeNumber } from "../domain/text";
-import { type LocalDate, REPEAT_FREQS, type RepeatFreq, type Weekday, type WeekStart } from "../domain/types";
+import { type ComingDates, FREQ_UNIT, MAX_END_COUNT, MAX_INTERVAL, ordinal, weekdayOf } from "../domain/recurrence";
+import { capitalize, pluralWord, wholeNumber } from "../domain/text";
+import { type LocalDate, REPEAT_FREQS, type RepeatEnd, type Weekday, type WeekStart } from "../domain/types";
 import { Icon, IconButton, type IconHost, SrOnly } from "./common";
 import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, type ReadDate, typeFromDay } from "./DateField";
 import { fullDate } from "./format";
@@ -30,7 +30,7 @@ import {
 	presetChoice,
 	presetHint,
 	presetOf,
-	repeatLine,
+	sameDraft,
 	shortRuleText,
 	weekdaysFrom,
 } from "./repeat";
@@ -54,7 +54,9 @@ export interface PickerEnv {
 	 * day: they name it instead of `anchor`. Absent for a task that does not repeat yet.
 	 */
 	seriesAnchor?: LocalDate;
-	/** The next `n` dates the task will have with this repeat, and its last one, or why it cannot have it. */
+	/** The end a repeat without one of its own gets: an end typed in Quick Add. The editor opens with it. */
+	end?: RepeatEnd;
+	/** The next `n` dates the task will have with this repeat, and its last one, or why it cannot have it: the only check of an end against its series. */
 	datesOf: (choice: RepeatChoice, n: number) => ComingDates | string;
 	readDate: ReadDate;
 }
@@ -102,17 +104,13 @@ export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "series
 
 // -- Custom -----------------------------------------------------------------------------
 
-const UNITS: Readonly<Record<RepeatFreq, string>> = { daily: "Day", weekly: "Week", monthly: "Month", yearly: "Year" };
-const UNIT_OPTIONS = REPEAT_FREQS.map((id) => ({ id, label: UNITS[id] }));
+const UNIT_OPTIONS = REPEAT_FREQS.map((id) => ({ id, label: capitalize(FREQ_UNIT[id]) }));
 const END_OPTIONS = [
 	{ id: "never", label: "Never ends" },
 	{ id: "date", label: "Ends on" },
 	{ id: "count", label: "Ends after" },
 ] as const;
 const MONTH_KINDS: readonly MonthKind[] = ["day", "nth", "lastDay"];
-
-/** The word after a typed number: "week" for 1, else "weeks". */
-const unitWord = (text: string, word: string): string => (wholeNumber(text) === 1 ? word : `${word}s`);
 
 /** The first line of a face that has one before it: Back and what the face is, which names the dialog. */
 function FaceHead(props: { host: IconHost; titleId: string; title: string; onBack: () => void }) {
@@ -128,8 +126,11 @@ type CustomProps = PickerEnv & { titleId: string; value: RepeatChoice | null; on
 
 /** The custom editor and, over it, the month its end date is picked in. Only Done changes the repeat. */
 export function RepeatCustom(props: CustomProps) {
-	const { host, anchor, titleId, weekStart } = props;
-	const [draft, setDraft] = useState<RepeatDraft>(() => draftOf(props.value, anchor));
+	const { host, titleId, value, weekStart } = props;
+	/** The first date of the series, which a rule that names no day follows. */
+	const start = props.seriesAnchor ?? props.anchor;
+	const [opened] = useState(() => draftOf(value, props.anchor, props.end));
+	const [draft, setDraft] = useState<RepeatDraft>(opened);
 	const set = (patch: Partial<RepeatDraft>) => setDraft((d) => ({ ...d, ...patch }));
 	const [isPickingEnd, setPickingEnd] = useState(false);
 	// What has the focus when the editor appears: the interval first, and the date button on the way back from the month.
@@ -157,11 +158,13 @@ export function RepeatCustom(props: CustomProps) {
 		);
 	}
 
-	const choice = choiceOfDraft(draft);
-	const problem = draftProblem(draft, anchor, weekStart, props.value?.end);
+	// Without a change the value is handed back as it is stored, whatever it holds.
+	const kept = value !== null && sameDraft(draft, opened) ? value : null;
+	const choice = kept ?? choiceOfDraft(draft);
+	const problem = kept === null ? draftProblem(draft, value?.end) : null;
 	const coming = problem ?? props.datesOf(choice, SHOWN_DATES);
 	const isBad = typeof coming === "string";
-	const text = isBad ? coming : shortRuleText(choice, anchor, weekStart, props.seriesAnchor);
+	const text = isBad ? coming : shortRuleText(choice, start, weekStart);
 	const next = isBad ? null : nextDatesText(coming, props.today, draft.after);
 
 	return (
@@ -177,16 +180,16 @@ export function RepeatCustom(props: CustomProps) {
 					onText={(interval) => set({ interval })}
 					min={1}
 					max={MAX_INTERVAL}
-					unit={unitWord(draft.interval, UNITS[draft.freq].toLowerCase())}
+					unit={pluralWord(wholeNumber(draft.interval), FREQ_UNIT[draft.freq])}
 					label="Interval"
 					inputRef={intervalRef}
 				/>
 			</div>
-			{draft.freq === "weekly" && <Weekdays draft={draft} set={set} weekStart={weekStart} implied={weekdayOf(props.seriesAnchor ?? anchor)} />}
+			{draft.freq === "weekly" && <Weekdays draft={draft} set={set} weekStart={weekStart} implied={weekdayOf(start)} />}
 			{draft.freq === "monthly" && <MonthDay host={host} draft={draft} set={set} weekStart={weekStart} />}
 			<button type="button" class="cp-repeat-switch" role="switch" aria-checked={draft.after} onClick={() => set({ after: !draft.after })}>
 				<span>Count from when I complete it</span>
-				<i />
+				<i class="cp-switch" />
 			</button>
 			<SrOnly id={`${id}-end`}>End</SrOnly>
 			<Segmented
@@ -207,7 +210,7 @@ export function RepeatCustom(props: CustomProps) {
 				</button>
 			)}
 			{draft.endKind === "count" && (
-				<NumberStepper host={host} text={draft.endCount} onText={(endCount) => set({ endCount })} min={1} max={MAX_END_COUNT} unit={unitWord(draft.endCount, "time")} label="Times" />
+				<NumberStepper host={host} text={draft.endCount} onText={(endCount) => set({ endCount })} min={1} max={MAX_END_COUNT} unit={pluralWord(wholeNumber(draft.endCount), "time")} label="Times" />
 			)}
 			<div class="cp-pop-foot cp-repeat-foot">
 				<div class={`cp-repeat-sum${isBad ? " is-problem" : ""}`} aria-live="polite">
@@ -408,8 +411,13 @@ export function RepeatPicker(props: FacesProps & { onClose: () => void }) {
  * A `cp-field` whose button shows the rule ("Never" when none) and opens the picker in place under it: the Repeat field
  * of Quick Add's "All fields". Focus returns to the button when the picker closes.
  */
-export function RepeatField(props: PickerEnv & {
+export function RepeatField(props: {
+	host: IconHost;
+	/** What the button shows. */
+	text: string;
 	value: RepeatChoice | null;
+	/** Read while the picker is open only. */
+	env: () => PickerEnv;
 	onChange: (choice: RepeatChoice | null) => void;
 	disabled?: boolean;
 	title?: string;
@@ -446,11 +454,12 @@ export function RepeatField(props: PickerEnv & {
 				onClick={() => props.onOpenChange(!open)}
 			>
 				<Icon host={props.host} icon={ICON.repeat} cls="cp-repeat-button-icon" />
-				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today)}</span>
+				<span class="cp-repeat-button-text">{props.text}</span>
 			</button>
 			{open && (
 				<RepeatPicker
-					{...props}
+					{...props.env()}
+					value={props.value}
 					onDone={(choice) => {
 						props.onChange(choice);
 						close();

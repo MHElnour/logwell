@@ -3,7 +3,6 @@ import { durationMinutesOf } from "../../domain/tasks";
 import { INBOX_NAME, type Priority, priorityLabel } from "../../domain/types";
 import { formatDateSpec, formatDuration, specFromInputs } from "../format";
 import { ICON } from "../icons";
-import { repeatLine } from "../repeat";
 
 import type { QuickAddModel } from "./QuickAddModel";
 
@@ -63,7 +62,7 @@ export function manualPills(model: QuickAddModel): ManualPill[] {
 		out.push({
 			key: "recurrence",
 			kind: "recurrence",
-			label: `Repeat: ${repeatLine(model.repeatValue(), model.repeatAnchor(), today)}`,
+			label: `Repeat: ${model.repeatText()}`,
 			icon: ICON.repeat,
 			remove: () => model.revertManual("recurrence"),
 		});
