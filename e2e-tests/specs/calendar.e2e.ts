@@ -620,14 +620,14 @@ describe("Calendar", function () {
 						blockHeight: block?.getBoundingClientRect().height ?? 0,
 						todayBg: todayDom === null || todayDom === undefined ? "" : getComputedStyle(todayDom).backgroundColor,
 						otherBg: otherDom === null || otherDom === undefined ? "" : getComputedStyle(otherDom).backgroundColor,
-						blueSoft: app === undefined || app === null ? "" : getComputedStyle(app).getPropertyValue("--cp-blue-soft").trim(),
+						accent: app === undefined || app === null ? "" : getComputedStyle(app).getPropertyValue("--cp-accent").trim(),
 					};
 				}, s.timed);
 				expect(style.blockHeight).toBeGreaterThan(10);
 				expect(style.blockBg).not.toBe("rgba(0, 0, 0, 0)");
 				expect(style.blockBg).not.toBe("");
-				// Today's number is filled with the blue soft token; other days are not.
-				expect(style.blueSoft).not.toBe("");
+				// Today's number is filled with the accent; other days are not.
+				expect(style.accent).not.toBe("");
 				expect(style.todayBg).not.toBe("rgba(0, 0, 0, 0)");
 				expect(style.otherBg).toBe("rgba(0, 0, 0, 0)");
 

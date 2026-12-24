@@ -7,7 +7,7 @@ import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
 import { pluralWord } from "../domain/text";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { Icon, IconButton, hueClass } from "./common";
+import { DualText, Icon, IconButton, hueClass } from "./common";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { type DateTone, absoluteDate, dateTone, formatDateSpec, formatDuration, movedText, rowDateText } from "./format";
@@ -131,8 +131,7 @@ export function timeMark(host: UiHost, state: DbData, task: Task) {
 		return (
 			<span class="cp-meta-focus" title="Focused time">
 				<Icon host={host} icon={ICON.railFocus} />
-				<span aria-hidden="true">{shown}</span>
-				<span class="cp-sr-only">{planned === null ? `${focused} focused` : `${focused} focused of ${formatDuration(planned)} planned`}</span>
+				<DualText shown={shown} full={planned === null ? `${focused} focused` : `${focused} focused of ${formatDuration(planned)} planned`} />
 			</span>
 		);
 	}

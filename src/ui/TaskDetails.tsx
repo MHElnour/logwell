@@ -9,7 +9,7 @@ import { dateSpecDate } from "../domain/time";
 import { type DateSpec, type ID, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { deleteTask, duplicateTask, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
-import { Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
+import { DualText, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
 import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatDuration, formatInstant, movedText } from "./format";
 import type { UiHost } from "./host";
@@ -527,8 +527,7 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 				<span>Subtasks</span>
 				{subs.length > 0 && (
 					<span class="cp-subtasks-count">
-						<span aria-hidden="true">{`${done}/${subs.length}`}</span>
-						<span class="cp-sr-only">{`${done} / ${subs.length}`}</span>
+						<DualText shown={`${done}/${subs.length}`} full={`${done} / ${subs.length}`} />
 					</span>
 				)}
 			</div>

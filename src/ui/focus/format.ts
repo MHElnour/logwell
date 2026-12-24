@@ -16,9 +16,11 @@ export function clockText(sec: number): string {
 	return h > 0 ? `${h}:${pad2(m)}:${rest}` : `${m}:${rest}`;
 }
 
-/** Focused time as the chips and the overview show it: "45s", "25m", "1h 15m". */
+/** Focused time as the chips and the overview show it: "0m", "45s", "25m", "1h 15m". */
 export function focusedText(sec: number): string {
-	if (sec < 60) return `${Math.max(0, Math.round(sec))}s`;
+	const s = Math.max(0, Math.round(sec));
+	if (s === 0) return "0m";
+	if (sec < 60) return `${s}s`;
 	return formatDuration(Math.floor(sec / 60));
 }
 
@@ -40,10 +42,10 @@ export function summaryText(rounds: number, focusedSec: number): string {
 	return `${roundsText(rounds)} · ${focusedText(focusedSec)} focused`;
 }
 
-/** "09:30–09:55" in the display zone; `separator` goes between the two times. */
-export function timeRange(session: Pick<FocusSession, "startedAt" | "endedAt">, zone: string, separator = "–"): string {
+/** "09:30–09:55" in the display zone. */
+export function timeRange(session: Pick<FocusSession, "startedAt" | "endedAt">, zone: string): string {
 	const hm = (at: Instant) => clockTimeOf(DateTime.fromISO(at, { zone }));
-	return `${hm(session.startedAt)}${separator}${hm(session.endedAt)}`;
+	return `${hm(session.startedAt)}–${hm(session.endedAt)}`;
 }
 
 export function gapSec(gap: FocusGap): number {

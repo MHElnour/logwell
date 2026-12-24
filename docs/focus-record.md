@@ -4,9 +4,9 @@ The focus record shows the rounds you saved on the [Focus](focus.md) page: how l
 
 ## See where your time went
 
-The **Overview**, at the top of the right column of the Focus page, shows **Today** and **All time**, each with **Pomos** and **Focused**. A pomo is a completed focus round with at least one minute of focus. A round you end with **Finish** counts too, with its real minutes. Stopped and split rounds add to the time focused but are not pomos.
+The **Overview**, at the top of the right column of the Focus page, shows **Today** and **All time**, each with the time focused and the number of pomos. Today's focused time also appears next to the **Focus** title. A pomo is a completed focus round with at least one minute of focus. A round you end with **Finish** counts too, with its real minutes. Stopped and split rounds add to the time focused but are not pomos.
 
-Below it, the **Focus record** lists your history by day, newest day first. Each day shows its total, and its focus sets hang on one line, each with a dot in the color of how it ended. A set shows what you worked on (the task, "No task", or "Several tasks"), a dot for each kind of round it has, how far it got, such as "3 of 4 rounds", its time range and how it ended: done, stopped after round 3, recovered or in progress. Sets start closed: click one to see its rounds. The set that is running starts open. **Show more** loads older rounds.
+Below it, the **Focus record** lists your history by day, newest day first. Each day shows its total, and its focus sets hang on one line, each with a dot in the color of how it ended. A set shows what you worked on (the task, "No task", or "Several tasks") and its total on the first line, and on the second line a dot for each kind of round it has, how far it got, such as "3/4 rounds", its time range and how it ended: done, stopped, recovered or in progress. Hover over the second line to see the full count and, when stopped, which round it stopped after. Sets start closed: click one to see its rounds. The set that is running starts open. **Show more** loads older rounds.
 
 Inside a set are its rounds, each with its time range, its length and its status:
 

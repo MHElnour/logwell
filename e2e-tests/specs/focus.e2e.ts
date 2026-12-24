@@ -196,11 +196,11 @@ describe("Focus", function () {
 		await stepSetting(focus, "Decrease rounds", 3);
 		await stepSetting(focus, "Decrease focus", 8);
 		await focus.$(".cp-focus-task select").selectByAttribute("value", taskId);
-		await focus.$("button=Start").click();
+		await focus.$("button=Start focus").click();
 
 		await browser.waitUntil(async () => (await timerState()) !== null, { timeout: 5000, timeoutMsg: "the set did not start" });
-		await expect(focus.$(".cp-focus-phase")).toHaveText("Focus");
-		await expect(focus.$(".cp-focus-round")).toHaveText("Round 1 of 1");
+		await expect(focus.$(".cp-focus-phase")).toHaveText("Focus", { ignoreCase: true });
+		await expect(focus.$(".cp-focus-round")).toHaveText("Round 1 of 1", { ignoreCase: true });
 		// The settings give way to a static summary line while the set runs.
 		await expect(focus.$(".cp-focus-settings")).not.toExist();
 		await expect(focus.$(".cp-focus-setline")).toHaveText("1 round · 1m focus · 5m break");

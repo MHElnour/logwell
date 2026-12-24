@@ -1,36 +1,42 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { focusOverview } from "../domain/focus";
 import type { QueryContext } from "../domain/queries";
 import { isOpen } from "../domain/tasks";
 import type { DbData } from "../persistence/schema";
 import { Buttons, RecoveryBanner, type SetMinutes, SetLine, SetSettings, SetSummary, TaskPicker, toConfig, toMinutes } from "./focus/Controls";
+import { focusedText } from "./focus/format";
 import { History, Overview } from "./focus/Insights";
 import { Ring } from "./focus/Ring";
 import { useFocus, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 
-// The Focus section: one calm timer stage in the middle and a slim column with the
+// The Focus section: one calm timer stage on the left and a 360 px column with the
 // overview and the focus record. One column below about 860 px (a container query in styles.css).
 // The timer itself lives in app.focus; this component only draws it and sends commands.
 
 export function FocusSection(props: { host: UiHost; state: DbData; ctx: QueryContext; visible: boolean; sidebarToggle?: ComponentChildren }) {
 	const { host, state, ctx } = props;
 	const titleId = useUniqueId("cp-focus-title");
+	const overview = useMemo(() => focusOverview(state.focusSessions.values(), ctx.today, ctx.zone), [state.focusSessions, ctx.today, ctx.zone]);
 	return (
 		<div class="cp-focus">
 			<div class="cp-focus-main">
-				{props.sidebarToggle !== undefined && <div class="cp-focus-bar">{props.sidebarToggle}</div>}
-				<h2 id={titleId} class="cp-sr-only">
-					Focus
-				</h2>
 				<div class="cp-focus-body">
 					<section class="cp-focus-timer" aria-labelledby={titleId}>
+						<header class="cp-main-header cp-focus-header">
+							{props.sidebarToggle}
+							<h2 id={titleId} class="cp-main-title">
+								Focus
+							</h2>
+							<span class="cp-focus-today">{`${focusedText(overview.todaySec)} today`}</span>
+						</header>
 						<div class="cp-focus-stage">
 							<TimerPanel host={host} state={state} visible={props.visible} />
 						</div>
 					</section>
 					<aside class="cp-focus-insights">
-						<Overview host={host} state={state} ctx={ctx} />
+						<Overview overview={overview} />
 						<History host={host} state={state} ctx={ctx} />
 					</aside>
 				</div>

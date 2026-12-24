@@ -40,6 +40,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) Quick Add now puts the input and its chips in one card, uses smaller, quieter chips, and shows **All fields** as one list of lines instead of a grid. Its date and options popovers match the quieter look of the task details, open at the top, and scroll only when the window is too short.
 - (#247) The Board and the Eisenhower matrix have a calmer look. A Board card shows its tags and marks under the title, with the list and the date on one line at the bottom. Its subtasks always show, and all checkboxes line up. Board columns are a little narrower, and each quadrant shows how many open tasks it has.
 - (#247) The number of finished subtasks now reads "1/3 subtasks" instead of an icon.
+- (#247) The Calendar now uses neutral cards with a colored left edge (orange for deadlines, red when past or missed), a one-line day header with today in the accent, and quiet bordered header buttons.
+- (#247) The Focus page now shows a title with today's focused time, a task card with planned and focused time, a ring that empties as the round runs, plain action buttons, a four-column settings card, and neutral overview and record cards on a side panel.
 
 ## Fixed
 

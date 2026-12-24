@@ -62,11 +62,6 @@ export const ICON = {
 	restore: "rotate-ccw",
 	/** Start or resume a focus timer. */
 	play: "play",
-	// Focus page. The Focus setting's icon is `railFocus`; Today's tile is `today`.
-	focusRounds: "repeat",
-	focusBreak: "coffee",
-	focusLongBreak: "sofa",
-	focusAllTime: "sigma",
 } as const;
 
 type StoredIcon = { kind: "lucide"; name: string } | { kind: "emoji"; text: string };

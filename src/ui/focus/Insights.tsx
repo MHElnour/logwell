@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ASSIGN_LABEL, DELETE_LABEL, EDIT_LABEL } from "../../app/FocusService";
-import { type FocusRound, type FocusSetNode, focusHistoryTree, focusOverview, focusedSec } from "../../domain/focus";
+import { type FocusRound, type FocusSetNode, focusHistoryTree, type focusOverview, focusedSec } from "../../domain/focus";
 import type { QueryContext } from "../../domain/queries";
+import { plural } from "../../domain/text";
 import type { FocusGap, FocusSession } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
-import { Icon, IconButton, hueClass } from "../common";
+import { DualText, Icon, IconButton } from "../common";
 import { formatDate } from "../format";
 import { useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
@@ -14,46 +15,35 @@ import { dotClass, focusedText, gapSec, roundStatusText, roundsText, setDotClass
 
 // The right column: the overview (today, then all time) and the history by day.
 
-export function Overview(props: { host: UiHost; state: DbData; ctx: QueryContext }) {
-	const { host, state, ctx } = props;
+export function Overview(props: { overview: ReturnType<typeof focusOverview> }) {
+	const { overview: o } = props;
 	const headingId = useUniqueId("cp-focus-overview");
-	const o = useMemo(() => focusOverview(state.focusSessions.values(), ctx.today, ctx.zone), [state.focusSessions, ctx.today, ctx.zone]);
 	return (
 		<section class="cp-focus-overview" aria-labelledby={headingId}>
 			<h3 id={headingId} class="cp-focus-side-heading">
 				Overview
 			</h3>
 			<div class="cp-focus-stats">
-				<StatTile host={host} label="Today" icon={ICON.today} hue="" count={o.todayCount} sec={o.todaySec} />
-				<StatTile host={host} label="All time" icon={ICON.focusAllTime} hue={hueClass("blue")} count={o.totalCount} sec={o.totalSec} />
+				<StatTile label="Today" count={o.todayCount} sec={o.todaySec} />
+				<StatTile label="All time" count={o.totalCount} sec={o.totalSec} />
 			</div>
 		</section>
 	);
 }
 
-/** One tile of the overview: its name, then Pomos and Focused. */
-function StatTile(props: { host: UiHost; label: string; icon: string; hue: string; count: number; sec: number }) {
+/** One neutral card of the overview: its name, the focused time and the completed pomos. */
+function StatTile(props: { label: string; count: number; sec: number }) {
 	const labelId = useUniqueId("cp-focus-stat");
 	return (
-		<div class={`cp-focus-stat ${props.hue}`.trim()} role="group" aria-labelledby={labelId}>
+		<div class="cp-focus-stat" role="group" aria-labelledby={labelId}>
 			<div id={labelId} class="cp-focus-stat-label">
-				<Icon host={props.host} icon={props.icon} />
-				<span>{props.label}</span>
+				{props.label}
 			</div>
-			<dl class="cp-focus-figs">
-				<Figure caption="Pomos" value={String(props.count)} />
-				<Figure caption="Focused" value={focusedText(props.sec)} />
-			</dl>
-		</div>
-	);
-}
-
-/** One figure with its caption. The caption comes first for a screen reader; the stylesheet draws the value above it. */
-function Figure(props: { caption: string; value: string }) {
-	return (
-		<div class="cp-focus-fig">
-			<dt class="cp-focus-fig-cap">{props.caption}</dt>
-			<dd class="cp-focus-fig-value">{props.value}</dd>
+			<div class="cp-focus-stat-time">
+				<span class="cp-sr-only">Focused: </span>
+				{focusedText(props.sec)}
+			</div>
+			<div class="cp-focus-stat-pomos">{plural(props.count, "pomo")}</div>
 		</div>
 	);
 }
@@ -175,6 +165,12 @@ function setCountText(set: FocusSetNode): string {
 	return set.plannedRounds === null ? roundsText(n) : `${n} of ${roundsText(set.plannedRounds)}`;
 }
 
+/** Compact shown form: "2/6 rounds", or "2 rounds" for records that do not know the plan. */
+function setShortCountText(set: FocusSetNode): string {
+	const n = set.roundCount;
+	return set.plannedRounds === null ? roundsText(n) : `${n}/${roundsText(set.plannedRounds)}`;
+}
+
 function setEndText(set: FocusSetNode): string {
 	switch (set.end) {
 		case "done":
@@ -188,10 +184,18 @@ function setEndText(set: FocusSetNode): string {
 	}
 }
 
+function setShortEndText(set: FocusSetNode): string {
+	return set.end === "stopped" ? "stopped" : setEndText(set);
+}
+
 function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: FocusSetNode; open: boolean; onToggle: () => void }) {
 	const { host, state, ctx, set, open } = props;
 	const bodyId = useUniqueId("cp-focus-set-body");
-	const range = timeRange(set, ctx.zone, " – ");
+	const range = timeRange(set, ctx.zone);
+	const countFull = setCountText(set);
+	const countShown = setShortCountText(set);
+	const endFull = setEndText(set);
+	const endShown = setShortEndText(set);
 	const dots = useMemo(() => setDotClasses(set.rounds.map((r) => r.session)), [set.rounds]);
 	const none = !set.mixedTasks && set.rounds[0]!.session.taskId === null;
 	// Read out between the parts of the heading; the eye gets the gaps of the meta line.
@@ -199,24 +203,26 @@ function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: F
 	return (
 		<div class={`cp-focus-set is-end-${set.end}${open ? "" : " is-closed"}`}>
 			<button type="button" class="cp-focus-set-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={props.onToggle}>
-				<span class="cp-focus-set-title">
-					<b class={`cp-focus-set-name${none ? " is-none" : ""}`} title={setTitle(state, set)}>
-						{setTitle(state, set)}
-					</b>
-					<span class="cp-focus-set-meta">
-						{comma}
-						<span class="cp-focus-set-dots" aria-hidden="true">
-							{dots.map((cls) => (
-								<i key={cls} class={`cp-focus-status-dot ${cls}`} />
-							))}
-						</span>
-						<span class="cp-focus-set-count">{setCountText(set)}</span>
-						{comma}
-						<span class="cp-focus-set-range">{range}</span>
-						{comma}
-						<span class="cp-focus-set-end">{setEndText(set)}</span>
-						{comma}
+				<b class={`cp-focus-set-name${none ? " is-none" : ""}`} title={setTitle(state, set)}>
+					{setTitle(state, set)}
+				</b>
+				<span class="cp-focus-set-meta" title={`${countFull} · ${range} · ${endFull}`}>
+					{comma}
+					<span class="cp-focus-set-dots" aria-hidden="true">
+						{dots.map((cls) => (
+							<i key={cls} class={`cp-focus-status-dot ${cls}`} />
+						))}
 					</span>
+					<span class="cp-focus-set-count">
+						<DualText shown={countShown} full={countFull} />
+					</span>
+					{comma}
+					<span class="cp-focus-set-range">{range}</span>
+					{comma}
+					<span class="cp-focus-set-end">
+						<DualText shown={endShown} full={endFull} />
+					</span>
+					{comma}
 				</span>
 				<span class="cp-focus-set-sum">{focusedText(set.totalSec)}</span>
 				<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-set-twisty" />
@@ -286,7 +292,7 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 			<span class="cp-focus-round-what">
 				<b class="cp-focus-round-name">{`Round ${round.number}`}</b>
 				<small class="cp-focus-round-status">
-					{`${range.replace("–", " – ")} · `}
+					{`${range} · `}
 					<em>{roundStatusText(s)}</em>
 				</small>
 			</span>
