@@ -103,6 +103,25 @@ describe("task row", () => {
 			expect(body.querySelector(".cp-task-meta .cp-meta-list")?.textContent).toContain("Work");
 		});
 
+		it.each([
+			{ total: 1, done: 0, text: "0/1 subtask" },
+			{ total: 3, done: 1, text: "1/3 subtasks" },
+			{ total: 2, done: 2, text: "2/2 subtasks" },
+		])("#247: the subtask count is written in words, without an icon: $text", async ({ total, done, text }) => {
+			const { h, root } = await mountApp();
+			const { task } = await h.app.tasks.create({ title: "Report" });
+			for (let i = 0; i < total; i++) {
+				const sub = await h.app.tasks.create({ title: `Part ${i}`, parentId: task.id });
+				if (i < done) await h.app.tasks.complete(sub.task.id);
+			}
+			await openInbox(root);
+			await settle();
+			const mark = row(root, "Report").querySelector(".cp-meta-subtasks")!;
+			expect(mark.textContent).toBe(text);
+			expect(mark.querySelector("[data-icon]")).toBeNull();
+			expect(mark.hasAttribute("title")).toBe(false);
+		});
+
 		it("a task with no marks draws no second line", async () => {
 			const { h, root } = await mountApp();
 			await h.app.tasks.create({ title: "Buy milk", scheduled: { kind: "date", date: "2026-09-29" } });
@@ -139,8 +158,7 @@ describe("task row", () => {
 			expect(meta.querySelector(".cp-meta-note")?.getAttribute("aria-label")).toBe("Has description note");
 			expect(meta.querySelector(".cp-meta-note")?.hasAttribute("title")).toBe(false);
 			expect(meta.querySelector(".cp-meta-note [data-icon]")?.getAttribute("data-icon")).toBe("file-text");
-			expect(meta.querySelector(".cp-meta-subtasks")?.textContent).toBe("0/1");
-			expect(meta.querySelector(".cp-meta-subtasks [data-icon]")?.getAttribute("data-icon")).toBe("list-checks");
+			expect(meta.querySelector(".cp-meta-subtasks")?.textContent).toBe("0/1 subtask");
 			expect(meta.querySelector(".cp-meta-list .cp-list-dot.cp-hue-green")).not.toBeNull();
 			expect(meta.querySelector(".cp-meta-list")?.textContent).toContain("Work");
 		});

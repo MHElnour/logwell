@@ -51,8 +51,6 @@ export const ICON = {
 	note: "file-text",
 	linkNote: "link",
 	createNote: "file-plus",
-	/** Subtasks done, in a row or card meta. */
-	subtasks: "list-checks",
 	openNote: "external-link",
 	// Habits.
 	check: "check",

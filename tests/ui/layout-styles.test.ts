@@ -602,7 +602,7 @@ describe("board and matrix styles", () => {
 		expect(bare).not.toMatch(/\.cp-board-col\.is-(overdue|today|tomorrow)\s+\.cp-board-col-title/);
 	});
 
-	it("#247: board cards use --cp-surface, --cp-card-shadow, a single selected border, first-line checkbox, aligned subtasks, and parent-only foot hairline", () => {
+	it("#247: board cards use --cp-surface, --cp-card-shadow, a single selected border, first-line checkbox, aligned subtasks, and a foot hairline that a nested subtask does not have", () => {
 		expect(css).toContain("--cp-card-shadow: 0 1px 2px var(--background-modifier-box-shadow);");
 		const card = cssBlock(".checkpoint-view .cp-board-card {");
 		expect(card).toMatch(/background:\s*var\(--cp-surface\)/);
@@ -619,14 +619,36 @@ describe("board and matrix styles", () => {
 		const title = cssBlock(".checkpoint-view .cp-board-title {");
 		expect(title).toMatch(/font-size:\s*13\.5px/);
 		expect(title).toMatch(/font-weight:\s*500/);
-		expect(cssBlock(".checkpoint-view .cp-board-item:not(.is-sub) > .cp-board-meta {")).toMatch(/border-top:/);
+		expect(cssBlock(".checkpoint-view .cp-board-foot {")).toMatch(/border-top:/);
 		expect(cssBlock(".checkpoint-view .cp-board-item.is-sub > .cp-board-meta {")).not.toMatch(/border-top:/);
-		// Subtask checkboxes line up directly under their parent's checkbox on mouse and touch.
-		expect(cssBlock(".checkpoint-view .cp-board-subs {")).toMatch(/padding:\s*4px 6px 6px calc\(var\(--cp-board-chevron\) \+ var\(--size-4-2\) - 1px\)/);
-		// The fold arrow is centred on the first title line without making the line taller.
-		expect(cssBlock(".checkpoint-view .cp-board-chevron {")).toMatch(/margin-block:\s*calc\(\(13\.5px \* 1\.38 - var\(--cp-board-chevron\)\) \/ 2\)/);
+		// A subtask's checkbox starts where the parent's title text does: the item's side padding (12px), less the
+		// subtask's border (1px) and padding (8px), is the 3px beside the checkbox and its gap.
+		expect(item).toMatch(/padding:\s*10px 12px/);
+		const sub = cssBlock(".checkpoint-view .cp-board-item.is-sub {");
+		expect(sub).toMatch(/padding:\s*6px 8px/);
+		expect(sub).toMatch(/border:\s*1px solid transparent/);
+		expect(cssBlock(".checkpoint-view .cp-board-subs {")).toMatch(/padding:\s*4px 6px 6px calc\(var\(--cp-cb\) \+ var\(--size-4-2\) \+ 3px\)/);
+		// Cards have no fold arrow: nothing sits before the checkbox or is sized for one.
+		expect(uncommented(css)).not.toContain("board-chevron");
 		// The new section input keeps horizontal room for its focus ring.
 		expect(cssBlock(".checkpoint-view .cp-section-add-field.is-board {")).toMatch(/padding:\s*0 3px/);
+	});
+
+	it("#247: a card's foot is one line: it does not wrap, the date keeps its size at the right and the list name is cut", () => {
+		expect(cssBlock(".checkpoint-view .cp-board-foot {")).toMatch(/flex-wrap:\s*nowrap/);
+		const date = cssBlock(".checkpoint-view .cp-board-foot > .cp-meta-date {");
+		expect(date).toMatch(/flex:\s*none/);
+		expect(date).toMatch(/margin-left:\s*auto/);
+		expect(cssBlock(".checkpoint-view .cp-task-meta > * {")).toMatch(/min-width:\s*0/);
+		expect(cssBlock(".checkpoint-view .cp-meta-list-name {")).toMatch(/text-overflow:\s*ellipsis/);
+	});
+
+	it("#247: a card's tags and marks and a subtask's meta line start at the title's text, one indent for every card", () => {
+		const head = ".checkpoint-view .cp-board-tags,";
+		const indented = css.slice(css.indexOf(head), css.indexOf("{", css.indexOf(head)));
+		expect(indented).toContain(".cp-board-marks");
+		expect(indented).toContain(".cp-board-item.is-sub > .cp-board-meta");
+		expect(cssBlock(head)).toMatch(/padding-left:\s*calc\(var\(--cp-cb\) \+ var\(--size-4-2\)\)/);
 	});
 
 	it.each<[string, string, RegExp[]]>([

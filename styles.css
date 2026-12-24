@@ -64,7 +64,6 @@
 	--cp-habit-pill-btn-w: 32px;
 	--cp-board-col-w: 280px;
 	--cp-head-btn: 28px;
-	--cp-board-chevron: 20px;
 	--cp-hit: 44px;
 
 	--cp-surface: var(--background-primary);
@@ -159,7 +158,6 @@ body.is-mobile .cp-theme {
 	--cp-habit-pill-ctl-h: 36px;
 	--cp-habit-pill-btn-w: var(--cp-hit);
 	--cp-head-btn: var(--cp-hit);
-	--cp-board-chevron: var(--cp-hit);
 	--cp-details-btn: var(--cp-hit);
 	--cp-details-tool: var(--cp-hit);
 	--cp-details-field: var(--cp-hit);
@@ -190,7 +188,6 @@ body.is-mobile .cp-theme {
 		--cp-habit-pill-ctl-h: 36px;
 		--cp-habit-pill-btn-w: var(--cp-hit);
 		--cp-head-btn: var(--cp-hit);
-		--cp-board-chevron: var(--cp-hit);
 		--cp-details-btn: var(--cp-hit);
 		--cp-details-tool: var(--cp-hit);
 		--cp-details-field: var(--cp-hit);
@@ -5511,29 +5508,23 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-weight: 400;
 }
 
-/* The parent's meta line becomes the card foot with a hairline above it; a nested subtask's has no hairline. */
-.checkpoint-view .cp-board-item:not(.is-sub) > .cp-board-meta {
-	padding-top: 7px;
-	border-top: var(--border-width) solid var(--background-modifier-border);
-}
-
+/* What is under a title starts at its text: a card's tags and marks, and a nested subtask's meta line. */
+.checkpoint-view .cp-board-tags,
+.checkpoint-view .cp-board-marks,
 .checkpoint-view .cp-board-item.is-sub > .cp-board-meta {
 	padding-left: calc(var(--cp-cb) + var(--size-4-2));
 }
 
-.checkpoint-view .cp-board-chevron {
-	flex: 0 0 auto;
-	width: var(--cp-board-chevron);
-	height: var(--cp-board-chevron);
-	/* Centred on the first title line; negative on both sides so the touch area adds no height. */
-	margin-block: calc((13.5px * 1.38 - var(--cp-board-chevron)) / 2);
-	margin-left: -4px;
-	padding: 0;
-	color: var(--text-faint);
+/* The card's foot, under a hairline: the list and the date on one line that never wraps. A long list name is cut. */
+.checkpoint-view .cp-board-foot {
+	flex-wrap: nowrap;
+	padding-top: 7px;
+	border-top: var(--border-width) solid var(--background-modifier-border);
 }
 
-.checkpoint-view .cp-board-chevron:focus-visible {
-	outline: 2px solid var(--cp-accent);
+.checkpoint-view .cp-board-foot > .cp-meta-date {
+	flex: none;
+	margin-left: auto;
 }
 
 /* Nested subtasks: indented under the parent, each selectable, focusable and draggable on its own. */
@@ -5541,8 +5532,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	/* Aligns each subtask's checkbox under its parent's: item pad (12) - chevron offset (4) + chevron + gap minus sub border (1) and pad (8). */
-	padding: 4px 6px 6px calc(var(--cp-board-chevron) + var(--size-4-2) - 1px);
+	/* A subtask's checkbox starts where the parent's title text does: its checkbox and gap, plus the item pad (12) less the sub border (1) and pad (8). */
+	padding: 4px 6px 6px calc(var(--cp-cb) + var(--size-4-2) + 3px);
 	border-top: var(--border-width) solid var(--background-modifier-border);
 }
 

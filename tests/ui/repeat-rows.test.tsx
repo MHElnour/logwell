@@ -36,7 +36,7 @@ describe("the row", () => {
 		await m.h.app.tasks.create({ title: "Plain" });
 		const section = await showInbox(m);
 		const row = rowFor(section, "Weekly review");
-		expect(q(row, ".cp-meta-subtasks").textContent).toBe("0/2");
+		expect(q(row, ".cp-meta-subtasks").textContent).toBe("0/2 subtasks");
 		expect(dateOf(row)).toBe("Fri, Oct 9");
 		expect(q(row, ".cp-task-top .cp-meta-date")).toBe(row.querySelector(".cp-meta-date"));
 		// The icon comes before the subtask count; the date is not on the second line.

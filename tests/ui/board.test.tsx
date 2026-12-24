@@ -96,31 +96,83 @@ describe("columns and cards", () => {
 		expect(item(m.root, "Lunch").querySelector(".cp-meta-date")).toBeNull();
 	});
 
-	it("a card draws the same marks in the same order as a row, with the date first", async () => {
+	const parts = (el: Element) => [...el.children].map((c) => c.className.split(" ").find((x) => /^cp-(meta|board)-/.test(x)));
+
+	it("#247: a card shows its tags, then its other marks in a row's order, then a foot with the list and the date", async () => {
 		const m = await mountApp();
 		const T = m.h.app.tasks;
 		const work = await m.h.app.categories.create("Work", "briefcase");
-		const tag = await m.h.app.tags.create("calls", "blue");
+		const calls = await m.h.app.tags.create("calls", "blue");
+		const urgent = await m.h.app.tags.create("urgent", "red");
 		const { task } = await T.create({
 			title: "Plan the quarter",
 			categoryId: work.id,
-			tagKeys: [tag.key],
+			tagKeys: [calls.key, urgent.key],
 			scheduled: at("2026-10-01", "19:00"),
 			deadline: day("2026-10-05"),
 			plannedDurationMin: 90,
 			urgent: true,
 			important: true,
 		});
-		await T.create({ title: "Draft", parentId: task.id });
+		await T.create({ title: "Draft", parentId: task.id, scheduled: at("2026-10-01", "19:00") });
 		m.h.notes.files.set("Plan.md", "x");
 		await m.h.app.tasks.linkNote(task.id, "Plan.md");
 		await settle();
 		await openBoard(m, "Today");
-		const order = [...item(m.root, "Plan the quarter").querySelector(".cp-board-meta")!.children].map((c) => c.className.split(" ").find((x) => x.startsWith("cp-meta-")));
-		expect(order).toEqual(["cp-meta-date", "cp-meta-list", "cp-meta-tag", "cp-meta-deadline", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix"]);
-		expect(item(m.root, "Plan the quarter").querySelector(".cp-board-meta")!.classList.contains("cp-task-meta")).toBe(true);
+		const card = item(m.root, "Plan the quarter");
+		expect(parts(card)).toEqual(["cp-board-line", "cp-board-tags", "cp-board-marks", "cp-board-foot"]);
+		for (const line of [...card.children].slice(1)) expect(line.classList.contains("cp-task-meta"), line.className).toBe(true);
+		const [tags, marks, foot] = [".cp-board-tags", ".cp-board-marks", ".cp-board-foot"].map((c) => card.querySelector(c)!);
+		expect([...tags!.children].map((c) => c.textContent)).toEqual(["@calls", "@urgent"]);
+		expect(parts(marks!)).toEqual(["cp-meta-deadline", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix"]);
+		expect(parts(foot!)).toEqual(["cp-meta-list", "cp-meta-date"]);
 		// One note mark, with no path tooltip.
-		expect(item(m.root, "Plan the quarter").querySelector(".cp-meta-note")!.hasAttribute("title")).toBe(false);
+		expect(marks!.querySelector(".cp-meta-note")!.hasAttribute("title")).toBe(false);
+	});
+
+	it.each<[string, { work: boolean; input: Partial<Parameters<AppMount["h"]["app"]["tasks"]["create"]>[0]> }, string, string[] | null]>([
+		["a date only", { work: false, input: { scheduled: day("2026-10-20") } }, "Inbox", ["cp-meta-date"]],
+		["a list only, its day named by the column", { work: true, input: { scheduled: day("2026-10-01") } }, "Today", ["cp-meta-list"]],
+		["neither a list nor a date", { work: false, input: {} }, "Inbox", null],
+		["a list and a date in the list's own view", { work: true, input: { scheduled: day("2026-10-20") } }, "Work", ["cp-meta-date"]],
+		["a deadline only", { work: false, input: { deadline: day("2026-10-20") } }, "Inbox", ["cp-meta-date"]],
+	])("#247: the card's foot with %s", async (_name, { work, input }, view, foot) => {
+		const m = await mountApp();
+		const list = await m.h.app.categories.create("Work", "briefcase");
+		await m.h.app.tasks.create({ ...input, title: "Task", ...(work ? { categoryId: list.id } : {}) });
+		await settle();
+		await openBoard(m, view);
+		const card = item(m.root, "Task");
+		expect(parts(card)).toEqual(foot === null ? ["cp-board-line"] : ["cp-board-line", "cp-board-foot"]);
+		if (foot !== null) expect(parts(card.querySelector(".cp-board-foot")!)).toEqual(foot);
+		expect(card.querySelector(".cp-meta-date.is-deadline") !== null).toBe(input.deadline !== undefined);
+	});
+
+	it("#247: the title line is the checkbox and the title, with and without subtasks: there is no fold arrow", async () => {
+		const m = await mountApp();
+		await seed(m);
+		await openBoard(m, "Today");
+		for (const title of ["Report", "Lunch", "Draft"]) {
+			const [first, second, ...more] = [...item(m.root, title).querySelector(".cp-board-line")!.children];
+			expect(first!.classList.contains("cp-task-checkbox"), title).toBe(true);
+			expect(second!.classList.contains("cp-board-title"), title).toBe(true);
+			expect(more, title).toEqual([]);
+		}
+		expect(board(m.root).querySelector("[aria-expanded]:not(.cp-completed-toggle)")).toBeNull();
+	});
+
+	it("#247: a nested subtask keeps one meta line with the date first", async () => {
+		const m = await mountApp();
+		const T = m.h.app.tasks;
+		const tag = await m.h.app.tags.create("calls", "blue");
+		const { task } = await T.create({ title: "Report", scheduled: at("2026-10-01", "19:00") });
+		await T.create({ title: "Draft", parentId: task.id, scheduled: at("2026-10-01", "19:00"), tagKeys: [tag.key], plannedDurationMin: 30 });
+		await settle();
+		await openBoard(m, "Today");
+		const sub = item(m.root, "Draft");
+		expect(parts(sub)).toEqual(["cp-board-line", "cp-board-meta"]);
+		expect(sub.querySelector(".cp-board-meta")!.classList.contains("cp-task-meta")).toBe(true);
+		expect(parts(sub.querySelector(".cp-board-meta")!)).toEqual(["cp-meta-date", "cp-meta-tag", "cp-meta-duration"]);
 	});
 
 	it("a card in a day column shows only the time", async () => {
@@ -167,21 +219,14 @@ describe("columns and cards", () => {
 		expect(cardTitles(m.root, "none")).toContain("Inbox thing");
 	});
 
-	it("nests subtasks in the parent's card with a chevron that collapses them, and shows each column's Completed group", async () => {
+	it("#247: nests subtasks in the parent's card, always shown, and shows each column's Completed group", async () => {
 		const m = await mountApp();
 		await seed(m);
 		await openBoard(m, "Today");
 		const card = item(m.root, "Report").closest<HTMLElement>(".cp-board-card")!;
 		expect([...card.querySelectorAll(".cp-board-item.is-sub .cp-board-title")].map((e) => e.textContent.trim())).toEqual(["Draft", "Review"]);
 		expect(card.querySelectorAll(".cp-board-item.is-sub .cp-task-checkbox")).toHaveLength(2);
-		expect(item(m.root, "Report").querySelector(".cp-meta-subtasks")!.textContent.trim()).toBe("0/2");
-		const chevron = item(m.root, "Report").querySelector<HTMLButtonElement>(".cp-board-chevron")!;
-		expect(chevron.getAttribute("aria-label")).toBe("Collapse subtasks");
-		await click(chevron);
-		expect(card.querySelector(".cp-board-subs")).toBeNull();
-		expect(chevron.isConnected ? chevron.getAttribute("aria-label") : "Expand subtasks").toBe("Expand subtasks");
-		await click(item(m.root, "Report").querySelector(".cp-board-chevron"));
-		expect(card.querySelector(".cp-board-subs")).not.toBeNull();
+		expect(item(m.root, "Report").querySelector(".cp-meta-subtasks")!.textContent).toBe("0/2 subtasks");
 		// Selecting a card opens the details, as from a row.
 		await click(item(m.root, "Lunch"));
 		expect(m.root.querySelector<HTMLTextAreaElement>(".cp-tasks .cp-details-title")?.value).toBe("Lunch");
@@ -222,9 +267,9 @@ describe("columns and cards", () => {
 		await seed(m);
 		await openBoard(m, "Inbox");
 		// Inbox hides the list mark; a bare task has no marks and therefore no meta foot.
-		expect(item(m.root, "Inbox thing").querySelector(".cp-board-meta")).toBeNull();
-		// A task with a date keeps its single meta foot line.
-		expect(item(m.root, "Tomorrow A").querySelector(".cp-board-meta.cp-task-meta")).not.toBeNull();
+		expect(item(m.root, "Inbox thing").querySelector(".cp-task-meta")).toBeNull();
+		// A task with a date has the foot.
+		expect(item(m.root, "Tomorrow A").querySelector(".cp-board-foot.cp-task-meta")).not.toBeNull();
 		// Selecting a parent card marks the card box and its item; selecting a nested subtask marks only the subtask item.
 		await openBoard(m, "Today");
 		const parentItem = item(m.root, "Report");

@@ -6,16 +6,16 @@ import type { SubtaskCount } from "../../domain/tasks";
 import type { ID, LocalDate } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { taskMenu } from "../actions";
-import { Icon, TaskCheckbox } from "../common";
+import { TaskCheckbox } from "../common";
 import { dueSpecOf } from "../format";
 import type { UiHost } from "../host";
-import { ICON } from "../icons";
 import { onItemKeyDown, useCompleteToggle } from "../rowItem";
-import { dueMark, metaLine, toneOf } from "../rowMeta";
+import { dueMark, metaLine, metaMarks, toneOf } from "../rowMeta";
 import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "../rowMemo";
 
-// A board card: the checkbox and title on one line, a meta line under it, and the parent's subtasks
-// nested inside the same box. It reuses the row's checkbox, meta colors and context menu.
+// A board card: the checkbox and title on one line; under them the tags, the other marks and a foot with the list and
+// the date; and the parent's subtasks nested inside the same box, each with one meta line. It reuses the row's checkbox,
+// marks and context menu.
 
 interface CommonProps {
 	host: UiHost;
@@ -33,12 +33,16 @@ interface CommonProps {
 	groupDay: LocalDate | null;
 }
 
-/** The meta line: the date first (colored), then the marks of `metaLine`. */
-function BoardMeta({ host, state, ctx, entry, showCategory, subtasks, groupDay }: {
+/**
+ * What is under the title. A card's own task: its tags, its other marks, and the foot with the list on the left and the
+ * date (colored) on the right. A nested subtask: one meta line with the date first.
+ */
+function BoardMeta({ host, state, ctx, entry, isSub, showCategory, subtasks, groupDay }: {
 	host: UiHost;
 	state: DbData;
 	ctx: QueryContext;
 	entry: ListEntry;
+	isSub: boolean;
 	showCategory: boolean;
 	subtasks: SubtaskCount | undefined;
 	groupDay: LocalDate | null;
@@ -47,16 +51,28 @@ function BoardMeta({ host, state, ctx, entry, showCategory, subtasks, groupDay }
 	const done = task.status === "completed";
 	// The effective schedule, so a repeating card shows its current occurrence.
 	const due = dueSpecOf(task, entry.schedule);
-	const tone = toneOf(done, due, ctx);
-	return metaLine("cp-task-meta cp-board-meta", host, state, entry, ctx, { showCategory, showMatrix: true, subtasks, lead: due !== null ? dueMark(host, entry, due, tone, ctx, groupDay) : null });
+	const date = due === null ? null : dueMark(host, entry, due, toneOf(done, due, ctx), ctx, groupDay);
+	const options = { showCategory, showMatrix: true, subtasks };
+	if (isSub) return metaLine("cp-task-meta cp-board-meta", host, state, entry, ctx, { ...options, lead: date });
+	const { list, tags, rest } = metaMarks(host, state, entry, ctx, options);
+	return (
+		<>
+			{tags.length > 0 && <div class="cp-task-meta cp-board-tags">{tags}</div>}
+			{rest !== null && <div class="cp-task-meta cp-board-marks">{rest}</div>}
+			{(list !== null || date !== null) && (
+				<div class="cp-task-meta cp-board-foot">
+					{list}
+					{date}
+				</div>
+			)}
+		</>
+	);
 }
 
 /** One task in a card: the parent, or a nested subtask. Focusable; Alt+Arrow and the menu keys work on it. */
 function BoardItem(props: CommonProps & {
 	entry: ListEntry;
 	isSub: boolean;
-	/** The parent's collapse chevron: undefined when it has no nested subtasks. */
-	collapse?: { collapsed: boolean; toggle: () => void };
 	/** In a windowed column, the column's item count and this item's 1-based position. */
 	setSize?: number;
 	posInSet?: number;
@@ -94,21 +110,6 @@ function BoardItem(props: CommonProps & {
 			}}
 		>
 			<div class="cp-board-line">
-				{props.collapse !== undefined && (
-					<button
-						type="button"
-						class="cp-board-chevron clickable-icon"
-						aria-label={props.collapse.collapsed ? "Expand subtasks" : "Collapse subtasks"}
-						aria-expanded={!props.collapse.collapsed}
-						tabIndex={-1}
-						onClick={(e) => {
-							e.stopPropagation();
-							props.collapse?.toggle();
-						}}
-					>
-						<Icon host={host} icon={props.collapse.collapsed ? ICON.chevronRight : ICON.chevronDown} />
-					</button>
-				)}
 				<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} onToggle={() => toggle(task)} />
 				<div class="cp-board-title">
 					{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
@@ -120,6 +121,7 @@ function BoardItem(props: CommonProps & {
 				state={state}
 				ctx={ctx}
 				entry={entry}
+				isSub={isSub}
 				showCategory={props.showCategory && !isSub}
 				subtasks={props.counts.get(task.id)}
 				groupDay={props.groupDay}
@@ -130,11 +132,9 @@ function BoardItem(props: CommonProps & {
 
 type BoardCardProps = CommonProps & {
 	card: BoardCardData;
-	collapsed: boolean;
-	onToggleCollapse: (id: ID) => void;
 	/** The end-of-list line for this card's subtasks. */
 	dropEnd: boolean;
-	/** In a windowed column, its item count (tasks and shown subtasks) and this card's task's 1-based position. */
+	/** In a windowed column, its item count (tasks and subtasks) and this card's task's 1-based position. */
 	setSize?: number;
 	posInSet?: number;
 };
@@ -145,8 +145,6 @@ function sameCard(a: BoardCardProps, b: BoardCardProps): boolean {
 		a.host !== b.host ||
 		a.showCategory !== b.showCategory ||
 		a.onSelect !== b.onSelect ||
-		a.onToggleCollapse !== b.onToggleCollapse ||
-		a.collapsed !== b.collapsed ||
 		a.dropEnd !== b.dropEnd ||
 		a.groupDay !== b.groupDay ||
 		a.setSize !== b.setSize ||
@@ -176,23 +174,16 @@ function sameCard(a: BoardCardProps, b: BoardCardProps): boolean {
 	});
 }
 
-/** A card: the task, and its nested subtasks under it while expanded. Skipped while `sameCard`. */
+/** A card: the task, and its nested subtasks under it. Skipped while `sameCard`. */
 export const BoardCard = memoComponent(BoardCardView, sameCard);
 
 function BoardCardView(props: BoardCardProps) {
 	const { card } = props;
 	const id = card.entry.task.id;
-	const nested = card.subtasks.length > 0;
-	const hasSubs = nested && !props.collapsed;
+	const hasSubs = card.subtasks.length > 0;
 	return (
 		<div class={`cp-board-card${props.selectedId === id ? " is-selected" : ""}${hasSubs ? " has-subs" : ""}${props.draggingId === id ? " is-dragging" : ""}${props.dropEnd ? " is-drop-end" : ""}`} data-task-id={id}>
-			<BoardItem
-				{...props}
-				entry={card.entry}
-				isSub={false}
-				posInSet={props.posInSet}
-				collapse={nested ? { collapsed: props.collapsed, toggle: () => props.onToggleCollapse(id) } : undefined}
-			/>
+			<BoardItem {...props} entry={card.entry} isSub={false} posInSet={props.posInSet} />
 			{hasSubs && (
 				<div class="cp-board-subs">
 					{card.subtasks.map((s, k) => (
