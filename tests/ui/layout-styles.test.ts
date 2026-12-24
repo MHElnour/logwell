@@ -553,6 +553,17 @@ describe("details pane", () => {
 		expect(css).not.toMatch(/cp-focus-total-word|cp-foot\b|cp-list-button/);
 	});
 
+	it("#247: the date chip is a small bordered button whose border lights up, with a small icon before the date", () => {
+		const chip = cssBlock(".checkpoint-view .cp-details .cp-due-chip {");
+		expect(chip).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(chip).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(chip).toMatch(/font-weight:\s*var\(--font-medium\)/);
+		const hover = cssBlock(".checkpoint-view .cp-due-chip:hover {");
+		expect(hover).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
+		expect(hover).not.toMatch(/(^|[\s;])background:/);
+		expect(cssBlock(".checkpoint-view .cp-due-chip > .cp-icon svg {")).toMatch(/width:\s*13px;\s*height:\s*13px/);
+	});
+
 	/** The one rule that cuts a long name; its first selector finds it. */
 	const CLIP = ".checkpoint-view .cp-details .cp-link-button,";
 

@@ -1489,13 +1489,13 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: var(--cp-details-tool);
 	margin-left: 6px;
 	padding: 0 7px;
-	border: none;
+	border: var(--border-width) solid var(--background-modifier-border);
 	border-radius: var(--cp-side-radius);
 	box-shadow: none;
-	background: none;
+	background: var(--cp-surface);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
-	font-weight: var(--font-normal);
+	font-weight: var(--font-medium);
 	white-space: nowrap;
 	cursor: pointer;
 }
@@ -1512,19 +1512,22 @@ body.is-tablet .checkpoint-view .cp-app {
 	white-space: nowrap;
 }
 
-.checkpoint-view .cp-due-chip-chevron svg {
+.checkpoint-view .cp-due-chip > .cp-icon svg {
 	width: 13px;
 	height: 13px;
+}
+
+.checkpoint-view .cp-due-chip-chevron svg {
 	opacity: 0.75;
 }
 
 .checkpoint-view .cp-due-chip:hover {
-	background: var(--background-modifier-hover);
+	border-color: var(--background-modifier-border-hover);
 }
 
-.checkpoint-view .cp-details .cp-due-chip.is-today { color: var(--cp-blue-text); font-weight: var(--font-medium); }
+.checkpoint-view .cp-details .cp-due-chip.is-today { color: var(--cp-blue-text); }
 .checkpoint-view .cp-details .cp-due-chip.is-overdue,
-.checkpoint-view .cp-details .cp-due-chip.is-missed { color: var(--cp-red-text); font-weight: var(--font-medium); }
+.checkpoint-view .cp-details .cp-due-chip.is-missed { color: var(--cp-red-text); }
 
 .checkpoint-view .cp-details-top-actions {
 	flex: none;

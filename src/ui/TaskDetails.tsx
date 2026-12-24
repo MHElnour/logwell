@@ -155,6 +155,7 @@ export function TaskDetails(props: {
 					}}
 				>
 					{/* Open, the rows say the date. */}
+					{!showFields && <Icon host={host} icon={schedule === null && task.deadline !== null ? ICON.deadline : ICON.railCalendar} />}
 					<span class="cp-due-chip-text">{showFields ? "Details" : dateText}</span>
 					<Icon host={host} icon={showFields ? ICON.chevronUp : ICON.chevronDown} cls="cp-due-chip-chevron" />
 				</button>

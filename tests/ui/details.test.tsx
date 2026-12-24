@@ -875,6 +875,23 @@ describe("details pane", () => {
 			expect(chevron().getAttribute("data-icon")).toBe("chevron-down");
 		});
 
+		it.each<{ name: string; input: Partial<TaskInput>; icons: string[] }>([
+			{ name: "a scheduled date", input: { scheduled: { kind: "date", date: "2026-10-02" } }, icons: ["calendar", "chevron-down"] },
+			{ name: "a scheduled date before a deadline", input: { scheduled: { kind: "date", date: "2026-10-02" }, deadline: { kind: "date", date: "2026-10-03" } }, icons: ["calendar", "chevron-down"] },
+			{ name: "a deadline alone", input: { deadline: { kind: "date", date: "2026-10-03" } }, icons: ["alarm-clock", "chevron-down"] },
+			{ name: "no date", input: {}, icons: ["calendar", "chevron-down"] },
+		])("#247: the date chip starts with the icon of $name, and drops it while open", async (c) => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Plan", ...c.input });
+			const d = await openTask(root, "Plan");
+			const chip = q<HTMLButtonElement>(d, ".cp-due-chip");
+			const icons = () => qa(chip, "[data-icon]").map((i) => i.getAttribute("data-icon"));
+			expect(icons()).toEqual(c.icons);
+			expect(chip.firstElementChild?.getAttribute("data-icon")).toBe(c.icons[0]);
+			await click(chip);
+			expect(icons()).toEqual(["chevron-up"]);
+		});
+
 		it("#247: a tag pill holds its name in an element of its own, with the whole name on hover", async () => {
 			const { h, root } = await mountApp();
 			const long = "a".repeat(64);
