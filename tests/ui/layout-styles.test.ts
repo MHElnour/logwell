@@ -602,11 +602,13 @@ describe("board and matrix styles", () => {
 		expect(bare).not.toMatch(/\.cp-board-col\.is-(overdue|today|tomorrow)\s+\.cp-board-col-title/);
 	});
 
-	it("#247: board cards use --cp-surface, --shadow-s, a single selected border, first-line checkbox, and parent-only foot hairline", () => {
+	it("#247: board cards use --cp-surface, --cp-card-shadow, a single selected border, first-line checkbox, aligned subtasks, and parent-only foot hairline", () => {
+		expect(css).toContain("--cp-card-shadow: 0 1px 2px var(--background-modifier-box-shadow);");
 		const card = cssBlock(".checkpoint-view .cp-board-card {");
 		expect(card).toMatch(/background:\s*var\(--cp-surface\)/);
 		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
-		expect(card).toMatch(/box-shadow:\s*var\(--shadow-s\)/);
+		expect(card).toMatch(/box-shadow:\s*var\(--cp-card-shadow\)/);
+		expect(cssBlock(".checkpoint-view .cp-board-ghost,")).toMatch(/box-shadow:\s*var\(--cp-popover-shadow\)/);
 		expect(cssBlock(".checkpoint-view .cp-board-card:hover {")).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
 		expect(cssBlock(".checkpoint-view .cp-board-card.is-selected {")).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
 		const item = cssBlock(".checkpoint-view .cp-board-item {");
@@ -619,6 +621,10 @@ describe("board and matrix styles", () => {
 		expect(title).toMatch(/font-weight:\s*500/);
 		expect(cssBlock(".checkpoint-view .cp-board-item:not(.is-sub) > .cp-board-meta {")).toMatch(/border-top:/);
 		expect(cssBlock(".checkpoint-view .cp-board-item.is-sub > .cp-board-meta {")).not.toMatch(/border-top:/);
+		// Subtask checkboxes line up directly under their parent's checkbox on mouse and touch.
+		expect(cssBlock(".checkpoint-view .cp-board-subs {")).toMatch(/padding:\s*4px 6px 6px calc\(var\(--cp-board-chevron\) \+ var\(--size-4-2\) - 1px\)/);
+		// The new section input keeps horizontal room for its focus ring.
+		expect(cssBlock(".checkpoint-view .cp-section-add-field.is-board {")).toMatch(/padding:\s*0 3px/);
 	});
 
 	it.each<[string, string, RegExp[]]>([
@@ -665,22 +671,39 @@ describe("board and matrix styles", () => {
 		const countHead = css.slice(css.indexOf(".checkpoint-view .cp-group-count,"), css.indexOf("{", css.indexOf(".checkpoint-view .cp-group-count,")));
 		expect(countHead).toContain(".cp-board-col-count");
 		expect(countHead).toContain(".cp-matrix-q-count");
-		// Non-uppercase matrix group headings matching lists.
+		// Non-uppercase matrix group headings matching lists, with Completed left-aligned alongside them.
 		const label = cssBlock(".checkpoint-view .cp-matrix-group-label {");
 		expect(label).not.toMatch(/text-transform:\s*uppercase/);
 		expect(label).toMatch(/font-size:\s*13px/);
-		expect(cssBlock(".checkpoint-view .cp-matrix-group.is-completed .cp-completed-toggle {")).not.toMatch(/text-transform:\s*uppercase/);
-		expect(cssBlock(".checkpoint-view .cp-matrix-q.is-drop-target {")).toMatch(/border-color:\s*var\(--cp-q\)/);
+		expect(label).toMatch(/padding:\s*8px 6px 4px/);
+		expect(cssBlock(".checkpoint-view .cp-completed-toggle {")).toMatch(/justify-content:\s*flex-start/);
+		const completedToggle = cssBlock(".checkpoint-view .cp-matrix-group.is-completed .cp-completed-toggle {");
+		expect(completedToggle).not.toMatch(/text-transform:\s*uppercase/);
+		expect(completedToggle).toMatch(/padding:\s*8px 6px 4px/);
+		// Quadrant drop target draws its inner frame on top of the header divider via outline, not inset shadow.
+		const dropTarget = cssBlock(".checkpoint-view .cp-matrix-q.is-drop-target {");
+		expect(dropTarget).toMatch(/border-color:\s*var\(--cp-q\)/);
+		expect(dropTarget).toMatch(/outline:\s*1px solid var\(--cp-q\)/);
+		expect(dropTarget).toMatch(/outline-offset:\s*-2px/);
+		expect(dropTarget).not.toMatch(/box-shadow/);
 	});
 
-	it("#247: board and matrix head buttons keep non-overlapping 44px touch targets and no backdrop-filter", () => {
+	it("#247: board and matrix head buttons share one rule, keep non-overlapping 44px touch targets, and use no backdrop-filter", () => {
 		const bare = uncommented(css);
 		expect(bare).not.toContain("backdrop-filter");
+		expect(bare).not.toContain(".cp-matrix-q-add");
 		const mobile = cssBlock("body.is-mobile .checkpoint-view,\nbody.is-mobile .checkpoint-quick-add-modal,\nbody.is-mobile .checkpoint-icon-picker,\nbody.is-mobile .cp-theme {");
 		const coarse = cssBlock(".checkpoint-view,", cssBlock("@media (pointer: coarse)"));
 		for (const block of [mobile, coarse]) {
 			expect(block).toMatch(/--cp-head-btn:\s*var\(--cp-hit\)/);
 		}
+		const headBtn = ".checkpoint-view .cp-board-col-head .cp-icon-button,";
+		const headBtnHeader = css.slice(css.indexOf(headBtn), css.indexOf("{", css.indexOf(headBtn)));
+		expect(headBtnHeader).toContain(".cp-matrix-q-head .cp-icon-button");
+		expect(cssBlock(headBtn)).toMatch(/width:\s*var\(--cp-head-btn\)/);
+		const headHover = ".checkpoint-view .cp-board-col-head .cp-icon-button:hover,";
+		const headHoverHeader = css.slice(css.indexOf(headHover), css.indexOf("{", css.indexOf(headHover)));
+		expect(headHoverHeader).toContain(".cp-matrix-q-head .cp-icon-button:hover");
 		const headAfter = cssBlock(".checkpoint-view .cp-board-col-head .cp-icon-button::after,");
 		expect(headAfter).toMatch(/width:\s*100%/);
 		expect(headAfter).toMatch(/height:\s*100%/);

@@ -77,7 +77,7 @@ describe("habits stylesheet section", () => {
 		expect(card).toMatch(/background:\s*var\(--cp-surface\)/);
 		expect(card).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
 		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
-		expect(card).toMatch(/box-shadow:\s*var\(--shadow-s\)/);
+		expect(card).toMatch(/box-shadow:\s*var\(--cp-card-shadow\)/);
 		expect(cssBlock(".checkpoint-view .cp-habit-card:hover {")).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
 	});
 });
