@@ -1,5 +1,5 @@
 import { DomainError } from "../domain/errors";
-import { isUnderTag, tagPrefixes } from "../domain/tags";
+import { expandedTagKeys, isUnderTag } from "../domain/tags";
 import { type SubtaskCount, compareTasksBySortKey, isDated, isOpen, subtaskCounts } from "../domain/tasks";
 import { type ID, INBOX_ID, type Task, syncLinkId } from "../domain/types";
 import { type TaskFilter, statusAccepts } from "../domain/queries";
@@ -41,6 +41,10 @@ interface Parts {
 	openTasks: Set<ID>;
 	/** Open tasks per tag key and every path prefix above it, a task once per key (the sidebar's tag counts). */
 	tagOpen: Map<string, number>;
+	/** Exact tag usage counts per list (any status), so scoped tag visibility needs no task scan. */
+	byListTag: Map<ID, Map<string, number>>;
+	/** Open tasks per list per tag key and path prefix (a task once per key), for scoped tag counts. */
+	tagOpenByList: Map<ID, Map<string, number>>;
 	/** How many tasks the parts hold. */
 	size: number;
 	/**
@@ -72,7 +76,7 @@ const HOLDERS: Record<TaskRefField, "byList" | "bySection" | "byParent" | "byTag
 const CANDIDATES_MAX_SHARE = 0.5;
 
 function emptyParts(): Parts {
-	return { byList: new Map(), open: new Map(), dated: new Set(), byTag: new Map(), byParent: new Map(), bySection: new Map(), completed: new Set(), openTasks: new Set(), tagOpen: new Map(), size: 0, subtasks: new Map(), subtasksShared: false, order: new Map() };
+	return { byList: new Map(), open: new Map(), dated: new Set(), byTag: new Map(), byParent: new Map(), bySection: new Map(), completed: new Set(), openTasks: new Set(), tagOpen: new Map(), byListTag: new Map(), tagOpenByList: new Map(), size: 0, subtasks: new Map(), subtasksShared: false, order: new Map() };
 }
 
 function addId<K>(map: Map<K, Set<ID>>, key: K, id: ID): void {
@@ -96,24 +100,35 @@ function bump<K>(map: Map<K, number>, key: K, delta: number): void {
 	else map.set(key, n);
 }
 
-/** Each tag key of a task and every path prefix above them, once. */
-function tagCountKeys(task: Task): Set<string> {
-	const keys = new Set<string>();
-	for (const k of task.tagKeys) for (const prefix of tagPrefixes(k)) keys.add(prefix);
-	return keys;
+/** Nested count bump; empty inner maps leave the outer map so a maintained index equals a rebuilt one. */
+function bumpNested<O, I>(map: Map<O, Map<I, number>>, outer: O, inner: I, delta: number): void {
+	let sub = map.get(outer);
+	if (sub === undefined) {
+		if (delta <= 0) return;
+		sub = new Map();
+		map.set(outer, sub);
+	}
+	bump(sub, inner, delta);
+	if (sub.size === 0) map.delete(outer);
 }
 
 /** Puts one task in every part. */
 function add(p: Parts, t: Task): void {
 	addId(p.byList, t.categoryId, t.id);
-	for (const k of t.tagKeys) addId(p.byTag, k, t.id);
+	for (const k of t.tagKeys) {
+		addId(p.byTag, k, t.id);
+		bumpNested(p.byListTag, t.categoryId, k, 1);
+	}
 	if (t.parentId !== null) addId(p.byParent, t.parentId, t.id);
 	if (t.sectionId !== null) addId(p.bySection, t.sectionId, t.id);
 	if (isDated(t)) p.dated.add(t.id);
 	if (isOpen(t)) {
 		p.openTasks.add(t.id);
 		bump(p.open, t.categoryId, 1);
-		for (const k of tagCountKeys(t)) bump(p.tagOpen, k, 1);
+		for (const k of expandedTagKeys(t.tagKeys)) {
+			bump(p.tagOpen, k, 1);
+			bumpNested(p.tagOpenByList, t.categoryId, k, 1);
+		}
 	} else {
 		p.completed.add(t.id);
 	}
@@ -126,14 +141,20 @@ function add(p: Parts, t: Task): void {
  */
 function remove(p: Parts, t: Task, next: Task | undefined): void {
 	if (next?.categoryId !== t.categoryId) deleteId(p.byList, t.categoryId, t.id);
-	for (const k of t.tagKeys) if (next?.tagKeys.includes(k) !== true) deleteId(p.byTag, k, t.id);
+	for (const k of t.tagKeys) {
+		if (next?.tagKeys.includes(k) !== true) deleteId(p.byTag, k, t.id);
+		bumpNested(p.byListTag, t.categoryId, k, -1);
+	}
 	if (t.parentId !== null && next?.parentId !== t.parentId) deleteId(p.byParent, t.parentId, t.id);
 	if (t.sectionId !== null && next?.sectionId !== t.sectionId) deleteId(p.bySection, t.sectionId, t.id);
 	if (isDated(t) && (next === undefined || !isDated(next))) p.dated.delete(t.id);
 	if (isOpen(t)) {
 		if (next === undefined || !isOpen(next)) p.openTasks.delete(t.id);
 		bump(p.open, t.categoryId, -1);
-		for (const k of tagCountKeys(t)) bump(p.tagOpen, k, -1);
+		for (const k of expandedTagKeys(t.tagKeys)) {
+			bump(p.tagOpen, k, -1);
+			bumpNested(p.tagOpenByList, t.categoryId, k, -1);
+		}
 	} else if (next === undefined || isOpen(next)) {
 		p.completed.delete(t.id);
 	}
@@ -361,6 +382,50 @@ export class TaskIndex {
 		return this.index().open.get(listId) ?? 0;
 	}
 
+	/** The completed tasks of a list in the store's state. */
+	completedCount(listId: ID): number {
+		const p = this.index();
+		return (p.byList.get(listId)?.size ?? 0) - (p.open.get(listId) ?? 0);
+	}
+
+	/** Subtasks of a parent in sort order; undefined when `state` does not hold the store's current tasks. */
+	subtasksOf(state: DbData, parentId: ID): Task[] | undefined {
+		if (state.tasks !== this.store.state.tasks) return undefined;
+		const ids = this.index().byParent.get(parentId);
+		return ids === undefined ? [] : tasksIn(state, ids).sort(compareTasksBySortKey);
+	}
+
+	/** Exact tag keys used by at least one live task; undefined when `state` does not hold the store's current tasks. */
+	usedTags(state: DbData): ReadonlySet<string> | undefined {
+		if (state.tasks !== this.store.state.tasks) return undefined;
+		return new Set(this.index().byTag.keys());
+	}
+
+	/** Exact tag keys used by at least one live task in `listIds`; undefined when `state` is out of step. */
+	tagsUsedInLists(state: DbData, listIds: Iterable<ID>): Set<string> | undefined {
+		if (state.tasks !== this.store.state.tasks) return undefined;
+		const p = this.index();
+		const used = new Set<string>();
+		for (const listId of listIds) {
+			const counts = p.byListTag.get(listId);
+			if (counts !== undefined) for (const key of counts.keys()) used.add(key);
+		}
+		return used;
+	}
+
+	/** Open task counts per tag key and prefix summed across `listIds`; undefined when `state` is out of step. */
+	tagOpenCountsInLists(state: DbData, listIds: Iterable<ID>): Map<string, number> | undefined {
+		if (state.tasks !== this.store.state.tasks) return undefined;
+		const p = this.index();
+		const out = new Map<string, number>();
+		for (const listId of listIds) {
+			const counts = p.tagOpenByList.get(listId);
+			if (counts === undefined) continue;
+			for (const [key, n] of counts) out.set(key, (out.get(key) ?? 0) + n);
+		}
+		return out;
+	}
+
 	/** How many open tasks `state` holds; undefined when it does not hold the store's current tasks. */
 	openTotal(state: DbData): number | undefined {
 		return state.tasks === this.store.state.tasks ? this.index().openTasks.size : undefined;
@@ -423,7 +488,16 @@ export class TaskIndex {
 	 * (reading a set costs more per task than reading the task map), or when `state` does not hold the store's current
 	 * tasks: the caller then reads every task.
 	 */
-	filterCandidates(state: DbData, filter: Pick<TaskFilter, "categoryIds" | "tagKeys" | "tagMode" | "status">, within?: TaskSubset): Task[] | undefined {
+	filterCandidates(
+		state: DbData,
+		filter: Pick<TaskFilter, "categoryIds" | "tagKeys" | "tagMode" | "status"> & {
+			/** Narrow to one concrete section; null ("No section") is not indexed separately. */
+			sectionId?: ID | null;
+			/** When true, each tag key matches itself and its child tags (`isUnderTag`). */
+			includeChildTags?: boolean;
+		},
+		within?: TaskSubset,
+	): Task[] | undefined {
 		if (state.tasks !== this.store.state.tasks) return undefined;
 		const p = this.index();
 		// Each choice: how many ids it reads, and the ids.
@@ -433,16 +507,33 @@ export class TaskIndex {
 		// A filter that refuses completed tasks lists only open ones, and one that refuses open tasks only completed ones.
 		if (within === "open" || !statusAccepts(filter.status, "completed")) one(p.openTasks);
 		if (!statusAccepts(filter.status, "open")) one(p.completed);
+		if (filter.sectionId !== undefined && filter.sectionId !== null) {
+			one(p.bySection.get(filter.sectionId) ?? NO_IDS);
+		}
 		if (filter.categoryIds.length > 0) {
 			// A task is in one list: the lists' sets do not overlap.
 			const lists = [...new Set(filter.categoryIds)].map((id) => p.byList.get(id) ?? NO_IDS);
 			choices.push({ size: lists.reduce((n, ids) => n + ids.size, 0), ids: () => lists.flatMap((ids) => [...ids]) });
 		}
 		if (filter.tagKeys.length > 0) {
-			// The filter matches tag keys exactly (`passesFilter`), not the tags under them.
-			const tags = [...new Set(filter.tagKeys)].map((key) => p.byTag.get(key) ?? NO_IDS);
-			if (filter.tagMode === "all") for (const ids of tags) one(ids);
-			else choices.push({ size: tags.reduce((n, ids) => n + ids.size, 0), ids: () => new Set(tags.flatMap((ids) => [...ids])) });
+			const tagSets = (key: string): ReadonlySet<ID>[] => {
+				if (filter.includeChildTags !== true) return [p.byTag.get(key) ?? NO_IDS];
+				const sets: ReadonlySet<ID>[] = [];
+				for (const [k, ids] of p.byTag) if (isUnderTag(k, key)) sets.push(ids);
+				return sets;
+			};
+			const unique = [...new Set(filter.tagKeys)];
+			if (filter.tagMode === "all") {
+				for (const key of unique) {
+					const sets = tagSets(key);
+					if (sets.length === 0) one(NO_IDS);
+					else if (sets.length === 1) one(sets[0]!);
+					else choices.push({ size: sets.reduce((n, s) => n + s.size, 0), ids: () => new Set(sets.flatMap((s) => [...s])) });
+				}
+			} else {
+				const sets = unique.flatMap(tagSets);
+				choices.push({ size: sets.reduce((n, s) => n + s.size, 0), ids: () => new Set(sets.flatMap((s) => [...s])) });
+			}
 		}
 		let best = choices[0];
 		for (const c of choices) if (c.size < (best?.size ?? Infinity)) best = c;
@@ -513,6 +604,16 @@ export class TaskIndex {
 		}
 		setMaps("byParent", p.byParent, fresh.byParent);
 		setMaps("bySection", p.bySection, fresh.bySection);
+		const nestedCounts = <O, I>(name: string, a: Map<O, Map<I, number>>, b: Map<O, Map<I, number>>) => {
+			for (const o of new Set([...a.keys(), ...b.keys()])) {
+				const ma = a.get(o);
+				const mb = b.get(o);
+				if (ma !== undefined && ma.size === 0) out.push(`${name}: empty outer ${String(o)}`);
+				counts(`${name} ${String(o)}`, ma ?? new Map<I, number>(), mb ?? new Map<I, number>());
+			}
+		};
+		nestedCounts("byListTag", p.byListTag, fresh.byListTag);
+		nestedCounts("tagOpenByList", p.tagOpenByList, fresh.tagOpenByList);
 		if (p.size !== fresh.size) out.push(`size: ${p.size} ≠ ${fresh.size}`);
 		return out;
 	}

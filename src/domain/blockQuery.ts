@@ -1,10 +1,9 @@
 import type { BlockFilters } from "../parsing/blockQuery";
-import { type DoneOccurrence, type ListEntry, type QueryContext, type TaskFilter, type ViewScope, arrangeHierarchy, collectDoneOccurrences, completedRows, inViewScope, matchesOccurrenceDate, matchesTaskDate, noteOf, quadrantOf, statusAccepts } from "./queries";
+import { type DoneOccurrence, type ListEntry, type QueryContext, type TaskFilter, type ViewScope, arrangeHierarchy, collectDoneOccurrences, completedRows, inViewScope, matchesOccurrenceDate, matchesTaskDate, noteOf, quadrantOf, statusAccepts, thisWeekRange } from "./queries";
 import { indexOccurrenceRecords } from "./recurrence";
 import { sectionsOfList } from "./sections";
 import { categoryNameKey, resolveListName } from "./tasks";
 import { isUnderTag, resolveTagNames, tagNamesOf } from "./tags";
-import { dateOf, dayNum, weekStartOfDay } from "./time";
 import type { Category, ID, LocalDate, OccurrenceRecord, Section, Tag, Task } from "./types";
 
 // The matcher behind a `logwell` block. Pure: it reads the state it is given and never writes.
@@ -49,8 +48,8 @@ function dateCriterion(value: NonNullable<BlockFilters["due"]>, ctx: QueryContex
 		case "next-7-days":
 			return { date: "next7", from: null, to: null };
 		case "this-week": {
-			const start = weekStartOfDay(dayNum(ctx.today), ctx.weekStart);
-			return { date: "range", from: dateOf(start), to: dateOf(start + 6) };
+			const { start, end } = thisWeekRange(ctx);
+			return { date: "range", from: start, to: end };
 		}
 	}
 }

@@ -81,6 +81,13 @@ export function tagPrefixes(key: string): string[] {
 	return path.map((_, i) => path.slice(0, i + 1).join("/"));
 }
 
+/** Each tag key in `tagKeys` and every path prefix above them, once (for tag counts over a task's tags). */
+export function expandedTagKeys(tagKeys: readonly string[]): Set<string> {
+	const keys = new Set<string>();
+	for (const k of tagKeys) for (const prefix of tagPrefixes(k)) keys.add(prefix);
+	return keys;
+}
+
 /** True for `parentKey` itself and for every descendant: `programming/go` is under `programming`, `programmingx` is not. */
 export function isUnderTag(key: string, parentKey: string): boolean {
 	// A cheap text test first: a key under `parentKey` is `parentKey` or starts with `parentKey/`.
