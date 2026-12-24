@@ -1621,10 +1621,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: var(--cp-details-gap);
 	box-sizing: border-box;
 	width: 100%;
-	height: var(--cp-details-row);
-	padding: 0 var(--cp-details-bleed);
 	border: none;
-	border-radius: var(--cp-side-radius);
 	box-shadow: none;
 	background: none;
 	color: var(--text-muted);
@@ -1639,13 +1636,16 @@ body.is-tablet .checkpoint-view .cp-app {
 /* A property's line fills what the hairline leaves and takes its round corners, for the focus ring. */
 .checkpoint-view .cp-details .cp-prop-hit {
 	height: 100%;
-	padding: 0 var(--cp-details-card-pad);
+	padding: 0 4px 0 var(--cp-details-card-pad);
 	border-radius: inherit;
 }
 
 .checkpoint-view .cp-details .cp-quiet-row {
 	width: calc(100% + 2 * var(--cp-details-bleed));
+	height: var(--cp-details-row);
 	margin: 0 calc(-1 * var(--cp-details-bleed));
+	padding: 0 var(--cp-details-bleed);
+	border-radius: var(--cp-side-radius);
 }
 
 .checkpoint-view .cp-prop-hit:focus-visible,

@@ -306,14 +306,20 @@ describe("details pane", () => {
 	});
 
 	it("#247: a property is one line of a card: one height for all, one column for the values, a hairline between lines", () => {
-		for (const rule of [".cp-prop {", ".cp-details .cp-prop-hit,"]) expect(cssBlock(`.checkpoint-view ${rule}`), rule).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
+		expect(cssBlock(".checkpoint-view .cp-prop {")).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
 		// The hairline is inside the line's height, and the button gives way to it.
 		expect(cssBlock(".checkpoint-view .cp-prop {")).toMatch(/box-sizing:\s*border-box/);
 		const hit = cssBlock(".checkpoint-view .cp-details .cp-prop-hit {");
 		expect(hit).toMatch(/[\s;]height:\s*100%/);
-		expect(hit).toMatch(/padding:\s*0 var\(--cp-details-card-pad\)/);
+		// Nothing lines up on the right: the value takes that room.
+		expect(hit).toMatch(/padding:\s*0 4px 0 var\(--cp-details-card-pad\)/);
 		expect(hit).toMatch(/border-radius:\s*inherit/);
-		expect(cssBlock(".checkpoint-view .cp-details .cp-prop-hit,")).toMatch(/border:\s*none/);
+		const shared = cssBlock(".checkpoint-view .cp-details .cp-prop-hit,");
+		expect(shared).toMatch(/border:\s*none/);
+		// What a property's line and a quiet line do not share is set in the rule of each, not here and again.
+		expect(shared).not.toMatch(/(^|[\s;])(height|padding|border-radius):/);
+		const quiet = cssBlock(".checkpoint-view .cp-details .cp-quiet-row {\n\twidth");
+		for (const own of [/[\s;]height:\s*var\(--cp-details-row\)/, /padding:\s*0 var\(--cp-details-bleed\)/, /border-radius:\s*var\(--cp-side-radius\)/]) expect(quiet).toMatch(own);
 		expect(cssBlock(".checkpoint-view .cp-prop + .cp-prop {")).toMatch(new RegExp(`border-top:\\s*${HAIRLINE}`));
 		// The popover of a line is inside it: the card must not cut it, so the end lines take its round corners.
 		expect(cssBlock(BOXES)).not.toMatch(/overflow/);
