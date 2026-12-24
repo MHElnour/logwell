@@ -5,7 +5,7 @@ import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
 import { comingDates, explicitRule, repeatEndProblem, repeatRuleProblem, startRecurrence } from "../../src/domain/recurrence";
-import type { LocalDate, RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
+import type { LocalDate, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
 import { type Chip, readDateText } from "../../src/parsing";
 import { type PickerEnv, RepeatCustom, RepeatField, RepeatPicker, RepeatPresets } from "../../src/ui/RepeatPicker";
 import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
@@ -13,7 +13,7 @@ import { detailsDateText, fullDate } from "../../src/ui/format";
 import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom } from "../../src/ui/repeat";
-import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyReanchored, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
+import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyMoved, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
 import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
@@ -901,9 +901,10 @@ describe("the picker with series, panes and the calendar", () => {
 			expect(m.notices).toEqual([]);
 		});
 
-		it("notifyReanchored words the date relative to today", async () => {
+		it("the notice of a repeat that moved as a whole words its new date relative to today", async () => {
 			const m = await mountM7();
-			notifyReanchored(m.host, { title: "X" }, { date: FRIDAY, endCleared: false }, "Move task", m.h.app.store.undoMark());
+			const result = { task: { title: "X" } as Task, warnings: [], reanchored: { date: FRIDAY, endCleared: false } };
+			notifyMoved(m.host, {}, result, "Move task", m.h.app.store.undoMark());
 			expect(lastNotice(m)).toEqual({ message: '"X" now repeats from Fri, Oct 9.', label: "Move task" });
 		});
 	});

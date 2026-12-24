@@ -25,7 +25,7 @@ export interface Reanchored {
  * Says that a date change took every later date along: the whole repeat moved. `label` is the store label the write ran under ("Edit task", or "Move task" for a board or list move);
  * `mark` is `store.undoMark()` taken right before it.
  */
-export function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Reanchored, label: string, mark: number): void {
+function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Reanchored, label: string, mark: number): void {
 	const end = r.endCleared ? " Its end was removed." : "";
 	host.notifyUndo(`"${task.title}" now repeats from ${formatDate(r.date, host.app.queryContext().today)}.${end}`, label, mark);
 }

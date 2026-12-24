@@ -18,7 +18,6 @@
 	--cp-font-family: var(--font-interface);
 	--cp-title-size: 24px;
 	--cp-details-title-size: 17px;
-	--cp-section-title-size: 14px;
 	--cp-label-size: 11px;
 	--cp-label-spacing: 0.05em;
 	--cp-icon-stroke: 1.8px;
@@ -36,7 +35,6 @@
 	--cp-row-radius: 10px;
 	--cp-card-radius: 10px;
 	--cp-control-h: 30px;
-	--cp-board-col-w: 280px;
 	--cp-cb: 18px;
 	--cp-cb-radius: 5px;
 	--cp-cb-border: 2px;
