@@ -293,10 +293,35 @@ describe("details pane", () => {
 		}
 	});
 
-	it("#247: a property is one line of text: one height for all, one column for the values, no card and no boxes", () => {
+	const BOXES = ".checkpoint-view .cp-details-fields,\n.checkpoint-view .cp-subtasks li,\n.checkpoint-view .cp-note-card {";
+	const HAIRLINE = "var\\(--border-width\\) solid var\\(--background-modifier-border\\)";
+
+	it("#247: the fields, each subtask and the linked note are boxes of one look", () => {
+		const box = cssBlock(BOXES);
+		expect(box).toMatch(new RegExp(`[\\s;]border:\\s*${HAIRLINE}`));
+		expect(box).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(box).toMatch(/background:\s*var\(--cp-surface\)/);
+		// One rule, not a copy in each.
+		expect(cssBlock(".checkpoint-view .cp-note-card {\n\tpadding")).not.toMatch(/border|background/);
+	});
+
+	it("#247: a property is one line of a card: one height for all, one column for the values, a hairline between lines", () => {
 		for (const rule of [".cp-prop {", ".cp-details .cp-prop-hit,"]) expect(cssBlock(`.checkpoint-view ${rule}`), rule).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
+		// The hairline is inside the line's height, and the button gives way to it.
+		expect(cssBlock(".checkpoint-view .cp-prop {")).toMatch(/box-sizing:\s*border-box/);
+		const hit = cssBlock(".checkpoint-view .cp-details .cp-prop-hit {");
+		expect(hit).toMatch(/[\s;]height:\s*100%/);
+		expect(hit).toMatch(/padding:\s*0 var\(--cp-details-card-pad\)/);
+		expect(hit).toMatch(/border-radius:\s*inherit/);
 		expect(cssBlock(".checkpoint-view .cp-details .cp-prop-hit,")).toMatch(/border:\s*none/);
-		expect(cssBlock(".checkpoint-view .cp-details-fields {")).not.toMatch(/border|background/);
+		expect(cssBlock(".checkpoint-view .cp-prop + .cp-prop {")).toMatch(new RegExp(`border-top:\\s*${HAIRLINE}`));
+		// The popover of a line is inside it: the card must not cut it, so the end lines take its round corners.
+		expect(cssBlock(BOXES)).not.toMatch(/overflow/);
+		const inner = "calc\\(var\\(--cp-card-radius\\) - var\\(--border-width\\)\\)";
+		for (const [end, side] of [["first", "top"], ["last", "bottom"]]) {
+			const block = cssBlock(`.checkpoint-view .cp-prop:${end}-child {`);
+			for (const corner of ["left", "right"]) expect(block).toMatch(new RegExp(`border-${side}-${corner}-radius:\\s*${inner}`));
+		}
 		expect(cssBlock(".checkpoint-view .cp-prop-label {")).toMatch(/flex:\s*none;\s*width:\s*var\(--cp-details-label\)/);
 		expect(cssBlock(".checkpoint-view .cp-details {")).toMatch(/--cp-details-label:\s*[\d.]+em/);
 		const value = cssBlock(".checkpoint-view .cp-prop-value {");
@@ -305,8 +330,28 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-prop-value.is-late {")).toMatch(/var\(--cp-red-text\)/);
 	});
 
-	it("#247: the lines of the pane reach out of its text by one length, and one gap follows their icons, also in the popovers", () => {
-		for (const line of [".cp-details-fields {", ".cp-details .cp-quiet-row {\n\twidth", ".cp-subtasks li {", ".cp-details .cp-add-subtask {", ".cp-details .cp-tag-pills {", ".cp-day-line {"])
+	it("#247: a subtask is a box of its own whose border lights up, and the line to add one stays quiet under them", () => {
+		const list = cssBlock(".checkpoint-view .cp-subtasks {");
+		expect(list).toMatch(/flex-direction:\s*column/);
+		expect(list).toMatch(/[\s;]gap:\s*5px/);
+		const box = cssBlock(".checkpoint-view .cp-subtasks li {");
+		expect(box).toMatch(/box-sizing:\s*border-box/);
+		expect(box).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
+		expect(box).toMatch(/border-radius:\s*var\(--radius-m\)/);
+		expect(box).toMatch(/padding:\s*0 var\(--cp-details-card-pad\)/);
+		expect(box).not.toMatch(/margin/);
+		const hover = cssBlock(".checkpoint-view .cp-subtasks li:hover {");
+		expect(hover).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
+		expect(hover).not.toMatch(/(^|[\s;])background:/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask {")).toMatch(/margin:\s*5px 0 0/);
+		// Its plus stands under the checkboxes, which the box's border moves in; opened, its chips stay in line.
+		const left = "calc\\(var\\(--cp-details-card-pad\\) \\+ var\\(--border-width\\)\\)";
+		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask .cp-qa-bar {")).toMatch(new RegExp(`padding:\\s*0 4px 0 ${left}`));
+		expect(cssBlock(".checkpoint-view .cp-details .cp-add-subtask .cp-qa-chips {")).toMatch(new RegExp(`padding:\\s*6px var\\(--cp-details-bleed\\) 2px ${left}`));
+	});
+
+	it("#247: the quiet lines of the pane reach out of its text by one length, and one gap follows the icons of all lines, also in the popovers", () => {
+		for (const line of [".cp-details .cp-quiet-row {\n\twidth", ".cp-details .cp-tag-pills {", ".cp-day-line {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
 		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-details .cp-list-button {", ".cp-pop .cp-opt {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/[\s;]gap:\s*var\(--cp-details-gap\)/);
@@ -332,11 +377,15 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-prop:hover > .cp-prop-clear,\n.checkpoint-view .cp-prop:focus-within > .cp-prop-clear {")).toMatch(/opacity:\s*1/);
 	});
 
-	it("#247: a line's popover is as wide as the line, List and Matrix as wide as its value, and a long option ends in an ellipsis", () => {
+	it("#247: a line's popover is as wide as its card, List and Matrix as wide as its value, and a long option ends in an ellipsis", () => {
 		const pop = cssBlock(".checkpoint-view .cp-pop.cp-details-pop {");
 		expect(pop).toMatch(/width:\s*var\(--cp-pop-anchor-w, 100%\)/);
 		expect(pop).toMatch(/flex-direction:\s*column/);
-		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {")).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) - var\(--cp-details-label\) - 3px\)/);
+		// A line is inside the card's border: its popover reaches over that on both sides.
+		const inCard = cssBlock(".checkpoint-view .cp-details-fields .cp-pop.cp-details-pop {");
+		expect(inCard).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) \+ 2 \* var\(--border-width\)\)/);
+		expect(inCard).toMatch(/margin-left:\s*var\(--border-width\)/);
+		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {")).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) - var\(--cp-details-label\) - 6px\)/);
 		const label = cssBlock(".checkpoint-view .cp-opt-label {");
 		for (const cut of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(label).toMatch(cut);
 	});
