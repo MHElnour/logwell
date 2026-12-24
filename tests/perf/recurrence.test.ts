@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildList, sidebarCounts } from "../../src/app/views";
 import { type CalendarContext, layoutMonth, monthGrid } from "../../src/domain/calendar";
 import { type QueryContext, emptyFilter } from "../../src/domain/queries";
-import { indexOccurrenceRecords, movesResolver, occurrenceRecordId, occurrencesBetween, scheduleResolver } from "../../src/domain/recurrence";
+import { comingDates, indexOccurrenceRecords, movesResolver, occurrenceRecordId, occurrencesBetween, scheduleResolver } from "../../src/domain/recurrence";
 import type { OccurrenceOverride, OccurrenceRecord, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { createEmptyDb } from "../../src/persistence/schema";
 import type { DbData } from "../../src/persistence/schema";
 import { elapsed, measured, median, perfLog, timeBoth } from "./measure";
 import { addDays } from "../../src/domain/time";
+import { appHarness } from "../app/harness";
 import { taskId } from "./view-edit-fixture";
 import { movedDate, movesOf, noted } from "../domain/recurrence-fixtures";
 
@@ -258,6 +259,46 @@ describe("target-scale views with 500 repeating tasks", () => {
 		perfLog(`recurrence 5,000 series, never ending: ${small.toFixed(1)} ms, ending after 999 times: ${large.toFixed(1)} ms`);
 		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * 4 + 5);
 	});
+
+	it("#247: the next dates of a repeat and its last one take no longer with a far end, a long count or a wide interval", () => {
+		// The repeat picker asks for them on each letter typed.
+		const ask = (r: RepeatRule, end: RepeatEnd) => () => {
+			for (let i = 0; i < 500; i++) comingDates({ id: taskId(1), recurrence: { anchor: day(-(i % 30)), versions: [{ effectiveFrom: day(-(i % 30)), rule: r }], end, endedAt: null } }, [], 3, ctxBase);
+		};
+		const plain = ask(rule({}), { kind: "never" });
+		for (const [name, far] of [
+			["ending in the year 9999", ask(rule({}), { kind: "date", date: "9999-12-31" })],
+			["ending after 999 times", ask(rule({}), { kind: "count", count: 999 })],
+			["every 999 years to the year 9999", ask(rule({ freq: "yearly", interval: 999 }), { kind: "date", date: "9999-12-31" })],
+			["every 999 months on the last Friday, 999 times", ask(rule({ freq: "monthly", interval: 999, monthly: { kind: "nth", n: -1, weekday: "FR" } }), { kind: "count", count: 999 })],
+		] as const) {
+			const { small, large } = timeBoth(plain, far);
+			perfLog(`next dates of 500 daily repeats: ${small.toFixed(1)} ms, ${name}: ${large.toFixed(1)} ms`);
+			expect(large, `${name}: ${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * GROWTH + NOISE_MS);
+		}
+	});
+
+	it("#247: the dates an edited repeat would have grow linearly with the tasks and the records kept", async () => {
+		// The picker of the task details asks for them on each letter typed. One series, with 200 records of its own.
+		const ask = async (size: number): Promise<() => void> => {
+			const h = await appHarness({ now: `${TODAY}T10:00:00.000Z` });
+			const { tasks } = seed(size, 1);
+			const id = uuid(0);
+			await h.app.store.run("Seed", (tx) => {
+				for (const t of tasks.values()) tx.put("tasks", { ...t, categoryId: "inbox", tagKeys: [] });
+				for (let i = 0; i < size; i++) {
+					const own = i < 200;
+					const date = day(own ? i - 90 : -(i % 300));
+					tx.put("occurrenceRecords", { taskId: own ? id : uuid(i), occurrenceDate: date, status: "done", resolvedAt: `${date}T08:00:00.000Z`, auto: false, completedOn: date });
+				}
+			});
+			expect([h.app.store.state.tasks.size, h.app.store.state.occurrenceRecords.size]).toEqual([size, size]);
+			return () => expect(h.app.recurrence.datesAfterEdit(id, rule({ interval: 2 }), { kind: "count", count: 999 }, 3)).toMatchObject({ dates: [expect.any(String), expect.any(String), expect.any(String)] });
+		};
+		const { small, large } = timeBoth(await ask(12_500), await ask(50_000));
+		perfLog(`dates after an edit, 12,500 tasks and records: ${small.toFixed(1)} ms, 50,000: ${large.toFixed(1)} ms`);
+		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * GROWTH + NOISE_MS);
+	}, 60_000);
 
 	it("the sidebar counts count today's tasks", () => {
 		const ms = timed(full, (state, ctx) => {

@@ -1,6 +1,8 @@
 import { DomainError, invalidValue } from "../domain/errors";
-import type { Clock } from "../domain/ports";
+import { type Clock, nowInstant } from "../domain/ports";
 import {
+	type ComingDates,
+	comingDates,
 	explicitRule,
 	indexOccurrenceRecords,
 	currentOccurrence,
@@ -30,7 +32,7 @@ import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, 
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
 import { dropStaleMoves, noteToShownDay, takeShownNote } from "./taskNotes";
-import type { Tx } from "./tx";
+import { Tx } from "./tx";
 import { movesIn, recordsOfTask, requireTask } from "./txReads";
 import type { WriteResult } from "./writes";
 
@@ -81,7 +83,7 @@ export function requireRepeatEnd(end: RepeatEnd, kept?: RepeatEnd): RepeatEnd {
  * Throws InvalidValue when an end date leaves `series` no occurrence (repeatEndProblem): the sweep would end it at
  * once. A count is checked by requireRepeatEnd.
  */
-export function requireEndInSeries(end: RepeatEnd, series: Pick<Recurrence, "anchor" | "versions">, weekStart: WeekStart): void {
+function requireEndInSeries(end: RepeatEnd, series: Pick<Recurrence, "anchor" | "versions">, weekStart: WeekStart): void {
 	if (end.kind !== "date") return;
 	const problem = repeatEndProblem(end, series, weekStart);
 	if (problem !== null) invalidValue(problem);
@@ -301,61 +303,77 @@ export class RecurrenceService {
 	 * A subtask cannot repeat.
 	 */
 	setRepeat(taskId: ID, rule: RepeatRule | null, from?: LocalDate, end?: RepeatEnd): Promise<RecurrenceResult> {
-		return this.store.run(EDIT_REPEAT_LABEL, (tx) => {
-			const task = requireTask(tx, taskId);
-			if (from !== undefined && !isValidLocalDate(from)) invalidValue("The start date is not valid.");
-			const rec = task.recurrence;
-			const today = this.today();
-			const requested = from ?? today;
-			const eff = rec === null || requested > rec.anchor ? requested : rec.anchor;
-			// An edited weekly rule keeps the week start of the rule it replaces (the editor does not
-			// carry it), so "Done" with no change after a settings change moves nothing; a new series takes
-			// the setting.
-			const weekStart = rule?.weekStart ?? (rec === null ? undefined : ruleAt(rec, eff).weekStart) ?? this.weekStart();
-			const stored = rule === null ? null : requireRepeatRule(rule, weekStart);
-			const storedEnd = end === undefined ? undefined : requireRepeatEnd(end, rec?.end);
-			if (stored !== null && task.parentId !== null) invalidValue("A subtask cannot repeat.");
-			if (rec === null) {
-				if (stored === null) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
-				const started = startRecurrence(task.scheduled, stored, storedEnd, from ?? today, this.settings.zone(), this.weekStart()).recurrence;
-				requireEndInSeries(started.end, started, this.weekStart());
-				// Records from an earlier time the task repeated are history: after completion starts afresh
-				// (anchoredAt) and a count end counts from now (countFrom).
-				const recurrence = recordsOfTask(tx, taskId).length > 0 ? { ...started, anchoredAt: tx.now, countFrom: tx.now } : started;
-				const next: Task = { ...task, recurrence, scheduled: null, deadline: null, status: "open", completedAt: null, modifiedAt: tx.now };
-				tx.put("tasks", noteToShownDay(tx, next, this.context(tx)));
-				return this.result(EDIT_REPEAT_LABEL, { deadlineCleared: task.deadline !== null });
-			}
-			const records = recordsOfTask(tx, taskId);
-			if (stored === null) {
-				const ctx = this.context(tx);
-				const scheduled = effectiveSchedule(task, records, ctx);
-				tx.put("tasks", { ...task, recurrence: null, scheduled, descriptionNote: takeShownNote(tx, task, ctx), modifiedAt: tx.now });
-				return this.result(EDIT_REPEAT_LABEL);
-			}
-			// The editor's rule carries no week start, so the picker's copy of a rule is no change: an end-only edit changes
-			// only the end.
-			const versions = versionsUpTo(rec, eff, stored, rule?.weekStart === undefined);
-			// The end (new or kept) must leave the series a first date under the new rule; one its records reached ends it below.
-			requireEndInSeries(storedEnd ?? rec.end, { anchor: rec.anchor, versions }, this.weekStart());
-			let next: Recurrence = { ...rec, versions, end: storedEnd ?? rec.end, endedAt: null };
-			const ended = isSeriesEnded({ ...task, recurrence: next }, records, this.context(tx));
-			if (ended) next = { ...next, endedAt: rec.endedAt ?? tx.now };
-			if (sameValue(next, rec) && (ended || task.status === "open")) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
-			tx.put("tasks", {
-				...task,
-				recurrence: next,
-				status: ended ? "completed" : "open",
-				completedAt: ended ? (task.completedAt ?? tx.now) : null,
-				modifiedAt: tx.now,
-			});
-			// Only a changed rule puts moved dates back. The old series is read as open: a stopped one still has its current date.
-			if (!sameValue(versions, rec.versions)) {
-				const before: Task = { ...task, status: "open", recurrence: { ...rec, endedAt: null } };
-				dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx), { before, from: eff });
-			}
-			return this.result(EDIT_REPEAT_LABEL, { seriesEnded: ended && rec.endedAt === null });
+		return this.store.run(EDIT_REPEAT_LABEL, (tx) => this.setRepeatIn(tx, taskId, rule, from, end));
+	}
+
+	/** The next `n` dates and the last one that the series would have after `setRepeat` with this rule and end, or why that is refused. Writes nothing. */
+	datesAfterEdit(taskId: ID, rule: RepeatRule, end: RepeatEnd, n: number): ComingDates | string {
+		const tx = new Tx(this.store.state, nowInstant(this.clock));
+		try {
+			this.setRepeatIn(tx, taskId, rule, undefined, end);
+		} catch (err) {
+			if (err instanceof DomainError) return err.message;
+			throw err;
+		}
+		const task = requireTask(tx, taskId);
+		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx));
+	}
+
+	/** The body of "Edit repeat". */
+	private setRepeatIn(tx: Tx, taskId: ID, rule: RepeatRule | null, from: LocalDate | undefined, end: RepeatEnd | undefined): RecurrenceResult {
+		const task = requireTask(tx, taskId);
+		if (from !== undefined && !isValidLocalDate(from)) invalidValue("The start date is not valid.");
+		const rec = task.recurrence;
+		const today = this.today();
+		const requested = from ?? today;
+		const eff = rec === null || requested > rec.anchor ? requested : rec.anchor;
+		// An edited weekly rule keeps the week start of the rule it replaces (the editor does not
+		// carry it), so "Done" with no change after a settings change moves nothing; a new series takes
+		// the setting.
+		const weekStart = rule?.weekStart ?? (rec === null ? undefined : ruleAt(rec, eff).weekStart) ?? this.weekStart();
+		const stored = rule === null ? null : requireRepeatRule(rule, weekStart);
+		const storedEnd = end === undefined ? undefined : requireRepeatEnd(end, rec?.end);
+		if (stored !== null && task.parentId !== null) invalidValue("A subtask cannot repeat.");
+		if (rec === null) {
+			if (stored === null) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
+			const started = startRecurrence(task.scheduled, stored, storedEnd, from ?? today, this.settings.zone(), this.weekStart()).recurrence;
+			requireEndInSeries(started.end, started, this.weekStart());
+			// Records from an earlier time the task repeated are history: after completion starts afresh
+			// (anchoredAt) and a count end counts from now (countFrom).
+			const recurrence = recordsOfTask(tx, taskId).length > 0 ? { ...started, anchoredAt: tx.now, countFrom: tx.now } : started;
+			const next: Task = { ...task, recurrence, scheduled: null, deadline: null, status: "open", completedAt: null, modifiedAt: tx.now };
+			tx.put("tasks", noteToShownDay(tx, next, this.context(tx)));
+			return this.result(EDIT_REPEAT_LABEL, { deadlineCleared: task.deadline !== null });
+		}
+		const records = recordsOfTask(tx, taskId);
+		if (stored === null) {
+			const ctx = this.context(tx);
+			const scheduled = effectiveSchedule(task, records, ctx);
+			tx.put("tasks", { ...task, recurrence: null, scheduled, descriptionNote: takeShownNote(tx, task, ctx), modifiedAt: tx.now });
+			return this.result(EDIT_REPEAT_LABEL);
+		}
+		// The editor's rule carries no week start, so the picker's copy of a rule is no change: an end-only edit changes
+		// only the end.
+		const versions = versionsUpTo(rec, eff, stored, rule?.weekStart === undefined);
+		// The end (new or kept) must leave the series a first date under the new rule; one its records reached ends it below.
+		requireEndInSeries(storedEnd ?? rec.end, { anchor: rec.anchor, versions }, this.weekStart());
+		let next: Recurrence = { ...rec, versions, end: storedEnd ?? rec.end, endedAt: null };
+		const ended = isSeriesEnded({ ...task, recurrence: next }, records, this.context(tx));
+		if (ended) next = { ...next, endedAt: rec.endedAt ?? tx.now };
+		if (sameValue(next, rec) && (ended || task.status === "open")) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
+		tx.put("tasks", {
+			...task,
+			recurrence: next,
+			status: ended ? "completed" : "open",
+			completedAt: ended ? (task.completedAt ?? tx.now) : null,
+			modifiedAt: tx.now,
 		});
+		// Only a changed rule puts moved dates back. The old series is read as open: a stopped one still has its current date.
+		if (!sameValue(versions, rec.versions)) {
+			const before: Task = { ...task, status: "open", recurrence: { ...rec, endedAt: null } };
+			dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx), { before, from: eff });
+		}
+		return this.result(EDIT_REPEAT_LABEL, { seriesEnded: ended && rec.endedAt === null });
 	}
 
 	/** Open repeating tasks whose series the engine sees as ended (`endedAt` still null). */

@@ -5,12 +5,23 @@ export function clamp(n: number, lo: number, hi: number): number {
 	return Math.max(lo, Math.min(hi, n));
 }
 
+/** The whole number typed in digits (" 12 "), or null for any other text: no sign, point or exponent. */
+export function wholeNumber(text: string): number | null {
+	const typed = text.trim();
+	return /^\d+$/.test(typed) ? Number(typed) : null;
+}
+
 /** "high" becomes "High". */
 export const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** "1 task", "3 tasks": the count and the word, plural by adding an s unless `many` is given ("entry", "entries"). */
-export function plural(n: number, word: string, many = `${word}s`): string {
-	return `${n} ${n === 1 ? word : many}`;
+/** "task" for 1, else "tasks": plural by adding an s unless `many` is given ("entry", "entries"). */
+export function pluralWord(n: number | null, word: string, many = `${word}s`): string {
+	return n === 1 ? word : many;
+}
+
+/** "1 task", "3 tasks": the count and its word (`pluralWord`). */
+export function plural(n: number, word: string, many?: string): string {
+	return `${n} ${pluralWord(n, word, many)}`;
 }
 
 /** Typed text as names and titles are kept: Unicode NFC, the ends trimmed. */

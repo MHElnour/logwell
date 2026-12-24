@@ -159,7 +159,7 @@ describe("the row menu", () => {
 		await settle();
 		const pane = q(section, ".cp-details");
 		expect(q(propRow(pane, "repeat"), ".cp-repeat-pop")).not.toBeNull();
-		expect(propValue(pane, "repeat")).toBe("every Fri");
+		expect(propValue(pane, "repeat")).toBe("Every Friday");
 	});
 
 	it("Stop repeating asks first; cancel changes nothing, confirm ends the series and keeps its history in Completed", async () => {

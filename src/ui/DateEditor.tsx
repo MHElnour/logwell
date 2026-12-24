@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { QueryContext } from "../domain/queries";
 import type { DateSpec, LocalDate } from "../domain/types";
-import { readDateText, readTimeText } from "../parsing";
+import { readTimeText } from "../parsing";
 import { Icon, IconButton, SrOnly } from "./common";
+import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, dateReader, problemProps, typeFromDay } from "./DateField";
 import type { PopoverLook } from "./DetailsPopover";
 import { type DateInputs, fullDate, specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
@@ -59,7 +60,7 @@ export function DateEditor(props: {
 }) {
 	const { host, ctx, titleId, day, waiting, onClose, isMove = false } = props;
 	const { zone, today } = ctx;
-	const { dateLocale, eveningTime, weekStart } = host.settings();
+	const { eveningTime, weekStart } = host.settings();
 	const setIcon = (el: HTMLElement, icon: string) => host.setIcon(el, icon);
 	const stored = specInputs(props.value, zone);
 	const [entry, setEntry] = useState(() => (({ date, time }) => entryOf(date, time))(waiting.current ?? stored));
@@ -81,9 +82,9 @@ export function DateEditor(props: {
 		setEntry(next);
 	};
 	const typeDate = (text: string) => {
-		const read = readDateText(text, { now: host.app.clock.now(), zone, locale: dateLocale, eveningTime });
+		const read = dateReader(host, zone)(text);
 		const typed = specInputs(read?.spec ?? null, zone);
-		const problem = text.trim() === "" ? null : read === null ? "This is not a date." : typed.time !== "" && !hasTime ? "This date has no time." : null;
+		const problem = text.trim() === "" ? null : read === null ? NOT_A_DATE_TEXT : typed.time !== "" && !hasTime ? DATE_WITHOUT_TIME_TEXT : null;
 		if (problem !== null) {
 			// The day chosen before stays in the month.
 			change({ ...entry, text, problem, typedTime: "" });
@@ -145,20 +146,8 @@ export function DateEditor(props: {
 
 	const timeText = timeTextOf(entry);
 	const timeProblem = timeOf(entry) === null ? "This is not a time." : null;
-	/** What a line says of a wrong text: a red ring shows it, so that nothing moves. */
-	const problemProps = (text: string | null, name: string) => ({ "aria-invalid": text !== null, "aria-describedby": text === null ? undefined : `${id}-${name}`, title: text ?? undefined });
-	const onLineKey = (e: KeyboardEvent) => {
-		if (e.key === "Enter" && !e.isComposing) submit();
-	};
 	return (
-		<div
-			class="cp-date-editor"
-			ref={rootRef}
-			onKeyDown={(e) => {
-				// A letter or digit on a day starts a new text in the date line, which the browser then types it into.
-				if (/^[a-z0-9]$/i.test(e.key) && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target as HTMLElement).matches(".cp-cal-day")) textRef.current?.focus();
-			}}
-		>
+		<div class="cp-date-editor" ref={rootRef} onKeyDown={(e) => typeFromDay(e, textRef.current)}>
 			{isMove ? (
 				<div class="cp-date-title" id={titleId}>
 					{props.title}
@@ -166,25 +155,17 @@ export function DateEditor(props: {
 			) : (
 				<SrOnly id={titleId}>{props.title}</SrOnly>
 			)}
-			<div class={`cp-details-field${entry.problem !== null ? " is-bad" : ""}`}>
-				<Icon host={host} icon={ICON.railCalendar} />
-				<input
-					ref={textRef}
-					type="text"
-					aria-label="Type a date"
-					placeholder="Type a date, such as Friday 6pm"
-					autocomplete="off"
-					spellcheck={false}
-					value={entry.text}
-					{...problemProps(entry.problem, "date-problem")}
-					onFocus={(e) => e.currentTarget.select()}
-					onInput={(e) => typeDate(e.currentTarget.value)}
-					onKeyDown={onLineKey}
-				/>
-				{entry.problem !== null && <SrOnly id={`${id}-date-problem`}>{entry.problem}</SrOnly>}
-			</div>
+			<DateField
+				host={host}
+				inputRef={textRef}
+				placeholder="Type a date, such as Friday 6pm"
+				text={entry.text}
+				problem={entry.problem}
+				onText={typeDate}
+				onEnter={submit}
+			/>
 			<QuickDates setIcon={setIcon} today={today} hasTonight={hasTime} onPick={quickPick} />
-			<div>
+			<div class="cp-month">
 				<MonthGrid
 					setIcon={setIcon}
 					view={month}
@@ -212,10 +193,12 @@ export function DateEditor(props: {
 						autocomplete="off"
 						spellcheck={false}
 						value={timeText}
-						{...problemProps(timeProblem, "time-problem")}
+						{...problemProps(timeProblem, `${id}-time-problem`)}
 						onFocus={(e) => e.currentTarget.select()}
 						onInput={(e) => typeTime(e.currentTarget.value)}
-						onKeyDown={onLineKey}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" && !e.isComposing) submit();
+						}}
 					/>
 					{timeProblem !== null && <SrOnly id={`${id}-time-problem`}>{timeProblem}</SrOnly>}
 					{!isMove && timeText !== "" && (
@@ -233,7 +216,7 @@ export function DateEditor(props: {
 					)}
 				</div>
 			)}
-			<div class="cp-date-foot">
+			<div class="cp-pop-foot">
 				{isMove && (
 					<button type="button" class="cp-small-action" onClick={onClose}>
 						Cancel

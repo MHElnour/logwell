@@ -192,7 +192,7 @@ describe("task details", () => {
 					return r.height > 0 && r.top >= Math.max(0, body.top) - 1 && r.bottom <= Math.min(windowBottom, body.bottom) + 1;
 				};
 				// The time stands above the last line, not behind it.
-				const isTimeCovered = pop.querySelector(".cp-date-time")!.getBoundingClientRect().bottom > pop.querySelector(".cp-date-foot")!.getBoundingClientRect().top;
+				const isTimeCovered = pop.querySelector(".cp-date-time")!.getBoundingClientRect().bottom > pop.querySelector(".cp-pop-foot")!.getBoundingClientRect().top;
 				return { title: isShown(".cp-date-title"), time: isShown(".cp-date-time"), isTimeCovered, move: isShown(".cp-pop-ok") };
 			},
 			await popover.getElement(),
@@ -212,7 +212,7 @@ describe("task details", () => {
 		const tomorrow = plusDays(await appToday(), 1);
 		await open("scheduled");
 		expect(await placement("scheduled")).toMatchObject({ right: 0, narrower: 0, isInside: true });
-		await expect(section.$(`${POPOVER} .cp-date-foot .cp-pop-ok`)).toBeDisplayed();
+		await expect(section.$(`${POPOVER} .cp-pop-foot .cp-pop-ok`)).toBeDisplayed();
 		// The focus starts on today; a letter goes to the date line.
 		expect(await browser.execute(() => document.activeElement?.classList.contains("cp-cal-day") === true)).toBe(true);
 		await browser.keys([..."tomorrow 6pm"]);
@@ -234,7 +234,7 @@ describe("task details", () => {
 			await browser.keys("Tab");
 			expect(await focusedRow()).toBe("scheduled");
 		}
-		await section.$(`${POPOVER} .cp-date-foot .cp-pop-ok`).click();
+		await section.$(`${POPOVER} .cp-pop-foot .cp-pop-ok`).click();
 		await waitClosed();
 		await waitForScheduled(tomorrow);
 

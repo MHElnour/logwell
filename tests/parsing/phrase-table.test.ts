@@ -12,7 +12,7 @@ import { blockingKinds, briefChips, CATEGORIES, chipLines, chipOf, dateSpecOf, d
 
 const LOCALES = ["en", "en-GB"] as const;
 const NOTICE = "Recurrence not supported yet";
-const ENDS_BEFORE = "The repeat ends before its first date.";
+const ENDS_BEFORE = "Ends before its first date.";
 const WEEKDAYS = "weekly:MO,TU,WE,TH,FR";
 const DAILY = plainRule("daily");
 const FRIDAYS: RepeatRule = { ...plainRule("weekly"), weekdays: ["FR"] };

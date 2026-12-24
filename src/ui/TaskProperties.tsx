@@ -10,6 +10,7 @@ import type { DbData } from "../persistence/schema";
 import { updateTask } from "./actions";
 import { CategoryIcon, Icon, SrOnly } from "./common";
 import { DATE_POPOVER, DateEditor } from "./DateEditor";
+import { dateReader } from "./DateField";
 import { type DateInputs, dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
 import { focusOpener } from "./DetailsPopover";
@@ -19,7 +20,7 @@ import { ICON, categoryText } from "./icons";
 import { QUADRANT_INFO, QUADRANT_LIST } from "./matrix/quadrants";
 import { OptionList } from "./OptionList";
 import { type OpenProperty, type PropertyId, PropertyRow } from "./PropertyRow";
-import { type RepeatChoice, repeatLine, sameChoice } from "./repeat";
+import { type RepeatChoice, repeatRowText, sameChoice } from "./repeat";
 import { setRepeat } from "./repeatActions";
 import { RepeatFaces } from "./RepeatPicker";
 
@@ -43,6 +44,7 @@ export function TaskProperties(props: {
 }) {
 	const { host, state, ctx, task, schedule, open, onOpen, onClose } = props;
 	const rec = task.recurrence;
+	const { weekStart } = host.settings();
 	const listRef = useRef<HTMLDivElement>(null);
 	/** The minutes typed in the Duration row and not saved yet. */
 	const minutes = useRef<string | null>(null);
@@ -114,7 +116,7 @@ export function TaskProperties(props: {
 			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, rec !== null)}
 			{/* A subtask does not repeat. */}
 			{task.parentId === null && (
-				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatLine(repeatChoice, repeatAnchor, ctx.today, false, rec?.anchor)} isNone={rec === null}>
+				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, rec?.anchor ?? repeatAnchor, ctx.today, weekStart)} isNone={rec === null}>
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}
@@ -122,8 +124,11 @@ export function TaskProperties(props: {
 							value={repeatChoice}
 							anchor={repeatAnchor}
 							today={ctx.today}
-							weekStart={host.settings().weekStart}
+							weekStart={weekStart}
 							seriesAnchor={rec?.anchor}
+							explicitFor={repeatAnchor}
+							datesOf={(choice, n) => host.app.recurrence.datesAfterEdit(task.id, choice.rule, choice.end, n)}
+							readDate={dateReader(host, ctx.zone)}
 							onDone={(choice) => {
 								leave("repeat");
 								// The picker hands back what it was given when nothing changed: that is no edit (no version, no notice).

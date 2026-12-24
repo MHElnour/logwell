@@ -1,5 +1,5 @@
 import { EVERY_WEEKDAY, MAX_INTERVAL, normalizeRepeatRule, plainRule, repeatRuleProblem } from "../domain/recurrence";
-import { collapseWhitespace } from "../domain/text";
+import { collapseWhitespace, wholeNumber } from "../domain/text";
 import { pad2 } from "../domain/time";
 import { WEEKDAYS, type MonthlyOn, type RepeatRule, type Weekday } from "../domain/types";
 import { BARE_REPEAT_WORDS, DAY_PART_PATTERN, LIST_SEP_PATTERN, ORDINAL_WORDS, RANGE_TO_PATTERN, WEEKDAY_PATTERN, dayNumber, readClock, weekdayWord } from "./text";
@@ -60,9 +60,8 @@ function weekdayList(text: string): Weekday[] | null {
 }
 
 function interval(text: string): number | null {
-	if (!/^\d+$/u.test(text)) return null;
-	const n = Number(text);
-	return n >= 1 && n <= MAX_INTERVAL ? n : null;
+	const n = wholeNumber(text);
+	return n !== null && n >= 1 && n <= MAX_INTERVAL ? n : null;
 }
 
 /** The interval of "other", "3" or nothing (1), or null for a number out of range. */

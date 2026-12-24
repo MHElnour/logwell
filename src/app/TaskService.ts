@@ -3,7 +3,7 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
+import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
 import {
@@ -22,7 +22,7 @@ import {
 	isPriority,
 } from "../domain/types";
 import type { NotePort, SettingsPort } from "./ports";
-import { COMPLETE_OCCURRENCE_LABEL, RecurrenceService, requireEndInSeries, requireRepeatEnd, requireRepeatRule, versionsUpTo } from "./RecurrenceService";
+import { COMPLETE_OCCURRENCE_LABEL, RecurrenceService, requireRepeatEnd, requireRepeatRule, versionsUpTo } from "./RecurrenceService";
 import { recordsOfTask, requireTask } from "./txReads";
 import { TRASH_RETENTION_DAYS } from "./settings";
 import { TagService } from "./CategoryService";
@@ -134,10 +134,12 @@ interface MovedSeries {
 	reanchored?: TaskResult["reanchored"];
 }
 
+const INVALID_DATE = "The date is not valid.";
+
 /** Validates a date and resolves DST for timed values. */
 function normalizeSpec(spec: DateSpec | null, warnings: WallTimeWarning[]): DateSpec | null {
 	if (spec === null) return null;
-	if (!isValidDateSpec(spec)) throw new DomainError("InvalidValue", "The date is not valid.");
+	if (!isValidDateSpec(spec)) throw new DomainError("InvalidValue", INVALID_DATE);
 	if (spec.kind === "date") return { kind: "date", date: spec.date };
 	const resolved = resolveWallTime(spec.local, spec.tz);
 	if (resolved.warning !== null) warnings.push(resolved.warning);
@@ -272,6 +274,21 @@ export class TaskService {
 	}
 
 	/**
+	 * The series `create` stores for a repeat on `scheduled`, and why it would refuse the date or the end: an end before the
+	 * first date would let the hourly sweep end the task just created. Quick Add asks here what a repeat will be before it
+	 * is saved, also while a date is half typed.
+	 */
+	startSeries(scheduled: DateSpec | null, repeat: { rule: RepeatRule; end?: RepeatEnd }): { recurrence: Recurrence; problem: string | null } {
+		const weekStart = this.settings.weekStart();
+		const rule = requireRepeatRule(repeat.rule, weekStart);
+		const end = repeat.end === undefined ? undefined : requireRepeatEnd(repeat.end);
+		const zone = this.settings.zone();
+		const isDateValid = scheduled === null || isValidDateSpec(scheduled);
+		const { recurrence } = startRecurrence(isDateValid ? normalizeSpec(scheduled, []) : null, rule, end, todayIn(zone, this.store.clock), zone, weekStart);
+		return { recurrence, problem: isDateValid ? repeatEndProblem(recurrence.end, recurrence, weekStart) : INVALID_DATE };
+	}
+
+	/**
 	 * `create` inside the caller's transaction (the TickTick sync writes many tasks as one command).
 	 * `sortKey` replaces the end-of-list key, for callers that place many tasks at once.
 	 */
@@ -300,12 +317,9 @@ export class TaskService {
 			// Quick Add creates a repeating task in one write; its date becomes the anchor.
 			if (parentId !== null) throw new DomainError("InvalidValue", "A subtask cannot repeat.");
 			if (deadline !== null) throw new DomainError("InvalidValue", NO_DEADLINE);
-			const rule = requireRepeatRule(input.repeat.rule, this.settings.weekStart());
-			const end = input.repeat.end === undefined ? undefined : requireRepeatEnd(input.repeat.end);
-			const zone = this.settings.zone();
-			recurrence = startRecurrence(scheduled, rule, end, todayIn(zone, this.store.clock), zone, this.settings.weekStart()).recurrence;
-			// An end before the first date would let the hourly sweep end the task just created: an end that leaves no date is refused.
-			requireEndInSeries(recurrence.end, recurrence, this.settings.weekStart());
+			const started = this.startSeries(scheduled, input.repeat);
+			if (started.problem !== null) invalidValue(started.problem);
+			recurrence = started.recurrence;
 			scheduled = null;
 		}
 		const created: Task = {
@@ -350,7 +364,7 @@ export class TaskService {
 		let moved = false;
 		if (patch.title !== undefined) next.title = requireTitle(patch.title);
 		if (patch.tagKeys !== undefined) next.tagKeys = requireTags(tx, patch.tagKeys);
-		if (patch.occurrence !== undefined && (patch.scheduled ?? null) === null) invalidValue("The date is not valid.");
+		if (patch.occurrence !== undefined && (patch.scheduled ?? null) === null) invalidValue(INVALID_DATE);
 		if (patch.scheduled !== undefined) {
 			const spec = normalizeSpec(patch.scheduled, warnings);
 			// The schedule of a repeating task is its series.

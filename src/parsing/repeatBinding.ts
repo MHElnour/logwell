@@ -82,7 +82,7 @@ export function pickedEndDraft(input: string, c: DateCandidate, zone: string, pi
 }
 
 /** The one day of a typed date whose alternatives differ only in the hour (`Sep 28 2026 at 5`); undefined otherwise. */
-function choiceDay(chips: readonly Chip[], zone: string): LocalDate | undefined {
+export function choiceDay(chips: readonly Chip[], zone: string): LocalDate | undefined {
 	const days = chips.find((c) => c.kind === "scheduled" && c.status === "choice")?.alternatives?.map((a) => (a.value === undefined ? null : dateSpecDate(a.value, zone)));
 	const first = days?.[0];
 	return first != null && days!.every((d) => d === first) ? first : undefined;

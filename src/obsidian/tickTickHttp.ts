@@ -17,6 +17,7 @@ import type {
 	TtTaskFilter,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
+import { wholeNumber } from "../domain/text";
 import { isRecord } from "../domain/types";
 
 // The TickTick Open API on Obsidian's `requestUrl`, used by the session's sync. It never retries and
@@ -133,9 +134,7 @@ function batchResult(value: unknown): TtBatchResult {
 
 function retryAfterSeconds(headers: Record<string, string>): number | null {
 	for (const [name, value] of Object.entries(headers)) {
-		if (name.toLowerCase() !== "retry-after") continue;
-		const text = value.trim();
-		return /^\d+$/u.test(text) ? Number(text) : null;
+		if (name.toLowerCase() === "retry-after") return wholeNumber(value);
 	}
 	return null;
 }

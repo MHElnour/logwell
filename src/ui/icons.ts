@@ -17,6 +17,8 @@ export const ICON = {
 	completed: "circle-check",
 	trash: "trash-2",
 	add: "plus",
+	/** One less, beside `add`. */
+	minus: "minus",
 	close: "x",
 	list: "list",
 	board: "kanban",
@@ -34,6 +36,8 @@ export const ICON = {
 	chevronUp: "chevron-up",
 	chevronLeft: "chevron-left",
 	chevronRight: "chevron-right",
+	/** Back to what a popover showed before. */
+	back: "arrow-left",
 	// Popovers and meta.
 	/** Priority only; a deadline is `deadline`. */
 	flag: "flag",

@@ -13,7 +13,7 @@ Type `every …` in Quick Add, such as `Pay rent every month on the 1st #Home`, 
 
 Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly** or **Custom…**. Weekly, Monthly and Yearly follow the task's date, which is also the first date (today if it has none). A weekly repeat on picked weekdays starts on the first of those weekdays on or after that date, so "every 2 weeks on Monday" made on a Wednesday first falls on the coming Monday. A yearly repeat on Feb 29 falls on Feb 28 in other years. Changing an existing repeat to Yearly keeps the month and day of the series' first date, which the picker shows. A task's time applies to every occurrence.
 
-A repeating task shows a repeat icon on its row or card; hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
+The **Repeat** line in the details shows the repeat and its end in short, such as "Every Friday · ends Mar 31". A repeating task shows a repeat icon on its row or card; hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
 
 A subtask cannot repeat, but a repeating task can have subtasks: they come back unchecked each time. A repeating task has no deadline, so Logwell removes one and says so.
 
@@ -80,22 +80,27 @@ A value you pick by hand wins: the typed one is offered as a "Replace …?" chip
 
 Choose **Custom…** in the picker:
 
-- **Every**: a number from 1 to 999, and days, weeks, months or years. Years repeat on the month and day of the task's date; for a task that already repeats, the month and day of the series' first date, as the summary shows.
-- **On**: for weeks, the weekday buttons; pick none to use the weekday of the task's date. For months, **Day N**, such as Day 15 (from the 29th on, a shorter month uses its last day), **The** first to fourth or last weekday, or **The last day of the month**.
-- **Count from when I complete it**: see below.
-- **Ends**: **Never**, **On date** or **After** 1 to 999 times.
+1. Choose **Day**, **Week**, **Month** or **Year**.
+2. **Every**: type a number from 1 to 999, or change it with the minus and plus buttons or the arrow keys. Years repeat on the month and day of the task's date; for a task that already repeats, the month and day of the series' first date.
+3. For weeks, pick the weekdays. With none picked, the repeat follows the weekday of the task's date, which has a ring. For months, choose the day's number, such as **On the 23rd** (from the 29th on, a shorter month uses its last day), a weekday, such as **On the 4th Wednesday**, or **On the last day**.
+4. **Count from when I complete it**: see below.
+5. **Never ends**, **Ends on** a date or **Ends after** 1 to 999 times. For the date, pick a day or type it, such as "Mar 31", and press Enter.
 
-Choose **Done** or **Back**. **Done** is off while a value is missing or the repeat would end before its first date.
+The last line shows the repeat in words and its next dates, such as "Weekly · Mon, Thu" and "Next Dec 24, 28, 31 …". When the repeat ends later than the dates shown, its last date follows the dots, as in "Next Dec 23, 24, 25 … Mar 31". For a repeat that counts from completion, it shows the next date as if you complete the task today, such as "If done today, next Jan 6, 2027".
+
+In Quick Add the editor opens with an end you typed, such as `until Dec 1`. That end holds as long as you give no other one here.
+
+Choose **Done** to save. **Done** is off, and the last line says why, while a value is missing or the repeat would end before its first date. The arrow at the top goes back to the list, and from **End date** to the editor; the arrow and Escape change nothing.
 
 Weeks begin on the **Week starts on** [setting](settings-and-commands.md) in force when you make the repeat.
 
 ## Count from when you complete it
 
-By default the schedule is fixed: "every Monday" stays on Mondays however late you finish. With **Count from when I complete it**, the next date counts from the day you finish. With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip. The option is off for fixed days: picked weekdays, a weekday of the month or the last day.
+By default the schedule is fixed: "every Monday" stays on Mondays however late you finish. With **Count from when I complete it**, the next date counts from the day you finish. With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip. It has no fixed days: the weekdays and the days of the month are faded while it is on, and picking one turns it off.
 
 ## End a repeat
 
-**On date** allows occurrences up to that date. **After** N times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
+**Ends on** allows occurrences up to that date. **Ends after** a number of times counts completed, skipped and missed dates: with 3 times, the third date is the last one even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count. At the end, the task is completed and the notice says "The series has ended." Logwell also completes series with no dates left, on open and hourly; the last date has no next one, so it stays overdue until you complete or skip it.
 
 ## Complete or skip an occurrence
 

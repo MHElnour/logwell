@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type LocalDate, REPEAT_FREQS, type RepeatFreq, type Weekday, type WeekStart } from "../domain/types";
-import { Icon, type IconHost, SrOnly } from "./common";
-import { capitalize } from "../domain/text";
+import { type ComingDates, FREQ_UNIT, MAX_END_COUNT, MAX_INTERVAL, ordinal, weekdayOf } from "../domain/recurrence";
+import { capitalize, pluralWord, wholeNumber } from "../domain/text";
+import { type LocalDate, REPEAT_FREQS, type RepeatEnd, type Weekday, type WeekStart } from "../domain/types";
+import { Icon, IconButton, type IconHost, SrOnly } from "./common";
+import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, type ReadDate, typeFromDay } from "./DateField";
+import { fullDate } from "./format";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
+import { MonthGrid, useMonthView } from "./MonthPicker";
+import { NumberStepper } from "./NumberStepper";
 import { OptionList } from "./OptionList";
 import { popoverKeyDown } from "./popoverKeys";
-import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 import {
 	NTH_OPTIONS,
 	PRESET_IDS,
@@ -16,57 +20,60 @@ import {
 	type PresetId,
 	type RepeatChoice,
 	type RepeatDraft,
+	SHOWN_DATES,
 	WEEKDAY_LONG,
 	WEEKDAY_TWO_LETTER,
-	afterCompletionBlock,
-	afterCompletionHint,
 	choiceOfDraft,
 	draftOf,
 	draftProblem,
+	nextDatesText,
 	presetChoice,
 	presetHint,
 	presetOf,
-	repeatLine,
+	sameDraft,
+	shortRuleText,
 	weekdaysFrom,
 } from "./repeat";
+import { Segmented } from "./Segmented";
 
-// The repeat picker. Two faces: the presets (a listbox) and
-// the custom editor (an aligned grid). `RepeatPresets` and `RepeatCustom` are the faces, and `RepeatFaces` the two
-// together: in the popover of the details pane's Repeat row, and in `RepeatPicker` for Quick Add's "All fields". The
-// add bar's date popover uses the faces inside its own dialog. Containers are named with aria-labelledby, never
-// aria-label: Obsidian shows a tooltip for any element that has one.
+// The repeat picker, one for the task details and Quick Add: the presets (a listbox), the custom editor and, in its place,
+// the month for its end date. `RepeatPresets` and `RepeatCustom` are the faces, `RepeatFaces` the two together: in the
+// popover of the details' Repeat row, and in `RepeatPicker` for Quick Add's "All fields". The add bar's date popover shows
+// the faces in its own dialog. Containers are named with aria-labelledby, never aria-label: Obsidian shows a tooltip for
+// any element that has one.
 
-interface PickerEnv {
+/** What the picker knows of the task and where it stands. */
+export interface PickerEnv {
+	host: IconHost;
 	/** The date the rule starts from: it names the weekday and the day of month of the presets. */
 	anchor: LocalDate;
 	today: LocalDate;
 	weekStart: WeekStart;
-}
-
-interface SeriesProps {
 	/**
-	 * The first date of the series being edited (the details pane), whose month and day a yearly rule keeps: a yearly
-	 * hint and summary name it instead of `anchor`. Absent for a task that does not repeat yet.
+	 * The first date of the series being edited (the details pane), which a yearly rule keeps, and any rule that names no
+	 * day: they name it instead of `anchor`. Absent for a task that does not repeat yet.
 	 */
 	seriesAnchor?: LocalDate;
+	/** The end a repeat without one of its own gets: an end typed in Quick Add. The editor opens with it. */
+	end?: RepeatEnd;
+	/** The next `n` dates the task will have with this repeat, and its last one, or why it cannot have it: the only check of an end against its series. */
+	datesOf: (choice: RepeatChoice, n: number) => ComingDates | string;
+	readDate: ReadDate;
 }
 
 // -- Presets ----------------------------------------------------------------------------
 
 /** The preset listbox. A pick other than "Custom…" applies at once (`onPick`, null = Never); "Custom…" opens the editor (`onCustom`). */
-export function RepeatPresets(props: SeriesProps & {
+export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "seriesAnchor"> & {
 	value: RepeatChoice | null;
-	anchor: LocalDate;
 	/** Names the listbox (an element id). */
 	labelledBy: string;
 	onPick: (choice: RepeatChoice | null) => void;
 	onCustom: () => void;
 	/** Weekly and Monthly store the weekday and day of this date instead of "the anchor's". */
 	explicitFor?: LocalDate;
-	/** Focus an option when the list appears: the selected one (true) or a given preset (coming back from Custom…). */
-	autoFocus?: boolean | PresetId;
-	/** Draws a check before the current preset (see OptionList), and an arrow after "Custom…"; without it there is neither. */
-	host?: IconHost;
+	/** The option that gets the focus: "Custom…" when the user comes back from it, else the selected one. */
+	cameBack: boolean;
 }) {
 	const { value, anchor } = props;
 	const current = presetOf(value, anchor);
@@ -77,247 +84,141 @@ export function RepeatPresets(props: SeriesProps & {
 		else props.onPick(presetChoice(id, value, props.explicitFor));
 	};
 	return (
-		<OptionList
-			options={PRESET_IDS.map((id) => ({
-				id,
-				label: PRESET_LABEL[id],
-				hint: presetHint(id, anchor, props.seriesAnchor),
-				tail: id === "custom" && props.host !== undefined ? <Icon host={props.host} icon={ICON.chevronRight} /> : undefined,
-			}))}
-			value={current}
-			labelledBy={props.labelledBy}
-			autoFocus={props.autoFocus}
-			host={props.host}
-			onPick={choose}
-		/>
+		<div class="cp-repeat-presets">
+			<OptionList
+				options={PRESET_IDS.map((id) => ({
+					id,
+					label: PRESET_LABEL[id],
+					hint: presetHint(id, anchor, props.seriesAnchor),
+					tail: id === "custom" ? <Icon host={props.host} icon={ICON.chevronRight} /> : undefined,
+				}))}
+				value={current}
+				labelledBy={props.labelledBy}
+				autoFocus={props.cameBack ? "custom" : true}
+				host={props.host}
+				onPick={choose}
+			/>
+		</div>
 	);
 }
 
 // -- Custom -----------------------------------------------------------------------------
 
-const UNIT_LABEL: Readonly<Record<RepeatFreq, string>> = { daily: "days", weekly: "weeks", monthly: "months", yearly: "years" };
+const UNIT_OPTIONS = REPEAT_FREQS.map((id) => ({ id, label: capitalize(FREQ_UNIT[id]) }));
+const END_OPTIONS = [
+	{ id: "never", label: "Never ends" },
+	{ id: "date", label: "Ends on" },
+	{ id: "count", label: "Ends after" },
+] as const;
 const MONTH_KINDS: readonly MonthKind[] = ["day", "nth", "lastDay"];
-const ENDS: readonly { kind: "never" | "date" | "count"; label: string }[] = [
-	{ kind: "never", label: "Never" },
-	{ kind: "date", label: "On date" },
-	{ kind: "count", label: "After" },
-];
 
-/** The custom editor: Every N unit, On (weekdays or the monthly form), Count from completion, Ends, summary, Back and Done. */
-export function RepeatCustom(props: PickerEnv & SeriesProps & { value: RepeatChoice | null; onBack: () => void; onDone: (choice: RepeatChoice) => void }) {
-	const { anchor, today } = props;
-	const [draft, setDraft] = useState<RepeatDraft>(() => draftOf(props.value, anchor));
-	const base = useUniqueId("cp-repeat");
-	const [titleId, everyId, onId, endsId, radioName] = ["title", "every", "on", "ends", "radio"].map((k) => `${base}-${k}`) as [string, string, string, string, string];
-	const rootRef = useRef<HTMLDivElement>(null);
+/** The first line of a face that has one before it: Back and what the face is, which names the dialog. */
+function FaceHead(props: { host: IconHost; titleId: string; title: string; onBack: () => void }) {
+	return (
+		<div class="cp-repeat-head">
+			<IconButton host={props.host} icon={ICON.back} label="Back" cls="cp-repeat-back" onClick={props.onBack} />
+			<span id={props.titleId}>{props.title}</span>
+		</div>
+	);
+}
+
+type CustomProps = PickerEnv & { titleId: string; value: RepeatChoice | null; onBack: () => void; onDone: (choice: RepeatChoice) => void };
+
+/** The custom editor and, over it, the month its end date is picked in. Only Done changes the repeat. */
+export function RepeatCustom(props: CustomProps) {
+	const { host, titleId, value, weekStart } = props;
+	/** The first date of the series, which a rule that names no day follows. */
+	const start = props.seriesAnchor ?? props.anchor;
+	const [opened] = useState(() => draftOf(value, props.anchor, props.end));
+	const [draft, setDraft] = useState<RepeatDraft>(opened);
 	const set = (patch: Partial<RepeatDraft>) => setDraft((d) => ({ ...d, ...patch }));
+	const [isPickingEnd, setPickingEnd] = useState(false);
+	// What has the focus when the editor appears: the interval first, and the date button on the way back from the month.
+	const focusEnd = useRef(false);
+	const intervalRef = useRef<HTMLInputElement>(null);
+	const endRef = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
-		rootRef.current?.querySelector<HTMLElement>(".cp-repeat-num")?.focus();
-	}, []);
+		if (isPickingEnd) return;
+		(focusEnd.current ? endRef : intervalRef).current?.focus();
+		focusEnd.current = true;
+	}, [isPickingEnd]);
+	const id = useUniqueId("cp-repeat");
 
-	const problem = draftProblem(draft, anchor, props.weekStart, props.value?.end);
-	const block = afterCompletionBlock(draft);
-	const summary = problem ?? capitalize(repeatLine(choiceOfDraft(draft), anchor, today, true, props.seriesAnchor));
+	if (isPickingEnd) {
+		return (
+			<EndDate
+				{...props}
+				date={draft.endDate}
+				onBack={() => setPickingEnd(false)}
+				onPick={(endDate) => {
+					set({ endDate });
+					setPickingEnd(false);
+				}}
+			/>
+		);
+	}
 
-	const toggleDay = (d: Weekday) => set({ days: draft.days.includes(d) ? draft.days.filter((x) => x !== d) : [...draft.days, d] });
-
-	const onRadioKey = (e: KeyboardEvent) => {
-		const target = e.target as HTMLElement;
-		if (e.isComposing || target.tagName !== "INPUT" || (target as HTMLInputElement).type !== "radio") return;
-		const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-		if (step === 0) return;
-		e.preventDefault();
-		e.stopPropagation();
-		const at = MONTH_KINDS.indexOf(draft.monthKind);
-		const next = MONTH_KINDS[(at + step + MONTH_KINDS.length) % MONTH_KINDS.length]!;
-		set({ monthKind: next });
-		// Focus follows the selection once the radios have re-rendered.
-		target.ownerDocument.defaultView?.setTimeout(() => rootRef.current?.querySelector<HTMLElement>(`input[data-kind="${next}"]`)?.focus(), 0);
-	};
+	// Without a change the value is handed back as it is stored, whatever it holds.
+	const kept = value !== null && sameDraft(draft, opened) ? value : null;
+	const choice = kept ?? choiceOfDraft(draft);
+	const problem = kept === null ? draftProblem(draft, value?.end) : null;
+	const coming = problem ?? props.datesOf(choice, SHOWN_DATES);
+	const isBad = typeof coming === "string";
+	const text = isBad ? coming : shortRuleText(choice, start, weekStart);
+	const next = isBad ? null : nextDatesText(coming, props.today, draft.after);
 
 	return (
-		<div ref={rootRef} class="cp-repeat-custom" role="group" aria-labelledby={titleId}>
-			<h4 id={titleId} class="cp-repeat-title">
-				Custom repeat
-			</h4>
-			<div class="cp-repeat-grid">
-				<span class="cp-repeat-lbl" id={everyId}>
-					Every
-				</span>
-				<div class="cp-repeat-r" role="group" aria-labelledby={everyId}>
-					<input
-						class="cp-repeat-num"
-						type="number"
-						min={1}
-						step={1}
-						value={draft.interval}
-						aria-label="Interval"
-						onInput={(e) => set({ interval: e.currentTarget.value })}
-					/>
-					<select class="dropdown" aria-label="Unit" value={draft.freq} onChange={(e) => set({ freq: e.currentTarget.value as RepeatFreq })}>
-						{REPEAT_FREQS.map((f) => (
-							<option key={f} value={f} selected={draft.freq === f}>
-								{UNIT_LABEL[f]}
-							</option>
-						))}
-					</select>
-				</div>
-
-				{draft.freq === "weekly" && (
-					<>
-						<span class="cp-repeat-lbl" id={onId}>
-							On
-						</span>
-						<div class="cp-repeat-r">
-							<div class="cp-repeat-days" role="group" aria-labelledby={onId}>
-								{weekdaysFrom(props.weekStart).map((d) => (
-									<button
-										key={d}
-										type="button"
-										class="cp-repeat-day"
-										data-day={d}
-										aria-label={WEEKDAY_LONG[d]}
-										aria-pressed={draft.days.includes(d)}
-										onClick={() => toggleDay(d)}
-									>
-										{WEEKDAY_TWO_LETTER[d]}
-									</button>
-								))}
-							</div>
-						</div>
-					</>
-				)}
-
-				{draft.freq === "monthly" && (
-					<>
-						<span class="cp-repeat-lbl" id={onId}>
-							On
-						</span>
-						<div class="cp-repeat-radio" role="radiogroup" aria-labelledby={onId} onKeyDown={onRadioKey}>
-							<label class="cp-repeat-radio-row">
-								<input
-									type="radio"
-									name={radioName}
-									data-kind="day"
-									checked={draft.monthKind === "day"}
-									tabIndex={draft.monthKind === "day" ? 0 : -1}
-									onChange={() => set({ monthKind: "day" })}
-								/>
-								<span>
-									{`Day ${draft.monthDay}`}
-									{draft.monthDay >= 29 && <small class="cp-repeat-note">{" (else the month’s last day)"}</small>}
-								</span>
-							</label>
-							<div class="cp-repeat-radio-row">
-								<label class="cp-repeat-radio-label">
-									<input
-										type="radio"
-										name={radioName}
-										data-kind="nth"
-										checked={draft.monthKind === "nth"}
-										tabIndex={draft.monthKind === "nth" ? 0 : -1}
-										onChange={() => set({ monthKind: "nth" })}
-									/>
-									<span>The</span>
-								</label>
-								<select
-									class="dropdown"
-									aria-label="Which one"
-									value={String(draft.nthN)}
-									onChange={(e) => set({ monthKind: "nth", nthN: Number(e.currentTarget.value) as NthValue })}
-								>
-									{NTH_OPTIONS.map((o) => (
-										<option key={o.n} value={String(o.n)} selected={draft.nthN === o.n}>
-											{o.label}
-										</option>
-									))}
-								</select>
-								<select
-									class="dropdown"
-									aria-label="Weekday"
-									value={draft.nthWeekday}
-									onChange={(e) => set({ monthKind: "nth", nthWeekday: e.currentTarget.value as Weekday })}
-								>
-									{weekdaysFrom(props.weekStart).map((d) => (
-										<option key={d} value={d} selected={draft.nthWeekday === d}>
-											{WEEKDAY_LONG[d]}
-										</option>
-									))}
-								</select>
-							</div>
-							<label class="cp-repeat-radio-row">
-								<input
-									type="radio"
-									name={radioName}
-									data-kind="lastDay"
-									checked={draft.monthKind === "lastDay"}
-									tabIndex={draft.monthKind === "lastDay" ? 0 : -1}
-									onChange={() => set({ monthKind: "lastDay" })}
-								/>
-								<span>The last day of the month</span>
-							</label>
-						</div>
-					</>
-				)}
-
-				<label class={`cp-repeat-check cp-repeat-ctl${block === null ? "" : " is-off"}`}>
-					<input
-						type="checkbox"
-						checked={draft.after && block === null}
-						disabled={block !== null}
-						onChange={(e) => set({ after: e.currentTarget.checked })}
-					/>
-					<span class="cp-repeat-check-text">
-						{"Count from when I complete it"}
-						<small>{afterCompletionHint(draft, today)}</small>
-					</span>
-				</label>
-
-				<span class="cp-repeat-lbl" id={endsId}>
-					Ends
-				</span>
-				<div class="cp-repeat-r">
-					<div class="cp-repeat-seg" role="group" aria-labelledby={endsId}>
-						{ENDS.map((o) => (
-							<button key={o.kind} type="button" data-end={o.kind} aria-pressed={draft.endKind === o.kind} onClick={() => set({ endKind: o.kind })}>
-								{o.label}
-							</button>
-						))}
-					</div>
-					{draft.endKind === "date" && (
-						<input
-							class="cp-repeat-date"
-							type="date"
-							aria-label="End date"
-							value={draft.endDate}
-							onInput={(e) => set({ endDate: e.currentTarget.value })}
-						/>
-					)}
-					{draft.endKind === "count" && (
-						<>
-							<input
-								class="cp-repeat-num"
-								type="number"
-								min={1}
-								step={1}
-								aria-label="Times"
-								value={draft.endCount}
-								onInput={(e) => set({ endCount: e.currentTarget.value })}
-							/>
-							<span>times</span>
-						</>
-					)}
-				</div>
-
-				<div class={`cp-repeat-summary cp-repeat-full${problem === null ? "" : " is-problem"}`} aria-live="polite">
-					{summary}
-				</div>
+		<div class="cp-repeat-custom">
+			<FaceHead host={host} titleId={titleId} title="Custom repeat" onBack={props.onBack} />
+			<SrOnly id={`${id}-unit`}>Unit</SrOnly>
+			<Segmented cls="is-even" options={UNIT_OPTIONS} value={draft.freq} labelledBy={`${id}-unit`} onPick={(freq) => set({ freq })} />
+			<div class="cp-repeat-every">
+				<span>Every</span>
+				<NumberStepper
+					host={host}
+					text={draft.interval}
+					onText={(interval) => set({ interval })}
+					min={1}
+					max={MAX_INTERVAL}
+					unit={pluralWord(wholeNumber(draft.interval), FREQ_UNIT[draft.freq])}
+					label="Interval"
+					inputRef={intervalRef}
+				/>
 			</div>
-			<div class="cp-pbtns cp-repeat-btns">
-				<button type="button" class="cp-pop-clear cp-repeat-back" onClick={props.onBack}>
-					Back
+			{draft.freq === "weekly" && <Weekdays draft={draft} set={set} weekStart={weekStart} implied={weekdayOf(start)} />}
+			{draft.freq === "monthly" && <MonthDay host={host} draft={draft} set={set} weekStart={weekStart} />}
+			<button type="button" class="cp-repeat-switch" role="switch" aria-checked={draft.after} onClick={() => set({ after: !draft.after })}>
+				<span>Count from when I complete it</span>
+				<i class="cp-switch" />
+			</button>
+			<SrOnly id={`${id}-end`}>End</SrOnly>
+			<Segmented
+				options={END_OPTIONS}
+				value={draft.endKind}
+				labelledBy={`${id}-end`}
+				onPick={(endKind) => {
+					set({ endKind });
+					// Nothing to show yet: the month comes at once.
+					if (endKind === "date" && draft.endDate === "") setPickingEnd(true);
+				}}
+			/>
+			{draft.endKind === "date" && (
+				<button ref={endRef} type="button" class="cp-details-field cp-repeat-end" onClick={() => setPickingEnd(true)}>
+					<Icon host={host} icon={ICON.railCalendar} />
+					<span>{draft.endDate === "" ? "Pick a date" : fullDate(draft.endDate)}</span>
+					<Icon host={host} icon={ICON.chevronRight} />
 				</button>
-				<button type="button" class="cp-pop-ok cp-repeat-done" disabled={problem !== null} onClick={() => problem === null && props.onDone(choiceOfDraft(draft))}>
+			)}
+			{draft.endKind === "count" && (
+				<NumberStepper host={host} text={draft.endCount} onText={(endCount) => set({ endCount })} min={1} max={MAX_END_COUNT} unit={pluralWord(wholeNumber(draft.endCount), "time")} label="Times" />
+			)}
+			<div class="cp-pop-foot cp-repeat-foot">
+				<div class={`cp-repeat-sum${isBad ? " is-problem" : ""}`} aria-live="polite">
+					<div title={text}>{text}</div>
+					{/* Kept while there is a problem, so that nothing moves. */}
+					<small title={next ?? undefined}>{next ?? "\u00a0"}</small>
+				</div>
+				<button type="button" class="cp-pop-ok cp-repeat-done" disabled={isBad} onClick={() => props.onDone(choice)}>
 					Done
 				</button>
 			</div>
@@ -325,55 +226,159 @@ export function RepeatCustom(props: PickerEnv & SeriesProps & { value: RepeatCho
 	);
 }
 
-// -- Both faces -----------------------------------------------------------------------------
+interface DraftProps {
+	draft: RepeatDraft;
+	set: (patch: Partial<RepeatDraft>) => void;
+	weekStart: WeekStart;
+}
 
-/** What the picker edits and what becomes of it: `onDone` gets the new value (null = Never). */
-type FacesProps = PickerEnv & { value: RepeatChoice | null; onDone: (choice: RepeatChoice | null) => void };
-
-/**
- * Presets, then Custom, inside a popover of the caller's, which the hidden text `titleId` names. `host` is for the details
- * pane: its row already says the rule, so the list stands without the Repeat line and checks the current preset instead,
- * and its Weekly and Monthly presets name the anchor's weekday and day in the rule.
- */
-export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string; setIcon?: SetIcon; host?: IconHost }) {
-	const { titleId, host } = props;
-	const [face, setFace] = useState<"presets" | "custom">("presets");
-	const lineId = useUniqueId("cp-repeat-line");
-	// Back from the editor puts focus on "Custom…", where the user was; a first open focuses the selected preset.
-	const [cameBack, setCameBack] = useState(false);
-	const back = () => {
-		setCameBack(true);
-		setFace("presets");
-	};
+/** The weekdays of a weekly repeat. With none picked it repeats on `implied`, which has a ring. */
+function Weekdays({ draft, set, weekStart, implied }: DraftProps & { implied: Weekday }) {
+	const id = useUniqueId("cp-repeat-days");
+	const { after, days } = draft;
+	// While the repeat counts from completion no day shows as picked, so a click only ever adds one.
+	const toggle = (d: Weekday) => set({ after: false, days: !days.includes(d) ? [...days, d] : after ? days : days.filter((x) => x !== d) });
 	return (
 		<>
-			<SrOnly id={titleId}>{face === "presets" ? "Repeat" : "Custom repeat"}</SrOnly>
-			{face === "presets" ? (
-				<div class="cp-repeat-presets">
-					{host === undefined && (
-						<div class="cp-repeat-line">
-							{props.setIcon !== undefined && <QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-pop-row-icon" />}
-							<span class="cp-repeat-line-k" id={lineId}>
-								Repeat
-							</span>
-							<span class="cp-repeat-line-v">{repeatLine(props.value, props.anchor, props.today)}</span>
-						</div>
-					)}
-					<RepeatPresets
-						value={props.value}
-						anchor={props.anchor}
-						labelledBy={host === undefined ? lineId : titleId}
-						autoFocus={cameBack ? "custom" : true}
-						explicitFor={host === undefined ? undefined : props.anchor}
-						seriesAnchor={props.seriesAnchor}
-						host={host}
-						onPick={props.onDone}
-						onCustom={() => setFace("custom")}
-					/>
+			<SrOnly id={id}>Weekdays</SrOnly>
+			<div class={`cp-repeat-days${after ? " is-faded" : ""}`} role="group" aria-labelledby={id}>
+				{weekdaysFrom(weekStart).map((d) => (
+					<button
+						key={d}
+						type="button"
+						class={`cp-repeat-day${!after && days.length === 0 && d === implied ? " is-implied" : ""}`}
+						data-day={d}
+						aria-label={WEEKDAY_LONG[d]}
+						aria-pressed={!after && days.includes(d)}
+						onClick={() => toggle(d)}
+					>
+						{WEEKDAY_TWO_LETTER[d]}
+					</button>
+				))}
+			</div>
+		</>
+	);
+}
+
+/** The day of a monthly repeat: its number, a weekday of the month or the last day. */
+function MonthDay({ host, draft, set, weekStart }: DraftProps & { host: IconHost }) {
+	const id = useUniqueId("cp-repeat-month");
+	const groupRef = useRef<HTMLDivElement>(null);
+	const pick = (patch: Partial<RepeatDraft>) => set({ ...patch, after: false });
+	const onKeyDown = (e: KeyboardEvent) => {
+		const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+		const kind = (e.target as HTMLElement).dataset["kind"] as MonthKind | undefined;
+		if (step === 0 || kind === undefined || e.isComposing) return;
+		e.preventDefault();
+		const next = MONTH_KINDS[(MONTH_KINDS.indexOf(kind) + step + MONTH_KINDS.length) % MONTH_KINDS.length]!;
+		pick({ monthKind: next });
+		groupRef.current?.querySelector<HTMLElement>(`[data-kind="${next}"]`)?.focus();
+	};
+	const radio = (kind: MonthKind, label: string, note?: string) => (
+		<button
+			type="button"
+			role="radio"
+			class="cp-repeat-radio"
+			data-kind={kind}
+			aria-checked={!draft.after && draft.monthKind === kind}
+			tabIndex={draft.monthKind === kind ? 0 : -1}
+			onClick={() => pick({ monthKind: kind })}
+		>
+			<i />
+			<span>
+				{label}
+				{note !== undefined && <small>{` ${note}`}</small>}
+			</span>
+		</button>
+	);
+	const select = (label: string, value: string, options: readonly { value: string; label: string }[], onValue: (value: string) => void) => (
+		<span class="cp-repeat-select">
+			<select aria-label={label} value={value} onChange={(e) => onValue(e.currentTarget.value)}>
+				{options.map((o) => (
+					<option key={o.value} value={o.value} selected={o.value === value}>
+						{o.label}
+					</option>
+				))}
+			</select>
+			<Icon host={host} icon={ICON.chevronDown} />
+		</span>
+	);
+	return (
+		<>
+			<SrOnly id={id}>Day of the month</SrOnly>
+			<div ref={groupRef} class={`cp-repeat-month${draft.after ? " is-faded" : ""}`} role="radiogroup" aria-labelledby={id} onKeyDown={onKeyDown}>
+				<div>{radio("day", `On the ${ordinal(draft.monthDay)}`, draft.monthDay > 28 ? "or the last day" : undefined)}</div>
+				<div>
+					{radio("nth", "On the")}
+					{select("Which one", String(draft.nthN), NTH_OPTIONS.map((o) => ({ value: String(o.n), label: o.label })), (n) => pick({ monthKind: "nth", nthN: Number(n) as NthValue }))}
+					{select("Weekday", draft.nthWeekday, weekdaysFrom(weekStart).map((d) => ({ value: d, label: WEEKDAY_LONG[d] })), (d) => pick({ monthKind: "nth", nthWeekday: d as Weekday }))}
 				</div>
-			) : (
-				<RepeatCustom {...props} onBack={back} onDone={props.onDone} />
-			)}
+				<div>{radio("lastDay", "On the last day")}</div>
+			</div>
+		</>
+	);
+}
+
+/** The month the end date is picked in, with a line to type it: a day, or Enter on a date, sets it. */
+function EndDate(props: PickerEnv & { titleId: string; date: LocalDate; onBack: () => void; onPick: (date: LocalDate) => void }) {
+	const { host, date, today, onPick } = props;
+	const [text, setText] = useState(date === "" ? "" : fullDate(date));
+	const month = useMonthView(date === "" ? props.anchor : date);
+	const textRef = useRef<HTMLInputElement>(null);
+	const isEmpty = text.trim() === "";
+	const spec = isEmpty ? undefined : props.readDate(text)?.spec;
+	const typed = spec?.kind === "date" ? spec.date : null;
+	const type = (value: string) => {
+		setText(value);
+		const read = value.trim() === "" ? undefined : props.readDate(value)?.spec;
+		if (read?.kind === "date") month.show(read.date, false);
+	};
+	return (
+		<div class="cp-repeat-custom is-end" onKeyDown={(e) => typeFromDay(e, textRef.current)}>
+			<FaceHead host={host} titleId={props.titleId} title="End date" onBack={props.onBack} />
+			<DateField
+				host={host}
+				inputRef={textRef}
+				placeholder="Type a date, such as Mar 31"
+				text={text}
+				problem={isEmpty || typed !== null ? null : spec === undefined ? NOT_A_DATE_TEXT : DATE_WITHOUT_TIME_TEXT}
+				onText={type}
+				onEnter={() => {
+					if (typed !== null) onPick(typed);
+				}}
+			/>
+			<div class="cp-month">
+				<MonthGrid setIcon={(el, icon) => host.setIcon(el, icon)} view={month} picked={typed ?? ""} today={today} weekStart={props.weekStart} minWeeks={6} onPick={onPick} />
+			</div>
+		</div>
+	);
+}
+
+// -- Both faces -----------------------------------------------------------------------------
+
+/** What the picker edits and what becomes of it: `onDone` gets the new value (null = Never). `explicitFor`: see RepeatPresets. */
+type FacesProps = PickerEnv & { value: RepeatChoice | null; explicitFor?: LocalDate; onDone: (choice: RepeatChoice | null) => void };
+
+/** Presets, then Custom, inside a popover of the caller's, which the text `titleId` names. */
+export function RepeatFaces(props: FacesProps & { titleId: string }) {
+	const { titleId } = props;
+	const [face, setFace] = useState<"presets" | "custom">("presets");
+	const [cameBack, setCameBack] = useState(false);
+	if (face === "custom") {
+		return (
+			<RepeatCustom
+				{...props}
+				onBack={() => {
+					setCameBack(true);
+					setFace("presets");
+				}}
+			/>
+		);
+	}
+	return (
+		<>
+			<SrOnly id={titleId}>Repeat</SrOnly>
+			<RepeatPresets {...props} labelledBy={titleId} cameBack={cameBack} onPick={props.onDone} onCustom={() => setFace("custom")} />
 		</>
 	);
 }
@@ -382,7 +387,7 @@ export function RepeatFaces(props: FacesProps & SeriesProps & { titleId: string;
  * The faces in place under their button, in Quick Add's "All fields". `onClose` closes it without a change (Escape).
  * Escape closes only the picker: the key stops here, so no dialog or view around it also acts.
  */
-export function RepeatPicker(props: FacesProps & { setIcon: SetIcon; onClose: () => void }) {
+export function RepeatPicker(props: FacesProps & { onClose: () => void }) {
 	const titleId = useUniqueId("cp-repeat-pop");
 	const rootRef = useRef<HTMLDivElement>(null);
 	return (
@@ -393,7 +398,9 @@ export function RepeatPicker(props: FacesProps & { setIcon: SetIcon; onClose: ()
 			aria-labelledby={titleId}
 			onKeyDown={(e) => popoverKeyDown(e, rootRef.current, props.onClose)}
 		>
-			<RepeatFaces {...props} titleId={titleId} />
+			<div class="cp-pop-body">
+				<RepeatFaces {...props} titleId={titleId} />
+			</div>
 		</div>
 	);
 }
@@ -401,13 +408,16 @@ export function RepeatPicker(props: FacesProps & { setIcon: SetIcon; onClose: ()
 // -- The Repeat field ------------------------------------------------------------------------
 
 /**
- * A `cp-field` whose button shows the rule ("Never" when none) and opens the picker in place under it: the
- * Repeat field of Quick Add's "All fields". Focus returns to the button
- * when the picker closes.
+ * A `cp-field` whose button shows the rule ("Never" when none) and opens the picker in place under it: the Repeat field
+ * of Quick Add's "All fields". Focus returns to the button when the picker closes.
  */
-export function RepeatField(props: PickerEnv & {
-	setIcon: SetIcon;
+export function RepeatField(props: {
+	host: IconHost;
+	/** What the button shows. */
+	text: string;
 	value: RepeatChoice | null;
+	/** Read while the picker is open only. */
+	env: () => PickerEnv;
 	onChange: (choice: RepeatChoice | null) => void;
 	disabled?: boolean;
 	title?: string;
@@ -443,12 +453,13 @@ export function RepeatField(props: PickerEnv & {
 				title={props.title}
 				onClick={() => props.onOpenChange(!open)}
 			>
-				<QaIcon setIcon={props.setIcon} name={ICON.repeat} cls="cp-repeat-button-icon" />
-				<span class="cp-repeat-button-text">{repeatLine(props.value, props.anchor, props.today)}</span>
+				<Icon host={props.host} icon={ICON.repeat} cls="cp-repeat-button-icon" />
+				<span class="cp-repeat-button-text">{props.text}</span>
 			</button>
 			{open && (
 				<RepeatPicker
-					{...props}
+					{...props.env()}
+					value={props.value}
 					onDone={(choice) => {
 						props.onChange(choice);
 						close();

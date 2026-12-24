@@ -118,7 +118,7 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	const target = dateSpecWallDate(to);
 	const isRestart = target !== date || ruleAt(rec, date).afterCompletion;
 	const rule = isRestart ? restartedRule(rec, date, to) : ruleAtTimeOf(ruleAt(rec, date), to);
-	const repeats = `Repeats ${ruleText({ rule, end: rec.end }, isRestart ? target : rec.anchor)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
+	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
 	asking.add(host);
 	try {
@@ -193,9 +193,8 @@ export async function stopRepeating(host: UiHost, task: Task): Promise<boolean> 
 
 /**
  * The details pane's picker: sets the repeat (null = Never) from today, with the end the picker returned.
- * `anchor` is the date the picker named its hints from (the series' first date), so the notice words the rule as
- * the task will have it ("every Fri", not the weekday of today). A yearly rule on a task that already repeats is
- * named from the series' own first date, which the edit keeps ("yearly on Jan 15").
+ * `anchor` is the start of a new repeat; one that is edited keeps its own first date. So the notice words the rule as
+ * the task will have it ("every Fri", not the weekday of today or of the date on screen).
  */
 export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null, anchor: LocalDate): Promise<boolean> {
 	return runWrite(
@@ -205,7 +204,7 @@ export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null,
 			const base =
 				choice === null
 					? `"${task.title}" no longer repeats.`
-					: `"${task.title}" repeats ${ruleText(choice, anchor, task.recurrence?.anchor)}.`;
+					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);

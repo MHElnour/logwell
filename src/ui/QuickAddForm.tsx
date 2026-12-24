@@ -1,6 +1,6 @@
 import { ICON, categoryText } from "./icons";
 import type { TargetedKeyboardEvent } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
 import type { WeekStart } from "../app/settings";
 import { MAX_DURATION_MIN } from "../domain/tasks";
@@ -62,6 +62,8 @@ export function QuickAddForm(props: {
 		});
 	}, [model]);
 
+	const { setIcon } = props;
+	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
 	const parent = model.parent;
 	const dates = model.dateInputs();
 	const categories = app.categories.list();
@@ -131,11 +133,10 @@ export function QuickAddForm(props: {
 				</label>
 				{/* The same picker as the date popover's Repeat row, in place under its button. A subtask does not repeat. */}
 				<RepeatField
+					host={iconHost}
+					text={model.repeatText()}
 					value={model.repeatValue()}
-					anchor={model.repeatAnchor()}
-					today={app.queryContext().today}
-					weekStart={props.weekStart()}
-					setIcon={props.setIcon}
+					env={() => ({ ...model.repeatEnv(), host: iconHost, weekStart: props.weekStart() })}
 					onChange={(choice) => model.setRepeat(choice)}
 					open={repeatOpen}
 					onOpenChange={setRepeatOpen}

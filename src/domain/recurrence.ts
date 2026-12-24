@@ -80,6 +80,12 @@ function monthStep(r: RepeatRule): number {
 /** "Every weekday": Monday to Friday. */
 export const EVERY_WEEKDAY: readonly Weekday[] = ["MO", "TU", "WE", "TH", "FR"];
 
+/** Whether the picked `days` are Monday to Friday, in any order. */
+export const isEveryWeekday = (days: readonly Weekday[]): boolean => days.length === EVERY_WEEKDAY.length && EVERY_WEEKDAY.every((d) => days.includes(d));
+
+/** The word for one step of a repeat: "every 2 weeks". */
+export const FREQ_UNIT: Readonly<Record<RepeatFreq, string>> = { daily: "day", weekly: "week", monthly: "month", yearly: "year" };
+
 /** The stored id of an occurrence record, and of what a day has of its own (`OccurrenceOverride`): one of each per task and date. */
 export function occurrenceRecordId(taskId: ID, date: LocalDate): string {
 	return `${taskId}:${date}`;
@@ -495,6 +501,8 @@ interface Standing {
 	holds: (m: ReopenedDate) => boolean;
 	/** Whether a later date that has a record replaces `d` when it arrives. */
 	isPassed: (d: number) => boolean;
+	/** The last date without a record that the end allows; null when it never ends, or only past `until`. */
+	last: () => number | null;
 }
 
 /** The one place that decides which date is current; null when the series ended. `until` is the last day the caller asks about. */
@@ -621,6 +629,13 @@ function standing(task: Series, records: readonly OccurrenceRecord[], ctx: Occur
 		isMissed: (d) => d !== now && newest !== null && !isAhead(d) && !follows(d, newest) && isOpen(d),
 		holds,
 		isPassed: (d) => days.some((x, i) => past.isOwn(i) && passes(x, d)),
+		last: () => {
+			if (limit !== Infinity) return limit;
+			if (c.endDay === Infinity) return null;
+			const given = c.spans.map((span) => (span.v.rule.afterCompletion ? null : newestIn(c, span, span.from, c.endDay, weekStart, (d) => !taken.has(d))));
+			const left = [...given, ...after].filter((d) => d !== null);
+			return left.length === 0 ? null : Math.max(...left);
+		},
 	};
 }
 
@@ -877,26 +892,37 @@ export function monthDayText(date: LocalDate, long = false): string {
 	return `${(long ? MONTH_LONG : MONTH_SHORT)[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`;
 }
 
+/** The month and day of a date, with the year when it is not `today`'s: "Mar 31", "Mar 31, 2028". */
+export function monthDayYearText(date: LocalDate, today: LocalDate): string {
+	const year = date.slice(0, 4);
+	return year === today.slice(0, 4) ? monthDayText(date) : `${monthDayText(date)}, ${year}`;
+}
+
 /** The weekday of a date. */
 export function weekdayOf(date: LocalDate): Weekday {
 	return WEEKDAYS[isoWeekday(dayNum(date)) - 1]!;
 }
 
-function describeVersion(r: RepeatRule, anchor: LocalDate): string {
+/**
+ * A rule inside a sentence or a label: "every Fri" (the repeat mark, notices, Quick Add's row, chip and pill). The repeat
+ * picker and the details' Repeat row have a second wording, `shortRuleText` in `ui/repeat.ts`: a line of its own that
+ * follows the first day of the week. Both read the rule through `explicitRule` and share the words below it.
+ */
+function describeVersion(rule: RepeatRule, anchor: LocalDate): string {
+	const r = explicitRule(rule, anchor);
 	const k = r.interval;
-	const unit = r.freq === "daily" ? "day" : r.freq === "weekly" ? "week" : r.freq === "monthly" ? "month" : "year";
-	if (r.afterCompletion) return `${plural(k, unit)} after done`;
+	if (r.afterCompletion) return `${plural(k, FREQ_UNIT[r.freq])} after done`;
 	if (r.freq === "daily") return k === 1 ? "every day" : `every ${k} days`;
 	if (r.freq === "yearly") {
-		// The chip stays short; the picker's summary spells out the Feb 29 fallback.
+		// The mark stays short; the repeat picker spells out the Feb 29 fallback.
 		const on = `on ${monthDayText(anchor)}`;
 		return k === 1 ? `yearly ${on}` : `every ${k} years ${on}`;
 	}
 	if (r.freq === "weekly") {
-		const days = r.weekdays === null || r.weekdays.length === 0 ? [weekdayOf(anchor)] : WEEKDAYS.filter((d) => r.weekdays!.includes(d));
+		const days = WEEKDAYS.filter((d) => r.weekdays?.includes(d));
 		let list: string;
 		if (days.length === 7) list = k === 1 ? "day" : "daily";
-		else if (days.length === 5 && EVERY_WEEKDAY.every((d) => days.includes(d))) list = k === 1 ? "weekday" : "weekdays";
+		else if (isEveryWeekday(days)) list = k === 1 ? "weekday" : "weekdays";
 		else list = days.map((d) => WEEKDAY_SHORT[d]).join(", ");
 		return k === 1 ? `every ${list}` : `every ${k} weeks, ${list}`;
 	}
@@ -906,9 +932,8 @@ function describeVersion(r: RepeatRule, anchor: LocalDate): string {
 		return k === 1 ? `monthly ${what}` : `every ${k} months ${what}`;
 	}
 	if (m !== null && m.kind === "lastDay") return k === 1 ? "monthly on the last day" : `every ${k} months on the last day`;
-	const day = m === null ? Number(anchor.slice(8, 10)) : m.day;
-	// The chip stays short; the picker's summary spells out the month-end fallback.
-	const on = `on the ${ordinal(day)}`;
+	// The mark stays short; the repeat picker spells out the month-end fallback.
+	const on = `on the ${ordinal(m?.day ?? Number(anchor.slice(8, 10)))}`;
 	return k === 1 ? `monthly ${on}` : `every ${k} months ${on}`;
 }
 
@@ -923,8 +948,7 @@ export function describeEnd(rec: Pick<Recurrence, "end">, today?: LocalDate): st
 	const end = rec.end;
 	if (end.kind === "never") return null;
 	if (end.kind === "count") return `ends after ${plural(end.count, "time")}`;
-	const label = monthDayText(end.date);
-	return today !== undefined && today.slice(0, 4) !== end.date.slice(0, 4) ? `ends ${label}, ${end.date.slice(0, 4)}` : `ends ${label}`;
+	return `ends ${monthDayYearText(end.date, today ?? end.date)}`;
 }
 
 // -- writes, as plans ----------------------------------------------------------------
@@ -1015,6 +1039,42 @@ export function nextDateOf(task: Series, records: readonly OccurrenceRecord[], d
 	const s = open.length === 0 ? null : standing(task, past.records, ctx, Math.max(...open));
 	const after = [...open.filter((x) => s?.isOpen(x)), ...past.days.filter((x, k) => x > d && past.isOwn(k))];
 	return after.length === 0 ? null : dateOf(Math.min(...after));
+}
+
+/** The last day there is. */
+const LAST_DAY = dayNum("9999-12-31");
+
+/** What a series has ahead of it, as the days its dates show in the display zone. */
+export interface ComingDates {
+	/** The current date and those after it. When the repeat counts from completion only the one that follows if the current date is done today. */
+	dates: LocalDate[];
+	/** The last date before the end; null without an end, and when the repeat counts from completion. */
+	last: LocalDate | null;
+}
+
+/** The first `n` dates a series has ahead, and its last one. No dates when it is over. A long count or a far end costs nothing. */
+export function comingDates(task: Series, records: readonly OccurrenceRecord[], n: number, ctx: OccurrenceContext): ComingDates {
+	const own = ownRecords(task.id, records);
+	const s = standing(task, own, ctx, LAST_DAY);
+	const current = s?.current ?? null;
+	if (s === null || current === null) return { dates: [], last: null };
+	if (newestRule(task.recurrence).afterCompletion) {
+		// Resolved after every other record, so the next date counts from it.
+		const done: OccurrenceRecord = { taskId: task.id, occurrenceDate: dateOf(current), status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn: ctx.today };
+		const next = standing(task, [...own, done], ctx)?.current ?? null;
+		return { dates: next === null ? [] : [occurrenceDay(task, dateOf(next), ctx, own)], last: null };
+	}
+	const dayOf = (d: number) => occurrenceDay(task, dateOf(d), ctx, own);
+	const isComing = (d: number) => d !== current && !s.isMissed(d);
+	// The moved dates are out of order, so they are looked at apart from the others.
+	const moved = [...ctx.movesOf(task.id).keys()].map(dayNum).filter((d) => s.isOpen(d) && isComing(d));
+	const others: number[] = [];
+	for (const d of s.open(Math.min(current, dayNum(dayOf(current))))) {
+		if (others.length >= n || d > LAST_DAY) break;
+		if (isComing(d) && !moved.includes(d)) others.push(d);
+	}
+	const last = s.last();
+	return { dates: [dayOf(current), ...[...moved, ...others].map(dayOf).sort(compareSortKeys)].slice(0, n), last: last === null ? null : dayOf(last) };
 }
 
 /** What a move of one date takes along: nothing ("only" this date), or every "later" date too: the repeat starts again there. */
@@ -1163,12 +1223,12 @@ export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day:
 
 /**
  * A rule whose "the anchor's weekday / day of month" is spelled out, so a new anchor keeps the dates:
- * weekly `weekdays: null` → the anchor's weekday; monthly `monthly: null` → `{ kind: "day", day }` of
+ * weekly without weekdays → the anchor's weekday; monthly `monthly: null` → `{ kind: "day", day }` of
  * the anchor. After-completion rules are returned unchanged.
  */
 export function explicitRule(r: RepeatRule, anchor: LocalDate): RepeatRule {
 	if (r.afterCompletion) return r;
-	if (r.freq === "weekly" && r.weekdays === null) return { ...r, weekdays: [weekdayOf(anchor)] };
+	if (r.freq === "weekly" && (r.weekdays === null || r.weekdays.length === 0)) return { ...r, weekdays: [weekdayOf(anchor)] };
 	if (r.freq === "monthly" && r.monthly === null) return { ...r, monthly: { kind: "day", day: Number(anchor.slice(8, 10)) } };
 	return r;
 }
@@ -1326,7 +1386,7 @@ export function repeatRuleProblem(rule: RepeatRule): string | null {
 }
 
 /** The most times a count end allows, like the largest interval. */
-const MAX_END_COUNT = 999;
+export const MAX_END_COUNT = 999;
 
 /**
  * Why an end cannot be stored, or null when it can: a count of 1 to 999 and a real date. With `series` (the series the
@@ -1343,7 +1403,7 @@ export function repeatEndProblem(end: RepeatEnd, series?: Pick<Recurrence, "anch
 	const c = compile(closed);
 	const none = pastOf(c, [], undefined, weekStart);
 	const first = openDates(c, -Infinity, none, afterDates(c, none, weekStart), weekStart).next();
-	return end.date < series.anchor || first.done === true ? "The repeat ends before its first date." : null;
+	return end.date < series.anchor || first.done === true ? "Ends before its first date." : null;
 }
 
 /**

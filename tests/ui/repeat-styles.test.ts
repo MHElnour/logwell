@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cssSection, selectors, uncommented } from "./styles-helpers";
+import { css, cssBlock, cssSection, selectors, uncommented } from "./styles-helpers";
 
 // The repeat stylesheet section (marked "M7 recurrence" in styles.css); the visual pass (dark and light, wide and
 // narrow) is done in real Obsidian. Its scoping, hygiene and place as the last block are checked with the other
@@ -7,13 +7,26 @@ import { cssSection, selectors, uncommented } from "./styles-helpers";
 
 const section = cssSection("M7 recurrence");
 const bare = uncommented(section);
+const all = uncommented(css);
 
 describe("the repeat stylesheet section", () => {
-	it("gives the picker's own controls a visible focus outline", () => {
-		for (const part of [".cp-repeat-button", ".cp-opt", ".cp-repeat-day", ".cp-repeat-seg button", ".cp-repeat-custom select", ".cp-repeat-custom input"]) {
-			expect(section, part).toMatch(new RegExp(`${part.replace(/[.]/g, "\\.")}:focus-visible`));
-		}
-		expect(section).toMatch(/:focus-visible,?[^{}]*\{[^}]*outline:\s*2px solid var\(--cp-accent\)/);
+	const ring = /outline:\s*2px solid var\(--cp-accent\)/;
+
+	it("#247: no control of the picker loses its focus ring; the number of a stepper shows its own around the field", () => {
+		expect(cssBlock(".checkpoint-quick-add-modal .cp-repeat-button:focus-visible {")).toMatch(ring);
+		expect(cssBlock(".checkpoint-view .cp-pop input:focus-visible,\n.checkpoint-quick-add-modal .cp-pop input:focus-visible {")).toMatch(ring);
+		const withoutRing = [...all.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => /outline:\s*(none|0)/.test(m[2]!))
+			.flatMap((m) => selectors(`${m[1]}{}`))
+			.filter((s) => /\.cp-(opts?|stepper|month|segmented|switch|repeat-[\w-]+)(?![\w-])/.test(s));
+		expect(withoutRing.filter((s) => !s.endsWith(".cp-pop .cp-stepper input:focus-visible") && !/\.cp-pop\.cp-repeat-pop:focus$/.test(s))).toEqual([]);
+		expect(cssBlock(".checkpoint-view .cp-stepper label:focus-within::after {")).toMatch(ring);
+	});
+
+	it("#247: the switch of the picker and of the habit dialog share one style, each with its size", () => {
+		expect(selectors(all).filter((s) => /switch/.test(s) && /::after/.test(s)).every((s) => s.includes(".cp-switch"))).toBe(true);
+		expect(cssBlock(".checkpoint-view .cp-switch {")).toMatch(/--cp-switch-w:\s*30px;\s*--cp-switch-h:\s*18px;\s*--cp-switch-inset:\s*2px;/);
+		expect(cssBlock(".checkpoint-habit-dialog .cp-habit-switch {")).toMatch(/--cp-switch-w:\s*40px;\s*--cp-switch-h:\s*24px;\s*--cp-switch-inset:\s*3px;\s*--cp-switch-off:\s*var\(--background-modifier-border\)/);
 	});
 
 	it("#218: a calendar entry's title sits beside its repeat icon, leaving the icon and the gap its room", () => {
@@ -35,20 +48,21 @@ describe("the repeat stylesheet section", () => {
 		expect(room(".cp-cal-entry.has-note .cp-cal-repeat + .cp-cal-entry-text")).toBe(repeat + note);
 	});
 
-	it("styles every part of the picker, the chip and the calendar states of the mockup", () => {
+	it("styles every part of the picker, the chip and the calendar states", () => {
 		for (const cls of [
-			".cp-opts",
-			".cp-opt.is-on",
-			".cp-opt-hint",
-			".cp-repeat-grid",
-			".cp-repeat-lbl",
-			".cp-repeat-days",
+			".cp-repeat-presets",
+			".cp-repeat-custom",
+			".cp-repeat-head",
+			".cp-repeat-every",
+			".cp-repeat-days.is-faded",
+			".cp-repeat-day.is-implied",
 			".cp-repeat-day[aria-pressed=\"true\"]",
-			".cp-repeat-radio",
-			".cp-repeat-check.is-off",
-			".cp-repeat-seg button[aria-pressed=\"true\"]",
-			".cp-repeat-summary",
-			".cp-repeat-summary.is-problem",
+			".cp-repeat-month.is-faded",
+			".cp-repeat-radio[aria-checked=\"true\"]",
+			".cp-repeat-select",
+			".cp-repeat-switch",
+			".cp-repeat-end",
+			".cp-repeat-sum.is-problem",
 			".cp-cal-entry.is-future",
 			".cp-cal-repeat",
 			".cp-cal-entry.is-noted",
@@ -57,8 +71,6 @@ describe("the repeat stylesheet section", () => {
 		]) {
 			expect(bare, cls).toContain(cls);
 		}
-		// The aligned grid: a labels column, then the controls.
-		expect(section).toMatch(/\.cp-repeat-grid[^{}]*\{[^}]*grid-template-columns:\s*52px minmax\(0, 1fr\)/);
 		// Future occurrences: faded, with a dashed edge.
 		expect(section).toMatch(/\.cp-cal-entry\.is-future\s*\{[^}]*opacity:[^}]*border-left-style:\s*dashed/);
 	});
@@ -70,8 +82,21 @@ describe("the repeat stylesheet section", () => {
 
 	it("restyles the popover's buttons with selectors one class stronger than its reset", () => {
 		// `.checkpoint-view .cp-pop button` is (0,2,1); the picker's buttons are `.checkpoint-view .cp-pop .cp-opt` (0,3,0).
-		for (const sel of selectors(bare).filter((s) => /\.cp-(opt|repeat-day)(?![\w-])/.test(s) && s.startsWith(".checkpoint-view"))) {
-			expect(sel, sel).toMatch(/^\.checkpoint-view \.cp-pop /);
-		}
+		const button = /\.cp-(opt|repeat-(back|day|radio|switch|end))(\[[^\]]*\]|\.is-[\w-]+|:[\w-]+)*$/;
+		const found = selectors(all).filter((s) => button.test(s));
+		expect(found.length).toBeGreaterThan(12);
+		for (const sel of found) expect(sel).toMatch(/^\.checkpoint-(view|quick-add-modal) \.cp-pop /);
+	});
+
+	it("#247: the picker looks the same in the details and in Quick Add: each of its rules is for both", () => {
+		const of = (scope: string) =>
+			selectors(all)
+				.filter((s) => s.startsWith(`${scope} `) && /\.cp-(opts?|stepper|switch|month|repeat-(pop|presets|custom|head|back|every|days?|month|radio|select|switch|end|foot|sum))(?![\w-])/.test(s))
+				.map((s) => s.slice(scope.length + 1))
+				// The panel under the Repeat field is in Quick Add only.
+				.filter((s) => !s.includes(".is-inline"))
+				.sort();
+		expect(of(".checkpoint-view").length).toBeGreaterThan(50);
+		expect(of(".checkpoint-quick-add-modal")).toEqual(of(".checkpoint-view"));
 	});
 });

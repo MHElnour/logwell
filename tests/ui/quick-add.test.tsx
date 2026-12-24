@@ -3,17 +3,19 @@ import { Modal } from "obsidian";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
-import { INBOX_ID, INBOX_NAME } from "../../src/domain/types";
+import { comingDates } from "../../src/domain/recurrence";
+import { INBOX_ID, INBOX_NAME, type RepeatEnd } from "../../src/domain/types";
 import type { Chip } from "../../src/parsing";
 import { QuickAddModal } from "../../src/obsidian/QuickAddModal";
 import { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { manualPills } from "../../src/ui/quickadd/manualPills";
+import { type PresetId, type RepeatChoice, type RepeatDraft, choiceOfDraft, draftOf, presetChoice, presetHint, repeatLine, ruleText, shortRuleText } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, dateTool, formTasks, keydown, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, dateTool, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 import { css } from "./styles-helpers";
 
@@ -892,11 +894,10 @@ describe("repeats in Quick Add", () => {
 			await click(repeatRow(m.root));
 			await click(opt(m.root, "custom"));
 			const pop = q(m.root, ".cp-date-pop");
-			expect(pop.classList.contains("is-repeat")).toBe(true);
-			expect(pop.textContent).toContain("Custom repeat");
+			expect(labelledBy(pop)).toBe("Custom repeat");
 			expect(m.root.querySelector(".cp-cal-day")).toBeNull();
 			for (const d of ["MO", "WE"]) await click(q(pop, `.cp-repeat-day[data-day="${d}"]`));
-			await click(q(pop, '.cp-repeat-seg [data-end="count"]'));
+			await click(opt(pop, "count"));
 			await typeInto(q<HTMLInputElement>(pop, 'input[aria-label="Times"]'), "6");
 			await click(q(pop, ".cp-repeat-done"));
 			expect(m.root.querySelector(".cp-repeat-custom")).toBeNull();
@@ -911,13 +912,14 @@ describe("repeats in Quick Add", () => {
 			expect(rec?.end).toEqual({ kind: "count", count: 6 });
 		});
 
-		it("Back from the editor returns to the date face unchanged", async () => {
+		it("#247: Back from the editor returns to the presets of the date face unchanged, on Custom…", async () => {
 			const m = await mountForm();
 			await click(dateTool(m.root));
 			await click(repeatRow(m.root));
 			await click(opt(m.root, "custom"));
 			await click(q(m.root, ".cp-repeat-back"));
 			expect(m.root.querySelector(".cp-cal-day")).not.toBeNull();
+			expect(document.activeElement).toBe(opt(m.root, "custom"));
 			expect(repeatRow(m.root).querySelector(".cp-pop-val")?.textContent).toBe("Never");
 			expect(pills(m.root)).toEqual([]);
 		});
@@ -1187,6 +1189,189 @@ describe("repeats in Quick Add", () => {
 	});
 });
 
+describe("the repeat picker says what Quick Add will save", () => {
+	// Thursday 2026-10-01, Europe/Berlin. Once a repeat is picked by hand the text is read again: a typed date or end may then mean something else.
+
+	type Model = Awaited<ReturnType<typeof quickModel>>["m"];
+	const onDate = (date: string): RepeatEnd => ({ kind: "date", date });
+	const opened = (m: Model): RepeatDraft => {
+		const env = m.repeatEnv();
+		return draftOf(m.repeatValue(), env.anchor, env.end);
+	};
+	const edited = (patch: Partial<RepeatDraft>) => (m: Model) => choiceOfDraft({ ...opened(m), ...patch });
+	const preset = (id: "daily" | "weekday" | "weekly" | "monthly" | "yearly") => (m: Model) => presetChoice(id, m.repeatValue())!;
+
+	/** What the picker, the row and the pill say of a choice, and then what the task saved with it says. */
+	async function saidAndSaved(text: string, choose: (m: Model) => RepeatChoice, before: (m: Model) => void = () => undefined, hint?: PresetId) {
+		const { h, m } = await quickModel();
+		m.setInput(text);
+		before(m);
+		const { today } = h.app.queryContext();
+		const env = m.repeatEnv();
+		const choice = choose(m);
+		const dates = env.datesOf(choice, 3);
+		const short = shortRuleText(choice, env.anchor, "MO");
+		m.setRepeat(choice);
+		const said = { hint: hint === undefined ? null : presetHint(hint, env.anchor), short, dates, row: m.repeatText(), pill: manualPills(m).find((p) => p.kind === "recurrence")?.label };
+		// An hour that is still asked for is chosen before the save.
+		const asked = m.result.chips.find((c) => c.status === "choice" && c.kind === "scheduled");
+		if (asked !== undefined) m.setChipDate(asked, asked.alternatives![0]!.value!);
+		// Refused by the form, which says why, or by the service.
+		let refusal: string | null = null;
+		const outcome = await m.submit().catch((err: Error) => {
+			refusal = err.message;
+			return "error" as const;
+		});
+		const task = [...h.app.store.state.tasks.values()][0];
+		const rec = task?.recurrence;
+		if (task === undefined || rec === null || rec === undefined) return { said, saved: { ...said, dates: refusal ?? m.message }, outcome, title: null, end: null };
+		// A timed date gives the saved rule its time, which the picker does not name: the date's own row does.
+		const stored = { rule: { ...rec.versions[0]!.rule, time: choice.rule.time }, end: rec.end };
+		const row = repeatLine(stored, rec.anchor, today);
+		const saved = {
+			hint: hint === undefined ? null : presetHint(hint, rec.anchor),
+			short: shortRuleText(stored, rec.anchor, "MO"),
+			dates: comingDates({ id: task.id, recurrence: rec }, [], 3, h.app.queryContext()),
+			row,
+			pill: `Repeat: ${row}`,
+		};
+		return { said, saved, outcome, title: task.title, end: rec.end };
+	}
+
+	const PRESETS = ["daily", "weekday", "weekly", "monthly", "yearly"] as const;
+	const CHOICES: [string, (m: Model) => RepeatChoice, PresetId?][] = [
+		["the editor as it opens", edited({})],
+		...PRESETS.map((id): [string, (m: Model) => RepeatChoice, PresetId] => [id, preset(id), id]),
+		["every 3 days", edited({ freq: "daily", interval: "3" })],
+		["every month", edited({ freq: "monthly" })],
+		["every 2 weeks on Monday and Wednesday", edited({ freq: "weekly", interval: "2", days: ["MO", "WE"] })],
+		["the last Friday of the month", edited({ freq: "monthly", monthKind: "nth", nthN: -1, nthWeekday: "FR" })],
+		["2 weeks after done", edited({ freq: "weekly", interval: "2", after: true })],
+		["never ending", edited({ endKind: "never" })],
+		["ending on another date", edited({ endKind: "date", endDate: "2026-11-20" })],
+		["ending before it starts", edited({ endKind: "date", endDate: "2026-09-20" })],
+		["ending after 2 times", edited({ endKind: "count", endCount: "2" })],
+	];
+
+	const pickWeekly = (m: Model) => m.setRepeat(preset("weekly")(m));
+	const useOffer = (kind: Chip["kind"]) => (m: Model) => {
+		pickWeekly(m);
+		m.accept(m.result.chips.find((c) => c.kind === kind && c.status === "suggestion")!);
+	};
+
+	it.each<[string, string, ((m: Model) => void)?]>([
+		["no date", "Gym"],
+		["a date", "Gym oct 20"],
+		["a timed date", "Gym oct 20 5pm"],
+		["a date whose hour is asked for", "Gym oct 20 at 5"],
+		["a time late today", "Gym 11pm"],
+		["a timed date near midnight", "Gym tomorrow 11pm"],
+		["a range until a date", "Gym oct 20 until dec 1"],
+		["a range to a date", "Gym oct 20 to nov 3"],
+		["a date and an end", "Gym oct 20, until dec 1"],
+		["an end", "Gym until dec 1"],
+		["an end the next day", "Gym until friday"],
+		["a number of times", "Gym for 3 times"],
+		["a start", "Gym starting oct 12"],
+		["a start and an end", "Gym from oct 12 until dec 1"],
+		["a repeat with an end", "Gym every day until dec 1"],
+		["a repeat with a start", "Gym every tue starting oct 12"],
+		["a timed repeat", "Gym every mon at 5pm"],
+		["a yearly repeat", "Gym every year on May 5"],
+		["a monthly repeat", "Gym every month on the 31st"],
+		["a repeat picked while the date is only offered", "Gym oct 20 until dec 1", pickWeekly],
+		["an offered range that is used", "Gym oct 20 until dec 1", useOffer("scheduled")],
+		["an offered range “to” a date that is used", "Gym oct 20 to nov 3", useOffer("scheduled")],
+		["a typed repeat that is used again", "Gym every tue starting oct 12", useOffer("recurrence")],
+		["a date picked by hand", "Gym", (m) => m.setDate("2026-10-20")],
+		["a date and time picked by hand", "Gym", (m) => (m.setDate("2026-10-20"), m.setTime("17:00"))],
+		["a date picked by hand over a typed one", "Gym oct 20", (m) => m.setDate("2026-11-02")],
+		["a date picked by hand after the typed end", "Gym until oct 12", (m) => m.setDate("2026-10-20")],
+	])("#247: with %s (“%s”), each choice", async (_name, text, before) => {
+		for (const [name, choose, id] of CHOICES) {
+			const { said, saved, outcome } = await saidAndSaved(text, choose, before, id);
+			expect(said, name).toEqual(saved);
+			expect(outcome === "saved", name).toBe(typeof said.dates !== "string");
+		}
+	});
+
+	it.each([
+		["Gym every month oct 20", "monthly on the 20th"],
+		["Gym every month starting oct 12", "monthly on the 12th"],
+		["Gym every week", "every Thu"],
+		["Gym every year from nov 3 until dec 1 2029", "yearly on Nov 3"],
+	])("#247: the chip and the row of a typed repeat name the day it is saved with: “%s”", async (text, rule) => {
+		const m = await mountForm();
+		await typeInto(titleInput(m.root), text);
+		const chip = () => chips(m.root).find((c) => c.textContent?.startsWith("Repeat: ") === true && !c.textContent.includes("ends"))?.textContent;
+		expect(chip()).toContain(`Repeat: ${rule}`);
+		expect(q(m.root, ".cp-repeat-button-text").textContent).toContain(rule);
+		await pressKey(titleInput(m.root), "Enter");
+		await settle();
+		const rec = [...formTasks(m)][0]!.recurrence!;
+		expect(ruleText({ rule: rec.versions[0]!.rule }, rec.anchor)).toBe(rule);
+	});
+
+	it("#247: a date that is no date yet is a problem of the repeat, as it is when saving, and never breaks the form", async () => {
+		const { said, saved, outcome } = await saidAndSaved("Gym", preset("weekly"), (m) => m.setDate("20266-10-20"), "weekly");
+		expect([said.dates, said.row, outcome]).toEqual(["The date is not valid.", "every Thu", "error"]);
+		expect(saved.dates).toBe(said.dates);
+	});
+
+	it("#247: the chip that offers the typed repeat again names the day it would be saved with", async () => {
+		const { m } = await quickModel();
+		m.setInput("Gym every month starting oct 12");
+		m.setRepeat(preset("daily")(m));
+		const chip = m.result.chips.find((c) => c.kind === "recurrence")!;
+		expect([chip.status, m.chipRepeatStart(chip)]).toEqual(["suggestion", "2026-10-12"]);
+		m.accept(chip);
+		expect(m.repeatText()).toBe("monthly on the 12th");
+	});
+
+	it("#247: a range typed with a repeat picked by hand: hint, row, pill and field name the weekday that is saved", async () => {
+		const m = await mountForm();
+		await typeInto(titleInput(m.root), "Gym oct 20 until dec 1");
+		await click(dateTool(m.root));
+		await click(q(m.root, '.cp-pop-row[data-row="repeat"]'));
+		expect(q(m.root, '[data-option="weekly"]').textContent).toBe("Weeklyon Thursday");
+		await click(q(m.root, '[data-option="weekly"]'));
+		expect(q(m.root, '.cp-pop-row[data-row="repeat"] .cp-pop-val').textContent).toBe("every Thu");
+		expect(q(m.root, ".cp-repeat-button-text").textContent).toBe("every Thu");
+		expect(m.root.textContent).toContain("Repeat: every Thu");
+	});
+
+	it.each([
+		["a range typed without a repeat is only offered then: the repeat starts today", "Gym oct 20 until dec 1", { dates: ["2026-10-01", "2026-10-08", "2026-10-15"], last: null }, "Gym oct 20 until dec 1"],
+		["the same with “to”", "Gym oct 20 to nov 3", { dates: ["2026-10-01", "2026-10-08", "2026-10-15"], last: null }, "Gym oct 20 to nov 3"],
+		["a typed date stays the start", "Gym oct 20", { dates: ["2026-10-20", "2026-10-27", "2026-11-03"], last: null }, "Gym"],
+		["a typed end is the end the editor opens with, and stays out of the title", "Gym until dec 1", { dates: ["2026-10-01", "2026-10-08", "2026-10-15"], last: "2026-11-26" }, "Gym"],
+	])("#247: %s", async (_name, text, dates, title) => {
+		const r = await saidAndSaved(text, edited({}));
+		expect([r.said.dates, r.saved.dates, r.title]).toEqual([dates, dates, title]);
+	});
+
+	it.each<[string, Partial<RepeatDraft>, RepeatEnd]>([
+		["another date", { endKind: "date", endDate: "2026-11-20" }, onDate("2026-11-20")],
+		["a number of times", { endKind: "count", endCount: "2" }, { kind: "count", count: 2 }],
+		["the typed one", {}, onDate("2026-12-01")],
+	])("#247: a typed end changed in the editor to %s is what is saved", async (_name, patch, end) => {
+		expect((await saidAndSaved("Gym until dec 1", edited(patch))).end).toEqual(end);
+	});
+
+	it("#247: the editor of the date popover shows a typed end, and Done keeps it", async () => {
+		const m = await mountForm();
+		await typeInto(titleInput(m.root), "Gym until dec 1");
+		await click(dateTool(m.root));
+		await click(q(m.root, '.cp-pop-row[data-row="repeat"]'));
+		await click(q(m.root, '[data-option="custom"]'));
+		expect(q(m.root, '.cp-segmented [data-option="date"]').getAttribute("aria-pressed")).toBe("true");
+		expect(q(m.root, ".cp-repeat-end").textContent).toBe("Tue, Dec 1, 2026");
+		expect(q(m.root, ".cp-repeat-sum").textContent).toBe("Every ThursdayNext Oct 1, 8, 15 … Nov 26");
+		await click(q(m.root, ".cp-repeat-done"));
+		expect(q(m.root, '.cp-pop-row[data-row="repeat"] .cp-pop-val').textContent).toBe("every Thu · ends Dec 1");
+	});
+});
+
 describe("a repeat's end", () => {
 	// #12: a typed repeat end is saved with the repeat, follows it under a repeat picked by hand,
 	// and goes with the date popover's Clear. Europe/Berlin, Wednesday 2026-10-07.
@@ -1226,7 +1411,7 @@ describe("a repeat's end", () => {
 			const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
 			m.setInput("Gym every friday until Oct 8");
 			expect(await m.submit()).toBe("invalid");
-			expect(m.message).toBe("The repeat ends before its first date.");
+			expect(m.message).toBe("Ends before its first date.");
 			expect(h.app.store.state.tasks.size).toBe(0);
 		});
 
@@ -1320,7 +1505,7 @@ describe("a repeat's end", () => {
 			const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
 			m.setRepeat({ rule: { ...weekly, weekdays: ["FR"] }, end: { kind: "never" } });
 			m.setInput("Gym until Oct 8");
-			expect(m.result.chips.find((c) => c.kind === "repeatEnd")).toMatchObject({ status: "invalid", notice: "The repeat ends before its first date." });
+			expect(m.result.chips.find((c) => c.kind === "repeatEnd")).toMatchObject({ status: "invalid", notice: "Ends before its first date." });
 			expect(await m.submit()).toBe("invalid");
 			expect(h.app.store.state.tasks.size).toBe(0);
 			m.setInput("Gym until Oct 9");

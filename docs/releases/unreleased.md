@@ -32,11 +32,15 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) Calmer task rows across lists, search, matrix and trash, one shared List/Board and Week/Month switch, and a single-row calendar header on medium windows.
 - (#247) The Habits block in Today is now a compact strip of pills, with done habits staying in place in green so you can uncheck them there.
 - (#247) The task details are a calmer, narrower side panel, full width on phones. Date, repeat, deadline, duration, list and matrix are plain lines, and a click on one opens a small window to change it without moving the rest. Tags are picked or created in such a window too. In the window of a date you pick a day, choose Today, Tomorrow, Next week or Tonight, or type it, such as "Friday 6pm".
+- (#247) A new editor for custom repeats, the same in the task details and Quick Add. It shows the repeat in words and its next dates before you save, says what is missing, and lets you type or pick the end date.
+- (#247) You can always turn on **Count from when I complete it** for a custom repeat. Picking a weekday or a day of the month turns it off again.
+- (#247) The **Repeat** line in the task details is shorter, such as "Weekly · Mon, Thu · ends Mar 31". The time is on the **Scheduled** line.
 
 ## Fixed
 
 - (#13) Fixed a repeat on picked weekdays, such as every Monday, skipping the day you moved it to. Moved from Monday to Wednesday, it now falls on that Wednesday and repeats every Wednesday. A repeat on a day of the month now moves to the new day too.
 - (#13) Fixed the days you already completed changing their time when you changed the time, the day or the repeat of a task, or set the repeat to **Never**. They keep the day and time they had.
 - (#13) Fixed a repeating task landing on another day when you moved it to a day you already completed or skipped. Logwell now says that the day is taken.
+- (#247) Fixed Quick Add naming the wrong weekday or day for a repeat you pick, when the dates you typed only apply without a repeat. `Gym Oct 20 until Dec 1` with **Weekly** said "every Tue" but repeated from today.
 
 ## Security
