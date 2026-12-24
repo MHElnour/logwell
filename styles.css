@@ -65,7 +65,7 @@
 	--cp-board-col-w: 280px;
 	--cp-head-btn: 28px;
 	--cp-hit: 44px;
-	--cp-cal-link-h: auto;
+	--cp-link-h: auto;
 	--cp-focus-ctl-h: 34px;
 	--cp-focus-step: 26px;
 
@@ -174,7 +174,7 @@ body.is-mobile .cp-theme {
 	--cp-cb: 20px;
 	--cp-cb-radius: 6px;
 	--cp-row-pad-y: 10px;
-	--cp-cal-link-h: var(--cp-hit);
+	--cp-link-h: var(--cp-hit);
 	--cp-focus-ctl-h: var(--cp-hit);
 	--cp-focus-step: var(--cp-hit);
 }
@@ -207,7 +207,7 @@ body.is-mobile .cp-theme {
 		--cp-cb: 20px;
 		--cp-cb-radius: 6px;
 		--cp-row-pad-y: 10px;
-		--cp-cal-link-h: var(--cp-hit);
+		--cp-link-h: var(--cp-hit);
 		--cp-focus-ctl-h: var(--cp-hit);
 		--cp-focus-step: var(--cp-hit);
 	}
@@ -4286,7 +4286,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-normal);
 	font: inherit;
 	font-size: 12px;
-	line-height: 1.25;
+	line-height: 1.4;
 	text-align: left;
 	cursor: pointer;
 }
@@ -4312,7 +4312,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: 0 6px;
 	box-sizing: border-box;
 	height: 100%;
-	padding: 2px 6px;
+	padding: 1px 6px;
 	overflow: hidden;
 	border-radius: 0 4px 4px 0;
 }
@@ -4332,6 +4332,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: 0 0 auto;
 	color: var(--text-muted);
 	font-size: 11px;
+	line-height: 1.2;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -4342,7 +4343,7 @@ body.is-tablet .checkpoint-view .cp-app {
 /* Timed block in the week grid: elevated neutral card with a light shadow. */
 .checkpoint-view .cp-cal-entry.is-block:not(.is-month) {
 	--cp-cal-bg: var(--cp-surface-elevated);
-	--cp-cal-shadow: var(--shadow-s);
+	--cp-cal-shadow: var(--cp-card-shadow);
 	border-radius: 7px;
 }
 
@@ -4369,8 +4370,8 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-cal-entry.is-short .cp-cal-entry-body {
 	flex-wrap: wrap;
 	align-content: flex-start;
-	height: 1.25em;
-	margin-top: 2px;
+	height: 1.4em;
+	margin-top: 1px;
 	padding-top: 0;
 	padding-bottom: 0;
 	overflow: hidden;
@@ -4777,14 +4778,14 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-cal-entry.is-month .cp-cal-entry-body {
 	flex-wrap: nowrap;
-	padding: 1px 6px;
+	padding: 0 6px;
 }
 
 .checkpoint-view .cp-cal-more {
 	align-self: flex-start;
 	display: inline-flex;
 	align-items: center;
-	min-height: var(--cp-cal-link-h);
+	min-height: var(--cp-link-h);
 	height: auto;
 	padding: 0 6px;
 	border: none;
@@ -4809,7 +4810,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	align-self: flex-start;
 	display: inline-flex;
 	align-items: center;
-	min-height: var(--cp-cal-link-h);
+	min-height: var(--cp-link-h);
 	height: auto;
 	padding: 2px 6px;
 	border: none;
@@ -5980,13 +5981,13 @@ body.is-tablet .checkpoint-view .cp-app {
 	font-family: var(--font-interface);
 	/* The sizes the timeline alignment is built from. Even values, so every half is a whole pixel. */
 	--cp-focus-axis: 8px; /* the day line center, from the record left edge */
-	--cp-focus-rail: 24px; /* the set cards left edge, from the record left edge */
+	--cp-focus-rail: 20px; /* the set cards left edge, from the record left edge */
 	--cp-focus-line-w: 2px;
 	--cp-focus-set-dot: 12px; /* a set dot on the day line */
 	--cp-focus-dot: 8px; /* a round status dot */
-	--cp-focus-set-pad: 14px; /* inline padding of a set head and its rounds */
-	--cp-focus-col-gap: 10px; /* column gap of a set head and of a round */
-	--cp-focus-end-col: 28px; /* the last column: the twisty, the round menu */
+	--cp-focus-set-pad: 12px; /* inline padding of a set head and its rounds */
+	--cp-focus-col-gap: 8px; /* column gap of a set head and of a round */
+	--cp-focus-end-col: 24px; /* the last column: the twisty, the round menu */
 }
 
 .checkpoint-view .cp-focus-main {
@@ -6326,8 +6327,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	height: 34px;
-	min-height: var(--cp-focus-ctl-h);
+	height: var(--cp-focus-ctl-h);
 	padding: 0 14px;
 	border: var(--border-width) solid var(--background-modifier-border);
 	border-radius: 8px;
@@ -6592,7 +6592,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: flex;
 	flex-direction: column;
 	gap: 22px;
-	padding: 22px 18px calc(var(--size-4-4) + var(--cp-status-bar-room));
+	padding: 20px 14px calc(var(--size-4-4) + var(--cp-status-bar-room));
 	background: var(--cp-surface-pane);
 	border-left: var(--border-width) solid var(--background-modifier-border);
 }
@@ -6740,6 +6740,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	position: relative;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto var(--cp-focus-end-col);
+	grid-template-rows: auto auto;
 	gap: 0 var(--cp-focus-col-gap);
 	align-items: center;
 	width: 100%;
@@ -6772,13 +6773,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	box-shadow: 0 0 0 3px var(--cp-surface-pane);
 }
 
-.checkpoint-view .cp-focus-set-title {
-	display: grid;
-	gap: 3px;
-	min-width: 0;
-}
-
 .checkpoint-view .cp-focus-set-name {
+	grid-column: 1;
+	grid-row: 1;
+	min-width: 0;
 	overflow: hidden;
 	font-size: 13px;
 	font-weight: var(--font-medium);
@@ -6791,24 +6789,37 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-focus-set-meta {
+	grid-column: 1 / 3;
+	grid-row: 2;
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
-	gap: 3px 8px;
+	gap: 6px;
+	min-width: 0;
+	margin-top: 3px;
 	color: var(--text-faint);
 	font-size: 11.5px;
 	font-variant-numeric: tabular-nums;
 }
 
 .checkpoint-view .cp-focus-set-dots {
+	flex: none;
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: 3px;
 }
 
 .checkpoint-view .cp-focus-set-count,
-.checkpoint-view .cp-focus-set-range,
 .checkpoint-view .cp-focus-set-end {
+	flex: none;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-focus-set-range {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
@@ -6818,6 +6829,9 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-focus-set-sum {
+	grid-column: 2;
+	grid-row: 1;
+	justify-self: end;
 	color: var(--cp-accent-text);
 	font-size: 13px;
 	font-weight: var(--font-semibold);
@@ -6827,6 +6841,9 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* The twisty sits in the last column, the same column as the round menu; it points up when the set is open. */
 .checkpoint-view .cp-focus-set-twisty {
+	grid-column: 3;
+	grid-row: 1 / 3;
+	align-self: center;
 	display: flex;
 	justify-self: center;
 	color: var(--text-faint);
@@ -6985,7 +7002,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: inline-flex;
 	align-items: center;
 	height: auto;
-	min-height: var(--cp-cal-link-h);
+	min-height: var(--cp-link-h);
 	padding: 2px 0;
 	border: 0;
 	background: transparent;
@@ -7003,13 +7020,13 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-focus-more {
 	align-self: flex-start;
-	min-height: var(--cp-cal-link-h);
+	min-height: var(--cp-link-h);
 	margin-top: var(--size-4-3);
 }
 
 .checkpoint-view .cp-focus-legend {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 6px 14px;
 	margin-top: var(--size-4-6);
 	color: var(--text-faint);

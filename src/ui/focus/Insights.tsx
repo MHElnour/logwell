@@ -165,6 +165,12 @@ function setCountText(set: FocusSetNode): string {
 	return set.plannedRounds === null ? roundsText(n) : `${n} of ${roundsText(set.plannedRounds)}`;
 }
 
+/** Compact shown form: "2/6 rounds", or "2 rounds" for records that do not know the plan. */
+function setShortCountText(set: FocusSetNode): string {
+	const n = set.roundCount;
+	return set.plannedRounds === null ? roundsText(n) : `${n}/${roundsText(set.plannedRounds)}`;
+}
+
 function setEndText(set: FocusSetNode): string {
 	switch (set.end) {
 		case "done":
@@ -178,10 +184,29 @@ function setEndText(set: FocusSetNode): string {
 	}
 }
 
+function setShortEndText(set: FocusSetNode): string {
+	return set.end === "stopped" ? "stopped" : setEndText(set);
+}
+
+/** Renders compact text visibly when it differs from the spoken text; otherwise renders the single text directly. */
+function DualText({ shown, full }: { shown: string; full: string }) {
+	if (shown === full) return <>{full}</>;
+	return (
+		<>
+			<span aria-hidden="true">{shown}</span>
+			<span class="cp-sr-only">{full}</span>
+		</>
+	);
+}
+
 function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: FocusSetNode; open: boolean; onToggle: () => void }) {
 	const { host, state, ctx, set, open } = props;
 	const bodyId = useUniqueId("cp-focus-set-body");
-	const range = timeRange(set, ctx.zone, " – ");
+	const range = timeRange(set, ctx.zone);
+	const countFull = setCountText(set);
+	const countShown = setShortCountText(set);
+	const endFull = setEndText(set);
+	const endShown = setShortEndText(set);
 	const dots = useMemo(() => setDotClasses(set.rounds.map((r) => r.session)), [set.rounds]);
 	const none = !set.mixedTasks && set.rounds[0]!.session.taskId === null;
 	// Read out between the parts of the heading; the eye gets the gaps of the meta line.
@@ -189,24 +214,26 @@ function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: F
 	return (
 		<div class={`cp-focus-set is-end-${set.end}${open ? "" : " is-closed"}`}>
 			<button type="button" class="cp-focus-set-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={props.onToggle}>
-				<span class="cp-focus-set-title">
-					<b class={`cp-focus-set-name${none ? " is-none" : ""}`} title={setTitle(state, set)}>
-						{setTitle(state, set)}
-					</b>
-					<span class="cp-focus-set-meta">
-						{comma}
-						<span class="cp-focus-set-dots" aria-hidden="true">
-							{dots.map((cls) => (
-								<i key={cls} class={`cp-focus-status-dot ${cls}`} />
-							))}
-						</span>
-						<span class="cp-focus-set-count">{setCountText(set)}</span>
-						{comma}
-						<span class="cp-focus-set-range">{range}</span>
-						{comma}
-						<span class="cp-focus-set-end">{setEndText(set)}</span>
-						{comma}
+				<b class={`cp-focus-set-name${none ? " is-none" : ""}`} title={setTitle(state, set)}>
+					{setTitle(state, set)}
+				</b>
+				<span class="cp-focus-set-meta" title={`${countFull} · ${range} · ${endFull}`}>
+					{comma}
+					<span class="cp-focus-set-dots" aria-hidden="true">
+						{dots.map((cls) => (
+							<i key={cls} class={`cp-focus-status-dot ${cls}`} />
+						))}
 					</span>
+					<span class="cp-focus-set-count">
+						<DualText shown={countShown} full={countFull} />
+					</span>
+					{comma}
+					<span class="cp-focus-set-range">{range}</span>
+					{comma}
+					<span class="cp-focus-set-end">
+						<DualText shown={endShown} full={endFull} />
+					</span>
+					{comma}
 				</span>
 				<span class="cp-focus-set-sum">{focusedText(set.totalSec)}</span>
 				<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-set-twisty" />

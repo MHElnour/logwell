@@ -54,6 +54,18 @@ describe("Focus page", () => {
 		return group?.querySelector(".cp-focus-value")?.textContent ?? "";
 	}
 	const text = (el: ParentNode, sel: string) => el.querySelector(sel)?.textContent?.trim();
+	/** Text excluding nodes hidden by a selector (e.g. `.cp-sr-only` for visible text or `[aria-hidden="true"]` for screen readers). */
+	const textWithout = (el: Element | null, skip: string): string => {
+		if (el === null) return "";
+		let out = "";
+		for (const node of el.childNodes) {
+			if (node.nodeType === Node.TEXT_NODE) out += node.textContent ?? "";
+			else if (node.nodeType === Node.ELEMENT_NODE && !(node as Element).matches(skip)) out += textWithout(node as Element, skip);
+		}
+		return out;
+	};
+	const visibleText = (el: ParentNode, sel: string) => textWithout(el.querySelector(sel), ".cp-sr-only").trim();
+	const srText = (el: ParentNode, sel: string) => textWithout(el.querySelector(sel), '[aria-hidden="true"]').trim();
 
 	/** Runs a complete 1-round set of one minute on a task and returns after the record is written. */
 	async function finishedRound(m: AppMount, taskId: string | null): Promise<void> {
@@ -718,8 +730,9 @@ describe("Focus page", () => {
 			expect(text(days[1]!, ".cp-focus-day-total")).toBe("1m");
 			const set = days[1]!.querySelector(".cp-focus-set")!;
 			expect(text(set, ".cp-focus-set-name")).toBe("Write report");
-			expect(text(set, ".cp-focus-set-count")).toBe("1 of 1 round");
-			expect(text(set, ".cp-focus-set-range")).toMatch(/^\d\d:\d\d – \d\d:\d\d$/);
+			expect(visibleText(set, ".cp-focus-set-count")).toBe("1/1 round");
+			expect(srText(set, ".cp-focus-set-count")).toBe("1 of 1 round");
+			expect(text(set, ".cp-focus-set-range")).toMatch(/^\d\d:\d\d–\d\d:\d\d$/);
 			expect(text(set, ".cp-focus-set-end")).toBe("done");
 			expect(text(set, ".cp-focus-set-sum")).toBe("1m");
 			const round = set.querySelector(".cp-focus-rec")!;
@@ -835,7 +848,8 @@ describe("Focus page", () => {
 			const sets = page.querySelectorAll(".cp-focus-set");
 			expect(sets.length).toBe(1);
 			expect(text(sets[0]!, ".cp-focus-set-name")).toBe("Complete the long lesson on type hints");
-			expect(text(sets[0]!, ".cp-focus-set-count")).toBe("2 of 2 rounds");
+			expect(visibleText(sets[0]!, ".cp-focus-set-count")).toBe("2/2 rounds");
+			expect(srText(sets[0]!, ".cp-focus-set-count")).toBe("2 of 2 rounds");
 			expect(text(sets[0]!, ".cp-focus-set-end")).toBe("done");
 			expect(sets[0]!.querySelector(".cp-focus-set-task")).toBeNull();
 			const rounds = [...sets[0]!.querySelectorAll(".cp-focus-rounds > li.cp-focus-rec")];
@@ -857,7 +871,8 @@ describe("Focus page", () => {
 			expect(head.getAttribute("aria-expanded")).toBe("false");
 			expect(page.querySelector(".cp-focus-rounds")).toBeNull();
 			// The heading keeps the summary when closed.
-			expect(text(page, ".cp-focus-set-count")).toBe("2 of 2 rounds");
+			expect(visibleText(page, ".cp-focus-set-count")).toBe("2/2 rounds");
+			expect(srText(page, ".cp-focus-set-count")).toBe("2 of 2 rounds");
 			await click(head);
 			expect(head.getAttribute("aria-expanded")).toBe("true");
 			expect(page.querySelectorAll(".cp-focus-rec").length).toBe(2);
@@ -938,7 +953,8 @@ describe("Focus page", () => {
 			expect(set.classList.contains("is-end-active")).toBe(true);
 			expect(text(set, ".cp-focus-round-status em")).toBe("Finished early");
 			expect(set.querySelector(".cp-focus-status-dot")?.classList.contains("is-early")).toBe(true);
-			expect(text(set, ".cp-focus-set-count")).toBe("1 of 4 rounds");
+			expect(visibleText(set, ".cp-focus-set-count")).toBe("1/4 rounds");
+			expect(srText(set, ".cp-focus-set-count")).toBe("1 of 4 rounds");
 		});
 
 		it("recovered and stopped rounds get their own dots", async () => {
@@ -1009,41 +1025,49 @@ describe("Focus page", () => {
 			expect(own).toEqual(title === "Several tasks" ? ["Write report", "Call the bank"] : []);
 		});
 
-		it.each<[string, number | null, number, string]>([
-			["planned 4, reached 3", 4, 3, "3 of 4 rounds"],
-			["planned 1, reached 1", 1, 1, "1 of 1 round"],
-			["planned 8, reached 8", 8, 8, "8 of 8 rounds"],
-			["plan unknown, one record", null, 1, "1 round"],
-			["plan unknown, three rounds", null, 3, "3 rounds"],
-		])("a set heading counts its rounds: %s", async (_name, planned, reached, expected) => {
+		it.each<[string, number | null, number, string, string]>([
+			["planned 4, reached 3", 4, 3, "3/4 rounds", "3 of 4 rounds"],
+			["planned 1, reached 1", 1, 1, "1/1 round", "1 of 1 round"],
+			["planned 8, reached 8", 8, 8, "8/8 rounds", "8 of 8 rounds"],
+			["planned 12, reached 10", 12, 10, "10/12 rounds", "10 of 12 rounds"],
+			["plan unknown, one record", null, 1, "1 round", "1 round"],
+			["plan unknown, three rounds", null, 3, "3 rounds", "3 rounds"],
+		])("#247: a set heading counts its rounds (shown and screen reader): %s", async (_name, planned, reached, shown, spoken) => {
 			const h = await appHarness();
 			await seedSet(h, rounds(reached), planned);
 			const m = await mountApp({}, { harness: h });
 			const page = await openFocus(m);
-			expect(text(page, ".cp-focus-set-count")).toBe(expected);
+			expect(visibleText(page, ".cp-focus-set-count")).toBe(shown);
+			expect(srText(page, ".cp-focus-set-count")).toBe(spoken);
 		});
 
-		it.each<[string, Partial<FocusSession>[], number | null, string, string]>([
-			["done", rounds(2), 2, "is-end-done", "done"],
-			["stopped after the last round it reached", [{}, { status: "stopped" }], 4, "is-end-stopped", "stopped after round 2"],
-			["recovered", [{ status: "recovered" }], 1, "is-end-recovered", "recovered"],
-		])("a set is marked by how it ended: %s", async (_name, list, planned, cls, word) => {
+		it.each<[string, Partial<FocusSession>[], number | null, string, string, string]>([
+			["done", rounds(2), 2, "is-end-done", "done", "done"],
+			["stopped after round 7", [...rounds(6), { status: "stopped" }], 8, "is-end-stopped", "stopped", "stopped after round 7"],
+			["stopped on single planned round", [{ status: "stopped" }], 1, "is-end-stopped", "stopped", "stopped"],
+			["recovered", [{ status: "recovered" }], 1, "is-end-recovered", "recovered", "recovered"],
+		])("#247: a set is marked by how it ended (shown, screen reader and title): %s", async (_name, list, planned, cls, shown, spoken) => {
 			const h = await appHarness();
 			await seedSet(h, list, planned);
 			const m = await mountApp({}, { harness: h });
 			const page = await openFocus(m);
 			const set = page.querySelector(".cp-focus-set")!;
 			expect(set.classList.contains(cls)).toBe(true);
-			expect(text(set, ".cp-focus-set-end")).toBe(word);
+			expect(visibleText(set, ".cp-focus-set-end")).toBe(shown);
+			expect(srText(set, ".cp-focus-set-end")).toBe(spoken);
+			const metaTitle = set.querySelector(".cp-focus-set-meta")?.getAttribute("title") ?? "";
+			expect(metaTitle).toContain(spoken);
+			expect(metaTitle).toMatch(/\d\d:\d\d–\d\d:\d\d/);
 		});
 
-		it("a set heading reads out as one sentence: task, rounds, range, end and total", async () => {
+		it("#247: a set heading reads out as one sentence for screen readers and puts the full summary in the meta title", async () => {
 			const h = await appHarness();
 			const a = (await h.app.tasks.create({ title: "Write report" })).task;
-			await seedSet(h, rounds(1, { taskId: a.id }));
+			await seedSet(h, [...rounds(6, { taskId: a.id }), { taskId: a.id, status: "stopped" }], 8);
 			const m = await mountApp({}, { harness: h });
 			const page = await openFocus(m);
-			expect(page.querySelector(".cp-focus-set-head")?.textContent).toMatch(/^Write report, 1 of 1 round, \d\d:\d\d – \d\d:\d\d, done, 1m$/);
+			expect(srText(page, ".cp-focus-set-head")).toMatch(/^Write report, 7 of 8 rounds, \d\d:\d\d–\d\d:\d\d, stopped after round 7, 7m$/);
+			expect(page.querySelector(".cp-focus-set-meta")?.getAttribute("title")).toMatch(/^7 of 8 rounds · \d\d:\d\d–\d\d:\d\d · stopped after round 7$/);
 		});
 
 		it("the sets of a day sit in one wrapper that carries the day line", async () => {

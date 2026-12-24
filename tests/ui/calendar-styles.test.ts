@@ -125,8 +125,8 @@ describe("calendar stylesheet section", () => {
 			"timed block",
 			"M3 calendar",
 			".checkpoint-view .cp-cal-entry.is-block:not(.is-month) {",
-			[/--cp-cal-bg:\s*var\(--cp-surface-elevated\)/, /--cp-cal-shadow:\s*var\(--shadow-s\)/, /border-radius:\s*7px/],
-			[],
+			[/--cp-cal-bg:\s*var\(--cp-surface-elevated\)/, /--cp-cal-shadow:\s*var\(--cp-card-shadow\)/, /border-radius:\s*7px/],
+			[/--shadow-s/],
 		],
 		[
 			"deadline",
@@ -196,6 +196,16 @@ describe("calendar stylesheet section", () => {
 		for (const p of present) expect(block).toMatch(p);
 		for (const p of absent) expect(block).not.toMatch(p);
 	});
+	it("#247: calendar entries give text enough line height for descenders and share --cp-link-h across sections", () => {
+		const entry = cssBlock(".checkpoint-view .cp-cal-entry {", section);
+		expect(entry).toMatch(/line-height:\s*1\.4/);
+		expect(cssBlock(".checkpoint-view .cp-cal-entry-time,", section)).toMatch(/line-height:\s*1\.2/);
+		expect(cssBlock(".checkpoint-view .cp-cal-entry.is-month .cp-cal-entry-body {", section)).toMatch(/padding:\s*0 6px/);
+		expect(css).toContain("--cp-card-shadow: 0 1px 2px var(--background-modifier-box-shadow);");
+		expect(css).not.toContain("--cp-cal-link-h");
+		expect(cssBlock(".checkpoint-view .cp-cal-more {", section)).toMatch(/min-height:\s*var\(--cp-link-h\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-allday-more,", section)).toMatch(/min-height:\s*var\(--cp-link-h\)/);
+	});
 });
 
 describe("initial scroll", () => {
@@ -231,7 +241,7 @@ describe("all-day overflow and short blocks (stylesheet)", () => {
 	it("keeps a short block to one line: a fixed one-line body, hidden overflow, ellipsized title", () => {
 		const rule = /\.cp-cal-entry\.is-short \.cp-cal-entry-body\s*\{([^}]*)\}/.exec(section);
 		expect(rule, "short block body rule").not.toBeNull();
-		expect(rule![1]).toMatch(/height:\s*1\.25em/);
+		expect(rule![1]).toMatch(/height:\s*1\.4em/);
 		expect(rule![1]).toMatch(/overflow:\s*hidden/);
 		expect(rule![1]).toMatch(/align-content:\s*flex-start/);
 		expect(section).toMatch(/\.cp-cal-entry-text\s*\{[^}]*text-overflow:\s*ellipsis/);

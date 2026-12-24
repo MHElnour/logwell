@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cssBlock, cssSection, selectors } from "./styles-helpers";
+import { css, cssBlock, cssSection, selectors } from "./styles-helpers";
 
 // Keyboard focus is visible on the Focus page's small controls and on the status-bar item. The section's scoping and
 // hygiene are checked with the other sections in layout-styles.test.ts.
@@ -73,22 +73,27 @@ describe("focus stylesheet section", () => {
 		expect(rule(".checkpoint-view .cp-focus-time")).toContain("font-size: var(--cp-focus-face)");
 	});
 
-	it("#247: controls are a row of 34 px buttons with accent primary, quiet bordered secondaries, and equal width for Pause and Resume", () => {
+	it("#247: controls are a row of buttons sized by --cp-focus-ctl-h with accent primary, quiet bordered secondaries, and equal width for Pause and Resume", () => {
 		const row = rule(".checkpoint-view .cp-focus-controls");
 		expect(row).toContain("display: flex");
 		expect(row).toContain("align-items: center");
 		const ctl = rule(".checkpoint-view .cp-focus-ctl");
-		expect(ctl).toContain("height: 34px");
+		expect(ctl).toContain("height: var(--cp-focus-ctl-h)");
+		expect(ctl).not.toContain("min-height:");
+		expect(ctl).not.toContain("height: 34px");
 		expect(ctl).toContain("border: var(--border-width) solid var(--background-modifier-border)");
 		expect(ctl).toContain("background: var(--cp-surface)");
 		expect(ctl).toContain("white-space: nowrap");
+		expect(css).toContain("--cp-focus-ctl-h: 34px;");
 		const main = rule(".checkpoint-view .cp-focus-ctl.is-main");
 		expect(main).toContain("background: var(--cp-focus-tone)");
 		expect(main).toContain("color: var(--text-on-accent)");
 		expect(rule(".checkpoint-view .cp-focus-ctl.is-toggle")).toMatch(/min-width:\s*[\d.]+(?:px|em)/);
-		for (const dead of [".cp-focus-ctl-disc", ".cp-focus-ctl-cap", "--cp-focus-main-disc", ".cp-focus-bar", "--cp-focus-tile"]) {
+		for (const dead of [".cp-focus-ctl-disc", ".cp-focus-ctl-cap", "--cp-focus-main-disc", ".cp-focus-bar", "--cp-focus-tile", "--cp-cal-link-h"]) {
 			expect(section, dead).not.toContain(dead);
 		}
+		expect(rule(".checkpoint-view .cp-focus-gap button")).toContain("min-height: var(--cp-link-h)");
+		expect(rule(".checkpoint-view .cp-focus-more")).toContain("min-height: var(--cp-link-h)");
 	});
 
 	it("#247: task card, recovery box and finished-set summary use the neutral card look", () => {
@@ -132,6 +137,36 @@ describe("focus stylesheet section", () => {
 		expect(rule(".checkpoint-view .cp-focus-set-meta")).toContain("color: var(--text-faint)");
 		expect(rule(".checkpoint-view .cp-focus-set-sum")).toContain("color: var(--cp-accent-text)");
 		expect(cssBlock(".checkpoint-view .cp-focus-insights {\n\tdisplay: flex;", section)).toContain("background: var(--cp-surface-pane)");
+	});
+
+	it("#247: set head keeps a single-line meta row spanning title and total, shrinking only the time, and legend is 2x2", () => {
+		expect(section).not.toContain(".cp-focus-set-title");
+		const name = rule(".checkpoint-view .cp-focus-set-name");
+		expect(name).toContain("grid-column: 1");
+		expect(name).toContain("grid-row: 1");
+		const sum = rule(".checkpoint-view .cp-focus-set-sum");
+		expect(sum).toContain("grid-column: 2");
+		expect(sum).toContain("grid-row: 1");
+		const twisty = rule(".checkpoint-view .cp-focus-set-twisty");
+		expect(twisty).toContain("grid-column: 3");
+		expect(twisty).toContain("grid-row: 1 / 3");
+		const meta = rule(".checkpoint-view .cp-focus-set-meta");
+		expect(meta).toContain("grid-column: 1 / 3");
+		expect(meta).toContain("grid-row: 2");
+		expect(meta).toContain("flex-wrap: nowrap");
+		expect(meta).toContain("gap: 6px");
+		expect(rule(".checkpoint-view .cp-focus-set-dots")).toContain("flex: none");
+		const fixed = cssBlock(".checkpoint-view .cp-focus-set-count,", section);
+		expect(fixed).toContain("flex: none");
+		expect(fixed).toContain("white-space: nowrap");
+		const range = rule(".checkpoint-view .cp-focus-set-range");
+		expect(range).toContain("flex: 0 1 auto");
+		expect(range).toContain("min-width: 0");
+		expect(range).toContain("overflow: hidden");
+		expect(range).toContain("text-overflow: ellipsis");
+		const legend = rule(".checkpoint-view .cp-focus-legend");
+		expect(legend).toContain("display: grid");
+		expect(legend).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
 	});
 
 	it("the status dot has one size and no halo, and the set head and legend do not restyle it", () => {
