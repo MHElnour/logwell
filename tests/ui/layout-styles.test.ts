@@ -575,3 +575,114 @@ describe("details pane", () => {
 		expect(shadows.filter((s) => /\.cp-(details(?!-pane)|prop|tag-(pill|remove|row|picker)|add-tag|quiet-row|small-action|tint-button|due-chip|list-button)\b/.test(s))).toEqual([]);
 	});
 });
+
+describe("board and matrix styles", () => {
+	it("#247: board columns and Add section share --cp-board-col-w (280px), quiet surface, full height, and CSS dots", () => {
+		const bare = uncommented(css);
+		expect(px("--cp-board-col-w")).toBe(280);
+		expect(cssBlock(".checkpoint-view .cp-board-scroll {")).toMatch(/align-items:\s*stretch/);
+		expect(cssBlock(".checkpoint-view .cp-board-scroll {")).toMatch(/gap:\s*14px/);
+		const col = cssBlock(".checkpoint-view .cp-board-col {");
+		expect(col).toMatch(/flex:\s*0 0 var\(--cp-board-col-w\)/);
+		expect(col).toMatch(/width:\s*var\(--cp-board-col-w\)/);
+		expect(col).toMatch(/background:\s*var\(--cp-surface-pane\)/);
+		expect(col).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		const addCol = cssBlock(".checkpoint-view .cp-board-add-col {");
+		expect(addCol).toMatch(/flex:\s*0 0 var\(--cp-board-col-w\)/);
+		expect(addCol).toMatch(/width:\s*var\(--cp-board-col-w\)/);
+		// Dot drawn in CSS with the semantic colors; titles stay normal text color.
+		expect(cssBlock(".checkpoint-view .cp-board-col-head::before {")).toMatch(/border-radius:\s*50%/);
+		expect(cssBlock(".checkpoint-view .cp-board-col.is-overdue {")).toMatch(/--cp-board-dot:\s*var\(--cp-red\)/);
+		expect(cssBlock(".checkpoint-view .cp-board-col.is-today {")).toMatch(/--cp-board-dot:\s*var\(--cp-blue\)/);
+		expect(cssBlock(".checkpoint-view .cp-board-col.is-tomorrow {")).toMatch(/--cp-board-dot:\s*var\(--cp-orange\)/);
+		const title = cssBlock(".checkpoint-view .cp-board-col-title {");
+		expect(title).toMatch(/font-size:\s*14px/);
+		expect(title).toMatch(/font-weight:\s*600/);
+		expect(title).toMatch(/color:\s*var\(--text-normal\)/);
+		expect(bare).not.toMatch(/\.cp-board-col\.is-(overdue|today|tomorrow)\s+\.cp-board-col-title/);
+	});
+
+	it("#247: board cards use --cp-surface, --shadow-s, a single selected border, first-line checkbox, and parent-only foot hairline", () => {
+		const card = cssBlock(".checkpoint-view .cp-board-card {");
+		expect(card).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(card).toMatch(/box-shadow:\s*var\(--shadow-s\)/);
+		expect(cssBlock(".checkpoint-view .cp-board-card:hover {")).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
+		expect(cssBlock(".checkpoint-view .cp-board-card.is-selected {")).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		const item = cssBlock(".checkpoint-view .cp-board-item {");
+		expect(item).not.toMatch(/(^|[\s;])border:/);
+		expect(cssBlock(".checkpoint-view .cp-board-item.is-selected {")).toMatch(/background:\s*var\(--cp-active-bg\)/);
+		expect(cssBlock(".checkpoint-view .cp-board-item.is-selected {")).not.toMatch(/border-color/);
+		expect(cssBlock(".checkpoint-view .cp-board-line {")).toMatch(/align-items:\s*flex-start/);
+		const title = cssBlock(".checkpoint-view .cp-board-title {");
+		expect(title).toMatch(/font-size:\s*13\.5px/);
+		expect(title).toMatch(/font-weight:\s*500/);
+		expect(cssBlock(".checkpoint-view .cp-board-item:not(.is-sub) > .cp-board-meta {")).toMatch(/border-top:/);
+		expect(cssBlock(".checkpoint-view .cp-board-item.is-sub > .cp-board-meta {")).not.toMatch(/border-top:/);
+	});
+
+	it.each<[string, string, RegExp[]]>([
+		["drop target column", ".checkpoint-view .cp-board-col.is-drop-target {", [/border-color:\s*var\(--cp-accent\)/, /background:/]],
+		["refused drop column", ".checkpoint-view .cp-board-col.is-refused {", [/border-color:\s*var\(--cp-red\)/, /cursor:\s*not-allowed/]],
+		["column drop line", ".checkpoint-view .cp-board-col.is-column-drop-before::before,", [/background:\s*var\(--cp-accent\)/]],
+	])("#247: board %s keeps its distinct look", (_name, head, patterns) => {
+		const block = cssBlock(head);
+		for (const p of patterns) expect(block).toMatch(p);
+	});
+
+	it("#247: matrix quadrants use --cp-surface-elevated, 3px top bar, one soft badge rule, shared count, one header rule, and calm group headings", () => {
+		const bare = uncommented(css);
+		// Only one .cp-matrix-header rule.
+		expect(bare.match(/\.checkpoint-view \.cp-matrix-header\s*\{/g)).toHaveLength(1);
+		expect(cssBlock(".checkpoint-view .cp-matrix-grid {")).toMatch(/gap:\s*14px/);
+		const q = cssBlock(".checkpoint-view .cp-matrix-q {");
+		expect(q).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(q).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(q).toMatch(/overflow:\s*hidden/);
+		const bar = cssBlock(".checkpoint-view .cp-matrix-q::before {");
+		expect(bar).toMatch(/height:\s*3px/);
+		expect(bar).toMatch(/background:\s*var\(--cp-q\)/);
+		expect(cssBlock(".checkpoint-view .cp-matrix-q-head {")).toMatch(/border-bottom:/);
+		// One soft .cp-q-badge rule, no solid matrix override and no unused .cp-q-badge.cp-q1 rules.
+		expect(bare.match(/\.cp-q-badge\s*\{/g)).toHaveLength(1);
+		expect(bare).not.toContain(".cp-matrix-q .cp-q-badge");
+		expect(bare).not.toContain(".cp-q-badge.cp-q1");
+		const badge = cssBlock(".checkpoint-view .cp-q-badge {");
+		expect(badge).toMatch(/background:\s*var\(--cp-q-soft/);
+		expect(badge).toMatch(/color:\s*var\(--cp-q-text/);
+		const title = cssBlock(".checkpoint-view .cp-matrix-q-title {");
+		expect(title).toMatch(/font-size:\s*13\.5px/);
+		expect(title).toMatch(/font-weight:\s*600/);
+		expect(title).toMatch(/color:\s*var\(--text-normal\)/);
+		expect(title).toMatch(/text-overflow:\s*ellipsis/);
+		const sub = cssBlock(".checkpoint-view .cp-matrix-q-sub {");
+		expect(sub).toMatch(/font-size:\s*11\.5px/);
+		expect(sub).toMatch(/text-overflow:\s*ellipsis/);
+		// Shared count rule across list groups, board columns and matrix quadrants.
+		const count = cssBlock(".checkpoint-view .cp-group-count,");
+		expect(count).toMatch(/color:\s*var\(--text-faint\)/);
+		expect(count).toMatch(/font-variant-numeric:\s*tabular-nums/);
+		const countHead = css.slice(css.indexOf(".checkpoint-view .cp-group-count,"), css.indexOf("{", css.indexOf(".checkpoint-view .cp-group-count,")));
+		expect(countHead).toContain(".cp-board-col-count");
+		expect(countHead).toContain(".cp-matrix-q-count");
+		// Non-uppercase matrix group headings matching lists.
+		const label = cssBlock(".checkpoint-view .cp-matrix-group-label {");
+		expect(label).not.toMatch(/text-transform:\s*uppercase/);
+		expect(label).toMatch(/font-size:\s*13px/);
+		expect(cssBlock(".checkpoint-view .cp-matrix-group.is-completed .cp-completed-toggle {")).not.toMatch(/text-transform:\s*uppercase/);
+		expect(cssBlock(".checkpoint-view .cp-matrix-q.is-drop-target {")).toMatch(/border-color:\s*var\(--cp-q\)/);
+	});
+
+	it("#247: board and matrix head buttons keep non-overlapping 44px touch targets and no backdrop-filter", () => {
+		const bare = uncommented(css);
+		expect(bare).not.toContain("backdrop-filter");
+		const mobile = cssBlock("body.is-mobile .checkpoint-view,\nbody.is-mobile .checkpoint-quick-add-modal,\nbody.is-mobile .checkpoint-icon-picker,\nbody.is-mobile .cp-theme {");
+		const coarse = cssBlock(".checkpoint-view,", cssBlock("@media (pointer: coarse)"));
+		for (const block of [mobile, coarse]) {
+			expect(block).toMatch(/--cp-head-btn:\s*var\(--cp-hit\)/);
+		}
+		const headAfter = cssBlock(".checkpoint-view .cp-board-col-head .cp-icon-button::after,");
+		expect(headAfter).toMatch(/width:\s*100%/);
+		expect(headAfter).toMatch(/height:\s*100%/);
+	});
+});

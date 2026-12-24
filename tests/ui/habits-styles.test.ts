@@ -69,4 +69,15 @@ describe("habits stylesheet section", () => {
 		expect(bare).not.toContain(".cp-today-habits .cp-habit-row");
 		expect(bare).not.toContain(".cp-habit-row.is-compact");
 	});
+
+	it("#247: Today Habits board column matches task columns without orange tint, replaces the dot with its flame, and styles habit cards like task cards", () => {
+		expect(bare).not.toMatch(/\.cp-board-col\.cp-board-habits\s*\{[^}]*background:/);
+		expect(cssBlock(".checkpoint-view .cp-board-habits .cp-board-col-head::before {")).toMatch(/display:\s*none/);
+		const card = cssBlock(".checkpoint-view .cp-habit-card {");
+		expect(card).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(card).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(card).toMatch(/box-shadow:\s*var\(--shadow-s\)/);
+		expect(cssBlock(".checkpoint-view .cp-habit-card:hover {")).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
+	});
 });

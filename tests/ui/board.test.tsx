@@ -216,6 +216,29 @@ describe("columns and cards", () => {
 		await openBoard(m, "Inbox");
 		expect(item(m.root, "Pay rent").querySelector(".cp-meta-date [data-icon]")?.getAttribute("data-icon")).toBe("alarm-clock");
 	});
+
+	it("#247: a card without marks has no foot, and selection marks the card for a parent or the subtask row alone", async () => {
+		const m = await mountApp();
+		await seed(m);
+		await openBoard(m, "Inbox");
+		// Inbox hides the list mark; a bare task has no marks and therefore no meta foot.
+		expect(item(m.root, "Inbox thing").querySelector(".cp-board-meta")).toBeNull();
+		// A task with a date keeps its single meta foot line.
+		expect(item(m.root, "Tomorrow A").querySelector(".cp-board-meta.cp-task-meta")).not.toBeNull();
+		// Selecting a parent card marks the card box and its item; selecting a nested subtask marks only the subtask item.
+		await openBoard(m, "Today");
+		const parentItem = item(m.root, "Report");
+		const parentCard = parentItem.closest<HTMLElement>(".cp-board-card")!;
+		const subItem = item(m.root, "Draft");
+		await click(parentItem);
+		expect(parentCard.classList.contains("is-selected")).toBe(true);
+		expect(parentItem.classList.contains("is-selected")).toBe(true);
+		expect(subItem.classList.contains("is-selected")).toBe(false);
+		await click(subItem);
+		expect(parentCard.classList.contains("is-selected")).toBe(false);
+		expect(parentItem.classList.contains("is-selected")).toBe(false);
+		expect(subItem.classList.contains("is-selected")).toBe(true);
+	});
 });
 
 describe("drag", () => {

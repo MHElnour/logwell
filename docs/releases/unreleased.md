@@ -36,6 +36,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) You can always turn on **Count from when I complete it** for a custom repeat. Picking a weekday or a day of the month turns it off again.
 - (#247) The **Repeat** line in the task details is shorter, such as "Weekly · Mon, Thu · ends Mar 31". The time is on the **Scheduled** line.
 - (#247) Quick Add now puts the input and its chips in one card, uses smaller, quieter chips, and shows **All fields** as one list of lines instead of a grid. Its date and options popovers match the quieter look of the task details, open at the top, and scroll only when the window is too short.
+- (#247) The Board and Eisenhower matrix have a calmer look: narrower columns with colored dots and raised cards with a hairline foot on the Board, and quadrant cards with a top color bar, soft numeral badges and an open-task count in each header in the Matrix.
 
 ## Fixed
 
