@@ -36,7 +36,7 @@ import { type BoardColumn, toCards } from "../domain/board";
 import { type GroupBy, effectiveGroupBy } from "../domain/groupBy";
 import { indexOccurrenceRecords } from "../domain/recurrence";
 import { sectionsOfList } from "../domain/sections";
-import { tagLabel, tagPrefixes } from "../domain/tags";
+import { expandedTagKeys, tagLabel } from "../domain/tags";
 import { addDays } from "../domain/time";
 import { compareTasksBySortKey, isDated, isOpen, isUnscheduled, listsInSidebarOrder } from "../domain/tasks";
 import { type Category, type Habit, type ID, INBOX_ID, INBOX_NAME, type LocalDate, PRIORITIES, type Priority, priorityLabel, type Task } from "../domain/types";
@@ -523,6 +523,8 @@ export function buildBoard(
 
 export interface SidebarCounts {
 	today: number;
+	/** Counted only when `options.overdue` is true (omitted for the sidebar so it does no extra work). */
+	overdue?: number;
 	upcoming: number;
 	categories: Map<ID, number>;
 	tags: Map<string, number>;
@@ -530,24 +532,74 @@ export interface SidebarCounts {
 	trash: number;
 }
 
+export interface SidebarCountsOptions {
+	/** Restrict counts to these list IDs (an empty set returns all zeros). Omitted means all lists. */
+	readonly listIds?: ReadonlySet<ID>;
+	/** Also count overdue open tasks (omitted for the sidebar so it does no extra work). */
+	readonly overdue?: boolean;
+}
+
 /**
- * Open-task counts for the sidebar. With `index`, the list, tag and completed counts are the index's and Today and
- * Upcoming are counted over the dated tasks only; without it every task is read (the reference the index is tested
- * against). Both give the same counts.
+ * Open-task counts for the sidebar and scoped overviews. With `index`, the list, tag and completed counts are the
+ * index's and Today, Upcoming (and optionally Overdue) are counted over the dated tasks only; without it every task is
+ * read (the reference the index is tested against). Both give the same counts.
  */
-export function sidebarCounts(state: DbData, ctx: QueryContext, index?: TaskIndex): SidebarCounts {
+export function sidebarCounts(state: DbData, ctx: QueryContext, index?: TaskIndex, options?: SidebarCountsOptions): SidebarCounts {
+	const listIds = options?.listIds;
+	const wantOverdue = options?.overdue === true;
+	if (listIds !== undefined && listIds.size === 0) {
+		return {
+			today: 0,
+			...(wantOverdue ? { overdue: 0 } : {}),
+			upcoming: 0,
+			categories: new Map(),
+			tags: new Map(),
+			completed: 0,
+			trash: state.trash.size,
+		};
+	}
 	const fromIndex = index?.counts(state);
 	if (fromIndex !== undefined) {
 		let today = 0;
+		let overdue = 0;
 		let upcoming = 0;
 		for (const t of fromIndex.dated) {
-			if (!isOpen(t)) continue;
+			if ((listIds !== undefined && !listIds.has(t.categoryId)) || !isOpen(t)) continue;
 			const due = isDueByToday(t, ctx);
 			if (due) today++;
+			if (wantOverdue && isOverdue(t, ctx)) overdue++;
 			if (inUpcoming(t, ctx, due)) upcoming++;
 		}
-		return { today, upcoming, categories: fromIndex.lists, tags: fromIndex.tags, completed: fromIndex.completed, trash: state.trash.size };
+		if (listIds === undefined) {
+			return {
+				today,
+				...(wantOverdue ? { overdue } : {}),
+				upcoming,
+				categories: fromIndex.lists,
+				tags: fromIndex.tags,
+				completed: fromIndex.completed,
+				trash: state.trash.size,
+			};
+		}
+		const categories = new Map<ID, number>();
+		let completed = 0;
+		for (const id of listIds) {
+			const open = index!.openCount(id);
+			if (open > 0) categories.set(id, open);
+			completed += index!.completedCount(id);
+		}
+		const tags = index!.tagOpenCountsInLists(state, listIds) ?? new Map<string, number>();
+		return {
+			today,
+			...(wantOverdue ? { overdue } : {}),
+			upcoming,
+			categories,
+			tags,
+			completed,
+			trash: state.trash.size,
+		};
 	}
+	let overdue = 0;
 	const counts: SidebarCounts = {
 		today: 0,
 		upcoming: 0,
@@ -557,19 +609,19 @@ export function sidebarCounts(state: DbData, ctx: QueryContext, index?: TaskInde
 		trash: state.trash.size,
 	};
 	for (const t of state.tasks.values()) {
+		if (listIds !== undefined && !listIds.has(t.categoryId)) continue;
 		if (!isOpen(t)) {
 			counts.completed++;
 			continue;
 		}
 		const due = isDueByToday(t, ctx);
 		if (due) counts.today++;
+		if (wantOverdue && isOverdue(t, ctx)) overdue++;
 		if (inUpcoming(t, ctx, due)) counts.upcoming++;
 		counts.categories.set(t.categoryId, (counts.categories.get(t.categoryId) ?? 0) + 1);
-		// A tag counts for itself and every path prefix above it; a task counts once per key.
-		const keys = new Set<string>();
-		for (const k of t.tagKeys) for (const prefix of tagPrefixes(k)) keys.add(prefix);
-		for (const k of keys) counts.tags.set(k, (counts.tags.get(k) ?? 0) + 1);
+		for (const k of expandedTagKeys(t.tagKeys)) counts.tags.set(k, (counts.tags.get(k) ?? 0) + 1);
 	}
+	if (wantOverdue) counts.overdue = overdue;
 	return counts;
 }
 

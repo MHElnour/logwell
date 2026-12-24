@@ -86,7 +86,8 @@ function computeVisibleTags(state: DbData, listIds: ReadonlySet<ID>, index?: Tas
 
 /** Resolves what lists, tasks and tags an access key may see in `state`. */
 export function resolveKeyScope(key: Pick<AccessKey, "lists">, state: DbData, index?: TaskIndex): KeyScope {
-	if (key.lists === "all") {
+	const pruned = pruneKeyLists(key.lists, state.categories);
+	if (pruned === "all") {
 		const listIds = new Set(state.categories.keys());
 		return {
 			allLists: true,
@@ -98,10 +99,7 @@ export function resolveKeyScope(key: Pick<AccessKey, "lists">, state: DbData, in
 		};
 	}
 
-	const listIds = new Set<ID>();
-	for (const id of key.lists) {
-		if (state.categories.has(id)) listIds.add(id);
-	}
+	const listIds = new Set<ID>(pruned);
 	let cachedTags: Map<string, Tag> | null = null;
 	const visibleTags = (): ReadonlyMap<string, Tag> => {
 		if (cachedTags === null) cachedTags = computeVisibleTags(state, listIds, index);

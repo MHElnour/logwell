@@ -1,4 +1,4 @@
-import { occurrenceInScope } from "../../domain/completed";
+import { inCompletedScope, occurrenceInScope } from "../../domain/completed";
 import {
 	type DateFilter,
 	type DoneOccurrence,
@@ -7,10 +7,9 @@ import {
 	type TaskFilter,
 	type TaskSort,
 	collectDoneOccurrences,
+	dateSortValue,
 	emptyFilter,
-	inUpcoming,
 	inViewScope,
-	isDueByToday,
 	isOverdue,
 	matchesOccurrence,
 	matchesText,
@@ -35,10 +34,10 @@ import {
 } from "../../domain/recurrence";
 import { sectionsOfList } from "../../domain/sections";
 import { compareSortKeys } from "../../domain/sortKey";
-import { type TagNode, resolveTagName, tagLabel, tagNamesOf, tagPrefixes, tagTree, tagsByLabel } from "../../domain/tags";
-import { categoryNameKey, compareTasksBySortKey, isActiveSeries, isOpen, resolveListName, subtaskCounts, subtasksOf } from "../../domain/tasks";
+import { type TagNode, resolveTagName, tagLabel, tagNamesOf, tagTree, tagsByLabel } from "../../domain/tags";
+import { categoryNameKey, isActiveSeries, isOpen, resolveListName, subtaskCounts, subtasksOf } from "../../domain/tasks";
 import { normalizedText } from "../../domain/text";
-import { dateSpecSortValue, isValidLocalDate } from "../../domain/time";
+import { isValidLocalDate } from "../../domain/time";
 import {
 	type Category,
 	type DateSpec,
@@ -111,6 +110,8 @@ export interface OverviewListItem {
 	readonly name: string;
 	readonly openCount: number;
 	readonly sections: { readonly id: ID; readonly name: string }[];
+	readonly sectionsTruncated?: boolean;
+	readonly totalSections?: number;
 }
 
 export interface OverviewTagItem {
@@ -118,6 +119,8 @@ export interface OverviewTagItem {
 	readonly label: string;
 	readonly openCount: number;
 	readonly children: OverviewTagItem[];
+	readonly childrenTruncated?: boolean;
+	readonly totalChildren?: number;
 }
 
 export interface OverviewResult {
@@ -215,6 +218,8 @@ export interface TaskDetailResult {
 		readonly noteExists: boolean;
 		readonly repeat: TaskRepeatDetail | null;
 	};
+	readonly truncated: boolean;
+	readonly truncationHint?: string;
 }
 
 function fail(code: ToolErrorCode, message: string, nextStep: string, details?: Record<string, unknown>): ToolFailure {
@@ -343,78 +348,40 @@ function toOverviewTags(nodes: readonly TagNode[], visibleTags: ReadonlyMap<stri
 	return [...items.filter((t) => t.openCount > 0), ...items.filter((t) => t.openCount === 0)];
 }
 
-function computeOverviewCounts(
-	state: DbData,
-	ctx: QueryContext,
-	listIds: ReadonlySet<ID>,
-	allLists: boolean,
-	index?: TaskIndex,
-): { counts: OverviewResult["counts"]; listOpen: Map<ID, number>; tagOpen: Map<string, number> } {
-	if (listIds.size === 0) {
-		return { counts: { today: 0, overdue: 0, upcoming: 0, completed: 0 }, listOpen: new Map(), tagOpen: new Map() };
+/** Fits a list item inside `maxBytes`, trimming its sections if the whole list is too large. */
+function fitOverviewList(item: OverviewListItem, maxBytes: number): { item: OverviewListItem; truncated: boolean } | null {
+	if (utf8Bytes(JSON.stringify(item)) <= maxBytes) return { item, truncated: false };
+	if (item.sections.length === 0) return null;
+	const skeleton: OverviewListItem = { ...item, sections: [], sectionsTruncated: true, totalSections: item.sections.length };
+	const base = utf8Bytes(JSON.stringify(skeleton));
+	if (base > maxBytes) return null;
+	const kept: OverviewListItem["sections"][number][] = [];
+	let bytes = base;
+	for (const sec of item.sections) {
+		const add = utf8Bytes(JSON.stringify(sec)) + (kept.length > 0 ? 1 : 0);
+		if (bytes + add > maxBytes) break;
+		kept.push(sec);
+		bytes += add;
 	}
+	return { item: { ...skeleton, sections: kept }, truncated: true };
+}
 
-	if (index !== undefined) {
-		if (allLists) {
-			const sidebar = sidebarCounts(state, ctx, index);
-			const indexed = index.counts(state);
-			let overdue = 0;
-			for (const t of indexed?.dated ?? []) {
-				if (isOverdue(t, ctx)) overdue++;
-			}
-			return {
-				counts: { today: sidebar.today, overdue, upcoming: sidebar.upcoming, completed: sidebar.completed },
-				listOpen: sidebar.categories,
-				tagOpen: sidebar.tags,
-			};
-		}
-		const indexed = index.counts(state);
-		if (indexed !== undefined) {
-			let today = 0;
-			let overdue = 0;
-			let upcoming = 0;
-			for (const t of indexed.dated) {
-				if (!listIds.has(t.categoryId) || !isOpen(t)) continue;
-				const due = isDueByToday(t, ctx);
-				if (due) today++;
-				if (isOverdue(t, ctx)) overdue++;
-				if (inUpcoming(t, ctx, due)) upcoming++;
-			}
-			let completed = 0;
-			const listOpen = new Map<ID, number>();
-			for (const id of listIds) {
-				const open = index.openCount(id);
-				if (open > 0) listOpen.set(id, open);
-				completed += index.completedCount(id);
-			}
-			const tagOpen = index.tagOpenCountsInLists(state, listIds) ?? new Map<string, number>();
-			return { counts: { today, overdue, upcoming, completed }, listOpen, tagOpen };
-		}
+/** Fits a tag node inside `maxBytes`, trimming its children if the whole subtree is too large. */
+function fitOverviewTag(item: OverviewTagItem, maxBytes: number): { item: OverviewTagItem; truncated: boolean } | null {
+	if (utf8Bytes(JSON.stringify(item)) <= maxBytes) return { item, truncated: false };
+	if (item.children.length === 0) return null;
+	const skeleton: OverviewTagItem = { ...item, children: [], childrenTruncated: true, totalChildren: item.children.length };
+	const base = utf8Bytes(JSON.stringify(skeleton));
+	if (base > maxBytes) return null;
+	const kept: OverviewTagItem[] = [];
+	let bytes = base;
+	for (const child of item.children) {
+		const add = utf8Bytes(JSON.stringify(child)) + (kept.length > 0 ? 1 : 0);
+		if (bytes + add > maxBytes) break;
+		kept.push(child);
+		bytes += add;
 	}
-
-	// Full-scan reference path (no index).
-	let today = 0;
-	let overdue = 0;
-	let upcoming = 0;
-	let completed = 0;
-	const listOpen = new Map<ID, number>();
-	const tagOpen = new Map<string, number>();
-	for (const t of state.tasks.values()) {
-		if (!listIds.has(t.categoryId)) continue;
-		if (!isOpen(t)) {
-			completed++;
-			continue;
-		}
-		const due = isDueByToday(t, ctx);
-		if (due) today++;
-		if (isOverdue(t, ctx)) overdue++;
-		if (inUpcoming(t, ctx, due)) upcoming++;
-		listOpen.set(t.categoryId, (listOpen.get(t.categoryId) ?? 0) + 1);
-		const keys = new Set<string>();
-		for (const k of t.tagKeys) for (const prefix of tagPrefixes(k)) keys.add(prefix);
-		for (const k of keys) tagOpen.set(k, (tagOpen.get(k) ?? 0) + 1);
-	}
-	return { counts: { today, overdue, upcoming, completed }, listOpen, tagOpen };
+	return { item: { ...skeleton, children: kept }, truncated: true };
 }
 
 export function getOverviewTool(
@@ -434,7 +401,8 @@ export function getOverviewTool(
 	let targetLists = allVisibleLists;
 	let targetListIds = scope.listIds;
 	let isAll = scope.allLists;
-	if (checked.input.list !== undefined) {
+	const singleListRequested = checked.input.list !== undefined;
+	if (singleListRequested) {
 		const resolved = resolveVisibleList(checked.input.list, allVisibleLists);
 		if (!resolved.ok) return resolved;
 		targetLists = [resolved.list];
@@ -445,34 +413,51 @@ export function getOverviewTool(
 	const ctx = app.queryContext();
 	const readOnly = app.store.readOnlyState !== null;
 	const weekStart = WEEKDAY_LONG[ctx.weekStart].toLowerCase();
-	const { counts, listOpen, tagOpen } = computeOverviewCounts(state, ctx, targetListIds, isAll, index);
+	const sidebar = sidebarCounts(state, ctx, index, { listIds: isAll ? undefined : targetListIds, overdue: true });
+	const counts = {
+		today: sidebar.today,
+		overdue: sidebar.overdue ?? 0,
+		upcoming: sidebar.upcoming,
+		completed: sidebar.completed,
+	};
 
 	const allListItems: OverviewListItem[] = targetLists.map((c) => ({
 		id: c.id,
 		name: c.name,
-		openCount: listOpen.get(c.id) ?? 0,
+		openCount: sidebar.categories.get(c.id) ?? 0,
 		sections: app.sections.inList(c.id).map((s) => ({ id: s.id, name: s.name })),
 	}));
 
 	const visibleTags = scope.visibleTags();
-	const allTagItems = toOverviewTags(tagTree(visibleTags.values(), tagOpen), visibleTags);
+	const allTagItems = toOverviewTags(tagTree(visibleTags.values(), sidebar.tags), visibleTags);
 
-	const hint = "Pass list to inspect one list in detail, or use logwell_find_tasks to filter tasks.";
+	const hint = singleListRequested
+		? "Response reached the size limit. Use logwell_find_tasks with list or section to inspect tasks in smaller pages."
+		: "Pass list to inspect one list in detail, or use logwell_find_tasks to filter tasks.";
 	const lists: OverviewListItem[] = [];
 	let listsBytes = 2; // "[]"
 	let listsTruncated = false;
-	for (const item of allListItems) {
-		const itemBytes = utf8Bytes(JSON.stringify(item)) + (lists.length > 0 ? 1 : 0);
-		if (listsBytes + itemBytes > OVERVIEW_LISTS_MAX_BYTES) {
+	let anySectionsTruncated = false;
+	for (let i = 0; i < allListItems.length; i++) {
+		const item = allListItems[i]!;
+		const comma = lists.length > 0 ? 1 : 0;
+		const remaining = OVERVIEW_LISTS_MAX_BYTES - listsBytes - comma;
+		const fitted = fitOverviewList(item, remaining);
+		if (fitted === null) {
 			listsTruncated = true;
 			break;
 		}
-		lists.push(item);
-		listsBytes += itemBytes;
+		lists.push(fitted.item);
+		listsBytes += utf8Bytes(JSON.stringify(fitted.item)) + comma;
+		if (fitted.truncated) {
+			anySectionsTruncated = true;
+			if (i + 1 < allListItems.length) listsTruncated = true;
+			break;
+		}
 	}
 
-	const buildResult = (keptLists: OverviewListItem[], keptTags: OverviewTagItem[], lTrunc: boolean, tTrunc: boolean): OverviewResult => {
-		const truncated = lTrunc || tTrunc;
+	const buildResult = (keptLists: OverviewListItem[], keptTags: OverviewTagItem[], lTrunc: boolean, tTrunc: boolean, secTrunc: boolean): OverviewResult => {
+		const truncated = lTrunc || tTrunc || secTrunc;
 		return {
 			today: ctx.today,
 			displayZone: ctx.zone,
@@ -483,36 +468,64 @@ export function getOverviewTool(
 			tags: keptTags,
 			truncated,
 			...(lTrunc ? { listsTruncated: true, totalLists: allListItems.length } : {}),
-			...(tTrunc ? { tagsTruncated: true, totalTags: allTagItems.length } : {}),
+			...(tTrunc ? { tagsTruncated: true, totalTags: visibleTags.size } : {}),
 			...(truncated ? { truncationHint: hint } : {}),
 		};
 	};
 
 	// Measure base size with worst-case truncation fields included so tags fit cleanly inside 32 KB.
-	const baseBytes = utf8Bytes(JSON.stringify(buildResult(lists, [], listsTruncated, true)));
+	const baseBytes = utf8Bytes(JSON.stringify(buildResult(lists, [], listsTruncated, true, anySectionsTruncated)));
 	const tags: OverviewTagItem[] = [];
 	let tagsBytes = 0;
 	let tagsTruncated = false;
-	for (const item of allTagItems) {
-		const itemBytes = utf8Bytes(JSON.stringify(item)) + (tags.length > 0 ? 1 : 0);
-		if (baseBytes + tagsBytes + itemBytes > MAX_RESPONSE_BYTES) {
+	for (let i = 0; i < allTagItems.length; i++) {
+		const item = allTagItems[i]!;
+		const comma = tags.length > 0 ? 1 : 0;
+		const remaining = MAX_RESPONSE_BYTES - baseBytes - tagsBytes - comma;
+		const fitted = fitOverviewTag(item, remaining);
+		if (fitted === null) {
 			tagsTruncated = true;
 			break;
 		}
-		tags.push(item);
-		tagsBytes += itemBytes;
+		tags.push(fitted.item);
+		tagsBytes += utf8Bytes(JSON.stringify(fitted.item)) + comma;
+		if (fitted.truncated) {
+			tagsTruncated = true;
+			break;
+		}
 	}
 
-	let result = buildResult(lists, tags, listsTruncated, tagsTruncated);
+	let result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
 	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && tags.length > 0) {
-		tags.pop();
+		const last = tags[tags.length - 1]!;
+		if (last.children.length > 0) {
+			tags[tags.length - 1] = {
+				...last,
+				children: last.children.slice(0, -1),
+				childrenTruncated: true,
+				totalChildren: last.totalChildren ?? last.children.length,
+			};
+		} else {
+			tags.pop();
+		}
 		tagsTruncated = true;
-		result = buildResult(lists, tags, listsTruncated, tagsTruncated);
+		result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
 	}
 	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && lists.length > 0) {
-		lists.pop();
-		listsTruncated = true;
-		result = buildResult(lists, tags, listsTruncated, tagsTruncated);
+		const last = lists[lists.length - 1]!;
+		if (last.sections.length > 0) {
+			lists[lists.length - 1] = {
+				...last,
+				sections: last.sections.slice(0, -1),
+				sectionsTruncated: true,
+				totalSections: last.totalSections ?? last.sections.length,
+			};
+			anySectionsTruncated = true;
+		} else {
+			lists.pop();
+			listsTruncated = true;
+		}
+		result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
 	}
 	return { ok: true, data: result };
 }
@@ -556,10 +569,7 @@ interface FindRow {
 	readonly occKey: string;
 }
 
-interface CursorPayload {
-	readonly v: 1;
-	readonly sort: TaskSort;
-	readonly view: FindView | null;
+interface FindKey {
 	readonly p: string;
 	readonly s: number;
 	readonly sk: string;
@@ -568,17 +578,29 @@ interface CursorPayload {
 	readonly oc: string;
 }
 
-function encodeCursor(row: FindRow, sort: TaskSort, view: FindView | null): string {
-	const payload: CursorPayload = {
-		v: 1,
-		sort,
-		view,
+interface CursorPayload extends FindKey {
+	readonly v: 1;
+	readonly sort: TaskSort;
+	readonly view: FindView | null;
+}
+
+function rowKey(row: FindRow): FindKey {
+	return {
 		p: row.sortPrimary,
 		s: row.sortSecondary,
 		sk: row.task.sortKey,
 		ca: row.task.createdAt,
 		id: row.task.id,
 		oc: row.occKey,
+	};
+}
+
+function encodeCursor(row: FindRow, sort: TaskSort, view: FindView | null): string {
+	const payload: CursorPayload = {
+		v: 1,
+		sort,
+		view,
+		...rowKey(row),
 	};
 	return encodeBase64Url(JSON.stringify(payload));
 }
@@ -620,28 +642,29 @@ function decodeBase64Url(token: string): string {
 	return new TextDecoder().decode(bytes);
 }
 
-function compareFindRows(a: FindRow, b: FindRow, completedOrder: boolean): number {
-	if (a.sortPrimary !== b.sortPrimary) {
-		return completedOrder ? (a.sortPrimary < b.sortPrimary ? 1 : -1) : a.sortPrimary < b.sortPrimary ? -1 : 1;
+function compareFindKeys(a: FindKey, b: FindKey, completedOrder: boolean): number {
+	if (a.p !== b.p) {
+		return completedOrder ? (a.p < b.p ? 1 : -1) : a.p < b.p ? -1 : 1;
 	}
-	if (a.sortSecondary !== b.sortSecondary) return a.sortSecondary - b.sortSecondary;
-	const byTask = compareTasksBySortKey(a.task, b.task);
-	if (byTask !== 0) return byTask;
-	if (a.occKey !== b.occKey) return completedOrder ? (a.occKey < b.occKey ? 1 : -1) : compareSortKeys(a.occKey, b.occKey);
-	return 0;
+	if (a.s !== b.s) return a.s - b.s;
+	// Match completedRows order: done occurrences tie-break by latest occurrence date first, then task ID.
+	if (completedOrder && a.s === 1) {
+		if (a.oc !== b.oc) return a.oc < b.oc ? 1 : -1;
+		return compareSortKeys(a.id, b.id);
+	}
+	if (a.sk !== b.sk) return a.sk < b.sk ? -1 : 1;
+	if (a.ca !== b.ca) return a.ca < b.ca ? -1 : 1;
+	const byId = compareSortKeys(a.id, b.id);
+	if (byId !== 0) return byId;
+	return compareSortKeys(a.oc, b.oc);
+}
+
+function compareFindRows(a: FindRow, b: FindRow, completedOrder: boolean): number {
+	return compareFindKeys(rowKey(a), rowKey(b), completedOrder);
 }
 
 function isAfterCursor(row: FindRow, cursor: CursorPayload, completedOrder: boolean): boolean {
-	if (row.sortPrimary !== cursor.p) {
-		return completedOrder ? row.sortPrimary < cursor.p : row.sortPrimary > cursor.p;
-	}
-	if (row.sortSecondary !== cursor.s) return row.sortSecondary > cursor.s;
-	if (row.task.sortKey !== cursor.sk) return row.task.sortKey > cursor.sk;
-	if (row.task.createdAt !== cursor.ca) return row.task.createdAt > cursor.ca;
-	const byId = compareSortKeys(row.task.id, cursor.id);
-	if (byId !== 0) return byId > 0;
-	if (row.occKey !== cursor.oc) return completedOrder ? row.occKey < cursor.oc : compareSortKeys(row.occKey, cursor.oc) > 0;
-	return false;
+	return compareFindKeys(rowKey(row), cursor, completedOrder) > 0;
 }
 
 function makeFindRow(task: Task, record: OccurrenceRecord | null, sort: TaskSort, completedOrder: boolean, ctx: QueryContext): FindRow {
@@ -657,12 +680,11 @@ function makeFindRow(task: Task, record: OccurrenceRecord | null, sort: TaskSort
 		};
 	}
 	if (sort === "date") {
-		const spec = schedule ?? task.deadline;
 		return {
 			task,
 			record,
 			schedule,
-			sortPrimary: spec === null ? "9999" : dateSpecSortValue(spec, ctx.zone),
+			sortPrimary: dateSortValue({ task: record === null ? task : { ...task, deadline: null }, schedule }, ctx.zone),
 			sortSecondary: record === null ? 0 : 1,
 			occKey: record === null ? "" : record.occurrenceDate,
 		};
@@ -976,13 +998,15 @@ export function findTasksTool(
 		resolvedTag = match.key;
 	}
 
-	// An empty key scope returns no tasks (never passes categoryIds: [] as "no filter").
-	if (scope.listIds.size === 0) {
+	// An empty key scope, or the impossible AND of view="completed" with status="open", returns no tasks.
+	if (scope.listIds.size === 0 || (view === "completed" && status === "open")) {
 		return {
 			ok: true,
 			data: { today: ctx.today, displayZone: ctx.zone, readOnly, items: [], hasMore: false, nextCursor: null, truncated: false },
 		};
 	}
+
+	const effectiveStatus: TaskFilter["status"] = view === "completed" ? "completed" : status;
 
 	// Build shared TaskFilter
 	const filterDate: Pick<TaskFilter, "date" | "from" | "to"> =
@@ -1005,7 +1029,7 @@ export function findTasksTool(
 						: [...scope.listIds];
 
 	const filter: TaskFilter = {
-		...emptyFilter(status),
+		...emptyFilter(effectiveStatus),
 		...filterDate,
 		categoryIds,
 		priorities,
@@ -1024,13 +1048,13 @@ export function findTasksTool(
 		if (!scope.canSeeTask(task)) continue;
 		if (sectionFilter !== null && task.sectionId !== sectionFilter.sectionId) continue;
 		if (tagScope !== null && !inViewScope(task, tagScope, ctx)) continue;
-		if (viewScope !== null && !inViewScope(task, viewScope, ctx)) continue;
+		if (viewScope !== null && !(isOpen(task) ? inViewScope(task, viewScope, ctx) : inCompletedScope(task, viewScope, ctx))) continue;
 		if (!passesFilter(task, filter, query, ctx)) continue;
 		rows.push(makeFindRow(task, null, sort, completedOrder, ctx));
 	}
 
 	let hasOccurrences = false;
-	if (statusAccepts(status, "completed")) {
+	if (statusAccepts(effectiveStatus, "completed")) {
 		const occs: DoneOccurrence[] = collectDoneOccurrences(
 			state,
 			(task) => {
@@ -1207,19 +1231,49 @@ export function getTaskTool(
 		};
 	}
 
-	return {
-		ok: true,
-		data: {
-			today: ctx.today,
-			displayZone: ctx.zone,
-			readOnly,
-			task: {
-				...detailed,
-				subtasks: allSubtasks.slice(0, MAX_SUBTASKS).map((st) => ({ id: st.id, title: st.title, status: st.status })),
-				recentOccurrences,
-				noteExists,
-				repeat,
-			},
+	const buildTaskResult = (
+		keptSubtasks: { readonly id: ID; readonly title: string; readonly status: TaskStatus }[],
+		truncated: boolean,
+	): TaskDetailResult => ({
+		today: ctx.today,
+		displayZone: ctx.zone,
+		readOnly,
+		task: {
+			...detailed,
+			subtasks: keptSubtasks,
+			recentOccurrences,
+			noteExists,
+			repeat,
 		},
-	};
+		truncated,
+		...(truncated
+			? {
+					truncationHint: `Showing ${keptSubtasks.length} of ${allSubtasks.length} subtasks to stay within the size limit. Use logwell_find_tasks to inspect remaining tasks.`,
+				}
+			: {}),
+	});
+
+	const cappedSubtasks = allSubtasks.slice(0, MAX_SUBTASKS).map((st) => ({ id: st.id, title: st.title, status: st.status }));
+	let truncated = allSubtasks.length > MAX_SUBTASKS;
+	const baseBytes = utf8Bytes(JSON.stringify(buildTaskResult([], true)));
+	const subtasks: { readonly id: ID; readonly title: string; readonly status: TaskStatus }[] = [];
+	let subBytes = 0;
+	for (const st of cappedSubtasks) {
+		const add = utf8Bytes(JSON.stringify(st)) + (subtasks.length > 0 ? 1 : 0);
+		if (baseBytes + subBytes + add > MAX_RESPONSE_BYTES) {
+			truncated = true;
+			break;
+		}
+		subtasks.push(st);
+		subBytes += add;
+	}
+
+	let result = buildTaskResult(subtasks, truncated);
+	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && subtasks.length > 0) {
+		subtasks.pop();
+		truncated = true;
+		result = buildTaskResult(subtasks, truncated);
+	}
+
+	return { ok: true, data: result };
 }

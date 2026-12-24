@@ -1,5 +1,5 @@
 import { DomainError } from "../domain/errors";
-import { isUnderTag, tagPrefixes } from "../domain/tags";
+import { expandedTagKeys, isUnderTag } from "../domain/tags";
 import { type SubtaskCount, compareTasksBySortKey, isDated, isOpen, subtaskCounts } from "../domain/tasks";
 import { type ID, INBOX_ID, type Task, syncLinkId } from "../domain/types";
 import { type TaskFilter, statusAccepts } from "../domain/queries";
@@ -112,13 +112,6 @@ function bumpNested<O, I>(map: Map<O, Map<I, number>>, outer: O, inner: I, delta
 	if (sub.size === 0) map.delete(outer);
 }
 
-/** Each tag key of a task and every path prefix above them, once. */
-function tagCountKeys(task: Task): Set<string> {
-	const keys = new Set<string>();
-	for (const k of task.tagKeys) for (const prefix of tagPrefixes(k)) keys.add(prefix);
-	return keys;
-}
-
 /** Puts one task in every part. */
 function add(p: Parts, t: Task): void {
 	addId(p.byList, t.categoryId, t.id);
@@ -132,7 +125,7 @@ function add(p: Parts, t: Task): void {
 	if (isOpen(t)) {
 		p.openTasks.add(t.id);
 		bump(p.open, t.categoryId, 1);
-		for (const k of tagCountKeys(t)) {
+		for (const k of expandedTagKeys(t.tagKeys)) {
 			bump(p.tagOpen, k, 1);
 			bumpNested(p.tagOpenByList, t.categoryId, k, 1);
 		}
@@ -158,7 +151,7 @@ function remove(p: Parts, t: Task, next: Task | undefined): void {
 	if (isOpen(t)) {
 		if (next === undefined || !isOpen(next)) p.openTasks.delete(t.id);
 		bump(p.open, t.categoryId, -1);
-		for (const k of tagCountKeys(t)) {
+		for (const k of expandedTagKeys(t.tagKeys)) {
 			bump(p.tagOpen, k, -1);
 			bumpNested(p.tagOpenByList, t.categoryId, k, -1);
 		}

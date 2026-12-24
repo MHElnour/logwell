@@ -61,7 +61,7 @@ async function bigIntegrationsHarness() {
 }
 
 describe(`#282: integration reads at ${TASKS} tasks`, () => {
-	it("runs overview, one list, one section and Today with no full pass and faster than a full scan, for all-lists and chosen-lists keys", async () => {
+	it("runs overview, one list, one section, Today, Completed and one tag with no full pass and faster than a full scan, for all-lists and chosen-lists keys", async () => {
 		const { h, lists } = await bigIntegrationsHarness();
 		const keys = [
 			{ label: "all-lists key", key: makeKey({ lists: "all" }) },
@@ -75,6 +75,8 @@ describe(`#282: integration reads at ${TASKS} tasks`, () => {
 			{ name: "one list", run: (key, useIndex) => expectOk(findTasksTool(h.app, key, { list: "List 1" }, { useIndex })) },
 			{ name: "one section", run: (key, useIndex) => expectOk(findTasksTool(h.app, key, { list: "List 1", section: "Section 1" }, { useIndex })) },
 			{ name: "Today", run: (key, useIndex) => expectOk(findTasksTool(h.app, key, { view: "today" }, { useIndex })) },
+			{ name: "Completed", run: (key, useIndex) => expectOk(findTasksTool(h.app, key, { view: "completed" }, { useIndex })) },
+			{ name: "one tag", run: (key, useIndex) => expectOk(findTasksTool(h.app, key, { tag: "work" }, { useIndex })) },
 		];
 
 		for (const { label, key } of keys) {

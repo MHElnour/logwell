@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pruneKeyLists } from "../../src/app/integrations/keys";
 import type { TaskDetailedItem } from "../../src/app/integrations/tools";
-import { emptyFilter, thisWeekRange } from "../../src/domain/queries";
+import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/queries";
 import { INBOX_ID, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";
 import { expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
@@ -181,6 +181,48 @@ describe("#282: logwell_get_overview", () => {
 		expect(data.readOnly).toBe(true);
 		expect(data.lists.length).toBeGreaterThan(0);
 	});
+
+	it("keeps a single large list or parent tag by truncating its sections/children, counts every visible tag, and adapts the hint", async () => {
+		const h = await integrationsHarness();
+		const big = await h.app.categories.create("Big");
+		for (let i = 0; i < 220; i++) {
+			await h.app.sections.create(big.id, `Section number ${i} with a longer name here`);
+		}
+		await h.app.categories.create("After");
+		await h.app.tags.create("Parent");
+		for (let i = 0; i < 420; i++) {
+			await h.app.tags.create(`Parent/child-${i}-with-a-long-name`);
+		}
+		await h.app.tags.create("Zeta");
+
+		const key = h.key({ lists: "all" });
+		const all = expectOk(h.overview(key));
+		expect(utf8Bytes(all)).toBeLessThanOrEqual(32 * 1024);
+		expect(all.truncated).toBe(true);
+		const bigList = all.lists.find((l) => l.name === "Big");
+		expect(bigList).toBeDefined();
+		expect(bigList!.sections.length).toBeGreaterThan(0);
+		expect(bigList!.sections.length).toBeLessThan(220);
+		expect(bigList!.sectionsTruncated).toBe(true);
+		expect(bigList!.totalSections).toBe(220);
+
+		const parentTag = all.tags.find((t) => t.key === "parent");
+		expect(parentTag).toBeDefined();
+		expect(parentTag!.children.length).toBeGreaterThan(0);
+		expect(parentTag!.children.length).toBeLessThan(420);
+		expect(parentTag!.childrenTruncated).toBe(true);
+		expect(parentTag!.totalChildren).toBe(420);
+		// Every visible tag (Parent + 420 children + Zeta = 422), not just top-level roots.
+		expect(all.totalTags).toBe(422);
+
+		const one = expectOk(h.overview(key, { list: "Big" }));
+		expect(utf8Bytes(one)).toBeLessThanOrEqual(32 * 1024);
+		expect(one.lists.map((l) => l.name)).toEqual(["Big"]);
+		expect(one.lists[0]!.sectionsTruncated).toBe(true);
+		expect(one.lists[0]!.totalSections).toBe(220);
+		expect(one.truncationHint).toBeTruthy();
+		expect(one.truncationHint).not.toContain("Pass list");
+	});
 });
 
 describe("#282: logwell_find_tasks", () => {
@@ -328,6 +370,111 @@ describe("#282: logwell_find_tasks", () => {
 		expect(utf8Bytes(second)).toBeLessThanOrEqual(32 * 1024);
 		expect(second.items[0]!.id).not.toBe(first.items.at(-1)!.id);
 	});
+
+	it("treats view completed as completed-only regardless of status or database size, and uses inCompletedScope for completed tasks in today and upcoming", async () => {
+		const h = await integrationsHarness();
+		const s = await seedReadWorkspace(h);
+
+		// Add an old task dated and completed on Nov 1: it must not appear in view "today" with status "completed" or "all".
+		const oldTask = (await h.app.tasks.create({ title: "Old November errand", categoryId: INBOX_ID, scheduled: { kind: "date", date: "2026-11-01" } })).task;
+		await h.app.tasks.complete(oldTask.id);
+		const stored = h.app.store.state.tasks.get(oldTask.id)!;
+		const nextTasks = new Map(h.store.data.tasks);
+		const nov = { ...stored, completedAt: "2026-11-01T10:00:00.000Z" };
+		nextTasks.set(oldTask.id, nov);
+		h.store.commit({ ...h.store.data, tasks: nextTasks }, [{ c: "tasks", id: oldTask.id, v: nov }]);
+
+		expect(expectOk(h.findTasks(s.allKey, { view: "completed", status: "open" })).items).toEqual([]);
+		const compDefault = expectOk(h.findTasks(s.allKey, { view: "completed" }));
+		const compAll = expectOk(h.findTasks(s.allKey, { view: "completed", status: "all" }));
+		expect(compAll.items).toEqual(compDefault.items);
+		expect(compAll.items.every((i) => i.status === "completed")).toBe(true);
+
+		const todayCompleted = expectOk(h.findTasks(s.allKey, { view: "today", status: "completed" }));
+		expect(todayCompleted.items.map((i) => i.title)).toContain("Pick up dry cleaning");
+		expect(todayCompleted.items.map((i) => i.title)).not.toContain("Old November errand");
+
+		const todayAll = expectOk(h.findTasks(s.allKey, { view: "today", status: "all" }));
+		expect(todayAll.items.map((i) => i.title)).not.toContain("Old November errand");
+	});
+
+	it.each<{ view?: string; status?: string; sort: string; extra: Record<string, unknown> }>([
+		{ view: "completed", status: "open", sort: "manual", extra: {} },
+		{ view: "completed", status: "completed", sort: "manual", extra: {} },
+		{ view: "completed", status: "all", sort: "manual", extra: {} },
+		{ view: "completed", status: "all", sort: "date", extra: { list: "Home" } },
+		{ view: "today", status: "open", sort: "manual", extra: {} },
+		{ view: "today", status: "completed", sort: "date", extra: {} },
+		{ view: "today", status: "all", sort: "priority", extra: {} },
+		{ view: "upcoming", status: "completed", sort: "manual", extra: {} },
+		{ view: "upcoming", status: "all", sort: "date", extra: {} },
+		{ status: "all", sort: "manual", extra: { tag: "work" } },
+		{ status: "all", sort: "priority", extra: { list: "Home", section: "none" } },
+	])("matches full scan across both index share thresholds for view=$view status=$status sort=$sort", async ({ view, status, sort, extra }) => {
+		const h = await integrationsHarness();
+		const s = await seedReadWorkspace(h);
+		const input = { ...(view === undefined ? {} : { view }), ...(status === undefined ? {} : { status }), sort, ...extra, limit: 100 };
+		const ref = expectOk(h.findTasks(s.limitedKey, input, { useIndex: false }));
+
+		for (const share of [1, 0]) {
+			h.app.tasks.lists.candidatesMaxShare = share;
+			const indexed = expectOk(h.findTasks(s.limitedKey, input, { useIndex: true }));
+			expect(indexed.items).toEqual(ref.items);
+		}
+	});
+
+	it("orders done occurrences completed at the same instant like completedRows (latest occurrence date first, then task ID) and pages identically", async () => {
+		const h = await integrationsHarness();
+		const a = (
+			await h.app.tasks.create({
+				title: "Series A",
+				scheduled: { kind: "date", date: "2026-12-23" },
+				repeat: {
+					rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null },
+					end: { kind: "never" },
+				},
+			})
+		).task;
+		const b = (
+			await h.app.tasks.create({
+				title: "Series B",
+				scheduled: { kind: "date", date: "2026-12-24" },
+				repeat: {
+					rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null },
+					end: { kind: "never" },
+				},
+			})
+		).task;
+		// Complete both at the exact same clock timestamp: Series A has an earlier sortKey, but Series B's occurrenceDate is later.
+		await h.app.recurrence.complete(a.id, "2026-12-23");
+		await h.app.recurrence.complete(b.id, "2026-12-24");
+
+		const key = h.key({ lists: "all" });
+		const state = h.app.store.state;
+		const ctx = h.app.queryContext();
+		const expectedOrder = completedRows(
+			[],
+			[...state.occurrenceRecords.values()].map((record) => ({ task: state.tasks.get(record.taskId)!, record })),
+			state.tasks,
+			ctx,
+		).map((e) => `${e.task.id}:${e.occurrence!.date}`);
+
+		const full = expectOk(h.findTasks(key, { view: "completed", limit: 100 }));
+		const actualOrder = full.items.map((i) => `${i.id}:${i.schedule?.kind === "date" ? i.schedule.date : ""}`);
+		expect(actualOrder).toEqual(expectedOrder);
+		expect(actualOrder[0]).toBe(`${b.id}:2026-12-24`);
+
+		// Page one item at a time and confirm identical order.
+		const paged: string[] = [];
+		let cursor: string | undefined;
+		for (let n = 0; n < 10; n++) {
+			const page = expectOk(h.findTasks(key, { view: "completed", limit: 1, ...(cursor === undefined ? {} : { cursor }) }));
+			paged.push(...page.items.map((i) => `${i.id}:${i.schedule?.kind === "date" ? i.schedule.date : ""}`));
+			if (!page.hasMore) break;
+			cursor = page.nextCursor!;
+		}
+		expect(paged).toEqual(expectedOrder);
+	});
 });
 
 describe("#282: logwell_get_task", () => {
@@ -395,6 +542,34 @@ describe("#282: logwell_get_task", () => {
 		const rent = expectOk(h.getTask(s.limitedKey, { task_id: s.ids.repeatingMonthly }));
 		expect(rent.task.schedule).toEqual({ kind: "date", date: "2026-12-30" });
 		expect(rent.task.repeat?.movedFrom).toEqual({ kind: "date", date: "2026-12-28" });
+		expect(rent.truncated).toBe(false);
+		expect(rent.truncationHint).toBeUndefined();
+	});
+
+	it("enforces the 32 KB limit and 100-subtask cap on subtasks with truncated and truncationHint naming the total", async () => {
+		const h = await integrationsHarness();
+		const parent = (await h.app.tasks.create({ title: "Big parent" })).task;
+		for (let i = 0; i < 100; i++) {
+			await h.app.tasks.create({ title: `${i} ${"ä".repeat(490)}`, parentId: parent.id });
+		}
+		const key = h.key({ lists: "all" });
+		const big = expectOk(h.getTask(key, { task_id: parent.id }));
+		expect(utf8Bytes(big)).toBeLessThanOrEqual(32 * 1024);
+		expect(big.truncated).toBe(true);
+		expect(big.task.subtasks.length).toBeGreaterThan(0);
+		expect(big.task.subtasks.length).toBeLessThan(100);
+		expect(big.truncationHint).toContain("100");
+
+		const parent2 = (await h.app.tasks.create({ title: "Many short subtasks" })).task;
+		for (let i = 0; i < 105; i++) {
+			await h.app.tasks.create({ title: `Sub ${i}`, parentId: parent2.id });
+		}
+		const capped = expectOk(h.getTask(key, { task_id: parent2.id }));
+		expect(utf8Bytes(capped)).toBeLessThanOrEqual(32 * 1024);
+		expect(capped.truncated).toBe(true);
+		expect(capped.task.subtasks).toHaveLength(100);
+		expect(capped.task.subtaskCount).toBe(105);
+		expect(capped.truncationHint).toContain("105");
 	});
 });
 

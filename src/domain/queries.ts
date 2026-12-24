@@ -201,7 +201,7 @@ export function keyDate(task: Task, ctx: QueryContext): LocalDate | null {
 }
 
 /** The sort value of a row: its effective schedule, else its deadline, else last. */
-function dateSortValue(entry: Pick<ListEntry, "task" | "schedule">, zone: string): string {
+export function dateSortValue(entry: Pick<ListEntry, "task" | "schedule">, zone: string): string {
 	const spec = entry.schedule ?? entry.task.deadline;
 	return spec === null ? "9999" : dateSpecSortValue(spec, zone);
 }
