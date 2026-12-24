@@ -12,7 +12,7 @@ import {
 	parseQuickAdd,
 	rebaseDecisions,
 } from "../../parsing";
-import { specFromInputs, specInputs } from "../format";
+import { type DateInputs, specFromInputs, specInputs } from "../format";
 import { NEVER_END, type RepeatChoice } from "../repeat";
 import { DEADLINE_CLEARED_TEXT } from "../repeatActions";
 import type { QuickAddPreset } from "../host";
@@ -442,7 +442,7 @@ export class QuickAddModel {
 	}
 
 	/** The date and time input values: the manual ones, else what the text or the preset gives. */
-	dateInputs(): { date: string; time: string } {
+	dateInputs(): DateInputs {
 		if (this.manual.has("scheduled")) return { date: this.vals.date, time: this.vals.time };
 		const parsed = this.result.fields.scheduled;
 		if (parsed !== undefined) return specInputs(parsed, this.zone());

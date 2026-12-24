@@ -7,23 +7,10 @@ const isInput = (el: EventTarget | null): boolean => {
 	return tag === "INPUT" || tag === "SELECT";
 };
 
-/** A native date or time input: Tab goes through its parts before it leaves. */
-const hasParts = (el: Element | null): boolean => el?.tagName === "INPUT" && /^(date|time)$/.test((el as HTMLInputElement).type);
-
 export function focusables(root: HTMLElement): HTMLElement[] {
 	return [...root.querySelectorAll<HTMLElement>("button, input, select")].filter(
 		(e) => !(e as HTMLButtonElement).disabled && e.getAttribute("tabindex") !== "-1",
 	);
-}
-
-/** Lets the browser handle this Tab, and brings the focus to `to` when it leaves the popover with it. */
-function wrapOnLeave(root: HTMLElement, to: HTMLElement): void {
-	const onLeave = (e: FocusEvent) => {
-		if (!root.contains(e.relatedTarget as Node | null)) to.focus();
-	};
-	root.addEventListener("focusout", onLeave, { once: true });
-	// The browser moves the focus right after the key's handlers.
-	root.ownerDocument.defaultView?.setTimeout(() => root.removeEventListener("focusout", onLeave), 0);
 }
 
 /** Calls `onPress` at each press outside `anchor`, the element that holds a popover and its button. Returns what ends it. */
@@ -66,12 +53,7 @@ export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close
 			return;
 		}
 		if (!isOutside && active !== (e.shiftKey ? first : last)) return;
-		const to = e.shiftKey ? last : first;
-		if (!isOutside && hasParts(active)) {
-			wrapOnLeave(root, to);
-			return;
-		}
 		e.preventDefault();
-		to.focus();
+		(e.shiftKey ? last : first).focus();
 	}
 }

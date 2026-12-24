@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { monthStats } from "../../src/domain/habits";
 import { occurrencesBetween } from "../../src/domain/recurrence";
 import { weekStartOf } from "../../src/domain/calendar";
-import { dayLabel, monthGrid, shiftDateByMonths } from "../../src/ui/quickadd/calendar";
+import { dayLabel, monthGrid, shiftDateByMonths } from "../../src/ui/monthDays";
 import { ci, habit, idx, ver } from "./habit-fixtures";
 import { rule, series } from "./recurrence-fixtures";
 import { DateTime, IANAZone, Settings } from "luxon";

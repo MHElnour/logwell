@@ -207,7 +207,8 @@ describe(`#41: one edit with the Tasks view at ${TASKS} tasks`, () => {
 	for (const open of [
 		{ name: "Inbox", view: { kind: "inbox" } },
 		{ name: "Today", view: { kind: "today" } },
-	] as { name: string; view: TaskView }[]) {
+		{ name: "the date popover of the details", view: { kind: "inbox" }, selectedId: taskId(1), redrawPasses: 1 },
+	] as { name: string; view: TaskView; selectedId?: ID; redrawPasses?: number }[]) {
 		it(`counts the full passes over the tasks that one edit causes with ${open.name} open: the command, then the section's redraw`, async () => {
 			const { h } = await bigHarness();
 			const host = new U1Host(h);
@@ -221,7 +222,7 @@ describe(`#41: one edit with the Tasks view at ${TASKS} tasks`, () => {
 			container.className = "cp-main";
 			document.body.appendChild(container);
 			dom.containers.push(container);
-			const ui = { ...initialTasksState(), view: open.view };
+			const ui = { ...initialTasksState(), view: open.view, selectedId: open.selectedId ?? null };
 			const draw = () =>
 				render(
 					createElement(TasksSection, {
@@ -239,6 +240,14 @@ describe(`#41: one edit with the Tasks view at ${TASKS} tasks`, () => {
 			draw();
 			await new Promise((r) => setTimeout(r, 150));
 			expect(container.querySelectorAll(".cp-task-row").length).toBeGreaterThan(0);
+			if (open.selectedId !== undefined) {
+				for (const button of [".cp-due-chip", '[data-prop="scheduled"] .cp-prop-hit']) {
+					container.querySelector<HTMLElement>(button)!.click();
+					await new Promise((r) => setTimeout(r, 0));
+				}
+			}
+			const hasPopover = () => container.querySelector(".cp-date-editor") !== null;
+			expect(hasPopover()).toBe(open.selectedId !== undefined);
 
 			const command: string[][] = [];
 			const redraw: string[][] = [];
@@ -270,9 +279,11 @@ describe(`#41: one edit with the Tasks view at ${TASKS} tasks`, () => {
 					`${redrawPasses} in the section redraw (${tally(redraw[0] ?? [])}); rows ordered ${sorts}x; redraw ${median(redrawMs).toFixed(0)} ms in happy-dom`,
 			);
 			expect(container.textContent).toContain(`Edited ${RUNS + 1}`);
+			expect(hasPopover()).toBe(open.selectedId !== undefined);
 			// The rows, the Completed group, the sidebar counts and the subtask counts read the task index, and the
 			// lingering rows the store's changes since the last redraw: no pass over every task.
-			expect(redrawPasses, tally(redraw[0] ?? [])).toBe(0);
+			// The details list the subtasks of their task with one; an open popover adds none.
+			expect(redrawPasses, tally(redraw[0] ?? [])).toBe(open.redrawPasses ?? 0);
 			expect(commandPasses).toBeLessThanOrEqual(20);
 			// Inbox and Today sort no rows: the index keeps the order.
 			expect(sorts).toBe(0);

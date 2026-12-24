@@ -9,12 +9,12 @@ import type { RepeatRule } from "../../src/domain/types";
 import type { Chip } from "../../src/parsing";
 import { RepeatCustom, RepeatField, RepeatPicker, RepeatPresets } from "../../src/ui/RepeatPicker";
 import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
-import { detailsDateText } from "../../src/ui/format";
+import { detailsDateText, fullDate } from "../../src/ui/format";
 import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, afterCompletionHint, draftOf, draftProblem, presetChoice, presetHint, presetOf, repeatLine, ruleOfDraft, ruleText, weekdaysFrom } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyReanchored, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
-import { click, contextMenu, keydown, lastNotice, menuItem, mountNode, openProp, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
+import { click, contextMenu, dateLine, keydown, lastNotice, menuItem, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
@@ -1102,8 +1102,9 @@ describe("the details date chip and the Repeat field", () => {
 			expect(propValue(pane, "repeat")).toBe("every Fri");
 			// The Scheduled field shows the current occurrence and cannot be cleared.
 			await openProp(pane, "scheduled");
-			expect(q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]').value).toBe(FRIDAY);
+			expect(dateLine(pane).value).toBe(fullDate(FRIDAY));
 			expect(pane.querySelector('[aria-label="Clear scheduled"]')).toBeNull();
+			expect(qa(pane, ".cp-date-foot button").map((b) => b.textContent)).toEqual(["OK"]);
 		});
 
 		it("shows Never on a task that repeats nothing, with its Deadline field", async () => {
@@ -1219,36 +1220,19 @@ describe("the details date chip and the Repeat field", () => {
 			expect(field(pane).querySelector(".cp-repeat-pop")).not.toBeNull();
 		});
 
-		it("refuses to clear the date of a repeating task", async () => {
+		it("#247: the date of a repeating task cannot be cleared: an emptied line has no OK, and leaving keeps the stored date", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review");
 			await openProp(pane, "scheduled");
-			const date = q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
-			date.value = "";
-			date.dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
-			// The editor is back with the stored date, and the focus in it.
+			await typeInto(dateLine(pane), "");
+			expect(q<HTMLButtonElement>(pane, ".cp-date-foot .cp-pop-ok").disabled).toBe(true);
+			await pressKey(dateLine(pane), "Enter");
 			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("true");
-			expect(document.activeElement).toBe(q(pane, 'input[aria-label="Scheduled date"]'));
-			expect(taskById(m, t.id).recurrence).not.toBeNull();
-			expect(m.host.messages).toContain("Change the repeat instead of clearing the date.");
-			expect(q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]').value).toBe(FRIDAY);
-		});
-
-		it("#247: a refused clear does not open the editor again once the user has left it", async () => {
-			const m = await mountM7();
-			await create(m, "Weekly review");
-			const pane = await openDetails(m, "Weekly review");
-			await openProp(pane, "scheduled");
-			const date = q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
-			keydown(date, "Backspace");
-			await typeInto(date, "", "change");
 			q(pane, ".cp-details-title").focus();
 			await settle();
-			expect(m.host.messages).toEqual(["Change the repeat instead of clearing the date."]);
 			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("false");
-			expect(document.activeElement).toBe(q(pane, ".cp-details-title"));
+			expect([taskById(m, t.id).recurrence === null, m.host.messages, m.asked]).toEqual([false, [], []]);
 		});
 
 		it("#124: a stopped series refuses a new date, says to reopen it and shows its date field as before", async () => {
@@ -1259,16 +1243,14 @@ describe("the details date chip and the Repeat field", () => {
 			await click(rowFor(section, "Weekly review"));
 			const pane = q(section, ".cp-details");
 			await openProp(pane, "scheduled");
-			const date = () => q<HTMLInputElement>(pane, 'input[aria-label="Scheduled date"]');
-			const shown = date().value;
-			date().value = "2026-10-20";
-			date().dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
-			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("true");
-			expect(m.host.messages).toContain("This repeat has ended. Reopen the task to change its date.");
+			const shown = propValue(pane, "scheduled");
+			await typeInto(dateLine(pane), "Oct 20");
+			await pressKey(dateLine(pane), "Enter");
+			expect(m.host.messages).toEqual(["This repeat has ended. Reopen the task to change its date."]);
 			expect(m.notices).toEqual([]);
 			expect(taskById(m, t.id)).toMatchObject({ status: "completed", recurrence: { anchor: FRIDAY } });
-			expect(date().value).toBe(shown);
+			expect([propValue(pane, "scheduled"), propButton(pane, "scheduled").getAttribute("aria-expanded")]).toEqual([shown, "false"]);
+			expect(document.activeElement).toBe(propButton(pane, "scheduled"));
 		});
 	});
 });

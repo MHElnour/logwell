@@ -1,8 +1,9 @@
 import { DateTime, Settings } from "luxon";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { resetTimeCaches } from "../../src/domain/time";
-import { parseQuickAdd } from "../../src/parsing";
+import { addDays, fmtMin, resetTimeCaches } from "../../src/domain/time";
+import { parseQuickAdd, readDateText, readTimeText } from "../../src/parsing";
 import type { DateLocale, ParseResult } from "../../src/parsing/types";
+import { fullDate } from "../../src/ui/format";
 import { BERLIN, NY, TOKYO, at, chipLines, dateSpecOf, inZones, makeCtx, parse, parseAt, scheduledOf } from "./helpers";
 
 // "tonight" is today at the evening time setting (default 20:00), a datetime in
@@ -244,5 +245,105 @@ describe("a leap day without a year or a repeat", () => {
 	it.each(LEAP_DAYS)("#88: %s (%s) is that day", (input, locale, expected) => {
 		const r = parseAt(input, TOKYO, { local: "2028-02-29T21:00", locale });
 		expect(scheduledOf(r)).toBe(expected);
+	});
+});
+
+// The lines of the date popover: a text that is a date or a time and nothing else, read as Quick Add reads it.
+// Wednesday 2026-12-23 10:00 in Berlin; the evening time is 19:30.
+describe("a text that is only a date", () => {
+	const env = (locale: DateLocale) => ({ now: at(BERLIN, "2026-12-23T10:00"), zone: BERLIN, locale, eveningTime: "19:30" });
+	const read = (text: string, locale: DateLocale = "en"): string | null => {
+		const spec = readDateText(text, env(locale))?.spec ?? null;
+		if (spec?.kind === "datetime") expect(spec.tz).toBe(BERLIN);
+		return spec === null ? null : spec.kind === "date" ? spec.date : spec.local;
+	};
+
+	it.each<[string, string | null, (string | null)?]>([
+		// [text, its value, its value in en-GB when that is another one]
+		["today", "2026-12-23"],
+		["Tomorrow", "2026-12-24"],
+		["yesterday", "2026-12-22"],
+		["friday", "2026-12-25"],
+		["  Friday  ", "2026-12-25"],
+		["next week", "2026-12-30"],
+		["in 3 days", "2026-12-26"],
+		["Friday 6pm", "2026-12-25T18:00"],
+		["Friday at 0900", "2026-12-25T09:00"],
+		["tonight", "2026-12-23T19:30"],
+		["18:00", "2026-12-23T18:00"],
+		["Dec 31", "2026-12-31"],
+		["Mar 3", "2027-03-03"],
+		["12/5", "2027-12-05", "2027-05-12"],
+		["2027-01-05 09:30", "2027-01-05T09:30"],
+		["Wed, Dec 23, 2026", "2026-12-23"],
+		["Wed, Dec 23, 2026 6pm", "2026-12-23T18:00"],
+		// Something else than a date with a time, or more than that.
+		["", null],
+		["   ", null],
+		["Friday buy milk", null],
+		["buy milk", null],
+		["every Friday", null],
+		["#Home", null],
+		["Friday #Home", null],
+		["Friday for 2h", null],
+		["Friday or milk", null],
+		["by Friday", null],
+		["Feb 30", null],
+		// What Quick Add asks about, or only offers.
+		["Friday at 5", null],
+		["9", null],
+		["this week", null],
+	])("#247: %j is %j", (text, value, british = value) => {
+		expect([read(text), read(text, "en-GB")]).toEqual([value, british]);
+	});
+
+	it.each<[string, boolean]>([
+		["6pm", true],
+		["6:30 pm", true],
+		["18:00", true],
+		["at 6pm", true],
+		["@6pm", true],
+		["at 0900", true],
+		["noon", true],
+		["at midnight", true],
+		["Friday 6pm", false],
+		["6pm today", false],
+		["2027-01-05 09:30", false],
+		["Friday", false],
+		["tonight", false],
+		["in 2 hours", false],
+	])("#247: %j is a time alone: %j", (text, isTimeAlone) => {
+		for (const locale of ["en", "en-GB"] as const) expect(readDateText(text, env(locale))?.isTimeAlone, locale).toBe(isTimeAlone);
+	});
+
+	it("#247: the date a popover writes reads back as that date, in every month of any year", () => {
+		for (const locale of ["en", "en-GB"] as const) {
+			for (let date = "1999-01-31"; date < "2042"; date = addDays(date, 97)) expect(read(fullDate(date), locale), fullDate(date)).toBe(date);
+		}
+	});
+});
+
+describe("a text that is only a time", () => {
+	it.each<[string, string | null]>([
+		["6pm", "18:00"],
+		["6:30 pm", "18:30"],
+		["18:00", "18:00"],
+		["0900", "09:00"],
+		["9", "09:00"],
+		["noon", "12:00"],
+		[" 7am ", "07:00"],
+		["", null],
+		["25:00", null],
+		["6pm buy milk", null],
+		["Friday", null],
+	])("#247: %j is %j", (text, time) => {
+		expect(readTimeText(text)).toBe(time);
+	});
+
+	it("#247: every stored time reads back as itself", () => {
+		for (let min = 0; min < 1440; min++) {
+			const time = fmtMin(min);
+			expect(readTimeText(time), time).toBe(time);
+		}
 	});
 });

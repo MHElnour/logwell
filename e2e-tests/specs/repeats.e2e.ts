@@ -139,10 +139,17 @@ describe("Recurrence", function () {
 		await day.waitForExist({ timeout: 5000, timeoutMsg: "the details do not show the day" });
 
 		await domClick(day.$("button=Move…"));
-		const date = calendar.$('.cp-day-move input[type="date"]');
-		await date.waitForExist({ timeout: 5000, timeoutMsg: "no date to move to" });
-		await pickDate(date, tomorrow);
-		await domClick(calendar.$(".cp-day-move").$("button=Move"));
+		const popover = day.$(".cp-date-editor");
+		await popover.waitForDisplayed({ timeout: 5000, timeoutMsg: "the date popover did not open" });
+		await pickDate(popover, tomorrow);
+		// Nothing moves without Move.
+		await browser.keys("Escape");
+		await popover.waitForExist({ reverse: true, timeout: 5000, timeoutMsg: "the date popover stayed open" });
+		expect(await current()).toBe(today);
+		await domClick(day.$("button=Move…"));
+		await popover.waitForDisplayed({ timeout: 5000, timeoutMsg: "the date popover did not open again" });
+		await pickDate(popover, tomorrow);
+		await domClick(popover.$("button=Move"));
 		const option = browser.$(".checkpoint-choice .cp-choice-option");
 		await option.waitForDisplayed({ timeout: 5000, timeoutMsg: "the question did not open" });
 		expect(await option.getText()).toContain("Only this date");

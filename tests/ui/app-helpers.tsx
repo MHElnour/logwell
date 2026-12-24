@@ -60,6 +60,9 @@ export class U1Host implements UiHost {
 	settings() {
 		return DEFAULT_SETTINGS;
 	}
+	isPhone() {
+		return false;
+	}
 	notify(m: string) {
 		this.messages.push(m);
 	}
@@ -362,6 +365,8 @@ export const moreTool = (root: ParentNode) => qaTool(root, "Priority, list, tags
 export const datePop = (root: ParentNode) => root.querySelector<HTMLElement>(".cp-date-pop");
 export const morePop = (root: ParentNode) => root.querySelector<HTMLElement>(".cp-more-pop");
 export const popDay = (root: ParentNode, date: string) => root.querySelector<HTMLButtonElement>(`.cp-cal-day[data-date="${date}"]`)!;
+/** The quick pick "Today", "Tomorrow", "Next week" or "Tonight" of a date popover. */
+export const quickPick = (root: ParentNode, name: string) => qa<HTMLButtonElement>(root, ".cp-quick-btn").find((b) => b.textContent === name)!;
 /** The tasks the form's app holds. */
 export const formTasks = (m: { app: CheckpointApp }) => [...m.app.store.state.tasks.values()];
 
@@ -576,13 +581,17 @@ export async function openProp(pane: HTMLElement, id: PropertyId): Promise<HTMLE
 	return propRow(pane, id);
 }
 
+/** The line of a date popover of the details that holds the date as text, and the one with the time. */
+export const dateLine = (root: ParentNode) => q<HTMLInputElement>(root, '.cp-date-editor [aria-label="Type a date"]');
+export const timeLine = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-date-time input");
+
 /** What the details say about the day of a repeating task: "Mon, Oct 5 18:00 · Done · Moved from Fri, Oct 2"; null without one. */
 export const dayText = (pane: ParentNode): string | null => {
 	const lines = qa(pane, ".cp-day-line > span");
 	return lines.length === 0 ? null : lines.map((l) => l.textContent).join(" · ");
 };
 /** What can be done with that day, in the order shown: the heading's Back to…, then the actions of its lines. */
-export const dayButtons = (pane: ParentNode) => qa<HTMLButtonElement>(pane, ".cp-day .cp-section-heading button, .cp-day-line button");
+export const dayButtons = (pane: ParentNode) => qa<HTMLButtonElement>(pane, ".cp-day .cp-section-heading button, .cp-day-line > button");
 
 /** The sidebar entry whose text contains `name`. */
 export const sidebarItem = (root: ParentNode, name: string) =>

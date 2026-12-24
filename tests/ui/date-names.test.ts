@@ -11,7 +11,7 @@ import { slotRange } from "../../src/domain/calendar";
 import { exportFolderName } from "../../src/app/DataService";
 import type { Checkin } from "../../src/domain/types";
 import { afterCompletionHint } from "../../src/ui/repeat";
-import { dayLabel } from "../../src/ui/quickadd/calendar";
+import { dayLabel } from "../../src/ui/monthDays";
 
 // Issue 25: month and weekday names are English everywhere, whatever language the device is set to.
 

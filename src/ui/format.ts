@@ -21,6 +21,11 @@ export function absoluteDate(date: LocalDate, today: LocalDate): string {
 	return utcDay(date).toFormat(sameYear ? "EEE, MMM d" : "MMM d, yyyy");
 }
 
+/** The date in full, "Wed, Dec 23, 2026": what a date line holds, which reads it back. */
+export function fullDate(date: LocalDate): string {
+	return utcDay(date).toFormat("EEE, MMM d, yyyy");
+}
+
 /** The day in words and its time when it has one: "Today 19:00"; the details write `at` as ", ". */
 export function formatDateSpec(spec: DateSpec, zone: string, today: LocalDate, at = " "): string {
 	const date = formatDate(dateSpecDate(spec, zone), today);
@@ -92,8 +97,14 @@ export function formatAgo(thenMs: number, nowMs: number): string {
 	return unit(Math.floor(minutes / 1440), "day");
 }
 
+/** A date and a time as entered: "YYYY-MM-DD" and "HH:mm", each "" for none. */
+export interface DateInputs {
+	date: string;
+	time: string;
+}
+
 /** Splits a spec into the values of a date and a time input, in the display zone. */
-export function specInputs(spec: DateSpec | null, zone: string): { date: string; time: string } {
+export function specInputs(spec: DateSpec | null, zone: string): DateInputs {
 	if (spec === null) return { date: "", time: "" };
 	if (spec.kind === "date") return { date: spec.date, time: "" };
 	const local = dateSpecDisplayLocal(spec, zone) ?? spec.local;
