@@ -1,0 +1,52 @@
+{
+  "manifest_version": "0.3",
+  "name": "logwell",
+  "display_name": "Logwell",
+  "version": "1.0.0",
+  "description": "Lets Claude Desktop read your Logwell tasks on this computer while Obsidian is open.",
+  "author": {
+    "name": "MHElnour"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MHElnour/logwell"
+  },
+  "homepage": "https://github.com/MHElnour/logwell",
+  "license": "MIT",
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.mjs"],
+      "env": {
+        "LOGWELL_API_KEY": "${user_config.api_key}",
+        "LOGWELL_PORT": "${user_config.port}"
+      }
+    }
+  },
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "Access key",
+      "description": "The access key you created in Logwell under Settings > Logwell > AI apps.",
+      "sensitive": true,
+      "required": true
+    },
+    "port": {
+      "type": "number",
+      "title": "Port",
+      "description": "Local Logwell port (change only if you changed it in Logwell).",
+      "default": 27125,
+      "min": 1024,
+      "max": 65535,
+      "required": false
+    }
+  }
+}
