@@ -86,9 +86,11 @@ Choose **Custom…** in the picker:
 4. **Count from when I complete it**: see below.
 5. **Never ends**, **Ends on** a date or **Ends after** 1 to 999 times. For the date, pick a day or type it, such as "Mar 31", and press Enter.
 
-The last line shows the repeat in words and its next dates, such as "Weekly · Mon, Thu" and "Next Dec 24, 28, 31 …". When the repeat ends, its last date follows the dots.
+The last line shows the repeat in words and its next dates, such as "Weekly · Mon, Thu" and "Next Dec 24, 28, 31 …". When the repeat ends later than the dates shown, its last date follows the dots, as in "Next Dec 23, 24, 25 … Mar 31". For a repeat that counts from completion, it shows the next date as if you complete the task today, such as "If done today, next Jan 6, 2027".
 
-Choose **Done** to save. **Done** is off, and the last line says why, while a value is missing or the repeat would end before its first date. The arrow at the top goes back to the list; the arrow and Escape change nothing.
+In Quick Add the editor opens with an end you typed, such as `until Dec 1`. That end holds as long as you give no other one here.
+
+Choose **Done** to save. **Done** is off, and the last line says why, while a value is missing or the repeat would end before its first date. The arrow at the top goes back to the list, and from **End date** to the editor; the arrow and Escape change nothing.
 
 Weeks begin on the **Week starts on** [setting](settings-and-commands.md) in force when you make the repeat.
 

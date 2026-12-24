@@ -8,6 +8,7 @@ import { createEmptyDb } from "../../src/persistence/schema";
 import type { DbData } from "../../src/persistence/schema";
 import { elapsed, measured, median, perfLog, timeBoth } from "./measure";
 import { addDays } from "../../src/domain/time";
+import { appHarness } from "../app/harness";
 import { taskId } from "./view-edit-fixture";
 import { movedDate, movesOf, noted } from "../domain/recurrence-fixtures";
 
@@ -276,6 +277,28 @@ describe("target-scale views with 500 repeating tasks", () => {
 			expect(large, `${name}: ${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * GROWTH + NOISE_MS);
 		}
 	});
+
+	it("#247: the dates an edited repeat would have grow linearly with the tasks and the records kept", async () => {
+		// The picker of the task details asks for them on each letter typed. One series, with 200 records of its own.
+		const ask = async (size: number): Promise<() => void> => {
+			const h = await appHarness({ now: `${TODAY}T10:00:00.000Z` });
+			const { tasks } = seed(size, 1);
+			const id = uuid(0);
+			await h.app.store.run("Seed", (tx) => {
+				for (const t of tasks.values()) tx.put("tasks", { ...t, categoryId: "inbox", tagKeys: [] });
+				for (let i = 0; i < size; i++) {
+					const own = i < 200;
+					const date = day(own ? i - 90 : -(i % 300));
+					tx.put("occurrenceRecords", { taskId: own ? id : uuid(i), occurrenceDate: date, status: "done", resolvedAt: `${date}T08:00:00.000Z`, auto: false, completedOn: date });
+				}
+			});
+			expect([h.app.store.state.tasks.size, h.app.store.state.occurrenceRecords.size]).toEqual([size, size]);
+			return () => expect(h.app.recurrence.datesAfterEdit(id, rule({ interval: 2 }), { kind: "count", count: 999 }, 3)).toMatchObject({ dates: [expect.any(String), expect.any(String), expect.any(String)] });
+		};
+		const { small, large } = timeBoth(await ask(12_500), await ask(50_000));
+		perfLog(`dates after an edit, 12,500 tasks and records: ${small.toFixed(1)} ms, 50,000: ${large.toFixed(1)} ms`);
+		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * GROWTH + NOISE_MS);
+	}, 60_000);
 
 	it("the sidebar counts count today's tasks", () => {
 		const ms = timed(full, (state, ctx) => {
