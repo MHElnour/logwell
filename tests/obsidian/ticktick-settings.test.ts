@@ -10,57 +10,14 @@ import { createEmptyDb } from "../../src/persistence/schema";
 import type { DbData } from "../../src/persistence/schema";
 import type { Category, SyncLink } from "../../src/domain/types";
 
+import { FakeSetting } from "./fake-setting";
+
 // The "TickTick sync" group of the settings tab. The group is data (definitions with render
 // callbacks), driven here with a fake Setting that records what a row adds.
 
 const NOW = "2026-10-01T09:59:00.000Z";
 const WORK = "00000000-0000-4000-8000-00000000000a";
 const HOME = "00000000-0000-4000-8000-00000000000b";
-
-/** The stub's SecretComponent (tests/app/obsidian-stub.ts) keeps what the code under test sets. */
-type StubSecret = SecretComponent & { value: string; changed: (value: string) => unknown };
-
-class FakeSetting {
-	name = "";
-	desc = "";
-	buttons: { text: string; disabled: boolean; click: () => void }[] = [];
-	toggle: { value: boolean; disabled: boolean; change: (v: boolean) => void } | null = null;
-	secret: StubSecret | null = null;
-	setName(n: string) {
-		this.name = n;
-		return this;
-	}
-	setDesc(d: string) {
-		this.desc = d;
-		return this;
-	}
-	addToggle(cb: (t: unknown) => unknown) {
-		const state: { value: boolean; disabled: boolean; change: (v: boolean) => void } = { value: false, disabled: false, change: () => undefined };
-		this.toggle = state;
-		const t = {
-			setValue: (v: boolean) => ((state.value = v), t),
-			setDisabled: (d: boolean) => ((state.disabled = d), t),
-			onChange: (f: (v: boolean) => void) => ((state.change = f), t),
-		};
-		cb(t);
-		return this;
-	}
-	addButton(cb: (b: unknown) => unknown) {
-		const state: { text: string; disabled: boolean; click: () => void } = { text: "", disabled: false, click: () => undefined };
-		const b = {
-			setButtonText: (x: string) => ((state.text = x), b),
-			setDisabled: (d: boolean) => ((state.disabled = d), b),
-			onClick: (f: () => void) => ((state.click = f), b),
-		};
-		cb(b);
-		this.buttons.push(state);
-		return this;
-	}
-	addComponent(cb: (el: HTMLElement) => unknown) {
-		this.secret = cb(document.createElement("div")) as StubSecret;
-		return this;
-	}
-}
 
 type Row = { name: string; desc?: string; visible?: boolean | (() => boolean); render?: (s: never, g: never) => void; control?: Record<string, unknown> };
 

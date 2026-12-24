@@ -9339,3 +9339,371 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 /* == end M7 recurrence == */
+
+/* == Settings cards == */
+
+.cp-settings-card {
+	--setting-items-border-width: var(--border-width);
+	--setting-items-border-color: var(--background-modifier-border);
+	--setting-items-divider-color: var(--background-modifier-border);
+	--setting-items-padding-y: 12px;
+	--setting-items-padding-x: 16px;
+	--setting-items-radius: var(--radius-m);
+	--setting-items-background: var(--background-secondary);
+	container-type: inline-size;
+}
+
+.cp-settings-page > .cp-settings-card {
+	border: var(--setting-items-border-width) solid var(--setting-items-border-color);
+	border-radius: var(--setting-items-radius);
+	background: var(--setting-items-background);
+	overflow: hidden;
+}
+
+.cp-settings-card + .cp-settings-card {
+	margin-top: 20px;
+}
+
+.cp-settings-card .setting-items > .setting-item:not(.setting-item-heading)::before {
+	left: 0;
+	right: 0;
+}
+
+.cp-settings-card .setting-item {
+	align-items: center;
+}
+
+.cp-settings-card .setting-item-info,
+.cp-settings-heading .setting-item-info {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.cp-settings-card .setting-item-control,
+.cp-settings-heading .setting-item-control {
+	flex-shrink: 0;
+}
+
+.cp-settings-card button.mod-destructive {
+	background-color: var(--interactive-normal);
+}
+
+@media (hover: hover) {
+	.cp-settings-card button.mod-destructive:hover {
+		background-color: var(--interactive-hover);
+	}
+}
+
+/* Below this card width Obsidian stacks a row and gives each button the full width. */
+@container (max-width: 400px) {
+	.cp-settings-card .setting-item-control {
+		flex-wrap: wrap;
+	}
+
+	.cp-settings-card .setting-item-control button {
+		flex: 1 1 0;
+	}
+}
+
+.cp-settings-card .cp-settings-one-line,
+.cp-settings-dialog .cp-settings-one-line {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cp-settings-card .cp-settings-dot {
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-right: 7px;
+	border-radius: 50%;
+	background: var(--text-faint);
+	vertical-align: 1px;
+}
+
+.cp-settings-card .cp-settings-dot.is-live {
+	background: var(--color-green);
+}
+
+.cp-settings-card .cp-settings-dot.is-bad {
+	background: var(--color-red);
+}
+
+.cp-settings-card .setting-item-description.is-bad {
+	color: var(--text-error);
+}
+
+.cp-settings-card .cp-settings-port {
+	width: 88px;
+}
+
+.cp-settings-heading-group {
+	--setting-items-background: transparent;
+	--setting-items-border-width: 0;
+}
+
+.cp-settings-heading-group .setting-item.cp-settings-heading {
+	flex-wrap: nowrap;
+	margin-bottom: 0;
+	padding: 0;
+}
+
+.cp-settings-heading .setting-item-name {
+	white-space: nowrap;
+}
+
+.cp-settings-heading-group + .cp-settings-card {
+	margin-top: 8px;
+}
+
+.cp-settings-card .cp-settings-empty-row .setting-item-name {
+	display: none;
+}
+
+.cp-settings-card .cp-settings-empty-row .setting-item-description,
+.cp-settings-card .cp-settings-empty {
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.cp-settings-card .cp-settings-empty-row .setting-item-description {
+	padding: 4px 0;
+}
+
+.cp-settings-card .cp-settings-empty {
+	padding: 16px;
+}
+
+.cp-settings-page .cp-activity-row {
+	display: grid;
+	grid-template-columns: 118px minmax(0, 1fr) 110px 118px;
+	gap: 12px;
+	align-items: center;
+	min-height: 38px;
+	padding: 0 16px;
+	font-size: var(--font-ui-small);
+}
+
+.cp-settings-page .cp-activity-row + .cp-activity-row {
+	border-top: var(--border-width) solid var(--background-modifier-border);
+}
+
+.cp-settings-page .cp-activity-time,
+.cp-settings-page .cp-activity-key {
+	color: var(--text-muted);
+}
+
+.cp-settings-page .cp-activity-outcome {
+	text-align: right;
+	color: var(--text-muted);
+}
+
+.cp-settings-page .cp-activity-outcome.is-bad {
+	color: var(--text-error);
+}
+
+@container (max-width: 540px) {
+	.cp-settings-page .cp-activity-row {
+		grid-template-columns: fit-content(70%) minmax(0, 1fr);
+		gap: 2px 12px;
+		padding: 8px 16px;
+	}
+
+	.cp-settings-page .cp-activity-time {
+		order: 3;
+	}
+
+	.cp-settings-page .cp-activity-key {
+		order: 4;
+		text-align: right;
+	}
+
+	.cp-settings-page .cp-activity-outcome {
+		order: 2;
+	}
+}
+
+.cp-settings-dialog {
+	container-type: inline-size;
+}
+
+.cp-settings-dialog .modal-content {
+	font-size: var(--font-ui-small);
+}
+
+.cp-settings-dialog .cp-settings-intro,
+.cp-settings-dialog .cp-settings-footer-note {
+	margin: 6px 0 10px;
+	color: var(--text-muted);
+}
+
+.cp-settings-dialog .cp-settings-footer-note {
+	margin-bottom: 0;
+}
+
+.cp-settings-dialog .cp-settings-field {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	min-height: 44px;
+	padding: 6px 0;
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.cp-settings-dialog .cp-settings-field.has-pick {
+	border-bottom: 0;
+}
+
+.cp-settings-dialog .cp-settings-label {
+	flex: 0 0 88px;
+	color: var(--text-muted);
+}
+
+.cp-settings-dialog .cp-settings-grow {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.cp-settings-dialog .cp-settings-grow input,
+.cp-settings-dialog .cp-settings-grow select {
+	width: 100%;
+}
+
+.cp-settings-dialog .cp-settings-pick {
+	max-height: 172px;
+	overflow-y: auto;
+	margin: 0 0 0 102px;
+	padding: 6px 0;
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.cp-settings-dialog .cp-settings-pick-row {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 32px;
+	padding: 0 8px;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+
+.cp-settings-dialog .cp-settings-pick-row:hover {
+	background: var(--background-modifier-hover);
+}
+
+.cp-settings-dialog .cp-settings-note {
+	margin: 12px 0 4px;
+	padding: 10px 13px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+}
+
+.cp-settings-dialog .cp-settings-note strong {
+	color: var(--text-normal);
+}
+
+.cp-settings-dialog .cp-settings-note.is-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.cp-settings-dialog .cp-settings-note.is-row > span {
+	min-width: 0;
+}
+
+.cp-settings-dialog .cp-settings-note.is-row button {
+	flex: none;
+}
+
+.cp-settings-dialog .cp-settings-steps {
+	margin: 12px 0 4px;
+	padding: 0;
+	list-style: none;
+	counter-reset: cp-step;
+}
+
+.cp-settings-dialog .cp-settings-steps > li {
+	position: relative;
+	min-width: 0;
+	padding: 0 0 14px 34px;
+	counter-increment: cp-step;
+}
+
+.cp-settings-dialog .cp-settings-steps code {
+	padding: 1px 5px;
+	border-radius: var(--radius-s);
+	background: var(--background-modifier-hover);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+}
+
+.cp-settings-dialog .cp-settings-steps > li::before {
+	content: counter(cp-step);
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	line-height: 22px;
+	text-align: center;
+}
+
+.cp-settings-dialog .cp-settings-sub {
+	margin-top: 2px;
+	color: var(--text-muted);
+}
+
+.cp-settings-dialog .cp-settings-code {
+	margin: 8px 0;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary-alt);
+	overflow: hidden;
+}
+
+.cp-settings-dialog .cp-settings-code pre {
+	margin: 0;
+	padding: 10px 12px;
+	overflow-x: auto;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.55;
+	color: var(--text-normal);
+	white-space: pre;
+	user-select: text;
+}
+
+.cp-settings-dialog .cp-settings-step-btn {
+	margin-top: 6px;
+}
+
+.cp-settings-dialog .cp-settings-foot {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: var(--border-width) solid var(--background-modifier-border);
+}
+
+@container (max-width: 420px) {
+	.cp-settings-dialog .cp-settings-pick {
+		margin-left: 0;
+	}
+
+	.cp-settings-dialog .cp-settings-label {
+		flex-basis: 72px;
+	}
+}
+
+/* == end Settings cards == */

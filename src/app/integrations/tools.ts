@@ -1712,7 +1712,36 @@ export const READ_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 	},
 ];
 
-const TOOL_SCOPES: ReadonlyMap<string, RateBucket> = new Map<string, RateBucket>([
+export type ToolName =
+	| "logwell_get_overview"
+	| "logwell_find_tasks"
+	| "logwell_get_task"
+	| "logwell_create_task"
+	| "logwell_update_task"
+	| "logwell_set_task_done"
+	| "logwell_move_repeat_date"
+	| "logwell_trash_task"
+	| "logwell_create_tag";
+
+/** Short user-facing label for every tool name, shown in Recent activity. */
+export const TOOL_LABELS: Readonly<Record<ToolName, string>> = {
+	logwell_get_overview: "Read lists and counts",
+	logwell_find_tasks: "Search tasks",
+	logwell_get_task: "Read one task",
+	logwell_create_task: "Create task",
+	logwell_update_task: "Edit task",
+	logwell_set_task_done: "Change task status",
+	logwell_move_repeat_date: "Move repeat date",
+	logwell_trash_task: "Move task to Trash",
+	logwell_create_tag: "Create tag",
+};
+
+/** Returns the human-readable label for a tool name, falling back to the raw name if unknown. */
+export function toolDisplayLabel(name: string): string {
+	return Object.hasOwn(TOOL_LABELS, name) ? TOOL_LABELS[name as ToolName] : name;
+}
+
+const TOOL_SCOPES: ReadonlyMap<string, RateBucket> = new Map<ToolName, RateBucket>([
 	["logwell_get_overview", "read"],
 	["logwell_find_tasks", "read"],
 	["logwell_get_task", "read"],

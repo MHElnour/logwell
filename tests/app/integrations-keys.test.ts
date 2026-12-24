@@ -346,7 +346,7 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(exceeded).toHaveBeenCalledTimes(2);
 		});
 
-		it("keeps read, write and trash buckets separate and clears state when a key is revoked", async () => {
+		it("keeps read, write and trash buckets separate", async () => {
 			const h = await integrationsHarness();
 			const limiter = new RateLimiter(h.clock);
 			const key = makeKey({ id: "k-sep" });
@@ -357,9 +357,6 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(limiter.consume(key, "trash").allowed).toBe(false);
 			expect(limiter.consume(key, "read").allowed).toBe(true);
 			expect(limiter.consume(key, "write").allowed).toBe(true);
-
-			limiter.clearKey(key.id);
-			expect(limiter.consume(key, "trash").allowed).toBe(true);
 		});
 	});
 

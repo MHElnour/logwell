@@ -371,14 +371,6 @@ export class RateLimiter {
 		this.notified.delete(mapKey);
 		return { allowed: true };
 	}
-
-	clearKey(keyId: ID): void {
-		for (const bucket of ["read", "write", "trash"] as const) {
-			const mapKey = `${keyId}:${bucket}`;
-			this.buckets.delete(mapKey);
-			this.notified.delete(mapKey);
-		}
-	}
 }
 
 // -- Recent activity log --------------------------------------------------------------
@@ -386,6 +378,19 @@ export class RateLimiter {
 export const MAX_ACTIVITY_ENTRIES = 200;
 
 export type ActivityOutcome = "ok" | ToolErrorCode | "internal_error";
+
+/** Short user-facing label for every recorded tool outcome, checked against every error code. */
+export const ACTIVITY_OUTCOME_LABELS: Readonly<Record<ActivityOutcome, string>> = {
+	ok: "OK",
+	not_found: "Not found",
+	invalid_input: "Invalid input",
+	rate_limited: "Limit reached",
+	forbidden_scope: "Not allowed",
+	database_read_only: "Database read-only",
+	version_conflict: "Changed meanwhile",
+	rule_violation: "Rule blocked",
+	internal_error: "Error",
+};
 
 export interface ActivityEntry {
 	readonly time: Instant;

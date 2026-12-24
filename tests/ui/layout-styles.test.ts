@@ -20,10 +20,11 @@ const SECTIONS: [string, RegExp][] = [
 	["#4 dashboard block", /^(\.checkpoint-view ?|\.cm-embed-block )\.cp-block\b/],
 	["Issue #6 TickTick sync", /^\.checkpoint-(view|tt-dialog)/],
 	["M7 recurrence", /^\.checkpoint-(view|quick-add-modal) /],
+	["Settings cards", /^\.cp-settings-/],
 ];
 
 describe("stylesheet sections", () => {
-	it("each is present once and closed before the next one opens, and the repeat section is the last block of the file", () => {
+	it("each is present once and closed before the next one opens, and the settings cards section is the last block of the file", () => {
 		const marks = sectionMarks();
 		const names = marks.filter((m) => !m.end).map((m) => m.name);
 		expect(new Set(names).size).toBe(names.length);
@@ -31,7 +32,7 @@ describe("stylesheet sections", () => {
 			expect(m.end, m.name).toBe(i % 2 === 1);
 			if (m.end) expect(marks[i - 1]!.name.startsWith(m.name), m.name).toBe(true);
 		});
-		expect(css.trimEnd().endsWith("/* == end M7 recurrence == */")).toBe(true);
+		expect(css.trimEnd().endsWith("/* == end Settings cards == */")).toBe(true);
 	});
 
 	it.each(SECTIONS)("%s: every rule is scoped, with no !important, no :has, no lookbehind and no hard-coded colors", (name, scope) => {

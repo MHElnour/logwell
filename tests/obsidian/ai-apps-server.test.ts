@@ -7,10 +7,10 @@ import { Platform } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RATE_LIMITS } from "../../src/app/integrations/keys";
 import { PROTOCOL_2025, PROTOCOL_2026 } from "../../src/app/integrations/mcp";
+import { DEFAULT_AI_APPS_PORT } from "../../src/app/integrations/setup";
 import {
 	AI_APPS_STORAGE_KEY,
 	AiAppsServer,
-	DEFAULT_AI_APPS_PORT,
 	type HttpModuleLike,
 	LocalStorageAiActivity,
 	LocalStorageAiAppsConfig,
