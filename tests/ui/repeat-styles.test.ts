@@ -75,9 +75,10 @@ describe("the repeat stylesheet section", () => {
 		expect(section).toMatch(/\.cp-cal-entry\.is-future\s*\{[^}]*opacity:[^}]*border-left-style:\s*dashed/);
 	});
 
-	it("the row's repeat mark has no fill, and the typed and picked repeat pills are purple, from the theme variables", () => {
+	it("the row's repeat mark has no fill, and the typed and picked repeat chips are neutral with purple icons", () => {
 		expect(section).not.toMatch(/\.cp-meta-repeat[^{}]*\{[^}]*(background|color)/);
-		expect(section).toMatch(/\.cp-qa-manual\[data-kind="recurrence"\]\s*\{[^}]*var\(--cp-purple-soft\)/);
+		expect(section).toMatch(/\.cp-qa-manual\[data-kind="recurrence"\] \.cp-qa-chip-icon\s*\{[^}]*var\(--cp-purple-text\)/);
+		expect(section).toMatch(/\.cp-qa-span-applied\.cp-qa-tok-repeat\s*\{[^}]*var\(--cp-purple-soft\)/);
 	});
 
 	it("restyles the popover's buttons with selectors one class stronger than its reset", () => {

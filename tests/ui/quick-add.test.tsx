@@ -17,7 +17,6 @@ import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
 import { click, dateTool, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
-import { css } from "./styles-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
 // The harness clock is 2026-10-01T10:00Z (Thursday); the zone is Europe/Berlin.
@@ -1676,56 +1675,87 @@ describe("missing list name", () => {
 });
 
 describe("All fields", () => {
-	// Issue #85: Quick Add's "All fields" lines up: a deliberate grid, the flags on a row of their own,
-	// the tag box and "Link existing note" spaced like the grid, the List select drawn like the inputs,
-	// and Time says why it is disabled.
+	// Quick Add's "All fields": one card with a line per field in fixed order, real native controls
+	// with accessible names, Time sharing the Date line with its own name and hint.
 
 	const fields = (root: HTMLElement) => root.querySelector<HTMLElement>(".cp-quick-add-fields")!;
 	const timeInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('.cp-quick-add-fields input[type="time"]')!;
 	const dateInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('.cp-quick-add-fields input[type="date"]')!;
 
-	it("#85: the flags, the tag box and Link existing note are full rows of the grid; Time is disabled until there is a date and says why", async () => {
-		const { root } = await mountQuickForm();
-		const grid = fields(root);
-		const flags = grid.querySelector<HTMLElement>(".cp-flags")!;
-		expect(flags.classList.contains("cp-field-row")).toBe(true);
-		expect(flags.parentElement).toBe(grid);
-		const tags = root.querySelector<HTMLElement>(".cp-tag-input")!;
-		const note = root.querySelector<HTMLElement>(".cp-quick-add-note")!;
-		expect(tags.parentElement?.classList.contains("cp-field-row")).toBe(true);
-		expect(tags.parentElement?.parentElement).toBe(grid);
-		expect(note.classList.contains("cp-field-row")).toBe(true);
-		expect(note.parentElement).toBe(grid);
+	/** Resolves the accessible name of a form control from its label, aria-labelledby, aria-label or text. */
+	const accessibleName = (root: ParentNode, el: HTMLElement): string => {
+		const ariaLabel = el.getAttribute("aria-label");
+		if (ariaLabel !== null) return ariaLabel.trim();
+		const by = el.getAttribute("aria-labelledby");
+		if (by !== null) return labelledBy(el) ?? "";
+		if (el.id !== "") {
+			const explicit = root.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(el.id)}"]`);
+			if (explicit !== null) return explicit.textContent?.trim() ?? "";
+		}
+		const wrapping = el.closest("label");
+		if (wrapping !== null) {
+			const span = wrapping.querySelector(":scope > span");
+			return (span?.textContent ?? wrapping.textContent ?? "").trim();
+		}
+		return el.textContent?.trim() ?? "";
+	};
 
+	it("#247: the lines of All fields appear in order and every control has its accessible name, Time included", async () => {
+		const { root } = await mountQuickForm();
+		const rows = [...fields(root).querySelectorAll<HTMLElement>(":scope > .cp-field")];
+		expect(rows.map((r) => r.querySelector(":scope > label, :scope > span")?.textContent?.trim())).toEqual([
+			"Date",
+			"Deadline",
+			"Repeat",
+			"Duration (min)",
+			"List",
+			"Matrix",
+			"Tags",
+			"Note",
+		]);
+		const controls: [string, HTMLElement][] = [
+			["Date", rows[0]!.querySelector<HTMLElement>('input[type="date"]')!],
+			["Time", rows[0]!.querySelector<HTMLElement>('input[type="time"]')!],
+			["Deadline", rows[1]!.querySelector<HTMLElement>('input[type="date"]')!],
+			["Repeat Never", rows[2]!.querySelector<HTMLElement>("button.cp-repeat-button")!],
+			["Duration (min)", rows[3]!.querySelector<HTMLElement>('input[type="number"]')!],
+			["List", rows[4]!.querySelector<HTMLElement>("select")!],
+			["Urgent", rows[5]!.querySelectorAll<HTMLElement>('input[type="checkbox"]')[0]!],
+			["Important", rows[5]!.querySelectorAll<HTMLElement>('input[type="checkbox"]')[1]!],
+			["Add tag", rows[6]!.querySelector<HTMLElement>('input[type="text"]')!],
+			["Link existing note", rows[7]!.querySelector<HTMLElement>("button")!],
+		];
+		for (const [expected, el] of controls) {
+			expect(el, expected).not.toBeNull();
+			expect(accessibleName(root, el), expected).toBe(expected);
+		}
+	});
+
+	it("#85: Time is disabled until there is a date and says why", async () => {
+		const { root } = await mountQuickForm();
 		let time = timeInput(root);
 		expect(time.disabled).toBe(true);
-		const hint = time.closest("label")!.querySelector<HTMLElement>(".cp-field-hint");
-		expect(hint).not.toBeNull();
-		expect(hint!.textContent).toContain("needs a date");
 		expect(time.getAttribute("title")).toBe("Pick a date first");
 		const describedBy = time.getAttribute("aria-describedby");
 		expect(describedBy).not.toBeNull();
-		expect(root.querySelector(`#${CSS.escape(describedBy!)}`)).toBe(hint);
+		const hint = root.querySelector<HTMLElement>(`#${CSS.escape(describedBy!)}`);
+		expect(hint).not.toBeNull();
+		expect(hint!.textContent).toContain("needs a date");
 
 		await typeInto(dateInput(root), "2026-10-20");
 		time = timeInput(root);
 		expect(time.disabled).toBe(false);
-		expect(time.closest("label")!.querySelector(".cp-field-hint")).toBeNull();
+		expect(root.querySelector(".cp-quick-add-fields .cp-field-hint")).toBeNull();
 		expect(time.hasAttribute("aria-describedby")).toBe(false);
 		// Preact clears an unset title to "", which shows no tooltip.
 		expect(time.getAttribute("title") ?? "").toBe("");
 	});
 
-	it("#85: the stylesheet: a three-column grid (two in a narrow window), full rows span it, the flags row wraps and centers, a List select is drawn like the inputs", () => {
-		expect(css).toMatch(/\.checkpoint-quick-add-modal \.cp-quick-add-fields\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-		expect(css).toMatch(/@container cp-qa-fields \(max-width: [0-9]+px\)\s*\{[^}]*\.cp-quick-add-fields\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-		expect(css).toMatch(/\.cp-field-row[^{]*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
-		expect(css).toMatch(/\.checkpoint-quick-add-modal \.cp-flags\s*\{[^}]*flex-wrap:\s*wrap/);
-		expect(css).toMatch(/\.checkpoint-quick-add-modal \.cp-flags\s*\{[^}]*align-items:\s*center/);
-		const rule = css.match(/\.cp-field select\.dropdown\s*\{([^}]*)\}/);
-		expect(rule).not.toBeNull();
-		expect(rule![1]).toMatch(/background-color:\s*var\(--background-modifier-form-field\)/);
-		expect(rule![1]).toMatch(/border:\s*var\(--input-border-width\) solid var\(--background-modifier-border\)/);
-		expect(rule![1]).toMatch(/box-shadow:\s*none/);
+	it("#247: Duration shows the placeholder min and date inputs clamp years to four digits", async () => {
+		const { root } = await mountQuickForm();
+		const duration = root.querySelector<HTMLInputElement>('.cp-quick-add-fields input[type="number"]')!;
+		expect(duration.placeholder).toBe("min");
+		const dateInputs = [...root.querySelectorAll<HTMLInputElement>('.cp-quick-add-fields input[type="date"]')];
+		expect(dateInputs.map((i) => i.max)).toEqual(["9999-12-31", "9999-12-31"]);
 	});
 });

@@ -142,7 +142,7 @@ describe("the popover layer", () => {
 			dateTool(root).click();
 			await settle();
 			expect(datePop(root)!.hasAttribute("popover")).toBe(false);
-			expect(prop(datePop(root)!, "--cp-pop-max")).toBe(`${420 - 152 - 8 - 12}px`);
+			expect(prop(datePop(root)!, "--cp-pop-max")).toBe(`${420 - 24}px`);
 		});
 
 		it("any in-place popover stops at an overflow:auto parent", () => {
@@ -439,6 +439,26 @@ describe("the popover layer", () => {
 			expect(prop(mountDetailsPop(shortModal()), "--cp-pop-gap")).toBe("-214px");
 		});
 
+		it("#247: Quick Add popovers cover the bar when they fit the window but neither side, and scroll only in a shorter window", async () => {
+			fakePopoverApi();
+			const layout = fakePopoverLayout({ barTop: 430, popHeight: 497, windowHeight: 900 });
+			const { root } = await mountQuickForm();
+			await click(dateTool(root));
+			expect(shown(datePop(root)!, layout)).toEqual({ top: 900 - 12 - 497, height: 497 });
+			expect(prop(datePop(root)!, "--cp-pop-max")).toBe(`${900 - 24}px`);
+
+			layout.windowHeight = 460;
+			Object.defineProperty(window, "innerHeight", { value: 460, configurable: true });
+			window.dispatchEvent(new Event("resize"));
+			expect(shown(datePop(root)!, layout)).toEqual({ top: 12, height: 460 - 24 });
+
+			layout.windowHeight = 900;
+			layout.popHeight = 460;
+			Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
+			await click(moreTool(root));
+			expect(shown(morePop(root)!, layout)).toEqual({ top: 900 - 12 - 460, height: 460 });
+		});
+
 		it("any other popover never covers its anchor: it takes the roomier side and scrolls", () => {
 			fakePopoverApi();
 			const layout = fakePopoverLayout({ barTop: 350, popHeight: 500, windowHeight: 800 });
@@ -454,7 +474,7 @@ describe("the popover layer", () => {
 			fakePopoverLayout({ barTop: 100, popHeight: 400, windowHeight: 400 });
 			const { root } = await mountQuickForm();
 			await click(moreTool(root));
-			expect(prop(morePop(root)!, "--cp-pop-max")).toBe(`${400 - 152 - 8 - 12}px`);
+			expect(prop(morePop(root)!, "--cp-pop-max")).toBe(`${400 - 24}px`);
 		});
 
 		it("without layout (nothing measurable) no limit is set", async () => {
@@ -480,8 +500,9 @@ describe("the popover layer", () => {
 	});
 
 	describe("#85: the stylesheet", () => {
-		it("caps the popover with the variable, scrolls the body and pins the footer", () => {
-			expect(css).toMatch(/\.cp-pop,[^{]*\{[^}]*max-height:\s*min\(480px,\s*var\(--cp-pop-max,\s*480px\)\)/);
+		it("#247: the popover's height is limited only by the window, scrolls the body and pins the footer", () => {
+			expect(css).toMatch(/\.cp-pop,[^{]*\{[^}]*max-height:\s*var\(--cp-pop-max,\s*none\)/);
+			expect(css).not.toMatch(/min\(480px,\s*var\(--cp-pop-max/);
 			expect(css).toMatch(/\.cp-pop-body[^{]*\{[^}]*overflow-y:\s*auto/);
 			expect(css).toMatch(/\.cp-pop\.is-above[^{]*\{[^}]*bottom:/);
 			expect(css).toMatch(/\.cp-more-pop[^{]*\{[^}]*overflow-y:\s*auto/);

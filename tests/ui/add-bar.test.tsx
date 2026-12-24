@@ -21,6 +21,27 @@ describe("add bar tools", () => {
 		expect(dateTool(m.root).classList.contains("is-on")).toBe(false);
 	});
 
+	it("#247: the bar and its chips sit in one card, and there is no empty lower part without chips", async () => {
+		const m = await mountQuickForm();
+		const card = q(m.root, ".cp-qa-card");
+		expect(card.contains(q(m.root, ".cp-qa-bar"))).toBe(true);
+		expect(m.root.querySelector(".cp-qa-chips")).toBeNull();
+		await typeInto(titleInput(m.root), "Call mom tomorrow");
+		expect(card.contains(q(m.root, ".cp-qa-chips"))).toBe(true);
+		await click(q(m.root, ".cp-qa-chip-remove"));
+		expect(m.root.querySelector(".cp-qa-chips")).toBeNull();
+		await click(dateTool(m.root));
+		await click(popDay(m.root, "2026-10-05"));
+		expect(card.contains(q(m.root, ".cp-qa-chips"))).toBe(true);
+	});
+
+	it("#247: neither the modal editor nor the inline add bar carries the unused is-compact class", async () => {
+		const modal = await mountQuickForm();
+		expect(q(modal.root, ".cp-qa").classList.contains("is-compact")).toBe(false);
+		const app = await mountApp();
+		expect(q(app.root, ".cp-qa").classList.contains("is-compact")).toBe(false);
+	});
+
 	it("opens and closes the date popover from its tool and marks the tool .is-on", async () => {
 		const m = await mountQuickForm();
 		await click(dateTool(m.root));
@@ -148,6 +169,37 @@ describe("Escape and Enter", () => {
 });
 
 describe("date popover", () => {
+	it("#247: the date popover opens at its top with focus on the day, and arrow keys still scroll", async () => {
+		const m = await mountQuickForm();
+		const spy = vi.spyOn(HTMLElement.prototype, "focus");
+		const dayCalls = () =>
+			spy.mock.calls.flatMap(([opts], i) => {
+				const el = spy.mock.contexts[i] as HTMLElement | undefined;
+				return el?.classList.contains("cp-cal-day") ? [{ date: el.getAttribute("data-date"), opts }] : [];
+			});
+		try {
+			await click(dateTool(m.root));
+			expect(document.activeElement).toBe(popDay(m.root, "2026-10-01"));
+			expect(dayCalls()).toContainEqual({ date: "2026-10-01", opts: { preventScroll: true } });
+			spy.mockClear();
+			await pressKey(popDay(m.root, "2026-10-01"), "ArrowDown");
+			expect(document.activeElement).toBe(popDay(m.root, "2026-10-08"));
+			expect(dayCalls()).toContainEqual({ date: "2026-10-08", opts: undefined });
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it("#247: the Date/Duration switch sits outside the scrolling body and the month reuses .cp-month", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const pop = datePop(m.root)!;
+		const seg = q(pop, ".cp-date-pop-head .cp-segmented");
+		const body = q(pop, ".cp-pop-body");
+		expect(body.contains(seg)).toBe(false);
+		expect(body.querySelector(".cp-month .cp-cal")).not.toBeNull();
+	});
+
 	it("honors weekStart: Monday, Sunday and Saturday grids", async () => {
 		for (const [start, firstDay, initials] of [
 			["MO", "2026-09-28", "MTWTFSS"],

@@ -35,6 +35,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) A new editor for custom repeats, the same in the task details and Quick Add. It shows the repeat in words and its next dates before you save, says what is missing, and lets you type or pick the end date.
 - (#247) You can always turn on **Count from when I complete it** for a custom repeat. Picking a weekday or a day of the month turns it off again.
 - (#247) The **Repeat** line in the task details is shorter, such as "Weekly · Mon, Thu · ends Mar 31". The time is on the **Scheduled** line.
+- (#247) Quick Add now puts the input and its chips in one card, uses smaller, quieter chips, and shows **All fields** as one list of lines instead of a grid. Its date and options popovers match the quieter look of the task details, open at the top, and scroll only when the window is too short.
 
 ## Fixed
 
