@@ -1,5 +1,6 @@
 import { type DayStatus, type HabitIndex, type Progress, describeGoal, describeSchedule, progressOn, versionAt } from "../../domain/habits";
-import { capitalize, clamp, plural } from "../../domain/text";
+import { monthDayYearText } from "../../domain/recurrence";
+import { capitalize, clamp, plural, pluralWord } from "../../domain/text";
 import { addDays, clockTimeOf, instantInZone, utcDay } from "../../domain/time";
 import type { Checkin, Habit, HabitVersion, LocalDate, TimeOfDay } from "../../domain/types";
 import { ICON } from "../icons";
@@ -190,22 +191,16 @@ export function cellLabel(date: LocalDate, status: DayStatus): string {
 	return `${utcDay(date).toFormat("MMM d")}, ${CELL_WORDS[status]}`;
 }
 
-/** "Sep 1", or "Sep 1, 2025" in another year. */
-function sinceText(date: LocalDate, today: LocalDate): string {
-	const dt = utcDay(date);
-	return dt.toFormat(date.slice(0, 4) === today.slice(0, 4) ? "MMM d" : "MMM d, yyyy");
-}
-
 /** "30 min a day · every day · since Sep 1". */
 export function detailLine(habit: Habit, today: LocalDate): string {
 	const v = currentVersion(habit, today);
-	return `${describeGoal(v)} · ${describeSchedule(v)} · since ${sinceText(habit.versions[0]!.effectiveFrom, today)}`;
+	return `${describeGoal(v)} · ${describeSchedule(v)} · since ${monthDayYearText(habit.versions[0]!.effectiveFrom, today)}`;
 }
 
 /** The Total tile: minutes as a duration, other units as "212 glasses", done-or-not as "17 days". */
 export function totalText(habit: Habit, value: number, today: LocalDate): string {
 	const g = currentVersion(habit, today).goal;
-	if (g.type === "binary") return `${amountText(value)} ${value === 1 ? "day" : "days"}`;
+	if (g.type === "binary") return `${amountText(value)} ${pluralWord(value, "day")}`;
 	const unit = g.unit?.trim() ?? "";
 	if (unit === "min") return formatDuration(Math.round(value));
 	return unit === "" ? amountText(value) : `${amountText(value)} ${unit}`;

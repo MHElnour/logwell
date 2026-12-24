@@ -80,6 +80,12 @@ function monthStep(r: RepeatRule): number {
 /** "Every weekday": Monday to Friday. */
 export const EVERY_WEEKDAY: readonly Weekday[] = ["MO", "TU", "WE", "TH", "FR"];
 
+/** Whether the picked `days` are Monday to Friday, in any order. */
+export const isEveryWeekday = (days: readonly Weekday[]): boolean => days.length === EVERY_WEEKDAY.length && EVERY_WEEKDAY.every((d) => days.includes(d));
+
+/** The word for one step of a repeat: "every 2 weeks". */
+export const FREQ_UNIT: Readonly<Record<RepeatFreq, string>> = { daily: "day", weekly: "week", monthly: "month", yearly: "year" };
+
 /** The stored id of an occurrence record, and of what a day has of its own (`OccurrenceOverride`): one of each per task and date. */
 export function occurrenceRecordId(taskId: ID, date: LocalDate): string {
 	return `${taskId}:${date}`;
@@ -897,10 +903,15 @@ export function weekdayOf(date: LocalDate): Weekday {
 	return WEEKDAYS[isoWeekday(dayNum(date)) - 1]!;
 }
 
-function describeVersion(r: RepeatRule, anchor: LocalDate): string {
+/**
+ * A rule inside a sentence or a label: "every Fri" (the repeat mark, notices, Quick Add's row, chip and pill). The repeat
+ * picker and the details' Repeat row have a second wording, `shortRuleText` in `ui/repeat.ts`: a line of its own that
+ * follows the first day of the week. Both read the rule through `explicitRule` and share the words below it.
+ */
+function describeVersion(rule: RepeatRule, anchor: LocalDate): string {
+	const r = explicitRule(rule, anchor);
 	const k = r.interval;
-	const unit = r.freq === "daily" ? "day" : r.freq === "weekly" ? "week" : r.freq === "monthly" ? "month" : "year";
-	if (r.afterCompletion) return `${plural(k, unit)} after done`;
+	if (r.afterCompletion) return `${plural(k, FREQ_UNIT[r.freq])} after done`;
 	if (r.freq === "daily") return k === 1 ? "every day" : `every ${k} days`;
 	if (r.freq === "yearly") {
 		// The mark stays short; the repeat picker spells out the Feb 29 fallback.
@@ -908,10 +919,10 @@ function describeVersion(r: RepeatRule, anchor: LocalDate): string {
 		return k === 1 ? `yearly ${on}` : `every ${k} years ${on}`;
 	}
 	if (r.freq === "weekly") {
-		const days = r.weekdays === null || r.weekdays.length === 0 ? [weekdayOf(anchor)] : WEEKDAYS.filter((d) => r.weekdays!.includes(d));
+		const days = WEEKDAYS.filter((d) => r.weekdays?.includes(d));
 		let list: string;
 		if (days.length === 7) list = k === 1 ? "day" : "daily";
-		else if (days.length === 5 && EVERY_WEEKDAY.every((d) => days.includes(d))) list = k === 1 ? "weekday" : "weekdays";
+		else if (isEveryWeekday(days)) list = k === 1 ? "weekday" : "weekdays";
 		else list = days.map((d) => WEEKDAY_SHORT[d]).join(", ");
 		return k === 1 ? `every ${list}` : `every ${k} weeks, ${list}`;
 	}
@@ -921,9 +932,8 @@ function describeVersion(r: RepeatRule, anchor: LocalDate): string {
 		return k === 1 ? `monthly ${what}` : `every ${k} months ${what}`;
 	}
 	if (m !== null && m.kind === "lastDay") return k === 1 ? "monthly on the last day" : `every ${k} months on the last day`;
-	const day = m === null ? Number(anchor.slice(8, 10)) : m.day;
 	// The mark stays short; the repeat picker spells out the month-end fallback.
-	const on = `on the ${ordinal(day)}`;
+	const on = `on the ${ordinal(m?.day ?? Number(anchor.slice(8, 10)))}`;
 	return k === 1 ? `monthly ${on}` : `every ${k} months ${on}`;
 }
 
@@ -1213,12 +1223,12 @@ export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day:
 
 /**
  * A rule whose "the anchor's weekday / day of month" is spelled out, so a new anchor keeps the dates:
- * weekly `weekdays: null` → the anchor's weekday; monthly `monthly: null` → `{ kind: "day", day }` of
+ * weekly without weekdays → the anchor's weekday; monthly `monthly: null` → `{ kind: "day", day }` of
  * the anchor. After-completion rules are returned unchanged.
  */
 export function explicitRule(r: RepeatRule, anchor: LocalDate): RepeatRule {
 	if (r.afterCompletion) return r;
-	if (r.freq === "weekly" && r.weekdays === null) return { ...r, weekdays: [weekdayOf(anchor)] };
+	if (r.freq === "weekly" && (r.weekdays === null || r.weekdays.length === 0)) return { ...r, weekdays: [weekdayOf(anchor)] };
 	if (r.freq === "monthly" && r.monthly === null) return { ...r, monthly: { kind: "day", day: Number(anchor.slice(8, 10)) } };
 	return r;
 }

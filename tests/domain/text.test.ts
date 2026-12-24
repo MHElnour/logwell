@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capitalize, clamp, collapseWhitespace, normalizedText, plural, unixLineEnds, wholeNumber } from "../../src/domain/text";
+import { capitalize, clamp, collapseWhitespace, normalizedText, plural, pluralWord, unixLineEnds, wholeNumber } from "../../src/domain/text";
 
 describe("text helpers", () => {
 	it.each<[string, number | null]>([["12", 12], [" 007 ", 7], ["0", 0], ["", null], ["-3", null], ["1.5", null], ["1e2", null], ["2 weeks", null]])(
@@ -8,6 +8,10 @@ describe("text helpers", () => {
 			expect(wholeNumber(text)).toBe(n);
 		},
 	);
+
+	it("#247: pluralWord gives the word alone, plural for no number", () => {
+		expect([pluralWord(1, "day"), pluralWord(2, "day"), pluralWord(null, "day"), pluralWord(2, "entry", "entries")]).toEqual(["day", "days", "days", "entries"]);
+	});
 
 	it("plural writes the count and the word, singular only for 1", () => {
 		expect(plural(0, "task")).toBe("0 tasks");
