@@ -13,12 +13,12 @@ export const config: WebdriverIO.Config = {
 	capabilities: [
 		{
 			browserName: "obsidian",
-			// Pinned (2026-10-05): "latest" downloaded each new Obsidian release on its own,
+			// Pinned (2026-12-24): "latest" downloaded each new Obsidian release on its own,
 			// which made the first run after a release slow and showed a new-binary prompt.
 			// Bump both together on purpose, and run the full suite after a bump.
-			browserVersion: "1.14.4",
+			browserVersion: "1.16.2",
 			"wdio:obsidianOptions": {
-				installerVersion: "1.14.4",
+				installerVersion: "1.16.2",
 				plugins: ["."],
 				vault: "test-vault",
 			},
