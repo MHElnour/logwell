@@ -1432,8 +1432,8 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* -- Details pane ------------------------------------------------------------ */
 
-/* Three parts: the top line, the scrolling middle and the footer. Every line of the middle keeps one text edge; what
-   lights up under the pointer reaches 8 px further on both sides. */
+/* Three parts: the top line, the scrolling middle and the footer. The middle keeps one edge: its words and its boxes
+   start there, and what a quiet line lights up under the pointer reaches 8 px further on both sides. */
 .checkpoint-view .cp-details {
 	display: flex;
 	flex: 1 1 auto;
@@ -1442,6 +1442,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	min-height: 0;
 	--cp-meta-icon: 15px;
 	--cp-details-label: 5.15em;
+	/* Inside a box of the pane (the fields, a subtask, the note), left and right of what it holds. */
+	--cp-details-card-pad: 12px;
 	--cp-details-note-size: calc(var(--font-ui-small) * 0.96);
 	font-size: var(--font-ui-small);
 	font-variant-numeric: tabular-nums;
@@ -1580,14 +1582,34 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* -- Property rows: icon, label, value -- */
 
-.checkpoint-view .cp-details-fields {
-	margin: 0 calc(-1 * var(--cp-details-bleed));
+/* The boxes of the pane. The fields card does not clip: the popover of a line is inside it. */
+.checkpoint-view .cp-details-fields,
+.checkpoint-view .cp-subtasks li,
+.checkpoint-view .cp-note-card {
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface);
 }
 
 .checkpoint-view .cp-prop {
 	position: relative;
+	box-sizing: border-box;
 	height: var(--cp-details-row);
-	border-radius: var(--cp-side-radius);
+}
+
+.checkpoint-view .cp-prop + .cp-prop {
+	border-top: var(--border-width) solid var(--background-modifier-border);
+}
+
+/* What lights up in an end line stays inside the card's round corners. */
+.checkpoint-view .cp-prop:first-child {
+	border-top-left-radius: calc(var(--cp-card-radius) - var(--border-width));
+	border-top-right-radius: calc(var(--cp-card-radius) - var(--border-width));
+}
+
+.checkpoint-view .cp-prop:last-child {
+	border-bottom-left-radius: calc(var(--cp-card-radius) - var(--border-width));
+	border-bottom-right-radius: calc(var(--cp-card-radius) - var(--border-width));
 }
 
 /* One line of the pane that is a button: a property, or a quiet offer to add something. */
@@ -1599,10 +1621,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: var(--cp-details-gap);
 	box-sizing: border-box;
 	width: 100%;
-	height: var(--cp-details-row);
-	padding: 0 var(--cp-details-bleed);
 	border: none;
-	border-radius: var(--cp-side-radius);
 	box-shadow: none;
 	background: none;
 	color: var(--text-muted);
@@ -1614,9 +1633,19 @@ body.is-tablet .checkpoint-view .cp-app {
 	cursor: pointer;
 }
 
+/* A property's line fills what the hairline leaves and takes its round corners, for the focus ring. */
+.checkpoint-view .cp-details .cp-prop-hit {
+	height: 100%;
+	padding: 0 4px 0 var(--cp-details-card-pad);
+	border-radius: inherit;
+}
+
 .checkpoint-view .cp-details .cp-quiet-row {
 	width: calc(100% + 2 * var(--cp-details-bleed));
+	height: var(--cp-details-row);
 	margin: 0 calc(-1 * var(--cp-details-bleed));
+	padding: 0 var(--cp-details-bleed);
+	border-radius: var(--cp-side-radius);
 }
 
 .checkpoint-view .cp-prop-hit:focus-visible,
@@ -1698,7 +1727,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: 13px;
 }
 
-/* -- A popover of the pane: as wide as the line it belongs to, one look for its lists and fields -- */
+/* -- A popover of the pane: as wide as the line or card it belongs to, one look for its lists and fields -- */
 
 .checkpoint-view .cp-pop.cp-details-pop {
 	display: flex;
@@ -1710,6 +1739,12 @@ body.is-tablet .checkpoint-view .cp-app {
 	outline: none;
 }
 
+/* A line of the fields card is inside the card's border: its popover reaches over that, to the card's edges. */
+.checkpoint-view .cp-details-fields .cp-pop.cp-details-pop {
+	width: calc(var(--cp-pop-anchor-w, 100%) + 2 * var(--border-width));
+	margin-left: var(--border-width);
+}
+
 .checkpoint-view .cp-list-pop .cp-pop-body,
 .checkpoint-view .cp-tag-pop .cp-pop-body {
 	padding: 5px;
@@ -1717,7 +1752,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* The options of List and Matrix stand under the row's value: what the check column takes is left of it. */
 .checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {
-	width: calc(var(--cp-pop-anchor-w, 100%) - var(--cp-details-label) - 3px);
+	width: calc(var(--cp-pop-anchor-w, 100%) - var(--cp-details-label) - 6px);
 }
 
 /* A list to pick one of. */
@@ -2624,6 +2659,9 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-subtasks {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
 	list-style: none;
 	margin: 0;
 	padding: 0;
@@ -2634,29 +2672,38 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: flex;
 	align-items: center;
 	gap: var(--cp-details-gap);
+	box-sizing: border-box;
 	min-width: 0;
 	height: var(--cp-details-row);
-	margin: 0 calc(-1 * var(--cp-details-bleed));
-	padding: 0 var(--cp-details-bleed);
-	border-radius: var(--cp-side-radius);
+	padding: 0 var(--cp-details-card-pad);
+	border-radius: var(--radius-m);
 }
 
+/* The border lights up: a see-through background would take the box's shade away. */
 .checkpoint-view .cp-subtasks li:hover {
-	background: var(--background-modifier-hover);
+	border-color: var(--background-modifier-border-hover);
 }
 
 .checkpoint-view .cp-subtasks .cp-link-button {
 	flex: 1 1 0;
 	color: var(--text-normal);
-	line-height: var(--cp-details-row);
+	line-height: calc(var(--cp-details-row) - 2 * var(--border-width));
 }
 
 .checkpoint-view .cp-subtasks li.is-completed .cp-link-button {
 	color: var(--text-faint);
 }
 
-/* The add bar of the list views, drawn as one more quiet row; its tools show when it is used. */
+/* The add bar of the list views, drawn as a quiet line under the boxes; its tools show when it is used. */
 .checkpoint-view .cp-details .cp-add-subtask {
+	/* Left of its plus: under the checkboxes of the boxes. */
+	--cp-details-add-inset: calc(var(--cp-details-card-pad) + var(--border-width));
+	margin: 5px 0 0;
+}
+
+/* With no subtasks there are no boxes to follow: it stands like the other quiet lines of the pane. */
+.checkpoint-view .cp-details .cp-subtasks:empty + .cp-add-subtask {
+	--cp-details-add-inset: var(--cp-details-bleed);
 	margin: 0 calc(-1 * var(--cp-details-bleed));
 }
 
@@ -2670,7 +2717,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-details .cp-add-subtask .cp-qa-bar {
 	gap: var(--cp-details-gap);
 	height: var(--cp-details-row);
-	padding: 0 4px 0 var(--cp-details-bleed);
+	padding: 0 4px 0 var(--cp-details-add-inset);
 	border-radius: var(--cp-side-radius);
 	background: none;
 }
@@ -2684,7 +2731,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-details .cp-add-subtask .cp-qa-chips {
-	padding: 6px var(--cp-details-bleed) 2px;
+	padding: 6px var(--cp-details-bleed) 2px var(--cp-details-add-inset);
 	border-top: none;
 }
 
@@ -2727,10 +2774,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* A linked note, or what is known about a missing one. */
 .checkpoint-view .cp-note-card {
-	padding: 9px 12px 11px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-card-radius);
-	background: var(--cp-surface);
+	padding: 9px var(--cp-details-card-pad) 11px;
 }
 
 .checkpoint-view .cp-description.is-missing p {

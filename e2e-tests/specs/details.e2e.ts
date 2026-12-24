@@ -63,14 +63,15 @@ describe("task details", () => {
 
 	it("#247: a row opens its popover 4 px under it, Escape gives the focus back, and a dialog closes it", async function () {
 		await open("duration");
-		expect(await placement("duration")).toMatchObject({ gap: 4, right: 0, narrower: 0, isInside: true });
+		// A row is inside the card's border: its popover reaches the card's edges, 1 px past the row on each side.
+		expect(await placement("duration")).toMatchObject({ gap: 4, right: -1, narrower: -2, isInside: true });
 		await browser.keys("Escape");
 		await waitClosed();
 		expect(await focusedRow()).toBe("duration");
 
 		await open("list");
 		const list = await placement("list");
-		expect(list).toMatchObject({ gap: 4, right: 0, isInside: true });
+		expect(list).toMatchObject({ gap: 4, right: -1, isInside: true });
 		expect(list.narrower).toBeGreaterThan(40);
 		await browser.executeObsidianCommand("command-palette:open");
 		await browser.$(".modal-container .prompt").waitForDisplayed({ timeout: 5000, timeoutMsg: "the command palette did not open" });
@@ -211,7 +212,7 @@ describe("task details", () => {
 	it("#247: a date and a time are typed in the date popover, which stands in the window with OK in sight; Enter saves them", async function () {
 		const tomorrow = plusDays(await appToday(), 1);
 		await open("scheduled");
-		expect(await placement("scheduled")).toMatchObject({ right: 0, narrower: 0, isInside: true });
+		expect(await placement("scheduled")).toMatchObject({ right: -1, narrower: -2, isInside: true });
 		await expect(section.$(`${POPOVER} .cp-pop-foot .cp-pop-ok`)).toBeDisplayed();
 		// The focus starts on today; a letter goes to the date line.
 		expect(await browser.execute(() => document.activeElement?.classList.contains("cp-cal-day") === true)).toBe(true);
