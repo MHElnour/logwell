@@ -203,7 +203,7 @@ export function Buttons(props: { host: UiHost; timer: ActiveTimer | null; again:
 	if (timer === null) {
 		return (
 			<div class="cp-focus-controls">
-				<Ctl host={host} icon="play" label={props.again ? "Start again" : "Start"} main onClick={props.start} />
+				<Ctl host={host} icon={ICON.play} label={props.again ? "Start again" : "Start"} main onClick={props.start} />
 			</div>
 		);
 	}
@@ -220,7 +220,7 @@ export function Buttons(props: { host: UiHost; timer: ActiveTimer | null; again:
 				(timer.state === "running" ? (
 					<Ctl host={host} icon="pause" label="Pause" main onClick={() => fail(focus.pause())} />
 				) : (
-					<Ctl host={host} icon="play" label="Resume" main onClick={() => fail(focus.resume())} />
+					<Ctl host={host} icon={ICON.play} label="Resume" main onClick={() => fail(focus.resume())} />
 				))}
 			<Ctl host={host} icon="square" label="Stop" onClick={() => fail(focus.stop())} />
 		</div>

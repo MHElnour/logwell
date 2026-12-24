@@ -50,7 +50,8 @@ Click a row to open its details. From top to bottom you see:
 - The note. See [Link a description note](#link-a-description-note).
 - **Tags**, with a plus button to add one.
 - **Subtasks**, with the **Add subtask** bar.
-- The list button, the time focused and **Focus**, which starts a [focus timer](focus.md).
+- The time focused, such as "Focused: 50m of 1h 30m planned", once you have focused on the task.
+- **Start focus**, which starts a [focus timer](focus.md), and **Delete**, which does the same as [Delete](#duplicate-or-delete-a-task) in the menu. These two stay at the bottom of the pane.
 
 Click a field to change it in a small window below it. Escape or a click outside closes the window. The × that appears at the end of the line when you point at it clears a date, a deadline or a duration; on a touch screen it always shows. A date that has passed is red.
 

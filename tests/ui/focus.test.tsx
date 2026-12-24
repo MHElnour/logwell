@@ -1047,22 +1047,20 @@ describe("Focus page", () => {
 	});
 
 	describe("task entry points", () => {
-		it("the details Focus button starts focus and shows the task's total", async () => {
+		it.each<{ name: string; plannedDurationMin: number | null; line: string }>([
+			{ name: "without a planned duration", plannedDurationMin: null, line: "Focused: 1m" },
+			{ name: "with a planned duration", plannedDurationMin: 90, line: "Focused: 1m of 1h 30m planned" },
+		])("#247: the details say the time focused after the subtasks, $name, and nothing before any", async (c) => {
 			const m = await mountApp();
-			const task = (await m.h.app.tasks.create({ title: "Deep work", scheduled: { kind: "date", date: "2026-10-01" } })).task;
+			const task = (await m.h.app.tasks.create({ title: "Deep work", scheduled: { kind: "date", date: "2026-10-01" }, plannedDurationMin: c.plannedDurationMin })).task;
 			await settle();
-			const startFocus = vi.fn(async () => undefined);
-			m.host.startFocus = startFocus;
 			await click(m.root.querySelector(".cp-tasks .cp-task-row .cp-task-title"));
-			const foot = m.root.querySelector<HTMLElement>(".cp-details-foot")!;
-			const button = foot.querySelector<HTMLButtonElement>(".cp-focus-button")!;
-			expect(button.getAttribute("aria-disabled")).toBeNull();
-			expect(foot.textContent).not.toContain("later update");
-			expect(foot.querySelector(".cp-focus-total")).toBeNull();
-			await click(button);
-			expect(startFocus).toHaveBeenCalledWith(task.id);
+			expect(m.root.querySelector(".cp-details .cp-focus-total")).toBeNull();
 			await finishedRound(m, task.id);
-			expect(text(m.root.querySelector(".cp-details-foot")!, ".cp-focus-total")).toBe("1m focused");
+			const total = m.root.querySelector(".cp-details-scroll > .cp-focus-total")!;
+			expect(total.textContent).toBe(c.line);
+			expect(total.querySelector("strong")?.textContent).toBe("1m");
+			expect(total.previousElementSibling?.querySelector(".cp-add-subtask")).not.toBeNull();
 		});
 
 		it("a row shows a focus chip once the task has focus time, computing the totals once per state", async () => {

@@ -248,8 +248,8 @@ describe("group headings", () => {
 });
 
 describe("details date chip", () => {
-	it("tomorrow in the details date chip is muted like later, not orange; late stays red", () => {
-		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip {")).toMatch(/color:\s*var\(--text-muted\)/);
+	it("#247: tomorrow in the details date chip is in the normal text color like later, not orange; late stays red", () => {
+		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip {")).toMatch(/color:\s*var\(--text-normal\)/);
 		expect(css).not.toMatch(/\.cp-due-chip\.is-(tomorrow|later)/);
 		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip.is-overdue,")).toMatch(/--cp-red-text/);
 	});
@@ -365,7 +365,7 @@ describe("details pane", () => {
 	it("#247: the quiet lines of the pane reach out of its text by one length, and one gap follows the icons of all lines, also in the popovers", () => {
 		for (const line of [".cp-details .cp-quiet-row {\n\twidth", ".cp-details .cp-tag-pills {", ".cp-day-line {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
-		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-details .cp-list-button {", ".cp-pop .cp-opt {"])
+		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-pop .cp-opt {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/[\s;]gap:\s*var\(--cp-details-gap\)/);
 	});
 
@@ -376,7 +376,7 @@ describe("details pane", () => {
 	});
 
 	it("#247: the pane's main offers and a chosen length are tinted with the accent tokens, which a light theme makes paler", () => {
-		expect(cssBlock(".checkpoint-view .cp-details .cp-tint-button {")).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-tint-button,")).toMatch(/background:\s*var\(--cp-accent-soft\)/);
 		for (const on of [".cp-tint-button:not(:disabled):hover", ".cp-details-pop .cp-duration .cp-dur-btn.is-on"])
 			expect(cssBlock(`.checkpoint-view ${on} {`), on).toMatch(/background:\s*var\(--cp-accent-soft-on\)/);
 	});
@@ -524,11 +524,78 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-pop .cp-details-field input:is([type=\"text\"], [type=\"time\"]) {")).toMatch(/min-width:\s*0/);
 	});
 
-	it("#247: in the footer a long list name gives way, and a narrow pane drops the word after the focus time", () => {
-		expect(cssBlock(".checkpoint-view .cp-details .cp-list-button {")).toMatch(/min-width:\s*0/);
-		expect(cssBlock(".checkpoint-view .cp-list-button-name {")).toMatch(/text-overflow:\s*ellipsis/);
-		expect(cssBlock(".checkpoint-view .cp-details-foot {")).toMatch(/container:\s*cp-foot \/ inline-size/);
-		expect(cssBlock("@container cp-foot (max-width: 290px)")).toMatch(/\.cp-focus-total-word\s*\{\s*display:\s*none/);
+	it("#247: the foot's two buttons are one height, lined up with the boxes, bordered, and Delete stands at the far edge in red", () => {
+		expect(cssBlock(".checkpoint-view .cp-details-foot {")).toMatch(/padding:\s*0 16px;/);
+		expect(cssBlock(".checkpoint-view .cp-details-scroll {")).toMatch(/padding:\s*\d+px 16px 16px/);
+		const shared = cssBlock(".checkpoint-view .cp-details .cp-tint-button,\n.checkpoint-view .cp-details .cp-delete-button {");
+		expect(shared).toMatch(/[\s;]height:\s*var\(--cp-details-btn\)/);
+		expect(shared).toMatch(/border-radius:\s*var\(--cp-side-radius\)/);
+		expect(shared).toMatch(/white-space:\s*nowrap/);
+		const both = cssBlock(".checkpoint-view .cp-details .cp-focus-button,\n.checkpoint-view .cp-details .cp-delete-button {");
+		expect(both).toMatch(/border:\s*var\(--border-width\) solid var\(--cp-accent-border\)/);
+		expect(both).toMatch(/font-weight:\s*var\(--font-medium\)/);
+		const del = cssBlock(".checkpoint-view .cp-details .cp-delete-button {\n\tmargin-left");
+		expect(del).toMatch(/margin-left:\s*auto/);
+		expect(del).toMatch(/border-color:\s*var\(--background-modifier-border\)/);
+		expect(del).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(del).toMatch(/color:\s*var\(--cp-red-text\)/);
+		expect(cssBlock(".checkpoint-view .cp-details .cp-delete-button:hover {")).toMatch(/background:\s*var\(--cp-red-soft\)/);
+	});
+
+	it("#247: the play icon of Start focus is filled with the button's text color", () => {
+		expect(cssBlock(".checkpoint-view .cp-details .cp-focus-button svg {")).toMatch(/fill:\s*currentColor/);
+	});
+
+	it("#247: a subtask's title has the normal weight, also where Obsidian makes buttons heavier", () => {
+		expect(cssBlock(".checkpoint-view .cp-subtasks .cp-link-button {")).toMatch(/font-weight:\s*var\(--font-normal\)/);
+	});
+
+	it("#247: the time focused is small muted text with the time itself in the accent color", () => {
+		const line = cssBlock(".checkpoint-view .cp-focus-total {");
+		expect(line).toMatch(/color:\s*var\(--text-muted\)/);
+		expect(line).toMatch(/font-size:\s*var\(--font-ui-smaller\)/);
+		expect(line).toMatch(/font-variant-numeric:\s*tabular-nums/);
+		const time = cssBlock(".checkpoint-view .cp-focus-total strong {");
+		expect(time).toMatch(/color:\s*var\(--cp-accent-text\)/);
+		expect(time).toMatch(/font-weight:\s*var\(--font-medium\)/);
+		expect(css).not.toMatch(/cp-focus-total-word|cp-foot\b|cp-list-button/);
+	});
+
+	it("#247: the date chip is a small bordered button whose border lights up, with a small icon before the date", () => {
+		const chip = cssBlock(".checkpoint-view .cp-details .cp-due-chip {");
+		expect(chip).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(chip).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(chip).toMatch(/font-weight:\s*var\(--font-medium\)/);
+		const hover = cssBlock(".checkpoint-view .cp-due-chip:hover {");
+		expect(hover).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
+		expect(hover).not.toMatch(/(^|[\s;])background:/);
+		expect(cssBlock(".checkpoint-view .cp-due-chip > .cp-icon svg {")).toMatch(/width:\s*13px;\s*height:\s*13px/);
+	});
+
+	it("#247: a hairline as wide as the boxes parts the header from the scrolling part, which starts under it", () => {
+		expect(cssBlock(".checkpoint-view .cp-details-top {")).toMatch(/position:\s*relative/);
+		const line = cssBlock(".checkpoint-view .cp-details-top::after {");
+		expect(line).toMatch(/left:\s*16px;\s*right:\s*16px;\s*bottom:\s*0/);
+		expect(line).toMatch(/border-bottom:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		const scroll = cssBlock(".checkpoint-view .cp-details-scroll {");
+		expect(scroll).toMatch(/padding:\s*10px 16px 16px/);
+		expect(scroll).not.toMatch(/margin-top/);
+	});
+
+	it("#247: the note card takes no space from the rendered note before its first block or after its last", () => {
+		const own = "not\\(\\.mod-header, \\.mod-footer, \\.markdown-preview-pusher, \\.frontmatter\\)";
+		for (const [end, side] of [["child", "start"], ["last-child", "end"]]) {
+			const rule = new RegExp(`\\.cp-note-preview > div > :nth-${end}\\(1 of :${own}\\),\\s*\\.checkpoint-view \\.cp-note-preview > div > :nth-${end}\\(1 of :${own}\\) > :${end === "child" ? "first-child" : "last-child"} \\{\\s*margin-block-${side}:\\s*0;`);
+			expect(css).toMatch(rule);
+		}
+		expect(cssBlock(".checkpoint-view .cp-note-preview {")).not.toMatch(/margin/);
+	});
+
+	it("#247: a finished task's box is filled with the accent, stronger on hover, with its mark in the color on an accent", () => {
+		const box = cssBlock(".checkpoint-view .cp-task-checkbox {");
+		expect(box).toMatch(/--checkbox-color:\s*var\(--cp-accent\);/);
+		expect(box).toMatch(/--checkbox-color-hover:\s*color-mix\(in srgb, var\(--cp-accent\) 85%, var\(--text-normal\)\)/);
+		expect(box).toMatch(/--checkbox-marker-color:\s*var\(--text-on-accent\)/);
 	});
 
 	/** The one rule that cuts a long name; its first selector finds it. */
@@ -623,7 +690,7 @@ describe("details pane", () => {
 	});
 
 	it("#247: a button of the pane keeps its own padding on a tablet, where Obsidian's rule for buttons wins over two classes", () => {
-		const own = ["cp-due-chip", "cp-prop-hit", "cp-quiet-row", "cp-small-action", "cp-tint-button", "cp-link-button", "cp-tag-remove", "cp-add-tag", "cp-list-button", "cp-prop-clear"];
+		const own = ["cp-due-chip", "cp-prop-hit", "cp-quiet-row", "cp-small-action", "cp-tint-button", "cp-link-button", "cp-tag-remove", "cp-add-tag", "cp-delete-button", "cp-prop-clear"];
 		const rules = [...uncommented(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /(^|[\s;])padding:/.test(m[2]!)).flatMap((m) => selectors(`${m[1]!}{`));
 		for (const name of own) {
 			const strongest = rules.filter((s) => new RegExp(`\\.${name}(:not\\([^)]*\\))?$`).test(s)).map((s) => s.match(/\.[\w-]+/g)!.length);
@@ -633,7 +700,7 @@ describe("details pane", () => {
 
 	it("#247: the pane's small controls have no shadow", () => {
 		const shadows = [...uncommented(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /box-shadow:(?!\s*none)/.test(m[2]!)).flatMap((m) => selectors(`${m[1]!}{`));
-		expect(shadows.filter((s) => /\.cp-(details(?!-pane)|prop|tag-(pill|remove|row|picker)|add-tag|quiet-row|small-action|tint-button|due-chip|list-button)\b/.test(s))).toEqual([]);
+		expect(shadows.filter((s) => /\.cp-(details(?!-pane)|prop|tag-(pill|remove|row|picker)|add-tag|quiet-row|small-action|tint-button|due-chip|focus-button|delete-button)\b/.test(s))).toEqual([]);
 	});
 });
 

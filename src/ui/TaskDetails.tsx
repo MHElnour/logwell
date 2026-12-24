@@ -6,12 +6,12 @@ import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
-import { type DateSpec, type ID, INBOX_NAME, type LocalDate, priorityLabel, type Task } from "../domain/types";
+import { type DateSpec, type ID, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { deleteTask, duplicateTask, moveToCategory, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
-import { CategoryIcon, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
+import { deleteTask, duplicateTask, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
+import { Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
 import { DATE_POPOVER, DateEditor } from "./DateEditor";
-import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatInstant, movedText } from "./format";
+import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatDuration, formatInstant, movedText } from "./format";
 import type { UiHost } from "./host";
 import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
@@ -94,10 +94,10 @@ export function TaskDetails(props: {
 	// The rule in force today (a later version that has not started yet is not the repeat the task has now).
 	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: rec === null ? null : describeRule(rec, ctx.today) });
 	const isDueToday = task.status !== "completed" && dateTone(dueSpec, ctx.zone, ctx.today) === "today";
-	const category = state.categories.get(task.categoryId);
 	const priorityHue = PRIORITY_HUE[task.priority];
 	const day = dayView(host, task, ctx, selectedDay);
 	const focusSec = focusTotalsOf(state).get(task.id) ?? 0;
+	const remove = () => void deleteTask(host, task).then((ok) => ok && props.onSelect(null));
 
 	const menu = (evt: MouseEvent) =>
 		host.showMenu(evt, [
@@ -131,7 +131,7 @@ export function TaskDetails(props: {
 				title: "Delete",
 				icon: "trash-2",
 				warning: true,
-				run: () => void deleteTask(host, task).then((ok) => ok && props.onSelect(null)),
+				run: remove,
 			},
 		]);
 
@@ -155,6 +155,7 @@ export function TaskDetails(props: {
 					}}
 				>
 					{/* Open, the rows say the date. */}
+					{!showFields && <Icon host={host} icon={schedule === null && task.deadline !== null ? ICON.deadline : ICON.railCalendar} />}
 					<span class="cp-due-chip-text">{showFields ? "Details" : dateText}</span>
 					<Icon host={host} icon={showFields ? ICON.chevronUp : ICON.chevronDown} cls="cp-due-chip-chevron" />
 				</button>
@@ -217,6 +218,13 @@ export function TaskDetails(props: {
 
 				{task.parentId === null && <Subtasks key={task.id} host={host} state={state} task={task} onSelect={props.onSelect} />}
 
+				{focusSec > 0 && (
+					<p class="cp-focus-total">
+						Focused: <strong>{focusedText(focusSec)}</strong>
+						{task.plannedDurationMin !== null && ` of ${formatDuration(task.plannedDurationMin)} planned`}
+					</p>
+				)}
+
 				{showInfo && (
 					<dl class="cp-details-info">
 						<dt>ID</dt>
@@ -238,23 +246,16 @@ export function TaskDetails(props: {
 			</div>
 
 			<div class="cp-details-foot">
-				<button type="button" class="cp-list-button" onClick={() => void moveToCategory(host, task)} disabled={task.parentId !== null}>
-					<CategoryIcon host={host} list={category} />
-					<span class="cp-list-button-name">{category?.name ?? INBOX_NAME}</span>
-				</button>
-				{focusSec > 0 && (
-					<span class="cp-focus-total" title={`${focusedText(focusSec)} focused`}>
-						{focusedText(focusSec)}
-						<span class="cp-focus-total-word"> focused</span>
-					</span>
-				)}
 				<button
 					type="button"
 					class="cp-focus-button cp-tint-button"
 					onClick={() => void host.startFocus(task.id).catch((err: unknown) => host.error(err))}
 				>
-					<Icon host={host} icon={ICON.railFocus} />
-					<span>Focus</span>
+					<Icon host={host} icon={ICON.play} />
+					<span>Start focus</span>
+				</button>
+				<button type="button" class="cp-delete-button" onClick={remove}>
+					Delete
 				</button>
 			</div>
 		</div>
@@ -519,11 +520,17 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
  */
 function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData; task: Task; onSelect: (id: ID) => void }) {
 	const subs = useMemo(() => subtasksOf(state.tasks.values(), task.id), [state.tasks, task.id]);
+	const done = subs.filter((s) => s.status === "completed").length;
 	return (
 		<div class="cp-details-section">
 			<div class="cp-section-heading">
 				<span>Subtasks</span>
-				{subs.length > 0 && <span class="cp-subtasks-count">{`${subs.filter((s) => s.status === "completed").length} / ${subs.length}`}</span>}
+				{subs.length > 0 && (
+					<span class="cp-subtasks-count">
+						<span aria-hidden="true">{`${done}/${subs.length}`}</span>
+						<span class="cp-sr-only">{`${done} / ${subs.length}`}</span>
+					</span>
+				)}
 			</div>
 			<ul class="cp-subtasks">
 				{subs.map((s) => (

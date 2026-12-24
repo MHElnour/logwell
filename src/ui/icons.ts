@@ -60,6 +60,8 @@ export const ICON = {
 	remove: "trash-2",
 	archive: "archive",
 	restore: "rotate-ccw",
+	/** Start or resume a focus timer. */
+	play: "play",
 	// Focus page. The Focus setting's icon is `railFocus`; Today's tile is `today`.
 	focusRounds: "repeat",
 	focusBreak: "coffee",
