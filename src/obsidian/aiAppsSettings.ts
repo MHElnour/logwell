@@ -7,7 +7,7 @@ import {
 	SettingPage,
 } from "obsidian";
 import type { CheckpointApp } from "../app/App";
-import { activityOutcomeLabel } from "../app/integrations/keys";
+import { ACTIVITY_OUTCOME_LABELS } from "../app/integrations/keys";
 import { formatKeySubtitle } from "../app/integrations/setup";
 import { toolDisplayLabel } from "../app/integrations/tools";
 import { type CheckpointSettings, displayZone } from "../app/settings";
@@ -16,7 +16,7 @@ import { wholeNumber } from "../domain/text";
 import { todayIn } from "../domain/time";
 import { accentClass } from "../ui/accent";
 import { formatInstant } from "../ui/format";
-import { type AiAppsDialogDeps, confirmRevokeKey, openNewKeyDialog, openSetupDialog } from "./aiAppsDialogs";
+import { type AiAppsDialogDeps, confirmRevokeKey, openDbId, openNewKeyDialog, openSetupDialog } from "./aiAppsDialogs";
 import { type AiAppsServer, MAX_AI_APPS_PORT, MIN_AI_APPS_PORT } from "./aiAppsServer";
 import { el } from "./dom";
 
@@ -42,7 +42,7 @@ function statusDescriptor(aiApps: AiAppsServer, storedOn: boolean): { dot: "" | 
 	if (!storedOn) return { dot: "", text: "Off. Nothing can connect." };
 	const st = aiApps.state;
 	if (st.kind === "failed") {
-		const lowered = st.reason.length > 0 ? st.reason[0]!.toLowerCase() + st.reason.slice(1) : "could not start.";
+		const lowered = st.reason[0]!.toLowerCase() + st.reason.slice(1);
 		return { dot: "is-bad", text: `Could not start: ${lowered}` };
 	}
 	if (st.kind === "listening") {
@@ -69,7 +69,7 @@ class RecentActivityPage extends SettingPage {
 		this.containerEl.empty();
 		const wrap = el(this.containerEl, "div", "cp-settings-page");
 		const card = el(wrap, "div", "cp-settings-card");
-		const dbId = this.deps.currentApp()?.store.storableDbId() ?? null;
+		const dbId = openDbId(this.deps.currentApp());
 		const entries = dbId === null ? [] : this.deps.aiApps.activity.list(dbId);
 
 		if (entries.length === 0) {
@@ -87,7 +87,7 @@ class RecentActivityPage extends SettingPage {
 			el(row, "span", "cp-activity-tool cp-settings-one-line", {}, toolDisplayLabel(entry.tool));
 			el(row, "span", "cp-activity-key cp-settings-one-line", { title: entry.keyName }, entry.keyName);
 			const outcomeCls = entry.outcome === "ok" ? "cp-activity-outcome cp-settings-one-line" : "cp-activity-outcome cp-settings-one-line is-bad";
-			el(row, "span", outcomeCls, {}, activityOutcomeLabel(entry.outcome));
+			el(row, "span", outcomeCls, {}, ACTIVITY_OUTCOME_LABELS[entry.outcome]);
 		}
 	}
 }
@@ -105,9 +105,6 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 		error: deps.error,
 		openUrl: deps.openUrl ?? ((url) => void window.open(url, "_blank", "noopener")),
 	};
-
-	const openDb = () => deps.currentApp();
-	const currentDbId = () => openDb()?.store.storableDbId() ?? null;
 
 	const connectionRows: SettingGroupItem[] = [
 		{
@@ -134,14 +131,14 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 								deps.refresh();
 								if (!nextOn) return;
 								const stillOn = deps.aiApps.config.load().on;
-								const dbId = currentDbId();
+								const activeDbId = openDbId(deps.currentApp());
 								if (
 									stillOn &&
 									deps.aiApps.state.kind === "listening" &&
-									dbId !== null &&
-									deps.aiApps.keys.list(dbId).length === 0
+									activeDbId !== null &&
+									deps.aiApps.keys.list(activeDbId).length === 0
 								) {
-									void openNewKeyDialog(dialogDeps, dbId);
+									void openNewKeyDialog(dialogDeps, activeDbId);
 								}
 							})
 							.catch((err: unknown) => {
@@ -208,8 +205,8 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 		},
 	];
 
-	const dbApp = openDb();
-	const dbId = dbApp?.store.storableDbId() ?? null;
+	const dbApp = deps.currentApp();
+	const dbId = openDbId(dbApp);
 	const categories = dbApp?.store.state.categories;
 	const keys = dbId === null ? [] : deps.aiApps.keys.list(dbId, categories);
 
@@ -225,7 +222,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 						.setButtonText("New access key")
 						.setDisabled(dbId === null)
 						.onClick(() => {
-							const activeDbId = currentDbId();
+							const activeDbId = openDbId(deps.currentApp());
 							if (activeDbId === null) return;
 							void openNewKeyDialog(dialogDeps, activeDbId);
 						});
@@ -263,7 +260,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 							setting.descEl.classList.add("cp-settings-one-line");
 							setting.addButton((btn) =>
 								btn.setButtonText("Set up").onClick(() => {
-									const activeDbId = currentDbId();
+									const activeDbId = openDbId(deps.currentApp());
 									if (activeDbId === null) return;
 									void openSetupDialog(dialogDeps, {
 										key,
@@ -278,7 +275,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 									.setButtonText("Revoke")
 									.setDestructive()
 									.onClick(() => {
-										const activeDbId = currentDbId();
+										const activeDbId = openDbId(deps.currentApp());
 										if (activeDbId === null) return;
 										void confirmRevokeKey(dialogDeps, key, activeDbId);
 									}),

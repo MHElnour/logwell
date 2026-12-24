@@ -9364,6 +9364,11 @@ body.is-tablet .checkpoint-view .cp-app {
 	margin-top: 20px;
 }
 
+.cp-settings-card .setting-item::before {
+	left: 0;
+	right: 0;
+}
+
 .cp-settings-card .setting-item-info {
 	min-width: 0;
 }
@@ -9373,7 +9378,9 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: 8px;
 }
 
-.cp-settings-card button {
+.cp-settings-card button,
+.cp-settings-heading button,
+.cp-settings-dialog button {
 	white-space: nowrap;
 }
 
@@ -9416,23 +9423,22 @@ body.is-tablet .checkpoint-view .cp-app {
 	padding-bottom: 8px;
 }
 
-.cp-settings-heading button {
-	white-space: nowrap;
-}
-
 .cp-settings-card .cp-settings-empty-row .setting-item-name {
 	display: none;
 }
 
 .cp-settings-card .cp-settings-empty-row .setting-item-description,
 .cp-settings-card .cp-settings-empty {
-	padding: 16px;
 	color: var(--text-faint);
 	font-size: var(--font-ui-small);
 }
 
 .cp-settings-card .cp-settings-empty-row .setting-item-description {
 	padding: 4px 0;
+}
+
+.cp-settings-card .cp-settings-empty {
+	padding: 16px;
 }
 
 .cp-settings-page .cp-activity-row {
@@ -9566,10 +9572,9 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .cp-settings-dialog .cp-settings-note.is-row {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px 12px;
+	gap: 12px;
 }
 
 .cp-settings-dialog .cp-settings-note.is-row > span {
@@ -9578,7 +9583,6 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .cp-settings-dialog .cp-settings-note.is-row button {
 	flex: none;
-	white-space: nowrap;
 }
 
 .cp-settings-dialog .cp-settings-steps {
@@ -9647,7 +9651,6 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .cp-settings-dialog .cp-settings-step-btn {
 	margin-top: 6px;
-	white-space: nowrap;
 }
 
 .cp-settings-dialog .cp-settings-foot {
@@ -9657,10 +9660,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	margin-top: 14px;
 	padding-top: 12px;
 	border-top: var(--border-width) solid var(--background-modifier-border);
-}
-
-.cp-settings-dialog .cp-settings-foot button {
-	white-space: nowrap;
 }
 
 @container (max-width: 420px) {

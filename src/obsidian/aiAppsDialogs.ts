@@ -24,14 +24,17 @@ export interface AiAppsDialogDeps {
 	readonly openUrl: (url: string) => void;
 }
 
-function currentDbIdOf(deps: AiAppsDialogDeps): string | null {
-	return deps.currentApp()?.store.storableDbId() ?? null;
+const COPY_FAILED_MESSAGE = "Could not copy to the clipboard. Select the text and copy it manually.";
+
+/** Returns the storable database id of the currently open app, or null when none or a damaged placeholder is open. */
+export function openDbId(app: CheckpointApp | null): string | null {
+	return app?.store.storableDbId() ?? null;
 }
 
 function appendParts(parent: HTMLElement, parts: readonly SetupTextPart[]): void {
 	for (const part of parts) {
 		if (typeof part === "string") {
-			parent.appendChild(document.createTextNode(part));
+			parent.append(part);
 		} else if (part.kind === "bold") {
 			el(parent, "strong", "", {}, part.text);
 		} else {
@@ -54,8 +57,8 @@ function databaseChangedMessage(currentDbId: string | null): string {
 /** Opens the "New access key" modal, then shows the one-time setup screen on creation. */
 export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: string): Promise<void> {
 	const openApp = deps.currentApp();
-	if (openApp === null || openApp.store.storableDbId() !== expectedDbId) {
-		deps.notify(databaseChangedMessage(currentDbIdOf(deps)));
+	if (openApp === null || openDbId(openApp) !== expectedDbId) {
+		deps.notify(databaseChangedMessage(openDbId(openApp)));
 		deps.refresh();
 		return;
 	}
@@ -84,6 +87,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			let scope: "all" | "some" = "all";
 			const pickedIds = new Set<ID>();
 			let submitting = false;
+			let closed = false;
 
 			// App
 			const appRow = el(form, "div", "cp-settings-field");
@@ -173,11 +177,11 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			});
 
 			const submit = async (): Promise<void> => {
-				if (!canSubmit()) return;
+				if (!canSubmit() || closed) return;
 				submitting = true;
 				syncCreateState();
 				try {
-					const activeDbId = currentDbIdOf(deps);
+					const activeDbId = openDbId(deps.currentApp());
 					if (activeDbId !== expectedDbId) {
 						deps.notify(databaseChangedMessage(activeDbId));
 						deps.refresh();
@@ -191,16 +195,23 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 						app: selectedApp,
 						lists,
 					});
-					// Re-check database identity after the async hash before presenting the key.
-					if (currentDbIdOf(deps) !== expectedDbId) {
+					// If the dialog was dismissed before hashing finished, revoke the unseen key and stay quiet.
+					if (closed) {
 						deps.aiApps.keys.revoke(expectedDbId, result.key.id);
-						deps.notify(databaseChangedMessage(currentDbIdOf(deps)));
+						return;
+					}
+					// Re-check database identity after the async hash before presenting the key.
+					const afterDbId = openDbId(deps.currentApp());
+					if (afterDbId !== expectedDbId) {
+						deps.aiApps.keys.revoke(expectedDbId, result.key.id);
+						deps.notify(databaseChangedMessage(afterDbId));
 						deps.refresh();
 						cancel();
 						return;
 					}
 					done(result);
 				} catch (err) {
+					if (closed) return;
 					submitting = false;
 					syncCreateState();
 					deps.error(err);
@@ -213,7 +224,12 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			});
 
 			syncCreateState();
-			return { focus: () => appSelect.focus() };
+			return {
+				focus: () => appSelect.focus(),
+				onClose: () => {
+					closed = true;
+				},
+			};
 		},
 	);
 
@@ -236,15 +252,14 @@ export interface SetupDialogParams {
 
 /**
  * Opens the app-specific setup instructions modal. When `secret` is non-null, shows it once with
- * copy buttons and clears every local reference when the modal closes.
+ * copy buttons and clears copy-button references when the modal closes.
  */
 export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialogParams): Promise<void> {
-	let liveSecret: string | null = params.secret;
 	const port = deps.aiApps.config.load().port;
 	const guide = buildAppSetup({
 		app: params.key.app,
 		port,
-		secret: liveSecret,
+		secret: params.secret,
 		replaced: params.replaced,
 		version: deps.serverVersion,
 	});
@@ -263,15 +278,13 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 					if (firstAction === null) firstAction = node;
 				};
 
-				if (liveSecret !== null) {
+				if (params.secret !== null) {
 					const note = el(content, "div", "cp-settings-note");
 					el(note, "strong", "", {}, "The key is shown only now.");
-					note.appendChild(
-						document.createTextNode(
-							params.replaced
-								? " The old key no longer works. Finish these steps before you close this window."
-								: " Finish these steps before you close this window.",
-						),
+					note.append(
+						params.replaced
+							? " The old key no longer works. Finish these steps before you close this window."
+							: " Finish these steps before you close this window.",
 					);
 				} else {
 					const note = el(content, "div", "cp-settings-note is-row");
@@ -310,12 +323,12 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 							if (copyPayload === null) return;
 							const clip = clipboardOf(content);
 							if (clip === undefined || typeof clip.writeText !== "function") {
-								deps.notify("Could not copy to the clipboard. Select the text and copy it manually.");
+								deps.notify(COPY_FAILED_MESSAGE);
 								return;
 							}
 							void clip.writeText(copyPayload).then(
 								() => deps.notify("Copied."),
-								() => deps.notify("Could not copy to the clipboard. Select the text and copy it manually."),
+								() => deps.notify(COPY_FAILED_MESSAGE),
 							);
 						});
 						registerFirst(copyBtn);
@@ -336,7 +349,6 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 			},
 		);
 	} finally {
-		liveSecret = null;
 		for (const clear of clearSecrets) clear();
 	}
 
@@ -357,7 +369,7 @@ async function confirmReplaceKey(deps: AiAppsDialogDeps, key: AccessKey, expecte
 
 	if (confirmed !== true) {
 		// Returning to the setup screen on Cancel matches the approved mockup.
-		if (currentDbIdOf(deps) === expectedDbId) {
+		if (openDbId(deps.currentApp()) === expectedDbId) {
 			const stillThere = deps.aiApps.keys.list(expectedDbId).find((k) => k.id === key.id);
 			if (stillThere !== undefined) {
 				await openSetupDialog(deps, { key: stillThere, secret: null, replaced: false, expectedDbId });
@@ -366,7 +378,7 @@ async function confirmReplaceKey(deps: AiAppsDialogDeps, key: AccessKey, expecte
 		return;
 	}
 
-	const activeDbId = currentDbIdOf(deps);
+	const activeDbId = openDbId(deps.currentApp());
 	if (activeDbId !== expectedDbId) {
 		deps.notify(databaseChangedMessage(activeDbId));
 		deps.refresh();
@@ -404,7 +416,7 @@ export async function confirmRevokeKey(deps: AiAppsDialogDeps, key: AccessKey, e
 
 	if (confirmed !== true) return;
 
-	const activeDbId = currentDbIdOf(deps);
+	const activeDbId = openDbId(deps.currentApp());
 	if (activeDbId !== expectedDbId) {
 		deps.notify(databaseChangedMessage(activeDbId));
 		deps.refresh();

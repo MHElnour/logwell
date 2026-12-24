@@ -42,12 +42,8 @@ export interface AppSetupInput {
 }
 
 export interface AppSetupGuide {
-	readonly app: KeyApp;
-	readonly appName: string;
 	readonly title: string;
 	readonly steps: readonly SetupStep[];
-	readonly copyText: string | null;
-	readonly copyLabel: string | null;
 	readonly footer: string;
 }
 
@@ -75,8 +71,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 				? ["Open a terminal and run this command with your key in it:"]
 				: [`Open a terminal, paste ${replaced ? "both lines" : "this command"} and press Enter.`];
 		return {
-			app,
-			appName,
 			title,
 			steps: [
 				{
@@ -91,8 +85,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 					text: [`${replaced ? "Start a new session" : "Start Claude Code"} and ask: “${TEST_QUESTION}”`],
 				},
 			],
-			copyText: secret === null ? null : cmd,
-			copyLabel: secret === null ? null : copyLabel,
 			footer,
 		};
 	}
@@ -101,8 +93,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 		const copyLabel = "Copy key";
 		if (replaced) {
 			return {
-				app,
-				appName,
 				title,
 				steps: [
 					{
@@ -124,8 +114,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 						text: [`Start a new chat and ask: “${TEST_QUESTION}”`],
 					},
 				],
-				copyText: secret === null ? null : shown,
-				copyLabel: secret === null ? null : copyLabel,
 				footer,
 			};
 		}
@@ -141,8 +129,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 						` to ${port}.`,
 					];
 		return {
-			app,
-			appName,
 			title,
 			steps: [
 				{
@@ -167,8 +153,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 					text: [`Start a new chat and ask: “${TEST_QUESTION}”`],
 				},
 			],
-			copyText: secret === null ? null : shown,
-			copyLabel: secret === null ? null : copyLabel,
 			footer,
 		};
 	}
@@ -180,8 +164,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 	);
 	const copyLabel = "Copy text";
 	return {
-		app,
-		appName,
 		title,
 		steps: [
 			{
@@ -229,8 +211,6 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 				text: [`Open Chat and ask: “${TEST_QUESTION}”`],
 			},
 		],
-		copyText: secret === null ? null : json,
-		copyLabel: secret === null ? null : copyLabel,
 		footer,
 	};
 }

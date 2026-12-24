@@ -14,7 +14,6 @@ import { plainNotice } from "./notices";
 // All MCP protocol rules live in src/app/integrations/mcp.ts; this file handles HTTP transport and lifecycle only.
 
 export const AI_APPS_STORAGE_KEY = "logwell-ai-apps";
-export { DEFAULT_AI_APPS_PORT };
 export const MIN_AI_APPS_PORT = 1024;
 export const MAX_AI_APPS_PORT = 65535;
 

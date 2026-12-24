@@ -392,10 +392,6 @@ export const ACTIVITY_OUTCOME_LABELS: Readonly<Record<ActivityOutcome, string>> 
 	internal_error: "Error",
 };
 
-export function activityOutcomeLabel(outcome: ActivityOutcome): string {
-	return ACTIVITY_OUTCOME_LABELS[outcome];
-}
-
 export interface ActivityEntry {
 	readonly time: Instant;
 	readonly keyId: ID;

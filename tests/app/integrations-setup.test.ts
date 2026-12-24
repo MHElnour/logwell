@@ -41,8 +41,6 @@ describe("AI app setup guide builder (#282)", () => {
 			const shown = secret ?? KEY_PLACEHOLDER;
 			const url = `http://127.0.0.1:${port}/mcp`;
 
-			expect(guide.app).toBe(app);
-			expect(guide.appName).toBe(APP_NAMES[app]);
 			expect(guide.title).toBe(`Set up ${APP_NAMES[app]}`);
 			expect(guide.footer).toBe(
 				"Keep Obsidian open while you use it. Web and phone versions of AI apps cannot connect, because Logwell only listens on this computer.",
@@ -59,8 +57,6 @@ describe("AI app setup guide builder (#282)", () => {
 				expect(plainText(guide.steps[1]!.text)).toBe(
 					"Type claude mcp list and press Enter. Logwell is listed as connected.",
 				);
-				expect(guide.copyText).toBe(secret === null ? null : expectedCmd);
-				expect(guide.copyLabel).toBe(secret === null ? null : "Copy command");
 				expect(guide.steps[0]!.copyText).toBe(secret === null ? undefined : expectedCmd);
 				expect(guide.steps[0]!.copyLabel).toBe(secret === null ? undefined : "Copy command");
 				if (secret === null) {
@@ -74,8 +70,6 @@ describe("AI app setup guide builder (#282)", () => {
 			}
 
 			if (app === "claude-desktop") {
-				expect(guide.copyText).toBe(secret === null ? null : shown);
-				expect(guide.copyLabel).toBe(secret === null ? null : "Copy key");
 				if (replaced) {
 					expect(guide.steps).toHaveLength(3);
 					expect(plainText(guide.steps[0]!.text)).toBe(
@@ -118,8 +112,6 @@ describe("AI app setup guide builder (#282)", () => {
 					logwell: { type: "http", url, headers: { Authorization: `Bearer ${shown}` } },
 				},
 			});
-			expect(guide.copyText).toBe(secret === null ? null : expectedJson);
-			expect(guide.copyLabel).toBe(secret === null ? null : "Copy text");
 			expect(guide.steps[1]!.copyText).toBe(secret === null ? undefined : expectedJson);
 			expect(guide.steps[1]!.copyLabel).toBe(secret === null ? undefined : "Copy text");
 			expect(plainText(guide.steps[0]!.subtext!)).toBe("On Windows it is %USERPROFILE%\\.copilot\\mcp-config.json");

@@ -1,10 +1,12 @@
 import type { App } from "obsidian";
 import { ResolvingModal } from "./resolvingModal";
 
-type Build<T> = (content: HTMLElement, done: (value: T) => void, cancel: () => void) => { focus: () => void };
+type Build<T> = (content: HTMLElement, done: (value: T) => void, cancel: () => void) => { focus: () => void; onClose?: () => void };
 
 /** Hosts one plain-DOM form: the title, the plugin tokens and scope classes, the form, then focus after the open animation. */
 class FormModal<T> extends ResolvingModal<T | null> {
+	private cpOnClose: (() => void) | null = null;
+
 	constructor(
 		app: App,
 		private readonly cpTitle: string,
@@ -25,7 +27,14 @@ class FormModal<T> extends ResolvingModal<T | null> {
 			(value) => this.cpAnswer(value),
 			() => this.close(),
 		);
+		this.cpOnClose = form.onClose ?? null;
 		window.setTimeout(() => form.focus(), 0);
+	}
+
+	override onClose(): void {
+		this.cpOnClose?.();
+		this.cpOnClose = null;
+		super.onClose();
 	}
 }
 

@@ -3,8 +3,9 @@ import * as http from "node:http";
 import { Platform, type SettingDefinitionGroup, type SettingDefinitionPage, type SettingPage } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KEY_PREFIX } from "../../src/app/integrations/keys";
+import { DEFAULT_AI_APPS_PORT } from "../../src/app/integrations/setup";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
-import { AiAppsServer, DEFAULT_AI_APPS_PORT, type HttpModuleLike } from "../../src/obsidian/aiAppsServer";
+import { AiAppsServer, type HttpModuleLike } from "../../src/obsidian/aiAppsServer";
 import { type AiAppsSettingsDeps, aiAppsSettingItems } from "../../src/obsidian/aiAppsSettings";
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
 import { appHarness, makeReadOnly } from "../app/harness";
@@ -451,6 +452,24 @@ describe("AI apps settings page (#282)", () => {
 		expect([...revisit.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Copy command")).toBeUndefined();
 		expect([...revisit.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Make a new key")).toBeDefined();
 		revisit.close();
+	});
+
+	it("revokes the new key and shows nothing if New access key closes before creation finishes", async () => {
+		const t = await setup();
+		const dbId = t.h.app.store.storableDbId()!;
+		t.renderKeysHeading().buttons[0]!.click();
+		const modal = dialogs.last!;
+		const createBtn = modal.contentEl.querySelector<HTMLButtonElement>("button[type='submit']")!;
+
+		// Click Create and close the dialog (e.g. Escape) in the same tick, before async hashing completes.
+		createBtn.click();
+		modal.close();
+		await settle();
+		await settle();
+
+		expect(t.server.keys.list(dbId)).toEqual([]);
+		expect(dialogs.opened).toBe(1);
+		expect(t.notices).toEqual([]);
 	});
 
 	it("reports clipboard failure without leaking the key and opens the Claude Desktop download link", async () => {
