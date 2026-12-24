@@ -33,7 +33,6 @@ export function InlineAddBar({ host, preset, ariaLabel, placeholder, cls }: {
 				attachTokenSuggest={(input, onBind) => host.attachTokenSuggest(input, onBind)}
 				ariaLabel={ariaLabel}
 				placeholder={placeholder}
-				compact
 				weekStart={host.settings().weekStart}
 				setIcon={(el, icon) => host.setIcon(el, icon)}
 				pickNote={() => host.pickNote()}

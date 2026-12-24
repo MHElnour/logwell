@@ -1750,4 +1750,12 @@ describe("All fields", () => {
 		// Preact clears an unset title to "", which shows no tooltip.
 		expect(time.getAttribute("title") ?? "").toBe("");
 	});
+
+	it("#247: Duration shows the placeholder min and date inputs clamp years to four digits", async () => {
+		const { root } = await mountQuickForm();
+		const duration = root.querySelector<HTMLInputElement>('.cp-quick-add-fields input[type="number"]')!;
+		expect(duration.placeholder).toBe("min");
+		const dateInputs = [...root.querySelectorAll<HTMLInputElement>('.cp-quick-add-fields input[type="date"]')];
+		expect(dateInputs.map((i) => i.max)).toEqual(["9999-12-31", "9999-12-31"]);
+	});
 });

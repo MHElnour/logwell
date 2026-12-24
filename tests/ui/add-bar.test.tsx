@@ -35,6 +35,13 @@ describe("add bar tools", () => {
 		expect(card.contains(q(m.root, ".cp-qa-chips"))).toBe(true);
 	});
 
+	it("#247: neither the modal editor nor the inline add bar carries the unused is-compact class", async () => {
+		const modal = await mountQuickForm();
+		expect(q(modal.root, ".cp-qa").classList.contains("is-compact")).toBe(false);
+		const app = await mountApp();
+		expect(q(app.root, ".cp-qa").classList.contains("is-compact")).toBe(false);
+	});
+
 	it("opens and closes the date popover from its tool and marks the tool .is-on", async () => {
 		const m = await mountQuickForm();
 		await click(dateTool(m.root));

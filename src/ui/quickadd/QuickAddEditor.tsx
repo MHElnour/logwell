@@ -26,7 +26,6 @@ export function QuickAddEditor(props: {
 	placeholder: string;
 	inputClass?: string;
 	autoFocus?: boolean;
-	compact?: boolean;
 	/** The date popover's week start, the icon renderer and the note picker of the more menu. */
 	weekStart: WeekStart;
 	setIcon: SetIcon;
@@ -126,7 +125,7 @@ export function QuickAddEditor(props: {
 	};
 
 	return (
-		<div ref={rootRef} class={`cp-qa${props.compact === true ? " is-compact" : ""}`}>
+		<div ref={rootRef} class="cp-qa">
 			<div class="cp-qa-card">
 				<div ref={wrapRef} class="cp-qa-barwrap">
 					<div class="cp-qa-bar">

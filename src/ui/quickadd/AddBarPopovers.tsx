@@ -123,7 +123,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 		const root = rootRef.current;
 		root?.ownerDocument.defaultView?.setTimeout(() => root.querySelector<HTMLElement>(`.cp-pop-row[data-row="${row}"]`)?.focus(), 0);
 	};
-	usePopoverFit(rootRef, () => model.closePopover(false));
+	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
 	const close = (refocus: boolean) => model.closePopover(refocus);
 	const pick = (date: LocalDate) => {
 		model.setDate(date);
@@ -298,7 +298,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const tagKeys = model.tagKeysValue();
 	const notePath = model.notePathValue();
 	const close = (refocus: boolean) => model.closePopover(refocus);
-	usePopoverFit(rootRef, () => model.closePopover(false));
+	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
 
 	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu.
 	useEffect(() => {

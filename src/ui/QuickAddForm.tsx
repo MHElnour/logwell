@@ -106,12 +106,12 @@ export function QuickAddForm(props: {
 			<details class="cp-quick-add-all">
 				<summary>All fields</summary>
 				<div class="cp-quick-add-fields">
-					<div class="cp-field">
+					<div class="cp-field cp-field-date">
 						<label class="cp-field-label" for={dateId}>
 							Date
 						</label>
 						<div class="cp-field-control">
-							<input id={dateId} type="date" value={dates.date} onInput={(e) => model.setDate(e.currentTarget.value)} />
+							<input id={dateId} type="date" max="9999-12-31" value={dates.date} onInput={(e) => model.setDate(e.currentTarget.value)} />
 							<label class="cp-sr-only" for={timeId}>
 								Time
 							</label>
@@ -133,7 +133,7 @@ export function QuickAddForm(props: {
 					</div>
 					<label class="cp-field">
 						<span class="cp-field-label">Deadline</span>
-						<input type="date" value={model.deadlineInput()} onInput={(e) => model.setDeadline(e.currentTarget.value)} />
+						<input type="date" max="9999-12-31" value={model.deadlineInput()} onInput={(e) => model.setDeadline(e.currentTarget.value)} />
 					</label>
 					{/* The same picker as the date popover's Repeat row, in place under its button. A subtask does not repeat. */}
 					<RepeatField
@@ -154,6 +154,7 @@ export function QuickAddForm(props: {
 							min={1}
 							max={MAX_DURATION_MIN}
 							step={1}
+							placeholder="min"
 							value={model.durationInput()}
 							onInput={(e) => model.setDuration(e.currentTarget.value)}
 						/>
