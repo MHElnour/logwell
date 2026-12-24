@@ -5525,6 +5525,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: 0 0 auto;
 	width: var(--cp-board-chevron);
 	height: var(--cp-board-chevron);
+	/* Centred on the first title line; negative on both sides so the touch area adds no height. */
+	margin-block: calc((13.5px * 1.38 - var(--cp-board-chevron)) / 2);
 	margin-left: -4px;
 	padding: 0;
 	color: var(--text-faint);

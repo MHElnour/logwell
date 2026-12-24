@@ -623,6 +623,8 @@ describe("board and matrix styles", () => {
 		expect(cssBlock(".checkpoint-view .cp-board-item.is-sub > .cp-board-meta {")).not.toMatch(/border-top:/);
 		// Subtask checkboxes line up directly under their parent's checkbox on mouse and touch.
 		expect(cssBlock(".checkpoint-view .cp-board-subs {")).toMatch(/padding:\s*4px 6px 6px calc\(var\(--cp-board-chevron\) \+ var\(--size-4-2\) - 1px\)/);
+		// The fold arrow is centred on the first title line without making the line taller.
+		expect(cssBlock(".checkpoint-view .cp-board-chevron {")).toMatch(/margin-block:\s*calc\(\(13\.5px \* 1\.38 - var\(--cp-board-chevron\)\) \/ 2\)/);
 		// The new section input keeps horizontal room for its focus ring.
 		expect(cssBlock(".checkpoint-view .cp-section-add-field.is-board {")).toMatch(/padding:\s*0 3px/);
 	});
