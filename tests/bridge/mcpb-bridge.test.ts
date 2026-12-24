@@ -270,6 +270,8 @@ describe("Claude Desktop extension manifest (#282)", () => {
 	});
 });
 
+const WRONG_KEY_MESSAGE = "Logwell did not accept the access key. Copy the key again from Logwell's AI apps settings.";
+
 describe("Claude Desktop bridge against mock server (#282)", () => {
 	it("trims key whitespace, never leaks keys with or without newlines, and reports missing key or invalid port cleanly", async () => {
 		const validKey = "lwk_bridge_secret_normal_9876543210";
@@ -314,7 +316,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		expect(await wrongTrimBridge.nextJson()).toEqual({
 			jsonrpc: "2.0",
 			id: 8,
-			error: { code: -32001, message: "Unauthorized." },
+			error: { code: -32001, message: WRONG_KEY_MESSAGE },
 		});
 		wrongTrimBridge.endStdin();
 		expect((await wrongTrimBridge.waitForExit()).code).toBe(0);
@@ -505,7 +507,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		const bridge = spawnBridge({ LOGWELL_API_KEY: secret, LOGWELL_PORT: String(mock.port) });
 
 		const cases: [string, string, number, string][] = [
-			["e401", "id-401", -32001, "Unauthorized."],
+			["e401", "id-401", -32001, WRONG_KEY_MESSAGE],
 			["e403", "id-403", -32000, "Forbidden."],
 			["e413", "id-413", -32000, "Request body too large."],
 			["e429", "id-429", -32000, "Too many requests."],
@@ -539,8 +541,8 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		const closedRes = await recoveryBridge.nextJson();
 		expect(closedRes.id).toBe("closed-1");
 		const closedMsg = (closedRes.error as { message: string }).message;
-		expect(closedMsg).toMatch(/Obsidian/i);
-		expect(closedMsg).toMatch(/AI apps/i);
+		expect(closedMsg).toContain("Obsidian");
+		expect(closedMsg).toContain('turn on "Allow AI apps on this computer" in Logwell\'s settings');
 
 		// Start a server on the same port and send another request without restarting the bridge.
 		await startMockServer((req, res) => {
@@ -628,6 +630,119 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		bridge.endStdin();
 		expect((await bridge.waitForExit()).code).toBe(0);
 	});
+
+	it("always replaces null or mismatched result ids with the request id, ignores top-level _meta, and rejects non-ASCII method or tool names before sending", async () => {
+		const secret = "lwk_headers_and_ids_secret_999";
+		const mock = await startMockServer((req, res) => {
+			const parsed = JSON.parse(req.bodyText) as { method: string };
+			if (parsed.method === "null-id") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ jsonrpc: "2.0", id: null, result: { ok: "from-null" } }));
+				return;
+			}
+			if (parsed.method === "other-id") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ jsonrpc: "2.0", id: "someone-elses-id", result: { ok: "from-other" } }));
+				return;
+			}
+			res.writeHead(200, { "Content-Type": "application/json" });
+			res.end(JSON.stringify({ jsonrpc: "2.0", id: 99, result: { ok: true } }));
+		});
+
+		const bridge = spawnBridge({ LOGWELL_API_KEY: secret, LOGWELL_PORT: String(mock.port) });
+
+		// 1. Result body with id: null or another id always gets the request's own id.
+		bridge.send({ jsonrpc: "2.0", id: "req-null", method: "null-id" });
+		expect(await bridge.nextJson()).toEqual({ jsonrpc: "2.0", id: "req-null", result: { ok: "from-null" } });
+
+		bridge.send({ jsonrpc: "2.0", id: "req-other", method: "other-id" });
+		expect(await bridge.nextJson()).toEqual({ jsonrpc: "2.0", id: "req-other", result: { ok: "from-other" } });
+
+		// 2. Top-level _meta is ignored (protocol version is only read from params._meta).
+		bridge.send({
+			jsonrpc: "2.0",
+			id: "top-meta",
+			method: "ping",
+			_meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
+		});
+		expect((await bridge.nextJson()).id).toBe("top-meta");
+		expect(mock.requests[2]!.headers["mcp-protocol-version"]).toBeUndefined();
+		expect(mock.requests[2]!.headers["mcp-method"]).toBeUndefined();
+
+		const countBeforeInvalid = mock.requests.length;
+
+		// 3. With _meta version, non-ASCII method or tool name returns -32602 and sends nothing.
+		bridge.send({
+			jsonrpc: "2.0",
+			id: "bad-method",
+			method: "naïve/list",
+			params: { _meta: { "io.modelcontextprotocol/protocolVersion": PROTOCOL_2026 } },
+		});
+		expect(await bridge.nextJson()).toEqual({
+			jsonrpc: "2.0",
+			id: "bad-method",
+			error: { code: -32602, message: "Invalid method or tool name." },
+		});
+
+		bridge.send({
+			jsonrpc: "2.0",
+			id: "bad-tool",
+			method: "tools/call",
+			params: {
+				name: "naïve 🚀",
+				arguments: {},
+				_meta: { "io.modelcontextprotocol/protocolVersion": PROTOCOL_2026 },
+			},
+		});
+		expect(await bridge.nextJson()).toEqual({
+			jsonrpc: "2.0",
+			id: "bad-tool",
+			error: { code: -32602, message: "Invalid method or tool name." },
+		});
+
+		expect(mock.requests).toHaveLength(countBeforeInvalid);
+
+		bridge.endStdin();
+		expect((await bridge.waitForExit()).code).toBe(0);
+		expect(bridge.allStdout() + bridge.allStderr()).not.toContain(secret);
+	});
+
+	it("caps in-flight requests at 8 and starts each queued request's timeout only when it is sent", async () => {
+		const secret = "lwk_queue_timing_secret_333";
+		let inFlight = 0;
+		let peakInFlight = 0;
+		const mock = await startMockServer(async (req, res) => {
+			inFlight++;
+			if (inFlight > peakInFlight) peakInFlight = inFlight;
+			const parsed = JSON.parse(req.bodyText) as { id: number };
+			await new Promise((r) => setTimeout(r, 160));
+			inFlight--;
+			res.writeHead(200, { "Content-Type": "application/json" });
+			res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { ok: true } }));
+		});
+
+		// 10 requests × 160 ms with concurrency 8 -> wave 1 takes ~160 ms, wave 2 finishes at ~320 ms (> 260 ms timeout).
+		// Wave 2 succeeds only because its 260 ms timeout starts when sent, not while queued.
+		const bridge = spawnBridge({
+			LOGWELL_API_KEY: secret,
+			LOGWELL_PORT: String(mock.port),
+			LOGWELL_REQUEST_TIMEOUT_MS: "260",
+		});
+		for (let i = 1; i <= 10; i++) {
+			bridge.send({ jsonrpc: "2.0", id: i, method: "ping" });
+		}
+		bridge.endStdin();
+
+		const seen = new Set<number>();
+		for (let i = 0; i < 10; i++) {
+			const res = await bridge.nextJson();
+			expect(res.error).toBeUndefined();
+			seen.add(res.id as number);
+		}
+		expect(seen.size).toBe(10);
+		expect(peakInFlight).toBeLessThanOrEqual(8);
+		expect((await bridge.waitForExit()).code).toBe(0);
+	});
 });
 
 describe("Claude Desktop bridge against Logwell's real AiAppsServer (#282)", () => {
@@ -703,7 +818,7 @@ describe("Claude Desktop bridge against Logwell's real AiAppsServer (#282)", () 
 		expect(await b2025.nextJson()).toEqual({
 			jsonrpc: "2.0",
 			id: 13,
-			error: { code: -32001, message: "Unauthorized." },
+			error: { code: -32001, message: WRONG_KEY_MESSAGE },
 		});
 		b2025.endStdin();
 		expect((await b2025.waitForExit()).code).toBe(0);
@@ -716,10 +831,41 @@ describe("Claude Desktop bridge against Logwell's real AiAppsServer (#282)", () 
 		expect(await bWrong.nextJson()).toEqual({
 			jsonrpc: "2.0",
 			id: 20,
-			error: { code: -32001, message: "Unauthorized." },
+			error: { code: -32001, message: WRONG_KEY_MESSAGE },
 		});
 		bWrong.endStdin();
 		expect((await bWrong.waitForExit()).code).toBe(0);
 		expect(bWrong.allStdout() + bWrong.allStderr()).not.toContain(wrongKey);
+	});
+
+	it("queues bursts beyond 8 concurrent requests so 40 tools/list lines at once all succeed against AiAppsServer before exiting", async () => {
+		const srv = await startAiAppsTestServer(cleanups);
+		const bridge = spawnBridge({ LOGWELL_API_KEY: srv.secret, LOGWELL_PORT: String(srv.port) });
+		const meta2026 = {
+			"io.modelcontextprotocol/protocolVersion": PROTOCOL_2026,
+			"io.modelcontextprotocol/clientCapabilities": {},
+		};
+
+		const total = 40;
+		for (let i = 1; i <= total; i++) {
+			bridge.send({ jsonrpc: "2.0", id: i, method: "tools/list", params: { _meta: meta2026 } });
+		}
+		// Closing stdin immediately verifies queued requests are still sent and answered before exit.
+		bridge.endStdin();
+
+		const seenIds = new Set<number>();
+		for (let i = 0; i < total; i++) {
+			const res = await bridge.nextJson();
+			expect(res.error).toBeUndefined();
+			expect((res.result as { tools: unknown[] }).tools).toHaveLength(3);
+			expect(typeof res.id).toBe("number");
+			seenIds.add(res.id as number);
+		}
+		expect(seenIds.size).toBe(total);
+		for (let i = 1; i <= total; i++) expect(seenIds.has(i)).toBe(true);
+
+		expect((await bridge.waitForExit()).code).toBe(0);
+		expect(bridge.lineCount()).toBe(0);
+		expect(bridge.allStdout() + bridge.allStderr()).not.toContain(srv.secret);
 	});
 });

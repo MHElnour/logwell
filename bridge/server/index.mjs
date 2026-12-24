@@ -4,10 +4,14 @@
 const DEFAULT_PORT = 27125;
 const MIN_PORT = 1024;
 const MAX_PORT = 65535;
-const DEFAULT_TIMEOUT_MS = 15_000;
-const MIN_TIMEOUT_MS = 50;
-const MAX_TIMEOUT_MS = 300_000;
+const MAX_CONCURRENT = 8;
+// Overridable only by tests so timeout cases run quickly.
+const TIMEOUT_MS = Number(process.env.LOGWELL_REQUEST_TIMEOUT_MS) || 15_000;
 const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
+const VISIBLE_ASCII = /^[\x21-\x7E]+$/u;
+const WRONG_KEY_MESSAGE = "Logwell did not accept the access key. Copy the key again from Logwell's AI apps settings.";
+const UNREACHABLE_MESSAGE =
+	'Could not reach Logwell. Open Obsidian and turn on "Allow AI apps on this computer" in Logwell\'s settings.';
 
 function isPlainObject(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -16,47 +20,29 @@ function isPlainObject(value) {
 function readConfig() {
 	const rawKey = typeof process.env.LOGWELL_API_KEY === "string" ? process.env.LOGWELL_API_KEY.trim() : "";
 	const rawPort = typeof process.env.LOGWELL_PORT === "string" ? process.env.LOGWELL_PORT.trim() : "";
-	const rawTimeout =
-		typeof process.env.LOGWELL_REQUEST_TIMEOUT_MS === "string" ? process.env.LOGWELL_REQUEST_TIMEOUT_MS.trim() : "";
-
-	let timeoutMs = DEFAULT_TIMEOUT_MS;
-	if (/^\d+$/u.test(rawTimeout)) {
-		const parsedTimeout = Number(rawTimeout);
-		if (parsedTimeout >= MIN_TIMEOUT_MS && parsedTimeout <= MAX_TIMEOUT_MS) timeoutMs = parsedTimeout;
-	}
 
 	if (rawKey === "" || rawKey === "${user_config.api_key}") {
 		return {
 			ok: false,
 			error: "Missing Logwell access key. Open the Logwell extension settings in Claude Desktop and paste your access key.",
-			timeoutMs,
 		};
 	}
 
 	// Only visible ASCII non-whitespace characters are valid in an HTTP Bearer token; reject anything else before fetch.
-	if (!/^[\x21-\x7E]+$/u.test(rawKey)) {
+	if (!VISIBLE_ASCII.test(rawKey)) {
 		return {
 			ok: false,
 			error: "The Logwell access key is not valid. Copy the key again from Logwell's AI apps settings.",
-			timeoutMs,
 		};
 	}
 
 	let port = DEFAULT_PORT;
 	if (rawPort !== "" && rawPort !== "${user_config.port}") {
-		if (!/^\d+$/u.test(rawPort)) {
-			return {
-				ok: false,
-				error: `The Logwell port must be a whole number from ${MIN_PORT} to ${MAX_PORT}.`,
-				timeoutMs,
-			};
-		}
-		const parsedPort = Number(rawPort);
+		const parsedPort = /^\d+$/u.test(rawPort) ? Number(rawPort) : Number.NaN;
 		if (!Number.isInteger(parsedPort) || parsedPort < MIN_PORT || parsedPort > MAX_PORT) {
 			return {
 				ok: false,
 				error: `The Logwell port must be a whole number from ${MIN_PORT} to ${MAX_PORT}.`,
-				timeoutMs,
 			};
 		}
 		port = parsedPort;
@@ -66,7 +52,6 @@ function readConfig() {
 		ok: true,
 		apiKey: rawKey,
 		endpoint: `http://127.0.0.1:${port}/mcp`,
-		timeoutMs,
 	};
 }
 
@@ -80,7 +65,6 @@ function writeErrorResponse(id, code, message, data) {
 }
 
 function httpFallbackMessage(status) {
-	if (status === 401) return "Unauthorized. Check your Logwell access key.";
 	if (status === 403) return "Logwell refused the request.";
 	if (status === 413) return "The request is too large for Logwell.";
 	if (status === 429) return "Logwell rate limit reached. Wait a moment and try again.";
@@ -88,22 +72,11 @@ function httpFallbackMessage(status) {
 	return `Logwell returned an unexpected response (HTTP ${status}).`;
 }
 
-function hasErrorCode(err, target) {
-	if (!isPlainObject(err)) return false;
-	if (err.code === target) return true;
-	if (hasErrorCode(err.cause, target)) return true;
-	if (Array.isArray(err.errors) && err.errors.some((item) => hasErrorCode(item, target))) return true;
-	return false;
-}
-
 function networkErrorMessage(err) {
 	if (isPlainObject(err) && err.name === "AbortError") {
 		return "Logwell did not answer in time. Check that Obsidian is open and responding.";
 	}
-	if (hasErrorCode(err, "ECONNREFUSED")) {
-		return "Could not connect to Logwell. Open Obsidian and turn on AI apps in Logwell's settings.";
-	}
-	return "Could not reach Logwell. Open Obsidian and turn on AI apps in Logwell's settings.";
+	return UNREACHABLE_MESSAGE;
 }
 
 function extractMetaProtocolVersion(msg) {
@@ -111,21 +84,18 @@ function extractMetaProtocolVersion(msg) {
 		const v = msg.params._meta[META_PROTOCOL_VERSION];
 		if (typeof v === "string" && v !== "") return v;
 	}
-	if (isPlainObject(msg._meta)) {
-		const v = msg._meta[META_PROTOCOL_VERSION];
-		if (typeof v === "string" && v !== "") return v;
-	}
 	return undefined;
 }
 
 const config = readConfig();
 let negotiatedVersion = null;
-let inFlight = 0;
+const queue = [];
+let active = 0;
 let stdinEnded = false;
 let exiting = false;
 
 function maybeExit() {
-	if (exiting || !stdinEnded || inFlight > 0) return;
+	if (exiting || !stdinEnded || active > 0 || queue.length > 0) return;
 	exiting = true;
 	process.stdout.write("", () => {
 		process.exit(0);
@@ -142,16 +112,30 @@ function buildRequestHeaders(msg) {
 	const method = typeof msg.method === "string" && msg.method !== "" ? msg.method : undefined;
 	const metaVersion = extractMetaProtocolVersion(msg);
 	if (metaVersion !== undefined) {
+		if (!VISIBLE_ASCII.test(metaVersion) || (method !== undefined && !VISIBLE_ASCII.test(method))) {
+			return { ok: false, message: "Invalid method or tool name." };
+		}
 		headers["MCP-Protocol-Version"] = metaVersion;
 		if (method !== undefined) headers["Mcp-Method"] = method;
 		if (method === "tools/call" && isPlainObject(msg.params) && typeof msg.params.name === "string" && msg.params.name !== "") {
+			if (!VISIBLE_ASCII.test(msg.params.name)) {
+				return { ok: false, message: "Invalid method or tool name." };
+			}
 			headers["Mcp-Name"] = msg.params.name;
 		}
 	} else if (method !== "initialize" && negotiatedVersion !== null) {
 		headers["MCP-Protocol-Version"] = negotiatedVersion;
 	}
 
-	return headers;
+	return { ok: true, headers };
+}
+
+async function cancelBody(res) {
+	try {
+		await res.body?.cancel();
+	} catch {
+		// Ignore cancellation errors on ignored or refused bodies.
+	}
 }
 
 async function handleMessage(rawLine) {
@@ -176,33 +160,38 @@ async function handleMessage(rawLine) {
 		return;
 	}
 
-	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), config.timeoutMs);
-
+	let timer = null;
 	try {
+		const built = buildRequestHeaders(parsed);
+		if (!built.ok) {
+			if (hasId) writeErrorResponse(id, -32602, built.message);
+			return;
+		}
+
+		const controller = new AbortController();
+		timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
 		const res = await fetch(config.endpoint, {
 			method: "POST",
-			headers: buildRequestHeaders(parsed),
+			headers: built.headers,
 			body: rawLine,
 			redirect: "manual",
 			signal: controller.signal,
 		});
 
 		if (!hasId) {
-			try {
-				await res.body?.cancel();
-			} catch {
-				// Ignore cancellation errors on notifications.
-			}
+			await cancelBody(res);
+			return;
+		}
+
+		if (res.status === 401) {
+			await cancelBody(res);
+			writeErrorResponse(id, -32001, WRONG_KEY_MESSAGE);
 			return;
 		}
 
 		if (res.status >= 300 && res.status < 400) {
-			try {
-				await res.body?.cancel();
-			} catch {
-				// Ignore cancellation errors on refused redirects.
-			}
+			await cancelBody(res);
 			writeErrorResponse(id, -32000, "Logwell returned an unexpected redirect.");
 			return;
 		}
@@ -242,12 +231,11 @@ async function handleMessage(rawLine) {
 					res.ok &&
 					isPlainObject(body.result) &&
 					typeof body.result.protocolVersion === "string" &&
-					body.result.protocolVersion !== ""
+					VISIBLE_ASCII.test(body.result.protocolVersion)
 				) {
 					negotiatedVersion = body.result.protocolVersion;
 				}
-				const out = Object.hasOwn(body, "id") && body.id !== undefined ? body : { ...body, id };
-				writeJsonLine(out);
+				writeJsonLine({ ...body, id });
 				return;
 			}
 		}
@@ -256,26 +244,35 @@ async function handleMessage(rawLine) {
 			writeErrorResponse(id, -32000, body.error);
 			return;
 		}
-		if (typeof body.message === "string" && body.message.trim() !== "") {
-			writeErrorResponse(id, -32000, body.message);
-			return;
-		}
 		writeErrorResponse(id, -32000, httpFallbackMessage(res.status));
 	} catch (err) {
 		if (hasId) writeErrorResponse(id, -32000, networkErrorMessage(err));
 	} finally {
-		clearTimeout(timer);
+		if (timer !== null) clearTimeout(timer);
+	}
+}
+
+function drainQueue() {
+	while (active < MAX_CONCURRENT && queue.length > 0) {
+		const nextLine = queue.shift();
+		active++;
+		void handleMessage(nextLine)
+			.catch(() => {
+				process.stderr.write("Logwell bridge: unexpected error handling message.\n");
+			})
+			.finally(() => {
+				active--;
+				drainQueue();
+				maybeExit();
+			});
 	}
 }
 
 function dispatchLine(rawLine) {
 	const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
 	if (line.trim() === "") return;
-	inFlight++;
-	void handleMessage(line).finally(() => {
-		inFlight--;
-		maybeExit();
-	});
+	queue.push(line);
+	drainQueue();
 }
 
 const decoder = new TextDecoder("utf-8");
