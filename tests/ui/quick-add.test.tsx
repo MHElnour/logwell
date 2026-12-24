@@ -1226,7 +1226,7 @@ describe("a repeat's end", () => {
 			const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
 			m.setInput("Gym every friday until Oct 8");
 			expect(await m.submit()).toBe("invalid");
-			expect(m.message).toBe("The repeat ends before its first date.");
+			expect(m.message).toBe("Ends before its first date.");
 			expect(h.app.store.state.tasks.size).toBe(0);
 		});
 
@@ -1320,7 +1320,7 @@ describe("a repeat's end", () => {
 			const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
 			m.setRepeat({ rule: { ...weekly, weekdays: ["FR"] }, end: { kind: "never" } });
 			m.setInput("Gym until Oct 8");
-			expect(m.result.chips.find((c) => c.kind === "repeatEnd")).toMatchObject({ status: "invalid", notice: "The repeat ends before its first date." });
+			expect(m.result.chips.find((c) => c.kind === "repeatEnd")).toMatchObject({ status: "invalid", notice: "Ends before its first date." });
 			expect(await m.submit()).toBe("invalid");
 			expect(h.app.store.state.tasks.size).toBe(0);
 			m.setInput("Gym until Oct 9");

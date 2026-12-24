@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type Weekday } from "../../src/domain/types";
 import { dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
@@ -654,7 +654,7 @@ describe("repeatRuleProblem and normalizeRepeatRule", () => {
 
 describe("repeatEndProblem: one check for the picker, Quick Add and the services", () => {
 	// 2026-10-05 is a Monday. The services' refusals are in tests/app/recurrence-service.test.ts.
-	const ENDS_BEFORE = "The repeat ends before its first date.";
+	const ENDS_BEFORE = "Ends before its first date.";
 	const friday = rule({ freq: "weekly", weekdays: ["FR"] });
 
 	it("#12: accepts never, a count of 1 to 999 and a date on or after the first occurrence", () => {
@@ -812,6 +812,53 @@ describe("engine limits, counts and catch-up", () => {
 		expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"]);
 		expect(weekdayOf("2026-10-05")).toBe("MO");
 		expect(weekdayOf("2026-09-06")).toBe("SU");
+	});
+});
+
+describe("comingDates: the next dates of a series and its last one", () => {
+	const never: RepeatEnd = { kind: "never" };
+	const until = (date: string): RepeatEnd => ({ kind: "date", date });
+	const times = (count: number): RepeatEnd => ({ kind: "count", count });
+	const friday = { freq: "weekly", weekdays: ["FR"] } as const satisfies Partial<RepeatRule>;
+
+	it.each<{ name: string; anchor?: string; rule: Partial<RepeatRule>; end?: RepeatEnd; records?: OccurrenceRecord[]; moves?: OccurrenceOverride[]; dates: string[]; last: string | null }>([
+		{ name: "a repeat that never ends has no last date", rule: {}, dates: ["2026-10-05", "2026-10-06", "2026-10-07"], last: null },
+		{ name: "a count ends on its last time", rule: {}, end: times(5), dates: ["2026-10-05", "2026-10-06", "2026-10-07"], last: "2026-10-09" },
+		{ name: "an end date ends on the last date before it", rule: friday, end: until("2026-10-29"), dates: ["2026-10-09", "2026-10-16", "2026-10-23"], last: "2026-10-23" },
+		{ name: "fewer dates than asked for", rule: {}, end: times(2), dates: ["2026-10-05", "2026-10-06"], last: "2026-10-06" },
+		{ name: "a date that is overdue is the first, the missed ones before it are not named", anchor: "2026-09-18", rule: friday, dates: ["2026-10-02", "2026-10-09", "2026-10-16"], last: null },
+		{ name: "missed dates use up the count", anchor: "2026-09-18", rule: friday, end: times(4), dates: ["2026-10-02", "2026-10-09"], last: "2026-10-09" },
+		{ name: "a date done ahead of time is left out", rule: {}, end: until("2026-10-08"), records: [done("2026-10-06", "2026-10-05"), done("2026-10-08", "2026-10-05")], dates: ["2026-10-05", "2026-10-07"], last: "2026-10-07" },
+		{ name: "a moved date shows its new day, in the order of the days", rule: friday, moves: [movedDate("2026-10-16", "2026-10-22")], end: times(3), dates: ["2026-10-09", "2026-10-22", "2026-10-23"], last: "2026-10-23" },
+		{ name: "a last date that was moved is named by its new day", rule: friday, moves: [movedDate("2026-10-30", "2026-11-02")], end: times(4), dates: ["2026-10-09", "2026-10-16", "2026-10-23"], last: "2026-11-02" },
+		{ name: "nothing is left of a count that is used up", rule: {}, end: times(1), records: [done("2026-10-05")], dates: [], last: null },
+		{ name: "from completion: the date after doing it today", rule: { interval: 3, afterCompletion: true }, dates: ["2026-10-08"], last: null },
+		{ name: "from completion: an overdue date still counts from today", anchor: "2026-09-01", rule: { interval: 3, afterCompletion: true }, dates: ["2026-10-08"], last: null },
+		{ name: "from completion: nothing after the last time", rule: { afterCompletion: true }, end: times(1), dates: [], last: null },
+		{ name: "from completion: nothing after the end date", rule: { freq: "weekly", afterCompletion: true }, end: until("2026-10-11"), dates: [], last: null },
+	])("#247: $name", (c) => {
+		const anchor = c.anchor ?? (c.rule.weekdays === undefined ? "2026-10-05" : "2026-10-09");
+		expect(comingDates(repeating(series(anchor, rule(c.rule), c.end ?? never)), c.records ?? [], 3, on("2026-10-05", "MO", "Europe/Berlin", c.moves))).toEqual({ dates: c.dates, last: c.last });
+	});
+
+	it("#247: a new rule counts from the series' own first date", () => {
+		const rec = series("2026-09-01", [["2026-09-01", rule()], ["2026-10-05", rule({ interval: 3 })]]);
+		expect(comingDates(repeating(rec), [done("2026-10-04")], 3, on("2026-10-05"))).toEqual({ dates: ["2026-10-07", "2026-10-10", "2026-10-13"], last: null });
+	});
+
+	it("#247: an end or an interval as far as they go costs no walk", () => {
+		const cases: [Partial<RepeatRule>, RepeatEnd, string | null][] = [
+			[{}, times(999), "2029-06-29"],
+			[{}, until("9999-12-31"), "9999-12-31"],
+			[{ freq: "yearly", interval: 999 }, never, null],
+			[{ freq: "yearly", interval: 999 }, times(999), null],
+			[{ freq: "yearly", interval: 999 }, until("9999-12-31"), "9019-10-05"],
+			[{ freq: "monthly", monthly: { kind: "nth", n: -1, weekday: "FR" } }, until("9999-12-31"), "9999-12-31"],
+		];
+		const { ms } = measured(() => {
+			for (const [r, end, last] of cases) expect(comingDates(repeating(series("2026-10-05", rule(r), end)), [], 3, on("2026-10-05")).last).toBe(last);
+		});
+		expect(ms).toBeLessThan(1000);
 	});
 });
 

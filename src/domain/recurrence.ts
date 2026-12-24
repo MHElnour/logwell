@@ -495,6 +495,8 @@ interface Standing {
 	holds: (m: ReopenedDate) => boolean;
 	/** Whether a later date that has a record replaces `d` when it arrives. */
 	isPassed: (d: number) => boolean;
+	/** The last date without a record that the end allows; null when it never ends, or only past `until`. */
+	last: () => number | null;
 }
 
 /** The one place that decides which date is current; null when the series ended. `until` is the last day the caller asks about. */
@@ -621,6 +623,13 @@ function standing(task: Series, records: readonly OccurrenceRecord[], ctx: Occur
 		isMissed: (d) => d !== now && newest !== null && !isAhead(d) && !follows(d, newest) && isOpen(d),
 		holds,
 		isPassed: (d) => days.some((x, i) => past.isOwn(i) && passes(x, d)),
+		last: () => {
+			if (limit !== Infinity) return limit;
+			if (c.endDay === Infinity) return null;
+			const given = c.spans.map((span) => (span.v.rule.afterCompletion ? null : newestIn(c, span, span.from, c.endDay, weekStart, (d) => !taken.has(d))));
+			const left = [...given, ...after].filter((d) => d !== null);
+			return left.length === 0 ? null : Math.max(...left);
+		},
 	};
 }
 
@@ -1017,6 +1026,42 @@ export function nextDateOf(task: Series, records: readonly OccurrenceRecord[], d
 	return after.length === 0 ? null : dateOf(Math.min(...after));
 }
 
+/** The last day there is. */
+const LAST_DAY = dayNum("9999-12-31");
+
+/** What a series has ahead of it, as the days its dates show in the display zone. */
+export interface ComingDates {
+	/** The current date and those after it. When the repeat counts from completion only the one that follows if the current date is done today. */
+	dates: LocalDate[];
+	/** The last date before the end; null without an end, and when the repeat counts from completion. */
+	last: LocalDate | null;
+}
+
+/** The first `n` dates a series has ahead, and its last one. No dates when it is over. A long count or a far end costs nothing. */
+export function comingDates(task: Series, records: readonly OccurrenceRecord[], n: number, ctx: OccurrenceContext): ComingDates {
+	const own = ownRecords(task.id, records);
+	const s = standing(task, own, ctx, LAST_DAY);
+	const current = s?.current ?? null;
+	if (s === null || current === null) return { dates: [], last: null };
+	if (newestRule(task.recurrence).afterCompletion) {
+		// Resolved after every other record, so the next date counts from it.
+		const done: OccurrenceRecord = { taskId: task.id, occurrenceDate: dateOf(current), status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn: ctx.today };
+		const next = standing(task, [...own, done], ctx)?.current ?? null;
+		return { dates: next === null ? [] : [occurrenceDay(task, dateOf(next), ctx, own)], last: null };
+	}
+	const dayOf = (d: number) => occurrenceDay(task, dateOf(d), ctx, own);
+	const isComing = (d: number) => d !== current && !s.isMissed(d);
+	// The moved dates are out of order, so they are looked at apart from the others.
+	const moved = [...ctx.movesOf(task.id).keys()].map(dayNum).filter((d) => s.isOpen(d) && isComing(d));
+	const others: number[] = [];
+	for (const d of s.open(Math.min(current, dayNum(dayOf(current))))) {
+		if (others.length >= n || d > LAST_DAY) break;
+		if (isComing(d) && !moved.includes(d)) others.push(d);
+	}
+	const last = s.last();
+	return { dates: [dayOf(current), ...[...moved, ...others].map(dayOf).sort(compareSortKeys)].slice(0, n), last: last === null ? null : dayOf(last) };
+}
+
 /** What a move of one date takes along: nothing ("only" this date), or every "later" date too: the repeat starts again there. */
 export type MoveScope = "only" | "later";
 
@@ -1343,7 +1388,7 @@ export function repeatEndProblem(end: RepeatEnd, series?: Pick<Recurrence, "anch
 	const c = compile(closed);
 	const none = pastOf(c, [], undefined, weekStart);
 	const first = openDates(c, -Infinity, none, afterDates(c, none, weekStart), weekStart).next();
-	return end.date < series.anchor || first.done === true ? "The repeat ends before its first date." : null;
+	return end.date < series.anchor || first.done === true ? "Ends before its first date." : null;
 }
 
 /**

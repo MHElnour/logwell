@@ -5,11 +5,11 @@ import { buildList, sidebarCounts } from "../../src/app/views";
 import type { TaskResult } from "../../src/app/TaskService";
 import { emptyFilter, isOverdue, matchesOccurrenceDate } from "../../src/domain/queries";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, END_REPEAT_LABEL, REOPEN_OCCURRENCE_LABEL, REOPEN_SUBTASKS_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
-import { currentOccurrence, effectiveSchedule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, versionAt } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, effectiveSchedule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, versionAt } from "../../src/domain/recurrence";
 import type { MoveScope } from "../../src/domain/recurrence";
 import { DomainError } from "../../src/domain/errors";
 import { addDays, dateSpecDate, wallClockOf } from "../../src/domain/time";
-import type { DateSpec, OccurrenceRecord, RepeatRule, Task, WeekStart, Weekday } from "../../src/domain/types";
+import type { DateSpec, OccurrenceRecord, RepeatEnd, RepeatRule, Task, WeekStart, Weekday } from "../../src/domain/types";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { sequentialIds } from "../helpers";
 import { type AppHarness, FakeNotes, appHarness, expectDomainError, makeReadOnly, storeOverride } from "./harness";
@@ -222,6 +222,58 @@ describe("setRepeat: editing a series", () => {
 		await labelledAndUndoable(h, () => h.app.recurrence.setRepeat(t.id, null), EDIT_REPEAT_LABEL);
 		expect(task(h, t.id)).toMatchObject({ recurrence: null, scheduled: { kind: "datetime", local: "2026-10-06T07:30", tz: "Europe/Berlin" } });
 		expect(records(h, t.id)).toEqual(kept);
+	});
+});
+
+describe("datesAfterEdit: the dates an edit of the repeat would lead to", () => {
+	const never = { kind: "never" } as const;
+	const weekly = (days: Weekday[]) => rule({ freq: "weekly", weekdays: days });
+	const byId = (h: AppHarness, id: string) => comingDates({ id, recurrence: task(h, id).recurrence! }, records(h, id), 3, h.app.recurrence.context());
+
+	it.each<{ name: string; make: (h: AppHarness) => Promise<Task>; rule: RepeatRule; end?: RepeatEnd; dates: string[]; last?: string }>([
+		{ name: "a task without a date repeats from today", make: (h) => plainTask(h), rule: rule({ interval: 2 }), dates: ["2026-10-05", "2026-10-07", "2026-10-09"] },
+		{ name: "a task with a date repeats from it", make: (h) => plainTask(h, { kind: "date", date: "2026-10-20" }), rule: weekly(["TH"]), dates: ["2026-10-22", "2026-10-29", "2026-11-05"] },
+		{ name: "an interval keeps counting from the first date of the series", make: (h) => repeatingTask(h, rule(), "2026-09-30"), rule: rule({ interval: 3 }), dates: ["2026-10-04", "2026-10-06", "2026-10-09"] },
+		{ name: "every 2 weeks keeps the weeks of the series", make: (h) => repeatingTask(h, weekly(["MO"]), "2026-09-28"), rule: rule({ freq: "weekly", interval: 2, weekdays: ["WE"] }), dates: ["2026-09-28", "2026-10-14", "2026-10-28"] },
+		{ name: "a yearly repeat keeps the first date of the series", make: (h) => repeatingTask(h, rule({ freq: "monthly" }), "2026-03-14"), rule: rule({ freq: "yearly" }), dates: ["2026-09-14", "2027-03-14", "2028-03-14"] },
+		{
+			name: "days already done count toward the number of times",
+			make: async (h) => {
+				const t = await repeatingTask(h, rule(), "2026-10-05");
+				await h.app.recurrence.complete(t.id);
+				return task(h, t.id);
+			},
+			rule: rule(),
+			end: { kind: "count", count: 3 },
+			dates: ["2026-10-06", "2026-10-07"],
+			last: "2026-10-07",
+		},
+		{
+			name: "a moved date goes back to its day under a new rule",
+			make: async (h) => {
+				const t = await repeatingTask(h, weekly(["FR"]), "2026-10-09");
+				await storeOverride(h, movedDate("2026-10-16", "2026-10-17", t.id));
+				return task(h, t.id);
+			},
+			rule: weekly(["FR", "SA"]),
+			dates: ["2026-10-09", "2026-10-10", "2026-10-16"],
+		},
+		{ name: "from completion: the date after doing it today", make: (h) => repeatingTask(h, rule(), "2026-10-01"), rule: rule({ freq: "weekly", interval: 2, afterCompletion: true }), dates: ["2026-10-19"] },
+	])("#247: $name", async (c) => {
+		const h = await setup();
+		const t = await c.make(h);
+		const { state } = h.app.store;
+		const ahead = h.app.recurrence.datesAfterEdit(t.id, c.rule, c.end ?? never, 3);
+		expect(ahead).toEqual({ dates: c.dates, last: c.last ?? null });
+		expect(h.app.store.state).toBe(state);
+		await h.app.recurrence.setRepeat(t.id, c.rule, undefined, c.end ?? never);
+		expect(byId(h, t.id)).toEqual(ahead);
+	});
+
+	it("#247: an edit that would be refused gives the reason", async () => {
+		const h = await setup();
+		const t = await repeatingTask(h, rule(), "2026-10-05");
+		expect(h.app.recurrence.datesAfterEdit(t.id, rule(), { kind: "date", date: "2026-10-01" }, 3)).toBe("Ends before its first date.");
 	});
 });
 
@@ -1477,7 +1529,7 @@ describe("the repeating branches of TaskService", () => {
 	});
 });
 
-const ENDS_BEFORE = "The repeat ends before its first date.";
+const ENDS_BEFORE = "Ends before its first date.";
 
 describe("an end before the start is refused", () => {
 	// #12: an end before the start is refused. A series whose end comes before its first

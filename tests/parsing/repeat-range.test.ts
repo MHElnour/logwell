@@ -25,7 +25,7 @@ describe("range sides under a repeat", () => {
 			expect(r.blocking, zone).toEqual([]);
 			const accepted = parseAt(input, zone, { decisions: [decide(r, "repeatEnd", (c) => ({ span: c.span, text: c.text, kind: "accept" }))] });
 			const chip = chipOf(accepted, "repeatEnd");
-			expect(chip, zone).toMatchObject({ status: "invalid", notice: "The repeat ends before its first date." });
+			expect(chip, zone).toMatchObject({ status: "invalid", notice: "Ends before its first date." });
 			expect(accepted.blocking, zone).toEqual([chip!.id]);
 		});
 	});
@@ -58,7 +58,7 @@ describe("range sides under a repeat", () => {
 			const next = parseAt(input, zone, { decisions: [decide(r, "scheduled", pick("Next week"))] });
 			expect(scheduledOf(next), zone).toBe("2026-10-14");
 			const chip = chipOf(next, "repeatEnd");
-			expect(chip, zone).toMatchObject({ status: "invalid", text: "until Oct 10", notice: "The repeat ends before its first date." });
+			expect(chip, zone).toMatchObject({ status: "invalid", text: "until Oct 10", notice: "Ends before its first date." });
 			expect(next.blocking, zone).toEqual([chip!.id]);
 			expect(next.fields.recurrenceEnd, zone).toBeUndefined();
 		});

@@ -387,7 +387,7 @@ describe("the repeat picker", () => {
 			await click(ends(root, "date"));
 			expect(summary(root)).toBe("Pick an end date.");
 			await typeInto(q<HTMLInputElement>(root, 'input[aria-label="End date"]'), "2026-10-01");
-			expect(summary(root)).toBe("The repeat ends before its first date.");
+			expect(summary(root)).toBe("Ends before its first date.");
 			await click(ends(root, "count"));
 			await typeInto(q<HTMLInputElement>(root, 'input[aria-label="Times"]'), "0");
 			expect(summary(root)).toBe("End after 1 to 999 times.");
@@ -1262,7 +1262,7 @@ const friday = { freq: "weekly" as const, interval: 1, weekdays: ["FR" as const]
 describe("the repeat picker and a repeat's end (#12)", () => {
 	it("#12: refuses an end before the first occurrence (a Monday task, weekly on Friday, ending Wednesday)", () => {
 		const d = { ...draftOf(null, "2026-10-05"), freq: "weekly" as const, days: ["FR" as const], endKind: "date" as const, endDate: "2026-10-07" };
-		expect(draftProblem(d, "2026-10-05", "MO")).toBe("The repeat ends before its first date.");
+		expect(draftProblem(d, "2026-10-05", "MO")).toBe("Ends before its first date.");
 		expect(draftProblem({ ...d, endDate: "2026-10-09" }, "2026-10-05", "MO")).toBeNull();
 	});
 
