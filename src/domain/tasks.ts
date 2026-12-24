@@ -1,6 +1,6 @@
 import { DomainError } from "./errors";
 import { compareSortKeys } from "./sortKey";
-import { normalizedText } from "./text";
+import { normalizedText, wholeNumber } from "./text";
 import { type Category, type ID, INBOX_ID, type Recurrence, type Section, TAG_COLORS, type Task } from "./types";
 
 // Pure task and category rules.
@@ -215,9 +215,8 @@ export const isDurationMinutes = (n: number): boolean => Number.isInteger(n) && 
 
 /** The minutes typed for a planned duration, in digits: null for none, undefined when it is not one. */
 export function durationMinutesOf(text: string): number | null | undefined {
-	const typed = text.trim();
-	if (typed === "") return null;
-	const minutes = /^\d+$/.test(typed) ? Number(typed) : 0;
+	if (text.trim() === "") return null;
+	const minutes = wholeNumber(text) ?? 0;
 	return isDurationMinutes(minutes) ? minutes : undefined;
 }
 

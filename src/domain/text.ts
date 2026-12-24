@@ -5,6 +5,12 @@ export function clamp(n: number, lo: number, hi: number): number {
 	return Math.max(lo, Math.min(hi, n));
 }
 
+/** The whole number typed in digits (" 12 "), or null for any other text: no sign, point or exponent. */
+export function wholeNumber(text: string): number | null {
+	const typed = text.trim();
+	return /^\d+$/.test(typed) ? Number(typed) : null;
+}
+
 /** "high" becomes "High". */
 export const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 

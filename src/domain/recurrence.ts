@@ -886,6 +886,12 @@ export function monthDayText(date: LocalDate, long = false): string {
 	return `${(long ? MONTH_LONG : MONTH_SHORT)[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}`;
 }
 
+/** The month and day of a date, with the year when it is not `today`'s: "Mar 31", "Mar 31, 2028". */
+export function monthDayYearText(date: LocalDate, today: LocalDate): string {
+	const year = date.slice(0, 4);
+	return year === today.slice(0, 4) ? monthDayText(date) : `${monthDayText(date)}, ${year}`;
+}
+
 /** The weekday of a date. */
 export function weekdayOf(date: LocalDate): Weekday {
 	return WEEKDAYS[isoWeekday(dayNum(date)) - 1]!;
@@ -897,7 +903,7 @@ function describeVersion(r: RepeatRule, anchor: LocalDate): string {
 	if (r.afterCompletion) return `${plural(k, unit)} after done`;
 	if (r.freq === "daily") return k === 1 ? "every day" : `every ${k} days`;
 	if (r.freq === "yearly") {
-		// The chip stays short; the picker's summary spells out the Feb 29 fallback.
+		// The mark stays short; the repeat picker spells out the Feb 29 fallback.
 		const on = `on ${monthDayText(anchor)}`;
 		return k === 1 ? `yearly ${on}` : `every ${k} years ${on}`;
 	}
@@ -916,7 +922,7 @@ function describeVersion(r: RepeatRule, anchor: LocalDate): string {
 	}
 	if (m !== null && m.kind === "lastDay") return k === 1 ? "monthly on the last day" : `every ${k} months on the last day`;
 	const day = m === null ? Number(anchor.slice(8, 10)) : m.day;
-	// The chip stays short; the picker's summary spells out the month-end fallback.
+	// The mark stays short; the repeat picker spells out the month-end fallback.
 	const on = `on the ${ordinal(day)}`;
 	return k === 1 ? `monthly ${on}` : `every ${k} months ${on}`;
 }
@@ -932,8 +938,7 @@ export function describeEnd(rec: Pick<Recurrence, "end">, today?: LocalDate): st
 	const end = rec.end;
 	if (end.kind === "never") return null;
 	if (end.kind === "count") return `ends after ${plural(end.count, "time")}`;
-	const label = monthDayText(end.date);
-	return today !== undefined && today.slice(0, 4) !== end.date.slice(0, 4) ? `ends ${label}, ${end.date.slice(0, 4)}` : `ends ${label}`;
+	return `ends ${monthDayYearText(end.date, today ?? end.date)}`;
 }
 
 // -- writes, as plans ----------------------------------------------------------------
@@ -1371,7 +1376,7 @@ export function repeatRuleProblem(rule: RepeatRule): string | null {
 }
 
 /** The most times a count end allows, like the largest interval. */
-const MAX_END_COUNT = 999;
+export const MAX_END_COUNT = 999;
 
 /**
  * Why an end cannot be stored, or null when it can: a count of 1 to 999 and a real date. With `series` (the series the
