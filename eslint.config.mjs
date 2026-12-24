@@ -53,7 +53,7 @@ export default defineConfig([
 		languageOptions: {
 			parserOptions: {
 				projectService: {
-					allowDefaultProject: ["eslint.config.mjs", "esbuild.config.mjs"],
+					allowDefaultProject: ["eslint.config.mjs", "esbuild.config.mjs", "bridge/server/index.mjs"],
 				},
 				tsconfigRootDir: import.meta.dirname,
 			},
@@ -107,6 +107,17 @@ export default defineConfig([
 		rules: {
 			"obsidianmd/no-nodejs-modules": "off",
 			"import/no-extraneous-dependencies": "off",
+		},
+	},
+	{
+		// Standalone Node stdio bridge for Claude Desktop (never runs inside Obsidian, where `requestUrl` and `window` timers exist).
+		files: ["bridge/server/index.mjs"],
+		languageOptions: {
+			globals: { process: "readonly" },
+		},
+		rules: {
+			"no-restricted-globals": "off",
+			"obsidianmd/prefer-window-timers": "off",
 		},
 	},
 	{
