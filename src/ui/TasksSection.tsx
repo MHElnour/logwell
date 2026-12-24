@@ -13,6 +13,7 @@ import { Icon, IconButton, SrOnly } from "./common";
 import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
+import { Segmented } from "./Segmented";
 import { SyncStatusLine } from "./SyncStatusLine";
 import { DetailsPane } from "./TaskDetails";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
@@ -174,20 +175,18 @@ export function TasksSection(props: {
 					{view.kind !== "trash" && <span class="cp-count-pill">{shownCount}</span>}
 					{sectionList !== null && host.tickTick !== undefined && isListSynced(state.syncLinks, sectionList) && <SyncStatusLine host={host} />}
 					{BOARD_VIEWS.has(view.kind) && (
-						<div class="cp-segmented" role="group" aria-labelledby={modeLabelId}>
+						<>
 							<SrOnly id={modeLabelId}>Layout</SrOnly>
-							{([false, true] as const).map((board) => (
-								<button
-									key={String(board)}
-									type="button"
-									aria-pressed={boardOn === board}
-									onClick={() => setUi((s) => ({ ...s, boardMode: { ...s.boardMode, [viewKey]: board } }))}
-								>
-									<Icon host={host} icon={board ? ICON.board : ICON.list} />
-									<span>{board ? "Board" : "List"}</span>
-								</button>
-							))}
-						</div>
+							<Segmented
+								options={[
+									{ id: "list", label: "List", icon: <Icon host={host} icon={ICON.list} /> },
+									{ id: "board", label: "Board", icon: <Icon host={host} icon={ICON.board} /> },
+								]}
+								value={boardOn ? "board" : "list"}
+								labelledBy={modeLabelId}
+								onPick={(id) => setUi((s) => ({ ...s, boardMode: { ...s.boardMode, [viewKey]: id === "board" } }))}
+							/>
+						</>
 					)}
 					<input
 						type="search"

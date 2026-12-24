@@ -1,5 +1,6 @@
 import type { CheckpointApp } from "../../app/App";
 import { DST_WARNING_TEXT } from "../../app/TaskService";
+import { comingDates } from "../../domain/recurrence";
 import { tagLabel, tagLeaf } from "../../domain/tags";
 import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../../domain/tasks";
 import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
@@ -10,10 +11,12 @@ import {
 	type ParseResult,
 	type SpanDecision,
 	parseQuickAdd,
+	readDateText,
 	rebaseDecisions,
 } from "../../parsing";
 import { type DateInputs, specFromInputs, specInputs } from "../format";
-import { NEVER_END, type RepeatChoice } from "../repeat";
+import { NEVER_END, type RepeatChoice, recurrenceOf } from "../repeat";
+import type { PickerEnv } from "../RepeatPicker";
 import { DEADLINE_CLEARED_TEXT } from "../repeatActions";
 import type { QuickAddPreset } from "../host";
 
@@ -133,13 +136,15 @@ export class QuickAddModel {
 		return this.env.app.queryContext().today;
 	}
 
+	/** How a typed date is read: the same in the input and in the repeat picker. */
+	private dateEnv() {
+		return { now: this.env.app.clock.now(), zone: this.zone(), locale: this.env.locale(), eveningTime: this.eveningTime() };
+	}
+
 	private parse(): ParseResult {
 		const app = this.env.app;
 		return parseQuickAdd(this.input, {
-			now: app.clock.now(),
-			zone: this.zone(),
-			locale: this.env.locale(),
-			...(this.env.eveningTime ? { eveningTime: this.env.eveningTime() } : {}),
+			...this.dateEnv(),
 			categories: app.categories.list().map((c) => ({ id: c.id, name: c.name })),
 			sections: [...app.store.state.sections.values()].map((x) => ({ id: x.id, categoryId: x.categoryId, name: x.name })),
 			tags: app.tags.list().map((t) => ({ key: t.key, displayName: t.displayName, createdAt: t.createdAt })),
@@ -482,6 +487,17 @@ export class QuickAddModel {
 	repeatAnchor(): LocalDate {
 		const { date } = this.dateInputs();
 		return date === "" ? this.today() : date;
+	}
+
+	/** What the repeat picker needs besides the repeat: where the series starts, the dates it will have and how a typed date is read. */
+	repeatEnv(): Pick<PickerEnv, "anchor" | "today" | "datesOf" | "readDate"> {
+		const anchor = this.repeatAnchor();
+		return {
+			anchor,
+			today: this.today(),
+			datesOf: (choice, n) => comingDates({ id: "", recurrence: recurrenceOf(choice, anchor) }, [], n, this.env.app.queryContext()),
+			readDate: (text) => readDateText(text, this.dateEnv()),
+		};
 	}
 
 	categoryValue(): ID {

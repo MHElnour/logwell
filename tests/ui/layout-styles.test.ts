@@ -302,12 +302,12 @@ describe("details pane", () => {
 	it("#247: the lines of the pane reach out of its text by one length, and one gap follows their icons, also in the popovers", () => {
 		for (const line of [".cp-details-fields {", ".cp-details .cp-quiet-row {\n\twidth", ".cp-subtasks li {", ".cp-details .cp-add-subtask {", ".cp-details .cp-tag-pills {", ".cp-day-line {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
-		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-details .cp-list-button {", ".cp-details-pop .cp-opts .cp-opt {"])
+		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-details .cp-list-button {", ".cp-pop .cp-opt {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/[\s;]gap:\s*var\(--cp-details-gap\)/);
 	});
 
 	it("#247: a field of a popover has the view's focus ring, inside it, and one that is wrong the same in red", () => {
-		const ring = (state: string) => cssBlock(`.checkpoint-view .cp-details-field${state} {`);
+		const ring = (state: string) => cssBlock(`.checkpoint-view .cp-pop .cp-details-field${state} {`);
 		expect(ring(":focus-within")).toMatch(/outline:\s*2px solid var\(--cp-accent\);\s*outline-offset:\s*-2px/);
 		expect(ring(".is-bad")).toMatch(/outline:\s*2px solid var\(--text-error\);\s*outline-offset:\s*-2px/);
 	});
@@ -331,7 +331,7 @@ describe("details pane", () => {
 		expect(pop).toMatch(/width:\s*var\(--cp-pop-anchor-w, 100%\)/);
 		expect(pop).toMatch(/flex-direction:\s*column/);
 		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {")).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) - var\(--cp-details-label\) - 3px\)/);
-		const label = cssBlock(".checkpoint-view .cp-details-pop .cp-opt-label {");
+		const label = cssBlock(".checkpoint-view .cp-opt-label {");
 		for (const cut of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(label).toMatch(cut);
 	});
 
@@ -421,36 +421,29 @@ describe("details pane", () => {
 	});
 
 	it("#247: the date editor fits a narrow pane and a touch screen, and its last line stays in sight", () => {
-		const editor = ".checkpoint-view .cp-date-editor-pop .cp-date-editor";
+		const month = ".checkpoint-view .cp-pop .cp-month";
 		// Only the window limits its height; what is over scrolls, under the line with OK.
 		expect(cssBlock(".checkpoint-view .cp-pop.cp-date-editor-pop {")).toMatch(/max-height:\s*var\(--cp-pop-max, none\)/);
-		expect(cssBlock(".checkpoint-view .cp-date-foot {")).toMatch(/position:\s*sticky;[^}]*bottom:\s*0;/);
+		expect(cssBlock(".checkpoint-view .cp-pop-foot {")).toMatch(/position:\s*sticky;[^}]*bottom:\s*0;/);
 		// Each quick pick is at least as wide as its words, on one line.
 		expect(cssBlock(".checkpoint-view .cp-date-editor .cp-quick {")).toMatch(/grid-auto-columns:\s*minmax\(max-content, 1fr\)/);
-		expect(cssBlock(`${editor} .cp-quick-btn {`)).toMatch(/white-space:\s*nowrap/);
+		expect(cssBlock(".checkpoint-view .cp-date-editor-pop .cp-date-editor .cp-quick-btn {")).toMatch(/white-space:\s*nowrap/);
 		// 32 px and nothing around it, or 36 px and 4 px around it where a field is 44 px high.
-		const day = cssBlock(`${editor} .cp-cal-day {`);
+		const day = cssBlock(`${month} .cp-cal-day {`);
 		expect(day).toMatch(/--cp-day-room:\s*calc\(\(var\(--cp-details-field\) - 32px\) \/ 3\)/);
 		expect(day).toMatch(/[\s;]height:\s*calc\(32px \+ var\(--cp-day-room\)\)/);
-		expect(cssBlock(".checkpoint-view .cp-date-editor .cp-cal-day::after {")).toMatch(/inset:\s*calc\(-1 \* var\(--cp-day-room\)\)/);
-		expect(cssBlock(`${editor} .cp-cal-nav button {`)).toMatch(/width:\s*var\(--cp-details-tool\);\s*height:\s*var\(--cp-details-tool\)/);
-		for (const button of [".cp-pop .cp-date-foot .cp-small-action {", ".cp-pop.cp-details-pop .cp-date-foot .cp-pop-ok {"])
+		expect(cssBlock(".checkpoint-view .cp-month .cp-cal-day::after {")).toMatch(/inset:\s*calc\(-1 \* var\(--cp-day-room\)\)/);
+		expect(cssBlock(`${month} .cp-cal-nav button {`)).toMatch(/width:\s*var\(--cp-details-tool\);\s*height:\s*var\(--cp-details-tool\)/);
+		for (const button of [".cp-pop .cp-pop-foot .cp-small-action {", ".cp-pop .cp-pop-foot .cp-pop-ok {"])
 			expect(cssBlock(`.checkpoint-view ${button}`), button).toMatch(/[\s;]height:\s*var\(--cp-details-btn\)/);
 	});
 
-	it.each([".checkpoint-view .cp-repeat-presets,", ".checkpoint-view .cp-opts,"])(
+	it.each([".checkpoint-view .cp-repeat-custom {", ".checkpoint-view .cp-opts {"])(
 		"#247: the grid %s has one column no wider than the picker, so a long rule cannot widen it",
 		(head) => {
 			expect(cssBlock(head)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
 		},
 	);
-
-	it("#247: the custom repeat editor is closer set in the details, to keep each of its lines whole in a 300 px pane", () => {
-		expect(cssBlock(".checkpoint-view .cp-details-pop .cp-repeat-grid {")).toMatch(/grid-template-columns:\s*3\.2em minmax\(0, 1fr\);\s*gap:\s*12px 8px/);
-		expect(cssBlock(".checkpoint-view .cp-details-pop .cp-repeat-days {")).toMatch(/gap:\s*2px/);
-		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop .cp-repeat-seg button {")).toMatch(/padding:\s*5px 6px/);
-		expect(cssBlock(".checkpoint-view .cp-pop .cp-repeat-seg button,")).toMatch(/padding:\s*5px 10px/);
-	});
 
 	it("#247: a section's heading and its actions share one line", () => {
 		const heading = cssBlock(".checkpoint-view .cp-details .cp-section-heading {");

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
@@ -107,8 +107,9 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	// The Repeat row opens the presets in place; "Custom…" swaps the whole popover for the custom editor.
 	const [repeatOpen, setRepeatOpen] = useState(false);
 	const [face, setFace] = useState<"date" | "custom">("date");
+	const [cameBack, setCameBack] = useState(false);
 	const repeat = model.repeatValue();
-	const repeatAnchor = model.repeatAnchor();
+	const repeatEnv = { ...model.repeatEnv(), host: useMemo(() => ({ setIcon }), [setIcon]), weekStart: props.weekStart };
 	const repeatLineId = `${id}-repeat`;
 	const doneEditing = (row: "time" | "deadline" | "repeat") => {
 		setEditing(null);
@@ -133,6 +134,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const pickRepeat = (choice: Parameters<QuickAddModel["setRepeat"]>[0]) => {
 		model.setRepeat(choice);
 		setRepeatOpen(false);
+		setCameBack(false);
 		setFace("date");
 		doneEditing("repeat");
 	};
@@ -141,21 +143,19 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 		return (
 			<div
 				ref={rootRef}
-				class="cp-pop cp-date-pop is-repeat"
+				class="cp-pop cp-date-pop cp-repeat-pop"
 				role="dialog"
 				aria-labelledby={dialogLabelId}
 				onKeyDown={(e) => popoverKeyDown(e, rootRef.current, () => close(true))}
 			>
-				<SrOnly id={dialogLabelId}>Custom repeat</SrOnly>
 				<div class="cp-pop-body">
 					<RepeatCustom
+						{...repeatEnv}
+						titleId={dialogLabelId}
 						value={repeat}
-						anchor={repeatAnchor}
-						today={today}
-						weekStart={props.weekStart}
 						onBack={() => {
+							setCameBack(true);
 							setFace("date");
-							doneEditing("repeat");
 						}}
 						onDone={pickRepeat}
 					/>
@@ -231,15 +231,18 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 										icon={ICON.repeat}
 										label="Repeat"
 										row="repeat"
-										value={repeatLine(repeat, repeatAnchor, today)}
+										value={repeatLine(repeat, repeatEnv.anchor, today)}
 										expanded={repeatOpen}
-										onClick={() => setRepeatOpen(!repeatOpen)}
+										onClick={() => {
+											setCameBack(false);
+											setRepeatOpen(!repeatOpen);
+										}}
 									/>
 									{repeatOpen && (
-										<div class="cp-repeat-inline">
+										<>
 											<SrOnly id={repeatLineId}>Repeat</SrOnly>
-											<RepeatPresets value={repeat} anchor={repeatAnchor} labelledBy={repeatLineId} autoFocus onPick={pickRepeat} onCustom={() => setFace("custom")} />
-										</div>
+											<RepeatPresets {...repeatEnv} value={repeat} labelledBy={repeatLineId} cameBack={cameBack} onPick={pickRepeat} onCustom={() => setFace("custom")} />
+										</>
 									)}
 									{repeat !== null && deadline !== "" && <p class="cp-pop-empty">A repeating task has no deadline.</p>}
 								</>

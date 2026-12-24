@@ -56,7 +56,7 @@ const ENTRIES: { name: string; to: DateSpec; label: string; move: (m: M7Mount) =
 			await click([...pane.querySelectorAll("button")].find((b) => b.textContent === "Move…"));
 			await typeInto(dateLine(pane), "Oct 6");
 			await typeInto(timeLine(pane), "9am");
-			await click(q(pane, ".cp-date-foot .cp-pop-ok"));
+			await click(q(pane, ".cp-pop-foot .cp-pop-ok"));
 		},
 	},
 	{

@@ -3,6 +3,7 @@ import { Icon, IconButton, SrOnly } from "../common";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
+import { Segmented } from "../Segmented";
 import type { CalendarMode } from "./format";
 
 /** Title, navigation, the Week/Month toggle and the Unscheduled toggle. */
@@ -41,18 +42,15 @@ export function CalendarHeader(props: {
 				<IconButton host={host} icon={ICON.chevronRight} label={`Next ${unit}`} onClick={() => props.onStep(1)} />
 			</div>
 			<SrOnly id={modeLabelId}>Calendar view</SrOnly>
-			<div class="cp-segmented" role="group" aria-labelledby={modeLabelId}>
-				{(["week", "month"] as const).map((m) => (
-					<button
-						key={m}
-						type="button"
-						aria-pressed={mode === m}
-						onClick={() => props.onMode(m)}
-					>
-						{m === "week" ? "Week" : "Month"}
-					</button>
-				))}
-			</div>
+			<Segmented
+				options={[
+					{ id: "week", label: "Week" },
+					{ id: "month", label: "Month" },
+				]}
+				value={mode}
+				labelledBy={modeLabelId}
+				onPick={props.onMode}
+			/>
 			<button
 				type="button"
 				ref={props.toggleRef}

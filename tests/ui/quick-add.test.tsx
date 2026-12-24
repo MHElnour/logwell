@@ -13,7 +13,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, dateTool, formTasks, keydown, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, dateTool, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 import { css } from "./styles-helpers";
 
@@ -892,11 +892,10 @@ describe("repeats in Quick Add", () => {
 			await click(repeatRow(m.root));
 			await click(opt(m.root, "custom"));
 			const pop = q(m.root, ".cp-date-pop");
-			expect(pop.classList.contains("is-repeat")).toBe(true);
-			expect(pop.textContent).toContain("Custom repeat");
+			expect(labelledBy(pop)).toBe("Custom repeat");
 			expect(m.root.querySelector(".cp-cal-day")).toBeNull();
 			for (const d of ["MO", "WE"]) await click(q(pop, `.cp-repeat-day[data-day="${d}"]`));
-			await click(q(pop, '.cp-repeat-seg [data-end="count"]'));
+			await click(opt(pop, "count"));
 			await typeInto(q<HTMLInputElement>(pop, 'input[aria-label="Times"]'), "6");
 			await click(q(pop, ".cp-repeat-done"));
 			expect(m.root.querySelector(".cp-repeat-custom")).toBeNull();
@@ -911,13 +910,14 @@ describe("repeats in Quick Add", () => {
 			expect(rec?.end).toEqual({ kind: "count", count: 6 });
 		});
 
-		it("Back from the editor returns to the date face unchanged", async () => {
+		it("#247: Back from the editor returns to the presets of the date face unchanged, on Custom…", async () => {
 			const m = await mountForm();
 			await click(dateTool(m.root));
 			await click(repeatRow(m.root));
 			await click(opt(m.root, "custom"));
 			await click(q(m.root, ".cp-repeat-back"));
 			expect(m.root.querySelector(".cp-cal-day")).not.toBeNull();
+			expect(document.activeElement).toBe(opt(m.root, "custom"));
 			expect(repeatRow(m.root).querySelector(".cp-pop-val")?.textContent).toBe("Never");
 			expect(pills(m.root)).toEqual([]);
 		});

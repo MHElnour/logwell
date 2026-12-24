@@ -1,6 +1,6 @@
-import { EVERY_WEEKDAY, MAX_INTERVAL, describeEnd, describeRule, monthDayText, normalizeRepeatRule, nthOfMonth, ordinal, periodsAfter, repeatEndProblem, repeatRuleProblem, seriesAnchor, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
-import { addDays, isValidLocalDate } from "../domain/time";
-import { canonical } from "../domain/text";
+import { type ComingDates, EVERY_WEEKDAY, describeEnd, describeRule, monthDayText, monthDayYearText, normalizeRepeatRule, nthOfMonth, ordinal, repeatEndProblem, repeatRuleProblem, seriesAnchor, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
+import { isValidLocalDate } from "../domain/time";
+import { canonical, wholeNumber } from "../domain/text";
 import {
 	type LocalDate,
 	type MonthlyOn,
@@ -60,29 +60,100 @@ export function ruleText(choice: RepeatChoice, anchor: LocalDate, seriesAnchor?:
 	return withTime(describeRule(recurrenceOf(choice, textAnchor(choice.rule, anchor, seriesAnchor))), choice.rule);
 }
 
-const LONG_DAY_BY_SHORT: Readonly<Record<string, string>> = Object.fromEntries(WEEKDAYS.map((d) => [WEEKDAY_ABBR[d], WEEKDAY_LONG[d]]));
+/** The Repeat line of Quick Add: "every Fri · ends after 10 times", or "Never". */
+export function repeatLine(choice: RepeatChoice | null, anchor: LocalDate, today: LocalDate): string {
+	if (choice === null) return "Never";
+	const end = describeEnd(choice, today);
+	const text = ruleText(choice, anchor);
+	return end === null ? text : `${text} · ${end}`;
+}
+
+// -- the short text of the task details and the picker ------------------------------------
+
+/** The days in the order of a week that starts on `weekStart`, three or more in a row as a range: "Mon, Thu", "Mon–Sat". */
+function dayList(days: readonly Weekday[], weekStart: WeekStart): string {
+	const runs: Weekday[][] = [[]];
+	for (const d of weekdaysFrom(weekStart)) {
+		if (days.includes(d)) runs[runs.length - 1]!.push(d);
+		else runs.push([]);
+	}
+	const nameOf = (d: Weekday) => WEEKDAY_ABBR[d];
+	return runs.flatMap((run) => (run.length > 2 ? [`${nameOf(run[0]!)}–${nameOf(run[run.length - 1]!)}`] : run.map(nameOf))).join(", ");
+}
 
 /**
- * The Repeat line of the picker and the field's value: "every Fri · ends after 10 times", or "Never". `long`
- * spells the weekdays out ("every Friday"), as the custom editor's summary does. `seriesAnchor`: see textAnchor.
+ * The rule in few words, without its time and end: "Every 3 days", "Every Wednesday", "Every 2 weeks · Mon–Sat",
+ * "Monthly · last Fri", "2 weeks after done". A rule that names no weekday or day follows the series' first date
+ * (`seriesAnchor`), and a new series `anchor`.
  */
-export function repeatLine(choice: RepeatChoice | null, given: LocalDate, today: LocalDate, long = false, seriesAnchor?: LocalDate): string {
-	if (choice === null) return "Never";
-	const anchor = textAnchor(choice.rule, given, seriesAnchor);
-	const rec = recurrenceOf(choice, anchor);
-	const end = describeEnd(rec, today);
-	let text = describeRule(rec);
-	if (long) {
-		text = text.replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/gu, (d) => LONG_DAY_BY_SHORT[d] ?? d);
-		// The chip says "monthly on the 31st"; the summary also spells out the month-end fallback.
-		const r = choice.rule;
-		const day = r.freq !== "monthly" || r.afterCompletion ? 0 : r.monthly === null ? Number(anchor.slice(8, 10)) : r.monthly.kind === "day" ? r.monthly.day : 0;
-		if (day >= 29) text = text.replace(/on the \d+(st|nd|rd|th)/u, (m) => `${m} (or the month's last day)`);
-		// A yearly Feb 29 falls on Feb 28 in other years.
-		if (r.freq === "yearly" && !r.afterCompletion && anchor.slice(5) === "02-29") text = `${text} (or Feb 28)`;
+export function shortRuleText({ rule }: RepeatChoice, anchor: LocalDate, weekStart: WeekStart, seriesAnchor?: LocalDate): string {
+	const { freq, interval, weekdays, monthly } = rule;
+	const start = seriesAnchor ?? anchor;
+	if (rule.afterCompletion) return describeRule(singleVersionRecurrence(start, rule));
+	if (freq === "daily") return interval === 1 ? "Every day" : `Every ${interval} days`;
+	if (freq === "weekly") {
+		const days = weekdays ?? [weekdayOf(start)];
+		if (interval > 1) return `Every ${interval} weeks · ${dayList(days, weekStart)}`;
+		if (days.length === WEEKDAYS.length) return "Every day";
+		if (sameDays(days, EVERY_WEEKDAY)) return "Every weekday";
+		return days.length === 1 ? `Every ${WEEKDAY_LONG[days[0]!]}` : `Weekly · ${dayList(days, weekStart)}`;
 	}
-	text = withTime(text, choice.rule);
+	if (freq === "yearly") {
+		// Feb 29 falls on Feb 28 in other years.
+		const on = `${monthDayText(start)}${start.slice(5) === "02-29" ? " (or Feb 28)" : ""}`;
+		return interval === 1 ? `Yearly · ${on}` : `Every ${interval} years · ${on}`;
+	}
+	const day =
+		monthly?.kind === "nth"
+			? `${NTH_OPTIONS.find((o) => o.n === monthly.n)?.label ?? ""} ${WEEKDAY_ABBR[monthly.weekday]}`
+			: monthly?.kind === "lastDay"
+				? "last day"
+				: ordinal(monthly?.day ?? Number(start.slice(8, 10)));
+	return interval === 1 ? `Monthly · ${day}` : `Every ${interval} months · ${day}`;
+}
+
+/** The short text with its end, for the Repeat row of the task details: "Weekly · Mon, Thu · ends Mar 31", or "Never". */
+export function repeatRowText(choice: RepeatChoice | null, anchor: LocalDate, today: LocalDate, weekStart: WeekStart, seriesAnchor?: LocalDate): string {
+	if (choice === null) return "Never";
+	const end = describeEnd(choice, today);
+	const text = shortRuleText(choice, anchor, weekStart, seriesAnchor);
 	return end === null ? text : `${text} · ${end}`;
+}
+
+/** How many of the next dates the picker names. */
+export const SHOWN_DATES = 3;
+
+/** Whether `date` is in the month of `from` a year later, or after it: its month and day alone would be read as an earlier date. */
+const isYearLater = (date: LocalDate, from: LocalDate): boolean => date.slice(0, 7) >= `${Number(from.slice(0, 4)) + 1}${from.slice(4, 7)}`;
+
+/**
+ * The first dates of a repeat and its last one: "Next Dec 23, 24, 25 … Mar 31", with dots only when there are more, or
+ * "If done today, next Jan 6, 2027" for one that counts from completion. A month is not repeated, and a year is only
+ * named where a date without one would be read as an earlier date.
+ */
+export function nextDatesText({ dates, last }: ComingDates, today: LocalDate, isAfterCompletion: boolean): string {
+	const first = dates[0];
+	if (isAfterCompletion) return first === undefined ? "If done today, it ends" : `If done today, next ${monthDayYearText(first, today)}`;
+	if (first === undefined) return "No dates left";
+	const further = last !== null && !dates.includes(last) ? last : null;
+	const day = first.slice(5);
+	if (dates.length > 1 && [...dates, last ?? first].every((d) => d.slice(5) === day)) {
+		const years = dates.map((d) => d.slice(0, 4)).join(", ");
+		return `Next ${monthDayText(first)} in ${years}${further === null ? "" : ` … ${further.slice(0, 4)}`}`;
+	}
+	let before = today;
+	let month = "";
+	const named = (date: LocalDate): string => {
+		const withYear = isYearLater(date, before);
+		const text = withYear ? `${monthDayText(date)}, ${date.slice(0, 4)}` : date.slice(0, 7) === month ? String(Number(date.slice(8, 10))) : monthDayText(date);
+		before = date;
+		month = withYear ? "" : date.slice(0, 7);
+		return text;
+	};
+	const list = dates.map(named).join(", ");
+	month = "";
+	if (further !== null) return `Next ${list} … ${named(further)}`;
+	return last === null && dates.length === SHOWN_DATES ? `Next ${list} …` : `Next ${list}`;
 }
 
 // -- presets ------------------------------------------------------------------------
@@ -154,10 +225,10 @@ export type MonthKind = MonthlyOn["kind"];
 export type NthValue = 1 | 2 | 3 | 4 | -1;
 
 export const NTH_OPTIONS: readonly { n: NthValue; label: string }[] = [
-	{ n: 1, label: "first" },
-	{ n: 2, label: "second" },
-	{ n: 3, label: "third" },
-	{ n: 4, label: "fourth" },
+	{ n: 1, label: "1st" },
+	{ n: 2, label: "2nd" },
+	{ n: 3, label: "3rd" },
+	{ n: 4, label: "4th" },
 	{ n: -1, label: "last" },
 ];
 
@@ -168,7 +239,7 @@ export interface RepeatDraft {
 	/** Picked weekdays (weekly). Empty means the anchor's weekday. */
 	days: Weekday[];
 	monthKind: MonthKind;
-	/** The day of month of "Day N". */
+	/** The day of month of "On the 23rd". */
 	monthDay: number;
 	nthN: NthValue;
 	nthWeekday: Weekday;
@@ -221,35 +292,10 @@ export function draftOf(value: RepeatChoice | null, anchor: LocalDate): RepeatDr
 	return draft;
 }
 
-/** Why "Count from when I complete it" is off, or null when it can be on. */
-export function afterCompletionBlock(d: RepeatDraft): string | null {
-	if (d.freq === "weekly" && d.days.length > 0) return "Not with picked weekdays: the days are fixed.";
-	if (d.freq === "monthly" && d.monthKind !== "day") return "Not with this day of the month: the day is fixed.";
-	return null;
-}
-
-/** "Oct 5", or "Oct 5, 2027" with the year (a yearly next date, which would otherwise read as the same day). */
-const shortDate = (date: LocalDate, withYear = false): string => (withYear ? `${monthDayText(date)}, ${date.slice(0, 4)}` : monthDayText(date));
-
-/**
- * The small text under the checkbox: an example from today and the draft's interval ("Done on Oct 5 →
- * next Oct 8. Done late on Oct 10 → next Oct 13."), or why the option is off.
- */
-export function afterCompletionHint(d: RepeatDraft, today: LocalDate): string {
-	const block = afterCompletionBlock(d);
-	if (block !== null) return block;
-	const n = Number(d.interval);
-	const k = Number.isInteger(n) && n >= 1 && n <= MAX_INTERVAL ? n : 1;
-	const late = addDays(today, 5);
-	const yearly = d.freq === "yearly";
-	return `Done on ${shortDate(today)} → next ${shortDate(periodsAfter(today, d.freq, k), yearly)}. Done late on ${shortDate(late)} → next ${shortDate(periodsAfter(late, d.freq, k), yearly)}.`;
-}
-
-/** The rule a draft describes, before the domain checks it. */
-export function ruleOfDraft(d: RepeatDraft): RepeatRule {
-	const after = d.after && afterCompletionBlock(d) === null;
+/** The rule a draft describes, before the domain checks it. One that counts from completion has no fixed days: the draft keeps the picked ones. */
+function ruleOfDraft(d: RepeatDraft): RepeatRule {
 	const monthly: MonthlyOn | null =
-		d.freq !== "monthly" || after
+		d.freq !== "monthly" || d.after
 			? null
 			: d.monthKind === "day"
 				? { kind: "day", day: d.monthDay }
@@ -258,10 +304,10 @@ export function ruleOfDraft(d: RepeatDraft): RepeatRule {
 					: { kind: "nth", n: d.nthN, weekday: d.nthWeekday };
 	return {
 		freq: d.freq,
-		interval: d.interval.trim() === "" ? Number.NaN : Number(d.interval),
-		weekdays: d.freq === "weekly" && d.days.length > 0 ? [...d.days] : null,
+		interval: wholeNumber(d.interval) ?? Number.NaN,
+		weekdays: d.freq === "weekly" && !d.after && d.days.length > 0 ? [...d.days] : null,
 		monthly,
-		afterCompletion: after,
+		afterCompletion: d.after,
 		time: d.time,
 		tz: d.time === null ? null : d.tz,
 	};
@@ -269,7 +315,7 @@ export function ruleOfDraft(d: RepeatDraft): RepeatRule {
 
 function endOfDraft(d: RepeatDraft): RepeatEnd {
 	if (d.endKind === "date") return { kind: "date", date: d.endDate };
-	if (d.endKind === "count") return { kind: "count", count: d.endCount.trim() === "" ? Number.NaN : Number(d.endCount) };
+	if (d.endKind === "count") return { kind: "count", count: wholeNumber(d.endCount) ?? Number.NaN };
 	return NEVER_END;
 }
 

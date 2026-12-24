@@ -10,7 +10,7 @@ import { timeRange } from "../../src/ui/focus/format";
 import { slotRange } from "../../src/domain/calendar";
 import { exportFolderName } from "../../src/app/DataService";
 import type { Checkin } from "../../src/domain/types";
-import { afterCompletionHint } from "../../src/ui/repeat";
+import { nextDatesText } from "../../src/ui/repeat";
 import { dayLabel } from "../../src/ui/monthDays";
 
 // Issue 25: month and weekday names are English everywhere, whatever language the device is set to.
@@ -47,9 +47,8 @@ describe("month and weekday names on a French device", () => {
 		expect(strip[5]!.label).toBe("Thu 8, 50% of habits done");
 	});
 
-	it("the repeat dialog hint and a repeat end", () => {
-		const draft = { freq: "daily", interval: "3", days: [], monthKind: "day" } as never;
-		expect(afterCompletionHint(draft, "2026-10-05")).toContain("Done on Oct 5 → next Oct 8.");
+	it("the next dates of a repeat and its end", () => {
+		expect(nextDatesText({ dates: ["2026-10-05", "2026-10-08"], last: "2026-10-08" }, "2026-10-05", false)).toBe("Next Oct 5, 8");
 		const rec = { end: { kind: "date", date: "2026-12-31" } } as unknown as Recurrence;
 		expect(describeEnd(rec)).toBe("ends Dec 31");
 	});

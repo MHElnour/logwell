@@ -60,7 +60,7 @@ describe("details pane", () => {
 		it.each<{ name: string; input: Partial<TaskInput>; rows: [string, string, string][] }>([
 			{ name: "nothing set", input: {}, rows: [["Scheduled", "None", "is-none"], ["Repeat", "Never", "is-none"], ["Deadline", "None", "is-none"], ["Duration", "None", "is-none"], ["List", "Inbox", ""], ["Matrix", "Neither", "is-none"]] },
 			{ name: "everything set, the date passed", input: everything, rows: [["Scheduled", "Yesterday", "is-late"], ["Repeat", "Never", "is-none"], ["Deadline", "Sat, Oct 3, 17:30", ""], ["Duration", "1h 30m", ""], ["List", "Inbox", ""], ["Matrix", "Important, not urgent", ""]] },
-			{ name: "a repeating task, which has no deadline", input: { scheduled: at("2026-10-02", "18:00"), repeat: { rule: rule({ freq: "weekly" }) } }, rows: [["Scheduled", "Tomorrow, 18:00", ""], ["Repeat", "every Fri at 18:00", ""], ["Duration", "None", "is-none"], ["List", "Inbox", ""], ["Matrix", "Neither", "is-none"]] },
+			{ name: "a repeating task, which has no deadline", input: { scheduled: at("2026-10-02", "18:00"), repeat: { rule: rule({ freq: "weekly" }) } }, rows: [["Scheduled", "Tomorrow, 18:00", ""], ["Repeat", "Every Friday", ""], ["Duration", "None", "is-none"], ["List", "Inbox", ""], ["Matrix", "Neither", "is-none"]] },
 		])("read in one order as label and value: $name", async (c) => {
 			const { d } = await open("Plan", c.input);
 			expect(rows(d)).toEqual(c.rows);
@@ -170,12 +170,12 @@ describe("details pane", () => {
 			expect(m.h.app.store.state).toBe(state);
 		});
 
-		it("Repeat checks the current preset and does not repeat the rule above the list", async () => {
+		it("Repeat checks the current preset and opens the custom editor and comes back to it", async () => {
 			const { d } = await open("Gym", { scheduled: { kind: "date", date: "2026-10-02" }, repeat: { rule: rule({ freq: "weekly" }) } });
 			await openProp(d, "repeat");
 			expect(labelledBy(pop(d)!)).toBe("Repeat");
 			expect(q(pop(d)!, ".cp-opt-check .cp-icon").closest<HTMLElement>("[role=option]")?.dataset.option).toBe("weekly");
-			expect(d.querySelector(".cp-repeat-line")).toBeNull();
+			expect(document.activeElement).toBe(option(d, "Weekly"));
 			await click(option(d, "Custom…"));
 			expect(labelledBy(pop(d)!)).toBe("Custom repeat");
 			await click(q(d, ".cp-repeat-back"));
@@ -184,7 +184,7 @@ describe("details pane", () => {
 
 		describe("the date popover", () => {
 			const picked = (d: HTMLElement) => qa(pop(d)!, ".cp-cal-day.is-picked").map((b) => b.dataset.date);
-			const foot = (d: HTMLElement) => qa<HTMLButtonElement>(pop(d)!, ".cp-date-foot button");
+			const foot = (d: HTMLElement) => qa<HTMLButtonElement>(pop(d)!, ".cp-pop-foot button");
 			const ok = (d: HTMLElement) => foot(d).at(-1)!;
 			const monthName = (d: HTMLElement) => q(pop(d)!, ".cp-cal-title").textContent;
 			/** Plan on Friday Oct 2 at 18:00 unless told otherwise, one of its dates open, and how often the store wrote since. */
@@ -1334,7 +1334,7 @@ describe("duration in the details line", () => {
 			m.handle.current!.showTasks({ kind: "inbox" }, task.id);
 			await settle();
 			await click(q(m.root, ".cp-tasks .cp-details .cp-due-chip"));
-			expect(propValue(q(m.root, ".cp-tasks"), "repeat")).toBe("yearly on Oct 2");
+			expect(propValue(q(m.root, ".cp-tasks"), "repeat")).toBe("Yearly · Oct 2");
 			await setRepeat(m.host, m.h.app.store.state.tasks.get(task.id)!, { rule: rule({ freq: "yearly", interval: 2 }), end: { kind: "never" } }, "2026-10-02");
 			expect(m.host.messages.at(-1)).toBe('"Renew" repeats every 2 years on Oct 2.');
 		});
@@ -1419,7 +1419,7 @@ describe("duration in the details line", () => {
 				const { state } = t.m.h.app.store;
 				for (const [name, close] of [
 					["Escape", () => pressKey(dateLine(t.editor()!), "Escape")],
-					["Cancel", () => click(qa(t.editor()!, ".cp-date-foot button")[0])],
+					["Cancel", () => click(qa(t.editor()!, ".cp-pop-foot button")[0])],
 					["the button again", () => click(t.button("Move…"))],
 					["a press outside", async () => {
 						q(t.d(), ".cp-details-title").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
@@ -1432,7 +1432,7 @@ describe("duration in the details line", () => {
 					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("true");
 					const editor = t.editor()!;
 					expect([q(editor, ".cp-date-title").textContent, dateLine(editor).value, timeLine(editor).value]).toEqual(["Move Fri, Oct 2", "Fri, Oct 2, 2026", "18:00"]);
-					expect(qa(editor, ".cp-date-foot button").map((b) => b.textContent)).toEqual(["Cancel", "Move"]);
+					expect(qa(editor, ".cp-pop-foot button").map((b) => b.textContent)).toEqual(["Cancel", "Move"]);
 					expect((document.activeElement as HTMLElement).dataset.date).toBe("2026-10-02");
 					await typeInto(dateLine(editor), "Oct 3");
 					const e = await close();
@@ -1560,7 +1560,7 @@ describe("duration in the details line", () => {
 
 				it.each<{ name: string; finish: (t: Awaited<ReturnType<typeof monFri>>) => Promise<unknown>; focus: (t: Awaited<ReturnType<typeof monFri>>) => Element }>([
 					{ name: "Enter", finish: (t) => pressKey(time(t), "Enter"), focus: (t) => propButton(t.d(), "scheduled") },
-					{ name: "OK", finish: (t) => click(q(t.d(), ".cp-date-foot .cp-pop-ok")), focus: (t) => propButton(t.d(), "scheduled") },
+					{ name: "OK", finish: (t) => click(q(t.d(), ".cp-pop-foot .cp-pop-ok")), focus: (t) => propButton(t.d(), "scheduled") },
 					{ name: "leaving the popover", finish: (t) => (q(t.d(), ".cp-due-chip").focus(), settle()), focus: (t) => q(t.d(), ".cp-due-chip") },
 				])("#13: asks only when the entry is finished with $name, once, with the popover closed; Cancel keeps the stored date and the focus", async ({ finish, focus }) => {
 					const t = await monFri(null);

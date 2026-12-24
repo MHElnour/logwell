@@ -101,7 +101,7 @@ function Stepper(props: { host: UiHost; field: Field; value: number; onCommit: (
 			</div>
 			<div class="cp-focus-stepper">
 				<button type="button" class="cp-focus-step" aria-label={`Decrease ${name}`} aria-disabled={value <= field.min} onClick={() => bump(-1)}>
-					<Icon host={props.host} icon="minus" />
+					<Icon host={props.host} icon={ICON.minus} />
 				</button>
 				<span class="cp-focus-value">
 					{value}
