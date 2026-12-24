@@ -80,7 +80,7 @@ export default class CheckpointPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			this.registerVaultEvents();
 			void this.openActiveDatabase().then(() => this.firstRunPrompt());
-			if (Platform.isDesktop && this.aiApps.config.load().on) void this.aiApps.syncFromStorage();
+			void this.aiApps.syncFromStorage();
 		});
 
 		// Flush pending saves when the window hides or loses focus.
@@ -544,8 +544,6 @@ export default class CheckpointPlugin extends Plugin {
 			readyApp: () => this.ready().then((s) => s?.app ?? null),
 			currentApp: () => this.session?.app ?? null,
 			serverVersion: this.manifest?.version ?? "0.0.0",
-			clock: systemClock,
-			notify: plainNotice,
 		});
 	}
 

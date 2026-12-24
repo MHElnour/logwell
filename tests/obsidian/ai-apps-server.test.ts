@@ -266,7 +266,6 @@ describe("AI apps local server: desktop guard, binding and lifecycle (#282)", ()
 
 	it("never loads Node http while off or on mobile (Platform.isDesktop=false)", async () => {
 		const loadHttp = vi.fn(() => http as unknown as HttpModuleLike);
-		const local = fakeLocal();
 		const ctx = await startTestServer({ startNow: false, serverOptions: { loadHttp } });
 		expect(ctx.server.state).toEqual({ kind: "off" });
 		expect(loadHttp).not.toHaveBeenCalled();
@@ -278,7 +277,6 @@ describe("AI apps local server: desktop guard, binding and lifecycle (#282)", ()
 		await ctx.server.start(0);
 		expect(ctx.server.state).toEqual({ kind: "off" });
 		expect(loadHttp).not.toHaveBeenCalled();
-		expect(local.store.size).toBe(0);
 	});
 
 	it("binds to 127.0.0.1 only, closes open connections on stop, and frees the port at once", async () => {
@@ -371,6 +369,71 @@ describe("AI apps local server: desktop guard, binding and lifecycle (#282)", ()
 		expect(ctx.notices).toHaveLength(1);
 		expect(ctx.notices[0]).toContain(String(blockedPort));
 	});
+
+	it.each<{
+		name: string;
+		makeLoader: () => () => HttpModuleLike | null;
+	}>([
+		{
+			name: "loadHttp throws",
+			makeLoader: () => () => {
+				throw new Error("secret-path-load-failure");
+			},
+		},
+		{
+			name: "loadHttp returns null on desktop",
+			makeLoader: () => () => null,
+		},
+		{
+			name: "createServer throws",
+			makeLoader: () => () => ({
+				createServer: () => {
+					throw new Error("secret-create-failure");
+				},
+			}),
+		},
+		{
+			name: "listen throws synchronously",
+			makeLoader: () => () =>
+				({
+					createServer: (opts: http.ServerOptions, listener?: http.RequestListener) => {
+						const real = http.createServer(opts, listener);
+						real.listen = () => {
+							throw new Error("secret-listen-failure");
+						};
+						return real;
+					},
+				}) as unknown as HttpModuleLike,
+		},
+	])("marks state failed with a neutral reason and one notice when $name, and recovers on a later start", async ({ makeLoader }) => {
+		const failLoader = makeLoader();
+		let useReal = false;
+		const ctx = await startTestServer({
+			startNow: false,
+			serverOptions: {
+				loadHttp: () => (useReal ? (http as unknown as HttpModuleLike) : failLoader()),
+			},
+		});
+
+		await ctx.server.start(28123);
+		expect(ctx.server.state.kind).toBe("failed");
+		if (ctx.server.state.kind === "failed") {
+			expect(ctx.server.state.port).toBe(28123);
+			expect(ctx.server.state.reason).toContain("28123");
+			expect(ctx.server.state.reason).not.toMatch(/secret-/);
+		}
+		expect(ctx.notices).toHaveLength(1);
+		expect(ctx.notices[0]).toContain("28123");
+		expect(ctx.notices[0]).not.toMatch(/secret-/);
+
+		// A later start works cleanly once the loader succeeds.
+		useReal = true;
+		await ctx.server.start(0);
+		expect(ctx.server.state.kind).toBe("listening");
+		if (ctx.server.state.kind === "listening") {
+			expect(await canConnect(ctx.server.state.port)).toBe(true);
+		}
+	});
 });
 
 describe("AI apps local server: HTTP security checks (#282)", () => {
@@ -423,10 +486,11 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 			buildWire: (port) =>
 				`POST /mcp HTTP/1.1\r\nHost: localhost.evil.example:${port}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
 		},
-	])("refuses $name with 403 and no CORS headers", async ({ buildWire }) => {
+	])("refuses $name with 403, Connection: close and no CORS headers", async ({ buildWire }) => {
 		const ctx = await startTestServer();
 		const res = await sendRawWire(ctx.port, [buildWire(ctx.port, ctx.secret)]);
 		expect(res.status).toBe(403);
+		expect(res.headers.connection).toBe("close");
 		expectNoCorsHeaders(res.headers);
 	});
 
@@ -452,6 +516,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 				body: "{}",
 			});
 			expect(res.status).toBe(404);
+			expect(res.headers.connection).toBe("close");
 			expectNoCorsHeaders(res.headers);
 		},
 	);
@@ -466,6 +531,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 			});
 			expect(res.status).toBe(405);
 			expect(res.headers.allow).toBe("POST");
+			expect(res.headers.connection).toBe("close");
 			expectNoCorsHeaders(res.headers);
 		},
 	);
@@ -481,6 +547,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 			body: "{}",
 		});
 		expect(res.status).toBe(415);
+		expect(res.headers.connection).toBe("close");
 	});
 
 	it("returns 413 before parsing for bodies over 64 KB (both declared and chunked) and decodes split UTF-8 cleanly", async () => {
@@ -556,6 +623,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 			body: reqBody,
 		});
 		expect(noDbRes.status).toBe(503);
+		expect(noDbRes.headers.connection).toBe("close");
 		const noDbParsed = JSON.parse(noDbRes.body) as { jsonrpc: string; error: { code: number } };
 		expect(noDbParsed.jsonrpc).toBe("2.0");
 		expect(typeof noDbParsed.error.code).toBe("number");
@@ -616,6 +684,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 				body,
 			});
 			expect(res.status).toBe(401);
+			expect(res.headers.connection).toBe("close");
 			expect(res.headers["www-authenticate"]).toBe("Bearer");
 			expect(res.headers["www-authenticate"]).not.toMatch(/http/i);
 			expect(res.body).not.toContain(ctx.secret);
@@ -633,6 +702,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 			body: "{bad json",
 		});
 		expect(badJson.status).toBe(400);
+		expect(badJson.headers.connection).toBe("close");
 		expect(JSON.parse(badJson.body)).toMatchObject({ jsonrpc: "2.0", error: { code: -32700 } });
 
 		const batch = await sendHttp(ctx.port, {
@@ -682,6 +752,113 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
 		});
 		expect(ok.status).toBe(200);
+	});
+
+	it("closes refused connections at once (including endless bodies) so 16 refused requests cannot lock out good ones, while MCP answers stay keep-alive", async () => {
+		const ctx = await startTestServer({
+			serverOptions: { requestTimeoutMs: 5_000, connectionsCheckingIntervalMs: 100 },
+		});
+
+		// 1. 16 connections refused for Origin and left open by the client do not fill maxConnections.
+		const evilSockets: net.Socket[] = [];
+		openCleanups.push(() => {
+			for (const s of evilSockets) s.destroy();
+		});
+		for (let i = 0; i < 16; i++) {
+			await new Promise<void>((resolve) => {
+				const s = net.connect(ctx.port, "127.0.0.1", () => {
+					s.write(
+						`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${ctx.port}\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}`,
+					);
+				});
+				s.on("data", () => resolve());
+				s.on("error", () => undefined);
+				evilSockets.push(s);
+			});
+		}
+
+		// A good request right after still gets 200 and stays keep-alive.
+		const good = await sendHttp(ctx.port, {
+			headers: {
+				Authorization: `Bearer ${ctx.secret}`,
+				"Content-Type": "application/json",
+				"MCP-Protocol-Version": PROTOCOL_2025,
+				Connection: "keep-alive",
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+		});
+		expect(good.status).toBe(200);
+		expect(good.headers.connection).not.toBe("close");
+
+		// 2. A refused request with an endless body is closed right away, not only at the 5s timeout.
+		const started = Date.now();
+		const endless = await new Promise<{ closed: boolean; received: string }>((resolve) => {
+			const s = net.connect(ctx.port, "127.0.0.1", () => {
+				s.write(
+					`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${ctx.port}\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nContent-Length: 1000000\r\n\r\nhello`,
+				);
+			});
+			let received = "";
+			s.on("data", (d) => {
+				received += d.toString("utf8");
+			});
+			s.on("error", () => undefined);
+			s.on("close", () => resolve({ closed: true, received }));
+		});
+		expect(endless.closed).toBe(true);
+		expect(endless.received).toContain("403");
+		expect(endless.received.toLowerCase()).toContain("connection: close");
+		expect(Date.now() - started).toBeLessThan(800);
+	});
+
+	it("enforces the 16-connection limit on silent sockets and recovers after they time out", async () => {
+		const ctx = await startTestServer({
+			serverOptions: { requestTimeoutMs: 120, connectionsCheckingIntervalMs: 25 },
+		});
+
+		const silent: net.Socket[] = [];
+		openCleanups.push(() => {
+			for (const s of silent) s.destroy();
+		});
+		for (let i = 0; i < 16; i++) {
+			await new Promise<void>((resolve) => {
+				const s = net.connect(ctx.port, "127.0.0.1", resolve);
+				s.resume();
+				s.on("error", () => undefined);
+				silent.push(s);
+			});
+		}
+
+		// 17th connection is dropped while all 16 slots are occupied.
+		const seventeenth = await new Promise<{ got: string; dropped: boolean }>((resolve) => {
+			const s = net.connect(ctx.port, "127.0.0.1", () => {
+				s.write(
+					`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${ctx.port}\r\nAuthorization: Bearer ${ctx.secret}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}`,
+				);
+			});
+			let got = "";
+			s.on("data", (d) => {
+				got += d.toString("utf8");
+			});
+			s.on("error", () => resolve({ got, dropped: true }));
+			s.on("close", () => resolve({ got, dropped: true }));
+		});
+		expect(seventeenth.dropped).toBe(true);
+		expect(seventeenth.got).toBe("");
+
+		// Wait for the 16 silent sockets to time out, then verify a good request succeeds.
+		await Promise.all(
+			silent.map((s) => new Promise<void>((r) => (s.destroyed || s.closed ? r() : s.once("close", () => r())))),
+		);
+		const after = await sendHttp(ctx.port, {
+			headers: {
+				Authorization: `Bearer ${ctx.secret}`,
+				"Content-Type": "application/json",
+				"MCP-Protocol-Version": PROTOCOL_2025,
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+		});
+		expect(after.status).toBe(200);
 	});
 });
 
@@ -941,15 +1118,32 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 		await new Promise((r) => setTimeout(r, 30));
 		expect(await canConnect(port)).toBe(false);
 
-		// 3. Unloading while start(0) is still opening closes the port and leaves state off.
+		// 3. Unloading while start(0) is mid-listen closes the port that was being opened.
 		const fake2 = fakeApp();
 		fake2.files.set("A.cpbase", emptyDbText("db-a", "r-aaaaaaaaaaaa"));
 		const plugin2 = await loadPlugin(fake2, "A.cpbase");
 		openCleanups.push(() => plugin2.onunload());
-		const opening = plugin2.aiApps.start(0);
-		plugin2.onunload();
-		await opening;
+		let openingPort = 0;
+		const realListen = Object.getOwnPropertyDescriptor(net.Server.prototype, "listen")!.value as (
+			this: net.Server,
+			...args: unknown[]
+		) => net.Server;
+		vi.spyOn(net.Server.prototype, "listen").mockImplementation(function (
+			this: net.Server,
+			...args: unknown[]
+		) {
+			this.once("listening", () => {
+				const addr = this.address();
+				if (addr !== null && typeof addr === "object") openingPort = addr.port;
+			});
+			const result = realListen.apply(this, args);
+			plugin2.onunload();
+			return result;
+		});
+		await plugin2.aiApps.start(0);
 		expect(plugin2.aiApps.state).toEqual({ kind: "off" });
+		expect(openingPort).toBeGreaterThan(0);
+		expect(await canConnect(openingPort)).toBe(false);
 	});
 
 	it("starts automatically in onLayoutReady when the stored switch is on", async () => {

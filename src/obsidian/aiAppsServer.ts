@@ -52,6 +52,7 @@ interface IncomingRequestLike {
 	readonly headers: Readonly<Record<string, string | string[] | undefined>>;
 	readonly rawHeaders: readonly string[];
 	readonly complete: boolean;
+	readonly socket?: SocketLike;
 	pause(): unknown;
 	on(event: string, listener: (...args: unknown[]) => void): unknown;
 	removeListener(event: string, listener: (...args: unknown[]) => void): unknown;
@@ -61,7 +62,7 @@ interface ServerResponseLike {
 	readonly headersSent: boolean;
 	readonly writableEnded: boolean;
 	writeHead(statusCode: number, headers?: Readonly<Record<string, string>>): unknown;
-	end(chunk?: string): unknown;
+	end(chunk?: string, cb?: () => void): unknown;
 }
 
 interface HttpServerLike {
@@ -70,7 +71,6 @@ interface HttpServerLike {
 	listen(port: number, host: string): unknown;
 	address(): string | { readonly port: number; readonly address: string } | null;
 	close(cb?: () => void): unknown;
-	closeAllConnections?: () => void;
 	on(event: "connection", listener: (socket: SocketLike) => void): unknown;
 	on(event: "error", listener: (err: { code?: string }) => void): unknown;
 	once(event: "listening", listener: () => void): unknown;
@@ -107,6 +107,12 @@ export interface AiAppsServerOptions {
 	readonly requestTimeoutMs?: number;
 	readonly connectionsCheckingIntervalMs?: number;
 	readonly loadHttp?: () => HttpModuleLike | null;
+}
+
+interface ActiveServer {
+	readonly server: HttpServerLike;
+	port: number | null;
+	readonly sockets: Set<SocketLike>;
 }
 
 function isValidConfiguredPort(port: unknown): port is number {
@@ -205,23 +211,38 @@ function sendJson(
 	status: number,
 	body: Record<string, unknown> | null,
 	extraHeaders: Readonly<Record<string, string>> = {},
+	onFlushed?: () => void,
 ): void {
 	if (res.headersSent || res.writableEnded) return;
 	const headers: Record<string, string> = { ...extraHeaders };
 	if (body === null) {
 		res.writeHead(status, headers);
-		res.end();
+		res.end(undefined, onFlushed);
 		return;
 	}
 	const text = JSON.stringify(body);
 	headers["Content-Type"] = "application/json";
 	headers["Content-Length"] = String(UTF8_ENCODER.encode(text).byteLength);
 	res.writeHead(status, headers);
-	res.end(text);
+	res.end(text, onFlushed);
 }
 
-function sendUnauthorized(res: ServerResponseLike): void {
-	sendJson(
+/** Sends an HTTP-layer refusal with `Connection: close` and drops any still-streaming socket right away. */
+function sendRefusal(
+	req: IncomingRequestLike,
+	res: ServerResponseLike,
+	status: number,
+	body: Record<string, unknown> | null,
+	extraHeaders: Readonly<Record<string, string>> = {},
+): void {
+	sendJson(res, status, body, { ...extraHeaders, Connection: "close" }, () => {
+		if (!req.complete) req.socket?.destroy();
+	});
+}
+
+function sendUnauthorized(req: IncomingRequestLike, res: ServerResponseLike): void {
+	sendRefusal(
+		req,
 		res,
 		401,
 		{ jsonrpc: "2.0", error: { code: -32001, message: "Unauthorized." } },
@@ -229,8 +250,8 @@ function sendUnauthorized(res: ServerResponseLike): void {
 	);
 }
 
-function sendUnavailable(res: ServerResponseLike): void {
-	sendJson(res, 503, { jsonrpc: "2.0", error: { code: -32000, message: "No Logwell database is open." } });
+function sendUnavailable(req: IncomingRequestLike, res: ServerResponseLike): void {
+	sendRefusal(req, res, 503, { jsonrpc: "2.0", error: { code: -32000, message: "No Logwell database is open." } });
 }
 
 type BodyReadResult =
@@ -296,7 +317,7 @@ function readBody(req: IncomingRequestLike, maxBytes: number): Promise<BodyReadR
 	});
 }
 
-function closeServerNow(server: HttpServerLike, sockets: Set<SocketLike>): Promise<void> {
+function closeServerNow(entry: ActiveServer): Promise<void> {
 	return new Promise((resolve) => {
 		let settled = false;
 		const done = (): void => {
@@ -305,14 +326,13 @@ function closeServerNow(server: HttpServerLike, sockets: Set<SocketLike>): Promi
 			resolve();
 		};
 		try {
-			server.close(() => done());
-			if (typeof server.closeAllConnections === "function") server.closeAllConnections();
-			for (const socket of sockets) socket.destroy();
-			sockets.clear();
+			entry.server.close(() => done());
+			for (const socket of entry.sockets) socket.destroy();
+			entry.sockets.clear();
 		} catch {
 			done();
 		}
-		if (!server.listening) done();
+		if (!entry.server.listening) done();
 	});
 }
 
@@ -343,9 +363,7 @@ export class AiAppsServer {
 	private readonly loadHttp: () => HttpModuleLike | null;
 
 	private currentState: AiAppsServerState = { kind: "off" };
-	private activeServer: HttpServerLike | null = null;
-	private activePort: number | null = null;
-	private readonly activeSockets = new Set<SocketLike>();
+	private active: ActiveServer | null = null;
 	private generation = 0;
 	private disposed = false;
 	private chain: Promise<void> = Promise.resolve();
@@ -380,90 +398,92 @@ export class AiAppsServer {
 		}
 		const gen = ++this.generation;
 		return this.enqueue(async () => {
-			if (this.disposed || gen !== this.generation || !Platform.isDesktop) return;
-			if (this.activeServer !== null && this.currentState.kind === "listening" && targetPort !== 0 && this.activePort === targetPort) {
+			if (this.disposed || gen !== this.generation) return;
+			if (this.active !== null && this.currentState.kind === "listening" && targetPort !== 0 && this.active.port === targetPort) {
 				return;
 			}
 			await this.closeActive();
-			if (this.disposed || gen !== this.generation || !Platform.isDesktop) return;
+			if (this.disposed || gen !== this.generation) return;
 
-			const httpMod = this.loadHttp();
-			if (httpMod === null || this.disposed || gen !== this.generation) return;
-
-			const sockets = new Set<SocketLike>();
-			const server = httpMod.createServer(
-				{
-					requestTimeout: this.requestTimeoutMs,
-					headersTimeout: this.requestTimeoutMs,
-					keepAliveTimeout: this.requestTimeoutMs,
-					connectionsCheckingInterval: this.connectionsCheckingIntervalMs,
-				},
-				(req, res) => {
-					void this.handleHttpRequest(server, req, res);
-				},
-			);
-			server.maxConnections = MAX_CONNECTIONS;
-			server.on("connection", (socket) => {
-				sockets.add(socket);
-				this.activeSockets.add(socket);
-				socket.on("error", () => undefined);
-				socket.on("close", () => {
-					sockets.delete(socket);
-					this.activeSockets.delete(socket);
-				});
-			});
-			this.activeServer = server;
-
-			const outcome = await new Promise<{ ok: true; port: number } | { ok: false; code: string | undefined }>((resolve) => {
-				const onListening = (): void => {
-					server.removeListener("error", onError);
-					const addr = server.address();
-					const bound = addr !== null && typeof addr === "object" ? addr.port : targetPort;
-					resolve({ ok: true, port: bound });
-				};
-				const onError = (err: { code?: string }): void => {
-					server.removeListener("listening", onListening);
-					resolve({ ok: false, code: err.code });
-				};
-				server.once("listening", onListening);
-				server.once("error", onError);
-				server.listen(targetPort, LOOPBACK_HOST);
-			});
-
-			if (!outcome.ok) {
-				if (this.activeServer === server) {
-					this.activeServer = null;
-					this.activePort = null;
-				}
-				await closeServerNow(server, sockets);
+			let entry: ActiveServer | null = null;
+			try {
+				const httpMod = this.loadHttp();
 				if (this.disposed || gen !== this.generation) return;
-				const reason =
-					outcome.code === "EADDRINUSE"
-						? `Port ${targetPort} is already in use.`
-						: `Could not listen on port ${targetPort}.`;
-				this.currentState = { kind: "failed", port: targetPort, reason };
-				this.notify(
-					outcome.code === "EADDRINUSE"
-						? `Logwell could not start on port ${targetPort}: the port is already in use.`
-						: `Logwell could not start on port ${targetPort}.`,
-				);
-				return;
-			}
-
-			// Keep a runtime error listener so a post-bind server error never becomes uncaught.
-			server.on("error", () => undefined);
-
-			if (this.disposed || gen !== this.generation) {
-				if (this.activeServer === server) {
-					this.activeServer = null;
-					this.activePort = null;
+				if (httpMod === null) {
+					this.failStart(targetPort);
+					return;
 				}
-				await closeServerNow(server, sockets);
-				return;
-			}
 
-			this.activePort = outcome.port;
-			this.currentState = { kind: "listening", port: outcome.port };
+				const sockets = new Set<SocketLike>();
+				const server = httpMod.createServer(
+					{
+						requestTimeout: this.requestTimeoutMs,
+						headersTimeout: this.requestTimeoutMs,
+						keepAliveTimeout: this.requestTimeoutMs,
+						connectionsCheckingInterval: this.connectionsCheckingIntervalMs,
+					},
+					(req, res) => {
+						void this.handleHttpRequest(entry!, req, res);
+					},
+				);
+				entry = { server, port: null, sockets };
+				server.maxConnections = MAX_CONNECTIONS;
+				server.on("connection", (socket) => {
+					sockets.add(socket);
+					socket.on("error", () => undefined);
+					socket.on("close", () => sockets.delete(socket));
+				});
+				this.active = entry;
+
+				const outcome = await new Promise<{ ok: true; port: number } | { ok: false; code: string | undefined }>((resolve) => {
+					const onListening = (): void => {
+						server.removeListener("error", onError);
+						const addr = server.address();
+						const bound = addr !== null && typeof addr === "object" ? addr.port : targetPort;
+						resolve({ ok: true, port: bound });
+					};
+					const onError = (err: { code?: string }): void => {
+						server.removeListener("listening", onListening);
+						resolve({ ok: false, code: err.code });
+					};
+					server.once("listening", onListening);
+					server.once("error", onError);
+					try {
+						server.listen(targetPort, LOOPBACK_HOST);
+					} catch (err) {
+						server.removeListener("listening", onListening);
+						server.removeListener("error", onError);
+						resolve({ ok: false, code: errorCodeOf(err) });
+					}
+				});
+
+				if (!outcome.ok) {
+					if (this.active === entry) this.active = null;
+					await closeServerNow(entry);
+					if (this.disposed || gen !== this.generation) return;
+					this.failStart(targetPort, outcome.code);
+					return;
+				}
+
+				// Keep a runtime error listener so a post-bind server error never becomes uncaught.
+				server.on("error", () => undefined);
+
+				if (this.disposed || gen !== this.generation) {
+					if (this.active === entry) this.active = null;
+					await closeServerNow(entry);
+					return;
+				}
+
+				entry.port = outcome.port;
+				this.currentState = { kind: "listening", port: outcome.port };
+			} catch (err) {
+				if (entry !== null) {
+					if (this.active === entry) this.active = null;
+					await closeServerNow(entry);
+				}
+				if (this.disposed || gen !== this.generation) return;
+				this.failStart(targetPort, errorCodeOf(err));
+			}
 		});
 	}
 
@@ -479,24 +499,24 @@ export class AiAppsServer {
 	/** Aligns the running server with the stored `{ v: 1, on, port }` setting. */
 	syncFromStorage(): Promise<void> {
 		const cfg = this.config.load();
-		if (!cfg.on || !Platform.isDesktop) return this.stop();
+		if (!cfg.on) return this.stop();
 		return this.start(cfg.port);
 	}
 
 	/** Permanently stops the server when the plugin unloads, closing any in-flight open too. */
 	dispose(): Promise<void> {
 		this.disposed = true;
-		this.generation++;
-		this.currentState = { kind: "off" };
-		const current = this.activeServer;
-		if (current !== null && current.listening) {
-			this.activeServer = null;
-			this.activePort = null;
-			void closeServerNow(current, this.activeSockets);
-		}
-		return this.enqueue(async () => {
-			await this.closeActive();
-		});
+		return this.stop();
+	}
+
+	private failStart(port: number, code?: string): void {
+		const reason = code === "EADDRINUSE" ? `Port ${port} is already in use.` : `Could not listen on port ${port}.`;
+		this.currentState = { kind: "failed", port, reason };
+		this.notify(
+			code === "EADDRINUSE"
+				? `Logwell could not start on port ${port}: the port is already in use.`
+				: `Logwell could not start on port ${port}.`,
+		);
 	}
 
 	private enqueue(step: () => Promise<void>): Promise<void> {
@@ -506,34 +526,33 @@ export class AiAppsServer {
 	}
 
 	private async closeActive(): Promise<void> {
-		const server = this.activeServer;
-		this.activeServer = null;
-		this.activePort = null;
-		if (server === null) return;
-		await closeServerNow(server, this.activeSockets);
+		const entry = this.active;
+		this.active = null;
+		if (entry === null) return;
+		await closeServerNow(entry);
 	}
 
-	private isActiveServer(server: HttpServerLike): boolean {
-		return !this.disposed && this.activeServer === server && this.currentState.kind === "listening";
+	private isActiveEntry(entry: ActiveServer): boolean {
+		return !this.disposed && this.active === entry && this.currentState.kind === "listening";
 	}
 
-	private async handleHttpRequest(server: HttpServerLike, req: IncomingRequestLike, res: ServerResponseLike): Promise<void> {
+	private async handleHttpRequest(entry: ActiveServer, req: IncomingRequestLike, res: ServerResponseLike): Promise<void> {
 		try {
-			const boundPort = this.activePort;
-			if (!this.isActiveServer(server) || boundPort === null) {
-				sendUnavailable(res);
+			const boundPort = entry.port;
+			if (!this.isActiveEntry(entry) || boundPort === null) {
+				sendUnavailable(req, res);
 				return;
 			}
 
 			// 1. Refuse any Origin header (including empty or "null") and any missing, doubled or non-loopback Host.
 			if (headerOccurrences(req.rawHeaders, "origin").count > 0) {
-				sendJson(res, 403, { error: "Forbidden." });
+				sendRefusal(req, res, 403, { error: "Forbidden." });
 				return;
 			}
 			const host = headerOccurrences(req.rawHeaders, "host");
 			const lowerHost = host.value.toLowerCase();
 			if (host.count !== 1 || (lowerHost !== `${LOOPBACK_HOST}:${boundPort}` && lowerHost !== `localhost:${boundPort}`)) {
-				sendJson(res, 403, { error: "Forbidden." });
+				sendRefusal(req, res, 403, { error: "Forbidden." });
 				return;
 			}
 
@@ -542,13 +561,13 @@ export class AiAppsServer {
 			const qIdx = rawUrl.indexOf("?");
 			const pathname = qIdx < 0 ? rawUrl : rawUrl.slice(0, qIdx);
 			if (pathname !== MCP_PATH) {
-				sendJson(res, 404, { error: "Not found." });
+				sendRefusal(req, res, 404, { error: "Not found." });
 				return;
 			}
 
 			// 2. Method must be POST.
 			if (req.method !== "POST") {
-				sendJson(res, 405, req.method === "HEAD" ? null : { error: "Method not allowed." }, { Allow: "POST" });
+				sendRefusal(req, res, 405, req.method === "HEAD" ? null : { error: "Method not allowed." }, { Allow: "POST" });
 				return;
 			}
 
@@ -556,24 +575,24 @@ export class AiAppsServer {
 			const contentType = headerOccurrences(req.rawHeaders, "content-type");
 			const mediaType = contentType.value.split(";")[0]?.trim().toLowerCase() ?? "";
 			if (contentType.count !== 1 || mediaType !== "application/json") {
-				sendJson(res, 415, { error: "Content-Type must be application/json." });
+				sendRefusal(req, res, 415, { error: "Content-Type must be application/json." });
 				return;
 			}
 
 			// 3b. Body must stay within 64 KB (checked before parsing, both declared and streamed).
 			const contentLength = headerOccurrences(req.rawHeaders, "content-length");
 			if (contentLength.count > 1) {
-				sendJson(res, 400, { error: "Invalid Content-Length." });
+				sendRefusal(req, res, 400, { error: "Invalid Content-Length." });
 				return;
 			}
 			if (contentLength.count === 1) {
 				const declared = Number(contentLength.value.trim());
 				if (!Number.isInteger(declared) || declared < 0) {
-					sendJson(res, 400, { error: "Invalid Content-Length." });
+					sendRefusal(req, res, 400, { error: "Invalid Content-Length." });
 					return;
 				}
 				if (declared > MAX_BODY_BYTES) {
-					sendJson(res, 413, { error: "Request body too large." }, { Connection: "close" });
+					sendRefusal(req, res, 413, { error: "Request body too large." });
 					return;
 				}
 			}
@@ -581,23 +600,23 @@ export class AiAppsServer {
 			const bodyResult = await readBody(req, MAX_BODY_BYTES);
 			if (bodyResult.kind === "aborted") return;
 			if (bodyResult.kind === "too-large") {
-				sendJson(res, 413, { error: "Request body too large." }, { Connection: "close" });
+				sendRefusal(req, res, 413, { error: "Request body too large." });
 				return;
 			}
-			if (!this.isActiveServer(server)) {
-				sendUnavailable(res);
+			if (!this.isActiveEntry(entry)) {
+				sendUnavailable(req, res);
 				return;
 			}
 
 			// 4. Open database check (after plugin.ready()), refusing a damaged placeholder.
 			const openApp = await this.deps.readyApp();
-			if (!this.isActiveServer(server)) {
-				sendUnavailable(res);
+			if (!this.isActiveEntry(entry)) {
+				sendUnavailable(req, res);
 				return;
 			}
 			const dbId = openApp === null ? null : openApp.store.storableDbId();
 			if (openApp === null || dbId === null) {
-				sendUnavailable(res);
+				sendUnavailable(req, res);
 				return;
 			}
 
@@ -605,20 +624,20 @@ export class AiAppsServer {
 			const auth = headerOccurrences(req.rawHeaders, "authorization");
 			const bearerMatch = auth.count === 1 ? BEARER_RE.exec(auth.value.trim()) : null;
 			if (bearerMatch === null) {
-				sendUnauthorized(res);
+				sendUnauthorized(req, res);
 				return;
 			}
 			const key = await this.keys.verify(dbId, bearerMatch[1]!, openApp.store.state.categories);
 
 			// After the last wait and before running any tool, confirm the server is still on and the same database is still open.
 			const currentApp = this.deps.currentApp();
-			if (!this.isActiveServer(server) || currentApp !== openApp || currentApp.store.storableDbId() !== dbId) {
-				sendUnavailable(res);
+			if (!this.isActiveEntry(entry) || currentApp !== openApp || currentApp.store.storableDbId() !== dbId) {
+				sendUnavailable(req, res);
 				return;
 			}
 
 			if (key === null) {
-				sendUnauthorized(res);
+				sendUnauthorized(req, res);
 				return;
 			}
 
@@ -627,11 +646,11 @@ export class AiAppsServer {
 			try {
 				parsed = JSON.parse(bodyResult.text) as unknown;
 			} catch {
-				sendJson(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error." } });
+				sendRefusal(req, res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error." } });
 				return;
 			}
 
-			// Hand off to the pure MCP protocol handler (Authorization stripped).
+			// Hand off to the pure MCP protocol handler (Authorization stripped; responses keep keep-alive).
 			const mcpRes = handleMcpRequest({
 				headers: forwardHeadersWithoutAuth(req.headers),
 				body: parsed,
@@ -643,7 +662,11 @@ export class AiAppsServer {
 			});
 			sendJson(res, mcpRes.status, mcpRes.body, mcpRes.headers);
 		} catch {
-			sendJson(res, 500, { jsonrpc: "2.0", error: { code: -32603, message: "Internal error." } });
+			sendRefusal(req, res, 500, { jsonrpc: "2.0", error: { code: -32603, message: "Internal error." } });
 		}
 	}
+}
+
+function errorCodeOf(err: unknown): string | undefined {
+	return isRecord(err) && typeof err.code === "string" ? err.code : undefined;
 }
