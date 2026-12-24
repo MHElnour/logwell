@@ -8,7 +8,7 @@ import type { SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { writeTask } from "./actions";
-import { Icon } from "./common";
+import { IconButton } from "./common";
 import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
@@ -223,24 +223,27 @@ function QuadrantCard(props: {
 	const { host, quadrant, groups, idBase } = props;
 	const info = QUADRANT_INFO[quadrant];
 	const titleId = `${idBase}-title`;
+	const openCount = groups.reduce((n, g) => (g.id === "completed" ? n : n + g.entries.length), 0);
 	return (
 		<section class={`cp-matrix-q ${info.cls}${props.isDropTarget ? " is-drop-target" : ""}`} data-quadrant={quadrant} aria-labelledby={titleId}>
 			<div class="cp-matrix-q-head">
 				<span class="cp-q-badge" aria-hidden="true">
 					{info.numeral}
 				</span>
-				<span class="cp-matrix-q-title" id={titleId}>
-					{info.title}
-				</span>
-				<span class="cp-matrix-q-sub">{info.subtitle}</span>
-				<button
-					type="button"
-					class="cp-matrix-q-add clickable-icon"
-					aria-label={info.addLabel}
+				<div class="cp-matrix-q-heading">
+					<span class="cp-matrix-q-title" id={titleId}>
+						{info.title}
+					</span>
+					<span class="cp-matrix-q-sub">{info.subtitle}</span>
+				</div>
+				<span class="cp-matrix-q-count">{openCount}</span>
+				<IconButton
+					host={host}
+					icon={ICON.add}
+					label={info.addLabel}
+					cls="cp-matrix-q-add"
 					onClick={() => host.quickAdd(quadrantFlags(quadrant))}
-				>
-					<Icon host={host} icon={ICON.add} />
-				</button>
+				/>
 			</div>
 			<div class="cp-matrix-q-body">
 				{groups.length === 0 ? (

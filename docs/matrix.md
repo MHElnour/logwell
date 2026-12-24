@@ -24,7 +24,7 @@ When the Logwell view is narrow, the quadrants stack in one column.
 
 ## Read a quadrant
 
-Each quadrant groups its tasks by date, in this order:
+Each quadrant shows how many open tasks it has in its header (0 when empty, excluding **Completed**) and groups its tasks by date, in this order:
 
 - **Overdue**: the date or deadline has passed.
 - **Today**: the date or deadline is today, as in the **Today** view.

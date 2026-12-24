@@ -174,6 +174,7 @@ export function useBoardDrag(deps: BoardDragDeps): BoardDrag {
 				ghost.classList.add("cp-board-ghost");
 				for (const attr of ["data-task-id", "role", "aria-selected", "tabindex", "id"]) ghost.removeAttribute(attr);
 				for (const el of ghost.querySelectorAll("[data-task-id], [id], [tabindex]")) {
+					el.classList.remove("is-dragging", "is-selected");
 					for (const attr of ["data-task-id", "id", "tabindex", "role", "aria-selected"]) el.removeAttribute(attr);
 				}
 				ghost.setAttribute("aria-hidden", "true");

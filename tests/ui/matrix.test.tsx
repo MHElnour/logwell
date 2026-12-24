@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Quadrant } from "../../src/domain/queries";
 import type { MenuItemSpec } from "../../src/ui/host";
 import { routeMatrixMove } from "../../src/ui/matrix/keys";
-import { type AppMount, at, byLabel, click, day, dragTo, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, taskOf } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, labelledBy, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, strayAriaLabels, taskOf } from "./app-helpers";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
 import { card, cardsIn, completedToggle, groupLabels, matrix, openMatrix, quadrantEl, quadrantOfCard, stubQuadrantRects, titlesIn } from "./matrix-helpers";
 import { QUADRANT_ORDER, quadrantFlags } from "../../src/domain/matrix";
@@ -202,6 +202,51 @@ describe("matrix section", () => {
 			await pressKey(first!, "ArrowDown");
 			expect(document.activeElement).toBe(second);
 			expect(taskOf(m, "Study").urgent).toBe(true);
+		});
+
+		it("#247: each quadrant shows its open task count, 0 when empty, updating with the view menu and moves", async () => {
+			const m = await mountApp();
+			const work = await m.h.app.categories.create("Work", null);
+			await m.h.app.tags.create("focus", "red");
+			await m.h.app.tasks.create({ title: "Urgent work", categoryId: work.id, urgent: true, important: true });
+			await m.h.app.tasks.create({ title: "Urgent tag", urgent: true, important: true, tagKeys: ["focus"] });
+			await m.h.app.tasks.create({ title: "Plan item", important: true });
+			const done = await m.h.app.tasks.create({ title: "Finished urgent", urgent: true });
+			await m.h.app.tasks.complete(done.task.id);
+			await settle();
+			await openMatrix(m);
+			const counts = () => QUADRANT_ORDER.map((q) => quadrantEl(m.root, q).querySelector(".cp-matrix-q-count")!.textContent.trim());
+			// Quadrant III has only a completed task and IV is empty: both show 0.
+			expect(counts()).toEqual(["2", "1", "0", "0"]);
+			// Narrowing by list updates counts.
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Lists…"))!, "Work");
+			expect(counts()).toEqual(["1", "0", "0", "0"]);
+			// Clearing the list filter restores counts; narrowing by tag updates them again.
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Lists…"))!, "Work");
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "@focus");
+			expect(counts()).toEqual(["1", "0", "0", "0"]);
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "@focus");
+			// Moving a task to another quadrant updates both counts.
+			const row = card(m.root, "Plan item");
+			row.focus();
+			await pressKey(row, "4");
+			expect(counts()).toEqual(["2", "0", "0", "1"]);
+		});
+
+		it("#247: a quadrant's accessible name stays its title only while its count stays readable", async () => {
+			const m = await mountApp();
+			await seed(m);
+			await openMatrix(m);
+			const sections = [...matrix(m.root).querySelectorAll<HTMLElement>("section.cp-matrix-q")];
+			expect(sections.map((s) => labelledBy(s))).toEqual(["Urgent and important", "Important, not urgent", "Urgent, not important", "Neither"]);
+			for (const s of sections) {
+				const count = s.querySelector(".cp-matrix-q-count")!;
+				expect(count).not.toBeNull();
+				expect(count.hasAttribute("aria-hidden")).toBe(false);
+				expect(count.hasAttribute("aria-label")).toBe(false);
+			}
+			expect(strayAriaLabels(m.root)).toEqual([]);
+			expectLabelsResolve(m.root);
 		});
 	});
 

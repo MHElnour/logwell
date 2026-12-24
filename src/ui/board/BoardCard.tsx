@@ -183,8 +183,9 @@ function BoardCardView(props: BoardCardProps) {
 	const { card } = props;
 	const id = card.entry.task.id;
 	const nested = card.subtasks.length > 0;
+	const hasSubs = nested && !props.collapsed;
 	return (
-		<div class={`cp-board-card${props.draggingId === id ? " is-dragging" : ""}${props.dropEnd ? " is-drop-end" : ""}`} data-task-id={id}>
+		<div class={`cp-board-card${props.selectedId === id ? " is-selected" : ""}${hasSubs ? " has-subs" : ""}${props.draggingId === id ? " is-dragging" : ""}${props.dropEnd ? " is-drop-end" : ""}`} data-task-id={id}>
 			<BoardItem
 				{...props}
 				entry={card.entry}
@@ -192,7 +193,7 @@ function BoardCardView(props: BoardCardProps) {
 				posInSet={props.posInSet}
 				collapse={nested ? { collapsed: props.collapsed, toggle: () => props.onToggleCollapse(id) } : undefined}
 			/>
-			{nested && !props.collapsed && (
+			{hasSubs && (
 				<div class="cp-board-subs">
 					{card.subtasks.map((s, k) => (
 						<BoardItem key={s.task.id} {...props} entry={s} isSub={true} posInSet={props.posInSet === undefined ? undefined : props.posInSet + 1 + k} />
