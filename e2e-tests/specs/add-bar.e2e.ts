@@ -196,6 +196,16 @@ describe("Quick Add All fields lines up (#85)", function () {
 		const modal = await openQuickAdd();
 		await modal.$(".cp-quick-add-all > summary").click();
 		await modal.$(".cp-quick-add-fields").waitForDisplayed({ timeout: 3000 });
+		// Opening the fields moves the window under the pointer: a hovered line would not compare with an idle one.
+		await modal.$(".modal-title").moveTo();
+		await browser.waitUntil(
+			() =>
+				browser.execute(() => {
+					const fields = document.querySelector(".checkpoint-quick-add-modal .cp-quick-add-fields")!;
+					return !fields.querySelector(".cp-field:hover") && fields.getAnimations({ subtree: true }).length === 0;
+				}),
+			{ timeout: 3000, timeoutMsg: "a field stayed hovered or in transition" },
+		);
 		const r = await browser.execute(() => {
 			const root = document.querySelector<HTMLElement>(".checkpoint-quick-add-modal")!;
 			const fields = Array.from(root.querySelectorAll<HTMLElement>(".cp-quick-add-fields > .cp-field"));
