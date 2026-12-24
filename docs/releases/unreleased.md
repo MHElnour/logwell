@@ -25,6 +25,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#247) A finished task's checkbox is filled with the accent color instead of gray.
 - (#247) The details of a task end with **Start focus** and **Delete**. The time focused is shown below the subtasks, and you change the list in the **List** field.
 - (#13) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.
 - (#247) Refined colors, spacing, and typography for a calmer, more compact look in light and dark themes.

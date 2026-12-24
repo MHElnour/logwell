@@ -583,6 +583,13 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-note-preview {")).not.toMatch(/margin/);
 	});
 
+	it("#247: a finished task's box is filled with the accent, stronger on hover, with its mark in the color on an accent", () => {
+		const box = cssBlock(".checkpoint-view .cp-task-checkbox {");
+		expect(box).toMatch(/--checkbox-color:\s*var\(--cp-accent\);/);
+		expect(box).toMatch(/--checkbox-color-hover:\s*color-mix\(in srgb, var\(--cp-accent\) 85%, var\(--text-normal\)\)/);
+		expect(box).toMatch(/--checkbox-marker-color:\s*var\(--text-on-accent\)/);
+	});
+
 	/** The one rule that cuts a long name; its first selector finds it. */
 	const CLIP = ".checkpoint-view .cp-details .cp-link-button,";
 
