@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	PROTOCOL_2025,
 	PROTOCOL_2026,
@@ -6,8 +6,9 @@ import {
 	SERVER_NAME,
 	SUPPORTED_PROTOCOL_VERSIONS,
 } from "../../src/app/integrations/mcp";
-import { RATE_LIMITS, RATE_WINDOW_MS } from "../../src/app/integrations/keys";
-import { READ_TOOL_DEFINITIONS, TOOL_ERROR_CODES, type McpToolDefinition } from "../../src/app/integrations/tools";
+import { ActivityLog, RATE_LIMITS, RATE_WINDOW_MS, TOOL_ERROR_CODES } from "../../src/app/integrations/keys";
+import { READ_TOOL_DEFINITIONS, type McpToolDefinition } from "../../src/app/integrations/tools";
+import type { AiActivityPort } from "../../src/app/ports";
 import { isRecord } from "../../src/domain/types";
 import { integrationsHarness, seedReadWorkspace } from "./integrations-harness";
 
@@ -149,6 +150,10 @@ function buildRequest(mode: VersionMode, method: MethodKind, toolName = "logwell
 }
 
 describe("MCP protocol handler (#282)", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	describe("every protocol version with every method", () => {
 		const versions: readonly VersionMode[] = ["2026-07-28", "2025-11-25", "missing-header", "unsupported-header", "unsupported-meta"];
 		const methods: readonly MethodKind[] = [
@@ -181,10 +186,19 @@ describe("MCP protocol handler (#282)", () => {
 						},
 					},
 				});
+				if (method === "notifications/initialized") {
+					expect(res.body).not.toHaveProperty("id");
+				}
 				return;
 			}
 
 			if (version === "2026-07-28") {
+				if (method === "notifications/initialized") {
+					// A message without an id is a notification in both versions: 202 with no body, nothing runs.
+					expect(res.status).toBe(202);
+					expect(res.body).toBeNull();
+					return;
+				}
 				if (method === "server/discover") {
 					expect(res.status).toBe(200);
 					expect(res.body).toEqual({
@@ -195,6 +209,8 @@ describe("MCP protocol handler (#282)", () => {
 							supportedVersions: [PROTOCOL_2026, PROTOCOL_2025],
 							capabilities: { tools: {} },
 							instructions: SERVER_INSTRUCTIONS,
+							ttlMs: 0,
+							cacheScope: "private",
 							_meta: { "io.modelcontextprotocol/serverInfo": { name: SERVER_NAME, version: "1.2.3" } },
 						},
 					});
@@ -222,10 +238,11 @@ describe("MCP protocol handler (#282)", () => {
 					expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
 					return;
 				}
-				// Every other method under 2026-07-28 (initialize, ping, notifications/initialized, unknown/method) -> 404 -32601.
+				// Every other request with an id under 2026-07-28 (initialize, ping, unknown/method) -> 404 -32601.
 				expect(res.status).toBe(404);
 				expect(res.body).toMatchObject({
 					jsonrpc: "2.0",
+					id: 1,
 					error: { code: -32601 },
 				});
 				return;
@@ -482,7 +499,21 @@ describe("MCP protocol handler (#282)", () => {
 				code: -32600,
 			},
 			{
-				name: "invalid id type rejected -> 400 -32600",
+				name: "id null rejected -> 400 -32600 without id",
+				headers: { "MCP-Protocol-Version": PROTOCOL_2025 },
+				body: { jsonrpc: "2.0", id: null, method: "ping" },
+				status: 400,
+				code: -32600,
+			},
+			{
+				name: "fractional id rejected -> 400 -32600 without id",
+				headers: { "MCP-Protocol-Version": PROTOCOL_2025 },
+				body: { jsonrpc: "2.0", id: 1.5, method: "ping" },
+				status: 400,
+				code: -32600,
+			},
+			{
+				name: "invalid id type rejected -> 400 -32600 without id",
 				headers: { "MCP-Protocol-Version": PROTOCOL_2025 },
 				body: { jsonrpc: "2.0", id: { bad: true }, method: "ping" },
 				status: 400,
@@ -493,6 +524,36 @@ describe("MCP protocol handler (#282)", () => {
 			const res = h.mcp({ headers, body, key: h.key() });
 			expect(res.status).toBe(status);
 			expect(res.body).toMatchObject({ jsonrpc: "2.0", error: { code } });
+			if (code === -32600) {
+				expect(res.body).not.toHaveProperty("id");
+			}
+		});
+
+		it.each<VersionMode>(["2026-07-28", "2025-11-25"])(
+			"treats tools/call without an id as a notification (202, no body, nothing runs) under %s",
+			async (version) => {
+				const h = await integrationsHarness();
+				const ws = await seedReadWorkspace(h);
+				const dbId = h.app.store.storableDbId();
+				const req = buildRequest(version, "tools/call", "logwell_get_overview");
+				delete req.body.id;
+
+				const consumeSpy = vi.spyOn(h.rateLimiter, "consume");
+				const res = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+				expect(res.status).toBe(202);
+				expect(res.body).toBeNull();
+				expect(consumeSpy).not.toHaveBeenCalled();
+				expect(h.activityLog.list(dbId)).toEqual([]);
+			},
+		);
+
+		it("returns 404 -32601 for notifications/initialized when sent with an id under 2026-07-28", async () => {
+			const h = await integrationsHarness();
+			const req = buildRequest("2026-07-28", "notifications/initialized");
+			req.body.id = 7;
+			const res = h.mcp({ headers: req.headers, body: req.body, key: h.key() });
+			expect(res.status).toBe(404);
+			expect(res.body).toMatchObject({ jsonrpc: "2.0", id: 7, error: { code: -32601 } });
 		});
 
 		it("matches header names case-insensitively and ignores Mcp-Session-Id without issuing one", async () => {
@@ -579,6 +640,7 @@ describe("MCP protocol handler (#282)", () => {
 				const req = buildRequest("2026-07-28", "tools/list");
 				const res = h.mcp({ headers: req.headers, body: req.body, key });
 				expect(res.status).toBe(200);
+				expect(new TextEncoder().encode(JSON.stringify(res.body)).length).toBeLessThan(16 * 1024);
 				const tools = (res.body?.result as { tools: McpToolDefinition[] }).tools;
 				expect(tools.map((t) => t.name)).toEqual(["logwell_get_overview", "logwell_find_tasks", "logwell_get_task"]);
 				for (const tool of tools) {
@@ -586,6 +648,11 @@ describe("MCP protocol handler (#282)", () => {
 					expect(tool.description.length).toBeGreaterThan(20);
 					expect(tool.inputSchema.type).toBe("object");
 					expect(tool.outputSchema.type).toBe("object");
+					const props = tool.inputSchema.properties as Record<string, Record<string, unknown>>;
+					for (const [field, schema] of Object.entries(props)) {
+						expect(typeof schema.description, `${tool.name}.${field} must have a description`).toBe("string");
+						expect((schema.description as string).trim().length, `${tool.name}.${field} description empty`).toBeGreaterThan(5);
+					}
 				}
 			}
 
@@ -726,6 +793,42 @@ describe("MCP protocol handler (#282)", () => {
 				activity: h.activityPort.load(dbId!),
 			});
 			expect(allSerialized).not.toContain(secret);
+		});
+
+		it("still returns the tool answer when saving Recent activity fails, and returns neutral -32603 on an unexpected tool error", async () => {
+			const h = await integrationsHarness();
+			const ws = await seedReadWorkspace(h);
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const brokenPort: AiActivityPort = {
+				load: () => null,
+				save: () => {
+					throw new Error("storage full");
+				},
+			};
+			const brokenLog = new ActivityLog(brokenPort, h.clock);
+
+			const req = buildRequest("2026-07-28", "tools/call", "logwell_get_overview");
+			const res1 = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, activityLog: brokenLog });
+			const res2 = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, activityLog: brokenLog });
+			expect(res1.status).toBe(200);
+			expect((res1.body?.result as { structuredContent: { today: string } }).structuredContent.today).toBe("2026-12-24");
+			expect(res2.status).toBe(200);
+			expect(warn).toHaveBeenCalledTimes(1);
+
+			// Unexpected throw inside a tool returns JSON-RPC -32603 with a neutral message.
+			vi.spyOn(h.app, "queryContext").mockImplementationOnce(() => {
+				throw new Error("secret internal database detail");
+			});
+			const boom = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+			expect(boom.status).toBe(200);
+			expect(boom.body).toMatchObject({
+				jsonrpc: "2.0",
+				id: 1,
+				error: { code: -32603 },
+			});
+			const serialized = JSON.stringify(boom.body);
+			expect(serialized).not.toContain("secret internal database detail");
+			expect(serialized).not.toContain("queryContext");
 		});
 	});
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	AccessKeyStore,
 	ActivityLog,
@@ -11,12 +11,23 @@ import {
 	constantTimeEqual,
 	hashSecret,
 } from "../../src/app/integrations/keys";
-import { MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
+import { type AiActivityPort, MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
 import { INBOX_ID } from "../../src/domain/types";
 import { expectDomainError } from "./harness";
 import { integrationsHarness, makeKey } from "./integrations-harness";
 
+function defer<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((r) => {
+		resolve = r;
+	});
+	return { promise, resolve };
+}
+
 describe("AI access keys, rate limits and recent activity (#282)", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
 	describe("key generation, hashing and verification", () => {
 		it("generates an lwk_ secret with 32 random bytes and stores only its SHA-256 hash", async () => {
 			const h = await integrationsHarness();
@@ -138,6 +149,87 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 
 			expect(await h.keyStore.replaceSecret(dbId, "missing-id")).toBeNull();
 		});
+
+		it("does not revive revoked keys or drop concurrent creates while hashing in replaceSecret, create or verify", async () => {
+			const port = new MemoryAiKeys();
+			let nextId = 0;
+			const store = new AccessKeyStore(port, () => `k-${++nextId}`);
+			const realDigest = crypto.subtle.digest.bind(crypto.subtle);
+
+			// 1. replaceSecret(A) in flight + revoke(B) -> B must stay revoked.
+			const a1 = await store.create("db", { name: "A", app: "claude-code" });
+			const b1 = await store.create("db", { name: "B", app: "vs-code" });
+			const gate1 = defer<void>();
+			const spy1 = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+				await gate1.promise;
+				return realDigest(alg, data);
+			});
+			const replacingA = store.replaceSecret("db", a1.key.id);
+			expect(store.revoke("db", b1.key.id)).toBe(true);
+			gate1.resolve();
+			const replacedA = await replacingA;
+			spy1.mockRestore();
+			expect(replacedA).not.toBeNull();
+			expect(store.list("db").map((k) => k.id)).toEqual([a1.key.id]);
+			expect(await store.verify("db", b1.secret)).toBeNull();
+
+			// 2. replaceSecret(A) in flight + revoke(A) -> returns null and A does not come back.
+			const saveSpy = vi.spyOn(port, "save");
+			const gate2 = defer<void>();
+			const spy2 = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+				await gate2.promise;
+				return realDigest(alg, data);
+			});
+			const replacingRevokedA = store.replaceSecret("db", a1.key.id);
+			expect(store.revoke("db", a1.key.id)).toBe(true);
+			const savesAfterRevoke = saveSpy.mock.calls.length;
+			gate2.resolve();
+			expect(await replacingRevokedA).toBeNull();
+			spy2.mockRestore();
+			expect(saveSpy.mock.calls.length).toBe(savesAfterRevoke);
+			expect(store.list("db")).toEqual([]);
+
+			// 3. replaceSecret(D) in flight + create(C) -> C must not be lost.
+			const d = await store.create("db", { name: "D", app: "claude-code" });
+			const gate3 = defer<void>();
+			const spy3 = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+				await gate3.promise;
+				return realDigest(alg, data);
+			});
+			const replacingD = store.replaceSecret("db", d.key.id);
+			const c = await store.create("db", { name: "C", app: "claude-desktop" });
+			gate3.resolve();
+			const replacedD = await replacingD;
+			spy3.mockRestore();
+			expect(replacedD).not.toBeNull();
+			expect(store.list("db").map((k) => k.id)).toEqual([d.key.id, c.key.id]);
+			expect(await store.verify("db", c.secret)).toEqual(c.key);
+
+			// 4. create(E) in flight + revoke(C) -> C stays revoked and E is saved.
+			const gate4 = defer<void>();
+			const spy4 = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+				await gate4.promise;
+				return realDigest(alg, data);
+			});
+			const creatingE = store.create("db", { name: "E", app: "vs-code" });
+			expect(store.revoke("db", c.key.id)).toBe(true);
+			gate4.resolve();
+			const e = await creatingE;
+			spy4.mockRestore();
+			expect(store.list("db").map((k) => k.id)).toEqual([d.key.id, e.key.id]);
+
+			// 5. verify(E) in flight + revoke(E) -> verify refuses E.
+			const gate5 = defer<void>();
+			const spy5 = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+				await gate5.promise;
+				return realDigest(alg, data);
+			});
+			const verifyingE = store.verify("db", e.secret);
+			expect(store.revoke("db", e.key.id)).toBe(true);
+			gate5.resolve();
+			expect(await verifyingE).toBeNull();
+			spy5.mockRestore();
+		});
 	});
 
 	describe("per-database isolation, placeholder safety and deleted list pruning", () => {
@@ -162,7 +254,7 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			await expectDomainError(store.create(null, { name: "Blocked", app: "claude-code" }), "ReadOnly");
 		});
 
-		it("drops deleted list IDs when keys are read or verified against current categories", async () => {
+		it("hides deleted list IDs when read without mutating storage, so undoing a list deletion gives it back", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 			const work = await h.app.categories.create("Work");
@@ -177,17 +269,26 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 
 			await h.app.categories.delete(home.id);
 
+			const saveSpy = vi.spyOn(h.keysPort, "save");
 			const listed = h.keyStore.list(dbId, h.app.store.state.categories);
 			expect(listed.find((k) => k.id === key.id)?.lists).toEqual([work.id]);
 			expect(listed.find((k) => k.id === allKey.key.id)?.lists).toBe("all");
+			expect(await h.keyStore.verify(dbId, secret, h.app.store.state.categories)).toMatchObject({ lists: [work.id] });
+			expect(saveSpy).not.toHaveBeenCalled();
 
-			// Pruned list IDs are persisted so even without categories they stay dropped.
-			expect(h.keyStore.list(dbId).find((k) => k.id === key.id)?.lists).toEqual([work.id]);
+			// Undoing the list deletion restores the list to the key automatically.
+			await h.app.store.undo();
+			expect(h.keyStore.list(dbId, h.app.store.state.categories).find((k) => k.id === key.id)?.lists).toEqual([
+				work.id,
+				home.id,
+			]);
 
-			// Deleting the last list leaves [] (never "all").
+			// Deleting all of a key's lists leaves [] (never "all") when read.
+			await h.app.categories.delete(home.id);
 			await h.app.categories.delete(work.id);
 			const verified = await h.keyStore.verify(dbId, secret, h.app.store.state.categories);
 			expect(verified?.lists).toEqual([]);
+			expect(saveSpy).not.toHaveBeenCalled();
 		});
 
 		it("ignores malformed or unknown-version key payloads safely", async () => {
@@ -216,7 +317,7 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			}
 			expect(exceeded).not.toHaveBeenCalled();
 
-			// Next call within the window is refused and fires the callback.
+			// Next call within the window is refused and fires the callback once.
 			h.clock.advance(10_000);
 			const blocked = limiter.consume(keyA, bucket);
 			expect(blocked.allowed).toBe(false);
@@ -227,12 +328,22 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(exceeded).toHaveBeenCalledTimes(1);
 			expect(exceeded).toHaveBeenCalledWith({ key: keyA, bucket, limit });
 
+			// Repeated limit-refused calls do not fire onLimitExceeded again or extend the lockout.
+			for (let i = 0; i < 10; i++) {
+				expect(limiter.consume(keyA, bucket).allowed).toBe(false);
+			}
+			expect(exceeded).toHaveBeenCalledTimes(1);
+
 			// Another key is unaffected.
 			expect(limiter.consume(keyB, bucket)).toEqual({ allowed: true });
 
-			// After the full 60s window passes, keyA can call again.
+			// After the full 60s window passes, keyA can call again, and hitting the limit a second time notifies once more.
 			h.clock.advance(RATE_WINDOW_MS - 10_000);
-			expect(limiter.consume(keyA, bucket)).toEqual({ allowed: true });
+			for (let i = 0; i < limit; i++) {
+				expect(limiter.consume(keyA, bucket)).toEqual({ allowed: true });
+			}
+			expect(limiter.consume(keyA, bucket).allowed).toBe(false);
+			expect(exceeded).toHaveBeenCalledTimes(2);
 		});
 
 		it("keeps read, write and trash buckets separate and clears state when a key is revoked", async () => {
@@ -287,10 +398,43 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 					taskId: null,
 				}),
 			).toBeNull();
+		});
 
-			log.clear("db-1");
-			expect(log.list("db-1")).toEqual([]);
-			expect(port.load("db-1")).toBeNull();
+		it("never throws when saving activity fails and warns only once without key or task details", async () => {
+			const h = await integrationsHarness();
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const failingPort: AiActivityPort = {
+				load: () => null,
+				save: () => {
+					throw new Error("QuotaExceededError");
+				},
+			};
+			const log = new ActivityLog(failingPort, h.clock);
+
+			expect(() =>
+				log.record("db-1", {
+					keyId: "k-secret-id",
+					keyName: "Private Assistant",
+					tool: "logwell_get_task",
+					outcome: "ok",
+					taskId: "t-sensitive-99",
+				}),
+			).not.toThrow();
+			expect(() =>
+				log.record("db-1", {
+					keyId: "k-secret-id",
+					keyName: "Private Assistant",
+					tool: "logwell_get_task",
+					outcome: "ok",
+					taskId: "t-sensitive-99",
+				}),
+			).not.toThrow();
+
+			expect(warn).toHaveBeenCalledTimes(1);
+			const message = warn.mock.calls[0]!.map(String).join(" ");
+			expect(message).not.toContain("k-secret-id");
+			expect(message).not.toContain("Private Assistant");
+			expect(message).not.toContain("t-sensitive-99");
 		});
 	});
 });

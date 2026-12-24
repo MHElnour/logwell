@@ -67,7 +67,7 @@ import type { DbData } from "../../persistence/schema";
 import type { CheckpointApp } from "../App";
 import type { TaskIndex } from "../taskIndex";
 import { type TaskSubset, sidebarCounts } from "../views";
-import { type AccessKey, type KeyScope, type RateBucket, TOOL_ERROR_CODES, type ToolErrorCode, resolveKeyScope } from "./keys";
+import { type AccessKey, type KeyScope, type RateBucket, type ToolErrorCode, resolveKeyScope } from "./keys";
 
 // Shared read tools over Logwell's services, domain rules and task index.
 
@@ -82,8 +82,6 @@ const MAX_RECENT_OCCURRENCES = 20;
 
 const UTF8 = new TextEncoder();
 const utf8Bytes = (text: string): number => UTF8.encode(text).length;
-
-export { TOOL_ERROR_CODES, type ToolErrorCode };
 
 export interface ToolError {
 	readonly code: ToolErrorCode;
@@ -554,7 +552,7 @@ const FIND_DATES = new Set<string>(["any", "overdue", "today", "next7", "this_we
 const FIND_SORTS = new Set<string>(["manual", "date", "priority"]);
 const FIND_DETAILS = new Set<string>(["short", "detailed"]);
 const FIND_QUADRANTS = new Set<string>(["urgent-important", "important", "urgent", "neither"]);
-const PRIORITY_BY_NAME: Readonly<Record<string, Priority>> = Object.fromEntries(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
+const PRIORITY_BY_NAME: ReadonlyMap<string, Priority> = new Map(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
 
 interface FindRow {
 	readonly task: Task;
@@ -898,7 +896,7 @@ export function findTasksTool(
 			return fail("invalid_input", 'priorities must be an array of "none", "high", "medium", or "low".', "Pass an array of priority names.");
 		}
 		for (const p of input.priorities) {
-			const num = typeof p === "string" ? PRIORITY_BY_NAME[p] : undefined;
+			const num = typeof p === "string" ? PRIORITY_BY_NAME.get(p) : undefined;
 			if (num === undefined) {
 				return fail("invalid_input", `Unknown priority "${String(p)}".`, 'Use "high", "medium", "low", or "none".');
 			}
@@ -1276,8 +1274,6 @@ export function getTaskTool(
 
 // -- MCP tool definitions, schemas and dispatch metadata ------------------------------
 
-export type ToolScope = "read" | "write" | "trash";
-
 export interface McpToolAnnotations {
 	readonly readOnlyHint?: boolean;
 	readonly destructiveHint?: boolean;
@@ -1291,13 +1287,6 @@ export interface McpToolDefinition {
 	readonly inputSchema: Record<string, unknown>;
 	readonly outputSchema: Record<string, unknown>;
 	readonly annotations: McpToolAnnotations;
-}
-
-export interface ToolDescriptor {
-	readonly name: string;
-	readonly scope: ToolScope;
-	readonly bucket: RateBucket;
-	readonly available: boolean;
 }
 
 const DATE_SPEC_SCHEMA: Record<string, unknown> = {
@@ -1455,7 +1444,10 @@ export const READ_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 		inputSchema: {
 			type: "object",
 			properties: {
-				list: { type: "string", description: "Optional list ID or exact name to inspect one list in detail." },
+				list: {
+					type: "string",
+					description: "List ID or exact name to inspect one list only. When omitted, returns all accessible lists.",
+				},
 			},
 			additionalProperties: false,
 		},
@@ -1536,21 +1528,77 @@ export const READ_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 		inputSchema: {
 			type: "object",
 			properties: {
-				view: { type: "string", enum: [...FIND_VIEWS] },
-				query: { type: "string", maxLength: MAX_QUERY_LENGTH },
-				list: { type: "string" },
-				section: { type: ["string", "null"] },
-				tag: { type: "string" },
-				status: { type: "string", enum: [...FIND_STATUSES] },
-				date: { type: "string", enum: [...FIND_DATES] },
-				from: { type: "string" },
-				to: { type: "string" },
-				priorities: { type: "array", items: { type: "string", enum: PRIORITY_NAMES } },
-				quadrants: { type: "array", items: { type: "string", enum: [...FIND_QUADRANTS] } },
-				sort: { type: "string", enum: [...FIND_SORTS] },
-				detail: { type: "string", enum: [...FIND_DETAILS] },
-				limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT },
-				cursor: { type: "string", minLength: 1 },
+				view: {
+					type: "string",
+					enum: [...FIND_VIEWS],
+					description: 'Built-in view: "today", "upcoming", "inbox", or "completed". Omit for no view filter.',
+				},
+				query: {
+					type: "string",
+					maxLength: MAX_QUERY_LENGTH,
+					description: "Part of a task title to match, up to 200 characters. Never searches note text.",
+				},
+				list: {
+					type: "string",
+					description: "List ID or exact name. When omitted, searches all accessible lists.",
+				},
+				section: {
+					type: ["string", "null"],
+					description: 'Section ID, exact name, "none", or null for tasks with no section. Without list, the name must exist in only one list.',
+				},
+				tag: {
+					type: "string",
+					description: "Tag key or exact name. Child tags are included.",
+				},
+				status: {
+					type: "string",
+					enum: [...FIND_STATUSES],
+					description: 'Task status: "open" (default), "completed" (default with view="completed"), or "all". Done repeat dates count as completed.',
+				},
+				date: {
+					type: "string",
+					enum: [...FIND_DATES],
+					description: 'Date filter: "any" (default), "overdue", "today", "next7", "this_week", "none", or "range" (with from/to).',
+				},
+				from: {
+					type: "string",
+					description: 'Range start date (YYYY-MM-DD, inclusive). Valid only with date="range".',
+				},
+				to: {
+					type: "string",
+					description: 'Range end date (YYYY-MM-DD, inclusive). Valid only with date="range".',
+				},
+				priorities: {
+					type: "array",
+					items: { type: "string", enum: PRIORITY_NAMES },
+					description: 'Priority filter: any of "high", "medium", "low", "none". Omit for any priority.',
+				},
+				quadrants: {
+					type: "array",
+					items: { type: "string", enum: [...FIND_QUADRANTS] },
+					description: 'Eisenhower quadrant filter: "urgent-important", "important", "urgent", or "neither". Omit for any.',
+				},
+				sort: {
+					type: "string",
+					enum: [...FIND_SORTS],
+					description: 'Sort order: "manual" (default), "date", or "priority".',
+				},
+				detail: {
+					type: "string",
+					enum: [...FIND_DETAILS],
+					description: 'Item shape: "short" (default) or "detailed" (adds duration, matrix flags, subtask count, note path, repeat and timestamps).',
+				},
+				limit: {
+					type: "integer",
+					minimum: 1,
+					maximum: MAX_LIMIT,
+					description: "Maximum items per page: 25 by default, 1 to 100.",
+				},
+				cursor: {
+					type: "string",
+					minLength: 1,
+					description: "nextCursor token from a previous page. Omit for the first page.",
+				},
 			},
 			additionalProperties: false,
 		},
@@ -1664,25 +1712,25 @@ export const READ_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 	},
 ];
 
-const TOOL_DESCRIPTORS: ReadonlyMap<string, ToolDescriptor> = new Map<string, ToolDescriptor>([
-	["logwell_get_overview", { name: "logwell_get_overview", scope: "read", bucket: "read", available: true }],
-	["logwell_find_tasks", { name: "logwell_find_tasks", scope: "read", bucket: "read", available: true }],
-	["logwell_get_task", { name: "logwell_get_task", scope: "read", bucket: "read", available: true }],
-	["logwell_create_task", { name: "logwell_create_task", scope: "write", bucket: "write", available: false }],
-	["logwell_update_task", { name: "logwell_update_task", scope: "write", bucket: "write", available: false }],
-	["logwell_set_task_done", { name: "logwell_set_task_done", scope: "write", bucket: "write", available: false }],
-	["logwell_move_repeat_date", { name: "logwell_move_repeat_date", scope: "write", bucket: "write", available: false }],
-	["logwell_trash_task", { name: "logwell_trash_task", scope: "trash", bucket: "trash", available: false }],
-	["logwell_create_tag", { name: "logwell_create_tag", scope: "write", bucket: "write", available: false }],
+const TOOL_SCOPES: ReadonlyMap<string, RateBucket> = new Map<string, RateBucket>([
+	["logwell_get_overview", "read"],
+	["logwell_find_tasks", "read"],
+	["logwell_get_task", "read"],
+	["logwell_create_task", "write"],
+	["logwell_update_task", "write"],
+	["logwell_set_task_done", "write"],
+	["logwell_move_repeat_date", "write"],
+	["logwell_trash_task", "trash"],
+	["logwell_create_tag", "write"],
 ]);
 
-/** Looks up a Logwell tool descriptor by name, or undefined if the tool name does not exist. */
-export function lookupTool(name: string): ToolDescriptor | undefined {
-	return TOOL_DESCRIPTORS.get(name);
+/** Looks up the permission and rate-limit scope for a Logwell tool name, or undefined if unknown. */
+export function lookupToolScope(name: string): RateBucket | undefined {
+	return TOOL_SCOPES.get(name);
 }
 
 /** Whether a key's permissions cover a tool's required scope. */
-export function canKeyUseScope(key: Pick<AccessKey, "access" | "trash">, scope: ToolScope): boolean {
+export function canKeyUseScope(key: Pick<AccessKey, "access" | "trash">, scope: RateBucket): boolean {
 	if (scope === "read") return true;
 	if (scope === "write") return key.access === "write";
 	return key.access === "write" && key.trash;
@@ -1691,8 +1739,8 @@ export function canKeyUseScope(key: Pick<AccessKey, "access" | "trash">, scope: 
 /** Lists available tools for `key` in fixed order. Only the three read tools are currently enabled. */
 export function listToolsForKey(key: Pick<AccessKey, "access" | "trash">): readonly McpToolDefinition[] {
 	return READ_TOOL_DEFINITIONS.filter((tool) => {
-		const desc = TOOL_DESCRIPTORS.get(tool.name);
-		return desc !== undefined && desc.available && canKeyUseScope(key, desc.scope);
+		const scope = TOOL_SCOPES.get(tool.name);
+		return scope !== undefined && canKeyUseScope(key, scope);
 	});
 }
 
@@ -1702,16 +1750,15 @@ export function runReadTool(
 	key: AccessKey,
 	name: string,
 	args: unknown,
-	options?: ReadToolOptions,
 ): { readonly result: ToolCallResult<unknown>; readonly taskId: ID | null } {
 	if (name === "logwell_get_overview") {
-		return { result: getOverviewTool(app, key, args, options), taskId: null };
+		return { result: getOverviewTool(app, key, args), taskId: null };
 	}
 	if (name === "logwell_find_tasks") {
-		return { result: findTasksTool(app, key, args, options), taskId: null };
+		return { result: findTasksTool(app, key, args), taskId: null };
 	}
 	if (name === "logwell_get_task") {
-		const result = getTaskTool(app, key, args, options);
+		const result = getTaskTool(app, key, args);
 		return { result, taskId: result.ok ? result.data.task.id : null };
 	}
 	return {

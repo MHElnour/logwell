@@ -34,7 +34,7 @@ export interface IntegrationsHarness extends AppHarness {
 	getTask(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<TaskDetailResult>;
 	mcp(
 		input: Pick<McpRequestInput, "headers" | "body" | "key"> &
-			Partial<Pick<McpRequestInput, "serverVersion" | "toolOptions" | "rateLimiter" | "activityLog">>,
+			Partial<Pick<McpRequestInput, "serverVersion" | "rateLimiter" | "activityLog">>,
 	): McpResponse;
 }
 
@@ -82,7 +82,6 @@ export async function integrationsHarness(options: AppHarnessOptions = {}): Prom
 				serverVersion: input.serverVersion ?? "0.1.0-test",
 				rateLimiter: input.rateLimiter ?? rateLimiter,
 				activityLog: input.activityLog ?? activityLog,
-				toolOptions: input.toolOptions,
 			}),
 	};
 }

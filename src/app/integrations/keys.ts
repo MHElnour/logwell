@@ -150,12 +150,11 @@ export class AccessKeyStore {
 	constructor(
 		private readonly port: AiKeysPort,
 		private readonly ids: IdGenerator = randomId,
-		private readonly fillRandom: (buf: Uint8Array) => Uint8Array = (buf) => crypto.getRandomValues(buf),
 	) {}
 
 	private generateSecret(): string {
 		const bytes = new Uint8Array(KEY_RANDOM_BYTES);
-		this.fillRandom(bytes);
+		crypto.getRandomValues(bytes);
 		return `${KEY_PREFIX}${bytesToHex(bytes)}`;
 	}
 
@@ -163,23 +162,15 @@ export class AccessKeyStore {
 		this.port.save(dbId, keys.length === 0 ? null : { v: 1, keys });
 	}
 
-	/** Lists keys for `dbId` (empty when `dbId` is null). Drops deleted list IDs when `categories` is given. */
+	/**
+	 * Lists keys for `dbId` (empty when `dbId` is null). When `categories` is given, deleted list IDs
+	 * are dropped only in the returned objects and stay stored so undoing a list deletion restores them.
+	 */
 	list(dbId: string | null, categories?: ReadonlyMap<ID, Category>): AccessKey[] {
 		if (dbId === null) return [];
 		const loaded = readStoredKeys(this.port.load(dbId));
 		if (categories === undefined) return loaded;
-		let changed = false;
-		const pruned = loaded.map((k) => {
-			if (k.lists === "all") return k;
-			const nextLists = pruneKeyLists(k.lists, categories);
-			if (nextLists !== "all" && nextLists.length !== k.lists.length) {
-				changed = true;
-				return { ...k, lists: nextLists };
-			}
-			return k;
-		});
-		if (changed) this.saveKeys(dbId, pruned);
-		return pruned;
+		return loaded.map((k) => (k.lists === "all" ? k : { ...k, lists: pruneKeyLists(k.lists, categories) }));
 	}
 
 	/** Creates a new access key, storing only its SHA-256 hash and returning the raw secret once. */
@@ -204,9 +195,8 @@ export class AccessKeyStore {
 	/** Verifies a bearer secret against the database's stored hashes in constant time. */
 	async verify(dbId: string | null, rawSecret: string, categories?: ReadonlyMap<ID, Category>): Promise<AccessKey | null> {
 		if (dbId === null || !rawSecret.startsWith(KEY_PREFIX)) return null;
-		const keys = this.list(dbId, categories);
-		if (keys.length === 0) return null;
 		const candidateHash = await hashSecret(rawSecret);
+		const keys = this.list(dbId, categories);
 		let matched: AccessKey | null = null;
 		for (const key of keys) {
 			if (constantTimeEqual(key.hash, candidateHash)) matched = key;
@@ -227,11 +217,11 @@ export class AccessKeyStore {
 	/** Issues a new secret for an existing key while preserving its ID, name, app, access, trash and lists. */
 	async replaceSecret(dbId: string | null, keyId: ID): Promise<CreatedAccessKey | null> {
 		if (dbId === null) return null;
+		const secret = this.generateSecret();
+		const hash = await hashSecret(secret);
 		const keys = this.list(dbId);
 		const idx = keys.findIndex((k) => k.id === keyId);
 		if (idx < 0) return null;
-		const secret = this.generateSecret();
-		const hash = await hashSecret(secret);
 		const updated: AccessKey = { ...keys[idx]!, hash };
 		const next = [...keys];
 		next[idx] = updated;
@@ -343,9 +333,14 @@ export interface RateLimitExceededInfo {
 	readonly limit: number;
 }
 
-/** Rolling 60-second per-key rate limiter for read, write and Trash tool calls. */
+/**
+ * Rolling 60-second per-key rate limiter for read, write and Trash tool calls.
+ * Calls refused by the limit itself do not use up slots further; calls refused for other reasons do.
+ * `onLimitExceeded` fires once when a bucket hits its limit and again only after a call is allowed through.
+ */
 export class RateLimiter {
 	private readonly buckets = new Map<string, number[]>();
+	private readonly notified = new Set<string>();
 
 	constructor(
 		private readonly clock: Clock,
@@ -364,18 +359,24 @@ export class RateLimiter {
 			this.buckets.set(mapKey, active);
 			const oldest = active[0]!;
 			const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - now) / 1000));
-			this.onLimitExceeded?.({ key, bucket, limit });
+			if (!this.notified.has(mapKey)) {
+				this.notified.add(mapKey);
+				this.onLimitExceeded?.({ key, bucket, limit });
+			}
 			return { allowed: false, limit, retryAfterSec };
 		}
 
 		active.push(now);
 		this.buckets.set(mapKey, active);
+		this.notified.delete(mapKey);
 		return { allowed: true };
 	}
 
 	clearKey(keyId: ID): void {
 		for (const bucket of ["read", "write", "trash"] as const) {
-			this.buckets.delete(`${keyId}:${bucket}`);
+			const mapKey = `${keyId}:${bucket}`;
+			this.buckets.delete(mapKey);
+			this.notified.delete(mapKey);
 		}
 	}
 }
@@ -384,7 +385,7 @@ export class RateLimiter {
 
 export const MAX_ACTIVITY_ENTRIES = 200;
 
-export type ActivityOutcome = "ok" | ToolErrorCode;
+export type ActivityOutcome = "ok" | ToolErrorCode | "internal_error";
 
 export interface ActivityEntry {
 	readonly time: Instant;
@@ -400,7 +401,7 @@ export interface StoredAiActivity {
 	readonly entries: readonly ActivityEntry[];
 }
 
-const ACTIVITY_OUTCOMES = new Set<string>(["ok", ...TOOL_ERROR_CODES]);
+const ACTIVITY_OUTCOMES = new Set<string>(["ok", "internal_error", ...TOOL_ERROR_CODES]);
 
 function parseActivityEntry(raw: unknown): ActivityEntry | null {
 	if (!isRecord(raw)) return null;
@@ -429,6 +430,8 @@ function readStoredActivity(raw: unknown): ActivityEntry[] {
 
 /** Per-database recent AI tool call log, kept newest first and capped at 200 entries. */
 export class ActivityLog {
+	private saveWarned = false;
+
 	constructor(
 		private readonly port: AiActivityPort,
 		private readonly clock: Clock,
@@ -436,19 +439,25 @@ export class ActivityLog {
 
 	list(dbId: string | null): ActivityEntry[] {
 		if (dbId === null) return [];
-		return readStoredActivity(this.port.load(dbId));
+		try {
+			return readStoredActivity(this.port.load(dbId));
+		} catch {
+			return [];
+		}
 	}
 
 	record(dbId: string | null, entry: Omit<ActivityEntry, "time">): ActivityEntry | null {
 		if (dbId === null) return null;
 		const stamped: ActivityEntry = { time: nowInstant(this.clock), ...entry };
 		const next = [stamped, ...this.list(dbId)].slice(0, MAX_ACTIVITY_ENTRIES);
-		this.port.save(dbId, { v: 1, entries: next });
+		try {
+			this.port.save(dbId, { v: 1, entries: next });
+		} catch {
+			if (!this.saveWarned) {
+				this.saveWarned = true;
+				console.warn("Logwell: could not save AI app activity.");
+			}
+		}
 		return stamped;
-	}
-
-	clear(dbId: string | null): void {
-		if (dbId === null) return;
-		this.port.save(dbId, null);
 	}
 }

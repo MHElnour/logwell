@@ -1,14 +1,7 @@
-import { isRecord } from "../../domain/types";
+import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
-import type { AccessKey, ActivityLog, RateLimiter } from "./keys";
-import {
-	type ReadToolOptions,
-	type ToolError,
-	canKeyUseScope,
-	listToolsForKey,
-	lookupTool,
-	runReadTool,
-} from "./tools";
+import type { AccessKey, ActivityLog, ActivityOutcome, RateBucket, RateLimiter } from "./keys";
+import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 
@@ -24,8 +17,9 @@ const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 
 const JSON_HEADERS: Readonly<Record<string, string>> = { "Content-Type": "application/json" };
 const EMPTY_HEADERS: Readonly<Record<string, string>> = {};
+const NOTIFICATION_RESPONSE: McpResponse = { status: 202, headers: EMPTY_HEADERS, body: null };
 
-type JsonRpcId = string | number | null;
+type JsonRpcId = string | number;
 
 export interface McpRequestInput {
 	readonly headers: Readonly<Record<string, string | string[] | undefined>>;
@@ -35,7 +29,6 @@ export interface McpRequestInput {
 	readonly serverVersion: string;
 	readonly rateLimiter: RateLimiter;
 	readonly activityLog: ActivityLog;
-	readonly toolOptions?: ReadToolOptions;
 }
 
 export interface McpResponse {
@@ -66,13 +59,16 @@ function jsonRpcResult(id: JsonRpcId, result: Record<string, unknown>, status = 
 	};
 }
 
-function jsonRpcError(id: JsonRpcId, code: number, message: string, status: number, data?: Record<string, unknown>): McpResponse {
+function jsonRpcError(
+	id: JsonRpcId | undefined,
+	code: number,
+	message: string,
+	status: number,
+	data?: Record<string, unknown>,
+): McpResponse {
 	const error: Record<string, unknown> = data === undefined ? { code, message } : { code, message, data };
-	return {
-		status,
-		headers: JSON_HEADERS,
-		body: { jsonrpc: "2.0", id, error },
-	};
+	const body: Record<string, unknown> = id === undefined ? { jsonrpc: "2.0", error } : { jsonrpc: "2.0", id, error };
+	return { status, headers: JSON_HEADERS, body };
 }
 
 function wrap2026(result: Record<string, unknown>, serverVersion: string): Record<string, unknown> {
@@ -99,47 +95,40 @@ function toolSuccessResponse(data: unknown, is2026: boolean, serverVersion: stri
 	return is2026 ? wrap2026(base, serverVersion) : base;
 }
 
-function handleToolsCall(
+interface ToolCallOutcome {
+	readonly outcome: ActivityOutcome;
+	readonly taskId: ID | null;
+	readonly response: McpResponse;
+}
+
+function executeToolCall(
 	id: JsonRpcId,
-	params: Record<string, unknown>,
+	toolName: string,
+	scope: RateBucket,
+	rawArgs: unknown,
 	input: McpRequestInput,
 	is2026: boolean,
-): McpResponse {
-	const toolName = params.name;
-	if (typeof toolName !== "string" || toolName === "") {
-		return jsonRpcError(id, -32602, "Tool name is required.", 200);
-	}
-
-	const desc = lookupTool(toolName);
-	if (desc === undefined) {
-		return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`, 200);
-	}
-
-	const dbId = input.app.store.storableDbId();
-
+): ToolCallOutcome {
 	// Check rate limits before permission checks so refused tool calls count toward the key's limit.
-	const rate = input.rateLimiter.consume(input.key, desc.bucket);
+	const rate = input.rateLimiter.consume(input.key, scope);
 	if (!rate.allowed) {
 		const error: ToolError = {
 			code: "rate_limited",
-			message: `Rate limit reached (${rate.limit} ${desc.bucket} calls per minute).`,
+			message: `Rate limit reached (${rate.limit} ${scope} calls per minute).`,
 			nextStep: `Wait ${rate.retryAfterSec} seconds before retrying.`,
 			retryable: true,
 			details: { limit: rate.limit, retryAfterSec: rate.retryAfterSec },
 		};
-		input.activityLog.record(dbId, {
-			keyId: input.key.id,
-			keyName: input.key.name,
-			tool: toolName,
+		return {
 			outcome: "rate_limited",
 			taskId: null,
-		});
-		return jsonRpcResult(id, toolErrorResponse(error, is2026, input.serverVersion));
+			response: jsonRpcResult(id, toolErrorResponse(error, is2026, input.serverVersion)),
+		};
 	}
 
-	if (!canKeyUseScope(input.key, desc.scope)) {
+	if (!canKeyUseScope(input.key, scope)) {
 		const error: ToolError =
-			desc.scope === "trash"
+			scope === "trash"
 				? {
 						code: "forbidden_scope",
 						message: `This key is not allowed to move tasks to Trash (${toolName}).`,
@@ -152,67 +141,92 @@ function handleToolsCall(
 						nextStep: "Create an access key with write access in Logwell settings if you want to allow changes.",
 						retryable: false,
 					};
-		input.activityLog.record(dbId, {
-			keyId: input.key.id,
-			keyName: input.key.name,
-			tool: toolName,
+		return {
 			outcome: "forbidden_scope",
 			taskId: null,
-		});
-		return jsonRpcResult(id, toolErrorResponse(error, is2026, input.serverVersion));
+			response: jsonRpcResult(id, toolErrorResponse(error, is2026, input.serverVersion)),
+		};
 	}
 
-	const rawArgs = params.arguments === undefined ? {} : params.arguments;
-	const { result, taskId } = runReadTool(input.app, input.key, toolName, rawArgs, input.toolOptions);
-	if (!result.ok) {
-		input.activityLog.record(dbId, {
-			keyId: input.key.id,
-			keyName: input.key.name,
-			tool: toolName,
-			outcome: result.error.code,
+	try {
+		const { result, taskId } = runReadTool(input.app, input.key, toolName, rawArgs);
+		if (!result.ok) {
+			return {
+				outcome: result.error.code,
+				taskId: null,
+				response: jsonRpcResult(id, toolErrorResponse(result.error, is2026, input.serverVersion)),
+			};
+		}
+		return {
+			outcome: "ok",
+			taskId,
+			response: jsonRpcResult(id, toolSuccessResponse(result.data, is2026, input.serverVersion)),
+		};
+	} catch {
+		return {
+			outcome: "internal_error",
 			taskId: null,
-		});
-		return jsonRpcResult(id, toolErrorResponse(result.error, is2026, input.serverVersion));
+			response: jsonRpcError(id, -32603, "Internal error.", 200),
+		};
+	}
+}
+
+function handleToolsCall(
+	id: JsonRpcId,
+	params: Record<string, unknown>,
+	input: McpRequestInput,
+	is2026: boolean,
+): McpResponse {
+	const toolName = Object.hasOwn(params, "name") ? params.name : undefined;
+	if (typeof toolName !== "string" || toolName === "") {
+		return jsonRpcError(id, -32602, "Tool name is required.", 200);
 	}
 
-	input.activityLog.record(dbId, {
+	const scope = lookupToolScope(toolName);
+	if (scope === undefined) {
+		return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`, 200);
+	}
+
+	const rawArgs = Object.hasOwn(params, "arguments") && params.arguments !== undefined ? params.arguments : {};
+	const executed = executeToolCall(id, toolName, scope, rawArgs, input, is2026);
+	input.activityLog.record(input.app.store.storableDbId(), {
 		keyId: input.key.id,
 		keyName: input.key.name,
 		tool: toolName,
-		outcome: "ok",
-		taskId,
+		outcome: executed.outcome,
+		taskId: executed.taskId,
 	});
-	return jsonRpcResult(id, toolSuccessResponse(result.data, is2026, input.serverVersion));
+	return executed.response;
 }
 
 /** Handles one authenticated JSON-RPC MCP request according to 2026-07-28 and 2025-11-25 rules. */
 export function handleMcpRequest(input: McpRequestInput): McpResponse {
 	const body = input.body;
 	if (!isRecord(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string" || body.method === "") {
-		return jsonRpcError(null, -32600, "Invalid JSON-RPC 2.0 request.", 400);
+		return jsonRpcError(undefined, -32600, "Invalid JSON-RPC 2.0 request.", 400);
 	}
 
-	const hasId = "id" in body && body.id !== undefined;
-	let reqId: JsonRpcId = null;
+	const hasId = Object.hasOwn(body, "id") && body.id !== undefined;
+	let reqId: JsonRpcId | undefined;
 	if (hasId) {
 		const rawId = body.id;
-		if (rawId !== null && typeof rawId !== "string" && !(typeof rawId === "number" && Number.isFinite(rawId))) {
-			return jsonRpcError(null, -32600, "JSON-RPC id must be a string, number, or null.", 400);
+		if (typeof rawId !== "string" && !(typeof rawId === "number" && Number.isInteger(rawId))) {
+			return jsonRpcError(undefined, -32600, "JSON-RPC id must be a string or whole number.", 400);
 		}
 		reqId = rawId;
 	}
 
-	if (body.params !== undefined && !isRecord(body.params)) {
+	if (Object.hasOwn(body, "params") && body.params !== undefined && !isRecord(body.params)) {
 		return jsonRpcError(reqId, -32602, "JSON-RPC params must be an object.", 400);
 	}
-	const params: Record<string, unknown> = body.params ?? {};
+	const params: Record<string, unknown> = Object.hasOwn(body, "params") && isRecord(body.params) ? body.params : {};
 	const method = body.method;
 
 	// Version detection from header and _meta.
 	const headerVersion = getHeader(input.headers, "mcp-protocol-version");
-	const paramsMeta = isRecord(params._meta) ? params._meta : undefined;
-	const hasMetaVersion = paramsMeta !== undefined && META_VERSION in paramsMeta;
-	const metaVersionRaw = paramsMeta?.[META_VERSION];
+	const paramsMeta = Object.hasOwn(params, "_meta") && isRecord(params._meta) ? params._meta : undefined;
+	const hasMetaVersion = paramsMeta !== undefined && Object.hasOwn(paramsMeta, META_VERSION);
+	const metaVersionRaw = hasMetaVersion ? paramsMeta[META_VERSION] : undefined;
 
 	if (headerVersion !== undefined && !isSupportedVersion(headerVersion)) {
 		return jsonRpcError(reqId, -32022, `Unsupported protocol version: ${headerVersion}`, 400, {
@@ -237,7 +251,11 @@ export function handleMcpRequest(input: McpRequestInput): McpResponse {
 
 	// 2026-07-28 rules apply whenever the header or _meta names 2026-07-28.
 	if (headerVersion === PROTOCOL_2026 || metaVersion === PROTOCOL_2026) {
-		if (paramsMeta === undefined || metaVersion === undefined || !isRecord(paramsMeta[META_CLIENT_CAPABILITIES])) {
+		const hasClientCaps =
+			paramsMeta !== undefined &&
+			Object.hasOwn(paramsMeta, META_CLIENT_CAPABILITIES) &&
+			isRecord(paramsMeta[META_CLIENT_CAPABILITIES]);
+		if (paramsMeta === undefined || metaVersion === undefined || !hasClientCaps) {
 			return jsonRpcError(
 				reqId,
 				-32602,
@@ -258,16 +276,18 @@ export function handleMcpRequest(input: McpRequestInput): McpResponse {
 			if (mcpNameHeader === undefined) {
 				return jsonRpcError(reqId, -32020, "Mcp-Name header is required for tools/call.", 400);
 			}
-			if (typeof params.name !== "string" || params.name === "") {
+			const paramName = Object.hasOwn(params, "name") ? params.name : undefined;
+			if (typeof paramName !== "string" || paramName === "") {
 				return jsonRpcError(reqId, -32602, "Tool name is required.", 400);
 			}
-			if (mcpNameHeader !== params.name) {
+			if (mcpNameHeader !== paramName) {
 				return jsonRpcError(reqId, -32020, "Mcp-Name header must match params.name.", 400);
 			}
 		}
 
+		if (reqId === undefined) return NOTIFICATION_RESPONSE;
+
 		if (method === "server/discover") {
-			if (!hasId) return jsonRpcError(null, -32600, "server/discover requires a JSON-RPC id.", 400);
 			return jsonRpcResult(
 				reqId,
 				wrap2026(
@@ -275,6 +295,8 @@ export function handleMcpRequest(input: McpRequestInput): McpResponse {
 						supportedVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
 						capabilities: { tools: {} },
 						instructions: SERVER_INSTRUCTIONS,
+						ttlMs: 0,
+						cacheScope: "private",
 					},
 					input.serverVersion,
 				),
@@ -282,7 +304,6 @@ export function handleMcpRequest(input: McpRequestInput): McpResponse {
 		}
 
 		if (method === "tools/list") {
-			if (!hasId) return jsonRpcError(null, -32600, "tools/list requires a JSON-RPC id.", 400);
 			return jsonRpcResult(
 				reqId,
 				wrap2026(
@@ -297,7 +318,6 @@ export function handleMcpRequest(input: McpRequestInput): McpResponse {
 		}
 
 		if (method === "tools/call") {
-			if (!hasId) return jsonRpcError(null, -32600, "tools/call requires a JSON-RPC id.", 400);
 			return handleToolsCall(reqId, params, input, true);
 		}
 
@@ -305,9 +325,7 @@ export function handleMcpRequest(input: McpRequestInput): McpResponse {
 	}
 
 	// 2025-11-25 rules: initialize without header, 2025-11-25 header, or non-initialize without a version header.
-	if (!hasId && method.startsWith("notifications/")) {
-		return { status: 202, headers: EMPTY_HEADERS, body: null };
-	}
+	if (reqId === undefined) return NOTIFICATION_RESPONSE;
 
 	if (method === "initialize") {
 		return jsonRpcResult(reqId, {

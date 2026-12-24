@@ -169,7 +169,7 @@ export class MemoryAiKeys extends MemoryJsonPort<StoredAiKeys> implements AiKeys
 /** Recent AI tool calls, device-local and per database. `load` returns whatever is stored. */
 export interface AiActivityPort {
 	load(dbId: string): unknown;
-	/** null clears the entry. */
+	/** null clears the entry. May throw; the activity log keeps working and logs it once. */
 	save(dbId: string, data: StoredAiActivity | null): void;
 }
 
