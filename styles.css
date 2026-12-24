@@ -9376,6 +9376,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .cp-settings-card .setting-item-info,
 .cp-settings-heading .setting-item-info {
 	min-width: 0;
+	max-width: 100%;
 }
 
 .cp-settings-card .setting-item-control,
@@ -9390,6 +9391,17 @@ body.is-tablet .checkpoint-view .cp-app {
 @media (hover: hover) {
 	.cp-settings-card button.mod-destructive:hover {
 		background-color: var(--interactive-hover);
+	}
+}
+
+/* Below this card width Obsidian stacks a row and gives each button the full width. */
+@container (max-width: 400px) {
+	.cp-settings-card .setting-item-control {
+		flex-wrap: wrap;
+	}
+
+	.cp-settings-card .setting-item-control button {
+		flex: 1 1 0;
 	}
 }
 
@@ -9491,7 +9503,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-error);
 }
 
-@container (max-width: 420px) {
+@container (max-width: 540px) {
 	.cp-settings-page .cp-activity-row {
 		grid-template-columns: fit-content(70%) minmax(0, 1fr);
 		gap: 2px 12px;
