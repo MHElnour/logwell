@@ -737,7 +737,7 @@ describe("Focus page", () => {
 			expect(text(set, ".cp-focus-set-sum")).toBe("1m");
 			const round = set.querySelector(".cp-focus-rec")!;
 			expect(text(round, ".cp-focus-round-name")).toBe("Round 1");
-			expect(text(round, ".cp-focus-round-status")).toMatch(/^\d\d:\d\d – \d\d:\d\d · Completed$/);
+			expect(text(round, ".cp-focus-round-status")).toMatch(/^\d\d:\d\d–\d\d:\d\d · Completed$/);
 			expect(text(round, ".cp-focus-round-time")).toBe("1m");
 			expect(text(days[0]!, ".cp-focus-set-name")).toBe("No task");
 			expect(days[0]!.querySelector(".cp-focus-set-name")?.classList.contains("is-none")).toBe(true);

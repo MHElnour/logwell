@@ -42,10 +42,10 @@ export function summaryText(rounds: number, focusedSec: number): string {
 	return `${roundsText(rounds)} · ${focusedText(focusedSec)} focused`;
 }
 
-/** "09:30–09:55" in the display zone; `separator` goes between the two times. */
-export function timeRange(session: Pick<FocusSession, "startedAt" | "endedAt">, zone: string, separator = "–"): string {
+/** "09:30–09:55" in the display zone. */
+export function timeRange(session: Pick<FocusSession, "startedAt" | "endedAt">, zone: string): string {
 	const hm = (at: Instant) => clockTimeOf(DateTime.fromISO(at, { zone }));
-	return `${hm(session.startedAt)}${separator}${hm(session.endedAt)}`;
+	return `${hm(session.startedAt)}–${hm(session.endedAt)}`;
 }
 
 export function gapSec(gap: FocusGap): number {

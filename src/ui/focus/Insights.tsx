@@ -5,7 +5,7 @@ import type { QueryContext } from "../../domain/queries";
 import { plural } from "../../domain/text";
 import type { FocusGap, FocusSession } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
-import { Icon, IconButton } from "../common";
+import { DualText, Icon, IconButton } from "../common";
 import { formatDate } from "../format";
 import { useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
@@ -188,17 +188,6 @@ function setShortEndText(set: FocusSetNode): string {
 	return set.end === "stopped" ? "stopped" : setEndText(set);
 }
 
-/** Renders compact text visibly when it differs from the spoken text; otherwise renders the single text directly. */
-function DualText({ shown, full }: { shown: string; full: string }) {
-	if (shown === full) return <>{full}</>;
-	return (
-		<>
-			<span aria-hidden="true">{shown}</span>
-			<span class="cp-sr-only">{full}</span>
-		</>
-	);
-}
-
 function SetNode(props: { host: UiHost; state: DbData; ctx: QueryContext; set: FocusSetNode; open: boolean; onToggle: () => void }) {
 	const { host, state, ctx, set, open } = props;
 	const bodyId = useUniqueId("cp-focus-set-body");
@@ -303,7 +292,7 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 			<span class="cp-focus-round-what">
 				<b class="cp-focus-round-name">{`Round ${round.number}`}</b>
 				<small class="cp-focus-round-status">
-					{`${range.replace("–", " – ")} · `}
+					{`${range} · `}
 					<em>{roundStatusText(s)}</em>
 				</small>
 			</span>
