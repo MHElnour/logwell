@@ -41,7 +41,16 @@ export class Plugin {
 	addRibbonIcon(): void {}
 	addCommand(): void {}
 	addStatusBarItem(): unknown {
-		return {};
+		return {
+			tabIndex: 0,
+			textContent: "",
+			addClass() {},
+			setAttribute() {},
+			getAttribute: () => null,
+			hide() {},
+			show() {},
+			setText() {},
+		};
 	}
 	loadData(): Promise<unknown> {
 		return Promise.resolve(null);

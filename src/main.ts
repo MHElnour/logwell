@@ -11,6 +11,7 @@ import { DB_EXTENSION, createEmptyDb } from "./persistence/schema";
 import { serializeDb } from "./persistence/serializer";
 import { newRevision } from "./persistence/CpbaseStore";
 import { type BlockSession, registerDashboardBlock } from "./obsidian/dashboardBlock";
+import { AiAppsServer } from "./obsidian/aiAppsServer";
 import { FocusHost } from "./obsidian/focusHost";
 import { ViewHost } from "./obsidian/host";
 import { HabitReminderHost } from "./obsidian/habitReminderHost";
@@ -48,6 +49,8 @@ export default class CheckpointPlugin extends Plugin {
 	 * e2e spec: `tick()` checks when the device minute changed, `check()` checks at once.
 	 */
 	readonly reminderHost: HabitReminderHost = this.setupReminderHost();
+	/** Local opt-in HTTP server for AI apps; off by default and never loaded on mobile. */
+	readonly aiApps: AiAppsServer = this.setupAiApps();
 	private statusBar: HTMLElement | null = null;
 	private opening: Promise<void> | null = null;
 	/** True while openActiveDatabase is closing the old session or opening the new one. */
@@ -77,6 +80,7 @@ export default class CheckpointPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			this.registerVaultEvents();
 			void this.openActiveDatabase().then(() => this.firstRunPrompt());
+			void this.aiApps.syncFromStorage();
 		});
 
 		// Flush pending saves when the window hides or loses focus.
@@ -171,6 +175,7 @@ export default class CheckpointPlugin extends Plugin {
 		if (opening !== null && opening !== session) void opening.close().catch((err: unknown) => showError(err));
 		this.focusHost?.detach();
 		this.reminderHost.detach();
+		void this.aiApps.dispose();
 		this.sound.dispose();
 		// A close that fails must not surface as an unhandled rejection.
 		void session?.close().catch((err: unknown) => showError(err));
@@ -529,6 +534,17 @@ export default class CheckpointPlugin extends Plugin {
 			this.sound,
 			() => nowInstant(systemClock),
 		);
+	}
+
+	// -- AI apps local server ----------------------------------------------------
+
+	private setupAiApps(): AiAppsServer {
+		return new AiAppsServer({
+			storage: this.app,
+			readyApp: () => this.ready().then((s) => s?.app ?? null),
+			currentApp: () => this.session?.app ?? null,
+			serverVersion: this.manifest?.version ?? "0.0.0",
+		});
 	}
 
 	// -- habit reminders ---------------------------------------------------------
