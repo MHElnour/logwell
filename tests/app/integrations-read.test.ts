@@ -345,6 +345,9 @@ describe("#282: logwell_find_tasks", () => {
 		expectToolError(h.findTasks(s.limitedKey, { limit: 101 }), "invalid_input");
 		expectToolError(h.findTasks(s.limitedKey, { query: "a".repeat(201) }), "invalid_input");
 		expectToolError(h.findTasks(s.limitedKey, { unknownField: 1 }), "invalid_input");
+		expectToolError(h.findTasks(s.limitedKey, { priorities: ["constructor"] }), "invalid_input");
+		expectToolError(h.findTasks(s.limitedKey, { priorities: ["toString"] }), "invalid_input");
+		expectToolError(h.findTasks(s.limitedKey, { priorities: ["__proto__"] }), "invalid_input");
 	});
 
 	it("cuts responses cleanly at 32 KB between items and continues with nextCursor", async () => {

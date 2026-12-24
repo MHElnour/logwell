@@ -1,4 +1,11 @@
-import { type AccessKey, type KeyLists } from "../../src/app/integrations/keys";
+import {
+	type AccessKey,
+	AccessKeyStore,
+	ActivityLog,
+	type KeyLists,
+	RateLimiter,
+} from "../../src/app/integrations/keys";
+import { handleMcpRequest, type McpRequestInput, type McpResponse } from "../../src/app/integrations/mcp";
 import {
 	findTasksTool,
 	getOverviewTool,
@@ -10,15 +17,25 @@ import {
 	type ToolCallResult,
 	type ToolError,
 } from "../../src/app/integrations/tools";
+import { MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
 import { type ID, INBOX_ID } from "../../src/domain/types";
 import { type AppHarness, type AppHarnessOptions, appHarness } from "./harness";
 
 export interface IntegrationsHarness extends AppHarness {
 	/** Makes an in-memory access key for testing tool scope and permissions. */
 	key(patch?: Partial<AccessKey>): AccessKey;
+	readonly keysPort: MemoryAiKeys;
+	readonly activityPort: MemoryAiActivity;
+	readonly keyStore: AccessKeyStore;
+	readonly rateLimiter: RateLimiter;
+	readonly activityLog: ActivityLog;
 	overview(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<OverviewResult>;
 	findTasks(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<FindTasksResult>;
 	getTask(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<TaskDetailResult>;
+	mcp(
+		input: Pick<McpRequestInput, "headers" | "body" | "key"> &
+			Partial<Pick<McpRequestInput, "serverVersion" | "rateLimiter" | "activityLog">>,
+	): McpResponse;
 }
 
 let keyCounter = 0;
@@ -36,15 +53,36 @@ export function makeKey(patch: Partial<AccessKey> = {}): AccessKey {
 	};
 }
 
-/** Harness for integration tool tests, built on `appHarness`. */
+/** Harness for integration tool, key and MCP protocol tests, built on `appHarness`. */
 export async function integrationsHarness(options: AppHarnessOptions = {}): Promise<IntegrationsHarness> {
 	const h = await appHarness({ now: "2026-12-24T12:00:00.000Z", ...options });
+	const keysPort = new MemoryAiKeys();
+	const activityPort = new MemoryAiActivity();
+	let nextKeyId = 0;
+	const keyStore = new AccessKeyStore(keysPort, () => `ak-${++nextKeyId}`);
+	const rateLimiter = new RateLimiter(h.clock);
+	const activityLog = new ActivityLog(activityPort, h.clock);
 	return {
 		...h,
+		keysPort,
+		activityPort,
+		keyStore,
+		rateLimiter,
+		activityLog,
 		key: (patch) => makeKey(patch),
 		overview: (key, input = {}, opts) => getOverviewTool(h.app, key, input, opts),
 		findTasks: (key, input = {}, opts) => findTasksTool(h.app, key, input, opts),
 		getTask: (key, input = {}, opts) => getTaskTool(h.app, key, input, opts),
+		mcp: (input) =>
+			handleMcpRequest({
+				headers: input.headers,
+				body: input.body,
+				key: input.key,
+				app: h.app,
+				serverVersion: input.serverVersion ?? "0.1.0-test",
+				rateLimiter: input.rateLimiter ?? rateLimiter,
+				activityLog: input.activityLog ?? activityLog,
+			}),
 	};
 }
 

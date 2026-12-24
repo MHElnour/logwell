@@ -18,6 +18,7 @@ import type {
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
 import type { WeekStart } from "../domain/types";
+import type { StoredAiActivity, StoredAiKeys } from "./integrations/keys";
 
 // Ports the app layer needs from the host (Obsidian adapters implement them).
 
@@ -154,6 +155,26 @@ export interface TickTickPendingPort {
 
 /** The default: kept for the lifetime of the plugin only. */
 export class MemoryTickTickPending extends MemoryJsonPort<TickTickPending> implements TickTickPendingPort {}
+
+/** Hashed AI access keys, device-local and per database. `load` returns whatever is stored. */
+export interface AiKeysPort {
+	load(dbId: string): unknown;
+	/** null clears the entry. */
+	save(dbId: string, data: StoredAiKeys | null): void;
+}
+
+/** The default: kept for the lifetime of the plugin only. */
+export class MemoryAiKeys extends MemoryJsonPort<StoredAiKeys> implements AiKeysPort {}
+
+/** Recent AI tool calls, device-local and per database. `load` returns whatever is stored. */
+export interface AiActivityPort {
+	load(dbId: string): unknown;
+	/** null clears the entry. May throw; the activity log keeps working and logs it once. */
+	save(dbId: string, data: StoredAiActivity | null): void;
+}
+
+/** The default: kept for the lifetime of the plugin only. */
+export class MemoryAiActivity extends MemoryJsonPort<StoredAiActivity> implements AiActivityPort {}
 
 /**
  * The TickTick API token. Kept in the host's secret storage, never in the database or
