@@ -248,8 +248,8 @@ describe("group headings", () => {
 });
 
 describe("details date chip", () => {
-	it("tomorrow in the details date chip is muted like later, not orange; late stays red", () => {
-		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip {")).toMatch(/color:\s*var\(--text-muted\)/);
+	it("#247: tomorrow in the details date chip is in the normal text color like later, not orange; late stays red", () => {
+		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip {")).toMatch(/color:\s*var\(--text-normal\)/);
 		expect(css).not.toMatch(/\.cp-due-chip\.is-(tomorrow|later)/);
 		expect(cssBlock(".checkpoint-view .cp-details .cp-due-chip.is-overdue,")).toMatch(/--cp-red-text/);
 	});
@@ -540,6 +540,14 @@ describe("details pane", () => {
 		expect(del).toMatch(/background:\s*var\(--cp-surface\)/);
 		expect(del).toMatch(/color:\s*var\(--cp-red-text\)/);
 		expect(cssBlock(".checkpoint-view .cp-details .cp-delete-button:hover {")).toMatch(/background:\s*var\(--cp-red-soft\)/);
+	});
+
+	it("#247: the play icon of Start focus is filled with the button's text color", () => {
+		expect(cssBlock(".checkpoint-view .cp-details .cp-focus-button svg {")).toMatch(/fill:\s*currentColor/);
+	});
+
+	it("#247: a subtask's title has the normal weight, also where Obsidian makes buttons heavier", () => {
+		expect(cssBlock(".checkpoint-view .cp-subtasks .cp-link-button {")).toMatch(/font-weight:\s*var\(--font-normal\)/);
 	});
 
 	it("#247: the time focused is small muted text with the time itself in the accent color", () => {

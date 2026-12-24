@@ -924,7 +924,9 @@ describe("details pane", () => {
 			expect(d.querySelector(".cp-details-tags .cp-tag-pill.cp-hue-blue")?.textContent).toContain("@work");
 			const add = d.querySelector<HTMLButtonElement>(".cp-add-tag")!;
 			expect(add.getAttribute("aria-label")).toBe("Add tag");
-			expect(d.querySelector(".cp-subtasks-count")?.textContent).toBe("1 / 1");
+			const count = q(d, ".cp-subtasks-count");
+			expect(q(count, '[aria-hidden="true"]').textContent).toBe("1/1");
+			expect(q(count, ".cp-sr-only").textContent).toBe("1 / 1");
 		});
 
 		it("#106: a tag typed in Add tag for one task is not carried to the next selected task", async () => {

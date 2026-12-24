@@ -520,11 +520,17 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
  */
 function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData; task: Task; onSelect: (id: ID) => void }) {
 	const subs = useMemo(() => subtasksOf(state.tasks.values(), task.id), [state.tasks, task.id]);
+	const done = subs.filter((s) => s.status === "completed").length;
 	return (
 		<div class="cp-details-section">
 			<div class="cp-section-heading">
 				<span>Subtasks</span>
-				{subs.length > 0 && <span class="cp-subtasks-count">{`${subs.filter((s) => s.status === "completed").length} / ${subs.length}`}</span>}
+				{subs.length > 0 && (
+					<span class="cp-subtasks-count">
+						<span aria-hidden="true">{`${done}/${subs.length}`}</span>
+						<span class="cp-sr-only">{`${done} / ${subs.length}`}</span>
+					</span>
+				)}
 			</div>
 			<ul class="cp-subtasks">
 				{subs.map((s) => (

@@ -1502,7 +1502,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	border-radius: var(--cp-side-radius);
 	box-shadow: none;
 	background: var(--cp-surface);
-	color: var(--text-muted);
+	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-medium);
 	white-space: nowrap;
@@ -2700,6 +2700,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-subtasks .cp-link-button {
 	flex: 1 1 0;
 	color: var(--text-normal);
+	font-weight: var(--font-normal);
 	line-height: calc(var(--cp-details-row) - 2 * var(--border-width));
 }
 
@@ -3116,6 +3117,10 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-details .cp-delete-button {
 	border: var(--border-width) solid var(--cp-accent-border);
 	font-weight: var(--font-medium);
+}
+
+.checkpoint-view .cp-details .cp-focus-button svg {
+	fill: currentColor;
 }
 
 .checkpoint-view .cp-details .cp-delete-button {
