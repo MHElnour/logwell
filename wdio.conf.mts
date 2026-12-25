@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { buildSpecs } from "./e2e-tests/spec-groups";
 
 // End-to-end tests run a real, sandboxed Obsidian (downloaded into
 // .obsidian-cache/) against a copy of test-vault/. They never touch the
@@ -7,7 +8,7 @@ import * as path from "node:path";
 export const config: WebdriverIO.Config = {
 	runner: "local",
 	framework: "mocha",
-	specs: ["./e2e-tests/specs/**/*.e2e.ts"],
+	specs: buildSpecs(),
 	maxInstances: 1,
 
 	capabilities: [

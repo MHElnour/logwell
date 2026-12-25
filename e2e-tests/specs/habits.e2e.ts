@@ -19,6 +19,7 @@ import {
 	restoreMenus,
 	useDomMenus,
 	visibleHabits,
+	visibleTasksSection,
 } from "../helpers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -71,6 +72,7 @@ describe("Habits", function () {
 	});
 
 	it("has a Habits rail entry after Focus and shows the first-visit state with example chips", async function () {
+		await visibleTasksSection();
 		const rail = await railButton("Habits");
 		await expect(rail).toBeDisplayed();
 		await rail.click();

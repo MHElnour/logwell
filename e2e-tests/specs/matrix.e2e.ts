@@ -203,23 +203,8 @@ describe("Matrix", function () {
 		const matrix = await visibleMatrix();
 		const row = matrix.$(`.cp-task-row[data-task-id="${s.urgentOnly}"]`);
 		await row.waitForExist({ timeout: 5000 });
-		// macOS shows native menus by default, which WebDriver cannot see; use Obsidian's own DOM menu.
-		const nativeMenus = await browser.executeObsidian(({ app }) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			const vault = app.vault as any;
-			const was = vault.getConfig("nativeMenus") as boolean | undefined;
-			vault.setConfig("nativeMenus", false);
-			return was;
-		});
-		try {
-			await row.click({ button: "right" });
-			await browser.waitUntil(async () => (await browser.$$(".menu .menu-item").length) > 0, { timeout: 5000, timeoutMsg: "no context menu appeared" });
-		} finally {
-			await browser.executeObsidian(({ app }, was) => {
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				(app.vault as any).setConfig("nativeMenus", was ?? false);
-			}, nativeMenus);
-		}
+		await row.click({ button: "right" });
+		await browser.waitUntil(async () => (await browser.$$(".menu .menu-item").length) > 0, { timeout: 5000, timeoutMsg: "no context menu appeared" });
 		const clickItem = () =>
 			browser.execute(() => {
 				const item = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item")).find(

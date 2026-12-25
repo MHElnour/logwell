@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
+import { DEFAULT_SETTINGS } from "../src/app/settings";
 
 export const DB_PATH = "Checkpoint.cpbase";
 
@@ -9,13 +10,133 @@ export const DB_PATH = "Checkpoint.cpbase";
  * test-vault/ that was opened by hand (and changed) cannot leak into tests.
  */
 const SEED_DB = readFileSync(new URL("./fixtures/seed.cpbase", import.meta.url), "utf8");
+const SEED_SETTINGS: Record<string, unknown> = {
+	...DEFAULT_SETTINGS,
+	...(JSON.parse(readFileSync(new URL("./vault-config/logwell-data.json", import.meta.url), "utf8")) as Record<string, unknown>),
+};
+
+let initialWindowSize: [number, number] | null = null;
+let initialTheme: "light" | "dark" | null = null;
+
+/** Restores Obsidian and plugin state kept outside the vault so grouped specs cannot affect each other. */
+async function restoreSharedState(): Promise<void> {
+	// Capture baseline window size and theme once per worker.
+	if (initialWindowSize === null) {
+		initialWindowSize = (await browser.execute(() => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
+			return [width, height];
+		})) as [number, number];
+	}
+	const targetSize = initialWindowSize;
+	if (initialTheme === null) {
+		initialTheme = await browser.execute(() => (document.body.classList.contains("theme-light") ? "light" : "dark"));
+	}
+
+	// Close any leftover modals (bounded Escape loop; zero wait when none are open).
+	for (let i = 0; i < 5; i++) {
+		const open = await browser.execute(() => document.querySelectorAll(".modal-container").length);
+		if (open === 0) break;
+		await browser.keys("Escape");
+		await browser.pause(100);
+	}
+	await closeLeftoverMenus();
+	await browser.releaseActions();
+
+	// Ensure the plugin is enabled, restore patched globals/timers, settings, local storage, tabs and inline width.
+	await browser.executeObsidian(async ({ app, plugins }, seedSettings) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const a = app as any;
+		if (!("logwell" in plugins) && typeof a.plugins?.enablePlugin === "function") {
+			await a.plugins.enablePlugin("logwell");
+		}
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const plugin = (plugins as any).logwell;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const w = window as any;
+		w.__cpMomentsOff?.();
+		delete w.__cpMomentsOff;
+		delete w.__cpMoments;
+
+		const appLayer = plugin?.session?.app;
+		if (appLayer !== undefined) {
+			if (appLayer.focus?.timer?.() !== null) {
+				if (appLayer.focus.timer().needsRecovery) await appLayer.focus.resolveRecovery("discard");
+				else await appLayer.focus.stop();
+			}
+			if (w.__cpClock !== undefined) {
+				appLayer.clock.now = w.__cpClock.original;
+				delete w.__cpClock;
+			}
+		}
+		if (plugin?.aiApps?.state?.kind === "listening") await plugin.aiApps.stop();
+
+		// Clear plugin-owned device-local keys (both vault-scoped and bare).
+		const appId = typeof a.appId === "string" ? a.appId : "";
+		for (const key of Object.keys(window.localStorage)) {
+			const bare = appId !== "" && key.startsWith(`${appId}-`) ? key.slice(appId.length + 1) : key;
+			if (bare.startsWith("logwell-") || bare.startsWith("checkpoint-")) {
+				window.localStorage.removeItem(key);
+			}
+		}
+
+		// Restore plugin settings to the seeded defaults (except activeDatabasePath, managed below).
+		if (plugin !== undefined) {
+			const changed: string[] = [];
+			const next = { ...plugin.settings };
+			for (const [k, v] of Object.entries(seedSettings)) {
+				if (k === "activeDatabasePath") continue;
+				if (JSON.stringify(plugin.settings[k]) !== JSON.stringify(v)) {
+					next[k] = v;
+					changed.push(k);
+				}
+			}
+			if (changed.length > 0) {
+				plugin.settings = next;
+				await plugin.saveSettings();
+				for (const k of changed) await plugin.onSettingChanged(k);
+			}
+		}
+
+		app.workspace.detachLeavesOfType("checkpoint-app");
+		app.workspace.detachLeavesOfType("markdown");
+		for (const el of Array.from(document.querySelectorAll<HTMLElement>(".cp-app"))) {
+			el.style.width = "";
+		}
+	}, SEED_SETTINGS);
+
+	// Restore theme only when changed (no pause when already matching).
+	const themeMatches = await browser.execute(
+		(m) => document.body.classList.contains(`theme-${m}`) && !document.body.classList.contains(`theme-${m === "light" ? "dark" : "light"}`),
+		initialTheme,
+	);
+	if (!themeMatches) await setTheme(initialTheme);
+
+	// Restore window size only when changed (no pause when already matching).
+	const currentSize = (await browser.execute(() => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
+		return [width, height];
+	})) as [number, number];
+	if (currentSize[0] !== targetSize[0] || currentSize[1] !== targetSize[1]) {
+		await browser.execute(
+			(w, h) => {
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				(window as any).require("@electron/remote").getCurrentWindow().setSize(w, h);
+			},
+			targetSize[0],
+			targetSize[1],
+		);
+		await browser.pause(200);
+	}
+}
 
 /**
  * Resets the vault copy to the seeded test-vault/ state and opens the test
  * database as the active one. Call in `beforeEach` so specs are independent.
  */
 export async function freshDatabase(): Promise<void> {
-	await closeLeftoverMenus();
+	await restoreSharedState();
 	// Close the session first, so resetting the file is not seen as an external edit.
 	await browser.executeObsidian(async ({ plugins }) => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any

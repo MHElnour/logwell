@@ -292,6 +292,7 @@ describe("Recurrence", function () {
 
 	it("Data > Export CSV writes eight files into a new vault folder", async function () {
 		await createRepeating("Export me", DAILY_RULE);
+		await visibleTasksSection();
 		await railButton("Data").then((b) => domClick(b));
 		const data = await browser.$$(".cp-data").filter((el) => el.isDisplayed());
 		const button = data[0]!.$("button=Export CSV");
