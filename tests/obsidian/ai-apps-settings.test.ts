@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import * as http from "node:http";
+import { Module, createRequire } from "node:module";
 import { Platform, type SettingDefinitionGroup, type SettingDefinitionPage, type SettingPage } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KEY_PREFIX } from "../../src/app/integrations/keys";
@@ -237,16 +238,35 @@ describe("AI apps settings page (#282)", () => {
 		expect(vis()).toBe(false);
 
 		// Even with the stored switch on, loading the plugin and reading settings on mobile never loads Node http.
+		const nodeHttp = createRequire(import.meta.url)("http") as typeof http;
+		const createServerSpy = vi.spyOn(nodeHttp, "createServer");
+		const mod = Module as unknown as { _load: (id: string, ...rest: unknown[]) => unknown };
+		const origLoad = mod._load;
+		const loadedHttp: string[] = [];
+		const loadSpy = vi.spyOn(mod, "_load").mockImplementation((id: string, ...rest: unknown[]) => {
+			if (id === "http" || id === "node:http") {
+				loadedHttp.push(id);
+				throw new Error(`Node ${id} must not be loaded on mobile`);
+			}
+			return origLoad.call(mod, id, ...rest);
+		});
+
 		const fake = fakeApp();
 		fake.files.set("A.cpbase", emptyDbText("db-a", "r-aaaaaaaaaaaa"));
 		fake.local.set(AI_APPS_STORAGE_KEY, { v: 1, on: true, port: DEFAULT_AI_APPS_PORT });
 		const plugin = await loadPlugin(fake, "A.cpbase");
 		cleanups.push(() => plugin.onunload());
+		await plugin.aiApps.syncFromStorage();
+		await settle();
 		const mobileTab = new CheckpointSettingTab(fake.app as never, plugin);
 		const mobileDefs = mobileTab.getSettingDefinitions() as unknown as SettingDefinitionGroup[];
 		const mobileAiGroup = mobileDefs.find((g) => g.heading === "AI apps")!;
 		expect((mobileAiGroup.visible as () => boolean)()).toBe(false);
 		expect(plugin.aiApps.state).toEqual({ kind: "off" });
+		expect(loadedHttp).toEqual([]);
+		expect(createServerSpy).not.toHaveBeenCalled();
+		loadSpy.mockRestore();
+		createServerSpy.mockRestore();
 	});
 
 	it("opening Logwell's settings while the switch is off starts nothing (no port, no timer, no Node module)", async () => {

@@ -18,24 +18,33 @@ function findFreePort(): Promise<number> {
 	});
 }
 
-async function settingRowDescription(name: string): Promise<string | null> {
-	return browser.execute((target) => {
-		const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
-		const row = rows.find((el) => el.querySelector(".setting-item-name")?.textContent?.trim() === target);
-		return row?.querySelector(".setting-item-description")?.textContent?.trim() ?? null;
-	}, name);
-}
+type SettingRowAction = "desc" | "open" | "toggle";
 
-async function clickSettingRowToggle(name: string): Promise<void> {
-	const clicked = await browser.execute((target) => {
-		const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
-		const row = rows.find((el) => el.querySelector(".setting-item-name")?.textContent?.trim() === target);
-		const control = row?.querySelector<HTMLElement>(".checkbox-container, input[type='checkbox']");
-		if (control === null || control === undefined) return false;
-		control.click();
-		return true;
-	}, name);
-	if (!clicked) throw new Error(`Could not find toggle for setting "${name}".`);
+/** Reads or interacts with a non-heading Obsidian setting row by exact name. */
+async function settingRow(name: string, action: "desc"): Promise<string | null>;
+async function settingRow(name: string, action: "open" | "toggle"): Promise<boolean>;
+async function settingRow(name: string, action: SettingRowAction): Promise<string | null | boolean> {
+	return browser.execute(
+		(target, mode) => {
+			const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item:not(.setting-item-heading)"));
+			const row = rows.find((el) => el.querySelector(".setting-item-name")?.textContent?.trim() === target);
+			if (mode === "desc") {
+				return row?.querySelector(".setting-item-description")?.textContent?.trim() ?? null;
+			}
+			if (row === undefined) return false;
+			if (mode === "open") {
+				const targetEl = row.querySelector<HTMLElement>("button, .clickable-icon") ?? row;
+				targetEl.click();
+				return true;
+			}
+			const control = row.querySelector<HTMLElement>(".checkbox-container, input[type='checkbox']");
+			if (control === null) return false;
+			control.click();
+			return true;
+		},
+		name,
+		action,
+	);
 }
 
 describe("AI apps settings in Obsidian", function () {
@@ -111,38 +120,34 @@ describe("AI apps settings in Obsidian", function () {
 			await browser.switchToWindow(settingsWindow);
 		}
 
-		await browser.waitUntil(async () => (await settingRowDescription("AI apps")) !== null, {
+		await browser.waitUntil(async () => (await settingRow("AI apps", "desc")) !== null, {
 			timeout: 5000,
 			timeoutMsg: "The AI apps settings row did not appear.",
 		});
 
-		const openAiApps = await browser.execute(() => {
-			const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
-			const row = rows.find((el) => el.querySelector(".setting-item-name")?.textContent?.trim() === "AI apps");
-			if (row === undefined) return false;
-			const target = row.querySelector<HTMLElement>("button, .clickable-icon") ?? row;
-			target.click();
-			return true;
-		});
-		if (!openAiApps) throw new Error("Could not open the AI apps settings page.");
+		if (!(await settingRow("AI apps", "open"))) {
+			throw new Error("Could not open the AI apps settings page.");
+		}
 
-		await browser.waitUntil(async () => (await settingRowDescription("Allow AI apps on this computer")) !== null, {
+		await browser.waitUntil(async () => (await settingRow("Allow AI apps on this computer", "desc")) !== null, {
 			timeout: 5000,
 			timeoutMsg: "The AI apps page did not open.",
 		});
-		expect(await settingRowDescription("Allow AI apps on this computer")).toContain("Off. Nothing can connect.");
+		expect(await settingRow("Allow AI apps on this computer", "desc")).toContain("Off. Nothing can connect.");
 
-		await clickSettingRowToggle("Allow AI apps on this computer");
+		if (!(await settingRow("Allow AI apps on this computer", "toggle"))) {
+			throw new Error('Could not find toggle for setting "Allow AI apps on this computer".');
+		}
 
-		// On first switch-on with no keys, the New access key modal may open; dismiss it if present.
 		await browser.waitUntil(
 			async () => {
-				const desc = await settingRowDescription("Allow AI apps on this computer");
+				const desc = await settingRow("Allow AI apps on this computer", "desc");
 				return desc !== null && desc.includes(`On at 127.0.0.1:${freePort}, for this computer only.`);
 			},
 			{ timeout: 5000, timeoutMsg: "The AI apps page did not report the server as on." },
 		);
 
+		// On first switch-on with no keys, the New access key modal may open; dismiss it if present.
 		const newKeyDialog = browser.$(".cp-settings-dialog");
 		if (await newKeyDialog.isExisting()) {
 			const cancelBtn = newKeyDialog.$("button=Cancel");
@@ -154,10 +159,12 @@ describe("AI apps settings in Obsidian", function () {
 			}
 		}
 
-		await clickSettingRowToggle("Allow AI apps on this computer");
+		if (!(await settingRow("Allow AI apps on this computer", "toggle"))) {
+			throw new Error('Could not find toggle for setting "Allow AI apps on this computer".');
+		}
 		await browser.waitUntil(
 			async () => {
-				const desc = await settingRowDescription("Allow AI apps on this computer");
+				const desc = await settingRow("Allow AI apps on this computer", "desc");
 				return desc !== null && desc.includes("Off. Nothing can connect.");
 			},
 			{ timeout: 5000, timeoutMsg: "The AI apps page did not report the server as off." },
