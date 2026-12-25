@@ -884,20 +884,48 @@ describe("shared bordered button and dialog form styles", () => {
 
 	it("#247: dialog form styles live once on .checkpoint-icon-picker with no duplicate swatch, label, error or action rules", () => {
 		const bare = uncommented(css);
-		const label = cssBlock(".checkpoint-icon-picker .cp-form-label {");
+		const label = cssBlock(".checkpoint-icon-picker .cp-form-label,\n.checkpoint-prompt .setting-item-name {");
 		expect(label).toMatch(/color:\s*var\(--text-muted\)/);
 		expect(label).toMatch(/font-size:\s*12px/);
 		expect(label).toMatch(/font-weight:\s*600/);
+		expect(bare.match(/\.checkpoint-prompt \.setting-item-name/g)).toHaveLength(1);
 		const error = cssBlock(".checkpoint-icon-picker .cp-form-error {");
 		expect(error).toMatch(/color:\s*var\(--cp-red-text\)/);
 		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions {")).toMatch(/justify-content:\s*flex-end/);
 		const swatch = cssBlock(".checkpoint-icon-picker .cp-color-choice {");
+		expect(swatch).toMatch(/box-sizing:\s*border-box/);
 		expect(swatch).toMatch(/var\(--cp-swatch-size,\s*24px\)/);
 		expect(cssBlock(".checkpoint-icon-picker .cp-color-choice.is-default {")).toMatch(/linear-gradient/);
 		expect(cssBlock('.checkpoint-icon-picker .cp-color-choice[aria-pressed="true"] {')).toMatch(/border-color:\s*var\(--text-normal\)/);
-		// Single focus ring on form fields.
-		expect(cssBlock(".checkpoint-icon-picker :is(input, select):focus {")).toMatch(/box-shadow:\s*none/);
-		expect(cssBlock(".checkpoint-icon-picker :is(input, select):focus-visible {")).toMatch(/outline:\s*2px solid var\(--cp-accent\)/);
+		// Touch swatches get a full 44 px target centered outside the 2 px border without overlapping neighbours.
+		const mobileSwatch = cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-choice::after,\nbody.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after {");
+		expect(mobileSwatch).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(mobileSwatch).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-row {")).toMatch(/gap:\s*max\(var\(--size-4-2\),\s*10px\)/);
+		const coarseSection = cssBlock("@media (pointer: coarse) {\n\t.checkpoint-icon-picker .cp-color-row");
+		expect(coarseSection).toMatch(/gap:\s*max\(var\(--size-4-2\),\s*10px\)/);
+		expect(coarseSection).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
+		// Field rules reach text/search/time inputs and selects only (never checkboxes), and invalid stays red when focused.
+		expect(bare).not.toContain(".checkpoint-icon-picker :is(input, select)");
+		const focusSel = '.checkpoint-icon-picker input:is([type="text"], [type="search"], [type="time"]):focus,\n.checkpoint-icon-picker select:focus {';
+		const invalidSel = '.checkpoint-icon-picker input:is([type="text"], [type="search"], [type="time"])[aria-invalid="true"],\n.checkpoint-icon-picker select[aria-invalid="true"] {';
+		expect(cssBlock(focusSel)).toMatch(/box-shadow:\s*none/);
+		expect(cssBlock('.checkpoint-icon-picker input:is([type="text"], [type="search"], [type="time"]):focus-visible,\n.checkpoint-icon-picker select:focus-visible {')).toMatch(/outline:\s*2px solid var\(--cp-accent\)/);
+		expect(cssBlock(invalidSel)).toMatch(/border-color:\s*var\(--cp-red\)/);
+		expect(bare.indexOf(invalidSel)).toBeGreaterThan(bare.indexOf(focusSel));
+		// Destructive dialog buttons use .mod-destructive (not .mod-warning) and come after .mod-cta so Revoke stays red.
+		const ctaSel = ".checkpoint-icon-picker .cp-dialog-actions button.mod-cta,";
+		const destSel = ".checkpoint-icon-picker .cp-dialog-actions button.mod-destructive,";
+		expect(cssBlock(destSel)).toMatch(/background:\s*var\(--cp-red\)/);
+		expect(bare.indexOf(destSel)).toBeGreaterThan(bare.indexOf(ctaSel));
+		expect(bare).not.toMatch(/\.checkpoint-icon-picker[^}]*\.mod-warning/);
+		// Dialog button touch target is declared once unconditionally.
+		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions button::after,\n.checkpoint-icon-picker .setting-item-control button::after {")).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(bare).not.toContain("body.is-mobile .checkpoint-icon-picker .cp-dialog-actions button::after");
+		// Icon picker None button keeps hover and 44 px touch height.
+		expect(cssBlock(".checkpoint-icon-picker .cp-icon-none:hover {")).toMatch(/background:\s*var\(--background-modifier-hover\)/);
+		expect(cssBlock("body.is-mobile .checkpoint-icon-picker .cp-icon-none {")).toMatch(/height:\s*var\(--cp-hit\)/);
+		expect(cssBlock("@media (pointer: coarse) {\n\t.checkpoint-icon-picker .cp-icon-none {")).toMatch(/height:\s*var\(--cp-hit\)/);
 		// No second copy of labels, errors, actions, inputs or swatches remains.
 		for (const dup of [
 			".cp-new-list-label",

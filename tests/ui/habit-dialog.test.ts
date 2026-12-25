@@ -646,7 +646,7 @@ describe("habitDialogOptions (what the page hands the dialog)", () => {
 });
 
 describe("#247: habit dialog shared form classes", () => {
-	it("uses the shared .cp-segmented.is-even for Time of day, shared labels/input/error/actions, and .cp-habit-time for the reminder time", () => {
+	it("#247: uses the shared .cp-segmented.is-even for Time of day, shared labels/input/error/actions, and .cp-habit-time for the reminder time", () => {
 		const t = form();
 		const tod = t.group("Time of day");
 		expect(tod.classList.contains("cp-segmented")).toBe(true);

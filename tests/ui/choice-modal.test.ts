@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { App } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { choose } from "../../src/obsidian/modals";
+import { choose, prompt } from "../../src/obsidian/modals";
 import type { ButtonSpec } from "../../src/ui/host";
 import { dialogs } from "../obsidian/fake-dialog";
 import { click, settle } from "./app-helpers";
@@ -56,7 +56,7 @@ describe("a question whose buttons say what they do", () => {
 		const { answer, dialog, all, button } = await ask("Move it to Trash?", [{ label: "Move to trash", value: "yes", warning: true }]);
 		expect(dialog.modalEl.querySelector("p")?.textContent).toBe("Move it to Trash?");
 		expect(all().map((b) => [b.textContent, b.className, b.parentElement!.className])).toEqual([
-			["Move to trash", "mod-warning", "setting-item"],
+			["Move to trash", "mod-destructive", "setting-item"],
 			["Cancel", "", "setting-item"],
 		]);
 		expect(dialog.modalEl.classList.contains("checkpoint-choice")).toBe(false);
@@ -76,5 +76,17 @@ describe("a question whose buttons say what they do", () => {
 		expect(d.dialog.modalEl.classList.contains("cp-accent-green")).toBe(true);
 		d.dialog.close();
 		await expect(d.answer).resolves.toBeNull();
+	});
+
+	it("#247: prompt carries .checkpoint-icon-picker, .checkpoint-prompt and the Logwell accent class", async () => {
+		const answer = prompt({} as App, "Create database", [{ key: "name", label: "Name", value: "Logwell" }], "Create", "cp-accent-purple");
+		await settle();
+		const dialog = dialogs.last!;
+		expect(dialog.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
+		expect(dialog.modalEl.classList.contains("checkpoint-prompt")).toBe(true);
+		expect(dialog.modalEl.classList.contains("cp-accent-purple")).toBe(true);
+		const submit = [...dialog.modalEl.querySelectorAll("button")].find((b) => b.textContent === "Create")!;
+		await click(submit);
+		await expect(answer).resolves.toEqual({ name: "Logwell" });
 	});
 });

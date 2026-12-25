@@ -31,12 +31,38 @@ export class FakeSetting {
 		this.row.className = "setting-item";
 		parent.appendChild(this.row);
 	}
+	setName(name: string): this {
+		const el = this.row.appendChild(document.createElement("div"));
+		el.className = "setting-item-name";
+		el.textContent = name;
+		return this;
+	}
+	setDesc(desc: string): this {
+		const el = this.row.appendChild(document.createElement("div"));
+		el.className = "setting-item-description";
+		el.textContent = desc;
+		return this;
+	}
+	addText(cb: (t: unknown) => void): this {
+		const input = this.row.appendChild(document.createElement("input"));
+		input.type = "text";
+		let onChange: (v: string) => void = () => undefined;
+		input.addEventListener("input", () => onChange(input.value));
+		const spec = {
+			inputEl: input,
+			setValue: (v: string) => ((input.value = v), spec),
+			setPlaceholder: (p: string) => ((input.placeholder = p), spec),
+			onChange: (fn: (v: string) => void) => ((onChange = fn), spec),
+		};
+		cb(spec);
+		return this;
+	}
 	addButton(cb: (b: unknown) => void): this {
 		const button = this.row.appendChild(document.createElement("button"));
 		const spec = {
 			setButtonText: (t: string) => ((button.textContent = t), spec),
 			setCta: () => (button.classList.add("mod-cta"), spec),
-			setDestructive: () => (button.classList.add("mod-warning"), spec),
+			setDestructive: () => (button.classList.add("mod-destructive"), spec),
 			onClick: (fn: () => void) => (button.addEventListener("click", fn), spec),
 		};
 		cb(spec);

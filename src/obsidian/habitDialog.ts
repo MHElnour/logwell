@@ -54,12 +54,17 @@ function segment<T extends string>(
 	items: { value: T; title: string; hint?: string }[],
 	initial: T,
 	onPick: (value: T) => void,
+	cls = "cp-habit-seg",
 ): { set: (value: T) => void } {
-	const group = el(parent, "div", "cp-habit-seg", { role: "group", "aria-labelledby": labelId });
+	const group = el(parent, "div", cls, { role: "group", "aria-labelledby": labelId });
 	const buttons = items.map((item) => {
 		const b = el(group, "button", "", { type: "button", "aria-pressed": String(item.value === initial) });
-		el(b, "b", "", {}, item.title);
-		if (item.hint !== undefined) el(b, "small", "", {}, item.hint);
+		if (item.hint !== undefined) {
+			el(b, "b", "", {}, item.title);
+			el(b, "small", "", {}, item.hint);
+		} else {
+			b.textContent = item.title;
+		}
 		b.addEventListener("click", () => onPick(item.value));
 		return b;
 	});
@@ -160,15 +165,17 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	const todField = el(form, "div", "cp-habit-field");
 	const todLabel = id("tod");
 	el(todField, "span", "cp-form-label", { id: todLabel }, "Time of day");
-	const todGroup = el(todField, "div", "cp-segmented is-even", { role: "group", "aria-labelledby": todLabel });
-	const todButtons = TIMES.map((item) => {
-		const b = el(todGroup, "button", "", { type: "button", "aria-pressed": String(item.value === timeOfDay) }, item.title);
-		b.addEventListener("click", () => {
-			timeOfDay = item.value;
-			todButtons.forEach((o, i) => o.setAttribute("aria-pressed", String(TIMES[i]!.value === timeOfDay)));
-		});
-		return b;
-	});
+	const todSeg = segment(
+		todField,
+		todLabel,
+		TIMES,
+		timeOfDay,
+		(v) => {
+			timeOfDay = v;
+			todSeg.set(v);
+		},
+		"cp-segmented is-even",
+	);
 
 	// Reminder.
 	const remField = el(form, "div", "cp-habit-field");

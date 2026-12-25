@@ -155,5 +155,7 @@ describe("habits stylesheet section", () => {
 		expect(period).toMatch(/padding:\s*0 32px 0 10px/);
 		expect(period).not.toMatch(/padding:\s*9px/);
 		expect(cssBlock(".checkpoint-habit-dialog .cp-habit-time {")).toMatch(/padding:\s*0 10px/);
+		const formText = cssBlock(".checkpoint-habit-dialog .cp-habit-goal-text,\n.checkpoint-habit-dialog .cp-habit-rem-text {");
+		expect(formText).toMatch(/font-size:\s*var\(--font-ui-small\)/);
 	});
 });
