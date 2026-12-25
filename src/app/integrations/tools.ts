@@ -88,6 +88,8 @@ export const READ_TOOL_ERROR_CODES = [
 	"forbidden_scope",
 ] as const satisfies readonly ToolErrorCode[];
 
+export type ReadToolErrorCode = (typeof READ_TOOL_ERROR_CODES)[number];
+
 const UTF8 = new TextEncoder();
 const utf8Bytes = (text: string): number => UTF8.encode(text).length;
 
@@ -224,7 +226,7 @@ export interface TaskDetailResult {
 	readonly truncationHint?: string;
 }
 
-function fail(code: ToolErrorCode, message: string, nextStep: string, details?: Record<string, unknown>): ToolFailure {
+function fail(code: ReadToolErrorCode, message: string, nextStep: string, details?: Record<string, unknown>): ToolFailure {
 	return { ok: false, error: details === undefined ? { code, message, nextStep, retryable: false } : { code, message, nextStep, retryable: false, details } };
 }
 

@@ -139,7 +139,11 @@ If you need the key again, choose **Make a new key** on that screen. Logwell ask
 
 - **When:** Only while the switch is on, Obsidian is open, and an app on this computer sends a request with a valid key. Logwell sends nothing out by itself. **Download extension** opens a download from GitHub in your browser.
 - **To where:** The connection stays on this computer (`127.0.0.1`). But a cloud AI app sends what it reads to its provider's servers to answer you.
-- **What is sent:** Task titles, statuses, subtask titles, dates, durations, priorities, urgency and importance, repeat rules, done and skipped dates, created, changed and completed times, internal IDs, list, section and tag names, counts, linked note paths (plus whether the note exists), your time zone and week start, and whether the database is read-only — only from the lists the key may see. Never note text, Trash, habits, focus records, backups, other settings or your TickTick token. A note path can itself say something private.
+- **What is sent:** Only from the lists the key may see:
+  - **About your tasks:** titles, statuses, subtask titles, dates, durations, priorities, urgency and importance, repeat rules, done and skipped dates, created, changed and completed times, internal IDs, and linked note paths (plus whether the note exists; a note path can itself say something private).
+  - **About your lists, sections and tags:** names, internal IDs and counts.
+  - **About Logwell:** your time zone, your week start and whether the database is read-only.
+  - **Never sent:** note text, Trash, habits, focus records, backups, other settings or your TickTick token.
 - **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint, and the last 200 calls (time, key, tool, result, and the task's ID when there is one). Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
 - **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app. Give an app only the lists it needs.
 
@@ -157,7 +161,7 @@ Tags and lists: a key limited to some lists does not see a tag that is used only
 | The app cannot connect. | Open Obsidian, check that the switch is on, and that the port in your app matches Logwell's. |
 | Dragging the extension onto Claude Desktop does not work (Windows). | Press Win+R and run `claude-desktop.exe "<path to the file>"`, or open **Settings**, **Extensions**, **Advanced settings**, **Install Extension** in Claude Desktop. |
 | Logwell says the port is in use. | Change **Port** in Logwell, then change it in your apps too. In Claude Desktop, set the **Port** field in the Logwell extension's settings (not an address). Two vaults that are open with the switch on need different ports. |
-| The app says unauthorized (or in Claude Desktop, "Logwell did not accept the access key"). | The key is wrong or removed, or you switched to another database. Each database has its own keys. Choose **Set up** on the key, then **Make a new key**, and paste the new key into your app. |
+| The app says unauthorized (or in Claude Desktop, "Logwell did not accept the access key"). | The key is wrong or removed, or you switched to another database. Each database has its own keys; switching back to the other database makes the old key work again. Otherwise, if the key is listed, choose **Set up**, then **Make a new key**; if it is not listed, choose **New access key**. Then paste the new key into your app. |
 | The app says "No Logwell database is open." | Open or create an active Logwell database in Obsidian. If the database file is damaged with no valid backup, recover it first. |
 | A list or task is not found. | Check the lists chosen for the key. |
 | Claude Code says `logwell` already exists. | Run `claude mcp remove logwell --scope user`, then the add command again. |

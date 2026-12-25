@@ -311,7 +311,7 @@ describe("Claude Desktop extension manifest (#282)", () => {
 });
 
 const WRONG_KEY_MESSAGE =
-	"Logwell did not accept the access key. In Logwell's AI apps settings, choose Set up on the key, then Make a new key, and paste the new key into the Logwell extension's settings in Claude Desktop.";
+	"Logwell did not accept the access key. In Logwell's AI apps settings, choose Set up on the key, then Make a new key. If the key is not listed, choose New access key. Then paste the new key into the Logwell extension's settings in Claude Desktop.";
 
 describe("Claude Desktop bridge against mock server (#282)", () => {
 	it("trims key whitespace, never leaks keys with or without newlines, and reports missing key or invalid port cleanly", async () => {
@@ -348,6 +348,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		expect(badMsg).toMatch(/access key/i);
 		expect(badMsg).toContain("Set up");
 		expect(badMsg).toContain("Make a new key");
+		expect(badMsg).toContain("New access key");
 		expect(badMsg).not.toMatch(/copy the key again/i);
 		newlineBridge.endStdin();
 		expect((await newlineBridge.waitForExit()).code).toBe(0);
