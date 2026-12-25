@@ -286,7 +286,7 @@ describe("#247: Search layout and result rows", () => {
 		expect(m.root.querySelector(".cp-habit-detail h3")?.textContent).toBe("Read nightly");
 
 		await openSearch(m);
-		await click(m.root.querySelector<HTMLButtonElement>(".cp-search-categories .cp-search-row")!);
+		await click(m.root.querySelector(".cp-search-categories .cp-search-row"));
 		expect(m.root.querySelector(".cp-tasks .cp-main-title")?.textContent).toBe("Reading list");
 		expect(cat.id).toBeTruthy();
 	});

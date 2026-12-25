@@ -25,6 +25,7 @@ import { CheckpointSettingTab } from "./obsidian/SettingTab";
 import { SoundPlayer } from "./obsidian/sound";
 import { SystemNotifier } from "./obsidian/systemNotification";
 import { CHECKPOINT_VIEW_TYPE, CheckpointView } from "./obsidian/CheckpointView";
+import { accentClass } from "./ui/accent";
 import { undoneText } from "./ui/format";
 import type { SectionId } from "./ui/host";
 

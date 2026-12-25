@@ -498,13 +498,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: none;
 }
 
-.checkpoint-view .cp-habits-head-left {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-	min-width: 0;
-}
-
 /* The list column is a size container named cp-list. At 1200 px (sidebar 236 + details 340) it keeps well over 440 px; a row needs no width rules because its second line wraps. */
 .checkpoint-view .cp-main {
 	flex: 1 1 auto;
