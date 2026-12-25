@@ -80,7 +80,7 @@ In a completed block, untick a row to reopen it, as in the **Completed** view:
 ## Open a task or the app
 
 - Click a row to open the task in Logwell, in its list, with its details pane open.
-- Click **Open in Logwell** in the header to open the app on the view closest to your filters: **Completed** when there is a `status: completed` line (a `status: all` block follows the rest of this list), otherwise the list when there is a `list` line, otherwise the tag (when the `tag` line comes down to one tag; a child tag listed with its parent counts as the parent), otherwise Today or Upcoming for a `due` or `scheduled` line. Otherwise the button only opens the app.
+- Click **Open in Logwell** in the top-right corner of the block to open the app on the view closest to your filters: **Completed** when there is a `status: completed` line (a `status: all` block follows the rest of this list), otherwise the list when there is a `list` line, otherwise the tag (when the `tag` line comes down to one tag; a child tag listed with its parent counts as the parent), otherwise Today or Upcoming for a `due` or `scheduled` line. Otherwise the button only opens the app.
 
 In Live Preview, clicking a row, a checkbox or **Open in Logwell** leaves the cursor where it was, so the block stays drawn.
 
@@ -118,7 +118,7 @@ A block with several problems lists each one. The message replaces the rows unti
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/block-message-dark.png">
-  <img src="images/block-message-light.png" alt="A task block whose list filter names a list that does not exist, showing an error message under the filter chips">
+  <img src="images/block-message-light.png" alt="A task block whose list filter names a list that does not exist, showing an error message box with an Open in Logwell button">
 </picture>
 
 ## Examples
