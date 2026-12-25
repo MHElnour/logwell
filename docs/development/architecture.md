@@ -144,6 +144,35 @@ The engine writes tasks through the `*In(tx, ...)` methods of `TaskService` and 
 
 Description notes run next (`src/app/syncNotes.ts`), then the push sends what differs, list by list. Last, `LinkBook.writeLinks` saves what TickTick confirmed, as its own command, even after a failed push. A task TickTick created whose link could not be written (the database turned read-only), or whose create answer was lost, waits in `LinkBook.creates`, kept on this device per database through `TickTickPendingPort` (`LocalStorageTickTickPending` in `src/obsidian/tickTickPorts.ts`); the pull links it by TickTick's id or title, and it is forgotten only after the links command of step 3 has committed. The timings and behavior rules are in the TickTick sync section of the spec.
 
+## The AI app connection
+
+The AI app connection is an opt-in loopback MCP server inside Logwell, off by default and desktop only. Requests travel through pure TypeScript modules in `src/app/integrations/` over the shared read layer (`AppStore`, `TaskIndex`, `src/app/views.ts`, `src/domain/`). Only `src/obsidian/aiAppsServer.ts` touches Node's `http` module, and only via a guarded `require("http")` behind `Platform.isDesktop` while switched on. On phones and tablets, the settings page is hidden and the server is never loaded.
+
+```mermaid
+flowchart LR
+  A[AI app] -->|direct HTTP| C[aiAppsServer.ts]
+  A -->|stdio| B[bridge/server/index.mjs]
+  B -->|POST 127.0.0.1/mcp| C
+  C --> D[keys.ts AccessKeyStore]
+  D --> E[mcp.ts handleMcpRequest]
+  E --> F[keys.ts RateLimiter and ActivityLog]
+  E --> G[tools.ts read tools]
+  G --> H[TaskIndex, views.ts, domain rules]
+```
+
+| Part | File | Responsibility |
+| --- | --- | --- |
+| Local HTTP transport and storage | `src/obsidian/aiAppsServer.ts` | Listens on `127.0.0.1:<port>` (`/mcp` only), enforces `Origin`, `Host`, method, content-type, 64 KB body limit, 16-connection cap, 10 s request timeout, Bearer auth and database-switch guards. Provides `LocalStorageAiAppsConfig` (`logwell-ai-apps`), `LocalStorageAiKeys` (`logwell-ai-keys-<dbId>`) and `LocalStorageAiActivity` (`logwell-ai-activity-<dbId>`). |
+| Keys, limits and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope, enforces rolling 60 s per-key rate limits and records the latest 200 calls per database. |
+| Protocol | `src/app/integrations/mcp.ts` | Pure Streamable HTTP JSON-RPC handler for MCP `2026-07-28` and `2025-11-25`, with tool listing, error shaping and activity recording. |
+| Read tools | `src/app/integrations/tools.ts` | Defines `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`, their schemas, validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
+| Setup guides | `src/app/integrations/setup.ts` | Builds per-app setup instructions, copyable commands/JSON, extension filename/download URL and key list summaries. |
+| Settings UI and dialogs | `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `src/obsidian/SettingTab.ts` | Declarative **AI apps** settings page (after TickTick sync, hidden on mobile), lazy **Recent activity** sub-page, and modals for creating, viewing, replacing and revoking keys. |
+| Plugin lifecycle | `src/main.ts` | Creates `CheckpointPlugin.aiApps` with a single `RateLimiter`, starts it in `onLayoutReady` only when the stored switch is on, and disposes it in `onunload`. |
+| Claude Desktop extension | `bridge/manifest.json`, `bridge/server/index.mjs` | Zero-dependency Node stdio-to-HTTP bridge packaged as `logwell-claude-desktop.mcpb`. Reads the key from `user_config` (stored in the system keychain by Claude Desktop), connects only to `127.0.0.1` and never logs the key. |
+
+Lifecycle: switching the toggle on saves `{ v: 1, on, port }` in device-local storage and calls `syncFromStorage()`, which opens the port immediately. Turning it off or unloading the plugin destroys tracked sockets and frees the port immediately. Failed starts (such as a port already in use) set state to `failed` and show one notice without retrying. Switching databases does not restart the server; keys, tasks and activity always follow the currently open database, and in-flight requests re-check both server state and database identity before running a tool.
+
 ## UI structure
 
 `CheckpointView` (`src/obsidian/CheckpointView.ts`) draws one component tree under `AppRoot`.
@@ -196,6 +225,7 @@ npm run e2e          # builds first; local only
 | A Quick Add token | `src/parsing/tokens.ts`, `parse.ts`, `src/ui/quickadd/QuickAddModel.ts` |
 | A task block filter | `src/parsing/blockQuery.ts`, `compileBlockQuery` in `src/domain/blockQuery.ts`, `src/app/blockView.ts` |
 | A synced field | `src/domain/ticktick/mapping.ts`, `src/app/syncPull.ts` (pull), `src/app/syncPush.ts` (push) |
+| The AI app connection | `src/app/integrations/` (`keys.ts`, `tools.ts`, `mcp.ts`, `setup.ts`), `src/obsidian/aiAppsServer.ts`, `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `bridge/` |
 | Device-local state | a port in `src/app/ports.ts`, a local storage class in `src/obsidian/`, wired in `src/obsidian/session.ts` |
 
 ## Glossary

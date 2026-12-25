@@ -86,6 +86,10 @@ Reminders fire only while Obsidian is open and the habit's goal is not met yet; 
 
 After a crash, a close or sleep, the timer waits paused for your choice; see [Focus record](focus-record.md#recover-the-timer-after-a-crash-or-sleep).
 
+## An AI app cannot connect
+
+See [Common problems](ai-apps.md#common-problems).
+
 ## Logwell is slow with a very large database
 
 Logwell is measured at 50,000 tasks. On a fast laptop, 50,000 tasks (about 16 MB) open in about half a second and save an edit in under 0.2 s. See the [performance notes](development/performance.md).

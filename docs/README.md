@@ -25,16 +25,18 @@ Logwell is a task manager for Obsidian, with a calendar, an Eisenhower matrix, a
 - [Habit reminders](habit-reminders.md): get a daily nudge for a habit that is not done.
 - [Task block in notes](dashboard-block.md): show a live list of tasks inside any note.
 - [TickTick sync](ticktick-sync.md): keep chosen lists in step with TickTick, both ways.
+- [Connect AI apps](ai-apps.md): let AI apps on your computer read your tasks while Obsidian is open.
 
 ## Reference
 
 - [Settings and commands](settings-and-commands.md): every setting, every command and how to give one a hotkey.
 - [CSV export reference](export.md): the files and columns that **Export CSV** writes.
+- [AI apps tool reference](ai-apps-tools.md): every tool, field, error and limit for connected AI apps.
 
 ## Support
 
 - [Your data](your-data.md): where your data lives, how it is saved and backed up, and how to sync, export and import it.
-- [Privacy](privacy.md): what Logwell sends, which is nothing unless you turn on TickTick sync.
+- [Privacy](privacy.md): what Logwell sends, with a page for each feature that uses the network.
 - [Troubleshooting](troubleshooting.md): a read-only database, conflict copies, restoring a backup and reporting a bug.
 - [Release notes](releases/README.md): what changed in each release.
 

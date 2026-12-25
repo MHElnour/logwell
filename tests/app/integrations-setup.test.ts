@@ -1,7 +1,10 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	APP_NAMES,
 	APP_ORDER,
+	DEFAULT_AI_APPS_PORT,
 	KEY_PLACEHOLDER,
 	TEST_QUESTION,
 	buildAppSetup,
@@ -10,8 +13,8 @@ import {
 	formatKeySubtitle,
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
-import { ACTIVITY_OUTCOME_LABELS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
-import { TOOL_LABELS, toolDisplayLabel } from "../../src/app/integrations/tools";
+import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { READ_TOOL_DEFINITIONS, TOOL_LABELS, toolDisplayLabel } from "../../src/app/integrations/tools";
 import { type Category, INBOX_ID, INBOX_NAME } from "../../src/domain/types";
 import { formatInstant } from "../../src/ui/format";
 
@@ -219,5 +222,247 @@ describe("AI app setup guide builder (#282)", () => {
 		expect(formatInstant("2026-12-22T08:12:00.000Z", "Europe/Berlin", "2026-12-24")).toBe("Tue, Dec 22 09:12");
 		// Existing 2-argument form is unchanged.
 		expect(formatInstant("2026-12-22T08:12:00.000Z", "Europe/Berlin")).toBe("Dec 22, 2026, 09:12");
+	});
+});
+
+const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
+const REPO_BLOB_PREFIX = "https://github.com/MHElnour/logwell/blob/main/";
+
+function readRepoDoc(relPath: string): string {
+	return readFileSync(join(REPO_ROOT, relPath), "utf8");
+}
+
+function stripFencedCodeAndComments(markdown: string): string {
+	return markdown.replace(/<!--[\s\S]*?-->/gu, "").replace(/```[\s\S]*?```/gu, "");
+}
+
+function extractSection(markdown: string, headingLine: string, level: 2 | 3): string {
+	const lines = markdown.split(/\r?\n/u);
+	const start = lines.findIndex((line) => line.trim() === headingLine);
+	if (start < 0) throw new Error(`Missing heading "${headingLine}".`);
+	const stopRe = level === 2 ? /^##\s+/u : /^#{2,3}\s+/u;
+	let end = lines.length;
+	for (let i = start + 1; i < lines.length; i++) {
+		if (stopRe.test(lines[i]!)) {
+			end = i;
+			break;
+		}
+	}
+	return lines.slice(start + 1, end).join("\n");
+}
+
+function extractJsonBlocks(markdown: string): unknown[] {
+	const out: unknown[] = [];
+	for (const m of markdown.matchAll(/```json\s*\r?\n([\s\S]*?)```/gu)) {
+		out.push(JSON.parse(m[1]!) as unknown);
+	}
+	return out;
+}
+
+function githubSlug(heading: string): string {
+	return heading
+		.replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1")
+		.replace(/[`*_~]/gu, "")
+		.trim()
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}\s-]/gu, "")
+		.replace(/\s/gu, "-");
+}
+
+function headingSlugsOf(markdown: string): Set<string> {
+	const slugs = new Set<string>();
+	const counts = new Map<string, number>();
+	for (const line of stripFencedCodeAndComments(markdown).split(/\r?\n/u)) {
+		const m = /^#{1,6}\s+(.+?)\s*$/u.exec(line);
+		if (m === null) continue;
+		const base = githubSlug(m[1]!);
+		const seen = counts.get(base) ?? 0;
+		counts.set(base, seen + 1);
+		slugs.add(seen === 0 ? base : `${base}-${seen}`);
+	}
+	return slugs;
+}
+
+const TOUCHED_DOCS = [
+	"docs/ai-apps.md",
+	"docs/ai-apps-tools.md",
+	"docs/privacy.md",
+	"docs/README.md",
+	"docs/settings-and-commands.md",
+	"docs/your-data.md",
+	"docs/troubleshooting.md",
+	"README.md",
+	"docs/development/architecture.md",
+	"docs/development/releasing.md",
+	"docs/releases/unreleased.md",
+] as const;
+
+describe("AI apps documentation matches the code (#282)", () => {
+	const setupCases = APP_ORDER.flatMap((app) => [
+		{ app, replaced: false },
+		{ app, replaced: true },
+	]);
+
+	it.each(setupCases)("docs/ai-apps.md matches buildAppSetup for $app (replaced=$replaced)", ({ app, replaced }) => {
+		const doc = readRepoDoc("docs/ai-apps.md");
+		const appName = APP_NAMES[app];
+		const guideNoKey = buildAppSetup({ app, port: DEFAULT_AI_APPS_PORT, secret: null, replaced, version: "0.5.0" });
+		const guideWithKey = buildAppSetup({ app, port: DEFAULT_AI_APPS_PORT, secret: FAKE_KEY, replaced, version: "0.5.0" });
+
+		const firstTimeSection = extractSection(doc, `### ${appName}`, 3);
+		let section: string;
+		if (!replaced) {
+			section = firstTimeSection;
+			const stepLines = stripFencedCodeAndComments(section)
+				.split(/\r?\n/u)
+				.filter((line) => /^\d+\.\s+/u.test(line));
+			expect(stepLines).toHaveLength(guideNoKey.steps.length);
+			expect(section).toContain(TEST_QUESTION);
+		} else {
+			const replaceAll = extractSection(doc, "## See the steps again, or replace a key", 2);
+			const marker = `- **${appName}:**`;
+			const idx = replaceAll.indexOf(marker);
+			expect(idx, `Missing "${marker}" in replace-key section`).toBeGreaterThanOrEqual(0);
+			const rest = replaceAll.slice(idx);
+			const nextBullet = rest.slice(marker.length).search(/\n- \*\*/u);
+			section = nextBullet < 0 ? rest : rest.slice(0, marker.length + nextBullet);
+		}
+
+		for (let i = 0; i < guideNoKey.steps.length; i++) {
+			const stepNoKey = guideNoKey.steps[i]!;
+			const stepWithKey = guideWithKey.steps[i]!;
+
+			if (stepNoKey.code !== undefined) {
+				let parsedJson: unknown;
+				let isJson = false;
+				try {
+					parsedJson = JSON.parse(stepNoKey.code) as unknown;
+					isJson = true;
+				} catch {
+					isJson = false;
+				}
+				if (isJson) {
+					// On replace, VS Code reuses the JSON block shown in the first-time section above.
+					const jsonBlocks = extractJsonBlocks(replaced && app === "vs-code" ? firstTimeSection : section);
+					expect(jsonBlocks).toContainEqual(parsedJson);
+				} else {
+					for (const line of stepNoKey.code.split("\n")) {
+						expect(section).toContain(line);
+					}
+				}
+			}
+
+			for (const part of [...stepNoKey.text, ...(stepNoKey.subtext ?? [])]) {
+				if (typeof part === "string") continue;
+				if (part.kind === "code" || part.kind === "bold") {
+					expect(section).toContain(part.text);
+				}
+			}
+
+			if (stepWithKey.download !== undefined) {
+				expect(section).toContain(stepWithKey.download.label);
+			}
+			if (stepWithKey.copyLabel !== undefined) {
+				expect(section).toContain(stepWithKey.copyLabel);
+			}
+		}
+	});
+
+	it("docs/ai-apps.md has accurate key facts, Windows fallback, no double-click and no unbuilt write tools", () => {
+		const doc = readRepoDoc("docs/ai-apps.md");
+		expect(doc).not.toMatch(/double[- ]?click/iu);
+		expect(doc).toContain("127.0.0.1");
+		expect(doc).toContain(String(DEFAULT_AI_APPS_PORT));
+		expect(doc).toContain(String(MAX_ACTIVITY_ENTRIES));
+
+		const problems = extractSection(doc, "## Common problems", 2);
+		expect(problems).toContain("claude-desktop.exe");
+
+		for (const tool of ["logwell_create_task", "logwell_update_task", "logwell_set_task_done", "logwell_move_repeat_date", "logwell_trash_task", "logwell_create_tag"]) {
+			expect(doc).not.toContain(tool);
+		}
+	});
+
+	it("docs/ai-apps-tools.md names exactly the read tools, their fields, required flags, error codes and limits", () => {
+		const doc = readRepoDoc("docs/ai-apps-tools.md");
+		const headings = [...doc.matchAll(/^### `(logwell_[^`]+)`\s*$/gmu)].map((m) => m[1]!);
+		expect(headings).toEqual(READ_TOOL_DEFINITIONS.map((t) => t.name));
+
+		for (const tool of READ_TOOL_DEFINITIONS) {
+			const section = extractSection(doc, `### \`${tool.name}\``, 3);
+			const tableRows = section
+				.split(/\r?\n/u)
+				.filter((line) => line.startsWith("|"))
+				.slice(2); // skip header and separator
+
+			const docFields = new Set<string>();
+			const docRequired = new Set<string>();
+			for (const row of tableRows) {
+				const cols = row.split("|").slice(1, -1).map((c) => c.trim());
+				const fieldCol = cols[0] ?? "";
+				const reqCol = cols[1] ?? "";
+				const names = [...fieldCol.matchAll(/`([^`]+)`/gu)].map((m) => m[1]!);
+				for (const name of names) {
+					docFields.add(name);
+					if (/required/iu.test(reqCol)) docRequired.add(name);
+				}
+			}
+
+			const schema = tool.inputSchema as { properties: Record<string, unknown>; required?: readonly string[] };
+			expect([...docFields].sort()).toEqual(Object.keys(schema.properties).sort());
+			expect([...docRequired].sort()).toEqual([...(schema.required ?? [])].sort());
+		}
+
+		for (const token of ["25", "100", "32 KB", "20 KB", "64 KB", String(RATE_LIMITS.read), "200", "20"]) {
+			expect(doc).toContain(token);
+		}
+		for (const code of ["invalid_input", "not_found", "rate_limited", "forbidden_scope"]) {
+			expect(doc).toContain(`\`${code}\``);
+		}
+		for (const writeCode of ["version_conflict", "rule_violation", "database_read_only"]) {
+			expect(doc).not.toContain(`\`${writeCode}\``);
+		}
+	});
+
+	it.each(TOUCHED_DOCS)("every local link and heading anchor in %s resolves", (relPath) => {
+		const source = readRepoDoc(relPath);
+		const cleaned = stripFencedCodeAndComments(source);
+		const broken: string[] = [];
+
+		for (const match of cleaned.matchAll(/\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu)) {
+			if (match.index > 0 && cleaned[match.index - 1] === "!") continue;
+			const rawTarget = match[1]!;
+			if (/^mailto:/iu.test(rawTarget)) continue;
+
+			let targetPath: string;
+			let anchor = "";
+			if (rawTarget.startsWith(REPO_BLOB_PREFIX)) {
+				const localPart = rawTarget.slice(REPO_BLOB_PREFIX.length);
+				const hashIdx = localPart.indexOf("#");
+				const filePart = hashIdx < 0 ? localPart : localPart.slice(0, hashIdx);
+				anchor = hashIdx < 0 ? "" : localPart.slice(hashIdx + 1);
+				targetPath = join(REPO_ROOT, filePart);
+			} else if (/^[a-z][a-z0-9+.-]*:/iu.test(rawTarget)) {
+				continue;
+			} else {
+				const hashIdx = rawTarget.indexOf("#");
+				const filePart = hashIdx < 0 ? rawTarget : rawTarget.slice(0, hashIdx);
+				anchor = hashIdx < 0 ? "" : rawTarget.slice(hashIdx + 1);
+				targetPath = filePart === "" ? join(REPO_ROOT, relPath) : resolve(dirname(join(REPO_ROOT, relPath)), filePart);
+			}
+
+			if (!existsSync(targetPath)) {
+				broken.push(`${rawTarget} (missing file)`);
+				continue;
+			}
+			if (anchor !== "" && targetPath.endsWith(".md")) {
+				const slugs = headingSlugsOf(readFileSync(targetPath, "utf8"));
+				if (!slugs.has(anchor.toLowerCase())) {
+					broken.push(`${rawTarget} (missing heading #${anchor})`);
+				}
+			}
+		}
+
+		expect(broken).toEqual([]);
 	});
 });

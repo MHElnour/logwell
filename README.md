@@ -27,6 +27,7 @@ Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where
 - [Habits](https://github.com/MHElnour/logwell/blob/main/docs/habits.md) with check-ins, streaks, goals and [reminders](https://github.com/MHElnour/logwell/blob/main/docs/habit-reminders.md).
 - A [task block](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md) that shows a live list of tasks inside any note.
 - Optional [TickTick sync](https://github.com/MHElnour/logwell/blob/main/docs/ticktick-sync.md), off until you turn it on. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
+- Optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md): AI apps on your computer can read your tasks. Desktop only, off by default.
 
 ## A closer look
 
@@ -121,6 +122,10 @@ You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?
 ## Your data
 
 Your tasks stay in your vault, in one plain text file that works with Git and file-sync tools. Logwell keeps backups and never copies your notes into it. See [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
+
+## Network use
+
+Logwell sends nothing by default and has no analytics or update checks. TickTick sync connects to `api.ticktick.com`. The AI app connection only listens on `127.0.0.1` on your computer; an AI app may send what it reads to its provider. **Download extension** opens a file from GitHub in your browser. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
 
 ## Documentation
 
