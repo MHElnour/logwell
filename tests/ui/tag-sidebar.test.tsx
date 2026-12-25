@@ -72,7 +72,7 @@ describe("the tag tree", () => {
 		it("clicking the parent opens its view with both tasks; a child shows its own", async () => {
 			const m = await mount();
 			await click(tagRow(m, "Programming"));
-			expect(m.root.querySelector(".cp-main-title")!.textContent).toBe("@Programming");
+			expect(m.root.querySelector(".cp-main-title")!.textContent).toBe("#Programming");
 			expect(tagRow(m, "Programming").getAttribute("aria-current")).toBe("page");
 			expect(rowTitles(m)).toEqual(["Both", "Go task", "Python task"]);
 			await click(tagRow(m, "Go"));
@@ -96,7 +96,7 @@ describe("the tag tree", () => {
 			const m = await mount();
 			await click(tagRow(m, "Go"));
 			const pill = m.root.querySelector(".cp-tasks .cp-task-row .cp-meta-tag")!;
-			expect(pill.textContent).toBe("@Go");
+			expect(pill.textContent).toBe("#Go");
 		});
 	});
 
@@ -109,7 +109,7 @@ describe("the tag tree", () => {
 			m.host.choose = (async () => true) as unknown as typeof m.host.choose;
 			// A leaf: its view goes away, so the list returns to Inbox.
 			await click(tagRow(m, "Go"));
-			expect(m.root.querySelector(".cp-main-title")!.textContent).toBe("@Go");
+			expect(m.root.querySelector(".cp-main-title")!.textContent).toBe("#Go");
 			deleteItem(await menuOf(m, "Go")).run();
 			await settle();
 			expect(m.root.querySelector(".cp-main-title")!.textContent).toBe("Inbox");
@@ -137,8 +137,8 @@ describe("the tag tree", () => {
 			await settle();
 			deleteItem(await menuOf(m, "Errands")).run();
 			await settle();
-			expect(messages[0]).toBe("Delete @Programming? It is removed from 1 task, and its child tags move to the top level.");
-			expect(messages[1]).toBe("Delete @Errands? It is removed from 1 task.");
+			expect(messages[0]).toBe("Delete #Programming? It is removed from 1 task, and its child tags move to the top level.");
+			expect(messages[1]).toBe("Delete #Errands? It is removed from 1 task.");
 		});
 
 		it("opening a tag view expands its collapsed ancestors, once, so a later fold sticks", async () => {
@@ -255,7 +255,7 @@ describe("New tag", () => {
 			expect(outcomes).toEqual([null]);
 			expect(m.h.app.store.state.tags.get("home/garden")).toMatchObject({ displayName: "Home/Garden", color: "green" });
 			expect(treeLabels(m)).toEqual(["Home", "Calls", "Garden"]);
-			expect(m.host.messages.at(-1)).toBe("Created tag @Garden.");
+			expect(m.host.messages.at(-1)).toBe("Created tag #Garden.");
 			expect(m.h.app.store.undoLabel).toBe(CREATE_TAG_LABEL);
 			await m.host.undoButtons.at(-1)!();
 			await settle();
@@ -278,7 +278,7 @@ describe("New tag", () => {
 			expect(tagDialog).toHaveBeenCalledTimes(1);
 			expect(outcomes).toEqual(['The name "Calls" is already used by another tag.', "The parent tag no longer exists.", null]);
 			expect(m.h.app.store.state.tags.size).toBe(before.size + 1);
-			expect(m.host.messages.filter((x) => x.startsWith("Created"))).toEqual(["Created tag @Garden."]);
+			expect(m.host.messages.filter((x) => x.startsWith("Created"))).toEqual(["Created tag #Garden."]);
 		});
 
 		it("the first tag created from an empty sidebar draws the tree", async () => {
@@ -359,14 +359,14 @@ describe("parent tags", () => {
 			await settle();
 			menuItem(await menuOf(m, "Errands"), "Delete").run();
 			await settle();
-			expect(messages).toEqual(["Delete @Home? It is removed from 1 task, and its child tags move to the top level.", "Delete @Errands? It is removed from 1 task."]);
+			expect(messages).toEqual(["Delete #Home? It is removed from 1 task, and its child tags move to the top level.", "Delete #Errands? It is removed from 1 task."]);
 			// A tag no task holds itself: no "removed from 0 tasks".
 			await m.h.app.tasks.update(tidy.task.id, { tagKeys: [] });
 			await settle();
 			messages.length = 0;
 			menuItem(await menuOf(m, "Home"), "Delete").run();
 			await settle();
-			expect(messages).toEqual(["Delete @Home? Its child tags move to the top level."]);
+			expect(messages).toEqual(["Delete #Home? Its child tags move to the top level."]);
 			// Nothing was confirmed, so nothing changed.
 			expect(tagLabels(m)).toEqual(["Errands", "Home", "Calls", "Garden"]);
 		});
@@ -375,12 +375,12 @@ describe("parent tags", () => {
 			const m = await mount();
 			confirmAll(m);
 			await click(tagRow(m, "Home"));
-			expect(title(m)).toBe("@Home");
+			expect(title(m)).toBe("#Home");
 			menuItem(await menuOf(m, "Home"), "Delete").run();
 			await settle();
 			expect(tagLabels(m)).toEqual(["Calls", "Errands", "Garden"]);
 			expect(title(m)).toBe("Inbox");
-			expect(m.host.messages.at(-1)).toBe("Deleted tag @Home.");
+			expect(m.host.messages.at(-1)).toBe("Deleted tag #Home.");
 			expect(await m.host.undoButtons.at(-1)!()).toBe(true);
 			await settle();
 			expect(tagLabels(m)).toEqual(["Errands", "Home", "Calls", "Garden"]);
@@ -390,7 +390,7 @@ describe("parent tags", () => {
 			const m = await mount();
 			confirmAll(m);
 			await click(tagRow(m, "Calls"));
-			expect(title(m)).toBe("@Calls");
+			expect(title(m)).toBe("#Calls");
 			expect(atTop(m, "Calls")).toBe(false);
 			expect(active(m)).toEqual([tagRow(m, "Calls")]);
 			menuItem(await menuOf(m, "Home"), "Delete").run();
@@ -399,7 +399,7 @@ describe("parent tags", () => {
 			expect(m.h.app.store.state.tags.has("calls")).toBe(true);
 			expect(atTop(m, "Calls")).toBe(true);
 			expect(active(m)).toEqual([tagRow(m, "Calls")]);
-			expect(title(m)).toBe("@Calls");
+			expect(title(m)).toBe("#Calls");
 		});
 
 		it("an unrelated open tag view stays put", async () => {
@@ -408,7 +408,7 @@ describe("parent tags", () => {
 			await click(tagRow(m, "Errands"));
 			menuItem(await menuOf(m, "Home"), "Delete").run();
 			await settle();
-			expect(title(m)).toBe("@Errands");
+			expect(title(m)).toBe("#Errands");
 			expect(active(m)).toEqual([tagRow(m, "Errands")]);
 		});
 
@@ -421,11 +421,11 @@ describe("parent tags", () => {
 			await settle();
 			confirmAll(m);
 			await click(tagRow(m, "Mum"));
-			expect(title(m)).toBe("@Mum");
+			expect(title(m)).toBe("#Mum");
 			menuItem(await menuOf(m, "Home"), "Delete").run();
 			await settle();
 			expect(m.h.app.store.state.tags.has("mum")).toBe(true);
-			expect(title(m)).toBe("@Mum");
+			expect(title(m)).toBe("#Mum");
 			expect(active(m)).toEqual([tagRow(m, "Mum")]);
 		});
 	});

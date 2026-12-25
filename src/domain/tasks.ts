@@ -69,7 +69,7 @@ export function looseListKey(name: string): string {
 export type ListNameMatch<T> = { kind: "one"; list: T } | { kind: "none" } | { kind: "several"; lists: T[] };
 
 /**
- * The one rule for a list typed by hand (Quick Add `#list`, the `list:` filter of a task block): the exact name
+ * The one rule for a list typed by hand (Quick Add `@list`, the `list:` filter of a task block): the exact name
  * ignoring case first (`categoryNameKey`), else ignoring case, spaces, "-" and "_". Several lists that match only
  * the loose way are `several`, in the order given; a name of only those characters never matches loosely.
  */
@@ -88,7 +88,7 @@ export function resolveListName<T extends { readonly name: string }>(lists: Iter
 /**
  * A typed `list/section` split at its first `/`: the one list the part before it names (`resolveListName`) and the
  * section name typed after it ("" for `Work/`). Null without a `/` or when that part names no single list. Quick Add's
- * `#list/section` and its suggester share it.
+ * `@list/section` and its suggester share it.
  */
 export function resolveListPath<T extends { readonly name: string }>(lists: Iterable<T>, typed: string): { list: T; section: string } | null {
 	const slash = typed.indexOf("/");

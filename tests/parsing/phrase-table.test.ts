@@ -238,13 +238,13 @@ describe("1. Repeat forms", () => {
 		{ in: "Taxes annually", title: "Taxes", rec: "yearly" },
 		{ in: "Standup weekdays", title: "Standup", rec: WEEKDAYS },
 		{ in: "Hike weekends", title: "Hike", rec: "weekly:SA,SU" },
-		{ in: "Sync weekly #Study", title: "Sync", rec: "weekly" },
+		{ in: "Sync weekly @Study", title: "Sync", rec: "weekly" },
 		{ in: "Stretch daily tomorrow", title: "Stretch", rec: "daily", s: "2026-10-08" },
 		// text that only looks like a repeat stays text
 		{ in: "Read every chapter", title: "Read every chapter", chips: [] },
 		{ in: "Do it every time", title: "Do it every time", chips: [] },
 		{ in: "Monthly report draft", title: "Monthly report draft", chips: [] },
-		{ in: "#Study daily", title: "daily" },
+		{ in: "@Study daily", title: "daily" },
 		{ in: "Shop for 5 apples", title: "Shop for 5 apples", chips: [] },
 		{ in: "Read every day 20 pages", title: "Read 20 pages", rec: "daily" },
 		// yearly on a date: the date is the start, Feb 29 the next leap day or the year typed
@@ -907,13 +907,13 @@ describe("7. Everyday phrasings", () => {
 			{ in: "Call mom @noon", title: "Call mom", s: "2026-10-07T12:00", brief: ["scheduled|applied|@noon"], nt: [] },
 			// a time with no date is the next such time, as after `at`
 			{ in: "Call mom @9am", title: "Call mom", s: "2026-10-08T09:00", brief: ["scheduled|applied|@9am"] },
-			// a tag of that name wins
-			{ in: "Call mom @4pm", title: "Call mom", tags: ["4pm"], vault: { tags: [{ key: "4pm", displayName: "4pm" }] }, brief: ["tag|applied|@4pm"] },
-			// everything else after @ follows the tag rules
-			{ in: "Call mom @home", title: "Call mom", tags: ["home"] },
-			{ in: "Call mom @0900", title: "Call mom @0900", brief: [] },
-			{ in: "File the forms @2024", title: "File the forms @2024", brief: [] },
-			{ in: "Call mom @4p", title: "Call mom", nt: ["4p"], brief: ["tag|applied|@4p"] },
+			// a list of that name wins
+			{ in: "Call mom @4pm", title: "Call mom", cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "4pm" }] }, brief: ["category|applied|@4pm"] },
+			// everything after # is a tag, a time too
+			{ in: "Call mom #home", title: "Call mom", tags: ["home"] },
+			{ in: "Call mom #0900", title: "Call mom #0900", brief: [] },
+			{ in: "File the forms #2024", title: "File the forms #2024", brief: [] },
+			{ in: "Call mom #4p", title: "Call mom", nt: ["4p"], brief: ["tag|applied|#4p"] },
 			// read exactly as `at` the same time: after a date, after a repeat, before a start
 			{ in: "Meet tomorrow @4pm", title: "Meet", s: "2026-10-08T16:00", brief: ["scheduled|applied|tomorrow @4pm"] },
 			{ in: "Meet Friday @noon", title: "Meet", s: "2026-10-09T12:00", brief: ["scheduled|applied|Friday @noon"] },
@@ -921,13 +921,13 @@ describe("7. Everyday phrasings", () => {
 			{ in: "Gym every day @9am", title: "Gym", rec: "daily@09:00", brief: ["recurrence|applied|every day @9am"] },
 			{ in: "Gym every monday @4:30pm", title: "Gym", rec: "weekly:MO@16:30" },
 			{ in: "Gym every day @9am starting tomorrow", title: "Gym", rec: "daily@09:00", s: "2026-10-08" },
-			{ in: "Gym every day @9am", title: "Gym", rec: "daily", tags: ["9am"], vault: { tags: [{ key: "9am", displayName: "9am" }] }, brief: ["recurrence|applied|every day", "tag|applied|@9am"] },
-			// a time range after @ reads as after `at`: only a suggestion, never a tag
+			{ in: "Gym every day @9am", title: "Gym", rec: "daily", cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "9am" }] }, brief: ["recurrence|applied|every day", "category|applied|@9am"] },
+			// a time range after @ reads as after `at`: only a suggestion, never a list
 			{ in: "Call @4pm-5pm", title: "Call @4pm-5pm", dur: null, nt: [], brief: ["scheduled|suggestion|@4pm-5pm"] },
 			{ in: "Call @4pm to 5pm", title: "Call @4pm to 5pm", dur: null, nt: [], brief: ["scheduled|suggestion|@4pm to 5pm"] },
-			// a tag of that exact name still wins
-			{ in: "Call @4pm-5pm", title: "Call", dur: null, tags: ["4pm-5pm"], vault: { tags: [{ key: "4pm-5pm", displayName: "4pm-5pm" }] }, brief: ["tag|applied|@4pm-5pm"] },
-			{ in: "Call @4pm to 5pm", title: "Call to", s: "2026-10-07T17:00", dur: null, tags: ["4pm"], vault: { tags: [{ key: "4pm", displayName: "4pm" }] }, brief: ["tag|applied|@4pm", "scheduled|applied|5pm"] },
+			// a list of that exact name still wins
+			{ in: "Call @4pm-5pm", title: "Call", dur: null, cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "4pm-5pm" }] }, brief: ["category|applied|@4pm-5pm"] },
+			{ in: "Call @4pm to 5pm", title: "Call to", s: "2026-10-07T17:00", dur: null, cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "4pm" }] }, brief: ["category|applied|@4pm", "scheduled|applied|5pm"] },
 		])("#69: $in", (row) => checkRow(row));
 	});
 
@@ -1016,9 +1016,9 @@ describe("7. Everyday phrasings", () => {
 			{ in: 'Read "Friday night lights"', title: 'Read "Friday night lights"', brief: [] },
 			{ in: "Read “Friday night lights”", title: "Read “Friday night lights”", brief: [] },
 			{ in: "Buy \\today paper", title: "Buy today paper", brief: [] },
-			{ in: "Call \\#Work", title: "Call #Work", cat: null, brief: [] },
+			{ in: "Call \\@Work", title: "Call @Work", cat: null, brief: [] },
 			{ in: "Fix \\!1", title: "Fix !1", pri: null, brief: [] },
-			{ in: "Call \\@home", title: "Call @home", tags: [], brief: [] },
+			{ in: "Call \\#home", title: "Call #home", tags: [], brief: [] },
 			// a backslash keeps the whole token or phrase that starts there
 			{ in: "Pay \\by friday", title: "Pay by friday", brief: [] },
 			{ in: "Pay \\every monday", title: "Pay every monday", brief: [] },
@@ -1039,14 +1039,14 @@ describe("7. Everyday phrasings", () => {
 			{ id: WORK, name: "Work" },
 		];
 		it.each<Row>([
-			{ in: "Report #Work/Admin", title: "Report", cat: WORK, sec: ADMIN, brief: ["category|applied|#Work/Admin"] },
+			{ in: "Report @Work/Admin", title: "Report", cat: WORK, sec: ADMIN, brief: ["category|applied|@Work/Admin"] },
 			// sections are matched like list names
-			{ in: "Report #work/ADMIN", title: "Report", cat: WORK, sec: ADMIN },
+			{ in: "Report @work/ADMIN", title: "Report", cat: WORK, sec: ADMIN },
 			// a list named with the slash wins
-			{ in: "Report #Work/Admin", title: "Report", cat: "cat-slash-0007", sec: null, vault: { categories: SLASHED } },
-			{ in: "Report #Work/Nope", title: "Report #Work/Nope", cat: null, blocking: ["category"], chips: ["invalid|category|#Work/Nope|n=No section named Nope in Work"] },
-			{ in: "Report #Nope/Admin", title: "Report #Nope/Admin", cat: null, blocking: ["category"], chips: ["unresolved|category|#Nope/Admin|n=No list named Nope/Admin"] },
-			{ in: "Report #Work/", title: "Report", cat: WORK, sec: null },
+			{ in: "Report @Work/Admin", title: "Report", cat: "cat-slash-0007", sec: null, vault: { categories: SLASHED } },
+			{ in: "Report @Work/Nope", title: "Report @Work/Nope", cat: null, blocking: ["category"], chips: ["invalid|category|@Work/Nope|n=No section named Nope in Work"] },
+			{ in: "Report @Nope/Admin", title: "Report @Nope/Admin", cat: null, blocking: ["category"], chips: ["unresolved|category|@Nope/Admin|n=No list named Nope/Admin"] },
+			{ in: "Report @Work/", title: "Report", cat: WORK, sec: null },
 		])("#69: $in", (row) => checkRow(row));
 	});
 
@@ -1054,19 +1054,19 @@ describe("7. Everyday phrasings", () => {
 		it.each<Row>([
 			{ in: "Pay rent !1.", title: "Pay rent", pri: 1, brief: ["priority|applied|!1"] },
 			{ in: "Pay rent !1,", title: "Pay rent", pri: 1 },
-			{ in: "Fix the sink @urgent!", title: "Fix the sink", tags: ["work/urgent"] },
-			{ in: "Call #Work;", title: "Call", cat: WORK },
-			{ in: "Pay rent (#Work)", title: "Pay rent", cat: WORK, brief: ["category|applied|#Work"] },
+			{ in: "Fix the sink #urgent!", title: "Fix the sink", tags: ["work/urgent"] },
+			{ in: "Call @Work;", title: "Call", cat: WORK },
+			{ in: "Pay rent (@Work)", title: "Pay rent", cat: WORK, brief: ["category|applied|@Work"] },
 			{ in: "Pay rent (!2)", title: "Pay rent", pri: 2 },
-			{ in: "Pay rent (@home)", title: "Pay rent", tags: ["home"] },
-			{ in: "Fix (#Work, @home)", title: "Fix", cat: WORK, tags: ["home"] },
-			{ in: "Report ((#Work))", title: "Report", cat: WORK },
+			{ in: "Pay rent (#home)", title: "Pay rent", tags: ["home"] },
+			{ in: "Fix (@Work, #home)", title: "Fix", cat: WORK, tags: ["home"] },
+			{ in: "Report ((@Work))", title: "Report", cat: WORK },
 			// `(` starts a token only at a word start
-			{ in: "print(#Work)", title: "print(#Work)", cat: null, brief: [] },
-			{ in: "Fix a(@b) c", title: "Fix a(@b) c", nt: [], brief: [] },
+			{ in: "print(@Work)", title: "print(@Work)", cat: null, brief: [] },
+			{ in: "Fix a(#b) c", title: "Fix a(#b) c", nt: [], brief: [] },
 			// a lone mark beside a removed token, with whitespace or the text edge on both sides, at the start or end of the title, goes with it
 			{ in: "Pay rent - tomorrow", title: "Pay rent", s: "2026-10-08" },
-			{ in: "Pay rent (#Work).", title: "Pay rent", cat: WORK },
+			{ in: "Pay rent (@Work).", title: "Pay rent", cat: WORK },
 			// a mark only removed text, whitespace or the edge touches goes too
 			{ in: "Pay rent tomorrow.", title: "Pay rent", s: "2026-10-08" },
 			{ in: "Pay rent tomorrow!", title: "Pay rent", s: "2026-10-08" },
@@ -1080,12 +1080,12 @@ describe("7. Everyday phrasings", () => {
 			// a closing bracket split off a removed token goes like a lone mark
 			{ in: "Pay rent !1)", title: "Pay rent", pri: 1 },
 			{ in: "Pay rent !1]", title: "Pay rent", pri: 1 },
-			{ in: "Note (see #Work)", title: "Note (see )", cat: WORK },
+			{ in: "Note (see @Work)", title: "Note (see )", cat: WORK },
 			// nothing left: the title is the whole input
 			{ in: "Tomorrow!", title: "Tomorrow!", s: "2026-10-08" },
 			{ in: "tomorrow.", title: "tomorrow.", s: "2026-10-08" },
 			{ in: "Friday?", title: "Friday?", s: "2026-10-09" },
-			{ in: "#Work.", title: "#Work.", cat: WORK },
+			{ in: "@Work.", title: "@Work.", cat: WORK },
 			{ in: "every day.", title: "every day.", rec: "daily" },
 			{ in: "- tomorrow", title: "- tomorrow", s: "2026-10-08" },
 			{ in: "Pay rent – tomorrow", title: "Pay rent", s: "2026-10-08" },
@@ -1101,7 +1101,7 @@ describe("7. Everyday phrasings", () => {
 			{ in: "Re: invoice tomorrow", title: "Re: invoice", s: "2026-10-08" },
 			{ in: "Pay rent: tomorrow", title: "Pay rent:", s: "2026-10-08" },
 			{ in: "Call Ann tomorrow - about", title: "Call Ann - about", s: "2026-10-08" },
-			{ in: "Fix sink @a.b", title: "Fix sink .b", nt: ["a"] },
+			{ in: "Fix sink #a.b", title: "Fix sink .b", nt: ["a"] },
 		])("#69: $in", (row) => checkRow(row));
 	});
 
@@ -1264,7 +1264,7 @@ describe("8. Dates", () => {
 	describe("deadline words next to other tokens read as by does", () => {
 		it.each<Row>([
 			{ in: "Report due Friday at 5pm", locale: "any", title: "Report", d: "2026-10-09T17:00", brief: ["deadline|applied|due Friday at 5pm"] },
-			{ in: "Report due Friday #Work !1 @home", locale: "any", title: "Report", d: "2026-10-09", cat: "cat-work-0006", pri: 1, tags: ["home"] },
+			{ in: "Report due Friday @Work !1 #home", locale: "any", title: "Report", d: "2026-10-09", cat: "cat-work-0006", pri: 1, tags: ["home"] },
 			{ in: "Report due Friday.", locale: "any", title: "Report", d: "2026-10-09" },
 			{ in: "Report (due Friday)", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|due Friday"] },
 			{ in: "Report (by Friday)", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|by Friday"] },
@@ -1329,7 +1329,7 @@ describe("8. Dates", () => {
 				{ in: "Trip Oct 7 to Oct 7", title: "Trip", s: "2026-10-07", d: "2026-10-07" },
 				// with other tokens
 				{ in: "Trip Oct 20 to Oct 25 at 9am", title: "Trip", s: "2026-10-20T09:00", d: "2026-10-25" },
-				{ in: "Trip Oct 20 to Oct 25 #Home !2", title: "Trip", s: "2026-10-20", d: "2026-10-25", cat: HOME.id, pri: 2, vault: { categories: [...CATEGORIES, HOME] } },
+				{ in: "Trip Oct 20 to Oct 25 @Home !2", title: "Trip", s: "2026-10-20", d: "2026-10-25", cat: HOME.id, pri: 2, vault: { categories: [...CATEGORIES, HOME] } },
 				{ in: "Trip Oct 20 to Oct 25.", title: "Trip", s: "2026-10-20", d: "2026-10-25" },
 				{ in: "Trip (Oct 20 to Oct 25)", title: "Trip", s: "2026-10-20", d: "2026-10-25" },
 				// a typed repeat takes the range as its start and end, with no deadline

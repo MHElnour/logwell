@@ -31,7 +31,7 @@ import {
 	wordBoundaryBefore,
 } from "./text";
 
-// Plugin tokens (step 1 of the pipeline in parse.ts): [[note]], #category, @tag,
+// Plugin tokens (step 1 of the pipeline in parse.ts): [[note]], @category, #tag,
 // "every …" and "for <duration>". Each finder returns spans only; the parser
 // decides what they mean.
 
@@ -107,7 +107,7 @@ const CLOSING_QUOTE: Readonly<Record<string, string>> = { '"': '"', "\u201c": "\
 /**
  * Text Quick Add never reads, found before every other token: a phrase in double quotes, straight or curly (kept in the
  * title with its quotes), and what a backslash at a token start escapes (the backslash leaves the title): the token
- * right after it (`\#Work`, `\!1`, `\@home`), or the word or note link right after it with the whole phrase it starts
+ * right after it (`\@Work`, `\!1`, `\#home`), or the word or note link right after it with the whole phrase it starts
  * (`\today`, `\[[Note]]`, `\by friday`, `\every monday`). `phraseEnd(from, limit)` is where the reading that starts at
  * `from` ends, before `limit` (the next backslash), or `from` when none starts there. A quote opens at a word start and closes before a word end; an
  * unclosed quote, a quote inside a word (`5" screen`) and single quotes are plain text.

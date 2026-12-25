@@ -89,7 +89,7 @@ function AddBar({ host, view, state, ctx }: { host: UiHost; view: TaskView; stat
 			// The view's preset only supplies defaults; nothing here is a manual value.
 			preset={{ categoryId: preset.addCategoryId, date: preset.addDate, tagKeys: preset.addTagKeys }}
 			ariaLabel="Add task"
-			placeholder={`Add task to ${viewTitle(view, state)} — try “Read chapter 3 tomorrow 7pm #Study !1”`}
+			placeholder={`Add task to ${viewTitle(view, state)} — try “Read chapter 3 tomorrow 7pm @Study !1”`}
 			cls="cp-add-bar"
 		/>
 	);

@@ -103,7 +103,7 @@ export function FilterBar(props: {
 									aria-pressed={f.tagKeys.includes(t.key)}
 									onClick={() => set({ tagKeys: toggle(f.tagKeys, t.key) })}
 								>
-									@{label}
+									#{label}
 								</button>
 							))}
 						</fieldset>

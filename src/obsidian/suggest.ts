@@ -15,7 +15,7 @@ export type SuggestItem =
 	| { kind: "tag"; key: string; label: string; path: string }
 	| { kind: "note"; path: string; basename: string; insert: string };
 
-/** #category, @tag and [[note]] suggestions for the Quick Add input. */
+/** @category, #tag and [[note]] suggestions for the Quick Add input. */
 export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 	private cpOpened = false;
 	/** Whether the last lookup produced suggestions. Obsidian calls open() on every input event, even when it then shows nothing. */
@@ -34,7 +34,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 		private readonly cpInput: HTMLInputElement,
 		private readonly cpLists: {
 			categories: () => { id: string; name: string; icon: string | null }[];
-			/** A list's sections in their order, offered once `#List/` is typed. */
+			/** A list's sections in their order, offered once `@List/` is typed. */
 			sections?: (categoryId: string) => { id: string; name: string }[];
 			/** `label` is how the tag is shown (`tagLabel`): what is listed and what is inserted, and it finds the same tag. `path` is its full name, which a typed path matches. */
 			tags: () => { key: string; label: string; path: string }[];
@@ -85,7 +85,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 			const lists = this.cpLists.categories();
 			const items = lists.map((c): SuggestItem => ({ kind: "category", id: c.id, name: c.name, icon: c.icon }));
 			const byName = filterByQuery(items, (i) => (i.kind === "category" ? i.name : ""), token.query);
-			// `#Work/`: the sections of the list before the first `/`, narrowed by what follows it.
+			// `@Work/`: the sections of the list before the first `/`, narrowed by what follows it.
 			const path = resolveListPath(lists, token.query);
 			if (path === null) return byName;
 			const { list } = path;
@@ -105,7 +105,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 
 	renderSuggestion(item: SuggestItem, el: HTMLElement): void {
 		if (item.kind === "category") el.setText(item.section === undefined ? categoryText(item) : `${categoryText(item)}/${item.section.name}`);
-		else if (item.kind === "tag") el.setText(`@${item.label}`);
+		else if (item.kind === "tag") el.setText(`#${item.label}`);
 		else el.setText(noteLinkPath(item.path));
 	}
 
@@ -115,7 +115,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 			this.close();
 			return;
 		}
-		const insert = item.kind === "category" ? `#${item.name}${item.section === undefined ? "" : `/${item.section.name}`}` : item.kind === "tag" ? `@${item.label}` : `[[${item.insert}]]`;
+		const insert = item.kind === "category" ? `@${item.name}${item.section === undefined ? "" : `/${item.section.name}`}` : item.kind === "tag" ? `#${item.label}` : `[[${item.insert}]]`;
 		const result = applyTokenChoice(this.cpInput.value, token, insert);
 		this.close();
 		this.cpHold = true;
@@ -130,7 +130,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 }
 
 /**
- * Attaches the #category, @tag and [[note]] suggester to a Quick Add input. `dispose` is idempotent and
+ * Attaches the @category, #tag and [[note]] suggester to a Quick Add input. `dispose` is idempotent and
  * calls `onDispose` once (the caller drops its own bookkeeping there).
  */
 export function attachTokenSuggest(

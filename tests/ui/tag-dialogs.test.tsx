@@ -117,7 +117,7 @@ describe("the tag form", () => {
 			const cases: [string, string][] = [
 				["phone calls", "Use one word: spaces are not allowed. Try a hyphen, like phone-calls."],
 				["home/garden", 'Pick a parent below instead of typing "/".'],
-				["@calls", 'Leave out the "@"; it is added for you.'],
+				["#calls", 'Leave out the "#"; it is added for you.'],
 				["a$b", "Only letters, digits, hyphens (-) and underscores (_) are allowed."],
 				["x".repeat(65), "Use at most 64 characters."],
 				["CALLS", 'The name "Calls" is already used by another tag.'],
@@ -279,17 +279,17 @@ describe("Edit tag", () => {
 			expect(opened[0]!.initial).toMatchObject({ name: "A//B", parent: null });
 		});
 
-		it("a rename is one write with the notice 'Renamed tag @Calls to @Phone.'; Undo restores it", async () => {
+		it("a rename is one write with the notice 'Renamed tag #Calls to #Phone.'; Undo restores it", async () => {
 			const { m, outcomes } = await mount({ name: "Phone", parent: "home", color: null });
 			const before = m.h.app.store.state;
 			await edit(m, "Calls");
 			expect(outcomes).toEqual([null]);
-			expect(m.host.messages.at(-1)).toBe("Renamed tag @Calls to @Phone.");
+			expect(m.host.messages.at(-1)).toBe("Renamed tag #Calls to #Phone.");
 			expect(m.h.app.store.undoLabel).toBe(EDIT_TAG_LABEL);
 			expect(tagLabels(m)).toEqual(["Errands", "Home", "Garden", "Phone"]);
 			// The task row shows the new name.
 			await click(tagRow(m, "Phone"));
-			expect(m.root.querySelector(".cp-tasks .cp-task-row .cp-meta-tag")!.textContent).toBe("@Phone");
+			expect(m.root.querySelector(".cp-tasks .cp-task-row .cp-meta-tag")!.textContent).toBe("#Phone");
 			await m.host.undoButtons.at(-1)!();
 			await settle();
 			expect(m.h.app.store.state.tags).toEqual(before.tags);
@@ -299,7 +299,7 @@ describe("Edit tag", () => {
 		it("a color or parent change alone says 'Updated tag'", async () => {
 			const { m } = await mount({ name: "Errands", parent: "home", color: "purple" });
 			await edit(m, "Errands");
-			expect(m.host.messages.at(-1)).toBe("Updated tag @Errands.");
+			expect(m.host.messages.at(-1)).toBe("Updated tag #Errands.");
 			expect(m.h.app.store.state.tags.get("home/errands")!.color).toBe("purple");
 		});
 
@@ -327,13 +327,13 @@ describe("Edit tag", () => {
 		it("an open tag view follows the rename, also of its parent", async () => {
 			const { m } = await mount({ name: "Phone", parent: "home", color: null }, null);
 			await click(tagRow(m, "Calls"));
-			expect(title(m)).toBe("@Calls");
+			expect(title(m)).toBe("#Calls");
 			await edit(m, "Calls");
-			expect(title(m)).toBe("@Phone");
+			expect(title(m)).toBe("#Phone");
 			expect(tagRow(m, "Phone").getAttribute("aria-current")).toBe("page");
 			(m.host as unknown as { tagDialog: (o: TagDialogOptions) => Promise<void> }).tagDialog = async (o) => void (await o.save({ name: "House", parent: null, color: "red" }));
 			await edit(m, "Home");
-			expect(title(m)).toBe("@Phone");
+			expect(title(m)).toBe("#Phone");
 			expect(m.h.app.store.state.tags.has("house/phone")).toBe(true);
 			expect(tagRow(m, "Phone").getAttribute("aria-current")).toBe("page");
 		});
@@ -349,7 +349,7 @@ describe("Edit tag", () => {
 			await h.app.tags.edit("calls", { name: "Phone", parentKey: null, color: null });
 			m.refresh();
 			expect(m.tagKeys).toEqual(["home"]);
-			expect(manualPills(m).filter((p) => p.kind === "tag").map((p) => p.label)).toEqual(["@Home"]);
+			expect(manualPills(m).filter((p) => p.kind === "tag").map((p) => p.label)).toEqual(["#Home"]);
 			expect(m.message).toBe('The tag "Calls" was renamed or deleted. Pick it again.');
 			// Another change with nothing gone leaves the message alone.
 			m.refresh();
@@ -378,7 +378,7 @@ describe("Edit tag", () => {
 			await h.app.tags.create("Home/Phone-Calls");
 			const { m } = await quickModel({ h });
 			m.setTags(["home/phone-calls"]);
-			expect(manualPills(m).find((p) => p.kind === "tag")?.label).toBe("@Phone-Calls");
+			expect(manualPills(m).find((p) => p.kind === "tag")?.label).toBe("#Phone-Calls");
 			await h.app.tags.delete("home/phone-calls");
 			m.refresh();
 			expect(m.tagKeys).toEqual([]);

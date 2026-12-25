@@ -430,7 +430,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 						))}
 					{sub === "tags" &&
 						(tags.length === 0 ? (
-							<p class="cp-pop-empty">No tags yet. Type @name in the bar to create one.</p>
+							<p class="cp-pop-empty">No tags yet. Type #name in the bar to create one.</p>
 						) : (
 							tags.map(({ tag: t, label }) => {
 								const on = tagKeys.includes(t.key);

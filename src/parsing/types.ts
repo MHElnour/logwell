@@ -52,7 +52,7 @@ export interface Chip {
 	/** 1 high, 2 medium, 3 low (a chip never carries 0). */
 	priority?: 1 | 2 | 3;
 	categoryId?: string;
-	/** The section of the list a `#list/section` names. */
+	/** The section of the list a `@list/section` names. */
 	sectionId?: string;
 	tagKey?: string;
 	newTag?: boolean;
@@ -73,7 +73,7 @@ export interface ParsedFields {
 	/** Set only when a priority chip is applied; absent means "no typed priority". */
 	priority?: Exclude<Priority, 0>;
 	categoryId?: string;
-	/** Set only with `categoryId`, when the applied `#list/section` names a section of that list. */
+	/** Set only with `categoryId`, when the applied `@list/section` names a section of that list. */
 	sectionId?: string;
 	tagKeys: string[]; // existing tags
 	newTags: string[]; // names to create on save, as typed; deduped by key, first casing wins
@@ -102,7 +102,7 @@ export interface ParseContext {
 	/** "tonight" is today at this "HH:mm" local time; default "20:00". */
 	eveningTime?: string;
 	categories: readonly { id: string; name: string }[];
-	/** The sections of every list, for `#list/section`; absent means none. */
+	/** The sections of every list, for `@list/section`; absent means none. */
 	sections?: readonly { id: string; categoryId: string; name: string }[];
 	/** `createdAt` decides who owns a name that two tags use: the oldest. */
 	tags: readonly { key: string; displayName: string; createdAt?: string }[];

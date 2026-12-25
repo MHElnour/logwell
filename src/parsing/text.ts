@@ -81,7 +81,7 @@ export function scanFor<T>(
 
 /**
  * `#`, `@`, `!` and a backslash start a token only at the start of the text or after whitespace, or right after
- * opening parentheses that themselves start there (`(#Work)`, `((#Work))`; not `print(#Work)`).
+ * opening parentheses that themselves start there (`(@Work)`, `((@Work))`; not `print(@Work)`).
  */
 export function tokenStartAllowed(s: string, index: number): boolean {
 	let i = index;
@@ -105,7 +105,7 @@ export const SENTENCE_MARKS = `${SEPARATOR_MARKS}${STOP_MARKS}`;
 export const LONE_MARKS = `${STOP_MARKS}-\u2013`;
 
 /**
- * The marks that end a token without being part of it (`!1.`, `(!2)`, `@urgent!`): sentence punctuation and a closing
+ * The marks that end a token without being part of it (`!1.`, `(!2)`, `#urgent!`): sentence punctuation and a closing
  * bracket. Not a hyphen or a dash, which a token name may hold (`#to-do`).
  */
 const TRAILING_MARKS = `${SENTENCE_MARKS})]`;
@@ -284,8 +284,8 @@ export function dayNumber(text: string): number | null {
 /** A clock time: "9", "9:30pm", "5 p.m.", "17:00", "noon", "midnight". */
 export const CLOCK_PATTERN = "(?:\\d{1,2}(?::\\d{2})?\\s*(?:[ap]\\.?m\\.?)?|noon|midnight)";
 
-// A clock time `@` reads instead of a tag name: an hour with am or pm ("4pm", "4:30pm") or "noon", with the end of a
-// range written onto it ("4pm-5pm", which a tag name could also be: it reads as `at 4pm-5pm` does).
+// A clock time `@` reads instead of a list name: an hour with am or pm ("4pm", "4:30pm") or "noon", with the end of a
+// range written onto it ("4pm-5pm", which a list name could also be: it reads as `at 4pm-5pm` does).
 const AT_CLOCK = "(?:\\d{1,2}(?::\\d{2})?[ap]m|noon)";
 const AT_CLOCK_RE = new RegExp(`(${AT_CLOCK})(?:-(${AT_CLOCK}))?(?![\\p{L}\\p{N}_])`, "iuy");
 

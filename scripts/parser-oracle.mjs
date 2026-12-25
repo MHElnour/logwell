@@ -70,7 +70,7 @@ function reading(r) {
 	return JSON.stringify({ title: r.title, fields: r.fields, chips, blocking });
 }
 
-/** The phrase list: `{ input, locale }` per line. Blank lines and lines starting "# " are skipped (a phrase may start with #). */
+/** The phrase list: `{ input, locale }` per line. Blank lines and lines starting "# " are skipped (a phrase may start with @). */
 function readPhrases() {
 	return readFileSync(join(root, "tests/parsing/everyday-phrases.txt"), "utf8")
 		.split("\n")

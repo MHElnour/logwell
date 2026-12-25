@@ -110,17 +110,17 @@ describe("block query parser: errors in the lines", () => {
 });
 
 describe("block query parser: tag", () => {
-	it("with or without a leading @", () => {
-		expect(parseBlockQuery("tag: @Calls").filters.tags).toEqual(["Calls"]);
+	it("with or without a leading #", () => {
+		expect(parseBlockQuery("tag: #Calls").filters.tags).toEqual(["Calls"]);
 		expect(parseBlockQuery("tag: Calls").filters.tags).toEqual(["Calls"]);
 	});
 
-	it("a lone @ is an empty value", () => {
-		expect(parseBlockQuery("tag: @").errors).toEqual(["The “tag” filter needs a value."]);
+	it("a lone # is an empty value", () => {
+		expect(parseBlockQuery("tag: #").errors).toEqual(["The “tag” filter needs a value."]);
 	});
 
 	it("keeps a path", () => {
-		expect(parseBlockQuery("tag: @programming/go").filters.tags).toEqual(["programming/go"]);
+		expect(parseBlockQuery("tag: #programming/go").filters.tags).toEqual(["programming/go"]);
 	});
 });
 
@@ -230,7 +230,7 @@ describe("describeBlockFilters (header chips)", () => {
 
 	it("one chip per filter, normalized, in a fixed order", () => {
 		const { filters } = parseBlockQuery(
-			"LINKED: This  Note\nquadrant: 1, neither\npriority: HIGH,medium\ndue: THIS WEEK\ntag: @Calls\nsection: Planning\nlist:  Work ",
+			"LINKED: This  Note\nquadrant: 1, neither\npriority: HIGH,medium\ndue: THIS WEEK\ntag: #Calls\nsection: Planning\nlist:  Work ",
 		);
 		expect(describeBlockFilters(filters)).toEqual([
 			"list: Work",
@@ -317,8 +317,8 @@ describe("scheduled and tag lists", () => {
 			expect(parseBlockQuery("tag: Calls")).toEqual({ filters: { tags: ["Calls"] }, errors: [] });
 		});
 
-		it("splits on commas, trims and strips each @", () => {
-			expect(parseBlockQuery("tag: @home ,  work,@errands").filters.tags).toEqual(["home", "work", "errands"]);
+		it("splits on commas, trims and strips each #", () => {
+			expect(parseBlockQuery("tag: #home ,  work,#errands").filters.tags).toEqual(["home", "work", "errands"]);
 		});
 
 		it("keeps a path in the list", () => {
@@ -326,7 +326,7 @@ describe("scheduled and tag lists", () => {
 		});
 
 		it("drops a repeat ignoring case and keeps the first typing and the order", () => {
-			expect(parseBlockQuery("tag: Home, work, HOME, @home").filters.tags).toEqual(["Home", "work"]);
+			expect(parseBlockQuery("tag: Home, work, HOME, #home").filters.tags).toEqual(["Home", "work"]);
 		});
 
 		it("#190: a repeat is found by the tag key, so a name typed composed and decomposed is one tag", () => {
@@ -334,7 +334,7 @@ describe("scheduled and tag lists", () => {
 		});
 
 		it("an empty item is one error for the line and the line is left out", () => {
-			for (const value of ["home,", ",home", "home,,work", "home, @", ","]) {
+			for (const value of ["home,", ",home", "home,,work", "home, #", ","]) {
 				const r = parseBlockQuery(`tag: ${value}`);
 				expect(r.errors, value).toEqual([`A tag name is missing in “${value}”.`]);
 				expect(r.filters, value).toEqual({});
@@ -343,7 +343,7 @@ describe("scheduled and tag lists", () => {
 
 		it("an empty value keeps its own message", () => {
 			expect(parseBlockQuery("tag:").errors).toEqual(["The “tag” filter needs a value."]);
-			expect(parseBlockQuery("tag: @").errors).toEqual(["The “tag” filter needs a value."]);
+			expect(parseBlockQuery("tag: #").errors).toEqual(["The “tag” filter needs a value."]);
 		});
 
 		it("a bad tag line does not stop the others", () => {
@@ -355,7 +355,7 @@ describe("scheduled and tag lists", () => {
 
 	describe("block query parser: chips for the new keys", () => {
 		it("tags, due and scheduled in a fixed order", () => {
-			const { filters } = parseBlockQuery("scheduled: THIS WEEK\ndue: overdue\ntag: @Home ,work\nlist: Work");
+			const { filters } = parseBlockQuery("scheduled: THIS WEEK\ndue: overdue\ntag: #Home ,work\nlist: Work");
 			expect(describeBlockFilters(filters)).toEqual(["list: Work", "tag: Home, work", "due: overdue", "scheduled: this week"]);
 		});
 
@@ -511,5 +511,19 @@ describe("block query parser: a block needs a narrowing line", () => {
 		expect(parseBlockQuery("colour: red").errors).toEqual(["Unknown filter \u201ccolour\u201d.", GATE]);
 		expect(parseBlockQuery("due: soon").errors).toEqual([expect.stringContaining("Unknown due value")]);
 		expect(parseBlockQuery("tag: ,").errors).toEqual([expect.stringContaining("A tag name is missing")]);
+	});
+});
+
+describe("block query parser: a sign before a tag name", () => {
+	it.each(["home", "#home", "@home"])("#268: `tag: %s` names the tag home", (value) => {
+		expect(parseBlockQuery(`tag: ${value}`)).toEqual({ filters: { tags: ["home"] }, errors: [] });
+	});
+
+	it.each(["#", "@"])("#268: a lone %s is an empty value", (value) => {
+		expect(parseBlockQuery(`tag: ${value}`).errors).toEqual(["The “tag” filter needs a value."]);
+	});
+
+	it("#268: one tag typed with each sign is listed once", () => {
+		expect(parseBlockQuery("tag: #Home, @home, home").filters.tags).toEqual(["Home"]);
 	});
 });

@@ -262,7 +262,7 @@ describe("app UI (smoke)", () => {
 		const h = await appHarness();
 		await h.app.tags.create("work");
 		const { root: container } = await mountQuickForm({ app: h.app, preset: { tagKeys: ["work"] } });
-		expect(container.querySelector(".cp-tag-input .cp-chip")?.textContent).toContain("@work");
+		expect(container.querySelector(".cp-tag-input .cp-chip")?.textContent).toContain("#work");
 		const title = container.querySelector<HTMLInputElement>(".cp-quick-add-title")!;
 		await typeInto(title, "Plan the week");
 		keydown(title, "Enter");

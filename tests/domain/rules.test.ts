@@ -53,9 +53,9 @@ describe("rules", () => {
 
 	describe("tags", () => {
 		it("normalizes keys: NFC, trimmed, lowercased", () => {
-			expect(normalizeTagKey("  @Learning ")).toBe("learning");
+			expect(normalizeTagKey("  #Learning ")).toBe("learning");
 			expect(normalizeTagKey("Café")).toBe("café");
-			expect(normalizeTagKey("@learning")).toBe(normalizeTagKey("@Learning"));
+			expect(normalizeTagKey("#learning")).toBe(normalizeTagKey("#Learning"));
 		});
 
 		it("allows letters, digits, - _ /", () => {
@@ -67,7 +67,7 @@ describe("rules", () => {
 		});
 
 		it("keeps the display casing", () => {
-			expect(tagDisplayName("@Learning")).toBe("Learning");
+			expect(tagDisplayName("#Learning")).toBe("Learning");
 		});
 	});
 

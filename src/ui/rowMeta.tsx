@@ -65,11 +65,11 @@ export function listMark(category: Category) {
 	);
 }
 
-/** Each of the task's tags as tinted text: "@label" in the tag's color. */
+/** Each of the task's tags as tinted text: "#label" in the tag's color. */
 export function tagMarks(state: DbData, tagKeys: readonly string[]) {
 	return tagKeys.map((key) => (
 		<span key={key} class={`cp-meta-tag ${hueClass(state.tags.get(key)?.color)}`}>
-			@{tagLabel(state.tags, key)}
+			#{tagLabel(state.tags, key)}
 		</span>
 	));
 }

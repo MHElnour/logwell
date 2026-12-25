@@ -168,9 +168,9 @@ describe("block matcher", () => {
 	describe("block matcher: tag", () => {
 		const tasks = [task("calls", { tagKeys: ["calls"] }), task("multi", { tagKeys: ["calls", "programming/go"] }), task("none")];
 
-		it("matches by name, with or without @, in any casing", () => {
+		it("matches by name, with or without #, in any casing", () => {
 			expect(sorted(ids("tag: Calls", { tasks }))).toEqual(["calls", "multi"]);
-			expect(sorted(ids("tag: @CALLS", { tasks }))).toEqual(["calls", "multi"]);
+			expect(sorted(ids("tag: #CALLS", { tasks }))).toEqual(["calls", "multi"]);
 		});
 
 		it("a parent resolves by its tag; a path prefix with no tag is an unknown tag", () => {
@@ -683,8 +683,8 @@ describe("a tag by its own name", () => {
 			expect(idsOn(state, "tag: calls")).toEqual(["call"]);
 		});
 
-		it("tag: @Calls ignores case and the @", () => {
-			expect(idsOn(state, "tag: @Calls")).toEqual(["call"]);
+		it("tag: #Calls ignores case and the #", () => {
+			expect(idsOn(state, "tag: #Calls")).toEqual(["call"]);
 		});
 
 		it("tag: home/calls still works", () => {
@@ -859,8 +859,8 @@ describe("tag lists", () => {
 	const state = tagState(tasks, tags);
 
 	describe("block matcher: tag list", () => {
-		it("a name alone finds the child tag, with or without @, in any casing", () => {
-			expect(idsOn(state, "tag: @Calls, ERRANDS").sort()).toEqual(["both", "call", "errand"]);
+		it("a name alone finds the child tag, with or without #, in any casing", () => {
+			expect(idsOn(state, "tag: #Calls, ERRANDS").sort()).toEqual(["both", "call", "errand"]);
 		});
 
 		it("an unknown tag in the list is an error naming it", () => {
@@ -900,7 +900,7 @@ describe("tag lists", () => {
 		const names = TagNames.of(tags);
 
 		it("resolves each typed name and drops a repeated key, keeping the typed order", () => {
-			expect(resolveTagNames(names, ["Work", "calls", "home/calls", "@work"])).toEqual({ keys: ["work", "home/calls"] });
+			expect(resolveTagNames(names, ["Work", "calls", "home/calls", "#work"])).toEqual({ keys: ["work", "home/calls"] });
 		});
 
 		it("an empty list has no keys", () => {

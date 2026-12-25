@@ -1,6 +1,6 @@
 # Everyday Quick Add phrases: a change detector, not a test of right answers.
 # One phrase per line; a line "phrase<TAB>en-GB" reads in British English, any other line in English.
-# A line starting with "# " is a comment (a phrase may start with #, like #Work). No expectations are stored here:
+# A line starting with "# " is a comment (a phrase may start with @, like @Work). No expectations are stored here:
 # node scripts/parser-oracle.mjs --compare <ref> reads every phrase with the parser at <ref> and with the working tree
 # and lists the ones that read differently.
 Wow! tomorrow
@@ -25,15 +25,15 @@ Gym every monday at 0900
 Standup tomorrow at 0900
 Standup at 0900 tomorrow
 Pills daily at 1730
-f(#Work) x
+f(@Work) x
 f(!1) x
-f(@home) x
-note(#Work)
-a(@b) c
+f(#home) x
+note(@Work)
+a(#b) c
 Call (555) tomorrow
-Note (see #Work)
-(#Work) Report
-Report ((#Work))
+Note (see @Work)
+(@Work) Report
+Report ((@Work))
 Say "hi" tomorrow
 Read "Friday" tomorrow
 He said "meet me tomorrow" ok
@@ -49,8 +49,8 @@ Pay \every day
 Pay \[[Note]]
 Pay \tomorrow.
 Mail bob@example.com tomorrow
-Ping @bob tomorrow
-Ping (@bob) tomorrow
+Ping #bob tomorrow
+Ping (#bob) tomorrow
 Ping @4pm
 Ping @4PM
 Ping @12pm
@@ -68,13 +68,13 @@ Meet every day @4pm
 Ping @4:30pm
 Ping @4.30pm
 Ping @4 pm
-Read #Work/Admin/x
-Read #Work/admin
-Read #Home/Admin
-Read #Work//Admin
-Read #/Admin
-#Work/Admin
-Read #work/
+Read @Work/Admin/x
+Read @Work/admin
+Read @Home/Admin
+Read @Work//Admin
+Read @/Admin
+@Work/Admin
+Read @work/
 Dentist Oct 15	en-GB
 Dentist October 15th	en-GB
 Dentist Oct 15 2027	en-GB
@@ -162,8 +162,8 @@ Call at 09001
 Call at 0900x
 Lunch at 1230 tomorrow
 Wake at 0600 every day
-Call mom @4pm @home
-Call mom @home @4pm
+Call mom @4pm #home
+Call mom #home @4pm
 Call @4pm and @5pm
 Rent "every month" tomorrow
 Note “a” and “b” tomorrow
@@ -174,19 +174,19 @@ Pay rent !1!
 Pay rent !1)
 Pay rent !1]
 Pay rent [!1]
-Pay rent [#Work]
-Fix (#Work, @home)
-Fix (#Work @home)
-Fix ( #Work )
+Pay rent [@Work]
+Fix (@Work, #home)
+Fix (@Work #home)
+Fix ( @Work )
 Pay rent (!1) now.
-Fix sink @urgent?
-Fix sink @a.b
-Fix sink @home.
-Call #Work.
-Call #Work:
-Call #Work)
-Visit #Home/garden
-Read #work/admin/
+Fix sink #urgent?
+Fix sink #a.b
+Fix sink #home.
+Call @Work.
+Call @Work:
+Call @Work)
+Visit @Home/garden
+Read @work/admin/
 Meet @4pm-5pm
 Meet 4pm-5pm
 Meet 3–4pm
@@ -227,10 +227,10 @@ Read "Friday"s
 Read "a b" c "d
 Read "x" "Friday
 Gym every day @9am starting tomorrow
-Report #Work/Admin #Home
-Report #Home #Work/Admin
-Report #Work/Nope #Home
-Report #Home #Work/Nope
+Report @Work/Admin @Home
+Report @Home @Work/Admin
+Report @Work/Nope @Home
+Report @Home @Work/Nope
 Dentist 15 Oct	en-GB
 Dentist Oct 15th 2027	en-GB
 Dentist Oct the 15th	en-GB
@@ -308,8 +308,8 @@ Tomorrow!
 tomorrow.
 Friday?
 !1.
-#Work.
-(#Work)
+@Work.
+(@Work)
 @4pm
 at 0900
 every day.
@@ -319,8 +319,8 @@ Call - tomorrow - Ann
 Call tomorrow, at noon
 Meet (at 0900)
 Meet (@4pm, tomorrow)
-Pay \(#Work)
-Pay (\#Work)
+Pay \(@Work)
+Pay (\@Work)
 Pay \"today\"
 Call \@4pm
 Call \at 0900 tomorrow
@@ -335,7 +335,7 @@ Pay \[[
 Pay \[[]] tomorrow
 Pay \[[Note tomorrow
 Gym every day at 3pm
-Report #Home #Work
+Report @Home @Work
 Gym every day at 0900-1000
 Gym every day @9am-10am
 Gym every day @9:00am-10am
@@ -375,9 +375,9 @@ Call tomorrow at noon.
 Pay rent: tomorrow
 Call mom @4pm
 Lunch @noon
-Meet @5
-File @2024
-Call @0900
+Meet #5
+File #2024
+Call #0900
 Call at 0920
 Meeting 3-4pm
 Meeting 4-3pm
@@ -385,13 +385,13 @@ Meeting 3-4pm for 45m
 Gym 2h
 Gym for 2h
 Buy \today paper
-Pay \#Work
-Report #Work/Admin
-Report #Work/Nope
-Report #Work/
+Pay \@Work
+Report @Work/Admin
+Report @Work/Nope
+Report @Work/
 Pay rent !1.
-Pay rent (#Work)
-Call mom @home!
+Pay rent (@Work)
+Call mom #home!
 +loc+
 Meeting 3pm-4pm
 Meeting 10am-11:30am
@@ -416,7 +416,7 @@ Gym every monday 6-7pm
 Gym mondays 6-7pm
 Gym every weekday at 7am-8am starting tomorrow
 Gym every day 9-10am until Dec 1
-Meeting 3-4pm #Work !1
+Meeting 3-4pm @Work !1
 Meeting 3-4pm, room 2
 Pages 3-4
 Chapters 3-4 tomorrow

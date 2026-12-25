@@ -30,7 +30,7 @@ describe("the views a block opens", () => {
 		});
 
 		it("a tag filter opens the tag, a list wins over it", async () => {
-			const tag = await view("tag: @Calls", async (h) => void (await h.app.tags.create("Calls")));
+			const tag = await view("tag: #Calls", async (h) => void (await h.app.tags.create("Calls")));
 			expect(tag.view).toEqual({ kind: "tag", key: "calls" });
 			let id = "";
 			const both = await view("tag: Calls\nlist: Work", async (h) => {
@@ -64,7 +64,7 @@ describe("the views a block opens", () => {
 				await h.app.tags.create("Home/Calls");
 				await h.app.tags.create("Home/Garden");
 			};
-			for (const source of ["tag: calls", "tag: @Calls", "tag: home/calls"]) expect((await view(source, withHome)).view, source).toEqual({ kind: "tag", key: "home/calls" });
+			for (const source of ["tag: calls", "tag: #Calls", "tag: home/calls"]) expect((await view(source, withHome)).view, source).toEqual({ kind: "tag", key: "home/calls" });
 			expect((await view("tag: home", withHome)).view).toEqual({ kind: "tag", key: "home" });
 		});
 
@@ -177,7 +177,7 @@ describe("scheduled and tag list filters", () => {
 
 	describe("blockOpenView: tag list", () => {
 		it("one tag in the list opens that tag", async () => {
-			expect(await view("tag: @Errands", withTags)).toEqual({ kind: "tag", key: "errands" });
+			expect(await view("tag: #Errands", withTags)).toEqual({ kind: "tag", key: "errands" });
 		});
 
 		it("a name and the same tag by its path are one tag", async () => {

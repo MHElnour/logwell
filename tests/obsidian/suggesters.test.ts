@@ -9,14 +9,14 @@ import { fileOf } from "./fake-vault";
 
 describe("applyTokenChoice", () => {
 	it("replaces the token span and reports the new span and cursor", () => {
-		const r = applyTokenChoice("Buy milk #dee tomorrow", { span: { start: 9, end: 13 } }, "#Deep work");
-		expect(r.value).toBe("Buy milk #Deep work tomorrow");
+		const r = applyTokenChoice("Buy milk @dee tomorrow", { span: { start: 9, end: 13 } }, "@Deep work");
+		expect(r.value).toBe("Buy milk @Deep work tomorrow");
 		expect(r.span).toEqual({ start: 9, end: 19 });
-		expect(r.value.slice(r.span.start, r.span.end)).toBe("#Deep work");
+		expect(r.value.slice(r.span.start, r.span.end)).toBe("@Deep work");
 		expect(r.cursor).toBe(19);
 	});
 	it("handles a token at the end and an empty token", () => {
-		expect(applyTokenChoice("x @", { span: { start: 2, end: 3 } }, "@home")).toEqual({ value: "x @home", span: { start: 2, end: 7 }, cursor: 7 });
+		expect(applyTokenChoice("x #", { span: { start: 2, end: 3 } }, "#home")).toEqual({ value: "x #home", span: { start: 2, end: 7 }, cursor: 7 });
 	});
 	it("clamps a span beyond the value", () => {
 		expect(applyTokenChoice("ab", { span: { start: 1, end: 99 } }, "Z").value).toBe("aZ");
@@ -159,17 +159,17 @@ describe("QuickAddSuggest open state", () => {
 	});
 
 	it("still works when Obsidian sets its own isOpen field on the instance", () => {
-		const { suggest, lookup } = make("Read #Stu");
+		const { suggest, lookup } = make("Read @Stu");
 		(suggest as unknown as { isOpen: boolean }).isOpen = true;
 		suggest.open();
-		lookup("Read #Stu");
+		lookup("Read @Stu");
 		expect(suggest.isShowing()).toBe(true);
 	});
 
 	it("is open while suggestions are shown, and closed after close()", () => {
-		const { suggest, lookup } = make("Read #Stu");
+		const { suggest, lookup } = make("Read @Stu");
 		suggest.open();
-		expect(lookup("Read #Stu").length).toBeGreaterThan(0);
+		expect(lookup("Read @Stu").length).toBeGreaterThan(0);
 		expect(suggest.isShowing()).toBe(true);
 		suggest.close();
 		expect(suggest.isShowing()).toBe(false);
@@ -178,7 +178,7 @@ describe("QuickAddSuggest open state", () => {
 	it("stays closed after a pick until the user edits the text", () => {
 		const bound: unknown[] = [];
 		const input = document.createElement("input");
-		input.value = "Read #Stu";
+		input.value = "Read @Stu";
 		input.setSelectionRange(9, 9);
 		const app = { vault: { getMarkdownFiles: () => [] } };
 		const suggest = new QuickAddSuggest(
@@ -189,16 +189,16 @@ describe("QuickAddSuggest open state", () => {
 		);
 		const lookup = (q: string) => (suggest as unknown as { getSuggestions(q: string): unknown[] }).getSuggestions(q);
 		suggest.open();
-		const [item] = lookup("Read #Stu");
+		const [item] = lookup("Read @Stu");
 		suggest.selectSuggestion(item as never);
-		expect(input.value).toContain("#Study");
+		expect(input.value).toContain("@Study");
 		expect(bound).toHaveLength(1);
 		// Obsidian's late answer to the pick's input event: it looks up and opens again.
 		expect(lookup(input.value)).toHaveLength(0);
 		suggest.open();
 		expect(suggest.isShowing()).toBe(false);
 		// A real edit releases the hold.
-		input.value = "Read #Stud";
+		input.value = "Read @Stud";
 		input.setSelectionRange(10, 10);
 		input.dispatchEvent(new Event("beforeinput"));
 		suggest.open();
@@ -208,7 +208,7 @@ describe("QuickAddSuggest open state", () => {
 });
 
 describe("a tag by its own name", () => {
-	// The @tag suggester shows and inserts a tag by its own name, and what it inserts finds the same tag (#11).
+	// The #tag suggester shows and inserts a tag by its own name, and what it inserts finds the same tag (#11).
 
 	type Tags = { key: string; label: string; path: string }[];
 
@@ -229,16 +229,16 @@ describe("a tag by its own name", () => {
 		return { suggest, input, lookup, render, bound };
 	}
 
-	describe("@tag suggester: a tag by its own name", () => {
-		it("#11: shows @Calls for Home/Calls and inserts @Calls", () => {
-			const { suggest, input, lookup, render, bound } = make("Ring mum @ca", [{ key: "home/calls", label: "Calls", path: "Home/Calls" }]);
-			const items = lookup("Ring mum @ca");
+	describe("#tag suggester: a tag by its own name", () => {
+		it("#11: shows #Calls for Home/Calls and inserts #Calls", () => {
+			const { suggest, input, lookup, render, bound } = make("Ring mum #ca", [{ key: "home/calls", label: "Calls", path: "Home/Calls" }]);
+			const items = lookup("Ring mum #ca");
 			expect(items).toHaveLength(1);
-			expect(render(items[0])).toBe("@Calls");
+			expect(render(items[0])).toBe("#Calls");
 			suggest.selectSuggestion(items[0] as never);
-			expect(input.value).toContain("@Calls");
+			expect(input.value).toContain("#Calls");
 			expect(input.value).not.toContain("Home");
-			expect(bound).toMatchObject([{ kind: "tag", key: "home/calls", text: "@Calls" }]);
+			expect(bound).toMatchObject([{ kind: "tag", key: "home/calls", text: "#Calls" }]);
 		});
 
 		it("#11: a typed path still finds the tag; the shown and inserted text stays its own name", () => {
@@ -246,13 +246,13 @@ describe("a tag by its own name", () => {
 				{ key: "home/calls", label: "Calls", path: "Home/Calls" },
 				{ key: "errands", label: "Errands", path: "Errands" },
 			];
-			for (const typed of ["@home/", "@home/ca", "@Home/Calls"]) {
+			for (const typed of ["#home/", "#home/ca", "#Home/Calls"]) {
 				const { suggest, input, lookup, render } = make(`x ${typed}`, tags);
 				const items = lookup(`x ${typed}`);
 				expect(items).toHaveLength(1);
-				expect(render(items[0])).toBe("@Calls");
+				expect(render(items[0])).toBe("#Calls");
 				suggest.selectSuggestion(items[0] as never);
-				expect(input.value).toBe("x @Calls");
+				expect(input.value).toBe("x #Calls");
 			}
 		});
 
@@ -261,8 +261,8 @@ describe("a tag by its own name", () => {
 				{ key: "calls/x", label: "X", path: "Calls/X" },
 				{ key: "home/calls", label: "Calls", path: "Home/Calls" },
 			];
-			const { lookup, render } = make("@calls", tags);
-			expect(lookup("@calls").map(render)).toEqual(["@Calls", "@X"]);
+			const { lookup, render } = make("#calls", tags);
+			expect(lookup("#calls").map(render)).toEqual(["#Calls", "#X"]);
 		});
 
 		it("#11: a name two tags use shows and inserts the full path, which finds its own tag", () => {
@@ -270,19 +270,19 @@ describe("a tag by its own name", () => {
 				{ key: "home/calls", label: "Home/Calls", path: "Home/Calls" },
 				{ key: "work/calls", label: "Work/Calls", path: "Work/Calls" },
 			];
-			const { suggest, input, lookup, render } = make("x @wor", tags);
-			const items = lookup("x @wor");
+			const { suggest, input, lookup, render } = make("x #wor", tags);
+			const items = lookup("x #wor");
 			expect(items).toHaveLength(1);
-			expect(render(items[0])).toBe("@Work/Calls");
+			expect(render(items[0])).toBe("#Work/Calls");
 			suggest.selectSuggestion(items[0] as never);
-			expect(input.value).toContain("@Work/Calls");
+			expect(input.value).toContain("#Work/Calls");
 			const names = TagNames.of(tags.map((t) => ({ key: t.key })));
 			expect(resolveTagName(names, "Work/Calls")).toBe("work/calls");
 		});
 	});
 });
 
-describe("#list and #list/section suggester", () => {
+describe("@list and @list/section suggester", () => {
 	const lists = [
 		{ id: "c-work", name: "Work", icon: null },
 		{ id: "c-study", name: "Study", icon: null },
@@ -312,21 +312,47 @@ describe("#list and #list/section suggester", () => {
 
 	it.each([
 		// an opening parenthesis at a word start starts a token
-		{ typed: "Report (#Wo", offered: ["Work"] },
-		{ typed: "Report ((#Wo", offered: ["Work"] },
-		{ typed: "print(#Wo", offered: [] },
-		// once `#List/` is typed: that list's sections, narrowed by the part after the slash
-		{ typed: "Report #Work/", offered: ["Work/Admin", "Work/Planning"] },
-		{ typed: "Report #work/pla", offered: ["Work/Planning"] },
+		{ typed: "Report (@Wo", offered: ["Work"] },
+		{ typed: "Report ((@Wo", offered: ["Work"] },
+		{ typed: "print(@Wo", offered: [] },
+		// once `@List/` is typed: that list's sections, narrowed by the part after the slash
+		{ typed: "Report @Work/", offered: ["Work/Admin", "Work/Planning"] },
+		{ typed: "Report @work/pla", offered: ["Work/Planning"] },
 	])("#69: $typed offers $offered", ({ typed, offered }) => {
 		const { lookup, render } = make(typed);
 		expect(lookup().map(render)).toEqual(offered);
 	});
 
 	it("#69: a picked section binds the list and the section", () => {
-		const { suggest, input, lookup, bound } = make("Report #Work/");
+		const { suggest, input, lookup, bound } = make("Report @Work/");
 		suggest.selectSuggestion(lookup()[0] as never);
-		expect(input.value).toBe("Report #Work/Admin");
-		expect(bound).toMatchObject([{ kind: "category", categoryId: "c-work", sectionId: "s-admin", text: "#Work/Admin" }]);
+		expect(input.value).toBe("Report @Work/Admin");
+		expect(bound).toMatchObject([{ kind: "category", categoryId: "c-work", sectionId: "s-admin", text: "@Work/Admin" }]);
+	});
+});
+
+describe("what each sign suggests", () => {
+	const lists = [{ id: "c-work", name: "Work", icon: null }];
+	const tags = [{ key: "errands", label: "Errands", path: "Errands" }];
+
+	it.each([
+		{ typed: "x #", kinds: ["tag"], inserted: "x #Errands " },
+		{ typed: "x @", kinds: ["category"], inserted: "x @Work " },
+		{ typed: "x @Work/", kinds: ["category"], inserted: "x @Work/Admin " },
+	])("#268: $typed", ({ typed, kinds, inserted }) => {
+		const input = document.createElement("input");
+		input.value = typed;
+		input.setSelectionRange(typed.length, typed.length);
+		const app = { vault: { getMarkdownFiles: () => [] } };
+		const suggest = new QuickAddSuggest(
+			app as never,
+			input,
+			{ categories: () => lists, sections: () => [{ id: "s-admin", name: "Admin" }], tags: () => tags },
+			() => undefined,
+		);
+		const items = (suggest as unknown as { getSuggestions(q: string): { kind: string }[] }).getSuggestions(typed);
+		expect(items.map((i) => i.kind)).toEqual(kinds);
+		suggest.selectSuggestion(items[0] as never);
+		expect(input.value.trimEnd()).toBe(inserted.trimEnd());
 	});
 });

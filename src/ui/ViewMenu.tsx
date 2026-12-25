@@ -169,7 +169,7 @@ export function ScopeMenuButton(props: {
 			tags.length === 0
 				? [{ title: "No tags yet", disabled: true, run: () => undefined }]
 				: tags.map(({ tag: t, label }) => ({
-						title: `@${label}`,
+						title: `#${label}`,
 						checked: filterRef.current.tagKeys.includes(t.key),
 						run: () => {
 							change((f) => ({ ...f, tagKeys: toggle(f.tagKeys, t.key) }));

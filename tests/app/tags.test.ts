@@ -271,7 +271,7 @@ describe("tag depth", () => {
 		it("refuses a key with two slashes, with the InvalidTag error and no write", async () => {
 			const h = await appHarness();
 			await expect(h.app.tags.create("a/b/c")).rejects.toMatchObject({ code: "InvalidTag", message: TAG_DEPTH_MESSAGE });
-			await expect(h.app.tags.create("@A//B")).rejects.toMatchObject({ code: "InvalidTag", message: TAG_DEPTH_MESSAGE });
+			await expect(h.app.tags.create("#A//B")).rejects.toMatchObject({ code: "InvalidTag", message: TAG_DEPTH_MESSAGE });
 			expect(h.app.tags.list()).toHaveLength(0);
 		});
 
@@ -338,10 +338,10 @@ describe("unique tag names", () => {
 			expect(h.app.tags.list()).toHaveLength(0);
 		});
 
-		it("still returns an existing tag in any casing or with a leading @, the parent made with a child too; the first display name stays", async () => {
+		it("still returns an existing tag in any casing or with a leading #, the parent made with a child too; the first display name stays", async () => {
 			const h = await appHarness();
 			const learning = await h.app.tags.create("Learning");
-			expect(await h.app.tags.create("@learning")).toBe(learning);
+			expect(await h.app.tags.create("#learning")).toBe(learning);
 			expect(await h.app.tags.create("LEARNING")).toBe(learning);
 			expect(learning.displayName).toBe("Learning");
 			expect(h.app.tags.resolve("LEARNING")).toBe("learning");
@@ -730,8 +730,8 @@ describe("tag views include child tags", () => {
 			const h = await appHarness();
 			await h.app.tasks.create({ title: "Go task", newTags: ["Programming/Go"] });
 			const state = h.app.store.state;
-			expect(viewTitle({ kind: "tag", key: "programming" }, state)).toBe("@Programming");
-			expect(viewTitle({ kind: "tag", key: "programming/go" }, state)).toBe("@Go");
+			expect(viewTitle({ kind: "tag", key: "programming" }, state)).toBe("#Programming");
+			expect(viewTitle({ kind: "tag", key: "programming/go" }, state)).toBe("#Go");
 			const ctx = h.app.queryContext();
 			expect(viewPreset({ kind: "tag", key: "programming" }, ctx).addTagKeys).toEqual(["programming"]);
 			expect(viewPreset({ kind: "tag", key: "programming/go" }, ctx).addTagKeys).toEqual(["programming/go"]);

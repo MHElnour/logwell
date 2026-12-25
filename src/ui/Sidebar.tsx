@@ -269,7 +269,7 @@ async function newTag(host: UiHost, parents: { key: string; label: string }[]): 
 			try {
 				const mark = host.app.store.undoMark();
 				const tag = await host.app.tags.add(values.name, values.parent, values.color);
-				notifyWrite(host, tag, `Created tag @${tagLabel(tags(), tag.key)}.`, mark);
+				notifyWrite(host, tag, `Created tag #${tagLabel(tags(), tag.key)}.`, mark);
 				return null;
 			} catch (err) {
 				return dialogMessage(host, err);
@@ -301,7 +301,7 @@ async function editTag(host: UiHost, tag: Tag, parents: { key: string; label: st
 				const result = await host.app.tags.edit(tag.key, { name: values.name, parentKey: values.parent, color: values.color });
 				if (result.key !== tag.key) onMoved([{ from: tag.key, to: result.key }]);
 				const after = tagLabel(tags(), result.key);
-				notifyWrite(host, result, values.name !== name ? `Renamed tag @${before} to @${after}.` : `Updated tag @${after}.`, mark);
+				notifyWrite(host, result, values.name !== name ? `Renamed tag #${before} to #${after}.` : `Updated tag #${after}.`, mark);
 				return null;
 			} catch (err) {
 				return dialogMessage(host, err);
@@ -321,8 +321,8 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 		"Delete tag",
 		// No "removed from 0 tasks" when no task holds the tag itself.
 		n === 0
-			? `Delete @${label}?${isParent ? " Its child tags move to the top level." : ""}`
-			: `Delete @${label}? It is removed from ${tasks}${isParent ? ", and its child tags move to the top level" : ""}.`,
+			? `Delete #${label}?${isParent ? " Its child tags move to the top level." : ""}`
+			: `Delete #${label}? It is removed from ${tasks}${isParent ? ", and its child tags move to the top level" : ""}.`,
 		[{ label: "Delete", value: true, warning: true }],
 	);
 	if (ok !== true) return;
@@ -331,7 +331,7 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 		const result = await host.app.tags.delete(tag.key);
 		onDeleted(result.moves);
 		// A tag already gone and unused: nothing was written, so no notice and no Undo.
-		notifyWrite(host, result, `Deleted tag @${label}.`, mark);
+		notifyWrite(host, result, `Deleted tag #${label}.`, mark);
 	} catch (err) {
 		host.error(err);
 	}

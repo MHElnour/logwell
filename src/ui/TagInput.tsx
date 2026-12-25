@@ -80,7 +80,7 @@ export function TagInput(props: TagEntryProps & { setIcon: SetIcon }) {
 			<div class="cp-chips">
 				{value.map((k) => (
 					<span key={k} class={`cp-chip cp-tag cp-tag-${tags.get(k)?.color ?? "none"}`}>
-						@{tagLabel(tags, k)}
+						#{tagLabel(tags, k)}
 						<button
 							type="button"
 							class="cp-chip-remove"
@@ -134,7 +134,7 @@ export function TagPicker(props: TagEntryProps & { host: UiHost; titleId: string
 	const { typed, key, canCreate } = entry;
 	// The task's own tags are not offered, so typing one would leave the popover empty without a word.
 	const hint = entry.exists && props.value.includes(key) ? "Already on this task" : entry.problem;
-	const options = entry.others.filter((t) => t.tag.key.includes(typed)).map((t) => ({ id: t.tag.key, label: `@${t.label}`, title: t.tag.displayName }));
+	const options = entry.others.filter((t) => t.tag.key.includes(typed)).map((t) => ({ id: t.tag.key, label: `#${t.label}`, title: t.tag.displayName }));
 	return (
 		<div
 			class="cp-tag-picker"

@@ -35,7 +35,7 @@ describe("a view filter after a tag rename or delete", () => {
 		await m.h.app.tasks.create({ title: "Ring mum", urgent: true, tagKeys: ["calls"] });
 		await m.h.app.tasks.create({ title: "Plain", urgent: true });
 		await openMatrix(m);
-		await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "@Calls");
+		await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "#Calls");
 		expect(titlesIn(m.root, "urgent")).toEqual(["Ring mum"]);
 		expect(viewButton(matrix(m.root))!.querySelector(".cp-view-dot")).not.toBeNull();
 		m.host.dismissMenu();
@@ -46,7 +46,7 @@ describe("a view filter after a tag rename or delete", () => {
 		expect(viewButton(matrix(m.root))!.querySelector(".cp-view-dot")).toBeNull();
 		expect([...titlesIn(m.root, "urgent")].sort()).toEqual(["Plain", "Ring mum"]);
 		const menu = (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!;
-		expect(checkedOf(menu, "@Phone")).toBe(false);
+		expect(checkedOf(menu, "#Phone")).toBe(false);
 	});
 
 	it("the calendar drops a deleted tag: the dot goes off", async () => {
@@ -54,7 +54,7 @@ describe("a view filter after a tag rename or delete", () => {
 		await m.h.app.tags.create("Calls");
 		m.handle.current!.showSection("calendar");
 		await settle();
-		await pickItem(m, (await pickItem(m, await openViewMenu(m, cal(m.root)), "Tags…"))!, "@Calls");
+		await pickItem(m, (await pickItem(m, await openViewMenu(m, cal(m.root)), "Tags…"))!, "#Calls");
 		expect(viewButton(cal(m.root))!.querySelector(".cp-view-dot")).not.toBeNull();
 		m.host.dismissMenu();
 		await m.h.app.tags.delete("calls");

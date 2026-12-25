@@ -156,7 +156,7 @@ export interface UiHost {
 	 */
 	tagDialog?(options: TagDialogOptions): Promise<void>;
 	quickAdd(preset?: QuickAddPreset): void;
-	/** #category, @tag and [[note]] suggestions on a Quick Add input. Disposed with the view. */
+	/** @category, #tag and [[note]] suggestions on a Quick Add input. Disposed with the view. */
 	attachTokenSuggest(input: HTMLInputElement, onBind: (decision: SpanDecision) => void): { isOpen(): boolean; dispose(): void };
 	/** Vault notes a [[link]] can mean: exact path wins, else every basename match. */
 	resolveNoteLinks(linktext: string): string[];

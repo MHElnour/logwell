@@ -1,6 +1,6 @@
 import { DST_WARNING_TEXT } from "../../app/TaskService";
 import { describeEnd } from "../../domain/recurrence";
-import { tagLabel } from "../../domain/tags";
+import { tagLabel, withoutTagSign } from "../../domain/tags";
 import { type Category, type LocalDate, priorityLabel, type Section, type Tag } from "../../domain/types";
 import type { Chip } from "../../parsing";
 import { formatDateSpec, formatDuration } from "../format";
@@ -12,7 +12,7 @@ interface LabelEnv {
 	zone: string;
 	today: LocalDate;
 	categories: readonly Category[];
-	/** The sections, for a `#list/section` chip; absent shows the typed text. */
+	/** The sections, for a `@list/section` chip; absent shows the typed text. */
 	sections?: ReadonlyMap<string, Section>;
 	tags: ReadonlyMap<string, Tag>;
 	/** The first date of the typed repeat (`chipRepeatStart`), which names "on the 9th" for "every month"; absent: today. */
@@ -33,16 +33,16 @@ export function chipLabel(chip: Chip, env: LabelEnv): string {
 		case "duration":
 			return chip.durationMin === undefined ? `Duration: ${chip.text}` : `Duration: ${formatDuration(chip.durationMin)}`;
 		case "category": {
-			if (chip.status === "unresolved") return `Unknown list: ${chip.text.replace(/^#/u, "")}`;
-			if (chip.status === "invalid") return `Unknown section: ${chip.text.replace(/^#/u, "")}`;
+			if (chip.status === "unresolved") return `Unknown list: ${chip.text.replace(/^@/u, "")}`;
+			if (chip.status === "invalid") return `Unknown section: ${chip.text.replace(/^@/u, "")}`;
 			const name = env.categories.find((c) => c.id === chip.categoryId)?.name;
 			const section = chip.sectionId === undefined ? undefined : env.sections?.get(chip.sectionId)?.name;
 			if (chip.sectionId !== undefined) return `List: ${name !== undefined && section !== undefined ? `${name} / ${section}` : chip.text}`;
 			return `List: ${name ?? chip.text}`;
 		}
 		case "tag": {
-			if (chip.newTag === true) return `New tag: ${chip.text.replace(/^@/u, "")}`;
-			return chip.tagKey === undefined ? `@${chip.text}` : `@${tagLabel(env.tags, chip.tagKey)}`;
+			if (chip.newTag === true) return `New tag: ${withoutTagSign(chip.text)}`;
+			return chip.tagKey === undefined ? `#${chip.text}` : `#${tagLabel(env.tags, chip.tagKey)}`;
 		}
 		case "note":
 			if (chip.status === "applied") return `Note: ${chip.notePath ?? chip.text}`;

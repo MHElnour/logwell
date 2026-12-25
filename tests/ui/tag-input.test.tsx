@@ -50,6 +50,24 @@ describe("typing with an input method", () => {
 	});
 });
 
+describe("a sign before a typed name", () => {
+	it.each(["#calls", "@calls"])("#268: %s in the tag field adds the tag Calls", async (typed) => {
+		const m = await mountTagInput(homeCalls);
+		await pressKey(await typeTag(m.root, typed), "Enter");
+		await settle();
+		expect(m.changes).toEqual([["home/calls"]]);
+		expect(m.h.app.tags.list().map((t) => t.key)).toEqual(["home", "home/calls"]);
+	});
+
+	it.each(["#errand", "@errand"])("#268: %s in the tag field makes the tag errand", async (typed) => {
+		const m = await mountTagInput();
+		await pressKey(await typeTag(m.root, typed), "Enter");
+		await settle();
+		expect(m.changes).toEqual([["errand"]]);
+		expect(m.h.app.tags.list().map((t) => t.displayName)).toEqual(["errand"]);
+	});
+});
+
 describe("a tag by its own name", () => {
 	// The tag field finds a child tag by its own name and shows tags by their own name (#11).
 
@@ -68,7 +86,7 @@ describe("a tag by its own name", () => {
 
 		it("the Add button adds the child tag", async () => {
 			const m = await mount();
-			await typeTag(m.root, "@CALLS");
+			await typeTag(m.root, "#CALLS");
 			m.root.querySelector<HTMLButtonElement>("button")!.click();
 			await settle();
 			expect(m.changes).toEqual([["home/calls"]]);
@@ -89,7 +107,7 @@ describe("a tag by its own name", () => {
 
 		it("chips and suggestions show the tag's own name", async () => {
 			const m = await mount(["home/calls"]);
-			expect(m.root.querySelector(".cp-chip")?.textContent).toContain("@Calls");
+			expect(m.root.querySelector(".cp-chip")?.textContent).toContain("#Calls");
 			expect(m.root.querySelector(".cp-chip")?.textContent).not.toContain("Home");
 			const remove = q(m.root, ".cp-chip-remove");
 			expect([remove.getAttribute("aria-label"), remove.textContent, q(remove, ".cp-icon").dataset.icon]).toEqual(["Remove tag Calls", "", "x"]);
