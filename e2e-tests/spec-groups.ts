@@ -3,11 +3,13 @@ import * as path from "node:path";
 
 /**
  * Specs that run alone in their own Obsidian instance because they exercise
- * external file edits, recovery/renames, or full 2,000-row virtual scrolling.
+ * external file edits, recovery/renames, full 2,000-row virtual scrolling,
+ * or a local port and the separate settings window.
  */
 export const STANDALONE_SPECS: readonly string[] = [
 	"persistence.e2e.ts",
 	"perf-virtual.e2e.ts",
+	"ai-apps.e2e.ts",
 ];
 
 /**
