@@ -1,17 +1,11 @@
 import { browser, expect } from "@wdio/globals";
-import { createTask, freshDatabase, getTask, MOD_KEY, setAppWidth, showInbox, visibleApp, visibleTasksSection } from "../helpers";
+import { createTask, databaseOnlyReset, getTask, MOD_KEY, setAppWidth, showInbox, visibleApp, visibleTasksSection } from "../helpers";
 
 // The responsive layout and the keyboard pass.
-describe("Layout and keyboard", function () {
-	beforeEach(async function () {
-		await freshDatabase();
-	});
+const resetDatabase = databaseOnlyReset();
 
-	afterEach(async function () {
-		await browser.execute(() => {
-			for (const el of Array.from(document.querySelectorAll<HTMLElement>(".cp-app"))) el.style.width = "";
-		});
-	});
+describe("Layout and keyboard", function () {
+	beforeEach(resetDatabase);
 
 	it("details become a drawer under ~1200 px and the sidebar collapses under ~800 px", async function () {
 		const id = await createTask("Layout check");

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { describeRule } from "../../src/domain/recurrence";
 import { RepeatChip } from "../../src/ui/RepeatChip";
 import {
@@ -12,7 +12,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { movedDate } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
-import { click, contextMenu, dayText, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem } from "./app-helpers";
+import { click, contextMenu, dayText, fakeTimers, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -163,6 +163,7 @@ describe("the row menu", () => {
 	});
 
 	it("Stop repeating asks first; cancel changes nothing, confirm ends the series and keeps its history in Completed", async () => {
+		fakeTimers();
 		const m = await mountM7();
 		const t = await create(m, "Weekly review");
 		const section = await showInbox(m);
@@ -182,7 +183,7 @@ describe("the row menu", () => {
 		expect(lastNotice(m)).toEqual({ message: 'Stopped repeating "Weekly review".', label: STOP_REPEATING_LABEL });
 		expect(m.h.app.store.undoLabel).toBe(STOP_REPEATING_LABEL);
 		// The stopped series is a completed task now, in Completed once its check animation ended: no chip.
-		await new Promise((r) => setTimeout(r, LINGER_MS + 100));
+		await vi.advanceTimersByTimeAsync(LINGER_MS);
 		await settle();
 		await click(completedToggle(section));
 		expect(rowFor(section, "Weekly review").querySelector(".cp-meta-repeat")).toBeNull();

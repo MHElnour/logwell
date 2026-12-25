@@ -6,8 +6,7 @@
 // picks and saves of the add bar are in tests/ui/add-bar.test.tsx.
 import { browser, expect } from "@wdio/globals";
 import {
-	closeQuickAdd,
-	freshDatabase,
+	databaseOnlyReset,
 	openQuickAdd,
 	showInbox,
 	visibleTasksSection,
@@ -89,15 +88,6 @@ function expectFullyShown(g: PopGeometry | null, minItems: number): void {
 	expect(g!.modalScrolls).toBe(false);
 }
 
-/** The Obsidian window's outer size through Electron (the driver has no window/rect command here). */
-async function windowSize(): Promise<{ width: number; height: number }> {
-	return browser.execute(() => {
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
-		return { width, height };
-	});
-}
-
 async function resizeWindow(width: number, height: number): Promise<void> {
 	await browser.execute(
 		(w, h) => {
@@ -110,25 +100,12 @@ async function resizeWindow(width: number, height: number): Promise<void> {
 	await browser.pause(300);
 }
 
+const resetDatabase = databaseOnlyReset();
+
 describe("Popovers are never cut off (#85)", function () {
-	let size: { width: number; height: number } | null = null;
-
-	before(async function () {
-		size = await windowSize();
-		await resizeWindow(1400, 900);
-	});
-
-	after(async function () {
-		if (size !== null) await resizeWindow(size.width, size.height);
-	});
-
 	beforeEach(async function () {
-		await freshDatabase();
-	});
-
-	afterEach(async function () {
+		await resetDatabase();
 		await resizeWindow(1400, 900);
-		await closeQuickAdd();
 	});
 
 	it("the Quick Add modal: the date popover's Repeat presets show in full, over the modal", async function () {
@@ -184,13 +161,7 @@ describe("Popovers are never cut off (#85)", function () {
 });
 
 describe("Quick Add All fields lines up (#85)", function () {
-	beforeEach(async function () {
-		await freshDatabase();
-	});
-
-	afterEach(async function () {
-		await closeQuickAdd();
-	});
+	beforeEach(resetDatabase);
 
 	it("one aligned list of lines, Link existing note below Tags, List drawn like an input, Time says it needs a date", async function () {
 		const modal = await openQuickAdd();
@@ -237,9 +208,7 @@ describe("Quick Add All fields lines up (#85)", function () {
 });
 
 describe("Add bar: highlight alignment", function () {
-	beforeEach(async function () {
-		await freshDatabase();
-	});
+	beforeEach(resetDatabase);
 
 	it("the highlight layer is exactly as wide as the typed text, with many adjacent tokens", async function () {
 		const section = await visibleTasksSection();

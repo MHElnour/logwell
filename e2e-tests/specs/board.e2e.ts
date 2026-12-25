@@ -10,9 +10,8 @@ import {
 	centerOf,
 	columnCardIds,
 	createTask,
-	detachAppLeaves,
+	databaseOnlyReset,
 	dragPointer,
-	freshDatabase,
 	getTask,
 	listRowIds,
 	plusDays,
@@ -51,19 +50,16 @@ async function scrollTopOf(selector: string): Promise<number> {
 	}, selector);
 }
 
+const resetDatabase = databaseOnlyReset();
+
 describe("Board and list drag", function () {
 	let today = "";
 	let zone = "";
 
 	beforeEach(async function () {
-		await freshDatabase();
-		await detachAppLeaves();
+		await resetDatabase();
 		today = await appToday();
 		zone = await appZone();
-	});
-
-	afterEach(async function () {
-		await browser.releaseActions();
 	});
 
 	const at = (date: string, time: string) => timedIn(date, time, zone);

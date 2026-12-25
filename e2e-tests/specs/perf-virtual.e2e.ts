@@ -111,16 +111,6 @@ async function storedOrder(sectionId: string | null): Promise<string[]> {
 }
 
 describe("Long lists draw only the rows near the viewport (performance release B)", function () {
-	beforeEach(async function () {
-		await browser.executeObsidian(({ app }) => {
-			app.workspace.detachLeavesOfType("checkpoint-app");
-		});
-	});
-
-	afterEach(async function () {
-		await browser.releaseActions();
-	});
-
 	it("the arrow keys walk all 2,000 rows, each drawn and scrolled into view, then back", async function () {
 		this.timeout(240_000);
 		await openBigInbox();

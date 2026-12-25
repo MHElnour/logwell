@@ -6,9 +6,8 @@
 import { browser, expect } from "@wdio/globals";
 import {
 	allTasks,
-	closeQuickAdd,
 	createCategory,
-	freshDatabase,
+	databaseOnlyReset,
 	openQuickAdd,
 } from "../helpers";
 
@@ -36,14 +35,10 @@ async function onlyTask(): Promise<Record<string, unknown>> {
 	return tasks[0]!;
 }
 
-describe("Quick Add natural language", function () {
-	beforeEach(async function () {
-		await freshDatabase();
-	});
+const resetDatabase = databaseOnlyReset();
 
-	afterEach(async function () {
-		await closeQuickAdd();
-	});
+describe("Quick Add natural language", function () {
+	beforeEach(resetDatabase);
 
 	it("'[[Roadmap]]' matches two notes; skipping saves without a note and keeps the text", async function () {
 		const modal = await openQuickAdd();

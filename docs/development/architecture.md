@@ -168,15 +168,18 @@ All but e2e run in `npm test`.
 - Schema fixtures: `tests/fixtures/schema-v*.cpbase` are frozen sample files that the migration tests load; a schema change adds one and never edits an old one.
 - Perf (`tests/perf`, plus `tests/ui/performance.test.tsx` and `tests/ui/perf-*.test.tsx`): pass and query counts at large counts through the real code, times compared within one run (never against a fixed number of milliseconds), and render-pass counts that guard row memoization and windowing.
 - Limits: `e2e-tests/limits/` measures open, save and render times in real Obsidian, one size step at a time. It runs locally and outside `npm run e2e`; see [performance.md](performance.md). `tests/limits/limits.test.ts` checks its generator and CSV helpers.
-- End to end (`e2e-tests/specs/*.e2e.ts`): the plugin bundle in a sandboxed, pinned Obsidian against a copy of `test-vault/`. `freshDatabase()` in `e2e-tests/helpers.ts` resets the vault before each test. A spec here checks only what needs real Obsidian: Live Preview and the task block, vault events, Obsidian's commands, menus, modals, suggester and key scopes, notices, and real layout, pointer drags and scrolling. Anything a simulated DOM can check goes in `tests/ui` instead, so it runs in `npm test`.
+- End to end (`e2e-tests/specs/**/*.e2e.ts`): the plugin bundle in a sandboxed, pinned Obsidian against a copy of `test-vault/`. A spec here checks only what needs real Obsidian: Live Preview and the task block, vault events, Obsidian's commands, menus, modals, suggester and key scopes, notices, and real layout, pointer drags and scrolling. Anything a simulated DOM can check goes in `tests/ui` instead, so it runs in `npm test`.
+  - Sharing Obsidian: `e2e-tests/spec-groups.ts` groups related specs into inner arrays in `wdio.conf.mts` so they share one Obsidian instance while `persistence.e2e.ts` and `perf-virtual.e2e.ts` stay standalone; ungrouped files (including in subfolders) still run on their own, and `tests/e2e-specs.test.ts` checks that every spec on disk is listed once.
+  - Database resets: `freshDatabase()` in `e2e-tests/helpers.ts` resets shared Obsidian and plugin state (modals, menus, pointer actions, clock, focus timer, device-local storage, settings, open tabs, inline width, theme and window size) and resets the vault copy by default. Vault-clean specs use `databaseOnlyReset()` at file scope so only the file's first test resets the vault copy and later tests pass `{ vault: false }` to reset only the database.
 
 Commands:
 
 ```
-npm run typecheck   # the source and the e2e project
+npm run typecheck    # the source and the e2e project
 npm run lint
-npm test
-npm run e2e         # builds first; local only
+npm run test:changed # quick check while working: affected unit tests since origin/main plus text-reading tests
+npm test             # full unit + perf run before a pull request and on GitHub
+npm run e2e          # builds first; local only
 ```
 
 ## Where to start for common changes

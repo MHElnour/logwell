@@ -6,12 +6,10 @@ import {
 	appToday,
 	appZone,
 	centerOf,
-	closeQuickAdd,
 	createTask,
-	detachAppLeaves,
+	databaseOnlyReset,
 	dragPointer,
 	flush,
-	freshDatabase,
 	getTask,
 	groupKeys,
 	plusDays,
@@ -62,6 +60,8 @@ async function undoNoticeText(): Promise<string> {
 	});
 }
 
+const resetDatabase = databaseOnlyReset();
+
 describe("Group by", function () {
 	let wasNative: boolean | undefined;
 
@@ -73,15 +73,7 @@ describe("Group by", function () {
 		await restoreMenus(wasNative);
 	});
 
-	beforeEach(async function () {
-		await freshDatabase();
-		await detachAppLeaves();
-	});
-
-	afterEach(async function () {
-		await browser.releaseActions();
-		await closeQuickAdd();
-	});
+	beforeEach(resetDatabase);
 
 	it("dragging a row to another priority group sets the priority and shows an Undo notice", async function () {
 		const high = await createTask("High one", { priority: 1 });

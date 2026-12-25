@@ -6,11 +6,9 @@ import {
 	allTasks,
 	appToday,
 	centerOf,
-	closeQuickAdd,
 	createTask,
-	detachAppLeaves,
+	databaseOnlyReset,
 	dragPointer,
-	freshDatabase,
 	getTask,
 	plusDays,
 	railButton,
@@ -112,6 +110,8 @@ async function waitForSeededCards(): Promise<void> {
 	});
 }
 
+const resetDatabase = databaseOnlyReset();
+
 describe("Matrix", function () {
 	let nativeMenus: boolean | undefined;
 	before(async function () {
@@ -123,15 +123,7 @@ describe("Matrix", function () {
 		await restoreMenus(nativeMenus);
 	});
 
-	beforeEach(async function () {
-		await freshDatabase();
-		await detachAppLeaves();
-	});
-
-	afterEach(async function () {
-		await closeQuickAdd();
-		await browser.releaseActions();
-	});
+	beforeEach(resetDatabase);
 
 	it("opens from the sidebar and from the command, and the sidebar lists Matrix after Focus", async function () {
 		await browser.executeObsidian(async ({ plugins }) => {
@@ -203,23 +195,8 @@ describe("Matrix", function () {
 		const matrix = await visibleMatrix();
 		const row = matrix.$(`.cp-task-row[data-task-id="${s.urgentOnly}"]`);
 		await row.waitForExist({ timeout: 5000 });
-		// macOS shows native menus by default, which WebDriver cannot see; use Obsidian's own DOM menu.
-		const nativeMenus = await browser.executeObsidian(({ app }) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			const vault = app.vault as any;
-			const was = vault.getConfig("nativeMenus") as boolean | undefined;
-			vault.setConfig("nativeMenus", false);
-			return was;
-		});
-		try {
-			await row.click({ button: "right" });
-			await browser.waitUntil(async () => (await browser.$$(".menu .menu-item").length) > 0, { timeout: 5000, timeoutMsg: "no context menu appeared" });
-		} finally {
-			await browser.executeObsidian(({ app }, was) => {
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				(app.vault as any).setConfig("nativeMenus", was ?? false);
-			}, nativeMenus);
-		}
+		await row.click({ button: "right" });
+		await browser.waitUntil(async () => (await browser.$$(".menu .menu-item").length) > 0, { timeout: 5000, timeoutMsg: "no context menu appeared" });
 		const clickItem = () =>
 			browser.execute(() => {
 				const item = Array.from(document.querySelectorAll<HTMLElement>(".menu .menu-item")).find(

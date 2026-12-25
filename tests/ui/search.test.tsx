@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
-import { type AppMount, click, mountApp, settle, typeInto } from "./app-helpers";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { type AppMount, click, fakeTimers, mountApp, settle, typeInto } from "./app-helpers";
 import { input as habitInput } from "./habits-helpers";
 
 // Search's "Also search description notes" reads linked notes only while Search is shown: when the query or
@@ -10,7 +10,7 @@ import { input as habitInput } from "./habits-helpers";
 
 /** Past the 300 ms typing delay and the scan that follows it. */
 const afterDelay = async () => {
-	await new Promise((r) => setTimeout(r, 350));
+	await vi.advanceTimersByTimeAsync(350);
 	await settle();
 };
 
@@ -54,7 +54,10 @@ function holdReads(m: AppMount) {
 	};
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = async (ms: number) => {
+	await vi.advanceTimersByTimeAsync(ms);
+	await settle();
+};
 
 /** Alpha links a.md (has the needle), Beta links b.md (does not), Gamma has no note. Search is open with the toggle on. */
 async function setup() {
@@ -78,6 +81,8 @@ async function setup() {
 }
 
 describe("#16: Search note reads", () => {
+	beforeEach(fakeTimers);
+
 	it("a habit check-in, a list rename and a title edit read no note", async () => {
 		const { m, alpha, gamma } = await setup();
 		const cat = await m.h.app.categories.create("Home");

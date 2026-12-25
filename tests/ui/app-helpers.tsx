@@ -24,7 +24,26 @@ const cleanups: (() => void)[] = [];
 export function unmountAll(): void {
 	for (const undo of cleanups.splice(0).reverse()) undo();
 }
-afterEach(unmountAll);
+
+/** Fakes `setTimeout` and `clearTimeout` while keeping `Date` real (the harness has its own clock). */
+export function fakeTimers(): void {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
+/**
+ * Unmounts what the kit mounted and, when fake timers are active, flushes timers queued by unmounts
+ * (such as Preact's passive effect flush) before returning to real timers so they do not fire after teardown.
+ * Runs after every test automatically; call directly in a file's `afterEach` when cleanup must run before
+ * another teardown (such as restoring a fake layout).
+ */
+export async function restoreTimers(): Promise<void> {
+	unmountAll();
+	if (vi.isFakeTimers()) {
+		await vi.runOnlyPendingTimersAsync();
+		vi.useRealTimers();
+	}
+}
+afterEach(restoreTimers);
 
 // Preact runs passive effects from a real timer (a frame or up to 100 ms later). If that timer is still pending when
 // a file ends, it fires after the DOM environment is torn down and fails the run as an unhandled error, so a file that

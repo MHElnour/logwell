@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
+import { DEFAULT_SETTINGS } from "../src/app/settings";
 
 export const DB_PATH = "Checkpoint.cpbase";
 
@@ -9,19 +10,144 @@ export const DB_PATH = "Checkpoint.cpbase";
  * test-vault/ that was opened by hand (and changed) cannot leak into tests.
  */
 const SEED_DB = readFileSync(new URL("./fixtures/seed.cpbase", import.meta.url), "utf8");
+const SEED_SETTINGS: Record<string, unknown> = {
+	...DEFAULT_SETTINGS,
+	...(JSON.parse(readFileSync(new URL("./vault-config/logwell-data.json", import.meta.url), "utf8")) as Record<string, unknown>),
+};
+
+let initialWindowSize: [number, number] | null = null;
+let initialTheme: "light" | "dark" | null = null;
+
+/** Restores Obsidian and plugin state kept outside the vault so grouped specs cannot affect each other. */
+async function restoreSharedState(): Promise<void> {
+	// Capture baseline window size and theme once per worker.
+	if (initialWindowSize === null) {
+		initialWindowSize = (await browser.execute(() => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
+			return [width, height];
+		})) as [number, number];
+	}
+	const targetSize = initialWindowSize;
+	if (initialTheme === null) {
+		initialTheme = await browser.execute(() => (document.body.classList.contains("theme-light") ? "light" : "dark"));
+	}
+
+	// Close any leftover modals (bounded Escape loop; zero wait when none are open).
+	for (let i = 0; i < 5; i++) {
+		const open = await browser.execute(() => document.querySelectorAll(".modal-container").length);
+		if (open === 0) break;
+		await browser.keys("Escape");
+		await browser.pause(100);
+	}
+	await closeLeftoverMenus();
+	await browser.releaseActions();
+
+	// Ensure the plugin is enabled, restore patched globals/timers, settings, local storage, tabs and inline width.
+	await browser.executeObsidian(async ({ app, plugins }, seedSettings) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const a = app as any;
+		if (!("logwell" in plugins) && typeof a.plugins?.enablePlugin === "function") {
+			await a.plugins.enablePlugin("logwell");
+		}
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const plugin = (plugins as any).logwell;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const w = window as any;
+		w.__cpMomentsOff?.();
+		delete w.__cpMomentsOff;
+		delete w.__cpMoments;
+
+		const appLayer = plugin?.session?.app;
+		if (appLayer !== undefined) {
+			if (appLayer.focus?.timer?.() !== null) {
+				if (appLayer.focus.timer().needsRecovery) await appLayer.focus.resolveRecovery("discard");
+				else await appLayer.focus.stop();
+			}
+			if (w.__cpClock !== undefined) {
+				appLayer.clock.now = w.__cpClock.original;
+				delete w.__cpClock;
+			}
+		}
+		if (plugin?.aiApps?.state?.kind === "listening") await plugin.aiApps.stop();
+
+		// Restore plugin settings to the seeded defaults (except activeDatabasePath, managed below).
+		if (plugin !== undefined) {
+			const changed: string[] = [];
+			const next = { ...plugin.settings };
+			for (const [k, v] of Object.entries(seedSettings)) {
+				if (k === "activeDatabasePath") continue;
+				if (JSON.stringify(plugin.settings[k]) !== JSON.stringify(v)) {
+					next[k] = v;
+					changed.push(k);
+				}
+			}
+			if (changed.length > 0) {
+				plugin.settings = next;
+				await plugin.saveSettings();
+				for (const k of changed) await plugin.onSettingChanged(k);
+			}
+		}
+
+		app.workspace.detachLeavesOfType("checkpoint-app");
+		app.workspace.detachLeavesOfType("markdown");
+		for (const el of Array.from(document.querySelectorAll<HTMLElement>(".cp-app"))) {
+			el.style.width = "";
+		}
+	}, SEED_SETTINGS);
+
+	// Restore theme only when changed (no pause when already matching).
+	const themeMatches = await browser.execute(
+		(m) => document.body.classList.contains(`theme-${m}`) && !document.body.classList.contains(`theme-${m === "light" ? "dark" : "light"}`),
+		initialTheme,
+	);
+	if (!themeMatches) await setTheme(initialTheme);
+
+	// Restore window size only when changed (no pause when already matching).
+	const currentSize = (await browser.execute(() => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
+		return [width, height];
+	})) as [number, number];
+	if (currentSize[0] !== targetSize[0] || currentSize[1] !== targetSize[1]) {
+		await browser.execute(
+			(w, h) => {
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				(window as any).require("@electron/remote").getCurrentWindow().setSize(w, h);
+			},
+			targetSize[0],
+			targetSize[1],
+		);
+		await browser.pause(200);
+	}
+}
+
+export interface FreshDatabaseOptions {
+	/** Reset the vault copy to test-vault/ before seeding the database. Defaults to true. */
+	vault?: boolean;
+}
 
 /**
- * Resets the vault copy to the seeded test-vault/ state and opens the test
- * database as the active one. Call in `beforeEach` so specs are independent.
+ * Resets the vault copy (unless `vault: false`) and opens a freshly seeded test
+ * database with a new dbId. Call in `beforeEach` so tests are independent.
  */
-export async function freshDatabase(): Promise<void> {
-	await closeLeftoverMenus();
+export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<void> {
+	await restoreSharedState();
 	// Close the session first, so resetting the file is not seen as an external edit.
-	await browser.executeObsidian(async ({ plugins }) => {
+	await browser.executeObsidian(async ({ app, plugins }) => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		await (plugins as any).logwell.setActiveDatabase("");
+		// Clear plugin-owned device-local keys after closing so keys written during close are wiped too.
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const appId = typeof (app as any).appId === "string" ? ((app as any).appId as string) : "";
+		for (const key of Object.keys(window.localStorage)) {
+			const bare = appId !== "" && key.startsWith(`${appId}-`) ? key.slice(appId.length + 1) : key;
+			if (bare.startsWith("logwell-") || bare.startsWith("checkpoint-")) {
+				window.localStorage.removeItem(key);
+			}
+		}
 	});
-	await obsidianPage.resetVault();
+	if (opts.vault !== false) await obsidianPage.resetVault();
 	// The test window is about 1024 px wide. Collapse Obsidian's side docks so the app gets
 	// the full width (sidebar visible above the 800 px breakpoint, as on a laptop).
 	await browser.executeObsidian(({ app }) => {
@@ -50,6 +176,21 @@ export async function freshDatabase(): Promise<void> {
 		};
 	}, DB_PATH, SEED_DB);
 	await clearLeftoverNotices();
+}
+
+/**
+ * Returns a per-file database reset function for vault-clean specs: the first call resets the vault
+ * copy (`freshDatabase({ vault: true })`) so each spec file starts clean even when files share an
+ * Obsidian worker, and later calls in the same file reset only the database (`{ vault: false }`).
+ * Call once at file scope (`const resetDatabase = databaseOnlyReset();`).
+ */
+export function databaseOnlyReset(): () => Promise<void> {
+	let first = true;
+	return async () => {
+		const vault = first;
+		first = false;
+		await freshDatabase({ vault });
+	};
 }
 
 /** Removes notices a previous test left on screen: an Undo notice can cover the row or card the next test presses. */
@@ -135,20 +276,6 @@ export async function openQuickAdd(): Promise<WebdriverIO.Element> {
 	const modals = await browser.$$(".checkpoint-quick-add-modal");
 	for (const modal of modals) return modal;
 	throw new Error("Quick Add did not open");
-}
-
-/** Closes any open Quick Add modal, so one spec cannot leak into the next. */
-export async function closeQuickAdd(): Promise<void> {
-	// Obsidian 1.13 renders the close control as `.modal-header-button` (older builds: `.modal-close-button`).
-	for (let i = 0; i < 5; i++) {
-		const open = await browser.execute(() => {
-			const modals = Array.from(document.querySelectorAll<HTMLElement>(".checkpoint-quick-add-modal"));
-			for (const m of modals) m.querySelector<HTMLElement>(".modal-close-button, .modal-header-button")?.click();
-			return modals.length;
-		});
-		if (open === 0) return;
-		await browser.pause(100);
-	}
 }
 
 /** Every task in the active database, as plain objects. */
@@ -740,13 +867,6 @@ export async function pickDate(popover: ElementLike, date: string): Promise<void
 }
 
 // -- Layout and theme helpers -----------------------------------------------------------------------
-
-/** Closes every Logwell tab, so the next openApp starts from a fresh view. */
-export async function detachAppLeaves(): Promise<void> {
-	await browser.executeObsidian(({ app }) => {
-		app.workspace.detachLeavesOfType("checkpoint-app");
-	});
-}
 
 /**
  * Sets the width of the visible app container; null gives it back its own width. The layout uses container queries on

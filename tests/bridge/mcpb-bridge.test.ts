@@ -206,6 +206,46 @@ async function reserveClosedPort(): Promise<number> {
 	return port;
 }
 
+/** Holds server requests in order until released and waits until at least `count` are held at once. */
+function createHoldGate() {
+	const held: (() => void)[] = [];
+	const waiters: (() => void)[] = [];
+	const notify = (): void => {
+		for (const cb of waiters.splice(0)) cb();
+	};
+	return {
+		get length() {
+			return held.length;
+		},
+		hold(release: () => void): void {
+			held.push(release);
+			notify();
+		},
+		releaseNext(): void {
+			held.shift()!();
+		},
+		releaseAll(): void {
+			for (const release of held.splice(0)) release();
+		},
+		waitFor(count: number, timeoutMs = 5000): Promise<void> {
+			return new Promise<void>((resolve, reject) => {
+				const timer = setTimeout(() => {
+					reject(new Error(`Timed out waiting for ${count} held requests (got ${held.length})`));
+				}, timeoutMs);
+				const check = (): void => {
+					if (held.length >= count) {
+						clearTimeout(timer);
+						resolve();
+					} else {
+						waiters.push(check);
+					}
+				};
+				check();
+			});
+		},
+	};
+}
+
 describe("Claude Desktop extension manifest (#282)", () => {
 	it("matches MCPB 0.3, setup.ts field titles and port limits, points to an existing script, and passes config only via env", () => {
 		expect(existsSync(MANIFEST_PATH)).toBe(true);
@@ -348,6 +388,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 	it("handles chunked UTF-8, CRLF, empty lines, id 0, multi-line bodies, notifications, concurrency, redirects, timeouts and graceful exit", async () => {
 		const secret = "lwk_framing_secret_xyz123456";
 		let redirectHit = false;
+		const slowGate = createHoldGate();
 		const mock = await startMockServer(async (req, res) => {
 			if (req.url === "/redirected") {
 				redirectHit = true;
@@ -372,7 +413,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 				return;
 			}
 			if (parsed.method === "slow") {
-				await new Promise((r) => setTimeout(r, 160));
+				await new Promise<void>((resolve) => slowGate.hold(resolve));
 				res.writeHead(200, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { label: "slow" } }));
 				return;
@@ -430,17 +471,21 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		expect(redirRes.error).toBeDefined();
 		expect(redirectHit).toBe(false);
 
-		// Concurrency: fast request finishes before slow request.
+		// Concurrency: fast request finishes while slow request is still held at the server.
 		bridge.send({ jsonrpc: "2.0", id: "s1", method: "slow" });
+		await slowGate.waitFor(1);
 		bridge.send({ jsonrpc: "2.0", id: "f1", method: "fast" });
 		const first = await bridge.nextJson();
-		const second = await bridge.nextJson();
 		expect(first.id).toBe("f1");
+		slowGate.releaseNext();
+		const second = await bridge.nextJson();
 		expect(second.id).toBe("s1");
 
 		// Graceful shutdown: close stdin while a slow request is open; it finishes before exiting.
 		bridge.send({ jsonrpc: "2.0", id: "s2", method: "slow" });
+		await slowGate.waitFor(1);
 		bridge.endStdin();
+		slowGate.releaseNext();
 		const last = await bridge.nextJson();
 		expect(last.id).toBe("s2");
 		expect((await bridge.waitForExit()).code).toBe(0);
@@ -709,38 +754,66 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 
 	it("caps in-flight requests at 8 and starts each queued request's timeout only when it is sent", async () => {
 		const secret = "lwk_queue_timing_secret_333";
+		const timeoutMs = 800;
+		const total = 33;
 		let inFlight = 0;
 		let peakInFlight = 0;
-		const mock = await startMockServer(async (req, res) => {
+		const gate = createHoldGate();
+
+		const mock = await startMockServer((req, res) => {
 			inFlight++;
 			if (inFlight > peakInFlight) peakInFlight = inFlight;
 			const parsed = JSON.parse(req.bodyText) as { id: number };
-			await new Promise((r) => setTimeout(r, 160));
-			inFlight--;
-			res.writeHead(200, { "Content-Type": "application/json" });
-			res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { ok: true } }));
+			gate.hold(() => {
+				inFlight--;
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { ok: true } }));
+			});
 		});
 
-		// 10 requests × 160 ms with concurrency 8 -> wave 1 takes ~160 ms, wave 2 finishes at ~320 ms (> 260 ms timeout).
-		// Wave 2 succeeds only because its 260 ms timeout starts when sent, not while queued.
+		// 4 full waves of 8 plus request #33, held so #33 sits queued past the 800 ms timeout before being sent.
+		// Each wave itself is held well under 800 ms, so #33 succeeds only if its timeout starts when sent.
 		const bridge = spawnBridge({
 			LOGWELL_API_KEY: secret,
 			LOGWELL_PORT: String(mock.port),
-			LOGWELL_REQUEST_TIMEOUT_MS: "260",
+			LOGWELL_REQUEST_TIMEOUT_MS: String(timeoutMs),
 		});
-		for (let i = 1; i <= 10; i++) {
+		let wave1ArrivedAt = 0;
+		for (let i = 1; i <= total; i++) {
 			bridge.send({ jsonrpc: "2.0", id: i, method: "ping" });
 		}
 		bridge.endStdin();
 
+		// Measure queue wait from when wave 1 reaches the server (excludes Node child startup),
+		// and hold waves 1-4 until #33 has waited strictly past timeoutMs + 200 ms in the queue.
+		const targetQueueWaitMs = timeoutMs + 200;
+		for (let wave = 0; wave < 4; wave++) {
+			await gate.waitFor(8);
+			if (wave === 0) wave1ArrivedAt = performance.now();
+			expect(inFlight).toBe(8);
+			expect(peakInFlight).toBe(8);
+			const remaining = targetQueueWaitMs - (performance.now() - wave1ArrivedAt);
+			const wavesLeft = 4 - wave;
+			if (remaining > 0) {
+				await new Promise((r) => setTimeout(r, Math.ceil(remaining / wavesLeft)));
+			}
+			expect(peakInFlight).toBe(8);
+			gate.releaseAll();
+		}
+
+		await gate.waitFor(1);
+		const queueWaitMs = performance.now() - wave1ArrivedAt;
+		expect(queueWaitMs).toBeGreaterThan(timeoutMs);
+		gate.releaseAll();
+
 		const seen = new Set<number>();
-		for (let i = 0; i < 10; i++) {
+		for (let i = 0; i < total; i++) {
 			const res = await bridge.nextJson();
 			expect(res.error).toBeUndefined();
 			seen.add(res.id as number);
 		}
-		expect(seen.size).toBe(10);
-		expect(peakInFlight).toBeLessThanOrEqual(8);
+		expect(seen.size).toBe(total);
+		expect(peakInFlight).toBe(8);
 		expect((await bridge.waitForExit()).code).toBe(0);
 	});
 });

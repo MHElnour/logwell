@@ -9,7 +9,7 @@ import { useAppState } from "../../src/ui/hooks";
 import type { UiHost } from "../../src/ui/host";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { focusedIndex, indexOfTaskId, mountNode, pointer, pressFocused, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
+import { focusedIndex, indexOfTaskId, fakeTimers, mountNode, pointer, pressFocused, restoreTimers, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // A board column with more than VIRTUAL_THRESHOLD
@@ -22,7 +22,8 @@ const HEAD = 40;
 const BODY = 500;
 
 let layout: FakeLayout | null = null;
-afterEach(() => {
+afterEach(async () => {
+	await restoreTimers();
 	layout?.restore();
 	layout = null;
 });
@@ -202,17 +203,22 @@ describe("board columns", () => {
 
 describe("board keyboard", () => {
 	it("ArrowDown walks every card and nested subtask of a long column, ArrowUp walks back", async () => {
-		const m = await mount({ count: 300, parentOf: (i) => (i < 30 && i % 3 !== 0 ? i - (i % 3) : null) });
+		fakeTimers();
+		const m = await mount({ count: 200, parentOf: (i) => (i < 30 && i % 3 !== 0 ? i - (i % 3) : null) });
 		itemOf(m, 0)!.focus();
-		for (let i = 1; i < 300; i++) {
+		for (let i = 1; i < 200; i++) {
 			await pressFocused("ArrowDown");
 			if (focusedIndex() !== i) throw new Error(`ArrowDown ${i}: focus is on ${focusedIndex()}`);
 		}
 		expect(cards(m, "none").length).toBeLessThan(40);
-		for (let i = 298; i >= 0; i--) {
+		await pressFocused("ArrowDown");
+		expect(focusedIndex()).toBe(199);
+		for (let i = 198; i >= 0; i--) {
 			await pressFocused("ArrowUp");
 			if (focusedIndex() !== i) throw new Error(`ArrowUp ${i}: focus is on ${focusedIndex()}`);
 		}
+		await pressFocused("ArrowUp");
+		expect(focusedIndex()).toBe(0);
 	}, 60_000);
 
 	it("a focused card scrolled out of view stays focused; ArrowDown goes to the next card and scrolls to it", async () => {

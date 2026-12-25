@@ -3,7 +3,7 @@
 // executed. Run `npm run e2e` locally and fix what the real app shows.
 // The accent setting and both Obsidian themes.
 import { browser, expect } from "@wdio/globals";
-import { closeQuickAdd, freshDatabase, openQuickAdd, setPluginSetting, setTheme, showInbox, visibleApp, visibleTasksSection } from "../helpers";
+import { databaseOnlyReset, openQuickAdd, setPluginSetting, setTheme, showInbox, visibleApp, visibleTasksSection } from "../helpers";
 
 /** The resolved value of a CSS variable on an element, or on the body when no selector is given. */
 async function cssVar(selector: string, name: string): Promise<string> {
@@ -17,15 +17,10 @@ async function cssVar(selector: string, name: string): Promise<string> {
 	);
 }
 
-describe("Accent setting", function () {
-	beforeEach(async function () {
-		await freshDatabase();
-	});
+const resetDatabase = databaseOnlyReset();
 
-	afterEach(async function () {
-		await closeQuickAdd();
-		await setPluginSetting("accent", "theme");
-	});
+describe("Accent setting", function () {
+	beforeEach(resetDatabase);
 
 	it("choosing purple puts the class on the app container, remaps --cp-accent and tints the active nav item", async function () {
 		const section = await visibleTasksSection();
@@ -61,13 +56,7 @@ describe("Accent setting", function () {
 });
 
 describe("Dark and light themes", function () {
-	before(async function () {
-		await freshDatabase();
-	});
-
-	after(async function () {
-		await setTheme("dark");
-	});
+	before(resetDatabase);
 
 	for (const mode of ["dark", "light"] as const) {
 		it(`renders the app in ${mode} mode: key elements visible, tokens resolved`, async function () {

@@ -763,9 +763,25 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 		expect(Date.now() - started).toBeLessThan(800);
 	});
 
-	it("enforces the 16-connection limit on silent sockets and recovers after they time out", async () => {
+	it("enforces the 16-connection limit on silent sockets", async () => {
+		let accepted = 0;
+		const allAccepted = defer<void>();
+		const wrappedHttp = {
+			createServer: (opts: http.ServerOptions, listener?: http.RequestListener) => {
+				const srv = http.createServer(opts, listener);
+				srv.on("connection", () => {
+					accepted++;
+					if (accepted === 16) allAccepted.resolve();
+				});
+				return srv;
+			},
+		};
 		const ctx = await startTestServer({
-			serverOptions: { requestTimeoutMs: 120, connectionsCheckingIntervalMs: 25 },
+			serverOptions: {
+				requestTimeoutMs: 60_000,
+				connectionsCheckingIntervalMs: 10_000,
+				loadHttp: () => wrappedHttp as unknown as HttpModuleLike,
+			},
 		});
 
 		const silent: net.Socket[] = [];
@@ -780,6 +796,7 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 				silent.push(s);
 			});
 		}
+		await allAccepted.promise;
 
 		// 17th connection is dropped while all 16 slots are occupied.
 		const seventeenth = await new Promise<{ got: string; dropped: boolean }>((resolve) => {
@@ -797,11 +814,28 @@ describe("AI apps local server: HTTP security checks (#282)", () => {
 		});
 		expect(seventeenth.dropped).toBe(true);
 		expect(seventeenth.got).toBe("");
+	});
 
-		// Wait for the 16 silent sockets to time out, then verify a good request succeeds.
-		await Promise.all(
-			silent.map((s) => new Promise<void>((r) => (s.destroyed || s.closed ? r() : s.once("close", () => r())))),
-		);
+	it("recovers after silent sockets time out", async () => {
+		const ctx = await startTestServer({
+			serverOptions: { requestTimeoutMs: 120, connectionsCheckingIntervalMs: 25 },
+		});
+
+		const silent: net.Socket[] = [];
+		openCleanups.push(() => {
+			for (const s of silent) s.destroy();
+		});
+		const closed: Promise<void>[] = [];
+		for (let i = 0; i < 16; i++) {
+			const s = net.connect(ctx.port, "127.0.0.1");
+			s.resume();
+			s.on("error", () => undefined);
+			closed.push(new Promise<void>((resolve) => (s.destroyed || s.closed ? resolve() : s.once("close", () => resolve()))));
+			silent.push(s);
+		}
+
+		// Wait for all 16 silent sockets to be closed by the server timeout, then verify a good request succeeds.
+		await Promise.all(closed);
 		const after = await sendHttp(ctx.port, {
 			headers: {
 				Authorization: `Bearer ${ctx.secret}`,
@@ -925,9 +959,11 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 
 	it("refuses a key revoked while its request is in flight and records nothing", async () => {
 		const ctx = await startTestServer();
+		const entered = defer<void>();
 		const gate = defer<void>();
 		const realDigest = crypto.subtle.digest.bind(crypto.subtle);
 		vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+			entered.resolve();
 			await gate.promise;
 			return realDigest(alg, data);
 		});
@@ -937,8 +973,7 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "logwell_get_overview" } }),
 		});
 
-		// Wait a tick for the request to enter key verification, then revoke the key.
-		await new Promise((r) => setTimeout(r, 20));
+		await entered.promise;
 		ctx.server.keys.revoke(ctx.h.app.store.storableDbId(), ctx.key.id);
 		gate.resolve();
 
@@ -952,9 +987,11 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 		const ctx = await startTestServer();
 		const h2 = await appHarness({ now: "2026-12-24T12:00:00.000Z" });
 		h2.app.store.host.data.meta.dbId = "db-other";
+		const entered1 = defer<void>();
 		const gate1 = defer<void>();
 		const realDigest = crypto.subtle.digest.bind(crypto.subtle);
 		vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+			entered1.resolve();
 			await gate1.promise;
 			return realDigest(alg, data);
 		});
@@ -963,7 +1000,7 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 			headers: { Authorization: `Bearer ${ctx.secret}`, "Content-Type": "application/json" },
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "logwell_get_overview" } }),
 		});
-		await new Promise((r) => setTimeout(r, 20));
+		await entered1.promise;
 		ctx.setCurrentApp(h2.app);
 		gate1.resolve();
 
@@ -974,8 +1011,10 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 
 		// 2. Server stops mid-verification -> nothing runs, nothing recorded.
 		const ctx2 = await startTestServer();
+		const entered2 = defer<void>();
 		const gate2 = defer<void>();
 		vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (alg, data) => {
+			entered2.resolve();
 			await gate2.promise;
 			return realDigest(alg, data);
 		});
@@ -983,7 +1022,7 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 			headers: { Authorization: `Bearer ${ctx2.secret}`, "Content-Type": "application/json" },
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "logwell_get_overview" } }),
 		}).catch(() => null);
-		await new Promise((r) => setTimeout(r, 20));
+		await entered2.promise;
 		const stopping = ctx2.server.stop();
 		gate2.resolve();
 		await Promise.all([stopping, req2]);
@@ -1067,8 +1106,7 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 
 		plugin.onunload();
 		expect(plugin.aiApps.state).toEqual({ kind: "off" });
-		await new Promise((r) => setTimeout(r, 30));
-		expect(await canConnect(port)).toBe(false);
+		await vi.waitFor(async () => expect(await canConnect(port)).toBe(false));
 
 		// 3. Unloading while start(0) is mid-listen closes the port that was being opened.
 		const fake2 = fakeApp();
@@ -1113,7 +1151,7 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 		plugin.settings.activeDatabasePath = "A.cpbase";
 		fake.layoutReady();
 		await plugin.ready();
-		await new Promise((r) => setTimeout(r, 30));
+		await vi.waitFor(() => expect(plugin.aiApps.state.kind).toBe("listening"));
 
 		expect(startSpy).toHaveBeenCalledWith(28125);
 		expect(plugin.aiApps.state.kind).toBe("listening");
@@ -1121,7 +1159,6 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 		expect(await canConnect(port)).toBe(true);
 
 		plugin.onunload();
-		await new Promise((r) => setTimeout(r, 30));
-		expect(await canConnect(port)).toBe(false);
+		await vi.waitFor(async () => expect(await canConnect(port)).toBe(false));
 	});
 });

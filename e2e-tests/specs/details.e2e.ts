@@ -8,8 +8,8 @@ import {
 	createCategory,
 	createRepeating,
 	createTask,
+	databaseOnlyReset,
 	domClick,
-	freshDatabase,
 	getTask,
 	pickDate,
 	pickMenuItem,
@@ -24,12 +24,14 @@ type Property = "scheduled" | "deadline" | "duration" | "list" | "matrix";
 
 const POPOVER = ".cp-details-pop";
 
+const resetDatabase = databaseOnlyReset();
+
 describe("task details", () => {
 	let section: WebdriverIO.Element;
 	let id = "";
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await resetDatabase();
 		id = await createTask("Call the bank");
 		section = await visibleTasksSection();
 		await showInbox();
