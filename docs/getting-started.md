@@ -61,7 +61,7 @@ The task "Call the bank" appears in **Today** with its time, and the bar is read
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/quick-add-dark.png">
-  <img src="images/quick-add-light.png" alt="The Quick add task window with a task typed in and chips for the date, list, tag, priority and duration">
+  <img src="images/quick-add-light.png" alt="The Quick add task window with a task typed in and chips for the date, list, tag and priority">
 </picture>
 
 You can also add a task from anywhere in Obsidian with the command **Quick add task**. Give it a hotkey to make it quicker. See [Settings and commands](settings-and-commands.md#give-a-command-a-hotkey).

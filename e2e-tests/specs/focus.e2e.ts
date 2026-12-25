@@ -8,7 +8,7 @@
 // clock (the bundle is evaluated again), so that test writes a stale active timer into local storage
 // while the plugin is disabled and then enables it.
 import { browser, expect } from "@wdio/globals";
-import { appToday, createTask, freshDatabase, restoreMenus, useDomMenus, visibleTasksSection } from "../helpers";
+import { appToday, createTask, freshDatabase, restoreMenus, useDomMenus, visibleFocus, visibleTasksSection } from "../helpers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -96,23 +96,6 @@ async function timerState(): Promise<{ phase: string; state: string; round: numb
 		const t = (plugins as any).logwell.session.app.focus.timer();
 		return t === null ? null : { phase: t.phase, state: t.state, round: t.round, taskId: t.taskId, splitFrom: t.splitFrom, needsRecovery: t.needsRecovery };
 	});
-}
-
-/** Opens the Focus section and returns the visible `.cp-focus` (background tabs keep hidden copies). */
-async function visibleFocus(): Promise<WebdriverIO.Element> {
-	await browser.executeObsidian(async ({ plugins }) => {
-		await (plugins as any).logwell.openApp("focus");
-	});
-	let found: WebdriverIO.Element | undefined;
-	await browser.waitUntil(
-		async () => {
-			found = undefined;
-			for (const el of await browser.$$(".cp-focus")) if (await el.isDisplayed()) found = el;
-			return found !== undefined;
-		},
-		{ timeout: 5000, timeoutMsg: "no visible Focus section" },
-	);
-	return found!;
 }
 
 /** Clicks a stepper button of the set settings ("Increase rounds"); a control, so it is found by its aria-label. */

@@ -4,7 +4,7 @@ Focus helps you work in timed rounds with short breaks in between. You start a f
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.png">
-  <img src="images/focus-light.png" alt="The Focus page with a running timer on the left, and the overview and focus record on the right">
+  <img src="images/focus-light.png" alt="The Focus page with a running timer on Quarterly report showing 17:45 remaining on the left, and the overview and focus record on the right">
 </picture>
 
 ## Start a focus set

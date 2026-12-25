@@ -15,7 +15,7 @@ The **Add subtask** bar in the details pane reads text the same way. See [Tasks]
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/quick-add-dark.png">
-  <img src="images/quick-add-light.png" alt="The Quick add task window with the text Call Sam tomorrow 4pm #Work @Calls !1 for 30m and chips for the date, list, tag, priority and duration">
+  <img src="images/quick-add-light.png" alt="The Quick add task window with the text Call the vet tomorrow 4pm @Home #calls !1 and chips for the date, list, tag and priority">
 </picture>
 
 ## See what Quick Add found

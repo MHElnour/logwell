@@ -125,6 +125,8 @@ async function restoreSharedState(): Promise<void> {
 export interface FreshDatabaseOptions {
 	/** Reset the vault copy to test-vault/ before seeding the database. Defaults to true. */
 	vault?: boolean;
+	/** Vault path for the seeded database file. Defaults to DB_PATH ("Checkpoint.cpbase"). */
+	dbPath?: string;
 }
 
 /**
@@ -132,6 +134,7 @@ export interface FreshDatabaseOptions {
  * database with a new dbId. Call in `beforeEach` so tests are independent.
  */
 export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<void> {
+	const targetDbPath = opts.dbPath ?? DB_PATH;
 	await restoreSharedState();
 	// Close the session first, so resetting the file is not seen as an external edit.
 	await browser.executeObsidian(async ({ app, plugins }) => {
@@ -157,9 +160,10 @@ export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<vo
 	await browser.executeObsidian(async ({ app, plugins }, dbPath, seed) => {
 		// A new dbId per test: backups, journal and "last written" state live
 		// outside the vault and would otherwise leak between tests.
+		const seeded = seed.replace(/"dbId":"[^"]+"/, `"dbId":"${crypto.randomUUID()}"`);
 		const file = app.vault.getFileByPath(dbPath);
-		if (file === null) throw new Error("missing seed database");
-		await app.vault.process(file, () => seed.replace(/"dbId":"[^"]+"/, `"dbId":"${crypto.randomUUID()}"`));
+		if (file === null) await app.vault.create(dbPath, seeded);
+		else await app.vault.process(file, () => seeded);
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		const plugin = (plugins as any).logwell;
 		await plugin.setActiveDatabase(dbPath);
@@ -174,7 +178,7 @@ export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<vo
 			w.__cpReloads++;
 			original();
 		};
-	}, DB_PATH, SEED_DB);
+	}, targetDbPath, SEED_DB);
 	await clearLeftoverNotices();
 }
 
@@ -288,12 +292,220 @@ export async function allTasks(): Promise<Record<string, unknown>[]> {
 }
 
 /** Creates a category through the app service and returns its ID. */
-export async function createCategory(name: string): Promise<string> {
-	return browser.executeObsidian(async ({ plugins }, n) => {
+export async function createCategory(name: string, icon?: string | null, color?: string | null): Promise<string> {
+	return browser.executeObsidian(
+		async ({ plugins }, n, i, c) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const cat = await (plugins as any).logwell.session.app.categories.create(n, i ?? null, c === null || c === undefined ? undefined : c);
+			return cat.id as string;
+		},
+		name,
+		icon ?? null,
+		color ?? null,
+	);
+}
+
+/** Creates a tag through the app service and returns its normalized key. */
+export async function createTag(raw: string, color?: string | null): Promise<string> {
+	return browser.executeObsidian(
+		async ({ plugins }, r, c) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const tag = await (plugins as any).logwell.session.app.tags.create(r, c === null || c === undefined ? undefined : c);
+			return tag.key as string;
+		},
+		raw,
+		color ?? null,
+	);
+}
+
+/** Completes a task through the app service. */
+export async function completeTask(id: string, opts?: { includeSubtasks?: boolean }): Promise<void> {
+	await browser.executeObsidian(
+		async ({ plugins }, taskId, options) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const tasks = (plugins as any).logwell.session.app.tasks;
+			if (options === null || options === undefined) await tasks.complete(taskId);
+			else await tasks.complete(taskId, options);
+		},
+		id,
+		opts ?? null,
+	);
+}
+
+/** Orders tasks strictly ascending by `sortKey` in the given order using `TaskService.place`. */
+export async function orderTasks(ids: string[]): Promise<void> {
+	await browser.executeObsidian(async ({ plugins }, ordered) => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		const c = await (plugins as any).logwell.session.app.categories.create(n);
-		return c.id as string;
-	}, name);
+		const tasks = (plugins as any).logwell.session.app.tasks;
+		for (let i = 1; i < ordered.length; i++) {
+			await tasks.place(ordered[i], ordered.slice(0, i + 1));
+		}
+	}, ids);
+}
+
+/** Completes one occurrence of a repeating task through the recurrence service. */
+export async function completeOccurrence(id: string, date: string): Promise<void> {
+	await browser.executeObsidian(
+		async ({ plugins }, taskId, d) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			await (plugins as any).logwell.session.app.recurrence.complete(taskId, d);
+		},
+		id,
+		date,
+	);
+}
+
+/** Records a habit check-in on `date` (binary when `value` is omitted, count/quantity otherwise). */
+export async function checkinHabit(habitId: string, date: string, value?: number): Promise<void> {
+	await browser.executeObsidian(
+		async ({ plugins }, id, d, v) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const habits = (plugins as any).logwell.session.app.habits;
+			if (v === null || v === undefined) await habits.toggle(id, d, true);
+			else await habits.add(id, d, v);
+		},
+		habitId,
+		date,
+		value ?? null,
+	);
+}
+
+/** Seeds a finalized focus session record directly on the store queue. */
+export async function seedFocusSession(record: Record<string, unknown>): Promise<void> {
+	await browser.executeObsidian(async ({ plugins }, rec) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		await (plugins as any).logwell.session.app.store.run(
+			"Finish focus",
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			(tx: any) => {
+				tx.put("focusSessions", rec);
+			},
+			{ undoable: false },
+		);
+	}, record);
+}
+
+/** Opens the Focus section and returns the visible `.cp-focus` (background tabs keep hidden copies). */
+export async function visibleFocus(): Promise<WebdriverIO.Element> {
+	await browser.executeObsidian(async ({ plugins }) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		await (plugins as any).logwell.openApp("focus");
+	});
+	let found: WebdriverIO.Element | undefined;
+	await browser.waitUntil(
+		async () => {
+			found = undefined;
+			for (const el of await browser.$$(".cp-focus")) if (await el.isDisplayed()) found = el;
+			return found !== undefined;
+		},
+		{ timeout: 5000, timeoutMsg: "no visible Focus section" },
+	);
+	return found!;
+}
+
+/**
+ * Starts a focus set at `startIso`, steps the plugin clock in 20 s increments
+ * ticking the focus service up to `nowIso`, and pins the clock at `nowIso`.
+ */
+export async function startFocusAt(
+	startIso: string,
+	nowIso: string,
+	taskId: string | null,
+	config: { rounds: number; focusSec: number; breakSec: number; longBreakSec: number },
+): Promise<void> {
+	await browser.executeObsidian(
+		async ({ plugins }, sIso, nIso, id, cfg) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const appLayer = (plugins as any).logwell.session.app;
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const w = window as any;
+			w.__cpClock ??= { original: appLayer.clock.now, offset: 0 };
+			const startMs = Date.parse(sIso);
+			const endMs = Date.parse(nIso);
+			let cur = startMs;
+			appLayer.clock.now = () => new Date(cur);
+			const res = await appLayer.focus.start(cfg, id);
+			if (res.kind !== "started") throw new Error("focus did not start");
+			while (cur < endMs) {
+				cur = Math.min(cur + 20_000, endMs);
+				appLayer.clock.now = () => new Date(cur);
+				await appLayer.focus.tick();
+			}
+		},
+		startIso,
+		nowIso,
+		taskId,
+		config,
+	);
+}
+
+/** Stops the active focus timer and removes any session record that stopping it wrote. */
+export async function stopAndRemoveActiveFocus(): Promise<void> {
+	await browser.executeObsidian(async ({ plugins }) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const appLayer = (plugins as any).logwell.session.app;
+		const before = new Set<string>([...appLayer.store.state.focusSessions.keys()]);
+		if (appLayer.focus.timer() !== null) {
+			if (appLayer.focus.timer().needsRecovery) await appLayer.focus.resolveRecovery("discard");
+			else await appLayer.focus.stop();
+		}
+		for (const id of [...appLayer.store.state.focusSessions.keys()]) {
+			if (!before.has(id)) await appLayer.focus.deleteRecord(id);
+		}
+	});
+}
+
+/** Creates or overwrites a markdown note in the sandbox vault copy (creating parent folders as needed). */
+export async function writeNote(notePath: string, content: string): Promise<void> {
+	await browser.executeObsidian(
+		async ({ app }, p, c) => {
+			const slash = p.lastIndexOf("/");
+			if (slash > 0) {
+				const folder = p.slice(0, slash);
+				if (app.vault.getAbstractFileByPath(folder) === null) await app.vault.createFolder(folder);
+			}
+			const existing = app.vault.getFileByPath(p);
+			if (existing === null) await app.vault.create(p, c);
+			else await app.vault.modify(existing, c);
+		},
+		notePath,
+		content,
+	);
+}
+
+export type NoteMode = "reading" | "live";
+
+/** Opens a vault note in a new tab in reading view or Live Preview and makes that tab active. */
+export async function openNote(notePath: string, mode: NoteMode = "reading"): Promise<void> {
+	await browser.executeObsidian(
+		async ({ app }, p, m) => {
+			const file = app.vault.getFileByPath(p);
+			if (file === null) throw new Error(`missing note ${p}`);
+			const leaf = app.workspace.getLeaf("tab");
+			await leaf.openFile(file, { state: m === "reading" ? { mode: "preview" } : { mode: "source", source: false } });
+			app.workspace.setActiveLeaf(leaf, { focus: true });
+		},
+		notePath,
+		mode,
+	);
+}
+
+/** Pins the plugin clock to a fixed ISO instant, or passes `null` to restore the real clock. */
+export async function setFixedClock(iso: string | null): Promise<void> {
+	await browser.executeObsidian(({ plugins }, value) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const appLayer = (plugins as any).logwell.session.app;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const w = window as any;
+		w.__cpClock ??= { original: appLayer.clock.now, offset: 0 };
+		if (value === null || value === undefined) {
+			appLayer.clock.now = w.__cpClock.original;
+			delete w.__cpClock;
+			return;
+		}
+		const fixedMs = Date.parse(value);
+		appLayer.clock.now = () => new Date(fixedMs);
+	}, iso);
 }
 
 // -- Tasks section and settings helpers ---------------------------------------------------------------------------

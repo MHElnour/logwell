@@ -55,7 +55,7 @@ Rules:
 
 If the pre check fails, nothing has changed yet. Fix `unreleased.md`, commit, and run `npm version` again. The version step checks everything before it writes anything, so a failure there leaves the files as they were (npm has already bumped `package.json`: run `git checkout package.json package-lock.json`).
 
-Run `npm run e2e` locally before a release. CI does not run it, because it needs a real Obsidian window.
+Run `npm run e2e` locally before a release. CI does not run it, because it needs a real Obsidian window. Run `npm run screenshots` when the look changed.
 
 ## What CI checks
 

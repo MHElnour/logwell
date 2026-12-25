@@ -37,7 +37,7 @@ On the keyboard, Up and Down move between rows, Enter or Space opens the details
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/task-details-dark.png">
-  <img src="images/task-details-light.png" alt="A task selected in Today with its details pane open: the date, the title, a linked note shown in full, a tag and three subtasks">
+  <img src="images/task-details-light.png" alt="Quarterly report selected in Today with its details pane open: the date, the title, the linked note, three subtasks and Focused: 1h 40m of 2h planned">
 </picture>
 
 Click a row to open its details. From top to bottom you see:

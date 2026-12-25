@@ -9,5 +9,5 @@
 		"skipLibCheck": true,
 		"noEmit": true
 	},
-	"include": ["**/*.ts", "../wdio.conf.mts"]
+	"include": ["**/*.ts", "../wdio.conf.mts", "../wdio.screenshots.mts"]
 }

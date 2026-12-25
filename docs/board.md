@@ -4,7 +4,7 @@ The board shows a view as columns of cards, so you can see where everything stan
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/board-dark.png">
-  <img src="images/board-light.png" alt="The Work list as a board, with the sections Planning, In progress and Review as columns of cards">
+  <img src="images/board-light.png" alt="The Work list as a board with the sidebar hidden and columns for No section, Planning, In progress and Review">
 </picture>
 
 ## Open the board

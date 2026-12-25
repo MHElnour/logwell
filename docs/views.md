@@ -27,7 +27,7 @@ If you have habits, they sit above the list. See [Habits](habits.md#habits-in-to
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/upcoming-dark.png">
-  <img src="images/upcoming-light.png" alt="The Upcoming view: tasks grouped under Tomorrow and the following days">
+  <img src="images/upcoming-light.png" alt="The Upcoming view: tasks grouped under Tomorrow, Thu, Oct 8, Fri, Oct 9 and the following days">
 </picture>
 
 ## Open a list or a tag
@@ -40,7 +40,7 @@ If you have habits, they sit above the list. See [Habits](habits.md#habits-in-to
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/completed-dark.png">
-  <img src="images/completed-light.png" alt="The Completed view: finished tasks, newest first, each with its list and completion date">
+  <img src="images/completed-light.png" alt="The Completed view: finished tasks newest first, including Water plants occurrences, each with its list and completion date">
 </picture>
 
 The other views end with a collapsed group, such as **Completed · 3**, with the completed tasks the view showed while they were open. In **Today** that includes overdue tasks you completed today. Click the group to open it; **Show more** adds 20 tasks at a time. A completed subtask stays under its open parent.

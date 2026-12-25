@@ -90,7 +90,7 @@ A slash makes a path: `#home/garden` sits under home. Tags nest one level deep. 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/tags-dark.png">
-  <img src="images/tags-light.png" alt="The Home tag selected in the sidebar with Garden nested under it, and the tasks that carry Home or Garden">
+  <img src="images/tags-light.png" alt="The Home tag selected in the sidebar with Bills and Garden nested under it, and the five matching tasks">
 </picture>
 
 - The sidebar shows your tags as a tree under the Tags heading. Child tags are shown under their parent. Click the # of a parent to fold or unfold its children. A folded parent shows how many it hides, such as +2.

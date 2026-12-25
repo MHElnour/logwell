@@ -4,7 +4,7 @@ The calendar shows your scheduled tasks by day and hour, so you can see what eac
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/calendar-week-dark.png">
-  <img src="images/calendar-week-light.png" alt="The week view of the calendar with timed blocks, an all-day row and today highlighted">
+  <img src="images/calendar-week-light.png" alt="The week view of the calendar with timed blocks, an all-day row, today highlighted and the current time line">
 </picture>
 
 ## Move between weeks and months
