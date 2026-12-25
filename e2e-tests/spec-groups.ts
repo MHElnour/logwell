@@ -15,22 +15,38 @@ export const STANDALONE_SPECS: readonly string[] = [
  * array) to reduce Obsidian startup time across the suite.
  */
 export const SPEC_GROUPS: readonly (readonly string[])[] = [
-	// Shell, layout, theme, Quick Add & add bar (5 files, 23 tests)
+	// Shell, layout, theme, Quick Add & add bar
 	["shell.e2e.ts", "ui.e2e.ts", "theme.e2e.ts", "quick-add.e2e.ts", "add-bar.e2e.ts"],
-	// Tasks views: details, board, sections, group-by (4 files, 22 tests)
+	// Tasks views: details, board, sections, group-by
 	["details.e2e.ts", "board.e2e.ts", "sections.e2e.ts", "group-by.e2e.ts"],
-	// Time & priority views: calendar, calendar drag, matrix (3 files, 21 tests)
+	// Time & priority views: calendar, calendar drag, matrix
 	["calendar.e2e.ts", "drag.e2e.ts", "matrix.e2e.ts"],
-	// Time-based & recurring: focus, habits, repeats (3 files, 10 tests)
+	// Time-based & recurring: focus, habits, repeats
 	["focus.e2e.ts", "habits.e2e.ts", "repeats.e2e.ts"],
-	// Vault files & blocks: notes, data, task-block (3 files, 21 tests)
+	// Vault files & blocks: notes, data, task-block
 	["notes.e2e.ts", "data.e2e.ts", "task-block.e2e.ts"],
 ];
+
+/** Recursively lists `*.e2e.ts` files under `specsDir` as sorted POSIX paths relative to `specsDir`. */
+export function discoverSpecFiles(specsDir: string = path.resolve("e2e-tests/specs")): string[] {
+	const found: string[] = [];
+	const walk = (dir: string): void => {
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+			const full = path.join(dir, entry.name);
+			if (entry.isDirectory()) walk(full);
+			else if (entry.name.endsWith(".e2e.ts")) {
+				found.push(path.relative(specsDir, full).split(path.sep).join("/"));
+			}
+		}
+	};
+	walk(specsDir);
+	return found.sort();
+}
 
 /**
  * Builds the WebdriverIO `specs` list from `SPEC_GROUPS` and `STANDALONE_SPECS`.
  * Throws if a file is listed twice or missing on disk, and appends any ungrouped
- * `*.e2e.ts` file on disk as its own standalone entry so new specs are never skipped.
+ * `*.e2e.ts` file on disk (including subfolders) as its own standalone entry so new specs are never skipped.
  */
 export function buildSpecs(
 	specsDir: string = path.resolve("e2e-tests/specs"),
@@ -52,10 +68,7 @@ export function buildSpecs(
 		throw new Error(`Duplicate e2e spec(s) in spec-groups.ts: ${[...new Set(duplicates)].join(", ")}`);
 	}
 
-	const onDisk = fs
-		.readdirSync(specsDir)
-		.filter((name) => name.endsWith(".e2e.ts"))
-		.sort();
+	const onDisk = discoverSpecFiles(specsDir);
 	const diskSet = new Set(onDisk);
 
 	const missing = [...seen].filter((name) => !diskSet.has(name)).sort();
