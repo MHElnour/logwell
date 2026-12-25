@@ -79,7 +79,7 @@ function HabitPill(props: { host: UiHost; habit: Habit; index: HabitIndex; today
 	return (
 		<div class={`cp-habit-pill is-${type}${doneOn(habit, index, today, progress) ? " is-done" : ""}`} data-habit-id={habit.id}>
 			{type === "binary" && control}
-			<span class="cp-habit-name">{habit.name}</span>
+			<span class="cp-habit-name" title={habit.name}>{habit.name}</span>
 			{type === "binary" && <StreakChip host={host} habit={habit} index={index} today={today} />}
 			{type === "quantity" && <span class="cp-habit-progress">{progressText(habit, index, today, progress)}</span>}
 			{type !== "binary" && <span class="cp-habit-ctl">{control}</span>}
@@ -123,7 +123,7 @@ function HabitCard(props: { host: UiHost; habit: Habit; index: HabitIndex; today
 		<div class={`cp-habit-card${done ? " is-done" : ""}`} data-habit-id={habit.id}>
 			<HabitIcon host={host} habit={habit} />
 			<span class="cp-habit-what">
-				<span class="cp-habit-name">{habit.name}</span>
+				<span class="cp-habit-name" title={habit.name}>{habit.name}</span>
 				<span class="cp-habit-card-meta">{text}</span>
 			</span>
 			<span class="cp-habit-ctl">

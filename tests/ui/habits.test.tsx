@@ -228,11 +228,16 @@ describe("Habits page", () => {
 			expect(rowOf(el, "Walk").classList.contains("has-amount")).toBe(false);
 			const summary = q(el, ".cp-habit-detail-title p");
 			expect(summary.getAttribute("title")).toBe(text(summary));
-			// Archiving Read lets us verify Restore uses the shared bordered button.
+			expect(q(el, ".cp-habit-detail-title h3").getAttribute("title")).toBe(text(q(el, ".cp-habit-detail-title h3")));
+			expect(q(rowOf(el, "Read"), ".cp-habit-name").getAttribute("title")).toBe("Read");
+			// Archiving Read lets us verify Restore uses the shared bordered button without the dead class.
 			await m.h.app.habits.archive(habits.read.id);
 			await settle();
 			await click(q(el, ".cp-habits-foot button"));
-			expect(q(el, ".cp-habit-archived .cp-habit-restore").classList.contains("cp-bordered-button")).toBe(true);
+			expect(q(el, ".cp-habit-archived .cp-habit-name").getAttribute("title")).toBe("Read");
+			const restoreBtn = q(el, ".cp-habit-archived .cp-habit-ctl button");
+			expect(restoreBtn.classList.contains("cp-bordered-button")).toBe(true);
+			expect(restoreBtn.classList.contains("cp-habit-restore")).toBe(false);
 		});
 	});
 
@@ -705,7 +710,7 @@ describe("Habits page", () => {
 			expect(el.querySelector(".cp-habit-week")).toBeNull();
 			const rows = qa(el, ".cp-habit-row");
 			expect(rows.map((r) => text(q(r, ".cp-habit-name")))).toEqual(["Read"]);
-			expect(text(q(rows[0]!, ".cp-habit-restore"))).toBe("Restore");
+			expect(text(q(rows[0]!, ".cp-habit-ctl button"))).toBe("Restore");
 			expect(rows[0]!.querySelector(".cp-habit-amount, .cp-habit-check, .cp-habit-plus")).toBeNull();
 			expect(text(q(el, ".cp-habit-detail h3"))).toBe("Read");
 			// The log of an archived habit is shown, but cannot be changed (the service refuses).
@@ -714,7 +719,7 @@ describe("Habits page", () => {
 			await click(q(el, '[aria-label="More: archive, delete"]'));
 			const menu = m.host.menus.at(-1)!;
 			expect(menu.map((i) => (i === "separator" ? "-" : i.title))).toEqual(["Restore", "-", "Delete habit…"]);
-			await click(q(rows[0]!, ".cp-habit-restore"));
+			await click(q(rows[0]!, ".cp-habit-ctl button"));
 			expect(lastNotice(m)).toEqual({ message: "Restored Read.", label: RESTORE_LABEL });
 			labelIsStoreLabel(m);
 			// The last archived habit is back: the page leaves the archived list by itself.

@@ -61,7 +61,7 @@ export function HabitDetail(props: {
 			<div class="cp-habit-detail-head">
 				<HabitIcon host={host} habit={habit} />
 				<div class="cp-habit-detail-title">
-					<h3 id={titleId}>{habit.name}</h3>
+					<h3 id={titleId} title={habit.name}>{habit.name}</h3>
 					<p title={detail}>{detail}</p>
 				</div>
 				<IconButton host={host} icon={ICON.edit} label="Edit habit" onClick={edit} />

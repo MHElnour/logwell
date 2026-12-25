@@ -7614,7 +7614,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 /* The Habits section, the Today block and column and the New habit dialog. Token map: bg → --background-primary, bg-2 →
    --background-secondary, bg-3 → --background-modifier-hover, fg/muted/faint → --text-normal/-muted/-faint, line →
    --background-modifier-border, accent → --cp-accent, good → --cp-green, orange → --cp-orange. The page is a
-   size container, so "detail under the list" (980 px) and "controls under the name" (560 px) follow the pane. */
+   size container, so "detail under the list" (980 px) and "amount controls under the name" (560 px) follow the pane. */
 
 .checkpoint-view .cp-habits,
 .checkpoint-view .cp-today-habits,
@@ -7675,7 +7675,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	display: flex;
 	flex-direction: column;
 	gap: 22px;
-	padding: 26px 28px;
+	padding: 28px var(--size-4-8) calc(var(--size-4-10) + var(--cp-status-bar-room));
 }
 
 .checkpoint-view .cp-habits-main.is-empty {
@@ -7788,6 +7788,10 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	stroke: var(--cp-track);
 }
 
+.checkpoint-view .cp-habit-day.is-today .cp-habit-ring-track {
+	stroke: color-mix(in srgb, var(--text-normal) 20%, transparent);
+}
+
 .checkpoint-view .cp-habit-ring-bar {
 	stroke: var(--cp-good);
 	stroke-linecap: round;
@@ -7873,6 +7877,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-habit-icon {
 	display: grid;
 	place-items: center;
+	flex: none;
 	width: 40px;
 	height: 40px;
 	border-radius: 12px;
@@ -7899,11 +7904,17 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-habit-what {
 	min-width: 0;
 	display: grid;
+	gap: 4px;
+}
+
+.checkpoint-view .cp-habits .cp-habit-what {
 	gap: 3px;
 }
 
 .checkpoint-view .cp-habit-name {
+	display: block;
 	justify-self: start;
+	min-width: 0;
 	max-width: 100%;
 	height: auto;
 	margin: 0;
@@ -7937,23 +7948,30 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-habit-meta {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
-	gap: 4px 12px;
+	gap: 8px;
+	min-width: 0;
 	color: var(--text-muted);
-	font-size: 12.5px;
+	font-size: 12px;
 }
 
-.checkpoint-view .cp-habits .cp-habit-meta {
-	font-size: 12px;
+.checkpoint-view .cp-habit-meta .cp-habit-progress {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-streak {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	gap: 3px;
 	color: var(--cp-orange);
 	font-weight: var(--font-semibold);
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-streak .cp-icon svg {
@@ -7964,9 +7982,11 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-habit-bell {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	gap: 3px;
 	color: var(--text-faint);
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-bell .cp-icon svg {
@@ -8127,7 +8147,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: pointer;
 }
 
-/* Quieter controls on the Habits page only (Today pills and board column keep their own rules). */
+/* Controls on the Habits page (Today pills and the board column keep their own rules). */
 .checkpoint-view .cp-habits .cp-habit-check {
 	position: relative;
 	width: 28px;
@@ -8285,12 +8305,14 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-habit-detail-title h3 {
 	margin: 0;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 	overflow: hidden;
+	overflow-wrap: anywhere;
 	font-size: 17px;
 	font-weight: 600;
 	line-height: 1.25;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-detail-title p {
@@ -8664,6 +8686,13 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* -- Narrow ----------------------------------------------------------------------------- */
 
+@container cp-app (max-width: 800px) {
+	.checkpoint-view .cp-habits-main {
+		padding-top: var(--size-4-4);
+		padding-inline: var(--size-4-4);
+	}
+}
+
 @container cp-habits (max-width: 980px) {
 	.checkpoint-view .cp-habits-body {
 		display: block;
@@ -8686,10 +8715,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 @container cp-habits (max-width: 560px) {
-	.checkpoint-view .cp-habits-main {
-		padding: 18px 14px 28px;
-	}
-
 	.checkpoint-view .cp-habit-row {
 		gap: 10px;
 	}
@@ -8700,6 +8725,31 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 	.checkpoint-view .cp-habit-row.has-amount .cp-habit-ctl {
 		grid-column: 2;
+	}
+}
+
+@container cp-habits (max-width: 400px) {
+	.checkpoint-view .cp-habit-week {
+		gap: 2px;
+		padding: 6px 3px;
+	}
+
+	.checkpoint-view .cp-habit-day {
+		gap: 4px;
+		padding: 5px 1px 6px;
+	}
+
+	.checkpoint-view .cp-habit-day-name {
+		font-size: 10.5px;
+	}
+
+	.checkpoint-view .cp-habit-day-ring {
+		width: 28px;
+		height: 28px;
+	}
+
+	.checkpoint-view .cp-habit-day-ring b {
+		font-size: 11px;
 	}
 }
 

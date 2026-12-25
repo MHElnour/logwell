@@ -63,7 +63,7 @@ export function HabitRow(props: {
 		>
 			<HabitIcon host={host} habit={habit} />
 			<span class="cp-habit-what">
-				<button type="button" class="cp-habit-name" aria-current={props.selected === true ? "true" : undefined}>
+				<button type="button" class="cp-habit-name" title={habit.name} aria-current={props.selected === true ? "true" : undefined}>
 					{habit.name}
 				</button>
 				<span class="cp-habit-meta">
