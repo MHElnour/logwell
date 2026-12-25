@@ -365,6 +365,8 @@ async function confirmReplaceKey(deps: AiAppsDialogDeps, key: AccessKey, expecte
 		`The old key stops working at once. The name, access and lists stay the same. Then you change the key in ${APP_NAMES[key.app]}.`,
 		[{ label: "Make a new key", value: true, cta: true }],
 		"Cancel",
+		undefined,
+		deps.accentClass(),
 	);
 
 	if (confirmed !== true) {
@@ -412,6 +414,8 @@ export async function confirmRevokeKey(deps: AiAppsDialogDeps, key: AccessKey, e
 		`${APP_NAMES[key.app]} can no longer read your tasks with this key. This cannot be undone, but you can make a new key at any time.`,
 		[{ label: "Revoke", value: true, cta: true, warning: true }],
 		"Cancel",
+		undefined,
+		deps.accentClass(),
 	);
 
 	if (confirmed !== true) return;

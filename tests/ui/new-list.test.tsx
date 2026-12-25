@@ -27,7 +27,7 @@ function form(defaultColor: TagColor | null = null, result: string | null = null
 describe("New list form", () => {
 	it("has a name, a searchable icon grid and a color row of 8 colors plus default, as aria-pressed buttons", () => {
 		const t = form();
-		expect(t.q("input.cp-new-list-name").getAttribute("aria-label")).toBe("List name");
+		expect(t.q("input.cp-form-input").getAttribute("aria-label")).toBe("List name");
 		expect(t.q("input.cp-icon-filter").getAttribute("aria-label")).toBe("Search icons");
 		expect(t.colors().map((b) => b.getAttribute("aria-label"))).toEqual(["Default", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink"]);
 		expect(t.colors().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", ...Array<string>(8).fill("false")]);
@@ -40,7 +40,7 @@ describe("New list form", () => {
 
 	it("creates with the name, the picked icon and the picked color", () => {
 		const t = form();
-		t.type(t.q("input.cp-new-list-name"), "  Study  ");
+		t.type(t.q("input.cp-form-input"), "  Study  ");
 		t.type(t.q("input.cp-icon-filter"), "book");
 		expect(t.icons().map((b) => b.getAttribute("data-icon"))).toEqual(["book-open", "book"]);
 		t.icons()[0]!.click();
@@ -53,7 +53,7 @@ describe("New list form", () => {
 
 	it("without a pick the icon is none and the color is default", () => {
 		const t = form();
-		t.type(t.q("input.cp-new-list-name"), "Plain");
+		t.type(t.q("input.cp-form-input"), "Plain");
 		t.submit();
 		expect(t.onSubmit).toHaveBeenCalledWith({ name: "Plain", icon: null, color: null });
 	});
@@ -62,9 +62,9 @@ describe("New list form", () => {
 		const t = form();
 		t.submit();
 		expect(t.onSubmit).not.toHaveBeenCalled();
-		expect(t.q(".cp-new-list-error").hidden).toBe(false);
-		expect(t.q(".cp-new-list-error").getAttribute("role")).toBe("alert");
-		expect(t.q("input.cp-new-list-name").getAttribute("aria-invalid")).toBe("true");
+		expect(t.q(".cp-form-error").hidden).toBe(false);
+		expect(t.q(".cp-form-error").getAttribute("role")).toBe("alert");
+		expect(t.q("input.cp-form-input").getAttribute("aria-invalid")).toBe("true");
 	});
 
 	it("searches all icons, draws a bounded grid, and Cancel dismisses", () => {
@@ -93,7 +93,7 @@ describe("New list form", () => {
 		a!.click();
 		a!.click();
 		expect(a!.getAttribute("aria-pressed")).toBe("false");
-		t.type(t.q("input.cp-new-list-name"), "X");
+		t.type(t.q("input.cp-form-input"), "X");
 		t.submit();
 		expect(t.onSubmit).toHaveBeenCalledWith({ name: "X", icon: null, color: null });
 	});
@@ -110,7 +110,7 @@ describe("New list form: preselected color and inline errors", () => {
 	it("preselects the given color; the Default swatch means no color", async () => {
 		const t = form("green");
 		expect(t.colors().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "false", "true", "false", "false", "false", "false"]);
-		t.type(t.q("input.cp-new-list-name"), "A");
+		t.type(t.q("input.cp-form-input"), "A");
 		t.submit();
 		await settle();
 		expect(t.onSubmit).toHaveBeenLastCalledWith({ name: "A", icon: null, color: "green" });
@@ -122,21 +122,21 @@ describe("New list form: preselected color and inline errors", () => {
 
 	it("an error from the create call shows inline, keeps the typed values and does not dismiss", async () => {
 		const t = form("red", "A list named Work already exists.");
-		t.type(t.q("input.cp-new-list-name"), "Work");
+		t.type(t.q("input.cp-form-input"), "Work");
 		t.type(t.q("input.cp-icon-filter"), "book");
 		t.icons()[0]!.click();
 		t.submit();
 		await settle();
-		const error = t.q(".cp-new-list-error");
+		const error = t.q(".cp-form-error");
 		expect(error.hidden).toBe(false);
 		expect(error.textContent).toBe("A list named Work already exists.");
-		expect(t.q<HTMLInputElement>("input.cp-new-list-name").value).toBe("Work");
-		expect(t.q("input.cp-new-list-name").getAttribute("aria-invalid")).toBe("true");
+		expect(t.q<HTMLInputElement>("input.cp-form-input").value).toBe("Work");
+		expect(t.q("input.cp-form-input").getAttribute("aria-invalid")).toBe("true");
 		expect(t.icons()[0]!.getAttribute("aria-pressed")).toBe("true");
 		expect(t.colors()[1]!.getAttribute("aria-pressed")).toBe("true");
 		expect(t.onCancel).not.toHaveBeenCalled();
 		// Typing clears the error.
-		t.type(t.q("input.cp-new-list-name"), "Work 2");
+		t.type(t.q("input.cp-form-input"), "Work 2");
 		expect(error.hidden).toBe(true);
 	});
 });

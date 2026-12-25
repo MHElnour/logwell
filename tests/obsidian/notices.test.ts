@@ -63,6 +63,17 @@ describe("notice durations", () => {
 			expect(SYNC_NOTICE_MS).toBe(15000);
 			expect(created[0]!.timeout).toBe(15000);
 		});
+
+		it("#247: gives the Undo notice button .cp-notice-undo and leaves other notice buttons without it", async () => {
+			const { actionNotice, undoAction, syncNotice } = await import("../../src/obsidian/notices");
+			actionNotice("Done", [undoAction(async () => true)]);
+			actionNotice("Note", [{ label: "Open settings", run: () => undefined }]);
+			syncNotice();
+			const buttonsAt = (i: number) => [...(created[i]!.message as DocumentFragment).querySelectorAll("button")];
+			expect(buttonsAt(0)[0]!.classList.contains("cp-notice-undo")).toBe(true);
+			expect(buttonsAt(1)[0]!.classList.contains("cp-notice-undo")).toBe(false);
+			expect(buttonsAt(2)[0]!.classList.contains("cp-notice-undo")).toBe(false);
+		});
 	});
 });
 

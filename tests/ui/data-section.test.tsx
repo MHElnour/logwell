@@ -82,6 +82,8 @@ describe("#224: a file with Git merge markers", () => {
 		expect(text).toContain("Restore backup then keeps this computer's version; the merged file stays in Conflicts.");
 		expect(text).toContain("at the repository root");
 		expect(labels(banner(m))).toEqual(["Restore backup"]);
+		expect(banner(m).querySelector("button")!.classList.contains("cp-bordered-button")).toBe(true);
+		expect(banner(m).querySelector("button")!.classList.contains("mod-cta")).toBe(false);
 	});
 
 	it("the Data page names the copy a version-control merge copy with Dismiss only, and repeats the advice", async () => {
@@ -107,5 +109,63 @@ describe("#224: a file with Git merge markers", () => {
 		const section = [...m.root.querySelectorAll(".cp-data-section")].find((s) => s.querySelector("h3")?.textContent === "Conflicts")!;
 		const item = await vi.waitFor(() => q(section, "li"));
 		expect(item.textContent).toContain("Damaged file copy");
+	});
+});
+
+describe("#247: Data cards, conflicts and read-only state", () => {
+	it("#247: shows the three cards in the Data grid, keeps the page title 'Data', and styles Export backup as primary bordered", async () => {
+		const m = await mountApp();
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		expect(q(m.root, ".cp-data .cp-main-title").textContent).toBe("Data");
+		const cards = [...m.root.querySelectorAll(".cp-data-grid .cp-data-section")];
+		expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual(["Backup and export", "Conflicts", "Backups"]);
+		expect(cards[2]!.classList.contains("is-wide")).toBe(true);
+		const exp = button(m, "Export backup");
+		expect(exp.classList.contains("cp-bordered-button")).toBe(true);
+		expect(exp.classList.contains("is-primary")).toBe(true);
+		for (const label of ["Export CSV", "Import backup"]) {
+			const b = button(m, label);
+			expect(b.classList.contains("cp-bordered-button")).toBe(true);
+			expect(b.classList.contains("is-primary")).toBe(false);
+		}
+	});
+
+	it("#247: shows Keep mine and Keep theirs as bordered buttons on a conflict copy, sets the full name title, and keeps them working", async () => {
+		const m = await mountApp();
+		const conflict = { path: "conflicts/c1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "conflict" as const, revision: "rev-1" };
+		m.h.app.store.host.listConflicts = async () => [conflict];
+		const calls: string[] = [];
+		m.h.app.store.keepMine = async (p) => void calls.push(`mine:${p}`);
+		m.h.app.store.keepTheirs = async (p) => void calls.push(`theirs:${p}`);
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		const item = await vi.waitFor(() => q(m.root, ".cp-data-section .cp-backup-list li"));
+		const name = q(item, ".cp-backup-name");
+		expect(name.getAttribute("title")).toBe(name.textContent);
+		const mine = [...item.querySelectorAll("button")].find((b) => b.textContent === "Keep mine")!;
+		const theirs = [...item.querySelectorAll("button")].find((b) => b.textContent === "Keep theirs")!;
+		expect(mine.classList.contains("cp-bordered-button")).toBe(true);
+		expect(theirs.classList.contains("cp-bordered-button")).toBe(true);
+		await click(mine);
+		await click(theirs);
+		expect(calls).toEqual(["mine:conflicts/c1.json", "theirs:conflicts/c1.json"]);
+	});
+
+	it("#247: disables snapshot Restore and Keep mine while read-only, while Keep theirs stays usable, and titles backup names", async () => {
+		const m = await mountApp();
+		const snap = { path: "snapshots/s1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "daily" as const, revision: "rev-0" };
+		const conflict = { path: "conflicts/c1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "conflict" as const, revision: "rev-1" };
+		m.h.app.store.host.listSnapshots = async () => [snap];
+		m.h.app.store.host.listConflicts = async () => [conflict];
+		await makeReadOnly(m.h);
+		m.h.app.store.notifyStatus();
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		await vi.waitFor(() => expect(button(m, "Restore").disabled).toBe(true));
+		const names = [...m.root.querySelectorAll(".cp-backup-name")];
+		expect(names.length).toBe(2);
+		for (const el of names) expect(el.getAttribute("title")).toBe(el.textContent);
+		expect(button(m, "Keep mine").disabled).toBe(true);
+		expect(button(m, "Keep theirs").disabled).toBe(false);
+		expect(button(m, "Export backup").disabled).toBe(true);
+		expect(button(m, "Import backup").disabled).toBe(true);
 	});
 });

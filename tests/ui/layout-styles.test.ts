@@ -861,3 +861,209 @@ describe("board and matrix styles", () => {
 		expect(headAfter).toMatch(/height:\s*100%/);
 	});
 });
+
+describe("shared bordered button and dialog form styles", () => {
+	it("#247: .cp-bordered-button replaces .cp-cal-btn with hairline border, --cp-surface, --cp-control-h and 44px touch target", () => {
+		const bare = uncommented(css);
+		expect(bare).not.toContain(".cp-cal-btn");
+		const btn = cssBlock(".checkpoint-view .cp-bordered-button {");
+		expect(btn).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(btn).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
+		expect(btn).toMatch(/white-space:\s*nowrap/);
+		const after = cssBlock(".checkpoint-view .cp-bordered-button::after {");
+		expect(after).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(after).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		const primary = cssBlock(".checkpoint-view .cp-bordered-button.is-primary {");
+		expect(primary).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		expect(primary).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(primary).toMatch(/color:\s*var\(--cp-accent-text\)/);
+		const warn = cssBlock(".checkpoint-view .cp-bordered-button.mod-warning {");
+		expect(warn).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(warn).toMatch(/color:\s*var\(--cp-red-text\)/);
+		expect(warn).toMatch(/font-weight:\s*var\(--font-medium\)/);
+		expect(bare).not.toContain(".checkpoint-view .cp-bordered-button:focus-visible");
+		expect(cssBlock(".checkpoint-view .cp-toggle-chip.is-on {")).not.toContain("border-color");
+	});
+
+	it("#247: dialog form styles live once on .checkpoint-icon-picker with no duplicate swatch, label, error or action rules", () => {
+		const bare = uncommented(css);
+		const label = cssBlock(".checkpoint-icon-picker .cp-form-label,\n.checkpoint-prompt .setting-item-name {");
+		expect(label).toMatch(/color:\s*var\(--text-muted\)/);
+		expect(label).toMatch(/font-size:\s*12px/);
+		expect(label).toMatch(/font-weight:\s*600/);
+		expect(bare.match(/\.checkpoint-prompt \.setting-item-name/g)).toHaveLength(1);
+		const error = cssBlock(".checkpoint-icon-picker .cp-form-error {");
+		expect(error).toMatch(/color:\s*var\(--cp-red-text\)/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions {")).toMatch(/justify-content:\s*flex-end/);
+		const swatch = cssBlock(".checkpoint-icon-picker .cp-color-choice {");
+		expect(swatch).toMatch(/box-sizing:\s*border-box/);
+		expect(swatch).toMatch(/var\(--cp-swatch-size,\s*24px\)/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-color-choice.is-default {")).toMatch(/linear-gradient/);
+		expect(cssBlock('.checkpoint-icon-picker .cp-color-choice[aria-pressed="true"] {')).toMatch(/border-color:\s*var\(--text-normal\)/);
+		// Touch swatches get a full 44 px target centered outside the 2 px border without overlapping neighbours.
+		const mobileSwatch = cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-choice::after,\nbody.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after {");
+		expect(mobileSwatch).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(mobileSwatch).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-row {")).toMatch(/gap:\s*max\(var\(--size-4-2\),\s*10px\)/);
+		const coarseSection = cssBlock("@media (pointer: coarse) {\n\t.checkpoint-icon-picker .cp-color-row");
+		expect(coarseSection).toMatch(/gap:\s*max\(var\(--size-4-2\),\s*10px\)/);
+		expect(coarseSection).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
+		// Field rules reach text/search/time inputs and selects only (never checkboxes), and invalid stays red when focused.
+		expect(bare).not.toContain(".checkpoint-icon-picker :is(input, select)");
+		const focusSel = '.checkpoint-icon-picker input:is([type="text"], [type="search"], [type="time"]):focus,\n.checkpoint-icon-picker select:focus {';
+		const invalidSel = '.checkpoint-icon-picker input:is([type="text"], [type="search"], [type="time"])[aria-invalid="true"],\n.checkpoint-icon-picker select[aria-invalid="true"] {';
+		expect(cssBlock(focusSel)).toMatch(/box-shadow:\s*none/);
+		expect(cssBlock('.checkpoint-icon-picker input:is([type="text"], [type="search"], [type="time"]):focus-visible,\n.checkpoint-icon-picker select:focus-visible {')).toMatch(/outline:\s*2px solid var\(--cp-accent\)/);
+		expect(cssBlock(invalidSel)).toMatch(/border-color:\s*var\(--cp-red\)/);
+		expect(bare.indexOf(invalidSel)).toBeGreaterThan(bare.indexOf(focusSel));
+		// Destructive dialog buttons use .mod-destructive (not .mod-warning) and come after .mod-cta so Revoke stays red.
+		const ctaSel = ".checkpoint-icon-picker .cp-dialog-actions button.mod-cta,";
+		const destSel = ".checkpoint-icon-picker .cp-dialog-actions button.mod-destructive,";
+		expect(cssBlock(destSel)).toMatch(/background:\s*var\(--cp-red\)/);
+		expect(bare.indexOf(destSel)).toBeGreaterThan(bare.indexOf(ctaSel));
+		expect(bare).not.toMatch(/\.checkpoint-icon-picker[^}]*\.mod-warning/);
+		// Dialog button touch target is declared once unconditionally.
+		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions button::after,\n.checkpoint-icon-picker .setting-item-control button::after {")).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(bare).not.toContain("body.is-mobile .checkpoint-icon-picker .cp-dialog-actions button::after");
+		// Icon picker None button keeps hover and 44 px touch height.
+		expect(cssBlock(".checkpoint-icon-picker .cp-icon-none:hover {")).toMatch(/background:\s*var\(--background-modifier-hover\)/);
+		expect(cssBlock("body.is-mobile .checkpoint-icon-picker .cp-icon-none {")).toMatch(/height:\s*var\(--cp-hit\)/);
+		expect(cssBlock("@media (pointer: coarse) {\n\t.checkpoint-icon-picker .cp-icon-none {")).toMatch(/height:\s*var\(--cp-hit\)/);
+		// No second copy of labels, errors, actions, inputs or swatches remains.
+		for (const dup of [
+			".cp-new-list-label",
+			".cp-habit-label",
+			".cp-new-list-error",
+			".cp-habit-form-error",
+			".cp-new-list-actions",
+			".cp-habit-actions",
+			".cp-tt-actions",
+			".cp-new-list-name",
+			".checkpoint-new-list .cp-color-row",
+			".checkpoint-tag-dialog .cp-color-row",
+			".checkpoint-habit-dialog .cp-color-row",
+			".checkpoint-new-list .cp-color-choice",
+			".checkpoint-tag-dialog .cp-color-choice",
+			".checkpoint-habit-dialog .cp-color-choice",
+		]) {
+			expect(bare, dup).not.toContain(dup);
+		}
+	});
+});
+
+describe("Search styles", () => {
+	it("#247: Search input is 38px full-width hairline, result rows show colored icons, and archived tag is faint plain text", () => {
+		const input = cssBlock('.checkpoint-view .cp-search-box input[type="search"] {');
+		expect(input).toMatch(/width:\s*100%/);
+		expect(input).toMatch(/height:\s*38px/);
+		expect(input).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(input).toMatch(/border-radius:\s*8px/);
+		const row = cssBlock(".checkpoint-view .cp-search-row {");
+		expect(row).toMatch(/background:\s*transparent/);
+		expect(row).toMatch(/color:\s*var\(--text-normal\)/);
+		expect(cssBlock(".checkpoint-view .cp-search-row-icon {")).toMatch(/color:\s*var\(--cp-hue/);
+		const habitLi = cssBlock(".checkpoint-view .cp-search-habits li {");
+		expect(habitLi).toMatch(/display:\s*flex/);
+		expect(habitLi).toMatch(/align-items:\s*center/);
+		expect(habitLi).toMatch(/gap:\s*var\(--size-4-2\)/);
+		const tag = cssBlock(".checkpoint-view .cp-search-tag {");
+		expect(tag).toMatch(/color:\s*var\(--text-faint\)/);
+		expect(tag).not.toMatch(/background|border-radius|padding|margin-left/);
+	});
+});
+
+describe("Data and Trash styles", () => {
+	it("#247: Data uses a 720px two-column card grid collapsing below 640px, inline backup rows, and non-wrapping Trash actions", () => {
+		const grid = cssBlock(".checkpoint-view .cp-data-grid {");
+		expect(grid).toMatch(/max-width:\s*720px/);
+		expect(grid).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+		expect(cssBlock("@container cp-data (max-width: 640px)")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+		expect(cssBlock(".checkpoint-view .cp-data-section.is-wide {")).toMatch(/grid-column:\s*1 \/ -1/);
+		const card = cssBlock(".checkpoint-view .cp-data-section {");
+		expect(card).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(cssBlock(".checkpoint-view .cp-data-section h3 {")).toMatch(/font-size:\s*14px/);
+		expect(cssBlock(".checkpoint-view .cp-data-section h3 {")).toMatch(/font-weight:\s*600/);
+		expect(cssBlock(".checkpoint-view .cp-data-section .cp-hint {")).toMatch(/font-size:\s*12\.5px/);
+		expect(cssBlock(".checkpoint-view .cp-backup-list li {")).toMatch(/flex-wrap:\s*wrap/);
+		const info = cssBlock(".checkpoint-view .cp-backup-info {");
+		expect(info).toMatch(/flex:\s*1 1 140px/);
+		expect(info).toMatch(/flex-direction:\s*column/);
+		const name = cssBlock(".checkpoint-view .cp-backup-name {");
+		expect(name).toMatch(/overflow:\s*hidden/);
+		expect(name).toMatch(/text-overflow:\s*ellipsis/);
+		expect(name).toMatch(/white-space:\s*nowrap/);
+		const time = cssBlock(".checkpoint-view .cp-backup-time {");
+		expect(time).toMatch(/overflow:\s*hidden/);
+		expect(time).toMatch(/text-overflow:\s*ellipsis/);
+		expect(time).toMatch(/white-space:\s*nowrap/);
+		expect(cssBlock(".checkpoint-view .cp-backup-actions,")).toMatch(/flex-wrap:\s*nowrap/);
+		// Trash stacks buttons under single-line ellipsized text on narrow panes using its own container (not cp-list).
+		expect(cssBlock(".checkpoint-view .cp-trash {")).toMatch(/container-name:\s*cp-trash/);
+		const narrowTrash = cssBlock("@container cp-trash (max-width: 500px)");
+		expect(narrowTrash).toMatch(/flex-direction:\s*column/);
+		expect(narrowTrash).toMatch(/align-items:\s*stretch/);
+		expect(narrowTrash).toMatch(/\.cp-trash-text \.cp-task-title[\s\S]*text-overflow:\s*ellipsis/);
+		expect(narrowTrash).toMatch(/\.cp-trash-entry \.cp-hint[\s\S]*text-overflow:\s*ellipsis/);
+		expect(cssBlock(".checkpoint-view .cp-trash-entry {")).not.toMatch(/border|padding/);
+	});
+});
+
+describe("dialog styles", () => {
+	it("#247: shared .cp-segmented reaches dialogs, icon grid uses 36px/44px cells, and choice cards use the Logwell accent", () => {
+		const bare = uncommented(css);
+		expect(bare).toContain(".checkpoint-icon-picker .cp-segmented");
+		expect(cssBlock(".checkpoint-icon-picker .cp-segmented.is-even,")).toMatch(/display:\s*flex/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-icon-grid {")).toMatch(/minmax\(var\(--cp-icon-cell\),\s*1fr\)/);
+		const mobile = cssBlock("body.is-mobile .checkpoint-view,\nbody.is-mobile .checkpoint-quick-add-modal,\nbody.is-mobile .checkpoint-icon-picker,\nbody.is-mobile .cp-theme {");
+		const coarse = cssBlock(".checkpoint-view,", cssBlock("@media (pointer: coarse)"));
+		for (const block of [mobile, coarse]) {
+			expect(block).toMatch(/--cp-icon-cell:\s*var\(--cp-hit\)/);
+		}
+		const choice = cssBlock(".checkpoint-choice .cp-choice-option {");
+		expect(choice).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(choice).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(cssBlock(".checkpoint-choice .cp-choice-option:hover {")).toMatch(/--cp-accent-border/);
+		expect(cssBlock(".checkpoint-choice .cp-choice-option:focus-visible {")).toMatch(/var\(--cp-accent\)/);
+		expect(bare).not.toMatch(/\.checkpoint-choice[^{]*\{[^}]*--interactive-accent/);
+		const imp = cssBlock(".checkpoint-import .checkpoint-import-counts {");
+		expect(imp).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(imp).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+	});
+});
+
+describe("banners, notices, empty states and Matrix header", () => {
+	it("#247: banners use a 3px colored left edge with soft fill, Undo notice button is bordered with currentColor, empty states use 32px icon and 13px text, and Matrix header stays on one row", () => {
+		const banner = cssBlock(".checkpoint-view .cp-banner {");
+		expect(banner).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		const warn = cssBlock(".checkpoint-view .cp-banner-warning {");
+		expect(warn).toMatch(/border-left:\s*3px solid var\(--cp-orange\)/);
+		expect(warn).toMatch(/background:\s*var\(--cp-orange-soft\)/);
+		const err = cssBlock(".checkpoint-view .cp-banner-error {");
+		expect(err).toMatch(/border-left:\s*3px solid var\(--cp-red\)/);
+		expect(err).toMatch(/background:\s*var\(--cp-red-soft\)/);
+
+		const undo = cssBlock(".checkpoint-notice-actions .cp-notice-undo {");
+		expect(undo).toMatch(/border:\s*var\(--border-width\) solid color-mix\(in srgb,\s*currentColor/);
+		expect(undo).toMatch(/background:\s*color-mix\(in srgb,\s*currentColor/);
+		expect(undo).toMatch(/color:\s*inherit/);
+		const mobileUndo = cssBlock("body.is-mobile .checkpoint-notice-actions .cp-notice-undo {");
+		expect(mobileUndo).toMatch(/height:\s*auto/);
+		expect(mobileUndo).toMatch(/min-width:\s*44px/);
+		expect(mobileUndo).toMatch(/min-height:\s*44px/);
+		const coarseUndo = cssBlock("@media (pointer: coarse) {\n\t.checkpoint-notice-actions .cp-notice-undo {");
+		expect(coarseUndo).toMatch(/height:\s*auto/);
+		expect(coarseUndo).toMatch(/min-width:\s*44px/);
+		expect(coarseUndo).toMatch(/min-height:\s*44px/);
+
+		expect(cssBlock(".checkpoint-view .cp-empty-state .cp-empty-icon svg {")).toMatch(/width:\s*32px;\s*height:\s*32px/);
+		expect(cssBlock(".checkpoint-view .cp-empty-text {")).toMatch(/font-size:\s*13px/);
+
+		const matrixHead = cssBlock(".checkpoint-view .cp-matrix-header {");
+		expect(matrixHead).toMatch(/flex-wrap:\s*nowrap/);
+		const matrixTitle = cssBlock(".checkpoint-view .cp-matrix-header .cp-main-title {");
+		expect(matrixTitle).toMatch(/flex:\s*0 1 auto/);
+		expect(matrixTitle).toMatch(/min-width:\s*0/);
+	});
+});

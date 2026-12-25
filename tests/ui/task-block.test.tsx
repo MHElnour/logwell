@@ -111,6 +111,18 @@ describe("messages", () => {
 		expect(rows(m)).toHaveLength(0);
 	});
 
+	it("#247: an error block omits the empty header line and keeps Open in Logwell reachable inside the message box", async () => {
+		const m = await mount();
+		await m.drawBody({ kind: "message", tone: "error", lines: ["No list named “Wrok”."] }, ["list: Wrok"]);
+		expect(m.root.querySelector(".cp-block-head")).toBeNull();
+		const msg = m.root.querySelector(".cp-block-msg.is-error")!;
+		expect(msg.textContent).toContain("No list named “Wrok”.");
+		const open = msg.querySelector<HTMLButtonElement>('button[aria-label="Open in Logwell"]')!;
+		expect(open).not.toBeNull();
+		await click(open);
+		expect(m.openApp).toHaveBeenCalledTimes(1);
+	});
+
 	it("shows one line per problem", async () => {
 		const m = await mount();
 		await m.drawBody({ kind: "message", tone: "error", lines: ["Unknown filter “foo”.", "Duplicate filter “list”."] });

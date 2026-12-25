@@ -1,5 +1,5 @@
 import { categoryText } from "./icons";
-import type { TargetedEvent } from "preact";
+import type { ComponentChildren, TargetedEvent } from "preact";
 import { useState } from "preact/hooks";
 import { type DateFilter, type StatusFilter, type TaskFilter, type TaskSort, emptyFilter, isFilterActive } from "../domain/queries";
 import { tagsByLabel } from "../domain/tags";
@@ -38,6 +38,8 @@ export function FilterBar(props: {
 	filter: TaskFilter;
 	defaultStatus: StatusFilter;
 	onChange: (f: TaskFilter) => void;
+	/** Optional control sharing the toggle row beside the filter button. */
+	leading?: ComponentChildren;
 }) {
 	const { host, state, filter: f, onChange } = props;
 	const [open, setOpen] = useState(false);
@@ -52,6 +54,7 @@ export function FilterBar(props: {
 	return (
 		<div class="cp-filter-bar">
 			<div class="cp-filter-toggle-row">
+				{props.leading}
 				<IconButton
 					host={host}
 					icon="filter"

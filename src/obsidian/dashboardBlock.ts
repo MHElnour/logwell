@@ -460,6 +460,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 		root.className = className;
 		const previous = this.seen;
 		const body = this.body(className);
+		root.classList.toggle("is-error", body.kind === "message" && body.tone === "error");
 		if (this.sameDraw(previous, this.seen)) return;
 		render(h(DashboardBlock, { icons: ICONS, chips: this.chips, body, onOpenApp: this.openApp }), root);
 	}

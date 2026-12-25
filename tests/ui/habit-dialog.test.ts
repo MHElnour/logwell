@@ -54,7 +54,7 @@ function form(patch: { initial?: HabitInput | null; defaultColor?: "red" | null;
 	const target = () => q<HTMLInputElement>(".cp-habit-target");
 	const unit = () => q<HTMLInputElement>(".cp-habit-unit-input");
 	const period = () => q<HTMLSelectElement>(".cp-habit-select select");
-	const error = () => q(".cp-habit-form-error");
+	const error = () => q(".cp-form-error");
 	const name = () => q<HTMLInputElement>(`input[type="text"]:not(.cp-habit-target):not(.cp-habit-unit-input)`);
 	return { container, f, q, group, buttons, pressed, pick, type, submit, target, unit, period, error, name, onSubmit, onCancel, pickIcon };
 }
@@ -551,7 +551,7 @@ describe("the Modal", () => {
 		await new Promise((r) => setTimeout(r, 0));
 		expect(save).toHaveBeenCalledTimes(1);
 		expect(superClose).not.toHaveBeenCalled();
-		expect(text(contentEl.querySelector(".cp-habit-form-error"))).toBe("Nope.");
+		expect(text(contentEl.querySelector(".cp-form-error"))).toBe("Nope.");
 		save.mockResolvedValue(null);
 		contentEl.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 		await new Promise((r) => setTimeout(r, 0));
@@ -642,5 +642,23 @@ describe("habitDialogOptions (what the page hands the dialog)", () => {
 		const o = habitDialogOptions(u, {});
 		expect(await o.save({ ...empty, name: "   " })).toBe("Enter a name.");
 		expect(h.app.habits.list()).toHaveLength(0);
+	});
+});
+
+describe("#247: habit dialog shared form classes", () => {
+	it("#247: uses the shared .cp-segmented.is-even for Time of day, shared labels/input/error/actions, and .cp-habit-time for the reminder time", () => {
+		const t = form();
+		const tod = t.group("Time of day");
+		expect(tod.classList.contains("cp-segmented")).toBe(true);
+		expect(tod.classList.contains("is-even")).toBe(true);
+		expect(tod.classList.contains("cp-habit-seg")).toBe(false);
+		expect(tod.classList.contains("is-four")).toBe(false);
+		t.pick("Time of day", "Evening");
+		expect(t.pressed("Time of day")).toEqual(["Evening"]);
+		expect(t.name().classList.contains("cp-form-input")).toBe(true);
+		expect(t.container.querySelectorAll(".cp-form-label").length).toBeGreaterThanOrEqual(7);
+		expect(t.container.querySelector(".cp-form-error")).not.toBeNull();
+		expect(t.container.querySelector(".cp-dialog-actions")).not.toBeNull();
+		expect(t.q('input[type="time"]').classList.contains("cp-habit-time")).toBe(true);
 	});
 });

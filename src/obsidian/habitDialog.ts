@@ -54,13 +54,17 @@ function segment<T extends string>(
 	items: { value: T; title: string; hint?: string }[],
 	initial: T,
 	onPick: (value: T) => void,
-	cls = "",
+	cls = "cp-habit-seg",
 ): { set: (value: T) => void } {
-	const group = el(parent, "div", `cp-habit-seg${cls === "" ? "" : ` ${cls}`}`, { role: "group", "aria-labelledby": labelId });
+	const group = el(parent, "div", cls, { role: "group", "aria-labelledby": labelId });
 	const buttons = items.map((item) => {
 		const b = el(group, "button", "", { type: "button", "aria-pressed": String(item.value === initial) });
-		el(b, "b", "", {}, item.title);
-		if (item.hint !== undefined) el(b, "small", "", {}, item.hint);
+		if (item.hint !== undefined) {
+			el(b, "b", "", {}, item.title);
+			el(b, "small", "", {}, item.hint);
+		} else {
+			b.textContent = item.title;
+		}
 		b.addEventListener("click", () => onPick(item.value));
 		return b;
 	});
@@ -90,14 +94,14 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 
 	// Name, icon and color.
 	const nameField = el(form, "div", "cp-habit-field");
-	el(nameField, "label", "cp-habit-label", { for: id("name") }, "Name");
+	el(nameField, "label", "cp-form-label", { for: id("name") }, "Name");
 	const nameRow = el(nameField, "div", "cp-habit-name-row");
 	const iconButton = el(nameRow, "button", "cp-habit-icon-button", { type: "button", "aria-label": "Choose icon" });
 	const iconSlot = el(iconButton, "span", "cp-habit-icon-slot");
-	const name = el(nameRow, "input", "cp-habit-text", { type: "text", id: id("name"), placeholder: "Read", maxlength: "80", autocomplete: "off" });
+	const name = el(nameRow, "input", "cp-form-input", { type: "text", id: id("name"), placeholder: "Read", maxlength: "80", autocomplete: "off" });
 	name.value = init?.name ?? "";
 	const colorLabelId = id("color");
-	el(nameField, "span", "cp-habit-label", { id: colorLabelId }, "Color");
+	el(nameField, "span", "cp-form-label", { id: colorLabelId }, "Color");
 	const colors = buildColorRow(nameField, colorLabelId, init === null ? deps.defaultColor : init.color, (c) => paintIcon(c));
 	const paintIcon = (color: TagColor | null) => {
 		iconButton.className = `cp-habit-icon-button cp-habit-icon cp-hue-${color ?? "none"}`;
@@ -116,17 +120,17 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	// How do you track it?
 	const typeField = el(form, "div", "cp-habit-field");
 	const typeLabel = id("type");
-	el(typeField, "span", "cp-habit-label", { id: typeLabel }, "How do you track it?");
+	el(typeField, "span", "cp-form-label", { id: typeLabel }, "How do you track it?");
 	const typeSeg = segment(typeField, typeLabel, TYPES, type, (t) => setType(t));
 
 	// Goal.
 	const goalField = el(form, "div", "cp-habit-field");
 	const goalLabel = id("goal");
-	el(goalField, "span", "cp-habit-label", { id: goalLabel }, "Goal");
+	el(goalField, "span", "cp-form-label", { id: goalLabel }, "Goal");
 	const goalLine = el(goalField, "div", "cp-habit-goal-line", { role: "group", "aria-labelledby": goalLabel });
-	const target = el(goalLine, "input", "cp-habit-text cp-habit-target", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "Target" });
+	const target = el(goalLine, "input", "cp-habit-target", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "Target" });
 	target.value = init === null ? DEFAULT_TARGET[type] : String(init.goal.target);
-	const unit = el(goalLine, "input", "cp-habit-text cp-habit-unit-input", { type: "text", autocomplete: "off", maxlength: "12", "aria-label": "Unit" });
+	const unit = el(goalLine, "input", "cp-habit-unit-input", { type: "text", autocomplete: "off", maxlength: "12", "aria-label": "Unit" });
 	unit.value = init?.goal.unit ?? "";
 	const times = el(goalLine, "span", "cp-habit-goal-text", {}, "times per week");
 	const per = el(goalLine, "span", "cp-habit-goal-text", {}, "per");
@@ -142,7 +146,7 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	// When.
 	const whenField = el(form, "div", "cp-habit-field");
 	const whenLabel = id("when");
-	el(whenField, "span", "cp-habit-label", { id: whenLabel }, "When");
+	el(whenField, "span", "cp-form-label", { id: whenLabel }, "When");
 	const scheduleSeg = segment(whenField, whenLabel, SCHEDULES, schedule, (s) => setSchedule(s));
 	// The weekday chips are their own group: they get their own (visually hidden) name, not the Schedule segment's.
 	const chipsLabel = id("days");
@@ -160,16 +164,23 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	// Time of day.
 	const todField = el(form, "div", "cp-habit-field");
 	const todLabel = id("tod");
-	el(todField, "span", "cp-habit-label", { id: todLabel }, "Time of day");
-	const todSeg = segment(todField, todLabel, TIMES, timeOfDay, (t) => {
-		timeOfDay = t;
-		todSeg.set(t);
-	}, "is-four");
+	el(todField, "span", "cp-form-label", { id: todLabel }, "Time of day");
+	const todSeg = segment(
+		todField,
+		todLabel,
+		TIMES,
+		timeOfDay,
+		(v) => {
+			timeOfDay = v;
+			todSeg.set(v);
+		},
+		"cp-segmented is-even",
+	);
 
 	// Reminder.
 	const remField = el(form, "div", "cp-habit-field");
 	const remLabel = id("rem");
-	el(remField, "span", "cp-habit-label", { id: remLabel }, "Reminder");
+	el(remField, "span", "cp-form-label", { id: remLabel }, "Reminder");
 	const rem = el(remField, "div", "cp-habit-rem", { role: "group", "aria-labelledby": remLabel });
 	const remSwitch = el(rem, "button", "cp-switch cp-habit-switch", { type: "button", role: "switch", "aria-label": "Remind me", "aria-checked": String(reminderOn) });
 	el(rem, "span", "cp-habit-rem-text", {}, "Remind me at");
@@ -182,10 +193,10 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 		syncReminder();
 	});
 
-	const error = el(form, "p", "cp-habit-form-error", { role: "alert" });
+	const error = el(form, "p", "cp-form-error", { role: "alert" });
 	error.hidden = true;
 
-	const actions = el(form, "div", "cp-habit-actions");
+	const actions = el(form, "div", "cp-dialog-actions");
 	const cancel = el(actions, "button", "", { type: "button" }, "Cancel");
 	cancel.addEventListener("click", () => deps.onCancel());
 	const save = el(actions, "button", "mod-cta", { type: "submit" }, deps.submitLabel);

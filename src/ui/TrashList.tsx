@@ -50,18 +50,20 @@ export function TrashList({ host, state, ctx }: { host: UiHost; state: DbData; c
 					return (
 						<li key={e.batchId} class="cp-trash-entry">
 							<div class="cp-trash-text">
-								<div class="cp-task-title">{title}</div>
+								<div class="cp-task-title" title={title}>{title}</div>
 								<div class="cp-hint">
 									Deleted {formatInstant(e.deletedAt, ctx.zone)}
 									{subs.length > 0 && ` · with ${plural(subs.length, "subtask")}`}
 								</div>
 							</div>
-							<button type="button" onClick={() => void restore(e.batchId)}>
-								Restore
-							</button>
-							<button type="button" class="mod-warning" onClick={() => void purge(e.batchId, title)}>
-								Delete permanently
-							</button>
+							<div class="cp-trash-actions">
+								<button type="button" class="cp-bordered-button" onClick={() => void restore(e.batchId)}>
+									Restore
+								</button>
+								<button type="button" class="cp-bordered-button mod-warning" onClick={() => void purge(e.batchId, title)}>
+									Delete permanently
+								</button>
+							</div>
 						</li>
 					);
 				})}

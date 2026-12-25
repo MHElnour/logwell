@@ -71,6 +71,7 @@ describe("the Habits block in the Today list (List mode)", () => {
 		expect(meditate.classList.contains("is-binary")).toBe(true);
 		expect(q(meditate, ".cp-habit-check").getAttribute("aria-pressed")).toBe("true");
 		expect(text(q(meditate, ".cp-habit-name"))).toBe("Meditate");
+		expect(q(meditate, ".cp-habit-name").getAttribute("title")).toBe("Meditate");
 		expect(meditate.querySelector(".cp-habit-streak")).not.toBeNull();
 
 		const water = pillOf(b, "Drink water");
@@ -226,6 +227,7 @@ describe("the Habits column in the Today board (Board mode)", () => {
 		expect(nameOf(col)).toBe("Habits");
 		expect(text(q(col, ".cp-board-col-count"))).toBe("1 of 4");
 		expect(qa(col, ".cp-habit-card .cp-habit-name").map(text)).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
+		expect(qa(col, ".cp-habit-card .cp-habit-name").map((el) => el.getAttribute("title"))).toEqual(["Meditate", "Gym", "Read", "Drink water"]);
 		// Cards: a done habit says Done, the others their progress.
 		const metas = qa(col, ".cp-habit-card").map((c) => text(q(c, ".cp-habit-card-meta")));
 		expect(metas).toEqual(["Done", "1 of 3 this week", "20 of 30 min", "5 of 8 glasses"]);

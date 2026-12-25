@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { App } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { choose } from "../../src/obsidian/modals";
+import { choose, prompt } from "../../src/obsidian/modals";
 import type { ButtonSpec } from "../../src/ui/host";
 import { dialogs } from "../obsidian/fake-dialog";
 import { click, settle } from "./app-helpers";
@@ -15,8 +15,8 @@ vi.mock("obsidian", async (importOriginal) => {
 
 afterEach(() => dialogs.last?.modalEl.remove());
 
-async function ask(message: string, buttons: ButtonSpec<string>[]) {
-	const answer = choose({} as App, "Move it?", message, buttons);
+async function ask(message: string, buttons: ButtonSpec<string>[], accent = "") {
+	const answer = choose({} as App, "Move it?", message, buttons, "Cancel", undefined, accent);
 	await settle();
 	const dialog = dialogs.last!;
 	const all = () => [...dialog.modalEl.querySelectorAll("button")];
@@ -56,11 +56,37 @@ describe("a question whose buttons say what they do", () => {
 		const { answer, dialog, all, button } = await ask("Move it to Trash?", [{ label: "Move to trash", value: "yes", warning: true }]);
 		expect(dialog.modalEl.querySelector("p")?.textContent).toBe("Move it to Trash?");
 		expect(all().map((b) => [b.textContent, b.className, b.parentElement!.className])).toEqual([
-			["Move to trash", "mod-warning", "setting-item"],
+			["Move to trash", "mod-destructive", "setting-item"],
 			["Cancel", "", "setting-item"],
 		]);
-		expect(dialog.modalEl.className).toBe("");
+		expect(dialog.modalEl.classList.contains("checkpoint-choice")).toBe(false);
+		expect(dialog.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
 		await click(button("Move"));
 		await expect(answer).resolves.toBe("yes");
+	});
+
+	it.each<[string, ButtonSpec<string>[]]>(
+		[
+			["plain buttons", [{ label: "Move to trash", value: "yes", warning: true }]],
+			["large options", OPTIONS],
+		],
+	)("#247: %s carry .checkpoint-icon-picker and the Logwell accent class", async (_name, buttons) => {
+		const d = await ask("Pick one.", buttons, "cp-accent-green");
+		expect(d.dialog.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
+		expect(d.dialog.modalEl.classList.contains("cp-accent-green")).toBe(true);
+		d.dialog.close();
+		await expect(d.answer).resolves.toBeNull();
+	});
+
+	it("#247: prompt carries .checkpoint-icon-picker, .checkpoint-prompt and the Logwell accent class", async () => {
+		const answer = prompt({} as App, "Create database", [{ key: "name", label: "Name", value: "Logwell" }], "Create", "cp-accent-purple");
+		await settle();
+		const dialog = dialogs.last!;
+		expect(dialog.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
+		expect(dialog.modalEl.classList.contains("checkpoint-prompt")).toBe(true);
+		expect(dialog.modalEl.classList.contains("cp-accent-purple")).toBe(true);
+		const submit = [...dialog.modalEl.querySelectorAll("button")].find((b) => b.textContent === "Create")!;
+		await click(submit);
+		await expect(answer).resolves.toEqual({ name: "Logwell" });
 	});
 });

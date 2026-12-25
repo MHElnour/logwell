@@ -25,6 +25,7 @@ import { CheckpointSettingTab } from "./obsidian/SettingTab";
 import { SoundPlayer } from "./obsidian/sound";
 import { SystemNotifier } from "./obsidian/systemNotification";
 import { CHECKPOINT_VIEW_TYPE, CheckpointView } from "./obsidian/CheckpointView";
+import { accentClass } from "./ui/accent";
 import { undoneText } from "./ui/format";
 import type { SectionId } from "./ui/host";
 
@@ -360,7 +361,7 @@ export default class CheckpointPlugin extends Plugin {
 		if (folder === null) return;
 		const values = await prompt(this.app, "Create database", [
 			{ key: "name", label: "Name", value: "Logwell", placeholder: "Logwell" },
-		], "Create");
+		], "Create", accentClass(this.settings));
 		const name = values?.name?.trim().replace(/\.cpbase$/i, "");
 		if (name === undefined || name === "") return;
 		const path = normalizePath(joinPath(folder.path, `${name}.${DB_EXTENSION}`));
@@ -516,7 +517,7 @@ export default class CheckpointPlugin extends Plugin {
 				notifyUndo: (message, undo) => void boundUndoNotice(message, undo),
 				systemNotify: (title, body) => this.notifier.notify(title, body),
 				requestNotifyPermission: () => this.notifier.requestPermission(),
-				choose: (title, message, buttons, cancelLabel, signal) => choose(this.app, title, message, buttons, cancelLabel, signal),
+				choose: (title, message, buttons, cancelLabel, signal) => choose(this.app, title, message, buttons, cancelLabel, signal, accentClass(this.settings)),
 				openFocusPage: async () => void (await this.openApp("focus")),
 				setStatus: (text, label) => {
 					const el = this.statusBar;

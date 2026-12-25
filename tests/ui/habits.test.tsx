@@ -49,7 +49,7 @@ describe("Habits page", () => {
 		it("New habit opens an empty dialog; saving creates the habit, selects it and shows an Undo notice with the store label", async () => {
 			const m = await mountHabits();
 			const el = await openHabits(m);
-			await click(q(el, ".cp-habits-head > button"));
+			await click(q(el, ".cp-habits-head .cp-bordered-button"));
 			const d = m.dialogs[0]!;
 			expect(d.initial).toBeNull();
 			expect(d.defaultColor).toBe("red");
@@ -65,7 +65,7 @@ describe("Habits page", () => {
 		it("saving with a reminder on asks for the notification permission in that click; a refusal keeps the dialog open with the message", async () => {
 			const m = await mountHabits();
 			const el = await openHabits(m);
-			await click(q(el, ".cp-habits-head > button"));
+			await click(q(el, ".cp-habits-head .cp-bordered-button"));
 			const d = m.dialogs[0]!;
 			expect(await d.save(input({ name: "", reminder: { time: "20:00" } }))).toBe("Enter a name.");
 			expect(m.gestures.n).toBe(1);
@@ -78,11 +78,17 @@ describe("Habits page", () => {
 	});
 
 	describe("the page in its states", () => {
-		it("heads the page with the date and how many scheduled habits are done", async () => {
+		it("#247: heads the page with shared header classes, the date summary with its full title, and a bordered New habit button", async () => {
 			const { el } = await page();
-			expect(text(q(el, ".cp-habits-title"))).toBe("Habits");
-			expect(text(q(el, ".cp-habits-sub"))).toBe("Sunday, Oct 4 · 1 of 4 done today");
-			expect(text(q(el, ".cp-habits-head > button"))).toBe("New habit");
+			const head = q(el, ".cp-habits-head");
+			expect(head.classList.contains("cp-main-header")).toBe(true);
+			expect(text(q(head, ".cp-main-title"))).toBe("Habits");
+			const sub = q(head, ".cp-habits-sub");
+			expect(text(sub)).toBe("Sunday, Oct 4 · 1 of 4 done today");
+			expect(sub.getAttribute("title")).toBe("Sunday, Oct 4 · 1 of 4 done today");
+			const add = q(head, ".cp-bordered-button");
+			expect(text(add)).toBe("New habit");
+			expect(add.classList.contains("is-cta")).toBe(false);
 		});
 
 		it("groups habits under Morning, Afternoon, Evening and Anytime with 'n of m' and hides empty groups", async () => {
@@ -212,6 +218,26 @@ describe("Habits page", () => {
 			expect(rowOf(el, "Read").classList.contains("is-selected")).toBe(true);
 			expect(rowOf(el, "Meditate").classList.contains("is-selected")).toBe(false);
 			expect(q(rowOf(el, "Read"), ".cp-habit-name").getAttribute("aria-current")).toBe("true");
+		});
+
+		it("#247: marks scheduled quantity rows for narrow wrapping, titles the detail summary line, and uses bordered Restore on archived habits", async () => {
+			const { m, el, habits } = await page();
+			expect(rowOf(el, "Read").classList.contains("has-amount")).toBe(true);
+			expect(rowOf(el, "Meditate").classList.contains("has-amount")).toBe(false);
+			expect(rowOf(el, "Drink water").classList.contains("has-amount")).toBe(false);
+			expect(rowOf(el, "Walk").classList.contains("has-amount")).toBe(false);
+			const summary = q(el, ".cp-habit-detail-title p");
+			expect(summary.getAttribute("title")).toBe(text(summary));
+			expect(q(el, ".cp-habit-detail-title h3").getAttribute("title")).toBe(text(q(el, ".cp-habit-detail-title h3")));
+			expect(q(rowOf(el, "Read"), ".cp-habit-name").getAttribute("title")).toBe("Read");
+			// Archiving Read lets us verify Restore uses the shared bordered button without the dead class.
+			await m.h.app.habits.archive(habits.read.id);
+			await settle();
+			await click(q(el, ".cp-habits-foot button"));
+			expect(q(el, ".cp-habit-archived .cp-habit-name").getAttribute("title")).toBe("Read");
+			const restoreBtn = q(el, ".cp-habit-archived .cp-habit-ctl button");
+			expect(restoreBtn.classList.contains("cp-bordered-button")).toBe(true);
+			expect(restoreBtn.classList.contains("cp-habit-restore")).toBe(false);
 		});
 	});
 
@@ -684,7 +710,7 @@ describe("Habits page", () => {
 			expect(el.querySelector(".cp-habit-week")).toBeNull();
 			const rows = qa(el, ".cp-habit-row");
 			expect(rows.map((r) => text(q(r, ".cp-habit-name")))).toEqual(["Read"]);
-			expect(text(q(rows[0]!, ".cp-habit-restore"))).toBe("Restore");
+			expect(text(q(rows[0]!, ".cp-habit-ctl button"))).toBe("Restore");
 			expect(rows[0]!.querySelector(".cp-habit-amount, .cp-habit-check, .cp-habit-plus")).toBeNull();
 			expect(text(q(el, ".cp-habit-detail h3"))).toBe("Read");
 			// The log of an archived habit is shown, but cannot be changed (the service refuses).
@@ -693,7 +719,7 @@ describe("Habits page", () => {
 			await click(q(el, '[aria-label="More: archive, delete"]'));
 			const menu = m.host.menus.at(-1)!;
 			expect(menu.map((i) => (i === "separator" ? "-" : i.title))).toEqual(["Restore", "-", "Delete habit…"]);
-			await click(q(rows[0]!, ".cp-habit-restore"));
+			await click(q(rows[0]!, ".cp-habit-ctl button"));
 			expect(lastNotice(m)).toEqual({ message: "Restored Read.", label: RESTORE_LABEL });
 			labelIsStoreLabel(m);
 			// The last archived habit is back: the page leaves the archived list by itself.

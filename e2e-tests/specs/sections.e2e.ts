@@ -206,7 +206,7 @@ describe("Sections", function () {
 		await domClick(app.$('.cp-sidebar [aria-label="New list"]'));
 		const dialog = browser.$(".checkpoint-new-list");
 		await dialog.waitForExist({ timeout: 5000, timeoutMsg: "the New list dialog did not open" });
-		await browser.waitUntil(async () => (await browser.execute(() => document.activeElement?.classList.contains("cp-new-list-name") ?? false)) === true, {
+		await browser.waitUntil(async () => (await browser.execute(() => document.activeElement?.classList.contains("cp-form-input") ?? false)) === true, {
 			timeout: 5000,
 			timeoutMsg: "the name field did not take focus",
 		});
@@ -220,7 +220,7 @@ describe("Sections", function () {
 
 		await domClick(app.$('.cp-sidebar [aria-label="New list"]'));
 		await dialog.waitForExist({ timeout: 5000 });
-		await dialog.$("input.cp-new-list-name").setValue("Rocketry");
+		await dialog.$("input.cp-form-input").setValue("Rocketry");
 		// The icon search covers every Lucide icon.
 		await dialog.$("input.cp-icon-filter").setValue("rocket");
 		const rocket = dialog.$('.cp-icon-choice[aria-label="rocket"]');

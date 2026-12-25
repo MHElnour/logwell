@@ -43,9 +43,9 @@ describe("the tag form", () => {
 			onCancel,
 		});
 		const q = <T extends HTMLElement>(sel: string) => qIn<T>(container, sel);
-		const name = () => q<HTMLInputElement>("input.cp-new-list-name");
+		const name = () => q<HTMLInputElement>("input.cp-form-input");
 		const select = () => q<HTMLSelectElement>("select");
-		const error = () => q(".cp-new-list-error");
+		const error = () => q(".cp-form-error");
 		const submitButton = () => q<HTMLButtonElement>('button[type="submit"]');
 		const type = (v: string) => fill(name(), v);
 		const pick = (v: string) => fill(select(), v, "change");
@@ -75,6 +75,15 @@ describe("the tag form", () => {
 			expect(t.submitButton().textContent).toBe("Create");
 			// Containers are named by visible labels, never by aria-label.
 			for (const g of t.container.querySelectorAll('[role="group"]')) expect(g.hasAttribute("aria-label")).toBe(false);
+		});
+
+		it("#247: uses shared form label, input, error, action and swatch classes", () => {
+			const t = form();
+			expect(t.container.querySelectorAll(".cp-form-label").length).toBe(3);
+			expect(t.name().classList.contains("cp-form-input")).toBe(true);
+			expect(t.error().classList.contains("cp-form-error")).toBe(true);
+			expect(t.container.querySelector(".cp-dialog-actions")).not.toBeNull();
+			expect(t.container.querySelector(".cp-color-row")).not.toBeNull();
 		});
 
 		it("a locked parent is disabled with its hint", () => {

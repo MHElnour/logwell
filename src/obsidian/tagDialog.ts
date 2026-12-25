@@ -34,8 +34,8 @@ export function buildTagForm(container: HTMLElement, deps: TagFormDeps): { focus
 	const nameId = `cp-tag-name-${seq}`;
 	const hintId = `cp-tag-hint-${seq}`;
 	const errorId = `cp-tag-error-${seq}`;
-	el(form, "label", "cp-new-list-label", { for: nameId }, "Name");
-	const name = el(form, "input", "cp-new-list-name", {
+	el(form, "label", "cp-form-label", { for: nameId }, "Name");
+	const name = el(form, "input", "cp-form-input", {
 		type: "text",
 		id: nameId,
 		maxlength: String(TAG_NAME_MAX),
@@ -46,12 +46,12 @@ export function buildTagForm(container: HTMLElement, deps: TagFormDeps): { focus
 	});
 	name.value = deps.initial.name;
 	el(form, "p", "cp-tag-form-hint", { id: hintId }, TAG_NAME_HINT);
-	const error = el(form, "p", "cp-new-list-error", { id: errorId, role: "alert" });
+	const error = el(form, "p", "cp-form-error", { id: errorId, role: "alert" });
 	error.hidden = true;
 
 	// Parent
 	const parentId = `cp-tag-parent-${seq}`;
-	el(form, "label", "cp-new-list-label", { for: parentId }, "Parent");
+	el(form, "label", "cp-form-label", { for: parentId }, "Parent");
 	const parent = el(form, "select", "dropdown cp-tag-form-parent", { id: parentId });
 	el(parent, "option", "", { value: "" }, "None");
 	for (const p of deps.parents) el(parent, "option", "", { value: p.key }, p.label);
@@ -68,10 +68,10 @@ export function buildTagForm(container: HTMLElement, deps: TagFormDeps): { focus
 
 	// Color
 	const colorLabelId = `cp-tag-colors-${seq}`;
-	el(form, "span", "cp-new-list-label", { id: colorLabelId }, "Color");
+	el(form, "span", "cp-form-label", { id: colorLabelId }, "Color");
 	const colors = buildColorRow(form, colorLabelId, deps.initial.color);
 
-	const actions = el(form, "div", "cp-new-list-actions");
+	const actions = el(form, "div", "cp-dialog-actions");
 	el(actions, "button", "", { type: "button" }, "Cancel").addEventListener("click", () => deps.onCancel());
 	const submitButton = el(actions, "button", "mod-cta", { type: "submit" }, deps.submitLabel);
 

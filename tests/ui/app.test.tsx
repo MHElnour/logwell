@@ -200,6 +200,7 @@ describe("app UI (smoke)", () => {
 		expect(host.messages).toContain('Moved "Gone soon" to Trash.');
 		byText(root, ".cp-sidebar-item", "Trash").click();
 		await settle();
+		expect(root.querySelector(".cp-trash-text .cp-task-title")?.getAttribute("title")).toBe("Gone soon");
 		byText(root, ".cp-trash-entry button", "Restore").click();
 		await settle();
 		expect(h.app.store.state.tasks.size).toBe(1);

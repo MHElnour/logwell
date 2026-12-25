@@ -5,7 +5,8 @@ import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queri
 import type { ID } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { FilterBar } from "./FilterBar";
-import { EmptyState } from "./common";
+import { CategoryIcon, EmptyState, Icon, hueClass } from "./common";
+import { habitIcon } from "./habits/format";
 import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON, categoryText } from "./icons";
@@ -161,25 +162,27 @@ export function SearchSection(props: {
 							setUi((s) => ({ ...s, query }));
 						}}
 					/>
-					<label class="cp-checkbox-label">
-						<input
-							type="checkbox"
-							checked={ui.includeNotes}
-							onChange={(e) => {
-								const includeNotes = e.currentTarget.checked;
-								setUi((s) => ({ ...s, includeNotes }));
-							}}
-						/>
-						Also search description notes
-					</label>
+					<FilterBar
+						host={host}
+						state={state}
+						filter={ui.filter}
+						defaultStatus="all"
+						onChange={(filter) => setUi((s) => ({ ...s, filter }))}
+						leading={
+							<label class="cp-checkbox-label">
+								<input
+									type="checkbox"
+									checked={ui.includeNotes}
+									onChange={(e) => {
+										const includeNotes = e.currentTarget.checked;
+										setUi((s) => ({ ...s, includeNotes }));
+									}}
+								/>
+								Also search description notes
+							</label>
+						}
+					/>
 				</div>
-				<FilterBar
-					host={host}
-					state={state}
-					filter={ui.filter}
-					defaultStatus="all"
-					onChange={(filter) => setUi((s) => ({ ...s, filter }))}
-				/>
 				{!searching ? (
 					<EmptyState host={host} icon={ICON.railSearch} text="Type to search task titles, list names and habit names." />
 				) : (
@@ -192,8 +195,11 @@ export function SearchSection(props: {
 								<ul class="cp-search-categories">
 									{results.categories.map((c) => (
 										<li key={c.id}>
-											<button type="button" class="cp-link-button" onClick={() => props.onOpenCategory(c.id)}>
-												{categoryText(c)}
+											<button type="button" class={`cp-search-row ${hueClass(c.color)}`} onClick={() => props.onOpenCategory(c.id)}>
+												<span class="cp-search-row-icon">
+													<CategoryIcon host={host} list={c} />
+												</span>
+												<span class="cp-search-row-name">{categoryText(c)}</span>
 											</button>
 										</li>
 									))}
@@ -208,8 +214,11 @@ export function SearchSection(props: {
 								<ul class="cp-search-categories cp-search-habits">
 									{results.habits.map((h) => (
 										<li key={h.id}>
-											<button type="button" class="cp-link-button" onClick={() => props.onOpenHabit(h.id)}>
-												{h.name}
+											<button type="button" class={`cp-search-row ${hueClass(h.color)}`} onClick={() => props.onOpenHabit(h.id)}>
+												<span class="cp-search-row-icon">
+													<Icon host={host} icon={habitIcon(h)} fallback={ICON.railHabits} />
+												</span>
+												<span class="cp-search-row-name">{h.name}</span>
 											</button>
 											{h.archivedAt !== null && <span class="cp-search-tag">Archived</span>}
 										</li>

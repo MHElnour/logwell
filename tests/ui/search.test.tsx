@@ -251,3 +251,43 @@ describe("#16: Search note reads", () => {
 		expect(m.host.messages.filter((x) => x === "disk gone")).toHaveLength(1);
 	});
 });
+
+describe("#247: Search layout and result rows", () => {
+	it("#247: places the description notes toggle and filter button in one row under the search input", async () => {
+		const m = await mountApp();
+		await openSearch(m);
+		const box = m.root.querySelector(".cp-search-box")!;
+		const row = box.querySelector(".cp-filter-toggle-row")!;
+		expect(row.querySelector('input[type="checkbox"]')).not.toBeNull();
+		expect(row.querySelector('[aria-label="Show filters"]')).not.toBeNull();
+	});
+
+	it("#247: renders found lists and habits as quiet rows with their icon and color, keeps Archived outside the button, and clicking still opens them", async () => {
+		const m = await mountApp();
+		await m.h.app.categories.create("Reading list", "book-open", "blue");
+		const habit = await m.h.app.habits.create(habitInput({ name: "Read nightly", icon: "moon", color: "purple" }));
+		await m.h.app.habits.archive(habit.id);
+		await settle();
+		await openSearch(m);
+		await type(m, "read");
+
+		const listRow = m.root.querySelector<HTMLButtonElement>(".cp-search-categories .cp-search-row")!;
+		expect(listRow.classList.contains("cp-link-button")).toBe(false);
+		expect(listRow.classList.contains("cp-hue-blue")).toBe(true);
+		expect(listRow.querySelector(".cp-search-row-icon [data-icon]")?.getAttribute("data-icon")).toBe("book-open");
+
+		const habitRow = m.root.querySelector<HTMLButtonElement>(".cp-search-habits .cp-search-row")!;
+		expect(habitRow.classList.contains("cp-link-button")).toBe(false);
+		expect(habitRow.classList.contains("cp-hue-purple")).toBe(true);
+		expect(habitRow.querySelector(".cp-search-row-icon [data-icon]")?.getAttribute("data-icon")).toBe("moon");
+		expect(habitRow.querySelector(".cp-search-tag")).toBeNull();
+		expect(habitRow.parentElement!.querySelector(".cp-search-tag")?.textContent).toBe("Archived");
+
+		await click(habitRow);
+		expect(m.root.querySelector(".cp-habit-detail h3")?.textContent).toBe("Read nightly");
+
+		await openSearch(m);
+		await click(m.root.querySelector(".cp-search-categories .cp-search-row"));
+		expect(m.root.querySelector(".cp-tasks .cp-main-title")?.textContent).toBe("Reading list");
+	});
+});

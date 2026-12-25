@@ -42,6 +42,7 @@ class ImportPreviewModal extends ResolvingModal<ImportMode | null> {
 		private readonly preview: ImportPreview,
 		/** Why the preview is shown again (it was stale when confirmed). */
 		private readonly notice: string | null,
+		private readonly cpAccentClass: string = "",
 	) {
 		super(app, null);
 	}
@@ -49,6 +50,8 @@ class ImportPreviewModal extends ResolvingModal<ImportMode | null> {
 	override onOpen(): void {
 		const p = this.preview;
 		this.setTitle("Import backup");
+		this.modalEl.addClass("checkpoint-icon-picker");
+		if (this.cpAccentClass !== "") this.modalEl.addClass(this.cpAccentClass);
 		const el = this.contentEl;
 		el.addClass("checkpoint-import");
 		if (this.notice !== null) el.createEl("p", { cls: "checkpoint-import-notice", text: this.notice });
@@ -107,6 +110,7 @@ export function showImportPreview(
 	fileName: string,
 	preview: ImportPreview,
 	notice: string | null = null,
+	accentClass = "",
 ): Promise<ImportMode | null> {
-	return new ImportPreviewModal(app, fileName, preview, notice).cpAsk();
+	return new ImportPreviewModal(app, fileName, preview, notice, accentClass).cpAsk();
 }

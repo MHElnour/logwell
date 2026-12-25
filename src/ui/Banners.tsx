@@ -12,7 +12,7 @@ export function InactiveDatabase(props: { path: string; onMakeActive: () => void
 			<p>
 				This is not the active database: <code>{props.path}</code>
 			</p>
-			<button type="button" class="mod-cta" onClick={props.onMakeActive}>
+			<button type="button" class="cp-bordered-button" onClick={props.onMakeActive}>
 				Make active
 			</button>
 		</div>
@@ -42,7 +42,7 @@ export function ReadOnlyBanner(props: {
 				<p>{mergeCopyAdvice(s.recoveredFrom !== null)}</p>
 				{s.recoveredFrom !== null && (
 					<div class="cp-banner-actions">
-						<button type="button" class="mod-cta" onClick={props.onRestore}>
+						<button type="button" class="cp-bordered-button" onClick={props.onRestore}>
 							Restore backup
 						</button>
 					</div>
@@ -60,11 +60,11 @@ export function ReadOnlyBanner(props: {
 			</p>
 			<div class="cp-banner-actions">
 				{s.recoveredFrom !== null && (
-					<button type="button" class="mod-cta" onClick={props.onRestore}>
+					<button type="button" class="cp-bordered-button" onClick={props.onRestore}>
 						Restore backup
 					</button>
 				)}
-				<button type="button" onClick={props.onOpenConflicts}>
+				<button type="button" class="cp-bordered-button" onClick={props.onOpenConflicts}>
 					Open conflict view
 				</button>
 			</div>

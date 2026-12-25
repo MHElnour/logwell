@@ -1,4 +1,4 @@
-import { type HabitIndex, progressOn, streaks } from "../../domain/habits";
+import { type HabitIndex, isScheduled, progressOn, streaks, versionAt } from "../../domain/habits";
 import type { Habit, LocalDate } from "../../domain/types";
 import { Icon, hueClass } from "../common";
 import type { UiHost } from "../host";
@@ -54,15 +54,16 @@ export function HabitRow(props: {
 	const progress = progressOn(habit, index, date);
 	const share = barShare(habit, index, date, progress);
 	const done = doneOn(habit, index, date, progress);
+	const hasAmount = isScheduled(habit, date) && versionAt(habit, date)?.goal.type === "quantity";
 	return (
 		<div
-			class={`cp-habit-row${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}`}
+			class={`cp-habit-row${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}${hasAmount ? " has-amount" : ""}`}
 			data-habit-id={habit.id}
 			onClick={() => props.onSelect(habit.id)}
 		>
 			<HabitIcon host={host} habit={habit} />
 			<span class="cp-habit-what">
-				<button type="button" class="cp-habit-name" aria-current={props.selected === true ? "true" : undefined}>
+				<button type="button" class="cp-habit-name" title={habit.name} aria-current={props.selected === true ? "true" : undefined}>
 					{habit.name}
 				</button>
 				<span class="cp-habit-meta">

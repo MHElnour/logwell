@@ -20,7 +20,7 @@ export function ArchivedList(props: { host: UiHost; habits: Habit[]; today: Loca
 				>
 					<HabitIcon host={host} habit={h} />
 					<span class="cp-habit-what">
-						<button type="button" class="cp-habit-name" aria-current={h.id === props.selectedId ? "true" : undefined}>
+						<button type="button" class="cp-habit-name" title={h.name} aria-current={h.id === props.selectedId ? "true" : undefined}>
 							{h.name}
 						</button>
 						<span class="cp-habit-meta">
@@ -30,7 +30,7 @@ export function ArchivedList(props: { host: UiHost; habits: Habit[]; today: Loca
 					<span class="cp-habit-ctl">
 						<button
 							type="button"
-							class="cp-habit-restore"
+							class="cp-bordered-button"
 							aria-label={`Restore ${h.name}`}
 							onClick={(e) => {
 								e.stopPropagation();

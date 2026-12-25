@@ -55,13 +55,14 @@ export function HabitDetail(props: {
 		{ title: "Delete habit…", icon: ICON.remove, warning: true, run: () => void remove() },
 	];
 	const shift = (by: -1 | 1) => props.onMonth(monthOf(monthStart(shiftMonth(yearMonthOf(month), by))));
+	const detail = detailLine(habit, today);
 	return (
 		<aside class="cp-habit-detail" aria-labelledby={titleId}>
 			<div class="cp-habit-detail-head">
 				<HabitIcon host={host} habit={habit} />
 				<div class="cp-habit-detail-title">
-					<h3 id={titleId}>{habit.name}</h3>
-					<p>{detailLine(habit, today)}</p>
+					<h3 id={titleId} title={habit.name}>{habit.name}</h3>
+					<p title={detail}>{detail}</p>
 				</div>
 				<IconButton host={host} icon={ICON.edit} label="Edit habit" onClick={edit} />
 				<IconButton host={host} icon={ICON.more} label="More: archive, delete" onClick={(e) => host.showMenu(e, menu)} />
