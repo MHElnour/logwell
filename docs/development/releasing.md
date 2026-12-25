@@ -59,11 +59,15 @@ Run `npm run e2e` locally before a release. CI does not run it, because it needs
 
 ## What CI checks
 
-**CI workflow** (`ci.yml`, on pushes to `main` and pull requests): typecheck, lint, unit tests, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files.
+**CI workflow** (`ci.yml`, on pushes to `main` and pull requests) runs three parts side by side, then a final `check` job that passes only if all three succeed:
+
+- **code:** typecheck, lint, production build, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files.
+- **unit tests:** the Vitest `unit` project.
+- **speed tests:** the Vitest `perf` project, alone on its own runner because it measures time.
 
 **Release workflow** (`release.yml`, on a tag like `0.2.0`) runs in two stages. The second starts only if the first passes.
 
-1. **Checks:** the CI workflow itself (typecheck, lint, unit tests and the release notes lint), run on the tagged commit.
+1. **Checks:** the CI workflow itself (typecheck, lint, production build, release notes lint, unit tests and speed tests, followed by the final `check` job), run on the tagged commit.
 2. **Release:**
    1. `release-check.mjs verify <tag>` fails unless the tag is `x.y.z` with no prefix, equals the `manifest.json` and `package.json` versions, is listed in `versions.json`, and has a `docs/releases/<tag>.md` with the right title and at least one bullet. It prints the entries of that file, which become the release notes (`notes.md`).
    2. The production build.

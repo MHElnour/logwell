@@ -15,12 +15,27 @@ on:
       - "docs/releases/**"
   pull_request:
 
+# Cancel an older run on the same pull request when a new commit is pushed. Runs on `main` and
+# release runs each get a unique group so they never cancel or wait for each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  check:
+  # The speed tests run alone on their own machine because they measure time.
+  parts:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - code
+          - unit tests
+          - speed tests
     steps:
       - uses: actions/checkout@v7
 
@@ -30,8 +45,35 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
+
+      - if: matrix.part == 'code'
+        run: npm run typecheck
+      - if: matrix.part == 'code'
+        run: npm run lint
+      - if: matrix.part == 'code'
+        run: npm run build
       - name: Release notes are well formed and the index is current
+        if: matrix.part == 'code'
         run: node scripts/release-check.mjs lint
+
+      - if: matrix.part == 'unit tests'
+        run: npx vitest run --project unit
+
+      - if: matrix.part == 'speed tests'
+        run: npx vitest run --project perf
+
+  # Always runs even if a part fails or is cancelled: GitHub treats a skipped required check as
+  # passed, so without `if: always()` a failed run could look green.
+  check:
+    needs: parts
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all check parts to pass
+        env:
+          RESULT: ${{ needs.parts.result }}
+        run: |
+          echo "Check parts result: ${RESULT:-}"
+          if [ "${RESULT:-}" != "success" ]; then
+            exit 1
+          fi
