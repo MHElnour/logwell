@@ -185,7 +185,7 @@ export class CheckpointSettingTab extends PluginSettingTab {
 				aiApps: this.plugin.aiApps,
 				settings: () => this.plugin.settings,
 				currentApp: () => this.plugin.session?.app ?? null,
-				serverVersion: this.plugin.manifest?.version ?? "0.0.0",
+				serverVersion: this.plugin.manifest.version,
 				refresh: () => this.update(),
 				notify: plainNotice,
 				error: showError,

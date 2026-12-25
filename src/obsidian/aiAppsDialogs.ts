@@ -110,7 +110,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			});
 			nameInput.value = APP_NAMES[selectedApp];
 
-			// Access (read only in release 1)
+			// Access
 			const accessRow = el(form, "div", "cp-settings-field");
 			el(accessRow, "span", "cp-settings-label", {}, "Access");
 			el(accessRow, "span", "cp-settings-grow", {}, "Read only");
@@ -370,7 +370,7 @@ async function confirmReplaceKey(deps: AiAppsDialogDeps, key: AccessKey, expecte
 	);
 
 	if (confirmed !== true) {
-		// Returning to the setup screen on Cancel matches the approved mockup.
+		// Re-open the setup screen on Cancel so the user returns to the instructions.
 		if (openDbId(deps.currentApp()) === expectedDbId) {
 			const stillThere = deps.aiApps.keys.list(expectedDbId).find((k) => k.id === key.id);
 			if (stillThere !== undefined) {

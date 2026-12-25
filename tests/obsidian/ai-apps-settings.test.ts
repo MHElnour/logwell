@@ -223,7 +223,7 @@ async function setup(options: {
 
 describe("AI apps settings page (#282)", () => {
 	it("is in Logwell's settings right after TickTick sync, visible on desktop and hidden on mobile", async () => {
-		const tab = new CheckpointSettingTab({} as never, {} as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
 		const defs = tab.getSettingDefinitions() as unknown as SettingDefinitionGroup[];
 		const headings = defs.map((g) => g.heading);
 		const tickTickIdx = headings.indexOf("TickTick sync");

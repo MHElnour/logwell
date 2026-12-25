@@ -77,7 +77,7 @@ describe("TickTick sync settings (screens 1 to 3)", () => {
 	it("is one group named TickTick sync", () => {
 		const t = setup();
 		expect(t.rows().length).toBeGreaterThan(0);
-		const tab = new CheckpointSettingTab({} as never, {} as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
 		const groups = (tab.getSettingDefinitions() as unknown as { heading?: string }[]).map((g) => g.heading);
 		expect(groups).toContain("TickTick sync");
 	});

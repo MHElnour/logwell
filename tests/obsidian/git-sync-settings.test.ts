@@ -285,7 +285,7 @@ describe("#224: the Add to .gitattributes button", () => {
 
 describe("#224: the Git sync row in the settings tab", () => {
 	it("is the second row of the Database group, right under the database picker", () => {
-		const tab = new CheckpointSettingTab({} as never, {} as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
 		const group = (tab.getSettingDefinitions() as unknown as { heading?: string; items: { name: string }[] }[]).find((g) => g.heading === "Database")!;
 		expect(group.items.map((i) => i.name)).toEqual(["Active database", "Git sync", "Create database"]);
 	});
