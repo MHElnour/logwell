@@ -31,7 +31,7 @@ In this version an AI app can only read. It cannot add, change, complete or dele
 
 1. Open Obsidian **Settings**, then **Logwell**, then **AI apps**.
 2. Turn on **Allow AI apps on this computer**. It works at once. You do not restart anything.
-3. The first time, Logwell asks you for your first key.
+3. Whenever you turn the switch on and the open database has no key yet, Logwell opens **New access key**.
 
 Logwell listens on `127.0.0.1`, which is your own computer's private address. Other devices cannot reach it. After you restart Obsidian, it starts again by itself.
 
@@ -53,6 +53,8 @@ Logwell then shows the setup steps for your app, with the key already filled in.
 Keep Obsidian open. In the text below, `<your key>` stands for your key. On the setup screen it is already filled in.
 
 If you changed the port in Logwell, use your number in place of `27125`.
+
+The copy buttons on the setup screen appear only right after you create or replace a key.
 
 ### Claude Code
 
@@ -83,9 +85,9 @@ The command makes Logwell available in every folder. It needs the `claude` termi
 4. Paste your key into the **Access key** field. If you changed the port in Logwell, set **Port** to that number. (Choose **Copy key** on the setup screen.)
 5. Start a new chat and ask: "What is on my list today?"
 
-Claude Desktop hides the key and keeps it in your computer's keychain. It asks before it uses a Logwell tool, unless you change that in the extension's settings.
+The extension marks the key as sensitive so Claude Desktop treats it as a secret. Claude Desktop may ask before it uses a Logwell tool, depending on your extension settings.
 
-An installed extension does not update itself. To get a newer one, download it again from a newer Logwell release and install it the same way.
+An installed extension does not update itself. When the release notes say the extension changed, update Logwell, choose **Download extension** again and install it the same way.
 
 ### VS Code
 
@@ -109,9 +111,9 @@ An installed extension does not update itself. To get a newer one, download it a
 3. Open the Command Palette, run **MCP: List Servers**, and check that `logwell` is running.
 4. Open Chat and ask: "What is on my list today?"
 
-If you prefer not to keep the key in a file, VS Code can ask for it instead. See [MCP configuration](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration).
+If you prefer not to keep the key in `~/.copilot/mcp-config.json`, VS Code can ask for it when you configure the server in VS Code's own `mcp.json` instead. See [MCP configuration](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration).
 
-Keep your settings file in your home folder. Never put a key in a project folder or anything you share.
+Claude Code and VS Code keep your access key as plain text in a file in your home folder. Never share or sync that file, and never put a key in a project folder.
 
 ## See the steps again, or replace a key
 
@@ -137,8 +139,8 @@ If you need the key again, choose **Make a new key** on that screen. Logwell ask
 
 - **When:** Only while the switch is on, Obsidian is open, and an app on this computer sends a request with a valid key. Logwell sends nothing out by itself. **Download extension** opens a download from GitHub in your browser.
 - **To where:** The connection stays on this computer (`127.0.0.1`). But a cloud AI app sends what it reads to its provider's servers to answer you.
-- **What is sent:** Task titles, dates, durations, priorities, urgency and importance, repeat rules, list, section and tag names, counts, and linked note paths (plus whether the note exists), only from the lists the key may see. Never note text, Trash, habits, focus records, backups, settings or your TickTick token. A note path can itself say something private.
-- **What is kept:** The switch, the port, key fingerprints and the last 200 calls, per database in Obsidian's local storage on this computer only. Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
+- **What is sent:** Task titles, statuses, subtask titles, dates, durations, priorities, urgency and importance, repeat rules, done and skipped dates, created, changed and completed times, internal IDs, list, section and tag names, counts, linked note paths (plus whether the note exists), your time zone and week start, and whether the database is read-only — only from the lists the key may see. Never note text, Trash, habits, focus records, backups, other settings or your TickTick token. A note path can itself say something private.
+- **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint, and the last 200 calls (time, key, tool, result, and the task's ID when there is one). Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
 - **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app. Give an app only the lists it needs.
 
 Tags and lists: a key limited to some lists does not see a tag that is used only in other lists. Tasks in Trash also count as using a tag. A visible child tag shows its parent. Tags that no task uses are visible as long as the key can see at least one list. If you delete a list, its tasks move to Inbox, so a key that can see Inbox then sees them. A key whose chosen lists are all deleted sees nothing.
@@ -154,8 +156,9 @@ Tags and lists: a key limited to some lists does not see a tag that is used only
 | --- | --- |
 | The app cannot connect. | Open Obsidian, check that the switch is on, and that the port in your app matches Logwell's. |
 | Dragging the extension onto Claude Desktop does not work (Windows). | Press Win+R and run `claude-desktop.exe "<path to the file>"`, or open **Settings**, **Extensions**, **Advanced settings**, **Install Extension** in Claude Desktop. |
-| Logwell says the port is in use. | Change **Port**, then change the number in the address in your app. |
-| The app says unauthorized. | The key is wrong or removed, or you switched to another database. Each database has its own keys. |
+| Logwell says the port is in use. | Change **Port** in Logwell, then change it in your apps too. In Claude Desktop, set the **Port** field in the Logwell extension's settings (not an address). Two vaults that are open with the switch on need different ports. |
+| The app says unauthorized (or in Claude Desktop, "Logwell did not accept the access key"). | The key is wrong or removed, or you switched to another database. Each database has its own keys. Choose **Set up** on the key, then **Make a new key**, and paste the new key into your app. |
+| The app says "No Logwell database is open." | Open or create an active Logwell database in Obsidian. If the database file is damaged with no valid backup, recover it first. |
 | A list or task is not found. | Check the lists chosen for the key. |
 | Claude Code says `logwell` already exists. | Run `claude mcp remove logwell --scope user`, then the add command again. |
 | The app says it reached a limit. | Wait a minute. |

@@ -19,7 +19,7 @@ export const MAX_AI_APPS_PORT = 65535;
 
 const LOOPBACK_HOST = "127.0.0.1";
 const MCP_PATH = "/mcp";
-const MAX_BODY_BYTES = 64 * 1024;
+export const MAX_BODY_BYTES = 64 * 1024;
 const MAX_CONNECTIONS = 16;
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_CHECK_INTERVAL_MS = 1_000;

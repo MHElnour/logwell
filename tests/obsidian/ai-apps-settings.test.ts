@@ -569,7 +569,6 @@ describe("AI apps settings page (#282)", () => {
 		const setupModal = dialogs.last!;
 		const buttons = [...setupModal.contentEl.querySelectorAll("button")].map((b) => b.textContent);
 		expect(buttons).toEqual(["Download extension", "Copy key", "Done"]);
-		expect(setupModal.contentEl.textContent).not.toMatch(/double[- ]?click/i);
 
 		const stepItems = [...setupModal.contentEl.querySelectorAll("ol.cp-settings-steps > li")];
 		expect(stepItems).toHaveLength(5);

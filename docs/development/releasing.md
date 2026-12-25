@@ -29,21 +29,22 @@ Rules:
 ## Cutting a release
 
 1. Make sure `main` is clean and green, and `docs/releases/unreleased.md` lists the changes.
-2. Run one of:
+2. If `bridge/` changed since the last release, raise `version` in `bridge/manifest.json` and say in `docs/releases/unreleased.md` that the Claude Desktop extension changed.
+3. Run one of:
 
    ```sh
    npm version patch   # fixes only
    npm version minor   # milestones and features
    ```
 
-3. Push the commit and the tag:
+4. Push the commit and the tag:
 
    ```sh
    git push --follow-tags
    # or: git push && git push --tags
    ```
 
-4. CI creates the release. Check the Actions tab, then the Releases page.
+5. CI creates the release. Check the Actions tab, then the Releases page.
 
 `npm version` does this, in order:
 

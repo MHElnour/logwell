@@ -71,14 +71,22 @@ import { type AccessKey, type KeyScope, type RateBucket, type ToolErrorCode, res
 
 // Shared read tools over Logwell's services, domain rules and task index.
 
-const MAX_RESPONSE_BYTES = 32 * 1024;
-const OVERVIEW_LISTS_MAX_BYTES = 20 * 1024;
-const MAX_CHOICES_IN_ERROR = 50;
-const DEFAULT_LIMIT = 25;
-const MAX_LIMIT = 100;
-const MAX_QUERY_LENGTH = 200;
-const MAX_SUBTASKS = 100;
-const MAX_RECENT_OCCURRENCES = 20;
+export const MAX_RESPONSE_BYTES = 32 * 1024;
+export const OVERVIEW_LISTS_MAX_BYTES = 20 * 1024;
+export const MAX_CHOICES_IN_ERROR = 50;
+export const DEFAULT_LIMIT = 25;
+export const MAX_LIMIT = 100;
+export const MAX_QUERY_LENGTH = 200;
+export const MAX_SUBTASKS = 100;
+export const MAX_RECENT_OCCURRENCES = 20;
+
+/** Tool error codes that read tool calls can return. */
+export const READ_TOOL_ERROR_CODES = [
+	"invalid_input",
+	"not_found",
+	"rate_limited",
+	"forbidden_scope",
+] as const satisfies readonly ToolErrorCode[];
 
 const UTF8 = new TextEncoder();
 const utf8Bytes = (text: string): number => UTF8.encode(text).length;

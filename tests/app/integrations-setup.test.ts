@@ -14,7 +14,21 @@ import {
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
 import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
-import { READ_TOOL_DEFINITIONS, TOOL_LABELS, toolDisplayLabel } from "../../src/app/integrations/tools";
+import {
+	DEFAULT_LIMIT,
+	MAX_CHOICES_IN_ERROR,
+	MAX_LIMIT,
+	MAX_QUERY_LENGTH,
+	MAX_RECENT_OCCURRENCES,
+	MAX_RESPONSE_BYTES,
+	MAX_SUBTASKS,
+	OVERVIEW_LISTS_MAX_BYTES,
+	READ_TOOL_DEFINITIONS,
+	READ_TOOL_ERROR_CODES,
+	TOOL_LABELS,
+	toolDisplayLabel,
+} from "../../src/app/integrations/tools";
+import { MAX_BODY_BYTES } from "../../src/obsidian/aiAppsServer";
 import { type Category, INBOX_ID, INBOX_NAME } from "../../src/domain/types";
 import { formatInstant } from "../../src/ui/format";
 
@@ -121,10 +135,6 @@ describe("AI app setup guide builder (#282)", () => {
 					expect(guide.steps[3]!.copyText).toBe(secret === null ? undefined : shown);
 					expect(guide.steps[3]!.copyLabel).toBe(secret === null ? undefined : "Copy key");
 				}
-				for (const step of guide.steps) {
-					const combined = [plainText(step.text), plainText(step.subtext ?? []), step.code ?? ""].join(" ");
-					expect(combined).not.toMatch(/double[- ]?click/i);
-				}
 				return;
 			}
 
@@ -143,10 +153,6 @@ describe("AI app setup guide builder (#282)", () => {
 			});
 			expect(guide.steps[1]!.copyText).toBe(secret === null ? undefined : expectedJson);
 			expect(guide.steps[1]!.copyLabel).toBe(secret === null ? undefined : "Copy text");
-			for (const step of guide.steps) {
-				const combined = [plainText(step.text), plainText(step.subtext ?? []), step.code ?? ""].join(" ");
-				expect(combined).not.toMatch(/double[- ]?click/i);
-			}
 			expect(plainText(guide.steps[0]!.subtext!)).toBe("On Windows it is %USERPROFILE%\\.copilot\\mcp-config.json");
 			if (replaced) {
 				expect(plainText(guide.steps[0]!.text)).toBe("Open the file ~/.copilot/mcp-config.json.");
@@ -165,6 +171,18 @@ describe("AI app setup guide builder (#282)", () => {
 			}
 		},
 	);
+
+	it("never tells users to double-click in any app setup step", () => {
+		for (const app of APP_ORDER) {
+			for (const replaced of [false, true]) {
+				const guide = buildAppSetup({ app, port: DEFAULT_AI_APPS_PORT, secret: FAKE_KEY, replaced, version: "0.5.0" });
+				for (const step of guide.steps) {
+					const combined = [plainText(step.text), plainText(step.subtext ?? []), step.code ?? ""].join(" ");
+					expect(combined).not.toMatch(/double[- ]?click/i);
+				}
+			}
+		}
+	});
 
 	it("formats key lists in sidebar order, handles deleted lists and builds key subtitles", () => {
 		const cat = (id: string, name: string, sortKey: string, isInbox = false): Category => ({
@@ -368,9 +386,11 @@ describe("AI apps documentation matches the code (#282)", () => {
 		}
 	});
 
-	it("docs/ai-apps.md has accurate key facts, Windows fallback, no double-click and no unbuilt write tools", () => {
+	it("docs/ai-apps.md has accurate key facts, Windows fallback, no double-click and only existing tool names", () => {
 		const doc = readRepoDoc("docs/ai-apps.md");
+		const toolsDoc = readRepoDoc("docs/ai-apps-tools.md");
 		expect(doc).not.toMatch(/double[- ]?click/iu);
+		expect(toolsDoc).not.toMatch(/double[- ]?click/iu);
 		expect(doc).toContain("127.0.0.1");
 		expect(doc).toContain(String(DEFAULT_AI_APPS_PORT));
 		expect(doc).toContain(String(MAX_ACTIVITY_ENTRIES));
@@ -378,8 +398,11 @@ describe("AI apps documentation matches the code (#282)", () => {
 		const problems = extractSection(doc, "## Common problems", 2);
 		expect(problems).toContain("claude-desktop.exe");
 
-		for (const tool of ["logwell_create_task", "logwell_update_task", "logwell_set_task_done", "logwell_move_repeat_date", "logwell_trash_task", "logwell_create_tag"]) {
-			expect(doc).not.toContain(tool);
+		const validTools = new Set(READ_TOOL_DEFINITIONS.map((t) => t.name));
+		for (const text of [doc, toolsDoc]) {
+			for (const match of text.matchAll(/\blogwell_[a-z_]+\b/gu)) {
+				expect(validTools.has(match[0])).toBe(true);
+			}
 		}
 	});
 
@@ -413,15 +436,50 @@ describe("AI apps documentation matches the code (#282)", () => {
 			expect([...docRequired].sort()).toEqual([...(schema.required ?? [])].sort());
 		}
 
-		for (const token of ["25", "100", "32 KB", "20 KB", "64 KB", String(RATE_LIMITS.read), "200", "20"]) {
-			expect(doc).toContain(token);
-		}
-		for (const code of ["invalid_input", "not_found", "rate_limited", "forbidden_scope"]) {
-			expect(doc).toContain(`\`${code}\``);
-		}
-		for (const writeCode of ["version_conflict", "rule_violation", "database_read_only"]) {
-			expect(doc).not.toContain(`\`${writeCode}\``);
-		}
+		// Compare each bullet in ## Limits against the matching code constant.
+		const limits = extractSection(doc, "## Limits", 2);
+		const pageMatch = /^- (\d+) tasks per page by default, (\d+) at most\.$/mu.exec(limits);
+		expect(pageMatch).not.toBeNull();
+		expect(Number(pageMatch![1])).toBe(DEFAULT_LIMIT);
+		expect(Number(pageMatch![2])).toBe(MAX_LIMIT);
+
+		const responseMatch = /^- (\d+) KB per answer \(lists in `logwell_get_overview` stop past (\d+) KB\)\./mu.exec(limits);
+		expect(responseMatch).not.toBeNull();
+		expect(Number(responseMatch![1])).toBe(MAX_RESPONSE_BYTES / 1024);
+		expect(Number(responseMatch![2])).toBe(OVERVIEW_LISTS_MAX_BYTES / 1024);
+
+		const requestMatch = /^- (\d+) KB per request\.$/mu.exec(limits);
+		expect(requestMatch).not.toBeNull();
+		expect(Number(requestMatch![1])).toBe(MAX_BODY_BYTES / 1024);
+
+		const rateMatch = /^- (\d+) reads per minute for each key\.$/mu.exec(limits);
+		expect(rateMatch).not.toBeNull();
+		expect(Number(rateMatch![1])).toBe(RATE_LIMITS.read);
+
+		const activityMatch = /^- (\d+) recent calls kept per database/mu.exec(limits);
+		expect(activityMatch).not.toBeNull();
+		expect(Number(activityMatch![1])).toBe(MAX_ACTIVITY_ENTRIES);
+
+		// Per-section limits checked in their own sections.
+		const commonRules = extractSection(doc, "## Common rules", 2);
+		expect(commonRules).toMatch(new RegExp(`up to ${MAX_CHOICES_IN_ERROR} choices`));
+		const findSection = extractSection(doc, "### `logwell_find_tasks`", 3);
+		expect(findSection).toMatch(new RegExp(`up to ${MAX_QUERY_LENGTH} characters`));
+		const getTaskSection = extractSection(doc, "### `logwell_get_task`", 3);
+		expect(getTaskSection).toMatch(new RegExp(`subtasks \\(up to ${MAX_SUBTASKS}\\)`));
+		expect(getTaskSection).toMatch(new RegExp(`last ${MAX_RECENT_OCCURRENCES} done or skipped dates`));
+
+		// Compare the ## Errors table codes directly against READ_TOOL_ERROR_CODES.
+		const errorsSection = extractSection(doc, "## Errors", 2);
+		const errorRows = errorsSection
+			.split(/\r?\n/u)
+			.filter((line) => line.startsWith("|"))
+			.slice(2);
+		const docErrorCodes = errorRows.map((row) => {
+			const firstCol = row.split("|")[1]?.trim() ?? "";
+			return /^`([^`]+)`$/u.exec(firstCol)?.[1] ?? "";
+		});
+		expect([...docErrorCodes].sort()).toEqual([...READ_TOOL_ERROR_CODES].sort());
 	});
 
 	it.each(TOUCHED_DOCS)("every local link and heading anchor in %s resolves", (relPath) => {

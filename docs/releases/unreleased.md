@@ -22,7 +22,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#13) You can now move one date of a repeating task. When you change its date, Logwell asks whether to move only this date or this and all later dates.
 - (#13) In the details of a repeating task, **Move…** moves the day you see, and **Move back** returns it. A moved date shows an arrow and where it was, such as "Moved from Thu, Dec 31".
 - (#13) You can drag the current and coming dates of a repeating task in the calendar.
-- (#282) Added an optional [AI app connection](../ai-apps.md) so AI apps on your computer can read your tasks while Obsidian is open. It is off by default and for desktop computers only.
+- (#282) Added an optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md) so AI apps on your computer can read your tasks while Obsidian is open. It is off by default and for desktop computers only.
 
 ## Changed
 

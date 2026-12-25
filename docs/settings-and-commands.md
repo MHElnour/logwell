@@ -72,10 +72,10 @@ Desktop only, off by default. Lets AI apps on this computer read your tasks whil
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Allow AI apps on this computer** | Turns the local connection on or off for this device only, on `127.0.0.1`. Shows whether it is off, running, or could not start. | Off |
-| **Port** | The local port number, from 1024 to 65535. Change it only if another program uses this number, then change it in your apps too. | 27125 |
+| **Allow AI apps on this computer** | Turns the local connection on or off for this vault on this computer, on `127.0.0.1`. Shows whether it is off, running, or could not start. | Off |
+| **Port** | The local port number, kept for this vault on this computer, from 1024 to 65535. Change it only if another program uses this number, then change it in your apps too. | 27125 |
 
-The page also lists **Access keys** for the open database (with **New access key**, **Set up** and **Revoke**) and **Recent activity** (the last 200 calls, kept on this computer).
+Per database, the page also keeps **Access keys** (name, app, access, lists and fingerprint, with **New access key**, **Set up** and **Revoke**) and **Recent activity** (the last 200 calls: time, key, tool, result, and task ID when there is one).
 
 ## Run a command
 
