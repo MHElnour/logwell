@@ -919,3 +919,20 @@ describe("shared bordered button and dialog form styles", () => {
 		}
 	});
 });
+
+describe("Search styles", () => {
+	it("#247: Search input is 38px full-width hairline, result rows show colored icons, and archived tag is faint plain text", () => {
+		const input = cssBlock('.checkpoint-view .cp-search-box input[type="search"] {');
+		expect(input).toMatch(/width:\s*100%/);
+		expect(input).toMatch(/height:\s*38px/);
+		expect(input).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(input).toMatch(/border-radius:\s*8px/);
+		const row = cssBlock(".checkpoint-view .cp-search-row {");
+		expect(row).toMatch(/background:\s*transparent/);
+		expect(row).toMatch(/color:\s*var\(--text-normal\)/);
+		expect(cssBlock(".checkpoint-view .cp-search-row-icon {")).toMatch(/color:\s*var\(--cp-hue/);
+		const tag = cssBlock(".checkpoint-view .cp-search-tag {");
+		expect(tag).toMatch(/color:\s*var\(--text-faint\)/);
+		expect(tag).not.toMatch(/background|border-radius|padding/);
+	});
+});

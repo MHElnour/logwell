@@ -436,7 +436,7 @@ describe("section state written with an updater", () => {
 			await typeIn('.cp-tasks input[aria-label="Search this list"]', "zzz");
 			await click(byLabel(m.root, "Search"));
 			await typeIn(".cp-search input[type=search]", "Work");
-			const link = [...m.root.querySelectorAll<HTMLButtonElement>(".cp-search-categories .cp-link-button")].find((b) => b.textContent.includes("Work"))!;
+			const link = [...m.root.querySelectorAll<HTMLButtonElement>(".cp-search-categories .cp-search-row")].find((b) => b.textContent.includes("Work"))!;
 			// One synchronous turn: another change clears the list's search text, then the result is clicked.
 			m.handle.current!.showTasks({ kind: "inbox" }, x.id);
 			link.click();
