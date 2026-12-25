@@ -4,7 +4,7 @@ import { isListSynced } from "../app/syncMarks";
 import { type TaskView, type ViewList, buildBoard, buildList, completedScope, viewPreset, viewTitle } from "../app/views";
 import type { BoardColumn } from "../domain/board";
 import { type GroupBy, effectiveGroupBy, groupByOptions } from "../domain/groupBy";
-import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
+import { type QueryContext, type TaskFilter, countOpenEntries, emptyFilter, isOpenEntry } from "../domain/queries";
 import { type ID, INBOX_ID, type LocalDate, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { BoardView } from "./board/BoardView";
@@ -132,13 +132,13 @@ export function TasksSection(props: {
 		[boardOn, index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.sections, view, ui.filter, ui.text, held, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_COLUMNS,
 	);
-	const shownCount = useMemo(
-		() =>
-			boardOn
-				? columns.reduce((n, c) => n + c.cards.reduce((m, card) => m + 1 + card.subtasks.length, 0), 0)
-				: groups.reduce((n, g) => n + g.entries.length, 0),
-		[boardOn, columns, groups],
-	);
+	const shownCount = useMemo(() => {
+		if (boardOn) {
+			return columns.reduce((n, c) => n + c.cards.reduce((m, card) => m + (isOpenEntry(card.entry) ? 1 : 0) + countOpenEntries(card.subtasks), 0), 0);
+		}
+		if (view.kind === "completed") return groups.reduce((n, g) => n + g.entries.length, 0);
+		return groups.reduce((n, g) => n + countOpenEntries(g.entries), 0);
+	}, [boardOn, columns, groups, view.kind]);
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && view.kind !== "trash");
 	const modeLabelId = `${useUniqueId("cp-mode")}-label`;
 	const preset = viewPreset(view, ctx);

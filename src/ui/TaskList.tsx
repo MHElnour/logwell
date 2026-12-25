@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ViewGroup, groupDay } from "../app/views";
-import type { ListEntry, QueryContext, TaskSort } from "../domain/queries";
+import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries, isOpenEntry } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -39,12 +39,12 @@ export function sectionKey(categoryId: ID, sectionId: ID | null): string {
  */
 function splitCompleted(groups: ViewGroup[]): { groups: ViewGroup[]; completed: ListEntry[] } {
 	const all = groups.flatMap((g) => g.entries);
-	if (!all.some((e) => e.task.status === "open") || !all.some((e) => e.task.status === "completed")) {
+	if (!all.some(isOpenEntry) || !all.some((e) => !isOpenEntry(e))) {
 		return { groups, completed: [] };
 	}
 	return {
-		groups: groups.map((g) => ({ ...g, entries: g.entries.filter((e) => e.task.status !== "completed") })).filter((g) => g.entries.length > 0),
-		completed: all.filter((e) => e.task.status === "completed"),
+		groups: groups.map((g) => ({ ...g, entries: g.entries.filter(isOpenEntry) })).filter((g) => g.entries.length > 0),
+		completed: all.filter((e) => !isOpenEntry(e)),
 	};
 }
 
@@ -185,7 +185,7 @@ export function TaskList(props: {
 					<button type="button" class="cp-section-toggle" aria-expanded={!collapsed} onClick={() => sections.onToggle(key)}>
 						<Icon host={props.host} icon={collapsed ? ICON.chevronRight : ICON.chevronDown} />
 						<span id={headingId}>{section.name}</span>
-						<span class="cp-group-count">{g.entries.length}</span>
+						<span class="cp-group-count">{countOpenEntries(g.entries)}</span>
 					</button>
 					<IconButton
 						host={props.host}
@@ -245,7 +245,7 @@ export function TaskList(props: {
 											overdue
 										</span>
 									)}
-									<span class="cp-group-count">{g.entries.length}</span>
+									<span class="cp-group-count">{countOpenEntries(g.entries)}</span>
 								</div>
 							)}
 							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today))}

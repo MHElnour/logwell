@@ -12,7 +12,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { movedDate } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
-import { click, contextMenu, dayText, fakeTimers, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem } from "./app-helpers";
+import { click, contextMenu, dayText, fakeTimers, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem, typeInto } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -509,5 +509,44 @@ describe("Completed history rows", () => {
 		await click(completedToggle(section));
 		const history = rowsFor(section, "Weekly review").filter((r) => r.dataset.occurrence !== undefined);
 		expect(history.map((r) => r.dataset.occurrence).sort()).toEqual(["2026-10-01", "2026-10-08", "2026-10-15"]);
+	});
+
+	it("#304: Completed shows completed tasks and done occurrences in one plain list, while Search keeps its closed group", async () => {
+		const m = await mountM7();
+		m.h.clock.set("2026-10-01T10:00:00.000Z");
+		const oldDone = (await m.h.app.tasks.create({ title: "Old done" })).task;
+		await m.h.app.tasks.complete(oldDone.id);
+
+		m.h.clock.set("2026-10-01T11:00:00.000Z");
+		const rep = await create(m, "Weekly review");
+		await m.h.app.recurrence.complete(rep.id);
+
+		m.h.clock.set("2026-10-01T12:00:00.000Z");
+		const newDone = (await m.h.app.tasks.create({ title: "New done" })).task;
+		await m.h.app.tasks.complete(newDone.id);
+		await m.h.app.tasks.create({ title: "Open done" });
+		await settle();
+
+		await click(sidebarItem(m.root, "Completed"));
+		const completedTitles = [...m.root.querySelectorAll(".cp-tasks .cp-task-row .cp-task-title")].map((el) => el.textContent);
+		expect(completedTitles).toEqual(["New done", "Weekly review · Fri, Oct 9", "Old done"]);
+		expect(m.root.querySelector(".cp-tasks .cp-completed-group")).toBeNull();
+		expect(m.root.querySelector(".cp-tasks .cp-completed-toggle")).toBeNull();
+		expect(q(m.root, ".cp-tasks .cp-main-header .cp-count-pill").textContent).toBe("3");
+
+		// Search with open and completed matches still puts completed rows in a closed group.
+		await click(q(m.root, '.cp-mode-bar [aria-label="Search"]'));
+		await typeInto(q<HTMLInputElement>(m.root, '.cp-search-box input[type="search"]'), "done");
+		const openSearchTitles = [...m.root.querySelectorAll(".cp-search .cp-task-row")]
+			.filter((r) => r.closest(".cp-completed-group") === null)
+			.map((r) => q(r, ".cp-task-title").textContent);
+		expect(openSearchTitles).toEqual(["Open done"]);
+		const group = q(m.root, ".cp-search .cp-completed-group");
+		const toggle = q<HTMLButtonElement>(group, ".cp-completed-toggle");
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+		expect(q(group, ".cp-completed-count").textContent).toBe("2");
+		await click(toggle);
+		const closedTitles = [...group.querySelectorAll(".cp-task-row .cp-task-title")].map((el) => el.textContent);
+		expect(closedTitles).toEqual(["New done", "Old done"]);
 	});
 });

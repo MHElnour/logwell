@@ -1,6 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { ViewGroup } from "../app/views";
-import type { ListEntry } from "../domain/queries";
+import { type ListEntry, isOpenEntry } from "../domain/queries";
 import type { ID } from "../domain/types";
 import { writeTask } from "./actions";
 import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller } from "./drag";
@@ -85,7 +85,7 @@ export function useListReorder(deps: {
 		// A Completed history row shares its series task's id: it is not the task's own row, so it never drags.
 		if (id === undefined || row.dataset.occurrence !== undefined || controller.current?.active) return;
 		const found = siblingBlocks(groups(), id);
-		if (found === null || found.entry.task.status !== "open") return;
+		if (found === null || !isOpenEntry(found.entry)) return;
 		// A top-level row can also go to another group that takes drops (a section, list, priority or
 		// date); a subtask stays in its parent's group, so it only reorders.
 		const snapshot = groups();
