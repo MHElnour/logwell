@@ -219,8 +219,8 @@ export function SearchSection(props: {
 													<Icon host={host} icon={habitIcon(h)} fallback={ICON.railHabits} />
 												</span>
 												<span class="cp-search-row-name">{h.name}</span>
-												{h.archivedAt !== null && <span class="cp-search-tag">Archived</span>}
 											</button>
+											{h.archivedAt !== null && <span class="cp-search-tag">Archived</span>}
 										</li>
 									))}
 								</ul>

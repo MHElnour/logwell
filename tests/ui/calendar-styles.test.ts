@@ -11,7 +11,7 @@ const section = cssSection("M3 calendar");
 describe("calendar stylesheet section", () => {
 	it("gives entries and header controls the accent focus ring", () => {
 		expect(section).toMatch(/\.cp-cal-entry:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--cp-accent\)/);
-		expect(css).toMatch(/\.cp-cal-daynum:focus-visible|\.cp-bordered-button:focus-visible/);
+		expect(section).toMatch(/\.cp-cal-daynum:focus-visible/);
 	});
 
 	it("keeps the hour height in one place that matches the scroll math", () => {

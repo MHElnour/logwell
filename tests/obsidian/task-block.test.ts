@@ -1422,20 +1422,16 @@ describe("subtask counts", () => {
 	});
 
 	describe("#247: error block root class", () => {
-		it("marks a block with a parse or query error as is-error without a header, and clears it on a valid block", async () => {
+		it.each<[string, string, boolean, boolean, boolean]>([
+			["parse error", "bogus: 1", true, false, true],
+			["missing list", "list: Missing", true, false, true],
+			["valid block", "list: Inbox", false, true, false],
+		])("#247: %s sets is-error=%s and header=%s", async (_label, source, isError, hasHead, hasOpenInError) => {
 			const { block } = await setup();
-			const badRoot = block("bogus: 1").querySelector(".cp-block")!;
-			expect(badRoot.classList.contains("is-error")).toBe(true);
-			expect(badRoot.querySelector(".cp-block-head")).toBeNull();
-			expect(badRoot.querySelector(".cp-block-msg.is-error .cp-block-open")).not.toBeNull();
-
-			const missingRoot = block("list: Missing").querySelector(".cp-block")!;
-			expect(missingRoot.classList.contains("is-error")).toBe(true);
-			expect(missingRoot.querySelector(".cp-block-head")).toBeNull();
-
-			const okRoot = block("list: Inbox").querySelector(".cp-block")!;
-			expect(okRoot.classList.contains("is-error")).toBe(false);
-			expect(okRoot.querySelector(".cp-block-head")).not.toBeNull();
+			const root = block(source).querySelector(".cp-block")!;
+			expect(root.classList.contains("is-error")).toBe(isError);
+			expect(root.querySelector(".cp-block-head") !== null).toBe(hasHead);
+			expect(root.querySelector(".cp-block-msg.is-error .cp-block-open") !== null).toBe(hasOpenInError);
 		});
 	});
 });

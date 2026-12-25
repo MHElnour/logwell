@@ -253,7 +253,7 @@ describe("#16: Search note reads", () => {
 });
 
 describe("#247: Search layout and result rows", () => {
-	it("places the description notes toggle and filter button in one row under the search input", async () => {
+	it("#247: places the description notes toggle and filter button in one row under the search input", async () => {
 		const m = await mountApp();
 		await openSearch(m);
 		const box = m.root.querySelector(".cp-search-box")!;
@@ -262,9 +262,9 @@ describe("#247: Search layout and result rows", () => {
 		expect(row.querySelector('[aria-label="Show filters"]')).not.toBeNull();
 	});
 
-	it("renders found lists and habits as quiet rows with their icon and color, and clicking still opens them", async () => {
+	it("#247: renders found lists and habits as quiet rows with their icon and color, keeps Archived outside the button, and clicking still opens them", async () => {
 		const m = await mountApp();
-		const cat = await m.h.app.categories.create("Reading list", "book-open", "blue");
+		await m.h.app.categories.create("Reading list", "book-open", "blue");
 		const habit = await m.h.app.habits.create(habitInput({ name: "Read nightly", icon: "moon", color: "purple" }));
 		await m.h.app.habits.archive(habit.id);
 		await settle();
@@ -280,7 +280,8 @@ describe("#247: Search layout and result rows", () => {
 		expect(habitRow.classList.contains("cp-link-button")).toBe(false);
 		expect(habitRow.classList.contains("cp-hue-purple")).toBe(true);
 		expect(habitRow.querySelector(".cp-search-row-icon [data-icon]")?.getAttribute("data-icon")).toBe("moon");
-		expect(habitRow.querySelector(".cp-search-tag")?.textContent).toBe("Archived");
+		expect(habitRow.querySelector(".cp-search-tag")).toBeNull();
+		expect(habitRow.parentElement!.querySelector(".cp-search-tag")?.textContent).toBe("Archived");
 
 		await click(habitRow);
 		expect(m.root.querySelector(".cp-habit-detail h3")?.textContent).toBe("Read nightly");
@@ -288,6 +289,5 @@ describe("#247: Search layout and result rows", () => {
 		await openSearch(m);
 		await click(m.root.querySelector(".cp-search-categories .cp-search-row"));
 		expect(m.root.querySelector(".cp-tasks .cp-main-title")?.textContent).toBe("Reading list");
-		expect(cat.id).toBeTruthy();
 	});
 });

@@ -37,7 +37,9 @@ describe("dashboard block stylesheet section", () => {
 		const chip = rule(".checkpoint-view .cp-block-chip");
 		expect(chip).toMatch(/background:\s*none/);
 		expect(chip).toMatch(/padding:\s*0/);
-		expect(rule(".checkpoint-view .cp-block-chip + .cp-block-chip::before")).toMatch(/content:\s*" · "/);
+		expect(rule(".checkpoint-view .cp-block-chip:not(:last-child)::after")).toMatch(/content:\s*" · "/);
+		expect(bare).not.toContain(".cp-block-chip::before");
+		expect(bare).not.toContain("+ .cp-block-chip::before");
 		const errRoot = rule(".checkpoint-view.cp-block.is-error");
 		expect(errRoot).toMatch(/border-left:\s*3px solid var\(--cp-red\)/);
 		expect(errRoot).toMatch(/background:\s*var\(--cp-red-soft\)/);

@@ -963,9 +963,13 @@ describe("Search styles", () => {
 		expect(row).toMatch(/background:\s*transparent/);
 		expect(row).toMatch(/color:\s*var\(--text-normal\)/);
 		expect(cssBlock(".checkpoint-view .cp-search-row-icon {")).toMatch(/color:\s*var\(--cp-hue/);
+		const habitLi = cssBlock(".checkpoint-view .cp-search-habits li {");
+		expect(habitLi).toMatch(/display:\s*flex/);
+		expect(habitLi).toMatch(/align-items:\s*center/);
+		expect(habitLi).toMatch(/gap:\s*var\(--size-4-2\)/);
 		const tag = cssBlock(".checkpoint-view .cp-search-tag {");
 		expect(tag).toMatch(/color:\s*var\(--text-faint\)/);
-		expect(tag).not.toMatch(/background|border-radius|padding/);
+		expect(tag).not.toMatch(/background|border-radius|padding|margin-left/);
 	});
 });
 

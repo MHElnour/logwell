@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useMemo, useRef } from "preact/hooks";
 import type { ViewGroup } from "../app/views";
 import type { ListEntry, QueryContext } from "../domain/queries";
@@ -11,10 +12,11 @@ import { TaskList } from "./TaskList";
 import type { BlockRowOps } from "./TaskRow";
 import { useLingeringShown } from "./useLingering";
 
-// The body of a `logwell` code block. A header (the filters as chips, the task count, an "Open in Logwell"
-// button) over either a message or the app's own task list in block mode: the same rows, with no selection, no
-// menu and no drag. The Obsidian layer (src/obsidian/dashboardBlock.ts) runs the query and draws this again after
-// each change; rows are memoized, so only the rows whose task changed render.
+// The body of a `logwell` code block. For tasks or an info message, a header (dot-separated filters, the task count,
+// an "Open in Logwell" button) sits over the message or the app's own task list in block mode: the same rows, with no
+// selection, no menu and no drag. For an error, only the red-edged message box with "Open in Logwell" is shown (no
+// header). The Obsidian layer (src/obsidian/dashboardBlock.ts) runs the query and draws this again after each change;
+// rows are memoized, so only the rows whose task changed render.
 
 export const NO_DATABASE_TEXT = "Open a Logwell database to see tasks.";
 export const NO_TASKS_TEXT = "No tasks found.";
@@ -70,18 +72,12 @@ function countText(body: BlockBody): string {
 
 export function DashboardBlock(props: DashboardBlockProps) {
 	const { body } = props;
+	const open = <IconButton host={props.icons} icon={ICON.openNote} label="Open in Logwell" cls="cp-block-open" onClick={props.onOpenApp} />;
 	if (body.kind === "message" && body.tone === "error") {
 		return (
-			<div class="cp-block-msg is-error">
-				<div class="cp-block-msg-lines">
-					{body.lines.map((line, i) => (
-						<div class="cp-block-msg-line" key={`${i}:${line}`}>
-							{line}
-						</div>
-					))}
-				</div>
-				<IconButton host={props.icons} icon={ICON.openNote} label="Open in Logwell" cls="cp-block-open" onClick={props.onOpenApp} />
-			</div>
+			<Message tone="error" lines={body.lines}>
+				{open}
+			</Message>
 		);
 	}
 	return (
@@ -95,21 +91,24 @@ export function DashboardBlock(props: DashboardBlockProps) {
 					))}
 				</span>
 				<span class="cp-block-count">{countText(body)}</span>
-				<IconButton host={props.icons} icon={ICON.openNote} label="Open in Logwell" cls="cp-block-open" onClick={props.onOpenApp} />
+				{open}
 			</div>
 			{body.kind === "message" ? <Message tone={body.tone} lines={body.lines} /> : <TasksBody {...body} />}
 		</>
 	);
 }
 
-function Message(props: { tone: "error" | "info"; lines: string[] }) {
+function Message(props: { tone: "error" | "info"; lines: string[]; children?: ComponentChildren }) {
 	return (
 		<div class={`cp-block-msg${props.tone === "error" ? " is-error" : ""}`}>
-			{props.lines.map((line, i) => (
-				<div class="cp-block-msg-line" key={`${i}:${line}`}>
-					{line}
-				</div>
-			))}
+			<div class="cp-block-msg-lines">
+				{props.lines.map((line, i) => (
+					<div class="cp-block-msg-line" key={`${i}:${line}`}>
+						{line}
+					</div>
+				))}
+			</div>
+			{props.children}
 		</div>
 	);
 }
