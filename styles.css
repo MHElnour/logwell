@@ -3018,18 +3018,114 @@ body.is-tablet .checkpoint-view .cp-app {
 	cursor: default;
 }
 
+.checkpoint-view .cp-trash-entry .cp-hint {
+	font-size: var(--cp-row-meta-size);
+}
+
 .checkpoint-view .cp-backup-list li {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2);
-	padding: var(--size-4-2) 0;
+	padding: 10px 0;
 	border-bottom: var(--border-width) solid var(--background-modifier-border);
 }
 
-.checkpoint-view .cp-trash-text,
-.checkpoint-view .cp-backup-list li > div {
+.checkpoint-view .cp-backup-list li:last-child {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+
+.checkpoint-view .cp-trash-text {
 	flex: 1 1 auto;
 	min-width: 0;
+}
+
+.checkpoint-view .cp-backup-info {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 8px;
+	min-width: 0;
+}
+
+.checkpoint-view .cp-backup-name {
+	font-size: 13px;
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+}
+
+.checkpoint-view .cp-backup-time {
+	font-size: 12.5px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-backup-actions,
+.checkpoint-view .cp-trash-actions {
+	display: flex;
+	flex: none;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.checkpoint-view .cp-data-body {
+	container-type: inline-size;
+	container-name: cp-data;
+}
+
+.checkpoint-view .cp-data-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+	max-width: 720px;
+}
+
+@container cp-data (max-width: 640px) {
+	.checkpoint-view .cp-data-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.checkpoint-view .cp-data-section {
+	min-width: 0;
+	margin: 0;
+	padding: 16px 18px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
+}
+
+.checkpoint-view .cp-data-section.is-wide {
+	grid-column: 1 / -1;
+}
+
+.checkpoint-view .cp-data-section h3 {
+	margin: 0 0 8px;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.checkpoint-view .cp-data-section .cp-hint {
+	margin: 0 0 10px;
+	font-size: 12.5px;
+	line-height: 1.45;
+	color: var(--text-muted);
+}
+
+.checkpoint-view .cp-data-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin-top: 12px;
+}
+
+.checkpoint-view .cp-data-actions + .cp-hint {
+	margin-top: 10px;
+	margin-bottom: 0;
 }
 
 .checkpoint-view .cp-search-box {
@@ -3108,17 +3204,6 @@ body.is-mobile .checkpoint-view .cp-search-row {
 	gap: var(--size-4-1);
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
-}
-
-.checkpoint-view .cp-data-section {
-	max-width: 720px;
-	margin-bottom: var(--size-4-6);
-}
-
-.checkpoint-view .cp-data-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-4-2);
 }
 
 /* -- Quick add modal ------------------------------------------------------------ */

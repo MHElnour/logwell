@@ -109,3 +109,56 @@ describe("#224: a file with Git merge markers", () => {
 		expect(item.textContent).toContain("Damaged file copy");
 	});
 });
+
+describe("#247: Data cards, conflicts and read-only state", () => {
+	it("shows the three cards in the Data grid, keeps the page title 'Data', and styles Export backup as primary bordered", async () => {
+		const m = await mountApp();
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		expect(q(m.root, ".cp-data .cp-main-title").textContent).toBe("Data");
+		const cards = [...m.root.querySelectorAll(".cp-data-grid .cp-data-section")];
+		expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual(["Backup and export", "Conflicts", "Backups"]);
+		expect(cards[2]!.classList.contains("is-wide")).toBe(true);
+		const exp = button(m, "Export backup");
+		expect(exp.classList.contains("cp-bordered-button")).toBe(true);
+		expect(exp.classList.contains("is-primary")).toBe(true);
+		for (const label of ["Export CSV", "Import backup"]) {
+			const b = button(m, label);
+			expect(b.classList.contains("cp-bordered-button")).toBe(true);
+			expect(b.classList.contains("is-primary")).toBe(false);
+		}
+	});
+
+	it("shows Keep mine and Keep theirs as bordered buttons on a conflict copy and keeps them working", async () => {
+		const m = await mountApp();
+		const conflict = { path: "conflicts/c1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "conflict" as const, revision: "rev-1" };
+		m.h.app.store.host.listConflicts = async () => [conflict];
+		const calls: string[] = [];
+		m.h.app.store.keepMine = async (p) => void calls.push(`mine:${p}`);
+		m.h.app.store.keepTheirs = async (p) => void calls.push(`theirs:${p}`);
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		const item = await vi.waitFor(() => q(m.root, ".cp-data-section .cp-backup-list li"));
+		const mine = [...item.querySelectorAll("button")].find((b) => b.textContent === "Keep mine")!;
+		const theirs = [...item.querySelectorAll("button")].find((b) => b.textContent === "Keep theirs")!;
+		expect(mine.classList.contains("cp-bordered-button")).toBe(true);
+		expect(theirs.classList.contains("cp-bordered-button")).toBe(true);
+		await click(mine);
+		await click(theirs);
+		expect(calls).toEqual(["mine:conflicts/c1.json", "theirs:conflicts/c1.json"]);
+	});
+
+	it("disables snapshot Restore and Keep mine while read-only, while Keep theirs stays usable", async () => {
+		const m = await mountApp();
+		const snap = { path: "snapshots/s1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "daily" as const, revision: "rev-0" };
+		const conflict = { path: "conflicts/c1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "conflict" as const, revision: "rev-1" };
+		m.h.app.store.host.listSnapshots = async () => [snap];
+		m.h.app.store.host.listConflicts = async () => [conflict];
+		await makeReadOnly(m.h);
+		m.h.app.store.notifyStatus();
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		await vi.waitFor(() => expect(button(m, "Restore").disabled).toBe(true));
+		expect(button(m, "Keep mine").disabled).toBe(true);
+		expect(button(m, "Keep theirs").disabled).toBe(false);
+		expect(button(m, "Export backup").disabled).toBe(true);
+		expect(button(m, "Import backup").disabled).toBe(true);
+	});
+});

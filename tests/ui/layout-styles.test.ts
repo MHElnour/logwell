@@ -936,3 +936,21 @@ describe("Search styles", () => {
 		expect(tag).not.toMatch(/background|border-radius|padding/);
 	});
 });
+
+describe("Data and Trash styles", () => {
+	it("#247: Data uses a 720px two-column card grid collapsing below 640px, inline backup rows, and non-wrapping Trash actions", () => {
+		const grid = cssBlock(".checkpoint-view .cp-data-grid {");
+		expect(grid).toMatch(/max-width:\s*720px/);
+		expect(grid).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+		expect(cssBlock("@container cp-data (max-width: 640px)")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+		expect(cssBlock(".checkpoint-view .cp-data-section.is-wide {")).toMatch(/grid-column:\s*1 \/ -1/);
+		const card = cssBlock(".checkpoint-view .cp-data-section {");
+		expect(card).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(cssBlock(".checkpoint-view .cp-data-section h3 {")).toMatch(/font-size:\s*14px/);
+		expect(cssBlock(".checkpoint-view .cp-data-section h3 {")).toMatch(/font-weight:\s*600/);
+		expect(cssBlock(".checkpoint-view .cp-data-section .cp-hint {")).toMatch(/font-size:\s*12\.5px/);
+		expect(cssBlock(".checkpoint-view .cp-backup-info {")).toMatch(/flex-wrap:\s*wrap/);
+		expect(cssBlock(".checkpoint-view .cp-backup-actions,")).toMatch(/flex-wrap:\s*nowrap/);
+	});
+});

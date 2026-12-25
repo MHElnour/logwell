@@ -110,101 +110,109 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 				<h2 class="cp-main-title">Data</h2>
 			</header>
 
-			<section class="cp-data-section">
-				<h3>Backup and export</h3>
-				<p class="cp-hint">
-					Export the whole database as one JSON file, or import a backup made by this plugin. Import shows a preview
-					first.
-				</p>
-				<p class="cp-hint">One CSV file per entity (tasks, lists, sections, tags, occurrences, focus sessions, habits, check-ins) in a new folder in your vault.</p>
-				<div class="cp-data-actions">
-					<button
-						type="button"
-						disabled={readOnly}
-						aria-describedby={readOnly ? exportHintId : undefined}
-						onClick={() => void run(() => host.exportBackup())}
-					>
-						Export backup
-					</button>
-					{/* The same rules as the backup export; the host writes the files. */}
-					<button
-						type="button"
-						disabled={readOnly}
-						aria-describedby={readOnly ? exportHintId : undefined}
-						onClick={() => void run(() => host.exportCsv())}
-					>
-						Export CSV
-					</button>
-					<button type="button" disabled={readOnly} onClick={() => void run(() => host.importBackup())}>
-						Import backup
-					</button>
+			<div class="cp-data-body">
+				<div class="cp-data-grid">
+					<section class="cp-data-section">
+						<h3>Backup and export</h3>
+						<p class="cp-hint">
+							Export the whole database as one JSON file, or import a backup made by this plugin. Import shows a preview
+							first.
+						</p>
+						<p class="cp-hint">One CSV file per entity (tasks, lists, sections, tags, occurrences, focus sessions, habits, check-ins) in a new folder in your vault.</p>
+						<div class="cp-data-actions">
+							<button
+								type="button"
+								class="cp-bordered-button is-primary"
+								disabled={readOnly}
+								aria-describedby={readOnly ? exportHintId : undefined}
+								onClick={() => void run(() => host.exportBackup())}
+							>
+								Export backup
+							</button>
+							{/* The same rules as the backup export; the host writes the files. */}
+							<button
+								type="button"
+								class="cp-bordered-button"
+								disabled={readOnly}
+								aria-describedby={readOnly ? exportHintId : undefined}
+								onClick={() => void run(() => host.exportCsv())}
+							>
+								Export CSV
+							</button>
+							<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void run(() => host.importBackup())}>
+								Import backup
+							</button>
+						</div>
+						{readOnly && (
+							<p id={exportHintId} class="cp-hint">
+								Export and import are unavailable while the database is read-only, because the app may be showing a
+								recovered or partial copy. Resolve the problem in the banner first.
+							</p>
+						)}
+					</section>
+
+					<section class="cp-data-section">
+						<h3>Conflicts</h3>
+						{s?.reason === "damaged" && s.failure === "merge-markers" && <p class="cp-hint">{mergeCopyAdvice(s.recoveredFrom !== null)}</p>}
+						{s?.reason === "damaged" && s.failure !== "merge-markers" && (
+							<p class="cp-hint">
+								The database file cannot be read ({s.detail}). A copy of the damaged file is listed below.
+								{s.recoveredFrom !== null && " The app shows the newest valid backup; use “Restore backup” in the banner to write it."}
+							</p>
+						)}
+						{conflicts.length === 0 ? (
+							<p class="cp-hint">No open conflicts.</p>
+						) : (
+							<ul class="cp-backup-list">
+								{conflicts.map((c) => (
+									<li key={c.path}>
+										<div class="cp-backup-info">
+											<span class="cp-backup-name">{conflictName(c)}</span>
+											<span class="cp-backup-time">{c.writtenAt === "" ? c.stamp : formatInstant(c.writtenAt, ctx.zone)}</span>
+										</div>
+										<div class="cp-backup-actions">
+											{c.revision !== "" && c.kind !== "merge-copy" && (
+												<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void keep(c, "mine")}>
+													Keep mine
+												</button>
+											)}
+											<button type="button" class="cp-bordered-button" onClick={() => void keep(c, "theirs")}>
+												{c.revision === "" || c.kind === "merge-copy" ? "Dismiss" : "Keep theirs"}
+											</button>
+										</div>
+									</li>
+								))}
+							</ul>
+						)}
+					</section>
+
+					<section class="cp-data-section is-wide">
+						<h3>Backups</h3>
+						<p class="cp-hint">
+							Snapshots are kept in the plugin folder on this device: the newest {SNAPSHOT_KEEP}, plus the newest{" "}
+							{DAILY_KEEP} daily ones. One is taken at session start, hourly while you make changes, and before an import or
+							a restore.
+						</p>
+						{snapshots.length === 0 ? (
+							<p class="cp-hint">No backups yet.</p>
+						) : (
+							<ul class="cp-backup-list">
+								{snapshots.map((b) => (
+									<li key={b.path}>
+										<div class="cp-backup-info">
+											<span class="cp-backup-name">{KIND_LABELS[b.kind]}</span>
+											<span class="cp-backup-time">{b.writtenAt === "" ? b.stamp : formatInstant(b.writtenAt, ctx.zone)}</span>
+										</div>
+										<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void restore(b)}>
+											Restore
+										</button>
+									</li>
+								))}
+							</ul>
+						)}
+					</section>
 				</div>
-				{readOnly && (
-					<p id={exportHintId} class="cp-hint">
-						Export and import are unavailable while the database is read-only, because the app may be showing a
-						recovered or partial copy. Resolve the problem in the banner first.
-					</p>
-				)}
-			</section>
-
-			<section class="cp-data-section">
-				<h3>Conflicts</h3>
-				{s?.reason === "damaged" && s.failure === "merge-markers" && <p class="cp-hint">{mergeCopyAdvice(s.recoveredFrom !== null)}</p>}
-				{s?.reason === "damaged" && s.failure !== "merge-markers" && (
-					<p class="cp-hint">
-						The database file cannot be read ({s.detail}). A copy of the damaged file is listed below.
-						{s.recoveredFrom !== null && " The app shows the newest valid backup; use “Restore backup” in the banner to write it."}
-					</p>
-				)}
-				{conflicts.length === 0 ? (
-					<p class="cp-hint">No open conflicts.</p>
-				) : (
-					<ul class="cp-backup-list">
-						{conflicts.map((c) => (
-							<li key={c.path}>
-								<div>
-									<div>{conflictName(c)}</div>
-									<div class="cp-hint">{c.writtenAt === "" ? c.stamp : formatInstant(c.writtenAt, ctx.zone)}</div>
-								</div>
-								{c.revision !== "" && c.kind !== "merge-copy" && (
-									<button type="button" disabled={readOnly} onClick={() => void keep(c, "mine")}>
-										Keep mine
-									</button>
-								)}
-								<button type="button" onClick={() => void keep(c, "theirs")}>
-									{c.revision === "" || c.kind === "merge-copy" ? "Dismiss" : "Keep theirs"}
-								</button>
-							</li>
-						))}
-					</ul>
-				)}
-			</section>
-
-			<section class="cp-data-section">
-				<h3>Backups</h3>
-				<p class="cp-hint">
-					Snapshots are kept in the plugin folder on this device: the newest {SNAPSHOT_KEEP}, plus the newest{" "}
-					{DAILY_KEEP} daily ones. One is taken at session start, hourly while you make changes, and before an import or
-					a restore.
-				</p>
-				{snapshots.length === 0 ? (
-					<p class="cp-hint">No backups yet.</p>
-				) : (
-					<ul class="cp-backup-list">
-						{snapshots.map((b) => (
-							<li key={b.path}>
-								<div>
-									<div>{KIND_LABELS[b.kind]}</div>
-									<div class="cp-hint">{b.writtenAt === "" ? b.stamp : formatInstant(b.writtenAt, ctx.zone)}</div>
-								</div>
-								<button type="button" disabled={readOnly} onClick={() => void restore(b)}>
-									Restore
-								</button>
-							</li>
-						))}
-					</ul>
-				)}
-			</section>
+			</div>
 		</main>
 	);
 }

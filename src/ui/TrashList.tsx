@@ -56,12 +56,14 @@ export function TrashList({ host, state, ctx }: { host: UiHost; state: DbData; c
 									{subs.length > 0 && ` · with ${plural(subs.length, "subtask")}`}
 								</div>
 							</div>
-							<button type="button" onClick={() => void restore(e.batchId)}>
-								Restore
-							</button>
-							<button type="button" class="mod-warning" onClick={() => void purge(e.batchId, title)}>
-								Delete permanently
-							</button>
+							<div class="cp-trash-actions">
+								<button type="button" class="cp-bordered-button" onClick={() => void restore(e.batchId)}>
+									Restore
+								</button>
+								<button type="button" class="cp-bordered-button mod-warning" onClick={() => void purge(e.batchId, title)}>
+									Delete permanently
+								</button>
+							</div>
 						</li>
 					);
 				})}
