@@ -221,10 +221,15 @@ export function flatEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: Que
 	return tasks.map((task) => entryOf(task, byId, ctx));
 }
 
+/** Whether a row stands for an open task: a finished day of a repeating task is not open, although its task is. */
+export function isOpenEntry(entry: ListEntry): boolean {
+	return entry.occurrence === null && isOpen(entry.task);
+}
+
 /** How many rows in `entries` are open tasks (excludes completed subtasks kept under an open parent and rows lingering after completion). */
 export function countOpenEntries(entries: readonly ListEntry[]): number {
 	let n = 0;
-	for (const e of entries) if (e.occurrence === null && isOpen(e.task)) n++;
+	for (const e of entries) if (isOpenEntry(e)) n++;
 	return n;
 }
 

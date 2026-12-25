@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ViewGroup, groupDay } from "../app/views";
-import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries } from "../domain/queries";
+import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries, isOpenEntry } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -39,13 +39,12 @@ export function sectionKey(categoryId: ID, sectionId: ID | null): string {
  */
 function splitCompleted(groups: ViewGroup[]): { groups: ViewGroup[]; completed: ListEntry[] } {
 	const all = groups.flatMap((g) => g.entries);
-	const isDone = (e: ListEntry) => e.task.status === "completed" || e.occurrence?.status === "done";
-	if (!all.some((e) => !isDone(e)) || !all.some(isDone)) {
+	if (!all.some(isOpenEntry) || !all.some((e) => !isOpenEntry(e))) {
 		return { groups, completed: [] };
 	}
 	return {
-		groups: groups.map((g) => ({ ...g, entries: g.entries.filter((e) => !isDone(e)) })).filter((g) => g.entries.length > 0),
-		completed: all.filter(isDone),
+		groups: groups.map((g) => ({ ...g, entries: g.entries.filter(isOpenEntry) })).filter((g) => g.entries.length > 0),
+		completed: all.filter((e) => !isOpenEntry(e)),
 	};
 }
 
