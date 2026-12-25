@@ -18,6 +18,7 @@ import {
 	verify,
 	versionStage,
 } from "../../scripts/release-check.mjs";
+import { EXTENSION_FILENAME, extensionDownloadUrl } from "../../src/app/integrations/setup";
 
 const SCRIPT = join(import.meta.dirname, "..", "..", "scripts", "release-check.mjs");
 
@@ -350,5 +351,44 @@ describe("command line", () => {
 		const r = cli(baseFiles("0.1.0", EMPTY_UNRELEASED), ["bogus"]);
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("Usage");
+	});
+});
+
+describe("Claude Desktop extension release packaging (#282)", () => {
+	const REPO_ROOT = join(import.meta.dirname, "..", "..");
+
+	it("uses the same extension filename in setup.ts and release.yml with exactly the two bridge files", () => {
+		expect(extensionDownloadUrl("0.5.0").endsWith(`/${EXTENSION_FILENAME}`)).toBe(true);
+
+		const manifestPath = join(REPO_ROOT, "bridge", "manifest.json");
+		const entryPath = join(REPO_ROOT, "bridge", "server", "index.mjs");
+		expect(existsSync(manifestPath)).toBe(true);
+		expect(existsSync(entryPath)).toBe(true);
+		const bridgeManifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { server?: { entry_point?: string } };
+		expect(bridgeManifest.server?.entry_point).toBe("server/index.mjs");
+
+		const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "release.yml"), "utf8");
+		const buildIdx = workflow.indexOf("npm run build");
+		const attestIdx = workflow.indexOf("actions/attest-build-provenance");
+		const releaseIdx = workflow.indexOf("gh release create");
+		expect(buildIdx).toBeGreaterThan(-1);
+		expect(attestIdx).toBeGreaterThan(buildIdx);
+		expect(releaseIdx).toBeGreaterThan(attestIdx);
+
+		const packageSection = workflow.slice(buildIdx, attestIdx);
+		const escapedName = EXTENSION_FILENAME.replace(/\./g, "\\.");
+		const zipRe = new RegExp(`cd\\s+bridge\\s*&&\\s*zip\\s+(?:-[A-Za-z]+\\s+)*\\.\\.\\/${escapedName}\\s+manifest\\.json\\s+server\\/index\\.mjs\\b`);
+		expect(packageSection).toMatch(zipRe);
+		expect(packageSection).not.toMatch(/zip\s+[^#\n]*-r\b/);
+		expect(packageSection).not.toMatch(/zip\s+[^#\n]*\*/);
+		expect(packageSection).toContain(`test -s ${EXTENSION_FILENAME}`);
+		expect(packageSection).toContain(`zipinfo -1 ${EXTENSION_FILENAME}`);
+		expect(packageSection).toContain("exit 1");
+
+		const attestSection = workflow.slice(attestIdx, releaseIdx);
+		expect(attestSection).toMatch(new RegExp(`^\\s+${escapedName}\\s*$`, "m"));
+
+		const releaseSection = workflow.slice(releaseIdx);
+		expect(releaseSection).toContain(EXTENSION_FILENAME);
 	});
 });

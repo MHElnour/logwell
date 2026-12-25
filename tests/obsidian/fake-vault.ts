@@ -129,7 +129,7 @@ export function fakeLocal() {
 export async function loadPlugin(fake: FakeApp, activePath: string, { ready = true }: { ready?: boolean } = {}) {
 	const { default: CheckpointPlugin } = await import("../../src/main");
 	const Ctor = CheckpointPlugin as unknown as new (a: unknown, m: unknown) => InstanceType<typeof CheckpointPlugin>;
-	const plugin = new Ctor(fake.app, { id: "logwell", dir: "config/plugins/logwell" });
+	const plugin = new Ctor(fake.app, { id: "logwell", version: "0.5.0", dir: "config/plugins/logwell" });
 	await plugin.onload();
 	if (!ready) return plugin;
 	plugin.settings.activeDatabasePath = activePath;

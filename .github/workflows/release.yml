@@ -38,6 +38,19 @@ jobs:
 
       - run: npm run build
 
+      - name: Package the Claude Desktop extension
+        run: |
+          rm -f logwell-claude-desktop.mcpb
+          (cd bridge && zip -X -q ../logwell-claude-desktop.mcpb manifest.json server/index.mjs)
+          test -s logwell-claude-desktop.mcpb
+          actual="$(zipinfo -1 logwell-claude-desktop.mcpb | LC_ALL=C sort)"
+          expected="$(printf 'manifest.json\nserver/index.mjs')"
+          if [ "$actual" != "$expected" ]; then
+            echo "Unexpected files in logwell-claude-desktop.mcpb:" >&2
+            echo "$actual" >&2
+            exit 1
+          fi
+
       # Build attestation (Obsidian Scorecard). GitHub offers it only for public repositories on a
       # personal account, so it is skipped while the repository is private.
       - uses: actions/attest-build-provenance@v2
@@ -47,6 +60,7 @@ jobs:
             main.js
             manifest.json
             styles.css
+            logwell-claude-desktop.mcpb
 
       - name: Create the GitHub release
         env:
@@ -55,4 +69,4 @@ jobs:
         run: |
           flags=""
           if [ "${TAG%%.*}" = "0" ]; then flags="--prerelease"; fi
-          gh release create "$TAG" main.js manifest.json styles.css --title "$TAG" --notes-file notes.md $flags
+          gh release create "$TAG" main.js manifest.json styles.css logwell-claude-desktop.mcpb --title "$TAG" --notes-file notes.md $flags

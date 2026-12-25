@@ -110,7 +110,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			});
 			nameInput.value = APP_NAMES[selectedApp];
 
-			// Access (read only in release 1)
+			// Access
 			const accessRow = el(form, "div", "cp-settings-field");
 			el(accessRow, "span", "cp-settings-label", {}, "Access");
 			el(accessRow, "span", "cp-settings-grow", {}, "Read only");
@@ -302,6 +302,10 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 					const li = el(list, "li");
 					const main = el(li, "div");
 					appendParts(main, step.text);
+					if (step.code !== undefined) {
+						const box = el(li, "div", "cp-settings-code");
+						el(box, "pre", "", { tabindex: "0" }, step.code);
+					}
 					if (step.subtext !== undefined) {
 						const sub = el(li, "div", "cp-settings-sub");
 						appendParts(sub, step.subtext);
@@ -311,10 +315,6 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 						const dlBtn = el(li, "button", "cp-settings-step-btn", { type: "button" }, step.download.label);
 						dlBtn.addEventListener("click", () => deps.openUrl(dlUrl));
 						registerFirst(dlBtn);
-					}
-					if (step.code !== undefined) {
-						const box = el(li, "div", "cp-settings-code");
-						el(box, "pre", "", { tabindex: "0" }, step.code);
 					}
 					if (step.copyText !== undefined && step.copyLabel !== undefined) {
 						let copyPayload: string | null = step.copyText;
@@ -370,7 +370,7 @@ async function confirmReplaceKey(deps: AiAppsDialogDeps, key: AccessKey, expecte
 	);
 
 	if (confirmed !== true) {
-		// Returning to the setup screen on Cancel matches the approved mockup.
+		// Re-open the setup screen on Cancel so the user returns to the instructions.
 		if (openDbId(deps.currentApp()) === expectedDbId) {
 			const stillThere = deps.aiApps.keys.list(expectedDbId).find((k) => k.id === key.id);
 			if (stillThere !== undefined) {

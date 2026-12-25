@@ -9,7 +9,9 @@ const MAX_CONCURRENT = 8;
 const TIMEOUT_MS = Number(process.env.LOGWELL_REQUEST_TIMEOUT_MS) || 15_000;
 const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
 const VISIBLE_ASCII = /^[\x21-\x7E]+$/u;
-const WRONG_KEY_MESSAGE = "Logwell did not accept the access key. Copy the key again from Logwell's AI apps settings.";
+const REPLACE_KEY_HINT =
+	"In Logwell's AI apps settings, choose Set up on the key, then Make a new key. If the key is not listed, choose New access key. Then paste the new key into the Logwell extension's settings in Claude Desktop.";
+const WRONG_KEY_MESSAGE = `Logwell did not accept the access key. ${REPLACE_KEY_HINT}`;
 const UNREACHABLE_MESSAGE =
 	'Could not reach Logwell. Open Obsidian and turn on "Allow AI apps on this computer" in Logwell\'s settings.';
 
@@ -32,7 +34,7 @@ function readConfig() {
 	if (!VISIBLE_ASCII.test(rawKey)) {
 		return {
 			ok: false,
-			error: "The Logwell access key is not valid. Copy the key again from Logwell's AI apps settings.",
+			error: `The Logwell access key is not valid. ${REPLACE_KEY_HINT}`,
 		};
 	}
 

@@ -1,18 +1,20 @@
 // @vitest-environment happy-dom
 import * as http from "node:http";
+import { Module, createRequire } from "node:module";
 import { Platform, type SettingDefinitionGroup, type SettingDefinitionPage, type SettingPage } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KEY_PREFIX } from "../../src/app/integrations/keys";
 import { DEFAULT_AI_APPS_PORT } from "../../src/app/integrations/setup";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
-import { AiAppsServer, type HttpModuleLike } from "../../src/obsidian/aiAppsServer";
+import { AI_APPS_STORAGE_KEY, AiAppsServer, type HttpModuleLike } from "../../src/obsidian/aiAppsServer";
 import { type AiAppsSettingsDeps, aiAppsSettingItems } from "../../src/obsidian/aiAppsSettings";
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
 import { appHarness, makeReadOnly } from "../app/harness";
+import { emptyDbText } from "../persistence/fixtures";
 import { settle } from "../ui/app-helpers";
 import { dialogs } from "./fake-dialog";
 import { FakeSetting } from "./fake-setting";
-import { fakeLocal } from "./fake-vault";
+import { fakeApp, fakeLocal, loadPlugin } from "./fake-vault";
 
 vi.mock("obsidian", async (importOriginal) => {
 	const original = await importOriginal<Record<string, unknown>>();
@@ -221,16 +223,101 @@ async function setup(options: {
 }
 
 describe("AI apps settings page (#282)", () => {
-	it("stays hidden from SettingTab.ts for now and hides itself on mobile (Platform.isDesktop=false)", async () => {
-		const tab = new CheckpointSettingTab({} as never, {} as never);
-		const headings = (tab.getSettingDefinitions() as unknown as { heading?: string }[]).map((g) => g.heading);
-		expect(headings).not.toContain("AI apps");
+	it("is in Logwell's settings right after TickTick sync, visible on desktop and hidden on mobile", async () => {
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
+		const defs = tab.getSettingDefinitions() as unknown as SettingDefinitionGroup[];
+		const headings = defs.map((g) => g.heading);
+		const tickTickIdx = headings.indexOf("TickTick sync");
+		const aiAppsIdx = headings.indexOf("AI apps");
+		expect(tickTickIdx).toBeGreaterThanOrEqual(0);
+		expect(aiAppsIdx).toBe(tickTickIdx + 1);
 
-		const t = await setup();
-		const vis = t.topGroup().visible as () => boolean;
+		const vis = defs[aiAppsIdx]!.visible as () => boolean;
 		expect(vis()).toBe(true);
 		Platform.isDesktop = false;
 		expect(vis()).toBe(false);
+
+		// Even with the stored switch on, loading the plugin and reading settings on mobile never loads Node http.
+		const nodeHttp = createRequire(import.meta.url)("http") as typeof http;
+		const createServerSpy = vi.spyOn(nodeHttp, "createServer");
+		const mod = Module as unknown as { _load: (id: string, ...rest: unknown[]) => unknown };
+		const origLoad = mod._load;
+		const loadedHttp: string[] = [];
+		const loadSpy = vi.spyOn(mod, "_load").mockImplementation((id: string, ...rest: unknown[]) => {
+			if (id === "http" || id === "node:http") {
+				loadedHttp.push(id);
+				throw new Error(`Node ${id} must not be loaded on mobile`);
+			}
+			return origLoad.call(mod, id, ...rest);
+		});
+
+		const fake = fakeApp();
+		fake.files.set("A.cpbase", emptyDbText("db-a", "r-aaaaaaaaaaaa"));
+		fake.local.set(AI_APPS_STORAGE_KEY, { v: 1, on: true, port: DEFAULT_AI_APPS_PORT });
+		const plugin = await loadPlugin(fake, "A.cpbase");
+		cleanups.push(() => plugin.onunload());
+		await plugin.aiApps.syncFromStorage();
+		await settle();
+		const mobileTab = new CheckpointSettingTab(fake.app as never, plugin);
+		const mobileDefs = mobileTab.getSettingDefinitions() as unknown as SettingDefinitionGroup[];
+		const mobileAiGroup = mobileDefs.find((g) => g.heading === "AI apps")!;
+		expect((mobileAiGroup.visible as () => boolean)()).toBe(false);
+		expect(plugin.aiApps.state).toEqual({ kind: "off" });
+		expect(loadedHttp).toEqual([]);
+		expect(createServerSpy).not.toHaveBeenCalled();
+		loadSpy.mockRestore();
+		createServerSpy.mockRestore();
+	});
+
+	it("opening Logwell's settings while the switch is off starts nothing (no port, no timer, no Node module)", async () => {
+		const h = await appHarness({ now: "2026-12-24T12:00:00.000Z" });
+		const local = fakeLocal();
+		const loadHttp = vi.fn(() => {
+			throw new Error("should not load http while off");
+		});
+		const server = new AiAppsServer(
+			{
+				storage: local.app,
+				readyApp: () => Promise.resolve(h.app),
+				currentApp: () => h.app,
+				serverVersion: "0.5.0",
+				clock: h.clock,
+			},
+			{ loadHttp },
+		);
+		cleanups.push(() => server.dispose());
+
+		const winTimeout = vi.spyOn(window, "setTimeout");
+		const winInterval = vi.spyOn(window, "setInterval");
+
+		const plugin = {
+			aiApps: server,
+			settings: { ...DEFAULT_SETTINGS },
+			session: { app: h.app },
+			manifest: { version: "0.5.0" },
+		};
+		const tab = new CheckpointSettingTab({} as never, plugin as never);
+		const defs = tab.getSettingDefinitions() as unknown as SettingDefinitionGroup[];
+		const aiGroup = defs.find((g) => g.heading === "AI apps")!;
+		expect((aiGroup.visible as () => boolean)()).toBe(true);
+
+		const pageDef = aiGroup.items![0] as SettingDefinitionPage;
+		expect((pageDef.displayValue as () => string)()).toBe("Off");
+		expect((pageDef.status as () => string | null)()).toBeNull();
+
+		for (const item of pageDef.items ?? []) {
+			const group = item as SettingDefinitionGroup;
+			for (const row of (group.items ?? []) as unknown as RenderRow[]) {
+				if (row.render !== undefined) {
+					row.render(new FakeSetting() as never, {} as never);
+				}
+			}
+		}
+
+		expect(loadHttp).not.toHaveBeenCalled();
+		expect(server.state).toEqual({ kind: "off" });
+		expect(winTimeout).not.toHaveBeenCalled();
+		expect(winInterval).not.toHaveBeenCalled();
 	});
 
 	it("puts the Access keys heading in a named group of its own, so it can be styled as a plain heading", async () => {
@@ -500,6 +587,19 @@ describe("AI apps settings page (#282)", () => {
 		await settle();
 
 		const setupModal = dialogs.last!;
+		const buttons = [...setupModal.contentEl.querySelectorAll("button")].map((b) => b.textContent);
+		expect(buttons).toEqual(["Download extension", "Copy key", "Done"]);
+
+		const stepItems = [...setupModal.contentEl.querySelectorAll("ol.cp-settings-steps > li")];
+		expect(stepItems).toHaveLength(5);
+		const step2 = stepItems[1]!;
+		expect(step2.querySelectorAll("button")).toHaveLength(0);
+		const step2Pre = step2.querySelector("pre")!;
+		expect(step2Pre.textContent).toBe("claude://claude.ai/settings/desktop/extensions");
+		const step2Sub = step2.querySelector(".cp-settings-sub")!;
+		// The selectable address appears before the fallback path subtext.
+		expect(Boolean(step2Pre.compareDocumentPosition(step2Sub) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
 		const dlBtn = [...setupModal.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Download extension")!;
 		dlBtn.click();
 		expect(t.openedUrls).toEqual([

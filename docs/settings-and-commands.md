@@ -66,6 +66,17 @@ Sync stays off until you add a token and turn it on for a device. See [TickTick 
 
 While sync is on, the group also shows when the last sync ran, with **Sync now**, and each linked list, with **Unlink**.
 
+### AI apps
+
+Desktop only, off by default. Lets AI apps on this computer read your tasks while Obsidian is open. See [Connect AI apps](ai-apps.md).
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Allow AI apps on this computer** | Turns the local connection on or off for this vault on this computer, on `127.0.0.1`. Shows whether it is off, running, or could not start. | Off |
+| **Port** | The local port number, kept for this vault on this computer, from 1024 to 65535. Change it only if another program uses this number, then change it in your apps too. | 27125 |
+
+Per database, the page also keeps **Access keys** (name, app, access, lists and fingerprint, with **New access key**, **Set up** and **Revoke**) and **Recent activity** (the last 200 calls: time, key, tool, result, and task ID when there is one).
+
 ## Run a command
 
 Open the command palette and type the command's name. Obsidian shows each one with the plugin name in front, as in "Logwell: Quick add task".

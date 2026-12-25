@@ -11,7 +11,7 @@ describe("setting texts", () => {
 	type Def = { name?: string; desc?: string; control?: { key?: string } } & { items?: Def[] };
 
 	function definitions(): Def[] {
-		const tab = new CheckpointSettingTab({} as never, {} as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
 		const flat = (items: Def[]): Def[] => items.flatMap((i) => (i.items ? flat(i.items) : [i]));
 		return flat(tab.getSettingDefinitions() as unknown as Def[]);
 	}
@@ -52,7 +52,7 @@ describe("evening time setting", () => {
 	});
 
 	it("is a declarative setting with sentence-case text and validation", async () => {
-		const tab = new CheckpointSettingTab({} as never, {} as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
 		const flat = (items: unknown[]): Record<string, unknown>[] =>
 			items.flatMap((i) => {
 				const o = i as { items?: unknown[] } & Record<string, unknown>;
