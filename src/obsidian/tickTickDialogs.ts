@@ -55,7 +55,7 @@ export function buildLinkForm(container: HTMLElement, deps: LinkFormDeps): { foc
 	box.hidden = true;
 	el(container, "p", "cp-tt-warn", LIMITS_TEXT);
 	el(container, "p", "cp-tt-lead", "Repeating tasks and TickTick notes are not synced. A tag name can be used only once, whatever its parent (TickTick allows one tag per name).");
-	const actions = el(container, "div", "cp-tt-actions");
+	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Cancel", false, deps.onCancel);
 	const next = button(actions, "Continue", true, () => selected !== null && deps.onContinue(selected));
 	next.disabled = true;
@@ -152,7 +152,7 @@ export function buildPreviewForm(container: HTMLElement, deps: PreviewFormDeps):
 	box(plan.toTickTick, `open ${plan.toTickTick === 1 ? "task goes" : "tasks go"} to TickTick`);
 	if (both) el(container, "p", "cp-tt-warn", "Tasks that exist on both sides will appear twice. Delete the copy you don't want; the delete syncs.");
 	el(container, "p", "cp-tt-lead", "A backup is taken first (Data > Backups).");
-	const actions = el(container, "div", "cp-tt-actions");
+	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Back", false, deps.onBack);
 	const sync = button(actions, "Sync", true, deps.onSync);
 	return { focus: () => sync.focus() };
@@ -190,7 +190,7 @@ export function buildMissingForm(container: HTMLElement, deps: MissingFormDeps):
 		for (const t of pending.tasks) el(list, "li", "", t.title);
 		el(container, "p", "cp-tt-lead", "Keep leaves them in Logwell only. They show Not synced and are not sent to TickTick again.");
 	}
-	const actions = el(container, "div", "cp-tt-actions");
+	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Keep", false, () => deps.onChoose("keep"));
 	const trash = button(actions, "Move to Trash", true, () => deps.onChoose("trash"));
 	return { focus: () => trash.focus() };

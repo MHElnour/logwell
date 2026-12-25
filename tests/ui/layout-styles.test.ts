@@ -861,3 +861,61 @@ describe("board and matrix styles", () => {
 		expect(headAfter).toMatch(/height:\s*100%/);
 	});
 });
+
+describe("shared bordered button and dialog form styles", () => {
+	it("#247: .cp-bordered-button replaces .cp-cal-btn with hairline border, --cp-surface, --cp-control-h and 44px touch target", () => {
+		const bare = uncommented(css);
+		expect(bare).not.toContain(".cp-cal-btn");
+		const btn = cssBlock(".checkpoint-view .cp-bordered-button {");
+		expect(btn).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		expect(btn).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
+		expect(btn).toMatch(/white-space:\s*nowrap/);
+		const after = cssBlock(".checkpoint-view .cp-bordered-button::after {");
+		expect(after).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(after).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		const primary = cssBlock(".checkpoint-view .cp-bordered-button.is-primary {");
+		expect(primary).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		expect(primary).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(primary).toMatch(/color:\s*var\(--cp-accent-text\)/);
+		const warn = cssBlock(".checkpoint-view .cp-bordered-button.mod-warning {");
+		expect(warn).toMatch(/color:\s*var\(--cp-red-text\)/);
+	});
+
+	it("#247: dialog form styles live once on .checkpoint-icon-picker with no duplicate swatch, label, error or action rules", () => {
+		const bare = uncommented(css);
+		const label = cssBlock(".checkpoint-icon-picker .cp-form-label {");
+		expect(label).toMatch(/color:\s*var\(--text-muted\)/);
+		expect(label).toMatch(/font-size:\s*12px/);
+		expect(label).toMatch(/font-weight:\s*600/);
+		const error = cssBlock(".checkpoint-icon-picker .cp-form-error {");
+		expect(error).toMatch(/color:\s*var\(--cp-red-text\)/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions {")).toMatch(/justify-content:\s*flex-end/);
+		const swatch = cssBlock(".checkpoint-icon-picker .cp-color-choice {");
+		expect(swatch).toMatch(/var\(--cp-swatch-size,\s*24px\)/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-color-choice.is-default {")).toMatch(/linear-gradient/);
+		expect(cssBlock('.checkpoint-icon-picker .cp-color-choice[aria-pressed="true"] {')).toMatch(/border-color:\s*var\(--text-normal\)/);
+		// Single focus ring on form fields.
+		expect(cssBlock(".checkpoint-icon-picker :is(input, select):focus {")).toMatch(/box-shadow:\s*none/);
+		expect(cssBlock(".checkpoint-icon-picker :is(input, select):focus-visible {")).toMatch(/outline:\s*2px solid var\(--cp-accent\)/);
+		// No second copy of labels, errors, actions, inputs or swatches remains.
+		for (const dup of [
+			".cp-new-list-label",
+			".cp-habit-label",
+			".cp-new-list-error",
+			".cp-habit-form-error",
+			".cp-new-list-actions",
+			".cp-habit-actions",
+			".cp-tt-actions",
+			".cp-new-list-name",
+			".checkpoint-new-list .cp-color-row",
+			".checkpoint-tag-dialog .cp-color-row",
+			".checkpoint-habit-dialog .cp-color-row",
+			".checkpoint-new-list .cp-color-choice",
+			".checkpoint-tag-dialog .cp-color-choice",
+			".checkpoint-habit-dialog .cp-color-choice",
+		]) {
+			expect(bare, dup).not.toContain(dup);
+		}
+	});
+});

@@ -87,26 +87,26 @@ export function HabitsSection(props: {
 			.catch((err: unknown) => host.error(err));
 
 	const newButton = (
-		<button type="button" class="cp-habit-btn is-cta" onClick={() => openDialog(null)}>
+		<button type="button" class="cp-bordered-button cp-habit-new" onClick={() => openDialog(null)}>
 			<Icon host={host} icon={ICON.add} />
 			<span>New habit</span>
 		</button>
 	);
 
-	/** The page header: the title, an optional line under it and the New habit button. */
+	/** The page header: the title, an optional summary line beside it and the New habit button. */
 	const head = (sub: string | null) => (
-		<div class="cp-habits-head">
-			<div class="cp-habits-head-left">
-				{props.sidebarToggle}
-				<div>
-					<h2 class="cp-habits-title" id={titleId}>
-						Habits
-					</h2>
-					{sub !== null && <div class="cp-habits-sub">{sub}</div>}
-				</div>
-			</div>
+		<header class="cp-main-header cp-habits-head">
+			{props.sidebarToggle}
+			<h2 class="cp-main-title" id={titleId}>
+				Habits
+			</h2>
+			{sub !== null && (
+				<span class="cp-habits-sub" title={sub}>
+					{sub}
+				</span>
+			)}
 			{newButton}
-		</div>
+		</header>
 	);
 
 	if (all.length === 0) {

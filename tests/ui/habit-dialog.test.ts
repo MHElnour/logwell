@@ -54,7 +54,7 @@ function form(patch: { initial?: HabitInput | null; defaultColor?: "red" | null;
 	const target = () => q<HTMLInputElement>(".cp-habit-target");
 	const unit = () => q<HTMLInputElement>(".cp-habit-unit-input");
 	const period = () => q<HTMLSelectElement>(".cp-habit-select select");
-	const error = () => q(".cp-habit-form-error");
+	const error = () => q(".cp-form-error");
 	const name = () => q<HTMLInputElement>(`input[type="text"]:not(.cp-habit-target):not(.cp-habit-unit-input)`);
 	return { container, f, q, group, buttons, pressed, pick, type, submit, target, unit, period, error, name, onSubmit, onCancel, pickIcon };
 }
@@ -551,7 +551,7 @@ describe("the Modal", () => {
 		await new Promise((r) => setTimeout(r, 0));
 		expect(save).toHaveBeenCalledTimes(1);
 		expect(superClose).not.toHaveBeenCalled();
-		expect(text(contentEl.querySelector(".cp-habit-form-error"))).toBe("Nope.");
+		expect(text(contentEl.querySelector(".cp-form-error"))).toBe("Nope.");
 		save.mockResolvedValue(null);
 		contentEl.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 		await new Promise((r) => setTimeout(r, 0));

@@ -35,7 +35,7 @@ export function CalendarHeader(props: {
 			</h2>
 			<div class="cp-cal-nav">
 				<IconButton host={host} icon={ICON.chevronLeft} label={`Previous ${unit}`} onClick={() => props.onStep(-1)} />
-				<button type="button" class="cp-cal-btn cp-cal-today" aria-label="Today" onClick={props.onToday}>
+				<button type="button" class="cp-bordered-button cp-cal-today" aria-label="Today" onClick={props.onToday}>
 					<Icon host={host} icon={ICON.calToday} />
 					<span aria-hidden="true">Today</span>
 				</button>
@@ -54,7 +54,7 @@ export function CalendarHeader(props: {
 			<button
 				type="button"
 				ref={props.toggleRef}
-				class={`cp-cal-btn cp-cal-unscheduled-toggle${props.unscheduledOpen ? " is-on" : ""}`}
+				class={`cp-bordered-button cp-cal-unscheduled-toggle${props.unscheduledOpen ? " is-on" : ""}`}
 				aria-label="Unscheduled"
 				aria-pressed={props.unscheduledOpen}
 				onClick={props.onToggleUnscheduled}

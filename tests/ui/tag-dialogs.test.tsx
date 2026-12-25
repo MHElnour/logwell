@@ -43,9 +43,9 @@ describe("the tag form", () => {
 			onCancel,
 		});
 		const q = <T extends HTMLElement>(sel: string) => qIn<T>(container, sel);
-		const name = () => q<HTMLInputElement>("input.cp-new-list-name");
+		const name = () => q<HTMLInputElement>("input.cp-form-input");
 		const select = () => q<HTMLSelectElement>("select");
-		const error = () => q(".cp-new-list-error");
+		const error = () => q(".cp-form-error");
 		const submitButton = () => q<HTMLButtonElement>('button[type="submit"]');
 		const type = (v: string) => fill(name(), v);
 		const pick = (v: string) => fill(select(), v, "change");

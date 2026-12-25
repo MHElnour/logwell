@@ -336,15 +336,15 @@ export function buildNewListForm(container: HTMLElement, deps: NewListFormDeps):
 	const seq = ++iconGridSeq;
 
 	// Name
-	const nameLabel = el(form, "label", "cp-new-list-label", { for: `cp-new-list-name-${seq}` });
+	const nameLabel = el(form, "label", "cp-form-label", { for: `cp-new-list-name-${seq}` });
 	nameLabel.textContent = "Name";
-	const name = el(form, "input", "cp-new-list-name", { type: "text", id: `cp-new-list-name-${seq}`, placeholder: "Study", "aria-label": "List name", maxlength: "80" });
-	const error = el(form, "p", "cp-new-list-error", { role: "alert" });
+	const name = el(form, "input", "cp-form-input", { type: "text", id: `cp-new-list-name-${seq}`, placeholder: "Study", "aria-label": "List name", maxlength: "80" });
+	const error = el(form, "p", "cp-form-error", { role: "alert" });
 	error.hidden = true;
 
 	// Icon
 	const iconLabelId = `cp-new-list-icons-${seq}`;
-	const iconLabel = el(form, "span", "cp-new-list-label", { id: iconLabelId });
+	const iconLabel = el(form, "span", "cp-form-label", { id: iconLabelId });
 	iconLabel.textContent = "Icon";
 	const search = el(form, "input", "cp-icon-filter", { type: "search", placeholder: "Search icons", "aria-label": "Search icons" });
 	const grid = el(form, "div", "cp-icon-grid", { role: "group", "aria-labelledby": iconLabelId });
@@ -390,11 +390,11 @@ export function buildNewListForm(container: HTMLElement, deps: NewListFormDeps):
 
 	// Color
 	const colorLabelId = `cp-new-list-colors-${seq}`;
-	const colorLabel = el(form, "span", "cp-new-list-label", { id: colorLabelId });
+	const colorLabel = el(form, "span", "cp-form-label", { id: colorLabelId });
 	colorLabel.textContent = "Color";
 	const colors = buildColorRow(form, colorLabelId, deps.defaultColor);
 
-	const actions = el(form, "div", "cp-new-list-actions");
+	const actions = el(form, "div", "cp-dialog-actions");
 	const cancel = el(actions, "button", "", { type: "button" });
 	cancel.textContent = "Cancel";
 	cancel.addEventListener("click", () => deps.onCancel());

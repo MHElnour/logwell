@@ -49,7 +49,7 @@ describe("Habits page", () => {
 		it("New habit opens an empty dialog; saving creates the habit, selects it and shows an Undo notice with the store label", async () => {
 			const m = await mountHabits();
 			const el = await openHabits(m);
-			await click(q(el, ".cp-habits-head > button"));
+			await click(q(el, ".cp-habits-head .cp-bordered-button"));
 			const d = m.dialogs[0]!;
 			expect(d.initial).toBeNull();
 			expect(d.defaultColor).toBe("red");
@@ -65,7 +65,7 @@ describe("Habits page", () => {
 		it("saving with a reminder on asks for the notification permission in that click; a refusal keeps the dialog open with the message", async () => {
 			const m = await mountHabits();
 			const el = await openHabits(m);
-			await click(q(el, ".cp-habits-head > button"));
+			await click(q(el, ".cp-habits-head .cp-bordered-button"));
 			const d = m.dialogs[0]!;
 			expect(await d.save(input({ name: "", reminder: { time: "20:00" } }))).toBe("Enter a name.");
 			expect(m.gestures.n).toBe(1);
@@ -78,11 +78,17 @@ describe("Habits page", () => {
 	});
 
 	describe("the page in its states", () => {
-		it("heads the page with the date and how many scheduled habits are done", async () => {
+		it("#247: heads the page with shared header classes, the date summary with its full title, and a bordered New habit button", async () => {
 			const { el } = await page();
-			expect(text(q(el, ".cp-habits-title"))).toBe("Habits");
-			expect(text(q(el, ".cp-habits-sub"))).toBe("Sunday, Oct 4 · 1 of 4 done today");
-			expect(text(q(el, ".cp-habits-head > button"))).toBe("New habit");
+			const head = q(el, ".cp-habits-head");
+			expect(head.classList.contains("cp-main-header")).toBe(true);
+			expect(text(q(head, ".cp-main-title"))).toBe("Habits");
+			const sub = q(head, ".cp-habits-sub");
+			expect(text(sub)).toBe("Sunday, Oct 4 · 1 of 4 done today");
+			expect(sub.getAttribute("title")).toBe("Sunday, Oct 4 · 1 of 4 done today");
+			const add = q(head, ".cp-bordered-button");
+			expect(text(add)).toBe("New habit");
+			expect(add.classList.contains("is-cta")).toBe(false);
 		});
 
 		it("groups habits under Morning, Afternoon, Evening and Anytime with 'n of m' and hides empty groups", async () => {

@@ -11,7 +11,7 @@ const section = cssSection("M3 calendar");
 describe("calendar stylesheet section", () => {
 	it("gives entries and header controls the accent focus ring", () => {
 		expect(section).toMatch(/\.cp-cal-entry:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--cp-accent\)/);
-		expect(section).toMatch(/\.cp-cal-daynum:focus-visible|\.cp-cal-btn:focus-visible/);
+		expect(css).toMatch(/\.cp-cal-daynum:focus-visible|\.cp-bordered-button:focus-visible/);
 	});
 
 	it("keeps the hour height in one place that matches the scroll math", () => {
@@ -58,7 +58,7 @@ describe("calendar stylesheet section", () => {
 	});
 
 	it("#247: calendar header keeps non-wrapping buttons and compacts Unscheduled below 1160 px so 900 px stays on one row", () => {
-		const btn = cssBlock(".checkpoint-view .cp-cal-btn {");
+		const btn = cssBlock(".checkpoint-view .cp-bordered-button {");
 		expect(btn).toMatch(/white-space:\s*nowrap/);
 		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
 		const start = section.indexOf("@container cp-app (max-width: 1160px)");
@@ -85,7 +85,7 @@ describe("calendar stylesheet section", () => {
 		const bare = uncommented(section);
 		expect(bare).not.toContain("--cp-blue");
 		expect(bare).not.toMatch(/\.cp-cal-daycol\.is-today\s*\{/);
-		const btn = cssBlock(".checkpoint-view .cp-cal-btn {", section);
+		const btn = cssBlock(".checkpoint-view .cp-bordered-button {", css);
 		expect(btn).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
 		expect(btn).toMatch(/background:\s*var\(--cp-surface\)/);
 		expect(cssBlock(".checkpoint-view .cp-cal-week,\n.checkpoint-view .cp-cal-month {", section)).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
