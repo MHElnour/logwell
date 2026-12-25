@@ -977,3 +977,30 @@ describe("dialog styles", () => {
 		expect(imp).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
 	});
 });
+
+describe("banners, notices, empty states and Matrix header", () => {
+	it("#247: banners use a 3px colored left edge with soft fill, Undo notice button is bordered with currentColor, empty states use 32px icon and 13px text, and Matrix header stays on one row", () => {
+		const banner = cssBlock(".checkpoint-view .cp-banner {");
+		expect(banner).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		const warn = cssBlock(".checkpoint-view .cp-banner-warning {");
+		expect(warn).toMatch(/border-left:\s*3px solid var\(--cp-orange\)/);
+		expect(warn).toMatch(/background:\s*var\(--cp-orange-soft\)/);
+		const err = cssBlock(".checkpoint-view .cp-banner-error {");
+		expect(err).toMatch(/border-left:\s*3px solid var\(--cp-red\)/);
+		expect(err).toMatch(/background:\s*var\(--cp-red-soft\)/);
+
+		const undo = cssBlock(".checkpoint-notice-actions .cp-notice-undo {");
+		expect(undo).toMatch(/border:\s*var\(--border-width\) solid color-mix\(in srgb,\s*currentColor/);
+		expect(undo).toMatch(/background:\s*color-mix\(in srgb,\s*currentColor/);
+		expect(undo).toMatch(/color:\s*inherit/);
+
+		expect(cssBlock(".checkpoint-view .cp-empty-state .cp-empty-icon svg {")).toMatch(/width:\s*32px;\s*height:\s*32px/);
+		expect(cssBlock(".checkpoint-view .cp-empty-text {")).toMatch(/font-size:\s*13px/);
+
+		const matrixHead = cssBlock(".checkpoint-view .cp-matrix-header {");
+		expect(matrixHead).toMatch(/flex-wrap:\s*nowrap/);
+		const matrixTitle = cssBlock(".checkpoint-view .cp-matrix-header .cp-main-title {");
+		expect(matrixTitle).toMatch(/flex:\s*0 1 auto/);
+		expect(matrixTitle).toMatch(/min-width:\s*0/);
+	});
+});

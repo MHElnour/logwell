@@ -34,7 +34,7 @@ export function actionNotice(
 		if (actions.length === 0) return;
 		const row = f.createDiv({ cls: "checkpoint-notice-actions" });
 		for (const action of actions) {
-			const button = row.createEl("button", { text: action.label });
+			const button = row.createEl("button", { text: action.label, cls: action.isUndo === true ? "cp-notice-undo" : undefined });
 			button.addEventListener("click", (evt) => {
 				evt.stopPropagation();
 				notice?.hide();

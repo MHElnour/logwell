@@ -82,6 +82,8 @@ describe("#224: a file with Git merge markers", () => {
 		expect(text).toContain("Restore backup then keeps this computer's version; the merged file stays in Conflicts.");
 		expect(text).toContain("at the repository root");
 		expect(labels(banner(m))).toEqual(["Restore backup"]);
+		expect(banner(m).querySelector("button")!.classList.contains("cp-bordered-button")).toBe(true);
+		expect(banner(m).querySelector("button")!.classList.contains("mod-cta")).toBe(false);
 	});
 
 	it("the Data page names the copy a version-control merge copy with Dismiss only, and repeats the advice", async () => {

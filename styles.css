@@ -253,6 +253,28 @@ body.is-phone .cp-theme {
 	margin-top: var(--size-4-2);
 }
 
+.checkpoint-notice-actions .cp-notice-undo {
+	height: 28px;
+	padding: 0 10px;
+	border: var(--border-width) solid color-mix(in srgb, currentColor 32%, transparent);
+	border-radius: 6px;
+	box-shadow: none;
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	color: inherit;
+	font-weight: var(--font-medium);
+	cursor: pointer;
+}
+
+.checkpoint-notice-actions .cp-notice-undo:hover {
+	border-color: color-mix(in srgb, currentColor 50%, transparent);
+	background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.checkpoint-notice-actions .cp-notice-undo:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 1px;
+}
+
 /* -- App shell ------------------------------------------------------------ */
 
 .checkpoint-view.view-content {
@@ -866,15 +888,15 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-empty-state .cp-empty-icon svg {
-	width: 48px;
-	height: 48px;
-	stroke-width: 1.5px;
+	width: 32px;
+	height: 32px;
+	stroke-width: 1.6px;
 }
 
 .checkpoint-view .cp-empty-text {
 	margin: 0;
 	color: var(--text-muted);
-	font-size: var(--cp-font);
+	font-size: 13px;
 }
 
 /* Quiet bordered button shared across Calendar, Habits, Data, Trash and banners. */
@@ -960,6 +982,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	.checkpoint-view .cp-sidebar-item,
 	.checkpoint-view .cp-task-row,
 	.checkpoint-view .cp-trash-entry,
+	.checkpoint-view .cp-search-row,
 	.checkpoint-view .cp-sidebar-add {
 		transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 	}
@@ -970,21 +993,35 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-banner {
 	margin: var(--size-4-2);
 	padding: var(--size-4-2) var(--size-4-3);
-	border-radius: var(--radius-m);
 	border: var(--border-width) solid var(--background-modifier-border);
-	background: var(--background-secondary);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 }
 
 .checkpoint-view .cp-banner p {
 	margin: 0 0 var(--size-4-2);
 }
 
+.checkpoint-view .cp-banner p:last-child {
+	margin-bottom: 0;
+}
+
+.checkpoint-view .cp-banner-info {
+	border-color: var(--cp-accent-border);
+	border-left: 3px solid var(--cp-accent);
+	background: var(--cp-accent-soft);
+}
+
 .checkpoint-view .cp-banner-error {
-	border-color: var(--background-modifier-error);
+	border-color: var(--cp-red-soft);
+	border-left: 3px solid var(--cp-red);
+	background: var(--cp-red-soft);
 }
 
 .checkpoint-view .cp-banner-warning {
-	border-color: var(--color-orange);
+	border-color: var(--cp-orange-soft);
+	border-left: 3px solid var(--cp-orange);
+	background: var(--cp-orange-soft);
 }
 
 .checkpoint-view .cp-banner-actions {
@@ -3142,6 +3179,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	color: var(--text-muted);
 }
 
+.checkpoint-view .cp-data-section .cp-hint:last-child {
+	margin-bottom: 0;
+}
+
 .checkpoint-view .cp-data-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -3205,6 +3246,10 @@ body.is-tablet .checkpoint-view .cp-app {
 	flex: none;
 	align-items: center;
 	color: var(--cp-hue, var(--text-muted));
+}
+
+.checkpoint-view .cp-search-habits .cp-search-row-icon {
+	color: var(--cp-hue, var(--cp-accent));
 }
 
 .checkpoint-view .cp-search-row-name {
@@ -3522,14 +3567,16 @@ body.is-mobile .checkpoint-view .cp-search-row {
 	box-shadow: 0 0 0 2px var(--background-primary) inset;
 }
 
-body.is-mobile .checkpoint-icon-picker .cp-color-choice::after {
+body.is-mobile .checkpoint-icon-picker .cp-color-choice::after,
+body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after {
 	content: "";
 	position: absolute;
 	inset: -4px;
 }
 
 @media (pointer: coarse) {
-	.checkpoint-icon-picker .cp-color-choice::after {
+	.checkpoint-icon-picker .cp-color-choice::after,
+	.checkpoint-habit-dialog .cp-habit-icon-button::after {
 		content: "";
 		position: absolute;
 		inset: -4px;
@@ -5433,10 +5480,17 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	padding: 28px var(--size-4-8) calc(var(--size-4-4) + var(--cp-status-bar-room));
 }
 
-/* The ⋯ view menu sits right of the title; the header wraps when there is no room. */
+/* The ⋯ view menu sits right of the title; the header stays on one row and truncates the title when narrow. */
 .checkpoint-view .cp-matrix-header {
+	flex-wrap: nowrap;
 	align-items: center;
+	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-3);
+}
+
+.checkpoint-view .cp-matrix-header .cp-main-title {
+	flex: 0 1 auto;
+	min-width: 0;
 }
 
 .checkpoint-view .cp-matrix-header .cp-view-menu-button {
@@ -8963,6 +9017,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-habit-dialog .cp-habit-icon-button {
+	position: relative;
 	display: grid;
 	place-items: center;
 	flex: none;
