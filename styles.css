@@ -1092,9 +1092,18 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-sidebar-label {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
+	/* Clipped at the sides only, for the ellipsis: the trimmed box below ends at the baseline. */
+	overflow-x: clip;
+	overflow-y: visible;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* A font has more room above its letters than below, so a row centres the capital height, not the line box. */
+.checkpoint-view .cp-sidebar-label,
+.checkpoint-view .cp-tag-hidden,
+.checkpoint-view .cp-sidebar-item .cp-count {
+	text-box: trim-both cap alphabetic;
 }
 
 .checkpoint-view .cp-count {
@@ -7610,10 +7619,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-tag-children {
 	--cp-tag-pad: var(--size-4-2);
-}
-
-.checkpoint-view .cp-tag-children .cp-tag-children {
-	--cp-tree-x: calc(var(--size-4-2) + var(--cp-side-icon) / 2);
+	/* The gap the list has between its other rows. */
+	margin-top: 2px;
 }
 
 /* The row starts where its horizontal line ends. */
@@ -7633,11 +7640,11 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-tag-children > .cp-tag-node::before {
 	top: -2px;
 	bottom: 0;
-	border-inline-start: 1px solid var(--background-modifier-border);
+	border-inline-start: 1px solid var(--background-modifier-border-hover);
 }
 
 .checkpoint-view .cp-tag-children > .cp-tag-node:first-child::before {
-	top: calc((var(--cp-side-icon) - var(--cp-side-row)) / 2);
+	top: calc((var(--cp-side-icon) - var(--cp-side-row)) / 2 - 2px);
 }
 
 .checkpoint-view .cp-tag-children > .cp-tag-node:last-child::before {
@@ -7647,7 +7654,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-tag-children > .cp-tag-node::after {
 	top: calc(var(--cp-side-row) / 2);
 	width: var(--size-4-2);
-	border-top: 1px solid var(--background-modifier-border);
+	border-top: 1px solid var(--background-modifier-border-hover);
 }
 
 /* == end 0.3.0 tag tree == */
