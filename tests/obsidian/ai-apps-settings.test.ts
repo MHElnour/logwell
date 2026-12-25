@@ -571,6 +571,20 @@ describe("AI apps settings page (#282)", () => {
 		await settle();
 
 		const setupModal = dialogs.last!;
+		const buttons = [...setupModal.contentEl.querySelectorAll("button")].map((b) => b.textContent);
+		expect(buttons).toEqual(["Download extension", "Copy key", "Done"]);
+		expect(setupModal.contentEl.textContent).not.toMatch(/double[- ]?click/i);
+
+		const stepItems = [...setupModal.contentEl.querySelectorAll("ol.cp-settings-steps > li")];
+		expect(stepItems).toHaveLength(5);
+		const step2 = stepItems[1]!;
+		expect(step2.querySelectorAll("button")).toHaveLength(0);
+		const step2Pre = step2.querySelector("pre")!;
+		expect(step2Pre.textContent).toBe("claude://claude.ai/settings/desktop/extensions");
+		const step2Sub = step2.querySelector(".cp-settings-sub")!;
+		// The selectable address appears before the fallback path subtext.
+		expect(Boolean(step2Pre.compareDocumentPosition(step2Sub) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
 		const dlBtn = [...setupModal.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Download extension")!;
 		dlBtn.click();
 		expect(t.openedUrls).toEqual([

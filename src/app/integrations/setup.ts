@@ -17,7 +17,7 @@ export const KEY_PLACEHOLDER = "<your key>";
 
 export const DEFAULT_AI_APPS_PORT = 27125;
 const EXTENSION_RELEASE_BASE = "https://github.com/MHElnour/logwell/releases/download";
-const EXTENSION_FILENAME = "logwell-claude-desktop.mcpb";
+export const EXTENSION_FILENAME = "logwell-claude-desktop.mcpb";
 
 export type SetupTextPart =
 	| string
@@ -137,13 +137,22 @@ export function buildAppSetup(input: AppSetupInput): AppSetupGuide {
 					download: { label: "Download extension", url: extensionDownloadUrl(version) },
 				},
 				{
-					text: [
-						"In Claude Desktop, open ",
+					text: ["Open Claude's Extensions page. Paste this address into your browser:"],
+					code: "claude://claude.ai/settings/desktop/extensions",
+					subtext: [
+						"Or in Claude Desktop: ",
 						{ kind: "bold", text: "Settings" },
-						", then ",
+						", ",
 						{ kind: "bold", text: "Extensions" },
-						", and install the file. Claude Desktop shows a warning first.",
+						", ",
+						{ kind: "bold", text: "Advanced settings" },
+						", ",
+						{ kind: "bold", text: "Install Extension" },
+						".",
 					],
+				},
+				{
+					text: ["Drag the downloaded file onto that page, then choose ", { kind: "bold", text: "Install" }, "."],
 				},
 				{
 					text: pasteText,

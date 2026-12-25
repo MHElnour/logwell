@@ -302,6 +302,10 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 					const li = el(list, "li");
 					const main = el(li, "div");
 					appendParts(main, step.text);
+					if (step.code !== undefined) {
+						const box = el(li, "div", "cp-settings-code");
+						el(box, "pre", "", { tabindex: "0" }, step.code);
+					}
 					if (step.subtext !== undefined) {
 						const sub = el(li, "div", "cp-settings-sub");
 						appendParts(sub, step.subtext);
@@ -311,10 +315,6 @@ export async function openSetupDialog(deps: AiAppsDialogDeps, params: SetupDialo
 						const dlBtn = el(li, "button", "cp-settings-step-btn", { type: "button" }, step.download.label);
 						dlBtn.addEventListener("click", () => deps.openUrl(dlUrl));
 						registerFirst(dlBtn);
-					}
-					if (step.code !== undefined) {
-						const box = el(li, "div", "cp-settings-code");
-						el(box, "pre", "", { tabindex: "0" }, step.code);
 					}
 					if (step.copyText !== undefined && step.copyLabel !== undefined) {
 						let copyPayload: string | null = step.copyText;

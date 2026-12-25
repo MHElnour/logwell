@@ -79,7 +79,7 @@ describe("AI app setup guide builder (#282)", () => {
 					expect(guide.steps[1]!.copyText).toBe(secret === null ? undefined : shown);
 					expect(guide.steps[1]!.copyLabel).toBe(secret === null ? undefined : "Copy key");
 				} else {
-					expect(guide.steps).toHaveLength(4);
+					expect(guide.steps).toHaveLength(5);
 					expect(guide.steps[0]!.download).toEqual({
 						label: "Download extension",
 						url: extensionDownloadUrl("0.5.0"),
@@ -87,14 +87,40 @@ describe("AI app setup guide builder (#282)", () => {
 					expect(guide.steps[0]!.download!.url).toBe(
 						"https://github.com/MHElnour/logwell/releases/download/0.5.0/logwell-claude-desktop.mcpb",
 					);
-					const step3 = plainText(guide.steps[2]!.text);
+					expect(plainText(guide.steps[0]!.text)).toBe("Download the Logwell extension.");
+					expect(plainText(guide.steps[0]!.subtext!)).toBe(
+						"Claude Desktop needs this small add-on to reach Logwell on your computer.",
+					);
+
+					const step2 = guide.steps[1]!;
+					expect(plainText(step2.text)).toContain("Open Claude's Extensions page");
+					expect(plainText(step2.text)).toContain("Paste this address into your browser");
+					expect(step2.code).toBe("claude://claude.ai/settings/desktop/extensions");
+					expect(step2.download).toBeUndefined();
+					expect(step2.copyText).toBeUndefined();
+					expect(step2.copyLabel).toBeUndefined();
+					const step2Sub = plainText(step2.subtext!);
+					expect(step2Sub).toContain("Settings");
+					expect(step2Sub).toContain("Extensions");
+					expect(step2Sub).toContain("Advanced settings");
+					expect(step2Sub).toContain("Install Extension");
+
+					expect(plainText(guide.steps[2]!.text)).toBe("Drag the downloaded file onto that page, then choose Install.");
+					expect(guide.steps[2]!.download).toBeUndefined();
+					expect(guide.steps[2]!.copyText).toBeUndefined();
+
+					const step4 = plainText(guide.steps[3]!.text);
 					if (port === 27125) {
-						expect(step3).toBe("Paste your key into the Access key field.");
+						expect(step4).toBe("Paste your key into the Access key field.");
 					} else {
-						expect(step3).toBe(`Paste your key into the Access key field. Set Port to ${port}.`);
+						expect(step4).toBe(`Paste your key into the Access key field. Set Port to ${port}.`);
 					}
-					expect(guide.steps[2]!.copyText).toBe(secret === null ? undefined : shown);
-					expect(guide.steps[2]!.copyLabel).toBe(secret === null ? undefined : "Copy key");
+					expect(guide.steps[3]!.copyText).toBe(secret === null ? undefined : shown);
+					expect(guide.steps[3]!.copyLabel).toBe(secret === null ? undefined : "Copy key");
+				}
+				for (const step of guide.steps) {
+					const combined = [plainText(step.text), plainText(step.subtext ?? []), step.code ?? ""].join(" ");
+					expect(combined).not.toMatch(/double[- ]?click/i);
 				}
 				return;
 			}
@@ -114,6 +140,10 @@ describe("AI app setup guide builder (#282)", () => {
 			});
 			expect(guide.steps[1]!.copyText).toBe(secret === null ? undefined : expectedJson);
 			expect(guide.steps[1]!.copyLabel).toBe(secret === null ? undefined : "Copy text");
+			for (const step of guide.steps) {
+				const combined = [plainText(step.text), plainText(step.subtext ?? []), step.code ?? ""].join(" ");
+				expect(combined).not.toMatch(/double[- ]?click/i);
+			}
 			expect(plainText(guide.steps[0]!.subtext!)).toBe("On Windows it is %USERPROFILE%\\.copilot\\mcp-config.json");
 			if (replaced) {
 				expect(plainText(guide.steps[0]!.text)).toBe("Open the file ~/.copilot/mcp-config.json.");
