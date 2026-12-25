@@ -66,8 +66,9 @@ Run `npm run e2e` locally before a release. CI does not run it, because it needs
 2. **Release:**
    1. `release-check.mjs verify <tag>` fails unless the tag is `x.y.z` with no prefix, equals the `manifest.json` and `package.json` versions, is listed in `versions.json`, and has a `docs/releases/<tag>.md` with the right title and at least one bullet. It prints the entries of that file, which become the release notes (`notes.md`).
    2. The production build.
-   3. A build provenance attestation for `main.js`, `manifest.json` and `styles.css`.
-   4. `gh release create` with those three files and the notes, as a pre-release while the major version is 0.
+   3. Packaging `logwell-claude-desktop.mcpb` from `bridge/` with `manifest.json` and `server/index.mjs` only (fails the release if the archive is missing or holds anything else).
+   4. A build provenance attestation for `main.js`, `manifest.json`, `styles.css` and `logwell-claude-desktop.mcpb`.
+   5. `gh release create` with those four files and the notes, as a pre-release while the major version is 0.
 
 ## Gated release steps for agents
 
@@ -81,5 +82,5 @@ Logwell is not in the community plugin list yet. Submission needs:
 - a `LICENSE` file (done: MIT);
 - a `README.md` that says what the plugin does;
 - `manifest.json` with a permanent id (`logwell`), a description that does not mention Obsidian or "This plugin" and ends with punctuation, and a version that matches the release tag;
-- a GitHub release whose tag equals the manifest version and which carries `main.js`, `manifest.json` and `styles.css`;
+- a GitHub release whose tag equals the manifest version and which carries `main.js`, `manifest.json`, `styles.css` (plus `logwell-claude-desktop.mcpb` for the optional Claude Desktop extension);
 - a submission at community.obsidian.md, following the current guidelines there.
