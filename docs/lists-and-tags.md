@@ -93,7 +93,7 @@ A slash makes a path: `#home/garden` sits under home. Tags nest one level deep. 
   <img src="images/tags-light.png" alt="The Home tag selected in the sidebar with Garden nested under it, and the tasks that carry Home or Garden">
 </picture>
 
-- The sidebar shows your tags as a tree under the Tags heading. The chevron beside a parent folds its children.
+- The sidebar shows your tags as a tree under the Tags heading. Child tags are shown under their parent. Click the # of a parent to fold or unfold its children. A folded parent shows how many it hides, such as +2.
 - Click a tag to see its tasks. A parent's view and its count of open tasks include its children, and each task counts once.
 - Every tag in the tree is a tag of its own, with a color and the same menu. Creating `#home/garden` creates `home` too when it does not exist yet, in the same step.
 - `#home/garden` does not also tag a task `#home`.

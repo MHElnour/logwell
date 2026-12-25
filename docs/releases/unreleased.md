@@ -48,6 +48,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#247) **Search** now uses a full-width search box with the notes toggle and filter button on one row below it, and quiet rows with colored icons for matching lists and habits. **Data** now groups Backup and export, Conflicts and Backups in bordered cards with a single-column layout on narrow panes. **Trash** rows now show bordered action buttons at the right.
 - (#247) Task blocks in notes now use a bordered card with plain dot-separated filters in the header. A block with an error shows only a red-edged message box with **Open in Logwell** instead of an empty header line.
 - (#247) Dialogs (new list, tag, habit, questions, create database, import preview and TickTick sync) now use consistent labels, fields, color swatches and buttons in your chosen accent, with destructive actions shown in red. In the habit dialog, **Time of day** matches the inline switches used elsewhere in the app, the Period text is no longer clipped, and the reminder time field matches the other fields. Banners use colored left edges, the **Undo** button in notices is bordered, empty states are smaller and calmer, and the Matrix header stays on one row on narrow screens.
+- (#268) In the sidebar, tags now have a colored `#` in place of the dot, line up with your lists, and show child tags under their parent with a thin line. Click the `#` of a parent to fold its children.
 
 ## Fixed
 

@@ -16,6 +16,8 @@ export const ICON = {
 	inbox: "inbox",
 	completed: "circle-check",
 	trash: "trash-2",
+	/** A tag. */
+	hash: "hash",
 	add: "plus",
 	/** One less, beside `add`. */
 	minus: "minus",

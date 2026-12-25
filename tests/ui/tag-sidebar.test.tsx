@@ -46,7 +46,7 @@ describe("the tag tree", () => {
 			expect(count("Errands")).toBe("1");
 		});
 
-		it("the fold arrow is a labelled button with aria-expanded, and hides and shows the children", async () => {
+		it("#268: the # of a parent is a labelled button with aria-expanded; it folds and unfolds without opening the tag", async () => {
 			const m = await mount();
 			const btn = fold(m, "Programming");
 			expect(btn.tagName).toBe("BUTTON");
@@ -58,8 +58,36 @@ describe("the tag tree", () => {
 			const after = fold(m, "Programming");
 			expect(after.getAttribute("aria-expanded")).toBe("false");
 			expect(after.getAttribute("aria-label")).toBe("Expand Programming");
+			expect(tagRow(m, "Programming").getAttribute("aria-current")).toBeNull();
 			await click(after);
 			expect(tagLabels(m)).toEqual(["Errands", "Programming", "Go", "Python"]);
+		});
+
+		it("#268: the name opens the tag and does not fold; the fold button is beside the row, never inside it", async () => {
+			const m = await mount();
+			await click(tagRow(m, "Programming").querySelector(".cp-sidebar-label"));
+			expect(tagRow(m, "Programming").getAttribute("aria-current")).toBe("page");
+			expect(tagLabels(m)).toEqual(["Errands", "Programming", "Go", "Python"]);
+			expect(fold(m, "Programming").closest(".cp-sidebar-item")).toBeNull();
+		});
+
+		it("#268: a folded parent says how many tags it hides, hidden from screen readers", async () => {
+			const m = await mount();
+			const hidden = () => tagRow(m, "Programming").querySelector(".cp-tag-hidden");
+			expect(hidden()).toBeNull();
+			await click(fold(m, "Programming"));
+			expect(hidden()!.textContent).toBe("+2");
+			expect(hidden()!.getAttribute("aria-hidden")).toBe("true");
+			expect(hidden()!.previousElementSibling!.textContent).toBe("Programming");
+		});
+
+		it("#268: right-click and the menu keys on the fold button open the tag's menu", async () => {
+			const m = await mount();
+			await contextMenu(m, fold(m, "Programming"));
+			fold(m, "Programming").dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
+			await settle();
+			expect(m.host.menus).toHaveLength(2);
+			expect(menuItem(m.host.menus[1], "Delete")).toBeDefined();
 		});
 
 		it("a leaf has no fold button, and the container is labelled without an aria-label", async () => {
@@ -79,11 +107,13 @@ describe("the tag tree", () => {
 			expect(rowTitles(m)).toEqual(["Both", "Go task"]);
 		});
 
-		it("a parent made by its first child is a tag with a color dot and a menu, like a child", async () => {
+		it("#268: a parent made by its first child is a tag with a colored # and a menu, like a child", async () => {
 			const m = await mount();
-			const dot = (l: string) => tagRow(m, l).querySelector(".cp-tag-dot")!;
-			expect(dot("Programming").classList.contains("cp-tag-none")).toBe(false);
-			expect(dot("Go").classList.contains("cp-tag-none")).toBe(false);
+			for (const l of ["Programming", "Go"]) {
+				expect(tagRow(m, l).querySelector('[data-icon="hash"]')).not.toBeNull();
+				expect(tagRow(m, l).className).toMatch(/\bcp-hue-(?!none)/);
+				expect(tagRow(m, l).querySelector(".cp-tag-dot")).toBeNull();
+			}
 			tagRow(m, "Programming").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
 			await settle();
 			expect(m.host.menus).toHaveLength(1);
@@ -315,11 +345,12 @@ describe("parent tags", () => {
 	};
 
 	describe("sidebar: a parent tag is a tag", () => {
-		it("every row has a color dot and the full menu: colors and Delete", async () => {
+		it("#268: every row has a colored # and the full menu: colors and Delete", async () => {
 			const m = await mount();
 			expect(tagLabels(m)).toEqual(["Errands", "Home", "Calls", "Garden"]);
 			for (const label of tagLabels(m)) {
-				expect(tagRow(m, label).querySelector(".cp-tag-dot")!.classList.contains("cp-tag-none")).toBe(false);
+				expect(tagRow(m, label).querySelector('[data-icon="hash"]')).not.toBeNull();
+				expect(tagRow(m, label).className).toMatch(/\bcp-hue-(?!none)/);
 				const menu = await menuOf(m, label);
 				expect(menuItem(menu, "No color")).toBeDefined();
 				expect(menuItem(menu, "Color: red")).toBeDefined();
@@ -332,7 +363,10 @@ describe("parent tags", () => {
 			menuItem(await menuOf(m, "Home"), "Color: purple").run();
 			await settle();
 			expect(m.h.app.store.state.tags.get("home")!.color).toBe("purple");
-			expect(tagRow(m, "Home").querySelector(".cp-tag-dot")!.classList.contains("cp-tag-purple")).toBe(true);
+			expect(tagRow(m, "Home").classList.contains("cp-hue-purple")).toBe(true);
+			menuItem(await menuOf(m, "Home"), "No color").run();
+			await settle();
+			expect(tagRow(m, "Home").className).not.toContain("cp-hue-");
 		});
 
 		it("the header + in a parent's view presets that tag", async () => {

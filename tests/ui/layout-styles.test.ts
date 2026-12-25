@@ -647,10 +647,15 @@ describe("details pane", () => {
 		expect(line).toMatch(/align-items:\s*center/);
 	});
 
-	it("#247: a tag of the sidebar keeps its space after the fold arrow, and a long name is cut, not wrapped", () => {
+	it("#268: the fold button lies over the # slot of its row, and a long name is cut before the hidden count", () => {
 		const row = cssBlock(".checkpoint-view .cp-tag-row {");
-		expect(row).toMatch(/gap:\s*var\(--size-4-2\)/);
+		expect(row).toMatch(/position:\s*relative/);
 		expect(row).not.toMatch(/flex-wrap/);
+		const fold = cssBlock(".checkpoint-view .cp-tag-fold {");
+		expect(fold).toMatch(/position:\s*absolute/);
+		expect(fold).toMatch(/height:\s*100%/);
+		expect(cssBlock(".checkpoint-view .cp-sidebar-item.has-hidden .cp-sidebar-label {")).toMatch(/flex:\s*0 1 auto/);
+		expect(cssBlock(".checkpoint-view .cp-tag-hidden {")).toMatch(/flex:\s*none/);
 	});
 
 	it("#247: the title has no round corners, which would cut into its first letters on a phone", () => {
