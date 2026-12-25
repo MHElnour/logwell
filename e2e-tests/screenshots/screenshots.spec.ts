@@ -134,6 +134,64 @@ async function clickTagInSidebar(name: string): Promise<void> {
 	await waitFrames(3);
 }
 
+async function sidebarListCount(name: string): Promise<number> {
+	return browser.execute((target) => {
+		const items = Array.from(document.querySelectorAll<HTMLElement>(".cp-sidebar .cp-sidebar-item"));
+		const found = items.find(
+			(el) => el.closest(".cp-tag-row") === null && el.querySelector(".cp-sidebar-label")?.textContent?.trim() === target,
+		);
+		if (found === undefined) throw new Error(`List "${target}" not found in sidebar`);
+		return Number(found.querySelector(".cp-count")?.textContent?.trim() ?? "0");
+	}, name);
+}
+
+/** Verifies every row inside each matching area ends at least `minGapPx` above the area's bottom edge. */
+async function assertRowsFit(
+	areaSelector: string,
+	rowSelector: string,
+	minGapPx: number,
+	label: string,
+	opts: { checkOverflow?: boolean; minRows?: number; exactRows?: number; expectedAreas?: number } = {},
+): Promise<number[]> {
+	const areas = await browser.execute(
+		(areaSel, rowSel) =>
+			Array.from(document.querySelectorAll<HTMLElement>(areaSel)).map((area) => {
+				const areaRect = area.getBoundingClientRect();
+				const rows = Array.from(area.querySelectorAll<HTMLElement>(rowSel)).map((r) => ({
+					text: (r.querySelector(".cp-task-title, .cp-habit-entry-day")?.textContent ?? r.textContent ?? "").trim(),
+					bottomGap: areaRect.bottom - r.getBoundingClientRect().bottom,
+				}));
+				return {
+					name: (area.closest(".cp-matrix-q")?.querySelector(".cp-matrix-q-title")?.textContent ?? areaSel).trim(),
+					overflow: area.scrollHeight - area.clientHeight,
+					rows,
+				};
+			}),
+		areaSelector,
+		rowSelector,
+	);
+	if (opts.expectedAreas !== undefined && areas.length !== opts.expectedAreas) {
+		throw new Error(`${label}: expected ${opts.expectedAreas} areas for "${areaSelector}", got ${areas.length}`);
+	}
+	for (const area of areas) {
+		if (opts.exactRows !== undefined && area.rows.length !== opts.exactRows) {
+			throw new Error(`${label} ${area.name}: expected ${opts.exactRows} rows, got ${area.rows.length}`);
+		}
+		if (opts.minRows !== undefined && area.rows.length < opts.minRows) {
+			throw new Error(`${label} ${area.name}: expected at least ${opts.minRows} rows, got ${area.rows.length}`);
+		}
+		if (opts.checkOverflow && area.overflow > 1) {
+			throw new Error(`${label} ${area.name}: overflow ${area.overflow}px > 1px`);
+		}
+		for (const row of area.rows) {
+			if (row.bottomGap < minGapPx) {
+				throw new Error(`${label} ${area.name} "${row.text}": bottom gap ${row.bottomGap}px < ${minGapPx}px`);
+			}
+		}
+	}
+	return areas.map((a) => a.rows.length);
+}
+
 async function detachMarkdownLeaves(): Promise<void> {
 	await browser.executeObsidian(({ app }) => {
 		app.workspace.detachLeavesOfType("markdown");
@@ -283,12 +341,8 @@ describe("Screenshots", function () {
 	it("completed (docs)", async function () {
 		await visibleTasksSection();
 		await clickListInSidebar("Completed");
-		// Expand the collapsed Completed group so all 8+ finished tasks show newest first.
-		const toggle = await browser.$(".cp-tasks .cp-completed-toggle");
-		if ((await toggle.isExisting()) && (await toggle.getAttribute("aria-expanded")) !== "true") {
-			await toggle.click();
-			await waitFrames(3);
-		}
+		// Completed is a single flat list, newest first, with no collapsed group toggle.
+		expect(await browser.$(".cp-tasks .cp-completed-toggle").isExisting()).toBe(false);
 		const rowCount = await browser.execute(() => document.querySelectorAll(".cp-tasks .cp-task-row").length);
 		expect(rowCount).toBeGreaterThanOrEqual(8);
 		await captureAppPair("completed");
@@ -305,27 +359,23 @@ describe("Screenshots", function () {
 		try {
 			// Docs board (1400 x 900, sidebar hidden): Work list with 4 columns (2, 4, 3, 3).
 			await clickListInSidebar("Work");
+			const workSidebarCount = await sidebarListCount("Work");
 			await setLayout(tasks, "Board");
 			await setSidebarVisible(false);
 			await setViewportMetrics(DOCS_WIDTH, DOCS_HEIGHT);
 			await waitFrames(3);
 
 			const workCheck = await browser.execute(() => {
-				const board = document.querySelector<HTMLElement>(".cp-board");
 				const cols = Array.from(document.querySelectorAll<HTMLElement>(".cp-board-col"))
 					.filter((c) => c.querySelector(".cp-board-col-title") !== null)
 					.map((c) => ({
 						title: c.querySelector(".cp-board-col-title")?.textContent?.trim() ?? "",
 						cards: c.querySelectorAll(".cp-board-card").length,
-						right: c.getBoundingClientRect().right,
 					}));
-				const headerCount = Number(document.querySelector(".cp-main-header .cp-count, .cp-main-count")?.textContent?.trim() ?? "0");
-				return {
-					cols,
-					boardWidth: board?.getBoundingClientRect().right ?? 0,
-					headerCount,
-				};
+				const headerCount = Number(document.querySelector(".cp-count-pill")?.textContent?.trim() ?? "0");
+				return { cols, headerCount };
 			});
+			expect(workCheck.headerCount).toBe(workSidebarCount);
 			expect(workCheck.cols.map((c) => [c.title, c.cards])).toEqual([
 				["No section", 2],
 				["Planning", 4],
@@ -344,17 +394,20 @@ describe("Screenshots", function () {
 			// Showcase board (1100 x 800, sidebar hidden): Home list with 3 columns (No section, House, Garden).
 			await setSidebarVisible(true);
 			await clickListInSidebar("Home");
+			const homeSidebarCount = await sidebarListCount("Home");
 			await setLayout(tasks, "Board");
 			await setSidebarVisible(false);
 			await setViewportMetrics(SHOWCASE_APP_WIDTH, SHOWCASE_APP_HEIGHT);
 			await waitFrames(3);
 
-			const homeCheck = await browser.execute(() =>
-				Array.from(document.querySelectorAll<HTMLElement>(".cp-board-col"))
+			const homeCheck = await browser.execute(() => ({
+				headerCount: Number(document.querySelector(".cp-count-pill")?.textContent?.trim() ?? "0"),
+				cols: Array.from(document.querySelectorAll<HTMLElement>(".cp-board-col"))
 					.filter((c) => c.querySelector(".cp-board-col-title") !== null)
 					.map((c) => [c.querySelector(".cp-board-col-title")?.textContent?.trim() ?? "", c.querySelectorAll(".cp-board-card").length]),
-			);
-			expect(homeCheck).toEqual([
+			}));
+			expect(homeCheck.headerCount).toBe(homeSidebarCount);
+			expect(homeCheck.cols).toEqual([
 				["No section", 2],
 				["House", 3],
 				["Garden", 2],
@@ -573,44 +626,28 @@ describe("Screenshots", function () {
 		);
 
 		const checkHabitDetailFit = async (label: string) => {
+			await assertRowsFit(".cp-habit-detail", ".cp-habit-entry", 8, label, { exactRows: 3, expectedAreas: 1 });
 			const detail = await browser.execute(() => {
 				const pane = document.querySelector<HTMLElement>(".cp-habit-detail");
 				if (pane === null) return null;
 				const paneRect = pane.getBoundingClientRect();
 				const card = pane.querySelector<HTMLElement>(".cp-habit-checkins");
-				const cardBottomGap = card ? paneRect.bottom - card.getBoundingClientRect().bottom : -999;
-				const entries = Array.from(pane.querySelectorAll<HTMLElement>(".cp-habit-entry")).map((el) => {
-					const r = el.getBoundingClientRect();
-					const day = el.querySelector<HTMLElement>(".cp-habit-entry-day");
-					const dayRect = day?.getBoundingClientRect();
-					const lh = day ? parseFloat(getComputedStyle(day).lineHeight) || 20 : 20;
-					return {
-						text: (day?.textContent ?? "").trim(),
-						bottomGap: paneRect.bottom - r.bottom,
-						dayHeight: dayRect?.height ?? 0,
-						maxDayHeight: lh * 1.4,
-					};
-				});
+				const wrappedDays = Array.from(pane.querySelectorAll<HTMLElement>(".cp-habit-entry-day"))
+					.filter((day) => {
+						const lh = parseFloat(getComputedStyle(day).lineHeight) || 20;
+						return day.getBoundingClientRect().height > lh * 1.4;
+					})
+					.map((day) => (day.textContent ?? "").trim());
 				return {
-					overflow: pane.scrollHeight - pane.clientHeight,
-					cardBottomGap,
+					cardBottomGap: card ? paneRect.bottom - card.getBoundingClientRect().bottom : -999,
 					hasAddedLater: (pane.textContent ?? "").includes("added later"),
-					entries,
+					wrappedDays,
 				};
 			});
 			if (detail === null) throw new Error(`${label} habit detail missing`);
 			if (detail.hasAddedLater) throw new Error(`${label} should have no 'added later'`);
 			if (detail.cardBottomGap < 8) throw new Error(`${label} check-ins card bottom gap ${detail.cardBottomGap}px < 8px`);
-			if (detail.entries.length !== 3) throw new Error(`${label} expected 3 check-ins, got ${detail.entries.length}`);
-			for (const entry of detail.entries) {
-				if (entry.bottomGap < 8) throw new Error(`${label} check-in "${entry.text}" bottom gap ${entry.bottomGap}px < 8px`);
-				if (entry.dayHeight > entry.maxDayHeight) {
-					throw new Error(`${label} check-in date "${entry.text}" wraps (${entry.dayHeight}px > ${entry.maxDayHeight}px)`);
-				}
-			}
-			console.log(
-				`[screenshots] habits ${label}: 3 check-ins, cardGap=${Math.round(detail.cardBottomGap)}px, minRowGap=${Math.min(...detail.entries.map((e) => Math.round(e.bottomGap)))}px, overflow=${Math.round(detail.overflow)}px`,
-			);
+			if (detail.wrappedDays.length > 0) throw new Error(`${label} wrapped check-in dates: ${detail.wrappedDays.join(", ")}`);
 		};
 
 		await setSidebarVisible(true);
@@ -681,16 +718,9 @@ describe("Screenshots", function () {
 					const content = document.querySelector<HTMLElement>(".vertical-tab-content");
 					if (content !== null) content.scrollTop = 0;
 
-					let navMetrics: {
-						scrollerClass: string;
-						searchBottom: number;
-						firstVisibleText: string;
-						firstVisibleTop: number;
-						activeBottom: number;
-						scrollerBottom: number;
-						scrollTop: number;
-						maxScroll: number;
-					} | null = null;
+					let searchBottom = 0;
+					let firstRowTop = -1;
+					let roomBelowActive = -1;
 
 					if (nav !== null) {
 						const candidates = [nav, ...Array.from(nav.querySelectorAll<HTMLElement>("*"))];
@@ -700,10 +730,10 @@ describe("Screenshots", function () {
 								return el.scrollHeight > el.clientHeight + 1 && (oy === "auto" || oy === "scroll");
 							}) ?? nav;
 						const search = nav.querySelector<HTMLElement>(".search-input-container, .setting-search-container");
-						const searchBottom = search ? search.getBoundingClientRect().bottom : scroller.getBoundingClientRect().top;
+						searchBottom = search ? search.getBoundingClientRect().bottom : scroller.getBoundingClientRect().top;
 						// Scroll to the bottom, then pull up just enough so the top clipped row is whole while keeping space below Logwell.
 						scroller.scrollTop = scroller.scrollHeight;
-						const rows = Array.from(scroller.querySelectorAll<HTMLElement>(".vertical-tab-nav-item, .vertical-tab-header-group-title"));
+						const rows = Array.from(scroller.querySelectorAll<HTMLElement>(".vertical-tab-nav-item"));
 						const clippedTop = rows.find((el) => {
 							const r = el.getBoundingClientRect();
 							return r.height > 0 && r.bottom > searchBottom + 0.5 && r.top < searchBottom - 0.5;
@@ -719,20 +749,10 @@ describe("Screenshots", function () {
 								scroller.scrollTop = Math.min(scroller.scrollHeight, scroller.scrollTop + pushDown);
 							}
 						}
-						const scrollerRect = scroller.getBoundingClientRect();
-						const active = nav.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
-						const visibleRows = rows.filter((el) => el.getBoundingClientRect().bottom > searchBottom + 0.5);
-						const firstRow = visibleRows[0];
-						navMetrics = {
-							scrollerClass: scroller.className,
-							searchBottom: Math.round(searchBottom),
-							firstVisibleText: firstRow?.textContent?.trim() ?? "",
-							firstVisibleTop: Math.round(firstRow?.getBoundingClientRect().top ?? 0),
-							activeBottom: Math.round(active?.getBoundingClientRect().bottom ?? 0),
-							scrollerBottom: Math.round(scrollerRect.bottom),
-							scrollTop: Math.round(scroller.scrollTop),
-							maxScroll: Math.round(scroller.scrollHeight - scroller.clientHeight),
-						};
+						const activeEl = nav.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
+						const firstVisible = rows.find((el) => el.getBoundingClientRect().bottom > searchBottom + 0.5);
+						firstRowTop = firstVisible ? firstVisible.getBoundingClientRect().top : -1;
+						roomBelowActive = activeEl ? scroller.getBoundingClientRect().bottom - activeEl.getBoundingClientRect().bottom : -1;
 					}
 
 					const active = nav?.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
@@ -740,22 +760,22 @@ describe("Screenshots", function () {
 						(el.textContent ?? "").trim(),
 					);
 					const text = (content?.textContent ?? "") + "\n" + navItems.join("\n");
-					const headings = Array.from(document.querySelectorAll<HTMLElement>(".vertical-tab-content .setting-item-heading")).map((h) => ({
-						text: (h.textContent ?? "").trim(),
-						top: Math.round(h.getBoundingClientRect().top),
-						bottom: Math.round(h.getBoundingClientRect().bottom),
-					}));
 					return {
 						activeLabel: active?.textContent?.trim() ?? "",
 						hasUserPath: /[A-Z]:\\Users\\/i.test(text) || /\/Users\//.test(text),
-						navMetrics,
-						headings,
-						winHeight: window.innerHeight,
+						searchBottom,
+						firstRowTop,
+						roomBelowActive,
 					};
 				});
-				console.log(`[screenshots] settings (${theme}): ${JSON.stringify(check)}`);
 				expect(check.activeLabel).toBe("Logwell");
 				expect(check.hasUserPath).toBe(false);
+				if (check.firstRowTop < check.searchBottom) {
+					throw new Error(`settings (${theme}): first visible row starts behind search box (${check.firstRowTop}px < ${check.searchBottom}px)`);
+				}
+				if (check.roomBelowActive < 8) {
+					throw new Error(`settings (${theme}): Logwell bottom gap ${check.roomBelowActive}px < 8px`);
+				}
 
 				await waitFrames(3);
 				const png = await captureApp(1020, 728);
@@ -782,45 +802,21 @@ describe("Screenshots", function () {
 		await visibleMatrix();
 		await setSidebarVisible(true);
 
-		const checkMatrixFit = async (label: string) => {
-			const result = await browser.execute(() => {
-				return Array.from(document.querySelectorAll<HTMLElement>(".cp-matrix-q")).map((q) => {
-					const body = q.querySelector<HTMLElement>(".cp-matrix-q-body");
-					const bodyRect = body?.getBoundingClientRect();
-					const rows = Array.from(q.querySelectorAll<HTMLElement>(".cp-task-row")).map((r) => {
-						const rr = r.getBoundingClientRect();
-						return {
-							title: (r.querySelector(".cp-task-title")?.textContent ?? "").trim(),
-							bottomGap: bodyRect ? bodyRect.bottom - rr.bottom : -999,
-						};
-					});
-					return {
-						title: (q.querySelector(".cp-matrix-q-title")?.textContent ?? "").trim(),
-						overflow: body ? body.scrollHeight - body.clientHeight : 999,
-						rows,
-					};
-				});
-			});
-			expect(result).toHaveLength(4);
-			for (const q of result) {
-				if (q.rows.length < 2) throw new Error(`${label} ${q.title} row count ${q.rows.length} < 2`);
-				if (q.overflow > 1) throw new Error(`${label} ${q.title} overflow ${q.overflow}px > 1px`);
-				for (const row of q.rows) {
-					if (row.bottomGap < 4) throw new Error(`${label} ${q.title} "${row.title}" bottom gap ${row.bottomGap}px < 4px`);
-				}
-			}
-			console.log(
-				`[screenshots] matrix ${label}: ${result.map((q) => `${q.title}=${q.rows.length} (minGap=${Math.min(...q.rows.map((r) => Math.round(r.bottomGap)))}px)`).join(", ")}`,
-			);
-		};
-
 		await setViewportMetrics(DOCS_WIDTH, DOCS_HEIGHT);
 		await waitFrames(3);
-		await checkMatrixFit("docs");
+		await assertRowsFit(".cp-matrix-q .cp-matrix-q-body", ".cp-task-row", 4, "matrix docs", {
+			checkOverflow: true,
+			minRows: 2,
+			expectedAreas: 4,
+		});
 
 		await setViewportMetrics(SHOWCASE_APP_WIDTH, SHOWCASE_APP_HEIGHT);
 		await waitFrames(3);
-		await checkMatrixFit("showcase");
+		await assertRowsFit(".cp-matrix-q .cp-matrix-q-body", ".cp-task-row", 4, "matrix showcase", {
+			checkOverflow: true,
+			minRows: 2,
+			expectedAreas: 4,
+		});
 
 		await captureAppPair("matrix", { showcase: "matrix" });
 	});

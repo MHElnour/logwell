@@ -722,7 +722,7 @@ export async function seedScreenshotHabits(): Promise<void> {
 		goal: { type: "count", target: 8, unit: "glasses", period: "day" },
 	});
 
-	// Create Stretch on Oct 1 so its 4 check-ins fit on one line and end cleanly inside showcase/docs.
+	// Create Stretch on Oct 1 so its 3 check-ins end cleanly inside the detail pane in showcase and docs.
 	await setFixedClock("2026-10-01T07:30:00.000Z");
 	const stretch = await createHabit({
 		name: "Stretch",

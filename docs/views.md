@@ -40,7 +40,7 @@ If you have habits, they sit above the list. See [Habits](habits.md#habits-in-to
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/completed-dark.png">
-  <img src="images/completed-light.png" alt="The Completed view: finished tasks expanded newest first, including Water plants occurrences, each with its list and completion date">
+  <img src="images/completed-light.png" alt="The Completed view: finished tasks newest first, including Water plants occurrences, each with its list and completion date">
 </picture>
 
 The other views end with a collapsed group, such as **Completed · 3**, with the completed tasks the view showed while they were open. In **Today** that includes overdue tasks you completed today. Click the group to open it; **Show more** adds 20 tasks at a time. A completed subtask stays under its open parent.

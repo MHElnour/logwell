@@ -277,6 +277,13 @@ export async function installScreenshotStyle(extraCss = ""): Promise<{ interFami
 				scrollbar-width: none !important;
 			}
 
+			*,
+			*::before,
+			*::after {
+				transition-duration: 0s !important;
+				animation-duration: 0s !important;
+			}
+
 			*:focus,
 			*:focus-visible {
 				outline: none !important;
