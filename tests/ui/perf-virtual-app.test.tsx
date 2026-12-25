@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { type AppHarness, appHarness } from "../app/harness";
-import { type AppMount, click, mountApp, rowOf, seedTasks, settle, sidebarItem, taskId } from "./app-helpers";
+import { type AppMount, click, mountApp, rowOf, seedTasks, settle, sidebarItem, taskId, unmountAll } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // The windowed-list checks that need the whole Tasks
@@ -14,7 +14,12 @@ const VIEWPORT = 520;
 const COUNT = 2000;
 
 let layout: FakeLayout | null = null;
-afterEach(() => {
+afterEach(async () => {
+	unmountAll();
+	if (vi.isFakeTimers()) {
+		await vi.runOnlyPendingTimersAsync();
+		vi.useRealTimers();
+	}
 	layout?.restore();
 	layout = null;
 });
@@ -39,7 +44,6 @@ const rows = (m: Mount) => [...m.main.querySelectorAll<HTMLElement>(".cp-task-ro
 
 /** The row's top inside the list content (row 0 is at 0). */
 const listTop = (m: Mount, el: HTMLElement) => el.getBoundingClientRect().top - m.main.querySelector(".cp-task-rows")!.getBoundingClientRect().top;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("the Tasks section with 2,000 rows", () => {
 	it("draws a window of rows; the count pill still shows every task", async () => {
@@ -50,6 +54,7 @@ describe("the Tasks section with 2,000 rows", () => {
 	});
 
 	it("a completed row lingers for its hold time, then leaves without moving the scroll position; Undo puts it back", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const m = await mount();
 		await layout!.scrollTo(m.main, 1000 * ROW);
 		const top = m.main.scrollTop;
@@ -61,7 +66,10 @@ describe("the Tasks section with 2,000 rows", () => {
 		expect(rowOf(m.main, 1003)).toBe(row);
 		expect(row.classList.contains("is-completed")).toBe(true);
 		expect(listTop(m, row)).toBe(1003 * ROW);
-		await wait(LINGER_MS + 150);
+		await vi.advanceTimersByTimeAsync(LINGER_MS - 1);
+		await settle();
+		expect(rowOf(m.main, 1003)).toBe(row);
+		await vi.advanceTimersByTimeAsync(1);
 		await settle();
 		expect(rowOf(m.main, 1003)).toBeNull();
 		expect(m.main.scrollTop).toBe(top);

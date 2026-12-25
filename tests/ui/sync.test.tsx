@@ -161,12 +161,10 @@ describe("sync screens", () => {
 			const clear = vi.spyOn(win, "clearInterval");
 			sidebarItem(root, "Work").click();
 			await settle();
-			await new Promise((r) => setTimeout(r, 120));
-			expect(set).toHaveBeenCalledWith(expect.any(Function), 60_000);
+			await vi.waitFor(() => expect(set).toHaveBeenCalledWith(expect.any(Function), 60_000));
 			sidebarItem(root, "Inbox").click();
 			await settle();
-			await new Promise((r) => setTimeout(r, 120));
-			expect(clear).toHaveBeenCalled();
+			await vi.waitFor(() => expect(clear).toHaveBeenCalled());
 		});
 
 		it("has no line on a list that is not linked, on the Inbox, or without the sync", async () => {
