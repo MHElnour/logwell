@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as views from "../../src/app/views";
 import * as format from "../../src/ui/format";
 import { useFocus } from "../../src/ui/hooks";
 import * as rowMeta from "../../src/ui/rowMeta";
-import { type AppMount, click, fakeTimers, flushEffects, mountApp, mountNode, restoreTimers, settle } from "./app-helpers";
+import { type AppMount, click, fakeTimers, flushEffects, mountApp, mountNode, settle } from "./app-helpers";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
 import { syncLinkId } from "../../src/domain/types";
@@ -478,8 +478,6 @@ describe("render passes with the hold", () => {
 	// Completing a task renders the Tasks section once (the row is held among the open rows in that same pass),
 	// then once more when the 450 ms hold ends. Fake timers drive the hold; what they still hold is run before the
 	// real timers return, so Preact's effect scheduling is not left waiting for the next test.
-
-	afterEach(restoreTimers);
 
 	const builds = () => vi.mocked(views.buildList).mock.calls.length;
 	const rows = (m: AppMount) => [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-task-row")];

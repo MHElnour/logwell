@@ -278,20 +278,6 @@ export async function openQuickAdd(): Promise<WebdriverIO.Element> {
 	throw new Error("Quick Add did not open");
 }
 
-/** Closes any open Quick Add modal, so one spec cannot leak into the next. */
-export async function closeQuickAdd(): Promise<void> {
-	// Obsidian 1.13 renders the close control as `.modal-header-button` (older builds: `.modal-close-button`).
-	for (let i = 0; i < 5; i++) {
-		const open = await browser.execute(() => {
-			const modals = Array.from(document.querySelectorAll<HTMLElement>(".checkpoint-quick-add-modal"));
-			for (const m of modals) m.querySelector<HTMLElement>(".modal-close-button, .modal-header-button")?.click();
-			return modals.length;
-		});
-		if (open === 0) return;
-		await browser.pause(100);
-	}
-}
-
 /** Every task in the active database, as plain objects. */
 export async function allTasks(): Promise<Record<string, unknown>[]> {
 	return browser.executeObsidian(({ plugins }) => {
@@ -881,13 +867,6 @@ export async function pickDate(popover: ElementLike, date: string): Promise<void
 }
 
 // -- Layout and theme helpers -----------------------------------------------------------------------
-
-/** Closes every Logwell tab, so the next openApp starts from a fresh view. */
-export async function detachAppLeaves(): Promise<void> {
-	await browser.executeObsidian(({ app }) => {
-		app.workspace.detachLeavesOfType("checkpoint-app");
-	});
-}
 
 /**
  * Sets the width of the visible app container; null gives it back its own width. The layout uses container queries on

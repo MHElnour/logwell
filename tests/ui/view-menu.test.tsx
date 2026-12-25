@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppMount, byLabel, click, day, fakeTimers, mountApp, q, qa, restoreTimers, settle, tasksEl } from "./app-helpers";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { type AppMount, byLabel, click, day, fakeTimers, mountApp, q, qa, settle, tasksEl } from "./app-helpers";
 import { cal, entries, openCalendar } from "./calendar-helpers";
 import { mountHabits, openHabits, rowOf, seedMockup } from "./habits-helpers";
 import { checkedOf, menuItems, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
@@ -12,7 +12,6 @@ describe("the view menu and the Completed group", () => {
 
 	// Fake timers (Date stays real: the harness has its own clock): the 450 ms hold is stepped, not slept.
 	beforeEach(fakeTimers);
-	afterEach(restoreTimers);
 
 	const rowTitles = (m: AppMount) => [...tasksEl(m).querySelectorAll<HTMLElement>(".cp-task-row .cp-task-title")].map((e) => e.textContent.trim());
 	const toggle = (m: AppMount) => tasksEl(m).querySelector<HTMLButtonElement>(".cp-completed-toggle");
@@ -462,7 +461,6 @@ describe("the Lists… loop", () => {
 	// menu is dismissed, when the section is hidden and when it unmounts.
 
 	beforeEach(fakeTimers);
-	afterEach(restoreTimers);
 	async function mountWithCategory() {
 		const m = await mountApp();
 		await m.h.app.categories.create("Study", null);
