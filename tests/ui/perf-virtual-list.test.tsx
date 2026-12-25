@@ -8,7 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import { TaskList } from "../../src/ui/TaskList";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { dragTo, focusedIndex, mountNode, pressFocused, pressKey, releaseAt, rowOf, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
+import { dragTo, fakeTimers, focusedIndex, mountNode, pressFocused, pressKey, releaseAt, restoreTimers, rowOf, seedTasks, settle, taskId, U1Host } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 import { cssSection } from "./styles-helpers";
 
@@ -22,11 +22,7 @@ const VIEWPORT = 520;
 
 let layout: FakeLayout | null = null;
 afterEach(async () => {
-	unmountAll();
-	if (vi.isFakeTimers()) {
-		await vi.runOnlyPendingTimersAsync();
-		vi.useRealTimers();
-	}
+	await restoreTimers();
 	layout?.restore();
 	layout = null;
 });
@@ -204,7 +200,7 @@ describe("above the threshold", () => {
 
 describe("keyboard", () => {
 	it("ArrowDown walks every row, drawing and scrolling each into view, and ArrowUp walks back", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		fakeTimers();
 		const m = await mount(200);
 		rowOf(m.root, 0)!.focus();
 		for (let i = 1; i < 200; i++) {

@@ -45,35 +45,6 @@ async function advanceClock(seconds: number): Promise<void> {
 	}, seconds);
 }
 
-/** Puts the real clock back and ends any timer, so the next test starts clean. */
-async function cleanUp(): Promise<void> {
-	// A prompt left open by a failed test would block the next one. Escape closes the top modal; bounded.
-	for (let i = 0; i < 3; i++) {
-		const open = await browser.execute(() => document.querySelectorAll(".modal-container").length);
-		if (open === 0) break;
-		await browser.keys("Escape");
-		await browser.pause(150);
-	}
-	await browser.executeObsidian(async ({ plugins }) => {
-		const plugin = (plugins as any).logwell;
-		const app = plugin?.session?.app;
-		const w = window as any;
-		w.__cpMomentsOff?.();
-		delete w.__cpMomentsOff;
-		if (app === undefined) return;
-		if (app.focus.timer() !== null) {
-			// A pending recovery prompt is answered first; Stop saves the round.
-			if (app.focus.timer().needsRecovery) await app.focus.resolveRecovery("discard");
-			else await app.focus.stop();
-		}
-		if (w.__cpClock !== undefined) {
-			app.clock.now = w.__cpClock.original;
-			delete w.__cpClock;
-		}
-		delete w.__cpMoments;
-	});
-}
-
 /** Records the moments the focus service reports (focus-start, break-start, set-done). */
 async function recordMoments(): Promise<void> {
 	await browser.executeObsidian(({ plugins }) => {
@@ -180,10 +151,6 @@ describe("Focus", function () {
 
 	beforeEach(async function () {
 		await freshDatabase();
-	});
-
-	afterEach(async function () {
-		await cleanUp();
 	});
 
 	it("a one-round set with a one-minute focus finishes: one record, a chip on the task, no break", async function () {

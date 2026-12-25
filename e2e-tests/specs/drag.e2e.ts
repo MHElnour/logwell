@@ -9,9 +9,8 @@ import {
 	appZone,
 	centerOf,
 	createTask,
-	detachAppLeaves,
+	databaseOnlyReset,
 	dragPointer,
-	freshDatabase,
 	getTask,
 	rectOf,
 	type ViewportPoint,
@@ -42,7 +41,7 @@ async function slotPoint(calendar: WebdriverIO.Element, date: string, minutes: n
 	return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + (minutes / 60) * HOUR_PX) };
 }
 
-let firstTest = true;
+const resetDatabase = databaseOnlyReset();
 
 describe("Calendar drag", function () {
 	let zone = "";
@@ -60,15 +59,9 @@ describe("Calendar drag", function () {
 	}
 
 	beforeEach(async function () {
-		await freshDatabase({ vault: firstTest });
-		firstTest = false;
-		await detachAppLeaves();
+		await resetDatabase();
 		zone = await appZone();
 		days = weekDatesOf(await appToday(), await appWeekStart());
-	});
-
-	afterEach(async function () {
-		await browser.releaseActions();
 	});
 
 	it("moves a timed block to another day and slot: stored local time and zone, same ID", async function () {

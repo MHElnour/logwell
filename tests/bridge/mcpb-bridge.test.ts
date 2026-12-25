@@ -206,6 +206,46 @@ async function reserveClosedPort(): Promise<number> {
 	return port;
 }
 
+/** Holds server requests in order until released and waits until at least `count` are held at once. */
+function createHoldGate() {
+	const held: (() => void)[] = [];
+	const waiters: (() => void)[] = [];
+	const notify = (): void => {
+		for (const cb of waiters.splice(0)) cb();
+	};
+	return {
+		get length() {
+			return held.length;
+		},
+		hold(release: () => void): void {
+			held.push(release);
+			notify();
+		},
+		releaseNext(): void {
+			held.shift()!();
+		},
+		releaseAll(): void {
+			for (const release of held.splice(0)) release();
+		},
+		waitFor(count: number, timeoutMs = 5000): Promise<void> {
+			return new Promise<void>((resolve, reject) => {
+				const timer = setTimeout(() => {
+					reject(new Error(`Timed out waiting for ${count} held requests (got ${held.length})`));
+				}, timeoutMs);
+				const check = (): void => {
+					if (held.length >= count) {
+						clearTimeout(timer);
+						resolve();
+					} else {
+						waiters.push(check);
+					}
+				};
+				check();
+			});
+		},
+	};
+}
+
 describe("Claude Desktop extension manifest (#282)", () => {
 	it("matches MCPB 0.3, setup.ts field titles and port limits, points to an existing script, and passes config only via env", () => {
 		expect(existsSync(MANIFEST_PATH)).toBe(true);
@@ -348,19 +388,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 	it("handles chunked UTF-8, CRLF, empty lines, id 0, multi-line bodies, notifications, concurrency, redirects, timeouts and graceful exit", async () => {
 		const secret = "lwk_framing_secret_xyz123456";
 		let redirectHit = false;
-		const slowArrived: (() => void)[] = [];
-		const slowReleases: (() => void)[] = [];
-		let slowSeen = 0;
-		const waitForSlow = (count: number): Promise<void> =>
-			slowSeen >= count
-				? Promise.resolve()
-				: new Promise<void>((resolve) => {
-						const check = (): void => {
-							if (slowSeen >= count) resolve();
-							else slowArrived.push(check);
-						};
-						slowArrived.push(check);
-					});
+		const slowGate = createHoldGate();
 		const mock = await startMockServer(async (req, res) => {
 			if (req.url === "/redirected") {
 				redirectHit = true;
@@ -385,10 +413,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 				return;
 			}
 			if (parsed.method === "slow") {
-				const release = new Promise<void>((resolve) => slowReleases.push(resolve));
-				slowSeen++;
-				for (const cb of slowArrived.splice(0)) cb();
-				await release;
+				await new Promise<void>((resolve) => slowGate.hold(resolve));
 				res.writeHead(200, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { label: "slow" } }));
 				return;
@@ -448,19 +473,19 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 
 		// Concurrency: fast request finishes while slow request is still held at the server.
 		bridge.send({ jsonrpc: "2.0", id: "s1", method: "slow" });
-		await waitForSlow(1);
+		await slowGate.waitFor(1);
 		bridge.send({ jsonrpc: "2.0", id: "f1", method: "fast" });
 		const first = await bridge.nextJson();
 		expect(first.id).toBe("f1");
-		slowReleases.shift()!();
+		slowGate.releaseNext();
 		const second = await bridge.nextJson();
 		expect(second.id).toBe("s1");
 
 		// Graceful shutdown: close stdin while a slow request is open; it finishes before exiting.
 		bridge.send({ jsonrpc: "2.0", id: "s2", method: "slow" });
-		await waitForSlow(2);
+		await slowGate.waitFor(1);
 		bridge.endStdin();
-		slowReleases.shift()!();
+		slowGate.releaseNext();
 		const last = await bridge.nextJson();
 		expect(last.id).toBe("s2");
 		expect((await bridge.waitForExit()).code).toBe(0);
@@ -733,37 +758,17 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		const total = 33;
 		let inFlight = 0;
 		let peakInFlight = 0;
-		const held: (() => void)[] = [];
-		const waiters: (() => void)[] = [];
-		const notify = (): void => {
-			for (const cb of waiters.splice(0)) cb();
-		};
-		const waitForHeld = (count: number): Promise<void> =>
-			new Promise<void>((resolve, reject) => {
-				const timer = setTimeout(() => {
-					reject(new Error(`Timed out waiting for ${count} held requests (got ${held.length})`));
-				}, 5000);
-				const check = (): void => {
-					if (held.length >= count) {
-						clearTimeout(timer);
-						resolve();
-					} else {
-						waiters.push(check);
-					}
-				};
-				check();
-			});
+		const gate = createHoldGate();
 
 		const mock = await startMockServer((req, res) => {
 			inFlight++;
 			if (inFlight > peakInFlight) peakInFlight = inFlight;
 			const parsed = JSON.parse(req.bodyText) as { id: number };
-			held.push(() => {
+			gate.hold(() => {
 				inFlight--;
 				res.writeHead(200, { "Content-Type": "application/json" });
 				res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { ok: true } }));
 			});
-			notify();
 		});
 
 		// 4 full waves of 8 plus request #33, held so #33 sits queued past the 800 ms timeout before being sent.
@@ -783,7 +788,7 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 		// and hold waves 1-4 until #33 has waited strictly past timeoutMs + 200 ms in the queue.
 		const targetQueueWaitMs = timeoutMs + 200;
 		for (let wave = 0; wave < 4; wave++) {
-			await waitForHeld(8);
+			await gate.waitFor(8);
 			if (wave === 0) wave1ArrivedAt = performance.now();
 			expect(inFlight).toBe(8);
 			expect(peakInFlight).toBe(8);
@@ -793,13 +798,13 @@ describe("Claude Desktop bridge against mock server (#282)", () => {
 				await new Promise((r) => setTimeout(r, Math.ceil(remaining / wavesLeft)));
 			}
 			expect(peakInFlight).toBe(8);
-			for (const release of held.splice(0)) release();
+			gate.releaseAll();
 		}
 
-		await waitForHeld(1);
+		await gate.waitFor(1);
 		const queueWaitMs = performance.now() - wave1ArrivedAt;
 		expect(queueWaitMs).toBeGreaterThan(timeoutMs);
-		for (const release of held.splice(0)) release();
+		gate.releaseAll();
 
 		const seen = new Set<number>();
 		for (let i = 0; i < total; i++) {

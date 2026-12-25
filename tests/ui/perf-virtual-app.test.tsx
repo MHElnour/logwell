@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { type AppHarness, appHarness } from "../app/harness";
-import { type AppMount, click, mountApp, rowOf, seedTasks, settle, sidebarItem, taskId, unmountAll } from "./app-helpers";
+import { type AppMount, click, fakeTimers, mountApp, restoreTimers, rowOf, seedTasks, settle, sidebarItem, taskId } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // The windowed-list checks that need the whole Tasks
@@ -15,11 +15,7 @@ const COUNT = 2000;
 
 let layout: FakeLayout | null = null;
 afterEach(async () => {
-	unmountAll();
-	if (vi.isFakeTimers()) {
-		await vi.runOnlyPendingTimersAsync();
-		vi.useRealTimers();
-	}
+	await restoreTimers();
 	layout?.restore();
 	layout = null;
 });
@@ -54,7 +50,7 @@ describe("the Tasks section with 2,000 rows", () => {
 	});
 
 	it("a completed row lingers for its hold time, then leaves without moving the scroll position; Undo puts it back", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		fakeTimers();
 		const m = await mount();
 		await layout!.scrollTo(m.main, 1000 * ROW);
 		const top = m.main.scrollTop;

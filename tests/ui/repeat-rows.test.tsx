@@ -12,7 +12,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { movedDate } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
-import { click, contextMenu, dayText, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem, unmountAll } from "./app-helpers";
+import { click, contextMenu, dayText, fakeTimers, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -163,36 +163,30 @@ describe("the row menu", () => {
 	});
 
 	it("Stop repeating asks first; cancel changes nothing, confirm ends the series and keeps its history in Completed", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		try {
-			const m = await mountM7();
-			const t = await create(m, "Weekly review");
-			const section = await showInbox(m);
-			const run = async () => menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Stop repeating").run();
-			await run();
-			await settle();
-			expect(m.asked).toEqual([
-				{ title: "Stop repeating", message: 'Stop repeating "Weekly review"? Its history stays in Completed.', buttons: ["Stop repeating"] },
-			]);
-			expect(taskById(m, t.id).recurrence?.endedAt).toBeNull();
-			expect(m.notices).toEqual([]);
-			m.answer.value = true;
-			await run();
-			await settle();
-			expect(taskById(m, t.id).recurrence?.endedAt).not.toBeNull();
-			expect(taskById(m, t.id).status).toBe("completed");
-			expect(lastNotice(m)).toEqual({ message: 'Stopped repeating "Weekly review".', label: STOP_REPEATING_LABEL });
-			expect(m.h.app.store.undoLabel).toBe(STOP_REPEATING_LABEL);
-			// The stopped series is a completed task now, in Completed once its check animation ended: no chip.
-			await vi.advanceTimersByTimeAsync(LINGER_MS);
-			await settle();
-			await click(completedToggle(section));
-			expect(rowFor(section, "Weekly review").querySelector(".cp-meta-repeat")).toBeNull();
-		} finally {
-			unmountAll();
-			await vi.runOnlyPendingTimersAsync();
-			vi.useRealTimers();
-		}
+		fakeTimers();
+		const m = await mountM7();
+		const t = await create(m, "Weekly review");
+		const section = await showInbox(m);
+		const run = async () => menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Stop repeating").run();
+		await run();
+		await settle();
+		expect(m.asked).toEqual([
+			{ title: "Stop repeating", message: 'Stop repeating "Weekly review"? Its history stays in Completed.', buttons: ["Stop repeating"] },
+		]);
+		expect(taskById(m, t.id).recurrence?.endedAt).toBeNull();
+		expect(m.notices).toEqual([]);
+		m.answer.value = true;
+		await run();
+		await settle();
+		expect(taskById(m, t.id).recurrence?.endedAt).not.toBeNull();
+		expect(taskById(m, t.id).status).toBe("completed");
+		expect(lastNotice(m)).toEqual({ message: 'Stopped repeating "Weekly review".', label: STOP_REPEATING_LABEL });
+		expect(m.h.app.store.undoLabel).toBe(STOP_REPEATING_LABEL);
+		// The stopped series is a completed task now, in Completed once its check animation ended: no chip.
+		await vi.advanceTimersByTimeAsync(LINGER_MS);
+		await settle();
+		await click(completedToggle(section));
+		expect(rowFor(section, "Weekly review").querySelector(".cp-meta-repeat")).toBeNull();
 	});
 });
 

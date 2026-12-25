@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppMount, click, mountApp, settle, typeInto, unmountAll } from "./app-helpers";
+import { type AppMount, click, fakeTimers, mountApp, restoreTimers, settle, typeInto } from "./app-helpers";
 import { input as habitInput } from "./habits-helpers";
 
 // Search's "Also search description notes" reads linked notes only while Search is shown: when the query or
@@ -81,14 +81,8 @@ async function setup() {
 }
 
 describe("#16: Search note reads", () => {
-	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-	});
-	afterEach(async () => {
-		unmountAll();
-		await vi.runOnlyPendingTimersAsync();
-		vi.useRealTimers();
-	});
+	beforeEach(fakeTimers);
+	afterEach(restoreTimers);
 
 	it("a habit check-in, a list rename and a title edit read no note", async () => {
 		const { m, alpha, gamma } = await setup();

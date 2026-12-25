@@ -5,13 +5,13 @@
 // macOS by default, so the whole run asks for DOM menus.
 //
 // Time: the plugin's clock is one shared object (`session.app.clock`); specs that need another day or minute
-// patch it with an offset and put it back in `afterEach` (the reminder step calls the host's `check()` itself,
+// patch it with an offset and `freshDatabase()` puts it back (the reminder step calls the host's `check()` itself,
 // so no real minute has to pass).
 import { browser, expect } from "@wdio/globals";
 import {
 	appZone,
 	createHabit,
-	freshDatabase,
+	databaseOnlyReset,
 	habitCheckins,
 	habitRow,
 	noticeTexts,
@@ -36,23 +36,7 @@ async function shiftClock(seconds: number): Promise<void> {
 	}, seconds);
 }
 
-async function cleanUp(): Promise<void> {
-	// A dialog or prompt left open by a failed test would block the next one. Escape closes the top modal; bounded.
-	for (let i = 0; i < 3; i++) {
-		const open = await browser.execute(() => document.querySelectorAll(".modal-container").length);
-		if (open === 0) break;
-		await browser.keys("Escape");
-		await browser.pause(150);
-	}
-	await browser.executeObsidian(({ plugins }) => {
-		const app = (plugins as any).logwell?.session?.app;
-		const w = window as any;
-		if (app !== undefined && w.__cpClock !== undefined) app.clock.now = w.__cpClock.original;
-		delete w.__cpClock;
-	});
-}
-
-let firstTest = true;
+const resetDatabase = databaseOnlyReset();
 
 describe("Habits", function () {
 	let wasNative: boolean | undefined;
@@ -65,14 +49,7 @@ describe("Habits", function () {
 		await restoreMenus(wasNative);
 	});
 
-	beforeEach(async function () {
-		await freshDatabase({ vault: firstTest });
-		firstTest = false;
-	});
-
-	afterEach(async function () {
-		await cleanUp();
-	});
+	beforeEach(resetDatabase);
 
 	it("has a Habits rail entry after Focus and shows the first-visit state with example chips", async function () {
 		await visibleTasksSection();

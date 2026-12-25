@@ -6,11 +6,9 @@ import {
 	allTasks,
 	appToday,
 	centerOf,
-	closeQuickAdd,
 	createTask,
-	detachAppLeaves,
+	databaseOnlyReset,
 	dragPointer,
-	freshDatabase,
 	getTask,
 	plusDays,
 	railButton,
@@ -112,7 +110,7 @@ async function waitForSeededCards(): Promise<void> {
 	});
 }
 
-let firstTest = true;
+const resetDatabase = databaseOnlyReset();
 
 describe("Matrix", function () {
 	let nativeMenus: boolean | undefined;
@@ -125,16 +123,7 @@ describe("Matrix", function () {
 		await restoreMenus(nativeMenus);
 	});
 
-	beforeEach(async function () {
-		await freshDatabase({ vault: firstTest });
-		firstTest = false;
-		await detachAppLeaves();
-	});
-
-	afterEach(async function () {
-		await closeQuickAdd();
-		await browser.releaseActions();
-	});
+	beforeEach(resetDatabase);
 
 	it("opens from the sidebar and from the command, and the sidebar lists Matrix after Focus", async function () {
 		await browser.executeObsidian(async ({ plugins }) => {

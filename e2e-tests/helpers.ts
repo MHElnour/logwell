@@ -178,6 +178,21 @@ export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<vo
 	await clearLeftoverNotices();
 }
 
+/**
+ * Returns a per-file database reset function for vault-clean specs: the first call resets the vault
+ * copy (`freshDatabase({ vault: true })`) so each spec file starts clean even when files share an
+ * Obsidian worker, and later calls in the same file reset only the database (`{ vault: false }`).
+ * Call once at file scope (`const resetDatabase = databaseOnlyReset();`).
+ */
+export function databaseOnlyReset(): () => Promise<void> {
+	let first = true;
+	return async () => {
+		const vault = first;
+		first = false;
+		await freshDatabase({ vault });
+	};
+}
+
 /** Removes notices a previous test left on screen: an Undo notice can cover the row or card the next test presses. */
 async function clearLeftoverNotices(): Promise<void> {
 	await browser.execute(() => {

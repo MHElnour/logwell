@@ -97,13 +97,6 @@ async function waitForTitles(titles: string[], index = 0, timeout = 10_000): Pro
 
 const block = (source: string) => `\`\`\`logwell\n${source}\n\`\`\``;
 
-async function closeNotes(): Promise<void> {
-	await browser.executeObsidian(({ app }) => {
-		app.workspace.detachLeavesOfType("markdown");
-		app.workspace.detachLeavesOfType("checkpoint-app");
-	});
-}
-
 /** The line of the editor's cursor in the note that is open (the first Markdown tab). */
 async function cursorLine(): Promise<number> {
 	return browser.executeObsidian(({ app }) => {
@@ -153,10 +146,6 @@ async function complete(id: string): Promise<void> {
 describe("The logwell dashboard block", function () {
 	beforeEach(async function () {
 		await freshDatabase();
-	});
-
-	afterEach(async function () {
-		await closeNotes();
 	});
 
 	for (const mode of ["reading", "live"] as const) {

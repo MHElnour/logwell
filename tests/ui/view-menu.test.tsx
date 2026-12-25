@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppMount, byLabel, click, day, mountApp, q, qa, settle, tasksEl, unmountAll } from "./app-helpers";
+import { type AppMount, byLabel, click, day, fakeTimers, mountApp, q, qa, restoreTimers, settle, tasksEl } from "./app-helpers";
 import { cal, entries, openCalendar } from "./calendar-helpers";
 import { mountHabits, openHabits, rowOf, seedMockup } from "./habits-helpers";
 import { checkedOf, menuItems, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
@@ -11,15 +11,8 @@ describe("the view menu and the Completed group", () => {
 	// The ⋯ view menu in Tasks and the Completed group. Today is 2026-10-01 (Europe/Berlin).
 
 	// Fake timers (Date stays real: the harness has its own clock): the 450 ms hold is stepped, not slept.
-	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-	});
-	afterEach(async () => {
-		unmountAll();
-		// Run what the unmounts left queued (Preact's effect flush) while the fake timers still own it.
-		await vi.runOnlyPendingTimersAsync();
-		vi.useRealTimers();
-	});
+	beforeEach(fakeTimers);
+	afterEach(restoreTimers);
 
 	const rowTitles = (m: AppMount) => [...tasksEl(m).querySelectorAll<HTMLElement>(".cp-task-row .cp-task-title")].map((e) => e.textContent.trim());
 	const toggle = (m: AppMount) => tasksEl(m).querySelector<HTMLButtonElement>(".cp-completed-toggle");
@@ -468,15 +461,8 @@ describe("the Lists… loop", () => {
 	// "Lists…" and "Tags…" show their menu again after a pick. The loop must end when the
 	// menu is dismissed, when the section is hidden and when it unmounts.
 
-	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-	});
-	afterEach(async () => {
-		unmountAll();
-		// Run what the unmounts left queued (Preact's effect flush) while the fake timers still own it.
-		await vi.runOnlyPendingTimersAsync();
-		vi.useRealTimers();
-	});
+	beforeEach(fakeTimers);
+	afterEach(restoreTimers);
 	async function mountWithCategory() {
 		const m = await mountApp();
 		await m.h.app.categories.create("Study", null);

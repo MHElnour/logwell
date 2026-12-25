@@ -7,15 +7,13 @@ import {
 	boardColumn,
 	centerOf,
 	clickUndoNotice,
-	closeQuickAdd,
 	createCategory,
 	createSectionDirect,
 	createTask,
-	detachAppLeaves,
+	databaseOnlyReset,
 	domClick,
 	dragPointer,
 	flush,
-	freshDatabase,
 	getTask,
 	pickMenuItem,
 	rectOf,
@@ -62,7 +60,7 @@ async function waitForSectionNames(listId: string, names: string[]): Promise<voi
 	});
 }
 
-let firstTest = true;
+const resetDatabase = databaseOnlyReset();
 
 describe("Sections", function () {
 	let wasNative: boolean | undefined;
@@ -77,15 +75,8 @@ describe("Sections", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase({ vault: firstTest });
-		firstTest = false;
-		await detachAppLeaves();
+		await resetDatabase();
 		study = await createCategory("Study");
-	});
-
-	afterEach(async function () {
-		await browser.releaseActions();
-		await closeQuickAdd();
 	});
 
 	it("rename and delete from the section's menu; tasks move to No section and Undo brings it all back", async function () {

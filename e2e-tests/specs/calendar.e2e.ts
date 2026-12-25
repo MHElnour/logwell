@@ -8,12 +8,10 @@ import {
 	appWeekStart,
 	appZone,
 	createTask,
-	detachAppLeaves,
-	freshDatabase,
+	databaseOnlyReset,
 	railButton,
 	restoreMenus,
 	setAppWidth,
-	setPluginSetting,
 	setTheme,
 	useDomMenus,
 	visibleCalendar,
@@ -208,7 +206,7 @@ async function seedWeek(): Promise<Seed> {
 	return { today, zone, weekStart, days, dateOnly, timed, noDuration, deadline, someday, timedDay, noDurationDay, deadlineDay };
 }
 
-let firstTest = true;
+const resetDatabase = databaseOnlyReset();
 
 describe("Calendar", function () {
 	let nativeMenus: boolean | undefined;
@@ -221,17 +219,7 @@ describe("Calendar", function () {
 		await restoreMenus(nativeMenus);
 	});
 
-	beforeEach(async function () {
-		await freshDatabase({ vault: firstTest });
-		firstTest = false;
-		// A fresh view per test, so the calendar's own state (mode, anchor, scroll) never leaks.
-		await detachAppLeaves();
-	});
-
-	afterEach(async function () {
-		await setAppWidth(null);
-		if ((await appWeekStart()) !== "MO") await setPluginSetting("weekStart", "MO");
-	});
+	beforeEach(resetDatabase);
 
 	it("opens from the sidebar and from the command, and starts in the week view", async function () {
 		await browser.executeObsidian(async ({ plugins }) => {
@@ -597,10 +585,6 @@ describe("Calendar", function () {
 	});
 
 	describe("dark and light themes", function () {
-		after(async function () {
-			await setTheme("dark");
-		});
-
 		for (const mode of ["dark", "light"] as const) {
 			it(`renders the week and the month in ${mode} mode`, async function () {
 				const s = await seedWeek();

@@ -9,7 +9,7 @@ import { useAppState } from "../../src/ui/hooks";
 import type { UiHost } from "../../src/ui/host";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { focusedIndex, indexOfTaskId, mountNode, pointer, pressFocused, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
+import { focusedIndex, indexOfTaskId, fakeTimers, mountNode, pointer, pressFocused, restoreTimers, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // A board column with more than VIRTUAL_THRESHOLD
@@ -23,11 +23,7 @@ const BODY = 500;
 
 let layout: FakeLayout | null = null;
 afterEach(async () => {
-	unmountAll();
-	if (vi.isFakeTimers()) {
-		await vi.runOnlyPendingTimersAsync();
-		vi.useRealTimers();
-	}
+	await restoreTimers();
 	layout?.restore();
 	layout = null;
 });
@@ -207,7 +203,7 @@ describe("board columns", () => {
 
 describe("board keyboard", () => {
 	it("ArrowDown walks every card and nested subtask of a long column, ArrowUp walks back", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		fakeTimers();
 		const m = await mount({ count: 200, parentOf: (i) => (i < 30 && i % 3 !== 0 ? i - (i % 3) : null) });
 		itemOf(m, 0)!.focus();
 		for (let i = 1; i < 200; i++) {
