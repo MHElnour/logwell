@@ -26,6 +26,21 @@ describe("dashboard block stylesheet section", () => {
 	});
 
 	it("keeps the open button clear of the editor's edit-block button in Live Preview", () => {
-		expect(bare).toMatch(/\.cm-embed-block \.cp-block .*cp-block-head/);
+		expect(bare).toMatch(/\.cm-embed-block \.cp-block \.cp-block-head,\s*\.cm-embed-block \.cp-block \.cp-block-msg\.is-error/);
+	});
+
+	it("#247: frames the block as a card with plain dot-separated filters and a red-edged error box", () => {
+		const root = rule(".checkpoint-view.cp-block");
+		expect(root).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(root).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(rule(".checkpoint-view .cp-block-head")).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		const chip = rule(".checkpoint-view .cp-block-chip");
+		expect(chip).toMatch(/background:\s*none/);
+		expect(chip).toMatch(/padding:\s*0/);
+		expect(rule(".checkpoint-view .cp-block-chip + .cp-block-chip::before")).toMatch(/content:\s*" · "/);
+		const errRoot = rule(".checkpoint-view.cp-block.is-error");
+		expect(errRoot).toMatch(/border-left:\s*3px solid var\(--cp-red\)/);
+		expect(errRoot).toMatch(/background:\s*var\(--cp-red-soft\)/);
+		expect(rule(".checkpoint-view .cp-block-msg.is-error")).toMatch(/color:\s*var\(--cp-red-text\)/);
 	});
 });

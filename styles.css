@@ -9084,12 +9084,18 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	min-height: var(--cp-block-head-h);
 	margin: var(--size-4-2) 0 var(--size-4-4);
 	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface);
 	color: var(--text-normal);
 	font-family: var(--cp-font-family);
 	font-size: var(--cp-font);
 	line-height: 1.4;
+}
+
+.checkpoint-view.cp-block.is-error {
+	border-color: var(--cp-red-soft);
+	border-left: 3px solid var(--cp-red);
+	background: var(--cp-red-soft);
 }
 
 .checkpoint-view .cp-block-head {
@@ -9100,12 +9106,15 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	min-height: var(--cp-block-head-h);
 	padding: var(--size-2-2) var(--size-4-2) var(--size-2-2) var(--size-4-3);
 	border-bottom: var(--border-width) solid var(--background-modifier-border);
+	border-radius: calc(var(--cp-card-radius) - var(--border-width)) calc(var(--cp-card-radius) - var(--border-width)) 0 0;
+	background: var(--cp-surface-elevated);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
 /* In Live Preview the editor floats its own edit button over the block's top right corner. */
-.cm-embed-block .cp-block .cp-block-head {
+.cm-embed-block .cp-block .cp-block-head,
+.cm-embed-block .cp-block .cp-block-msg.is-error {
 	padding-inline-end: var(--size-4-8);
 }
 
@@ -9113,15 +9122,23 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	display: flex;
 	flex: 1 1 auto;
 	flex-wrap: wrap;
-	gap: var(--size-2-2);
+	align-items: center;
+	gap: 0;
 	min-width: 0;
 }
 
 .checkpoint-view .cp-block-chip {
-	padding: 0 var(--size-4-2);
-	border-radius: var(--radius-s);
-	background: var(--background-secondary);
+	padding: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--text-muted);
 	overflow-wrap: anywhere;
+}
+
+.checkpoint-view .cp-block-chip + .cp-block-chip::before {
+	content: " · ";
+	white-space: pre;
+	color: var(--text-faint);
 }
 
 .checkpoint-view .cp-block-count {
@@ -9156,7 +9173,16 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-view .cp-block-msg.is-error {
-	color: var(--text-error);
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-2) var(--size-4-2) var(--size-4-3);
+	color: var(--cp-red-text);
+}
+
+.checkpoint-view .cp-block-msg-lines {
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 /* == end #4 dashboard block == */

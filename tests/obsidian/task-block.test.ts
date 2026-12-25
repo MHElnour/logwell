@@ -1420,4 +1420,22 @@ describe("subtask counts", () => {
 			expect(badge(el, "Parent")).toBe("1/1 subtask");
 		});
 	});
+
+	describe("#247: error block root class", () => {
+		it("marks a block with a parse or query error as is-error without a header, and clears it on a valid block", async () => {
+			const { block } = await setup();
+			const badRoot = block("bogus: 1").querySelector(".cp-block")!;
+			expect(badRoot.classList.contains("is-error")).toBe(true);
+			expect(badRoot.querySelector(".cp-block-head")).toBeNull();
+			expect(badRoot.querySelector(".cp-block-msg.is-error .cp-block-open")).not.toBeNull();
+
+			const missingRoot = block("list: Missing").querySelector(".cp-block")!;
+			expect(missingRoot.classList.contains("is-error")).toBe(true);
+			expect(missingRoot.querySelector(".cp-block-head")).toBeNull();
+
+			const okRoot = block("list: Inbox").querySelector(".cp-block")!;
+			expect(okRoot.classList.contains("is-error")).toBe(false);
+			expect(okRoot.querySelector(".cp-block-head")).not.toBeNull();
+		});
+	});
 });

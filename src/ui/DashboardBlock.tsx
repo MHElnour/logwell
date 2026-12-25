@@ -70,6 +70,20 @@ function countText(body: BlockBody): string {
 
 export function DashboardBlock(props: DashboardBlockProps) {
 	const { body } = props;
+	if (body.kind === "message" && body.tone === "error") {
+		return (
+			<div class="cp-block-msg is-error">
+				<div class="cp-block-msg-lines">
+					{body.lines.map((line, i) => (
+						<div class="cp-block-msg-line" key={`${i}:${line}`}>
+							{line}
+						</div>
+					))}
+				</div>
+				<IconButton host={props.icons} icon={ICON.openNote} label="Open in Logwell" cls="cp-block-open" onClick={props.onOpenApp} />
+			</div>
+		);
+	}
 	return (
 		<>
 			<div class="cp-block-head">
