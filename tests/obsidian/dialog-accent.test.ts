@@ -61,7 +61,8 @@ describe("#247: dialog accent classes and destructive buttons", () => {
 		const { fake, host } = await setupPlugin("orange");
 		const { TFile } = await import("obsidian");
 		// Provide a TFile-like object for pickJsonFile in importBackup.
-		fake.app.vault.getFiles = (() => [Object.assign(Object.create(TFile.prototype), { path: "backup.json", name: "backup.json", extension: "json", stat: { mtime: 1 } })]) as never;
+		const backupFile: unknown = Object.assign(Object.create(TFile.prototype) as object, { path: "backup.json", name: "backup.json", extension: "json", stat: { mtime: 1 } });
+		(fake.app.vault as Record<string, unknown>).getFiles = () => [backupFile];
 
 		const checks: { name: string; open: () => Promise<unknown>; destructive?: string }[] = [
 			{
@@ -79,11 +80,11 @@ describe("#247: dialog accent classes and destructive buttons", () => {
 			},
 			{
 				name: "newList",
-				open: () => host.newList({ defaultColor: null, create: async () => null }),
+				open: () => host.newList({ defaultColor: "blue", create: async () => null }),
 			},
 			{
 				name: "habitDialog",
-				open: () => host.habitDialog({ title: "New habit", initial: null, defaultColor: null, submit: "Create", save: async () => null }),
+				open: () => host.habitDialog({ title: "New habit", initial: null, defaultColor: "blue", submit: "Create habit", save: async () => null }),
 			},
 			{
 				name: "tagDialog",
@@ -114,7 +115,7 @@ describe("#247: dialog accent classes and destructive buttons", () => {
 
 	it("#247: CheckpointPlugin passes the configured accent class in createDatabase prompt and focusHost choose", async () => {
 		const { fake, plugin } = await setupPlugin("purple");
-		fake.app.vault.getAllFolders = (() => [{ path: "/", isRoot: () => true }]) as never;
+		(fake.app.vault as Record<string, unknown>).getAllFolders = () => [{ path: "/", isRoot: () => true }];
 
 		const promptPending = plugin.createDatabase();
 		await settle();
@@ -125,7 +126,8 @@ describe("#247: dialog accent classes and destructive buttons", () => {
 		promptModal.close();
 		await promptPending;
 
-		const focusUi = (plugin.focusHost as unknown as { ui: { choose: (t: string, m: string, b: { label: string; value: boolean }[]) => Promise<boolean | null> } }).ui;
+		const focusHost = (plugin as unknown as { focusHost: { ui: { choose: (t: string, m: string, b: { label: string; value: boolean }[]) => Promise<boolean | null> } } }).focusHost;
+		const focusUi = focusHost.ui;
 		const choosePending = focusUi.choose("Discard?", "Discard round?", [{ label: "Discard", value: true }]);
 		await settle();
 		const chooseModal = dialogs.last!;
@@ -140,11 +142,10 @@ describe("#247: dialog accent classes and destructive buttons", () => {
 			id: "k-1",
 			name: "Claude Desktop",
 			app: "claude-desktop",
-			createdAt: "2026-10-01T00:00:00.000Z",
-			lastUsedAt: null,
-			secretHash: "hash",
-			scope: "read",
-			listIds: [],
+			hash: "0".repeat(64),
+			access: "read",
+			trash: false,
+			lists: "all",
 		};
 		const deps: AiAppsDialogDeps = {
 			app: {} as never,
