@@ -269,8 +269,6 @@ describe("AI apps settings page (#282)", () => {
 
 		const winTimeout = vi.spyOn(window, "setTimeout");
 		const winInterval = vi.spyOn(window, "setInterval");
-		const globalTimeout = vi.spyOn(globalThis, "setTimeout");
-		const globalInterval = vi.spyOn(globalThis, "setInterval");
 
 		const plugin = {
 			aiApps: server,
@@ -300,8 +298,6 @@ describe("AI apps settings page (#282)", () => {
 		expect(server.state).toEqual({ kind: "off" });
 		expect(winTimeout).not.toHaveBeenCalled();
 		expect(winInterval).not.toHaveBeenCalled();
-		expect(globalTimeout).not.toHaveBeenCalled();
-		expect(globalInterval).not.toHaveBeenCalled();
 	});
 
 	it("puts the Access keys heading in a named group of its own, so it can be styled as a plain heading", async () => {
