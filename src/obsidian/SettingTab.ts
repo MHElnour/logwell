@@ -4,6 +4,7 @@ import { deviceZone } from "../domain/ports";
 import { isValidZone } from "../domain/time";
 import type CheckpointPlugin from "../main";
 import { DB_EXTENSION } from "../persistence/schema";
+import { aiAppsSettingItems } from "./aiAppsSettings";
 import { gitSyncRow } from "./gitSync";
 import { plainNotice, showError } from "./notices";
 import { tickTickSettingItems } from "./tickTickSettings";
@@ -177,6 +178,17 @@ export class CheckpointSettingTab extends PluginSettingTab {
 				notify: plainNotice,
 				error: showError,
 				now: () => Date.now(),
+			}),
+			// The AI apps page (desktop only).
+			...aiAppsSettingItems({
+				app: this.app,
+				aiApps: this.plugin.aiApps,
+				settings: () => this.plugin.settings,
+				currentApp: () => this.plugin.session?.app ?? null,
+				serverVersion: this.plugin.manifest?.version ?? "0.0.0",
+				refresh: () => this.update(),
+				notify: plainNotice,
+				error: showError,
 			}),
 		];
 	}
