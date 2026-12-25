@@ -39,12 +39,13 @@ export function sectionKey(categoryId: ID, sectionId: ID | null): string {
  */
 function splitCompleted(groups: ViewGroup[]): { groups: ViewGroup[]; completed: ListEntry[] } {
 	const all = groups.flatMap((g) => g.entries);
-	if (!all.some((e) => e.task.status === "open") || !all.some((e) => e.task.status === "completed")) {
+	const isDone = (e: ListEntry) => e.task.status === "completed" || e.occurrence?.status === "done";
+	if (!all.some((e) => !isDone(e)) || !all.some(isDone)) {
 		return { groups, completed: [] };
 	}
 	return {
-		groups: groups.map((g) => ({ ...g, entries: g.entries.filter((e) => e.task.status !== "completed") })).filter((g) => g.entries.length > 0),
-		completed: all.filter((e) => e.task.status === "completed"),
+		groups: groups.map((g) => ({ ...g, entries: g.entries.filter((e) => !isDone(e)) })).filter((g) => g.entries.length > 0),
+		completed: all.filter(isDone),
 	};
 }
 
