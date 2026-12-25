@@ -41,7 +41,7 @@ Every check-in shows a notice with **Undo**. You cannot check in for a future da
 
 ## Read the Habits page
 
-The line under the title sums up the day, such as "Tuesday, Oct 6 · 1 of 4 done today". The week strip shows the seven days ending today, each with a ring for the share of habits you met.
+The line beside the title sums up the day, such as "Tuesday, Oct 6 · 1 of 4 done today". The week strip shows the seven days ending today, each with a ring for the share of habits you met.
 
 **Groups.** Habits are listed under Morning, Afternoon, Evening and Anytime, each with "n of m" done. A **Now** badge marks the group for the current time. Evening starts at the **Evening time** setting (see [Settings and commands](settings-and-commands.md#time)).
 

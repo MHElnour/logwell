@@ -64,7 +64,7 @@ list: Work
 
 The block shows open tasks, or completed ones with `status: completed`, or both with `status: all`, in the list's usual order (completed ones newest first, after the open ones). A subtask shows under its parent when both match. A subtask that matches without its parent shows with the parent's title in front of it. When the block has no `list` line, each row also shows its list. Rows look like the rows in Logwell, with the date, tags, subtask count and priority, but have no menu and cannot be dragged.
 
-The header repeats your filters as chips, a `status` line included, and shows how many tasks matched; a subtask counts with its parent. A long result scrolls inside the block.
+The header lists your filters, a `status` line included, and shows how many tasks matched; a subtask counts with its parent. A long result scrolls inside the block.
 
 ## Complete a task
 
