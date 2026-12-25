@@ -8571,7 +8571,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-habit-entry {
 	display: grid;
-	grid-template-columns: 76px minmax(0, 1fr) auto;
+	grid-template-columns: 82px minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 10px;
 	margin: 0;
@@ -8587,11 +8587,16 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-habit-entry-day {
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-entry-value {
+	min-width: 0;
+	overflow: hidden;
 	font-variant-numeric: tabular-nums;
 	font-weight: var(--font-semibold);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-entry-value small {

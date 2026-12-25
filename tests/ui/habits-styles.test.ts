@@ -194,4 +194,16 @@ describe("habits stylesheet section", () => {
 		const formText = cssBlock(".checkpoint-habit-dialog .cp-habit-goal-text,\n.checkpoint-habit-dialog .cp-habit-rem-text {");
 		expect(formText).toMatch(/font-size:\s*var\(--font-ui-small\)/);
 	});
+
+	it("#305: check-in log keeps dates and amounts on one line with a wider date column and ellipsis on overflow", () => {
+		const entry = cssBlock(".checkpoint-view .cp-habit-entry {");
+		expect(entry).toMatch(/grid-template-columns:\s*82px minmax\(0, 1fr\) auto/);
+		const day = cssBlock(".checkpoint-view .cp-habit-entry-day {");
+		expect(day).toMatch(/white-space:\s*nowrap/);
+		const value = cssBlock(".checkpoint-view .cp-habit-entry-value {");
+		expect(value).toMatch(/min-width:\s*0/);
+		expect(value).toMatch(/overflow:\s*hidden/);
+		expect(value).toMatch(/text-overflow:\s*ellipsis/);
+		expect(value).toMatch(/white-space:\s*nowrap/);
+	});
 });
