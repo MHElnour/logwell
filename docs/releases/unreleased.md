@@ -56,5 +56,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#13) Fixed the days you already completed changing their time when you changed the time, the day or the repeat of a task, or set the repeat to **Never**. They keep the day and time they had.
 - (#13) Fixed a repeating task landing on another day when you moved it to a day you already completed or skipped. Logwell now says that the day is taken.
 - (#247) Fixed Quick Add naming the wrong weekday or day for a repeat you pick, when the dates you typed only apply without a repeat. `Gym Oct 20 until Dec 1` with **Weekly** said "every Tue" but repeated from today.
+- (#303) Fixed the number beside a list's title counting finished subtasks. It now matches the number in the sidebar.
 
 ## Security

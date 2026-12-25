@@ -221,6 +221,13 @@ export function flatEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: Que
 	return tasks.map((task) => entryOf(task, byId, ctx));
 }
 
+/** How many rows in `entries` are open tasks (excludes completed subtasks kept under an open parent and rows lingering after completion). */
+export function countOpenEntries(entries: readonly ListEntry[]): number {
+	let n = 0;
+	for (const e of entries) if (e.occurrence === null && isOpen(e.task)) n++;
+	return n;
+}
+
 /**
  * Orders tasks by sort key with subtasks nested under their parent when the
  * parent is in the same list; other subtasks get a "Parent ›" prefix. `presorted`: `tasks` already come in sort

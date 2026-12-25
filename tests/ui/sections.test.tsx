@@ -9,8 +9,10 @@ import { AddSectionField } from "../../src/ui/AddSectionField";
 import { TaskList } from "../../src/ui/TaskList";
 import { makeReadOnly } from "../app/harness";
 import type { QuickAddPreset } from "../../src/ui/host";
-import { type AppMount, click, dragTo, mountApp, mountNode, pressKey, quickModel, rect, rowTitles, settle, sidebarItem, taskOf, typeInto, U1Host } from "./app-helpers";
+import { LINGER_MS } from "../../src/ui/useLingering";
+import { type AppMount, click, dragTo, fakeTimers, mountApp, mountNode, pressKey, q, quickModel, rect, rowTitles, settle, sidebarItem, taskOf, typeInto, U1Host } from "./app-helpers";
 import { board, cardTitles, columnEl, columnEls, columnTitles, item, modeButton, openBoard, stubBoardRects } from "./board-helpers";
+import { FRIDAY, weeklyFriday } from "./repeat-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
 
 // Sections in the list view and on the board.
@@ -64,6 +66,55 @@ describe("list view headings", () => {
 		await click(sidebarItem(m.root, "Inbox"));
 		expect(m.root.querySelector(".cp-tasks .cp-section-heading")).toBeNull();
 		expect(rowTitles(m)).toEqual(["Lonely"]);
+	});
+
+	it("#303: title and section counts count only open tasks and subtasks, while board cards and Completed keep their own counts", async () => {
+		fakeTimers();
+		const m = await mountApp();
+		const alpha = await m.h.app.sections.create(INBOX_ID, "Alpha");
+		const beta = await m.h.app.sections.create(INBOX_ID, "Beta");
+		const parent = (await m.h.app.tasks.create({ title: "Parent", sectionId: alpha.id })).task;
+		await m.h.app.tasks.create({ title: "Open one", parentId: parent.id, sectionId: alpha.id });
+		await m.h.app.tasks.create({ title: "Open two", parentId: parent.id, sectionId: alpha.id });
+		const doneSub = (await m.h.app.tasks.create({ title: "Done sub", parentId: parent.id, sectionId: alpha.id })).task;
+		const b1 = (await m.h.app.tasks.create({ title: "B1", sectionId: beta.id })).task;
+		// Put the repeating task in another list so Inbox's open count stays 3.
+		const work = await m.h.app.categories.create("Work");
+		const rep = (await m.h.app.tasks.create({ title: "Weekly review", categoryId: work.id, scheduled: { kind: "date", date: FRIDAY }, repeat: weeklyFriday })).task;
+		await m.h.app.recurrence.complete(rep.id);
+		await m.h.app.tasks.complete(doneSub.id);
+		await settle();
+		await vi.advanceTimersByTimeAsync(LINGER_MS);
+		await settle();
+
+		await inboxBySection(m);
+		await m.h.app.tasks.complete(b1.id);
+		await settle();
+
+		const titleCount = () => q(m.root, ".cp-tasks .cp-main-header .cp-count-pill").textContent;
+		const inboxSidebarCount = () => q(sidebarItem(m.root, "Inbox"), ".cp-count").textContent;
+
+		// While B1 lingers in Beta, Beta still shows B1's row but counts 0 open.
+		expect(inboxSidebarCount()).toBe("3");
+		expect(titleCount()).toBe("3");
+		expect(headings(m)).toEqual(["No section:0", "Alpha:3", "Beta:0"]);
+		const betaGroup = q(m.root, `.cp-tasks .cp-section-group[data-section-id="${beta.id}"]`);
+		expect(betaGroup.textContent).toContain("B1");
+
+		await vi.advanceTimersByTimeAsync(LINGER_MS);
+		await settle();
+		expect(inboxSidebarCount()).toBe("3");
+		expect(titleCount()).toBe("3");
+		expect(headings(m)).toEqual(["No section:0", "Alpha:3", "Beta:0"]);
+
+		// Board title counts the 3 open rows; the column count keeps counting cards (1).
+		await openBoard(m, "Inbox");
+		expect(titleCount()).toBe("3");
+		expect(q(columnEl(m.root, alpha.id), ".cp-board-col-count").textContent).toBe("1");
+
+		// Completed keeps counting all its rows, including the finished occurrence.
+		await click(sidebarItem(m.root, "Completed"));
+		expect(titleCount()).toBe("3");
 	});
 
 	it("collapses a section; the state is kept per section across view switches", async () => {
