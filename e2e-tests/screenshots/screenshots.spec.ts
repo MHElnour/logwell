@@ -152,7 +152,7 @@ async function assertRowsFit(
 	minGapPx: number,
 	label: string,
 	opts: { checkOverflow?: boolean; minRows?: number; exactRows?: number; expectedAreas?: number } = {},
-): Promise<number[]> {
+): Promise<void> {
 	const areas = await browser.execute(
 		(areaSel, rowSel) =>
 			Array.from(document.querySelectorAll<HTMLElement>(areaSel)).map((area) => {
@@ -189,7 +189,6 @@ async function assertRowsFit(
 			}
 		}
 	}
-	return areas.map((a) => a.rows.length);
 }
 
 async function detachMarkdownLeaves(): Promise<void> {
