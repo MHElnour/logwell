@@ -900,35 +900,41 @@ describe("7. Everyday phrasings", () => {
 	const WORK = "cat-work-0006";
 	const ADMIN = "sec-admin-0001";
 
-	describe("times after @", () => {
+	describe("#268: @ is only for lists", () => {
+		const list = (name: string) => ({ cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name }] } });
+		/** A list that does not exist: the text stays in the title, and saving stops to ask for a list. */
+		const unknown = (name: string) => ({ blocking: ["category"], brief: [`category|unresolved|@${name}`] });
+
 		it.each<Row>([
-			{ in: "Call mom @4pm", title: "Call mom", s: "2026-10-07T16:00", brief: ["scheduled|applied|@4pm"], tags: [], nt: [] },
-			{ in: "Call mom @4:30pm", title: "Call mom", s: "2026-10-07T16:30", brief: ["scheduled|applied|@4:30pm"] },
-			{ in: "Call mom @noon", title: "Call mom", s: "2026-10-07T12:00", brief: ["scheduled|applied|@noon"], nt: [] },
-			// a time with no date is the next such time, as after `at`
-			{ in: "Call mom @9am", title: "Call mom", s: "2026-10-08T09:00", brief: ["scheduled|applied|@9am"] },
-			// a list of that name wins
-			{ in: "Call mom @4pm", title: "Call mom", cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "4pm" }] }, brief: ["category|applied|@4pm"] },
+			// a clock time after @ names a list like any other word
+			{ in: "Call mom @4pm", title: "Call mom @4pm", ...unknown("4pm") },
+			{ in: "Call mom @4pm", title: "Call mom", ...list("4pm"), brief: ["category|applied|@4pm"] },
+			{ in: "Call mom @noon", title: "Call mom @noon", ...unknown("noon") },
+			{ in: "Call mom @noon", title: "Call mom", ...list("Noon"), brief: ["category|applied|@noon"] },
+			{ in: "Call @4pm-5pm", title: "Call @4pm-5pm", dur: null, ...unknown("4pm-5pm") },
+			{ in: "Call @4pm-5pm", title: "Call", dur: null, ...list("4pm-5pm"), brief: ["category|applied|@4pm-5pm"] },
+			{ in: "Gym every day @9am", title: "Gym @9am", rec: "daily", blocking: ["category"], brief: ["recurrence|applied|every day", "category|unresolved|@9am"] },
+			{ in: "Gym every day @9am", title: "Gym", rec: "daily", ...list("9am"), brief: ["recurrence|applied|every day", "category|applied|@9am"] },
+			{ in: "Meet tomorrow @4pm", title: "Meet @4pm", s: "2026-10-08", blocking: ["category"], brief: ["scheduled|applied|tomorrow", "category|unresolved|@4pm"] },
+			// a ":" ends a name, and digits alone are text
+			{ in: "Call @4:30pm", title: "Call @4:30pm", brief: [] },
+			{ in: "Call @4:30pm", title: "Call :30pm", ...list("4"), brief: ["category|applied|@4"] },
+			{ in: "Call @4 pm", title: "Call @4 pm", brief: [] },
+			{ in: "Call @9:00 tomorrow", title: "Call @9:00", s: "2026-10-08", brief: ["scheduled|applied|tomorrow"] },
+			{ in: "Call mom @0900", title: "Call mom @0900", brief: [] },
+			{ in: "File the forms @2024", title: "File the forms @2024", brief: [] },
+			{ in: "Call mom @4p", title: "Call mom @4p", ...unknown("4p") },
+			// after `at`, a time reads as before
+			{ in: "Call mom at 4pm", title: "Call mom", s: "2026-10-07T16:00", brief: ["scheduled|applied|at 4pm"] },
+			{ in: "Call mom at noon", title: "Call mom", s: "2026-10-07T12:00", brief: ["scheduled|applied|at noon"] },
+			{ in: "Call at 4pm-5pm", title: "Call at 4pm-5pm", dur: null, brief: ["scheduled|suggestion|at 4pm-5pm"] },
+			{ in: "Gym every day at 9am", title: "Gym", rec: "daily@09:00", brief: ["recurrence|applied|every day at 9am"] },
 			// everything after # is a tag, a time too
 			{ in: "Call mom #home", title: "Call mom", tags: ["home"] },
 			{ in: "Call mom #0900", title: "Call mom #0900", brief: [] },
 			{ in: "File the forms #2024", title: "File the forms #2024", brief: [] },
 			{ in: "Call mom #4p", title: "Call mom", nt: ["4p"], brief: ["tag|applied|#4p"] },
-			// read exactly as `at` the same time: after a date, after a repeat, before a start
-			{ in: "Meet tomorrow @4pm", title: "Meet", s: "2026-10-08T16:00", brief: ["scheduled|applied|tomorrow @4pm"] },
-			{ in: "Meet Friday @noon", title: "Meet", s: "2026-10-09T12:00", brief: ["scheduled|applied|Friday @noon"] },
-			{ in: "Meet @noon Friday", title: "Meet", s: "2026-10-09T12:00", brief: ["scheduled|applied|@noon Friday"] },
-			{ in: "Gym every day @9am", title: "Gym", rec: "daily@09:00", brief: ["recurrence|applied|every day @9am"] },
-			{ in: "Gym every monday @4:30pm", title: "Gym", rec: "weekly:MO@16:30" },
-			{ in: "Gym every day @9am starting tomorrow", title: "Gym", rec: "daily@09:00", s: "2026-10-08" },
-			{ in: "Gym every day @9am", title: "Gym", rec: "daily", cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "9am" }] }, brief: ["recurrence|applied|every day", "category|applied|@9am"] },
-			// a time range after @ reads as after `at`: only a suggestion, never a list
-			{ in: "Call @4pm-5pm", title: "Call @4pm-5pm", dur: null, nt: [], brief: ["scheduled|suggestion|@4pm-5pm"] },
-			{ in: "Call @4pm to 5pm", title: "Call @4pm to 5pm", dur: null, nt: [], brief: ["scheduled|suggestion|@4pm to 5pm"] },
-			// a list of that exact name still wins
-			{ in: "Call @4pm-5pm", title: "Call", dur: null, cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "4pm-5pm" }] }, brief: ["category|applied|@4pm-5pm"] },
-			{ in: "Call @4pm to 5pm", title: "Call to", s: "2026-10-07T17:00", dur: null, cat: "cat-clock-0008", vault: { categories: [...CATEGORIES, { id: "cat-clock-0008", name: "4pm" }] }, brief: ["category|applied|@4pm", "scheduled|applied|5pm"] },
-		])("#69: $in", (row) => checkRow(row));
+		])("#268: $in", (row) => checkRow(row));
 	});
 
 	describe("24-hour clock after at", () => {
@@ -971,10 +977,9 @@ describe("7. Everyday phrasings", () => {
 
 	describe("a time right before a repeat", () => {
 		it.each<Row>([
-			// `at` or `@` and a time with only spaces before the repeat is the repeat's time, as one typed after it
+			// `at` and a time with only spaces before the repeat is the repeat's time, as one typed after it
 			{ in: "Wake at 0600 every day", title: "Wake", rec: "daily@06:00", brief: ["recurrence|applied|at 0600 every day"] },
 			{ in: "Wake at 6am every day", title: "Wake", rec: "daily@06:00", brief: ["recurrence|applied|at 6am every day"] },
-			{ in: "Wake @6am every day", title: "Wake", rec: "daily@06:00", nt: [], brief: ["recurrence|applied|@6am every day"] },
 			{ in: "Gym at 5:30pm every monday", title: "Gym", rec: "weekly:MO@17:30", brief: ["recurrence|applied|at 5:30pm every monday"] },
 			{ in: "Gym at 7am weekdays", title: "Gym", rec: "weekly:MO,TU,WE,TH,FR@07:00", brief: ["recurrence|applied|at 7am weekdays"] },
 			// a date between them: the time goes with the date, as before
@@ -989,7 +994,6 @@ describe("7. Everyday phrasings", () => {
 		it.each<Row>([
 			// with no repeat the first time wins; a later time alone stays title text, with no chip
 			{ in: "Call at 4pm and at 5pm", title: "Call and at 5pm", s: "2026-10-07T16:00", brief: ["scheduled|applied|at 4pm"] },
-			{ in: "Call @4pm and @5pm", title: "Call and @5pm", s: "2026-10-07T16:00", nt: [], brief: ["scheduled|applied|@4pm"] },
 			{ in: "Call at 0900 or at 1000", title: "Call or at 1000", s: "2026-10-08T09:00", brief: ["scheduled|applied|at 0900"] },
 			{ in: "Call tomorrow at 4pm, at 5pm", title: "Call at 5pm", s: "2026-10-08T16:00", brief: ["scheduled|applied|tomorrow at 4pm"] },
 			// a time that is only a suggestion is not the first time: the later time applies, as before

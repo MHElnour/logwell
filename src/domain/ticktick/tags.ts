@@ -1,3 +1,4 @@
+import { normalizedText } from "../text";
 import { type TagNames, isValidTagKey, normalizeTagKey, tagLeaf, tagPath } from "../tags";
 
 // How Logwell tags map to TickTick tags. A TickTick task carries tag NAMES: lowercase, the
@@ -7,6 +8,8 @@ import { type TagNames, isValidTagKey, normalizeTagKey, tagLeaf, tagPath } from 
 
 /** A TickTick tag name as Logwell would hold it (lowercase), or null when it is not a valid one-segment key. */
 export function ttTagName(raw: string): string | null {
+	// "#" is a sign Logwell drops from a typed name; a TickTick name that starts with it is not the name without it.
+	if (normalizedText(raw).startsWith("#")) return null;
 	const name = normalizeTagKey(raw);
 	return name !== "" && !name.includes("/") && isValidTagKey(name) ? name : null;
 }

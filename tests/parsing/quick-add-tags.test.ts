@@ -173,16 +173,11 @@ describe("Quick Add tag depth", () => {
 });
 
 describe("Quick Add signs", () => {
-	// `#` adds a tag and `@` picks a list; a clock time after `@` is a time unless a list has that name.
+	// `#` adds a tag and `@` picks a list.
 
 	const named = (name: string) => [...CATEGORIES, { id: "cat-named-0007", name }];
 
 	it.each<{ does: string; input: string; lists?: typeof CATEGORIES; tags?: TagFixture[]; title: string; list?: string; keys?: string[]; nt?: string[]; time?: string }>([
-		{ does: "@4pm is a time without a list of that name", input: "Call @4pm", title: "Call", time: "2026-10-01T16:00" },
-		{ does: "@4pm is the list of that name", input: "Call @4pm", lists: named("4PM"), title: "Call", list: "cat-named-0007" },
-		{ does: "@4pm is a time beside a list that only looks like it", input: "Call @4pm", lists: named("4 pm"), title: "Call", time: "2026-10-01T16:00" },
-		{ does: "@noon is the list of that name", input: "Call @noon", lists: named("Noon"), title: "Call", list: "cat-named-0007" },
-		{ does: "@4pm is a time beside a tag of that name", input: "Call @4pm", tags: [{ key: "4pm", displayName: "4pm" }], title: "Call", time: "2026-10-01T16:00" },
 		{ does: "#4pm is a tag", input: "Call #4pm", title: "Call", nt: ["4pm"] },
 		{ does: "@5 stays text", input: "Buy @5", title: "Buy @5" },
 		{ does: "@5 is the list of that name", input: "Buy @5", lists: named("5"), title: "Buy", list: "cat-named-0007" },

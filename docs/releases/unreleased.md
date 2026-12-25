@@ -26,7 +26,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
-- (#268) Quick Add now uses the signs Obsidian uses: `#` adds a tag and `@` picks a list. `Buy groceries tomorrow @Home #errands` goes to the list Home with the tag "errands". Your tasks, lists, tags and task blocks do not change.
+- (#268) Quick Add now uses the signs Obsidian uses: `#` adds a tag and `@` picks a list. `Buy groceries tomorrow @Home #errands` goes to the list Home with the tag "errands". Your tasks, lists, tags and task blocks do not change. `@` is only for lists now, so type a time as `at 4pm` instead of `@4pm`.
 - (#247) A finished task's checkbox is filled with the accent color instead of gray.
 - (#247) The details of a task end with **Start focus** and **Delete**. The time focused is shown below the subtasks, and you change the list in the **List** field.
 - (#13) The database is upgraded when you open it, after a backup. An older Logwell on another device opens it read-only until you update it there.

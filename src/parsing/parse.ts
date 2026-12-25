@@ -1,5 +1,5 @@
 import type { RepeatFreq, RepeatRule } from "../domain/types";
-import { categoryNameKey, resolveListName, resolveListPath } from "../domain/tasks";
+import { resolveListName, resolveListPath } from "../domain/tasks";
 import { collapseWhitespace } from "../domain/text";
 import { sameDateSpec } from "../domain/time";
 import { TagNames, hasAllowedTagDepth, hasRepeatedTagName, isValidTagKey, normalizeTagKey, resolveTagName, tagPrefixes, withoutTagSign } from "../domain/tags";
@@ -8,7 +8,7 @@ import { isValidDuration } from "./duration";
 import { tokenAtCursor } from "./cursor";
 import { rebaseDecisions } from "./rebase";
 import { parseRepeatText } from "./recurrence";
-import { LONE_MARKS, MASK_CHAR, SENTENCE_MARKS, SEPARATOR_MARKS, atClockLength, isSpaceChar, isWordChar, readingOf } from "./text";
+import { LONE_MARKS, MASK_CHAR, SENTENCE_MARKS, SEPARATOR_MARKS, isSpaceChar, isWordChar, readingOf } from "./text";
 import { type Draft, NOTICE, draft } from "./chipDraft";
 import { bindEnds, endDraft, partsStart, pickedEndDraft, requireStartDate } from "./repeatBinding";
 import { findDurationTokens, findLiteralTokens, findNoteTokens, findPriorityTokens, findRecurrence, findRepeatCounts, findWordTokens, type RepeatCount } from "./tokens";
@@ -26,8 +26,8 @@ export { rebaseDecisions, tokenAtCursor };
 
 // The Quick Add parser. Pipeline:
 //   1. the spans bound by decisions, literal text ("…", \word), then plugin tokens ([[note]], @category, #tag,
-//      every …, for <duration>) are found and masked; the repeat and date readers read `@4pm` and `at 0900` as `at`
-//      that time (readingOf);
+//      every …, for <duration>) are found and masked; the repeat and date readers read `at 0900` as `at` that time
+//      (readingOf);
 //   2. chrono reads the masked text, and `by` turns its span into a deadline;
 //   3. each span becomes a chip: applied, suggestion, choice, unresolved …;
 //   4. manual fields and one-value-per-field rules are applied;
@@ -194,17 +194,15 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	// exists, so ticket numbers never block saving or disappear from the title.
 	const digitsOnly = (name: string): boolean => /^\d+$/u.test(name);
 	const categoryExists = (name: string): boolean => resolveListName(ctx.categories, name).kind !== "none";
-	// A clock time ("@4pm", "@noon") is a time, unless a list of exactly that name exists.
-	const listIsNamed = (name: string): boolean => ctx.categories.some((c) => categoryNameKey(c.name) === categoryNameKey(name));
-	for (const t of findWordTokens(input, "@", isTaken, (name, at) => {
-		if (atClockLength(input, at + 1) === name.length && !listIsNamed(name)) return false;
-		return !digitsOnly(name) || categoryExists(name);
-	})) {
+	for (const t of findWordTokens(input, "@", isTaken, (name) => !digitsOnly(name) || categoryExists(name))) {
 		take(t.span);
 		const found = readListName(ctx, t.name);
 		if (found.kind === "list") drafts.push(draft(input, "category", t.span, "applied", { categoryId: found.categoryId, ...(found.sectionId === undefined ? {} : { sectionId: found.sectionId }) }));
 		else drafts.push(draft(input, "category", t.span, found.kind, { notice: found.notice }));
 	}
+
+	// A number after "@" that names no list is text, and so is what is written onto it: "@4:30pm" is no time.
+	for (const t of findWordTokens(input, "@", isTaken, digitsOnly)) take({ start: t.span.start, end: t.span.end + /^[^\s,;]*/u.exec(input.slice(t.span.end))![0].length });
 
 	// The names in use: the existing tags, then each new tag this input accepts, in order. Built when a tag is not found by its key.
 	let tagNames: TagNames | null = null;
@@ -237,8 +235,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 		else drafts.push(draft(input, "tag", t.span, "applied", { tagKey: key, newTag: true }));
 	}
 
-	// The repeat and date readers read the input with `@4pm` and `at 0900` as `at` that time; their spans come back to
-	// the input.
+	// The repeat and date readers read the input with `at 0900` as `at` that time; their spans come back to the input.
 	const reading = readingOf(input, (start, end) => !isTaken(start, end));
 	const toInputSpan = (span: Span): Span => ({ start: reading.toInput(span.start), end: reading.toInput(span.end, true) });
 	const toReadingSpan = (span: Span): Span => ({ start: reading.toReading(span.start), end: reading.toReading(span.end, true) });

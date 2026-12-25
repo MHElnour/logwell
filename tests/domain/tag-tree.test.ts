@@ -376,6 +376,9 @@ describe("unique tag names", () => {
 			expect(ttTagName("Calls")).toBe("calls");
 			expect(ttTagName("a/b")).toBeNull();
 			expect(ttTagName("two words")).toBeNull();
+			// "#" is a sign Logwell drops from typed names, never from a TickTick name.
+			expect(ttTagName("#calls")).toBeNull();
+			expect(ttTagName(" #calls")).toBeNull();
 			expect(ttTagName("")).toBeNull();
 		});
 

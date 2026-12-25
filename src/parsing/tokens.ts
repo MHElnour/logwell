@@ -154,7 +154,7 @@ export function findWordTokens(
 	s: string,
 	trigger: "#" | "@",
 	taken: Taken,
-	accept: (name: string, start: number) => boolean,
+	accept: (name: string) => boolean,
 ): WordToken[] {
 	const out: WordToken[] = [];
 	let from = 0;
@@ -166,7 +166,7 @@ export function findWordTokens(
 		const end = tokenRunEnd(s, i + 1);
 		if (end === i + 1) continue;
 		const name = s.slice(i + 1, end);
-		if (taken(i, end) || !accept(name, i)) continue;
+		if (taken(i, end) || !accept(name)) continue;
 		out.push({ span: { start: i, end }, name });
 		from = end;
 	}

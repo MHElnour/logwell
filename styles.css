@@ -1107,7 +1107,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-count {
-	margin-left: auto;
+	margin-inline-start: auto;
 	color: var(--text-faint);
 	font-size: 13px;
 	font-weight: 400;

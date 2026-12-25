@@ -1,8 +1,7 @@
 import { DomainError } from "../domain/errors";
 import { keyBetween } from "../domain/sortKey";
-import { childTagPath, normalizeTagKey, tagDisplayPath, TagNames, tagNamesOf, tagPath } from "../domain/tags";
+import { childTagPath, normalizeTagKey, tagDisplayName, tagDisplayPath, TagNames, tagNamesOf, tagPath } from "../domain/tags";
 import { isSectionOf, requireTitle } from "../domain/tasks";
-import { normalizedText } from "../domain/text";
 import { instantOf } from "../domain/time";
 import { dateFromTt, fieldHashes, priorityFromTt, pulledDatePatch, statusFromTt, syncDateOf, type SyncFields, tagsHash } from "../domain/ticktick/mapping";
 import { isSyncedTag, pullableTagName, syncedTagLeaves, ttTagName } from "../domain/ticktick/tags";
@@ -483,7 +482,7 @@ export function pullTags(tx: Tx, remote: ReadonlyMap<string, TtTag> | null): Pul
 	/** TickTick's label when it spells the name (any casing), else the name. */
 	const labelOf = (name: string): string => {
 		const label = remote?.get(name)?.label;
-		return label !== undefined && normalizeTagKey(label) === name ? normalizedText(label) : name;
+		return label !== undefined && normalizeTagKey(label) === name ? tagDisplayName(label) : name;
 	};
 	const keyFor = (name: string): string | null => {
 		const owner = names.owner(name);
