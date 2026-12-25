@@ -219,6 +219,21 @@ describe("Habits page", () => {
 			expect(rowOf(el, "Meditate").classList.contains("is-selected")).toBe(false);
 			expect(q(rowOf(el, "Read"), ".cp-habit-name").getAttribute("aria-current")).toBe("true");
 		});
+
+		it("#247: marks scheduled quantity rows for narrow wrapping, titles the detail summary line, and uses bordered Restore on archived habits", async () => {
+			const { m, el, habits } = await page();
+			expect(rowOf(el, "Read").classList.contains("has-amount")).toBe(true);
+			expect(rowOf(el, "Meditate").classList.contains("has-amount")).toBe(false);
+			expect(rowOf(el, "Drink water").classList.contains("has-amount")).toBe(false);
+			expect(rowOf(el, "Walk").classList.contains("has-amount")).toBe(false);
+			const summary = q(el, ".cp-habit-detail-title p");
+			expect(summary.getAttribute("title")).toBe(text(summary));
+			// Archiving Read lets us verify Restore uses the shared bordered button.
+			await m.h.app.habits.archive(habits.read.id);
+			await settle();
+			await click(q(el, ".cp-habits-foot button"));
+			expect(q(el, ".cp-habit-archived .cp-habit-restore").classList.contains("cp-bordered-button")).toBe(true);
+		});
 	});
 
 	describe("the week strip and backfilling", () => {

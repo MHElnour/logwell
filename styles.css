@@ -7326,7 +7326,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	min-width: 0;
 	min-height: 0;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 380px;
+	grid-template-columns: minmax(0, 1fr) var(--cp-details-w);
 	grid-template-rows: minmax(0, 1fr);
 }
 
@@ -7374,7 +7374,6 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 /* Buttons: Obsidian's default button has its own height, shadow and fill, so each is set. */
 .checkpoint-view .cp-habits-foot button,
 .checkpoint-view .cp-habit-more,
-.checkpoint-view .cp-habit-restore,
 .checkpoint-view .cp-habit-examples button,
 .checkpoint-view .cp-today-habits-link {
 	box-shadow: none;
@@ -7387,17 +7386,21 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 .checkpoint-view .cp-habit-week {
 	display: grid;
 	grid-template-columns: repeat(7, minmax(0, 1fr));
-	gap: 6px;
+	gap: 4px;
+	padding: 8px 6px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 }
 
 .checkpoint-view .cp-habit-day {
 	height: auto;
 	display: grid;
 	justify-items: center;
-	gap: 6px;
-	padding: 8px 4px 10px;
-	border: 0;
-	border-radius: 12px;
+	gap: 5px;
+	padding: 6px 4px 8px;
+	border: 1px solid transparent;
+	border-radius: 8px;
 	box-shadow: none;
 	background: transparent;
 	color: var(--text-normal);
@@ -7406,7 +7409,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-view .cp-habit-day:hover {
-	background: var(--background-secondary);
+	background: var(--background-modifier-hover);
 }
 
 .checkpoint-view .cp-habit-day-name {
@@ -7424,7 +7427,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-view .cp-habit-day.is-selected {
-	outline: 1.5px solid var(--cp-accent);
+	border-color: var(--cp-accent);
 }
 
 .checkpoint-view .cp-habit-day:disabled {
@@ -7434,8 +7437,8 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-view .cp-habit-day-ring {
 	position: relative;
-	width: 38px;
-	height: 38px;
+	width: 32px;
+	height: 32px;
 }
 
 .checkpoint-view .cp-habit-day-ring svg {
@@ -7447,7 +7450,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-view .cp-habit-day-ring circle {
 	fill: none;
-	stroke-width: 4;
+	stroke-width: 3.5;
 }
 
 .checkpoint-view .cp-habit-ring-track {
@@ -7464,8 +7467,9 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	inset: 0;
 	display: grid;
 	place-items: center;
-	font-size: 13px;
+	font-size: 12px;
 	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
 }
 
 /* -- Groups and rows ------------------------------------------------------------ */
@@ -7479,24 +7483,25 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	margin: 0 0 4px;
+	margin: 0 0 6px;
 	color: var(--text-muted);
-	font-size: 13px;
-	font-weight: var(--font-semibold);
+	font-size: 12px;
+	font-weight: 600;
 	line-height: 1.3;
 }
 
 .checkpoint-view .cp-habit-group-heading .cp-icon svg {
-	width: 15px;
-	height: 15px;
+	width: 14px;
+	height: 14px;
 	color: var(--text-faint);
 }
 
 .checkpoint-view .cp-habit-group-count {
 	margin-left: auto;
 	color: var(--text-faint);
-	font-size: 12.5px;
+	font-size: 12px;
 	font-weight: var(--font-normal);
+	font-variant-numeric: tabular-nums;
 }
 
 .checkpoint-view .cp-habit-now {
@@ -7510,26 +7515,28 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-view .cp-habit-list {
 	display: grid;
-	gap: 6px;
+	gap: 8px;
 }
 
 .checkpoint-view .cp-habit-row {
 	display: grid;
-	grid-template-columns: 40px minmax(0, 1fr) auto;
+	grid-template-columns: 32px minmax(0, 1fr) auto;
 	align-items: center;
-	gap: 14px;
+	gap: 12px;
 	padding: 10px 12px;
-	border-radius: 12px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 	cursor: pointer;
 }
 
 .checkpoint-view .cp-habit-row:hover {
-	background: var(--background-secondary);
+	border-color: var(--background-modifier-border-hover);
 }
 
 .checkpoint-view .cp-habit-row.is-selected {
-	background: var(--cp-accent-soft);
-	box-shadow: inset 0 0 0 1.5px var(--cp-accent);
+	border-color: var(--cp-accent-border);
+	background: var(--cp-active-bg);
 }
 
 .checkpoint-view .cp-habit-icon {
@@ -7547,10 +7554,21 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	height: 20px;
 }
 
+.checkpoint-view .cp-habits .cp-habit-icon {
+	width: 32px;
+	height: 32px;
+	border-radius: 8px;
+}
+
+.checkpoint-view .cp-habits .cp-habit-icon .cp-icon svg {
+	width: 16px;
+	height: 16px;
+}
+
 .checkpoint-view .cp-habit-what {
 	min-width: 0;
 	display: grid;
-	gap: 4px;
+	gap: 3px;
 }
 
 .checkpoint-view .cp-habit-name {
@@ -7573,6 +7591,11 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	cursor: pointer;
 }
 
+.checkpoint-view .cp-habits .cp-habit-name {
+	font-size: 14px;
+	font-weight: 500;
+}
+
 .checkpoint-view span.cp-habit-name {
 	cursor: inherit;
 }
@@ -7588,6 +7611,10 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	gap: 4px 12px;
 	color: var(--text-muted);
 	font-size: 12.5px;
+}
+
+.checkpoint-view .cp-habits .cp-habit-meta {
+	font-size: 12px;
 }
 
 .checkpoint-view .cp-habit-streak {
@@ -7725,11 +7752,6 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	cursor: default;
 }
 
-.checkpoint-view .cp-habit-row.is-selected .cp-habit-plus,
-.checkpoint-view .cp-habit-row.is-selected .cp-habit-amount {
-	background: var(--background-primary);
-}
-
 .checkpoint-view .cp-habit-amount {
 	display: flex;
 	align-items: center;
@@ -7774,18 +7796,112 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	cursor: pointer;
 }
 
-.checkpoint-view .cp-habit-rest {
-	color: var(--text-faint);
+/* Quieter controls on the Habits page only (Today pills and board column keep their own rules). */
+.checkpoint-view .cp-habits .cp-habit-check {
+	position: relative;
+	width: 28px;
+	height: 28px;
+	border: var(--border-width) solid var(--background-modifier-border);
+}
+
+.checkpoint-view .cp-habits .cp-habit-check:hover {
+	border-color: var(--cp-good);
+}
+
+.checkpoint-view .cp-habits .cp-habit-check.is-on {
+	border-color: var(--cp-good);
+}
+
+.checkpoint-view .cp-habits .cp-habit-check .cp-icon svg {
+	width: 14px;
+	height: 14px;
+	stroke-width: 2.5;
+}
+
+.checkpoint-view .cp-habits .cp-habit-check::after,
+.checkpoint-view .cp-habits .cp-habit-plus::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: max(100%, var(--cp-hit));
+	height: max(100%, var(--cp-hit));
+	transform: translate(-50%, -50%);
+}
+
+.checkpoint-view .cp-habits .cp-habit-add::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 0;
+	right: 0;
+	height: max(100%, var(--cp-hit));
+	transform: translateY(-50%);
+}
+
+.checkpoint-view .cp-habits .cp-habit-count {
+	flex: none;
+	min-width: 0;
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-habits .cp-habit-plus {
+	position: relative;
+	flex: none;
+	height: 28px;
+	min-width: 36px;
+	padding: 0 10px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-side-radius);
+	background: var(--cp-surface);
+	color: var(--text-normal);
 	font-size: 12.5px;
 }
 
-.checkpoint-view .cp-habit-restore {
-	height: 30px;
-	padding: 0 12px;
-	border: 0;
-	border-radius: 15px;
-	background: var(--background-secondary);
-	color: var(--text-normal);
+.checkpoint-view .cp-habits .cp-habit-plus:hover:not([aria-disabled="true"]) {
+	border-color: var(--background-modifier-border-hover);
+	background: var(--background-modifier-hover);
+}
+
+.checkpoint-view .cp-habits .cp-habit-plus[aria-disabled="true"] {
+	color: var(--text-faint);
+}
+
+.checkpoint-view .cp-habits .cp-habit-amount {
+	box-sizing: border-box;
+	height: 28px;
+	gap: 4px;
+	padding: 0 2px 0 8px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-side-radius);
+	background: var(--cp-surface);
+}
+
+.checkpoint-view .cp-habits .cp-habit-amount input {
+	width: 44px;
+	padding: 0;
+	font-size: 12.5px;
+}
+
+.checkpoint-view .cp-habits .cp-habit-add {
+	position: relative;
+	height: calc(100% - 4px);
+	padding: 0 10px;
+	border-radius: calc(var(--cp-side-radius) - 2px);
+	background: var(--cp-accent-soft);
+	color: var(--cp-accent-text);
+	font-size: 12.5px;
+}
+
+.checkpoint-view .cp-habits .cp-habit-add:hover {
+	background: var(--cp-accent-soft-on);
+}
+
+.checkpoint-view .cp-habit-rest {
+	color: var(--text-faint);
+	font-size: 12px;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-none {
@@ -7818,16 +7934,17 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 .checkpoint-view .cp-habit-detail {
 	display: flex;
 	flex-direction: column;
-	gap: 22px;
-	padding: 24px 22px;
+	gap: 14px;
+	padding: 24px 20px;
 	padding-bottom: calc(var(--size-4-10) + var(--cp-status-bar-room));
 	border-left: var(--border-width) solid var(--background-modifier-border);
+	background: var(--cp-surface-pane);
 }
 
 .checkpoint-view .cp-habit-detail-head {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 10px;
 }
 
 .checkpoint-view .cp-habit-detail-title {
@@ -7837,23 +7954,30 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-view .cp-habit-detail-title h3 {
 	margin: 0;
-	font-size: 20px;
+	overflow: hidden;
+	font-size: 17px;
+	font-weight: 600;
 	line-height: 1.25;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-detail-title p {
 	margin: 2px 0 0;
+	overflow: hidden;
 	color: var(--text-muted);
-	font-size: 13px;
+	font-size: 12.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-detail-head .cp-icon-button,
 .checkpoint-view .cp-habit-month-nav .cp-icon-button {
-	width: 34px;
-	height: 34px;
+	width: 30px;
+	height: 30px;
 	flex: none;
 	padding: 0;
-	border-radius: 8px;
+	border-radius: 7px;
 	box-shadow: none;
 	background: transparent;
 	color: var(--text-muted);
@@ -7861,7 +7985,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-view .cp-habit-detail-head .cp-icon-button:hover,
 .checkpoint-view .cp-habit-month-nav .cp-icon-button:hover:not(:disabled) {
-	background: var(--background-secondary);
+	background: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
 
@@ -7874,30 +7998,39 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 .checkpoint-view .cp-habit-tile {
 	display: grid;
 	gap: 2px;
-	padding: 12px 14px;
-	border-radius: 12px;
-	background: var(--background-secondary);
+	padding: 10px 12px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface);
 }
 
 .checkpoint-view .cp-habit-tile-k {
-	color: var(--text-muted);
-	font-size: 12px;
+	color: var(--text-faint);
+	font-size: 11.5px;
 }
 
 .checkpoint-view .cp-habit-tile-v {
-	font-size: 22px;
+	font-size: 18px;
 	font-variant-numeric: tabular-nums;
-	font-weight: 700;
+	font-weight: 600;
 }
 
 .checkpoint-view .cp-habit-tile-v small {
 	color: var(--text-muted);
-	font-size: 13px;
+	font-size: 12.5px;
 	font-weight: var(--font-medium);
 }
 
 .checkpoint-view .cp-habit-tile.is-fire .cp-habit-tile-v {
 	color: var(--cp-orange);
+}
+
+.checkpoint-view .cp-habit-history,
+.checkpoint-view .cp-habit-checkins {
+	padding: 12px 14px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface);
 }
 
 .checkpoint-view .cp-habit-sec-head {
@@ -8228,11 +8361,25 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	}
 
 	.checkpoint-view .cp-habit-row {
-		grid-template-columns: 36px minmax(0, 1fr);
+		gap: 10px;
 	}
 
-	.checkpoint-view .cp-habit-row .cp-habit-ctl {
+	.checkpoint-view .cp-habit-row.has-amount {
+		grid-template-columns: 32px minmax(0, 1fr);
+	}
+
+	.checkpoint-view .cp-habit-row.has-amount .cp-habit-ctl {
 		grid-column: 2;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.checkpoint-view .cp-habit-day,
+	.checkpoint-view .cp-habit-row,
+	.checkpoint-view .cp-habits .cp-habit-check,
+	.checkpoint-view .cp-habits .cp-habit-plus,
+	.checkpoint-view .cp-habits .cp-habit-add {
+		transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 	}
 }
 

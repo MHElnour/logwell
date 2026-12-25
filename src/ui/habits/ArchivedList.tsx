@@ -30,7 +30,7 @@ export function ArchivedList(props: { host: UiHost; habits: Habit[]; today: Loca
 					<span class="cp-habit-ctl">
 						<button
 							type="button"
-							class="cp-habit-restore"
+							class="cp-bordered-button cp-habit-restore"
 							aria-label={`Restore ${h.name}`}
 							onClick={(e) => {
 								e.stopPropagation();

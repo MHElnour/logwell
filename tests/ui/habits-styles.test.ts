@@ -20,7 +20,7 @@ describe("habits stylesheet section", () => {
 		expect(section).toMatch(/container-name: cp-habits/);
 		expect(section).toContain("@container cp-habits (max-width: 980px)");
 		expect(section).toContain("@container cp-habits (max-width: 560px)");
-		expect(section).toContain("grid-template-columns: minmax(0, 1fr) 380px");
+		expect(section).toContain("grid-template-columns: minmax(0, 1fr) var(--cp-details-w)");
 	});
 
 	it("shows the check-in log actions on hover and on keyboard focus", () => {
@@ -79,5 +79,59 @@ describe("habits stylesheet section", () => {
 		expect(card).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
 		expect(card).toMatch(/box-shadow:\s*var\(--cp-card-shadow\)/);
 		expect(cssBlock(".checkpoint-view .cp-habit-card:hover {")).toMatch(/border-color:\s*var\(--background-modifier-border-hover\)/);
+	});
+
+	it("#247: week strip, habit rows, controls, groups, narrow layout and detail pane use the card hierarchy without changing Today pills", () => {
+		const week = cssBlock(".checkpoint-view .cp-habit-week {");
+		expect(week).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(week).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(cssBlock(".checkpoint-view .cp-habit-day-ring {")).toMatch(/width:\s*32px;\s*height:\s*32px/);
+		expect(cssBlock(".checkpoint-view .cp-habit-day.is-today {")).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(cssBlock(".checkpoint-view .cp-habit-day.is-selected {")).toMatch(/border-color:\s*var\(--cp-accent\)/);
+
+		const groupHead = cssBlock(".checkpoint-view .cp-habit-group-heading {");
+		expect(groupHead).toMatch(/font-size:\s*12px/);
+		expect(groupHead).toMatch(/font-weight:\s*600/);
+		expect(groupHead).toMatch(/color:\s*var\(--text-muted\)/);
+
+		expect(cssBlock(".checkpoint-view .cp-habit-list {")).toMatch(/gap:\s*8px/);
+		const row = cssBlock(".checkpoint-view .cp-habit-row {");
+		expect(row).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(row).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(row).toMatch(/grid-template-columns:\s*32px minmax\(0,\s*1fr\) auto/);
+		const sel = cssBlock(".checkpoint-view .cp-habit-row.is-selected {");
+		expect(sel).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		expect(sel).toMatch(/background:\s*var\(--cp-active-bg\)/);
+		expect(sel).not.toMatch(/--cp-accent-soft/);
+		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-icon {")).toMatch(/width:\s*32px;\s*height:\s*32px/);
+		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-name {")).toMatch(/font-size:\s*14px;\s*font-weight:\s*500/);
+		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-meta {")).toMatch(/font-size:\s*12px/);
+
+		// Controls on the Habits page are quieter and scoped to .cp-habits.
+		const check = cssBlock(".checkpoint-view .cp-habits .cp-habit-check {");
+		expect(check).toMatch(/width:\s*28px;\s*height:\s*28px/);
+		expect(check).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
+		const plus = cssBlock(".checkpoint-view .cp-habits .cp-habit-plus {");
+		expect(plus).toMatch(/height:\s*28px/);
+		expect(plus).toMatch(/background:\s*var\(--cp-surface\)/);
+		const amount = cssBlock(".checkpoint-view .cp-habits .cp-habit-amount {");
+		expect(amount).toMatch(/height:\s*28px/);
+		expect(amount).toMatch(/background:\s*var\(--cp-surface\)/);
+		const add = cssBlock(".checkpoint-view .cp-habits .cp-habit-add {");
+		expect(add).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(add).toMatch(/color:\s*var\(--cp-accent-text\)/);
+
+		// Narrow: only quantity rows push controls under the name.
+		const narrow = section.slice(section.indexOf("@container cp-habits (max-width: 560px)"));
+		expect(narrow).toMatch(/\.cp-habit-row\.has-amount \.cp-habit-ctl\s*\{\s*grid-column:\s*2/);
+		expect(narrow).not.toMatch(/\.cp-habit-row \.cp-habit-ctl\s*\{/);
+
+		// Detail pane cards and single-line subtitle.
+		expect(cssBlock(".checkpoint-view .cp-habit-detail {", section.slice(section.indexOf("/* -- Detail")))).toMatch(/background:\s*var\(--cp-surface-pane\)/);
+		expect(cssBlock(".checkpoint-view .cp-habit-detail-title p {")).toMatch(/text-overflow:\s*ellipsis/);
+		expect(cssBlock(".checkpoint-view .cp-habit-tile {")).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(cssBlock(".checkpoint-view .cp-habit-tile-k {")).toMatch(/color:\s*var\(--text-faint\);\s*font-size:\s*11\.5px/);
+		expect(cssBlock(".checkpoint-view .cp-habit-tile-v {")).toMatch(/font-size:\s*18px;[\s\S]*?font-weight:\s*600/);
+		expect(cssBlock(".checkpoint-view .cp-habit-history,\n.checkpoint-view .cp-habit-checkins {")).toMatch(/background:\s*var\(--cp-surface\)/);
 	});
 });
