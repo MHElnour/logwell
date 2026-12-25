@@ -275,6 +275,20 @@ body.is-phone .cp-theme {
 	outline-offset: 1px;
 }
 
+body.is-mobile .checkpoint-notice-actions .cp-notice-undo {
+	height: auto;
+	min-width: 44px;
+	min-height: 44px;
+}
+
+@media (pointer: coarse) {
+	.checkpoint-notice-actions .cp-notice-undo {
+		height: auto;
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+
 /* -- App shell ------------------------------------------------------------ */
 
 .checkpoint-view.view-content {
@@ -944,7 +958,9 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-bordered-button.mod-warning {
+	background: var(--cp-surface);
 	color: var(--cp-red-text);
+	font-weight: var(--font-medium);
 }
 
 .checkpoint-view .cp-bordered-button.mod-warning:hover:not(:disabled) {
@@ -961,11 +977,6 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-bordered-button .cp-icon svg {
 	width: var(--cp-meta-icon);
 	height: var(--cp-meta-icon);
-}
-
-.checkpoint-view .cp-bordered-button:focus-visible {
-	outline: 2px solid var(--cp-accent);
-	outline-offset: 1px;
 }
 
 /* Motion is only added when the user has not asked to reduce it. */
@@ -1546,7 +1557,6 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 .checkpoint-view .cp-toggle-chip.is-on {
-	border-color: var(--cp-accent-border);
 	background: var(--cp-accent-soft);
 	color: var(--cp-accent-text);
 }
@@ -3061,6 +3071,11 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* -- Trash, search, data ----------------------------------------------------- */
 
+.checkpoint-view .cp-trash {
+	container-type: inline-size;
+	container-name: cp-trash;
+}
+
 .checkpoint-view .cp-trash-list,
 .checkpoint-view .cp-backup-list,
 .checkpoint-view .cp-search-categories {
@@ -3080,6 +3095,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-view .cp-backup-list li {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: 10px 0;
@@ -3096,25 +3112,49 @@ body.is-tablet .checkpoint-view .cp-app {
 	min-width: 0;
 }
 
+@container cp-trash (max-width: 500px) {
+	.checkpoint-view .cp-trash-entry {
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--size-4-2);
+	}
+
+	.checkpoint-view .cp-trash-text {
+		width: 100%;
+	}
+
+	.checkpoint-view .cp-trash-text .cp-task-title,
+	.checkpoint-view .cp-trash-entry .cp-hint {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
+
 .checkpoint-view .cp-backup-info {
 	display: flex;
-	flex: 1 1 auto;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 2px 8px;
+	flex: 1 1 140px;
+	flex-direction: column;
+	gap: 2px;
 	min-width: 0;
+	max-width: 100%;
 }
 
 .checkpoint-view .cp-backup-name {
+	overflow: hidden;
 	font-size: 13px;
 	font-weight: var(--font-medium);
 	color: var(--text-normal);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-backup-time {
+	overflow: hidden;
 	font-size: 12.5px;
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 

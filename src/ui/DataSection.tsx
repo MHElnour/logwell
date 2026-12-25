@@ -164,24 +164,27 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 							<p class="cp-hint">No open conflicts.</p>
 						) : (
 							<ul class="cp-backup-list">
-								{conflicts.map((c) => (
-									<li key={c.path}>
-										<div class="cp-backup-info">
-											<span class="cp-backup-name">{conflictName(c)}</span>
-											<span class="cp-backup-time">{c.writtenAt === "" ? c.stamp : formatInstant(c.writtenAt, ctx.zone)}</span>
-										</div>
-										<div class="cp-backup-actions">
-											{c.revision !== "" && c.kind !== "merge-copy" && (
-												<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void keep(c, "mine")}>
-													Keep mine
+								{conflicts.map((c) => {
+									const name = conflictName(c);
+									return (
+										<li key={c.path}>
+											<div class="cp-backup-info">
+												<span class="cp-backup-name" title={name}>{name}</span>
+												<span class="cp-backup-time">{c.writtenAt === "" ? c.stamp : formatInstant(c.writtenAt, ctx.zone)}</span>
+											</div>
+											<div class="cp-backup-actions">
+												{c.revision !== "" && c.kind !== "merge-copy" && (
+													<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void keep(c, "mine")}>
+														Keep mine
+													</button>
+												)}
+												<button type="button" class="cp-bordered-button" onClick={() => void keep(c, "theirs")}>
+													{c.revision === "" || c.kind === "merge-copy" ? "Dismiss" : "Keep theirs"}
 												</button>
-											)}
-											<button type="button" class="cp-bordered-button" onClick={() => void keep(c, "theirs")}>
-												{c.revision === "" || c.kind === "merge-copy" ? "Dismiss" : "Keep theirs"}
-											</button>
-										</div>
-									</li>
-								))}
+											</div>
+										</li>
+									);
+								})}
 							</ul>
 						)}
 					</section>
@@ -197,17 +200,20 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 							<p class="cp-hint">No backups yet.</p>
 						) : (
 							<ul class="cp-backup-list">
-								{snapshots.map((b) => (
-									<li key={b.path}>
-										<div class="cp-backup-info">
-											<span class="cp-backup-name">{KIND_LABELS[b.kind]}</span>
-											<span class="cp-backup-time">{b.writtenAt === "" ? b.stamp : formatInstant(b.writtenAt, ctx.zone)}</span>
-										</div>
-										<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void restore(b)}>
-											Restore
-										</button>
-									</li>
-								))}
+								{snapshots.map((b) => {
+									const name = KIND_LABELS[b.kind];
+									return (
+										<li key={b.path}>
+											<div class="cp-backup-info">
+												<span class="cp-backup-name" title={name}>{name}</span>
+												<span class="cp-backup-time">{b.writtenAt === "" ? b.stamp : formatInstant(b.writtenAt, ctx.zone)}</span>
+											</div>
+											<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void restore(b)}>
+												Restore
+											</button>
+										</li>
+									);
+								})}
 							</ul>
 						)}
 					</section>

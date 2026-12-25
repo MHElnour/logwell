@@ -113,7 +113,7 @@ describe("#224: a file with Git merge markers", () => {
 });
 
 describe("#247: Data cards, conflicts and read-only state", () => {
-	it("shows the three cards in the Data grid, keeps the page title 'Data', and styles Export backup as primary bordered", async () => {
+	it("#247: shows the three cards in the Data grid, keeps the page title 'Data', and styles Export backup as primary bordered", async () => {
 		const m = await mountApp();
 		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		expect(q(m.root, ".cp-data .cp-main-title").textContent).toBe("Data");
@@ -130,7 +130,7 @@ describe("#247: Data cards, conflicts and read-only state", () => {
 		}
 	});
 
-	it("shows Keep mine and Keep theirs as bordered buttons on a conflict copy and keeps them working", async () => {
+	it("#247: shows Keep mine and Keep theirs as bordered buttons on a conflict copy, sets the full name title, and keeps them working", async () => {
 		const m = await mountApp();
 		const conflict = { path: "conflicts/c1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "conflict" as const, revision: "rev-1" };
 		m.h.app.store.host.listConflicts = async () => [conflict];
@@ -139,6 +139,8 @@ describe("#247: Data cards, conflicts and read-only state", () => {
 		m.h.app.store.keepTheirs = async (p) => void calls.push(`theirs:${p}`);
 		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		const item = await vi.waitFor(() => q(m.root, ".cp-data-section .cp-backup-list li"));
+		const name = q(item, ".cp-backup-name");
+		expect(name.getAttribute("title")).toBe(name.textContent);
 		const mine = [...item.querySelectorAll("button")].find((b) => b.textContent === "Keep mine")!;
 		const theirs = [...item.querySelectorAll("button")].find((b) => b.textContent === "Keep theirs")!;
 		expect(mine.classList.contains("cp-bordered-button")).toBe(true);
@@ -148,7 +150,7 @@ describe("#247: Data cards, conflicts and read-only state", () => {
 		expect(calls).toEqual(["mine:conflicts/c1.json", "theirs:conflicts/c1.json"]);
 	});
 
-	it("disables snapshot Restore and Keep mine while read-only, while Keep theirs stays usable", async () => {
+	it("#247: disables snapshot Restore and Keep mine while read-only, while Keep theirs stays usable, and titles backup names", async () => {
 		const m = await mountApp();
 		const snap = { path: "snapshots/s1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "daily" as const, revision: "rev-0" };
 		const conflict = { path: "conflicts/c1.json", stamp: "2026-10-01", writtenAt: "2026-10-01T08:00:00.000Z", kind: "conflict" as const, revision: "rev-1" };
@@ -158,6 +160,9 @@ describe("#247: Data cards, conflicts and read-only state", () => {
 		m.h.app.store.notifyStatus();
 		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
 		await vi.waitFor(() => expect(button(m, "Restore").disabled).toBe(true));
+		const names = [...m.root.querySelectorAll(".cp-backup-name")];
+		expect(names.length).toBe(2);
+		for (const el of names) expect(el.getAttribute("title")).toBe(el.textContent);
 		expect(button(m, "Keep mine").disabled).toBe(true);
 		expect(button(m, "Keep theirs").disabled).toBe(false);
 		expect(button(m, "Export backup").disabled).toBe(true);

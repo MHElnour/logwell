@@ -50,7 +50,7 @@ export function TrashList({ host, state, ctx }: { host: UiHost; state: DbData; c
 					return (
 						<li key={e.batchId} class="cp-trash-entry">
 							<div class="cp-trash-text">
-								<div class="cp-task-title">{title}</div>
+								<div class="cp-task-title" title={title}>{title}</div>
 								<div class="cp-hint">
 									Deleted {formatInstant(e.deletedAt, ctx.zone)}
 									{subs.length > 0 && ` · with ${plural(subs.length, "subtask")}`}
