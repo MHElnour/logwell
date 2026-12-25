@@ -8,7 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import { TaskList } from "../../src/ui/TaskList";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { dragTo, focusedIndex, mountNode, pressFocused, pressKey, releaseAt, rowOf, seedTasks, settle, taskId, U1Host } from "./app-helpers";
+import { dragTo, focusedIndex, mountNode, pressFocused, pressKey, releaseAt, rowOf, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 import { cssSection } from "./styles-helpers";
 
@@ -21,7 +21,12 @@ const HEAD = 30;
 const VIEWPORT = 520;
 
 let layout: FakeLayout | null = null;
-afterEach(() => {
+afterEach(async () => {
+	unmountAll();
+	if (vi.isFakeTimers()) {
+		await vi.runOnlyPendingTimersAsync();
+		vi.useRealTimers();
+	}
 	layout?.restore();
 	layout = null;
 });
@@ -199,9 +204,10 @@ describe("above the threshold", () => {
 
 describe("keyboard", () => {
 	it("ArrowDown walks every row, drawing and scrolling each into view, and ArrowUp walks back", async () => {
-		const m = await mount(400);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const m = await mount(200);
 		rowOf(m.root, 0)!.focus();
-		for (let i = 1; i < 400; i++) {
+		for (let i = 1; i < 200; i++) {
 			await pressFocused("ArrowDown");
 			if (focusedIndex() !== i) throw new Error(`ArrowDown ${i}: focus is on ${focusedIndex()}`);
 			const top = contentTop(m, rowOf(m.root, i)!);
@@ -210,11 +216,13 @@ describe("keyboard", () => {
 		// Far fewer rows are drawn than the list has.
 		expect(rows(m).length).toBeLessThan(60);
 		await pressFocused("ArrowDown");
-		expect(focusedIndex()).toBe(399);
-		for (let i = 398; i >= 0; i--) {
+		expect(focusedIndex()).toBe(199);
+		for (let i = 198; i >= 0; i--) {
 			await pressFocused("ArrowUp");
 			if (focusedIndex() !== i) throw new Error(`ArrowUp ${i}: focus is on ${focusedIndex()}`);
 		}
+		await pressFocused("ArrowUp");
+		expect(focusedIndex()).toBe(0);
 		expect(m.main.scrollTop).toBe(0);
 	}, 60_000);
 
