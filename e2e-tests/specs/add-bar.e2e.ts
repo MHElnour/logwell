@@ -110,12 +110,13 @@ async function resizeWindow(width: number, height: number): Promise<void> {
 	await browser.pause(300);
 }
 
+let firstTest = true;
+
 describe("Popovers are never cut off (#85)", function () {
 	let size: { width: number; height: number } | null = null;
 
 	before(async function () {
 		size = await windowSize();
-		await resizeWindow(1400, 900);
 	});
 
 	after(async function () {
@@ -123,11 +124,12 @@ describe("Popovers are never cut off (#85)", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
+		await resizeWindow(1400, 900);
 	});
 
 	afterEach(async function () {
-		await resizeWindow(1400, 900);
 		await closeQuickAdd();
 	});
 
@@ -185,7 +187,8 @@ describe("Popovers are never cut off (#85)", function () {
 
 describe("Quick Add All fields lines up (#85)", function () {
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	afterEach(async function () {
@@ -238,7 +241,8 @@ describe("Quick Add All fields lines up (#85)", function () {
 
 describe("Add bar: highlight alignment", function () {
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	it("the highlight layer is exactly as wide as the typed text, with many adjacent tokens", async function () {

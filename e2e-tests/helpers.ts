@@ -71,15 +71,6 @@ async function restoreSharedState(): Promise<void> {
 		}
 		if (plugin?.aiApps?.state?.kind === "listening") await plugin.aiApps.stop();
 
-		// Clear plugin-owned device-local keys (both vault-scoped and bare).
-		const appId = typeof a.appId === "string" ? a.appId : "";
-		for (const key of Object.keys(window.localStorage)) {
-			const bare = appId !== "" && key.startsWith(`${appId}-`) ? key.slice(appId.length + 1) : key;
-			if (bare.startsWith("logwell-") || bare.startsWith("checkpoint-")) {
-				window.localStorage.removeItem(key);
-			}
-		}
-
 		// Restore plugin settings to the seeded defaults (except activeDatabasePath, managed below).
 		if (plugin !== undefined) {
 			const changed: string[] = [];
@@ -131,18 +122,32 @@ async function restoreSharedState(): Promise<void> {
 	}
 }
 
+export interface FreshDatabaseOptions {
+	/** Reset the vault copy to test-vault/ before seeding the database. Defaults to true. */
+	vault?: boolean;
+}
+
 /**
- * Resets the vault copy to the seeded test-vault/ state and opens the test
- * database as the active one. Call in `beforeEach` so specs are independent.
+ * Resets the vault copy (unless `vault: false`) and opens a freshly seeded test
+ * database with a new dbId. Call in `beforeEach` so tests are independent.
  */
-export async function freshDatabase(): Promise<void> {
+export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<void> {
 	await restoreSharedState();
 	// Close the session first, so resetting the file is not seen as an external edit.
-	await browser.executeObsidian(async ({ plugins }) => {
+	await browser.executeObsidian(async ({ app, plugins }) => {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		await (plugins as any).logwell.setActiveDatabase("");
+		// Clear plugin-owned device-local keys after closing so keys written during close are wiped too.
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const appId = typeof (app as any).appId === "string" ? ((app as any).appId as string) : "";
+		for (const key of Object.keys(window.localStorage)) {
+			const bare = appId !== "" && key.startsWith(`${appId}-`) ? key.slice(appId.length + 1) : key;
+			if (bare.startsWith("logwell-") || bare.startsWith("checkpoint-")) {
+				window.localStorage.removeItem(key);
+			}
+		}
 	});
-	await obsidianPage.resetVault();
+	if (opts.vault !== false) await obsidianPage.resetVault();
 	// The test window is about 1024 px wide. Collapse Obsidian's side docks so the app gets
 	// the full width (sidebar visible above the 800 px breakpoint, as on a laptop).
 	await browser.executeObsidian(({ app }) => {

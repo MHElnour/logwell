@@ -52,6 +52,8 @@ async function cleanUp(): Promise<void> {
 	});
 }
 
+let firstTest = true;
+
 describe("Habits", function () {
 	let wasNative: boolean | undefined;
 
@@ -64,7 +66,8 @@ describe("Habits", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	afterEach(async function () {

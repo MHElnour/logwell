@@ -62,6 +62,8 @@ async function waitForSectionNames(listId: string, names: string[]): Promise<voi
 	});
 }
 
+let firstTest = true;
+
 describe("Sections", function () {
 	let wasNative: boolean | undefined;
 	let study = "";
@@ -75,7 +77,8 @@ describe("Sections", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		await detachAppLeaves();
 		study = await createCategory("Study");
 	});

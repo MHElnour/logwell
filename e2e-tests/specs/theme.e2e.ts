@@ -17,9 +17,12 @@ async function cssVar(selector: string, name: string): Promise<string> {
 	);
 }
 
+let firstTest = true;
+
 describe("Accent setting", function () {
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	afterEach(async function () {
@@ -62,7 +65,8 @@ describe("Accent setting", function () {
 
 describe("Dark and light themes", function () {
 	before(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	after(async function () {

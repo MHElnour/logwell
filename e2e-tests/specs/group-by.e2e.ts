@@ -62,6 +62,8 @@ async function undoNoticeText(): Promise<string> {
 	});
 }
 
+let firstTest = true;
+
 describe("Group by", function () {
 	let wasNative: boolean | undefined;
 
@@ -74,7 +76,8 @@ describe("Group by", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		await detachAppLeaves();
 	});
 

@@ -42,6 +42,8 @@ async function slotPoint(calendar: WebdriverIO.Element, date: string, minutes: n
 	return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + (minutes / 60) * HOUR_PX) };
 }
 
+let firstTest = true;
+
 describe("Calendar drag", function () {
 	let zone = "";
 	let days: string[] = [];
@@ -58,7 +60,8 @@ describe("Calendar drag", function () {
 	}
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		await detachAppLeaves();
 		zone = await appZone();
 		days = weekDatesOf(await appToday(), await appWeekStart());

@@ -36,9 +36,12 @@ async function onlyTask(): Promise<Record<string, unknown>> {
 	return tasks[0]!;
 }
 
+let firstTest = true;
+
 describe("Quick Add natural language", function () {
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	afterEach(async function () {

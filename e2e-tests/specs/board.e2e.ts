@@ -51,12 +51,15 @@ async function scrollTopOf(selector: string): Promise<number> {
 	}, selector);
 }
 
+let firstTest = true;
+
 describe("Board and list drag", function () {
 	let today = "";
 	let zone = "";
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		await detachAppLeaves();
 		today = await appToday();
 		zone = await appZone();

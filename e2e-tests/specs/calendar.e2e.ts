@@ -208,6 +208,8 @@ async function seedWeek(): Promise<Seed> {
 	return { today, zone, weekStart, days, dateOnly, timed, noDuration, deadline, someday, timedDay, noDurationDay, deadlineDay };
 }
 
+let firstTest = true;
+
 describe("Calendar", function () {
 	let nativeMenus: boolean | undefined;
 	before(async function () {
@@ -220,7 +222,8 @@ describe("Calendar", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		// A fresh view per test, so the calendar's own state (mode, anchor, scroll) never leaks.
 		await detachAppLeaves();
 	});

@@ -24,12 +24,15 @@ type Property = "scheduled" | "deadline" | "duration" | "list" | "matrix";
 
 const POPOVER = ".cp-details-pop";
 
+let firstTest = true;
+
 describe("task details", () => {
 	let section: WebdriverIO.Element;
 	let id = "";
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		id = await createTask("Call the bank");
 		section = await visibleTasksSection();
 		await showInbox();

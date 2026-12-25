@@ -112,6 +112,8 @@ async function waitForSeededCards(): Promise<void> {
 	});
 }
 
+let firstTest = true;
+
 describe("Matrix", function () {
 	let nativeMenus: boolean | undefined;
 	before(async function () {
@@ -124,7 +126,8 @@ describe("Matrix", function () {
 	});
 
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 		await detachAppLeaves();
 	});
 

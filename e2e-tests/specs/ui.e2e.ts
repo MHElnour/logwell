@@ -2,9 +2,12 @@ import { browser, expect } from "@wdio/globals";
 import { createTask, freshDatabase, getTask, MOD_KEY, setAppWidth, showInbox, visibleApp, visibleTasksSection } from "../helpers";
 
 // The responsive layout and the keyboard pass.
+let firstTest = true;
+
 describe("Layout and keyboard", function () {
 	beforeEach(async function () {
-		await freshDatabase();
+		await freshDatabase({ vault: firstTest });
+		firstTest = false;
 	});
 
 	afterEach(async function () {
