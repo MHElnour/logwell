@@ -4,7 +4,7 @@ A task is something you want to do, such as "Pay rent". It has a title and can h
 
 ## Add a task
 
-Type in the add bar at the top of a list view and press Enter, or run the command **Quick add task**. You can type details with the title, such as `Pay rent friday #Home`. A title alone creates a task in Inbox with no date. See [Quick Add](quick-add.md).
+Type in the add bar at the top of a list view and press Enter, or run the command **Quick add task**. You can type details with the title, such as `Pay rent friday @Home`. A title alone creates a task in Inbox with no date. See [Quick Add](quick-add.md).
 
 ## Read a task row
 
@@ -18,7 +18,7 @@ A row has two lines. The first line is the title and, at its right edge, the dat
 | Mark on the second line | What it means |
 | --- | --- |
 | A colored dot and a name | The list (not shown inside that list's own view). |
-| `@name` in color | A tag. Every tag is listed. |
+| `#name` in color | A tag. Every tag is listed. |
 | An alarm clock and a date | The deadline. A red alarm clock is a missed deadline. |
 | An arrow | The date shown is one of a repeating task that you moved to another day. Hover the icon to read where it was. |
 | A circular arrow | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
@@ -81,7 +81,7 @@ A priority is high, medium, low or none, and every picker, menu and filter lists
 
 A task can have subtasks, one level deep.
 
-- Type in the **Add subtask** bar in the details pane. It reads dates, tags and priority like Quick Add. A typed `#list` stays in the title, because a subtask always stays in its parent's list and section.
+- Type in the **Add subtask** bar in the details pane. It reads dates, tags and priority like Quick Add. A typed `@list` stays in the title, because a subtask always stays in its parent's list and section.
 - Or choose **Make subtask of…** in **More task actions** and pick the parent. **Make top-level task** turns it back.
 - Completing the last subtask leaves the parent open. Completing a parent with open subtasks asks first: **Complete all (N)** completes them together.
 - A subtask cannot repeat. A repeating task can have subtasks, and they come back unchecked with each new date. See [Repeating tasks](repeating-tasks.md).

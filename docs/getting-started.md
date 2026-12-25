@@ -52,10 +52,10 @@ See [Lists, sections and tags](lists-and-tags.md#create-a-list) for icons, color
 Click **Today** in the sidebar. Then click the add bar at the top of the list and type:
 
 ```text
-Call the bank today at 9am #Home
+Call the bank today at 9am @Home
 ```
 
-As you type, Logwell highlights the words it recognizes and shows each as a chip under the bar: "today at 9am" becomes the date and time, and `#Home` puts the task in your Home list. Press Enter.
+As you type, Logwell highlights the words it recognizes and shows each as a chip under the bar: "today at 9am" becomes the date and time, and `@Home` puts the task in your Home list. Press Enter.
 
 The task "Call the bank" appears in **Today** with its time, and the bar is ready for the next task. Click the task to open its details and change anything you like. Click its checkbox when you are done.
 
@@ -76,7 +76,7 @@ Logwell also opens in Obsidian on a phone or tablet. This is new, and the pages 
 
 ## Where to go next
 
-- [Quick Add](quick-add.md): everything you can type in one line, such as `Pay rent friday #Home @errands !1`.
+- [Quick Add](quick-add.md): everything you can type in one line, such as `Pay rent friday @Home #errands !1`.
 - [Tasks](tasks.md): dates, deadlines, priorities, subtasks, notes and undo.
 - [Views](views.md): what Today and Upcoming show, and how to sort, group and search.
 - [Repeating tasks](repeating-tasks.md): bills, chores and anything else that comes back.

@@ -6,7 +6,7 @@ This page lists what connected AI apps can ask Logwell: each tool, its fields, e
 
 - **Names or IDs:**
   - **Lists and sections:** pass the ID, exact name (ignoring case), or name ignoring spaces, `-` and `_`. Two lists can share a section name, such as Calls in Work and in Home. A section literally named `"none"` needs its ID.
-  - **Tags:** pass the exact tag key (ignoring case; a leading `@` is ignored, while spaces, `-` and `_` are not), or a child tag's short name alone when no other tag owns it (for duplicate short names in older files, the oldest tag owns it; pass `parent/child` for a specific tag).
+  - **Tags:** pass the exact tag key (ignoring case; a leading `#` or `@` is ignored, while spaces, `-` and `_` are not), or a child tag's short name alone when no other tag owns it (for duplicate short names in older files, the oldest tag owns it; pass `parent/child` for a specific tag).
   - If a name is unknown, matches more than one thing, or is not in that list, the error lists up to 50 choices your key can see.
 - **Dates:** Filter dates (`from`, `to`), `occurrenceDate` and `currentOccurrence` are plain `YYYY-MM-DD` strings. Returned `schedule`, `deadline`, `movedFrom` and `recentOccurrences[].due` values are `{ "kind": "date", "date": "YYYY-MM-DD" }` or `{ "kind": "datetime", "local": "YYYY-MM-DDTHH:mm", "tz": "America/New_York" }`. Every successful answer includes `today` and `displayZone` (errors do not).
 - **What a key sees:** Only its lists. Anything else is "not found". A tag used only in other lists is hidden, and tasks in Trash count as using a tag. A visible child tag shows its parent. Tags that no task uses are visible as long as the key can see at least one list.
