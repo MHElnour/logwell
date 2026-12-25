@@ -563,7 +563,7 @@ export class QuickAddModel {
 	}
 
 	/**
-	 * The section the task goes to: a typed `#list/section` while its list is the task's, else the preset's. Null for a
+	 * The section the task goes to: a typed `@list/section` while its list is the task's, else the preset's. Null for a
 	 * subtask (it follows its parent).
 	 */
 	private sectionValue(): ID | null {
@@ -786,7 +786,7 @@ export class QuickAddModel {
 				title: result.title,
 				categoryId: this.categoryValue(),
 				parentId: this.parent?.id ?? null,
-				// A typed section wins; the preset's only holds while the task stays in the preset's list (a typed #list leaves it).
+				// A typed section wins; the preset's only holds while the task stays in the preset's list (a typed @list leaves it).
 				sectionId: this.sectionValue(),
 				tagKeys: [...new Set([...manualTags, ...f.tagKeys])],
 				newTags: f.newTags,

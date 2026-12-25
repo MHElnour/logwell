@@ -17,7 +17,7 @@ Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where
 ## Features
 
 - [Tasks](https://github.com/MHElnour/logwell/blob/main/docs/tasks.md) with dates, times, deadlines, durations, priorities, subtasks and a linked description note.
-- [Quick Add](https://github.com/MHElnour/logwell/blob/main/docs/quick-add.md) reads a line such as `Pay rent friday #Home @errands !1` as you type.
+- [Quick Add](https://github.com/MHElnour/logwell/blob/main/docs/quick-add.md) reads a line such as `Pay rent friday @Home #errands !1` as you type.
 - [Lists, sections and tags](https://github.com/MHElnour/logwell/blob/main/docs/lists-and-tags.md), with nested tags and a [board](https://github.com/MHElnour/logwell/blob/main/docs/board.md) of columns.
 - [Views](https://github.com/MHElnour/logwell/blob/main/docs/views.md): Today, Upcoming, Inbox, Completed and Trash, with sorting, grouping and search.
 - [Repeating tasks](https://github.com/MHElnour/logwell/blob/main/docs/repeating-tasks.md) that stay one task and keep their history.

@@ -7,7 +7,7 @@ import { parseQuickAdd } from "../../src/parsing";
 import { makeCtx } from "../parsing/helpers";
 import { movesOf } from "./recurrence-fixtures";
 
-// One list-name rule for Quick Add `#list` and the block `list:` filter:
+// One list-name rule for Quick Add `@list` and the block `list:` filter:
 // the exact name ignoring case first, else ignoring case, spaces, "-" and "_"; several loose matches are ambiguous.
 
 const TS = "2026-09-01T09:00:00.000Z";
@@ -100,22 +100,22 @@ describe("task block list filter", () => {
 	});
 });
 
-describe("Quick Add #list", () => {
+describe("Quick Add @list", () => {
 	const withLists = (...names: string[]) => ({ ...makeCtx(), categories: names.map((name, i) => ({ id: `cat-${i}`, name })) });
 
 	it("still finds a list typed without spaces", () => {
-		const r = parseQuickAdd("Sort #homework", withLists("Inbox", "Home work"));
+		const r = parseQuickAdd("Sort @homework", withLists("Inbox", "Home work"));
 		expect(r.fields.categoryId).toBe("cat-1");
 		expect(r.chips[0]?.status).toBe("applied");
 	});
 
 	it("the exact name wins over a looser match", () => {
-		const r = parseQuickAdd("Sort #Home-work", withLists("Home work", "Home-work"));
+		const r = parseQuickAdd("Sort @Home-work", withLists("Home work", "Home-work"));
 		expect(r.fields.categoryId).toBe("cat-1");
 	});
 
 	it("a name matching several lists is unknown and blocks saving", () => {
-		const r = parseQuickAdd("Sort #homework", withLists("Inbox", "Home work", "Home-work"));
+		const r = parseQuickAdd("Sort @homework", withLists("Inbox", "Home work", "Home-work"));
 		expect(r.fields.categoryId).toBeUndefined();
 		expect(r.chips[0]).toMatchObject({ kind: "category", status: "unresolved", notice: "\u201chomework\u201d matches several lists. Use the exact name." });
 		expect(r.blocking).toEqual([r.chips[0]?.id]);

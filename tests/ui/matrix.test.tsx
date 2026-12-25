@@ -152,7 +152,7 @@ describe("matrix section", () => {
 			expect(viewButton(matrix(m.root))!.querySelector(".cp-view-dot")).not.toBeNull();
 			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Lists…"))!, "Study");
 			expect(viewButton(matrix(m.root))!.querySelector(".cp-view-dot")).toBeNull();
-			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "@focus");
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "#focus");
 			expect(titlesIn(m.root, "urgent")).toEqual(["Chore"]);
 			expect(viewButton(matrix(m.root))!.querySelector(".cp-view-dot")).not.toBeNull();
 		});
@@ -223,9 +223,9 @@ describe("matrix section", () => {
 			expect(counts()).toEqual(["1", "0", "0", "0"]);
 			// Clearing the list filter restores counts; narrowing by tag updates them again.
 			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Lists…"))!, "Work");
-			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "@focus");
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "#focus");
 			expect(counts()).toEqual(["1", "0", "0", "0"]);
-			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "@focus");
+			await pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Tags…"))!, "#focus");
 			// Moving a task to another quadrant updates both counts.
 			const row = card(m.root, "Plan item");
 			row.focus();

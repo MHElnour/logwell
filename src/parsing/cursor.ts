@@ -32,7 +32,7 @@ function wordTokenAt(input: string, c: number): CursorToken | null {
 			const start = i - 1;
 			if (!tokenStartAllowed(input, start)) return null;
 			return {
-				kind: ch === "#" ? "category" : "tag",
+				kind: ch === "#" ? "tag" : "category",
 				span: { start, end: tokenRunEnd(input, c) },
 				query: input.slice(start + 1, c),
 			};

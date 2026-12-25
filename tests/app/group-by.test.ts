@@ -211,8 +211,8 @@ describe("grouping in views", () => {
 			const gs = group(h, INBOX, "tag");
 			// C has [home, work]: it is under Home only. Groups are sorted by display name.
 			expect(shape(gs)).toEqual([
-				["tag:home", "@Home", undefined, ["C", "E"]],
-				["tag:work", "@Work", undefined, ["A", "A sub"]],
+				["tag:home", "#Home", undefined, ["C", "E"]],
+				["tag:work", "#Work", undefined, ["A", "A sub"]],
 				["notag", "No tag", undefined, ["B", "D"]],
 			]);
 			const all = gs.flatMap(titles);

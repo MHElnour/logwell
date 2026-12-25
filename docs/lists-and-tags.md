@@ -1,6 +1,6 @@
 # Lists, sections and tags
 
-Every task is in exactly one list, such as Work, Home or Errands. Sections split a list into groups, such as Planning and Review. Tags are labels such as `@home`, and a task can have any number of them.
+Every task is in exactly one list, such as Work, Home or Errands. Sections split a list into groups, such as Planning and Review. Tags are labels such as `#home`, and a task can have any number of them.
 
 ## Create a list
 
@@ -12,7 +12,7 @@ A task goes to Inbox unless you choose another list. You can rename Inbox and ch
 4. Pick a **Color**. The next palette color is preselected. **Default** means no color.
 5. Choose **Create**.
 
-Quick Add never creates a list: a `#name` that matches no list must be resolved first. See [Quick Add](quick-add.md).
+Quick Add never creates a list: an `@name` that matches no list must be resolved first. See [Quick Add](quick-add.md).
 
 ## Edit, reorder or delete a list
 
@@ -26,7 +26,7 @@ Right-click a list in the sidebar, or focus it and press the context-menu key or
 
 ## Put a task in a list
 
-Add the task from the list's view, type `#name` in Quick Add (`Pay rent friday #Home`), or choose **Move to list…** in the row menu.
+Add the task from the list's view, type `@name` in Quick Add (`Pay rent friday @Home`), or choose **Move to list…** in the row menu.
 
 A subtask always stays in its parent's list and section, and moves with its parent.
 
@@ -48,7 +48,7 @@ In the list layout, choose **View options**, **Group by…**, then **Section**. 
 - Drag the task into the section, in the list or on the board.
 - Choose **Move to section…** in the row menu, then a section or **No section**. It shows for top-level tasks when the list has sections.
 - Click the plus button on a section's heading or column to add a task to it.
-- Type `#Work/Admin` in Quick Add to add a task to the Admin section of Work. See [Quick Add](quick-add.md#what-you-can-type).
+- Type `@Work/Admin` in Quick Add to add a task to the Admin section of Work. See [Quick Add](quick-add.md#what-you-can-type).
 
 Moving a task to another list clears its section.
 
@@ -68,16 +68,16 @@ In a list, the board shows each section as a column of cards that you drag betwe
 
 ## Tag a task
 
-- Type `@name` in Quick Add, such as `Buy groceries @errands`. A tag that does not exist is created when you add the task.
+- Type `#name` in Quick Add, such as `Buy groceries #errands`. A tag that does not exist is created when you add the task.
 - In the details pane, click **Add tag** (the plus button) under **Tags**. A small window lists your tags: pick one, or type to narrow the list. **New tag: name** creates the tag you typed. The × on a tag removes it.
 - In the add bar, open **Priority, list, tags and note**, then **Tags**, to pick existing tags.
 
-A tag name may contain letters, digits, `-`, `_` and `/`, and a new name has at most 64 characters. Tags ignore capitals: `@Home` and `@home` are the same tag, shown with the spelling you used first. In Quick Add, a name that is too long stays in the title as text. A longer tag already in your database keeps working.
+A tag name may contain letters, digits, `-`, `_` and `/`, and a new name has at most 64 characters. Tags ignore capitals: `#Home` and `#home` are the same tag, shown with the spelling you used first. In Quick Add, a name that is too long stays in the title as text. A longer tag already in your database keeps working.
 
 ## Create a tag
 
 1. Click **New tag**, the plus button next to Tags in the sidebar. The Tags heading shows even before you have a tag.
-2. Type a **Name**: one word of letters, digits, hyphens (-) and underscores (_), such as `phone-calls`. Leave out the `@`.
+2. Type a **Name**: one word of letters, digits, hyphens (-) and underscores (_), such as `phone-calls`. Leave out the `#`.
 3. Pick a **Parent**, or **None** for a top-level tag. Any top-level tag can be a parent.
 4. Pick a **Color**. The next palette color is preselected. **Default** means no color.
 5. Choose **Create**. The notice offers **Undo**.
@@ -86,30 +86,30 @@ The name is checked as you type, and **Create** stays off until it is valid. A m
 
 ## Nest tags
 
-A slash makes a path: `@home/garden` sits under home. Tags nest one level deep. A deeper tag already in your database keeps working.
+A slash makes a path: `#home/garden` sits under home. Tags nest one level deep. A deeper tag already in your database keeps working.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/tags-dark.png">
   <img src="images/tags-light.png" alt="The Home tag selected in the sidebar with Garden nested under it, and the tasks that carry Home or Garden">
 </picture>
 
-- The sidebar shows your tags as a tree under the Tags heading. The chevron beside a parent folds its children.
+- The sidebar shows your tags as a tree under the Tags heading. Child tags are shown under their parent. Click the # of a parent to fold or unfold its children. A folded parent shows how many it hides, such as +2.
 - Click a tag to see its tasks. A parent's view and its count of open tasks include its children, and each task counts once.
-- Every tag in the tree is a tag of its own, with a color and the same menu. Creating `@home/garden` creates `home` too when it does not exist yet, in the same step.
-- `@home/garden` does not also tag a task `@home`.
-- Outside the sidebar tree a tag shows just its own name: `@garden`, not `@home/garden`. Type it the same way in Quick Add, the tag field and a task block. Two tags that already share a name (older databases only) show their full paths, so each stays distinct.
+- Every tag in the tree is a tag of its own, with a color and the same menu. Creating `#home/garden` creates `home` too when it does not exist yet, in the same step.
+- `#home/garden` does not also tag a task `#home`.
+- Outside the sidebar tree a tag shows just its own name: `#garden`, not `#home/garden`. Type it the same way in Quick Add, the tag field and a task block. Two tags that already share a name (older databases only) show their full paths, so each stays distinct.
 - Adding a task from a tag's view gives it that tag, a parent's too.
 
-A tag name is used once, whatever its parent. If `home/calls` exists, you cannot create `work/calls`: Logwell says "The name "calls" is already used by another tag." A tag cannot repeat its parent's name either, as in `home/home`. In Quick Add, such an `@name` stays in the title as text. Tags that already share a name keep working.
+A tag name is used once, whatever its parent. If `home/calls` exists, you cannot create `work/calls`: Logwell says "The name "calls" is already used by another tag." A tag cannot repeat its parent's name either, as in `home/home`. In Quick Add, such a `#name` stays in the title as text. Tags that already share a name keep working.
 
 ## Edit a tag
 
 Right-click a tag in the sidebar, or focus it and press the context-menu key or Shift+F10, and choose **Edit**. The dialog is the one from **New tag**, filled in:
 
-- Change the **Name** to rename the tag on every task, including tasks in the Trash. Renaming a parent renames its children's paths too: `@home/garden` becomes `@house/garden`.
+- Change the **Name** to rename the tag on every task, including tasks in the Trash. Renaming a parent renames its children's paths too: `#home/garden` becomes `#house/garden`.
 - Change the **Parent** to move the tag under a top-level tag, or choose **None** to move it to the top. A tag with child tags has no parent, so its Parent stays **None**.
 - Change the **Color**.
-- Choose **Save**. Everything changes in one step, and the notice, such as "Renamed tag @Calls to @Phone.", offers **Undo**.
+- Choose **Save**. Everything changes in one step, and the notice, such as "Renamed tag #Calls to #Phone.", offers **Undo**.
 
 A name that another tag already uses is refused: two tags are never merged. If the tag's view is open, it stays open under the new name. A tag filter in the calendar, the matrix or Search, and a tag picked in an open add bar, let go of the old name; pick the tag again under its new name.
 
@@ -119,6 +119,6 @@ Renaming a tag does not change `tag:` lines in your notes; edit them yourself. S
 
 Right-click a tag in the sidebar, or focus it and press the context-menu key or Shift+F10. Choose **No color** or a color, such as **Color: green**, or **Delete**.
 
-Delete asks first, then removes the tag from every task, including tasks in the Trash, with **Undo**. Deleting a parent moves its child tags to the top level: `@home/garden` becomes `@garden` on every task, in the same step. If a child's view is open, it stays open under the child's new place. If a child would land on a tag that already has its name, as `@home/calls` beside an older `@calls`, the delete is refused with "The name "calls" is already used by another tag." Rename one of them first.
+Delete asks first, then removes the tag from every task, including tasks in the Trash, with **Undo**. Deleting a parent moves its child tags to the top level: `#home/garden` becomes `#garden` on every task, in the same step. If a child's view is open, it stays open under the child's new place. If a child would land on a tag that already has its name, as `#home/calls` beside an older `#calls`, the delete is refused with "The name "calls" is already used by another tag." Rename one of them first.
 
 To show only tasks with chosen tags in Search, the calendar or the matrix, see [Views](views.md).

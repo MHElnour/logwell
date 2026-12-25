@@ -59,9 +59,14 @@ export function requireTagDepth(key: string): void {
 	if (!hasAllowedTagDepth(key)) throw new DomainError("InvalidTag", TAG_DEPTH_MESSAGE);
 }
 
+/** A tag name without the one sign typed before it: "#", or "@" (task blocks in notes may still hold it). */
+export function withoutTagSign(name: string): string {
+	return name.replace(/^[#@]/, "");
+}
+
 /** The display name keeps the user's casing from the first creation. */
 export function tagDisplayName(raw: string): string {
-	return normalizedText(raw).replace(/^@/, "");
+	return withoutTagSign(normalizedText(raw));
 }
 
 // Parent tags. A "/" in a key makes a path: `programming/go` sits under `programming`.
@@ -268,7 +273,7 @@ export function tagNamesOf(tags: ReadonlyMap<string, Tag>): TagNames {
 }
 
 /**
- * What a typed tag name stands for (Quick Add `@tag`, the tag field, the `tag:` filter of a task block): the tag key,
+ * What a typed tag name stands for (Quick Add `#tag`, the tag field, the `tag:` filter of a task block): the tag key,
  * or null. An exact key wins; else a name alone (`calls`) finds the tag that owns it, the oldest when older files use
  * it twice. A path that is no tag (`work/calls`) finds nothing.
  */
@@ -348,14 +353,14 @@ const TAG_NAME_RE = /^[\p{L}\p{N}_-]+$/u;
 
 /**
  * The first problem of a typed tag name, or null: empty, spaces, "/" (unless `allowPath`, for the tag field), a
- * leading "@", other characters, then more than 64 characters (per segment with a path).
+ * leading "#" or "@", other characters, then more than 64 characters (per segment with a path).
  */
 export function tagNameTextProblem(typed: string, allowPath = false): string | null {
 	const name = normalizedText(typed);
 	if (name === "") return TAG_NAME_EMPTY_MESSAGE;
 	if (/\s/u.test(name)) return "Use one word: spaces are not allowed. Try a hyphen, like phone-calls.";
 	if (!allowPath && name.includes("/")) return 'Pick a parent below instead of typing "/".';
-	if (name.startsWith("@")) return 'Leave out the "@"; it is added for you.';
+	if (withoutTagSign(name) !== name) return `Leave out the "${name.charAt(0)}"; it is added for you.`;
 	if (!(allowPath ? TAG_KEY_RE : TAG_NAME_RE).test(name)) return "Only letters, digits, hyphens (-) and underscores (_) are allowed.";
 	if (name.split("/").some((segment) => segment.length > TAG_NAME_MAX)) return TAG_LENGTH_MESSAGE;
 	return null;

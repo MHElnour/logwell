@@ -17,7 +17,7 @@ describe("pipeline order", () => {
 	});
 
 	it("does not let chrono read inside a category token", () => {
-		const r = parse("Read #friday");
+		const r = parse("Read @friday");
 		expect(r.fields.scheduled).toBeUndefined();
 		expect(r.chips.map((c) => c.kind)).toEqual(["category"]);
 	});
@@ -41,8 +41,8 @@ describe("pipeline order", () => {
 	});
 
 	it("by next to a token is not a deadline marker across the token", () => {
-		const r = parse("Report by #Study Friday");
-		expect(r.chips.map((c) => `${c.kind}:${c.text}`)).toEqual(["category:#Study", "scheduled:Friday"]);
+		const r = parse("Report by @Study Friday");
+		expect(r.chips.map((c) => `${c.kind}:${c.text}`)).toEqual(["category:@Study", "scheduled:Friday"]);
 	});
 });
 
@@ -118,7 +118,7 @@ describe("a weekday said on that weekday", () => {
 
 describe("one value per field", () => {
 	it("tags are a set and all apply", () => {
-		const r = parse("x @home @learning @fresh");
+		const r = parse("x #home #learning #fresh");
 		expect(r.fields.tagKeys).toEqual(["home", "learning"]);
 		expect(r.fields.newTags).toEqual(["fresh"]); // typed name (lowercase here)
 		expect(r.chips.every((c) => c.status === "applied")).toBe(true);
@@ -168,28 +168,28 @@ describe("durations", () => {
 
 describe("resolution", () => {
 	it("only unresolved categories block", () => {
-		expect(parse("x [[Nope]] [[Plan]] @new for 5000m").blocking).toEqual([]);
+		expect(parse("x [[Nope]] [[Plan]] #new for 5000m").blocking).toEqual([]);
 	});
 
 	it("a new tag chip carries newTag and the normalized key", () => {
-		const r = parse("x @Fresh/Idea");
+		const r = parse("x #Fresh/Idea");
 		expect(r.chips[0]).toMatchObject({ status: "applied", newTag: true, tagKey: "fresh/idea" });
 		expect(r.fields.newTags).toEqual(["Fresh/Idea"]); // as typed
 	});
 
 	it("newTags carries the typed names, deduped by key with the first casing winning", () => {
-		const r = parse("x @NewTag @newtag @Other/Sub");
+		const r = parse("x #NewTag #newtag #Other/Sub");
 		expect(r.fields.newTags).toEqual(["NewTag", "Other/Sub"]);
 		expect(r.chips.map((c) => c.tagKey)).toEqual(["newtag", "newtag", "other/sub"]);
 	});
 
 	it("an existing tag resolves to the stored key without newTag", () => {
-		const r = parse("x @LEARNING");
+		const r = parse("x #LEARNING");
 		expect(r.chips[0]?.tagKey).toBe("learning");
 		expect(r.chips[0]?.newTag).toBeUndefined();
 	});
 
-	it("a note link uses the part before | and #", () => {
+	it("a note link uses the part before | and @", () => {
 		expect(parse("x [[Big|alias]]").fields.notePath).toBe("Notes/Big note.md");
 		expect(parse("x [[Big#Heading]]").fields.notePath).toBe("Notes/Big note.md");
 		expect(parse("x [[Big#^block|alias]]").fields.notePath).toBe("Notes/Big note.md");
@@ -203,25 +203,25 @@ describe("resolution", () => {
 	it("tokens need a start, whitespace or an opening parenthesis before the trigger", () => {
 		expect(parse("a@b.com").chips).toEqual([]);
 		expect(parse("a#Study").chips).toEqual([]);
-		expect(parse("(@home)").chips.map((c) => c.text)).toEqual(["@home"]);
+		expect(parse("(#home)").chips.map((c) => c.text)).toEqual(["#home"]);
 	});
 
 	it("a token of digits only is plain text unless a category or tag of that name exists", () => {
-		expect(parse("Fix bug #42").chips).toEqual([]);
-		expect(parse("Meet @5").chips).toEqual([]);
+		expect(parse("Fix bug @42").chips).toEqual([]);
+		expect(parse("Meet #5").chips).toEqual([]);
 		const ctx = {
 			...makeCtx(),
 			categories: [{ id: "cat-year-0009", name: "2026" }],
 			tags: [{ key: "42", displayName: "42" }],
 		};
-		const r = parseQuickAdd("Plan #2026 @42", ctx);
+		const r = parseQuickAdd("Plan @2026 #42", ctx);
 		expect(r.fields.categoryId).toBe("cat-year-0009");
 		expect(r.fields.tagKeys).toEqual(["42"]);
 	});
 
 	it("a bound category decision whose category no longer exists is ignored", () => {
-		const d: SpanDecision = { span: { start: 2, end: 6 }, text: "#Foo", kind: "category", categoryId: "cat-gone" };
-		const r = parse("x #Foo", { decisions: [d] });
+		const d: SpanDecision = { span: { start: 2, end: 6 }, text: "@Foo", kind: "category", categoryId: "cat-gone" };
+		const r = parse("x @Foo", { decisions: [d] });
 		expect(r.chips[0]?.status).toBe("unresolved");
 	});
 });
@@ -289,7 +289,7 @@ describe("recurrence", () => {
 
 describe("title", () => {
 	it("leaves unapplied spans in the title", () => {
-		expect(parse("x #Nope sun [[Plan]] every 3 hours").title).toBe("x #Nope sun [[Plan]] every 3 hours");
+		expect(parse("x @Nope sun [[Plan]] every 3 hours").title).toBe("x @Nope sun [[Plan]] every 3 hours");
 	});
 });
 
@@ -303,7 +303,7 @@ describe("robustness", () => {
 	});
 
 	it("parses a 5,000 character input in reasonable time", () => {
-		const unit = "Buy milk tomorrow at 7pm #Study @home [[Big]] for 45m every monday by Friday ";
+		const unit = "Buy milk tomorrow at 7pm @Study #home [[Big]] for 45m every monday by Friday ";
 		const input = unit.repeat(Math.ceil(5000 / unit.length)).slice(0, 5000);
 		const { result: r, ms } = measured(() => parse(input));
 		expect(ms).toBeLessThan(2000);
@@ -311,7 +311,7 @@ describe("robustness", () => {
 	});
 
 	it("parses a long run of one character in reasonable time", () => {
-		for (const ch of ["#", "@", "[", "a", " ", "1", "e"]) {
+		for (const ch of ["@", "#", "[", "a", " ", "1", "e"]) {
 			expect(elapsed(() => parse(ch.repeat(5000))), ch).toBeLessThan(2000);
 		}
 	});
@@ -344,7 +344,7 @@ describe("robustness", () => {
 
 describe("chip ids", () => {
 	it("are kind:start:end", () => {
-		const r = parse("a tomorrow #Study");
+		const r = parse("a tomorrow @Study");
 		expect(r.chips.map((c) => c.id)).toEqual(["scheduled:2:10", "category:11:17"]);
 	});
 });

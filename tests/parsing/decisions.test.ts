@@ -28,7 +28,7 @@ describe("decisions apply while the text matches", () => {
 	});
 
 	it("a literal inside a token span blocks the token", () => {
-		const input = "x #Study";
+		const input = "x @Study";
 		const r = parse(input, { decisions: [{ span: { start: 3, end: 5 }, text: "St", kind: "literal" }] });
 		expect(r.chips.map((c) => c.kind)).not.toContain("category");
 		expect(r.fields.categoryId).toBeUndefined();
@@ -47,20 +47,20 @@ describe("decisions apply while the text matches", () => {
 	});
 
 	it("a bound category decision defines a token span that contains a space", () => {
-		const input = "Read #Deep work now";
-		const d: SpanDecision = { span: { start: 5, end: 15 }, text: "#Deep work", kind: "category", categoryId: CATEGORIES[2]?.id ?? "" };
+		const input = "Read @Deep work now";
+		const d: SpanDecision = { span: { start: 5, end: 15 }, text: "@Deep work", kind: "category", categoryId: CATEGORIES[2]?.id ?? "" };
 		const r = parse(input, { decisions: [d] });
 		expect(r.fields.categoryId).toBe("cat-deepwork-0003");
-		expect(r.chips.map((c) => c.text)).toEqual(["#Deep work", "now"]);
+		expect(r.chips.map((c) => c.text)).toEqual(["@Deep work", "now"]);
 		expect(r.chips[1]?.status).toBe("suggestion");
 		expect(r.title).toBe("Read now");
 	});
 
 	it("a bound tag and note decision apply to their span", () => {
-		const input = "x @my tag [[some note]]";
+		const input = "x #my tag [[some note]]";
 		const r = parse(input, {
 		decisions: [
-			{ span: { start: 2, end: 9 }, text: "@my tag", kind: "tag", key: "learning" },
+			{ span: { start: 2, end: 9 }, text: "#my tag", kind: "tag", key: "learning" },
 			{ span: { start: 10, end: 23 }, text: "[[some note]]", kind: "note", path: "Notes/Some note.md" },
 		],
 		});
@@ -70,16 +70,16 @@ describe("decisions apply while the text matches", () => {
 	});
 
 	it("a bound decision beats natural detection, and the later of two on one span wins", () => {
-		const input = "x #Foo";
-		const d1: SpanDecision = { span: { start: 2, end: 6 }, text: "#Foo", kind: "category", categoryId: "cat-study-0002" };
-		const d2: SpanDecision = { span: { start: 2, end: 6 }, text: "#Foo", kind: "category", categoryId: "cat-health-0004" };
+		const input = "x @Foo";
+		const d1: SpanDecision = { span: { start: 2, end: 6 }, text: "@Foo", kind: "category", categoryId: "cat-study-0002" };
+		const d2: SpanDecision = { span: { start: 2, end: 6 }, text: "@Foo", kind: "category", categoryId: "cat-health-0004" };
 		expect(parse(input, { decisions: [d1, d2] }).fields.categoryId).toBe("cat-health-0004");
 	});
 
 	it("a literal overrides a bound decision that overlaps it", () => {
-		const input = "x #Foo";
-		const bound: SpanDecision = { span: { start: 2, end: 6 }, text: "#Foo", kind: "category", categoryId: "cat-study-0002" };
-		const r = parse(input, { decisions: [bound, lit(input, "#Foo")] });
+		const input = "x @Foo";
+		const bound: SpanDecision = { span: { start: 2, end: 6 }, text: "@Foo", kind: "category", categoryId: "cat-study-0002" };
+		const r = parse(input, { decisions: [bound, lit(input, "@Foo")] });
 		expect(r.chips).toEqual([]);
 	});
 
@@ -145,9 +145,9 @@ describe("rebaseDecisions", () => {
 	});
 
 	it("keeps the decision payload and does not mutate its input", () => {
-		const cat: SpanDecision = { span: { start: 9, end: 13 }, text: "#Foo", kind: "category", categoryId: "c1" };
-		const out = rebaseDecisions("Buy milk #Foo", "Please buy milk #Foo", [cat]);
-		expect(out).toEqual([{ span: { start: 16, end: 20 }, text: "#Foo", kind: "category", categoryId: "c1" }]);
+		const cat: SpanDecision = { span: { start: 9, end: 13 }, text: "@Foo", kind: "category", categoryId: "c1" };
+		const out = rebaseDecisions("Buy milk @Foo", "Please buy milk @Foo", [cat]);
+		expect(out).toEqual([{ span: { start: 16, end: 20 }, text: "@Foo", kind: "category", categoryId: "c1" }]);
 		expect(cat.span).toEqual({ start: 9, end: 13 });
 	});
 
@@ -159,30 +159,30 @@ describe("rebaseDecisions", () => {
 
 describe("tokenAtCursor", () => {
 	it("finds a category token ending at the cursor", () => {
-		expect(tokenAtCursor("#Stu", 4)).toEqual({ kind: "category", span: { start: 0, end: 4 }, query: "Stu" });
+		expect(tokenAtCursor("@Stu", 4)).toEqual({ kind: "category", span: { start: 0, end: 4 }, query: "Stu" });
 	});
 
 	it("finds a tag token", () => {
-		expect(tokenAtCursor("Read @lea more", 9)).toEqual({ kind: "tag", span: { start: 5, end: 9 }, query: "lea" });
+		expect(tokenAtCursor("Read #lea more", 9)).toEqual({ kind: "tag", span: { start: 5, end: 9 }, query: "lea" });
 	});
 
 	it("covers the whole token when the cursor is inside it, with the query up to the cursor", () => {
-		expect(tokenAtCursor("#Study", 3)).toEqual({ kind: "category", span: { start: 0, end: 6 }, query: "St" });
+		expect(tokenAtCursor("@Study", 3)).toEqual({ kind: "category", span: { start: 0, end: 6 }, query: "St" });
 	});
 
 	it.each([
-		{ input: "Read (#Wo", token: { kind: "category", span: { start: 6, end: 9 }, query: "Wo" } },
-		{ input: "Read (@ho", token: { kind: "tag", span: { start: 6, end: 9 }, query: "ho" } },
-		{ input: "Read ((#Wo", token: { kind: "category", span: { start: 7, end: 10 }, query: "Wo" } },
+		{ input: "Read (@Wo", token: { kind: "category", span: { start: 6, end: 9 }, query: "Wo" } },
+		{ input: "Read (#ho", token: { kind: "tag", span: { start: 6, end: 9 }, query: "ho" } },
+		{ input: "Read ((@Wo", token: { kind: "category", span: { start: 7, end: 10 }, query: "Wo" } },
 		// not after a letter
-		{ input: "print(#Wo", token: null },
+		{ input: "print(@Wo", token: null },
 	])("#69: an opening parenthesis at a word start before the trigger starts a token: $input", ({ input, token }) => {
 		expect(tokenAtCursor(input, input.length)).toEqual(token);
 	});
 
 	it("gives an empty query right after the trigger", () => {
-		expect(tokenAtCursor("x #", 3)).toEqual({ kind: "category", span: { start: 2, end: 3 }, query: "" });
-		expect(tokenAtCursor("x @", 3)).toEqual({ kind: "tag", span: { start: 2, end: 3 }, query: "" });
+		expect(tokenAtCursor("x @", 3)).toEqual({ kind: "category", span: { start: 2, end: 3 }, query: "" });
+		expect(tokenAtCursor("x #", 3)).toEqual({ kind: "tag", span: { start: 2, end: 3 }, query: "" });
 	});
 
 	it("finds an unclosed note link", () => {
@@ -208,7 +208,7 @@ describe("tokenAtCursor", () => {
 
 	it("returns null away from any token", () => {
 		expect(tokenAtCursor("hello world", 5)).toBeNull();
-		expect(tokenAtCursor("#Study now", 8)).toBeNull();
+		expect(tokenAtCursor("@Study now", 8)).toBeNull();
 		expect(tokenAtCursor("[[Plan]] x", 10)).toBeNull();
 		expect(tokenAtCursor("[[a", 1)).toBeNull();
 		expect(tokenAtCursor("", 0)).toBeNull();
@@ -221,7 +221,7 @@ describe("tokenAtCursor", () => {
 	});
 
 	it("returns null when the cursor is before the trigger", () => {
-		expect(tokenAtCursor("x #Study", 2)).toBeNull();
+		expect(tokenAtCursor("x @Study", 2)).toBeNull();
 	});
 
 	it("handles the second of two note links", () => {
@@ -229,19 +229,19 @@ describe("tokenAtCursor", () => {
 	});
 
 	it("handles non-latin letters", () => {
-		expect(tokenAtCursor("#学习", 3)).toEqual({ kind: "category", span: { start: 0, end: 3 }, query: "学习" });
+		expect(tokenAtCursor("@学习", 3)).toEqual({ kind: "category", span: { start: 0, end: 3 }, query: "学习" });
 	});
 
 	it("clamps an out-of-range cursor", () => {
-		expect(tokenAtCursor("#ab", 99)).toEqual({ kind: "category", span: { start: 0, end: 3 }, query: "ab" });
-		expect(tokenAtCursor("#ab", -4)).toBeNull();
+		expect(tokenAtCursor("@ab", 99)).toEqual({ kind: "category", span: { start: 0, end: 3 }, query: "ab" });
+		expect(tokenAtCursor("@ab", -4)).toBeNull();
 	});
 });
 
 describe("bound tag decisions and unresolved categories", () => {
 	it("a bound tag decision whose tag no longer exists is dropped; the span is re-recognized as a new tag", () => {
-		const input = "x @Gone";
-		const d: SpanDecision = { span: { start: 2, end: 7 }, text: "@Gone", kind: "tag", key: "gone" };
+		const input = "x #Gone";
+		const d: SpanDecision = { span: { start: 2, end: 7 }, text: "#Gone", kind: "tag", key: "gone" };
 		const r = parse(input, { decisions: [d] });
 		expect(r.chips).toHaveLength(1);
 		expect(r.chips[0]).toMatchObject({ kind: "tag", status: "applied", newTag: true, tagKey: "gone" });
@@ -250,22 +250,22 @@ describe("bound tag decisions and unresolved categories", () => {
 	});
 
 	it("a bound tag decision whose key exists (any casing) still applies", () => {
-		const input = "x @my tag";
-		const d: SpanDecision = { span: { start: 2, end: 9 }, text: "@my tag", kind: "tag", key: "Learning" };
+		const input = "x #my tag";
+		const d: SpanDecision = { span: { start: 2, end: 9 }, text: "#my tag", kind: "tag", key: "Learning" };
 		expect(parse(input, { decisions: [d] }).fields.tagKeys).toEqual(["Learning"]);
 	});
 
 	it("an unresolved category followed by a later applied category is superseded and does not block", () => {
-		const r = parse("Read #Hobbies #Study", { decisions: [] });
+		const r = parse("Read @Hobbies @Study", { decisions: [] });
 		expect(r.chips.map((c) => c.status)).toEqual(["superseded", "applied"]);
 		expect(r.chips[0]!.notice).toBe("Replaced by a later value");
 		expect(r.blocking).toEqual([]);
 		expect(r.fields.categoryId).toBe("cat-study-0002");
-		expect(r.title).toBe("Read #Hobbies");
+		expect(r.title).toBe("Read @Hobbies");
 	});
 
 	it("an unresolved category after an applied one still blocks", () => {
-		const r = parse("Read #Study #Hobbies", { decisions: [] });
+		const r = parse("Read @Study @Hobbies", { decisions: [] });
 		expect(r.chips.map((c) => c.status)).toEqual(["applied", "unresolved"]);
 		expect(r.blocking).toHaveLength(1);
 	});

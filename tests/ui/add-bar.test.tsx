@@ -603,12 +603,12 @@ describe("more menu", () => {
 describe("token highlighting and chips", () => {
 	it("highlights date, duration, list and priority spans with kind classes (priority by level)", async () => {
 		const m = await mountQuickForm();
-		await typeInto(titleInput(m.root), "Read tomorrow for 45m #Inbox !1");
+		await typeInto(titleInput(m.root), "Read tomorrow for 45m @Inbox !1");
 		const marks = [...m.root.querySelectorAll<HTMLElement>(".cp-qa-mirror mark.cp-qa-span")];
 		const byKind = (cls: string) => marks.find((x) => x.classList.contains(cls));
 		expect(byKind("cp-qa-tok-date")?.textContent).toBe("tomorrow");
 		expect(byKind("cp-qa-tok-dur")?.textContent).toBe("for 45m");
-		expect(byKind("cp-qa-tok-cat")?.textContent).toBe("#Inbox");
+		expect(byKind("cp-qa-tok-cat")?.textContent).toBe("@Inbox");
 		expect(byKind("cp-qa-tok-pri-1")?.textContent).toBe("!1");
 		await typeInto(titleInput(m.root), "A !2");
 		expect(m.root.querySelector(".cp-qa-mirror mark.cp-qa-tok-pri-2")?.textContent).toBe("!2");
@@ -618,7 +618,7 @@ describe("token highlighting and chips", () => {
 
 	it("the highlight layer is one inline run, so spaces between highlights are kept", async () => {
 		const m = await mountQuickForm();
-		const text = "Plan demo next friday for 1h #Inbox !1";
+		const text = "Plan demo next friday for 1h @Inbox !1";
 		await typeInto(titleInput(m.root), text);
 		const mirror = m.root.querySelector<HTMLElement>(".cp-qa-mirror")!;
 		// A flex container drops whitespace-only children; a single wrapper keeps them.
@@ -652,7 +652,7 @@ describe("inline add bar in the app", () => {
 	it("uses the view name in the placeholder, has the tools, and shows a count pill by the title", async () => {
 		const { root, unmount } = await mountApp();
 		const bar = root.querySelector<HTMLInputElement>('.cp-add-bar input[aria-label="Add task"]')!;
-		expect(bar.placeholder).toBe("Add task to Today — try “Read chapter 3 tomorrow 7pm #Study !1”");
+		expect(bar.placeholder).toBe("Add task to Today — try “Read chapter 3 tomorrow 7pm @Study !1”");
 		expect(root.querySelector('.cp-add-bar [aria-label="Date"]')).not.toBeNull();
 		expect(root.querySelector('.cp-add-bar [aria-label="Priority, list, tags and note"]')).not.toBeNull();
 		const pill = root.querySelector(".cp-main-header .cp-count-pill");

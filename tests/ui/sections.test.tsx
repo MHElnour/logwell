@@ -685,7 +685,7 @@ describe("Quick Add with a section preset", () => {
 		await one.submit();
 		expect(taskOf(m, "In alpha").sectionId).toBe(alpha.id);
 		const two = await make({ categoryId: INBOX_ID, sectionId: alpha.id });
-		two.setInput("Elsewhere #Work");
+		two.setInput("Elsewhere @Work");
 		await two.submit();
 		const moved = taskOf(m, "Elsewhere");
 		expect(moved.categoryId).toBe(work.id);

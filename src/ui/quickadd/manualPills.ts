@@ -90,7 +90,7 @@ export function manualPills(model: QuickAddModel): ManualPill[] {
 			out.push({
 				key: `tag:${key}`,
 				kind: "tag",
-				label: `@${tagLabel(tags, key)}`,
+				label: `#${tagLabel(tags, key)}`,
 				icon: ICON.tag,
 				remove: () => model.setTags((model.tagKeys ?? []).filter((k) => k !== key)),
 			});

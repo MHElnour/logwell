@@ -141,8 +141,8 @@ describe("a tag by its own name", () => {
 			expect(resolveTagName(names, "calls")).toBe("home/calls");
 		});
 
-		it("ignores case, a leading @ and spaces around, and normalizes to NFC", () => {
-			expect(resolveTagName(names, "@CALLS")).toBe("home/calls");
+		it("ignores case, a leading # and spaces around, and normalizes to NFC", () => {
+			expect(resolveTagName(names, "#CALLS")).toBe("home/calls");
 			expect(resolveTagName(names, "  Home/CALLS ")).toBe("home/calls");
 			const accented = namesOf(tag("home/café", "Home/Café"));
 			expect(resolveTagName(accented, "café")).toBe("home/café");
@@ -166,7 +166,7 @@ describe("a tag by its own name", () => {
 
 		it("an empty, unknown or invalid name does not resolve", () => {
 			expect(resolveTagName(names, "")).toBeNull();
-			expect(resolveTagName(names, "@")).toBeNull();
+			expect(resolveTagName(names, "#")).toBeNull();
 			expect(resolveTagName(names, "nope")).toBeNull();
 			expect(resolveTagName(names, "a b")).toBeNull();
 		});
@@ -376,6 +376,9 @@ describe("unique tag names", () => {
 			expect(ttTagName("Calls")).toBe("calls");
 			expect(ttTagName("a/b")).toBeNull();
 			expect(ttTagName("two words")).toBeNull();
+			// "#" is a sign Logwell drops from typed names, never from a TickTick name.
+			expect(ttTagName("#calls")).toBeNull();
+			expect(ttTagName(" #calls")).toBeNull();
 			expect(ttTagName("")).toBeNull();
 		});
 
@@ -428,18 +431,18 @@ describe("the tag name check", () => {
 
 	const SPACES = "Use one word: spaces are not allowed. Try a hyphen, like phone-calls.";
 	const SLASH = 'Pick a parent below instead of typing "/".';
-	const AT = 'Leave out the "@"; it is added for you.';
+	const AT = 'Leave out the "#"; it is added for you.';
 	const CHARS = "Only letters, digits, hyphens (-) and underscores (_) are allowed.";
 
 	describe("tagNameTextProblem", () => {
-		it("checks in order: empty, spaces, slash, @, characters, length", () => {
+		it("checks in order: empty, spaces, slash, #, characters, length", () => {
 			expect(tagNameTextProblem("")).toBe("Enter a name.");
 			expect(tagNameTextProblem("   ")).toBe("Enter a name.");
 			expect(tagNameTextProblem("phone calls")).toBe(SPACES);
 			expect(tagNameTextProblem("a b/c")).toBe(SPACES);
 			expect(tagNameTextProblem("home/calls")).toBe(SLASH);
-			expect(tagNameTextProblem("@calls")).toBe(AT);
-			expect(tagNameTextProblem("@a/b")).toBe(SLASH);
+			expect(tagNameTextProblem("#calls")).toBe(AT);
+			expect(tagNameTextProblem("#a/b")).toBe(SLASH);
 			expect(tagNameTextProblem("a$b")).toBe(CHARS);
 			expect(tagNameTextProblem("x".repeat(TAG_NAME_MAX + 1))).toBe(TAG_LENGTH_MESSAGE);
 		});
@@ -458,6 +461,10 @@ describe("the tag name check", () => {
 			expect(tagNameTextProblem(`${"x".repeat(64)}/${"y".repeat(64)}`, true)).toBeNull();
 			expect(tagNameTextProblem("a$b", true)).toBe(CHARS);
 		});
+	});
+
+	it.each(["#", "@"])("#268: a name typed with %s is refused, naming that sign", (sign) => {
+		expect(tagNameTextProblem(`${sign}calls`)).toBe(`Leave out the "${sign}"; it is added for you.`);
 	});
 
 	describe("TagNames.tooLong and tagNameRefusal", () => {

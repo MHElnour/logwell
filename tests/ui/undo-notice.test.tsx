@@ -66,7 +66,7 @@ describe("through the board", () => {
 			(await tagMenu(m, "Errands")).run();
 			await settle();
 			expect(m.h.app.store.state.tags.has("errands")).toBe(false);
-			expect(m.host.messages.at(-1)).toBe("Deleted tag @Errands.");
+			expect(m.host.messages.at(-1)).toBe("Deleted tag #Errands.");
 			await expect(m.host.undoButtons.at(-1)!()).resolves.toBe(true);
 			expect(m.h.app.store.state.tags.has("errands")).toBe(true);
 			expect(m.h.app.store.state.tasks.get(task.id)!.tagKeys).toEqual(["errands"]);
@@ -84,7 +84,7 @@ describe("through the board", () => {
 			del.run();
 			await settle();
 			expect(m.host.undoButtons).toHaveLength(before);
-			expect(m.host.messages).not.toContain("Deleted tag @Errands.");
+			expect(m.host.messages).not.toContain("Deleted tag #Errands.");
 		});
 	});
 

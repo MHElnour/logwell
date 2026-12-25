@@ -2,13 +2,13 @@ import type { RepeatFreq, RepeatRule } from "../domain/types";
 import { resolveListName, resolveListPath } from "../domain/tasks";
 import { collapseWhitespace } from "../domain/text";
 import { sameDateSpec } from "../domain/time";
-import { TagNames, hasAllowedTagDepth, hasRepeatedTagName, isValidTagKey, normalizeTagKey, resolveTagName, tagPrefixes } from "../domain/tags";
+import { TagNames, hasAllowedTagDepth, hasRepeatedTagName, isValidTagKey, normalizeTagKey, resolveTagName, tagPrefixes, withoutTagSign } from "../domain/tags";
 import { findDates, resolveDateSpec, todayOf, zoneNowOf, type DateCandidate, type DateOutcome, type RollKind } from "./dates";
 import { isValidDuration } from "./duration";
 import { tokenAtCursor } from "./cursor";
 import { rebaseDecisions } from "./rebase";
 import { parseRepeatText } from "./recurrence";
-import { LONE_MARKS, MASK_CHAR, SENTENCE_MARKS, SEPARATOR_MARKS, atClockLength, isSpaceChar, isWordChar, readingOf } from "./text";
+import { LONE_MARKS, MASK_CHAR, SENTENCE_MARKS, SEPARATOR_MARKS, isSpaceChar, isWordChar, readingOf } from "./text";
 import { type Draft, NOTICE, draft } from "./chipDraft";
 import { bindEnds, endDraft, partsStart, pickedEndDraft, requireStartDate } from "./repeatBinding";
 import { findDurationTokens, findLiteralTokens, findNoteTokens, findPriorityTokens, findRecurrence, findRepeatCounts, findWordTokens, type RepeatCount } from "./tokens";
@@ -25,9 +25,9 @@ import type {
 export { rebaseDecisions, tokenAtCursor };
 
 // The Quick Add parser. Pipeline:
-//   1. the spans bound by decisions, literal text ("…", \word), then plugin tokens ([[note]], #category, @tag,
-//      every …, for <duration>) are found and masked; the repeat and date readers read `@4pm` and `at 0900` as `at`
-//      that time (readingOf);
+//   1. the spans bound by decisions, literal text ("…", \word), then plugin tokens ([[note]], @category, #tag,
+//      every …, for <duration>) are found and masked; the repeat and date readers read `at 0900` as `at` that time
+//      (readingOf);
 //   2. chrono reads the masked text, and `by` turns its span into a deadline;
 //   3. each span becomes a chip: applied, suggestion, choice, unresolved …;
 //   4. manual fields and one-value-per-field rules are applied;
@@ -95,8 +95,8 @@ function usableDecisions(input: string, ctx: ParseContext): Decisions {
 type ListReading = { kind: "list"; categoryId: string; sectionId?: string } | { kind: "unresolved" | "invalid"; notice: string };
 
 /**
- * What a typed `#name` names: the list of that whole name; else, split at the first `/`, a list and one of its sections
- * (`#Work/Admin`, `#Work/` alone is the list), each matched as list names are. A list with no such section is invalid;
+ * What a typed `@name` names: the list of that whole name; else, split at the first `/`, a list and one of its sections
+ * (`@Work/Admin`, `@Work/` alone is the list), each matched as list names are. A list with no such section is invalid;
  * no list at all is unresolved, by the whole name.
  */
 function readListName(ctx: ParseContext, name: string): ListReading {
@@ -194,30 +194,31 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	// exists, so ticket numbers never block saving or disappear from the title.
 	const digitsOnly = (name: string): boolean => /^\d+$/u.test(name);
 	const categoryExists = (name: string): boolean => resolveListName(ctx.categories, name).kind !== "none";
-	for (const t of findWordTokens(input, "#", isTaken, (name) => !digitsOnly(name) || categoryExists(name))) {
+	for (const t of findWordTokens(input, "@", isTaken, (name) => !digitsOnly(name) || categoryExists(name))) {
 		take(t.span);
 		const found = readListName(ctx, t.name);
 		if (found.kind === "list") drafts.push(draft(input, "category", t.span, "applied", { categoryId: found.categoryId, ...(found.sectionId === undefined ? {} : { sectionId: found.sectionId }) }));
 		else drafts.push(draft(input, "category", t.span, found.kind, { notice: found.notice }));
 	}
 
+	// A number after "@" that names no list is text, and so is what is written onto it: "@4:30pm" is no time.
+	for (const t of findWordTokens(input, "@", isTaken, digitsOnly)) take({ start: t.span.start, end: t.span.end + /^[^\s,;]*/u.exec(input.slice(t.span.end))![0].length });
+
 	// The names in use: the existing tags, then each new tag this input accepts, in order. Built when a tag is not found by its key.
 	let tagNames: TagNames | null = null;
 	const namesOfTags = (): TagNames => (tagNames ??= TagNames.of(ctx.tags.map((x) => ({ key: normalizeTagKey(x.key), createdAt: x.createdAt ?? "" }))));
-	// The existing tag a typed name stands for: its full key, or its name alone (`@calls` for `home/calls`).
+	// The existing tag a typed name stands for: its full key, or its name alone (`#calls` for `home/calls`).
 	const tagFor = (key: string): ParseContext["tags"][number] | undefined => {
 		const resolved = resolveTagName(namesOfTags(), key);
 		return resolved === null ? undefined : ctx.tags.find((x) => normalizeTagKey(x.key) === resolved);
 	};
-	for (const t of findWordTokens(input, "@", isTaken, (name, at) => {
+	for (const t of findWordTokens(input, "#", isTaken, (name) => {
 		const key = normalizeTagKey(name);
 		if (!isValidTagKey(key)) return false;
 		// A key too deep to create is not a token (it stays in the title) unless the tag already exists.
 		// So is a new key whose name another tag (or an earlier new tag of this input) already uses
 		// under another parent, or that repeats its parent's name.
 		if (tagFor(key) !== undefined) return true;
-		// A clock time ("@4pm", "@noon") is a time, unless a tag of that name exists.
-		if (atClockLength(input, at + 1) === name.length) return false;
 		if (digitsOnly(key) || !hasAllowedTagDepth(key) || hasRepeatedTagName(key)) return false;
 		const names = namesOfTags();
 		// A new name longer than 64 characters stays in the title too.
@@ -234,8 +235,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 		else drafts.push(draft(input, "tag", t.span, "applied", { tagKey: key, newTag: true }));
 	}
 
-	// The repeat and date readers read the input with `@4pm` and `at 0900` as `at` that time; their spans come back to
-	// the input.
+	// The repeat and date readers read the input with `at 0900` as `at` that time; their spans come back to the input.
 	const reading = readingOf(input, (start, end) => !isTaken(start, end));
 	const toInputSpan = (span: Span): Span => ({ start: reading.toInput(span.start), end: reading.toInput(span.end, true) });
 	const toReadingSpan = (span: Span): Span => ({ start: reading.toReading(span.start), end: reading.toReading(span.end, true) });
@@ -569,8 +569,8 @@ function supersede(drafts: Draft[]): void {
  * pages"); another mark (LONE_MARKS) goes only when it is lone and left at the start or the end of the title: lone is
  * only whitespace, the text's edge or removed text touching it on both sides ("Pay rent - tomorrow", "Pay rent !1.",
  * "Q&A: Friday?" is "Q&A:"); a mark a word of the title touches is the user's ("Wow! tomorrow", "Pay rent: tomorrow"),
- * and so is one between title words ("Call Ann tomorrow - about"). Parentheses with only removed text between them go ("Pay rent (#Work)", "Fix (#Work,
- * @home)", "((#Work))"), and so does a sentence's last punctuation after a repeat that leaves the title ("Plan meals
+ * and so is one between title words ("Call Ann tomorrow - about"). Parentheses with only removed text between them go ("Pay rent (@Work)", "Fix (@Work,
+ * #home)", "((@Work))"), and so does a sentence's last punctuation after a repeat that leaves the title ("Plan meals
  * every sunday."). An escaped phrase loses its backslash (`escapes`, their indexes). Text the user kept as it is
  * (`literal`: a dismissed chip, a quoted or an escaped phrase) is never touched.
  */
@@ -628,11 +628,11 @@ function titleOf(input: string, chips: readonly Chip[], literal: readonly Span[]
 		for (let j = after[c.span.end]!; paren(j, ")"); j = after[j + 1]!) closes.push(j);
 		const pairs = Math.min(opens.length, closes.length);
 		for (let k = 0; k < pairs; k++) gone[opens[k]!] = gone[closes[k]!] = 1;
-		// "Pay rent (#Work).": the mark after the parentheses is beside removed text too.
+		// "Pay rent (@Work).": the mark after the parentheses is beside removed text too.
 		if (pairs > 0) markAfter(closes[pairs - 1]! + 1);
 	}
 	// A closing bracket a removed `#`, `@` or `!` token left unpaired ("Pay rent !1)") goes like a lone mark; one that
-	// closes a bracket of the title stays ("Note (see #Work)").
+	// closes a bracket of the title stays ("Note (see @Work)").
 	// How many brackets of the title are open before each index: one pass; removing an unpaired one changes none.
 	const openRound = new Int32Array(n + 1);
 	const openSquare = new Int32Array(n + 1);
@@ -692,9 +692,9 @@ function finish(input: string, chips: Chip[], open: readonly string[], literal: 
 			case "tag":
 				if (c.tagKey !== undefined) {
 					if (c.newTag) {
-						// The typed name (without "@"), so the display name keeps its casing;
+						// The typed name (without its sign), so the display name keeps its casing;
 						// deduped by key, the first occurrence wins.
-						const typed = c.text.replace(/^@/u, "");
+						const typed = withoutTagSign(c.text);
 						if (!fields.newTags.some((n) => normalizeTagKey(n) === c.tagKey)) fields.newTags.push(typed);
 					} else if (!fields.tagKeys.includes(c.tagKey)) fields.tagKeys.push(c.tagKey);
 				}

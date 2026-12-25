@@ -13,21 +13,21 @@ describe("labels by own name", () => {
 	const TS = "2026-09-01T09:00:00.000Z";
 	const tag = (key: string, displayName: string): Tag => ({ key, displayName, color: null, createdAt: TS, modifiedAt: TS });
 	const map = (...tags: Tag[]) => new Map(tags.map((t) => [t.key, t]));
-	const tagChip = (tagKey: string) => ({ kind: "tag", status: "applied", tagKey, text: `@${tagKey}` }) as never;
+	const tagChip = (tagKey: string) => ({ kind: "tag", status: "applied", tagKey, text: `#${tagKey}` }) as never;
 	const envOf = (tags: ReadonlyMap<string, Tag>) => ({ zone: "Europe/Berlin", today: "2026-10-01", categories: [], tags });
 
 	describe("Quick Add chip label", () => {
 		it("a nested tag shows its own name", () => {
-			expect(chipLabel(tagChip("home/calls"), envOf(map(tag("home/calls", "Home/Calls"))))).toBe("@Calls");
+			expect(chipLabel(tagChip("home/calls"), envOf(map(tag("home/calls", "Home/Calls"))))).toBe("#Calls");
 		});
 
 		it("a name two tags use shows the full path", () => {
 			const tags = map(tag("home/calls", "Home/Calls"), tag("work/calls", "Work/Calls"));
-			expect(chipLabel(tagChip("work/calls"), envOf(tags))).toBe("@Work/Calls");
+			expect(chipLabel(tagChip("work/calls"), envOf(tags))).toBe("#Work/Calls");
 		});
 
 		it("a new tag keeps the typed text", () => {
-			const chip = { kind: "tag", status: "applied", tagKey: "home/garden", newTag: true, text: "@home/garden" } as never;
+			const chip = { kind: "tag", status: "applied", tagKey: "home/garden", newTag: true, text: "#home/garden" } as never;
 			expect(chipLabel(chip, envOf(map()))).toBe("New tag: home/garden");
 		});
 	});
@@ -47,12 +47,12 @@ describe("labels by own name", () => {
 
 		it("a nested tag shows its own name", () => {
 			const pills = manualPills(modelOf(map(tag("home/calls", "Home/Calls")), ["home/calls"]));
-			expect(pills.filter((p) => p.kind === "tag").map((p) => p.label)).toEqual(["@Calls"]);
+			expect(pills.filter((p) => p.kind === "tag").map((p) => p.label)).toEqual(["#Calls"]);
 		});
 
 		it("a name two tags use shows the full path", () => {
 			const tags = map(tag("home/calls", "Home/Calls"), tag("work/calls", "Work/Calls"));
-			expect(manualPills(modelOf(tags, ["home/calls"])).filter((p) => p.kind === "tag").map((p) => p.label)).toEqual(["@Home/Calls"]);
+			expect(manualPills(modelOf(tags, ["home/calls"])).filter((p) => p.kind === "tag").map((p) => p.label)).toEqual(["#Home/Calls"]);
 		});
 	});
 

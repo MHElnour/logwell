@@ -105,7 +105,7 @@ export function viewTitle(view: TaskView, state: DbData): string {
 		case "category":
 			return state.categories.get(view.id)?.name ?? INBOX_NAME;
 		case "tag":
-			return `@${tagLabel(state.tags, view.key)}`;
+			return `#${tagLabel(state.tags, view.key)}`;
 		case "completed":
 			return "Completed";
 		case "trash":
@@ -389,7 +389,7 @@ function viewGroups(
 			const buckets = bucketize(rows(), (t) => t.tagKeys[0] ?? null);
 			const name = (key: string) => tagLabel(state.tags, key);
 			const keys = [...buckets.keys()].filter((k): k is string => k !== null).sort((a, b) => name(a).localeCompare(name(b)));
-			const groups: ViewGroup[] = keys.map((k) => ({ key: `tag:${k}`, date: null, label: `@${name(k)}`, entries: ordered(buckets.get(k)!) }));
+			const groups: ViewGroup[] = keys.map((k) => ({ key: `tag:${k}`, date: null, label: `#${name(k)}`, entries: ordered(buckets.get(k)!) }));
 			const none = buckets.get(null);
 			if (none !== undefined) groups.push({ key: "notag", date: null, label: "No tag", entries: ordered(none) });
 			return groups;

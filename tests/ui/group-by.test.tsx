@@ -144,7 +144,7 @@ describe("the grouped list", () => {
 		await groupBy(m, "Priority");
 		expect(headingTexts(m)).toEqual(["High1", "None1"]);
 		await groupBy(m, "Tag");
-		expect(headingTexts(m)).toEqual(["@Work1", "No tag1"]);
+		expect(headingTexts(m)).toEqual(["#Work1", "No tag1"]);
 		await groupBy(m, "List");
 		expect(headingTexts(m)).toEqual(["Inbox1", "Work list1"]);
 		await groupBy(m, "None");

@@ -270,7 +270,7 @@ describe("calendar section", () => {
 			await m.h.app.tasks.create({ title: "Plain", scheduled: day("2026-10-02") });
 			await openCalendar(m);
 			const tags = (await pickItem(m, await openViewMenu(m, cal(m.root)), "Tags…"))!;
-			await pickItem(m, tags, "@focus");
+			await pickItem(m, tags, "#focus");
 			expect(entries(cal(m.root), "Tagged")).toHaveLength(1);
 			expect(entries(cal(m.root), "Plain")).toHaveLength(0);
 			expect(viewButton(cal(m.root))!.querySelector(".cp-view-dot")).not.toBeNull();

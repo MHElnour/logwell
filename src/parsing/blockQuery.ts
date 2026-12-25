@@ -1,4 +1,4 @@
-import { normalizeTagKey } from "../domain/tags";
+import { normalizeTagKey, withoutTagSign } from "../domain/tags";
 import { collapseWhitespace } from "../domain/text";
 import { isValidLocalDate } from "../domain/time";
 import { PRIORITY_NAME, type LocalDate, type Priority } from "../domain/types";
@@ -24,7 +24,7 @@ export interface BlockFilters {
 	list?: string;
 	/** A section name as typed; only set together with `list`. */
 	section?: string;
-	/** The tag names as typed, without a leading "@", repeats dropped; a task matches any of them. */
+	/** The tag names as typed, without a leading "#" or "@", repeats dropped; a task matches any of them. */
 	tags?: string[];
 	/** The deadline day. */
 	due?: BlockDate;
@@ -134,13 +134,13 @@ function readList<T>(value: string, table: Readonly<Record<string, T>>, noun: st
 }
 
 /**
- * Reads the `tag:` list: items trimmed, a leading "@" dropped, a repeat (the same tag key) dropped with the first typing
+ * Reads the `tag:` list: items trimmed, a leading "#" or "@" dropped, a repeat (the same tag key) dropped with the first typing
  * kept. Returns null when an item is empty.
  */
 function readTags(value: string): string[] | null {
 	const tags: string[] = [];
 	for (const raw of value.split(",")) {
-		const name = raw.replace(/^\s*@/, "").trim();
+		const name = withoutTagSign(raw.trim()).trim();
 		if (name === "") return null;
 		if (!tags.some((t) => normalizeTagKey(t) === normalizeTagKey(name))) tags.push(name);
 	}
@@ -178,7 +178,7 @@ export function parseBlockQuery(source: string): BlockParse {
 			continue;
 		}
 		seen.add(key);
-		const name = key === "tag" ? value.replace(/^@/, "").trim() : value;
+		const name = key === "tag" ? withoutTagSign(value).trim() : value;
 		if (name === "") {
 			errors.push(`The \u201c${key}\u201d filter needs a value.`);
 			continue;

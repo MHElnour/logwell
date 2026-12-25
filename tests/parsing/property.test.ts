@@ -13,11 +13,11 @@ const FRAGMENTS = [
 	"tomorrow", "friday", "Fri", "next fri", "today", "tonight", "at 5", "at 7pm", "at noon", "19:00", "by", "by Friday",
 	"Oct 5", "10/5", "2026-10-05", "may", "sun", "march", "now", "in 3 days", "next week", "for 45m", "for 1h30m",
 	"for 90 min", "for 0m", "for", "every", "every monday", "every mon, wed", "every 2 days", "every other week",
-	"every month on the 15th", "every last friday at 9", "every day at 7pm", "every last day of the month", "every 3 months", "#Study", "#Deep work",
-	"#", "@", "@home", "@new", "a@b.com", "[[Plan]]", "[[Big|x]]", "[[", "]]", "[[]]", "|", " ", "  ", "\n", "\t",
+	"every month on the 15th", "every last friday at 9", "every day at 7pm", "every last day of the month", "every 3 months", "@Study", "@Deep work",
+	"@", "#", "#home", "#new", "a@b.com", "[[Plan]]", "[[Big|x]]", "[[", "]]", "[[]]", "|", " ", "  ", "\n", "\t",
 	"😀", "Café", "Cafe\u0301", "明日", "\u200b", "\u0000", "\uFFFC", "Mar 8 2:30am", "Nov 1 1:30am", "noon", "midnight",
 	"!1", "!2", "!3", "!high", "!Medium", "!LOW", "!", "!!1", "!4", "Wow!", "!1x", "1h", "5", "12", "-", "_", "/", ",", ".", "at", "on", "the", "and",
-	"(", ")", '"', "\u201c", "\u201d", "\\", "@4pm", "@noon", "@4pm-5pm", "at 0900", "3-4pm", "at 9am-10am", "at 10am-9am", "#Study/x", ":", "?", "\u2013",
+	"(", ")", '"', "\u201c", "\u201d", "\\", "@4pm", "@noon", "@4pm-5pm", "at 0900", "3-4pm", "at 9am-10am", "at 10am-9am", "@Study/x", ":", "?", "\u2013",
 ];
 
 const arbFragmentText = fc.array(fc.constantFrom(...FRAGMENTS), { maxLength: 14 }).map((a) => a.join(""));
@@ -335,7 +335,7 @@ describe("parser properties", () => {
 
 	it("inserting a plugin token never changes the chips of unrelated words", () => {
 		fc.assert(
-			fc.property(fc.constantFrom("Buy milk", "Call mom", "Gym", "Café ☕"), fc.constantFrom("#Study", "@home", "[[Big]]"), (title, token) => {
+			fc.property(fc.constantFrom("Buy milk", "Call mom", "Gym", "Café ☕"), fc.constantFrom("@Study", "#home", "[[Big]]"), (title, token) => {
 				const plain = parseUnguarded(`${title} tomorrow`, makeCtx());
 				const withToken = parseUnguarded(`${title} ${token} tomorrow`, makeCtx());
 				expect(withToken.fields.scheduled).toEqual(plain.fields.scheduled);

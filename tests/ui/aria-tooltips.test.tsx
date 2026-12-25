@@ -127,7 +127,7 @@ describe("aria-label tooltips", () => {
 			const m = await mountApp();
 			await seed(m.h);
 			const input = m.root.querySelector<HTMLInputElement>('.cp-add-bar input[aria-label="Add task"]')!;
-			input.value = "Call mom tomorrow #Work";
+			input.value = "Call mom tomorrow @Work";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 			await settle();
 			expect(nameOf(m.root, ".cp-add-bar .cp-qa-chips")).toBe("Recognized items");

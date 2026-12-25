@@ -271,12 +271,12 @@ describe("sidebar", () => {
 		expect(listIcon({ icon, isInbox: false })).toEqual(shown);
 	});
 
-	it("shows a colored dot for tags", async () => {
+	it("#268: shows a colored # for tags", async () => {
 		const { h, root } = await mountApp();
 		const t = await h.app.tags.create("urgent");
 		await h.app.tags.setColor(t.key, "red");
 		await settle();
-		expect(root.querySelector(".cp-sidebar-item .cp-tag-dot.cp-tag-red")).not.toBeNull();
+		expect(root.querySelector('.cp-sidebar-item.cp-hue-red [data-icon="hash"]')).not.toBeNull();
 	});
 });
 

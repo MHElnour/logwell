@@ -1,4 +1,4 @@
-import type { JSX } from "preact";
+import type { JSX, TargetedKeyboardEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DELETE_LIST_LABEL, type TagMove } from "../app/CategoryService";
 import { isListSynced } from "../app/syncMarks";
@@ -38,33 +38,47 @@ type ItemProps = {
 	count?: number;
 	/** The list is linked to TickTick (the marker after its name). */
 	synced?: boolean;
+	/** The child tags of a folded parent: "+2" after its name. */
+	hiddenChildren?: number;
 	active: boolean;
 	onClick: () => void;
 	onContextMenu?: (e: MouseEvent) => void;
 };
 
+/** Right-click, the menu key and Shift+F10 open the row's menu; without one, nothing. */
+function menuHandlers(open: ((e: MouseEvent) => void) | undefined) {
+	return {
+		onContextMenu: (e: MouseEvent) => {
+			if (open === undefined) return;
+			e.preventDefault();
+			open(e);
+		},
+		onKeyDown: (e: TargetedKeyboardEvent<HTMLElement>) => {
+			if (open !== undefined && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
+				e.preventDefault();
+				const r = e.currentTarget.getBoundingClientRect();
+				open(new MouseEvent("contextmenu", { clientX: r.left + 16, clientY: r.bottom }));
+			}
+		},
+	};
+}
+
 function ItemButton(props: ItemProps) {
 	return (
 		<button
 			type="button"
-			class={`cp-sidebar-item${props.active ? " is-active" : ""}${props.color ? ` ${hueClass(props.color)}` : ""}`}
+			class={`cp-sidebar-item${props.active ? " is-active" : ""}${props.color ? ` ${hueClass(props.color)}` : ""}${props.hiddenChildren !== undefined ? " has-hidden" : ""}`}
 			aria-current={props.active ? "page" : undefined}
 			onClick={props.onClick}
-			onContextMenu={(e) => {
-				if (props.onContextMenu === undefined) return;
-				e.preventDefault();
-				props.onContextMenu(e);
-			}}
-			onKeyDown={(e) => {
-				if (props.onContextMenu !== undefined && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
-					e.preventDefault();
-					const r = e.currentTarget.getBoundingClientRect();
-					props.onContextMenu(new MouseEvent("contextmenu", { clientX: r.left + 16, clientY: r.bottom }));
-				}
-			}}
+			{...menuHandlers(props.onContextMenu)}
 		>
 			{typeof props.icon === "string" ? <Icon host={props.host} icon={props.icon} /> : props.icon}
 			<span class="cp-sidebar-label">{props.label}</span>
+			{props.hiddenChildren !== undefined && (
+				<span class="cp-tag-hidden" aria-hidden="true">
+					+{props.hiddenChildren}
+				</span>
+			)}
 			{props.synced === true && (
 				<span class="cp-sync-mark" role="img" aria-label="Synced with TickTick">
 					<Icon host={props.host} icon={ICON.sync} />
@@ -84,27 +98,27 @@ function Item(props: ItemProps) {
 }
 
 /**
- * One node of the Tags tree. A node with children has a fold button beside its row (never inside
- * it: a button cannot hold a button). Every node is a tag, with its color and the same menu.
+ * One node of the Tags tree. The `#` of a node with children folds it: a transparent button over
+ * the icon, beside its row (never inside it: a button cannot hold a button). Every node is a tag,
+ * with its color and the same menu.
  */
 function TagBranch(props: {
 	host: UiHost;
 	node: TagNode;
-	depth: number;
 	view: TaskView | null;
 	folded: ReadonlySet<string>;
 	onFold: (key: string) => void;
 	onView: (v: TaskView) => void;
 	menuFor: (t: Tag) => (e: MouseEvent) => void;
 }) {
-	const { host, node, depth, folded } = props;
+	const { host, node, folded } = props;
 	const open = !folded.has(node.key);
 	const hasChildren = node.children.length > 0;
 	const tag = node.tag;
 	return (
 		<li class="cp-tag-node">
-			<div class="cp-tag-row" style={{ "--cp-tag-depth": depth }}>
-				{hasChildren ? (
+			<div class="cp-tag-row">
+				{hasChildren && (
 					<button
 						type="button"
 						class="cp-tag-fold"
@@ -112,17 +126,16 @@ function TagBranch(props: {
 						aria-expanded={open}
 						aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
 						onClick={() => props.onFold(node.key)}
-					>
-						<Icon host={host} icon={open ? ICON.chevronDown : ICON.chevronRight} />
-					</button>
-				) : (
-					<span class="cp-tag-fold-spacer" aria-hidden="true" />
+						{...menuHandlers(props.menuFor(tag))}
+					/>
 				)}
 				<ItemButton
 					host={host}
-					icon={<span class={`cp-tag-dot cp-tag-${tag.color ?? "none"}`} aria-hidden="true" />}
+					icon={ICON.hash}
+					color={tag.color}
 					label={node.name}
 					count={node.count}
+					hiddenChildren={hasChildren && !open ? node.children.length : undefined}
 					active={props.view !== null && sameView(props.view, { kind: "tag", key: node.key })}
 					onClick={() => props.onView({ kind: "tag", key: node.key })}
 					onContextMenu={props.menuFor(tag)}
@@ -131,7 +144,7 @@ function TagBranch(props: {
 			{hasChildren && open && (
 				<ul class="cp-sidebar-list cp-tag-children">
 					{node.children.map((c) => (
-						<TagBranch key={c.key} {...props} node={c} depth={depth + 1} />
+						<TagBranch key={c.key} {...props} node={c} />
 					))}
 				</ul>
 			)}
@@ -269,7 +282,7 @@ async function newTag(host: UiHost, parents: { key: string; label: string }[]): 
 			try {
 				const mark = host.app.store.undoMark();
 				const tag = await host.app.tags.add(values.name, values.parent, values.color);
-				notifyWrite(host, tag, `Created tag @${tagLabel(tags(), tag.key)}.`, mark);
+				notifyWrite(host, tag, `Created tag #${tagLabel(tags(), tag.key)}.`, mark);
 				return null;
 			} catch (err) {
 				return dialogMessage(host, err);
@@ -301,7 +314,7 @@ async function editTag(host: UiHost, tag: Tag, parents: { key: string; label: st
 				const result = await host.app.tags.edit(tag.key, { name: values.name, parentKey: values.parent, color: values.color });
 				if (result.key !== tag.key) onMoved([{ from: tag.key, to: result.key }]);
 				const after = tagLabel(tags(), result.key);
-				notifyWrite(host, result, values.name !== name ? `Renamed tag @${before} to @${after}.` : `Updated tag @${after}.`, mark);
+				notifyWrite(host, result, values.name !== name ? `Renamed tag #${before} to #${after}.` : `Updated tag #${after}.`, mark);
 				return null;
 			} catch (err) {
 				return dialogMessage(host, err);
@@ -321,8 +334,8 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 		"Delete tag",
 		// No "removed from 0 tasks" when no task holds the tag itself.
 		n === 0
-			? `Delete @${label}?${isParent ? " Its child tags move to the top level." : ""}`
-			: `Delete @${label}? It is removed from ${tasks}${isParent ? ", and its child tags move to the top level" : ""}.`,
+			? `Delete #${label}?${isParent ? " Its child tags move to the top level." : ""}`
+			: `Delete #${label}? It is removed from ${tasks}${isParent ? ", and its child tags move to the top level" : ""}.`,
 		[{ label: "Delete", value: true, warning: true }],
 	);
 	if (ok !== true) return;
@@ -331,7 +344,7 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 		const result = await host.app.tags.delete(tag.key);
 		onDeleted(result.moves);
 		// A tag already gone and unused: nothing was written, so no notice and no Undo.
-		notifyWrite(host, result, `Deleted tag @${label}.`, mark);
+		notifyWrite(host, result, `Deleted tag #${label}.`, mark);
 	} catch (err) {
 		host.error(err);
 	}
@@ -493,7 +506,6 @@ export function Sidebar(props: {
 							key={n.key}
 							host={host}
 							node={n}
-							depth={0}
 							view={activeView}
 							folded={folded}
 							onFold={toggleFold}

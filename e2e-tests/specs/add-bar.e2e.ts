@@ -214,7 +214,7 @@ describe("Add bar: highlight alignment", function () {
 		const section = await visibleTasksSection();
 		const bar = section.$(".cp-qa-input");
 		await bar.click();
-		await browser.keys("Prepare demo next friday at 2:30pm for 1h30m by oct 12 #Inbox !1".split(""));
+		await browser.keys("Prepare demo next friday at 2:30pm for 1h30m by oct 12 @Inbox !1".split(""));
 		await browser.pause(300);
 		const r = await browser.execute(() => {
 			const views = Array.from(document.querySelectorAll<HTMLElement>(".cp-tasks")).filter((e) => e.offsetParent !== null);

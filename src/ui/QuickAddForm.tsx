@@ -96,7 +96,7 @@ export function QuickAddForm(props: {
 				model={model}
 				attachTokenSuggest={props.attachTokenSuggest}
 				ariaLabel="Task title"
-				placeholder={parent === undefined ? "Try “Read chapter 3 tomorrow 7pm #Study !1”" : `Subtask of ${parent.title}`}
+				placeholder={parent === undefined ? "Try “Read chapter 3 tomorrow 7pm @Study !1”" : `Subtask of ${parent.title}`}
 				inputClass="cp-quick-add-title"
 				autoFocus
 				weekStart={props.weekStart()}

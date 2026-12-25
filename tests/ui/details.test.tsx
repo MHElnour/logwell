@@ -666,7 +666,7 @@ describe("details pane", () => {
 		const field = (d: HTMLElement) => q<HTMLInputElement>(picker(d)!, "input");
 		const names = (d: HTMLElement) => qa(picker(d)!, '[role="option"]').map((o) => o.textContent);
 
-		/** Plan, tagged @garden, with its tag popover open; @home, @home/calls and @work exist too. */
+		/** Plan, tagged #garden, with its tag popover open; #home, #home/calls and #work exist too. */
 		async function adding() {
 			const { h, host, root } = await mountApp();
 			for (const name of ["garden", "Home/Calls", "work"]) await h.app.tags.create(name);
@@ -682,14 +682,14 @@ describe("details pane", () => {
 			expect([add.getAttribute("aria-haspopup"), add.getAttribute("aria-expanded")]).toEqual(["dialog", "true"]);
 			expect(labelledBy(q(d, ".cp-tag-pills .cp-details-pop"))).toBe("Add tag");
 			expect(document.activeElement).toBe(field(d));
-			expect(names(d)).toEqual(["@Calls", "@Home", "@work"]);
+			expect(names(d)).toEqual(["#Calls", "#Home", "#work"]);
 			await pressKey(field(d), "Escape");
 			expect([picker(d), document.activeElement === add]).toEqual([null, true]);
 		});
 
 		it.each<{ typed: string; names: string[]; says?: string }>([
-			{ typed: "Home", names: ["@Calls", "@Home"] },
-			{ typed: "@cal", names: ["@Calls", "New tag: cal"] },
+			{ typed: "Home", names: ["#Calls", "#Home"] },
+			{ typed: "#cal", names: ["#Calls", "New tag: cal"] },
 			{ typed: "garden", names: [], says: "Already on this task" },
 			{ typed: "a/b/c", names: [], says: "Tags can be nested one level deep, like work/calls." },
 			{ typed: "work/calls", names: [], says: 'The name "Calls" is already used by another tag.' },
@@ -717,10 +717,10 @@ describe("details pane", () => {
 		it("the arrow keys go from the field to the tags, and Tab reaches them", async () => {
 			const { d } = await adding();
 			expect((await pressKey(field(d), "ArrowDown")).defaultPrevented).toBe(true);
-			expect(document.activeElement?.textContent).toBe("@Calls");
+			expect(document.activeElement?.textContent).toBe("#Calls");
 			await pressKey(document.activeElement!, "ArrowDown");
-			expect(document.activeElement?.textContent).toBe("@Home");
-			expect(qa(picker(d)!, '[role="option"][tabindex="0"]').map((o) => o.textContent)).toEqual(["@Calls"]);
+			expect(document.activeElement?.textContent).toBe("#Home");
+			expect(qa(picker(d)!, '[role="option"][tabindex="0"]').map((o) => o.textContent)).toEqual(["#Calls"]);
 		});
 
 		it("#247: Enter on a tag the task already has writes nothing and keeps the popover open", async () => {
@@ -900,7 +900,7 @@ describe("details pane", () => {
 			const d = await openTask(root, "Tagged");
 			const pill = q(d, ".cp-details-tags .cp-tag-pill");
 			const name = q(pill, ".cp-tag-pill-name");
-			expect([name.textContent, name.title]).toEqual([`@${long}`, long]);
+			expect([name.textContent, name.title]).toEqual([`#${long}`, long]);
 			expect(q(pill, ".cp-tag-remove").parentElement).toBe(pill);
 		});
 
@@ -921,7 +921,7 @@ describe("details pane", () => {
 			const sub = await h.app.tasks.create({ title: "Child", parentId: task.id });
 			await h.app.tasks.complete(sub.task.id);
 			const d = await openTask(root, "Parent");
-			expect(d.querySelector(".cp-details-tags .cp-tag-pill.cp-hue-blue")?.textContent).toContain("@work");
+			expect(d.querySelector(".cp-details-tags .cp-tag-pill.cp-hue-blue")?.textContent).toContain("#work");
 			const add = d.querySelector<HTMLButtonElement>(".cp-add-tag")!;
 			expect(add.getAttribute("aria-label")).toBe("Add tag");
 			const count = q(d, ".cp-subtasks-count");
@@ -1125,7 +1125,7 @@ describe("details pane", () => {
 			[...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-task-row")].find((e) => e.textContent?.includes("Parent"))!.click();
 			await settle();
 			const d = root.querySelector<HTMLElement>(".cp-tasks .cp-details")!;
-			await typeInto(subInput(d), "Read ch 2 tomorrow !1 @reading");
+			await typeInto(subInput(d), "Read ch 2 tomorrow !1 #reading");
 			await pressKey(subInput(d), "Enter");
 			const subs = [...h.app.store.state.tasks.values()].filter((t) => t.parentId === parent.id);
 			expect(subs).toHaveLength(1);
@@ -1139,7 +1139,7 @@ describe("details pane", () => {
 			expect(subInput(d).value).toBe("");
 		});
 
-		it("a typed #Category never moves a subtask: it stays in the parent's category", async () => {
+		it("a typed @Category never moves a subtask: it stays in the parent's category", async () => {
 			const { h, root } = await mountApp();
 			const study = await h.app.categories.create("Study");
 			const work = await h.app.categories.create("Work");
@@ -1149,7 +1149,7 @@ describe("details pane", () => {
 			[...root.querySelectorAll<HTMLElement>(".cp-tasks .cp-task-row")].find((e) => e.textContent?.includes("Parent"))!.click();
 			await settle();
 			const d = root.querySelector<HTMLElement>(".cp-tasks .cp-details")!;
-			await typeInto(subInput(d), "Draft #Work");
+			await typeInto(subInput(d), "Draft @Work");
 			await pressKey(subInput(d), "Enter");
 			const sub = [...h.app.store.state.tasks.values()].find((t) => t.parentId === parent.id)!;
 			expect(sub.categoryId).toBe(study.id);

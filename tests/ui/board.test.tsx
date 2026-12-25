@@ -65,8 +65,8 @@ describe("the List | Board switch", () => {
 			await click(sidebarItem(m.root, name));
 			expect(group(), name).not.toBeNull();
 		}
-		for (const name of ["@urgent", "Completed", "Trash"]) {
-			await click(sidebarItem(m.root, name.replace("@", "")));
+		for (const name of ["#urgent", "Completed", "Trash"]) {
+			await click(sidebarItem(m.root, name.replace("#", "")));
 			expect(group(), name).toBeNull();
 		}
 		// The mode survives a section switch.
@@ -123,7 +123,7 @@ describe("columns and cards", () => {
 		expect(parts(card)).toEqual(["cp-board-line", "cp-board-tags", "cp-board-marks", "cp-board-foot"]);
 		for (const line of [...card.children].slice(1)) expect(line.classList.contains("cp-task-meta"), line.className).toBe(true);
 		const [tags, marks, foot] = [".cp-board-tags", ".cp-board-marks", ".cp-board-foot"].map((c) => card.querySelector(c)!);
-		expect([...tags!.children].map((c) => c.textContent)).toEqual(["@calls", "@urgent"]);
+		expect([...tags!.children].map((c) => c.textContent)).toEqual(["#calls", "#urgent"]);
 		expect(parts(marks!)).toEqual(["cp-meta-deadline", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix"]);
 		expect(parts(foot!)).toEqual(["cp-meta-list", "cp-meta-date"]);
 		// One note mark, with no path tooltip.

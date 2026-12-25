@@ -647,10 +647,37 @@ describe("details pane", () => {
 		expect(line).toMatch(/align-items:\s*center/);
 	});
 
-	it("#247: a tag of the sidebar keeps its space after the fold arrow, and a long name is cut, not wrapped", () => {
+	it("#268: the fold button lies over the # slot of its row, and a long name is cut before the hidden count", () => {
 		const row = cssBlock(".checkpoint-view .cp-tag-row {");
-		expect(row).toMatch(/gap:\s*var\(--size-4-2\)/);
+		expect(row).toMatch(/position:\s*relative/);
 		expect(row).not.toMatch(/flex-wrap/);
+		const fold = cssBlock(".checkpoint-view .cp-tag-fold {");
+		expect(fold).toMatch(/position:\s*absolute/);
+		expect(fold).toMatch(/height:\s*100%/);
+		expect(cssBlock(".checkpoint-view .cp-sidebar-item.has-hidden .cp-sidebar-label {")).toMatch(/flex:\s*0 1 auto/);
+		expect(cssBlock(".checkpoint-view .cp-tag-hidden {")).toMatch(/flex:\s*none/);
+	});
+
+	it("#268: a child list keeps the list's gap under its parent, and the first line still starts under the parent's #", () => {
+		expect(cssBlock(".checkpoint-view .cp-tag-children {")).toMatch(/margin-top:\s*2px/);
+		const first = cssBlock(".checkpoint-view .cp-tag-children > .cp-tag-node:first-child::before {");
+		expect(first).toMatch(/top:\s*calc\(\(var\(--cp-side-icon\) - var\(--cp-side-row\)\) \/ 2 - 2px\)/);
+		const tree = cssSection("0.3.0 tag tree");
+		expect(tree.match(/solid var\(--background-modifier-border-hover\)/g)).toHaveLength(2);
+		expect(tree).not.toMatch(/var\(--background-modifier-border\)/);
+		// Tags have one level of children.
+		expect(tree).not.toContain(".cp-tag-children .cp-tag-children");
+	});
+
+	it("#268: a sidebar row centres the capital height of its texts, and a long name is cut without cutting its descenders", () => {
+		const trimmed = ".checkpoint-view .cp-sidebar-label,\n.checkpoint-view .cp-tag-hidden,\n.checkpoint-view .cp-sidebar-item .cp-count {";
+		expect(cssBlock(trimmed)).toMatch(/text-box:\s*trim-both cap alphabetic;/);
+		const label = cssBlock(".checkpoint-view .cp-sidebar-label {");
+		expect(label).toMatch(/overflow-x:\s*clip;/);
+		expect(label).toMatch(/overflow-y:\s*visible;/);
+		expect(label).not.toMatch(/overflow:\s*hidden/);
+		expect(label).toMatch(/text-overflow:\s*ellipsis/);
+		expect(label).toMatch(/white-space:\s*nowrap/);
 	});
 
 	it("#247: the title has no round corners, which would cut into its first letters on a phone", () => {

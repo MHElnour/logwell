@@ -476,7 +476,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 				{task.tagKeys.map((k) => (
 					<span key={k} class={`cp-tag-pill ${hueClass(state.tags.get(k)?.color)}`}>
 						<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
-							@{tagLabel(state.tags, k)}
+							#{tagLabel(state.tags, k)}
 						</span>
 						<button type="button" class="cp-tag-remove" aria-label={`Remove tag ${tagLabel(state.tags, k)}`} onClick={() => save(task.tagKeys.filter((x) => x !== k))}>
 							<Icon host={host} icon={ICON.close} />
@@ -516,7 +516,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 
 /**
  * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
- * it parses like the other bars. A typed #Category is shown as not applicable and ignored.
+ * it parses like the other bars. A typed @Category is shown as not applicable and ignored.
  */
 function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData; task: Task; onSelect: (id: ID) => void }) {
 	const subs = useMemo(() => subtasksOf(state.tasks.values(), task.id), [state.tasks, task.id]);

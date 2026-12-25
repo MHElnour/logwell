@@ -1092,13 +1092,22 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-sidebar-label {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
+	/* Clipped at the sides only, for the ellipsis: the trimmed box below ends at the baseline. */
+	overflow-x: clip;
+	overflow-y: visible;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+/* A font has more room above its letters than below, so a row centres the capital height, not the line box. */
+.checkpoint-view .cp-sidebar-label,
+.checkpoint-view .cp-tag-hidden,
+.checkpoint-view .cp-sidebar-item .cp-count {
+	text-box: trim-both cap alphabetic;
+}
+
 .checkpoint-view .cp-count {
-	margin-left: auto;
+	margin-inline-start: auto;
 	color: var(--text-faint);
 	font-size: 13px;
 	font-weight: 400;
@@ -1148,24 +1157,6 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 /* -- Tags ------------------------------------------------------------------- */
-
-.checkpoint-view .cp-tag-dot {
-	flex: 0 0 10px;
-	width: 10px;
-	height: 10px;
-	margin: 0 5px;
-	border-radius: 50%;
-	background: var(--text-faint);
-}
-
-.checkpoint-view .cp-tag-dot.cp-tag-red { background: var(--color-red); }
-.checkpoint-view .cp-tag-dot.cp-tag-orange { background: var(--color-orange); }
-.checkpoint-view .cp-tag-dot.cp-tag-yellow { background: var(--color-yellow); }
-.checkpoint-view .cp-tag-dot.cp-tag-green { background: var(--color-green); }
-.checkpoint-view .cp-tag-dot.cp-tag-cyan { background: var(--color-cyan); }
-.checkpoint-view .cp-tag-dot.cp-tag-blue { background: var(--color-blue); }
-.checkpoint-view .cp-tag-dot.cp-tag-purple { background: var(--color-purple); }
-.checkpoint-view .cp-tag-dot.cp-tag-pink { background: var(--color-pink); }
 
 .checkpoint-quick-add-modal .cp-chip.cp-tag-red { color: var(--color-red); }
 .checkpoint-quick-add-modal .cp-chip.cp-tag-orange { color: var(--color-orange); }
@@ -7559,49 +7550,50 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* == 0.3.0 tag tree == */
 
-/* Parent tags. A row is the fold column (20 px, the icon column) plus the usual sidebar item. */
+/* Parent tags. A row is the usual sidebar item. The # of a parent is its fold control: a transparent
+   button over the icon. Child rows are indented, joined to the parent's # by thin lines. */
+.checkpoint-view .cp-tag-tree {
+	--cp-tag-pad: var(--size-4-3);
+	/* From a child's left edge to the centre of its parent's #. */
+	--cp-tree-x: calc(var(--size-4-3) + var(--cp-side-icon) / 2);
+}
+
 .checkpoint-view .cp-tag-node {
+	position: relative;
 	list-style: none;
 }
 
 .checkpoint-view .cp-tag-row {
+	position: relative;
 	display: flex;
 	align-items: center;
-	gap: var(--size-4-2);
-	padding-left: calc(var(--cp-tag-depth, 0) * var(--size-4-4));
 }
 
 .checkpoint-view .cp-tag-row .cp-sidebar-item {
-	flex: 1 1 auto;
 	min-width: 0;
-	width: auto;
-	padding-left: var(--size-4-1);
+	padding-inline-start: var(--cp-tag-pad);
 }
 
-.checkpoint-view .cp-tag-fold,
-.checkpoint-view .cp-tag-fold-spacer {
-	flex: 0 0 var(--cp-side-icon);
-	width: var(--cp-side-icon);
-	margin-left: var(--size-4-2);
+.checkpoint-view .cp-tag-row:hover .cp-sidebar-item:not(.is-active) {
+	background: var(--background-modifier-hover);
 }
 
 .checkpoint-view .cp-tag-fold {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	height: var(--cp-side-row);
+	position: absolute;
+	top: 0;
+	inset-inline-start: calc(var(--cp-tag-pad) - var(--size-4-2));
+	width: calc(var(--cp-side-icon) + var(--size-4-4));
+	height: 100%;
 	padding: 0;
 	border: none;
 	box-shadow: none;
 	background: none;
 	border-radius: var(--cp-side-radius);
-	color: var(--text-faint);
 	cursor: pointer;
 }
 
 .checkpoint-view .cp-tag-fold:hover {
 	background: var(--background-modifier-hover);
-	color: var(--text-normal);
 }
 
 .checkpoint-view .cp-tag-fold:focus-visible {
@@ -7609,14 +7601,60 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	outline-offset: -2px;
 }
 
-.checkpoint-view .cp-tag-fold .cp-icon svg {
-	width: 14px;
-	height: 14px;
+.checkpoint-view .cp-sidebar-item.has-hidden .cp-sidebar-label {
+	flex: 0 1 auto;
+}
+
+.checkpoint-view .cp-tag-hidden {
+	flex: none;
+	margin-inline-start: calc(-1 * var(--size-4-1));
+	color: var(--text-faint);
+	font-size: 13px;
+	font-weight: 400;
+}
+
+.checkpoint-view .cp-sidebar-item.is-active .cp-tag-hidden {
+	color: var(--cp-accent-text);
 }
 
 .checkpoint-view .cp-tag-children {
-	margin: 0;
-	padding: 0;
+	--cp-tag-pad: var(--size-4-2);
+	/* The gap the list has between its other rows. */
+	margin-top: 2px;
+}
+
+/* The row starts where its horizontal line ends. */
+.checkpoint-view .cp-tag-children > .cp-tag-node {
+	padding-inline-start: calc(var(--cp-tree-x) + var(--size-4-2));
+}
+
+.checkpoint-view .cp-tag-children > .cp-tag-node::before,
+.checkpoint-view .cp-tag-children > .cp-tag-node::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: var(--cp-tree-x);
+	pointer-events: none;
+}
+
+/* Down the siblings, over the 2px gap of the list; from the first child, up to under the parent's #. */
+.checkpoint-view .cp-tag-children > .cp-tag-node::before {
+	top: -2px;
+	bottom: 0;
+	border-inline-start: 1px solid var(--background-modifier-border-hover);
+}
+
+.checkpoint-view .cp-tag-children > .cp-tag-node:first-child::before {
+	top: calc((var(--cp-side-icon) - var(--cp-side-row)) / 2 - 2px);
+}
+
+.checkpoint-view .cp-tag-children > .cp-tag-node:last-child::before {
+	bottom: calc(100% - var(--cp-side-row) / 2 - 1px);
+}
+
+.checkpoint-view .cp-tag-children > .cp-tag-node::after {
+	top: calc(var(--cp-side-row) / 2);
+	width: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border-hover);
 }
 
 /* == end 0.3.0 tag tree == */

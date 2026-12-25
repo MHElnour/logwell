@@ -81,7 +81,7 @@ export function scanFor<T>(
 
 /**
  * `#`, `@`, `!` and a backslash start a token only at the start of the text or after whitespace, or right after
- * opening parentheses that themselves start there (`(#Work)`, `((#Work))`; not `print(#Work)`).
+ * opening parentheses that themselves start there (`(@Work)`, `((@Work))`; not `print(@Work)`).
  */
 export function tokenStartAllowed(s: string, index: number): boolean {
 	let i = index;
@@ -105,7 +105,7 @@ export const SENTENCE_MARKS = `${SEPARATOR_MARKS}${STOP_MARKS}`;
 export const LONE_MARKS = `${STOP_MARKS}-\u2013`;
 
 /**
- * The marks that end a token without being part of it (`!1.`, `(!2)`, `@urgent!`): sentence punctuation and a closing
+ * The marks that end a token without being part of it (`!1.`, `(!2)`, `#urgent!`): sentence punctuation and a closing
  * bracket. Not a hyphen or a dash, which a token name may hold (`#to-do`).
  */
 const TRAILING_MARKS = `${SENTENCE_MARKS})]`;
@@ -284,20 +284,6 @@ export function dayNumber(text: string): number | null {
 /** A clock time: "9", "9:30pm", "5 p.m.", "17:00", "noon", "midnight". */
 export const CLOCK_PATTERN = "(?:\\d{1,2}(?::\\d{2})?\\s*(?:[ap]\\.?m\\.?)?|noon|midnight)";
 
-// A clock time `@` reads instead of a tag name: an hour with am or pm ("4pm", "4:30pm") or "noon", with the end of a
-// range written onto it ("4pm-5pm", which a tag name could also be: it reads as `at 4pm-5pm` does).
-const AT_CLOCK = "(?:\\d{1,2}(?::\\d{2})?[ap]m|noon)";
-const AT_CLOCK_RE = new RegExp(`(${AT_CLOCK})(?:-(${AT_CLOCK}))?(?![\\p{L}\\p{N}_])`, "iuy");
-
-/**
- * The length of the clock time `@` reads at `at` ("4pm", "4:30pm", "noon", "4pm-5pm": `@` reads as `at`), or 0 when none
- * starts there.
- */
-export function atClockLength(s: string, at: number): number {
-	const m = sticky(AT_CLOCK_RE, s, at);
-	return m !== null && readClock(m[1]!) !== null && (m[2] === undefined || readClock(m[2]) !== null) ? m[0].length : 0;
-}
-
 // `at` and a 24-hour time of four digits, hours 00 to 23 and minutes 00 to 59 ("at 0900", "at 1730"); the end of a
 // range after it may be one too ("at 0900-1000", "at 0900 to 1700").
 const AT_HHMM_RE = /at\s+([01]\d|2[0-3])([0-5]\d)(?![\p{L}\p{N}_:])/giu;
@@ -307,11 +293,10 @@ const HHMM_END_RE = new RegExp(`${RANGE_TO_PATTERN}([01]\\d|2[0-3])([0-5]\\d)(?!
 const twelveHour = (hour: number, minute: string): string => `${hour % 12 === 0 ? 12 : hour % 12}:${minute}${hour < 12 ? "am" : "pm"}`;
 
 /**
- * The text the repeat and date readers see in place of the input: `@` before a clock time `@` reads (`atClockLength`)
- * is `at ` ("@4pm" reads "at 4pm"), and a four-digit 24-hour time after `at` (and the end of its range) is the same
- * time with am or pm ("at 0900" reads "at 9:00am"). So both read exactly as `at` that time does, after a date, in a
- * repeat and in a range. `free(start, end)` says which input text may be rewritten (not a token found before). The
- * readers' spans come back to the input with `toInput`.
+ * The text the repeat and date readers see in place of the input: a four-digit 24-hour time after `at` (and the end of
+ * its range) is the same time with am or pm ("at 0900" reads "at 9:00am"), so it reads exactly as that does, after a
+ * date, in a repeat and in a range. `free(start, end)` says which input text may be rewritten (not a token found
+ * before). The readers' spans come back to the input with `toInput`.
  */
 export interface Reading {
 	text: string;
@@ -324,10 +309,6 @@ export interface Reading {
 export function readingOf(s: string, free: (start: number, end: number) => boolean): Reading {
 	// Each rewrite: the input text [from, to) is `text`. Found left to right, never overlapping.
 	const pieces: { from: number; to: number; text: string }[] = [];
-	for (let i = s.indexOf("@"); i !== -1; i = s.indexOf("@", i + 1)) {
-		const length = tokenStartAllowed(s, i) ? atClockLength(s, i + 1) : 0;
-		if (length > 0 && free(i, i + 1 + length)) pieces.push({ from: i, to: i + 1, text: "at " });
-	}
 	for (const m of s.matchAll(AT_HHMM_RE)) {
 		const from = m.index + m[0].length - 4;
 		if (!wordBoundaryBefore(s, m.index) || !free(m.index, from + 4)) continue;
@@ -342,7 +323,6 @@ export function readingOf(s: string, free: (start: number, end: number) => boole
 		const same = (index: number): number => index;
 		return { text: s, toInput: same, toReading: same };
 	}
-	pieces.sort((a, b) => a.from - b.from);
 	// The reading's index of each piece's start.
 	const at: number[] = [];
 	let text = "";

@@ -73,7 +73,7 @@ describe("task row", () => {
 			await h.app.tasks.create({ title: "Many tags", tagKeys: ["python", "programming", "study"], scheduled: { kind: "date", date: "2026-09-29" } });
 			await settle();
 			const tags = [...row(root, "Many tags").querySelectorAll<HTMLElement>(".cp-task-meta .cp-meta-tag")];
-			expect(tags.map((t) => t.textContent)).toEqual(["@python", "@programming", "@study"]);
+			expect(tags.map((t) => t.textContent)).toEqual(["#python", "#programming", "#study"]);
 			expect(tags[0]!.classList.contains("cp-hue-yellow")).toBe(true);
 			expect(tags[1]!.classList.contains("cp-hue-orange")).toBe(true);
 			expect(row(root, "Many tags").querySelector(".cp-tag-pill, .cp-tag-more, .cp-meta-tags")).toBeNull();
@@ -154,7 +154,7 @@ describe("task row", () => {
 			const meta = row(root, "Report").querySelector(".cp-task-meta")!;
 			const order = [...meta.children].map((c) => c.className.split(" ").find((x) => x.startsWith("cp-meta-")));
 			expect(order).toEqual(["cp-meta-list", "cp-meta-tag", "cp-meta-tag", "cp-meta-deadline", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix"]);
-			expect(meta.querySelector(".cp-meta-tag.cp-hue-red")?.textContent).toBe("@urgent");
+			expect(meta.querySelector(".cp-meta-tag.cp-hue-red")?.textContent).toBe("#urgent");
 			expect(meta.querySelector(".cp-meta-note")?.getAttribute("aria-label")).toBe("Has description note");
 			expect(meta.querySelector(".cp-meta-note")?.hasAttribute("title")).toBe(false);
 			expect(meta.querySelector(".cp-meta-note [data-icon]")?.getAttribute("data-icon")).toBe("file-text");

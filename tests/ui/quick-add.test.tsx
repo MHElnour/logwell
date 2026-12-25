@@ -127,7 +127,7 @@ describe("Unresolved category", () => {
 		const m = await mountForm();
 		const before = m.app.categories.list().length;
 		const input = titleInput(m.root);
-		await typeInto(input, "Read #Hobbies");
+		await typeInto(input, "Read @Hobbies");
 		expect(chips(m.root)[0]!.getAttribute("data-status")).toBe("unresolved");
 		await pressKey(input, "Enter");
 		expect(formTasks(m)).toHaveLength(0);
@@ -148,7 +148,7 @@ describe("Unresolved category", () => {
 		const m = await mountForm();
 		await m.app.categories.create("Study", "book-open");
 		const input = titleInput(m.root);
-		await typeInto(input, "Read #Hobbies");
+		await typeInto(input, "Read @Hobbies");
 		await pressKey(input, "Enter");
 		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
 		const labels = [...select.options].map((o) => o.textContent);
@@ -166,7 +166,7 @@ describe("Unresolved category", () => {
 		catSelect.value = study.id;
 		catSelect.dispatchEvent(new Event("change", { bubbles: true }));
 		await settle();
-		await typeInto(titleInput(m.root), "x #Hobbies");
+		await typeInto(titleInput(m.root), "x @Hobbies");
 		await pressKey(titleInput(m.root), "Enter");
 		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
 		expect(select.value).toBe(study.id);
@@ -180,19 +180,19 @@ describe("Unresolved category", () => {
 		const parent = (await m.app.tasks.create({ title: "Parent", categoryId: study.id })).task;
 		m.unmount();
 		const m2 = await mountForm({ app: m.app, preset: { parentId: parent.id } });
-		await typeInto(titleInput(m2.root), "sub #Typo");
+		await typeInto(titleInput(m2.root), "sub @Typo");
 		expect(chips(m2.root)[0]!.textContent).toContain("A subtask stays in its parent's list");
 		await pressKey(titleInput(m2.root), "Enter");
 		expect(m2.root.querySelector(".cp-qa-panel")).toBeNull();
 		const child = formTasks(m2).find((t) => t.parentId === parent.id)!;
-		expect(child.title).toBe("sub #Typo");
+		expect(child.title).toBe("sub @Typo");
 		expect(child.categoryId).toBe(study.id);
 	});
 
 	it("picking an existing category from the picker applies it", async () => {
 		const m = await mountForm();
 		const study = await m.app.categories.create("Study");
-		await typeInto(titleInput(m.root), "Read #Hobbies");
+		await typeInto(titleInput(m.root), "Read @Hobbies");
 		await pressKey(titleInput(m.root), "Enter");
 		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
 		select.value = study.id;
@@ -205,7 +205,7 @@ describe("Unresolved category", () => {
 	it("a known category resolves without a prompt (matching ignores case and spaces)", async () => {
 		const m = await mountForm();
 		const c = await m.app.categories.create("Deep Work");
-		await typeInto(titleInput(m.root), "Plan #deepwork");
+		await typeInto(titleInput(m.root), "Plan @deepwork");
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)[0]!.categoryId).toBe(c.id);
 	});
@@ -220,9 +220,9 @@ describe("List and section", () => {
 		return { ...qm, work, admin, planning };
 	}
 
-	it("#69: `#Work/Admin` saves the task into the Admin section of Work", async () => {
+	it("#69: `@Work/Admin` saves the task into the Admin section of Work", async () => {
 		const { h, m, work, admin } = await workWithSections();
-		m.setInput("Report #Work/Admin");
+		m.setInput("Report @Work/Admin");
 		expect(m.result.chips[0]).toMatchObject({ kind: "category", status: "applied", categoryId: work.id, sectionId: admin.id });
 		expect(await m.submit()).toBe("saved");
 		expect([...h.app.store.state.tasks.values()][0]).toMatchObject({ title: "Report", categoryId: work.id, sectionId: admin.id });
@@ -231,14 +231,14 @@ describe("List and section", () => {
 	it("#69: a typed section beats the view's preset section", async () => {
 		const qm = await workWithSections();
 		const { m } = await quickModel({ h: qm.h, preset: { categoryId: qm.work.id, sectionId: qm.planning.id } });
-		m.setInput("Report #Work/Admin");
+		m.setInput("Report @Work/Admin");
 		expect(await m.submit()).toBe("saved");
 		expect([...qm.h.app.store.state.tasks.values()][0]).toMatchObject({ categoryId: qm.work.id, sectionId: qm.admin.id });
 	});
 
 	it.each([
-		{ typed: "Report #Work/Admin", label: "List: Work / Admin" },
-		{ typed: "Report #Work/Nope", label: "Unknown section: Work/Nope" },
+		{ typed: "Report @Work/Admin", label: "List: Work / Admin" },
+		{ typed: "Report @Work/Nope", label: "Unknown section: Work/Nope" },
 	])("#69: the chip of $typed names the list and its section, or the unknown section", async ({ typed, label }) => {
 		const { h, m } = await workWithSections();
 		const env = { zone: "Europe/Berlin", today: "2026-10-01", categories: h.app.categories.list(), sections: h.app.store.state.sections, tags: h.app.store.state.tags };
@@ -248,7 +248,7 @@ describe("List and section", () => {
 
 	it("#69: an unknown section blocks saving and says why", async () => {
 		const { h, m } = await workWithSections();
-		m.setInput("Report #Work/Nope");
+		m.setInput("Report @Work/Nope");
 		expect(await m.submit()).toBe("invalid");
 		expect(m.message).toBe("No section named Nope in Work");
 		expect(h.app.store.state.tasks.size).toBe(0);
@@ -298,14 +298,14 @@ describe("Manual precedence", () => {
 		expect(date.value).toBe("2026-10-05");
 	});
 
-	it("subtask: the category is fixed, so '#Study' never replaces it", async () => {
+	it("subtask: the category is fixed, so '@Study' never replaces it", async () => {
 		const m = await mountForm();
 		const study = await m.app.categories.create("Study");
 		const parent = (await m.app.tasks.create({ title: "Parent", categoryId: study.id })).task;
 		const other = await m.app.categories.create("Other");
 		m.unmount();
 		const m2 = await mountForm({ app: m.app, preset: { parentId: parent.id } });
-		await typeInto(titleInput(m2.root), "Child #Other");
+		await typeInto(titleInput(m2.root), "Child @Other");
 		const chip = chips(m2.root)[0]!;
 		expect(chip.getAttribute("data-status")).toBe("suggestion");
 		expect(chip.textContent).not.toContain("Replace list?");
@@ -359,9 +359,9 @@ describe("Notes", () => {
 });
 
 describe("Tags", () => {
-	it("'@newtag' shows 'New tag: newtag'; saving creates the tag and one task", async () => {
+	it("'#newtag' shows 'New tag: newtag'; saving creates the tag and one task", async () => {
 		const m = await mountForm();
-		await typeInto(titleInput(m.root), "Read @newtag");
+		await typeInto(titleInput(m.root), "Read #newtag");
 		expect(chips(m.root)[0]!.textContent).toContain("New tag: newtag");
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)).toHaveLength(1);
@@ -372,7 +372,7 @@ describe("Tags", () => {
 
 	it("a new tag keeps its typed name; the chip shows it; keys stay lowercase", async () => {
 		const m = await mountForm();
-		await typeInto(titleInput(m.root), "Do thing @NewTag @Other/Sub");
+		await typeInto(titleInput(m.root), "Do thing #NewTag #Other/Sub");
 		expect(chips(m.root)[0]!.textContent).toContain("New tag: NewTag");
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)[0]!.tagKeys).toEqual(["newtag", "other/sub"]);
@@ -382,22 +382,22 @@ describe("Tags", () => {
 		expect(tags.map((t) => t.key).sort()).toEqual(["newtag", "other", "other/sub"]);
 	});
 
-	it("dismissing the chip keeps '@newtag' in the title and creates no tag", async () => {
+	it("dismissing the chip keeps '#newtag' in the title and creates no tag", async () => {
 		const m = await mountForm();
-		await typeInto(titleInput(m.root), "Read @newtag");
+		await typeInto(titleInput(m.root), "Read #newtag");
 		chips(m.root)[0]!.querySelector<HTMLButtonElement>(".cp-qa-chip-remove")!.click();
 		await settle();
 		await pressKey(titleInput(m.root), "Enter");
-		expect(formTasks(m)[0]!.title).toBe("Read @newtag");
+		expect(formTasks(m)[0]!.title).toBe("Read #newtag");
 		expect(formTasks(m)[0]!.tagKeys).toEqual([]);
 		expect(m.app.tags.list()).toHaveLength(0);
 	});
 
-	it("'@LEARNING' resolves the existing 'Learning' tag instead of creating one", async () => {
+	it("'#LEARNING' resolves the existing 'Learning' tag instead of creating one", async () => {
 		const m = await mountForm();
 		await m.app.tags.create("Learning");
-		await typeInto(titleInput(m.root), "Study @LEARNING");
-		expect(chips(m.root)[0]!.textContent).toContain("@Learning");
+		await typeInto(titleInput(m.root), "Study #LEARNING");
+		expect(chips(m.root)[0]!.textContent).toContain("#Learning");
 		expect(chips(m.root)[0]!.textContent).not.toContain("New tag");
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)[0]!.tagKeys).toEqual(["learning"]);
@@ -409,7 +409,7 @@ describe("Tags", () => {
 		await app.tags.create("work");
 		await app.tags.create("home");
 		const m = await mountForm({ app, preset: { tagKeys: ["work"] } });
-		await typeInto(titleInput(m.root), "Mop @home @work");
+		await typeInto(titleInput(m.root), "Mop #home #work");
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)[0]!.tagKeys.slice().sort()).toEqual(["home", "work"]);
 	});
@@ -594,8 +594,8 @@ describe("Keyboard", () => {
 
 	it("Enter is ignored when the suggester just closed in the same key press", async () => {
 		const m = await mountForm();
-		await typeInto(titleInput(m.root), "Read #Study");
-		m.suggest.onBind!({ span: { start: 5, end: 11 }, text: "#Study", kind: "category", categoryId: INBOX_ID });
+		await typeInto(titleInput(m.root), "Read @Study");
+		m.suggest.onBind!({ span: { start: 5, end: 11 }, text: "@Study", kind: "category", categoryId: INBOX_ID });
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)).toHaveLength(0);
 	});
@@ -609,7 +609,7 @@ describe("Keyboard", () => {
 
 	it("Escape in a chip picker closes the picker and leaves the form open", async () => {
 		const m = await mountForm();
-		await typeInto(titleInput(m.root), "Read #Hobbies");
+		await typeInto(titleInput(m.root), "Read @Hobbies");
 		await pressKey(titleInput(m.root), "Enter");
 		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
 		const evt = await pressKey(select, "Escape");
@@ -624,11 +624,11 @@ describe("Suggester binding", () => {
 		const m = await mountForm();
 		const c = await m.app.categories.create("Deep work");
 		const input = titleInput(m.root);
-		await typeInto(input, "Plan #Deep");
+		await typeInto(input, "Plan @Deep");
 		// What QuickAddSuggest does: replace the token, dispatch input, then report the binding.
-		input.value = "Plan #Deep work";
+		input.value = "Plan @Deep work";
 		input.dispatchEvent(new Event("input", { bubbles: true }));
-		m.suggest.onBind!({ span: { start: 5, end: 15 }, text: "#Deep work", kind: "category", categoryId: c.id });
+		m.suggest.onBind!({ span: { start: 5, end: 15 }, text: "@Deep work", kind: "category", categoryId: c.id });
 		await settle();
 		expect(chips(m.root)[0]!.getAttribute("data-status")).toBe("applied");
 		await pressKey(input, "Enter");
@@ -669,7 +669,7 @@ describe("Inline add bar", () => {
 		await typeInto(input, "Plain");
 		await pressKey(input, "Enter");
 		expect([...h.app.store.state.tasks.values()][0]!.scheduled).toEqual({ kind: "date", date: "2026-10-01" });
-		await typeInto(input, "Later #Nowhere");
+		await typeInto(input, "Later @Nowhere");
 		await pressKey(input, "Enter");
 		expect(h.app.store.state.tasks.size).toBe(1);
 		const select = root.querySelector<HTMLSelectElement>(".cp-add-bar .cp-qa-panel select")!;

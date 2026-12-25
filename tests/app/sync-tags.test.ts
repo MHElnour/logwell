@@ -153,9 +153,29 @@ describe("tags both ways", () => {
 			await s.sync.sync();
 			expect([...(s.tt.get(tt.id)?.tags ?? [])].sort()).toEqual(["food", "two words"]);
 		});
+
+		it("#268: keeps a TickTick name that starts with # beside the same name without it", async () => {
+			const s = await setup();
+			const tt = s.tt.add(s.projectId, { title: "Ring mum", tags: ["#calls", "calls"] });
+			await s.sync.sync();
+			s.tick();
+			expect(s.task("Ring mum").tagKeys).toEqual(["calls"]);
+			await s.h.app.tags.create("Food");
+			await s.h.app.tasks.update(s.task("Ring mum").id, { tagKeys: ["calls", "food"] });
+			await s.sync.sync();
+			expect([...(s.tt.get(tt.id)?.tags ?? [])].sort()).toEqual(["#calls", "calls", "food"]);
+		});
 	});
 
 	describe("pull", () => {
+		it.each(["@Calls", "#Calls"])("#268: a TickTick label %s is stored without its sign", async (label) => {
+			const s = await setup();
+			s.tt.tags.set("calls", { name: "calls", label });
+			s.tt.add(s.projectId, { title: "Ring mum", tags: ["calls"] });
+			await s.sync.sync();
+			expect(s.h.app.store.state.tags.get("calls")?.displayName).toBe("Calls");
+		});
+
 		it("matches a name to the Logwell tag with that leaf, case-insensitively, keeping Logwell's key", async () => {
 			const s = await setup();
 			await s.h.app.tags.create("Home/Calls");

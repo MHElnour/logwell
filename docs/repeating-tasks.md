@@ -9,7 +9,7 @@ A repeating task, such as "Pay rent" every month, stays one task: each time you 
 
 ## Make a task repeat
 
-Type `every …` in Quick Add, such as `Pay rent every month on the 1st #Home`, or use the picker: the **Repeat** row in the add bar's date popover, the **Repeat** field under **All fields** in the **Quick add task** window, or the **Repeat** line in the details pane.
+Type `every …` in Quick Add, such as `Pay rent every month on the 1st @Home`, or use the picker: the **Repeat** row in the add bar's date popover, the **Repeat** field under **All fields** in the **Quick add task** window, or the **Repeat** line in the details pane.
 
 Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly** or **Custom…**. Weekly, Monthly and Yearly follow the task's date, which is also the first date (today if it has none). A weekly repeat on picked weekdays starts on the first of those weekdays on or after that date, so "every 2 weeks on Monday" made on a Wednesday first falls on the coming Monday. A yearly repeat on Feb 29 falls on Feb 28 in other years. Changing an existing repeat to Yearly keeps the month and day of the series' first date, which the picker shows. A task's time applies to every occurrence.
 
