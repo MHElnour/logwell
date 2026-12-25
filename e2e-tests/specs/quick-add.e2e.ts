@@ -75,10 +75,10 @@ describe("Quick Add natural language", function () {
 	it("of the suggester: Enter picks the suggestion and does not save; the next Enter saves", async function () {
 		const study = await createCategory("Study");
 		const modal = await openQuickAdd();
-		await browser.keys("Read #Stu".split(""));
+		await browser.keys("Read @Stu".split(""));
 		await browser.$(".suggestion-container").waitForExist({ timeout: 5000 });
 		await browser.keys("Enter");
-		await expect(title(modal)).toHaveValue("Read #Study");
+		await expect(title(modal)).toHaveValue("Read @Study");
 		expect(await allTasks()).toHaveLength(0);
 		await expect(chip(modal, "category")).toHaveAttribute("data-status", "applied");
 		// The pick has settled when the suggestion popover is gone and the title has the focus. Obsidian answers the
