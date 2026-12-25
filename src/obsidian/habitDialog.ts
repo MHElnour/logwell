@@ -54,9 +54,8 @@ function segment<T extends string>(
 	items: { value: T; title: string; hint?: string }[],
 	initial: T,
 	onPick: (value: T) => void,
-	cls = "",
 ): { set: (value: T) => void } {
-	const group = el(parent, "div", `cp-habit-seg${cls === "" ? "" : ` ${cls}`}`, { role: "group", "aria-labelledby": labelId });
+	const group = el(parent, "div", "cp-habit-seg", { role: "group", "aria-labelledby": labelId });
 	const buttons = items.map((item) => {
 		const b = el(group, "button", "", { type: "button", "aria-pressed": String(item.value === initial) });
 		el(b, "b", "", {}, item.title);
@@ -94,7 +93,7 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	const nameRow = el(nameField, "div", "cp-habit-name-row");
 	const iconButton = el(nameRow, "button", "cp-habit-icon-button", { type: "button", "aria-label": "Choose icon" });
 	const iconSlot = el(iconButton, "span", "cp-habit-icon-slot");
-	const name = el(nameRow, "input", "cp-habit-text", { type: "text", id: id("name"), placeholder: "Read", maxlength: "80", autocomplete: "off" });
+	const name = el(nameRow, "input", "cp-form-input", { type: "text", id: id("name"), placeholder: "Read", maxlength: "80", autocomplete: "off" });
 	name.value = init?.name ?? "";
 	const colorLabelId = id("color");
 	el(nameField, "span", "cp-form-label", { id: colorLabelId }, "Color");
@@ -124,9 +123,9 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	const goalLabel = id("goal");
 	el(goalField, "span", "cp-form-label", { id: goalLabel }, "Goal");
 	const goalLine = el(goalField, "div", "cp-habit-goal-line", { role: "group", "aria-labelledby": goalLabel });
-	const target = el(goalLine, "input", "cp-habit-text cp-habit-target", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "Target" });
+	const target = el(goalLine, "input", "cp-habit-target", { type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": "Target" });
 	target.value = init === null ? DEFAULT_TARGET[type] : String(init.goal.target);
-	const unit = el(goalLine, "input", "cp-habit-text cp-habit-unit-input", { type: "text", autocomplete: "off", maxlength: "12", "aria-label": "Unit" });
+	const unit = el(goalLine, "input", "cp-habit-unit-input", { type: "text", autocomplete: "off", maxlength: "12", "aria-label": "Unit" });
 	unit.value = init?.goal.unit ?? "";
 	const times = el(goalLine, "span", "cp-habit-goal-text", {}, "times per week");
 	const per = el(goalLine, "span", "cp-habit-goal-text", {}, "per");
@@ -161,10 +160,15 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	const todField = el(form, "div", "cp-habit-field");
 	const todLabel = id("tod");
 	el(todField, "span", "cp-form-label", { id: todLabel }, "Time of day");
-	const todSeg = segment(todField, todLabel, TIMES, timeOfDay, (t) => {
-		timeOfDay = t;
-		todSeg.set(t);
-	}, "is-four");
+	const todGroup = el(todField, "div", "cp-segmented is-even", { role: "group", "aria-labelledby": todLabel });
+	const todButtons = TIMES.map((item) => {
+		const b = el(todGroup, "button", "", { type: "button", "aria-pressed": String(item.value === timeOfDay) }, item.title);
+		b.addEventListener("click", () => {
+			timeOfDay = item.value;
+			todButtons.forEach((o, i) => o.setAttribute("aria-pressed", String(TIMES[i]!.value === timeOfDay)));
+		});
+		return b;
+	});
 
 	// Reminder.
 	const remField = el(form, "div", "cp-habit-field");

@@ -97,7 +97,7 @@ export class ViewHost implements UiHost {
 	}
 
 	choose<T>(title: string, message: string, buttons: ButtonSpec<T>[]): Promise<T | null> {
-		return choose(this.plugin.app, title, message, buttons);
+		return choose(this.plugin.app, title, message, buttons, "Cancel", undefined, accentClass(this.plugin.settings));
 	}
 
 	prompt(
@@ -105,7 +105,7 @@ export class ViewHost implements UiHost {
 		fields: PromptField[],
 		submit?: string,
 	): Promise<Record<string, string> | null> {
-		return prompt(this.plugin.app, title, fields, submit);
+		return prompt(this.plugin.app, title, fields, submit, accentClass(this.plugin.settings));
 	}
 
 	showMenu(evt: MouseEvent | { x: number; y: number }, items: MenuSpec, onClose?: () => void): void {
@@ -311,7 +311,7 @@ export class ViewHost implements UiHost {
 				new Notice(result.message);
 				return;
 			}
-			const mode = await showImportPreview(this.plugin.app, file.name, result.preview, notice);
+			const mode = await showImportPreview(this.plugin.app, file.name, result.preview, notice, accentClass(this.plugin.settings));
 			if (mode === null) return;
 			try {
 				if (mode === "replace") await this.app.data.importReplace(result.preview);

@@ -134,4 +134,26 @@ describe("habits stylesheet section", () => {
 		expect(cssBlock(".checkpoint-view .cp-habit-tile-v {")).toMatch(/font-size:\s*18px;[\s\S]*?font-weight:\s*600/);
 		expect(cssBlock(".checkpoint-view .cp-habit-history,\n.checkpoint-view .cp-habit-checkins {")).toMatch(/background:\s*var\(--cp-surface\)/);
 	});
+
+	it("#247: habit dialog aligns icon and name, uses hairline choice cards, fixes Period select height, and shares time field styling", () => {
+		const nameRow = cssBlock(".checkpoint-habit-dialog .cp-habit-name-row {");
+		expect(nameRow).toMatch(/align-items:\s*center/);
+		const iconBtn = cssBlock(".checkpoint-habit-dialog .cp-habit-icon-button {");
+		expect(iconBtn).toMatch(/width:\s*var\(--cp-control-h\)/);
+		expect(iconBtn).toMatch(/height:\s*var\(--cp-control-h\)/);
+		const segBtn = cssBlock(".checkpoint-habit-dialog .cp-habit-seg button {");
+		expect(segBtn).toMatch(/display:\s*flex/);
+		expect(segBtn).toMatch(/flex-direction:\s*column/);
+		expect(segBtn).toMatch(/align-items:\s*flex-start/);
+		expect(segBtn).toMatch(/border-radius:\s*8px/);
+		const segOn = cssBlock('.checkpoint-habit-dialog .cp-habit-seg button[aria-pressed="true"] {');
+		expect(segOn).toMatch(/border-color:\s*var\(--cp-accent-border\)/);
+		expect(segOn).toMatch(/background:\s*var\(--cp-accent-soft\)/);
+		expect(bare).not.toContain(".cp-habit-seg.is-four");
+		const period = cssBlock(".checkpoint-habit-dialog .cp-habit-select select {");
+		expect(period).toMatch(/height:\s*var\(--cp-control-h\)/);
+		expect(period).toMatch(/padding:\s*0 32px 0 10px/);
+		expect(period).not.toMatch(/padding:\s*9px/);
+		expect(cssBlock(".checkpoint-habit-dialog .cp-habit-time {")).toMatch(/padding:\s*0 10px/);
+	});
 });

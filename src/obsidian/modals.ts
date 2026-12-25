@@ -39,12 +39,15 @@ export class ChoiceModal<T> extends ResolvingModal<T | null> {
 		private readonly buttons: ButtonSpec<T>[],
 		private readonly cancelLabel: string = "Cancel",
 		private readonly cpSignal?: AbortSignal,
+		private readonly cpAccentClass: string = "",
 	) {
 		super(app, null);
 	}
 
 	override onOpen(): void {
 		this.setTitle(this.title);
+		this.modalEl.addClass("checkpoint-icon-picker");
+		if (this.cpAccentClass !== "") this.modalEl.addClass(this.cpAccentClass);
 		if (this.cpSignal !== undefined) {
 			const onAbort = () => this.close();
 			this.cpOnAbort = onAbort;
@@ -86,8 +89,9 @@ export function choose<T>(
 	cancelLabel = "Cancel",
 	/** Aborting closes the dialog and resolves null, for a question that was answered elsewhere. */
 	signal?: AbortSignal,
+	accentClass = "",
 ): Promise<T | null> {
-	return new ChoiceModal(app, title, message, buttons, cancelLabel, signal).cpAsk();
+	return new ChoiceModal(app, title, message, buttons, cancelLabel, signal, accentClass).cpAsk();
 }
 
 export interface PromptField {
@@ -106,12 +110,15 @@ class PromptModal extends ResolvingModal<Record<string, string> | null> {
 		private readonly title: string,
 		private readonly fields: PromptField[],
 		private readonly submitLabel: string,
+		private readonly cpAccentClass: string = "",
 	) {
 		super(app, null);
 	}
 
 	override onOpen(): void {
 		this.setTitle(this.title);
+		this.modalEl.addClass("checkpoint-icon-picker", "checkpoint-prompt");
+		if (this.cpAccentClass !== "") this.modalEl.addClass(this.cpAccentClass);
 		const form = this.contentEl.createEl("form");
 		form.addEventListener("submit", (evt) => {
 			evt.preventDefault();
@@ -141,8 +148,9 @@ export function prompt(
 	title: string,
 	fields: PromptField[],
 	submitLabel = "Save",
+	accentClass = "",
 ): Promise<Record<string, string> | null> {
-	return new PromptModal(app, title, fields, submitLabel).cpAsk();
+	return new PromptModal(app, title, fields, submitLabel, accentClass).cpAsk();
 }
 
 /** A fuzzy picker over arbitrary items. Resolves null when dismissed. */

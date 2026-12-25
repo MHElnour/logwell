@@ -46,4 +46,12 @@ describe("import preview", () => {
 		expect(items).toHaveLength(201);
 		expect(items.at(-1)?.textContent).toBe("… and 3 more");
 	});
+
+	it("#247: puts the shared dialog token class and accent class on the modal element", async () => {
+		const { showImportPreview } = await import("../../src/obsidian/ImportModal");
+		const preview = { schemaVersion: 6, migratedFrom: null, counts, changes: [], issues: [] } as unknown as ImportPreview;
+		void showImportPreview({} as never, "backup.json", preview, null, "cp-accent-orange");
+		expect(dialogs.last!.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
+		expect(dialogs.last!.modalEl.classList.contains("cp-accent-orange")).toBe(true);
+	});
 });

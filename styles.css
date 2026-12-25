@@ -65,6 +65,7 @@
 	--cp-board-col-w: 280px;
 	--cp-head-btn: 28px;
 	--cp-hit: 44px;
+	--cp-icon-cell: 36px;
 	--cp-swatch-size: 24px;
 	--cp-link-h: auto;
 	--cp-focus-ctl-h: 34px;
@@ -176,6 +177,7 @@ body.is-mobile .cp-theme {
 	--cp-cb-radius: 6px;
 	--cp-row-pad-y: 10px;
 	--cp-link-h: var(--cp-hit);
+	--cp-icon-cell: var(--cp-hit);
 	--cp-swatch-size: 36px;
 	--cp-focus-ctl-h: var(--cp-hit);
 	--cp-focus-step: var(--cp-hit);
@@ -210,6 +212,7 @@ body.is-mobile .cp-theme {
 		--cp-cb-radius: 6px;
 		--cp-row-pad-y: 10px;
 		--cp-link-h: var(--cp-hit);
+		--cp-icon-cell: var(--cp-hit);
 		--cp-swatch-size: 36px;
 		--cp-focus-ctl-h: var(--cp-hit);
 		--cp-focus-step: var(--cp-hit);
@@ -687,7 +690,8 @@ body.is-tablet .checkpoint-view .cp-app {
 	left: calc(var(--cp-switch-w) - var(--cp-switch-h) + var(--cp-switch-inset));
 }
 
-/* Shared segmented switch (List | Board, Week | Month, Date | Duration, and those of the repeat picker). */
+/* Shared segmented switch (List | Board, Week | Month, Date | Duration, repeat picker and habit dialog). */
+.checkpoint-icon-picker .cp-segmented,
 .checkpoint-quick-add-modal .cp-segmented,
 .checkpoint-view .cp-segmented {
 	display: inline-flex;
@@ -700,6 +704,15 @@ body.is-tablet .checkpoint-view .cp-app {
 	background: var(--cp-seg-bg);
 }
 
+.checkpoint-icon-picker .cp-segmented.is-even,
+.checkpoint-quick-add-modal .cp-segmented.is-even,
+.checkpoint-view .cp-segmented.is-even {
+	display: flex;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.checkpoint-icon-picker .cp-segmented > button,
 .checkpoint-quick-add-modal .cp-segmented > button,
 .checkpoint-view .cp-segmented > button {
 	position: relative;
@@ -719,6 +732,15 @@ body.is-tablet .checkpoint-view .cp-app {
 	cursor: pointer;
 }
 
+.checkpoint-icon-picker .cp-segmented.is-even > button,
+.checkpoint-quick-add-modal .cp-segmented.is-even > button,
+.checkpoint-view .cp-segmented.is-even > button {
+	flex: 1 1 0;
+	justify-content: center;
+	min-width: 0;
+}
+
+.checkpoint-icon-picker .cp-segmented > button::after,
 .checkpoint-quick-add-modal .cp-segmented > button::after,
 .checkpoint-view .cp-segmented > button::after {
 	content: "";
@@ -730,6 +752,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	transform: translate(-50%, -50%);
 }
 
+.checkpoint-icon-picker .cp-segmented > button:hover,
 .checkpoint-quick-add-modal .cp-segmented > button:hover,
 .checkpoint-view .cp-segmented > button:hover {
 	background: var(--background-modifier-hover);
@@ -740,7 +763,9 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-view .cp-segmented > button[aria-pressed="true"],
 .checkpoint-view .cp-segmented > button[aria-pressed="true"]:hover,
 .checkpoint-quick-add-modal .cp-segmented > button[aria-pressed="true"],
-.checkpoint-quick-add-modal .cp-segmented > button[aria-pressed="true"]:hover {
+.checkpoint-quick-add-modal .cp-segmented > button[aria-pressed="true"]:hover,
+.checkpoint-icon-picker .cp-segmented > button[aria-pressed="true"],
+.checkpoint-icon-picker .cp-segmented > button[aria-pressed="true"]:hover {
 	background: var(--cp-seg-active);
 	color: var(--text-normal);
 	box-shadow: none;
@@ -751,6 +776,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: var(--cp-meta-icon);
 }
 
+.checkpoint-icon-picker .cp-segmented > button:focus-visible,
 .checkpoint-view .cp-segmented > button:focus-visible {
 	outline: 2px solid var(--cp-accent);
 	outline-offset: 1px;
@@ -3603,7 +3629,7 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-icon-picker .cp-icon-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(var(--cp-icon-cell), 1fr));
 	gap: var(--size-4-1);
 	margin-bottom: var(--size-4-3);
 }
@@ -3613,11 +3639,11 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	align-items: center;
 	justify-content: center;
 	width: 100%;
-	height: 44px;
+	height: var(--cp-icon-cell);
 	padding: 0;
 	box-shadow: none;
 	background: none;
-	border-radius: 10px;
+	border-radius: 8px;
 	color: var(--text-muted);
 }
 
@@ -3632,17 +3658,28 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-icon-picker .cp-icon-none {
-	min-height: var(--cp-hit);
-	padding: 0 var(--size-4-4);
+	height: var(--cp-control-h);
+	padding: 0 var(--size-4-3);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-side-radius);
+	box-shadow: none;
+	background: var(--cp-surface);
+	color: var(--text-normal);
 }
 
 .checkpoint-icon-picker .cp-icon-choice svg {
-	width: 22px;
-	height: 22px;
+	width: 18px;
+	height: 18px;
 }
 
 .checkpoint-icon-picker .cp-hidden {
 	display: none;
+}
+
+.checkpoint-prompt .setting-item-name {
+	color: var(--text-muted);
+	font-size: 12px;
+	font-weight: 600;
 }
 
 /* A question whose buttons say what they do ("Only this date"): large options, one above the other. Their text wraps. */
@@ -3653,8 +3690,8 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	margin-bottom: var(--size-4-2);
 	padding: var(--size-4-3) var(--size-4-4);
 	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-secondary);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 	box-shadow: none;
 	color: var(--text-normal);
 	line-height: var(--line-height-tight);
@@ -3665,11 +3702,12 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-choice .cp-choice-option:hover {
-	border-color: var(--interactive-accent);
+	border-color: var(--cp-accent-border);
+	background: var(--cp-active-bg);
 }
 
 .checkpoint-choice .cp-choice-option:focus-visible {
-	outline: 2px solid var(--interactive-accent);
+	outline: 2px solid var(--cp-accent);
 	outline-offset: 1px;
 }
 
@@ -4532,11 +4570,51 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 /* -- Import preview ------------------------------------------------------------- */
 
 .checkpoint-import .checkpoint-import-notice {
-	color: var(--text-warning);
+	margin: var(--size-4-3) 0;
+	padding: var(--size-4-2) var(--size-4-3);
+	border: var(--border-width) solid var(--cp-orange-soft);
+	border-left: 3px solid var(--cp-orange);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-orange-soft);
+	color: var(--cp-orange-text);
+}
+
+.checkpoint-import .checkpoint-import-counts {
+	width: 100%;
+	margin: var(--size-4-3) 0;
+	border-collapse: separate;
+	border-spacing: 0;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 }
 
 .checkpoint-import .checkpoint-import-counts td {
-	padding: var(--size-2-1) var(--size-4-3) var(--size-2-1) 0;
+	padding: 6px 12px;
+	border-top: var(--border-width) solid var(--background-modifier-border);
+}
+
+.checkpoint-import .checkpoint-import-counts tr:first-child td {
+	border-top: 0;
+}
+
+.checkpoint-import .checkpoint-import-counts td:last-child {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+
+.checkpoint-import details,
+.checkpoint-import > ul {
+	margin: var(--size-4-3) 0;
+	padding: 8px 12px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
+}
+
+.checkpoint-import > ul {
+	padding-left: 28px;
 }
 
 /* == M3 calendar == */
@@ -8880,18 +8958,19 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-habit-dialog .cp-habit-name-row {
 	display: flex;
-	gap: 10px;
+	align-items: center;
+	gap: 8px;
 }
 
 .checkpoint-habit-dialog .cp-habit-icon-button {
 	display: grid;
 	place-items: center;
 	flex: none;
-	width: 40px;
-	height: 40px;
+	width: var(--cp-control-h);
+	height: var(--cp-control-h);
 	padding: 0;
 	border: 0;
-	border-radius: 12px;
+	border-radius: 8px;
 	box-shadow: none;
 	background: var(--cp-hue-soft);
 	color: var(--cp-hue-text);
@@ -8899,12 +8978,8 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 }
 
 .checkpoint-habit-dialog .cp-habit-icon-slot svg {
-	width: 20px;
-	height: 20px;
-}
-
-.checkpoint-habit-dialog .cp-habit-text {
-	width: 100%;
+	width: 16px;
+	height: 16px;
 }
 
 .checkpoint-habit-dialog .cp-habit-seg {
@@ -8913,38 +8988,34 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	gap: 6px;
 }
 
-.checkpoint-habit-dialog .cp-habit-seg.is-four {
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .checkpoint-habit-dialog .cp-habit-seg button {
-	display: grid;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: flex-start;
 	gap: 2px;
 	height: auto;
-	padding: 10px 8px;
+	padding: 8px 10px;
 	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: 10px;
+	border-radius: 8px;
 	box-shadow: none;
-	background: var(--background-primary);
+	background: var(--cp-surface);
 	text-align: left;
+	white-space: normal;
 	cursor: pointer;
 }
 
-.checkpoint-habit-dialog .cp-habit-seg.is-four button {
-	text-align: center;
-}
-
 .checkpoint-habit-dialog .cp-habit-seg button b {
-	font-size: 13.5px;
+	font-size: 13px;
 }
 
 .checkpoint-habit-dialog .cp-habit-seg button small {
 	color: var(--text-faint);
-	font-size: 12px;
+	font-size: 11.5px;
 }
 
 .checkpoint-habit-dialog .cp-habit-seg button[aria-pressed="true"] {
-	border-color: var(--cp-accent);
+	border-color: var(--cp-accent-border);
 	background: var(--cp-accent-soft);
 }
 
@@ -8975,8 +9046,9 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-habit-dialog .cp-habit-select select {
 	appearance: none;
-	padding: 9px 34px 9px 12px;
-	border-radius: 10px;
+	height: var(--cp-control-h);
+	padding: 0 32px 0 10px;
+	line-height: normal;
 	cursor: pointer;
 }
 
@@ -9047,6 +9119,11 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	padding: 0 10px;
 }
 
+.checkpoint-habit-dialog .cp-habit-time:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
 /* The hidden attribute must win over every display rule above (grid, flex, inline-flex have the same specificity as
    a plain class), so this comes last and is one class stronger. */
 .checkpoint-habit-dialog .cp-habit-form [hidden] {
@@ -9061,10 +9138,6 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 @media (max-width: 560px) {
 	.checkpoint-habit-dialog .cp-habit-seg {
 		grid-template-columns: minmax(0, 1fr);
-	}
-
-	.checkpoint-habit-dialog .cp-habit-seg.is-four {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
 
@@ -9247,7 +9320,9 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 .checkpoint-tt-dialog .cp-tt-warn {
 	margin: var(--size-4-3) 0;
 	padding: var(--size-4-2) var(--size-4-3);
-	border-radius: var(--radius-s);
+	border: var(--border-width) solid var(--cp-yellow-soft);
+	border-left: 3px solid var(--cp-yellow);
+	border-radius: var(--cp-card-radius);
 	background: var(--cp-yellow-soft);
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
@@ -9256,8 +9331,9 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 .checkpoint-tt-dialog .cp-tt-options {
 	max-height: 230px;
 	overflow: auto;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 }
 
 .checkpoint-tt-dialog .cp-tt-option {
@@ -9305,8 +9381,9 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 
 .checkpoint-tt-dialog .cp-tt-count {
 	padding: var(--size-4-2) var(--size-4-3);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 }
 
 .checkpoint-tt-dialog .cp-tt-count b {
@@ -9325,8 +9402,9 @@ body.is-mobile .checkpoint-icon-picker .setting-item-control button::after {
 	margin: 0 0 var(--size-4-3);
 	padding: 0;
 	overflow: auto;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface-elevated);
 	list-style: none;
 }
 

@@ -77,6 +77,15 @@ describe("the tag form", () => {
 			for (const g of t.container.querySelectorAll('[role="group"]')) expect(g.hasAttribute("aria-label")).toBe(false);
 		});
 
+		it("#247: uses shared form label, input, error, action and swatch classes", () => {
+			const t = form();
+			expect(t.container.querySelectorAll(".cp-form-label").length).toBe(3);
+			expect(t.name().classList.contains("cp-form-input")).toBe(true);
+			expect(t.error().classList.contains("cp-form-error")).toBe(true);
+			expect(t.container.querySelector(".cp-dialog-actions")).not.toBeNull();
+			expect(t.container.querySelector(".cp-color-row")).not.toBeNull();
+		});
+
 		it("a locked parent is disabled with its hint", () => {
 			const t = form({ submitLabel: "Save", initial: { name: "Home", parent: null, color: null }, parentLock: "A tag with child tags has no parent.", except: "home" });
 			expect(t.select().disabled).toBe(true);

@@ -954,3 +954,26 @@ describe("Data and Trash styles", () => {
 		expect(cssBlock(".checkpoint-view .cp-backup-actions,")).toMatch(/flex-wrap:\s*nowrap/);
 	});
 });
+
+describe("dialog styles", () => {
+	it("#247: shared .cp-segmented reaches dialogs, icon grid uses 36px/44px cells, and choice cards use the Logwell accent", () => {
+		const bare = uncommented(css);
+		expect(bare).toContain(".checkpoint-icon-picker .cp-segmented");
+		expect(cssBlock(".checkpoint-icon-picker .cp-segmented.is-even,")).toMatch(/display:\s*flex/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-icon-grid {")).toMatch(/minmax\(var\(--cp-icon-cell\),\s*1fr\)/);
+		const mobile = cssBlock("body.is-mobile .checkpoint-view,\nbody.is-mobile .checkpoint-quick-add-modal,\nbody.is-mobile .checkpoint-icon-picker,\nbody.is-mobile .cp-theme {");
+		const coarse = cssBlock(".checkpoint-view,", cssBlock("@media (pointer: coarse)"));
+		for (const block of [mobile, coarse]) {
+			expect(block).toMatch(/--cp-icon-cell:\s*var\(--cp-hit\)/);
+		}
+		const choice = cssBlock(".checkpoint-choice .cp-choice-option {");
+		expect(choice).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(choice).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+		expect(cssBlock(".checkpoint-choice .cp-choice-option:hover {")).toMatch(/--cp-accent-border/);
+		expect(cssBlock(".checkpoint-choice .cp-choice-option:focus-visible {")).toMatch(/var\(--cp-accent\)/);
+		expect(bare).not.toMatch(/\.checkpoint-choice[^{]*\{[^}]*--interactive-accent/);
+		const imp = cssBlock(".checkpoint-import .checkpoint-import-counts {");
+		expect(imp).toMatch(/background:\s*var\(--cp-surface-elevated\)/);
+		expect(imp).toMatch(/border-radius:\s*var\(--cp-card-radius\)/);
+	});
+});

@@ -15,8 +15,8 @@ vi.mock("obsidian", async (importOriginal) => {
 
 afterEach(() => dialogs.last?.modalEl.remove());
 
-async function ask(message: string, buttons: ButtonSpec<string>[]) {
-	const answer = choose({} as App, "Move it?", message, buttons);
+async function ask(message: string, buttons: ButtonSpec<string>[], accent = "") {
+	const answer = choose({} as App, "Move it?", message, buttons, "Cancel", undefined, accent);
 	await settle();
 	const dialog = dialogs.last!;
 	const all = () => [...dialog.modalEl.querySelectorAll("button")];
@@ -59,8 +59,22 @@ describe("a question whose buttons say what they do", () => {
 			["Move to trash", "mod-warning", "setting-item"],
 			["Cancel", "", "setting-item"],
 		]);
-		expect(dialog.modalEl.className).toBe("");
+		expect(dialog.modalEl.classList.contains("checkpoint-choice")).toBe(false);
+		expect(dialog.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
 		await click(button("Move"));
 		await expect(answer).resolves.toBe("yes");
+	});
+
+	it.each<[string, ButtonSpec<string>[]]>(
+		[
+			["plain buttons", [{ label: "Move to trash", value: "yes", warning: true }]],
+			["large options", OPTIONS],
+		],
+	)("#247: %s carry .checkpoint-icon-picker and the Logwell accent class", async (_name, buttons) => {
+		const d = await ask("Pick one.", buttons, "cp-accent-green");
+		expect(d.dialog.modalEl.classList.contains("checkpoint-icon-picker")).toBe(true);
+		expect(d.dialog.modalEl.classList.contains("cp-accent-green")).toBe(true);
+		d.dialog.close();
+		await expect(d.answer).resolves.toBeNull();
 	});
 });

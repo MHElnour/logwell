@@ -644,3 +644,21 @@ describe("habitDialogOptions (what the page hands the dialog)", () => {
 		expect(h.app.habits.list()).toHaveLength(0);
 	});
 });
+
+describe("#247: habit dialog shared form classes", () => {
+	it("uses the shared .cp-segmented.is-even for Time of day, shared labels/input/error/actions, and .cp-habit-time for the reminder time", () => {
+		const t = form();
+		const tod = t.group("Time of day");
+		expect(tod.classList.contains("cp-segmented")).toBe(true);
+		expect(tod.classList.contains("is-even")).toBe(true);
+		expect(tod.classList.contains("cp-habit-seg")).toBe(false);
+		expect(tod.classList.contains("is-four")).toBe(false);
+		t.pick("Time of day", "Evening");
+		expect(t.pressed("Time of day")).toEqual(["Evening"]);
+		expect(t.name().classList.contains("cp-form-input")).toBe(true);
+		expect(t.container.querySelectorAll(".cp-form-label").length).toBeGreaterThanOrEqual(7);
+		expect(t.container.querySelector(".cp-form-error")).not.toBeNull();
+		expect(t.container.querySelector(".cp-dialog-actions")).not.toBeNull();
+		expect(t.q('input[type="time"]').classList.contains("cp-habit-time")).toBe(true);
+	});
+});
