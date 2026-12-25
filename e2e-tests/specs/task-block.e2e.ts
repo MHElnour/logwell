@@ -11,15 +11,26 @@ import { INBOX_ID, type Task } from "../../src/domain/types";
 import { createEmptyDb } from "../../src/persistence/schema";
 import { taskId } from "../../tests/helpers";
 import { serializeDb } from "../../src/persistence/serializer";
-import { DB_PATH, clickUndoNotice, createCategory, createTask, flush, freshDatabase, getTask, waitForNotice } from "../helpers";
+import {
+	DB_PATH,
+	type NoteMode,
+	clickUndoNotice,
+	completeTask,
+	createCategory,
+	createTask,
+	flush,
+	freshDatabase,
+	getTask,
+	openNote as openVaultNote,
+	waitForNotice,
+	writeNote,
+} from "../helpers";
 
 const ACTIVE = ".workspace-leaf.mod-active";
 /** The mode of the note opened last. A note's tab keeps the other mode's view (hidden, never drawn), so every query is scoped to the one on screen. */
-let currentMode: Mode = "reading";
+let currentMode: NoteMode = "reading";
 const scope = () => `${ACTIVE} ${currentMode === "reading" ? ".markdown-reading-view" : ".markdown-source-view"}`;
 const NOW = "2026-10-01T08:00:00.000Z";
-
-type Mode = "reading" | "live";
 
 interface BlockState {
 	chips: string[];
@@ -33,32 +44,10 @@ interface BlockState {
 	drawn: number;
 }
 
-async function writeNote(path: string, content: string): Promise<void> {
-	await browser.executeObsidian(
-		async ({ app }, p, c) => {
-			const file = app.vault.getFileByPath(p);
-			if (file === null) await app.vault.create(p, c);
-			else await app.vault.modify(file, c);
-		},
-		path,
-		content,
-	);
-}
-
 /** Opens the note in a new tab, in reading view or in Live Preview, and makes that tab the active one. */
-async function openNote(path: string, mode: Mode): Promise<void> {
+async function openNote(path: string, mode: NoteMode): Promise<void> {
 	currentMode = mode;
-	await browser.executeObsidian(
-		async ({ app }, p, m) => {
-			const file = app.vault.getFileByPath(p);
-			if (file === null) throw new Error(`missing note ${p}`);
-			const leaf = app.workspace.getLeaf("tab");
-			await leaf.openFile(file, { state: m === "reading" ? { mode: "preview" } : { mode: "source", source: false } });
-			app.workspace.setActiveLeaf(leaf, { focus: true });
-		},
-		path,
-		mode,
-	);
+	await openVaultNote(path, mode);
 }
 
 /** What each block of the note on screen shows right now. */
@@ -134,13 +123,6 @@ async function appSelection(): Promise<string | null | "no-tab"> {
 		if (leaf === undefined) return "no-tab";
 		return (leaf.view as unknown as { selectedTaskId(): string | null }).selectedTaskId();
 	});
-}
-
-async function complete(id: string): Promise<void> {
-	await browser.executeObsidian(async ({ plugins }, taskId) => {
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		await (plugins as any).logwell.session.app.tasks.complete(taskId);
-	}, id);
 }
 
 describe("The logwell dashboard block", function () {
@@ -281,7 +263,7 @@ describe("The logwell dashboard block", function () {
 		await writeNote("Follow.md", `${block("list: Inbox")}\n`);
 		await openNote("Follow.md", "reading");
 		await waitForTitles(["Done elsewhere", "Stays"]);
-		await complete(a);
+		await completeTask(a);
 		await waitForTitles(["Stays"]);
 		await createTask("Added later");
 		await waitForTitles(["Stays", "Added later"]);

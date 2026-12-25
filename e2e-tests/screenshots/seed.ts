@@ -15,7 +15,7 @@ import {
 	seedFocusSession,
 	setFixedClock,
 	setPluginSetting,
-	writeVaultNote,
+	writeNote,
 } from "../helpers";
 
 export const SCREENSHOT_NOW = "2026-10-06T10:20:00.000Z";
@@ -41,6 +41,7 @@ export interface SeededIds {
 		report: string;
 		waterPlants: string;
 	};
+	matrixKeep: string[];
 }
 
 const dateOnly = (date: string) => ({ kind: "date", date });
@@ -94,7 +95,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 	await setPluginSetting("keepQuickAddOpen", false);
 
 	// Description note omits the H1 heading because the details card already prints the note title.
-	await writeVaultNote(
+	await writeNote(
 		REPORT_NOTE,
 		[
 			"## Goals",
@@ -111,7 +112,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 		].join("\n"),
 	);
 
-	await writeVaultNote(
+	await writeNote(
 		BLOCK_DASHBOARD_NOTE,
 		[
 			"# Autumn planning",
@@ -131,7 +132,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 		].join("\n"),
 	);
 
-	await writeVaultNote(
+	await writeNote(
 		BLOCK_MEETING_NOTE,
 		[
 			"# Weekly check-in",
@@ -149,7 +150,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 		].join("\n"),
 	);
 
-	await writeVaultNote(
+	await writeNote(
 		BLOCK_ERROR_NOTE,
 		[
 			"# Autumn planning",
@@ -231,7 +232,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 	for (const item of completedSeed) {
 		await setFixedClock(item.when);
 		const tid = await createTask(item.title, item.extra);
-		await completeTask(tid);
+		await completeTask(tid, { includeSubtasks: true });
 	}
 
 	await setFixedClock("2026-10-06T09:30:00.000Z");
@@ -621,7 +622,55 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 	return {
 		lists: { work, personal, home, health, learning },
 		tasks: { report, waterPlants },
+		matrixKeep: [
+			// Q1 (Urgent and important, 3)
+			invoice,
+			report,
+			callBank,
+			// Q2 (Important, not urgent, 3)
+			readChapter,
+			teamSlides,
+			dentist,
+			// Q3 (Urgent, not important, 3 — two groups so showcase fits without clipping)
+			groceries,
+			parcel,
+			carService,
+			// Q4 (Neither, 3)
+			waterPlants,
+			meetingNotes,
+			budgetFollowUp,
+		],
 	};
+}
+
+/**
+ * Keeps only the specified top-level tasks directly via the store (and removes
+ * completed tasks/occurrence records) so Trash stays empty and all four Matrix
+ * quadrants show whole rows with no overflow or collapsed Completed toggles.
+ */
+export async function trimTasksForMatrix(keepIds: string[]): Promise<void> {
+	await browser.executeObsidian(async ({ plugins }, keepList) => {
+		const keep = new Set<string>(keepList);
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const store = (plugins as any).logwell.session.app.store;
+		const toRemove: string[] = [];
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		for (const t of store.state.tasks.values() as Iterable<any>) {
+			if (!keep.has(t.id)) toRemove.push(t.id as string);
+		}
+		const occIds = [...(store.state.occurrenceRecords?.keys?.() ?? [])] as string[];
+		if (toRemove.length === 0 && occIds.length === 0) return;
+		await store.run(
+			"Trim matrix screenshot",
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			(tx: any) => {
+				for (const id of toRemove) tx.remove("tasks", id);
+				for (const id of occIds) tx.remove("occurrenceRecords", id);
+			},
+			{ undoable: false },
+		);
+	}, keepIds);
+	await flush();
 }
 
 /**
@@ -638,14 +687,6 @@ export async function seedScreenshotHabits(): Promise<void> {
 		timeOfDay: "morning",
 		reminder: { time: "08:00" },
 		schedule: { kind: "weekdays", days: ["MO", "TU", "WE", "TH", "FR"] },
-		goal: { type: "binary", target: 1, unit: null, period: "day" },
-	});
-	const stretch = await createHabit({
-		name: "Stretch",
-		icon: "dumbbell",
-		color: "orange",
-		timeOfDay: "morning",
-		schedule: { kind: "daily" },
 		goal: { type: "binary", target: 1, unit: null, period: "day" },
 	});
 	const spanish = await createHabit({
@@ -681,6 +722,17 @@ export async function seedScreenshotHabits(): Promise<void> {
 		goal: { type: "count", target: 8, unit: "glasses", period: "day" },
 	});
 
+	// Create Stretch on Oct 1 so its 4 check-ins fit on one line and end cleanly inside showcase/docs.
+	await setFixedClock("2026-10-01T07:30:00.000Z");
+	const stretch = await createHabit({
+		name: "Stretch",
+		icon: "dumbbell",
+		color: "orange",
+		timeOfDay: "morning",
+		schedule: { kind: "daily" },
+		goal: { type: "binary", target: 1, unit: null, period: "day" },
+	});
+
 	const checkinAt = async (habitId: string, date: string, time: string, value?: number) => {
 		await setFixedClock(`${date}T${time}:00.000Z`);
 		await checkinHabit(habitId, date, value);
@@ -690,24 +742,8 @@ export async function seedScreenshotHabits(): Promise<void> {
 	for (const d of ["2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06"]) {
 		await checkinAt(walk, d, "08:10");
 	}
-	// Stretch: miss Sep 25 and Oct 2 -> current streak 4, best 6, this month 5 of 6, total 15.
-	for (const d of [
-		"2026-09-20",
-		"2026-09-21",
-		"2026-09-22",
-		"2026-09-23",
-		"2026-09-24",
-		"2026-09-26",
-		"2026-09-27",
-		"2026-09-28",
-		"2026-09-29",
-		"2026-09-30",
-		"2026-10-01",
-		"2026-10-03",
-		"2026-10-04",
-		"2026-10-05",
-		"2026-10-06",
-	]) {
+	// Stretch: 3 check-ins (Oct 1, Yesterday, Today) -> miss Oct 2–4, current streak 2, total 3.
+	for (const d of ["2026-10-01", "2026-10-05", "2026-10-06"]) {
 		await checkinAt(stretch, d, "07:45");
 	}
 	// Practice Spanish (Mon/Wed/Fri — not due Tuesday, keeps Today strip on one row).

@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { browser, expect } from "@wdio/globals";
 import {
 	habitRow,
-	openNoteInReadingView,
+	openNote,
 	openQuickAdd,
 	setLayout,
 	setTheme,
@@ -46,6 +46,7 @@ import {
 	type SeededIds,
 	seedScreenshotData,
 	seedScreenshotHabits,
+	trimTasksForMatrix,
 } from "./seed";
 
 const DOCS_DIR = path.resolve("docs/images");
@@ -452,19 +453,6 @@ describe("Screenshots", function () {
 		await waitFrames(2);
 	});
 
-	it("matrix (docs + showcase)", async function () {
-		await visibleMatrix();
-		await setSidebarVisible(true);
-		await waitFrames(3);
-		const quadCounts = await browser.execute(() =>
-			Array.from(document.querySelectorAll<HTMLElement>(".cp-matrix-q")).map((q) => q.querySelectorAll(".cp-task-row").length),
-		);
-		expect(quadCounts).toHaveLength(4);
-		for (const n of quadCounts) expect(n).toBeGreaterThanOrEqual(2);
-
-		await captureAppPair("matrix", { showcase: "matrix" });
-	});
-
 	it("focus-start and focus (docs + showcase)", async function () {
 		const focus = await visibleFocus();
 		await setSidebarVisible(true);
@@ -487,7 +475,7 @@ describe("Screenshots", function () {
 	});
 
 	it("task-block (dashboard, meeting, message docs + showcase)", async function () {
-		await openNoteInReadingView(BLOCK_DASHBOARD_NOTE);
+		await openNote(BLOCK_DASHBOARD_NOTE, "reading");
 		await browser.waitUntil(
 			() =>
 				browser.execute(() => {
@@ -519,7 +507,7 @@ describe("Screenshots", function () {
 		}
 		await detachMarkdownLeaves();
 
-		await openNoteInReadingView(BLOCK_MEETING_NOTE);
+		await openNote(BLOCK_MEETING_NOTE, "reading");
 		await browser.waitUntil(
 			() =>
 				browser.execute(() => {
@@ -536,7 +524,7 @@ describe("Screenshots", function () {
 		}
 		await detachMarkdownLeaves();
 
-		await openNoteInReadingView(BLOCK_ERROR_NOTE);
+		await openNote(BLOCK_ERROR_NOTE, "reading");
 		await browser.waitUntil(
 			() =>
 				browser.execute(() => {
@@ -583,8 +571,58 @@ describe("Screenshots", function () {
 			() => browser.execute(() => (document.querySelector(".cp-habit-detail")?.textContent ?? "").includes("Stretch")),
 			{ timeout: 5000, timeoutMsg: "Stretch habit detail did not open" },
 		);
-		const hasAddedLater = await browser.execute(() => (document.querySelector(".cp-habit-detail")?.textContent ?? "").includes("added later"));
-		expect(hasAddedLater).toBe(false);
+
+		const checkHabitDetailFit = async (label: string) => {
+			const detail = await browser.execute(() => {
+				const pane = document.querySelector<HTMLElement>(".cp-habit-detail");
+				if (pane === null) return null;
+				const paneRect = pane.getBoundingClientRect();
+				const card = pane.querySelector<HTMLElement>(".cp-habit-checkins");
+				const cardBottomGap = card ? paneRect.bottom - card.getBoundingClientRect().bottom : -999;
+				const entries = Array.from(pane.querySelectorAll<HTMLElement>(".cp-habit-entry")).map((el) => {
+					const r = el.getBoundingClientRect();
+					const day = el.querySelector<HTMLElement>(".cp-habit-entry-day");
+					const dayRect = day?.getBoundingClientRect();
+					const lh = day ? parseFloat(getComputedStyle(day).lineHeight) || 20 : 20;
+					return {
+						text: (day?.textContent ?? "").trim(),
+						bottomGap: paneRect.bottom - r.bottom,
+						dayHeight: dayRect?.height ?? 0,
+						maxDayHeight: lh * 1.4,
+					};
+				});
+				return {
+					overflow: pane.scrollHeight - pane.clientHeight,
+					cardBottomGap,
+					hasAddedLater: (pane.textContent ?? "").includes("added later"),
+					entries,
+				};
+			});
+			if (detail === null) throw new Error(`${label} habit detail missing`);
+			if (detail.hasAddedLater) throw new Error(`${label} should have no 'added later'`);
+			if (detail.cardBottomGap < 8) throw new Error(`${label} check-ins card bottom gap ${detail.cardBottomGap}px < 8px`);
+			if (detail.entries.length !== 3) throw new Error(`${label} expected 3 check-ins, got ${detail.entries.length}`);
+			for (const entry of detail.entries) {
+				if (entry.bottomGap < 8) throw new Error(`${label} check-in "${entry.text}" bottom gap ${entry.bottomGap}px < 8px`);
+				if (entry.dayHeight > entry.maxDayHeight) {
+					throw new Error(`${label} check-in date "${entry.text}" wraps (${entry.dayHeight}px > ${entry.maxDayHeight}px)`);
+				}
+			}
+			console.log(
+				`[screenshots] habits ${label}: 3 check-ins, cardGap=${Math.round(detail.cardBottomGap)}px, minRowGap=${Math.min(...detail.entries.map((e) => Math.round(e.bottomGap)))}px, overflow=${Math.round(detail.overflow)}px`,
+			);
+		};
+
+		await setSidebarVisible(true);
+		await setViewportMetrics(DOCS_WIDTH, DOCS_HEIGHT);
+		await waitFrames(3);
+		await checkHabitDetailFit("docs");
+
+		await setSidebarVisible(false);
+		await setViewportMetrics(SHOWCASE_APP_WIDTH, SHOWCASE_APP_HEIGHT);
+		await waitFrames(3);
+		await checkHabitDetailFit("showcase");
+
 		await captureAppPair("habits", { showcase: "habits", hideSidebarInShowcase: true });
 	});
 
@@ -635,29 +673,92 @@ describe("Screenshots", function () {
 						background: transparent !important;
 					}
 				`);
-				await setViewportMetrics(1020, 700);
+				await setViewportMetrics(1020, 728);
+				await waitFrames(2);
 
 				const check = await browser.execute(() => {
 					const nav = document.querySelector<HTMLElement>(".vertical-tab-header");
-					const active = nav?.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
-					active?.scrollIntoView({ block: "end" });
 					const content = document.querySelector<HTMLElement>(".vertical-tab-content");
 					if (content !== null) content.scrollTop = 0;
 
+					let navMetrics: {
+						scrollerClass: string;
+						searchBottom: number;
+						firstVisibleText: string;
+						firstVisibleTop: number;
+						activeBottom: number;
+						scrollerBottom: number;
+						scrollTop: number;
+						maxScroll: number;
+					} | null = null;
+
+					if (nav !== null) {
+						const candidates = [nav, ...Array.from(nav.querySelectorAll<HTMLElement>("*"))];
+						const scroller =
+							candidates.find((el) => {
+								const oy = getComputedStyle(el).overflowY;
+								return el.scrollHeight > el.clientHeight + 1 && (oy === "auto" || oy === "scroll");
+							}) ?? nav;
+						const search = nav.querySelector<HTMLElement>(".search-input-container, .setting-search-container");
+						const searchBottom = search ? search.getBoundingClientRect().bottom : scroller.getBoundingClientRect().top;
+						// Scroll to the bottom, then pull up just enough so the top clipped row is whole while keeping space below Logwell.
+						scroller.scrollTop = scroller.scrollHeight;
+						const rows = Array.from(scroller.querySelectorAll<HTMLElement>(".vertical-tab-nav-item, .vertical-tab-header-group-title"));
+						const clippedTop = rows.find((el) => {
+							const r = el.getBoundingClientRect();
+							return r.height > 0 && r.bottom > searchBottom + 0.5 && r.top < searchBottom - 0.5;
+						});
+						if (clippedTop !== undefined) {
+							const pullUp = searchBottom - clippedTop.getBoundingClientRect().top + 2;
+							const activeEl = nav.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
+							const roomBelow = activeEl ? scroller.getBoundingClientRect().bottom - activeEl.getBoundingClientRect().bottom : 0;
+							if (roomBelow - pullUp >= 10) {
+								scroller.scrollTop = Math.max(0, scroller.scrollTop - pullUp);
+							} else {
+								const pushDown = clippedTop.getBoundingClientRect().bottom - searchBottom;
+								scroller.scrollTop = Math.min(scroller.scrollHeight, scroller.scrollTop + pushDown);
+							}
+						}
+						const scrollerRect = scroller.getBoundingClientRect();
+						const active = nav.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
+						const visibleRows = rows.filter((el) => el.getBoundingClientRect().bottom > searchBottom + 0.5);
+						const firstRow = visibleRows[0];
+						navMetrics = {
+							scrollerClass: scroller.className,
+							searchBottom: Math.round(searchBottom),
+							firstVisibleText: firstRow?.textContent?.trim() ?? "",
+							firstVisibleTop: Math.round(firstRow?.getBoundingClientRect().top ?? 0),
+							activeBottom: Math.round(active?.getBoundingClientRect().bottom ?? 0),
+							scrollerBottom: Math.round(scrollerRect.bottom),
+							scrollTop: Math.round(scroller.scrollTop),
+							maxScroll: Math.round(scroller.scrollHeight - scroller.clientHeight),
+						};
+					}
+
+					const active = nav?.querySelector<HTMLElement>(".vertical-tab-nav-item.is-active");
 					const navItems = Array.from(document.querySelectorAll<HTMLElement>(".vertical-tab-nav-item")).map((el) =>
 						(el.textContent ?? "").trim(),
 					);
 					const text = (content?.textContent ?? "") + "\n" + navItems.join("\n");
+					const headings = Array.from(document.querySelectorAll<HTMLElement>(".vertical-tab-content .setting-item-heading")).map((h) => ({
+						text: (h.textContent ?? "").trim(),
+						top: Math.round(h.getBoundingClientRect().top),
+						bottom: Math.round(h.getBoundingClientRect().bottom),
+					}));
 					return {
 						activeLabel: active?.textContent?.trim() ?? "",
 						hasUserPath: /[A-Z]:\\Users\\/i.test(text) || /\/Users\//.test(text),
+						navMetrics,
+						headings,
+						winHeight: window.innerHeight,
 					};
 				});
+				console.log(`[screenshots] settings (${theme}): ${JSON.stringify(check)}`);
 				expect(check.activeLabel).toBe("Logwell");
 				expect(check.hasUserPath).toBe(false);
 
 				await waitFrames(3);
-				const png = await captureApp(1020, 700);
+				const png = await captureApp(1020, 728);
 				writePng(path.join(DOCS_DIR, `settings-${theme}.png`), png);
 			}
 		} finally {
@@ -673,5 +774,54 @@ describe("Screenshots", function () {
 				});
 			}
 		}
+	});
+
+	it("matrix (docs + showcase)", async function () {
+		// Runs last so trimming to 3 rows per quadrant does not affect any earlier picture.
+		await trimTasksForMatrix(ids.matrixKeep);
+		await visibleMatrix();
+		await setSidebarVisible(true);
+
+		const checkMatrixFit = async (label: string) => {
+			const result = await browser.execute(() => {
+				return Array.from(document.querySelectorAll<HTMLElement>(".cp-matrix-q")).map((q) => {
+					const body = q.querySelector<HTMLElement>(".cp-matrix-q-body");
+					const bodyRect = body?.getBoundingClientRect();
+					const rows = Array.from(q.querySelectorAll<HTMLElement>(".cp-task-row")).map((r) => {
+						const rr = r.getBoundingClientRect();
+						return {
+							title: (r.querySelector(".cp-task-title")?.textContent ?? "").trim(),
+							bottomGap: bodyRect ? bodyRect.bottom - rr.bottom : -999,
+						};
+					});
+					return {
+						title: (q.querySelector(".cp-matrix-q-title")?.textContent ?? "").trim(),
+						overflow: body ? body.scrollHeight - body.clientHeight : 999,
+						rows,
+					};
+				});
+			});
+			expect(result).toHaveLength(4);
+			for (const q of result) {
+				if (q.rows.length < 2) throw new Error(`${label} ${q.title} row count ${q.rows.length} < 2`);
+				if (q.overflow > 1) throw new Error(`${label} ${q.title} overflow ${q.overflow}px > 1px`);
+				for (const row of q.rows) {
+					if (row.bottomGap < 4) throw new Error(`${label} ${q.title} "${row.title}" bottom gap ${row.bottomGap}px < 4px`);
+				}
+			}
+			console.log(
+				`[screenshots] matrix ${label}: ${result.map((q) => `${q.title}=${q.rows.length} (minGap=${Math.min(...q.rows.map((r) => Math.round(r.bottomGap)))}px)`).join(", ")}`,
+			);
+		};
+
+		await setViewportMetrics(DOCS_WIDTH, DOCS_HEIGHT);
+		await waitFrames(3);
+		await checkMatrixFit("docs");
+
+		await setViewportMetrics(SHOWCASE_APP_WIDTH, SHOWCASE_APP_HEIGHT);
+		await waitFrames(3);
+		await checkMatrixFit("showcase");
+
+		await captureAppPair("matrix", { showcase: "matrix" });
 	});
 });

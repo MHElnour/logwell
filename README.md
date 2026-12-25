@@ -33,7 +33,7 @@ Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where
 
 ### [Quick Add](https://github.com/MHElnour/logwell/blob/main/docs/quick-add.md)
 
-Type a task as one sentence; Logwell reads the date, time, list, tags and priority as you type.
+Type a task as one sentence; Logwell reads the date, time, repeat, list, tags, priority and duration as you type.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/quick-add-dark.png">

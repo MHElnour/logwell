@@ -319,11 +319,17 @@ export async function createTag(raw: string, color?: string | null): Promise<str
 }
 
 /** Completes a task through the app service. */
-export async function completeTask(id: string): Promise<void> {
-	await browser.executeObsidian(async ({ plugins }, taskId) => {
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		await (plugins as any).logwell.session.app.tasks.complete(taskId, { includeSubtasks: true });
-	}, id);
+export async function completeTask(id: string, opts?: { includeSubtasks?: boolean }): Promise<void> {
+	await browser.executeObsidian(
+		async ({ plugins }, taskId, options) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const tasks = (plugins as any).logwell.session.app.tasks;
+			if (options === null || options === undefined) await tasks.complete(taskId);
+			else await tasks.complete(taskId, options);
+		},
+		id,
+		opts ?? null,
+	);
 }
 
 /** Orders tasks strictly ascending by `sortKey` in the given order using `TaskService.place`. */
@@ -450,7 +456,7 @@ export async function stopAndRemoveActiveFocus(): Promise<void> {
 }
 
 /** Creates or overwrites a markdown note in the sandbox vault copy (creating parent folders as needed). */
-export async function writeVaultNote(notePath: string, content: string): Promise<void> {
+export async function writeNote(notePath: string, content: string): Promise<void> {
 	await browser.executeObsidian(
 		async ({ app }, p, c) => {
 			const slash = p.lastIndexOf("/");
@@ -467,17 +473,20 @@ export async function writeVaultNote(notePath: string, content: string): Promise
 	);
 }
 
-/** Opens a vault note in a tab in reading view and makes that tab active. */
-export async function openNoteInReadingView(notePath: string): Promise<void> {
+export type NoteMode = "reading" | "live";
+
+/** Opens a vault note in a new tab in reading view or Live Preview and makes that tab active. */
+export async function openNote(notePath: string, mode: NoteMode = "reading"): Promise<void> {
 	await browser.executeObsidian(
-		async ({ app }, p) => {
+		async ({ app }, p, m) => {
 			const file = app.vault.getFileByPath(p);
 			if (file === null) throw new Error(`missing note ${p}`);
 			const leaf = app.workspace.getLeaf("tab");
-			await leaf.openFile(file, { state: { mode: "preview" } });
+			await leaf.openFile(file, { state: m === "reading" ? { mode: "preview" } : { mode: "source", source: false } });
 			app.workspace.setActiveLeaf(leaf, { focus: true });
 		},
 		notePath,
+		mode,
 	);
 }
 
