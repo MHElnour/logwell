@@ -4,7 +4,7 @@ A repeating task, such as "Pay rent" every month, stays one task: each time you 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/repeat-dark.png">
-  <img src="images/repeat-light.png" alt="The details of a task with the custom repeat editor open, set to every week on Friday">
+  <img src="images/repeat-light.png" alt="Water plants selected in Today with the Custom repeat editor open, set to Weekly · Tue, Fri">
 </picture>
 
 ## Make a task repeat

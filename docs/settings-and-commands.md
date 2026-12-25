@@ -8,7 +8,7 @@ Open Settings, then Logwell. Each change is saved and applied at once. Your sett
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/settings-dark.png">
-  <img src="images/settings-light.png" alt="The Logwell page in Obsidian settings, with the Database and Tasks groups">
+  <img src="images/settings-light.png" alt="The Logwell page in Obsidian settings, with the Database, Tasks and Appearance groups">
 </picture>
 
 ### Database

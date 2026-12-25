@@ -6,7 +6,7 @@ Open the page with **Habits** at the top of the sidebar (or the bottom bar on ph
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/habits-dark.png">
-  <img src="images/habits-light.png" alt="The Habits page with the week strip, habits grouped by time of day and the detail of the Stretch habit">
+  <img src="images/habits-light.png" alt="The Habits page with the week strip, six habits grouped by time of day and the detail of Stretch showing October history and check-ins">
 </picture>
 
 ## Create a habit
@@ -79,7 +79,7 @@ A habit can remind you at a set time when its goal is not met yet. See [Habit re
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/today-habits-dark.png">
-  <img src="images/today-habits-light.png" alt="The Today view with a Habits block above the task list">
+  <img src="images/today-habits-light.png" alt="The Today view with the Habits strip on one row above the task list">
 </picture>
 
 When you have a habit, the Today view shows a **Habits** strip between the add bar and the task list, with one pill for each habit scheduled today, a count such as "1 of 4 done" and an **Open habits** link. Each pill keeps the habit's control (check button, **+1**, or number field and **Add**); a done habit stays in place in green so you can uncheck it there. A line below names any habits not scheduled today.

@@ -7,12 +7,12 @@ Logwell is a task manager for Obsidian. It brings tasks, a calendar, an Eisenhow
 
 It is for people who plan their days in Obsidian and want their tasks next to their notes, without turning every task into a note. You type a task as a sentence, and Logwell finds the date, list, tags and priority in it. Most changes can be undone.
 
-Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where it is new and still made for a larger screen: see [Phones and tablets](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md#phones-and-tablets).
-
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/today-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/today-light.png" alt="The Today view with lists, nested tags and overdue and timed tasks">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/today-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/today-light.png" alt="The Today view with lists, nested tags, overdue tasks and today's tasks">
 </picture>
+
+Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where it is new and still made for a larger screen: see [Phones and tablets](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md#phones-and-tablets).
 
 ## Features
 
@@ -33,11 +33,11 @@ Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where
 
 ### [Quick Add](https://github.com/MHElnour/logwell/blob/main/docs/quick-add.md)
 
-Type a task as one sentence; Logwell reads the date, time, list, tags, priority and duration as you type.
+Type a task as one sentence; Logwell reads the date, time, list, tags and priority as you type.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/quick-add-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/quick-add-light.png" alt="Quick Add reading a date, a list, a tag, a priority and a duration from one line">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/quick-add-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/quick-add-light.png" alt="Quick Add reading a date, a list, a tag and a priority from one line">
 </picture>
 
 ### [Calendar](https://github.com/MHElnour/logwell/blob/main/docs/calendar.md)
@@ -45,8 +45,8 @@ Type a task as one sentence; Logwell reads the date, time, list, tags, priority 
 See your week or month at a glance and drag tasks to another day or time to reschedule them.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/calendar-week-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/calendar-week-light.png" alt="The week view of the calendar with timed tasks and an all-day row">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/calendar-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/calendar-light.png" alt="The week view of the calendar with timed tasks, an all-day row and the current time line">
 </picture>
 
 ### [Eisenhower matrix](https://github.com/MHElnour/logwell/blob/main/docs/matrix.md)
@@ -54,8 +54,17 @@ See your week or month at a glance and drag tasks to another day or time to resc
 Sort tasks into four quadrants by urgency and importance, and decide what to do first.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/matrix-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/matrix-light.png" alt="The Eisenhower matrix with tasks in four quadrants">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/matrix-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/matrix-light.png" alt="The Eisenhower matrix with tasks in four quadrants">
+</picture>
+
+### [Board](https://github.com/MHElnour/logwell/blob/main/docs/board.md)
+
+Show any list as columns for its sections and drag tasks between them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/board-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/board-light.png" alt="The Home list shown as a board with columns for No section, House and Garden">
 </picture>
 
 ### [Focus](https://github.com/MHElnour/logwell/blob/main/docs/focus.md)
@@ -63,8 +72,8 @@ Sort tasks into four quadrants by urgency and importance, and decide what to do 
 Work in timed rounds with breaks, tied to a task, and keep a record of every round.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/focus-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/focus-light.png" alt="The focus timer with the record of past rounds">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/focus-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/focus-light.png" alt="The focus timer running on Quarterly report with the record of past rounds">
 </picture>
 
 ### [Habits](https://github.com/MHElnour/logwell/blob/main/docs/habits.md)
@@ -72,8 +81,8 @@ Work in timed rounds with breaks, tied to a task, and keep a record of every rou
 Check in on daily or weekly habits and follow your streaks, goals and history.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/habits-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/habits-light.png" alt="Habits with check-ins and streaks">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/habits-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/habits-light.png" alt="Habits with the week strip, six habits grouped by time of day and the detail pane for Stretch">
 </picture>
 
 ### [Task block](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md)
@@ -88,23 +97,11 @@ scheduled: this week
 ```
 ````
 
-Every line narrows the list, and `tag`, `priority` and `quadrant` take several values separated by commas. A block needs at least one `list`, `tag`, `due`, `scheduled` or `linked` line.
-
-| Filter | Values | Example |
-| --- | --- | --- |
-| `status` | `open` (the default), `completed` or `all` | `status: completed` |
-| `list` | A list name, or `Inbox` | `list: Home` |
-| `section` | A section of that list (needs a `list` line) | `section: Planning` |
-| `tag` | A tag, including its nested tags | `tag: home, work` |
-| `due` | `today`, `overdue`, `this week`, `next 7 days`, a date `DD-MM-YYYY` or a range `… to …` (the deadline) | `due: overdue` |
-| `scheduled` | The same values, for the planned date | `scheduled: 20-10-2026 to 25-10-2026` |
-| `priority` | `high`, `medium`, `low` or `none` | `priority: high, medium` |
-| `quadrant` | `1` to `4`, or `urgent and important`, `important not urgent`, `urgent not important`, `neither` | `quadrant: 1` |
-| `linked` | `this note`: tasks whose description note holds the block | `linked: this note` |
+See [Choose which tasks to show](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md#choose-which-tasks-to-show) for the full list of filters.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/block-dashboard-dark.png">
-  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/block-dashboard-light.png" alt="A task block showing a live list of tasks inside a note">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/task-block-dark.png">
+  <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/task-block-light.png" alt="A task block showing a live list of tasks">
 </picture>
 
 ## Install

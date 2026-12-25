@@ -4,7 +4,7 @@ A task block puts a live list of your open tasks, your completed ones, or both, 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/block-dashboard-dark.png">
-  <img src="images/block-dashboard-light.png" alt="A project note in reading view with a task block showing its filter chips, a count of 4 tasks and the matching task rows">
+  <img src="images/block-dashboard-light.png" alt="The Autumn planning note in reading view with a task block showing its filters, a count of 4 tasks and the matching task rows">
 </picture>
 
 From the block you can complete a task, reopen a completed one, or open it in Logwell. You add, edit and reorder tasks in the app.
@@ -118,7 +118,7 @@ A block with several problems lists each one. The message replaces the rows unti
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/block-message-dark.png">
-  <img src="images/block-message-light.png" alt="A task block whose list filter names a list that does not exist, showing an error message box with an Open in Logwell button">
+  <img src="images/block-message-light.png" alt="The Autumn planning note with a task block error box saying No list named &quot;Wrok&quot;.">
 </picture>
 
 ## Examples
@@ -133,7 +133,7 @@ linked: this note
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/block-meeting-dark.png">
-  <img src="images/block-meeting-light.png" alt="A meeting note with a task block set to linked: this note, listing the three tasks linked to the note">
+  <img src="images/block-meeting-light.png" alt="The Weekly check-in note with a task block set to linked: this note, listing the three tasks linked to the note">
 </picture>
 
 Errands whose planned date has passed:

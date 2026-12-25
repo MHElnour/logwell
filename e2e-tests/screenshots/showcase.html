@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+	* {
+		box-sizing: border-box;
+	}
+
+	html,
+	body {
+		margin: 0;
+		padding: 0;
+		width: var(--canvas-w, 1200px);
+		height: var(--canvas-h, 900px);
+		overflow: hidden;
+	}
+
+	body {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: linear-gradient(135deg, var(--bg-a), var(--bg-b));
+	}
+
+	/* Light theme: off-white with a pale, quiet color wash per feature. */
+	body[data-theme="light"] {
+		--shadow: 0 22px 48px -14px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+		--bg-a: #eef1f8;
+		--bg-b: #f5f6f9;
+	}
+
+	body[data-theme="light"][data-feature="quick-add"] {
+		--bg-a: #f1eef8;
+		--bg-b: #f6f5f9;
+	}
+
+	body[data-theme="light"][data-feature="calendar"] {
+		--bg-a: #ecf3f8;
+		--bg-b: #f5f7f9;
+	}
+
+	body[data-theme="light"][data-feature="matrix"] {
+		--bg-a: #eef4f1;
+		--bg-b: #f5f7f6;
+	}
+
+	body[data-theme="light"][data-feature="board"] {
+		--bg-a: #f3f0f7;
+		--bg-b: #f6f5f8;
+	}
+
+	body[data-theme="light"][data-feature="focus"] {
+		--bg-a: #f4eff3;
+		--bg-b: #f7f5f7;
+	}
+
+	body[data-theme="light"][data-feature="habits"] {
+		--bg-a: #f6f1ec;
+		--bg-b: #f8f6f4;
+	}
+
+	body[data-theme="light"][data-feature="task-block"] {
+		--bg-a: #eef2f5;
+		--bg-b: #f5f6f8;
+	}
+
+	/* Dark theme: near-black with a quiet, subtle wash per feature. */
+	body[data-theme="dark"] {
+		--shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.10);
+		--bg-a: #1a1d28;
+		--bg-b: #121318;
+	}
+
+	body[data-theme="dark"][data-feature="quick-add"] {
+		--bg-a: #1e1a28;
+		--bg-b: #121218;
+	}
+
+	body[data-theme="dark"][data-feature="calendar"] {
+		--bg-a: #172028;
+		--bg-b: #111317;
+	}
+
+	body[data-theme="dark"][data-feature="matrix"] {
+		--bg-a: #17221e;
+		--bg-b: #111413;
+	}
+
+	body[data-theme="dark"][data-feature="board"] {
+		--bg-a: #1d1a26;
+		--bg-b: #121217;
+	}
+
+	body[data-theme="dark"][data-feature="focus"] {
+		--bg-a: #221a20;
+		--bg-b: #131113;
+	}
+
+	body[data-theme="dark"][data-feature="habits"] {
+		--bg-a: #241d17;
+		--bg-b: #141210;
+	}
+
+	body[data-theme="dark"][data-feature="task-block"] {
+		--bg-a: #181d22;
+		--bg-b: #111316;
+	}
+
+	.frame {
+		width: var(--frame-w, 1100px);
+		height: var(--frame-h, 800px);
+		border-radius: 12px;
+		overflow: hidden;
+		box-shadow: var(--shadow);
+		background: transparent;
+	}
+
+	.frame img {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+</style>
+</head>
+<body data-theme="light" data-feature="today">
+	<div class="frame">
+		<img id="shot" alt="">
+	</div>
+	<script>
+		window.setShowcase = async function ({ src, theme, feature, canvasWidth, canvasHeight, frameWidth, frameHeight }) {
+			const root = document.documentElement.style;
+			if (canvasWidth != null) root.setProperty("--canvas-w", `${canvasWidth}px`);
+			if (canvasHeight != null) root.setProperty("--canvas-h", `${canvasHeight}px`);
+			if (frameWidth != null) root.setProperty("--frame-w", `${frameWidth}px`);
+			if (frameHeight != null) root.setProperty("--frame-h", `${frameHeight}px`);
+			document.body.dataset.theme = theme;
+			document.body.dataset.feature = feature;
+			const img = document.getElementById("shot");
+			img.src = src;
+			await img.decode();
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		};
+	</script>
+</body>
+</html>
