@@ -129,6 +129,10 @@ Logwell sends nothing by default and has no analytics or update checks. TickTick
 - [Documentation](https://github.com/MHElnour/logwell/blob/main/docs/README.md): every page, from first steps to reference.
 - [Release notes](https://github.com/MHElnour/logwell/blob/main/docs/releases/README.md): what changed in each release.
 
+## Contributing
+
+Logwell is a personal project, and I don't accept code contributions. Bug reports and ideas are welcome in [Issues](https://github.com/MHElnour/logwell/issues).
+
 ## License
 
 Logwell is released under the [MIT License](https://github.com/MHElnour/logwell/blob/main/LICENSE).
