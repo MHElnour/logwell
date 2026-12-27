@@ -229,6 +229,8 @@ const steadyDays = new Map<string, boolean>();
 const conversions = new Map<string, Converted>();
 /** (zone|instant) -> the instant's local day in the zone, or null when it does not parse. */
 const instantDays = new Map<string, LocalDate | null>();
+/** (zone|fromYear|toYear) -> offset changes over those years. */
+const zoneTransitionCache = new Map<string, readonly ZoneTransition[]>();
 
 /** Empties the zone, day and conversion caches (tests). */
 export function resetTimeCaches(): void {
@@ -236,6 +238,7 @@ export function resetTimeCaches(): void {
 	steadyDays.clear();
 	conversions.clear();
 	instantDays.clear();
+	zoneTransitionCache.clear();
 }
 
 export function timeCacheSizes(): { zones: number; days: number; conversions: number; instantDays: number } {
@@ -449,4 +452,81 @@ export function isoWeekdayOfDay(n: number): number {
 /** The day number of the first day of the week that holds day `n`. */
 export function weekStartOfDay(n: number, weekStart: WeekStart): number {
 	return n - ((isoWeekdayOfDay(n) - WEEK_START_ISO[weekStart] + 7) % 7);
+}
+
+export interface ZoneTransition {
+	/** Local wall time of the change as the clock read before it ("YYYY-MM-DDTHH:mm:ss"). */
+	local: string;
+	/** UTC offset in minutes before the change. */
+	fromMin: number;
+	/** UTC offset in minutes after the change. */
+	toMin: number;
+}
+
+const TRANSITION_STEP_MS = 5 * DAY_MS;
+
+function utcYearStartMs(year: number): number {
+	const d = new Date(0);
+	d.setUTCFullYear(year, 0, 1);
+	return d.getTime();
+}
+
+function yearStartWall(year: number): string {
+	return `${String(year).padStart(4, "0")}-01-01T00:00:00`;
+}
+
+function computeZoneTransitions(zone: string, fromYear: number, toYear: number): readonly ZoneTransition[] {
+	const tz = IANAZone.create(zone);
+	const scanStart = utcYearStartMs(fromYear) - DAY_MS;
+	const scanEnd = utcYearStartMs(toYear + 1) + DAY_MS;
+	const startWall = yearStartWall(fromYear);
+	const endWall = yearStartWall(toYear + 1);
+
+	let cursor = scanStart;
+	let offset = tz.offset(cursor);
+	let initialOffset = offset;
+	const changes: ZoneTransition[] = [];
+
+	while (cursor < scanEnd) {
+		const next = Math.min(cursor + TRANSITION_STEP_MS, scanEnd);
+		if (tz.offset(next) !== offset) {
+			let lo = Math.floor(cursor / 1000);
+			let hi = Math.floor(next / 1000);
+			while (hi - lo > 1) {
+				const mid = Math.floor((lo + hi) / 2);
+				if (tz.offset(mid * 1000) === offset) lo = mid;
+				else hi = mid;
+			}
+			const atMs = hi * 1000;
+			const after = tz.offset(atMs);
+			const local = formatLatin(DateTime.fromMillis(atMs + offset * 60_000, { zone: "UTC" }), "yyyy-MM-dd'T'HH:mm:ss");
+			if (local < startWall) initialOffset = after;
+			else if (local < endWall) changes.push({ local, fromMin: offset, toMin: after });
+			cursor = atMs;
+			offset = after;
+		} else {
+			cursor = next;
+		}
+	}
+
+	if (changes.length === 0 || changes[0]!.local !== startWall) {
+		changes.unshift({ local: startWall, fromMin: initialOffset, toMin: initialOffset });
+	}
+	return changes;
+}
+
+/**
+ * Offset changes of an IANA zone across `fromYear`..`toYear` (inclusive): starts with the offset at the start of
+ * `fromYear`, followed by every change with its pre-change wall time and before/after offsets in minutes.
+ */
+export function zoneTransitions(zone: string, fromYear: number, toYear: number): readonly ZoneTransition[] {
+	if (!isValidZone(zone)) throw new RangeError(`Invalid zone ${zone}`);
+	if (fromYear > toYear) return [];
+	const key = `${zone}|${fromYear}|${toYear}`;
+	const known = zoneTransitionCache.get(key);
+	if (known !== undefined) return known;
+	const result = computeZoneTransitions(zone, fromYear, toYear);
+	if (zoneTransitionCache.size >= ZONE_CACHE_MAX) zoneTransitionCache.clear();
+	zoneTransitionCache.set(key, result);
+	return result;
 }
