@@ -519,6 +519,12 @@ export class CpbaseStore {
 		return holding === null ? null : serializeDb(holding.data);
 	}
 
+	/** True when a version holds the last revision this device wrote, or it wrote none. */
+	private holdsLastWritten(meta: DbMeta, dbId: string): boolean {
+		const last = this.deps.local.getLastWritten(dbId);
+		return last === null || lineageRelation(meta, last, []) === "descendant";
+	}
+
 	/**
 	 * Checks a file about to be used for the last revision this device wrote, and
 	 * keeps a copy of that one when the file's lineage lacks it. Only a proven loss
@@ -836,13 +842,14 @@ export class CpbaseStore {
 			conflictPath = await this.writeConflictCopy();
 		}
 		// No await from the decision to the replacement, so no command can slip in
-		// between and be lost.
+		// between and be lost. (A read-only state, which has one more, takes no commands.)
+		this.attachBackups(incoming.meta.dbId);
+		const lost = this.readOnly !== null && (conflictPath === null || !this.holdsLastWritten(ours, incoming.meta.dbId)) ? await this.checkLostRevision(incoming.meta) : null;
 		this.clearTimers();
 		this.pendingOps = [];
 		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
 		// The journal chain ends at our last revision, not at the loaded one.
 		this.journalStale = true;
-		this.attachBackups(incoming.meta.dbId);
 		this.replaceData(incoming);
 		this.disk = diskStateOf(text);
 		this.attempted.clear();
@@ -859,6 +866,7 @@ export class CpbaseStore {
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
 		if (conflictPath !== null) this.emit({ type: "conflict", path: conflictPath });
+		if (lost !== null) this.emit(lost);
 		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
 		this.reportRepairs(result.issues);
 		try {

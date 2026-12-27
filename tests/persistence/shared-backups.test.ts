@@ -443,6 +443,91 @@ describe("a device whose id was lost with its local storage", () => {
 	});
 });
 
+describe("edits missing from the version that ends a read-only state", () => {
+	const theirs = () => descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	async function closed(): Promise<Harness> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine1", "mine2");
+		await a.store.close();
+		return a;
+	}
+
+	it("#315: a file of an unknown database, then another version: the user is told once and gets the copy", async () => {
+		const a = await closed();
+		// The header is gone and this device does not know the file's path, so nothing could be recovered yet.
+		a.local.knownDbId = null;
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(0);
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs");
+	});
+
+	it("#315: a newer-schema file, then another version: the user is told once and gets the copy", async () => {
+		const a = await closed();
+		a.fs.files.set(a.dbPath, theirs().replace(/"schemaVersion":\d+/u, '"schemaVersion":99'));
+		await reopen(a);
+		expect(a.store.readOnlyState?.reason).toBe("newer-schema");
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs");
+	});
+
+	it("#315: a damaged file, then an older version without the last edit: the user is told once and gets the copy", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "theirs");
+		const older = a.dbText();
+		await save(a, "mine");
+		await a.store.close();
+		await arrive(a, older, "file damaged, then valid", false);
+		await expectToldOnce(a, ["mine", "theirs"], "theirs");
+	});
+
+	it("#315: a damaged file shown from an older snapshot, then another version: the last edits are kept beside the state that was shown", async () => {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "shown", 1);
+		await save(a, "mine");
+		await a.store.close();
+		// This device's own files are out of reach while the damaged file opens.
+		const own = filesUnder(a, OWN_FILES);
+		removeUnder(a, OWN_FILES);
+		a.fs.files.set(a.dbPath, damaged(theirs()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["shown0"]);
+		for (const [p, text] of own) a.fs.files.set(p, text);
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		expect(announced(a)).toEqual([["shown0"], ["mine", "shown0"]]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: when no backup is left, the notice comes once and names no copy", async () => {
+		const a = await closed();
+		removeUnder(a, `${ROOT}/`);
+		a.fs.files.set(a.dbPath, damaged(theirs()));
+		await reopen(a);
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		expect(a.events.filter((e) => e.type === "lost-revision")).toMatchObject([{ path: null }]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: the same version coming back loads without a notice", async () => {
+		const a = await closed();
+		const text = a.dbText();
+		await arrive(a, text, "file damaged, then valid", false);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
 describe("edits held only by a later version", () => {
 	async function movedOn(saves: number): Promise<{ a: Harness; later: string }> {
 		const a = harness();
