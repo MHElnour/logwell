@@ -382,6 +382,7 @@ describe("the bases of this device", () => {
 	it("#315: 12 failed full saves leave the base of the last saved state, and one copy of the tries", async () => {
 		const a = await saved();
 		const [base] = ownBases(a);
+		const lastSaved = revisionOf(a.dbText())!;
 		const failing = interceptWrite(a, (p) => p === a.dbPath, fail);
 		await a.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
 		for (let i = 0; i < 11; i++) await save(a, `try${i}`);
@@ -389,7 +390,7 @@ describe("the bases of this device", () => {
 		expect(ownBases(a)).toHaveLength(2);
 		expect(ownBases(a)).toContain(base);
 		removeUnder(a, SNAPSHOTS);
-		const text = await a.store.recoverRevision(a.local.getLastWritten("db-1")!);
+		const text = await a.store.recoverRevision(lastSaved);
 		expect([...load(text!).tasks.keys()]).toEqual(["mine1", "mine2"]);
 	});
 
@@ -624,6 +625,165 @@ describe("another version that arrives while Logwell is open", () => {
 		expect(announced(a)).toEqual([[], ["mine1", "mine2"]]);
 		await a.store.close();
 		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("edits whose write to the database file failed until the app was killed", () => {
+	/** Fails every write of the database file; `restore` ends that. */
+	const lock = (a: Harness) =>
+		interceptWrite(a, (p) => p === a.dbPath, () => {
+			throw new Error("file locked");
+		});
+	const theirs = (text: string): string => descendant(text, (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+
+	const BEFORE: { name: string; before: (a: Harness) => Promise<void>; kept: string[] }[] = [
+		{ name: "after a save", before: (a) => save(a, "saved"), kept: ["e1", "e2", "saved"] },
+		{ name: "with no save of this device before", before: async () => {}, kept: ["e1", "e2"] },
+		{
+			name: "after loading a version of another device",
+			before: async (a) => {
+				await save(a, "saved");
+				a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
+				await a.store.handleExternalChange();
+			},
+			kept: ["e1", "e2", "loaded", "saved"],
+		},
+	];
+	const THEN: { then: string; file: (text: string) => string; arrival: Arrival }[] = [
+		{ then: "the file is as it was", file: (text) => text, arrival: "file replaced" },
+		{ then: "another device went on from the file", file: theirs, arrival: "file replaced" },
+		{ then: "another device went on, after a damaged file", file: theirs, arrival: "file damaged, then valid" },
+	];
+	it.each(BEFORE.flatMap((b) => THEN.map((t) => ({ ...b, ...t }))))("#315: $name, $then: they are in the copy, told once", async ({ before, kept, file, arrival }) => {
+		const a = harness();
+		await a.store.open();
+		await before(a);
+		const locked = lock(a);
+		await save(a, "e1", "e2");
+		locked.restore();
+		await arrive(a, file(a.dbText()), arrival, false);
+		expect(announced(a)).toEqual([kept]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+		await save(a, "after");
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: the file was gone and is back as it was: they are in the copy, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		a.fs.files.delete(a.dbPath);
+		await save(a, "e1", "e2");
+		await arrive(a, text, "file replaced", false);
+		await expectToldOnce(a, ["e1", "e2", "saved"], "saved");
+	});
+
+	it.each([
+		{ name: "a save", file: (text: string) => text, kept: ["e1", "e2", "saved"] },
+		{ name: "a save, and the file was replaced", file: () => theirs(emptyDbText()), kept: ["e1", "e2", "saved"] },
+	])("#315: local storage that lost what it was told after $name: the copy still has the last edit", async ({ file, kept }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const { lastWritten, lastOwn } = a.local;
+		a.local.lastWritten = new Map(lastWritten);
+		a.local.lastOwn = new Map(lastOwn);
+		const locked = lock(a);
+		await save(a, "e1", "e2");
+		locked.restore();
+		a.local.lastWritten = lastWritten;
+		a.local.lastOwn = lastOwn;
+		await arrive(a, file(a.dbText()), "file replaced", false);
+		expect(announced(a)).toEqual([kept]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each<{ name: string; act: (a: Harness) => Promise<void> }>([
+		{
+			name: "a write that failed after the whole file landed",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+			},
+		},
+		{
+			name: "a write that failed, and the one after it",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath);
+				await save(a, "e1", "e2");
+			},
+		},
+		{
+			name: "a save refused because the file had changed",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, theirs(a.dbText()));
+				await save(a, "e1");
+				expect(announced(a)).toEqual([["e1", "saved"]]);
+				await save(a, "e2");
+			},
+		},
+		{
+			name: "a save refused because the file had changed, with no save after it",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, theirs(a.dbText()));
+				await save(a, "e1");
+				expect(announced(a)).toEqual([["e1", "saved"]]);
+			},
+		},
+		{
+			name: "edits kept as a copy when the database closed",
+			act: async (a) => {
+				const locked = lock(a);
+				await save(a, "e1");
+				await a.store.close();
+				locked.restore();
+				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
+			},
+		},
+		{
+			name: "edits kept as a copy when the file was damaged and the database closed",
+			act: async (a) => {
+				const locked = lock(a);
+				await save(a, "e1");
+				locked.restore();
+				const text = a.dbText();
+				a.fs.files.set(a.dbPath, damaged(text));
+				await a.store.handleExternalChange();
+				await a.store.close();
+				a.fs.files.set(a.dbPath, text);
+				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
+			},
+		},
+		{
+			name: "edits written by Restore backup after the file was damaged",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, damaged(a.dbText()));
+				await save(a, "e1");
+				await a.store.restoreRecovered();
+				expect(a.store.data.tasks.has("e1")).toBe(true);
+			},
+		},
+	])("#315: $name: nothing is told on the next open, nor after 60 saves elsewhere", async ({ act }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		await act(a);
+		const told = a.events.filter((e) => e.type === "lost-revision");
+		expect(told).toEqual([]);
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await save(b, ...Array.from({ length: 60 }, () => "busy"));
+		await arrive(a, b.dbText(), "file replaced", false);
 		expect(announced(a)).toEqual([]);
 	});
 });
