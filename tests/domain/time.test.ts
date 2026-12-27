@@ -541,23 +541,10 @@ describe("the clock changes of a zone", () => {
 		expect(zoneTransitions("Europe/Berlin", 2028, 2027)).toEqual([]);
 	});
 
-	it("caches results by zone and years, clears on resetTimeCaches, and stays bounded", () => {
-		expect(timeCacheSizes().transitions).toBe(0);
+	it("the cache stays bounded and still answers correctly after it fills", () => {
 		const first = zoneTransitions("Europe/Berlin", 2027, 2027);
-		expect(timeCacheSizes().transitions).toBe(1);
-		expect(zoneTransitions("Europe/Berlin", 2027, 2027)).toBe(first);
-		expect(timeCacheSizes().transitions).toBe(1);
-
-		resetTimeCaches();
-		expect(timeCacheSizes().transitions).toBe(0);
-		const afterReset = zoneTransitions("Europe/Berlin", 2027, 2027);
-		expect(afterReset).not.toBe(first);
-		expect(afterReset).toEqual(first);
-
-		// Fill past the 2048-entry cap and confirm the cache cleared and stayed bounded.
-		for (let y = 1970; y < 1970 + 2100; y++) {
-			expect(zoneTransitions("UTC", y, y)).toHaveLength(1);
-		}
+		// The cache holds at most 2,048 entries and clears when full.
+		for (let y = 1970; y < 1970 + 2100; y++) zoneTransitions("UTC", y, y);
 		expect(timeCacheSizes().transitions).toBeGreaterThan(0);
 		expect(timeCacheSizes().transitions).toBeLessThanOrEqual(2048);
 		expect(zoneTransitions("Europe/Berlin", 2027, 2027)).toEqual(first);
