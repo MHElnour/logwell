@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { Tx } from "../../src/app/tx";
 import type { Task, TrashEntry } from "../../src/domain/types";
 import { type ChangedRecord, REFERENCES, type ReverseLookup, referenceProblems } from "../../src/persistence/references";
-import { type CollectionName, type DbData, type RecordOf, createEmptyDb, emptyCollections, inboxCategory } from "../../src/persistence/schema";
+import { COLLECTION_SPECS, COLLECTIONS, type CollectionName, type DbData, type RecordOf, createEmptyDb, emptyCollections, inboxCategory } from "../../src/persistence/schema";
 import { makeSection, makeTag, makeTask } from "./fixtures";
 
 // The table of every link between records, read by each commit and by Undo: a command's result may not hold a
 // pointer to a record that is gone (or one the rule does not accept: a section of another list, a parent that is a
 // subtask), and may not remove a record that an unchanged record still points at. Links the table keeps (a trashed
-// task's list, a focus session's task, a sync link) are never refused. A link already broken before the command is
+// task's list, a focus session's task, a sync link, a calendar link) are never refused. A link already broken before the command is
 // not the command's: only the links it breaks count.
 
 const NOW = "2026-10-01T09:00:00.000Z";
@@ -139,9 +139,18 @@ describe("the reference table", () => {
 
 		it("checks the links it restricts, in the order a refusal names the first problem, and never the links it keeps", () => {
 			const kept = REFERENCES.filter((r) => r.live === "keep").map((r) => `${r.from}.${r.field}`);
-			expect(kept).toEqual(expect.arrayContaining(["focusSessions.taskId", "focusSessions.splitFrom", "occurrenceRecords.taskId", "occurrenceOverrides.taskId", "checkins.habitId", "trash.tasks[].categoryId"]));
+			expect(kept).toEqual(expect.arrayContaining(["focusSessions.taskId", "focusSessions.splitFrom", "occurrenceRecords.taskId", "occurrenceOverrides.taskId", "checkins.habitId", "trash.tasks[].categoryId", "syncLinks.logwellId", "calendarLinks.taskId"]));
 			const checked = REFERENCES.filter((r) => r.live === "restrict").map((r) => `${r.from}.${r.field}`);
 			expect(checked).toEqual(["tasks.categoryId", "tasks.sectionId", "tasks.parentId", "tasks.tagKeys", "trash.tasks[].tagKeys", "tags.key", "sections.categoryId"]);
+		});
+
+		it("every stored field that is named as the id of something else has its row, or names nothing in the database", () => {
+			// A device, a focus set and TickTick's own ids are no records here.
+			const outside = ["focusSessions.deviceId", "focusSessions.setId", "syncLinks.ttId", "syncLinks.ttProjectId"];
+			const named = COLLECTIONS.flatMap((c) => COLLECTION_SPECS[c].keyOrder.filter((field) => field.endsWith("Id") && !(c === "trash" && field === "batchId")).map((field) => `${c}.${field}`));
+			expect(named).toContain("calendarLinks.taskId");
+			const rows = new Set(REFERENCES.map((r) => `${r.from}.${r.field}`));
+			expect(named.filter((field) => !rows.has(field))).toEqual(outside);
 		});
 	});
 

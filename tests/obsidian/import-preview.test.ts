@@ -27,7 +27,7 @@ describe("import preview", () => {
 		const text = content.textContent ?? "";
 		const cells = [...content.querySelectorAll(".checkpoint-import-counts td:first-child")].map((td) => td.textContent);
 		expect(cells).toHaveLength(COLLECTIONS.length);
-		expect(cells).toContain("Sections");
+		expect(cells).toEqual(expect.arrayContaining(["Sections", "Calendar links"]));
 		expect(cells.every((c) => /^[A-Z]/u.test(c ?? ""))).toBe(true);
 		expect(text).toContain("Sections: Doing (new)");
 		expect(text).not.toMatch(/\bsections\b/u);

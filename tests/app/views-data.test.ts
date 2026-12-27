@@ -6,7 +6,7 @@ import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
+import { atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
@@ -302,7 +302,7 @@ describe("views, export and import", () => {
 
 		it("refuses a backup from a newer schema", async () => {
 			const h = await appHarness();
-			const text = h.app.data.exportJson().replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`);
+			const text = atSchema(h.app.data.exportJson(), CURRENT_SCHEMA_VERSION + 1);
 			const r = h.app.data.previewImport(text);
 			expect(r.ok).toBe(false);
 			if (!r.ok) expect(r.message).toMatch(/Update the plugin/);
@@ -314,10 +314,7 @@ describe("views, export and import", () => {
 			const nine = rule({ freq: "weekly", time: "09:00", tz: "Europe/Berlin" });
 			const { task } = await source.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: TODAY }, repeat: { rule: nine } });
 			await source.app.recurrence.complete(task.id);
-			const backup = source.app.data
-				.exportJson()
-				.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7')
-				.replace(/,"due":\{[^}]*\}/u, "");
+			const backup = atSchema(source.app.data.exportJson(), 7).replace(/,"due":\{[^}]*\}/u, "");
 			expect(backup).not.toContain('"due"');
 			const h = await appHarness();
 			const r = h.app.data.previewImport(backup);
@@ -325,6 +322,50 @@ describe("views, export and import", () => {
 			await h.app.data[how](r.preview);
 			await h.app.recurrence.setRepeat(task.id, { ...nine, time: "18:00" });
 			expect(h.app.store.state.occurrenceRecords.get(`${task.id}:${TODAY}`)?.due).toEqual({ kind: "datetime", local: `${TODAY}T09:00`, tz: "Europe/Berlin" });
+		});
+
+		it.each([
+			["the backup's", "2026-10-02T09:00:00.000Z", "backup.ics"],
+			["ours", "2026-09-30T09:00:00.000Z", "here.ics"],
+		])("a merge takes the newer calendar link of a task: %s", async (_name, modifiedAt, event) => {
+			const h = await appHarness();
+			h.setCalendarLinks([makeCalendarLink("t1", { event: "backup.ics", modifiedAt })]);
+			const backup = h.app.data.exportJson();
+			h.setCalendarLinks([makeCalendarLink("t1", { event: "here.ics" }), makeCalendarLink("t2")]);
+			const r = h.app.data.previewImport(backup);
+			if (!r.ok) throw new Error(r.message);
+			await h.app.data.importMerge(r.preview);
+			expect([...load(h.dbText()).calendarLinks.values()].map((l) => l.event)).toEqual([event, "t2.ics"]);
+		});
+
+		it.each<[name: string, backup: string, replace: (h: AppHarness, text: string) => Promise<void>]>([
+			[
+				"Replace all",
+				"pre-import",
+				async (h, text) => {
+					const r = h.app.data.previewImport(text);
+					if (!r.ok) throw new Error(r.message);
+					await h.app.data.importReplace(r.preview);
+				},
+			],
+			[
+				"Restore",
+				"pre-restore",
+				async (h, text) => {
+					const path = `${BACKUP_ROOT}/db-1/snapshots/daily-20260930T080000000Z.cpbase`;
+					h.fs.files.set(path, text);
+					await h.store.restoreSnapshot(path);
+				},
+			],
+		])("%s with a backup from before calendar links drops them after a backup of them, and the file stays at schema 9", async (_name, kind, replace) => {
+			const h = await appHarness();
+			const old = h.app.data.exportJson();
+			h.setCalendarLinks([makeCalendarLink("t1")]);
+			await h.saveNow();
+			await replace(h, old);
+			expect(load(h.dbText())).toMatchObject({ meta: { schemaVersion: 9 }, calendarLinks: new Map() });
+			const kept = (await h.fs.list(`${BACKUP_ROOT}/db-1/snapshots`)).filter((p) => p.includes(`/${kind}-`));
+			expect(kept.map((p) => [...load(h.fs.files.get(p)!).calendarLinks.keys()])).toEqual([["t1"]]);
 		});
 
 		it("merge: a deletion newer than the last edit wins over the live copy", async () => {

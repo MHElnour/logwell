@@ -15,6 +15,7 @@ import {
 	createEmptyDb,
 	isSafeId,
 	PLACEHOLDER_DB_ID,
+	schemaVersionOf,
 	someTask,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb } from "./serializer";
@@ -356,7 +357,7 @@ export class CpbaseStore {
 				await this.backupBeforeRewrite(result, text);
 				if (result.migratedFrom !== null) {
 					this.needsFullWrite = true;
-					this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
+					this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
 				}
 				if (result.issues.length > 0) this.needsFullWrite = true;
 				this.reportRepairs(result.issues);
@@ -468,7 +469,7 @@ export class CpbaseStore {
 		if (loaded.kind !== "ok") return null;
 		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
 		const data = fillDueDates(replay.data, loaded.migratedFrom);
-		return moveSeriesNotes({ ...data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
+		return moveSeriesNotes({ ...data, meta: this.replayedMeta(data.meta, replay.revisions) }, this.now(), this.deps.calendar());
 	}
 
 	/**
@@ -582,10 +583,11 @@ export class CpbaseStore {
 		return this.enqueue(() => this.saveOrKeepPending());
 	}
 
+	/** The header of the next write of what is in memory, on top of `prev`. A version once reached stays, whatever is removed later. */
 	private nextMeta(prev: DbMeta): DbMeta {
 		return {
 			...prev,
-			schemaVersion: CURRENT_SCHEMA_VERSION,
+			schemaVersion: schemaVersionOf({ meta: prev, calendarLinks: this.data.calendarLinks }),
 			revision: newRevision(this.deps.ids),
 			baseRevision: prev.revision,
 			history: [...prev.history, prev.revision].slice(-HISTORY_LIMIT),
@@ -796,15 +798,20 @@ export class CpbaseStore {
 				(incoming.meta.dbId === ours.dbId &&
 					!this.isDirty &&
 					(rollback || lineageRelation(incoming.meta, ours.revision, ours.history) !== "fork")));
+		// The version the arriving file was written as. A file written by an older build after ours holds no calendar links,
+		// also when it descends from our revision, and so does one rolled back to before the first link.
+		const incomingVersion = result.migratedFrom ?? schemaVersionOf(incoming);
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).
 		if (!fastForward) conflictPath = this.unsavedCopy ?? (await this.writeConflictCopy());
 		// An older file cannot hold sections (before v3), repeating
-		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6) or the notes of a repeating task's
-		// days (before v7), so replacing newer memory with it would silently drop them.
-		// Keep them as a conflict copy first.
-		else if (result.migratedFrom !== null && result.migratedFrom < ours.schemaVersion && this.holdsDataNewerThan(result.migratedFrom)) {
+		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6), the notes of a repeating task's
+		// days (before v7), moved dates (before v8) or calendar links (before v9), so replacing newer memory with it
+		// would silently drop them. Keep them as a conflict copy first.
+		else if (this.holdsDataNewerThan(incomingVersion)) {
+			// The view of a newer file attached no backups: its copy belongs with those of its own database.
+			this.attachBackups(ours.dbId);
 			conflictPath = await this.writeConflictCopy();
 		}
 		// No await from the decision to the replacement, so no command can slip in
@@ -823,7 +830,7 @@ export class CpbaseStore {
 		this.unsavedCopy = null;
 		// Our version is kept as the conflict copy, so the loaded one is this
 		// device's base from now on: the next open does not report ours as lost.
-		if (!fastForward) this.deps.local.setLastWritten(incoming.meta.dbId, incoming.meta.revision);
+		if (conflictPath !== null) this.deps.local.setLastWritten(incoming.meta.dbId, incoming.meta.revision);
 		if (this.readOnly !== null) {
 			this.readOnly = null;
 			this.emit({ type: "writable" });
@@ -831,7 +838,7 @@ export class CpbaseStore {
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
 		if (conflictPath !== null) this.emit({ type: "conflict", path: conflictPath });
-		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
+		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(incoming) });
 		this.reportRepairs(result.issues);
 		try {
 			this.emit({ type: "loaded", cause: "external" });
@@ -847,7 +854,7 @@ export class CpbaseStore {
 	 * True when memory holds data a file of schema `version` cannot have kept: a section or a task (live
 	 * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
 	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one before
-	 * v8 (not what a done date was due: loading an older file fills that in).
+	 * v8 (not what a done date was due: loading an older file fills that in); a calendar link before v9.
 	 */
 	private holdsDataNewerThan(version: number): boolean {
 		const data = this.data;
@@ -857,6 +864,7 @@ export class CpbaseStore {
 		if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
 		if (version < 7 && data.occurrenceOverrides.size > 0) return true;
 		if (version < 8 && [...data.occurrenceOverrides.values()].some((o) => o.movedTo !== undefined)) return true;
+		if (version < 9 && data.calendarLinks.size > 0) return true;
 		return false;
 	}
 

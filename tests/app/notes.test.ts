@@ -5,7 +5,7 @@ import { collectionsOf, CURRENT_SCHEMA_VERSION } from "../../src/persistence/sch
 import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTimers } from "../../src/app/ports";
 import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { drainPromises } from "../helpers";
-import { asSchema6, DB_PATH, day, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
+import { asSchema6, atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
 import { LINK_NOTE_LABEL, UNLINK_NOTE_LABEL } from "../../src/app/TaskService";
 import { buildList, calendarTasks, linkedNotes } from "../../src/app/views";
 import { layoutWeek } from "../../src/domain/calendar";
@@ -110,7 +110,7 @@ describe("note renames", () => {
 	describe("queued renames survive a reload (per database)", () => {
 		const linked = makeTask("t1", { descriptionNote: { path: "A.md", linkedAt: "2026-10-01T09:00:00.000Z" } });
 		const supported = descendant(emptyDbText(), (d) => withTask(d, linked).next, "r-base00000001");
-		const newer = supported.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`);
+		const newer = atSchema(supported, CURRENT_SCHEMA_VERSION + 1);
 
 		it("a rename seen while the schema was newer is applied after a plugin update and reload", async () => {
 			const renames = new MemoryRenameQueue();
@@ -549,7 +549,7 @@ describe("renames while a database is damaged", () => {
 			await h.app.noteRenames.rewriteNotePaths("B.md", "C.md", false);
 
 			// The file is repaired, but with a newer schema: loaded, still read-only.
-			h.fs.files.set(DB_PATH, realDb.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`));
+			h.fs.files.set(DB_PATH, atSchema(realDb, CURRENT_SCHEMA_VERSION + 1));
 			await h.store.handleExternalChange();
 			expect(h.store.readOnlyState?.reason).toBe("newer-schema");
 			expect(h.store.data.meta.dbId).toBe("db-real");

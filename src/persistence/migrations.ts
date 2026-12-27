@@ -1,5 +1,5 @@
 import { isRecord } from "../domain/types";
-import { CURRENT_SCHEMA_VERSION } from "./schema";
+import { CURRENT_SCHEMA_VERSION, UNLINKED_SCHEMA_VERSION } from "./schema";
 
 // Migration runner. Each step takes the raw JSON of schema version
 // `from` and returns raw JSON of version `from + 1`. Steps run in order; the
@@ -93,6 +93,8 @@ export const MIGRATIONS: readonly Migration[] = [
 	},
 ];
 
+// No step from 8 to 9: a schema 8 file is current, and is written as 9 once it holds a calendar link (`schemaVersionOf`).
+
 export type MigrationPlan =
 	| { kind: "current" }
 	| { kind: "newer"; version: number }
@@ -107,10 +109,11 @@ export function planMigration(
 	if (!Number.isInteger(version) || version < 0) {
 		return { kind: "unsupported", version, detail: `Unknown schema version ${version}.` };
 	}
-	if (version === target) return { kind: "current" };
 	if (version > target) return { kind: "newer", version };
+	const end = Math.min(target, UNLINKED_SCHEMA_VERSION);
+	if (version >= end) return { kind: "current" };
 	const steps: Migration[] = [];
-	for (let v = version; v < target; v++) {
+	for (let v = version; v < end; v++) {
 		const step = migrations.find((m) => m.from === v);
 		if (step === undefined) {
 			return { kind: "unsupported", version, detail: `No migration from schema version ${v}.` };

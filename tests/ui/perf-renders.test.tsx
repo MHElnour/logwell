@@ -11,6 +11,7 @@ import { TaskRow } from "../../src/ui/TaskRow";
 import { syncLinkId } from "../../src/domain/types";
 import { storeOverride } from "../app/harness";
 import { movedDate } from "../domain/recurrence-fixtures";
+import { makeCalendarLink } from "../persistence/fixtures";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
@@ -449,6 +450,18 @@ describe("rows and sync links", () => {
 			await put({ ...inboxLink, kind: "task", logwellId: ids[1]!, ttId: "t", mode: "localOnly", modifiedAt: "z" });
 			await flushEffects();
 			expect(rowRenders() - r2).toBe(0);
+		});
+
+		it("a write of the calendar links of shown tasks redraws no row", async () => {
+			const m = await mountApp();
+			const ids: string[] = [];
+			for (const title of ["A", "B"]) ids.push((await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: "2026-10-01" } })).task.id);
+			await flushEffects();
+			const before = rowRenders();
+			await m.h.app.store.run("test links", (tx) => ids.forEach((id) => tx.put("calendarLinks", makeCalendarLink(id))), { undoable: false });
+			await flushEffects();
+			expect(m.h.app.store.state.calendarLinks.size).toBe(2);
+			expect(rowRenders() - before).toBe(0);
 		});
 	});
 });
