@@ -444,6 +444,22 @@ describe("a device killed before its local storage reached the disk", () => {
 			kept: ["one", "three", "two"],
 		},
 		{
+			name: "two saves of a session that opened before the one it replaced had written its last save",
+			act: async (a, remember) => {
+				await save(a, "one");
+				const replaced = a.store;
+				a.addTask(makeTask("two"));
+				await reopen(a);
+				await replaced.close();
+				await a.store.handleExternalChange();
+				remember();
+				const text = a.dbText();
+				await save(a, "three", "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
 			name: "a save that failed once in the journal while the database file was gone",
 			act: async (a, remember) => {
 				await save(a, "one");
@@ -1032,6 +1048,19 @@ describe("edits missing from the version that ends a read-only state", () => {
 		for (const p of [...a.fs.files.keys()]) if (p.startsWith(`${ROOT}/`) && p.endsWith(".cpbase")) a.fs.files.delete(p);
 		await arrive(a, text, "file replaced", false);
 		await expectToldOnce(a, ["logged", "mine1", "mine2"], "mine1");
+	});
+
+	it("#315: a newer-schema file of another database, with edits pending at the close: what was saved here before is still looked for", async () => {
+		const a = harness();
+		await a.store.open();
+		const start = a.dbText();
+		await save(a, "one", "two");
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, emptyDbText("db-2", "r-other").replace(/"schemaVersion":\d+/u, '"schemaVersion":99'));
+		await a.store.handleExternalChange();
+		await a.store.close();
+		await arrive(a, descendant(start, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, ["one", "two"], "theirs");
 	});
 
 	it("#315: when no backup is left, the notice comes once and names no copy", async () => {

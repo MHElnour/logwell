@@ -2,7 +2,7 @@ import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
-import { chainThrough, type JournalEntry, journalLine, parseJournal } from "./journal";
+import { chainThrough, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
 import { readHeader, revisionOf } from "./serializer";
 
@@ -386,6 +386,15 @@ export class BackupStore {
 	/** Says which entry of the journal is this device's newest, before it adds the first one of a session. */
 	goOnAfter(revision: string | undefined): void {
 		this.newest ??= revision;
+	}
+
+	/**
+	 * Goes on after `revision` when that is what the journal ends with: the session this one replaced, after a reload of
+	 * the plugin, can still have written its last save.
+	 */
+	async catchUp(revision: string): Promise<void> {
+		if (revision === this.newest || this.waiting.length > 0) return;
+		if (lastStanding(await this.readJournal(), revision)?.rev === revision) this.newest = revision;
 	}
 
 	/** Adds an entry to the journal. When that fails, the entry waits for the next append. */

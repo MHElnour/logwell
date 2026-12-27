@@ -1114,7 +1114,9 @@ export class CpbaseStore {
 			if (lostHere !== null) this.emit(lostHere);
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
+			const ownThere = this.standingIn(incoming.meta).own;
 			if (replacesOurs || lost !== null) await this.goOnFrom(incoming.meta);
+			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
 			if (this.needsFullWrite) {
 				await this.backupBeforeRewrite(result, text);
 				await this.saveNow();
@@ -1315,6 +1317,7 @@ export class CpbaseStore {
 	/** Says where pending edits were kept. The next open need not look for them. */
 	private async tellPendingKept(path: string): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path });
-		await this.goOnFrom(this.data.meta);
+		// A newer-schema file of another database can be shown by then, which has no place in the journal of this one.
+		if (this.data.meta.dbId === this.backupsDbId) await this.goOnFrom(this.data.meta);
 	}
 }
