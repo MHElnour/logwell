@@ -49,27 +49,33 @@ export function parseJournal(text: string): JournalEntry[] {
 }
 
 /**
- * The entry of a device's own journal that says where the device stands: the last one. A copied device id lets two
- * devices write the same journal, so an entry that goes on from a revision this one was past is not its own. `hint`,
- * the revision this device remembers, tells which of the two it is.
+ * The entries of a device's own journal that are really its own. A copied device id lets two devices write the same
+ * journal, so an entry that goes on from a revision this one was past is the other's. `known`, a revision that is
+ * this device's, tells which of the two it is.
  */
-export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
+function ownEntries(entries: readonly JournalEntry[], known: string | null): JournalEntry[] {
 	const passed = new Set<string>();
-	let last: JournalEntry | null = null;
+	const own: JournalEntry[] = [];
 	for (const e of entries) {
-		const elsewhere = e.base !== null && passed.has(e.base) && e.base !== last?.rev && e.own === undefined;
-		if (!elsewhere || e.rev === hint) last = e;
+		const elsewhere = e.base !== null && passed.has(e.base) && e.base !== own.at(-1)?.rev && e.own === undefined;
+		if (!elsewhere || e.rev === known) own.push(e);
 		passed.add(e.rev);
 		if (e.base !== null) passed.add(e.base);
 	}
-	return last;
+	return own;
+}
+
+/** The entry of a device's own journal that says where the device stands: the last one. `hint` is the revision this device remembers. */
+export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
+	return ownEntries(entries, hint).at(-1) ?? null;
 }
 
 /** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
 export function savedOnTop(entries: readonly JournalEntry[], earlier: string, later: string): boolean {
-	const from = entries.findIndex((e) => e.rev === earlier);
-	const to = entries.findIndex((e) => e.rev === later);
-	return from !== -1 && from < to && entries.slice(from, to).every((e) => e.own === undefined);
+	const own = ownEntries(entries, earlier);
+	const from = own.findIndex((e) => e.rev === earlier);
+	const to = own.findIndex((e) => e.rev === later);
+	return from !== -1 && from < to && own.slice(from, to).every((e) => e.own === undefined);
 }
 
 /** Applies ops to a copy of the data. Records are validated like file records. */

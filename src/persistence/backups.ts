@@ -395,12 +395,13 @@ export class BackupStore {
 	/**
 	 * Drops the edits from the journal, once they are in a base. The newest entries stay without them: the last one
 	 * says where this device stands, and those before it that a revision in local storage is an old one. The last one
-	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen).
+	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen). Each keeps its
+	 * base, which tells the saves of two devices with a copied id apart.
 	 */
 	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
-		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
+		if (entries.length <= JOURNAL_KEEP && entries.slice(0, -1).every((e) => e.ops.length === 0)) return;
 		this.journalEndsLine = false;
-		await this.fs.write(this.journalPath, entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join(""));
+		await this.fs.write(this.journalPath, entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, ops: e === entries.at(-1) ? e.ops : [] })).join(""));
 		this.journalEndsLine = true;
 	}
 

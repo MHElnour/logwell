@@ -413,6 +413,28 @@ function asOlderVersion(h: Harness): void {
 	for (const [p, text] of h.fs.files) h.fs.files.set(p, withRevisions(text, null));
 }
 
+describe("two devices with one copied id that share the backup folder", () => {
+	it.each([
+		{ name: "in one hour", hours: 0 },
+		{ name: "with the journal trimmed on the way", hours: 2 },
+	])("#315: 60 saves of the other one, $name, without this one's last edit: that is told", async ({ hours }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const twin = a.device("d-test", "backups");
+		await twin.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		for (let i = 0; i < 60; i++) {
+			if (i === 30) twin.clock.advance(hours * SNAPSHOT_INTERVAL_MS);
+			await save(twin, `theirs${i}`);
+		}
+		a.clock.set(twin.clock.now().toISOString());
+		await arrive(a, twin.dbText(), "file replaced", false);
+		expect(announced(a)).toHaveLength(1);
+	});
+});
+
 describe("the backup folder of a version up to 0.6.0", () => {
 	it.each(ARRIVALS)("#315: %s before the first open after the update: the edits only its journal holds are in the copy, and its files stay", async (arrival) => {
 		const { a, b } = await twoDevices("nothing");
@@ -1133,10 +1155,8 @@ describe("edits held only by a later version", () => {
 		await a.store.close();
 		const later = descendants(a.dbText(), saves, "b");
 		a.fs.files.set(a.dbPath, later);
-		// The base of this version replaces the entries that led to this device's own revision.
 		await reopen(a);
 		await a.store.close();
-		expect(a.fs.files.get(JOURNAL_PATH)).toContain('"base":null');
 		removeUnder(a, SNAPSHOTS);
 		expect(ownBases(a)).toHaveLength(2);
 		a.fs.files.delete(ownBases(a)[0]!);
