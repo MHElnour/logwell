@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { escapeRegExp } from "../helpers";
 import { css, cssBlock, cssSection, uncommented } from "./styles-helpers";
 
 // The Habits stylesheet section; the visual pass (dark and light, 1400 / 980 / 560 px) is done in real Obsidian.
@@ -10,7 +11,7 @@ const bare = uncommented(section);
 describe("habits stylesheet section", () => {
 	it("outlines every control of the page, the Today block, the column and the dialog on :focus-visible", () => {
 		for (const scope of [".checkpoint-view .cp-habits", ".checkpoint-view .cp-today-habits", ".checkpoint-view .cp-board-habits", ".checkpoint-habit-dialog"]) {
-			expect(section, scope).toMatch(new RegExp(`${scope.replace(/\./g, "\\.")} :is\\(button, input, select\\):focus-visible`));
+			expect(section, scope).toMatch(new RegExp(`${escapeRegExp(scope)} :is\\(button, input, select\\):focus-visible`));
 		}
 		expect(section).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--cp-accent\)/);
 	});

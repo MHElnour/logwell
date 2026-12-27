@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { movedDate, noted, rule } from "../domain/recurrence-fixtures";
+import { escapeRegExp } from "../helpers";
 import { storeOverride } from "../app/harness";
 import { type AppMount, at, byLabel, click, day, dragTo, keydown, mountApp, pointer, recordNotices, rect, releaseAt, settle, taskOf } from "./app-helpers";
 import { cal, cell, entries, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
@@ -732,7 +733,7 @@ describe("scrolling, notices and styles", () => {
 	});
 
 	it("the ghost sits under the sticky header and the resize handle leaves room to move short blocks", () => {
-		const z = (sel: string) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")} \\{[^}]*?z-index: (\\d+)`).exec(css)?.[1]);
+		const z = (sel: string) => Number(new RegExp(`${escapeRegExp(sel)} \\{[^}]*?z-index: (\\d+)`).exec(css)?.[1]);
 		expect(z(".checkpoint-view .cp-cal-ghost")).toBeLessThan(z(".checkpoint-view .cp-cal-sticky"));
 		expect(z(".checkpoint-view .cp-cal-ghost")).toBeGreaterThan(2);
 		expect(/\.cp-cal-entry \.cp-cal-resize \{[^}]*height: min\(8px, 33%\)/.test(css)).toBe(true);

@@ -6,6 +6,9 @@ export const uuid = (prefix: number, n: number) => `${prefix.toString(16).padSta
 /** The id of the n-th seeded task (1-based). */
 export const taskId = (n: number) => uuid(0, n);
 
+/** `text` as it is, for use inside a regular expression. */
+export const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+
 export class FakeClock implements Clock {
 	private t: number;
 
