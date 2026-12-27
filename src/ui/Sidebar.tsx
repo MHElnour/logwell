@@ -19,7 +19,7 @@ import {
 import { TAG_COLORS, type Category, INBOX_ID, INBOX_NAME, type Tag, type TagColor, paletteColor } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { CategoryIcon, Icon, IconButton, SrOnly, hueClass } from "./common";
-import { useUniqueId } from "./hooks";
+import { toggled, useUniqueId } from "./hooks";
 import type { MenuSpec, UiHost } from "./host";
 import { ICON } from "./icons";
 import { notifyWrite } from "./writeNotice";
@@ -373,12 +373,7 @@ export function Sidebar(props: {
 	const inbox = state.categories.get(INBOX_ID);
 	// Folded parent tags; per mounted view, not saved.
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-	const toggleFold = (key: string) =>
-		setFolded((prev) => {
-			const next = new Set(prev);
-			if (!next.delete(key)) next.add(key);
-			return next;
-		});
+	const toggleFold = (key: string) => setFolded((prev) => toggled(prev, key));
 	// Opening a tag view (here or from elsewhere) opens its collapsed ancestors; folding afterwards sticks.
 	const openKey = view.kind === "tag" ? view.key : null;
 	useEffect(() => {

@@ -186,3 +186,10 @@ export function useClockTime(host: UiHost, zone: string): string {
 	}, [host, zone]);
 	return time;
 }
+
+/** `set` with `key` added, or without it when it was there: the next state of what is folded or open. */
+export function toggled<T>(set: ReadonlySet<T>, key: T): ReadonlySet<T> {
+	const next = new Set(set);
+	if (!next.delete(key)) next.add(key);
+	return next;
+}

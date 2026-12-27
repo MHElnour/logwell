@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type ComingDates, FREQ_UNIT, MAX_END_COUNT, MAX_INTERVAL, ordinal, weekdayOf } from "../domain/recurrence";
 import { capitalize, pluralWord, wholeNumber } from "../domain/text";
 import { type LocalDate, REPEAT_FREQS, type RepeatEnd, type Weekday, type WeekStart } from "../domain/types";
-import { Icon, IconButton, type IconHost, SrOnly } from "./common";
+import { Icon, IconButton, type IconHost, SelectOptions, SrOnly } from "./common";
 import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, type ReadDate, typeFromDay } from "./DateField";
 import { fullDate } from "./format";
 import { useUniqueId } from "./hooks";
@@ -294,11 +294,7 @@ function MonthDay({ host, draft, set, weekStart }: DraftProps & { host: IconHost
 	const select = (label: string, value: string, options: readonly { value: string; label: string }[], onValue: (value: string) => void) => (
 		<span class="cp-repeat-select">
 			<select aria-label={label} value={value} onChange={(e) => onValue(e.currentTarget.value)}>
-				{options.map((o) => (
-					<option key={o.value} value={o.value} selected={o.value === value}>
-						{o.label}
-					</option>
-				))}
+				<SelectOptions options={options} chosen={value} />
 			</select>
 			<Icon host={host} icon={ICON.chevronDown} />
 		</span>
