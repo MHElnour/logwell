@@ -117,15 +117,6 @@ export class LocalStorageState implements StoreLocalState {
 		this.app.saveLocalStorage(`${LS_PREFIX}-last-written-${dbId}`, revision);
 	}
 
-	getLastOwn(dbId: string): string | null {
-		const v: unknown = this.app.loadLocalStorage(`${LS_PREFIX}-last-own-${dbId}`);
-		return typeof v === "string" ? v : null;
-	}
-
-	setLastOwn(dbId: string, revision: string): void {
-		this.app.saveLocalStorage(`${LS_PREFIX}-last-own-${dbId}`, revision);
-	}
-
 	getKnownDbId(): string | null {
 		const v: unknown = this.app.loadLocalStorage(`${LS_PREFIX}-db-id-${this.dbPath()}`);
 		return typeof v === "string" ? v : null;

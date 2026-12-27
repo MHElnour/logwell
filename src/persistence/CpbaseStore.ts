@@ -3,7 +3,7 @@ import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { instantOf, isInstant, utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { chainFrom, chainTo, type JournalEntry, type JournalOp, replayJournal } from "./journal";
+import { chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -42,19 +42,22 @@ export interface Scheduler {
 
 /** Device-local state (App.saveLocalStorage in Obsidian). */
 export interface StoreLocalState {
-	/** The state this device must find again: its last save, whether or not the write of the file succeeded, or the version it took over after a notice. */
+	/** The state this device must find again, as the last entry of its journal has it. */
 	getLastWritten(dbId: string): string | null;
 	setLastWritten(dbId: string, revision: string): void;
-	/** The last revision this device wrote itself that that state holds, or NOTHING_OWN. Null until the first save after the update that added it. */
-	getLastOwn(dbId: string): string | null;
-	setLastOwn(dbId: string, revision: string): void;
 	/** The dbId last seen at this file path, for recovering a file whose header is destroyed. */
 	getKnownDbId(): string | null;
 	setKnownDbId(dbId: string): void;
 }
 
-/** `getLastOwn` when the state holds no save of this device, so none can be missing. (No revision looks like it.) */
-const NOTHING_OWN = "none";
+/**
+ * The state this device must find again: its last save, whether or not the write of the file succeeded, or the version
+ * it took over after a notice. `own` is the last revision of this device that it holds, null when that is not known.
+ */
+interface Standing {
+	revision: string;
+	own: string | null;
+}
 
 /** `recoveredFrom` value when the damage arrived while open and the open state is the recovery. */
 const RECOVERED_IN_MEMORY = "in-memory";
@@ -503,15 +506,15 @@ export class CpbaseStore {
 	// -- recovery --------------------------------------------------------------
 
 	/**
-	 * What to show for a file that cannot be read: a state that holds the last
-	 * revision this device wrote, else the newest valid copy. The journal is
+	 * What to show for a file that cannot be read: a state that holds the one
+	 * this device stands on, else the newest valid copy. The journal is
 	 * replayed on either. Copies stamped in the future rank last, so a backward
 	 * clock correction loses nothing.
 	 */
 	async recoverLatest(): Promise<RecoveredState | null> {
 		const backups = this.requireBackups();
-		const last = this.backupsDbId === null ? null : await this.lastRevision(this.backupsDbId);
-		const holding = last === null ? null : await this.recoverHolding(last);
+		const last = this.backupsDbId === null ? null : await this.standing(this.backupsDbId);
+		const holding = last === null ? null : await this.recoverHolding(last.revision);
 		if (holding !== null) return holding;
 		for (const { path, chain } of backups.newestContentFirst(await backups.allSources(), null)) {
 			const text = await backups.read(path);
@@ -596,66 +599,80 @@ export class CpbaseStore {
 		return holding === null ? null : serializeDb(holding.data);
 	}
 
-	/** Remembers `meta` as the state this device must find again. */
-	private remember(meta: DbMeta): void {
-		this.deps.local.setLastWritten(meta.dbId, meta.revision);
-		this.deps.local.setLastOwn(meta.dbId, meta.deviceRevisions.get(this.deps.deviceId) ?? NOTHING_OWN);
-	}
-
 	/**
-	 * Whether loading `incoming` drops edits: the one decision, on open and for a change while open. `revision` is the
+	 * Whether loading `incoming` drops edits: the one decision, on open and for a change while open. `state` is the
 	 * state it replaces and `ours` its content, or null when that is not known.
 	 * - The history proves that it descends from that state, or that it does not. The second also covers a state of
 	 *   another device that this one had loaded and that is taken back.
 	 * - Else the header names the last revision of this device that it holds. Another one than our last: ours is missing.
-	 * - Else (0.6.0 saved it, or this device has not saved since the update) the records are compared.
+	 * - Else (0.6.0 saved one of the two, or this device has not saved since the update) the records are compared.
 	 */
-	private leavesOutEdits(incoming: DbData, ours: DbData | null, revision: string, history: readonly string[]): boolean {
-		const relation = lineageRelation(incoming.meta, revision, history);
+	private leavesOutEdits(incoming: DbData, ours: DbData | null, state: Standing, history: readonly string[]): boolean {
+		const relation = lineageRelation(incoming.meta, state.revision, history);
 		if (relation !== "unknown") return relation === "fork";
-		const own = this.deps.local.getLastOwn(incoming.meta.dbId);
-		if (own === NOTHING_OWN) return false;
 		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
-		if (own !== null && there !== undefined) return there !== own;
-		// The names in a header are complete from their start on. A state of ours that holds that start was named in from
-		// there on too, so a save of ours that it names came after it.
-		const start = incoming.meta.deviceRevisions.get(REVISIONS_START);
-		if (start !== undefined && there === undefined && ours?.meta.deviceRevisions.has(this.deps.deviceId) === true && holdsRevision(ours.meta, start)) return true;
+		if (state.own !== null && there !== undefined) return there !== state.own;
+		if (ours !== null && there === undefined) {
+			// The names in a header are complete from their start on. A state that holds the start of the other one's was
+			// named in from there on too, so a save it names came after it; and one that names none since its own start,
+			// which the other holds, has none that could be missing.
+			const named = state.own !== null && (state.own === state.revision || ours.meta.deviceRevisions.has(this.deps.deviceId));
+			const [older, newer] = named ? [incoming.meta, ours.meta] : [ours.meta, incoming.meta];
+			const start = older.deviceRevisions.get(REVISIONS_START);
+			if (start !== undefined && holdsRevision(newer, start)) return named;
+		}
 		return ours !== null && holdsEditsMissingFrom(ours, incoming);
 	}
 
 	/**
-	 * The last revision this device saved or tried to save, or the version it took over after a notice; null when it
-	 * has saved none. This device's journal knows it better than local storage, which can lose its last changes when
-	 * the app is killed.
+	 * Where this device stands; null when it has saved nothing. The last entry of its journal says so. Local storage
+	 * is a hint: it can lose its last changes when the app is killed, so it counts only when this device's files know
+	 * nothing of what it names. Then 0.6.0, which has no such files, saved here last, or they are gone.
 	 */
-	private async lastRevision(dbId: string): Promise<string | null> {
-		const last = this.deps.local.getLastWritten(dbId);
-		if (last === null) return null;
-		const logged = chainFrom(await this.requireBackups().readJournal(), last).at(-1);
-		if (logged === undefined) return last;
-		this.deps.local.setLastWritten(dbId, logged.rev);
-		this.deps.local.setLastOwn(dbId, logged.rev);
-		return logged.rev;
+	private async standing(dbId: string): Promise<Standing | null> {
+		const backups = this.requireBackups();
+		const entries = await backups.readJournal();
+		const hint = this.deps.local.getLastWritten(dbId);
+		const last = lastStanding(entries, hint);
+		const logged = last === null ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own };
+		if (hint === null || entries.some((e) => e.rev === hint)) return logged;
+		const state = { revision: hint, own: hint };
+		await this.standOn(dbId, state, false);
+		return state;
 	}
 
 	/**
-	 * Remembers a state this device goes on from after the user was told where its own edits are. What its journal has
-	 * after that state is in the copy, so an entry without edits takes its place: the last one for a base counts.
+	 * Remembers a state this device goes on from without a save of its own. `told`: the user was told of what its journal
+	 * has after that state, so the journal ends there.
 	 */
-	private async goOnFrom(meta: DbMeta): Promise<void> {
-		this.remember(meta);
+	private async standOn(dbId: string, { revision, own }: Standing, told: boolean): Promise<void> {
+		this.deps.local.setLastWritten(dbId, revision);
 		try {
-			const backups = this.requireBackups();
-			if (chainFrom(await backups.readJournal(), meta.revision).length === 0) return;
-			await backups.appendJournal({ rev: newRevision(this.deps.ids), base: meta.revision, at: this.now(), ops: [] });
+			await this.requireBackups().appendJournal({ rev: revision, base: told ? revision : null, at: this.now(), ops: [], own });
 		} catch {
-			// The next open then tells it once more.
+			// Local storage has it. If that is lost too, the next open tells once more what was told.
+		}
+	}
+
+	/** The state with this header, as one this device stands on. */
+	private standingIn(meta: DbMeta): Standing {
+		return { revision: meta.revision, own: meta.deviceRevisions.get(this.deps.deviceId) ?? null };
+	}
+
+	/** Goes on from a loaded version after the user was told of the edits it leaves out. */
+	private async goOnFrom(meta: DbMeta): Promise<void> {
+		await this.standOn(meta.dbId, this.standingIn(meta), true);
+		try {
+			// The version may never have been here before, and the next check needs its content.
+			const text = await this.deps.file.read();
+			if (text !== null && revisionOf(text) === meta.revision) await this.requireBackups().ensureBase(text);
+		} catch {
+			// The next save writes a base.
 		}
 	}
 
 	/**
-	 * Checks a file about to be used for the last revision this device wrote, and
+	 * Checks a file about to be used for the state this device stands on, and
 	 * keeps a copy of that one when the file leaves it out. Returns the event to
 	 * emit, after which the caller goes on from the file (goOnFrom), so it is told
 	 * once: only a loss is told, since our last revision may simply have scrolled
@@ -663,31 +680,31 @@ export class CpbaseStore {
 	 */
 	private async checkLostRevision(incoming: DbData): Promise<StoreEvent | null> {
 		const { meta } = incoming;
-		const last = await this.lastRevision(meta.dbId);
-		if (last === null) return null;
-		if (holdsRevision(meta, last)) {
+		const state = await this.standing(meta.dbId);
+		if (state === null) return null;
+		const { revision, own } = state;
+		const there = meta.deviceRevisions.get(this.deps.deviceId);
+		if (holdsRevision(meta, revision)) {
 			// A write that was taken for failed can have landed.
-			const landed = meta.deviceRevisions.get(this.deps.deviceId);
-			if (landed !== undefined) this.deps.local.setLastOwn(meta.dbId, landed);
+			if (there !== undefined && there !== own) await this.standOn(meta.dbId, { revision, own: there }, false);
 			return null;
 		}
-		// The last known state can be another device's, without a copy of it here. Then only our own last revision matters.
-		const own = this.deps.local.getLastOwn(meta.dbId);
-		const theirs = own !== null && own !== last;
-		const ownMissing = theirs && own !== NOTHING_OWN && !holdsRevision(meta, own);
-		const content = (await this.recoverRevision(last)) ?? (ownMissing ? await this.recoverRevision(own) : null);
+		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
+		const theirs = own !== revision;
+		const ownMissing = theirs && own !== null && !holdsRevision(meta, own);
+		const content = (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null);
 		const kept = content === null ? null : this.load(content);
 		const ours = kept?.kind === "ok" ? kept.data : null;
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
-		const before = lineage.slice(0, Math.max(0, lineage.indexOf(last)));
-		if ((ours === null && theirs && !ownMissing) || !this.leavesOutEdits(incoming, ours, last, before)) {
-			// This state holds it, so the check need not be made again.
-			this.deps.local.setLastWritten(meta.dbId, meta.revision);
+		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
+		if ((ours === null && theirs && !ownMissing) || !this.leavesOutEdits(incoming, ours, state, before)) {
+			// This version holds it, so the check need not be made again.
+			await this.standOn(meta.dbId, { revision: meta.revision, own: there ?? own }, false);
 			return null;
 		}
-		const path = content === null ? null : await this.requireBackups().writeConflict(content, last);
-		return { type: "lost-revision", revision: last, path };
+		const path = content === null ? null : await this.requireBackups().writeConflict(content, revision);
+		return { type: "lost-revision", revision, path };
 	}
 
 	// -- writes ----------------------------------------------------------------
@@ -790,28 +807,21 @@ export class CpbaseStore {
 		const prev = this.attempt ?? this.current.meta;
 		const meta = this.nextMeta(prev);
 		const content = serializeDb({ ...this.current, meta }, this.cache);
-		// Once the edits can be recovered they are remembered, so the next open looks for them even when the write below fails.
-		const journal = async (): Promise<void> => {
-			await backups.appendJournal({ rev: meta.revision, base: prev.revision, at: meta.writtenAt, ops });
-			this.remember(meta);
+		// Before the file is written, so that the next open looks for this save even when the app is killed on the way.
+		const log = (base: string | null, edits: JournalOp[]) => backups.appendJournal({ rev: meta.revision, base, at: meta.writtenAt, ops: edits });
+		const done = (step: Promise<unknown>) => step.then(() => true, () => false);
+		// The ops of a full write are not all it changed, so it is logged without them, once its copy is there.
+		const logged = full || (await done(log(prev.revision, ops)));
+		const copy = async (): Promise<void> => {
+			// This device's own copy first: recovery relies on it, and no other device can remove it.
+			await this.replaceUnsaved("base", await backups.writeBase(snapshotKind, content));
+			if (full) await log(null, []);
+			await this.replaceUnsaved("snapshot", await backups.writeSnapshot(snapshotKind, content));
+			if (snapshotKind === "hourly") this.lastSnapshotAt = this.deps.clock.now().getTime();
 		};
-		let journalOk = true;
-		try {
-			if (snapshotFirst) {
-				// This device's own copy first: recovery relies on it, and no other device can remove it.
-				const base = await backups.writeBase(snapshotKind, content);
-				this.remember(meta);
-				await this.replaceUnsaved("base", base);
-				await this.replaceUnsaved("snapshot", await backups.writeSnapshot(snapshotKind, content));
-				if (snapshotKind === "hourly") this.lastSnapshotAt = this.deps.clock.now().getTime();
-			} else {
-				await journal();
-			}
-		} catch {
-			journalOk = false;
-			// An older base may still lead here, so the edits are logged. The ops of a full write are not all it changed.
-			if (snapshotFirst && !full) await journal().catch(() => undefined);
-		}
+		const copied = !snapshotFirst || (await done(copy()));
+		const journalOk = logged && copied;
+		this.deps.local.setLastWritten(meta.dbId, meta.revision);
 		const requeue = (): void => {
 			this.pendingOps = [...ops, ...this.pendingOps];
 			this.needsFullWrite = this.needsFullWrite || full;
@@ -864,7 +874,6 @@ export class CpbaseStore {
 		this.disk = { revision: meta.revision };
 		if (snapshotFirst && journalOk) this.journalStale = false;
 		if (!journalOk) this.journalStale = true;
-		this.remember(meta);
 		this.emit({ type: "saved", revision: meta.revision });
 		await this.snapshotIfDue(content, !journalOk);
 	}
@@ -893,9 +902,10 @@ export class CpbaseStore {
 				this.journalStale = false;
 				// The journal is truncated at a base, but only when the base covers its
 				// newest readable entry: that entry's revision is the base's or one of its
-				// ancestors. An entry whose write never reached the file survives until then.
-				const last = (await backups.readJournal()).at(-1);
-				if (header !== null && last !== undefined && holdsRevision(header, last.rev)) await backups.resetJournal();
+				// ancestors. Edits that never reached the file survive until the next save.
+				const entries = await backups.readJournal();
+				const last = entries.at(-1);
+				if (header !== null && last !== undefined && last.own === undefined && holdsRevision(header, last.rev)) await backups.trimJournal(entries);
 			}
 			await backups.pruneBases();
 			if (due) {
@@ -981,23 +991,21 @@ export class CpbaseStore {
 		// A placeholder (damaged on open, nothing recovered) has nothing worth keeping,
 		// and neither has the read-only view of a newer-schema file.
 		const placeholder = (damaged !== null && damaged.recoveredFrom === null) || this.readOnly?.reason === "newer-schema";
-		// A state shown from the backups can be later than any the file held, so an older file need not have lost it.
-		// A device that knows its last revision looks for that one instead (checkLostRevision, below).
+		// A state shown from the backups need not have been in this file. A device that knows where it stands looks for
+		// that state instead (checkLostRevision, below).
 		const shownOnly =
 			damaged !== null &&
+			damaged.recoveredFrom !== null &&
 			damaged.recoveredFrom !== RECOVERED_IN_MEMORY &&
-			ours.history.includes(incoming.meta.revision) &&
-			this.deps.local.getLastWritten(ours.dbId) !== null;
-		const fastForward =
-			this.unsavedCopy === null &&
-			(placeholder ||
-				(incoming.meta.dbId === ours.dbId &&
-					!this.isDirty &&
-					(shownOnly || !this.leavesOutEdits(incoming, this.current, ours.revision, ours.history))));
+			(await this.standing(ours.dbId)) !== null;
+		const sameDb = incoming.meta.dbId === ours.dbId;
+		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history));
+		// A command can have come in meanwhile, so what is pending is looked at last.
+		const replacesOurs = this.unsavedCopy !== null || !keepsOurs || !(placeholder || (sameDb && !this.isDirty));
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).
-		if (!fastForward) conflictPath = this.unsavedCopy?.path ?? (await this.writeConflictCopy());
+		if (replacesOurs) conflictPath = this.unsavedCopy?.path ?? (await this.writeConflictCopy());
 		// An older file cannot hold sections (before v3), repeating
 		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6) or the notes of a repeating task's
 		// days (before v7), so replacing newer memory with it would silently drop them.
@@ -1009,8 +1017,8 @@ export class CpbaseStore {
 		// between and be lost. (A read-only state, which has one more, takes no commands.)
 		this.attachBackups(incoming.meta.dbId);
 		const kept = this.unsavedCopy?.meta ?? ours;
-		const last = this.readOnly === null ? null : await this.lastRevision(incoming.meta.dbId);
-		const lost = last !== null && (conflictPath === null || !holdsRevision(kept, last)) ? await this.checkLostRevision(incoming) : null;
+		const last = this.readOnly === null ? null : await this.standing(incoming.meta.dbId);
+		const lost = last !== null && (conflictPath === null || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming) : null;
 		this.clearTimers();
 		this.pendingOps = [];
 		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
@@ -1037,11 +1045,11 @@ export class CpbaseStore {
 		} finally {
 			// The copy above is of the database that was open. When this is another one, what this device saved in it earlier
 			// has not been looked for.
-			const lostHere = incoming.meta.dbId === ours.dbId || lost !== null ? null : await this.checkLostRevision(incoming);
+			const lostHere = sameDb || lost !== null ? null : await this.checkLostRevision(incoming);
 			if (lostHere !== null) this.emit(lostHere);
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
-			if (!fastForward || lost !== null) await this.goOnFrom(incoming.meta);
+			if (replacesOurs || lost !== null) await this.goOnFrom(incoming.meta);
 			if (this.needsFullWrite) {
 				await this.backupBeforeRewrite(result, text);
 				await this.saveNow();
@@ -1138,7 +1146,7 @@ export class CpbaseStore {
 			if (this.readOnly?.reason !== "damaged" || this.readOnly.recoveredFrom === null) {
 				throw new DomainError("InvalidValue", "No recovered backup is available.");
 			}
-			const last = await this.lastRevision(this.data.meta.dbId);
+			const last = (await this.standing(this.data.meta.dbId))?.revision ?? null;
 			const holdsLast = last === null || holdsRevision(this.unsavedCopy?.meta ?? this.data.meta, last);
 			this.readOnly = null;
 			this.needsFullWrite = true;

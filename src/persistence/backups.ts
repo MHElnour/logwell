@@ -57,6 +57,8 @@ export const SNAPSHOT_KEEP = 10;
 export const DAILY_KEEP = 7;
 /** Full copies each device keeps for itself. */
 export const DEVICE_KEEP = 2;
+/** Entries that stay in the journal without their edits. Local storage can be this many saves behind. */
+const JOURNAL_KEEP = 200;
 /** Conflict copies in `resolved/`. */
 const RESOLVED_KEEP = 10;
 export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
@@ -390,11 +392,14 @@ export class BackupStore {
 		this.journalEndsLine = true;
 	}
 
-	async resetJournal(): Promise<void> {
-		await this.fs.mkdir(this.root);
-		await this.fs.mkdir(this.deviceDir);
+	/**
+	 * Drops the edits from the journal, once they are in a base. The newest entries stay without them: the last one
+	 * says where this device stands, and those before it that a revision in local storage is an old one.
+	 */
+	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
+		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
 		this.journalEndsLine = false;
-		await this.fs.write(this.journalPath, "");
+		await this.fs.write(this.journalPath, entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: [] })).join(""));
 		this.journalEndsLine = true;
 	}
 

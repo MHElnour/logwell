@@ -3,6 +3,9 @@ import { readRecord } from "./validate";
 
 // Record-level mutation log. Each save appends one line;
 // recovery = a valid full copy + replay of the entries after it.
+//
+// The last line also says where the device stands: `rev` is the state it must find again. An entry without ops
+// carries no edits to replay: it is a save that is in a full copy, or, with `own`, a version the device went on from.
 
 export interface JournalOp {
 	c: CollectionName;
@@ -16,12 +19,14 @@ export interface JournalEntry {
 	base: string | null;
 	at: string;
 	ops: JournalOp[];
+	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
+	own?: string | null;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
 	by?: string;
 }
 
 export function journalLine(entry: JournalEntry): string {
-	return `${JSON.stringify(entry)}\n`;
+	return `${JSON.stringify({ ...entry, by: undefined })}\n`;
 }
 
 /**
@@ -41,6 +46,23 @@ export function parseJournal(text: string): JournalEntry[] {
 		}
 	}
 	return entries;
+}
+
+/**
+ * The entry of a device's own journal that says where the device stands: the last one. A copied device id lets two
+ * devices write the same journal, so an entry that goes on from a revision this one was past is not its own. `hint`,
+ * the revision this device remembers, tells which of the two it is.
+ */
+export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
+	const passed = new Set<string>();
+	let last: JournalEntry | null = null;
+	for (const e of entries) {
+		const elsewhere = e.base !== null && passed.has(e.base) && e.base !== last?.rev && e.own === undefined;
+		if (!elsewhere || e.rev === hint) last = e;
+		passed.add(e.rev);
+		if (e.base !== null) passed.add(e.base);
+	}
+	return last;
 }
 
 /** Applies ops to a copy of the data. Records are validated like file records. */
@@ -67,10 +89,11 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 /**
  * The entries that lead from one revision to another, or null when they do not.
  * Walked back from `to`: entries of two devices, which a sync tool can mix into
- * one file, can share a base but never a revision.
+ * one file, can share a base but never a revision. An entry without ops leads
+ * nowhere: what it stands for is in a full copy.
  */
 export function chainTo(entries: readonly JournalEntry[], from: string, to: string): JournalEntry[] | null {
-	const byRevision = new Map(entries.map((e) => [e.rev, e]));
+	const byRevision = new Map(entries.filter((e) => e.ops.length > 0).map((e) => [e.rev, e]));
 	const chain: JournalEntry[] = [];
 	let revision = to;
 	while (revision !== from) {
@@ -92,8 +115,8 @@ export function chainTo(entries: readonly JournalEntry[], from: string, to: stri
  * The last entry for a base is therefore the one that continues the chain; an
  * earlier one with the same base is a dead end. A write that threw may have
  * landed, so its retry continues from the attempted revision instead.
- * An entry without ops is no save: it ends the chain at its base, since what
- * followed there is kept elsewhere.
+ * An entry without ops ends the chain at its base, since what followed there is
+ * kept elsewhere.
  */
 export function chainFrom(entries: readonly JournalEntry[], from: string): JournalEntry[] {
 	const next = new Map<string, JournalEntry>();

@@ -1433,11 +1433,11 @@ describe("a torn journal line", () => {
 		const ids = (await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id));
 		expect(ids).toEqual(["t2", "t3"]);
 
-		// The hourly snapshot covers every entry, so the journal is cleared.
+		// The hourly snapshot covers every entry, so the journal keeps no edits.
 		h.clock.advance(SNAPSHOT_INTERVAL_MS);
 		h.addTask(makeTask("t4"), s);
 		await h.saveNow(s);
-		expect(h.fs.files.get(JOURNAL_PATH)).toBe("");
+		expect((await backups.readJournal()).flatMap((e) => e.ops)).toEqual([]);
 
 		// Damage after one more save recovers it from the snapshot and the journal.
 		h.addTask(makeTask("t5"), s);
