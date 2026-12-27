@@ -249,6 +249,8 @@ describe("AI apps local server: desktop guard, binding and lifecycle (#282)", ()
 
 		// Open an idle keep-alive socket and verify stop() closes it and frees the port immediately.
 		const idleSocket = net.connect(ctx.port, "127.0.0.1");
+		// The server cuts it, which can reach this end as a reset instead of a plain close.
+		idleSocket.on("error", () => undefined);
 		await new Promise<void>((resolve) => idleSocket.once("connect", resolve));
 		const socketClosed = new Promise<void>((resolve) => idleSocket.once("close", resolve));
 
