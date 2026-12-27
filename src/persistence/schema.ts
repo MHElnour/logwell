@@ -55,25 +55,33 @@ export interface DbMeta {
 	revision: string;
 	baseRevision: string | null;
 	history: string[];
-	/** Per device id, the last revision that device wrote that this state holds, the newest write last. Empty for a file no version after 0.6.0 has saved. */
+	/**
+	 * Per device id, the last revision that device wrote that this state holds, the newest write last. Under
+	 * REVISIONS_START, the revision the first of these saves was built on: every save since then is counted. Empty for a
+	 * file no version after 0.6.0 has saved.
+	 */
 	deviceRevisions: ReadonlyMap<string, string>;
 	writtenBy: string;
 	writtenAt: Instant;
 }
 
-/** How many devices a header names; the one that has not saved for longest goes first. */
+/** How many devices a header names; the one that has not saved for longest goes first, and the start before any. */
 const DEVICE_REVISIONS_LIMIT = 32;
+
+/** The key of the revision a header's `deviceRevisions` begin at. No device id has a colon (isSafeId). */
+export const REVISIONS_START = "start:";
 
 /** The `deviceRevisions` of a parsed header. It comes from a synced file, so an entry that is not a plain id and revision is left out. */
 export function readDeviceRevisions(raw: unknown): ReadonlyMap<string, string> {
 	const entries = isRecord(raw) ? Object.entries(raw) : [];
-	const valid = entries.filter((e): e is [string, string] => isSafeId(e[0]) && typeof e[1] === "string" && isSafeId(e[1]));
+	const valid = entries.filter((e): e is [string, string] => (isSafeId(e[0]) || e[0] === REVISIONS_START) && typeof e[1] === "string" && isSafeId(e[1]));
 	return new Map(valid.slice(-DEVICE_REVISIONS_LIMIT));
 }
 
-/** `revisions` after a save of `deviceId`. */
-export function withDeviceRevision(revisions: ReadonlyMap<string, string>, deviceId: string, revision: string): ReadonlyMap<string, string> {
-	const others = [...revisions].filter(([id]) => id !== deviceId);
+/** The `deviceRevisions` after `deviceId` saved `revision` on top of `prev`. */
+export function withDeviceRevision(prev: Pick<DbMeta, "revision" | "deviceRevisions">, deviceId: string, revision: string): ReadonlyMap<string, string> {
+	const before = prev.deviceRevisions.size === 0 ? [[REVISIONS_START, prev.revision] as const] : [...prev.deviceRevisions];
+	const others = before.filter(([id]) => id !== deviceId);
 	return new Map([...others, [deviceId, revision] as const].slice(-DEVICE_REVISIONS_LIMIT));
 }
 

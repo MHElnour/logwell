@@ -18,6 +18,7 @@ import {
 	isSafeId,
 	PLACEHOLDER_DB_ID,
 	recordTimestamp,
+	REVISIONS_START,
 	someTask,
 	withDeviceRevision,
 } from "./schema";
@@ -572,7 +573,10 @@ export class CpbaseStore {
 			revision,
 			baseRevision: ancestors[ancestors.length - 1] ?? null,
 			history: ancestors.slice(-HISTORY_LIMIT),
-			deviceRevisions: chain.reduce((all, e) => (e.by === undefined ? all : withDeviceRevision(all, e.by, e.rev)), base.deviceRevisions),
+			deviceRevisions: chain.reduce<Pick<DbMeta, "revision" | "deviceRevisions">>(
+				(before, e) => ({ revision: e.rev, deviceRevisions: e.by === undefined ? before.deviceRevisions : withDeviceRevision(before, e.by, e.rev) }),
+				base,
+			).deviceRevisions,
 		};
 	}
 
@@ -613,6 +617,10 @@ export class CpbaseStore {
 		if (own === NOTHING_OWN) return false;
 		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
 		if (own !== null && there !== undefined) return there !== own;
+		// The names in a header are complete from their start on. A state of ours that holds that start was named in from
+		// there on too, so a save of ours that it names came after it.
+		const start = incoming.meta.deviceRevisions.get(REVISIONS_START);
+		if (start !== undefined && there === undefined && ours?.meta.deviceRevisions.has(this.deps.deviceId) === true && holdsRevision(ours.meta, start)) return true;
 		return ours !== null && holdsEditsMissingFrom(ours, incoming);
 	}
 
@@ -750,7 +758,7 @@ export class CpbaseStore {
 			revision,
 			baseRevision: prev.revision,
 			history: [...prev.history, prev.revision].slice(-HISTORY_LIMIT),
-			deviceRevisions: withDeviceRevision(prev.deviceRevisions, this.deps.deviceId, revision),
+			deviceRevisions: withDeviceRevision(prev, this.deps.deviceId, revision),
 			writtenBy: this.deps.deviceId,
 			writtenAt: this.now(),
 		};

@@ -1142,6 +1142,33 @@ describe("more saves elsewhere than a file's history holds", () => {
 		}
 	});
 
+	it.each([
+		{ name: "first save", older: false },
+	])("#315: this device's $name, of a task that another device changed later without having seen it, is in the copy", async ({ older }) => {
+		const b = harness();
+		await b.store.open();
+		await save(b, "common");
+		const a = b.device("d-a", "nothing");
+		if (older) {
+			// The names start on the other device, from a version that this one had with 0.6.0.
+			b.fs.files.set(b.dbPath, withRevisions(b.dbText(), null));
+			a.fs.files.set(a.dbPath, b.dbText());
+			await reopen(b);
+		}
+		await a.store.open();
+		a.clock.advance(60_000);
+		await save(a, "common");
+		if (older) {
+			await a.store.close();
+			asOlderVersion(a);
+		}
+		b.clock.advance(300_000);
+		await saveMany(b);
+		await save(b, "common");
+		await arrive(a, b.dbText(), "file replaced", false);
+		expect(announced(a)).toEqual([["common"]]);
+	});
+
 	it.each<{ name: string; choose: (h: Harness, path: string) => Promise<void> }>([
 		{ name: "keeping mine", choose: async (h, path) => { await h.store.restoreConflict(path); await h.store.resolveConflict(path); } },
 		{ name: "keeping theirs", choose: (h, path) => h.store.resolveConflict(path) },
@@ -1192,11 +1219,11 @@ describe("the last revision of each device in the header", () => {
 		const a = await opened();
 		await save(a, "one", "two");
 		const mine = revisionOf(a.dbText());
-		expect(revisionsIn(a.dbText())).toEqual({ "d-test": mine });
+		expect(revisionsIn(a.dbText())).toEqual({ "start:": "r-000000000000", "d-test": mine });
 		const b = a.device("d-b", "nothing");
 		await b.store.open();
 		await save(b, "three");
-		expect(revisionsIn(b.dbText())).toEqual({ "d-test": mine, "d-b": revisionOf(b.dbText()) });
+		expect(revisionsIn(b.dbText())).toEqual({ "start:": "r-000000000000", "d-test": mine, "d-b": revisionOf(b.dbText()) });
 	});
 
 	it("#315: a file without the entry is opened, shown and closed without a change, and read back the same", async () => {
@@ -1208,21 +1235,21 @@ describe("the last revision of each device in the header", () => {
 		expect(a.store.serialize()).toBe(text);
 	});
 
-	it("#315: a save after one of 0.6.0, which drops the entry, starts it again", async () => {
+	it("#315: a save after one of 0.6.0, which drops the entry, starts it again from that one", async () => {
 		const a = await opened();
 		await save(a, "one");
 		a.fs.files.set(a.dbPath, withRevisions(descendant(a.dbText(), (d) => d, "r-older"), null));
 		await a.store.handleExternalChange();
 		await save(a, "two");
-		expect(revisionsIn(a.dbText())).toEqual({ "d-test": revisionOf(a.dbText()) });
+		expect(revisionsIn(a.dbText())).toEqual({ "start:": "r-older", "d-test": revisionOf(a.dbText()) });
 	});
 
-	it("#315: at most 32 devices are kept, the ones that saved last", async () => {
-		const others = Array.from({ length: 40 }, (_, i) => [`d-${i}`, `r-${i}`]);
+	it("#315: at most 32 entries are kept, the devices that saved last: the start goes first", async () => {
+		const others = [["start:", "r-start"], ...Array.from({ length: 31 }, (_, i) => [`d-${i}`, `r-${i}`])];
 		const a = await opened(withRevisions(emptyDbText(), JSON.stringify(Object.fromEntries(others))));
 		await save(a, "one", "two");
 		const kept = Object.keys(revisionsIn(a.dbText())!);
-		expect(kept).toEqual([...others.slice(-31).map(([id]) => id), "d-test"]);
+		expect(kept).toEqual([...others.slice(1).map(([id]) => id), "d-test"]);
 		const b = a.device("d-20", "nothing");
 		await b.store.open();
 		await save(b, "three");
@@ -1230,9 +1257,9 @@ describe("the last revision of each device in the header", () => {
 	});
 
 	it.each([
-		{ name: "a list", json: '["r-1"]', kept: {} },
-		{ name: "null", json: "null", kept: {} },
-		{ name: "a text", json: '"d-a"', kept: {} },
+		{ name: "a list", json: '["r-1"]', kept: { "start:": "r-000000000000" } },
+		{ name: "null", json: "null", kept: { "start:": "r-000000000000" } },
+		{ name: "a text", json: '"d-a"', kept: { "start:": "r-000000000000" } },
 		{ name: "ids and revisions that cannot go in a file name", json: '{"../x":"r-1","d-a":"../r","":"r-1","d-b":"r-b"}', kept: { "d-b": "r-b" } },
 		{ name: "revisions of another type", json: '{"d-a":5,"d-c":null,"d-d":["r-1"],"d-b":"r-b"}', kept: { "d-b": "r-b" } },
 		{ name: "names every object has", json: '{"__proto__":"r-1","constructor":"r-2"}', kept: Object.fromEntries([["__proto__", "r-1"], ["constructor", "r-2"]]) },
@@ -1253,18 +1280,18 @@ describe("the last revision of each device in the header", () => {
 		const [snapshot] = await a.store.listSnapshots();
 		expect(revisionsIn(a.fs.files.get(snapshot!.path)!)).toEqual(before);
 		await a.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
-		expect(revisionsIn(a.dbText())).toEqual({ "d-test": revisionOf(a.dbText()) });
+		expect(revisionsIn(a.dbText())).toEqual({ ...before, "d-test": revisionOf(a.dbText()) });
 		a.addTask(makeTask("pending"));
 		a.fs.files.set(a.dbPath, descendant(emptyDbText(), (d) => d, "r-theirs"));
 		await a.store.handleExternalChange();
 		const [copy] = await a.store.listConflicts();
-		expect(revisionsIn(a.fs.files.get(copy!.path)!)).toEqual({ "d-test": copy!.revision });
+		expect(revisionsIn(a.fs.files.get(copy!.path)!)).toEqual({ ...before, "d-test": copy!.revision });
 	});
 
 	it.each([
-		{ name: "another device's journal", path: `${ROOT}/devices/d-b.journal.ndjson`, entry: { "d-b": "r-2" } },
-		{ name: "the journal of a version up to 0.6.0, which names no writer", path: OLD_JOURNAL_PATH, entry: {} },
-	])("#315: a state recovered with $name has the entry that belongs to it", async ({ path, entry }) => {
+		{ name: "another device's journal", path: `${ROOT}/devices/d-b.journal.ndjson`, entry: { "start:": "r-000000000000", "d-b": "r-2" }, start: "r-000000000000" },
+		{ name: "the journal of a version up to 0.6.0, which names no writer", path: OLD_JOURNAL_PATH, entry: {}, start: "r-2" },
+	])("#315: a state recovered with $name has the entry that belongs to it", async ({ path, entry, start }) => {
 		const a = await opened();
 		const lines = ["r-000000000000", "r-1"].map((base, i): JournalEntry => ({ rev: `r-${i + 1}`, base, at: "2026-10-01T10:00:00.000Z", ops: [{ c: "tasks", id: `t${i}`, v: makeTask(`t${i}`) }] }));
 		a.fs.files.set(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
@@ -1273,7 +1300,7 @@ describe("the last revision of each device in the header", () => {
 		expect([...a.store.data.tasks.keys()]).toEqual(["t0", "t1"]);
 		expect(revisionsIn(a.store.serialize()) ?? {}).toEqual(entry);
 		await a.store.restoreRecovered();
-		expect(revisionsIn(a.dbText())).toEqual({ ...entry, "d-test": revisionOf(a.dbText()) });
+		expect(revisionsIn(a.dbText())).toEqual({ ...entry, "start:": start, "d-test": revisionOf(a.dbText()) });
 	});
 });
 
