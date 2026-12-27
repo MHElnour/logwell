@@ -144,6 +144,27 @@ describe("a sync tool that carries the backup folder", () => {
 	});
 
 	it.each([
+		{ name: "", clock: 0 },
+		{ name: ", on a clock that is a day behind", clock: -24 * SNAPSHOT_INTERVAL_MS },
+	])("#315: a damaged file shows what another device saved after this one's last edit$name", async ({ clock }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const b = a.device("d-b", "backups");
+		b.clock.advance(clock);
+		await b.store.open();
+		await saveHourly(b, "theirs", 5);
+		a.clock.advance(6 * SNAPSHOT_INTERVAL_MS);
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine", "theirs0", "theirs1", "theirs2", "theirs3", "theirs4"]);
+		a.fs.files.set(a.dbPath, b.dbText());
+		await a.store.handleExternalChange();
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each([
 		{ last: "d-a", first: "d-z" },
 		{ last: "d-z", first: "d-a" },
 	])("#315: of two other devices that went on from the same version, the one that saved last ($last) is shown", async ({ last, first }) => {

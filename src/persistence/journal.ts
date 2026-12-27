@@ -103,24 +103,13 @@ export function chainFrom(entries: readonly JournalEntry[], from: string): Journ
 	return chain;
 }
 
-/**
- * Replays the entries that continue from `fromRevision`. With a `target` they
- * lead to it when they can, and stop there unless `goOn` is set. Returns the
- * revision reached and the revisions applied in order: the lineage after
- * `fromRevision`.
- */
-export function replayJournal(
-	data: DbData,
-	entries: readonly JournalEntry[],
-	fromRevision: string,
-	target: string | null = null,
-	goOn = false,
-): { data: DbData; revision: string; revisions: string[] } {
-	const toTarget = target === null ? null : chainTo(entries, fromRevision, target);
-	const chain = toTarget ?? [];
-	if (toTarget === null || goOn) chain.push(...chainFrom(entries, chain.at(-1)?.rev ?? fromRevision));
-	let current = data;
-	for (const e of chain) current = applyOps(current, e.ops);
-	const revisions = chain.map((e) => e.rev);
-	return { data: current, revision: revisions.at(-1) ?? fromRevision, revisions };
+/** The entries that lead from `from` to `target` when they can, and then on from there as far as they go. */
+export function chainThrough(entries: readonly JournalEntry[], from: string, target: string | null): JournalEntry[] {
+	const chain = (target === null ? null : chainTo(entries, from, target)) ?? [];
+	return [...chain, ...chainFrom(entries, chain.at(-1)?.rev ?? from)];
+}
+
+/** The content after the entries of a chain. */
+export function replayJournal(data: DbData, chain: readonly JournalEntry[]): DbData {
+	return chain.reduce((d, e) => applyOps(d, e.ops), data);
 }

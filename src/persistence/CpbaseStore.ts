@@ -1,7 +1,7 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { instantOf, isInstant, utcDateOf } from "../domain/time";
-import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type RecoverySource, type SnapshotKind } from "./backups";
+import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
 import { chainTo, type JournalEntry, type JournalOp, replayJournal } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
@@ -106,6 +106,9 @@ export interface StoreDeps {
 
 /** A full copy with the journal replayed on it, and the note links that the move to the days dropped. */
 type ReplayedSnapshot = Pick<ReturnType<typeof moveSeriesNotes>, "data" | "dropped">;
+
+/** What the backups hold, and the full copy it starts from. */
+type RecoveredState = ReplayedSnapshot & { from: string };
 
 export type LoadResult =
 	| { kind: "ok"; data: DbData; issues: string[]; notes: string[]; migratedFrom: number | null }
@@ -494,66 +497,65 @@ export class CpbaseStore {
 	 * replayed on either. Copies stamped in the future rank last, so a backward
 	 * clock correction loses nothing.
 	 */
-	async recoverLatest(): Promise<(ReplayedSnapshot & { from: string }) | null> {
+	async recoverLatest(): Promise<RecoveredState | null> {
 		const backups = this.requireBackups();
 		const last = this.backupsDbId === null ? null : this.deps.local.getLastWritten(this.backupsDbId);
 		const holding = last === null ? null : await this.recoverHolding(last);
 		if (holding !== null) return holding;
-		const all = await backups.allSources();
-		for (const copy of backups.newestContentFirst(all)) {
-			const text = await backups.read(copy.path);
-			const replayed = text === null ? null : this.replaySnapshot(text, all.journal);
-			if (replayed !== null) return { ...replayed, from: copy.path };
-		}
-		return null;
-	}
-
-	/** Where to look, in order: what only this device writes, then everything in the backup folder. */
-	private recoverySources(): (() => Promise<RecoverySource>)[] {
-		const backups = this.requireBackups();
-		return [() => backups.ownSource(), () => backups.allSources()];
-	}
-
-	/** The newest state that holds `revision`, from the first source that has one. */
-	private async recoverHolding(revision: string): Promise<(ReplayedSnapshot & { from: string }) | null> {
-		const backups = this.requireBackups();
-		for (const source of this.recoverySources()) {
-			const { copies, journal } = await source();
-			for (const copy of copies) {
-				const text = await backups.read(copy.path);
-				const header = text === null ? null : readHeader(text);
-				if (text === null || header === null) continue;
-				// Judged from the header, so only a copy that will do is loaded.
-				if (lineageRelation(header, revision, []) !== "descendant" && chainTo(journal, header.revision, revision) === null) continue;
-				const replayed = this.replaySnapshot(text, journal, revision, true);
-				if (replayed !== null) return { ...replayed, from: copy.path };
-			}
+		for (const { path, chain } of backups.newestContentFirst(await backups.allSources(), null)) {
+			const text = await backups.read(path);
+			const replayed = text === null ? null : this.replaySnapshot(text, chain);
+			if (replayed !== null) return { ...replayed, from: path };
 		}
 		return null;
 	}
 
 	/**
-	 * A full copy's content with the journal replayed on top (replayJournal says how far), or null when it cannot be loaded. The
+	 * The newest state in the backup folder that holds `revision`, whichever device wrote it. Newest by time, except
+	 * that a state which goes on from another one is newer than it whatever the clocks of the two devices say.
+	 */
+	private async recoverHolding(revision: string): Promise<RecoveredState | null> {
+		const backups = this.requireBackups();
+		let best: RecoveredState | null = null;
+		/** Every revision `best` is known to hold. */
+		let held = new Set<string>();
+		for (const { path, chain, ...copy } of backups.newestContentFirst(await backups.allSources(), revision)) {
+			if (held.has(chain.at(-1)?.rev ?? copy.revision)) continue;
+			const text = await backups.read(path);
+			const header = text === null ? null : readHeader(text);
+			if (text === null || header === null) continue;
+			// Judged from the header, so only a copy that will do is loaded.
+			const holds = new Set([...header.history, header.revision, ...chain.map((e) => e.rev)]);
+			if (!holds.has(revision) || (best !== null && !holds.has(best.data.meta.revision))) continue;
+			const replayed = this.replaySnapshot(text, chain);
+			if (replayed === null) continue;
+			best = { ...replayed, from: path };
+			held = holds;
+		}
+		return best;
+	}
+
+	/**
+	 * A full copy's content with the entries of `chain` replayed on top, or null when it cannot be loaded. The
 	 * journal goes on from the copy as it was written, so the notes of repeating tasks move to their days after it:
 	 * a note linked or unlinked in an older version is replayed as it happened. `dropped` names the links that went.
 	 */
-	private replaySnapshot(text: string, journal: readonly JournalEntry[], target: string | null = null, goOn = false): ReplayedSnapshot | null {
+	private replaySnapshot(text: string, chain: readonly JournalEntry[]): ReplayedSnapshot | null {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
-		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, target, goOn);
-		const data = fillDueDates(replay.data, loaded.migratedFrom);
-		return moveSeriesNotes({ ...data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
+		const data = fillDueDates(replayJournal(loaded.data, chain), loaded.migratedFrom);
+		return moveSeriesNotes({ ...data, meta: this.replayedMeta(loaded.data.meta, chain) }, this.now(), this.deps.calendar());
 	}
 
 	/**
-	 * The header after replaying `revisions` on top of `base`. Every replayed
+	 * The header after replaying `chain` on top of `base`. Every replayed
 	 * revision goes into history: lineageRelation relies on history being a
 	 * contiguous run of the lineage.
 	 */
-	private replayedMeta(base: DbMeta, revisions: readonly string[]): DbMeta {
-		const revision = revisions[revisions.length - 1];
+	private replayedMeta(base: DbMeta, chain: readonly JournalEntry[]): DbMeta {
+		const revision = chain.at(-1)?.rev;
 		if (revision === undefined) return base;
-		const ancestors = [...base.history, base.revision, ...revisions.slice(0, -1)];
+		const ancestors = [...base.history, base.revision, ...chain.slice(0, -1).map((e) => e.rev)];
 		return {
 			...base,
 			revision,
@@ -565,15 +567,14 @@ export class CpbaseStore {
 	/** The content of a specific revision from the backups; when no copy leads to exactly that one, a later state that holds it. */
 	async recoverRevision(target: string): Promise<string | null> {
 		const backups = this.requireBackups();
-		for (const source of this.recoverySources()) {
-			const { copies, journal } = await source();
-			for (const copy of copies) {
-				if (chainTo(journal, copy.revision, target) === null) continue;
-				const text = await backups.read(copy.path);
-				const data = text === null ? undefined : this.replaySnapshot(text, journal, target)?.data;
-				// The replayed header's revision is the revision the replay reached.
-				if (data?.meta.revision === target) return copy.revision === target ? text : serializeDb(data);
-			}
+		const { copies, journal } = await backups.allSources();
+		for (const copy of copies) {
+			const chain = chainTo(journal, copy.revision, target);
+			if (chain === null) continue;
+			const text = await backups.read(copy.path);
+			const data = text === null ? undefined : this.replaySnapshot(text, chain)?.data;
+			// The replayed header's revision is the revision the replay reached.
+			if (data?.meta.revision === target) return copy.revision === target ? text : serializeDb(data);
 		}
 		const holding = await this.recoverHolding(target);
 		return holding === null ? null : serializeDb(holding.data);

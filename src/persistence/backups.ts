@@ -2,7 +2,7 @@ import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
-import { chainFrom, type JournalEntry, journalLine, parseJournal } from "./journal";
+import { chainThrough, type JournalEntry, journalLine, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
 import { readHeader, revisionOf } from "./serializer";
 
@@ -331,11 +331,6 @@ export class BackupStore {
 		return result.sort(this.newestFirst);
 	}
 
-	/** What only this device wrote. */
-	async ownSource(): Promise<RecoverySource> {
-		return { copies: await this.infoOf(await this.ownBases()), journal: await this.readJournal() };
-	}
-
 	/** Everything in the backup folder: the history, the files of every device id and the journal of older versions. */
 	async allSources(): Promise<RecoverySource> {
 		const files = await this.fs.list(this.deviceDir);
@@ -352,13 +347,17 @@ export class BackupStore {
 		};
 	}
 
-	/** The copies of a source, the one whose journal entries end last first. */
-	newestContentFirst({ copies, journal }: RecoverySource): BackupInfo[] {
-		const contentStamp = (c: BackupInfo): string => {
-			const at = chainFrom(journal, c.revision).at(-1)?.at;
-			return typeof at === "string" && ISO_RE.test(at) ? fileStamp(at) : c.stamp;
-		};
-		return copies.map((c) => ({ ...c, stamp: contentStamp(c) })).sort(this.newestFirst);
+	/**
+	 * The copies of a source with the entries that go on from each (through `target` when they lead to it), the one
+	 * whose entries end last first.
+	 */
+	newestContentFirst({ copies, journal }: RecoverySource, target: string | null): (BackupInfo & { chain: JournalEntry[] })[] {
+		const withChain = copies.map((c) => {
+			const chain = chainThrough(journal, c.revision, target);
+			const at = chain.at(-1)?.at;
+			return { ...c, chain, stamp: typeof at === "string" && ISO_RE.test(at) ? fileStamp(at) : c.stamp };
+		});
+		return withChain.sort(this.newestFirst);
 	}
 
 	/** Throws for a path outside this database's backup folder. */

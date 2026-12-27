@@ -7,10 +7,10 @@ import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock, drainPromises } from "../helpers";
-import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeTask, OWN_FILES, withTask } from "./fixtures";
+import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, CURRENT_SCHEMA_VERSION, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
-import { type JournalEntry, replayJournal } from "../../src/persistence/journal";
+import { chainFrom, type JournalEntry, replayJournal } from "../../src/persistence/journal";
 import { BackupStore, dbBackupRoot, SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
 import type { DbFile } from "../../src/persistence/gateway";
 
@@ -466,7 +466,7 @@ describe("write, reload and recovery", () => {
 	});
 
 	describe("journal replay after a failed write", () => {
-		it("replayJournal follows the last entry for a base", () => {
+		it("the last entry for a base is the one replayed", () => {
 			const base = load(emptyDbText());
 			const entries: JournalEntry[] = [
 				{ rev: "r-x", base: "r-000000000000", at: "", ops: [{ c: "tasks", id: "t1", v: makeTask("t1") }] },
@@ -481,9 +481,9 @@ describe("write, reload and recovery", () => {
 				},
 				{ rev: "r-z", base: "r-y", at: "", ops: [{ c: "tasks", id: "t3", v: makeTask("t3") }] },
 			];
-			const r = replayJournal(base, entries, "r-000000000000");
-			expect(r.revision).toBe("r-z");
-			expect([...r.data.tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
+			const chain = chainFrom(entries, "r-000000000000");
+			expect(chain.map((e) => e.rev)).toEqual(["r-y", "r-z"]);
+			expect([...replayJournal(base, chain).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
 		});
 
 		it("recovery keeps every edit made after a failed write", async () => {
@@ -1288,7 +1288,7 @@ describe("a retry after a write that threw (header intact) is still our own writ
 	});
 });
 
-describe("recoverLatest stops at the first copy that holds the last write", () => {
+describe("recoverLatest reads only the copies it needs", () => {
 	async function manySnapshots() {
 		const h = harness();
 		await h.store.open();
@@ -1307,7 +1307,7 @@ describe("recoverLatest stops at the first copy that holds the last write", () =
 	}
 	const copyReads = (spy: { mock: { calls: unknown[][] } }): number => spy.mock.calls.filter((c) => String(c[0]).endsWith(".cpbase")).length;
 
-	it("reads one copy when this device's newest one is valid, and still reaches the last write", async () => {
+	it("reads one copy when the newest one is valid, and still reaches the last write", async () => {
 		const h = await manySnapshots();
 		expect((await h.store.listSnapshots()).length).toBeGreaterThanOrEqual(4);
 		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
@@ -1322,18 +1322,16 @@ describe("recoverLatest stops at the first copy that holds the last write", () =
 		}
 	});
 
-	it("skips an unreadable newest copy of its own and takes the newest of the history", async () => {
+	it("skips an unreadable newest copy and takes the next one", async () => {
 		const h = await manySnapshots();
-		const newest = [...h.fs.files.keys()].filter((p) => p.startsWith(`${OWN_FILES}hourly-`)).sort().at(-1);
-		h.fs.files.set(newest!, "garbage");
+		h.fs.files.set((await h.store.listSnapshots())[0]!.path, "garbage");
 		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
 		const spy = vi.spyOn(BackupStore.prototype, "read");
 		try {
 			const s2 = h.newStore();
 			await s2.open();
 			expect([...s2.data.tasks.keys()].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
-			// Its own two, then the first of everything there is.
-			expect(copyReads(spy)).toBe(3);
+			expect(copyReads(spy)).toBe(2);
 		} finally {
 			spy.mockRestore();
 		}
