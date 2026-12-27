@@ -20,7 +20,8 @@ import { type NoticeAction, actionNotice, plainNotice, showError } from "./notic
 import { undoNotice } from "./undoNotice";
 import { LocalStorageReminderState } from "./reminderState";
 import { LocalStorageRenameQueue } from "./renameQueue";
-import { TICKTICK_TIMEOUT_MS, TickTickHttp } from "./tickTickHttp";
+import { REQUEST_TIMEOUT_MS } from "./http";
+import { TickTickHttp } from "./tickTickHttp";
 import { ConfirmationPrompter, type LinkFlowDeps, linkListFlow, unlinkListFlow } from "./tickTickFlow";
 import { LocalStorageTickTickDevice, LocalStorageTickTickPending, SecretStorageTickTickSecret } from "./tickTickPorts";
 import { askMissing, pickLinkOption, showFirstSyncPreview } from "./tickTickDialogs";
@@ -30,7 +31,7 @@ import { TickTickScheduler } from "./tickTickScheduler";
  * How long a database switch waits for the TickTick request in flight before it closes anyway. Longer than
  * the request timeout, so the request in flight has answered or failed by then and an answered create is linked.
  */
-export const SYNC_CLOSE_WAIT_MS = TICKTICK_TIMEOUT_MS + 1_000;
+export const SYNC_CLOSE_WAIT_MS = REQUEST_TIMEOUT_MS + 1_000;
 
 /** The main window's timers: they live as long as the plugin, and `close()` clears what is pending. */
 const windowTimers = {

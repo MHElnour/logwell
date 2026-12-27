@@ -1,5 +1,5 @@
-import { requestUrl, type RequestUrlParam } from "obsidian";
-import { TickTickError, type TickTickApi, type TickTickErrorKind, type TickTickSecretPort } from "../app/ports";
+import { requestUrl } from "obsidian";
+import { TickTickError, type TickTickApi, type TickTickSecretPort } from "../app/ports";
 import type {
 	TtBatch,
 	TtBatchResult,
@@ -17,24 +17,13 @@ import type {
 	TtTaskFilter,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
-import { wholeNumber } from "../domain/text";
 import { isRecord } from "../domain/types";
+import { exchange, type HttpRequest, REQUEST_TIMEOUT_MS } from "./http";
 
 // The TickTick Open API on Obsidian's `requestUrl`, used by the session's sync. It never retries and
 // never puts the token, a header or a response body in an error.
 
 export const TICKTICK_API_BASE = "https://api.ticktick.com/open/v1";
-/**
- * A request with no answer after this long fails as a network error. `requestUrl` cannot be aborted: its
- * late answer is ignored. A write that timed out may have been applied (`maybePartial`), so the usual recovery applies.
- */
-export const TICKTICK_TIMEOUT_MS = 15_000;
-
-/** Marks the timeout inside `call`; never leaves this module. */
-class RequestTimeout extends Error {}
-
-/** The part of `requestUrl` this client uses; tests pass a fake. */
-export type TickTickRequest = (param: RequestUrlParam) => Promise<{ status: number; headers: Record<string, string>; text: string }>;
 
 type Json = Record<string, unknown>;
 
@@ -132,13 +121,6 @@ function batchResult(value: unknown): TtBatchResult {
 	return { id2etag: etags, id2error };
 }
 
-function retryAfterSeconds(headers: Record<string, string>): number | null {
-	for (const [name, value] of Object.entries(headers)) {
-		if (name.toLowerCase() === "retry-after") return wholeNumber(value);
-	}
-	return null;
-}
-
 const seg = encodeURIComponent;
 
 export class TickTickHttp implements TickTickApi {
@@ -147,23 +129,10 @@ export class TickTickHttp implements TickTickApi {
 	constructor(
 		/** The token is read from `secret` on every request, so a changed or cleared token takes effect at once. */
 		private readonly secret: Pick<TickTickSecretPort, "get">,
-		private readonly request: TickTickRequest = requestUrl,
+		private readonly request: HttpRequest = requestUrl,
 		options: { timeoutMs?: number } = {},
 	) {
-		this.timeoutMs = options.timeoutMs ?? TICKTICK_TIMEOUT_MS;
-	}
-
-	/** The request, or a `RequestTimeout` after `timeoutMs`; the timer is cleared either way. */
-	private async timed<T>(request: Promise<T>): Promise<T> {
-		let timer: number | undefined;
-		const timeout = new Promise<never>((_, reject) => {
-			timer = window.setTimeout(() => reject(new RequestTimeout()), this.timeoutMs);
-		});
-		try {
-			return await Promise.race([request, timeout]);
-		} finally {
-			window.clearTimeout(timer);
-		}
+		this.timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 	}
 
 	listProjects(): Promise<TtProject[]> {
@@ -228,50 +197,27 @@ export class TickTickHttp implements TickTickApi {
 		const token = this.secret.get();
 		if (token === null || token === "") throw new TickTickError("unauthorized", "TickTick: no API token is set.");
 
-		let res: { status: number; headers: Record<string, string>; text: string };
-		try {
-			res = await this.timed(
-				this.request({
-					url: `${TICKTICK_API_BASE}${path}`,
-					method,
-					headers: { Authorization: `Bearer ${token}` },
-					contentType: "application/json",
-					...(body === undefined ? {} : { body: JSON.stringify(body) }),
-					throw: false,
-				}),
-			);
-		} catch (err) {
-			if (err instanceof RequestTimeout) {
-				throw new TickTickError("network", `TickTick: no answer within ${Math.round(this.timeoutMs / 1000)} s (network error).`, { maybePartial: write });
-			}
-			// The cause is dropped on purpose: it can carry the request, which holds the token.
-			throw new TickTickError("network", "TickTick: no answer (network error).", { maybePartial: write });
-		}
-
-		const { status } = res;
-		if (status >= 200 && status < 300) return this.parse(res, write);
-		const fail = (kind: TickTickErrorKind, message: string, maybePartial = false, retryAfterSec: number | null = null) =>
-			new TickTickError(kind, `${message} (HTTP ${status})`, { status, maybePartial, retryAfterSec });
-		if (status === 401 || status === 403) throw fail("unauthorized", "TickTick: the API token was refused");
-		if (status === 404) throw fail("not-found", "TickTick: not found");
-		if (status === 429) throw fail("rate-limited", "TickTick: too many requests", false, retryAfterSeconds(res.headers));
-		if (status >= 500) throw fail("server", "TickTick: server error", write);
-		// A 4xx is a definite rejection: nothing was applied. Anything else unexpected (3xx) is not known to be.
-		throw fail("bad-response", "TickTick: unexpected answer", write && !(status >= 400 && status < 500));
+		const answer = await exchange(
+			this.request,
+			{
+				url: `${TICKTICK_API_BASE}${path}`,
+				method,
+				headers: { Authorization: `Bearer ${token}` },
+				contentType: "application/json",
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			},
+			{ timeoutMs: this.timeoutMs, write, credential: "the API token", busy: [429] },
+		);
+		if (!answer.ok) throw new TickTickError(answer.kind, `TickTick: ${answer.message}`, answer);
+		return this.parse(answer, write);
 	}
 
-	private parse(res: { status: number; text: string }, write: boolean): unknown {
-		let text: string;
-		try {
-			text = res.text;
-		} catch {
-			throw bad("TickTick: unreadable answer.", write, res.status);
-		}
+	private parse({ status, text }: { status: number; text: string }, write: boolean): unknown {
 		if (text.trim() === "") return undefined;
 		try {
 			return JSON.parse(text) as unknown;
 		} catch {
-			throw bad("TickTick: unreadable answer.", write, res.status);
+			throw bad("TickTick: unreadable answer.", write, status);
 		}
 	}
 }
