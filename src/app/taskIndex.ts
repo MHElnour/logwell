@@ -522,17 +522,18 @@ export class TaskIndex {
 				for (const [k, ids] of p.byTag) if (isUnderTag(k, key)) sets.push(ids);
 				return sets;
 			};
+			// A task with two of the tags is read once.
+			const union = (sets: readonly ReadonlySet<ID>[]) => {
+				if (sets.length === 1) one(sets[0]!);
+				else choices.push({ size: sets.reduce((n, s) => n + s.size, 0), ids: () => new Set(sets.flatMap((s) => [...s])) });
+			};
 			const unique = [...new Set(filter.tagKeys)];
 			if (filter.tagMode === "all") {
 				for (const key of unique) {
-					const sets = tagSets(key);
-					if (sets.length === 0) one(NO_IDS);
-					else if (sets.length === 1) one(sets[0]!);
-					else choices.push({ size: sets.reduce((n, s) => n + s.size, 0), ids: () => new Set(sets.flatMap((s) => [...s])) });
+					union(tagSets(key));
 				}
 			} else {
-				const sets = unique.flatMap(tagSets);
-				choices.push({ size: sets.reduce((n, s) => n + s.size, 0), ids: () => new Set(sets.flatMap((s) => [...s])) });
+				union(unique.flatMap(tagSets));
 			}
 		}
 		let best = choices[0];

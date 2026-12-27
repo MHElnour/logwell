@@ -1,14 +1,14 @@
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, indexOccurrenceRecords, projectedSpec, ruleSpec } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, projectedSpec, recordsOf, ruleSpec } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
 import { type DateSpec, type ID, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { deleteTask, duplicateTask, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
+import { deleteTask, duplicateTask, priorityItems, startFocus, toggleComplete, updateTask, writeTask } from "./actions";
 import { DualText, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
 import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatDuration, formatInstant, movedText } from "./format";
@@ -249,7 +249,7 @@ export function TaskDetails(props: {
 				<button
 					type="button"
 					class="cp-focus-button cp-tint-button"
-					onClick={() => void host.startFocus(task.id).catch((err: unknown) => host.error(err))}
+					onClick={() => startFocus(host, task)}
 				>
 					<Icon host={host} icon={ICON.play} />
 					<span>Start focus</span>
@@ -288,7 +288,7 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 	const current = tasks.noteDay(task.id);
 	const day = selectedDay ?? current;
 	if (day === null) return null;
-	const records = indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
+	const records = recordsOf(host.app.store.state.occurrenceRecords, task.id);
 	// As the calendar draws it: a day that is not due is there for its note only.
 	const specOf = (d: LocalDate) => projectedSpec(task, { date: d, kind: tasks.dayKind(task.id, d) ?? "noted" }, ctx, records);
 	const kind = tasks.dayKind(task.id, day);

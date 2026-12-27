@@ -1,5 +1,6 @@
 import { type App, setIcon } from "obsidian";
 import { type HabitInput, validateHabitInput } from "../domain/habits";
+import { EVERY_WEEKDAY } from "../domain/recurrence";
 import { type GoalType, type TagColor, type TimeOfDay, WEEKDAYS, type Weekday } from "../domain/types";
 import { TIME_OF_DAY_NAME, parseAmount } from "../ui/habits/format";
 import type { HabitDialogOptions } from "../ui/host";
@@ -85,7 +86,7 @@ export function buildHabitForm(container: HTMLElement, deps: HabitFormDeps): { f
 	let type: GoalType = init?.goal.type ?? "binary";
 	// The period follows the schedule, so one value holds both.
 	let schedule: ScheduleKind = init === null ? "daily" : init.goal.period === "week" || init.schedule.kind === "weekly" ? "weekly" : init.schedule.kind;
-	const days = new Set<Weekday>(init?.schedule.kind === "weekdays" ? init.schedule.days : (["MO", "TU", "WE", "TH", "FR"] as Weekday[]));
+	const days = new Set<Weekday>(init?.schedule.kind === "weekdays" ? init.schedule.days : EVERY_WEEKDAY);
 	let timeOfDay: TimeOfDay = init?.timeOfDay ?? "anytime";
 	let reminderOn = init?.reminder != null;
 	let targetTouched = init !== null;

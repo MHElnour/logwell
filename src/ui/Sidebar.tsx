@@ -2,9 +2,9 @@ import type { JSX, TargetedKeyboardEvent } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DELETE_LIST_LABEL, type TagMove } from "../app/CategoryService";
 import { isListSynced } from "../app/syncMarks";
-import { type SidebarCounts, type TaskView, sameView } from "../app/views";
+import type { SidebarCounts, TaskView } from "../app/views";
 import { isDomainError } from "../domain/errors";
-import { plural } from "../domain/text";
+import { capitalize, plural, sameJson } from "../domain/text";
 import {
 	TAG_FLAT_PARENT_MESSAGE,
 	TAG_WITH_CHILDREN_MESSAGE,
@@ -19,8 +19,7 @@ import {
 import { TAG_COLORS, type Category, INBOX_ID, INBOX_NAME, type Tag, type TagColor, paletteColor } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { CategoryIcon, Icon, IconButton, SrOnly, hueClass } from "./common";
-import { capitalize } from "../domain/text";
-import { useUniqueId } from "./hooks";
+import { toggled, useUniqueId } from "./hooks";
 import type { MenuSpec, UiHost } from "./host";
 import { ICON } from "./icons";
 import { notifyWrite } from "./writeNotice";
@@ -136,7 +135,7 @@ function TagBranch(props: {
 					label={node.name}
 					count={node.count}
 					hiddenChildren={hasChildren && !open ? node.children.length : undefined}
-					active={props.view !== null && sameView(props.view, { kind: "tag", key: node.key })}
+					active={props.view !== null && sameJson(props.view, { kind: "tag", key: node.key })}
 					onClick={() => props.onView({ kind: "tag", key: node.key })}
 					onContextMenu={props.menuFor(tag)}
 				/>
@@ -369,17 +368,12 @@ export function Sidebar(props: {
 	const viewRef = useRef(view);
 	viewRef.current = view;
 	const labelId = useUniqueId("cp-sidebar-label");
-	const is = (v: TaskView) => activeView !== null && sameView(activeView, v);
+	const is = (v: TaskView) => activeView !== null && sameJson(activeView, v);
 	const categories = host.app.categories.list().filter((c) => c.id !== INBOX_ID);
 	const inbox = state.categories.get(INBOX_ID);
 	// Folded parent tags; per mounted view, not saved.
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-	const toggleFold = (key: string) =>
-		setFolded((prev) => {
-			const next = new Set(prev);
-			if (!next.delete(key)) next.add(key);
-			return next;
-		});
+	const toggleFold = (key: string) => setFolded((prev) => toggled(prev, key));
 	// Opening a tag view (here or from elsewhere) opens its collapsed ancestors; folding afterwards sticks.
 	const openKey = view.kind === "tag" ? view.key : null;
 	useEffect(() => {
@@ -411,7 +405,7 @@ export function Sidebar(props: {
 					title: "Delete",
 					icon: "trash-2",
 					warning: true,
-					run: () => void deleteCategory(host, c, () => sameView(viewRef.current, { kind: "category", id: c.id }) && onViewMoved({ kind: "inbox" })),
+					run: () => void deleteCategory(host, c, () => sameJson(viewRef.current, { kind: "category", id: c.id }) && onViewMoved({ kind: "inbox" })),
 				},
 			);
 		}

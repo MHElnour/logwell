@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "preact/hooks";
 import { FOCUS_RANGES } from "../../app/settings";
-import type { ActiveTimer, FocusSetConfig } from "../../domain/focus";
+import type { ActiveTimer, FocusSetConfig, RecoveryChoice } from "../../domain/focus";
 import { clamp } from "../../domain/text";
 import type { DbData } from "../../persistence/schema";
 import { Icon } from "../common";
@@ -240,7 +240,7 @@ export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 	const { host, timer } = props;
 	const titleId = useUniqueId("cp-focus-banner");
 	const pendingSec = timer.unobserved.filter((g) => g.resolution === "pending").reduce((sum, g) => sum + gapSec(g), 0);
-	const resolve = (choice: "resume" | "finish" | "discard") => void host.app.focus.resolveRecovery(choice).catch((err: unknown) => host.error(err));
+	const resolve = (choice: RecoveryChoice) => void host.app.focus.resolveRecovery(choice).catch((err: unknown) => host.error(err));
 	const discard = async () => {
 		const ok = await host.choose("Discard this focus", "The running round and the rest of the set are dropped. Nothing is saved.", [
 			{ label: "Discard", value: true, warning: true },

@@ -1,7 +1,7 @@
 import type { Habit, LocalDate } from "../../domain/types";
 import type { UiHost } from "../host";
-import { runWrite } from "../writeNotice";
 import { HabitIcon } from "./HabitRow";
+import { restoreHabit } from "./actions";
 import { detailLine } from "./format";
 
 // The archived habits: their history stays viewable. A row selects the habit for the detail; Restore
@@ -34,7 +34,7 @@ export function ArchivedList(props: { host: UiHost; habits: Habit[]; today: Loca
 							aria-label={`Restore ${h.name}`}
 							onClick={(e) => {
 								e.stopPropagation();
-								void runWrite(host, () => host.app.habits.restore(h.id), `Restored ${h.name}.`);
+								restoreHabit(host, h);
 							}}
 						>
 							Restore

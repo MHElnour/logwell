@@ -445,3 +445,8 @@ export function isoWeekdayOfDay(n: number): number {
 export function weekStartOfDay(n: number, weekStart: WeekStart): number {
 	return n - ((isoWeekdayOfDay(n) - WEEK_START_ISO[weekStart] + 7) % 7);
 }
+
+/** The first day of the week that contains `date`. */
+export function weekStartOf(date: LocalDate, weekStart: WeekStart): LocalDate {
+	return dateOf(weekStartOfDay(dayNum(date), weekStart));
+}

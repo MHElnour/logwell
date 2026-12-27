@@ -5,8 +5,7 @@ import { type ID, type SyncLink, syncLinkId } from "../domain/types";
 import type { NotePort } from "./ports";
 import type { AppStore } from "./store";
 import type { TaskService } from "./TaskService";
-import { withoutSyncNote } from "./taskNotes";
-import type { Tx } from "./tx";
+import { detachSyncNote, putSyncNote, withoutSyncNote } from "./taskNotes";
 
 // Description notes the TickTick sync creates and keeps in step with TickTick's text. Runs
 // inside a sync, after the pull is written and linked and before the push. The only code that writes a user's note
@@ -267,9 +266,9 @@ export class SyncNotes {
 					for (const d of detach) {
 						// A rename applied meanwhile moved the link: not a deletion.
 						if ((tx.get("tasks", d.id)?.descriptionNote?.path ?? null) !== d.path) continue;
-						this.putNote(tx, d.id, withoutSyncNote);
+						detachSyncNote(tx, d.id);
 					}
-					for (const r of rebased) this.putNote(tx, r.id, (l) => ({ ...withoutItems(l), ...r.base }));
+					for (const r of rebased) putSyncNote(tx, r.id, (l) => ({ ...withoutItems(l), ...r.base }));
 				},
 				{ undoable: false },
 			);
@@ -320,12 +319,5 @@ export class SyncNotes {
 			}
 		}
 		return pushes;
-	}
-
-	/** Rewrites the note fields of a link that still says the sync owns its note. */
-	private putNote(tx: Tx, id: ID, next: (link: SyncLink) => SyncLink): void {
-		const link = tx.get("syncLinks", syncLinkId("task", id));
-		if (link === undefined || !link.noteBySync) return;
-		tx.put("syncLinks", { ...next(link), modifiedAt: tx.now });
 	}
 }

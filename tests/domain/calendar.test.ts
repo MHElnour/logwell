@@ -1,10 +1,10 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type CalendarContext, dayHours, layoutMonth, layoutWeek, monthGrid, type TimedSegment, weekDays, type WeekStart, weekStartOf } from "../../src/domain/calendar";
+import { type CalendarContext, dayHours, layoutMonth, layoutWeek, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
 import { isDeadlineMissed } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
-import { dateOf, dayNum, weekStartOfDay } from "../../src/domain/time";
+import { dateOf, dayNum, weekStartOf, weekStartOfDay } from "../../src/domain/time";
 import { movesOf } from "./recurrence-fixtures";
 
 describe("calendar layout", () => {

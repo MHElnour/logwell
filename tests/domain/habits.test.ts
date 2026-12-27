@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthGrid, weekStartOf } from "../../src/domain/calendar";
+import { monthGrid } from "../../src/domain/calendar";
 import {
 	dayShare,
 	dayStatus,
@@ -20,6 +20,7 @@ import {
 	validateHabitInput,
 	versionAt,
 } from "../../src/domain/habits";
+import { weekStartOf } from "../../src/domain/time";
 import type { HabitSchedule } from "../../src/domain/types";
 import { ci, dates, habit, idx, ver } from "./habit-fixtures";
 

@@ -16,7 +16,7 @@ import { Icon, IconButton } from "../common";
 import { useSubtaskCounts, useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
-import { routedMoves, useMoveEvent } from "../moveKeys";
+import { takeMoveKey, useMoveEvent } from "../moveKeys";
 import { sectionMenu } from "../sectionActions";
 import { taskRowFor } from "../TaskRow";
 import { VIRTUAL_THRESHOLD } from "../virtual";
@@ -236,20 +236,7 @@ export function BoardView(props: {
 		return true;
 	};
 
-	const onKeyDownCapture = (e: KeyboardEvent) => {
-		const item = e.target as HTMLElement | null;
-		if (item === null || !item.classList?.contains("cp-board-item") || e.ctrlKey || e.metaKey || e.shiftKey || !e.altKey) return;
-		// The view's Scope already moved the card for this key (Obsidian's hotkeys run before the page).
-		if (routedMoves.has(e)) {
-			e.preventDefault();
-			e.stopPropagation();
-			return;
-		}
-		if (!keyMove(item, e.key)) return;
-		// Before the item's own handler: Alt+Arrow must not move focus between cards.
-		e.preventDefault();
-		e.stopPropagation();
-	};
+	const onKeyDownCapture = (e: KeyboardEvent) => takeMoveKey(e, "cp-board-item", (item) => e.altKey && keyMove(item, e.key));
 
 	// Alt+Arrow arrives as an event from the view's Scope (see board/keys.ts).
 	useMoveEvent(rootRef, BOARD_MOVE_EVENT, ".cp-board-item", keyMove);

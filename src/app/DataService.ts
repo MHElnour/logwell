@@ -2,10 +2,11 @@ import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
 import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId, recordSpec } from "../domain/recurrence";
-import { compareSortKeys } from "../domain/sortKey";
+import { sectionNameKey } from "../domain/sections";
+import { compareByCreation, compareBySortKey, compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
 import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
-import type { Section, Task } from "../domain/types";
+import type { Task } from "../domain/types";
 import { type LoadResult, loadText } from "../persistence/CpbaseStore";
 import { serializeRecord } from "../persistence/serializer";
 import {
@@ -14,6 +15,7 @@ import {
 	type DbCollections,
 	type DbData,
 	collectionsOf,
+	type MutableCollections,
 	emptyCollections,
 } from "../persistence/schema";
 import { repairReferences } from "../persistence/validate";
@@ -153,7 +155,7 @@ export class DataService {
 		const noteOn = noteResolver(state, ctx);
 
 		const tasks = [...state.tasks.values()]
-			.sort((a, b) => compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id))
+			.sort(compareByCreation)
 			.map((t) => {
 				// Raw on purpose: the file shows what is stored (null for a repeating task; see nextOccurrence).
 				const [scheduled, scheduledTz] = specParts(t.scheduled);
@@ -187,11 +189,11 @@ export class DataService {
 			});
 
 		const lists = [...state.categories.values()]
-			.sort((a, b) => compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id))
+			.sort(compareBySortKey)
 			.map((c) => [c.id, c.name, cell(c.icon), cell(c.color), bool(c.isInbox), c.sortKey, c.createdAt, c.modifiedAt]);
 
 		const sections = [...state.sections.values()]
-			.sort((a, b) => compareSortKeys(a.categoryId, b.categoryId) || compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id))
+			.sort((a, b) => compareSortKeys(a.categoryId, b.categoryId) || compareBySortKey(a, b))
 			.map((s) => [s.id, listName(s.categoryId), s.categoryId, s.name, s.sortKey, s.createdAt, s.modifiedAt]);
 
 		const tags = [...state.tags.values()]
@@ -233,7 +235,7 @@ export class DataService {
 			]);
 
 		const habits = [...state.habits.values()]
-			.sort((a, b) => compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id))
+			.sort(compareBySortKey)
 			.map((h) => {
 				const now = h.versions[h.versions.length - 1];
 				return [
@@ -257,7 +259,7 @@ export class DataService {
 			});
 
 		const checkins = [...state.checkins.values()]
-			.sort((a, b) => compareSortKeys(a.habitId, b.habitId) || compareSortKeys(a.date, b.date) || compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id))
+			.sort((a, b) => compareSortKeys(a.habitId, b.habitId) || compareSortKeys(a.date, b.date) || compareByCreation(a, b))
 			.map((c) => [c.id, c.habitId, habitName(c.habitId), c.date, String(c.value), cell(c.note), c.createdAt, c.modifiedAt, cell(c.deletedAt)]);
 
 		return [
@@ -391,15 +393,14 @@ export function mergeCollections(current: DbData, incoming: DbData, now: string)
  * live and in Trash, go to the section of that name here. A list never gets two
  * sections of one name from a merge, and no task loses its section.
  */
-function mergeSameNameSections(current: DbData, merged: ReturnType<typeof emptyCollections>): void {
-	const keyOf = (s: Section): string => `${s.categoryId}\u0000${s.nameKey}`;
+function mergeSameNameSections(current: DbData, merged: MutableCollections): void {
 	const byKey = new Map<string, string>();
-	for (const s of merged.sections.values()) if (current.sections.has(s.id) && !byKey.has(keyOf(s))) byKey.set(keyOf(s), s.id);
+	for (const s of merged.sections.values()) if (current.sections.has(s.id) && !byKey.has(sectionNameKey(s))) byKey.set(sectionNameKey(s), s.id);
 	const moved = new Map<string, string>();
 	for (const s of [...merged.sections.values()]) {
 		if (current.sections.has(s.id)) continue;
-		const here = byKey.get(keyOf(s));
-		if (here === undefined) byKey.set(keyOf(s), s.id);
+		const here = byKey.get(sectionNameKey(s));
+		if (here === undefined) byKey.set(sectionNameKey(s), s.id);
 		else {
 			merged.sections.delete(s.id);
 			moved.set(s.id, here);

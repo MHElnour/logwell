@@ -206,6 +206,7 @@ Commands:
 ```
 npm run typecheck    # the source and the e2e project
 npm run lint
+npm run check:duplicates # code in src/ that repeats what another place owns; -- --since origin/main also lists what is new
 npm run test:changed # quick check while working: affected unit tests since origin/main plus text-reading tests
 npm test             # full unit + perf run before a pull request and on GitHub
 npm run e2e          # builds first; local only

@@ -1,9 +1,7 @@
-import { isActiveSeries } from "../domain/tasks";
 import type { DateSpec, Task } from "../domain/types";
 import { plural } from "../domain/text";
 import type { UiHost } from "./host";
-import { completeAsking, reopenTask } from "./actions";
-import { completeOccurrence } from "./repeatActions";
+import { completeOrReopen } from "./actions";
 
 // What the checkbox of a dashboard block row does. The block sits in a note, often with the app closed,
 // so unlike the app's own list it says what it did and offers Undo.
@@ -16,15 +14,7 @@ import { completeOccurrence } from "./repeatActions";
  */
 export async function completeBlockTask(host: UiHost, task: Task, shown: DateSpec | null = null): Promise<void> {
 	try {
-		if (task.status === "completed") {
-			await reopenTask(host, task);
-			return;
-		}
-		if (isActiveSeries(task)) {
-			await completeOccurrence(host, task, shown);
-			return;
-		}
-		const done = await completeAsking(host, task);
+		const done = await completeOrReopen(host, task, shown);
 		if (done === null) return;
 		const { result, mark } = done;
 		if (result.kind !== "done" || result.completed === 0) return;

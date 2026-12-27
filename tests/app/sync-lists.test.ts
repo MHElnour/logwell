@@ -152,6 +152,22 @@ describe("first sync", () => {
 		expect(s.h.app.store.state.syncLinks.has(syncLinkId("list", other.id))).toBe(false);
 	});
 
+	it.each(["planFirstSync", "applyFirstSync"] as const)("#311: %s refuses a link before it reads the project, and a note project before a backup", async (step) => {
+		const s = await syncHarness();
+		const { listId, projectId } = await linkedList(s, "Work");
+		const other = await s.h.app.categories.create("Home");
+		const notes = s.tt.addProject("Notes", "NOTE");
+		const fresh = s.tt.addProject("Fresh");
+		const calls = s.tt.calls.length;
+		const backups = (await s.h.store.listSnapshots()).length;
+		await expectDomainError(s.sync[step](listId, fresh.id), "InvalidValue", "This list is already linked to TickTick.");
+		await expectDomainError(s.sync[step](other.id, projectId), "InvalidValue", "That TickTick list is already linked to another list.");
+		expect(s.tt.calls.length).toBe(calls);
+		await expectDomainError(s.sync[step](other.id, notes.id), "InvalidValue", "A TickTick note list cannot be linked.");
+		expect(s.tt.calls.length).toBe(calls + 1);
+		expect(await s.h.store.listSnapshots()).toHaveLength(backups);
+	});
+
 	it("unlinking keeps every task on both sides and removes the list's links", async () => {
 		const s = await syncHarness();
 		const { listId, projectId } = await linkedList(s);

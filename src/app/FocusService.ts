@@ -1,6 +1,6 @@
-import { DomainError } from "../domain/errors";
+import { DomainError, refuseReadOnly } from "../domain/errors";
 import * as machine from "../domain/focus";
-import type { ActiveTimer, FocusMoment, FocusSetConfig, Step } from "../domain/focus";
+import type { ActiveTimer, FocusMoment, FocusSetConfig, RecoveryChoice, Step } from "../domain/focus";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import type { FocusSession, GapResolution, ID } from "../domain/types";
 import { EventBus } from "./events";
@@ -267,7 +267,7 @@ export class FocusService {
 	}
 
 	/** Resolves true when the choice was applied; false when there was no pending prompt (answered elsewhere). */
-	resolveRecovery(choice: "resume" | "finish" | "discard"): Promise<boolean> {
+	resolveRecovery(choice: RecoveryChoice): Promise<boolean> {
 		return this.serial(async () => {
 			const t = this.active;
 			if (t === null || !t.needsRecovery) return false;
@@ -352,9 +352,7 @@ export class FocusService {
 	}
 
 	private requireWritable(): void {
-		if (this.store.readOnlyState !== null) {
-			throw new DomainError("ReadOnly", "The database is read-only until the problem shown in the banner is resolved.");
-		}
+		if (this.store.readOnlyState !== null) refuseReadOnly();
 	}
 
 	/** The device-local copy of the timer, under the database's current id. Skipped while a record is being written. */

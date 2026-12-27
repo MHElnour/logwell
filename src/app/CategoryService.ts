@@ -1,6 +1,6 @@
 import { DomainError } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
-import { keyAfter, rekeyOrder } from "../domain/sortKey";
+import { compareBySortKey, keyAfter, rekeyOrder } from "../domain/sortKey";
 import {
 	TAG_FLAT_PARENT_MESSAGE,
 	TAG_WITH_CHILDREN_MESSAGE,
@@ -22,7 +22,6 @@ import {
 import {
 	assertUniqueCategoryName,
 	categoryNameKey,
-	compareCategories,
 	listsInSidebarOrder,
 	requireCategoryName,
 	requireColor,
@@ -140,7 +139,7 @@ export class CategoryService {
 			const target = i + direction;
 			if (i < 0 || target < 0 || target >= order.length) return;
 			[order[i], order[target]] = [order[target]!, order[i]!];
-			for (const [c, sortKey] of rekeyOrder(order, target, [], compareCategories)) {
+			for (const [c, sortKey] of rekeyOrder(order, target, [], compareBySortKey)) {
 				if (sortKey !== c.sortKey) tx.put("categories", { ...c, sortKey, modifiedAt: tx.now });
 			}
 		});

@@ -1,7 +1,7 @@
 import { periodsAfter, plainRule, repeatEndProblem, seriesAnchor, singleVersionRecurrence } from "../domain/recurrence";
 import type { LocalDate, RepeatFreq, RepeatRule, WeekStart } from "../domain/types";
 import { addDays, dateSpecDate } from "../domain/time";
-import { NOTICE, type Draft, draft } from "./chipDraft";
+import { NOTICE, type Draft, draft, refuseRepeat } from "./chipDraft";
 import { rollEnd, rollsPastYear, type DateCandidate, type RollKind } from "./dates";
 import type { Chip } from "./types";
 
@@ -42,12 +42,6 @@ const FROM_ANCHOR: RepeatRule = plainRule("daily");
 export function requireStartDate(chips: Chip[], startsOnDate: ReadonlySet<string>, readDates: ReadonlySet<string>, input: string, manualDate: boolean): string[] {
 	const open: string[] = [];
 	if (startsOnDate.size === 0) return open;
-	const unsupported = (c: Chip): void => {
-		c.status = "unsupported";
-		c.notice = NOTICE.recurrence;
-		delete c.rule;
-		delete c.alternatives;
-	};
 	for (const c of chips) {
 		if (!startsOnDate.has(c.id) || c.status === "unsupported") continue;
 		let next = c.span.end;
@@ -57,7 +51,7 @@ export function requireStartDate(chips: Chip[], startsOnDate: ReadonlySet<string
 			if (start.status === "choice" && !manualDate) open.push(start.id);
 			continue;
 		}
-		unsupported(c);
+		refuseRepeat(c);
 		if (start?.status !== "superseded") continue;
 		for (const d of chips) {
 			if (d.kind !== "scheduled" || d.span.start < start.span.start || (d.status !== "applied" && d.status !== "superseded")) continue;

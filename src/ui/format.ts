@@ -60,6 +60,9 @@ export function undoneText(label: string | null): string {
 	return label === null ? NOTHING_TO_UNDO : `Undone: ${label}`;
 }
 
+/** Why the list of a subtask cannot be chosen. */
+export const SUBTASK_LIST_TEXT = "A subtask stays in its parent's list";
+
 /** What the Data page calls a copy of a database file that Git left with merge markers. */
 export const MERGE_COPY_NAME = "Version-control merge copy";
 

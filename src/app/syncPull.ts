@@ -95,6 +95,10 @@ export class PullApplier {
 			return sectionByColumn.has(tt.columnId) ? sectionByColumn.get(tt.columnId)! : undefined;
 		};
 		const ttHashes = (tt: TtTask, fallback: Record<string, string>): Record<string, string> => ttFieldHashes(tt, fallback, parentOf(tt), sectionOf(tt), zone, tags.names);
+		/** What the push compares; `theirs`: the TickTick values, read here with the task's own for one that cannot be resolved. */
+		const pair = (task: Task, tt: TtTask, theirs = ttHashes(tt, lwHashes(task, tags.names))): void => {
+			plan.pairs.push({ logwellId: task.id, ttId: tt.id, ttProjectId: tt.projectId, etag: tt.etag ?? null, ttHashes: theirs });
+		};
 		const keys = new SortKeys(tx, this.index);
 
 		// Creates not linked yet, as this pull settles them; what it settles goes in `plan.settled`, forgotten only once
@@ -125,7 +129,7 @@ export class PullApplier {
 				const prior: SyncLink = { kind: "task", logwellId, ttId, ttProjectId: tt.projectId, etag: null, base: answer.base, noteBySync: false, lastPulledAt: null, modifiedAt: tx.now };
 				const theirs = ttHashes(tt, prior.base);
 				plan.written += this.merge(tx, t, tt, prior, theirs, listOfProject, parentOf, sectionOf, zone, tags);
-				plan.pairs.push({ logwellId, ttId, ttProjectId: tt.projectId, etag: tt.etag ?? null, ttHashes: theirs });
+				pair(t, tt, theirs);
 				imported.set(ttId, logwellId);
 			}
 		}
@@ -146,7 +150,7 @@ export class PullApplier {
 			if (match !== undefined) {
 				pending!.delete(match.id);
 				imported.set(tt.id, match.id);
-				plan.pairs.push({ logwellId: match.id, ttId: tt.id, ttProjectId: tt.projectId, etag: tt.etag ?? null, ttHashes: ttHashes(tt, lwHashes(match, tags.names)) });
+				pair(match, tt);
 				continue;
 			}
 			let parentId = parentOf(tt) ?? null;
@@ -161,7 +165,7 @@ export class PullApplier {
 			);
 			imported.set(tt.id, task.id);
 			plan.written++;
-			plan.pairs.push({ logwellId: task.id, ttId: tt.id, ttProjectId: tt.projectId, etag: tt.etag ?? null, ttHashes: ttHashes(tt, lwHashes(task, tags.names)) });
+			pair(task, tt);
 		}
 		// Title matches are for this sync only; an answered create waits until its copy is seen (looked up above).
 		for (const [listId, pending] of this.links.creates) {
@@ -214,7 +218,7 @@ export class PullApplier {
 				if (tt === undefined) {
 					if (missing.has(link.ttId)) plan.removeLinks.add(id);
 				} else if (isSyncable(tt)) {
-					plan.pairs.push({ logwellId: t.id, ttId: tt.id, ttProjectId: tt.projectId, etag: tt.etag ?? null, ttHashes: ttHashes(tt, lwHashes(t, tags.names)) });
+					pair(t, tt);
 				}
 				continue;
 			}
@@ -264,7 +268,7 @@ export class PullApplier {
 			const ttChanged = tt.etag === undefined || tt.etag !== link.etag || tt.projectId !== link.ttProjectId;
 			const theirs = ttChanged ? ttHashes(tt, link.base) : link.base;
 			plan.written += this.merge(tx, t, tt, link, theirs, listOfProject, parentOf, sectionOf, zone, tags);
-			plan.pairs.push({ logwellId: t.id, ttId: tt.id, ttProjectId: tt.projectId, etag: tt.etag ?? null, ttHashes: theirs });
+			pair(t, tt, theirs);
 		}
 
 		// Missing from TickTick. Fewer than 5 in a list go to Trash; 5 or more, or a project that came back

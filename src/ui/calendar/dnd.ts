@@ -37,11 +37,14 @@ type DragSource =
 	/** A row of the unscheduled drawer. */
 	| { kind: "drawer"; task: Task };
 
+/** Where a drag is over: a day column of the week, its all-day row or the month grid. */
+export type DropArea = "grid" | "allday" | "month";
+
 /** What the views draw while a drag is active. */
 export type Ghost =
 	| { kind: "slot"; taskId: ID; colDate: LocalDate; date: LocalDate; startMin: number; lenMin: number; label: string; resize: boolean }
 	| { kind: "cell"; taskId: ID; date: LocalDate; area: "allday" | "month" }
-	| { kind: "refused"; taskId: ID; date: LocalDate; area: "grid" | "allday" | "month" };
+	| { kind: "refused"; taskId: ID; date: LocalDate; area: DropArea };
 
 interface Resolved {
 	ghost: Ghost | null;
