@@ -579,6 +579,11 @@ describe("a title that starts with ✓ of its own, renamed in the calendar", () 
 		const event = read(stored(`SUMMARY:${summary}`, "DTSTART;VALUE=DATE:20270105"));
 		expect(eventPatch(task({ title }), event).patch).toEqual({ title: summary });
 	});
+
+	it("takes our own ✓ off a reopened task whose title starts with one, when the event is renamed before it is updated", () => {
+		const event = read(stored("SUMMARY:✓ ✓ lists", "DTSTART;VALUE=DATE:20270105"));
+		expect(eventPatch(task({ title: "✓ list" }), event).patch).toEqual({ title: "✓ lists" });
+	});
 });
 
 describe("a completed task whose title has nothing a calendar can hold", () => {

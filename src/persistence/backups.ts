@@ -1,4 +1,4 @@
-import type { Clock } from "../domain/ports";
+import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
@@ -68,8 +68,9 @@ export interface BackupInfo {
 /** What ordering and the limits need to know of a copy; all of it is in the file name. */
 type BackupCopy = Pick<BackupInfo, "path" | "kind" | "stamp">;
 
-function fileStamp(date: Date): string {
-	return compactIso(date.toISOString()).replace(".", "");
+/** An ISO instant with milliseconds as it is written in file names. */
+function fileStamp(iso: string): string {
+	return compactIso(iso).replace(".", "");
 }
 
 /** The backup folder of a database. Throws for a dbId that is not a safe folder name. */
@@ -113,7 +114,7 @@ function metaSuffix(content: string): string {
 	const revision = header?.revision ?? "";
 	if (writtenAt !== "" && !ISO_RE.test(writtenAt)) return "";
 	if (!SAFE_REVISION_RE.test(revision)) return "";
-	return `~${writtenAt.replace(/[-:.]/g, "")}~${revision}`;
+	return `~${fileStamp(writtenAt)}~${revision}`;
 }
 
 /** Splits a backup file name into its base and the header values encoded in it (null: not encoded). */
@@ -164,8 +165,7 @@ export class BackupStore {
 	async writeSnapshot(kind: SnapshotKind, content: string): Promise<string> {
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.snapshotDir);
-		const now = this.clock.now();
-		const stamp = fileStamp(now);
+		const stamp = fileStamp(nowInstant(this.clock));
 		const path = joinPath(this.snapshotDir, `${kind}-${stamp}${metaSuffix(content)}${EXT}`);
 		try {
 			await this.fs.write(path, content);
@@ -203,7 +203,7 @@ export class BackupStore {
 
 	/** True when the stamp lies after the current time: the clock went back since it was written. */
 	isFutureStamp(stamp: string): boolean {
-		return sortStamp(stamp) > fileStamp(this.clock.now());
+		return sortStamp(stamp) > fileStamp(nowInstant(this.clock));
 	}
 
 	/**
@@ -274,7 +274,7 @@ export class BackupStore {
 	async writeConflict(content: string, revision: string, path?: string): Promise<string> {
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.conflictDir);
-		path ??= joinPath(this.conflictDir, `${fileStamp(this.clock.now())}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
+		path ??= joinPath(this.conflictDir, `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
 		this.assertInside(path);
 		await this.fs.write(path, content);
 		return path;
@@ -306,7 +306,7 @@ export class BackupStore {
 		const dir = joinPath(this.conflictDir, "resolved");
 		await this.fs.mkdir(dir);
 		const name = fileNameOf(path);
-		const target = joinPath(dir, `${fileStamp(this.clock.now())}-${name}`);
+		const target = joinPath(dir, `${fileStamp(nowInstant(this.clock))}-${name}`);
 		await this.fs.write(target, text);
 		await this.fs.remove(path);
 		try {

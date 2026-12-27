@@ -172,9 +172,8 @@ function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | n
 }
 
 /** Replaces or removes all Logwell deadline lines in raw DESCRIPTION text while preserving every other piece and separator. */
-function mergeDeadlineRaw(existingRaw: string | null, deadline: string | null): string | null {
+function mergeDeadlineRaw(existingRaw: string, deadline: string | null): string | null {
 	const rawDeadline = deadline === null ? null : escapeIcsText(deadline);
-	if (existingRaw === null) return rawDeadline;
 	const parts = splitRawIcsLines(existingRaw);
 	const kept: typeof parts = [];
 	let placed = false;
@@ -527,8 +526,8 @@ export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 	const cleanSummary = cleanIcsText(event.summary);
 	if (cleanSummary !== cleanTitle && cleanSummary !== summaryOf(task, true)) {
 		const collapsed = collapseWhitespace(cleanSummary);
-		// A leading ✓ is our mark, except on an open task whose own title starts with one.
-		const marked = task.status === "completed" || !cleanTitle.startsWith(DONE_MARK);
+		// A leading ✓ is our mark, except on an open task whose own title starts with one: there only the first of two is.
+		const marked = task.status === "completed" || !cleanTitle.startsWith(DONE_MARK) || collapsed.startsWith(DONE_PREFIX + DONE_MARK);
 		const withoutCheck = !marked
 			? collapsed
 			: collapsed.startsWith(DONE_PREFIX)
