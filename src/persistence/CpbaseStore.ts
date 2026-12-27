@@ -19,6 +19,7 @@ import {
 	PLACEHOLDER_DB_ID,
 	recordTimestamp,
 	someTask,
+	withDeviceRevision,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
 import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
@@ -561,6 +562,7 @@ export class CpbaseStore {
 			revision,
 			baseRevision: ancestors[ancestors.length - 1] ?? null,
 			history: ancestors.slice(-HISTORY_LIMIT),
+			deviceRevisions: chain.reduce((all, e) => (e.by === undefined ? all : withDeviceRevision(all, e.by, e.rev)), base.deviceRevisions),
 		};
 	}
 
@@ -670,12 +672,14 @@ export class CpbaseStore {
 	}
 
 	private nextMeta(prev: DbMeta): DbMeta {
+		const revision = newRevision(this.deps.ids);
 		return {
 			...prev,
 			schemaVersion: CURRENT_SCHEMA_VERSION,
-			revision: newRevision(this.deps.ids),
+			revision,
 			baseRevision: prev.revision,
 			history: [...prev.history, prev.revision].slice(-HISTORY_LIMIT),
+			deviceRevisions: withDeviceRevision(prev.deviceRevisions, this.deps.deviceId, revision),
 			writtenBy: this.deps.deviceId,
 			writtenAt: this.now(),
 		};

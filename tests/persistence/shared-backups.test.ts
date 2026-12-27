@@ -688,6 +688,110 @@ describe("more saves elsewhere than a file's history holds", () => {
 	});
 });
 
+/** The header entry of a database text, as it is in the file. */
+const revisionsIn = (text: string): Record<string, string> | undefined => (JSON.parse(text) as { deviceRevisions?: Record<string, string> }).deviceRevisions;
+/** A database text with this value for the header entry, or without one, as 0.6.0 writes it. */
+const withRevisions = (text: string, json: string | null): string => {
+	const bare = text.replace(/"deviceRevisions":\{[^}]*\},/u, "");
+	return json === null ? bare : bare.replace('"writtenBy"', `"deviceRevisions":${json},"writtenBy"`);
+};
+
+describe("the last revision of each device in the header", () => {
+	async function opened(text = emptyDbText()): Promise<Harness> {
+		const h = harness(text);
+		await h.store.open();
+		return h;
+	}
+
+	it("#315: every save sets the entry of its own device and keeps the others", async () => {
+		const a = await opened();
+		await save(a, "one", "two");
+		const mine = revisionOf(a.dbText());
+		expect(revisionsIn(a.dbText())).toEqual({ "d-test": mine });
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await save(b, "three");
+		expect(revisionsIn(b.dbText())).toEqual({ "d-test": mine, "d-b": revisionOf(b.dbText()) });
+	});
+
+	it("#315: a file without the entry is opened, shown and closed without a change, and read back the same", async () => {
+		const text = emptyDbText();
+		expect(revisionsIn(text)).toBeUndefined();
+		const a = await opened(text);
+		await a.store.close();
+		expect(a.dbText()).toBe(text);
+		expect(a.store.serialize()).toBe(text);
+	});
+
+	it("#315: a save after one of 0.6.0, which drops the entry, starts it again", async () => {
+		const a = await opened();
+		await save(a, "one");
+		a.fs.files.set(a.dbPath, withRevisions(descendant(a.dbText(), (d) => d, "r-older"), null));
+		await a.store.handleExternalChange();
+		await save(a, "two");
+		expect(revisionsIn(a.dbText())).toEqual({ "d-test": revisionOf(a.dbText()) });
+	});
+
+	it("#315: at most 32 devices are kept, the ones that saved last", async () => {
+		const others = Array.from({ length: 40 }, (_, i) => [`d-${i}`, `r-${i}`]);
+		const a = await opened(withRevisions(emptyDbText(), JSON.stringify(Object.fromEntries(others))));
+		await save(a, "one", "two");
+		const kept = Object.keys(revisionsIn(a.dbText())!);
+		expect(kept).toEqual([...others.slice(-31).map(([id]) => id), "d-test"]);
+		const b = a.device("d-20", "nothing");
+		await b.store.open();
+		await save(b, "three");
+		expect(Object.keys(revisionsIn(b.dbText())!)).toEqual([...kept.filter((id) => id !== "d-20"), "d-20"]);
+	});
+
+	it.each([
+		{ name: "a list", json: '["r-1"]', kept: {} },
+		{ name: "null", json: "null", kept: {} },
+		{ name: "a text", json: '"d-a"', kept: {} },
+		{ name: "ids and revisions that cannot go in a file name", json: '{"../x":"r-1","d-a":"../r","":"r-1","d-b":"r-b"}', kept: { "d-b": "r-b" } },
+		{ name: "revisions of another type", json: '{"d-a":5,"d-c":null,"d-d":["r-1"],"d-b":"r-b"}', kept: { "d-b": "r-b" } },
+		{ name: "names every object has", json: '{"__proto__":"r-1","constructor":"r-2"}', kept: Object.fromEntries([["__proto__", "r-1"], ["constructor", "r-2"]]) },
+	])("#315: with $name in it, the file opens, stays as it is, and a save writes what is valid", async ({ json, kept }) => {
+		const text = withRevisions(emptyDbText(), json);
+		const a = await opened(text);
+		expect(a.events.map((e) => e.type)).toEqual(["loaded"]);
+		expect(a.dbText()).toBe(text);
+		await save(a, "one");
+		expect(Object.entries(revisionsIn(a.dbText())!)).toEqual([...Object.entries(kept), ["d-test", revisionOf(a.dbText())]]);
+	});
+
+	it("#315: a snapshot and an import keep it, and the copy of pending edits names its own revision", async () => {
+		const a = await opened();
+		await save(a, "one");
+		const before = revisionsIn(a.dbText());
+		await a.store.snapshot("pre-sync");
+		const [snapshot] = await a.store.listSnapshots();
+		expect(revisionsIn(a.fs.files.get(snapshot!.path)!)).toEqual(before);
+		await a.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
+		expect(revisionsIn(a.dbText())).toEqual({ "d-test": revisionOf(a.dbText()) });
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, descendant(emptyDbText(), (d) => d, "r-theirs"));
+		await a.store.handleExternalChange();
+		const [copy] = await a.store.listConflicts();
+		expect(revisionsIn(a.fs.files.get(copy!.path)!)).toEqual({ "d-test": copy!.revision });
+	});
+
+	it.each([
+		{ name: "another device's journal", path: `${ROOT}/devices/d-b.journal.ndjson`, entry: { "d-b": "r-2" } },
+		{ name: "the journal of a version up to 0.6.0, which names no writer", path: OLD_JOURNAL_PATH, entry: {} },
+	])("#315: a state recovered with $name has the entry that belongs to it", async ({ path, entry }) => {
+		const a = await opened();
+		const lines = ["r-000000000000", "r-1"].map((base, i): JournalEntry => ({ rev: `r-${i + 1}`, base, at: "2026-10-01T10:00:00.000Z", ops: [{ c: "tasks", id: `t${i}`, v: makeTask(`t${i}`) }] }));
+		a.fs.files.set(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["t0", "t1"]);
+		expect(revisionsIn(a.store.serialize()) ?? {}).toEqual(entry);
+		await a.store.restoreRecovered();
+		expect(revisionsIn(a.dbText())).toEqual({ ...entry, "d-test": revisionOf(a.dbText()) });
+	});
+});
+
 describe("whether a version holds edits another one lacks", () => {
 	const at = (time: string): string => `2026-10-01T${time}:00.000Z`;
 	const task = (id: string, time: string, title = id) => makeTask(id, { title, modifiedAt: at(time) });

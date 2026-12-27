@@ -405,7 +405,10 @@ export class BackupStore {
 
 	private async readEntries(path: string): Promise<JournalEntry[]> {
 		const text = await this.fs.read(path);
-		return text === null ? [] : parseJournal(text);
+		// The one journal of older versions says nothing about who wrote an entry.
+		const id = path.startsWith(`${this.deviceDir}/`) ? (fileNameOf(path).split(".")[0] ?? "") : "";
+		const by = isSafeId(id) ? id : undefined;
+		return text === null ? [] : parseJournal(text).map((e) => ({ ...e, by }));
 	}
 
 	/** Writes a conflict copy; with `path` (from an earlier call) it rewrites that copy. */

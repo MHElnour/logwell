@@ -55,8 +55,26 @@ export interface DbMeta {
 	revision: string;
 	baseRevision: string | null;
 	history: string[];
+	/** Per device id, the last revision that device wrote that this state holds, the newest write last. Empty for a file no version after 0.6.0 has saved. */
+	deviceRevisions: ReadonlyMap<string, string>;
 	writtenBy: string;
 	writtenAt: Instant;
+}
+
+/** How many devices a header names; the one that has not saved for longest goes first. */
+const DEVICE_REVISIONS_LIMIT = 32;
+
+/** The `deviceRevisions` of a parsed header. It comes from a synced file, so an entry that is not a plain id and revision is left out. */
+export function readDeviceRevisions(raw: unknown): ReadonlyMap<string, string> {
+	const entries = isRecord(raw) ? Object.entries(raw) : [];
+	const valid = entries.filter((e): e is [string, string] => isSafeId(e[0]) && typeof e[1] === "string" && isSafeId(e[1]));
+	return new Map(valid.slice(-DEVICE_REVISIONS_LIMIT));
+}
+
+/** `revisions` after a save of `deviceId`. */
+export function withDeviceRevision(revisions: ReadonlyMap<string, string>, deviceId: string, revision: string): ReadonlyMap<string, string> {
+	const others = [...revisions].filter(([id]) => id !== deviceId);
+	return new Map([...others, [deviceId, revision] as const].slice(-DEVICE_REVISIONS_LIMIT));
 }
 
 export const HEADER_KEYS = [
@@ -66,6 +84,7 @@ export const HEADER_KEYS = [
 	"revision",
 	"baseRevision",
 	"history",
+	"deviceRevisions",
 	"writtenBy",
 	"writtenAt",
 ] as const satisfies readonly (keyof DbMeta)[];
@@ -364,6 +383,7 @@ export function createEmptyDb(opts: { dbId: string; revision: string; deviceId: 
 			revision: opts.revision,
 			baseRevision: null,
 			history: [],
+			deviceRevisions: new Map(),
 			writtenBy: opts.deviceId,
 			writtenAt: opts.now,
 		},

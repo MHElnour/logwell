@@ -16,6 +16,8 @@ export interface JournalEntry {
 	base: string | null;
 	at: string;
 	ops: JournalOp[];
+	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
+	by?: string;
 }
 
 export function journalLine(entry: JournalEntry): string {

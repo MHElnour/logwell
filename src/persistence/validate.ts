@@ -67,6 +67,7 @@ import {
 	expandRecord,
 	inboxCategory,
 	isSafeId,
+	readDeviceRevisions,
 	recordId,
 } from "./schema";
 import { REFERENCES } from "./references";
@@ -822,6 +823,7 @@ function readMeta(raw: Obj): DbMeta {
 		revision: raw.revision as string,
 		baseRevision: typeof raw.baseRevision === "string" ? raw.baseRevision : null,
 		history,
+		deviceRevisions: readDeviceRevisions(raw.deviceRevisions),
 		writtenBy: typeof raw.writtenBy === "string" ? raw.writtenBy : "",
 		writtenAt: typeof raw.writtenAt === "string" ? raw.writtenAt : "",
 	};
