@@ -26,7 +26,7 @@ import { moveToDate } from "../domain/calendar";
  * too. The result of the last write and the undo mark taken right before it (for its notice), or null when the
  * user cancelled. Errors are the caller's.
  */
-export async function completeAsking(host: UiHost, task: Task): Promise<{ result: CompleteResult; mark: number } | null> {
+async function completeAsking(host: UiHost, task: Task): Promise<{ result: CompleteResult; mark: number } | null> {
 	const { tasks, store } = host.app;
 	let mark = store.undoMark();
 	let result = await tasks.complete(task.id);
@@ -41,7 +41,7 @@ export async function completeAsking(host: UiHost, task: Task): Promise<{ result
 }
 
 /** Reopens a completed task. It shows as open, so only a repeat that lost its used-up end for it gets a notice. */
-export async function reopenTask(host: UiHost, task: Task): Promise<void> {
+async function reopenTask(host: UiHost, task: Task): Promise<void> {
 	const mark = host.app.store.undoMark();
 	const next = await host.app.tasks.reopen(task.id);
 	if (next.recurrence?.end.kind === "never" && task.recurrence !== null && task.recurrence.end.kind !== "never") {
@@ -51,25 +51,36 @@ export async function reopenTask(host: UiHost, task: Task): Promise<void> {
 
 /**
  * Complete or reopen, with the prompt for open subtasks: "Complete all (N)" or Cancel. `shown` is the schedule the row
- * shows, which says which occurrence of a repeating task is meant.
+ * shows, which says which occurrence of a repeating task is meant. What completing a task gave (`completeAsking`); null
+ * when it was reopened, completed an occurrence or was cancelled. Errors are the caller's.
  */
+export async function completeOrReopen(host: UiHost, task: Task, shown: DateSpec | null): ReturnType<typeof completeAsking> {
+	if (task.status === "completed") {
+		await reopenTask(host, task);
+		return null;
+	}
+	// An open repeating task completes its occurrence and stays; its subtasks come back unchecked, so
+	// there is nothing to confirm. The notice (Undo, "Complete occurrence") says what was done. A series that
+	// has ended completes as a plain task.
+	if (isActiveSeries(task)) {
+		await completeOccurrence(host, task, shown);
+		return null;
+	}
+	return completeAsking(host, task);
+}
+
+/** `completeOrReopen` with no notice of its own; errors go to the host. */
 export async function toggleComplete(host: UiHost, task: Task, shown: DateSpec | null = null): Promise<void> {
 	try {
-		if (task.status === "completed") {
-			await reopenTask(host, task);
-			return;
-		}
-		// An open repeating task completes its occurrence and stays; its subtasks come back unchecked, so
-		// there is nothing to confirm. The notice (Undo, "Complete occurrence") says what was done. A series that
-		// has ended completes as a plain task.
-		if (isActiveSeries(task)) {
-			await completeOccurrence(host, task, shown);
-			return;
-		}
-		await completeAsking(host, task);
+		await completeOrReopen(host, task, shown);
 	} catch (err) {
 		host.error(err);
 	}
+}
+
+/** Starts a focus timer on the task; errors go to the host. */
+export function startFocus(host: UiHost, task: Task): void {
+	void host.startFocus(task.id).catch((err: unknown) => host.error(err));
 }
 
 /** Disclosed parent deletion, then an Undo notice. */
@@ -254,7 +265,7 @@ export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today
 					{ title: "Stop repeating", icon: "ban", run: () => void stopRepeating(host, task) },
 				]
 			: []),
-		{ title: "Start focus", icon: ICON.railFocus, run: () => void host.startFocus(task.id).catch((err: unknown) => host.error(err)) },
+		{ title: "Start focus", icon: ICON.railFocus, run: () => startFocus(host, task) },
 		"separator",
 		{ title: "Schedule for today", icon: "calendar-check", run: date(today) },
 		{ title: "Schedule for tomorrow", icon: "calendar-plus", run: date(addDays(today, 1)) },

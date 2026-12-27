@@ -8,7 +8,7 @@ import { subtasksOf } from "../domain/tasks";
 import { dateSpecDate } from "../domain/time";
 import { type DateSpec, type ID, type LocalDate, priorityLabel, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { deleteTask, duplicateTask, priorityItems, toggleComplete, updateTask, writeTask } from "./actions";
+import { deleteTask, duplicateTask, priorityItems, startFocus, toggleComplete, updateTask, writeTask } from "./actions";
 import { DualText, Icon, IconButton, SrOnly, TaskCheckbox, hueClass } from "./common";
 import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { type DateInputs, PRIORITY_HUE, PRIORITY_NAME, absoluteDate, absoluteDateSpec, dateTone, detailsDateText, dueSpecOf, formatDate, formatDuration, formatInstant, movedText } from "./format";
@@ -249,7 +249,7 @@ export function TaskDetails(props: {
 				<button
 					type="button"
 					class="cp-focus-button cp-tint-button"
-					onClick={() => void host.startFocus(task.id).catch((err: unknown) => host.error(err))}
+					onClick={() => startFocus(host, task)}
 				>
 					<Icon host={host} icon={ICON.play} />
 					<span>Start focus</span>

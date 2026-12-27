@@ -1,9 +1,6 @@
 [
 	{"rule":"copy","places":["src/ui/RepeatPicker.tsx MonthDay","src/ui/quickadd/QuickAddEditor.tsx ChipPanel"],"size":33,"note":"Copy: the options of a select"},
 	{"rule":"copy","places":["src/ui/Sidebar.tsx Sidebar","src/ui/focus/Insights.tsx History"],"size":25,"note":"Copy: adding or removing a key of a set"},
-	{"rule":"copy","places":["src/ui/actions.ts toggleComplete","src/ui/blockActions.ts completeBlockTask"],"size":25,"note":"Copy: completing or reopening a task from a view"},
-	{"rule":"copy","places":["src/ui/habits/ArchivedList.tsx ArchivedList","src/ui/habits/HabitDetail.tsx HabitDetail"],"size":18,"note":"Copy: restoring a habit with its notice"},
-	{"rule":"copy","places":["src/ui/TaskDetails.tsx TaskDetails","src/ui/actions.ts taskMenu"],"size":17,"note":"Copy: starting focus on a task"},
 	{"rule":"copy","places":["src/domain/blockQuery.ts compileBlockQuery","src/obsidian/habitReminderHost.ts HabitReminderHost.showMany","src/ui/habits/TodayHabits.tsx names"],"size":13,"note":"Small: names joined with a comma"},
 	{"rule":"copy","places":["src/ui/TaskRow.tsx TaskRowView","src/ui/board/BoardCard.tsx BoardItem"],"size":10,"note":"Small: opening the task menu from a row and from a card"},
 	{"rule":"copy","places":["src/obsidian/QuickAddModal.ts QuickAddModal.onOpen","src/obsidian/host.ts ViewHost.pickNote"],"size":8,"note":"Small: the path of a picked note"},

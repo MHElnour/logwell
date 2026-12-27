@@ -2,13 +2,18 @@ import { NEW_HABIT_LABEL } from "../../app/HabitService";
 import type { HabitInput } from "../../domain/habits";
 import { type Habit, type ID, type TagColor, paletteColor } from "../../domain/types";
 import type { HabitDialogOptions, UiHost } from "../host";
-import { notifyWrite } from "../writeNotice";
+import { notifyWrite, runWrite } from "../writeNotice";
 import { currentVersion } from "./format";
 
 // Writes of the Habits page, the Today block and the Today column. Every write goes through app.habits; the
 // Undo notice carries the label the service wrote under and shows only when something was written.
 
 export const checkedInText = (habit: Pick<Habit, "name">): string => `Checked in ${habit.name}.`;
+
+/** Brings an archived habit back, with its Undo notice. */
+export function restoreHabit(host: UiHost, habit: Habit): void {
+	void runWrite(host, () => host.app.habits.restore(habit.id), `Restored ${habit.name}.`);
+}
 
 /** What the dialog starts from when editing: the current rule and the in-place fields. */
 function inputOf(habit: Habit, today: string): HabitInput {
