@@ -1115,6 +1115,8 @@ export class CpbaseStore {
 			if (this.readOnly?.reason !== "damaged" || this.readOnly.recoveredFrom === null) {
 				throw new DomainError("InvalidValue", "No recovered backup is available.");
 			}
+			const last = await this.lastRevision(this.data.meta.dbId);
+			const holdsLast = last === null || holdsRevision(this.unsavedCopy?.meta ?? this.data.meta, last);
 			this.readOnly = null;
 			this.needsFullWrite = true;
 			// The compare-and-swap base is the damaged text, so a file that changed
@@ -1125,6 +1127,8 @@ export class CpbaseStore {
 				this.unsavedCopy = null;
 				this.emit({ type: "writable" });
 			}
+			// No backup had the last edits of this device, or they would be shown. A file that changed meanwhile can hold them.
+			if (!holdsLast && !holdsRevision(this.data.meta, last)) this.emit({ type: "lost-revision", revision: last, path: null });
 			this.emit({ type: "loaded", cause: "replace" });
 		});
 	}

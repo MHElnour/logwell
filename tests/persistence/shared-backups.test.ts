@@ -788,6 +788,59 @@ describe("edits whose write to the database file failed until the app was killed
 	});
 });
 
+describe("Restore backup", () => {
+	/** A damaged file of which the backups hold an older state only: this device's own files are gone. */
+	async function shownWithoutLastEdit(): Promise<{ a: Harness; saved: string }> {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "shown", 1);
+		await save(a, "mine");
+		await a.store.close();
+		const saved = a.dbText();
+		removeUnder(a, OWN_FILES);
+		a.fs.files.set(a.dbPath, damaged(saved));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["shown0"]);
+		return { a, saved };
+	}
+
+	it("#315: of a state without this device's last edit says so once", async () => {
+		const { a } = await shownWithoutLastEdit();
+		const last = a.local.getLastWritten("db-1");
+		await a.store.restoreRecovered();
+		expect(a.events.filter((e) => e.type === "lost-revision")).toEqual([{ type: "lost-revision", revision: last, path: null }]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: says nothing when the file is whole again by then", async () => {
+		const { a, saved } = await shownWithoutLastEdit();
+		a.fs.files.set(a.dbPath, saved);
+		await a.store.restoreRecovered();
+		expect([...a.store.data.tasks.keys()].sort()).toEqual(["mine", "shown0"]);
+		expect(a.events.filter((e) => e.type === "lost-revision")).toEqual([]);
+	});
+
+	it.each([
+		{ name: "found in the backups", open: false },
+		{ name: "that was open, with an edit no file has", open: true },
+	])("#315: of the last state, $name, says nothing", async ({ open }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		a.fs.files.set(a.dbPath, damaged(a.dbText()));
+		if (open) await save(a, "pending");
+		else await reopen(a);
+		await a.store.restoreRecovered();
+		expect(a.events.filter((e) => e.type === "lost-revision")).toEqual([]);
+		await a.store.close();
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(open ? 2 : 1);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
 describe("edits held only by a later version", () => {
 	async function movedOn(saves: number): Promise<{ a: Harness; later: string }> {
 		const a = harness();

@@ -120,7 +120,7 @@ A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/back
 
 A save counts as this device's last revision (`lastRevision`) once its journal entry or base is written, before the database file is. If that write keeps failing until the app is killed, the next open therefore finds the edits missing from the file and keeps them as a conflict copy. Every retry goes on from the attempt before it (`attempt`), which may have landed. When the user was told of a copy, `goOnFrom` ends what the journal still has after the loaded version with an entry without edits.
 
-The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it.
+The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells when the state it wrote lacks this device's last revision).
 
 `AppStore.run` refuses commands in both states, and the UI shows `ReadOnlyBanner` (`src/ui/Banners.tsx`). The rules, the snapshot kinds, when each is taken and how many are kept are in the Data and safety section of the spec.
 
