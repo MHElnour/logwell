@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
-import { collectionsOf } from "../../src/persistence/schema";
+import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { readHeader, revisionOf } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
-import { BACKUP_ROOT, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
+import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
 
 // The backup folder when a sync tool carries it: other devices write and delete files there, and the edits saved on
@@ -12,10 +13,12 @@ import { MemoryFileGateway } from "./memoryGateway";
 const ROOT = `${BACKUP_ROOT}/db-1`;
 const SNAPSHOTS = `${ROOT}/snapshots/`;
 
-/** Saves each task on its own, a minute apart. */
+/** Saves each task on its own, a minute apart. An id already there is an edit of that task. */
 async function save(h: Harness, ...ids: string[]): Promise<void> {
 	for (const id of ids) {
-		h.addTask(makeTask(id));
+		const now = h.clock.now().toISOString();
+		const known = h.store.data.tasks.get(id);
+		h.addTask(known === undefined ? makeTask(id, { createdAt: now, modifiedAt: now }) : { ...known, title: `Edited ${now}`, modifiedAt: now });
 		await h.saveNow();
 		h.clock.advance(60_000);
 	}
@@ -113,7 +116,6 @@ describe("a sync tool that carries the backup folder", () => {
 		const { a, b } = await twoDevices("backups");
 		await a.store.close();
 		const before = filesUnder(a, SNAPSHOTS).map(([p]) => p);
-		// Fewer saves than a file's history holds: a longer absence cannot be told from an ordinary update.
 		for (let day = 0; day < 8; day++) {
 			b.clock.advance(24 * SNAPSHOT_INTERVAL_MS);
 			await save(b, `day${day}`);
@@ -555,5 +557,106 @@ describe("edits held only by a later version", () => {
 		await arrive(a, descendants(later, 30, "c"), "file replaced", false);
 		expect(readHeader(a.dbText())?.history).not.toContain(a.local.getLastWritten("db-1"));
 		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("more saves elsewhere than a file's history holds", () => {
+	const LONG = 60;
+	const saveMany = (h: Harness): Promise<void> => save(h, ...Array.from({ length: LONG }, (_, i) => `theirs${i}`));
+
+	/** Both start with the task "common"; A then does `edit`, and the other device saves 60 times without having seen it. */
+	async function longFork(edit: (a: Harness) => Promise<void>): Promise<{ a: Harness; text: string }> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await edit(a);
+		await saveMany(b);
+		a.clock.set(b.clock.now().toISOString());
+		return { a, text: b.dbText() };
+	}
+
+	it.each([
+		{ state: "open", open: true, arrival: "file replaced" as const },
+		{ state: "closed", open: false, arrival: "file replaced" as const },
+		{ state: "open", open: true, arrival: "file damaged, then valid" as const },
+		{ state: "closed", open: false, arrival: "file damaged, then valid" as const },
+	])("#315: $arrival while Logwell is $state: an edit the other device never saw is in the copy, told once", async ({ open, arrival }) => {
+		const { a, text } = await longFork((h) => save(h, "mine"));
+		expect(readHeader(text)?.history).not.toContain("r-000000000000");
+		if (!open) await a.store.close();
+		await arrive(a, text, arrival, open);
+		await expectToldOnce(a, ["common", "mine"], "theirs0");
+	});
+
+	it("#315: an edit of a task both have is kept too, on the first open after an update from 0.6.0", async () => {
+		const { a, text } = await longFork((h) => save(h, "common"));
+		await a.store.close();
+		asOlderVersion(a);
+		await arrive(a, text, "file replaced", false);
+		expect(announced(a)).toEqual([["common"]]);
+		const lost = a.events.find((e) => e.type === "lost-revision");
+		expect(a.fs.files.get(lost?.type === "lost-revision" ? lost.path! : "")).toContain("Edited 2026");
+	});
+
+	it.each([true, false])("#315: when the other device had seen every edit, nothing is told (open: %s)", async (open) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common", "mine");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		await save(b, "mine");
+		if (!open) await a.store.close();
+		await arrive(a, b.dbText(), "file replaced", open);
+		expect(readHeader(b.dbText())?.history).not.toContain(a.local.getLastWritten("db-1"));
+		expect(announced(a)).toEqual([]);
+		expect(await a.store.listConflicts()).toEqual([]);
+	});
+});
+
+describe("whether a version holds edits another one lacks", () => {
+	const at = (time: string): string => `2026-10-01T${time}:00.000Z`;
+	const task = (id: string, time: string, title = id) => makeTask(id, { title, modifiedAt: at(time) });
+	type Records = Partial<Record<Exclude<keyof DbData, "meta">, [string, unknown][]>>;
+	/** A database last written at 12:00 with these records. */
+	const db = (records: Records): DbData => {
+		const base = load(emptyDbText());
+		return { ...base, ...Object.fromEntries(Object.entries(records).map(([c, r]) => [c, new Map(r)])), meta: { ...base.meta, writtenAt: at("12:00") } };
+	};
+	const tasks = (...list: ReturnType<typeof makeTask>[]): [string, unknown][] => list.map((t) => [t.id, t]);
+	const trash = (time: string, ...list: ReturnType<typeof makeTask>[]): [string, unknown][] => [["b1", { batchId: "b1", deletedAt: at(time), tasks: list }]];
+	/** What both have seen: the newest edit is from 11:30. */
+	const seen = task("seen", "11:30");
+	const tag = { ...makeTag("home"), modifiedAt: at("11:45") };
+	const section = { ...makeSection("s1", "inbox"), modifiedAt: at("11:45") };
+	const done = { taskId: "seen", occurrenceDate: "2026-10-01", status: "done", resolvedAt: at("11:45"), auto: false, completedOn: "2026-10-01", due: day("2026-10-01") };
+
+	it.each<{ name: string; ours: Records; theirs: Records; held: boolean }>([
+		{ name: "the same records", ours: { tasks: tasks(seen) }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "a task edited later here", ours: { tasks: tasks(seen, task("t", "10:01")) }, theirs: { tasks: tasks(seen, task("t", "10:00")) }, held: true },
+		{ name: "a task edited later there", ours: { tasks: tasks(seen, task("t", "10:00")) }, theirs: { tasks: tasks(seen, task("t", "10:01")) }, held: false },
+		{ name: "a difference at the same time, such as a followed note rename", ours: { tasks: tasks(task("t", "10:00")) }, theirs: { tasks: tasks(task("t", "10:00", "other")) }, held: false },
+		{ name: "a task written after the last edit both have", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a tag written after it", ours: { tasks: tasks(seen), tags: [["home", tag]] }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a section written after it", ours: { tasks: tasks(seen), sections: [["s1", section]] }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a day done after it", ours: { tasks: tasks(seen), occurrenceRecords: [["seen:2026-10-01", done]] }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a task written shortly before it, when the other clock was ahead", ours: { tasks: tasks(seen, task("t", "11:00")) }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "an older task purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "an older task, when both have an edit from a clock a year ahead", ours: { tasks: tasks(seen, { ...task("ahead", "11:00"), modifiedAt: "2027-10-01T11:00:00.000Z" }, task("t", "11:45")) }, theirs: { tasks: tasks(seen, { ...task("ahead", "11:00"), modifiedAt: "2027-10-01T11:00:00.000Z" }) }, held: true },
+		{ name: "nothing in common", ours: { tasks: tasks(task("t", "09:00")), categories: [] }, theirs: { categories: [] }, held: true },
+		{ name: "a task in the Trash there", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "11:45")) }, held: false },
+		{ name: "a task edited here and in the Trash there with the older text", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "10:00")) }, held: true },
+		{ name: "a task deleted here and still shown there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen, task("t", "09:00")) }, held: true },
+		{ name: "a task deleted here long before and restored there", ours: { tasks: tasks(seen), trash: trash("09:30", task("t", "09:00")) }, theirs: { tasks: tasks(seen, task("t", "09:00")) }, held: false },
+		{ name: "a deleted task purged there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "a task edited here, then deleted, and still in the Trash there with the older text", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "11:40")) }, theirs: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, held: true },
+		{ name: "a record without a time that differs", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { id: "f", name: "b" }]] }, held: true },
+		{ name: "a record without a time that is the same", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { name: "a", id: "f" }]] }, held: false },
+		{ name: "a record without a time that is not there", ours: { savedFilters: [["f", { id: "f" }]] }, theirs: {}, held: true },
+	])("#315: $name: $held", ({ ours, theirs, held }) => {
+		// The Inbox both start with is older than every edit here.
+		expect(holdsEditsMissingFrom(db(ours), db(theirs))).toBe(held);
 	});
 });

@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BackupStore, SNAPSHOT_INTERVAL_MS, type SnapshotKind } from "../../src/persistence/backups";
 import { FakeClock, taskId } from "../helpers";
-import { BACKUP_ROOT, emptyDbText, harness, makeTask } from "../persistence/fixtures";
+import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
+import { HISTORY_LIMIT } from "../../src/persistence/schema";
+import { serializeDb } from "../../src/persistence/serializer";
+import { BACKUP_ROOT, descendant, emptyDbText, harness, load, makeTask } from "../persistence/fixtures";
 import { MemoryFileGateway } from "../persistence/memoryGateway";
-import { elapsedAsync, measuredAsync, median, perfLog } from "./measure";
+import { countBigPasses, elapsedAsync, measuredAsync, median, perfLog, tally } from "./measure";
 
 // Backup retention after every save (issue 35). A save that writes no snapshot still lists the snapshots folder
 // (`prune`), and the listing grows with the retention limits. This test counts the listings and logs the time of one
@@ -114,5 +117,35 @@ describe("#35: backup retention listings", () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("#315: comparing the records of two versions at 50,000 tasks", () => {
+	const TASKS = 50_000;
+	/** The store itself iterates records only to compare two versions. */
+	const comparisons = (passes: string[]): string[] => passes.filter((p) => p.includes("src/persistence/CpbaseStore.ts"));
+	const bigText = (): string => serializeDb({ ...load(emptyDbText()), tasks: new Map(Array.from({ length: TASKS }, (_, i) => [taskId(i), makeTask(taskId(i))])) });
+
+	it("reads the tasks once, and only when the header cannot tell; an open, a save and an ordinary reload compare nothing", async () => {
+		const h = harness(bigText());
+		const plain = await countBigPasses(async () => {
+			await h.store.open();
+			h.addTask(makeTask(taskId(1), { title: "Edited" }));
+			await h.saveNow();
+			h.fs.files.set(h.dbPath, descendant(h.dbText(), (d) => d, "r-next00000001"));
+			await h.store.handleExternalChange();
+		});
+		expect(comparisons(plain.passes), tally(plain.passes)).toEqual([]);
+
+		// Written after so many saves elsewhere that its history names none of ours.
+		const far = load(h.dbText());
+		const history = Array.from({ length: HISTORY_LIMIT }, (_, i) => `r-far${i}`);
+		h.fs.files.set(h.dbPath, serializeDb({ ...far, meta: { ...far.meta, revision: "r-farthest", history } }));
+		const unknown = await countBigPasses(() => h.store.handleExternalChange());
+		expect(comparisons(unknown.passes), tally(unknown.passes)).toHaveLength(1);
+		expect(await h.store.listConflicts()).toEqual([]);
+		const ours = load(h.dbText());
+		const theirs = load(h.dbText());
+		perfLog(`issue-315: comparing ${TASKS} tasks takes ${(await elapsedAsync(async () => holdsEditsMissingFrom(ours, theirs))).toFixed(1)} ms`);
 	});
 });

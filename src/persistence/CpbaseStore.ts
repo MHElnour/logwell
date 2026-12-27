@@ -1,11 +1,13 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
-import { utcDateOf } from "../domain/time";
+import { instantOf, isInstant, utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type RecoverySource, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
 import { chainTo, type JournalEntry, type JournalOp, replayJournal } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
+	COLLECTIONS,
+	type CollectionName,
 	CURRENT_SCHEMA_VERSION,
 	type DbCollections,
 	type DbData,
@@ -15,9 +17,10 @@ import {
 	createEmptyDb,
 	isSafeId,
 	PLACEHOLDER_DB_ID,
+	recordTimestamp,
 	someTask,
 } from "./schema";
-import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb } from "./serializer";
+import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
 import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
 import { CollectionError, validateDb } from "./validate";
 
@@ -184,8 +187,7 @@ export function newRevision(ids: IdGenerator): string {
  * - otherwise (a full window that shares nothing with target's history) target
  *   may have scrolled out after more than HISTORY_LIMIT saves elsewhere, or the
  *   fork may be older than the window. The header cannot tell these apart, and
- *   nothing else we hold is reliable evidence (clocks differ between devices),
- *   so the answer is "unknown" and callers do not claim a fork.
+ *   so the answer is "unknown" and leavesOutEdits compares the records.
  */
 function lineageRelation(
 	file: { revision: string; history: readonly string[] },
@@ -197,6 +199,64 @@ function lineageRelation(
 	if (file.history.length < HISTORY_LIMIT) return "fork";
 	if (targetHistory.some((r) => window.has(r))) return "fork";
 	return "unknown";
+}
+
+/** How far the clocks of two devices may differ when an edit is judged by its time. */
+const CLOCK_MARGIN_MS = 60 * 60 * 1000;
+
+/**
+ * Whether `ours` holds an edit that `theirs` does not have, judged from the records:
+ * - A record both have: ours was edited later. (Not every write stamps the record, and either side can have made such
+ *   a write, so a difference at the same time says nothing.) A task is the same one in the Trash.
+ * - A record without a time: any difference, or its absence. No feature writes such records yet.
+ * - A record only ours has: theirs may never have seen it, or removed it. The newest edit that both have tells: theirs
+ *   has seen everything we wrote up to that one. So the record counts when it was written after it, or shortly before,
+ *   since the edit can come from a device whose clock is ahead. An edit later than our own last write comes from a clock
+ *   that was wrong and tells nothing.
+ * - A trash entry only ours has: the same, as long as theirs still shows one of its tasks. When they are gone there
+ *   too, only something already deleted is missing.
+ */
+export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
+	const trashedThere = new Map<string, object>();
+	for (const e of theirs.trash.values()) for (const t of e.tasks) trashedThere.set(t.id, t);
+	const taskThere = (id: string): object | undefined => theirs.tasks.get(id) ?? trashedThere.get(id);
+	let newestInBoth = "";
+	let newestOnlyHere = "";
+	/** True when this record alone proves it. */
+	const isLater = (c: CollectionName, here: object, there: object | undefined): boolean => {
+		const at = recordTimestamp(here);
+		if (at === "") return there === undefined || serializeRecord(c, here) !== serializeRecord(c, there);
+		if (there === undefined) {
+			if (at > newestOnlyHere) newestOnlyHere = at;
+			return false;
+		}
+		const thereAt = recordTimestamp(there);
+		if (at === thereAt && at > newestInBoth && at <= ours.meta.writtenAt) newestInBoth = at;
+		return at > thereAt;
+	};
+	for (const c of COLLECTIONS) {
+		if (c === "trash") continue;
+		const recordsThere = theirs[c] as ReadonlyMap<string, object>;
+		for (const [id, record] of ours[c] as ReadonlyMap<string, object>) {
+			if (isLater(c, record, c === "tasks" ? taskThere(id) : recordsThere.get(id))) return true;
+		}
+	}
+	for (const [id, entry] of ours.trash) {
+		for (const t of entry.tasks) {
+			const there = taskThere(t.id);
+			if (there !== undefined && isLater("tasks", t, there)) return true;
+		}
+		const there = theirs.trash.get(id);
+		if ((there !== undefined || entry.tasks.some((t) => theirs.tasks.has(t.id))) && isLater("trash", entry, there)) return true;
+	}
+	if (newestOnlyHere === "" || !isInstant(newestInBoth)) return newestOnlyHere !== "";
+	return newestOnlyHere > instantOf(Date.parse(newestInBoth) - CLOCK_MARGIN_MS);
+}
+
+/** Whether loading `incoming` over `ours` would drop an edit: a proven fork, or records it lacks when the headers cannot tell. */
+function leavesOutEdits(incoming: DbData, ours: DbData, revision = ours.meta.revision, history = ours.meta.history): boolean {
+	const relation = lineageRelation(incoming.meta, revision, history);
+	return relation === "fork" || (relation === "unknown" && holdsEditsMissingFrom(ours, incoming));
 }
 
 /** What the store last read from or wrote to the database file (the compare-and-swap base). */
@@ -362,7 +422,7 @@ export class CpbaseStore {
 				if (result.issues.length > 0) this.needsFullWrite = true;
 				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
-				const lost = await this.checkLostRevision(result.data.meta);
+				const lost = await this.checkLostRevision(result.data);
 				if (lost !== null) this.emit(lost);
 				if (this.needsFullWrite) await this.saveNow();
 				// The session-start snapshot is not forced: it is skipped when unchanged.
@@ -527,18 +587,21 @@ export class CpbaseStore {
 
 	/**
 	 * Checks a file about to be used for the last revision this device wrote, and
-	 * keeps a copy of that one when the file's lineage lacks it. Only a proven loss
-	 * is told (the event to emit): our last revision may simply have scrolled out of
-	 * the capped history after many saves on another device. The history that led to
-	 * it, from the recovered content, is the evidence for a proven fork; see lineageRelation.
+	 * keeps a copy of that one when the file leaves it out. Returns the event to
+	 * emit: only a loss is told, since our last revision may simply have scrolled
+	 * out of the capped history after many saves on another device.
 	 */
-	private async checkLostRevision(meta: DbMeta): Promise<StoreEvent | null> {
+	private async checkLostRevision(incoming: DbData): Promise<StoreEvent | null> {
+		const { meta } = incoming;
 		const last = this.deps.local.getLastWritten(meta.dbId);
 		if (last === null || lineageRelation(meta, last, []) === "descendant") return null;
 		const content = await this.recoverRevision(last);
-		const header = content === null ? null : readHeader(content);
-		const lineage = header === null ? [] : [...header.history, header.revision];
-		const lost = lineageRelation(meta, last, lineage.slice(0, Math.max(0, lineage.indexOf(last)))) === "fork";
+		const kept = content === null ? null : this.load(content);
+		const ours = kept?.kind === "ok" ? kept.data : null;
+		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
+		// Its own history: a later state that holds it also lists what came after it.
+		const before = lineage.slice(0, Math.max(0, lineage.indexOf(last)));
+		const lost = ours === null ? lineageRelation(meta, last, []) === "fork" : leavesOutEdits(incoming, ours, last, before);
 		const path = lost && content !== null ? await this.requireBackups().writeConflict(content, last) : null;
 		// Record the current state as known so the check (and the notice) happens once.
 		this.deps.local.setLastWritten(meta.dbId, meta.revision);
@@ -829,7 +892,7 @@ export class CpbaseStore {
 			(placeholder ||
 				(incoming.meta.dbId === ours.dbId &&
 					!this.isDirty &&
-					(rollback || lineageRelation(incoming.meta, ours.revision, ours.history) !== "fork")));
+					(rollback || !leavesOutEdits(incoming, this.current))));
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).
@@ -844,7 +907,7 @@ export class CpbaseStore {
 		// No await from the decision to the replacement, so no command can slip in
 		// between and be lost. (A read-only state, which has one more, takes no commands.)
 		this.attachBackups(incoming.meta.dbId);
-		const lost = this.readOnly !== null && (conflictPath === null || !this.holdsLastWritten(ours, incoming.meta.dbId)) ? await this.checkLostRevision(incoming.meta) : null;
+		const lost = this.readOnly !== null && (conflictPath === null || !this.holdsLastWritten(ours, incoming.meta.dbId)) ? await this.checkLostRevision(incoming) : null;
 		this.clearTimers();
 		this.pendingOps = [];
 		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
