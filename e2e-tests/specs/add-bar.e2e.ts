@@ -1,6 +1,3 @@
-// NOT RUN. These specs were written in a cloud session that cannot start
-// Obsidian. They typecheck (`npx tsc -p e2e-tests/tsconfig.json`) but have never
-// executed. Run `npm run e2e` locally and fix what the real app shows.
 // The add bar's popovers and layout in the real app, where happy-dom has no layout: popovers shown in full
 // over the Quick Add modal and in a short view, the All fields grid, and the highlight layer's width. The keys,
 // picks and saves of the add bar are in tests/ui/add-bar.test.tsx.
@@ -8,6 +5,7 @@ import { browser, expect } from "@wdio/globals";
 import {
 	databaseOnlyReset,
 	openQuickAdd,
+	setPageSize,
 	showInbox,
 	visibleTasksSection,
 } from "../helpers";
@@ -88,24 +86,12 @@ function expectFullyShown(g: PopGeometry | null, minItems: number): void {
 	expect(g!.modalScrolls).toBe(false);
 }
 
-async function resizeWindow(width: number, height: number): Promise<void> {
-	await browser.execute(
-		(w, h) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			(window as any).require("@electron/remote").getCurrentWindow().setSize(w, h);
-		},
-		width,
-		height,
-	);
-	await browser.pause(300);
-}
-
 const resetDatabase = databaseOnlyReset();
 
 describe("Popovers are never cut off (#85)", function () {
 	beforeEach(async function () {
 		await resetDatabase();
-		await resizeWindow(1400, 900);
+		await setPageSize(1400, 900);
 	});
 
 	it("the Quick Add modal: the date popover's Repeat presets show in full, over the modal", async function () {
@@ -132,7 +118,7 @@ describe("Popovers are never cut off (#85)", function () {
 	});
 
 	it("the Quick Add modal at a 600 px tall window: the date popover's OK is reachable", async function () {
-		await resizeWindow(1400, 600);
+		await setPageSize(1400, 600);
 		const modal = await openQuickAdd();
 		await dateTool(modal).click();
 		await modal.$(".cp-date-pop").waitForDisplayed({ timeout: 3000 });
@@ -140,7 +126,7 @@ describe("Popovers are never cut off (#85)", function () {
 	});
 
 	it("the inline add bar in a short view: the date popover shows in full and the list does not grow", async function () {
-		await resizeWindow(1400, 600);
+		await setPageSize(1400, 600);
 		const section = await openInboxBar();
 		const scrollBefore = await browser.execute(() => {
 			const main = Array.from(document.querySelectorAll<HTMLElement>(".cp-main")).find((m) => m.offsetParent !== null);
