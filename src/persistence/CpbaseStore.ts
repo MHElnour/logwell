@@ -292,8 +292,8 @@ export class CpbaseStore {
 	 * The revisions of the write attempts since the last successful write. A
 	 * write that threw may still have landed (a torn file whose header survived),
 	 * and a retry can run before its modify event is handled, so each counts as our
-	 * own write. A revision written successfully earlier does not: it is a
-	 * deliberate rollback. Cleared on success and on an external reload.
+	 * own write. A revision written successfully earlier does not: the file was
+	 * put back to it. Cleared on success and on an external reload.
 	 */
 	private readonly attempted = new Set<string>();
 	/**
@@ -840,7 +840,7 @@ export class CpbaseStore {
 		// no-op too, for example a CRLF checkout of our own write.
 		// While read-only, a valid file is always loaded, even if it is ours. Only
 		// the revision we just wrote or hold is a self-write: an older own revision
-		// means the file was deliberately rolled back.
+		// means the file was put back to it, and leaves out what we saved since.
 		const revision = revisionOf(text);
 		if (this.readOnly === null && revision !== null && (this.attempted.has(revision) || revision === this.current.meta.revision)) {
 			// The file holds the revision we know, so it is the compare-and-swap
@@ -884,15 +884,9 @@ export class CpbaseStore {
 		// A placeholder (damaged on open, nothing recovered) has nothing worth keeping,
 		// and neither has the read-only view of a newer-schema file.
 		const placeholder = (damaged !== null && damaged.recoveredFrom === null) || this.readOnly?.reason === "newer-schema";
-		// A file rolled back to one of our ancestors loses nothing while we are clean;
-		// with pending edits it is handled as a fork.
-		const rollback = ours.history.includes(incoming.meta.revision);
 		const fastForward =
 			this.unsavedCopy === null &&
-			(placeholder ||
-				(incoming.meta.dbId === ours.dbId &&
-					!this.isDirty &&
-					(rollback || !leavesOutEdits(incoming, this.current))));
+			(placeholder || (incoming.meta.dbId === ours.dbId && !this.isDirty && !leavesOutEdits(incoming, this.current)));
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).

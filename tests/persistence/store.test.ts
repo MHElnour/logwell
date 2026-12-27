@@ -1149,18 +1149,20 @@ describe("only the revision just written is a self-write", () => {
 	}
 	const types = (events: StoreEvent[]) => events.map((e) => e.type);
 
-	it("a rollback to an older own revision reloads it (no conflict while clean) and later saves keep it", async () => {
+	it("#315: a rollback to an older own revision loads it, keeps the newer one as a conflict copy, and later saves go on from it", async () => {
 		const { h, texts } = await threeSaves();
 		h.fs.files.set(DB_PATH, texts[0]);
 		await h.store.handleExternalChange();
 		expect([...h.store.data.tasks.keys()]).toEqual(["t1"]);
-		expect(types(h.events)).not.toContain("conflict");
+		expect(types(h.events).filter((t) => t === "conflict")).toHaveLength(1);
+		const [copy] = await h.store.listConflicts();
+		expect([...load(h.fs.files.get(copy!.path)!).tasks.keys()]).toEqual(["t1", "t2", "t3"]);
 		h.addTask(makeTask("t4"));
 		await h.saveNow();
 		expect([...load(h.dbText()).tasks.keys()].sort()).toEqual(["t1", "t4"]);
 	});
 
-	it("with pending edits the rollback takes the fork path: conflict copy, rolled-back version loaded", async () => {
+	it("with pending edits the rollback keeps them in the conflict copy too", async () => {
 		const { h, texts } = await threeSaves();
 		h.addTask(makeTask("pending"));
 		h.fs.files.set(DB_PATH, texts[0]);

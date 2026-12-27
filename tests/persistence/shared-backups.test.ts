@@ -554,6 +554,33 @@ describe("edits missing from the version that ends a read-only state", () => {
 	});
 });
 
+describe("a file put back to an older version while Logwell is open", () => {
+	it.each<{ name: string; newer: (a: Harness, b: Harness) => Promise<void>; kept: string[] }>([
+		{ name: "saved here", newer: (a) => save(a, "mine"), kept: ["mine", "old"] },
+		{
+			name: "loaded from another device",
+			newer: async (a, b) => {
+				await save(b, "theirs");
+				a.fs.files.set(a.dbPath, b.dbText());
+				await a.store.handleExternalChange();
+			},
+			kept: ["old", "theirs"],
+		},
+		{ name: "60 saves later", newer: (a) => save(a, ...Array.from({ length: 60 }, () => "mine")), kept: ["mine", "old"] },
+	])("#315: the newer one, $name, is in a copy, told once", async ({ newer, kept }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "old");
+		const older = a.dbText();
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await newer(a, b);
+		expect(announced(a)).toEqual([]);
+		await arrive(a, older, "file replaced", true);
+		await expectToldOnce(a, kept, "old");
+	});
+});
+
 describe("edits held only by a later version", () => {
 	async function movedOn(saves: number): Promise<{ a: Harness; later: string }> {
 		const a = harness();
