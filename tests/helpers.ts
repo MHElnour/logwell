@@ -76,6 +76,7 @@ export class ManualScheduler implements Scheduler {
 
 export class MemoryLocalState implements StoreLocalState {
 	lastWritten = new Map<string, string>();
+	lastOwn = new Map<string, string>();
 	knownDbId: string | null = null;
 
 	getLastWritten(dbId: string): string | null {
@@ -84,6 +85,14 @@ export class MemoryLocalState implements StoreLocalState {
 
 	setLastWritten(dbId: string, revision: string): void {
 		this.lastWritten.set(dbId, revision);
+	}
+
+	getLastOwn(dbId: string): string | null {
+		return this.lastOwn.get(dbId) ?? null;
+	}
+
+	setLastOwn(dbId: string, revision: string): void {
+		this.lastOwn.set(dbId, revision);
 	}
 
 	getKnownDbId(): string | null {

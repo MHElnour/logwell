@@ -25,5 +25,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 - (#315) Fixed changes that could be lost when several devices share the `.obsidian` folder, for example through Git or a sync tool. Each device now keeps its own latest backups, which no other device overwrites or deletes, and uses them to restore changes that another version of the database replaced.
 - (#315) Fixed saved changes being dropped without a notice when the database file is put back to an older version while Logwell is open. The newer version is now kept as a conflict copy.
+- (#315) Fixed changes being dropped without a notice when another device that had not seen them saved the database more than 50 times. They are now kept as a conflict copy, whatever kind of change they are.
 
 ## Security

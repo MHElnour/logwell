@@ -41,12 +41,19 @@ export interface Scheduler {
 
 /** Device-local state (App.saveLocalStorage in Obsidian). */
 export interface StoreLocalState {
+	/** The state this device must find again: its last save, or the version it took over after a notice. */
 	getLastWritten(dbId: string): string | null;
 	setLastWritten(dbId: string, revision: string): void;
+	/** The last revision this device wrote itself that that state holds, or NOTHING_OWN. Null until the first save after the update that added it. */
+	getLastOwn(dbId: string): string | null;
+	setLastOwn(dbId: string, revision: string): void;
 	/** The dbId last seen at this file path, for recovering a file whose header is destroyed. */
 	getKnownDbId(): string | null;
 	setKnownDbId(dbId: string): void;
 }
+
+/** `getLastOwn` when the state holds no save of this device, so none can be missing. (No revision looks like it.) */
+const NOTHING_OWN = "none";
 
 /** `recoveredFrom` value when the damage arrived while open and the open state is the recovery. */
 const RECOVERED_IN_MEMORY = "in-memory";
@@ -175,13 +182,21 @@ export function newRevision(ids: IdGenerator): string {
 	return `r-${ids().replace(/-/g, "").slice(0, 12)}`;
 }
 
+/** The part of a header that says which revisions a state holds. */
+type Lineage = Pick<DbMeta, "revision" | "history" | "deviceRevisions">;
+
+/** Whether the header names `revision` among those the state holds. When it does not, the state may still hold it (lineageRelation). */
+function holdsRevision(file: Lineage, revision: string): boolean {
+	return file.revision === revision || file.history.includes(revision) || [...file.deviceRevisions.values()].includes(revision);
+}
+
 /**
  * How `target` relates to a file's lineage, judged from the header alone.
  * `targetHistory` is target's own history (its ancestors), or [] if unknown.
  *
  * `history` is a sliding window of the file's last HISTORY_LIMIT ancestors, so
  * "target is not in history" is not by itself evidence of a fork:
- * - target is in the window (or is the file's revision): the file descends from it.
+ * - target is named in the header: the file descends from it.
  * - the window is shorter than the cap: it is the file's whole lineage, so
  *   target is not an ancestor. Proven fork.
  * - the window holds one of target's own ancestors but not target: if target
@@ -190,26 +205,22 @@ export function newRevision(ids: IdGenerator): string {
  *   run of the lineage). Proven fork.
  * - otherwise (a full window that shares nothing with target's history) target
  *   may have scrolled out after more than HISTORY_LIMIT saves elsewhere, or the
- *   fork may be older than the window. The header cannot tell these apart, and
- *   so the answer is "unknown" and leavesOutEdits compares the records.
+ *   fork may be older than the window: "unknown", and leavesOutEdits decides.
  */
-function lineageRelation(
-	file: { revision: string; history: readonly string[] },
-	target: string,
-	targetHistory: readonly string[],
-): "descendant" | "fork" | "unknown" {
-	const window = new Set([...file.history, file.revision]);
-	if (window.has(target)) return "descendant";
+function lineageRelation(file: Lineage, target: string, targetHistory: readonly string[]): "descendant" | "fork" | "unknown" {
+	if (holdsRevision(file, target)) return "descendant";
 	if (file.history.length < HISTORY_LIMIT) return "fork";
-	if (targetHistory.some((r) => window.has(r))) return "fork";
-	return "unknown";
+	const window = new Set([...file.history, file.revision]);
+	return targetHistory.some((r) => window.has(r)) ? "fork" : "unknown";
 }
 
 /** How far the clocks of two devices may differ when an edit is judged by its time. */
 const CLOCK_MARGIN_MS = 60 * 60 * 1000;
 
 /**
- * Whether `ours` holds an edit that `theirs` does not have, judged from the records:
+ * Whether `ours` holds an edit that `theirs` does not have, judged from the records. This is a guess for files saved by
+ * 0.6.0, which name no device's last revision: what a record's time does not tell (an import, a restore, a deletion) is
+ * missed, and a deletion elsewhere can look like an edit here.
  * - A record both have: ours was edited later. (Not every write stamps the record, and either side can have made such
  *   a write, so a difference at the same time says nothing.) A task is the same one in the Trash.
  * - A record without a time: any difference, or its absence. No feature writes such records yet.
@@ -239,7 +250,8 @@ export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
 		return at > thereAt;
 	};
 	for (const c of COLLECTIONS) {
-		if (c === "trash") continue;
+		// The Trash is read below. Links are kept by the sync, which also removes them; they are no edits of the user.
+		if (c === "trash" || c === "syncLinks") continue;
 		const recordsThere = theirs[c] as ReadonlyMap<string, object>;
 		for (const [id, record] of ours[c] as ReadonlyMap<string, object>) {
 			if (isLater(c, record, c === "tasks" ? taskThere(id) : recordsThere.get(id))) return true;
@@ -255,12 +267,6 @@ export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
 	}
 	if (newestOnlyHere === "" || !isInstant(newestInBoth)) return newestOnlyHere !== "";
 	return newestOnlyHere > instantOf(Date.parse(newestInBoth) - CLOCK_MARGIN_MS);
-}
-
-/** Whether loading `incoming` over `ours` would drop an edit: a proven fork, or records it lacks when the headers cannot tell. */
-function leavesOutEdits(incoming: DbData, ours: DbData, revision = ours.meta.revision, history = ours.meta.history): boolean {
-	const relation = lineageRelation(incoming.meta, revision, history);
-	return relation === "fork" || (relation === "unknown" && holdsEditsMissingFrom(ours, incoming));
 }
 
 /** What the store last read from or wrote to the database file (the compare-and-swap base). */
@@ -526,7 +532,7 @@ export class CpbaseStore {
 			const header = text === null ? null : readHeader(text);
 			if (text === null || header === null) continue;
 			// Judged from the header, so only a copy that will do is loaded.
-			const holds = new Set([...header.history, header.revision, ...chain.map((e) => e.rev)]);
+			const holds = new Set([...header.history, header.revision, ...header.deviceRevisions.values(), ...chain.map((e) => e.rev)]);
 			if (!holds.has(revision) || (best !== null && !holds.has(best.data.meta.revision))) continue;
 			const replayed = this.replaySnapshot(text, chain);
 			if (replayed === null) continue;
@@ -582,10 +588,34 @@ export class CpbaseStore {
 		return holding === null ? null : serializeDb(holding.data);
 	}
 
+	/** Remembers `meta` as the state this device must find again. */
+	private remember(meta: DbMeta): void {
+		this.deps.local.setLastWritten(meta.dbId, meta.revision);
+		this.deps.local.setLastOwn(meta.dbId, meta.deviceRevisions.get(this.deps.deviceId) ?? NOTHING_OWN);
+	}
+
+	/**
+	 * Whether loading `incoming` drops edits: the one decision, on open and for a change while open. `revision` is the
+	 * state it replaces and `ours` its content, or null when that is not known.
+	 * - The history proves that it descends from that state, or that it does not. The second also covers a state of
+	 *   another device that this one had loaded and that is taken back.
+	 * - Else the header names the last revision of this device that it holds. Another one than our last: ours is missing.
+	 * - Else (0.6.0 saved it, or this device has not saved since the update) the records are compared.
+	 */
+	private leavesOutEdits(incoming: DbData, ours: DbData | null, revision: string, history: readonly string[]): boolean {
+		const relation = lineageRelation(incoming.meta, revision, history);
+		if (relation !== "unknown") return relation === "fork";
+		const own = this.deps.local.getLastOwn(incoming.meta.dbId);
+		if (own === NOTHING_OWN) return false;
+		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
+		if (own !== null && there !== undefined) return there !== own;
+		return ours !== null && holdsEditsMissingFrom(ours, incoming);
+	}
+
 	/** True when a version holds the last revision this device wrote, or it wrote none. */
 	private holdsLastWritten(meta: DbMeta, dbId: string): boolean {
 		const last = this.deps.local.getLastWritten(dbId);
-		return last === null || lineageRelation(meta, last, []) === "descendant";
+		return last === null || holdsRevision(meta, last);
 	}
 
 	/**
@@ -597,18 +627,22 @@ export class CpbaseStore {
 	private async checkLostRevision(incoming: DbData): Promise<StoreEvent | null> {
 		const { meta } = incoming;
 		const last = this.deps.local.getLastWritten(meta.dbId);
-		if (last === null || lineageRelation(meta, last, []) === "descendant") return null;
+		if (last === null || holdsRevision(meta, last)) return null;
 		const content = await this.recoverRevision(last);
 		const kept = content === null ? null : this.load(content);
 		const ours = kept?.kind === "ok" ? kept.data : null;
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(last)));
-		const lost = ours === null ? lineageRelation(meta, last, []) === "fork" : leavesOutEdits(incoming, ours, last, before);
-		const path = lost && content !== null ? await this.requireBackups().writeConflict(content, last) : null;
-		// Record the current state as known so the check (and the notice) happens once.
-		this.deps.local.setLastWritten(meta.dbId, meta.revision);
-		return lost ? { type: "lost-revision", revision: last, path } : null;
+		if (!this.leavesOutEdits(incoming, ours, last, before)) {
+			// This state holds it, so the check need not be made again.
+			this.deps.local.setLastWritten(meta.dbId, meta.revision);
+			return null;
+		}
+		const path = content === null ? null : await this.requireBackups().writeConflict(content, last);
+		// Known from now on, so the notice comes once.
+		this.remember(meta);
+		return { type: "lost-revision", revision: last, path };
 	}
 
 	// -- writes ----------------------------------------------------------------
@@ -775,7 +809,7 @@ export class CpbaseStore {
 		this.disk = { revision: meta.revision };
 		if (snapshotFirst && journalOk) this.journalStale = false;
 		if (!journalOk) this.journalStale = true;
-		this.deps.local.setLastWritten(meta.dbId, meta.revision);
+		this.remember(meta);
 		this.emit({ type: "saved", revision: meta.revision });
 		await this.snapshotIfDue(content, !journalOk);
 	}
@@ -806,7 +840,7 @@ export class CpbaseStore {
 				// newest readable entry: that entry's revision is the base's or one of its
 				// ancestors. An entry whose write never reached the file survives until then.
 				const last = (await backups.readJournal()).at(-1);
-				if (header !== null && last !== undefined && lineageRelation(header, last.rev, []) === "descendant") await backups.resetJournal();
+				if (header !== null && last !== undefined && holdsRevision(header, last.rev)) await backups.resetJournal();
 			}
 			await backups.pruneBases();
 			if (due) {
@@ -891,7 +925,7 @@ export class CpbaseStore {
 		const placeholder = (damaged !== null && damaged.recoveredFrom === null) || this.readOnly?.reason === "newer-schema";
 		const fastForward =
 			this.unsavedCopy === null &&
-			(placeholder || (incoming.meta.dbId === ours.dbId && !this.isDirty && !leavesOutEdits(incoming, this.current)));
+			(placeholder || (incoming.meta.dbId === ours.dbId && !this.isDirty && !this.leavesOutEdits(incoming, this.current, ours.revision, ours.history)));
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).
@@ -920,7 +954,8 @@ export class CpbaseStore {
 		this.unsavedCopy = null;
 		// Our version is kept as the conflict copy, so the loaded one is this
 		// device's base from now on: the next open does not report ours as lost.
-		if (!fastForward) this.deps.local.setLastWritten(incoming.meta.dbId, incoming.meta.revision);
+		const otherDb = incoming.meta.dbId !== ours.dbId;
+		if (!fastForward && !otherDb) this.remember(incoming.meta);
 		if (this.readOnly !== null) {
 			this.readOnly = null;
 			this.emit({ type: "writable" });
@@ -933,6 +968,9 @@ export class CpbaseStore {
 		this.reportRepairs(result.issues);
 		try {
 			this.emit({ type: "loaded", cause: "external" });
+			// The copy above is of the database that was open; what this device saved in this one earlier is another matter.
+			const lostHere = otherDb ? await this.checkLostRevision(incoming) : null;
+			if (lostHere !== null) this.emit(lostHere);
 		} finally {
 			if (this.needsFullWrite) {
 				await this.backupBeforeRewrite(result, text);

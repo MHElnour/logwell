@@ -126,7 +126,7 @@ describe("#315: comparing the records of two versions at 50,000 tasks", () => {
 	const comparisons = (passes: string[]): string[] => passes.filter((p) => p.includes("src/persistence/CpbaseStore.ts"));
 	const bigText = (): string => serializeDb({ ...load(emptyDbText()), tasks: new Map(Array.from({ length: TASKS }, (_, i) => [taskId(i), makeTask(taskId(i))])) });
 
-	it("reads the tasks once, and only when the header cannot tell; an open, a save and an ordinary reload compare nothing", async () => {
+	it("reads the tasks once, and only when a version up to 0.6.0 saved the file more than 50 times since; an open, a save and an ordinary reload compare nothing", async () => {
 		const h = harness(bigText());
 		const plain = await countBigPasses(async () => {
 			await h.store.open();
@@ -137,12 +137,17 @@ describe("#315: comparing the records of two versions at 50,000 tasks", () => {
 		});
 		expect(comparisons(plain.passes), tally(plain.passes)).toEqual([]);
 
-		// Written after so many saves elsewhere that its history names none of ours.
-		const far = load(h.dbText());
-		const history = Array.from({ length: HISTORY_LIMIT }, (_, i) => `r-far${i}`);
-		h.fs.files.set(h.dbPath, serializeDb({ ...far, meta: { ...far.meta, revision: "r-farthest", history } }));
-		const unknown = await countBigPasses(() => h.store.handleExternalChange());
-		expect(comparisons(unknown.passes), tally(unknown.passes)).toHaveLength(1);
+		// Written after so many saves elsewhere that its history names none of ours. A header that names our last save is enough.
+		const arrive = (revision: string, deviceRevisions: ReadonlyMap<string, string>): Promise<{ passes: string[] }> => {
+			const { meta, ...records } = load(h.dbText());
+			const history = Array.from({ length: HISTORY_LIMIT }, (_, i) => `${revision}-${i}`);
+			h.fs.files.set(h.dbPath, serializeDb({ ...records, meta: { ...meta, revision, history, deviceRevisions } }));
+			return countBigPasses(() => h.store.handleExternalChange());
+		};
+		const named = await arrive("r-named", load(h.dbText()).meta.deviceRevisions);
+		expect(comparisons(named.passes), tally(named.passes)).toEqual([]);
+		const unnamed = await arrive("r-unnamed", new Map());
+		expect(comparisons(unnamed.passes), tally(unnamed.passes)).toHaveLength(1);
 		expect(await h.store.listConflicts()).toEqual([]);
 		const ours = load(h.dbText());
 		const theirs = load(h.dbText());

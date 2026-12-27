@@ -51,6 +51,14 @@ const removeUnder = (h: Harness, prefix: string): void => {
 const announced = (h: Harness): string[][] =>
 	h.events.flatMap((e) => ((e.type === "conflict" || e.type === "lost-revision") ? [e.path === null ? [] : [...load(h.fs.files.get(e.path)!).tasks.keys()].sort()] : []));
 
+/** The header entry of a database text, as it is in the file. */
+const revisionsIn = (text: string): Record<string, string> | undefined => (JSON.parse(text) as { deviceRevisions?: Record<string, string> }).deviceRevisions;
+/** A database text with this value for the header entry, or without one, as 0.6.0 writes it. */
+const withRevisions = (text: string, json: string | null): string => {
+	const bare = text.replace(/"deviceRevisions":\{[^}]*\},/u, "");
+	return json === null ? bare : bare.replace('"writtenBy"', `"deviceRevisions":${json},"writtenBy"`);
+};
+
 const damaged = (text: string): string => `<<<<<<< HEAD\n${text}`;
 
 /** How a version of another device reaches the database file. */
@@ -277,12 +285,14 @@ describe("files of another device", () => {
 	});
 });
 
-/** Makes the folder what 0.6.0 leaves: the history and one journal. */
+/** Makes the files and the local storage what 0.6.0 leaves: the history and one journal, and no word on whose revision is whose. */
 function asOlderVersion(h: Harness): void {
 	const journal = [...h.fs.files].find(([p]) => p.endsWith("journal.ndjson"))?.[1];
 	if (journal === undefined || journal === "") throw new Error("nothing is journaled");
 	removeUnder(h, `${ROOT}/devices/`);
 	h.fs.files.set(OLD_JOURNAL_PATH, journal);
+	for (const [p, text] of h.fs.files) h.fs.files.set(p, withRevisions(text, null));
+	h.local.lastOwn.clear();
 }
 
 describe("the backup folder of a version up to 0.6.0", () => {
@@ -575,7 +585,7 @@ describe("edits missing from the version that ends a read-only state", () => {
 	});
 });
 
-describe("a file put back to an older version while Logwell is open", () => {
+describe("another version that arrives while Logwell is open", () => {
 	it.each<{ name: string; newer: (a: Harness, b: Harness) => Promise<void>; kept: string[] }>([
 		{ name: "saved here", newer: (a) => save(a, "mine"), kept: ["mine", "old"] },
 		{
@@ -588,7 +598,7 @@ describe("a file put back to an older version while Logwell is open", () => {
 			kept: ["old", "theirs"],
 		},
 		{ name: "60 saves later", newer: (a) => save(a, ...Array.from({ length: 60 }, () => "mine")), kept: ["mine", "old"] },
-	])("#315: the newer one, $name, is in a copy, told once", async ({ newer, kept }) => {
+	])("#315: put back to an older one, the newer one, $name, is in a copy, told once", async ({ newer, kept }) => {
 		const a = harness();
 		await a.store.open();
 		await save(a, "old");
@@ -599,6 +609,22 @@ describe("a file put back to an older version while Logwell is open", () => {
 		expect(announced(a)).toEqual([]);
 		await arrive(a, older, "file replaced", true);
 		await expectToldOnce(a, kept, "old");
+	});
+
+	it("#315: of another database, which leaves out edits saved in it here before: they are told once, beside the copy of the one that was open", async () => {
+		const a = harness();
+		await a.store.open();
+		const theirs = descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+		await save(a, "mine1", "mine2");
+		await a.store.close();
+		a.fs.files.set(a.dbPath, emptyDbText("db-2"));
+		await reopen(a);
+		a.fs.files.set(a.dbPath, theirs);
+		await a.store.handleExternalChange();
+		expect(announced(a)).toEqual([[], ["mine1", "mine2"]]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
 	});
 });
 
@@ -666,35 +692,110 @@ describe("more saves elsewhere than a file's history holds", () => {
 		const { a, text } = await longFork((h) => save(h, "common"));
 		await a.store.close();
 		asOlderVersion(a);
-		await arrive(a, text, "file replaced", false);
+		await arrive(a, withRevisions(text, null), "file replaced", false);
 		expect(announced(a)).toEqual([["common"]]);
 		const lost = a.events.find((e) => e.type === "lost-revision");
 		expect(a.fs.files.get(lost?.type === "lost-revision" ? lost.path! : "")).toContain("Edited 2026");
 	});
 
-	it.each([true, false])("#315: when the other device had seen every edit, nothing is told (open: %s)", async (open) => {
+	/** The file another device has after it went on from this one's: as it wrote it, or as 0.6.0 does. */
+	const WRITERS = [
+		{ writer: "a device with this version", as: (text: string) => text },
+		{ writer: "a device with 0.6.0", as: (text: string) => withRevisions(text, null) },
+	];
+
+	it.each(WRITERS.flatMap((w) => [true, false].map((open) => ({ ...w, open, state: open ? "open" : "closed" }))))(
+		"#315: $writer had seen every edit, Logwell $state here: nothing is told",
+		async ({ as, open }) => {
+			const a = harness();
+			await a.store.open();
+			await save(a, "common", "mine");
+			const b = a.device("d-b", "nothing");
+			await b.store.open();
+			await saveMany(b);
+			await save(b, "mine");
+			if (!open) await a.store.close();
+			await arrive(a, as(b.dbText()), "file replaced", open);
+			expect(readHeader(a.dbText())?.history).not.toContain(a.local.getLastWritten("db-1"));
+			expect(announced(a)).toEqual([]);
+			expect(await a.store.listConflicts()).toEqual([]);
+		},
+	);
+
+	it.each(WRITERS.flatMap((w) => [true, false].map((open) => ({ ...w, open, state: open ? "open" : "closed" }))))(
+		"#315: $writer never saw the last edit, Logwell $state here: it is in the copy, told once",
+		async ({ as, open }) => {
+			const { a, text } = await longFork((h) => save(h, "mine"));
+			if (!open) await a.store.close();
+			await arrive(a, as(text), "file replaced", open);
+			await expectToldOnce(a, ["common", "mine"], "theirs0");
+		},
+	);
+
+	it.each([
+		{ names: ["d-b"], older: "none of them with 0.6.0" },
+		{ names: ["d-b", "d-c"], older: "none of them with 0.6.0" },
+		{ names: ["d-b", "d-c"], older: "the last one with 0.6.0", as: (text: string) => withRevisions(text, null) },
+	])("#315: devices that take turns, $names.length besides this one, $older, never see a notice", async ({ names, as }) => {
 		const a = harness();
 		await a.store.open();
-		await save(a, "common", "mine");
-		const b = a.device("d-b", "nothing");
+		const all = [a, ...names.map((id) => a.device(id, "nothing"))];
+		for (const h of all.slice(1)) await h.store.open();
+		for (let turn = 0; turn < 7; turn++) {
+			const h = all[turn % all.length]!;
+			// One edits what another one made last, the way it goes with one shared list.
+			await save(h, `last${turn - 1}`, ...Array.from({ length: LONG }, () => "busy"), `last${turn}`);
+			const older = as !== undefined && h === all.at(-1);
+			const text = older ? as(h.dbText()) : h.dbText();
+			for (const [i, other] of all.entries()) {
+				if (other === h) continue;
+				other.clock.set(h.clock.now().toISOString());
+				// Every other time it was closed meanwhile.
+				const open = (turn + i) % 2 === 0;
+				if (!open) await other.store.close();
+				await arrive(other, text, "file replaced", open);
+				expect(announced(other), `turn ${turn}, ${other.dbPath} ${i}`).toEqual([]);
+			}
+		}
+	});
+
+	it.each<{ name: string; choose: (h: Harness, path: string) => Promise<void> }>([
+		{ name: "keeping mine", choose: async (h, path) => { await h.store.restoreConflict(path); await h.store.resolveConflict(path); } },
+		{ name: "keeping theirs", choose: (h, path) => h.store.resolveConflict(path) },
+		{ name: "no choice yet", choose: async () => {} },
+	])("#315: after $name, neither the next open nor 60 more saves elsewhere tell it again", async ({ choose }) => {
+		for (const open of [true, false]) {
+			const { a, text } = await longFork((h) => save(h, "mine"));
+			await arrive(a, text, "file replaced", true);
+			await choose(a, (await a.store.listConflicts())[0]!.path);
+			const kept = (await a.store.listConflicts()).length;
+			await a.store.close();
+			await reopen(a);
+			expect(announced(a)).toEqual([]);
+			const b = a.device("d-b", "nothing");
+			await b.store.open();
+			await saveMany(b);
+			if (!open) await a.store.close();
+			await arrive(a, b.dbText(), "file replaced", open);
+			expect(announced(a)).toEqual([]);
+			expect(await a.store.listConflicts()).toHaveLength(kept);
+		}
+	});
+
+	it("#315: a damaged file shows the later version, although this device's last edit left its history", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const b = a.device("d-b", "backups");
 		await b.store.open();
 		await saveMany(b);
-		await save(b, "mine");
-		if (!open) await a.store.close();
-		await arrive(a, b.dbText(), "file replaced", open);
-		expect(readHeader(b.dbText())?.history).not.toContain(a.local.getLastWritten("db-1"));
-		expect(announced(a)).toEqual([]);
-		expect(await a.store.listConflicts()).toEqual([]);
+		a.clock.set(b.clock.now().toISOString());
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(LONG + 1);
 	});
 });
-
-/** The header entry of a database text, as it is in the file. */
-const revisionsIn = (text: string): Record<string, string> | undefined => (JSON.parse(text) as { deviceRevisions?: Record<string, string> }).deviceRevisions;
-/** A database text with this value for the header entry, or without one, as 0.6.0 writes it. */
-const withRevisions = (text: string, json: string | null): string => {
-	const bare = text.replace(/"deviceRevisions":\{[^}]*\},/u, "");
-	return json === null ? bare : bare.replace('"writtenBy"', `"deviceRevisions":${json},"writtenBy"`);
-};
 
 describe("the last revision of each device in the header", () => {
 	async function opened(text = emptyDbText()): Promise<Harness> {
@@ -821,6 +922,7 @@ describe("whether a version holds edits another one lacks", () => {
 		{ name: "a task written shortly before it, when the other clock was ahead", ours: { tasks: tasks(seen, task("t", "11:00")) }, theirs: { tasks: tasks(seen) }, held: true },
 		{ name: "an older task purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
 		{ name: "an older task, when both have an edit from a clock a year ahead", ours: { tasks: tasks(seen, { ...task("ahead", "11:00"), modifiedAt: "2027-10-01T11:00:00.000Z" }, task("t", "11:45")) }, theirs: { tasks: tasks(seen, { ...task("ahead", "11:00"), modifiedAt: "2027-10-01T11:00:00.000Z" }) }, held: true },
+		{ name: "a link that a sync removed there", ours: { tasks: tasks(seen), syncLinks: [["task:t", { kind: "task", logwellId: "t", ttId: "tt", modifiedAt: at("11:45") }]] }, theirs: { tasks: tasks(seen) }, held: false },
 		{ name: "nothing in common", ours: { tasks: tasks(task("t", "09:00")), categories: [] }, theirs: { categories: [] }, held: true },
 		{ name: "a task in the Trash there", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "11:45")) }, held: false },
 		{ name: "a task edited here and in the Trash there with the older text", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "10:00")) }, held: true },
