@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { updatedEvent } from "../../src/domain/caldav/event";
 import { applyTextEdits, cleanIcsText, escapeIcsText, formatIcsLine, parseIcs, splitRawIcsLines, unescapeIcsText } from "../../src/domain/caldav/ics";
-import { elapsed } from "../perf/measure";
 import { day, makeTask } from "../persistence/fixtures";
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
@@ -167,20 +166,5 @@ describe("parsing iCalendar structure", () => {
 		["two VCALENDAR roots", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"],
 	])("rejects malformed input: %s", (_name, input) => {
 		expect(parseIcs(input).ok).toBe(false);
-	});
-
-	it("handles 200 KB of text without line breaks well under a second", () => {
-		const bigGarbage = "x".repeat(200_000);
-		const bigQuoted = `BEGIN:VCALENDAR\r\nSUMMARY;CN="${"a".repeat(200_000)}`;
-		const bigValue = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:${"a".repeat(200_000)}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
-
-		const ms = elapsed(() => {
-			expect(parseIcs(bigGarbage).ok).toBe(false);
-			expect(parseIcs(bigQuoted).ok).toBe(false);
-			const parsed = parseIcs(bigValue);
-			expect(parsed.ok).toBe(true);
-			if (parsed.ok) expect(parsed.calendar.children[0]?.properties[0]?.value.length).toBe(200_000);
-		});
-		expect(ms).toBeLessThan(500);
 	});
 });

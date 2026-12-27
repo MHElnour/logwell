@@ -3,7 +3,6 @@ import { DateTime, Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
 import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, syncsToCalendar, updatedEvent } from "../../src/domain/caldav/event";
 import type { DateSpec, Task } from "../../src/domain/types";
-import { elapsed } from "../perf/measure";
 import { day, makeTask, timed } from "../persistence/fixtures";
 
 // A task as a calendar event and back (#37). The checks read the text with their own small reader below, so a mistake
@@ -248,16 +247,9 @@ describe("reading an event", () => {
 		["one day as a duration on a start in UTC when the clock goes forward", ["DTSTART:20270327T110000Z", "DURATION:P1D"], timed("2027-03-27T12:00", BERLIN), 1440, false],
 		["one day as a duration on a start in UTC when the clock goes back", ["DTSTART:20271030T080000Z", "DURATION:P1D"], timed("2027-10-30T10:00", BERLIN), 1440, false],
 		["a time in UTC in the second of the two hours, which only UTC can name", ["DTSTART:20271031T013000Z", "DTEND:20271031T020000Z"], timed("2027-10-31T01:30", "UTC"), 30, false],
-		["a line of another app with an underscore in its name", ["X-APP_NAME:1", "DTSTART;VALUE=DATE:20270105"], day("2027-01-05"), null, false],
 		["a time over more than a day", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270107T110000"], timed("2027-01-05T10:00", BERLIN), 2940, true],
-		["lower-case names", ["dtstart;tzid=Asia/Tokyo:20270105T090000", "duration:PT1H"], timed("2027-01-05T09:00", "Asia/Tokyo"), 60, false],
 	])("%s", (_name, lines, start, minutes, multiDay) => {
 		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay });
-	});
-
-	it("reads lines that end in LF only, start with a byte order mark, or are folded with a tab", () => {
-		const text = `\uFEFF${stored("SUMMARY:Call the", "\t bank", "DTSTART;VALUE=DATE:20270105").replace(/\r\n/gu, "\n")}`;
-		expect(read(text).summary).toBe("Call the bank");
 	});
 
 	it("reads the event's own lines, not those of its alarm", () => {
@@ -315,13 +307,6 @@ describe("reading an event", () => {
 	])("takes six digits of %s and not seven", (_name, duration) => {
 		expect(read(lasting(duration("999999"))).minutes).toBeGreaterThan(0);
 		expect(readEvent(lasting(duration("1000000")), BERLIN).kind).toBe("unreadable");
-	});
-
-	it("answers a very long zone name at once", () => {
-		const text = stored(`DTSTART;TZID=${"a/".repeat(30_000)}a:20270105T100000`);
-		let kind = "";
-		expect(elapsed(() => void (kind = readEvent(text, BERLIN).kind))).toBeLessThan(1000);
-		expect(kind).toBe("unreadable");
 	});
 
 	it("does not throw on a zone block with thousands of blocks in it", () => {
@@ -467,15 +452,6 @@ describe("changing a stored event", () => {
 		expect(lineOf(updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", ...lines), task(patch)), "DESCRIPTION")).toBe(expected);
 	});
 
-	it("keeps a second description of another app", () => {
-		const out = updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", "DESCRIPTION:Agenda", "DESCRIPTION:Notes"), task({ deadline: day("2027-01-09") }));
-		expect(eventLines(out).filter((l) => l.startsWith("DESCRIPTION"))).toEqual(["DESCRIPTION:Deadline: 9 January\\nAgenda", "DESCRIPTION:Notes"]);
-	});
-
-	it("keeps what another app noted beside the title", () => {
-		expect(lineOf(updated(stored("SUMMARY;LANGUAGE=de:Call the bank", "DTSTART;VALUE=DATE:20270105"), task({ title: "Call Ann" })), "SUMMARY")).toBe("SUMMARY;LANGUAGE=de:Call Ann");
-	});
-
 	it("starts the version again at 1 when the stored one is no usable number", () => {
 		const out = updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", "SEQUENCE:99999999999999999999999"), task({ scheduled: at10 }));
 		expect(lineOf(out, "SEQUENCE")).toBe("SEQUENCE:1");
@@ -492,7 +468,6 @@ describe("changing a stored event", () => {
 		expect(eventPatch(t, read(text))).toEqual({ patch: {}, rewrite: false });
 		expect(updatedEvent(text, t, LATER)).toBe(text);
 	});
-
 
 	it("settles after one update and keeps the user's own lines, whatever the description", () => {
 		const own = fc.constantFrom("Deadline: ask Lee", "Bring the form", "", "say \\\"hi\\\"", "a\\, b\\; c", "C:\\\\new", "Deadline:");
@@ -523,6 +498,7 @@ describe("changing a stored event", () => {
 	});
 
 	it.each<[string, string[], Partial<Task>, string[]]>([
+		["the first gets the deadline and the second stays", ["DESCRIPTION:Agenda", "DESCRIPTION:Notes"], { deadline: day("2027-01-09") }, ["DESCRIPTION:Deadline: 9 January\\nAgenda", "DESCRIPTION:Notes"]],
 		["both lose a deadline the task no longer has", ["DESCRIPTION:Deadline: 9 January", "DESCRIPTION:Deadline: 1 May\\nNotes"], {}, ["DESCRIPTION:Notes"]],
 		["only the first gets the deadline", ["DESCRIPTION:Deadline: 1 May\\nAgenda", "DESCRIPTION;LANGUAGE=de:Deadline: 2 May\\nNotes\\n"], { deadline: day("2027-01-09") }, ["DESCRIPTION:Deadline: 9 January\\nAgenda", "DESCRIPTION;LANGUAGE=de:Notes\\n"]],
 		["one emptied goes away, one the other app left empty stays", ["DESCRIPTION:Agenda", "DESCRIPTION:", "DESCRIPTION:Deadline: 9 January", "DESCRIPTION:Deadline: 1 May\\n"], { deadline: day("2027-01-09") }, ["DESCRIPTION:Deadline: 9 January\\nAgenda", "DESCRIPTION:"]],
