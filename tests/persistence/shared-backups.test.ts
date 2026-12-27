@@ -1401,6 +1401,34 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await expectToldOnce(a, [], "common");
 	});
 
+	it("#315: this device's later saves, back after it went on from an older one of them, are no loss of that one", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "old");
+		const older = a.dbText();
+		await saveMany(a);
+		const later = a.dbText();
+		await arrive(a, older, "file replaced", true);
+		expect(announced(a)).toHaveLength(1);
+		await arrive(a, later, "file replaced", true);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: this device's later saves on top of another version, back after an older save of its own, leave that one's edit in a copy", async () => {
+		const a = harness();
+		await a.store.open();
+		const start = a.dbText();
+		await save(a, "old");
+		const older = a.dbText();
+		await arrive(a, descendant(start, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		await saveMany(a);
+		const later = a.dbText();
+		await arrive(a, older, "file replaced", true);
+		await a.store.close();
+		await arrive(a, later, "file replaced", false);
+		expect(announced(a)).toEqual([["old"]]);
+	});
+
 	it("#315: after a version of 0.6.0 that had every edit, one of another device that has them too is no loss", async () => {
 		const a = harness();
 		await a.store.open();

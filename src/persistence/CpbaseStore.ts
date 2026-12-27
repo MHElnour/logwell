@@ -3,7 +3,7 @@ import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { chainThrough, chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal, savesUpTo } from "./journal";
+import { chainThrough, chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal, savedOnTop, savesUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -641,7 +641,8 @@ export class CpbaseStore {
 		const relation = lineageRelation(incoming.meta, state.revision, history);
 		if (relation !== "unknown") return relation === "fork";
 		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
-		if (state.own !== null && there !== undefined) return there !== state.own;
+		// Ours can also be the older one: this device went back to it and has a later save of its own in a copy.
+		if (state.own !== null && there !== undefined) return there !== state.own && !savedOnTop(await this.requireBackups().readJournal(), state.own, there);
 		if (ours !== null && there === undefined) {
 			// The names in a header are complete from their start on. A state that holds the start of the other one's was
 			// named in from there on too, so a save it names came after it; and one that names none since its own start,

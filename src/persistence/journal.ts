@@ -65,6 +65,13 @@ export function lastStanding(entries: readonly JournalEntry[], hint: string | nu
 	return last;
 }
 
+/** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
+export function savedOnTop(entries: readonly JournalEntry[], earlier: string, later: string): boolean {
+	const from = entries.findIndex((e) => e.rev === earlier);
+	const to = entries.findIndex((e) => e.rev === later);
+	return from !== -1 && from < to && entries.slice(from, to).every((e) => e.own === undefined);
+}
+
 /** Applies ops to a copy of the data. Records are validated like file records. */
 export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 	const next: Record<string, unknown> = { ...data };
