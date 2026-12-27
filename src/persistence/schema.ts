@@ -242,6 +242,16 @@ export function recordId(collection: CollectionName, record: unknown): string {
 	return COLLECTION_SPECS[collection].idOf(record as Record<string, unknown>);
 }
 
+/** When a record was last edited, to compare two versions of it: modifiedAt, or the closest equivalent; "" when it has none. */
+export function recordTimestamp(record: unknown): string {
+	const r = record as Record<string, unknown>;
+	for (const k of ["modifiedAt", "deletedAt", "finalizedAt", "resolvedAt", "createdAt"]) {
+		const v = r[k];
+		if (typeof v === "string") return v;
+	}
+	return "";
+}
+
 /** Whether a task, live or in a trash entry, matches `pred`. */
 export function someTask(data: Pick<DbCollections, "tasks" | "trash">, pred: (task: Task) => boolean): boolean {
 	for (const t of data.tasks.values()) if (pred(t)) return true;

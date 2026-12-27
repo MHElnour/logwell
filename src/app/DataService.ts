@@ -17,6 +17,7 @@ import {
 	collectionsOf,
 	type MutableCollections,
 	emptyCollections,
+	recordTimestamp,
 } from "../persistence/schema";
 import { repairReferences } from "../persistence/validate";
 import type { SettingsPort } from "./ports";
@@ -55,16 +56,6 @@ export interface ImportPreview {
 const STALE_PREVIEW_MESSAGE = "The database changed since the preview. Review the import again.";
 
 export type PreviewResult = { ok: true; preview: ImportPreview } | { ok: false; message: string };
-
-/** The timestamp a merge compares: modifiedAt, or the closest equivalent. */
-function recordTimestamp(record: unknown): string {
-	const r = record as Record<string, unknown>;
-	for (const k of ["modifiedAt", "deletedAt", "finalizedAt", "resolvedAt", "createdAt"]) {
-		const v = r[k];
-		if (typeof v === "string") return v;
-	}
-	return "";
-}
 
 function recordLabel(collection: CollectionName, id: string, record: unknown): string {
 	const r = record as Record<string, unknown>;
