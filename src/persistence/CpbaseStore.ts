@@ -15,6 +15,7 @@ import {
 	createEmptyDb,
 	isSafeId,
 	PLACEHOLDER_DB_ID,
+	schemaVersionOf,
 	someTask,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb } from "./serializer";
@@ -356,7 +357,7 @@ export class CpbaseStore {
 				await this.backupBeforeRewrite(result, text);
 				if (result.migratedFrom !== null) {
 					this.needsFullWrite = true;
-					this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
+					this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
 				}
 				if (result.issues.length > 0) this.needsFullWrite = true;
 				this.reportRepairs(result.issues);
@@ -468,7 +469,7 @@ export class CpbaseStore {
 		if (loaded.kind !== "ok") return null;
 		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
 		const data = fillDueDates(replay.data, loaded.migratedFrom);
-		return moveSeriesNotes({ ...data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
+		return moveSeriesNotes({ ...data, meta: this.replayedMeta(data.meta, replay.revisions) }, this.now(), this.deps.calendar());
 	}
 
 	/**
@@ -582,10 +583,11 @@ export class CpbaseStore {
 		return this.enqueue(() => this.saveOrKeepPending());
 	}
 
+	/** The header of the next write of what is in memory, on top of `prev`. A version once reached stays, whatever is removed later. */
 	private nextMeta(prev: DbMeta): DbMeta {
 		return {
 			...prev,
-			schemaVersion: CURRENT_SCHEMA_VERSION,
+			schemaVersion: schemaVersionOf({ meta: prev, calendarLinks: this.data.calendarLinks }),
 			revision: newRevision(this.deps.ids),
 			baseRevision: prev.revision,
 			history: [...prev.history, prev.revision].slice(-HISTORY_LIMIT),
@@ -831,7 +833,7 @@ export class CpbaseStore {
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
 		if (conflictPath !== null) this.emit({ type: "conflict", path: conflictPath });
-		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: CURRENT_SCHEMA_VERSION });
+		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(incoming) });
 		this.reportRepairs(result.issues);
 		try {
 			this.emit({ type: "loaded", cause: "external" });

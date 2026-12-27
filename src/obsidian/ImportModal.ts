@@ -25,6 +25,7 @@ const COLLECTION_LABELS: Record<CollectionName, string> = {
 	savedFilters: "Saved filters",
 	trash: "Trash entries",
 	syncLinks: "TickTick links",
+	calendarLinks: "Calendar links",
 };
 
 /** A list of at most 200 lines, then how many more there are. */

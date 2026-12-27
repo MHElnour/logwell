@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mergeCollections } from "../../src/app/DataService";
 import type { Checkin, Habit } from "../../src/domain/types";
 import { loadText } from "../../src/persistence/CpbaseStore";
-import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CALENDAR, emptyDbText, load } from "./fixtures";
 
@@ -61,7 +61,7 @@ const lineOf = (text: string, id: string) => text.split("\n").find((l) => l.incl
 
 describe("habits and check-ins in the file", () => {
 	it("adds no schema version of its own, and the empty database is unchanged", () => {
-		expect(CURRENT_SCHEMA_VERSION).toBe(8);
+		expect(UNLINKED_SCHEMA_VERSION).toBe(8);
 		expect(emptyDbText()).toBe(
 			'{"format":"checkpoint-db","schemaVersion":8,"dbId":"db-1","revision":"r-000000000000","baseRevision":null,"history":[],"writtenBy":"d-other","writtenAt":"2026-10-01T08:00:00.000Z",\n' +
 				'"categories":[\n{"id":"inbox","name":"Inbox","icon":"📥","nameKey":"inbox","isInbox":true,"sortKey":"0V","createdAt":"2026-10-01T08:00:00.000Z","modifiedAt":"2026-10-01T08:00:00.000Z"}\n],\n' +

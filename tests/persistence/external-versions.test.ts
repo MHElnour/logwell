@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OccurrenceRecord, Recurrence, Section, SyncLink, Task } from "../../src/domain/types";
 import { applyOps } from "../../src/persistence/journal";
-import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
+import { UNLINKED_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 import { movedDate, noted } from "../domain/recurrence-fixtures";
 import { asSchema6, atSchema, DB_PATH, descendant, type Harness, harness, makeTask } from "./fixtures";
 
@@ -80,9 +80,9 @@ async function arriving(version: OlderVersion, seed: (h: Harness) => void, older
 describe("a file from an older schema arriving externally", () => {
 	it("is migrated and announced, with no conflict, when memory holds nothing that schema cannot hold", async () => {
 		const h = await arriving(2, (h) => h.addTask(makeTask("t0")));
-		expect(h.events).toContainEqual({ type: "migrated", from: 2, to: CURRENT_SCHEMA_VERSION });
+		expect(h.events).toContainEqual({ type: "migrated", from: 2, to: UNLINKED_SCHEMA_VERSION });
 		expect(h.events.some((e) => e.type === "conflict")).toBe(false);
-		expect(h.store.data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+		expect(h.store.data.meta.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
 		expect(h.store.readOnlyState).toBeNull();
 	});
 
@@ -157,7 +157,7 @@ describe("a file from an older schema arriving externally", () => {
 		const conflict = h.events.find((e) => e.type === "conflict");
 		if (conflict?.type !== "conflict") throw new Error("no conflict event");
 		if (inCopy !== null) expect(h.fs.files.get(conflict.path)).toContain(inCopy);
-		expect(h.events).toContainEqual({ type: "migrated", from: version, to: CURRENT_SCHEMA_VERSION });
+		expect(h.events).toContainEqual({ type: "migrated", from: version, to: UNLINKED_SCHEMA_VERSION });
 		after(h);
 	});
 

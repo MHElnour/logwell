@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { categoryNameKey } from "../../src/domain/tasks";
-import type { DateSpec, ID, Section, Tag, Task } from "../../src/domain/types";
+import type { CalendarLink, DateSpec, ID, Section, Tag, Task } from "../../src/domain/types";
 import { BackupStore, dbBackupRoot } from "../../src/persistence/backups";
 import { CpbaseStore, type StoreDeps, type StoreEvent, loadText } from "../../src/persistence/CpbaseStore";
 import type { DbFile } from "../../src/persistence/gateway";
 import { MemoryFileGateway, bindFile } from "./memoryGateway";
-import type { JournalOp } from "../../src/persistence/journal";
+import { type JournalOp, journalLine } from "../../src/persistence/journal";
 import type { Migration } from "../../src/persistence/migrations";
 import { type DbData, HISTORY_LIMIT, createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
@@ -52,6 +52,11 @@ export function makeSection(id: ID, categoryId: ID, patch: Partial<Section> = {}
 	return { id, categoryId, name, nameKey: categoryNameKey(name), sortKey: "V", createdAt: "2026-10-01T09:00:00.000Z", modifiedAt: "2026-10-01T09:00:00.000Z", ...patch };
 }
 
+/** The link of a task to its calendar event. */
+export function makeCalendarLink(taskId: ID, patch: Partial<CalendarLink> = {}): CalendarLink {
+	return { taskId, calendar: "c-1", event: `${taskId}.ics`, etag: null, base: {}, modifiedAt: "2026-10-01T09:00:00.000Z", ...patch };
+}
+
 export function emptyDbText(dbId = "db-1", revision = "r-000000000000"): string {
 	return serializeDb(
 		createEmptyDb({ dbId, revision, deviceId: "d-other", now: "2026-10-01T08:00:00.000Z" }),
@@ -84,6 +89,13 @@ export function atSchema(text: string, version: number): string {
 export function asSchema6(text: string): string {
 	const older = atSchema(text, 6).replace('"occurrenceOverrides":[],\n', "");
 	if (older.includes('"occurrenceOverrides"')) throw new Error("schema 6 has no notes of days");
+	return older;
+}
+
+/** A text without calendar links as schema 8, which has no such collection, writes it. */
+export function asSchema8(text: string): string {
+	const older = atSchema(text, 8).replace(',\n"calendarLinks":[]\n}\n', "\n}\n");
+	if (older.includes('"calendarLinks"')) throw new Error("schema 8 has no calendar links");
 	return older;
 }
 
@@ -134,6 +146,8 @@ export interface Harness {
 	newStore(): CpbaseStore;
 	dbText(): string;
 	addTask(task: Task, store?: CpbaseStore): void;
+	/** Puts these calendar links in the open database (none: removes every one) and leaves them unsaved. */
+	setCalendarLinks(links: readonly CalendarLink[]): void;
 	saveNow(store?: CpbaseStore): Promise<void>;
 }
 
@@ -198,10 +212,28 @@ export function harness(
 			const { next, ops } = withTask(store.data, task);
 			store.commit(next, ops);
 		},
+		setCalendarLinks(links) {
+			const { data } = h.store;
+			const calendarLinks = new Map(links.map((l) => [l.taskId, l]));
+			const gone = [...data.calendarLinks.keys()].filter((id) => !calendarLinks.has(id));
+			h.store.commit({ ...data, calendarLinks }, [...links.map((l) => ({ c: "calendarLinks" as const, id: l.taskId, v: l })), ...gone.map((id) => ({ c: "calendarLinks" as const, id, v: null }))]);
+		},
 		async saveNow(store = h.store) {
 			await store.flush();
 			await drainPromises();
 		},
 	};
+	return h;
+}
+
+/** A store opened at `now` on a damaged file: it recovered `snapshot` and the saves journaled after it, one per list of ops. */
+export async function recoveredFrom(snapshot: string, saves: readonly JournalOp[][], now: string): Promise<Harness> {
+	const h = harness(snapshot.slice(0, 200));
+	h.clock.set(now);
+	const { dbId, revision } = load(snapshot).meta;
+	h.fs.files.set(`${BACKUP_ROOT}/${dbId}/snapshots/hourly-20261001T080000000-${revision}.cpbase`, snapshot);
+	h.fs.files.set(`${BACKUP_ROOT}/${dbId}/journal.ndjson`, saves.map((ops, i) => journalLine({ rev: `r-${i + 1}`, base: i === 0 ? revision : `r-${i}`, at: now, ops })).join(""));
+	await h.store.open();
+	if (h.store.readOnlyState?.reason !== "damaged" || h.store.data.meta.revision !== `r-${saves.length}`) throw new Error("the journal was not replayed");
 	return h;
 }

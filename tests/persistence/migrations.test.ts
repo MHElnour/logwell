@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { MIGRATIONS, type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
-import { CURRENT_SCHEMA_VERSION, type DbData, inboxCategory } from "../../src/persistence/schema";
+import { CURRENT_SCHEMA_VERSION, type DbData, inboxCategory, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { parseDbText, serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
-import { journalLine, type JournalOp } from "../../src/persistence/journal";
+import type { JournalOp } from "../../src/persistence/journal";
 import type { OccurrenceRecord, Task } from "../../src/domain/types";
 import { done, movedDate, noted, rule, series, skipped } from "../domain/recurrence-fixtures";
-import { asSchema6, atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, frozenText, type Harness, harness, load, loadWithIssues, makeTask } from "./fixtures";
+import { asSchema6, atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, frozenText, type Harness, harness, load, loadWithIssues, makeTask, recoveredFrom } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema
 // arriving while Logwell is open is in external-versions.test.ts.
@@ -46,7 +46,7 @@ const withTypedHabits = (text: string): string => {
 	if (!text.includes(OPAQUE_HABIT)) throw new Error("the fixture's habit line changed");
 	return text.replace(OPAQUE_HABIT, TYPED_HABIT);
 };
-const atCurrent = (text: string) => atSchema(text, CURRENT_SCHEMA_VERSION);
+const atUnlinked = (text: string) => atSchema(text, UNLINKED_SCHEMA_VERSION);
 
 const GYM = "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8";
 const RENT = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
@@ -64,7 +64,7 @@ interface Frozen {
 const FROZEN: Frozen[] = [
 	{
 		version: 1,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t))))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atUnlinked(t))))),
 		read: (d) => {
 			expect(d.tasks.size).toBe(3);
 			expect(d.trash.size).toBe(1);
@@ -78,7 +78,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 2,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t))))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atUnlinked(t))))),
 		read: (d) => {
 			expect(d.categories.get("5e0d1c2b-3a49-4f58-8e67-7d6c5b4a3921")?.color).toBe("purple");
 			expect([...d.tasks.values()].map((t) => t.priority).sort()).toEqual([0, 1, 1, 2, 3]);
@@ -90,7 +90,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 3,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(atCurrent(t)))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(atUnlinked(t)))),
 		read: (d) => {
 			// Tasks in and out of sections, subtasks and trashed tasks included.
 			expect(d.sections.size).toBe(3);
@@ -105,7 +105,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 4,
-		written: (t) => withDueTimes(withEmptyOverrides(withEmptySyncLinks(atCurrent(t)))),
+		written: (t) => withDueTimes(withEmptyOverrides(withEmptySyncLinks(atUnlinked(t)))),
 		read: (d) => {
 			expect(d.syncLinks.size).toBe(0);
 			const gym = d.tasks.get(GYM)?.recurrence;
@@ -125,7 +125,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 5,
-		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t))),
+		written: (t) => withDueTimes(withEmptyOverrides(atUnlinked(t))),
 		read: (d) => {
 			// One link of each kind as typed values, unknown fields kept.
 			expect(d.syncLinks.size).toBe(4);
@@ -159,7 +159,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 6,
-		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t))),
+		written: (t) => withDueTimes(withEmptyOverrides(atUnlinked(t))),
 		read: (d) => {
 			expect(d.tasks.get("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f")?.recurrence?.versions[0]?.rule.freq).toBe("yearly");
 			expect(d.occurrenceOverrides.size).toBe(0);
@@ -167,7 +167,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 7,
-		written: (t) => withDueTimes(atCurrent(t)),
+		written: (t) => withDueTimes(atUnlinked(t)),
 		read: (d) => {
 			// The notes of two days of one repeating task, unknown fields kept; the task itself has none.
 			expect([...d.occurrenceOverrides]).toEqual([
@@ -196,6 +196,31 @@ const FROZEN: Frozen[] = [
 			expect([due(`${GYM}:2026-09-28`), due(`${NEWS}:2026-09-20`), due(`${RENT}:2026-08-31`)]).toEqual([{ kind: "datetime", local: "2026-09-28T07:00", tz: "Europe/Berlin" }, { kind: "date", date: "2026-09-20" }, undefined]);
 		},
 	},
+	{
+		version: 9,
+		written: (t) => t,
+		read: (d) => {
+			// The events of a live task, unknown field kept, and of one in the Trash, whose server gave no version.
+			expect([...d.calendarLinks]).toEqual([
+				[
+					"0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11",
+					{
+						taskId: "0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11",
+						calendar: "c-4d1f9a2b7c60",
+						event: "0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11.ics",
+						etag: '"5f2a-61c0"',
+						base: { date: "2026-10-02T19:00", title: "5d41c0" },
+						modifiedAt: "2026-10-07T07:58:00.000Z",
+						laterField: "kept",
+					},
+				],
+				[
+					"3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44",
+					{ taskId: "3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44", calendar: "c-4d1f9a2b7c60", event: "3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44.ics", etag: null, base: {}, modifiedAt: "2026-10-07T07:58:00.000Z" },
+				],
+			]);
+		},
+	},
 ];
 
 describe.each(FROZEN)("the frozen v$version fixture", ({ version, written, read }) => {
@@ -209,7 +234,7 @@ describe.each(FROZEN)("the frozen v$version fixture", ({ version, written, read 
 	it("loads with no issues and writes back byte for byte (only the version, later empty collections and due times change)", () => {
 		const r = loaded();
 		expect(r.issues).toEqual([]);
-		expect(r.migratedFrom).toBe(version === CURRENT_SCHEMA_VERSION ? null : version);
+		expect(r.migratedFrom).toBe(version >= UNLINKED_SCHEMA_VERSION ? null : version);
 		expect(serializeDb(r.data)).toBe(written(text));
 	});
 
@@ -223,7 +248,7 @@ describe("opening an older file", () => {
 		const text = frozenText(4);
 		const h = harness(text);
 		await h.store.open();
-		expect(h.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: 4, to: CURRENT_SCHEMA_VERSION }]);
+		expect(h.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: 4, to: UNLINKED_SCHEMA_VERSION }]);
 		expect(h.store.readOnlyState).toBeNull();
 		const pre = (await h.fs.list(SNAPSHOTS)).filter((p) => p.includes("/pre-migration-"));
 		expect(pre).toHaveLength(1);
@@ -234,7 +259,7 @@ describe("opening an older file", () => {
 		expect(snapshotWrite).toBeGreaterThanOrEqual(0);
 		expect(dbWrite).toBeGreaterThan(snapshotWrite);
 		const out = h.fs.files.get(DB_PATH) ?? "";
-		expect(out).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`);
+		expect(out).toContain(`"schemaVersion":${UNLINKED_SCHEMA_VERSION}`);
 		// Apart from the header (new revision, history, writer), the later empty collections and the due times, the records are the v4 text's.
 		const body = (t: string) => t.slice(t.indexOf("\n"));
 		expect(body(out)).toBe(body(withDueTimes(withEmptyOverrides(withEmptySyncLinks(text)))));
@@ -243,7 +268,7 @@ describe("opening an older file", () => {
 	it("a v1 file runs every step in one load: one snapshot, one notice from 1 to the current schema", async () => {
 		const h = harness(frozenText(1));
 		await h.store.open();
-		expect(h.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: 1, to: CURRENT_SCHEMA_VERSION }]);
+		expect(h.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: 1, to: UNLINKED_SCHEMA_VERSION }]);
 		expect((await h.fs.list(SNAPSHOTS)).filter((p) => p.includes("/pre-migration-"))).toHaveLength(1);
 	});
 
@@ -256,22 +281,30 @@ describe("opening an older file", () => {
 		expect((await again.fs.list(SNAPSHOTS)).filter((p) => p.includes("/pre-migration-"))).toEqual([]);
 	});
 
-	it("the current fixture opens without a migration, a snapshot or a notice", async () => {
-		const text = frozenText(CURRENT_SCHEMA_VERSION);
+	it.each([
+		["without calendar links", UNLINKED_SCHEMA_VERSION],
+		["with calendar links", CURRENT_SCHEMA_VERSION],
+	])("a current file %s (schema %i) opens with no write, no notice and no backup of a rewrite", async (_name, version) => {
+		const text = frozenText(version);
 		const h = harness(text);
 		await h.store.open();
-		expect(h.events.filter((e) => e.type === "migrated")).toEqual([]);
+		await h.store.close();
+		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
 		expect(h.store.readOnlyState).toBeNull();
-		expect(h.fs.files.get(DB_PATH)).toBe(text);
+		expect(h.dbText()).toBe(text);
+		expect(h.fs.writes).not.toContain(DB_PATH);
+		expect((await h.fs.list(SNAPSHOTS)).filter((p) => p.includes("/pre-"))).toEqual([]);
 	});
 
-	it("a file with a newer schema (current + 1) stays read-only and is not written", async () => {
-		const newer = atSchema(frozenText(1), CURRENT_SCHEMA_VERSION + 1);
-		expect(loadText(newer, "2026-10-01T10:00:00.000Z", CALENDAR).kind).toBe("newer");
+	it("a file with a newer schema (current + 1) opens read-only, shows what it can read and is never written", async () => {
+		const newer = atSchema(frozenText(CURRENT_SCHEMA_VERSION), CURRENT_SCHEMA_VERSION + 1);
 		const h = harness(newer);
 		await h.store.open();
-		expect(h.store.readOnlyState).not.toBeNull();
-		expect(h.fs.files.get(DB_PATH)).toBe(newer);
+		expect(h.store.readOnlyState).toEqual({ reason: "newer-schema", version: CURRENT_SCHEMA_VERSION + 1 });
+		expect(h.store.data.calendarLinks.size).toBe(2);
+		await h.store.close();
+		expect(h.dbText()).toBe(newer);
+		expect(h.fs.writes).toEqual([]);
 	});
 });
 
@@ -279,8 +312,8 @@ describe("opening an older file", () => {
 // trips above.
 
 describe("the migration steps", () => {
-	it("#13: the schema is version 8 and the steps are 1 to 7", () => {
-		expect(CURRENT_SCHEMA_VERSION).toBe(8);
+	it("the steps end at schema 8: 9 is the same file with calendar links, so there is no step to it", () => {
+		expect([UNLINKED_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION]).toEqual([8, 9]);
 		expect(MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5, 6, 7]);
 	});
 
@@ -421,8 +454,8 @@ describe("the migration steps", () => {
 
 		// Gym.md was linked on October 2.
 		it.each([
-			["a current file, the day's note linked earlier", CURRENT_SCHEMA_VERSION, "Day.md", "2026-10-01T06:00:00.000Z", "Gym.md", ['The repeating task "Task t1" had two notes on October 5: "Gym.md" stays linked, the link to "Day.md" was removed.']],
-			["a current file, the day's note linked later", CURRENT_SCHEMA_VERSION, "Day.md", "2026-10-04T06:00:00.000Z", "Day.md", ['The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']],
+			["a current file, the day's note linked earlier", UNLINKED_SCHEMA_VERSION, "Day.md", "2026-10-01T06:00:00.000Z", "Gym.md", ['The repeating task "Task t1" had two notes on October 5: "Gym.md" stays linked, the link to "Day.md" was removed.']],
+			["a current file, the day's note linked later", UNLINKED_SCHEMA_VERSION, "Day.md", "2026-10-04T06:00:00.000Z", "Day.md", ['The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']],
 			["a migration", 6, "Day.md", "2026-10-04T06:00:00.000Z", "Day.md", ['The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']],
 			["a migration where the day already has the same note", 6, "Gym.md", "2026-10-01T06:00:00.000Z", "Gym.md", []],
 		])("#221: a day that already has a note keeps the one linked last and the issue names the link that went: %s", (_name, version, path, linkedAt, stays, issues) => {
@@ -457,19 +490,8 @@ describe("the migration steps", () => {
 		});
 
 		describe("a journal of the older version", () => {
-			const BASE = "r-000000000000";
 			/** What a damaged file recovers to from a schema 6 snapshot and the changes journaled after it. */
-			const recovered = async (task: Task, ops: JournalOp[][]): Promise<DbData> => {
-				const h = harness(null);
-				h.clock.set("2026-10-05T10:00:00.000Z");
-				h.fs.files.set(DB_PATH, v6([]).slice(0, 200));
-				h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261005T080000000-${BASE}.cpbase`, v6([task]));
-				h.fs.files.set(`${BACKUP_ROOT}/db-1/journal.ndjson`, ops.map((o, i) => journalLine({ rev: `r-${i + 1}`, base: i === 0 ? BASE : `r-${i}`, at: NOW, ops: o })).join(""));
-				await h.store.open();
-				expect(h.store.readOnlyState).toMatchObject({ reason: "damaged" });
-				expect(h.store.data.meta.revision).toBe(`r-${ops.length}`);
-				return h.store.data;
-			};
+			const recovered = async (task: Task, ops: JournalOp[][]): Promise<DbData> => (await recoveredFrom(v6([task]), ops, NOW)).store.data;
 			const put = (t: Task): JournalOp => ({ c: "tasks", id: t.id, v: t });
 
 			it("#221: a note linked after the snapshot moves to the current day", async () => {
@@ -539,10 +561,13 @@ describe("the migration steps", () => {
 		});
 	});
 
-	it("#13: a build of schema 7 finds a schema 8 file newer, so it opens it read-only and keeps the moved dates", () => {
-		const parsed = parseDbText(frozenText(8));
+	it.each([
+		["#13: a build of schema 7 finds a schema 8 file newer, so it opens it read-only and keeps the moved dates", 7],
+		["a build of schema 8 finds a schema 9 file newer, so it opens it read-only and keeps the calendar links", 8],
+	])("%s", (_name, build) => {
+		const parsed = parseDbText(frozenText(build + 1));
 		if (!parsed.ok) throw new Error("fixture unreadable");
-		expect(planMigration(parsed.raw.schemaVersion as number, MIGRATIONS.filter((m) => m.from < 7), 7)).toEqual({ kind: "newer", version: 8 });
+		expect(planMigration(parsed.raw.schemaVersion as number, MIGRATIONS.filter((m) => m.from < build), build)).toEqual({ kind: "newer", version: build + 1 });
 	});
 
 	describe("v7 to v8", () => {
@@ -581,15 +606,7 @@ describe("the migration steps", () => {
 		});
 
 		it("#13: a damaged file recovered from a schema 7 snapshot and its journal has the times too, also of a day done after the snapshot", async () => {
-			const h = harness(null);
-			h.clock.set("2026-10-05T10:00:00.000Z");
-			const text = v7();
-			const base = data().meta.revision;
-			h.fs.files.set(DB_PATH, text.slice(0, 200));
-			h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261005T080000000-${base}.cpbase`, text);
-			h.fs.files.set(`${BACKUP_ROOT}/db-1/journal.ndjson`, journalLine({ rev: "r-1", base, at: NOW, ops: [{ c: "occurrenceRecords", id: "t1:2026-10-05", v: done("2026-10-05") }] }));
-			await h.store.open();
-			expect(h.store.data.meta.revision).toBe("r-1");
+			const h = await recoveredFrom(v7(), [[{ c: "occurrenceRecords", id: "t1:2026-10-05", v: done("2026-10-05") }]], NOW);
 			expect(filled(h.store.data)).toEqual({ ...FILLED, "t1:2026-10-05": at("2026-10-05T18:00") });
 		});
 	});
@@ -641,12 +658,12 @@ describe("migration runner", () => {
 		};
 		const h = harness(v0, [toV1, ...MIGRATIONS]);
 		await h.store.open();
-		expect(h.events.find((e) => e.type === "migrated")).toEqual({ type: "migrated", from: 0, to: CURRENT_SCHEMA_VERSION });
+		expect(h.events.find((e) => e.type === "migrated")).toEqual({ type: "migrated", from: 0, to: UNLINKED_SCHEMA_VERSION });
 		const pre = (await h.fs.list(SNAPSHOTS)).find((p) => p.includes("/pre-migration-"));
 		expect(pre).toBeDefined();
 		expect(h.fs.files.get(pre!)).toBe(v0);
 		const out = h.fs.files.get(DB_PATH) ?? "";
-		expect(out).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`);
+		expect(out).toContain(`"schemaVersion":${UNLINKED_SCHEMA_VERSION}`);
 		expect(out).toContain('"key":"migrated"');
 	});
 });
@@ -655,7 +672,7 @@ describe("a yearly rule in the file", () => {
 	it("#12: clears weekdays and a day of the month on a yearly rule, with an issue", () => {
 		const raw = {
 			format: "checkpoint-db",
-			schemaVersion: CURRENT_SCHEMA_VERSION,
+			schemaVersion: UNLINKED_SCHEMA_VERSION,
 			dbId: "db-1",
 			revision: "r-000000000001",
 			categories: [inboxCategory(NOW)],

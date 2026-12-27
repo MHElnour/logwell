@@ -16,6 +16,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A plain object whose values are all strings (the field hashes of a sync link). */
+export function isTextMap(value: unknown): value is Record<string, string> {
+	return isRecord(value) && Object.values(value).every((v) => typeof v === "string");
+}
+
 export type DateSpec =
 	| { kind: "date"; date: LocalDate }
 	| { kind: "datetime"; local: LocalDateTime; tz: string };
@@ -185,6 +190,24 @@ export interface SyncLink {
 
 export function syncLinkId(kind: SyncLinkKind, logwellId: ID): string {
 	return `${kind}:${logwellId}`;
+}
+
+/**
+ * The calendar event of a task. Keyed by `taskId`, so a task has one at most. A link whose task is gone (its Trash was
+ * emptied) stays: it names the event the next sync deletes. No address, user name or password is ever stored here.
+ */
+export interface CalendarLink {
+	taskId: ID;
+	/** A random id of the connection the link was made with; the settings hold the same id. A link of another connection says nothing about the calendar connected now. */
+	calendar: string;
+	/** The event's file name in the calendar. */
+	event: string;
+	/** The event's version when it was last read or written; null when the server gave none. */
+	etag: string | null;
+	/** A short text per field, as both sides last agreed. Opaque strings. */
+	base: Record<string, string>;
+	/** Set on every write; lets a backup import merge newer-wins. */
+	modifiedAt: Instant;
 }
 
 /** A stored record the plugin round-trips without interpreting its fields (saved filters). */

@@ -6,7 +6,7 @@ import { instantOf } from "../domain/time";
 import { dateFromTt, fieldHashes, priorityFromTt, pulledDatePatch, statusFromTt, syncDateOf, type SyncFields, tagsHash } from "../domain/ticktick/mapping";
 import { isSyncedTag, pullableTagName, syncedTagLeaves, ttTagName } from "../domain/ticktick/tags";
 import type { TtProjectData, TtTag, TtTask } from "../domain/ticktick/types";
-import { type ID, paletteColor, type SyncLink, syncLinkId, type Task } from "../domain/types";
+import { type ID, isTextMap, paletteColor, type SyncLink, syncLinkId, type Task } from "../domain/types";
 import { type TickTickApi, TickTickError, type RemoteErrorKind } from "./ports";
 import type { TaskInput } from "./TaskService";
 import type { TaskIndex } from "./taskIndex";
@@ -181,13 +181,12 @@ export function readPending(stored: unknown): Map<ID, Map<ID, AnsweredCreate | n
 	const out = new Map<ID, Map<ID, AnsweredCreate | null>>();
 	const lists = (stored as { lists?: unknown } | null)?.lists;
 	if (typeof lists !== "object" || lists === null) return out;
-	const isHashes = (v: unknown): v is Record<string, string> => typeof v === "object" && v !== null && Object.values(v).every((h) => typeof h === "string");
 	for (const [listId, entries] of Object.entries(lists)) {
 		if (typeof entries !== "object" || entries === null) continue;
 		const pending = new Map<ID, AnsweredCreate | null>();
 		for (const [logwellId, a] of Object.entries(entries as Record<string, unknown>)) {
 			if (a === null) pending.set(logwellId, null);
-			else if (typeof a === "object" && typeof (a as AnsweredCreate).ttId === "string" && isHashes((a as AnsweredCreate).base)) {
+			else if (typeof a === "object" && typeof (a as AnsweredCreate).ttId === "string" && isTextMap((a as AnsweredCreate).base)) {
 				pending.set(logwellId, { ttId: (a as AnsweredCreate).ttId, base: { ...(a as AnsweredCreate).base } });
 			}
 		}
