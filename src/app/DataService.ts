@@ -2,10 +2,11 @@ import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
 import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId, recordSpec } from "../domain/recurrence";
+import { sectionNameKey } from "../domain/sections";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
 import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
-import type { Section, Task } from "../domain/types";
+import type { Task } from "../domain/types";
 import { type LoadResult, loadText } from "../persistence/CpbaseStore";
 import { serializeRecord } from "../persistence/serializer";
 import {
@@ -14,6 +15,7 @@ import {
 	type DbCollections,
 	type DbData,
 	collectionsOf,
+	type MutableCollections,
 	emptyCollections,
 } from "../persistence/schema";
 import { repairReferences } from "../persistence/validate";
@@ -391,15 +393,14 @@ export function mergeCollections(current: DbData, incoming: DbData, now: string)
  * live and in Trash, go to the section of that name here. A list never gets two
  * sections of one name from a merge, and no task loses its section.
  */
-function mergeSameNameSections(current: DbData, merged: ReturnType<typeof emptyCollections>): void {
-	const keyOf = (s: Section): string => `${s.categoryId}\u0000${s.nameKey}`;
+function mergeSameNameSections(current: DbData, merged: MutableCollections): void {
 	const byKey = new Map<string, string>();
-	for (const s of merged.sections.values()) if (current.sections.has(s.id) && !byKey.has(keyOf(s))) byKey.set(keyOf(s), s.id);
+	for (const s of merged.sections.values()) if (current.sections.has(s.id) && !byKey.has(sectionNameKey(s))) byKey.set(sectionNameKey(s), s.id);
 	const moved = new Map<string, string>();
 	for (const s of [...merged.sections.values()]) {
 		if (current.sections.has(s.id)) continue;
-		const here = byKey.get(keyOf(s));
-		if (here === undefined) byKey.set(keyOf(s), s.id);
+		const here = byKey.get(sectionNameKey(s));
+		if (here === undefined) byKey.set(sectionNameKey(s), s.id);
 		else {
 			merged.sections.delete(s.id);
 			moved.set(s.id, here);

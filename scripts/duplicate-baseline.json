@@ -12,7 +12,6 @@
 	{"rule":"copy","places":["src/app/tickTickInbox.ts InboxAliasApi.task","src/app/tickTickInbox.ts InboxAliasApi.column"],"size":13,"note":"Copy: the Inbox alias of a task and of a column"},
 	{"rule":"copy","places":["src/domain/blockQuery.ts compileBlockQuery","src/obsidian/habitReminderHost.ts HabitReminderHost.showMany","src/ui/habits/TodayHabits.tsx names"],"size":13,"note":"Small: names joined with a comma"},
 	{"rule":"copy","places":["src/ui/board/useBoardDrag.ts overPane","src/ui/matrix/useMatrixDrag.ts overPane"],"size":12,"note":"Copy: whether a pointer is over the details pane"},
-	{"rule":"copy","places":["src/app/DataService.ts mergeSameNameSections","src/persistence/validate.ts repairReferences"],"size":10,"note":"Copy: the key of a section name in a list"},
 	{"rule":"copy","places":["src/ui/TaskDetails.tsx dayView","src/ui/repeatActions.ts recordsOf","src/ui/rowMeta.tsx movedMark"],"size":10,"note":"Copy: the records of one task; recordsOf owns it"},
 	{"rule":"copy","places":["src/ui/TaskRow.tsx TaskRowView","src/ui/board/BoardCard.tsx BoardItem"],"size":10,"note":"Small: opening the task menu from a row and from a card"},
 	{"rule":"copy","places":["src/obsidian/QuickAddModal.ts QuickAddModal.onOpen","src/obsidian/host.ts ViewHost.pickNote"],"size":8,"note":"Small: the path of a picked note"},
@@ -27,6 +26,5 @@
 	{"rule":"similar","places":["src/ui/repeat.ts repeatLine","src/ui/repeat.ts repeatRowText"],"size":44,"note":"Copy: a repeat in one line"},
 	{"rule":"similar","places":["src/app/integrations/mcp.ts toolErrorResponse","src/app/integrations/mcp.ts toolSuccessResponse"],"size":34,"note":"Variants: an error and a success answer"},
 	{"rule":"type","places":["src/obsidian/aiAppsSettings.ts statusDescriptor","src/obsidian/aiAppsSettings.ts renderStatus"],"size":2,"note":"Small: a type inside one file"},
-	{"rule":"type","places":["src/parsing/cursor.ts CursorToken","src/parsing/parse.ts Decisions"],"size":2,"note":"Different ideas: a token kind and a decision kind"},
-	{"rule":"type","places":["src/app/DataService.ts mergeSameNameSections","src/persistence/validate.ts MutableCollections"],"size":2,"note":"Copy: a type without a name"}
+	{"rule":"type","places":["src/parsing/cursor.ts CursorToken","src/parsing/parse.ts Decisions"],"size":2,"note":"Different ideas: a token kind and a decision kind"}
 ]

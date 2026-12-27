@@ -1,5 +1,6 @@
 import { isValidTagKey } from "../domain/tags";
-import { clamp } from "../domain/text";
+import { sectionNameKey } from "../domain/sections";
+import { clamp, isFiniteNumber } from "../domain/text";
 import { isInstant, isValidDateSpec, isValidLocalDate, isValidZone, latinDigits } from "../domain/time";
 import { isClockTime } from "../domain/habits";
 import type {
@@ -61,6 +62,7 @@ import {
 	DB_FORMAT,
 	type DbData,
 	type DbMeta,
+	type MutableCollections,
 	emptyCollections,
 	expandRecord,
 	inboxCategory,
@@ -383,7 +385,7 @@ function readMonthly(raw: unknown, fix: (what: string) => void): MonthlyOn | nul
 		return null;
 	}
 	if (raw.kind === "lastDay") return { ...raw, kind: "lastDay" };
-	if (raw.kind === "day" && typeof raw.day === "number" && Number.isFinite(raw.day)) {
+	if (raw.kind === "day" && isFiniteNumber(raw.day)) {
 		const day = clamp(Math.round(raw.day), 1, 31);
 		if (day !== raw.day) fix(`day of the month ${raw.day}, which was set to ${day}`);
 		return { ...raw, kind: "day", day };
@@ -639,7 +641,7 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 		deviceId: str("deviceId") ?? "",
 		taskId: str("taskId") || null,
 		taskTitleSnapshot: str("taskTitleSnapshot") ?? "",
-		plannedSec: typeof o.plannedSec === "number" && Number.isFinite(o.plannedSec) ? o.plannedSec : 0,
+		plannedSec: isFiniteNumber(o.plannedSec) ? o.plannedSec : 0,
 		status,
 		segments,
 		unobserved,
@@ -684,7 +686,7 @@ function byEffectiveFrom(a: { effectiveFrom: string }, b: { effectiveFrom: strin
 function readGoal(raw: unknown): HabitGoal | null {
 	if (!isRecord(raw)) return null;
 	if (!(GOAL_TYPES as readonly unknown[]).includes(raw.type)) return null;
-	if (typeof raw.target !== "number" || !Number.isFinite(raw.target) || raw.target <= 0) return null;
+	if (!isFiniteNumber(raw.target) || raw.target <= 0) return null;
 	if (raw.period !== "day" && raw.period !== "week") return null;
 	const unit = raw.unit ?? null;
 	if (unit !== null && typeof unit !== "string") return null;
@@ -782,7 +784,7 @@ function readCheckin(o: Obj, issues: string[]): Checkin | null {
 	const id = isNonEmptyString(o.id) ? o.id : null;
 	const habitId = isNonEmptyString(o.habitId) ? o.habitId : null;
 	const value = o.value;
-	if (id === null || habitId === null || !isValidLocalDate(o.date) || typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+	if (id === null || habitId === null || !isValidLocalDate(o.date) || !isFiniteNumber(value) || value < 0) {
 		issues.push(`A check-in ${id === null ? "without an id" : `(${id})`} was damaged and has been removed.`);
 		return null;
 	}
@@ -890,8 +892,6 @@ export function validateDb(raw: Obj, now: string): ValidatedDb {
 	return { data: { meta, ...cols }, issues, notes };
 }
 
-type MutableCollections = ReturnType<typeof emptyCollections>;
-
 /**
  * Cross-collection repairs (a subtask takes its parent's list), each
  * recorded as an issue. A problem left as it is goes to `notes` instead, so it
@@ -927,9 +927,9 @@ export function repairReferences(cols: MutableCollections, now: string, issues: 
 	// Duplicate section names in a list are harmless (the services refuse new ones); noted, never changed.
 	const seenKeys = new Set<string>();
 	for (const section of cols.sections.values()) {
-		const dupKey = `${section.categoryId}\u0000${section.nameKey}`;
-		if (seenKeys.has(dupKey)) notes.push(`Section "${section.name}" has the same name as another section in its list.`);
-		seenKeys.add(dupKey);
+		const key = sectionNameKey(section);
+		if (seenKeys.has(key)) notes.push(`Section "${section.name}" has the same name as another section in its list.`);
+		seenKeys.add(key);
 	}
 
 	// Not a link: a subtask shares its parent's list and section (its parent exists and is top-level by now).
