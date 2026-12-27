@@ -140,23 +140,28 @@ export class SyncService {
 	 * list) is thrown, and a TickTick request that fails is a failed result naming the list.
 	 */
 	async planFirstSync(listId: ID, projectId: string): Promise<FirstSyncPlan | SyncResult> {
-		assertLinkable(this.store.state, this.index, listId, projectId);
 		const data = await this.readFirstProject(listId, projectId);
 		if (!("project" in data)) return data;
-		assertTaskProject(data);
 		const toTickTick = countPushable(this.store.state, this.index, listId);
 		const toLogwell = data.tasks.filter((t) => statusFromTt(t.status) === "open" && isSyncable(t)).length;
 		return { listId, projectId, toLogwell, toTickTick };
 	}
 
-	/** The project a first sync reads, or the failed result of a TickTick request that failed. */
+	/**
+	 * The project a first sync reads, or the failed result of a TickTick request that failed. Throws when the list
+	 * cannot be linked (before anything is read) and for a note list.
+	 */
 	private async readFirstProject(listId: ID, projectId: string): Promise<TtProjectData | SyncResult> {
+		assertLinkable(this.store.state, this.index, listId, projectId);
+		let data: TtProjectData;
 		try {
-			return await this.api.getProjectData(projectId);
+			data = await this.api.getProjectData(projectId);
 		} catch (err) {
 			const name = this.store.state.categories.get(listId)?.name ?? null;
 			return failed(failureOf(err, { listId, name: name ?? "" }));
 		}
+		assertTaskProject(data);
+		return data;
 	}
 
 	/**
@@ -166,10 +171,8 @@ export class SyncService {
 	 */
 	applyFirstSync(listId: ID, projectId: string): Promise<SyncResult> {
 		return this.serial(async () => {
-			assertLinkable(this.store.state, this.index, listId, projectId);
 			const data = await this.readFirstProject(listId, projectId);
 			if (!("project" in data)) return data;
-			assertTaskProject(data);
 			// A backup of the database as it is, before the first sync writes anything. One that cannot be
 			// taken stops the first sync.
 			await this.store.snapshot("pre-sync");

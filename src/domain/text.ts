@@ -5,6 +5,9 @@ export function clamp(n: number, lo: number, hi: number): number {
 	return Math.max(lo, Math.min(hi, n));
 }
 
+/** A number other than NaN and the infinities, in data of unknown shape. */
+export const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
 /** The whole number typed in digits (" 12 "), or null for any other text: no sign, point or exponent. */
 export function wholeNumber(text: string): number | null {
 	const typed = text.trim();
@@ -61,4 +64,9 @@ export function utf8Base64(text: string): string {
 	let binary = "";
 	for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
 	return btoa(binary);
+}
+
+/** Whether two plain values are the same as text. Their keys must be in the same order (`canonical` when they may not be). */
+export function sameJson<T>(a: T, b: T): boolean {
+	return JSON.stringify(a) === JSON.stringify(b);
 }

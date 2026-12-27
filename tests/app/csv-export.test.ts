@@ -228,6 +228,28 @@ describe("DataService.exportCsv", () => {
 		expect(JSON.parse(focus[1]![14]!)).toHaveLength(1);
 	});
 
+	it("#311: rows that share a sort key, or a creation time, are in the order of their ids", async () => {
+		const h = await populated();
+		const habit = await h.app.habits.create({ name: "Read", icon: null, color: null, timeOfDay: "anytime", reminder: null, goal: { type: "binary", target: 1, unit: null, period: "day" }, schedule: { kind: "daily" } });
+		const { tasks, categories, sections } = h.app.store.state;
+		const first = <T>(records: ReadonlyMap<string, T>, i = 0) => [...records.values()][i]!;
+		const shared = { createdAt: "2026-10-01T08:00:00.000Z", modifiedAt: "2026-10-01T08:00:00.000Z", sortKey: "V" };
+		await h.app.store.run("Test setup", (tx) => {
+			for (const id of ["c", "a", "b"]) {
+				tx.put("tasks", { ...first(tasks), ...shared, id });
+				tx.put("categories", { ...first(categories, 1), ...shared, id });
+				tx.put("sections", { ...first(sections), ...shared, id });
+				tx.put("habits", { ...habit, ...shared, id });
+				tx.put("checkins", { id, habitId: habit.id, date: "2026-10-01", value: 1, note: null, createdAt: shared.createdAt, modifiedAt: shared.modifiedAt, deletedAt: null });
+			}
+		});
+		const files = new Map(h.app.data.exportCsv(h.app.queryContext()).map((f) => [f.name, f.content]));
+		for (const name of ["tasks.csv", "lists.csv", "sections.csv", "habits.csv", "check-ins.csv"]) {
+			const ids = csvValues(files.get(name)!.slice(1)).map((row) => row[0]!);
+			expect(ids.filter((id) => id.length === 1), name).toEqual(["a", "b", "c"]);
+		}
+	});
+
 	it("is refused while the database is read-only", async () => {
 		const h = await appHarness();
 		await makeReadOnly(h);

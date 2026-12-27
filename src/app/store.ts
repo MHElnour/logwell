@@ -1,4 +1,4 @@
-import { DomainError } from "../domain/errors";
+import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, nowInstant } from "../domain/ports";
 import type { BackupInfo, SnapshotKind } from "../persistence/backups";
 import type { ReadOnlyState } from "../persistence/CpbaseStore";
@@ -64,7 +64,6 @@ const UNDO_LIMIT = 50;
 /** How many change events `changesSince` reaches back over. */
 export const FEED_LIMIT = 64;
 const NO_CHANGES: readonly Change[] = [];
-const READ_ONLY_MESSAGE = "The database is read-only until the problem shown in the banner is resolved.";
 
 export interface RunOptions {
 	/** Rename tracking and maintenance are not user actions; they skip the undo stack. */
@@ -168,9 +167,7 @@ export class AppStore {
 	/** Runs a command against a transaction and commits it as one write. */
 	run<T>(label: string, fn: (tx: Tx) => T, options: RunOptions = {}): Promise<T> {
 		return this.queue.run(() => {
-			if (this.host.readOnlyState !== null) {
-				throw new DomainError("ReadOnly", READ_ONLY_MESSAGE);
-			}
+			if (this.host.readOnlyState !== null) refuseReadOnly();
 			const tx = new Tx(this.host.data, this.now());
 			const result = fn(tx);
 			const { data, ops, changes } = tx.finish();
@@ -252,9 +249,7 @@ export class AppStore {
 	private revertNewest(): string | null {
 		const entry = this.undoStack[this.undoStack.length - 1];
 		if (entry === undefined) return null;
-		if (this.host.readOnlyState !== null) {
-			throw new DomainError("ReadOnly", READ_ONLY_MESSAGE);
-		}
+		if (this.host.readOnlyState !== null) refuseReadOnly();
 		this.undoStack.pop();
 		const tx = new Tx(this.host.data, this.now());
 		for (const ch of entry.changes) {

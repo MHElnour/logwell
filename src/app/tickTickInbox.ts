@@ -44,12 +44,9 @@ export class InboxAliasApi implements TickTickApi {
 		return true;
 	}
 
-	private task(t: TtTask): TtTask {
+	/** A task or a column. */
+	private item<T extends TtTask | TtColumn>(t: T): T {
 		return this.seen(t.projectId) ? { ...t, projectId: INBOX_ALIAS } : t;
-	}
-
-	private column(c: TtColumn): TtColumn {
-		return this.seen(c.projectId) ? { ...c, projectId: INBOX_ALIAS } : c;
 	}
 
 	private project<P extends TtProject>(p: P): P {
@@ -88,20 +85,20 @@ export class InboxAliasApi implements TickTickApi {
 
 	async getProjectData(projectId: string): Promise<TtProjectData> {
 		const data = await this.api.getProjectData(canonicalProjectId(projectId));
-		return { project: this.project(data.project), tasks: data.tasks.map((t) => this.task(t)), columns: data.columns.map((c) => this.column(c)) };
+		return { project: this.project(data.project), tasks: data.tasks.map((t) => this.item(t)), columns: data.columns.map((c) => this.item(c)) };
 	}
 
 	async listCompleted(query: Parameters<TickTickApi["listCompleted"]>[0]): Promise<TtTask[]> {
-		return (await this.api.listCompleted({ ...query, projectIds: query.projectIds.map(canonicalProjectId) })).map((t) => this.task(t));
+		return (await this.api.listCompleted({ ...query, projectIds: query.projectIds.map(canonicalProjectId) })).map((t) => this.item(t));
 	}
 
 	async filterTasks(filter: Parameters<TickTickApi["filterTasks"]>[0]): Promise<TtTask[]> {
 		const sent = filter.projectIds === undefined ? filter : { ...filter, projectIds: filter.projectIds.map(canonicalProjectId) };
-		return (await this.api.filterTasks(sent)).map((t) => this.task(t));
+		return (await this.api.filterTasks(sent)).map((t) => this.item(t));
 	}
 
 	async getTask(projectId: string, taskId: string): Promise<TtTask> {
-		return this.task(await this.api.getTask(canonicalProjectId(projectId), taskId));
+		return this.item(await this.api.getTask(canonicalProjectId(projectId), taskId));
 	}
 
 	/** A create for the Inbox: with the real id once it is known, else with no project, which TickTick files there. */
@@ -116,7 +113,7 @@ export class InboxAliasApi implements TickTickApi {
 	async createTask(task: TtTaskCreate): Promise<TtTask> {
 		const toInbox = task.projectId === INBOX_ALIAS && this.real === null;
 		const made = await this.api.createTask(this.created(task));
-		if (!toInbox || isInboxProjectId(made.projectId)) return this.task(made);
+		if (!toInbox || isInboxProjectId(made.projectId)) return this.item(made);
 		// An account whose default list is not the Inbox: move the task there now, and use the moved copy.
 		try {
 			await this.api.moveTasks([{ fromProjectId: made.projectId, toProjectId: INBOX_ALIAS, taskId: made.id }]);
@@ -130,7 +127,7 @@ export class InboxAliasApi implements TickTickApi {
 	}
 
 	async updateTask(task: TtTaskUpdate): Promise<TtTask> {
-		return this.task(await this.api.updateTask({ ...task, projectId: canonicalProjectId(task.projectId) }));
+		return this.item(await this.api.updateTask({ ...task, projectId: canonicalProjectId(task.projectId) }));
 	}
 
 	deleteTask(projectId: string, taskId: string): Promise<void> {
@@ -156,7 +153,7 @@ export class InboxAliasApi implements TickTickApi {
 	}
 
 	async createColumn(projectId: string, name: string): Promise<TtColumn> {
-		return this.column(await this.api.createColumn(projectId === INBOX_ALIAS ? await this.need([]) : projectId, name));
+		return this.item(await this.api.createColumn(projectId === INBOX_ALIAS ? await this.need([]) : projectId, name));
 	}
 
 	listTags(): ReturnType<TickTickApi["listTags"]> {

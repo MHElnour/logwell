@@ -93,7 +93,12 @@ export function withoutSyncNote(link: SyncLink): SyncLink {
  * new one (`withoutSyncNote`). In the same command, so an Undo restores both.
  */
 export function detachSyncNote(tx: Tx, taskId: ID): void {
+	putSyncNote(tx, taskId, withoutSyncNote);
+}
+
+/** Rewrites the note fields of a link that still says the sync owns the task's note. */
+export function putSyncNote(tx: Tx, taskId: ID, next: (link: SyncLink) => SyncLink): void {
 	const link = tx.get("syncLinks", syncLinkId("task", taskId));
 	if (link === undefined || !link.noteBySync) return;
-	tx.put("syncLinks", { ...withoutSyncNote(link), modifiedAt: tx.now });
+	tx.put("syncLinks", { ...next(link), modifiedAt: tx.now });
 }

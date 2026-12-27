@@ -9,7 +9,7 @@ import { CheckinLog } from "./CheckinLog";
 import { HabitIcon } from "./HabitRow";
 import { MonthCalendar } from "./MonthCalendar";
 import { runWrite } from "../writeNotice";
-import { habitDialogOptions } from "./actions";
+import { habitDialogOptions, restoreHabit } from "./actions";
 import { monthStart, shiftMonth, yearMonthOf } from "../../domain/time";
 import { currentVersion, detailLine, monthOf, streakText, totalText } from "./format";
 
@@ -49,7 +49,7 @@ export function HabitDetail(props: {
 	};
 	const menu: MenuSpec = [
 		archived
-			? { title: "Restore", icon: ICON.restore, run: () => void runWrite(host, () => host.app.habits.restore(habit.id), `Restored ${habit.name}.`) }
+			? { title: "Restore", icon: ICON.restore, run: () => restoreHabit(host, habit) }
 			: { title: "Archive", icon: ICON.archive, run: () => void runWrite(host, () => host.app.habits.archive(habit.id), `Archived ${habit.name}.`) },
 		"separator",
 		{ title: "Delete habit…", icon: ICON.remove, warning: true, run: () => void remove() },

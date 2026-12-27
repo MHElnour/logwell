@@ -1,9 +1,9 @@
 import { DateTime } from "luxon";
 import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
-import { projectOccurrences } from "./recurrence";
+import { type ProjectedKind, projectOccurrences } from "./recurrence";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
-import { addDays, clockTimeOf, DAY_MIN, dateOf, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, weekStartOfDay, ZONE_SHIFT_DAYS } from "./time";
+import { addDays, clockTimeOf, DAY_MIN, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, ZONE_SHIFT_DAYS, weekStartOf } from "./time";
 import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
@@ -15,11 +15,6 @@ import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Tas
 
 /** Lives in ./types; re-exported for the importers of this module. */
 export type { WeekStart } from "./types";
-
-/** The first day of the week that contains `date`. */
-export function weekStartOf(date: LocalDate, weekStart: WeekStart): LocalDate {
-	return dateOf(weekStartOfDay(dayNum(date), weekStart));
-}
 
 /** The 7 dates of the week that contains `anchor`. */
 export function weekDays(anchor: LocalDate, weekStart: WeekStart): LocalDate[] {
@@ -98,20 +93,18 @@ export interface CalendarContext {
 	note?: QueryContext["note"];
 }
 
+/** On the entry of a task's scheduled day when its deadline is that same day; null when it is not, or there is none. */
+type OwnDeadline = { missed: boolean } | null;
+
 /**
- * What an entry stands for. null for a plain task. A repeating task shows each occurrence: the
+ * What an entry stands for is its `occurrence`. null for a plain task. A repeating task shows each occurrence: the
  * "current" one (the next to do), "future" ones after it, and "done" ones (struck through like a completed
  * task), which a task that no longer repeats keeps. Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
  * left open that a later one took over from: drawn like a future occurrence with the overdue tint. "noted" is a date
  * that is no occurrence (any more) and shows for its own note: nothing is left to do on it, so it is never past.
  */
-export type OccurrenceKind = "current" | "future" | "done" | "skipped" | "missed" | "noted";
-
-/** On the entry of a task's scheduled day when its deadline is that same day; null when it is not, or there is none. */
-type OwnDeadline = { missed: boolean } | null;
-
 export type AllDayEntry =
-	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: OccurrenceKind | null; day: LocalDate | null; deadline: OwnDeadline }
+	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: ProjectedKind | null; day: LocalDate | null; deadline: OwnDeadline }
 	| { kind: "deadline"; task: Task; date: LocalDate; missed: boolean; occurrence: null; day: null };
 
 export interface TimedSegment {
@@ -123,8 +116,8 @@ export interface TimedSegment {
 	noDuration: boolean;
 	continued: boolean;
 	past: boolean;
-	/** See OccurrenceKind. */
-	occurrence: OccurrenceKind | null;
+	/** See AllDayEntry. */
+	occurrence: ProjectedKind | null;
 	/** The occurrence's own date, which the display zone or midnight can put on another `date`; null for a plain task. */
 	day: LocalDate | null;
 	/** Never on the continued part of a block: the scheduled day is the one it starts on. */
@@ -252,7 +245,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 
 	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task. Returns the entry of its
 	// own day, when that day is visible.
-	const place = (task: Task, scheduled: DateSpec, occurrence: OccurrenceKind | null, day: LocalDate | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
+	const place = (task: Task, scheduled: DateSpec, occurrence: ProjectedKind | null, day: LocalDate | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
 		let own: TimedSegment | null = null;
 		// Open work only: a completed task, or a done occurrence or a note's day of a series that goes on, is never past.
 		const done = occurrence === "done" || occurrence === "noted";

@@ -48,12 +48,15 @@ export function ruleText({ rule }: Pick<RepeatChoice, "rule">, anchor: LocalDate
 	return withTime(describeRule(singleVersionRecurrence(anchor, rule)), rule);
 }
 
+/** The text of a rule and, when it has one, its end: "every Fri · ends after 10 times". */
+function withEnd(text: string, choice: RepeatChoice, today: LocalDate): string {
+	const end = describeEnd(choice, today);
+	return end === null ? text : `${text} · ${end}`;
+}
+
 /** The Repeat line of Quick Add: "every Fri · ends after 10 times", or "Never". `anchor`: see ruleText. */
 export function repeatLine(choice: RepeatChoice | null, anchor: LocalDate, today: LocalDate): string {
-	if (choice === null) return "Never";
-	const end = describeEnd(choice, today);
-	const text = ruleText(choice, anchor);
-	return end === null ? text : `${text} · ${end}`;
+	return choice === null ? "Never" : withEnd(ruleText(choice, anchor), choice, today);
 }
 
 // -- the short text of the task details and the picker ------------------------------------
@@ -102,10 +105,7 @@ export function shortRuleText(choice: Pick<RepeatChoice, "rule">, anchor: LocalD
 
 /** The short text with its end, for the Repeat row of the task details: "Weekly · Mon, Thu · ends Mar 31", or "Never". */
 export function repeatRowText(choice: RepeatChoice | null, anchor: LocalDate, today: LocalDate, weekStart: WeekStart): string {
-	if (choice === null) return "Never";
-	const end = describeEnd(choice, today);
-	const text = shortRuleText(choice, anchor, weekStart);
-	return end === null ? text : `${text} · ${end}`;
+	return choice === null ? "Never" : withEnd(shortRuleText(choice, anchor, weekStart), choice, today);
 }
 
 /** How many of the next dates the picker names. */

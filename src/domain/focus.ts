@@ -2,6 +2,7 @@ import type { FocusGap, FocusSession, FocusStatus, ID, Instant, LocalDate } from
 import { GAP_RESOLUTIONS, isRecord } from "./types";
 import { instantDay, instantOf, isInstant } from "./time";
 import { compareSortKeys } from "./sortKey";
+import { isFiniteNumber } from "./text";
 
 // The focus state machine. Pure: no obsidian, no
 // timers. `now` is always passed in, and every function returns a new timer.
@@ -13,6 +14,8 @@ export interface FocusSetConfig {
 	breakSec: number;
 	longBreakSec: number;
 }
+/** What becomes of a timer that was interrupted. */
+export type RecoveryChoice = "resume" | "finish" | "discard";
 export type FocusMoment = "focus-start" | "break-start" | "set-done";
 
 export interface ActiveTimer {
@@ -285,7 +288,7 @@ export function recoverOnLoad(t: ActiveTimer, now: Instant): Step {
 	return interrupt(t, now);
 }
 
-export function resolveRecovery(t: ActiveTimer, choice: "resume" | "finish" | "discard", now: Instant, deviceId: string): Step {
+export function resolveRecovery(t: ActiveTimer, choice: RecoveryChoice, now: Instant, deviceId: string): Step {
 	if (!t.needsRecovery) return { timer: t, effects: [] };
 	if (choice === "discard") return { timer: null, effects: [] };
 	if (choice === "resume") {
@@ -482,8 +485,7 @@ export function focusHistoryTree(sessions: Iterable<FocusSession>, zone: string,
 // Reading a stored timer
 
 const isStr = (v: unknown): v is string => typeof v === "string";
-const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const isPos = (v: unknown): v is number => isNum(v) && v > 0;
+const isPos = (v: unknown): v is number => isFiniteNumber(v) && v > 0;
 
 /** Reads a stored timer of unknown shape; anything unreadable or of another `v` is no timer. */
 export function parseActiveTimer(raw: unknown): ActiveTimer | null {
@@ -497,12 +499,12 @@ export function parseActiveTimer(raw: unknown): ActiveTimer | null {
 	const sessionId = raw.sessionId;
 	if (phase === "focus" ? !isStr(sessionId) || sessionId.length === 0 : sessionId !== null) return null;
 	if (typeof raw.needsRecovery !== "boolean") return null;
-	if (!isNum(raw.round) || !Number.isInteger(raw.round) || raw.round < 1) return null;
+	if (!isFiniteNumber(raw.round) || !Number.isInteger(raw.round) || raw.round < 1) return null;
 	if (raw.taskId !== null && !isStr(raw.taskId)) return null;
 	if (!isStr(raw.taskTitleSnapshot) || !isPos(raw.plannedSec)) return null;
 	if (raw.splitFrom !== null && !isStr(raw.splitFrom)) return null;
 	if (!isInstant(raw.startedAt) || !isInstant(raw.lastHeartbeat)) return null;
-	if (!isNum(raw.completedFocusCount) || !isNum(raw.setFocusedSec)) return null;
+	if (!isFiniteNumber(raw.completedFocusCount) || !isFiniteNumber(raw.setFocusedSec)) return null;
 	// A timer saved by an older version has no set id; a stable stand-in keeps its remaining rounds together.
 	const setId = isStr(raw.setId) && raw.setId.length > 0 ? raw.setId : `legacy-${isStr(sessionId) ? sessionId : String(raw.startedAt)}`;
 	if (!Array.isArray(raw.segments) || !Array.isArray(raw.unobserved)) return null;

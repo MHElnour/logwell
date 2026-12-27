@@ -1,9 +1,10 @@
 import type { RecurrenceResult } from "../app/RecurrenceService";
 import type { TaskPatch, TaskResult } from "../app/TaskService";
 import { moveSameMoment } from "../domain/calendar";
-import { type MoveChoices, type MoveScope, currentOccurrence, indexOccurrenceRecords, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
+import type { QueryContext } from "../domain/queries";
+import { type MoveChoices, type MoveScope, currentOccurrence, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
 import { dateSpecDate, dateSpecWallDate } from "../domain/time";
-import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, Task } from "../domain/types";
+import type { DateSpec, ID, LocalDate, Recurrence, Task } from "../domain/types";
 import { absoluteDate, absoluteDateSpec, formatDate } from "./format";
 import type { UiHost } from "./host";
 import { type RepeatChoice, ruleText } from "./repeat";
@@ -30,6 +31,11 @@ function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Reanchored
 	host.notifyUndo(`"${task.title}" now repeats from ${formatDate(r.date, host.app.queryContext().today)}.${end}`, label, mark);
 }
 
+const recordsIn = (host: UiHost, task: Pick<Task, "id">) => recordsOf(host.app.store.state.occurrenceRecords, task.id);
+
+/** A date and its time inside a sentence: "Wed, Dec 30 at 18:00". */
+const dateAtTime = (spec: DateSpec, ctx: Pick<QueryContext, "zone" | "today">): string => absoluteDateSpec(spec, ctx.zone, ctx.today, " at ");
+
 /**
  * The Undo notice of a write that moved a date of a repeating task, in the words of what came of it: the repeat goes on
  * from there, the date alone stands on another day, or it is back on its own. False when `result` moved no date.
@@ -40,9 +46,9 @@ export function notifyMoved(host: UiHost, patch: TaskPatch, { task, reanchored }
 	else if (date === undefined) return false;
 	else {
 		const ctx = host.app.queryContext();
-		const records = recordsOf(host, task);
+		const records = recordsIn(host, task);
 		const spec = occurrenceSpec(task, date, ctx, records);
-		const to = movedFrom(task, date, ctx, records) === null ? `back to ${absoluteDate(dateSpecDate(spec, ctx.zone), ctx.today)}` : `to ${absoluteDateSpec(spec, ctx.zone, ctx.today, " at ")}`;
+		const to = movedFrom(task, date, ctx, records) === null ? `back to ${absoluteDate(dateSpecDate(spec, ctx.zone), ctx.today)}` : `to ${dateAtTime(spec, ctx)}`;
 		host.notifyUndo(`Moved "${task.title}" ${to}.`, label, mark);
 	}
 	return true;
@@ -51,7 +57,7 @@ export function notifyMoved(host: UiHost, patch: TaskPatch, { task, reanchored }
 /** What `date` of a repeating task shows while it can still move, being the current date or a coming one; else null. */
 export function movableSpec(host: UiHost, task: Task, date: LocalDate): DateSpec | null {
 	const kind = task.recurrence === null ? null : host.app.tasks.dayKind(task.id, date);
-	return kind === "current" || kind === "future" ? occurrenceSpec(task, date, host.app.queryContext(), recordsOf(host, task)) : null;
+	return kind === "current" || kind === "future" ? occurrenceSpec(task, date, host.app.queryContext(), recordsIn(host, task)) : null;
 }
 
 /** Why `date` cannot move to `to` at all, neither alone nor with the later ones; null when it can. */
@@ -77,7 +83,7 @@ export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch, da
 	// The date is gone with the repeat: never the schedule of the plain task that is left.
 	if (task.recurrence === null) return day === undefined ? patch : null;
 	const ctx = host.app.queryContext();
-	const records = recordsOf(host, task);
+	const records = recordsIn(host, task);
 	const current = currentOccurrence(task, records, ctx);
 	const date = day ?? current;
 	if (date === null) return patch;
@@ -106,14 +112,13 @@ const asking = new WeakSet<UiHost>();
 async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: LocalDate, to: DateSpec, choices: MoveChoices): Promise<MoveScope | null> {
 	if (asking.has(host)) return null;
 	const ctx = host.app.queryContext();
-	const records = recordsOf(host, task);
+	const records = recordsIn(host, task);
 	const rec = task.recurrence;
-	const at = (spec: DateSpec) => absoluteDateSpec(spec, ctx.zone, ctx.today, " at ");
 	// The next one to do: a date done or skipped ahead of time is over.
 	const settled = new Set(records.map((r) => r.occurrenceDate));
 	let next = nextDateOf(task, records, date, ctx);
 	while (next !== null && settled.has(next)) next = nextDateOf(task, records, next, ctx);
-	const stays = next === null ? "The repeat stays as it is." : `The next one stays on ${at(occurrenceSpec(task, next, ctx, records))}.`;
+	const stays = next === null ? "The repeat stays as it is." : `The next one stays on ${dateAtTime(occurrenceSpec(task, next, ctx, records), ctx)}.`;
 	// The rule the repeat will have: on its own day it goes on at the new time, else it starts again there.
 	const target = dateSpecWallDate(to);
 	const isRestart = target !== date || ruleAt(rec, date).afterCompletion;
@@ -122,26 +127,22 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
 	asking.add(host);
 	try {
-		return await host.choose<MoveScope>(`Move "${task.title}" to ${at(to)}?`, "", [option("Only this date", "only", stays), option("This and all later dates", "later", repeats)]);
+		return await host.choose<MoveScope>(`Move "${task.title}" to ${dateAtTime(to, ctx)}?`, "", [option("Only this date", "only", stays), option("This and all later dates", "later", repeats)]);
 	} finally {
 		asking.delete(host);
 	}
 }
 
-function recordsOf(host: UiHost, task: Task): readonly OccurrenceRecord[] {
-	return indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
-}
-
 /** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */
 function dateText(host: UiHost, task: Task, date: LocalDate | null): string {
 	const ctx = host.app.queryContext();
-	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx, recordsOf(host, task)), ctx.today)}`;
+	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx, recordsIn(host, task)), ctx.today)}`;
 }
 const ENDED_TEXT = " The series has ended.";
 
 /** The occurrence behind the schedule a row shows, a moved one by the date it was moved from; the current one when it shows none. */
 function shownDate(host: UiHost, task: Task, shown: DateSpec | null): LocalDate | undefined {
-	return shown === null ? undefined : occurrenceDateOf(task, recordsOf(host, task), shown, host.app.queryContext());
+	return shown === null ? undefined : occurrenceDateOf(task, recordsIn(host, task), shown, host.app.queryContext());
 }
 
 /**

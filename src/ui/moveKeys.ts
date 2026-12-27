@@ -7,7 +7,7 @@ import { useStableCallback } from "./hooks";
 // combinations on the view's Scope and hands them to the focused card with an event. No obsidian import.
 
 /** Keydown events the Scope already turned into a move, so the page's own key handler skips them. */
-export const routedMoves = new WeakSet<Event>();
+const routedMoves = new WeakSet<Event>();
 
 /**
  * True when the key was consumed: a card matching `selector` has focus in `container` and answered. The card's
@@ -22,6 +22,16 @@ export function routeMove(container: HTMLElement, evt: KeyboardEvent, selector: 
 	focused.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
 	if (!detail.acted) routedMoves.delete(evt);
 	return detail.acted;
+}
+
+/** Offers a key pressed on a card (of class `cls`) to `move`, which returns whether it was a move key; one the Scope already used is not offered again. */
+export function takeMoveKey(e: KeyboardEvent, cls: string, move: (card: HTMLElement) => boolean): void {
+	const card = e.target as HTMLElement | null;
+	if (card === null || !card.classList?.contains(cls) || e.ctrlKey || e.metaKey || e.shiftKey) return;
+	if (!routedMoves.has(e) && !move(card)) return;
+	// Before the card's own handler: Alt+Arrow must not move focus between cards.
+	e.preventDefault();
+	e.stopPropagation();
 }
 
 /** Hands the Scope's move event for the card under `rootRef` (the closest `cardSelector`) to `keyMove`, which returns whether it acted. */

@@ -61,7 +61,7 @@ Run `npm run e2e` locally before a release. CI does not run it, because it needs
 
 **CI workflow** (`ci.yml`, on pushes to `main` and pull requests) runs three parts side by side, then a final `check` job that passes only if all three succeed:
 
-- **code:** typecheck, lint, production build, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files.
+- **code:** typecheck, lint, `check:duplicates` (no second copy of code that `src/` already has), production build, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files. When two pieces of code are alike on purpose, add them to `scripts/duplicate-baseline.json` with an `accepted` text that says why both exist. The check prints every new one with its reason, and fails for a new entry without one.
 - **unit tests:** the Vitest `unit` project.
 - **speed tests:** the Vitest `perf` project, alone on its own runner because it measures time.
 

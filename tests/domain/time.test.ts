@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, utcDateOf, zoneTransitions } from "../../src/domain/time";
+import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, utcDateOf, zoneTransitions, weekStartOf } from "../../src/domain/time";
 import { FakeClock } from "../helpers";
 import fc from "fast-check";
 import { monthStats } from "../../src/domain/habits";
 import { occurrencesBetween } from "../../src/domain/recurrence";
-import { weekStartOf } from "../../src/domain/calendar";
 import { dayLabel, monthGrid, shiftDateByMonths } from "../../src/ui/monthDays";
 import { ci, habit, idx, ver } from "./habit-fixtures";
 import { rule, series } from "./recurrence-fixtures";

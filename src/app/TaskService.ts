@@ -1,10 +1,11 @@
-import { DomainError, invalidValue } from "../domain/errors";
+import { DomainError, invalidValue, refuseReadOnly } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
+import { sameJson } from "../domain/text";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
 import {
 	type DateSpec,
@@ -228,10 +229,16 @@ function markPurgedLinks(tx: Tx, tasks: readonly Task[]): void {
 	for (const t of tasks) markGoneTaskLink(tx, t.id);
 }
 
-/** What a purge does to the tasks it removes for good: their occurrence records and day notes go, a TickTick link is marked for deletion. */
-function forgetTasks(tx: Tx, tasks: readonly Task[]): void {
+/**
+ * Removes Trash entries for good and returns how many: the occurrence records and day notes of their tasks go too, a
+ * TickTick link is marked for deletion.
+ */
+function purgeEntries(tx: Tx, entries: readonly TrashEntry[]): number {
+	for (const e of entries) tx.remove("trash", e.batchId);
+	const tasks = entries.flatMap((e) => e.tasks);
 	removeRecordsOf(tx, tasks);
 	markPurgedLinks(tx, tasks);
+	return entries.length;
 }
 
 export class TaskService {
@@ -315,7 +322,7 @@ export class TaskService {
 		let recurrence: Recurrence | null = null;
 		if (input.repeat !== undefined && input.repeat !== null) {
 			// Quick Add creates a repeating task in one write; its date becomes the anchor.
-			if (parentId !== null) throw new DomainError("InvalidValue", "A subtask cannot repeat.");
+			if (parentId !== null) invalidValue(SUBTASK_REPEAT_TEXT);
 			if (deadline !== null) throw new DomainError("InvalidValue", NO_DEADLINE);
 			const started = this.startSeries(scheduled, input.repeat);
 			if (started.problem !== null) invalidValue(started.problem);
@@ -468,7 +475,7 @@ export class TaskService {
 	updateIn(tx: Tx, id: ID, patch: TaskPatch): TaskResult {
 		const warnings: WallTimeWarning[] = [];
 		const { current, next, moved, reanchored } = this.patched(tx, id, patch, warnings);
-		if (!moved && JSON.stringify(next) === JSON.stringify(current)) return { task: current, warnings, changed: false };
+		if (!moved && sameJson(next, current)) return { task: current, warnings, changed: false };
 		next.modifiedAt = tx.now;
 		tx.put("tasks", next);
 		return reanchored === undefined ? { task: next, warnings, changed: true } : { task: next, warnings, changed: true, reanchored };
@@ -516,7 +523,7 @@ export class TaskService {
 				const base = t.id === id ? next : t;
 				const sortKey = rewritten.get(t.id) ?? base.sortKey;
 				const record: Task = { ...base, sortKey };
-				if (!(moved && t.id === id) && JSON.stringify(record) === JSON.stringify(t)) continue;
+				if (!(moved && t.id === id) && sameJson(record, t)) continue;
 				record.modifiedAt = tx.now;
 				tx.put("tasks", record);
 				changed = true;
@@ -729,8 +736,7 @@ export class TaskService {
 			"Delete permanently",
 			(tx) => {
 				const entry = tx.get("trash", batchId);
-				tx.remove("trash", batchId);
-				if (entry !== undefined) forgetTasks(tx, entry.tasks);
+				if (entry !== undefined) purgeEntries(tx, [entry]);
 			},
 			{ undoable: false },
 		);
@@ -739,12 +745,7 @@ export class TaskService {
 	emptyTrash(): Promise<number> {
 		return this.store.run(
 			"Empty trash",
-			(tx) => {
-				const all = tx.all("trash");
-				for (const e of all) tx.remove("trash", e.batchId);
-				forgetTasks(tx, all.flatMap((e) => e.tasks));
-				return all.length;
-			},
+			(tx) => purgeEntries(tx, tx.all("trash")),
 			{ undoable: false },
 		);
 	}
@@ -758,10 +759,7 @@ export class TaskService {
 			"Purge trash",
 			(tx) => {
 				// Decided again in the command: a restore or a new delete queued before it changes what has expired.
-				const expired = tx.all("trash").filter(isExpired);
-				for (const e of expired) tx.remove("trash", e.batchId);
-				forgetTasks(tx, expired.flatMap((e) => e.tasks));
-				return expired.length;
+				return purgeEntries(tx, tx.all("trash").filter(isExpired));
 			},
 			{ undoable: false },
 		);
@@ -828,7 +826,7 @@ export class TaskService {
 	noteDay(id: ID): LocalDate | null {
 		const { tasks, occurrenceRecords } = this.store.state;
 		const task = tasks.get(id);
-		return task === undefined ? null : noteDayOf(task, indexOccurrenceRecords(occurrenceRecords).get(id) ?? [], this.recurrence.context());
+		return task === undefined ? null : noteDayOf(task, recordsOf(occurrenceRecords, id), this.recurrence.context());
 	}
 
 	/** What `day` of a task is; null for a day the task does not have (any more), or when the task is gone. */
@@ -836,7 +834,7 @@ export class TaskService {
 		const { tasks, occurrenceRecords, occurrenceOverrides } = this.store.state;
 		const task = tasks.get(id);
 		if (task === undefined) return null;
-		return dayKindOf(task, indexOccurrenceRecords(occurrenceRecords).get(id) ?? [], day, this.recurrence.context(), occurrenceOverrides.get(occurrenceRecordId(id, day)));
+		return dayKindOf(task, recordsOf(occurrenceRecords, id), day, this.recurrence.context(), occurrenceOverrides.get(occurrenceRecordId(id, day)));
 	}
 
 	/** The path of the note `id` shows, on `day`. */
@@ -854,9 +852,7 @@ export class TaskService {
 		const task = this.store.state.tasks.get(id);
 		if (task === undefined) throw new DomainError("NotFound", "The task no longer exists.");
 		if (task.recurrence !== null) invalidValue("A repeating task links an existing note to each day.");
-		if (this.store.readOnlyState !== null) {
-			throw new DomainError("ReadOnly", "The database is read-only until the problem shown in the banner is resolved.");
-		}
+		if (this.store.readOnlyState !== null) refuseReadOnly();
 		const path = await this.notes.createNote(this.settings.noteFolder(), sanitizeNoteName(task.title));
 		await this.linkNote(id, path);
 		return path;

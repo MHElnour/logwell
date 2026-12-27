@@ -1,6 +1,6 @@
 import { isClockTime } from "../domain/habits";
 import { deviceZone } from "../domain/ports";
-import { clamp } from "../domain/text";
+import { clamp, isFiniteNumber } from "../domain/text";
 import { isValidZone } from "../domain/time";
 import type { DateLocale, WeekStart } from "../domain/types";
 
@@ -132,7 +132,7 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 	if (typeof r.discardShortFocus === "boolean") s.discardShortFocus = r.discardShortFocus;
 	const pull = r.tickTickPullMinutes;
 	// A number outside 5 to 60 (0 included) is brought to the nearest end.
-	if (typeof pull === "number" && Number.isFinite(pull)) {
+	if (isFiniteNumber(pull)) {
 		s.tickTickPullMinutes = clamp(Math.round(pull), TICKTICK_PULL_RANGE.min, TICKTICK_PULL_RANGE.max);
 	}
 	if (typeof r.tickTickNotes === "boolean") s.tickTickNotes = r.tickTickNotes;

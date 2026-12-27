@@ -14,7 +14,7 @@ import {
 import type { Clock, IdGenerator } from "../domain/ports";
 import { compareSortKeys, keyAfter } from "../domain/sortKey";
 import { requireColor, requireIconName } from "../domain/tasks";
-import { normalizedText } from "../domain/text";
+import { isFiniteNumber, normalizedText } from "../domain/text";
 import { isValidLocalDate, todayIn } from "../domain/time";
 import type { Checkin, Habit, HabitGoal, HabitSchedule, ID, LocalDate } from "../domain/types";
 import { GOAL_TYPES, TIMES_OF_DAY, WEEKDAYS } from "../domain/types";
@@ -76,7 +76,7 @@ function requireValid(input: HabitInput, current: Habit | null): void {
 
 /** A check-in value is a finite number above 0, at most 6 decimals and 1,000,000; whole for count. */
 function requireValue(habit: Habit, date: LocalDate, value: number): void {
-	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) invalidValue("Enter an amount above 0.");
+	if (!isFiniteNumber(value) || value <= 0) invalidValue("Enter an amount above 0.");
 	if (value > MAX_HABIT_VALUE) invalidValue("An amount can be at most 1,000,000.");
 	if (!hasAtMostSixDecimals(value)) invalidValue("Use at most 6 decimals.");
 	if (versionAt(habit, date)?.goal.type === "count" && !Number.isInteger(value)) invalidValue("A count is a whole number.");

@@ -21,6 +21,7 @@ import {
 	statusAccepts,
 	thisWeekRange,
 } from "../../domain/queries";
+import { QUADRANT_ORDER } from "../../domain/matrix";
 import {
 	currentOccurrence,
 	describeRule,
@@ -91,7 +92,7 @@ export const READ_TOOL_ERROR_CODES = [
 type ReadToolErrorCode = (typeof READ_TOOL_ERROR_CODES)[number];
 
 const UTF8 = new TextEncoder();
-const utf8Bytes = (text: string): number => UTF8.encode(text).length;
+const jsonBytes = (value: unknown): number => UTF8.encode(JSON.stringify(value)).length;
 
 export interface ToolError {
 	readonly code: ToolErrorCode;
@@ -241,6 +242,9 @@ function checkInputObject(raw: unknown, allowed: ReadonlySet<string>): { ok: tru
 	return { ok: true, input: raw };
 }
 
+/** The names and IDs an error offers to choose from. */
+const namedChoices = (items: readonly { readonly name: string; readonly id: ID }[]): string[] => items.slice(0, MAX_CHOICES_IN_ERROR).map((x) => `${x.name} (${x.id})`);
+
 function resolveVisibleList(raw: unknown, visibleLists: readonly Category[]): { ok: true; list: Category } | ToolFailure {
 	if (typeof raw !== "string" || normalizedText(raw) === "") {
 		return fail("invalid_input", "List must be a non-empty list ID or name.", "Pass a list ID or name from logwell_get_overview.");
@@ -252,13 +256,21 @@ function resolveVisibleList(raw: unknown, visibleLists: readonly Category[]): { 
 	const match = resolveListName(visibleLists, text);
 	if (match.kind === "one") return { ok: true, list: match.list };
 	if (match.kind === "several") {
-		const choices = match.lists.slice(0, MAX_CHOICES_IN_ERROR).map((l) => `${l.name} (${l.id})`);
+		const choices = namedChoices(match.lists);
 		return fail("invalid_input", `"${text}" matches several lists: ${choices.join(", ")}.`, "Use the exact list name or its ID.", { choices });
 	}
-	const choices = visibleLists.slice(0, MAX_CHOICES_IN_ERROR).map((l) => `${l.name} (${l.id})`);
+	const choices = namedChoices(visibleLists);
 	const available = choices.length === 0 ? "No lists are accessible to this key." : `Accessible lists: ${choices.join(", ")}.`;
 	return fail("not_found", `No accessible list matches "${text}". ${available}`, "Call logwell_get_overview to see accessible lists.", { choices });
 }
+
+interface VisibleSection {
+	readonly section: Section;
+	readonly list: Category;
+	readonly name: string;
+}
+
+const sectionChoices = (entries: readonly VisibleSection[]): string[] => namedChoices(entries.map((e) => ({ name: `${e.list.name} / ${e.name}`, id: e.section.id })));
 
 type SectionMatch = { readonly kind: "none" } | { readonly kind: "section"; readonly section: Section; readonly list: Category };
 
@@ -282,15 +294,15 @@ function resolveVisibleSection(
 		const match = resolveListName(sections, text);
 		if (match.kind === "one") return { ok: true, match: { kind: "section", section: match.list, list } };
 		if (match.kind === "several") {
-			const choices = match.lists.slice(0, MAX_CHOICES_IN_ERROR).map((s) => `${s.name} (${s.id})`);
+			const choices = namedChoices(match.lists);
 			return fail("invalid_input", `"${text}" matches several sections in ${list.name}: ${choices.join(", ")}.`, "Use the exact section name or ID.", { choices });
 		}
-		const choices = sections.slice(0, MAX_CHOICES_IN_ERROR).map((s) => `${s.name} (${s.id})`);
+		const choices = namedChoices(sections);
 		const available = choices.length === 0 ? `${list.name} has no sections.` : `Sections in ${list.name}: ${choices.join(", ")}.`;
 		return fail("not_found", `No section matches "${text}" in ${list.name}. ${available}`, "Pass a valid section name, ID, or \"none\".", { choices });
 	}
 
-	const allVisible: { section: Section; list: Category; name: string }[] = [];
+	const allVisible: VisibleSection[] = [];
 	for (const l of visibleLists) {
 		for (const s of sectionsOfList(state.sections.values(), l.id)) {
 			allVisible.push({ section: s, list: l, name: s.name });
@@ -307,19 +319,26 @@ function resolveVisibleSection(
 		return { ok: true, match: { kind: "section", section: only.section, list: only.list } };
 	}
 	if (exactMatches.length > 1) {
-		const choices = exactMatches.slice(0, MAX_CHOICES_IN_ERROR).map((e) => `${e.list.name} / ${e.section.name} (${e.section.id})`);
+		const choices = sectionChoices(exactMatches);
 		return fail("invalid_input", `"${text}" matches sections in several lists: ${choices.join(", ")}.`, "Pass list alongside section, or use the section ID.", { choices });
 	}
 
 	const loose = resolveListName(allVisible, text);
 	if (loose.kind === "one") return { ok: true, match: { kind: "section", section: loose.list.section, list: loose.list.list } };
 	if (loose.kind === "several") {
-		const choices = loose.lists.slice(0, MAX_CHOICES_IN_ERROR).map((e) => `${e.list.name} / ${e.section.name} (${e.section.id})`);
+		const choices = sectionChoices(loose.lists);
 		return fail("invalid_input", `"${text}" matches several sections: ${choices.join(", ")}.`, "Pass list alongside section, or use the section ID.", { choices });
 	}
-	const choices = allVisible.slice(0, MAX_CHOICES_IN_ERROR).map((e) => `${e.list.name} / ${e.section.name} (${e.section.id})`);
+	const choices = sectionChoices(allVisible);
 	const available = choices.length === 0 ? "No sections are accessible to this key." : `Accessible sections: ${choices.join(", ")}.`;
 	return fail("not_found", `No accessible section matches "${text}". ${available}`, "Call logwell_get_overview to see accessible sections.", { choices });
+}
+
+/** What a tool reads: the state, the task index and what the key may see. */
+function readAccess(app: CheckpointApp, key: AccessKey, options: ReadToolOptions): { state: DbData; index: TaskIndex | undefined; scope: KeyScope } {
+	const state = app.store.state;
+	const index = options.useIndex === false ? undefined : app.tasks.lists;
+	return { state, index, scope: resolveKeyScope(key, state, index) };
 }
 
 function resolveVisibleTag(raw: unknown, visibleTags: ReadonlyMap<string, Tag>): { ok: true; key: string } | ToolFailure {
@@ -352,41 +371,39 @@ function toOverviewTags(nodes: readonly TagNode[], visibleTags: ReadonlyMap<stri
 	return [...items.filter((t) => t.openCount > 0), ...items.filter((t) => t.openCount === 0)];
 }
 
-/** Fits a list item inside `maxBytes`, trimming its sections if the whole list is too large. */
-function fitOverviewList(item: OverviewListItem, maxBytes: number): { item: OverviewListItem; truncated: boolean } | null {
-	if (utf8Bytes(JSON.stringify(item)) <= maxBytes) return { item, truncated: false };
-	if (item.sections.length === 0) return null;
-	const skeleton: OverviewListItem = { ...item, sections: [], sectionsTruncated: true, totalSections: item.sections.length };
-	const base = utf8Bytes(JSON.stringify(skeleton));
-	if (base > maxBytes) return null;
-	const kept: OverviewListItem["sections"][number][] = [];
-	let bytes = base;
-	for (const sec of item.sections) {
-		const add = utf8Bytes(JSON.stringify(sec)) + (kept.length > 0 ? 1 : 0);
-		if (bytes + add > maxBytes) break;
-		kept.push(sec);
-		bytes += add;
+type Fitted<T> = { readonly item: T; readonly truncated: boolean } | null;
+
+/** The first of `items` that fit, joined by commas, inside `maxBytes`. The last one may be trimmed by `fit`. */
+function fitItems<T>(items: readonly T[], maxBytes: number, fit: (item: T, maxBytes: number) => Fitted<T>): { kept: T[]; lastTrimmed: boolean } {
+	const kept: T[] = [];
+	let bytes = 0;
+	for (const item of items) {
+		const comma = kept.length > 0 ? 1 : 0;
+		const fitted = fit(item, maxBytes - bytes - comma);
+		if (fitted === null) break;
+		kept.push(fitted.item);
+		if (fitted.truncated) return { kept, lastTrimmed: true };
+		bytes += jsonBytes(fitted.item) + comma;
 	}
-	return { item: { ...skeleton, sections: kept }, truncated: true };
+	return { kept, lastTrimmed: false };
 }
 
-/** Fits a tag node inside `maxBytes`, trimming its children if the whole subtree is too large. */
-function fitOverviewTag(item: OverviewTagItem, maxBytes: number): { item: OverviewTagItem; truncated: boolean } | null {
-	if (utf8Bytes(JSON.stringify(item)) <= maxBytes) return { item, truncated: false };
-	if (item.children.length === 0) return null;
-	const skeleton: OverviewTagItem = { ...item, children: [], childrenTruncated: true, totalChildren: item.children.length };
-	const base = utf8Bytes(JSON.stringify(skeleton));
+const fitWhole = <T>(item: T, maxBytes: number): Fitted<T> => (jsonBytes(item) <= maxBytes ? { item, truncated: false } : null);
+
+/** Fits an item inside `maxBytes`, trimming its `parts` if the whole item is too large. `withParts` writes it with fewer. */
+function fitItem<T, P>(item: T, maxBytes: number, parts: readonly P[], withParts: (kept: P[]) => T): Fitted<T> {
+	const whole = fitWhole(item, maxBytes);
+	if (whole !== null || parts.length === 0) return whole;
+	const base = jsonBytes(withParts([]));
 	if (base > maxBytes) return null;
-	const kept: OverviewTagItem[] = [];
-	let bytes = base;
-	for (const child of item.children) {
-		const add = utf8Bytes(JSON.stringify(child)) + (kept.length > 0 ? 1 : 0);
-		if (bytes + add > maxBytes) break;
-		kept.push(child);
-		bytes += add;
-	}
-	return { item: { ...skeleton, children: kept }, truncated: true };
+	return { item: withParts(fitItems(parts, maxBytes - base, fitWhole).kept), truncated: true };
 }
+
+const fitOverviewList = (item: OverviewListItem, maxBytes: number) =>
+	fitItem(item, maxBytes, item.sections, (sections) => ({ ...item, sections, sectionsTruncated: true, totalSections: item.sections.length }));
+
+const fitOverviewTag = (item: OverviewTagItem, maxBytes: number) =>
+	fitItem(item, maxBytes, item.children, (children) => ({ ...item, children, childrenTruncated: true, totalChildren: item.children.length }));
 
 export function getOverviewTool(
 	app: CheckpointApp,
@@ -397,9 +414,7 @@ export function getOverviewTool(
 	const checked = checkInputObject(rawInput, OVERVIEW_FIELDS);
 	if (!checked.ok) return checked;
 
-	const state = app.store.state;
-	const index = options.useIndex === false ? undefined : app.tasks.lists;
-	const scope = resolveKeyScope(key, state, index);
+	const { state, index, scope } = readAccess(app, key, options);
 	const allVisibleLists = app.categories.list().filter((c) => scope.canSeeList(c.id));
 
 	let targetLists = allVisibleLists;
@@ -438,27 +453,11 @@ export function getOverviewTool(
 	const hint = singleListRequested
 		? "Response reached the size limit. Use logwell_find_tasks with list or section to inspect tasks in smaller pages."
 		: "Pass list to inspect one list in detail, or use logwell_find_tasks to filter tasks.";
-	const lists: OverviewListItem[] = [];
-	let listsBytes = 2; // "[]"
-	let listsTruncated = false;
-	let anySectionsTruncated = false;
-	for (let i = 0; i < allListItems.length; i++) {
-		const item = allListItems[i]!;
-		const comma = lists.length > 0 ? 1 : 0;
-		const remaining = OVERVIEW_LISTS_MAX_BYTES - listsBytes - comma;
-		const fitted = fitOverviewList(item, remaining);
-		if (fitted === null) {
-			listsTruncated = true;
-			break;
-		}
-		lists.push(fitted.item);
-		listsBytes += utf8Bytes(JSON.stringify(fitted.item)) + comma;
-		if (fitted.truncated) {
-			anySectionsTruncated = true;
-			if (i + 1 < allListItems.length) listsTruncated = true;
-			break;
-		}
-	}
+	// "[]" around the lists takes two bytes.
+	const fittedLists = fitItems(allListItems, OVERVIEW_LISTS_MAX_BYTES - 2, fitOverviewList);
+	const lists = fittedLists.kept;
+	let listsTruncated = lists.length < allListItems.length;
+	let anySectionsTruncated = fittedLists.lastTrimmed;
 
 	const buildResult = (keptLists: OverviewListItem[], keptTags: OverviewTagItem[], lTrunc: boolean, tTrunc: boolean, secTrunc: boolean): OverviewResult => {
 		const truncated = lTrunc || tTrunc || secTrunc;
@@ -478,29 +477,13 @@ export function getOverviewTool(
 	};
 
 	// Measure base size with worst-case truncation fields included so tags fit cleanly inside 32 KB.
-	const baseBytes = utf8Bytes(JSON.stringify(buildResult(lists, [], listsTruncated, true, anySectionsTruncated)));
-	const tags: OverviewTagItem[] = [];
-	let tagsBytes = 0;
-	let tagsTruncated = false;
-	for (let i = 0; i < allTagItems.length; i++) {
-		const item = allTagItems[i]!;
-		const comma = tags.length > 0 ? 1 : 0;
-		const remaining = MAX_RESPONSE_BYTES - baseBytes - tagsBytes - comma;
-		const fitted = fitOverviewTag(item, remaining);
-		if (fitted === null) {
-			tagsTruncated = true;
-			break;
-		}
-		tags.push(fitted.item);
-		tagsBytes += utf8Bytes(JSON.stringify(fitted.item)) + comma;
-		if (fitted.truncated) {
-			tagsTruncated = true;
-			break;
-		}
-	}
+	const baseBytes = jsonBytes(buildResult(lists, [], listsTruncated, true, anySectionsTruncated));
+	const fittedTags = fitItems(allTagItems, MAX_RESPONSE_BYTES - baseBytes, fitOverviewTag);
+	const tags = fittedTags.kept;
+	let tagsTruncated = fittedTags.lastTrimmed || tags.length < allTagItems.length;
 
 	let result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
-	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && tags.length > 0) {
+	while (jsonBytes(result) > MAX_RESPONSE_BYTES && tags.length > 0) {
 		const last = tags[tags.length - 1]!;
 		if (last.children.length > 0) {
 			tags[tags.length - 1] = {
@@ -515,7 +498,7 @@ export function getOverviewTool(
 		tagsTruncated = true;
 		result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
 	}
-	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && lists.length > 0) {
+	while (jsonBytes(result) > MAX_RESPONSE_BYTES && lists.length > 0) {
 		const last = lists[lists.length - 1]!;
 		if (last.sections.length > 0) {
 			lists[lists.length - 1] = {
@@ -561,7 +544,7 @@ const FIND_STATUSES = new Set<string>(["open", "completed", "all"]);
 const FIND_DATES = new Set<string>(["any", "overdue", "today", "next7", "this_week", "none", "range"]);
 const FIND_SORTS = new Set<string>(["manual", "date", "priority"]);
 const FIND_DETAILS = new Set<string>(["short", "detailed"]);
-const FIND_QUADRANTS = new Set<string>(["urgent-important", "important", "urgent", "neither"]);
+const FIND_QUADRANTS = new Set<string>(QUADRANT_ORDER);
 const PRIORITY_BY_NAME: ReadonlyMap<string, Priority> = new Map(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
 
 interface FindRow {
@@ -960,9 +943,7 @@ export function findTasksTool(
 	}
 
 	// Resolve scope & named references
-	const state = app.store.state;
-	const index = options.useIndex === false ? undefined : app.tasks.lists;
-	const scope = resolveKeyScope(key, state, index);
+	const { state, index, scope } = readAccess(app, key, options);
 	const ctx = app.queryContext();
 	const readOnly = app.store.readOnlyState !== null;
 
@@ -1117,7 +1098,7 @@ export function findTasksTool(
 
 	// Reserve budget for the envelope including a realistic cursor and truncationHint.
 	const worstCursor = afterCursor.length > 0 ? encodeCursor(afterCursor[0]!, sort, view) : "";
-	const envelopeBytes = utf8Bytes(JSON.stringify(buildEnvelope([], true, worstCursor + "00000000", true)));
+	const envelopeBytes = jsonBytes(buildEnvelope([], true, worstCursor + "00000000", true));
 
 	const items: (TaskSummaryItem | TaskDetailedItem)[] = [];
 	const keptRows: FindRow[] = [];
@@ -1130,7 +1111,7 @@ export function findTasksTool(
 			detail === "detailed"
 				? formatDetailedItem(row.task, row.record, row.schedule, state, ctx, visibleTags, getSubtaskCount, recordsByTask)
 				: formatSummaryItem(row.task, row.record, row.schedule, state, ctx, visibleTags);
-		const itemBytes = utf8Bytes(JSON.stringify(formatted)) + (items.length > 0 ? 1 : 0);
+		const itemBytes = jsonBytes(formatted) + (items.length > 0 ? 1 : 0);
 		if (items.length > 0 && envelopeBytes + itemsBytes + itemBytes > MAX_RESPONSE_BYTES) {
 			truncated = true;
 			break;
@@ -1144,7 +1125,7 @@ export function findTasksTool(
 	let nextCursor = hasMore && keptRows.length > 0 ? encodeCursor(keptRows[keptRows.length - 1]!, sort, view) : null;
 	let result = buildEnvelope(items, hasMore, nextCursor, truncated);
 
-	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && items.length > 1) {
+	while (jsonBytes(result) > MAX_RESPONSE_BYTES && items.length > 1) {
 		items.pop();
 		keptRows.pop();
 		truncated = true;
@@ -1173,9 +1154,7 @@ export function getTaskTool(
 		return fail("invalid_input", "task_id is required and must be a non-empty string.", "Pass a task ID from logwell_find_tasks.");
 	}
 
-	const state = app.store.state;
-	const index = options.useIndex === false ? undefined : app.tasks.lists;
-	const scope = resolveKeyScope(key, state, index);
+	const { state, index, scope } = readAccess(app, key, options);
 	const task = state.tasks.get(normalizedText(rawId));
 	if (task === undefined || !scope.canSeeTask(task)) {
 		return fail("not_found", `Task "${normalizedText(rawId)}" was not found.`, "Call logwell_find_tasks to find accessible task IDs.");
@@ -1255,22 +1234,12 @@ export function getTaskTool(
 	});
 
 	const cappedSubtasks = allSubtasks.slice(0, MAX_SUBTASKS).map((st) => ({ id: st.id, title: st.title, status: st.status }));
-	let truncated = allSubtasks.length > MAX_SUBTASKS;
-	const baseBytes = utf8Bytes(JSON.stringify(buildTaskResult([], true)));
-	const subtasks: { readonly id: ID; readonly title: string; readonly status: TaskStatus }[] = [];
-	let subBytes = 0;
-	for (const st of cappedSubtasks) {
-		const add = utf8Bytes(JSON.stringify(st)) + (subtasks.length > 0 ? 1 : 0);
-		if (baseBytes + subBytes + add > MAX_RESPONSE_BYTES) {
-			truncated = true;
-			break;
-		}
-		subtasks.push(st);
-		subBytes += add;
-	}
+	const baseBytes = jsonBytes(buildTaskResult([], true));
+	const subtasks = fitItems(cappedSubtasks, MAX_RESPONSE_BYTES - baseBytes, fitWhole).kept;
+	let truncated = subtasks.length < allSubtasks.length;
 
 	let result = buildTaskResult(subtasks, truncated);
-	while (utf8Bytes(JSON.stringify(result)) > MAX_RESPONSE_BYTES && subtasks.length > 0) {
+	while (jsonBytes(result) > MAX_RESPONSE_BYTES && subtasks.length > 0) {
 		subtasks.pop();
 		truncated = true;
 		result = buildTaskResult(subtasks, truncated);

@@ -1,0 +1,12 @@
+[
+	{"rule":"copy","places":["src/domain/blockQuery.ts compileBlockQuery","src/obsidian/habitReminderHost.ts HabitReminderHost.showMany","src/ui/habits/TodayHabits.tsx names"],"size":13,"note":"Small: names joined with a comma"},
+	{"rule":"copy","places":["src/ui/TaskRow.tsx TaskRowView","src/ui/board/BoardCard.tsx BoardItem"],"size":10,"note":"Small: opening the task menu from a row and from a card"},
+	{"rule":"copy","places":["src/obsidian/QuickAddModal.ts QuickAddModal.onOpen","src/obsidian/host.ts ViewHost.pickNote"],"size":8,"note":"Small: the path of a picked note"},
+	{"rule":"similar","places":["src/app/FocusService.ts FocusService.pause","src/app/FocusService.ts FocusService.resume"],"size":45,"note":"Variants: pause and resume"},
+	{"rule":"similar","places":["src/app/FocusService.ts FocusService.skip","src/app/FocusService.ts FocusService.stop"],"size":35,"note":"Variants: skip and stop"},
+	{"rule":"similar","places":["src/domain/queries.ts hasPastDate","src/domain/queries.ts hasPastScheduleAndDeadline"],"size":30,"note":"Variants: one date past, both dates past"},
+	{"rule":"similar","places":["src/ui/format.ts formatDateSpec","src/ui/format.ts absoluteDateSpec"],"size":49,"note":"Variants: a relative and an absolute date"},
+	{"rule":"similar","places":["src/app/integrations/mcp.ts toolErrorResponse","src/app/integrations/mcp.ts toolSuccessResponse"],"size":34,"note":"Variants: an error and a success answer"},
+	{"rule":"type","places":["src/obsidian/aiAppsSettings.ts statusDescriptor","src/obsidian/aiAppsSettings.ts renderStatus"],"size":2,"note":"Small: a type inside one file"},
+	{"rule":"type","places":["src/parsing/cursor.ts CursorToken","src/parsing/parse.ts Decisions"],"size":2,"note":"Different ideas: a token kind and a decision kind"}
+]

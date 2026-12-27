@@ -1,6 +1,8 @@
+import { completedDate } from "../domain/completed";
 import { DomainError, invalidValue } from "../domain/errors";
 import { type Clock, nowInstant } from "../domain/ports";
 import {
+	SUBTASK_REPEAT_TEXT,
 	type ComingDates,
 	comingDates,
 	explicitRule,
@@ -20,6 +22,7 @@ import {
 	occurrenceSpec,
 	occurrencesBetween,
 	reopenedSeries,
+	recordsOf,
 	repeatEndProblem,
 	repeatRuleProblem,
 	ruleAt,
@@ -27,7 +30,8 @@ import {
 	takenProblem,
 } from "../domain/recurrence";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
-import { instantDay, isValidLocalDate, todayIn } from "../domain/time";
+import { sameJson } from "../domain/text";
+import { isValidLocalDate, todayIn } from "../domain/time";
 import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
@@ -73,7 +77,7 @@ function requireActiveSeries(tx: Tx, id: ID): Task & { recurrence: Recurrence } 
  */
 export function requireRepeatEnd(end: RepeatEnd, kept?: RepeatEnd): RepeatEnd {
 	const stored: RepeatEnd = end.kind === "date" ? { kind: "date", date: end.date } : end.kind === "count" ? { kind: "count", count: end.count } : { kind: "never" };
-	if (kept !== undefined && sameValue(stored, kept)) return stored;
+	if (kept !== undefined && sameJson(stored, kept)) return stored;
 	const problem = repeatEndProblem(end);
 	if (problem !== null) invalidValue(problem);
 	return stored;
@@ -101,12 +105,8 @@ export function requireRepeatRule(rule: RepeatRule, weekStart: WeekStart): Repea
 
 /** Whether a completed subtask was completed before `day` in the display zone. */
 function checkedBefore(sub: Task, day: LocalDate, zone: string): boolean {
-	const checkedOn = sub.completedAt === null ? null : instantDay(sub.completedAt, zone);
+	const checkedOn = completedDate(sub, zone);
 	return checkedOn !== null && checkedOn < day;
-}
-
-function sameValue(a: unknown, b: unknown): boolean {
-	return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**
@@ -117,7 +117,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  */
 export function versionsUpTo(rec: Recurrence, eff: LocalDate, rule: RepeatRule, anyWeekStart = false): RepeatVersion[] {
 	const explicit = (r: RepeatRule): RepeatRule => normalizeRepeatRule(explicitRule(r, rec.anchor));
-	const isSame = (other: RepeatRule): boolean => sameValue(explicit(other), explicit(anyWeekStart ? { ...rule, weekStart: other.weekStart } : rule));
+	const isSame = (other: RepeatRule): boolean => sameJson(explicit(other), explicit(anyWeekStart ? { ...rule, weekStart: other.weekStart } : rule));
 	const before = rec.versions.filter((v) => v.effectiveFrom < eff);
 	const previous = before[before.length - 1];
 	if (isSame(ruleAt(rec, eff))) return rec.versions.filter((v) => v.effectiveFrom <= eff);
@@ -255,13 +255,13 @@ export class RecurrenceService {
 		const task = tasks.get(taskId);
 		const record = occurrenceRecords.get(occurrenceRecordId(taskId, date));
 		if (task === undefined || record === undefined) return false;
-		return typeof this.reopened(task, record, indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], this.context()) !== "string";
+		return typeof this.reopened(task, record, recordsOf(occurrenceRecords, taskId), this.context()) !== "string";
 	}
 
 	/** Whether `date` can move to `to`, alone or, the current one, with every later one: `TaskPatch.occurrence` asks the same again as it writes. */
 	moveChoices(taskId: ID, date: LocalDate, to: DateSpec): MoveChoices {
 		const { tasks, occurrenceRecords } = this.store.state;
-		return moveChoices(tasks.get(taskId), indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], date, to, this.context());
+		return moveChoices(tasks.get(taskId), recordsOf(occurrenceRecords, taskId), date, to, this.context());
 	}
 
 	/** The running series once the date of `record` is open again, or why it cannot be reopened. */
@@ -333,7 +333,7 @@ export class RecurrenceService {
 		const weekStart = rule?.weekStart ?? (rec === null ? undefined : ruleAt(rec, eff).weekStart) ?? this.weekStart();
 		const stored = rule === null ? null : requireRepeatRule(rule, weekStart);
 		const storedEnd = end === undefined ? undefined : requireRepeatEnd(end, rec?.end);
-		if (stored !== null && task.parentId !== null) invalidValue("A subtask cannot repeat.");
+		if (stored !== null && task.parentId !== null) invalidValue(SUBTASK_REPEAT_TEXT);
 		if (rec === null) {
 			if (stored === null) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
 			const started = startRecurrence(task.scheduled, stored, storedEnd, from ?? today, this.settings.zone(), this.weekStart()).recurrence;
@@ -360,7 +360,7 @@ export class RecurrenceService {
 		let next: Recurrence = { ...rec, versions, end: storedEnd ?? rec.end, endedAt: null };
 		const ended = isSeriesEnded({ ...task, recurrence: next }, records, this.context(tx));
 		if (ended) next = { ...next, endedAt: rec.endedAt ?? tx.now };
-		if (sameValue(next, rec) && (ended || task.status === "open")) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
+		if (sameJson(next, rec) && (ended || task.status === "open")) return this.result(EDIT_REPEAT_LABEL, { wrote: false });
 		tx.put("tasks", {
 			...task,
 			recurrence: next,
@@ -369,7 +369,7 @@ export class RecurrenceService {
 			modifiedAt: tx.now,
 		});
 		// Only a changed rule puts moved dates back. The old series is read as open: a stopped one still has its current date.
-		if (!sameValue(versions, rec.versions)) {
+		if (!sameJson(versions, rec.versions)) {
 			const before: Task = { ...task, status: "open", recurrence: { ...rec, endedAt: null } };
 			dropStaleMoves(tx, { ...task, recurrence: next }, this.context(tx), { before, from: eff });
 		}

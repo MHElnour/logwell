@@ -7,7 +7,7 @@ import { noteDisplayName } from "../../domain/notes";
 import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
 import { SrOnly } from "../common";
 import { DurationPresets } from "../DurationPresets";
-import { formatDateSpec } from "../format";
+import { SUBTASK_LIST_TEXT, formatDateSpec } from "../format";
 import { MonthGrid, QuickDates, useMonthView } from "../MonthPicker";
 import { RepeatCustom, RepeatPresets } from "../RepeatPicker";
 import { Segmented } from "../Segmented";
@@ -372,7 +372,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					row="list"
 					value={categoryName}
 					disabled={model.parent !== undefined}
-					title={model.parent !== undefined ? "A subtask stays in its parent's list" : undefined}
+					title={model.parent !== undefined ? SUBTASK_LIST_TEXT : undefined}
 					onClick={() => setSub("list")}
 				/>
 				<Row

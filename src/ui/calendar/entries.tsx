@@ -7,7 +7,7 @@ import { Icon, hueClass } from "../common";
 import { movedText } from "../format";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
-import type { CalDnd } from "./dnd";
+import type { CalDnd, DropArea } from "./dnd";
 import { fmtDay, fmtMin } from "./format";
 
 // One calendar entry: a real <button>. Its accessible name is visually hidden text, so the
@@ -15,7 +15,7 @@ import { fmtDay, fmtMin } from "./format";
 
 type CalendarEntry = AllDayEntry | TimedSegment;
 /** The drop class of a day column ("grid"), an all-day cell ("allday") or a month cell ("month") while dragging. */
-export function dropClass(ghost: CalDnd["ghost"], date: LocalDate, area: "grid" | "allday" | "month"): string {
+export function dropClass(ghost: CalDnd["ghost"], date: LocalDate, area: DropArea): string {
 	if (ghost === null) return "";
 	if (ghost.kind === "slot") return area === "grid" && ghost.colDate === date ? " is-drop-target" : "";
 	return ghost.area !== area || ghost.date !== date ? "" : ghost.kind === "cell" ? " is-drop-target" : " is-drop-refused";

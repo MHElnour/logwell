@@ -1,5 +1,5 @@
 import type { FocusService, OpenResult } from "../app/FocusService";
-import { type ActiveTimer, type FocusMoment, type FocusSetConfig, remainingSec } from "../domain/focus";
+import { type ActiveTimer, type FocusMoment, type FocusSetConfig, type RecoveryChoice, remainingSec } from "../domain/focus";
 import type { Instant } from "../domain/types";
 import { PHASE_LABEL, clockText, roundText, summaryText } from "../ui/focus/format";
 import type { ButtonSpec } from "../ui/host";
@@ -56,8 +56,6 @@ export function statusLabel(t: ActiveTimer, now: Instant): string {
 	const time = clockText(remainingSec(t, now));
 	return t.state === "paused" ? `Open focus, paused at ${time}` : `Open focus, ${time} left`;
 }
-
-type RecoveryChoice = "resume" | "finish" | "discard";
 
 export class FocusHost {
 	private focus: FocusLike | null = null;

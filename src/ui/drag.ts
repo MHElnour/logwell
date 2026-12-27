@@ -190,6 +190,11 @@ export function overElement(root: HTMLElement, p: DragPoint, selector: string): 
 	return doc.elementFromPoint(p.x, p.y)?.closest(selector) != null;
 }
 
+/** The details pane floats over the page below 1200 px; a point over it is not a drop target. */
+export function overDetailsPane(root: HTMLElement, p: DragPoint): boolean {
+	return overElement(root, p, ".cp-details-pane");
+}
+
 /** The first candidate whose getBoundingClientRect contains p, else null. */
 export function hitTest<T extends Element>(p: DragPoint, candidates: Iterable<T>): T | null {
 	for (const c of candidates) {

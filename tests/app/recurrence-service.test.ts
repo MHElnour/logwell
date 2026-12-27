@@ -1368,7 +1368,7 @@ describe("the repeating branches of TaskService", () => {
 			const a = await daily(h);
 			await h.app.tasks.complete(a.id);
 			await h.app.tasks.delete(a.id);
-			await h.app.tasks.emptyTrash();
+			expect(await h.app.tasks.emptyTrash()).toBe(1);
 			expect(records(h, a.id)).toEqual([]);
 			const b = await daily(h);
 			await h.app.tasks.complete(b.id);

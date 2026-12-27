@@ -1,5 +1,6 @@
-import { type DayStatus, type HabitIndex, type Progress, describeGoal, describeSchedule, progressOn, versionAt } from "../../domain/habits";
+import { type DayStatus, type HabitIndex, type Progress, describeGoal, describeSchedule, progressOn, round6, versionAt } from "../../domain/habits";
 import { monthDayYearText } from "../../domain/recurrence";
+import { compareByCreation } from "../../domain/sortKey";
 import { capitalize, clamp, plural, pluralWord } from "../../domain/text";
 import { addDays, clockTimeOf, instantInZone, utcDay } from "../../domain/time";
 import type { Checkin, Habit, HabitVersion, LocalDate, TimeOfDay } from "../../domain/types";
@@ -35,7 +36,7 @@ export function currentVersion(habit: Habit, today: LocalDate): HabitVersion {
 
 /** An amount without float noise: at most 6 decimals, no trailing zeros. */
 export function amountText(n: number): string {
-	return String(Math.round(n * 1e6) / 1e6);
+	return String(round6(n));
 }
 
 /** "12 days", "1 day", "4 weeks". */
@@ -230,6 +231,5 @@ export function checkinWhen(c: Checkin, zone: string): string {
 /** Newest first: by date, then by creation. */
 export function newestFirst(a: Checkin, b: Checkin): number {
 	if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-	if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
-	return a.id < b.id ? 1 : -1;
+	return compareByCreation(b, a);
 }

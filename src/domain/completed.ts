@@ -20,7 +20,7 @@ import type { ID, LocalDate, OccurrenceRecord, Task } from "./types";
 export type CompletedScope = ViewScope;
 
 /** The day a task was completed, in the display zone; null when it was never completed. */
-function completedDate(task: Task, zone: string): LocalDate | null {
+export function completedDate(task: Task, zone: string): LocalDate | null {
 	if (task.completedAt === null) return null;
 	return instantDay(task.completedAt, zone);
 }

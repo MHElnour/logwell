@@ -32,6 +32,11 @@ export function isDomainError(err: unknown, code?: DomainErrorCode): err is Doma
 	return err instanceof DomainError && (code === undefined || err.code === code);
 }
 
+/** Refuses a write while the open database is read-only. */
+export function refuseReadOnly(): never {
+	throw new DomainError("ReadOnly", "The database is read-only until the problem shown in the banner is resolved.");
+}
+
 /** Refuses a value with `message`. */
 export function invalidValue(message: string): never {
 	throw new DomainError("InvalidValue", message);

@@ -7,7 +7,7 @@ import type { FocusGap, FocusSession } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { DualText, Icon, IconButton } from "../common";
 import { formatDate } from "../format";
-import { useUniqueId } from "../hooks";
+import { toggled, useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
 import { ICON } from "../icons";
 import { notifyWrite } from "../writeNotice";
@@ -75,12 +75,7 @@ export function History(props: { host: UiHost; state: DbData; ctx: QueryContext 
 	}, [activeSetId]);
 	const days = useMemo(() => focusHistoryTree(state.focusSessions.values(), ctx.zone, activeSetId), [state.focusSessions, ctx.zone, activeSetId]);
 	const total = state.focusSessions.size;
-	const toggle = (key: string) =>
-		setOpen((cur) => {
-			const next = new Set(cur);
-			if (!next.delete(key)) next.add(key);
-			return next;
-		});
+	const toggle = (key: string) => setOpen((cur) => toggled(cur, key));
 	// Paging counts rounds but never cuts a set in two.
 	let left = shown;
 	const pages = days.map((d) => {

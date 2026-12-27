@@ -308,7 +308,10 @@ export function orderKeys(keyOrder: readonly string[], record: Record<string, un
 	return out;
 }
 
-export function emptyCollections(): { [C in CollectionName]: Map<string, RecordOf<C>> } {
+/** Every collection as a map that can still be changed. */
+export type MutableCollections = { [C in CollectionName]: Map<string, RecordOf<C>> };
+
+export function emptyCollections(): MutableCollections {
 	return {
 		categories: new Map(),
 		sections: new Map(),

@@ -461,6 +461,11 @@ export function weekStartOfDay(n: number, weekStart: WeekStart): number {
 	return n - ((isoWeekdayOfDay(n) - WEEK_START_ISO[weekStart] + 7) % 7);
 }
 
+/** The first day of the week that contains `date`. */
+export function weekStartOf(date: LocalDate, weekStart: WeekStart): LocalDate {
+	return dateOf(weekStartOfDay(dayNum(date), weekStart));
+}
+
 interface ZoneTransition {
 	/** Local wall time of the change as the clock read before it ("YYYY-MM-DDTHH:mm:ss"). */
 	local: string;

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { clamp } from "../../domain/text";
 import type { Chip } from "../../parsing";
-import { SrOnly } from "../common";
+import { SelectOptions, SrOnly } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
@@ -399,11 +399,7 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 			<label class="cp-field">
 				<span>{kind === "categories" ? "List" : kind === "candidates" ? "Note" : "Value"}</span>
 				<select ref={selectRef} class="dropdown" onKeyDown={onKey}>
-					{options.map((o) => (
-						<option key={o.value} value={o.value} selected={o.value === initial}>
-							{o.label}
-						</option>
-					))}
+					<SelectOptions options={options} chosen={initial} />
 				</select>
 			</label>
 		);
