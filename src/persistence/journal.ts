@@ -87,23 +87,29 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 }
 
 /**
- * The entries that lead from one revision to another, or null when they do not.
- * Walked back from `to`: entries of two devices, which a sync tool can mix into
- * one file, can share a base but never a revision. An entry without ops leads
- * nowhere: what it stands for is in a full copy.
+ * The saves that led to `to`, newest first, as far back as the entries go. Entries of two devices, which a sync tool
+ * can mix into one file, can share a base but never a revision. An entry without ops leads nowhere: what it stands for
+ * is in a full copy.
  */
-export function chainTo(entries: readonly JournalEntry[], from: string, to: string): JournalEntry[] | null {
+export function savesUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
 	const byRevision = new Map(entries.filter((e) => e.ops.length > 0).map((e) => [e.rev, e]));
-	const chain: JournalEntry[] = [];
-	let revision = to;
-	while (revision !== from) {
+	const saves: JournalEntry[] = [];
+	for (let revision: string | null = to; revision !== null; ) {
 		const e = byRevision.get(revision);
-		if (e === undefined || e.base === null) return null;
+		if (e === undefined) break;
 		byRevision.delete(revision); // a damaged file could hold a loop
-		chain.push(e);
+		saves.push(e);
 		revision = e.base;
 	}
-	return chain.reverse();
+	return saves;
+}
+
+/** The entries that lead from one revision to another, or null when they do not. */
+export function chainTo(entries: readonly JournalEntry[], from: string, to: string): JournalEntry[] | null {
+	if (from === to) return [];
+	const saves = savesUpTo(entries, to);
+	const first = saves.findIndex((e) => e.base === from);
+	return first === -1 ? null : saves.slice(0, first + 1).reverse();
 }
 
 /**

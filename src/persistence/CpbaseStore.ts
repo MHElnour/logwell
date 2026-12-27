@@ -1,9 +1,9 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
-import { instantOf, isInstant, utcDateOf } from "../domain/time";
+import { utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal } from "./journal";
+import { chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal, savesUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -15,6 +15,7 @@ import {
 	HISTORY_LIMIT,
 	collectionsOf,
 	createEmptyDb,
+	isCollectionName,
 	isSafeId,
 	PLACEHOLDER_DB_ID,
 	recordTimestamp,
@@ -24,7 +25,7 @@ import {
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
 import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
-import { CollectionError, validateDb } from "./validate";
+import { CollectionError, readRecord, validateDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write
 // detection, external-change handling, recovery and conflict copies.
@@ -218,40 +219,62 @@ function lineageRelation(file: Lineage, target: string, targetHistory: readonly 
 	return targetHistory.some((r) => window.has(r)) ? "fork" : "unknown";
 }
 
-/** How far the clocks of two devices may differ when an edit is judged by its time. */
-const CLOCK_MARGIN_MS = 60 * 60 * 1000;
+/** A task of a state, live or in the Trash. */
+function taskIn({ tasks, trash }: DbData): (id: string) => object | undefined {
+	const trashed = new Map<string, object>();
+	for (const e of trash.values()) for (const t of e.tasks) trashed.set(t.id, t);
+	return (id) => tasks.get(id) ?? trashed.get(id);
+}
 
 /**
- * Whether `ours` holds an edit that `theirs` does not have, judged from the records. This is a guess for files saved by
- * 0.6.0, which name no device's last revision: what a record's time does not tell (an import, a restore, a deletion) is
- * missed, and a deletion elsewhere can look like an edit here.
+ * Whether `theirs` goes on from the newest of `saves` (newest first), judged by the records that save changed. True
+ * when it holds one just as that save stamped it: no other can have made it. False when it has a record that a save
+ * removed. Null when the records do not tell: one that is not there was never seen there, or was deleted since.
+ */
+function hasSeen(theirs: DbData, saves: readonly JournalEntry[]): boolean | null {
+	const task = taskIn(theirs);
+	for (const { at, ops } of saves) {
+		let made = false;
+		// Of two changes to one record in a save, the last is what it saved.
+		for (const { c, id, v } of new Map(ops.map((op) => [`${op.c} ${op.id}`, op])).values()) {
+			if (!isCollectionName(c)) continue;
+			const there = v !== null && c === "tasks" ? task(id) : (theirs[c] as ReadonlyMap<string, object>).get(id);
+			if (v === null) {
+				// Entries leave the Trash by themselves in time.
+				if (there !== undefined && c !== "trash") return false;
+				continue;
+			}
+			const here = readRecord(c, v, id) as object | null;
+			if (here === null) continue;
+			if (there === undefined) return null;
+			const stamp = recordTimestamp(here);
+			// Edited since: what this save made of it is gone either way.
+			if (recordTimestamp(there) > stamp) continue;
+			if (serializeRecord(c, there) !== serializeRecord(c, here)) return null;
+			const age = Date.parse(at) - Date.parse(stamp);
+			if (age >= 0 && age <= SAVE_MAX_DELAY_MS) made = true;
+		}
+		if (made) return true;
+	}
+	return null;
+}
+
+/**
+ * Whether `ours` holds a record that `theirs` lacks or has in an older version. This is for files saved by 0.6.0,
+ * which name no device's last revision, when hasSeen cannot tell. What was deleted there counts as missing, since it
+ * looks the same as what was never seen there.
  * - A record both have: ours was edited later. (Not every write stamps the record, and either side can have made such
  *   a write, so a difference at the same time says nothing.) A task is the same one in the Trash.
- * - A record without a time: any difference, or its absence. No feature writes such records yet.
- * - A record only ours has: theirs may never have seen it, or removed it. The newest edit that both have tells: theirs
- *   has seen everything we wrote up to that one. So the record counts when it was written after it, or shortly before,
- *   since the edit can come from a device whose clock is ahead. An edit later than our own last write comes from a clock
- *   that was wrong and tells nothing.
- * - A trash entry only ours has: the same, as long as theirs still shows one of its tasks. When they are gone there
+ * - A record without a time: any difference. No feature writes such records yet.
+ * - A trash entry only ours has: it counts as long as theirs still shows one of its tasks. When they are gone there
  *   too, only something already deleted is missing.
  */
 export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
-	const trashedThere = new Map<string, object>();
-	for (const e of theirs.trash.values()) for (const t of e.tasks) trashedThere.set(t.id, t);
-	const taskThere = (id: string): object | undefined => theirs.tasks.get(id) ?? trashedThere.get(id);
-	let newestInBoth = "";
-	let newestOnlyHere = "";
-	/** True when this record alone proves it. */
+	const taskThere = taskIn(theirs);
 	const isLater = (c: CollectionName, here: object, there: object | undefined): boolean => {
+		if (there === undefined) return true;
 		const at = recordTimestamp(here);
-		if (at === "") return there === undefined || serializeRecord(c, here) !== serializeRecord(c, there);
-		if (there === undefined) {
-			if (at > newestOnlyHere) newestOnlyHere = at;
-			return false;
-		}
-		const thereAt = recordTimestamp(there);
-		if (at === thereAt && at > newestInBoth && at <= ours.meta.writtenAt) newestInBoth = at;
-		return at > thereAt;
+		return at === "" ? serializeRecord(c, here) !== serializeRecord(c, there) : at > recordTimestamp(there);
 	};
 	for (const c of COLLECTIONS) {
 		// The Trash is read below. Links are kept by the sync, which also removes them; they are no edits of the user.
@@ -269,8 +292,7 @@ export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
 		const there = theirs.trash.get(id);
 		if ((there !== undefined || entry.tasks.some((t) => theirs.tasks.has(t.id))) && isLater("trash", entry, there)) return true;
 	}
-	if (newestOnlyHere === "" || !isInstant(newestInBoth)) return newestOnlyHere !== "";
-	return newestOnlyHere > instantOf(Date.parse(newestInBoth) - CLOCK_MARGIN_MS);
+	return false;
 }
 
 /** What the store last read from or wrote to the database file (the compare-and-swap base). */
@@ -605,9 +627,10 @@ export class CpbaseStore {
 	 * - The history proves that it descends from that state, or that it does not. The second also covers a state of
 	 *   another device that this one had loaded and that is taken back.
 	 * - Else the header names the last revision of this device that it holds. Another one than our last: ours is missing.
-	 * - Else (0.6.0 saved one of the two, or this device has not saved since the update) the records are compared.
+	 * - Else (0.6.0 saved one of the two, or this device has not saved since the update) the records tell: those of our
+	 *   last saves, then all.
 	 */
-	private leavesOutEdits(incoming: DbData, ours: DbData | null, state: Standing, history: readonly string[]): boolean {
+	private async leavesOutEdits(incoming: DbData, ours: DbData | null, state: Standing, history: readonly string[]): Promise<boolean> {
 		const relation = lineageRelation(incoming.meta, state.revision, history);
 		if (relation !== "unknown") return relation === "fork";
 		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
@@ -621,7 +644,8 @@ export class CpbaseStore {
 			const start = older.deviceRevisions.get(REVISIONS_START);
 			if (start !== undefined && holdsRevision(newer, start)) return named;
 		}
-		return ours !== null && holdsEditsMissingFrom(ours, incoming);
+		const seen = hasSeen(incoming, savesUpTo((await this.requireBackups().allSources()).journal, state.revision));
+		return seen === null ? ours !== null && holdsEditsMissingFrom(ours, incoming) : !seen;
 	}
 
 	/**
@@ -698,7 +722,7 @@ export class CpbaseStore {
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
-		if ((ours === null && theirs && !ownMissing) || !this.leavesOutEdits(incoming, ours, state, before)) {
+		if ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before))) {
 			// This version holds it, so the check need not be made again.
 			await this.standOn(meta.dbId, { revision: meta.revision, own: there ?? own }, false);
 			return null;
@@ -999,7 +1023,7 @@ export class CpbaseStore {
 			damaged.recoveredFrom !== RECOVERED_IN_MEMORY &&
 			(await this.standing(ours.dbId)) !== null;
 		const sameDb = incoming.meta.dbId === ours.dbId;
-		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history));
+		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !(await this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history)));
 		// A command can have come in meanwhile, so what is pending is looked at last.
 		const replacesOurs = this.unsavedCopy !== null || !keepsOurs || !(placeholder || (sameDb && !this.isDirty));
 		let conflictPath: string | null = null;

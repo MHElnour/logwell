@@ -1245,6 +1245,29 @@ describe("more saves elsewhere than a file's history holds", () => {
 		}
 	});
 
+	/** A task that carries an old date, as an import or a restored backup brings it. */
+	const addOld = async (h: Harness, id: string): Promise<void> => {
+		h.addTask(makeTask(id, { createdAt: "2020-01-01T10:00:00.000Z", modifiedAt: "2020-01-01T10:00:00.000Z" }));
+		await h.saveNow();
+		h.clock.advance(60_000);
+	};
+
+	it.each(WRITERS)("#315: $writer never saw this device's first save, of a task with an old date: it is in the copy, told once", async ({ as }) => {
+		const a = harness();
+		await a.store.open();
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await save(b, "common");
+		a.fs.files.set(a.dbPath, b.dbText());
+		await a.store.handleExternalChange();
+		await addOld(a, "old");
+		await saveMany(b);
+		await a.store.close();
+		a.clock.set(b.clock.now().toISOString());
+		await arrive(a, as(b.dbText()), "file replaced", false);
+		await expectToldOnce(a, ["common", "old"], "theirs0");
+	});
+
 	it("#315: an older edit of this device in a version of 0.6.0 it took over, missing 60 saves later: it is in the copy, told once", async () => {
 		const a = harness();
 		await a.store.open();
@@ -1259,6 +1282,72 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await saveMany(c);
 		await arrive(a, c.dbText(), "file replaced", false);
 		await expectToldOnce(a, ["mine1", "theirs"], "theirs0");
+	});
+
+	it.each([
+		{ name: "an older task", gone: "common", told: [] },
+		// Nothing in the file of 0.6.0 tells this from a task it never saw.
+		{ name: "the task saved last here", gone: "mine", told: [["common", "mine"]] },
+	])("#315: a device with 0.6.0 had seen every edit and deleted $name for good: $told.length notices", async ({ gone, told }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common", "mine");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		await a.store.close();
+		const text = descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== gone)) }), "r-deleted");
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		expect(announced(a)).toEqual(told);
+	});
+
+	it("#315: a device with 0.6.0 had seen every edit, changed the last one and deleted an older task: nothing is told", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		// Two changes in one save, in the same moment, are the save that both have seen.
+		const now = a.clock.now().toISOString();
+		for (const title of ["first", "second"]) a.addTask(makeTask("twice", { title, createdAt: now, modifiedAt: now }));
+		await a.saveNow();
+		a.clock.advance(60_000);
+		await save(a, "last");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		await save(b, "last");
+		await a.store.close();
+		const text = descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== "common")) }), "r-deleted");
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: a record saved again as it was does not pass for an edit that a device with 0.6.0 has seen", async () => {
+		const { a, text } = await longFork(async (h) => {
+			await save(h, "mine");
+			// What an undone change of it leaves.
+			h.addTask(h.store.data.tasks.get("common")!);
+			await h.saveNow();
+		});
+		await a.store.close();
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		await expectToldOnce(a, ["common", "mine"], "theirs0");
+	});
+
+	it("#315: an edit made while such a file is compared is in a copy", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common", "mine");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		const list = a.fs.list.bind(a.fs);
+		a.fs.list = async (dir) => {
+			a.fs.list = list;
+			a.addTask(makeTask("typed"));
+			return list(dir);
+		};
+		await arrive(a, withRevisions(b.dbText(), null), "file replaced", true);
+		expect(announced(a)).toEqual([["common", "mine", "typed"]]);
 	});
 
 	it.each([
@@ -1287,6 +1376,16 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await save(b, "common");
 		await arrive(a, b.dbText(), "file replaced", false);
 		expect(announced(a)).toEqual([["common"]]);
+	});
+
+	it("#315: a deletion that a device with 0.6.0 never saw is kept too", async () => {
+		const { a, text } = await longFork(async (h) => {
+			h.store.commit({ ...h.store.data, tasks: new Map() }, [{ c: "tasks", id: "common", v: null }]);
+			await h.saveNow();
+		});
+		await a.store.close();
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		await expectToldOnce(a, [], "common");
 	});
 
 	it("#315: after a version of 0.6.0 that had every edit, one of another device that has them too is no loss", async () => {
@@ -1488,15 +1587,12 @@ describe("whether a version holds edits another one lacks", () => {
 		{ name: "a tag written after it", ours: { tasks: tasks(seen), tags: [["home", tag]] }, theirs: { tasks: tasks(seen) }, held: true },
 		{ name: "a section written after it", ours: { tasks: tasks(seen), sections: [["s1", section]] }, theirs: { tasks: tasks(seen) }, held: true },
 		{ name: "a day done after it", ours: { tasks: tasks(seen), occurrenceRecords: [["seen:2026-10-01", done]] }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "a task written shortly before it, when the other clock was ahead", ours: { tasks: tasks(seen, task("t", "11:00")) }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "an older task purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
-		{ name: "an older task, when both have an edit from a clock a year ahead", ours: { tasks: tasks(seen, { ...task("ahead", "11:00"), modifiedAt: "2027-10-01T11:00:00.000Z" }, task("t", "11:45")) }, theirs: { tasks: tasks(seen, { ...task("ahead", "11:00"), modifiedAt: "2027-10-01T11:00:00.000Z" }) }, held: true },
+		{ name: "an older task that is not there, imported here or purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: true },
 		{ name: "a link that a sync removed there", ours: { tasks: tasks(seen), syncLinks: [["task:t", { kind: "task", logwellId: "t", ttId: "tt", modifiedAt: at("11:45") }]] }, theirs: { tasks: tasks(seen) }, held: false },
 		{ name: "nothing in common", ours: { tasks: tasks(task("t", "09:00")), categories: [] }, theirs: { categories: [] }, held: true },
 		{ name: "a task in the Trash there", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "11:45")) }, held: false },
 		{ name: "a task edited here and in the Trash there with the older text", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "10:00")) }, held: true },
 		{ name: "a task deleted here and still shown there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen, task("t", "09:00")) }, held: true },
-		{ name: "a task deleted here long before and restored there", ours: { tasks: tasks(seen), trash: trash("09:30", task("t", "09:00")) }, theirs: { tasks: tasks(seen, task("t", "09:00")) }, held: false },
 		{ name: "a deleted task purged there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
 		{ name: "a task edited here, then deleted, and still in the Trash there with the older text", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "11:40")) }, theirs: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, held: true },
 		{ name: "a record without a time that differs", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { id: "f", name: "b" }]] }, held: true },

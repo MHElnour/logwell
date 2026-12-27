@@ -57,6 +57,8 @@ async function sixtySaves(h: AppHarness): Promise<void> {
 
 interface Absence {
 	name: string;
+	/** Done here, and seen by both. */
+	before?: (a: AppHarness, ids: Ids) => Promise<unknown>;
 	act: (b: AppHarness, ids: Ids) => Promise<unknown>;
 }
 
@@ -93,6 +95,15 @@ const ABSENCES: Absence[] = [
 			b.clock.advance(31 * DAY_MS);
 			expect(await b.app.tasks.purgeExpired()).toBe(1);
 		},
+	},
+	{
+		name: "takes back a day done of a repeating task",
+		before: async (a, { old }) => {
+			await a.app.tasks.update(old, { scheduled: { kind: "date", date: "2026-10-04" } });
+			await a.app.recurrence.setRepeat(old, { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null });
+			await a.app.recurrence.complete(old);
+		},
+		act: async (b, { old }) => b.app.recurrence.reopen(old, "2026-10-04"),
 	},
 	{
 		name: "deletes for good a task of the first one's last hour",
@@ -176,8 +187,8 @@ const STATES = [
 ];
 
 describe("a long absence from a shared database", () => {
-	it.each(ABSENCES.flatMap((row) => STATES.map((s) => ({ ...row, ...s }))))("#315: another device $name in more than 50 saves, Logwell $state here: no notice", async ({ act, open }) => {
-		const { a, b, ids } = await twoTurns();
+	it.each(ABSENCES.flatMap((row) => STATES.map((s) => ({ ...row, ...s }))))("#315: another device $name in more than 50 saves, Logwell $state here: no notice", async ({ before, act, open }) => {
+		const { a, b, ids } = await twoTurns(before);
 		const mine = a.store.data.meta.revision;
 		await act(b, ids);
 		await sixtySaves(b);
