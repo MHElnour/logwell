@@ -1,0 +1,408 @@
+import fc from "fast-check";
+import { DateTime, Settings } from "luxon";
+import { afterEach, describe, expect, it } from "vitest";
+import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, syncsToCalendar, updatedEvent } from "../../src/domain/caldav/event";
+import type { DateSpec, Task } from "../../src/domain/types";
+import { day, makeTask, timed } from "../persistence/fixtures";
+
+// A task as a calendar event and back (#37). The checks read the text with their own small reader below, so a mistake
+// made the same way in the writer and in the reader still fails.
+
+const NOW = "2026-12-27T12:00:00.000Z";
+const LATER = "2026-12-28T08:30:15.000Z";
+const BERLIN = "Europe/Berlin";
+
+const task = (patch: Partial<Task> = {}): Task => makeTask("t1", { title: "Call the bank", scheduled: day("2027-01-05"), ...patch });
+
+/** The logical lines of the text: folds joined. */
+const unfold = (text: string): string[] => text.replace(/\r\n[ \t]/gu, "").split("\r\n").filter((l) => l !== "");
+
+/** The lines directly in the event, without its alarms. */
+function eventLines(text: string): string[] {
+	const out: string[] = [];
+	const open: string[] = [];
+	for (const line of unfold(text)) {
+		if (line.startsWith("BEGIN:")) open.push(line.slice(6));
+		else if (line.startsWith("END:")) open.pop();
+		else if (open.length === 2 && open[1] === "VEVENT") out.push(line);
+	}
+	return out;
+}
+const lineOf = (text: string, name: string): string | undefined => eventLines(text).find((l) => new RegExp(`^${name}[;:]`, "u").test(l));
+
+function read(text: string, zone = BERLIN): Extract<ReadEvent, { kind: "event" }> {
+	const e = readEvent(text, zone);
+	if (e.kind !== "event") throw new Error(`expected an event, got ${JSON.stringify(e)}`);
+	return e;
+}
+
+/** A stored event with `lines` in it, as another app would write it. */
+const stored = (...lines: string[]): string =>
+	["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Other//App//EN", "BEGIN:VEVENT", "UID:u1", "DTSTAMP:20261201T000000Z", ...lines, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+const updated = (text: string, t: CalendarTask): string => {
+	const out = updatedEvent(text, t, LATER);
+	if (out === null) throw new Error("expected an updated event");
+	return out;
+};
+
+describe("which tasks have an event", () => {
+	const weekly = { recurrence: {} as Task["recurrence"], scheduled: null };
+	it.each<[string, Partial<Task>, boolean]>([
+		["a scheduled day", {}, true],
+		["a scheduled time", { scheduled: timed("2027-01-05T10:00", BERLIN) }, true],
+		["a scheduled day and a deadline", { deadline: day("2027-01-09") }, true],
+		["a completed scheduled task", { status: "completed", completedAt: NOW }, true],
+		["a deadline alone", { scheduled: null, deadline: day("2027-01-09") }, false],
+		["no date", { scheduled: null }, false],
+		["a repeating task", weekly, false],
+	])("%s", (_name, patch, expected) => {
+		const t = task(patch);
+		expect(syncsToCalendar(t)).toBe(expected);
+		if (!expected) {
+			expect(() => newEvent(t, "u1", NOW)).toThrow(RangeError);
+			expect(updatedEvent(newEvent(task(), "u1", NOW), t, LATER)).toBeNull();
+		}
+	});
+});
+
+describe("a new event", () => {
+	it("is one complete calendar with the id and the time it was written", () => {
+		const text = newEvent(task(), "id-1", NOW);
+		const lines = unfold(text);
+		expect(lines[0]).toBe("BEGIN:VCALENDAR");
+		expect(lines.at(-1)).toBe("END:VCALENDAR");
+		expect(text.endsWith("\r\n")).toBe(true);
+		expect(lines).toContain("VERSION:2.0");
+		expect(lines.filter((l) => l.startsWith("PRODID:"))).toHaveLength(1);
+		expect(lineOf(text, "UID")).toBe("UID:id-1");
+		expect(lineOf(text, "DTSTAMP")).toBe("DTSTAMP:20261227T120000Z");
+	});
+
+	it("is an all-day event for a day, with no zone", () => {
+		const text = newEvent(task({ scheduled: day("2026-12-31"), plannedDurationMin: 90 }), "u1", NOW);
+		expect(lineOf(text, "DTSTART")).toBe("DTSTART;VALUE=DATE:20261231");
+		expect(lineOf(text, "DTEND")).toBe("DTEND;VALUE=DATE:20270101");
+		expect(text).not.toContain("VTIMEZONE");
+	});
+
+	it.each<[string, number | null, string]>([
+		["the duration is its length", 90, "20270105T113000"],
+		["no duration makes it 30 minutes", null, "20270105T103000"],
+		["a whole day ends the next day", 1440, "20270106T100000"],
+	])("carries the task's own zone for a time: %s", (_name, plannedDurationMin, end) => {
+		const text = newEvent(task({ scheduled: timed("2027-01-05T10:00", BERLIN), plannedDurationMin }), "u1", NOW);
+		expect(lineOf(text, "DTSTART")).toBe("DTSTART;TZID=Europe/Berlin:20270105T100000");
+		expect(lineOf(text, "DTEND")).toBe(`DTEND;TZID=Europe/Berlin:${end}`);
+		expect(unfold(text)).toContain("TZID:Europe/Berlin");
+	});
+
+	it("writes UTC as UTC, with no zone block", () => {
+		const text = newEvent(task({ scheduled: timed("2027-01-05T10:00", "UTC") }), "u1", NOW);
+		expect(lineOf(text, "DTSTART")).toBe("DTSTART:20270105T100000Z");
+		expect(text).not.toContain("VTIMEZONE");
+	});
+
+	it("escapes the characters that have a meaning in the format", () => {
+		expect(lineOf(newEvent(task({ title: "Eggs, milk; C:\\new" }), "u1", NOW), "SUMMARY")).toBe("SUMMARY:Eggs\\, milk\\; C:\\\\new");
+	});
+
+	it("marks a completed task", () => {
+		expect(lineOf(newEvent(task(), "u1", NOW), "SUMMARY")).toBe("SUMMARY:Call the bank");
+		expect(lineOf(newEvent(task({ status: "completed", completedAt: NOW }), "u1", NOW), "SUMMARY")).toBe("SUMMARY:✓ Call the bank");
+	});
+
+	it.each<[string, Partial<Task>, string | undefined]>([
+		["none", {}, undefined],
+		["a day", { deadline: day("2027-01-09") }, "DESCRIPTION:Deadline: 9 January"],
+		["a day in another year than the scheduled one", { deadline: day("2028-02-29") }, "DESCRIPTION:Deadline: 29 February 2028"],
+		["a time", { deadline: timed("2027-01-09T17:00", BERLIN) }, "DESCRIPTION:Deadline: 9 January\\, 17:00"],
+		[
+			"a time in another zone, shown in the zone of the event",
+			{ scheduled: timed("2027-01-05T10:00", "Asia/Tokyo"), deadline: timed("2027-01-09T17:00", BERLIN) },
+			"DESCRIPTION:Deadline: 10 January\\, 01:00",
+		],
+	])("shows the deadline in the description only: %s", (_name, patch, expected) => {
+		const text = newEvent(task(patch), "u1", NOW);
+		expect(lineOf(text, "DESCRIPTION")).toBe(expected);
+		expect(eventLines(text).some((l) => l.startsWith("DUE"))).toBe(false);
+	});
+
+	it.each<[string, string]>([
+		["commas, semicolons and backslashes", "Eggs, milk; C:\\new"],
+		["text that looks like calendar lines", "x\r\nEND:VEVENT\r\nBEGIN:VALARM"],
+		["accents, emoji and other scripts over the line limit", "Büro 👩‍👩‍👧 日本語 مرحبا ".repeat(12).trim()],
+	])("keeps the title whole: %s", (_name, title) => {
+		const text = newEvent(task({ title }), "u1", NOW);
+		expect(text.match(/^BEGIN:/gmu)).toHaveLength(2);
+		for (const line of text.split("\r\n")) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+		expect(text.replace(/\r\n/gu, "")).not.toMatch(/[\r\n]/u);
+		expect(text).not.toContain("\uFFFD");
+		expect(read(text).summary).toBe(title.replace(/\r\n/gu, "\n"));
+		expect(eventPatch(task({ title }), read(text)).patch).toEqual({});
+	});
+});
+
+describe("zones and clock changes", () => {
+	const realNow = Settings.now;
+	afterEach(() => {
+		Settings.now = realNow;
+		Settings.resetCaches();
+	});
+
+	const ZONES = [BERLIN, "America/New_York", "Asia/Tokyo", "Asia/Kolkata", "Australia/Lord_Howe", "Africa/Casablanca", "America/Santiago", "Pacific/Apia", "UTC"];
+
+	/** The offset in minutes the text's own zone block gives for a wall time. */
+	function blockOffset(text: string, wall: string): number {
+		const lines = unfold(text);
+		let best: { start: string; to: string } | null = null;
+		for (let i = 0; i < lines.length; i++) {
+			if (lines[i] !== "BEGIN:STANDARD" && lines[i] !== "BEGIN:DAYLIGHT") continue;
+			const block = lines.slice(i, lines.findIndex((l, j) => j > i && l.startsWith("END:")));
+			const value = (name: string): string => block.find((l) => l.startsWith(`${name}:`))?.slice(name.length + 1) ?? "";
+			expect(value("TZOFFSETFROM")).toMatch(/^[+-]\d{4}$/u);
+			if (value("DTSTART") <= wall && (best === null || value("DTSTART") > best.start)) best = { start: value("DTSTART"), to: value("TZOFFSETTO") };
+		}
+		if (best === null) throw new Error(`no zone rule for ${wall}`);
+		return (best.to.startsWith("-") ? -1 : 1) * (Number(best.to.slice(1, 3)) * 60 + Number(best.to.slice(3, 5)));
+	}
+
+	it.each(ZONES.filter((z) => z !== "UTC"))("describes %s right on every tenth day of a year", (zone) => {
+		for (let d = 0; d < 365; d += 10) {
+			const at = DateTime.fromISO("2027-01-01T12:00", { zone }).plus({ days: d });
+			const text = newEvent(task({ scheduled: timed(at.toFormat("yyyy-MM-dd'T'HH:mm"), zone) }), "u1", NOW);
+			expect(blockOffset(text, at.toFormat("yyyyMMdd'T'HHmmss"))).toBe(at.offset);
+		}
+	});
+
+	it.each<[string, string, number]>([
+		["starts before and ends after the clock goes back", "2027-10-31T01:30", 120],
+		["ends in the hour that happens twice, the second time", "2027-10-31T02:30", 60],
+		["crosses the clock going forward", "2027-03-28T01:30", 60],
+		["starts in the hour that does not exist", "2027-03-28T02:30", 45],
+	])("keeps the real length when an event %s", (_name, local, minutes) => {
+		const t = task({ scheduled: timed(local, BERLIN), plannedDurationMin: minutes });
+		const e = read(newEvent(t, "u1", NOW));
+		expect(e.minutes).toBe(minutes);
+		expect(eventPatch(t, e)).toEqual({ patch: {}, rewrite: false });
+	});
+
+	it.each(["2026-07-01", "2026-12-27"])("writes the first of the two hours when the clock goes back, also when today is %s", (today) => {
+		Settings.now = () => Date.parse(`${today}T12:00:00Z`);
+		Settings.resetCaches();
+		const text = newEvent(task({ scheduled: timed("2027-10-31T02:30", BERLIN), plannedDurationMin: 60 }), "u1", NOW);
+		// 02:30 happens twice, and calendar servers do not agree on which one a wall time means: both ends go in UTC.
+		expect(lineOf(text, "DTSTART")).toBe("DTSTART:20271031T003000Z");
+		expect(lineOf(text, "DTEND")).toBe("DTEND:20271031T013000Z");
+		const endsInIt = newEvent(task({ scheduled: timed("2027-10-31T01:30", BERLIN), plannedDurationMin: 60 }), "u1", NOW);
+		expect(lineOf(endsInIt, "DTSTART")).toBe("DTSTART:20271030T233000Z");
+		expect(lineOf(endsInIt, "DTEND")).toBe("DTEND:20271031T003000Z");
+	});
+
+	it("changes nothing when a new event is read straight back, whatever the task", () => {
+		const scheduled = fc.oneof(
+			fc.integer({ min: 0, max: 4000 }).map((n) => day(DateTime.utc(2024, 1, 1).plus({ days: n }).toFormat("yyyy-MM-dd"))),
+			fc
+				.tuple(fc.integer({ min: 0, max: 4000 * 1440 }), fc.constantFrom(...ZONES))
+				.map(([m, zone]) => timed(DateTime.utc(2024, 1, 1).plus({ minutes: m }).toFormat("yyyy-MM-dd'T'HH:mm"), zone)),
+		);
+		const anyTask = fc.record({
+			title: fc.string({ unit: "grapheme", minLength: 1, maxLength: 200 }).filter((s) => s.trim() !== "").map((s) => s.normalize("NFC").trim()),
+			scheduled,
+			plannedDurationMin: fc.option(fc.integer({ min: 1, max: 1440 })),
+			status: fc.constantFrom("open" as const, "completed" as const),
+			deadline: fc.option(scheduled),
+		});
+		fc.assert(
+			fc.property(anyTask, (patch) => {
+				const t = task(patch);
+				const text = newEvent(t, "u1", NOW);
+				expect(eventPatch(t, read(text, t.scheduled?.kind === "datetime" ? t.scheduled.tz : BERLIN))).toEqual({ patch: {}, rewrite: false });
+				expect(updatedEvent(text, t, LATER)).toBe(text);
+			}),
+			{ numRuns: 1500 },
+		);
+	});
+});
+
+describe("reading an event", () => {
+	it.each<[string, string[], DateSpec, number | null, boolean]>([
+		["a day", ["DTSTART;VALUE=DATE:20270105", "DTEND;VALUE=DATE:20270106"], day("2027-01-05"), null, false],
+		["a day with no end", ["DTSTART;VALUE=DATE:20270105"], day("2027-01-05"), null, false],
+		["three days", ["DTSTART;VALUE=DATE:20270105", "DTEND;VALUE=DATE:20270108"], day("2027-01-05"), null, true],
+		["three days as a duration", ["DTSTART;VALUE=DATE:20270105", "DURATION:P3D"], day("2027-01-05"), null, true],
+		["a time with a zone", ["DTSTART;TZID=Asia/Tokyo:20270105T090000", "DTEND;TZID=Asia/Tokyo:20270105T093000"], timed("2027-01-05T09:00", "Asia/Tokyo"), 30, false],
+		["a zone in quotes", ['DTSTART;TZID="Asia/Tokyo":20270105T090000', "DURATION:PT1H15M"], timed("2027-01-05T09:00", "Asia/Tokyo"), 75, false],
+		["a zone with a path before its name", ["DTSTART;TZID=/example.org/20260101/Asia/Tokyo:20270105T090000", "DURATION:PT1H"], timed("2027-01-05T09:00", "Asia/Tokyo"), 60, false],
+		["a time in UTC, read in the zone given", ["DTSTART:20270105T090000Z", "DTEND:20270105T100000Z"], timed("2027-01-05T10:00", BERLIN), 60, false],
+		["a time without a zone, read in the zone given", ["DTSTART:20270105T090000", "DTEND:20270105T100000"], timed("2027-01-05T09:00", BERLIN), 60, false],
+		["an end in another zone", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Asia/Tokyo:20270105T190000"], timed("2027-01-05T10:00", BERLIN), 60, false],
+		["a time with no end", ["DTSTART;TZID=Europe/Berlin:20270105T100000"], timed("2027-01-05T10:00", BERLIN), null, false],
+		["an end before the start", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270105T090000"], timed("2027-01-05T10:00", BERLIN), null, false],
+		["a time over more than a day", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270107T110000"], timed("2027-01-05T10:00", BERLIN), 2940, true],
+		["lower-case names", ["dtstart;tzid=Asia/Tokyo:20270105T090000", "duration:PT1H"], timed("2027-01-05T09:00", "Asia/Tokyo"), 60, false],
+	])("%s", (_name, lines, start, minutes, multiDay) => {
+		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay });
+	});
+
+	it("reads lines that end in LF only, start with a byte order mark, or are folded with a tab", () => {
+		const text = `\uFEFF${stored("SUMMARY:Call the", "\t bank", "DTSTART;VALUE=DATE:20270105").replace(/\r\n/gu, "\n")}`;
+		expect(read(text).summary).toBe("Call the bank");
+	});
+
+	it("reads the event's own lines, not those of its alarm", () => {
+		const alarm = ["BEGIN:VALARM", "ACTION:DISPLAY", "SUMMARY:Alarm", "DURATION:PT5M", "TRIGGER:-PT15M", "END:VALARM"];
+		expect(read(stored(...alarm, "SUMMARY:A", "DTSTART;TZID=Europe/Berlin:20270105T100000", "DURATION:PT1H"))).toMatchObject({ summary: "A", minutes: 60 });
+	});
+
+	it("reads a missing title as empty", () => {
+		expect(read(stored("DTSTART;VALUE=DATE:20270105")).summary).toBe("");
+	});
+
+	it.each<[string, string]>([
+		["a rule", stored("SUMMARY:A", "DTSTART;VALUE=DATE:20270105", "RRULE:FREQ=DAILY")],
+		["extra dates", stored("SUMMARY:A", "DTSTART;VALUE=DATE:20270105", "RDATE;VALUE=DATE:20270109")],
+		["one changed date", stored("SUMMARY:A", "DTSTART;VALUE=DATE:20270105", "RECURRENCE-ID;VALUE=DATE:20270105")],
+	])("leaves an event that repeats alone: %s", (_name, text) => {
+		expect(readEvent(text, BERLIN)).toEqual({ kind: "repeats" });
+		expect(updatedEvent(text, task(), LATER)).toBeNull();
+	});
+
+	it.each<[string, string]>([
+		["nothing", ""],
+		["a web page", "<html><body>Sign in</body></html>"],
+		["no event", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"],
+		["text that was cut off", stored("SUMMARY:A", "DTSTART;VALUE=DATE:20270105").slice(0, -30)],
+		["no start", stored("SUMMARY:A")],
+		["a day that does not exist", stored("DTSTART;VALUE=DATE:20270230")],
+		["a time that does not exist", stored("DTSTART;TZID=Europe/Berlin:20270105T256100")],
+		["a zone nobody knows", stored("DTSTART;TZID=Somewhere:20270105T100000")],
+		["two unrelated events", `${stored("DTSTART;VALUE=DATE:20270105").replace("END:VCALENDAR\r\n", "")}BEGIN:VEVENT\r\nUID:u2\r\nDTSTART;VALUE=DATE:20270106\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`],
+	])("never guesses: %s", (_name, text) => {
+		expect(readEvent(text, BERLIN).kind).toBe("unreadable");
+		expect(updatedEvent(text, task(), LATER)).toBeNull();
+	});
+
+	it("never throws, whatever the text", () => {
+		const piece = fc.constantFrom("BEGIN:VCALENDAR", "BEGIN:VEVENT", "END:VEVENT", "END:VCALENDAR", "DTSTART:", "DTSTART;TZID=:1", "DTEND;VALUE=DATE:2027", "DURATION:P", "DURATION:-PT1H", "SUMMARY", ";:", " x", "RRULE:", "UID:1");
+		fc.assert(
+			fc.property(fc.oneof(fc.string(), fc.array(fc.oneof(piece, fc.string())).map((l) => l.join("\r\n"))), (text) => {
+				expect(["event", "repeats", "unreadable"]).toContain(readEvent(text, BERLIN).kind);
+				updatedEvent(text, task(), LATER);
+			}),
+			{ numRuns: 2000 },
+		);
+	});
+});
+
+describe("what a changed event does to the task", () => {
+	const at10 = timed("2027-01-05T10:00", BERLIN);
+	const patchOf = (t: Task, ...lines: string[]) => eventPatch(t, read(stored(...lines)));
+	const START = "DTSTART;TZID=Europe/Berlin:20270105T100000";
+
+	it.each<[string, Partial<Task>, string[], Partial<Task>]>([
+		["moving it moves the scheduled date and leaves the deadline", { scheduled: at10, deadline: day("2027-01-06") }, ["SUMMARY:Call the bank", "DTSTART;TZID=Europe/Berlin:20270108T140000", "DURATION:PT30M"], { scheduled: timed("2027-01-08T14:00", BERLIN) }],
+		["the same moment in another zone is no move", { scheduled: at10 }, ["SUMMARY:Call the bank", "DTSTART;TZID=Asia/Tokyo:20270105T180000", "DURATION:PT30M"], {}],
+		["a day becomes a time", { plannedDurationMin: 45 }, ["SUMMARY:Call the bank", START, "DURATION:PT45M"], { scheduled: at10 }],
+		["a time becomes a day and the duration stays", { scheduled: at10, plannedDurationMin: 45 }, ["SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105"], { scheduled: day("2027-01-05") }],
+		["a new length is the duration", { scheduled: at10, plannedDurationMin: 45 }, ["SUMMARY:Call the bank", START, "DURATION:PT2H"], { plannedDurationMin: 120 }],
+		["30 minutes gives no duration to a task without one", { scheduled: at10 }, ["SUMMARY:Call the bank", START, "DURATION:PT30M"], {}],
+		["another length gives a duration to a task without one", { scheduled: at10 }, ["SUMMARY:Call the bank", START, "DURATION:PT35M"], { plannedDurationMin: 35 }],
+		["30 minutes is a change for a task with another duration", { scheduled: at10, plannedDurationMin: 45 }, ["SUMMARY:Call the bank", START, "DURATION:PT30M"], { plannedDurationMin: 30 }],
+		["no length leaves the duration", { scheduled: at10, plannedDurationMin: 45 }, ["SUMMARY:Call the bank", START], {}],
+		["a new title renames", {}, ["SUMMARY:Call Ann\\, today", "DTSTART;VALUE=DATE:20270105"], { title: "Call Ann, today" }],
+		["a title over two lines becomes one", {}, ["SUMMARY:Call\\n  Ann", "DTSTART;VALUE=DATE:20270105"], { title: "Call Ann" }],
+		["an empty title is ignored", {}, ["SUMMARY:  ", "DTSTART;VALUE=DATE:20270105"], {}],
+		["only a ✓ is an empty title", { status: "completed", completedAt: NOW }, ["SUMMARY:✓ ", "DTSTART;VALUE=DATE:20270105"], {}],
+		["the ✓ is not part of the name", { status: "completed", completedAt: NOW }, ["SUMMARY:✓ Call Ann", "DTSTART;VALUE=DATE:20270105"], { title: "Call Ann" }],
+		["a ✓ the user typed completes nothing and is no name", {}, ["SUMMARY:✓ Call the bank", "DTSTART;VALUE=DATE:20270105"], {}],
+		["a title that starts with ✓ itself is kept", { title: "✓ list" }, ["SUMMARY:✓ list", "DTSTART;VALUE=DATE:20270105"], {}],
+		["a description changes nothing", { deadline: day("2027-01-09") }, ["SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", "DESCRIPTION:Deadline: 1 May"], {}],
+	])("%s", (_name, before, lines, patch) => {
+		expect(patchOf(task(before), ...lines)).toEqual({ patch, rewrite: false });
+	});
+
+	it.each<[string, Partial<Task>, string[], Partial<Task>]>([
+		["several days", {}, ["DTSTART;VALUE=DATE:20270107", "DTEND;VALUE=DATE:20270110"], { scheduled: day("2027-01-07") }],
+		["a time over more than a day keeps the duration", { scheduled: at10, plannedDurationMin: 45 }, [START, "DURATION:P2DT1H"], {}],
+	])("takes the first day of an event over %s, and the event goes back", (_name, before, lines, patch) => {
+		expect(patchOf(task(before), "SUMMARY:Call the bank", ...lines)).toEqual({ patch, rewrite: true });
+	});
+});
+
+describe("changing a stored event", () => {
+	const OTHER = [
+		"ORGANIZER;CN=\"Lee; Ann: Office\":mailto:ann@example.com",
+		"ATTENDEE;PARTSTAT=ACCEPTED;CN=Sam:mailto:sam@example.com",
+		"LOCATION:Room 4\\, second floor with a name long enough that the other app folded",
+		"  this line in its own place",
+		"X-OTHER-APP;FOO=bar:keep  me ",
+		"BEGIN:VALARM",
+		"ACTION:DISPLAY",
+		"DESCRIPTION:Deadline: not ours",
+		"TRIGGER:-PT15M",
+		"END:VALARM",
+	];
+	const foreign = stored("SUMMARY:Call the bank", "DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270105T103000", "SEQUENCE:4", ...OTHER);
+	const at10 = timed("2027-01-05T10:00", BERLIN);
+
+	it("is the same text when the task says the same", () => {
+		expect(updated(foreign, task({ scheduled: at10 }))).toBe(foreign);
+	});
+
+	it("keeps every line of another app exactly, folds included", () => {
+		const out = updated(foreign, task({ title: "Call Ann", scheduled: timed("2027-02-01T08:00", "Asia/Tokyo"), plannedDurationMin: 60, deadline: day("2027-02-03") }));
+		expect(out).toContain(`${OTHER.join("\r\n")}\r\n`);
+		expect(out).toContain("PRODID:-//Other//App//EN\r\n");
+		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false });
+		expect(eventLines(out).filter((l) => /^(SUMMARY|DTSTART|DTEND|DESCRIPTION|SEQUENCE|DTSTAMP|LAST-MODIFIED)[;:]/u.test(l)).map((l) => l.split(/[;:]/u)[0]).sort()).toEqual(
+			["DESCRIPTION", "DTEND", "DTSTAMP", "DTSTART", "LAST-MODIFIED", "SEQUENCE", "SUMMARY"],
+		);
+		expect(unfold(out)).toContain("TZID:Asia/Tokyo");
+	});
+
+	it("counts a new time as a new version and a new title not", () => {
+		const moved = updated(foreign, task({ scheduled: day("2027-01-05") }));
+		expect(lineOf(moved, "SEQUENCE")).toBe("SEQUENCE:5");
+		expect(lineOf(moved, "DTSTAMP")).toBe("DTSTAMP:20261228T083015Z");
+		expect(lineOf(moved, "LAST-MODIFIED")).toBe("LAST-MODIFIED:20261228T083015Z");
+		expect(lineOf(updated(foreign, task({ title: "Call Ann", scheduled: at10 })), "SEQUENCE")).toBe("SEQUENCE:4");
+	});
+
+	it("replaces a length written as a duration", () => {
+		const out = updated(stored("SUMMARY:Call the bank", "DTSTART;TZID=Europe/Berlin:20270105T100000", "DURATION:PT1H"), task({ scheduled: at10, plannedDurationMin: 20 }));
+		expect(lineOf(out, "DURATION")).toBeUndefined();
+		expect(read(out).minutes).toBe(20);
+	});
+
+	it("puts an event over several days back on one", () => {
+		const out = updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", "DTEND;VALUE=DATE:20270109"), task());
+		expect(read(out)).toMatchObject({ start: day("2027-01-05"), multiDay: false });
+	});
+
+	it("adds and removes the ✓", () => {
+		const done = updated(foreign, task({ scheduled: at10, status: "completed", completedAt: NOW }));
+		expect(read(done).summary).toBe("✓ Call the bank");
+		expect(read(updated(done, task({ scheduled: at10 }))).summary).toBe("Call the bank");
+	});
+
+	it("does not define a zone twice", () => {
+		const own = newEvent(task({ scheduled: at10 }), "u1", NOW);
+		const out = updated(own, task({ scheduled: timed("2027-01-07T10:00", BERLIN) }));
+		expect(unfold(out).filter((l) => l === "TZID:Europe/Berlin")).toHaveLength(1);
+	});
+
+	it("describes the zone again when the event moves years ahead", () => {
+		const own = newEvent(task({ scheduled: at10 }), "u1", NOW);
+		const out = updated(own, task({ scheduled: timed("2031-07-07T10:00", BERLIN) }));
+		expect(unfold(out).some((l) => l.startsWith("DTSTART:2031"))).toBe(true);
+	});
+
+	it.each<[string, string[], Partial<Task>, string | undefined]>([
+		["added before the user's own text", ["DESCRIPTION:Bring the form\\nAsk for Lee"], { deadline: day("2027-01-09") }, "DESCRIPTION:Deadline: 9 January\\nBring the form\\nAsk for Lee"],
+		["changed in its place", ["DESCRIPTION:Bring the form\\nDeadline: 1 May\\nAsk for Lee"], { deadline: day("2027-01-09") }, "DESCRIPTION:Bring the form\\nDeadline: 9 January\\nAsk for Lee"],
+		["removed with the deadline", ["DESCRIPTION:Bring the form\\nDeadline: 1 May"], {}, "DESCRIPTION:Bring the form"],
+		["removed with the whole description when nothing else is left", ["DESCRIPTION:Deadline: 1 May"], {}, undefined],
+	])("keeps the user's description: the deadline line is %s", (_name, lines, patch, expected) => {
+		expect(lineOf(updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", ...lines), task(patch)), "DESCRIPTION")).toBe(expected);
+	});
+});
