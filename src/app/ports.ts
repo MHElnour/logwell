@@ -257,6 +257,11 @@ export class RemoteError<Kind extends string = RemoteErrorKind> extends Error {
 	}
 }
 
+/** Whether a call failed because the server itself says the thing is not there. */
+export function isNotFound(err: unknown): boolean {
+	return err instanceof RemoteError && err.kind === "not-found";
+}
+
 /** The only error a `TickTickApi` throws. */
 export class TickTickError extends RemoteError {
 	override readonly name = "TickTickError";
