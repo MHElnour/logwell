@@ -22,6 +22,7 @@ import {
 	occurrenceSpec,
 	occurrencesBetween,
 	reopenedSeries,
+	recordsOf,
 	repeatEndProblem,
 	repeatRuleProblem,
 	ruleAt,
@@ -254,13 +255,13 @@ export class RecurrenceService {
 		const task = tasks.get(taskId);
 		const record = occurrenceRecords.get(occurrenceRecordId(taskId, date));
 		if (task === undefined || record === undefined) return false;
-		return typeof this.reopened(task, record, indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], this.context()) !== "string";
+		return typeof this.reopened(task, record, recordsOf(occurrenceRecords, taskId), this.context()) !== "string";
 	}
 
 	/** Whether `date` can move to `to`, alone or, the current one, with every later one: `TaskPatch.occurrence` asks the same again as it writes. */
 	moveChoices(taskId: ID, date: LocalDate, to: DateSpec): MoveChoices {
 		const { tasks, occurrenceRecords } = this.store.state;
-		return moveChoices(tasks.get(taskId), indexOccurrenceRecords(occurrenceRecords).get(taskId) ?? [], date, to, this.context());
+		return moveChoices(tasks.get(taskId), recordsOf(occurrenceRecords, taskId), date, to, this.context());
 	}
 
 	/** The running series once the date of `record` is open again, or why it cannot be reopened. */

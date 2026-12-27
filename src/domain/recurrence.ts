@@ -1300,6 +1300,11 @@ export function indexOccurrenceRecords<R extends DayRecord>(map: ReadonlyMap<str
 	return byTask;
 }
 
+/** The records (or overrides) of one task, as the index has them. */
+export function recordsOf<R extends DayRecord>(map: ReadonlyMap<string, R>, taskId: ID): readonly R[] {
+	return indexOccurrenceRecords(map).get(taskId) ?? [];
+}
+
 const NO_MOVES: OccurrenceMoves = new Map();
 const movesCache = new WeakMap<readonly OccurrenceOverride[], OccurrenceMoves>();
 

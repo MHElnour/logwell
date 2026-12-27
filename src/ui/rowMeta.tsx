@@ -1,7 +1,7 @@
 import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
 import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf, specDate } from "../domain/queries";
-import { indexOccurrenceRecords, occurrenceDateOf } from "../domain/recurrence";
+import { occurrenceDateOf, recordsOf } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
 import { pluralWord } from "../domain/text";
@@ -158,7 +158,7 @@ export function matrixMark(task: Task) {
 export function movedMark(host: UiHost, state: DbData, { task, schedule }: ListEntry, ctx: QueryContext) {
 	// Most tasks have no moved date, and then this costs one lookup.
 	if (schedule === null || ctx.movesOf(task.id).size === 0) return null;
-	const records = indexOccurrenceRecords(state.occurrenceRecords).get(task.id) ?? [];
+	const records = recordsOf(state.occurrenceRecords, task.id);
 	const text = movedText(task, occurrenceDateOf(task, records, schedule, ctx), ctx, records);
 	if (text === null) return null;
 	return (

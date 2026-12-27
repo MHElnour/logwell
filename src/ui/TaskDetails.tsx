@@ -1,7 +1,7 @@
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, indexOccurrenceRecords, projectedSpec, ruleSpec } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, projectedSpec, recordsOf, ruleSpec } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
@@ -288,7 +288,7 @@ function dayView(host: UiHost, task: Task, ctx: QueryContext, selectedDay: Local
 	const current = tasks.noteDay(task.id);
 	const day = selectedDay ?? current;
 	if (day === null) return null;
-	const records = indexOccurrenceRecords(host.app.store.state.occurrenceRecords).get(task.id) ?? [];
+	const records = recordsOf(host.app.store.state.occurrenceRecords, task.id);
 	// As the calendar draws it: a day that is not due is there for its note only.
 	const specOf = (d: LocalDate) => projectedSpec(task, { date: d, kind: tasks.dayKind(task.id, d) ?? "noted" }, ctx, records);
 	const kind = tasks.dayKind(task.id, day);

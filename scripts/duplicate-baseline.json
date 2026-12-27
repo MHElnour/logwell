@@ -5,7 +5,6 @@
 	{"rule":"copy","places":["src/ui/habits/ArchivedList.tsx ArchivedList","src/ui/habits/HabitDetail.tsx HabitDetail"],"size":18,"note":"Copy: restoring a habit with its notice"},
 	{"rule":"copy","places":["src/ui/TaskDetails.tsx TaskDetails","src/ui/actions.ts taskMenu"],"size":17,"note":"Copy: starting focus on a task"},
 	{"rule":"copy","places":["src/domain/blockQuery.ts compileBlockQuery","src/obsidian/habitReminderHost.ts HabitReminderHost.showMany","src/ui/habits/TodayHabits.tsx names"],"size":13,"note":"Small: names joined with a comma"},
-	{"rule":"copy","places":["src/ui/TaskDetails.tsx dayView","src/ui/repeatActions.ts recordsOf","src/ui/rowMeta.tsx movedMark"],"size":10,"note":"Copy: the records of one task; recordsOf owns it"},
 	{"rule":"copy","places":["src/ui/TaskRow.tsx TaskRowView","src/ui/board/BoardCard.tsx BoardItem"],"size":10,"note":"Small: opening the task menu from a row and from a card"},
 	{"rule":"copy","places":["src/obsidian/QuickAddModal.ts QuickAddModal.onOpen","src/obsidian/host.ts ViewHost.pickNote"],"size":8,"note":"Small: the path of a picked note"},
 	{"rule":"copy","places":["src/ui/repeatActions.ts notifyMoved","src/ui/repeatActions.ts askScope"],"size":8,"note":"Copy: a date with \" at \" before its time"},
