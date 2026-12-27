@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isDomainError } from "../../src/domain/errors";
 import { basenameOf, fileNameOf, joinPath, noteDisplayName, noteLinkPath, noteNameCandidate, rewriteNotePath, sanitizeNoteName } from "../../src/domain/notes";
@@ -200,13 +200,13 @@ describe("rules", () => {
 			expect(keyAfter(keys) > keys[keys.length - 1]!).toBe(true);
 		});
 
-		it("#107: a reorder keeps every two records other than the moved one in their order, those outside it too", () => {
+		it("#107: a reorder keeps every two records other than the moved one in their order, those outside it too", async () => {
 			interface Rec {
 				id: string;
 				sortKey: string;
 			}
 			const compare = (a: Rec, b: Rec) => compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id);
-			fc.assert(
+			await fc.assert(
 				fc.property(
 					// Few distinct keys, so equal keys (the first task of every list) are common.
 					fc.array(fc.record({ key: fc.constantFrom("H", "M", "V", "c", "k"), inOrder: fc.boolean() }), { minLength: 2, maxLength: 14 }),

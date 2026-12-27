@@ -11,9 +11,18 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore
+    ignore:
+      # The types of the oldest Obsidian version the plugin supports (minAppVersion in manifest.json).
+      # Newer ones would let code use what that version does not have. Raise both together.
+      - dependency-name: obsidian
+        versions: [">=1.14.0"]
     groups:
       # What users get: one pull request each, so a change in behavior is easy to trace.
       # Tools that only build and test share one.
+      # ESLint and its plugins need matching major versions, so they move together, majors too.
+      eslint:
+        applies-to: version-updates
+        patterns: ["eslint", "@eslint/*", "typescript-eslint", "eslint-plugin-*"]
       tools:
         applies-to: version-updates
         dependency-type: development

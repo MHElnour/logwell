@@ -166,7 +166,7 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, 
 	const onResize = () => applyPopoverFit(pop, gap, canCover);
 	const onScroll = (e: Event) => {
 		// The popover's own body scrolling does not move it.
-		if (e.target instanceof Node && pop.contains(e.target)) return;
+		if (pop.contains(e.target as Node)) return;
 		const anchor = pop.parentElement;
 		if (anchor === null) return;
 		const a = anchor.getBoundingClientRect();

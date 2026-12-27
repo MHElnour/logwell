@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { currentOccurrence, isOpenOccurrence, missedBeforeCurrent, noteDayOf, occurrencesBetween, occurrenceSpec, projectedSpec, projectOccurrences, reopenedSeries } from "../../src/domain/recurrence";
 import type { MonthlyOn, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, WeekStart, Weekday } from "../../src/domain/types";
@@ -68,8 +68,8 @@ function occurrencesAfter(base: string, r: RepeatRule, times: number): string {
 }
 
 describe("recurrence properties", () => {
-	it("(1) generation is strictly increasing, inside the window and never before the anchor", () => {
-		fc.assert(
+	it("(1) generation is strictly increasing, inside the window and never before the anchor", async () => {
+		await fc.assert(
 			fc.property(fixedRuleArb, dateArb, dateArb, fc.integer({ min: 0, max: 400 }), weekStartArb, (r, anchor, from, span, ws) => {
 				const to = plusDays(from, span);
 				const dates = occurrencesBetween(series(anchor, r), from, to, ws);
@@ -82,8 +82,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(2) monthly by day is anchor + n·interval months, clamped to the month's end, never chained", () => {
-		fc.assert(
+	it("(2) monthly by day is anchor + n·interval months, clamped to the month's end, never chained", async () => {
+		await fc.assert(
 			fc.property(dateArb, fc.integer({ min: 1, max: 31 }), fc.integer({ min: 1, max: 4 }), (anchor, day, interval) => {
 				const dates = occurrencesBetween(series(anchor, rule({ freq: "monthly", interval, monthly: { kind: "day", day } })), anchor, plusDays(anchor, 800), "MO");
 				const ay = Number(anchor.slice(0, 4));
@@ -106,8 +106,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(2b) yearly is anchor + n·interval years on the anchor's month and day, Feb 29 on Feb 28 in other years (#12)", () => {
-		fc.assert(
+	it("(2b) yearly is anchor + n·interval years on the anchor's month and day, Feb 29 on Feb 28 in other years (#12)", async () => {
+		await fc.assert(
 			fc.property(dateArb, fc.integer({ min: 1, max: 4 }), (anchor, interval) => {
 				const to = plusDays(anchor, 365 * 13);
 				const dates = occurrencesBetween(series(anchor, rule({ freq: "yearly", interval })), anchor, to, "MO");
@@ -124,8 +124,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(3) versions partition time: each date belongs to the one version in force and follows its rule", () => {
-		fc.assert(
+	it("(3) versions partition time: each date belongs to the one version in force and follows its rule", async () => {
+		await fc.assert(
 			fc.property(
 				dateArb,
 				fc.array(fc.tuple(fc.integer({ min: 1, max: 300 }), fixedRuleArb), { minLength: 0, maxLength: 3 }),
@@ -149,8 +149,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(4) #264: the current date is the newest that arrived or the next one, never a missed one, and completing or skipping it moves on", () => {
-		fc.assert(
+	it("(4) #264: the current date is the newest that arrived or the next one, never a missed one, and completing or skipping it moves on", async () => {
+		await fc.assert(
 			fc.property(fixedSeriesArb, fc.array(fc.tuple(fc.integer({ min: 0, max: 60 }), fc.boolean()), { minLength: 1, maxLength: 10 }), weekStartArb, (rec, steps, ws) => {
 				const task = repeating(rec);
 				const records: OccurrenceRecord[] = [];
@@ -170,8 +170,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(5) #264: a count end stops exactly at the Nth date, however late the completions are", () => {
-		fc.assert(
+	it("(5) #264: a count end stops exactly at the Nth date, however late the completions are", async () => {
+		await fc.assert(
 			fc.property(fixedRuleArb, dateArb, fc.integer({ min: 1, max: 12 }), fc.array(fc.integer({ min: 0, max: 40 }), { minLength: 30, maxLength: 30 }), (r, anchor, count, lateness) => {
 				const task = repeating(series(anchor, r, { kind: "count", count }));
 				const nth = occurrencesBetween(series(anchor, r), anchor, plusDays(anchor, 365 * 40), "MO")[count - 1]!;
@@ -190,9 +190,9 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(9) #264: a count end allows the first dates without a record, over any versions, weeks and months", () => {
+	it("(9) #264: a count end allows the first dates without a record, over any versions, weeks and months", async () => {
 		const versionsArb = fc.tuple(fixedRuleArb, fc.array(fc.tuple(fc.integer({ min: 1, max: 200 }), fixedRuleArb), { maxLength: 2 }));
-		fc.assert(
+		await fc.assert(
 			fc.property(dateArb, versionsArb, fc.integer({ min: 1, max: 80 }), fc.array(fc.nat({ max: 90 }), { maxLength: 6 }), fc.integer({ min: 0, max: 1500 }), weekStartArb, (anchor, [first, later], count, picks, wait, ws) => {
 				const starts = new Map(later.map(([n, r]) => [plusDays(anchor, n), r]));
 				const versions: [string, RepeatRule][] = [[anchor, first], ...[...starts].sort((a, b) => (a[0] < b[0] ? -1 : 1))];
@@ -208,8 +208,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(8) #264: a reopened date comes back before any future one", () => {
-		fc.assert(
+	it("(8) #264: a reopened date comes back before any future one", async () => {
+		await fc.assert(
 			fc.property(fixedSeriesArb, fc.array(fc.integer({ min: 0, max: 20 }), { minLength: 1, maxLength: 8 }), fc.nat(), weekStartArb, (rec, waits, pick, ws) => {
 				let records: OccurrenceRecord[] = [];
 				let today = rec.anchor;
@@ -237,7 +237,7 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(10) #13: a date moved to the day and time it has anyway changes nothing, whatever the versions, records and reopened dates", () => {
+	it("(10) #13: a date moved to the day and time it has anyway changes nothing, whatever the versions, records and reopened dates", async () => {
 		const timeArb = fc.constantFrom({ time: null, tz: null }, { time: "23:00", tz: "America/New_York" }, { time: "01:00", tz: "Asia/Tokyo" });
 		const anyRuleArb = fc.oneof({ weight: 3, arbitrary: fixedRuleArb }, { weight: 1, arbitrary: fc.integer({ min: 1, max: 9 }).map((interval) => rule({ interval, afterCompletion: true })) });
 		const recArb = fc.tuple(dateArb, anyRuleArb, fc.option(fc.tuple(fc.integer({ min: 1, max: 60 }), anyRuleArb), { nil: null }), timeArb).chain(([anchor, first, later, time]) =>
@@ -246,7 +246,7 @@ describe("recurrence properties", () => {
 				end,
 			})),
 		);
-		fc.assert(
+		await fc.assert(
 			fc.property(recArb, fc.array(fc.tuple(fc.integer({ min: 0, max: 20 }), fc.constantFrom("done", "ahead", "reopen", "wait")), { minLength: 1, maxLength: 10 }), fc.array(fc.nat({ max: 90 }), { minLength: 1, maxLength: 12 }), weekStartArb, (rec, steps, picks, ws) => {
 				let task = repeating(rec);
 				let records: OccurrenceRecord[] = [];
@@ -285,8 +285,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(11) #13: with dates moved between their neighbours, a date arrives on the first of its two days, and is missed once the next arrived and its new day has come", () => {
-		fc.assert(
+	it("(11) #13: with dates moved between their neighbours, a date arrives on the first of its two days, and is missed once the next arrived and its new day has come", async () => {
+		await fc.assert(
 			fc.property(fixedSeriesArb, fc.array(fc.option(fc.nat({ max: 400 }), { nil: null }), { minLength: 1, maxLength: 12 }), fc.array(fc.tuple(fc.integer({ min: 0, max: 40 }), fc.boolean()), { minLength: 1, maxLength: 10 }), weekStartArb, (rec, offsets, steps, ws) => {
 				const task = repeating({ ...rec, end: { kind: "never" } });
 				const to = plusDays(rec.anchor, 365 * 40);
@@ -317,8 +317,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(7) after completion: each next date is the completion day plus the interval, or the first free multiple", () => {
-		fc.assert(
+	it("(7) after completion: each next date is the completion day plus the interval, or the first free multiple", async () => {
+		await fc.assert(
 			fc.property(
 				fc.constantFrom<"daily" | "weekly" | "monthly" | "yearly">("daily", "weekly", "monthly", "yearly"),
 				fc.integer({ min: 1, max: 4 }),
@@ -350,8 +350,8 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(6) weekly every k weeks: consecutive weeks with occurrences are exactly k weeks apart", () => {
-		fc.assert(
+	it("(6) weekly every k weeks: consecutive weeks with occurrences are exactly k weeks apart", async () => {
+		await fc.assert(
 			fc.property(dateArb, fc.integer({ min: 1, max: 5 }), weekdaysArb, weekStartArb, (anchor, k, weekdays, ws) => {
 				const dates = occurrencesBetween(series(anchor, rule({ freq: "weekly", interval: k, weekdays })), anchor, plusDays(anchor, 365), ws);
 				const startIso = { MO: 1, SU: 7, SA: 6 }[ws];
