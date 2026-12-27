@@ -223,39 +223,43 @@ export class MemoryTickTickDevice implements TickTickDevicePort {
 }
 
 /**
- * Why a TickTick call failed.
- * - `unauthorized`: no token, or HTTP 401 or 403.
+ * Why a call to a server failed.
+ * - `unauthorized`: no token or password, or HTTP 401 or 403.
  * - `rate-limited`: HTTP 429; `retryAfterSec` is the `Retry-After` header when present.
  * - `not-found`: HTTP 404.
  * - `server`: HTTP 5xx.
  * - `network`: no answer.
  * - `bad-response`: an answer that cannot be read, or any other unexpected status.
  */
-export type TickTickErrorKind = "unauthorized" | "rate-limited" | "not-found" | "server" | "network" | "bad-response";
+export type RemoteErrorKind = "unauthorized" | "rate-limited" | "not-found" | "server" | "network" | "bad-response";
 
 /**
- * The only error a `TickTickApi` throws. The message never holds the token, a header or a response body.
+ * A failed call to a server. The message never holds a password or token, a header or a response body.
  * `maybePartial` is true when a write may have been applied in part or in full although the call failed (an HTTP 500
  * on a batch can be partly applied): the caller re-reads before the next push.
  */
-export class TickTickError extends Error {
-	readonly kind: TickTickErrorKind;
+export class RemoteError<Kind extends string = RemoteErrorKind> extends Error {
+	readonly kind: Kind;
 	readonly status: number | null;
 	readonly retryAfterSec: number | null;
 	readonly maybePartial: boolean;
 
 	constructor(
-		kind: TickTickErrorKind,
+		kind: Kind,
 		message: string,
 		options: { status?: number | null; retryAfterSec?: number | null; maybePartial?: boolean } = {},
 	) {
 		super(message);
-		this.name = "TickTickError";
 		this.kind = kind;
 		this.status = options.status ?? null;
 		this.retryAfterSec = options.retryAfterSec ?? null;
 		this.maybePartial = options.maybePartial ?? false;
 	}
+}
+
+/** The only error a `TickTickApi` throws. */
+export class TickTickError extends RemoteError {
+	override readonly name = "TickTickError";
 }
 
 /**

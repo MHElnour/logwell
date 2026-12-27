@@ -7,7 +7,7 @@ import { dateFromTt, fieldHashes, priorityFromTt, pulledDatePatch, statusFromTt,
 import { isSyncedTag, pullableTagName, syncedTagLeaves, ttTagName } from "../domain/ticktick/tags";
 import type { TtProjectData, TtTag, TtTask } from "../domain/ticktick/types";
 import { type ID, paletteColor, type SyncLink, syncLinkId, type Task } from "../domain/types";
-import { type TickTickApi, TickTickError, type TickTickErrorKind } from "./ports";
+import { type TickTickApi, TickTickError, type RemoteErrorKind } from "./ports";
 import type { TaskInput } from "./TaskService";
 import type { TaskIndex } from "./taskIndex";
 import type { LinkedList } from "./syncMarks";
@@ -84,7 +84,7 @@ export const EMPTY_TAGS = tagsHash([]);
  * list is linked to no longer exists (HTTP 404 for its data); that list is skipped and the others sync. `stopped`: the
  * session closed during the sync, which wrote nothing it had pulled.
  */
-type SyncFailureKind = TickTickErrorKind | "list-limit" | "list-gone" | "stopped";
+type SyncFailureKind = RemoteErrorKind | "list-limit" | "list-gone" | "stopped";
 
 /** Why a sync stopped: the list it was working on and the reason. */
 export interface SyncFailure {
