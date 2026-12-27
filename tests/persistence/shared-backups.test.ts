@@ -1169,6 +1169,17 @@ describe("edits held only by a later version", () => {
 		await expectToldOnce(a, ["mine"], "theirs");
 	});
 
+	it("#315: the edit is found when it left the history of the newest copy, which goes on from the copies that hold it", async () => {
+		const { a, later } = await movedOn(20);
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		// Versions of 0.6.0, which name no device's last revision.
+		for (const [path, text] of filesUnder(a, OWN_FILES)) if (path !== JOURNAL_PATH) a.fs.files.set(path, withRevisions(text, null));
+		const stamp = a.clock.now().toISOString().replace(/[-:.]/gu, "");
+		a.fs.files.set(`${SNAPSHOTS}hourly-${stamp}~${stamp}~r-c0035.cpbase`, withRevisions(descendants(later, 35, "c"), null));
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, ["mine"], "theirs");
+	});
+
 	it("#315: many more saves elsewhere are no loss, although the edit's revision left the file's history", async () => {
 		const { a, later } = await movedOn(40);
 		await arrive(a, descendants(later, 30, "c"), "file replaced", false);

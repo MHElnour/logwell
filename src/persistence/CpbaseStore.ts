@@ -555,20 +555,27 @@ export class CpbaseStore {
 		let best: RecoveredState | null = null;
 		/** Every revision a copy read so far holds. An older state than one of these cannot hold more, so it is not read. */
 		const seen = new Set<string>();
-		for (const { path, chain, ...copy } of backups.newestContentFirst(await backups.allSources(), revision)) {
-			if (seen.has(chain.at(-1)?.rev ?? copy.revision)) continue;
+		const copies = backups.newestContentFirst(await backups.allSources(), revision);
+		const skipped: typeof copies = [];
+		const read = async ({ path, chain }: (typeof copies)[number]): Promise<void> => {
 			const text = await backups.read(path);
 			const header = text === null ? null : readHeader(text);
-			if (text === null || header === null) continue;
+			if (text === null || header === null) return;
 			// Judged from the header, so only a copy that will do is loaded.
 			const holds = new Set([...header.history, header.revision, ...header.deviceRevisions.values(), ...chain.map((e) => e.rev)]);
 			if (holds.has(revision) && (best === null || holds.has(best.data.meta.revision))) {
 				const replayed = this.replaySnapshot(text, chain);
-				if (replayed === null) continue;
+				if (replayed === null) return;
 				best = { ...replayed, from: path };
 			}
 			for (const r of holds) seen.add(r);
+		};
+		for (const copy of copies) {
+			if (seen.has(copy.chain.at(-1)?.rev ?? copy.revision)) skipped.push(copy);
+			else await read(copy);
 		}
+		// The revision can have left the capped history of a newer state, and still be in that of an older one.
+		for (const copy of skipped) if (best === null) await read(copy);
 		return best;
 	}
 
