@@ -50,6 +50,18 @@ jobs:
         run: npm run typecheck
       - if: matrix.part == 'code'
         run: npm run lint
+      # On a pull request it also lists what is new, and checks that the list of known copies did not grow.
+      - name: No second copy of shared code
+        if: matrix.part == 'code'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            npm run check:duplicates -- --since FETCH_HEAD
+          else
+            npm run check:duplicates
+          fi
       - if: matrix.part == 'code'
         run: npm run build
       - name: Release notes are well formed and the index is current
