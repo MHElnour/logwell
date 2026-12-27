@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
 import { collectionsOf, type DbData } from "../../src/persistence/schema";
-import { chainTo, type JournalEntry } from "../../src/persistence/journal";
+import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
 import { readHeader, revisionOf } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
 import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
@@ -236,6 +236,20 @@ describe("a sync tool that carries the backup folder", () => {
 		expect(reads.length, reads.join()).toBe(2);
 	});
 
+	it("#315: journal entries written twice do not change where the device stands", () => {
+		const entry = (rev: string, after?: string, own?: string): JournalEntry => ({ rev, base: null, at: "", ops: [], ...(after === undefined ? {} : { after }), ...(own === undefined ? {} : { own }) });
+		const entries = [entry("r1"), entry("r2", "r1"), entry("other", "r2", "r1"), entry("r3", "other"), entry("r4", "r3")];
+		for (let from = 0; from < 5; from++) {
+			for (let to = from; to < 5; to++) {
+				for (const hint of [null, ...entries.map((e) => e.rev)]) {
+					expect(lastStanding([...entries.slice(0, to + 1), ...entries.slice(from)], hint)?.rev, `${from} to ${to}, ${hint}`).toBe("r4");
+					// One line on its own, as a merge can leave it.
+					expect(lastStanding([...entries.slice(0, to + 1), entries[from]!, ...entries.slice(to + 1)], hint)?.rev, `${from} after ${to}, ${hint}`).toBe("r4");
+				}
+			}
+		}
+	});
+
 	it("#315: a journal damaged into a loop leads nowhere", () => {
 		const entry = (rev: string, base: string): JournalEntry => ({ rev, base, at: "", ops: [] });
 		expect(chainTo([entry("r-1", "r-2"), entry("r-2", "r-1")], "r-0", "r-2")).toBeNull();
@@ -384,7 +398,7 @@ describe("a device killed before its local storage reached the disk", () => {
 		await a.store.open();
 		await save(a, "saved");
 		const full = failingWrites(a, (p) => p.endsWith(".cpbase"));
-		for (let i = 0; i < 10; i++) failJournalOnce(a);
+		for (let i = 0; i < 10; i++) failJournalForOneSave(a);
 		await save(a, ...Array.from({ length: 11 }, (_, i) => `e${i}`));
 		full.restore();
 		expect(a.fs.files.get(JOURNAL_PATH)!.split('"id":"e0"')).toHaveLength(2 + 1);
@@ -413,6 +427,45 @@ describe("a device killed before its local storage reached the disk", () => {
 				failJournalOnce(a);
 				await save(a, "two");
 				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "two saves of a new session",
+			act: async (a, remember) => {
+				await save(a, "one");
+				await a.store.close();
+				await reopen(a);
+				remember();
+				const text = a.dbText();
+				await save(a, "two", "three");
+				return text;
+			},
+			kept: ["one", "three", "two"],
+		},
+		{
+			name: "a save that failed once in the journal while the database file was gone",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				a.fs.files.delete(a.dbPath);
+				failJournalOnce(a);
+				await save(a, "two");
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "a last save that failed once in the journal and in the database file",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				failJournalOnce(a);
+				const locked = failingWrites(a, (p) => p === a.dbPath);
+				await save(a, "two");
+				locked.restore();
+				return a.dbText();
 			},
 			kept: ["one", "two"],
 		},
@@ -518,10 +571,75 @@ describe("a device killed before its local storage reached the disk", () => {
 			kept: ["four", "one", "three", "two"],
 		},
 		{
-			name: "two saves on a full disk, of which only the journal took the second",
+			name: "a save that failed once in the journal and in the database file, and two more, with local storage at the failed one",
 			act: async (a, remember) => {
 				await save(a, "one");
 				failJournalOnce(a);
+				interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("not writable");
+				}, 1);
+				await save(a, "two");
+				remember();
+				await save(a, "three");
+				const text = a.dbText();
+				await save(a, "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "a save whose journal entry landed with an error and whose file write failed, and two more",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const append = a.fs.append.bind(a.fs);
+				a.fs.append = async (path, line) => {
+					a.fs.append = append;
+					await append(path, line);
+					throw new Error("reported as failed");
+				};
+				interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("not writable");
+				}, 1);
+				await save(a, "two", "three");
+				const text = a.dbText();
+				await save(a, "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "a file put back to an older save and forth again, and one more save",
+			act: async (a, remember) => {
+				await save(a, "one");
+				const older = a.dbText();
+				await save(a, "two");
+				const text = a.dbText();
+				await arrive(a, older, "file replaced", true);
+				await arrive(a, text, "file replaced", true);
+				remember();
+				await save(a, "three");
+				return text;
+			},
+			kept: ["one", "three", "two"],
+		},
+		...["the journal entry", "the base"].map((failed) => ({
+			name: `a replacement of all records, when ${failed} failed once`,
+			act: async (a: Harness, remember: () => void) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				a.fs.failNextWrite((p) => p.startsWith(OWN_FILES) && (p === JOURNAL_PATH) === (failed === "the journal entry"));
+				await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+				return text;
+			},
+			kept: ["imported"],
+		})),
+		{
+			name: "two saves on a full disk, of which only the journal took the second",
+			act: async (a, remember) => {
+				await save(a, "one");
+				failJournalForOneSave(a);
 				const full = failingWrites(a, (p) => p.endsWith(".cpbase"));
 				await save(a, "two", "three");
 				full.restore();
@@ -545,6 +663,20 @@ describe("a device killed before its local storage reached the disk", () => {
 		}
 		await arrive(a, theirs(text), "file replaced", false);
 		await expectToldOnce(a, kept, "theirs");
+	});
+
+	it("#315: what was told is not told again, although the journal could not take it", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const loaded = descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded");
+		await arrive(a, loaded, "file replaced", true);
+		await save(a, "two");
+		failJournalOnce(a);
+		await arrive(a, loaded, "file replaced", true);
+		expect(announced(a)).toEqual([["loaded", "one", "two"]]);
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
 	});
 
 	it("#315: an imported database is found too", async () => {

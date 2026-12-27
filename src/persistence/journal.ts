@@ -21,6 +21,8 @@ export interface JournalEntry {
 	ops: JournalOp[];
 	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
 	own?: string | null;
+	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
+	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
 	by?: string;
 }
@@ -50,17 +52,18 @@ export function parseJournal(text: string): JournalEntry[] {
 
 /**
  * The entries of a device's own journal that are really its own. A copied device id lets two devices write the same
- * journal, so an entry that goes on from a revision this one was past is the other's. `known`, a revision that is
- * this device's, tells which of the two it is.
+ * journal, so an entry that follows one this device was past, or none, is the other's. `known`, a revision that is this
+ * device's, tells which of the two it is.
  */
 function ownEntries(entries: readonly JournalEntry[], known: string | null): JournalEntry[] {
 	const passed = new Set<string>();
 	const own: JournalEntry[] = [];
 	for (const e of entries) {
-		const elsewhere = e.base !== null && passed.has(e.base) && e.base !== own.at(-1)?.rev && e.own === undefined;
-		if (!elsewhere || e.rev === known) own.push(e);
+		const last = own.at(-1);
+		const elsewhere = last !== undefined && e.after !== last.rev && (e.after === undefined || passed.has(e.after));
+		if (!elsewhere || (e.rev === known && !passed.has(e.rev))) own.push(e);
 		passed.add(e.rev);
-		if (e.base !== null) passed.add(e.base);
+		if (e.after !== undefined) passed.add(e.after);
 	}
 	return own;
 }

@@ -378,24 +378,28 @@ export class BackupStore {
 	/** True once this store knows the journal ends with a line break, so an append starts a line of its own. */
 	private journalEndsLine = false;
 
-	/** Entries that are not in the journal yet: an append failed, or they are of use only when another entry follows. */
+	/** Entries an append could not add. They go before the next one: a gap would hide what follows it. */
 	private waiting: JournalEntry[] = [];
+	/** This device's newest entry, waiting or not. */
+	private newest: string | undefined;
 
-	/** Adds an entry to the journal together with the next one. */
-	appendWithNext(entry: JournalEntry): void {
-		const last = this.waiting.at(-1);
-		// The retry of a save that reached neither the journal nor the file holds its edits too, and takes its place:
-		// however many tries a full disk refuses, the edits wait once.
-		if (last !== undefined && last.ops.length > 0 && entry.base === last.rev && last.ops.every((op, i) => op === entry.ops[i])) {
-			this.waiting.pop();
-			entry = { ...entry, base: last.base };
-		}
-		this.waiting.push(entry);
+	/** Says which entry of the journal is this device's newest, before it adds the first one of a session. */
+	goOnAfter(revision: string | undefined): void {
+		this.newest ??= revision;
 	}
 
-	/** Adds an entry to the journal, after those an earlier append could not add: a gap would hide what follows it. */
-	async appendJournal(entry: JournalEntry): Promise<void> {
-		this.appendWithNext(entry);
+	/** Adds an entry to the journal. When that fails, the entry waits for the next append. */
+	async appendJournal(added: JournalEntry): Promise<void> {
+		const entry = { ...added, after: this.newest };
+		this.newest = entry.rev;
+		const last = this.waiting.at(-1);
+		// The retry of a save that reached neither the journal nor the file holds its edits too and goes on from the same
+		// version: however many tries a full disk refuses, the edits wait once.
+		if (last !== undefined && last.ops.length > 0 && entry.base === last.rev && last.ops.every((op, i) => op === entry.ops[i])) {
+			entry.base = last.base;
+			last.ops = [];
+		}
+		this.waiting.push(entry);
 		await this.appendWaiting();
 	}
 
@@ -419,13 +423,12 @@ export class BackupStore {
 	/**
 	 * Drops the edits from the journal, once they are in a base. The newest entries stay without them: the last one
 	 * says where this device stands, and those before it that a revision in local storage is an old one. The last one
-	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen). Each keeps its
-	 * base, which tells the saves of two devices with a copied id apart.
+	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen).
 	 */
 	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
-		if (entries.length <= JOURNAL_KEEP && entries.slice(0, -1).every((e) => e.ops.length === 0)) return;
+		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
 		this.journalEndsLine = false;
-		await this.fs.write(this.journalPath, entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, ops: e === entries.at(-1) ? e.ops : [] })).join(""));
+		await this.fs.write(this.journalPath, entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join(""));
 		this.journalEndsLine = true;
 	}
 

@@ -686,8 +686,9 @@ export class CpbaseStore {
 		const entries = await backups.readJournal();
 		const hint = this.deps.local.getLastWritten(dbId);
 		const last = lastStanding(entries, hint);
+		backups.goOnAfter(last?.rev);
 		const logged = last === null ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own };
-		if (hint === null || entries.some((e) => e.rev === hint || e.base === hint)) return logged;
+		if (hint === null || entries.some((e) => e.rev === hint || e.after === hint)) return logged;
 		const state = { revision: hint, own: hint };
 		await this.standOn(dbId, state, false);
 		return state;
@@ -862,7 +863,11 @@ export class CpbaseStore {
 		const meta = this.nextMeta(prev);
 		const content = serializeDb({ ...this.current, meta }, this.cache);
 		// Before the file is written, so that the next open looks for this save even when the app is killed on the way.
-		const log = (base: string | null, edits: JournalOp[]) => backups.appendJournal({ rev: meta.revision, base, at: meta.writtenAt, ops: edits });
+		let entered = false;
+		const log = (base: string | null, edits: JournalOp[]) => {
+			entered = true;
+			return backups.appendJournal({ rev: meta.revision, base, at: meta.writtenAt, ops: edits });
+		};
 		const done = (step: Promise<unknown>) => step.then(() => true, () => false);
 		// The ops of a full write are not all it changed, so it is logged without them, once its copy is there.
 		const logged = full || (await done(log(prev.revision, ops)));
@@ -881,6 +886,8 @@ export class CpbaseStore {
 			this.needsFullWrite = this.needsFullWrite || full;
 			if (!journalOk) this.journalStale = true;
 		};
+		// What held the journal is often gone once the file was tried, and there may be no next save to write the entry with.
+		const logAgain = () => done(backups.appendWaiting());
 		let result: FileWriteResult;
 		this.attempted.add(meta.revision);
 		this.attempt = meta;
@@ -890,6 +897,7 @@ export class CpbaseStore {
 			// The write can have landed all the same. Then nothing is unsaved.
 			if ((await this.deps.file.read().catch(() => null)) !== content) {
 				requeue();
+				await logAgain();
 				this.emit({ type: "save-error", message: err instanceof Error ? err.message : String(err) });
 				this.scheduleRetry();
 				return;
@@ -898,6 +906,7 @@ export class CpbaseStore {
 		}
 		if (!result.written) {
 			requeue();
+			await logAgain();
 			// The file is gone. No retry; the plugin's delete or rename
 			// handling decides and tells the user.
 			if (result.current === null) return;
@@ -921,8 +930,8 @@ export class CpbaseStore {
 			return;
 		}
 		this.casFailures = 0;
-		// What held the journal is often gone by now, and there may be no next save to write the entry with.
-		if (!logged) await done(backups.appendWaiting());
+		// A full write whose copy failed has no entry yet: the file holds it now.
+		await (entered ? logAgain() : done(log(null, [])));
 		this.attempted.clear();
 		this.attempt = null;
 		this.unsaved = { base: null, snapshot: null };
@@ -1307,10 +1316,5 @@ export class CpbaseStore {
 	private async tellPendingKept(path: string): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path });
 		await this.goOnFrom(this.data.meta);
-		// When the quit is cancelled, the next save goes on from the attempt and not from there.
-		if (this.attempt !== null) {
-			const { revision, own } = this.standingIn(this.attempt);
-			this.requireBackups().appendWithNext({ rev: revision, base: null, at: this.now(), ops: [], own });
-		}
 	}
 }
