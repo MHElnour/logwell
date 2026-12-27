@@ -13,6 +13,7 @@
     "test:parser-grid": "node scripts/parser-oracle.mjs",
     "lint": "eslint . --max-warnings 0",
     "check:duplicates": "node scripts/check-duplicates.mjs",
+    "check:security": "node scripts/security-audit.mjs",
     "typecheck": "tsc --noEmit && tsc -p e2e-tests/tsconfig.json",
     "e2e": "npm run build && wdio run ./wdio.conf.mts",
     "screenshots": "npm run build && wdio run ./wdio.screenshots.mts",

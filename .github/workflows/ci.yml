@@ -37,9 +37,9 @@ jobs:
           - unit tests
           - speed tests
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -74,18 +74,34 @@ jobs:
       - if: matrix.part == 'speed tests'
         run: npx vitest run --project perf
 
+  # Packages with known security problems. The rules are in scripts/security-audit.mjs.
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - run: npm run check:security
+
+      # The packages this pull request itself adds or updates.
+      - if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
   # Always runs even if a part fails or is cancelled: GitHub treats a skipped required check as
   # passed, so without `if: always()` a failed run could look green.
   check:
-    needs: parts
+    needs: [parts, packages]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require all check parts to pass
+      - name: Require every job above to pass
         env:
-          RESULT: ${{ needs.parts.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "Check parts result: ${RESULT:-}"
-          if [ "${RESULT:-}" != "success" ]; then
-            exit 1
-          fi
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done
