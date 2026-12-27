@@ -182,8 +182,8 @@ export interface ResolvedWallTime {
 /**
  * Resolves a wall time in a zone.
  * - A time inside a spring-forward gap moves to the first valid time.
- * - A repeated fall-back time keeps the earlier offset; Luxon already
- *   picks it, this only adds the warning.
+ * - A repeated fall-back time is stored as typed and means the first of the
+ *   two (`wallTimeToDateTime`); this only adds the warning.
  */
 export function resolveWallTime(local: LocalDateTime, tz: string): ResolvedWallTime {
 	const dt = DateTime.fromISO(local, { zone: tz });
@@ -196,8 +196,13 @@ export function resolveWallTime(local: LocalDateTime, tz: string): ResolvedWallT
 	return { local, warning: offsets.length > 1 ? "dst-ambiguous" : null };
 }
 
+/**
+ * A wall time as a moment in its zone. A time in the hour that happens twice when the clock goes back is the first of
+ * the two: Luxon alone picks the one with the offset the zone has today, so the answer would change with the season.
+ */
 export function wallTimeToDateTime(local: LocalDateTime, tz: string): DateTime {
-	return DateTime.fromISO(local, { zone: tz });
+	const dt = DateTime.fromISO(local, { zone: tz });
+	return dt.isValid ? (dt.getPossibleOffsets()[0] ?? dt) : dt;
 }
 
 // Conversions between zones. Luxon's zone math (Intl formatting per call) was 40% of a

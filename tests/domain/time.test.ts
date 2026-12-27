@@ -79,6 +79,22 @@ describe("time", () => {
 		expect(resolveWallTime("2026-10-25T02:30", "Europe/Berlin").warning).toBe("dst-ambiguous");
 	});
 
+	it.each(["2026-07-01", "2026-12-27"])("#37: a repeated fall-back time is the first of the two, also when today is %s", (today) => {
+		const realNow = Settings.now;
+		Settings.now = () => Date.parse(`${today}T12:00:00Z`);
+		Settings.resetCaches();
+		try {
+			expect(wallTimeToDateTime("2027-10-31T02:30", "Europe/Berlin").toUTC().toISO()).toBe("2027-10-31T00:30:00.000Z");
+			expect(wallTimeToDateTime("2027-11-07T01:30", "America/New_York").toUTC().toISO()).toBe("2027-11-07T05:30:00.000Z");
+			// The minute before and the hour after happen once.
+			expect(wallTimeToDateTime("2027-10-31T01:59", "Europe/Berlin").toUTC().toISO()).toBe("2027-10-30T23:59:00.000Z");
+			expect(wallTimeToDateTime("2027-10-31T03:00", "Europe/Berlin").toUTC().toISO()).toBe("2027-10-31T02:00:00.000Z");
+		} finally {
+			Settings.now = realNow;
+			Settings.resetCaches();
+		}
+	});
+
 	it("leaves ordinary times alone", () => {
 		expect(resolveWallTime("2026-10-02T19:00", "Europe/Berlin")).toEqual({ local: "2026-10-02T19:00", warning: null });
 	});
