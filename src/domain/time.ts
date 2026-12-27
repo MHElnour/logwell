@@ -241,8 +241,8 @@ export function resetTimeCaches(): void {
 	zoneTransitionCache.clear();
 }
 
-export function timeCacheSizes(): { zones: number; days: number; conversions: number; instantDays: number } {
-	return { zones: zoneValidity.size, days: steadyDays.size, conversions: conversions.size, instantDays: instantDays.size };
+export function timeCacheSizes(): { zones: number; days: number; conversions: number; instantDays: number; transitions: number } {
+	return { zones: zoneValidity.size, days: steadyDays.size, conversions: conversions.size, instantDays: instantDays.size, transitions: zoneTransitionCache.size };
 }
 
 function isSteadyDay(date: string, tz: string): boolean {
@@ -454,7 +454,7 @@ export function weekStartOfDay(n: number, weekStart: WeekStart): number {
 	return n - ((isoWeekdayOfDay(n) - WEEK_START_ISO[weekStart] + 7) % 7);
 }
 
-export interface ZoneTransition {
+interface ZoneTransition {
 	/** Local wall time of the change as the clock read before it ("YYYY-MM-DDTHH:mm:ss"). */
 	local: string;
 	/** UTC offset in minutes before the change. */
@@ -465,22 +465,31 @@ export interface ZoneTransition {
 
 const TRANSITION_STEP_MS = 5 * DAY_MS;
 
-function utcYearStartMs(year: number): number {
-	const d = new Date(0);
-	d.setUTCFullYear(year, 0, 1);
-	return d.getTime();
-}
-
-function yearStartWall(year: number): string {
-	return `${String(year).padStart(4, "0")}-01-01T00:00:00`;
+/**
+ * First epoch timestamp (aligned to `stepMs` from `fromMs`) in `(fromMs, toMs]` where `zone`'s UTC offset differs
+ * from its offset at `fromMs`. Callers must ensure the offsets at the two ends differ.
+ */
+export function findOffsetChangeMs(zone: string, fromMs: number, toMs: number, stepMs = 1000): number {
+	const offsetAt = isValidZone(zone)
+		? ((tz) => (ms: number) => tz.offset(ms))(IANAZone.create(zone))
+		: (ms: number) => DateTime.fromMillis(ms, { zone }).offset;
+	const before = offsetAt(fromMs);
+	let lo = 0;
+	let hi = Math.ceil((toMs - fromMs) / stepMs);
+	while (hi - lo > 1) {
+		const mid = Math.floor((lo + hi) / 2);
+		if (offsetAt(fromMs + mid * stepMs) === before) lo = mid;
+		else hi = mid;
+	}
+	return fromMs + hi * stepMs;
 }
 
 function computeZoneTransitions(zone: string, fromYear: number, toYear: number): readonly ZoneTransition[] {
 	const tz = IANAZone.create(zone);
-	const scanStart = utcYearStartMs(fromYear) - DAY_MS;
-	const scanEnd = utcYearStartMs(toYear + 1) + DAY_MS;
-	const startWall = yearStartWall(fromYear);
-	const endWall = yearStartWall(toYear + 1);
+	const scanStart = dayNumOf(fromYear, 1, 1) * DAY_MS - DAY_MS;
+	const scanEnd = dayNumOf(toYear + 1, 1, 1) * DAY_MS + DAY_MS;
+	const startWall = `${monthStart({ year: fromYear, month: 1 })}T00:00:00`;
+	const endWall = `${monthStart({ year: toYear + 1, month: 1 })}T00:00:00`;
 
 	let cursor = scanStart;
 	let offset = tz.offset(cursor);
@@ -490,16 +499,9 @@ function computeZoneTransitions(zone: string, fromYear: number, toYear: number):
 	while (cursor < scanEnd) {
 		const next = Math.min(cursor + TRANSITION_STEP_MS, scanEnd);
 		if (tz.offset(next) !== offset) {
-			let lo = Math.floor(cursor / 1000);
-			let hi = Math.floor(next / 1000);
-			while (hi - lo > 1) {
-				const mid = Math.floor((lo + hi) / 2);
-				if (tz.offset(mid * 1000) === offset) lo = mid;
-				else hi = mid;
-			}
-			const atMs = hi * 1000;
+			const atMs = findOffsetChangeMs(zone, cursor, next);
 			const after = tz.offset(atMs);
-			const local = formatLatin(DateTime.fromMillis(atMs + offset * 60_000, { zone: "UTC" }), "yyyy-MM-dd'T'HH:mm:ss");
+			const local = formatLatin(DateTime.fromMillis(atMs + offset * 60_000, { zone: "UTC" }), `${LOCAL_FORMAT}:ss`);
 			if (local < startWall) initialOffset = after;
 			else if (local < endWall) changes.push({ local, fromMin: offset, toMin: after });
 			cursor = atMs;

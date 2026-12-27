@@ -1,6 +1,6 @@
-import { DEFAULT_DURATION_MIN, moveSameMoment } from "../calendar";
-import { MAX_DURATION_MIN, requireTitle } from "../tasks";
-import { collapseWhitespace, unixLineEnds, wholeNumber } from "../text";
+import { DEFAULT_DURATION_MIN, moveSameMoment, plannedDurationOf } from "../calendar";
+import { isDurationMinutes, requireTitle } from "../tasks";
+import { collapseWhitespace, wholeNumber } from "../text";
 import {
 	addDays,
 	dateSpecDisplayLocal,
@@ -22,14 +22,16 @@ import {
 	yearMonthOf,
 	zoneTransitions,
 } from "../time";
-import type { DateSpec, Instant, LocalDate, Task } from "../types";
+import { MONTH_LONG, type DateSpec, type Instant, type LocalDate, type Task } from "../types";
 import {
 	applyTextEdits,
+	cleanIcsText,
 	escapeIcsText,
 	formatIcsLine,
 	type IcsComponent,
 	type IcsLine,
 	parseIcs,
+	splitRawIcsLines,
 	type TextEdit,
 	unescapeIcsText,
 } from "./ics";
@@ -67,18 +69,28 @@ export interface EventPatch {
 	rewrite: boolean;
 }
 
+type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
+type TimedDateSpec = Extract<DateSpec, { kind: "datetime" }>;
+
 const PRODID = "-//Logwell//Calendar Sync//EN";
 const DONE_PREFIX = "✓ ";
 const DONE_MARK = DONE_PREFIX.trim();
 const DEADLINE_PREFIX = "Deadline: ";
+const MAX_ZONE_LEN = 64;
+const MAX_SEQUENCE = 2_147_483_647;
 const UTC_ZONES: ReadonlySet<string> = new Set(["UTC", "Etc/UTC"]);
 const REPEAT_PROPS: ReadonlySet<string> = new Set(["RRULE", "RDATE", "EXRULE", "RECURRENCE-ID"]);
+const UNIQUE_EVENT_PROPS: ReadonlySet<string> = new Set(["UID", "DTSTART", "DTEND", "DURATION", "SUMMARY"]);
 const DISALLOWED_EVENT_CHILDREN: ReadonlySet<string> = new Set(["VEVENT", "VCALENDAR", "VTIMEZONE"]);
-const ICS_UTC_FORMAT = "yyyyMMdd'T'HHmmss'Z'";
 const ICS_LOCAL_FORMAT = "yyyyMMdd'T'HHmmss";
+const ICS_UTC_FORMAT = `${ICS_LOCAL_FORMAT}'Z'`;
 
 const ICS_DATE_VALUE_RE = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/u;
 const ICS_DURATION_RE = /^([+-])?P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$/u;
+const DEADLINE_LINE_RE = new RegExp(
+	`^${DEADLINE_PREFIX}(?:[1-9]|[12]\\d|3[01]) (?:${MONTH_LONG.join("|")})(?: \\d{4})?(?:, (?:[01]\\d|2[0-3]):[0-5]\\d)?$`,
+	"u",
+);
 
 function propOf(component: IcsComponent, name: string): IcsLine | undefined {
 	return component.properties.find((p) => p.name === name);
@@ -88,8 +100,8 @@ function hasRepeatProp(component: IcsComponent): boolean {
 	return component.properties.some((p) => REPEAT_PROPS.has(p.name));
 }
 
-function hasRrule(component: IcsComponent): boolean {
-	return propOf(component, "RRULE") !== undefined || component.children.some(hasRrule);
+function hasRrule(vtimezone: IcsComponent): boolean {
+	return propOf(vtimezone, "RRULE") !== undefined || vtimezone.children.some((c) => propOf(c, "RRULE") !== undefined);
 }
 
 function formatOffset(minutes: number): string {
@@ -125,25 +137,28 @@ function formatVtimezone(tz: string, fromYear: number, toYear: number): string {
 	return lines.join("");
 }
 
-/** Longest valid IANA zone suffix of a TZID value (strips vendor prefixes like /example.org/x/). */
+/** Longest valid IANA zone suffix (at most 3 path parts); never passes oversized strings to `isValidZone`. */
 function resolveZone(raw: string): string | null {
 	if (raw.length === 0) return null;
-	if (isValidZone(raw)) return raw;
-	let slash = raw.indexOf("/");
-	while (slash !== -1) {
-		const tail = raw.slice(slash + 1);
-		if (isValidZone(tail)) return tail;
-		slash = raw.indexOf("/", slash + 1);
+	if (raw.length <= MAX_ZONE_LEN && isValidZone(raw)) return raw;
+	const cuts: number[] = [];
+	let pos = raw.length;
+	for (let n = 0; n < 3; n++) {
+		const slash = raw.lastIndexOf("/", pos - 1);
+		if (slash === -1) break;
+		cuts.push(slash + 1);
+		pos = slash;
+	}
+	for (let i = cuts.length - 1; i >= 0; i--) {
+		const tail = raw.slice(cuts[i]);
+		if (tail.length <= MAX_ZONE_LEN && isValidZone(tail)) return tail;
 	}
 	return null;
 }
 
 function expectedSummary(task: CalendarTask): string {
-	return task.status === "completed" ? `${DONE_PREFIX}${task.title}` : task.title;
-}
-
-function effectiveDurationMin(task: CalendarTask): number {
-	return task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? task.plannedDurationMin : DEFAULT_DURATION_MIN;
+	const title = cleanIcsText(task.title);
+	return task.status === "completed" ? `${DONE_PREFIX}${title}` : title;
 }
 
 function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | null {
@@ -161,30 +176,38 @@ function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | n
 	}
 	const day = utcDay(date);
 	const formattedDate = formatLatin(day, day.year === scheduledYear ? "d MMMM" : "d MMMM yyyy");
-	return clock === null ? `${DEADLINE_PREFIX}${formattedDate}` : `${DEADLINE_PREFIX}${formattedDate}, ${clock}`;
+	return `${DEADLINE_PREFIX}${formattedDate}${clock === null ? "" : `, ${clock}`}`;
 }
 
-function mergeDeadlineLine(existing: string | null, deadlineLine: string | null): string | null {
-	if (existing === null) return deadlineLine;
-	const lines = unixLineEnds(existing).split("\n");
-	const idx = lines.findIndex((line) => line.startsWith(DEADLINE_PREFIX));
-	if (deadlineLine === null) {
-		if (idx === -1) return existing;
-		lines.splice(idx, 1);
-		return lines.length === 0 ? null : lines.join("\n");
+/** Replaces or removes all Logwell deadline lines in raw DESCRIPTION text while preserving every other piece and separator. */
+function mergeDeadlineRaw(existingRaw: string | null, rawDeadline: string | null): string | null {
+	if (existingRaw === null) return rawDeadline;
+	const parts = splitRawIcsLines(existingRaw);
+	const kept: typeof parts = [];
+	let placed = false;
+
+	for (const part of parts) {
+		if (DEADLINE_LINE_RE.test(unescapeIcsText(part.text))) {
+			if (rawDeadline !== null && !placed) {
+				kept.push({ text: rawDeadline, sep: part.sep });
+				placed = true;
+			}
+		} else {
+			kept.push(part);
+		}
 	}
-	if (idx !== -1) {
-		if (lines[idx] === deadlineLine) return existing;
-		lines[idx] = deadlineLine;
-		return lines.join("\n");
+
+	if (rawDeadline !== null && !placed) {
+		if (existingRaw === "") return rawDeadline;
+		kept.unshift({ text: rawDeadline, sep: "\\n" });
 	}
-	return existing === "" ? deadlineLine : [deadlineLine, ...lines].join("\n");
+	if (kept.length === 0) return null;
+	return kept.map((part, i) => (i === kept.length - 1 ? part.text : `${part.text}${part.sep}`)).join("");
 }
 
 interface EventSchedule {
 	dtstartLine: string;
 	dtendLine: string;
-	desiredMinutes: number | null;
 	vtimezone: { tz: string; fromYear: number; toYear: number } | null;
 }
 
@@ -193,11 +216,10 @@ function buildSchedule(task: CalendarTask, scheduled: DateSpec): EventSchedule {
 		return {
 			dtstartLine: formatIcsLine("DTSTART", compactIso(scheduled.date), { VALUE: "DATE" }),
 			dtendLine: formatIcsLine("DTEND", compactIso(addDays(scheduled.date, 1)), { VALUE: "DATE" }),
-			desiredMinutes: null,
 			vtimezone: null,
 		};
 	}
-	const minutes = effectiveDurationMin(task);
+	const minutes = plannedDurationOf(task.plannedDurationMin) ?? DEFAULT_DURATION_MIN;
 	const resolvedStart = resolveWallTime(scheduled.local, scheduled.tz);
 	const startDt = wallTimeToDateTime(resolvedStart.local, scheduled.tz);
 	const endDt = startDt.plus({ minutes });
@@ -208,21 +230,19 @@ function buildSchedule(task: CalendarTask, scheduled: DateSpec): EventSchedule {
 		return {
 			dtstartLine: formatIcsLine("DTSTART", formatLatin(startDt.toUTC(), ICS_UTC_FORMAT)),
 			dtendLine: formatIcsLine("DTEND", formatLatin(endDt.toUTC(), ICS_UTC_FORMAT)),
-			desiredMinutes: minutes,
 			vtimezone: null,
 		};
 	}
 	return {
 		dtstartLine: formatIcsLine("DTSTART", formatLatin(startDt, ICS_LOCAL_FORMAT), { TZID: scheduled.tz }),
 		dtendLine: formatIcsLine("DTEND", formatLatin(endDt, ICS_LOCAL_FORMAT), { TZID: scheduled.tz }),
-		desiredMinutes: minutes,
 		vtimezone: { tz: scheduled.tz, fromYear: startDt.year, toYear: endDt.year },
 	};
 }
 
-type ParsedDateValue =
-	| { kind: "date"; date: LocalDate }
-	| { kind: "datetime"; spec: Extract<DateSpec, { kind: "datetime" }>; dt: ReturnType<typeof wallTimeToDateTime> };
+type DateTimeValue = { kind: "datetime"; spec: TimedDateSpec; dt: ReturnType<typeof wallTimeToDateTime> };
+type DateOnlyValue = { kind: "date"; date: LocalDate };
+type ParsedDateValue = DateOnlyValue | DateTimeValue;
 
 function parseIcsDateValue(line: IcsLine, fallbackZone: string): ParsedDateValue | null {
 	const valueType = line.params.get("VALUE")?.toUpperCase();
@@ -243,38 +263,60 @@ function parseIcsDateValue(line: IcsLine, fallbackZone: string): ParsedDateValue
 	if (hh > 23 || mm > 59 || ss > 59) return null;
 
 	const tzid = line.params.get("TZID");
-	let zone: string | null;
 	let dt: ReturnType<typeof wallTimeToDateTime>;
+	let spec: TimedDateSpec;
 	if (m[7] === "Z") {
 		if (tzid !== undefined || !isValidZone(fallbackZone)) return null;
-		zone = fallbackZone;
-		dt = instantInZone(`${date}T${m[4]}:${m[5]}:${m[6]}Z`, zone);
+		const utcLocal = `${date}T${m[4]}:${m[5]}`;
+		dt = instantInZone(`${utcLocal}:${m[6]}Z`, fallbackZone);
+		if (!dt.isValid) return null;
+		const local = wallTimeOf(dt);
+		// In the second occurrence of a repeated fall-back hour, wall time in fallbackZone maps to the first hour instead.
+		if (dateSpecDisplayLocal({ kind: "datetime", local, tz: fallbackZone }, "UTC") === utcLocal) {
+			spec = { kind: "datetime", local, tz: fallbackZone };
+		} else {
+			dt = dt.toUTC();
+			spec = { kind: "datetime", local: utcLocal, tz: "UTC" };
+		}
 	} else {
-		zone = tzid !== undefined ? resolveZone(tzid) : isValidZone(fallbackZone) ? fallbackZone : null;
+		const zone = tzid !== undefined ? resolveZone(tzid) : isValidZone(fallbackZone) ? fallbackZone : null;
 		if (zone === null) return null;
 		const base = wallTimeToDateTime(`${date}T${m[4]}:${m[5]}`, zone);
 		dt = ss > 0 ? base.plus({ seconds: ss }) : base;
+		if (!dt.isValid) return null;
+		spec = { kind: "datetime", local: wallTimeOf(dt), tz: zone };
 	}
-	if (!dt.isValid) return null;
-	const spec: Extract<DateSpec, { kind: "datetime" }> = { kind: "datetime", local: wallTimeOf(dt), tz: zone };
 	return isValidDateSpec(spec) ? { kind: "datetime", spec, dt } : null;
 }
 
-function parseIcsDurationMin(raw: string): number | null {
+interface ParsedDuration {
+	negative: boolean;
+	weeks: number;
+	days: number;
+	hours: number;
+	mins: number;
+	secs: number;
+}
+
+function parseIcsDuration(raw: string): ParsedDuration | null {
 	const m = ICS_DURATION_RE.exec(raw);
-	if (m === null || m[1] === "-") return null;
-	const [, , weeks, days, hours, mins, secs] = m;
+	if (m === null) return null;
+	const [, sign, weeks, days, hours, mins, secs] = m;
 	if (weeks === undefined && days === undefined && hours === undefined && mins === undefined && secs === undefined) return null;
 	if (raw.includes("T") && hours === undefined && mins === undefined && secs === undefined) return null;
-	const totalSec =
-		((Number(weeks ?? 0) * 7 + Number(days ?? 0)) * DAY_MIN + Number(hours ?? 0) * 60 + Number(mins ?? 0)) * 60 + Number(secs ?? 0);
-	return Math.round(totalSec / 60);
+	return {
+		negative: sign === "-",
+		weeks: Number(weeks ?? 0),
+		days: Number(days ?? 0),
+		hours: Number(hours ?? 0),
+		mins: Number(mins ?? 0),
+		secs: Number(secs ?? 0),
+	};
 }
 
 type ReadWithComponent =
-	| { kind: "event"; event: Extract<ReadEvent, { kind: "event" }>; vevent: IcsComponent; calendar: IcsComponent }
-	| { kind: "repeats" }
-	| { kind: "unreadable"; reason: string };
+	| { kind: "event"; event: ParsedEvent; vevent: IcsComponent; calendar: IcsComponent }
+	| Exclude<ReadEvent, { kind: "event" }>;
 
 function readCalendar(text: string, zone: string): ReadWithComponent {
 	const parsed = parseIcs(text);
@@ -294,6 +336,14 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 	}
 	if (hasRepeatProp(vevent)) return { kind: "repeats" };
 
+	const seen = new Set<string>();
+	for (const prop of vevent.properties) {
+		if (UNIQUE_EVENT_PROPS.has(prop.name)) {
+			if (seen.has(prop.name)) return { kind: "unreadable", reason: `Duplicate ${prop.name}` };
+			seen.add(prop.name);
+		}
+	}
+
 	const uid = propOf(vevent, "UID")?.value ?? "";
 	if (uid.length === 0) return { kind: "unreadable", reason: "Missing UID" };
 
@@ -304,6 +354,10 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 
 	const dtendProp = propOf(vevent, "DTEND");
 	const durationProp = propOf(vevent, "DURATION");
+	if (dtendProp !== undefined && durationProp !== undefined) {
+		return { kind: "unreadable", reason: "Both DTEND and DURATION present" };
+	}
+
 	let spanMin: number | null = null;
 	if (dtendProp !== undefined) {
 		const parsedEnd = parseIcsDateValue(dtendProp, zone);
@@ -312,11 +366,20 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 		}
 		spanMin =
 			parsedStart.kind === "date"
-				? daysBetween(parsedStart.date, (parsedEnd as Extract<ParsedDateValue, { kind: "date" }>).date) * DAY_MIN
-				: Math.round((parsedEnd as Extract<ParsedDateValue, { kind: "datetime" }>).dt.diff(parsedStart.dt, "minutes").minutes);
+				? daysBetween(parsedStart.date, (parsedEnd as DateOnlyValue).date) * DAY_MIN
+				: Math.round((parsedEnd as DateTimeValue).dt.diff(parsedStart.dt, "minutes").minutes);
 	} else if (durationProp !== undefined) {
-		spanMin = parseIcsDurationMin(durationProp.value);
-		if (spanMin === null) return { kind: "unreadable", reason: "Invalid DURATION" };
+		const dur = parseIcsDuration(durationProp.value);
+		if (dur === null) return { kind: "unreadable", reason: "Invalid DURATION" };
+		if (!dur.negative) {
+			const calDays = dur.weeks * 7 + dur.days;
+			if (parsedStart.kind === "date") {
+				spanMin = calDays * DAY_MIN + dur.hours * 60 + dur.mins + Math.round(dur.secs / 60);
+			} else {
+				const endDt = parsedStart.dt.plus({ days: calDays }).plus({ hours: dur.hours, minutes: dur.mins, seconds: dur.secs });
+				spanMin = Math.round(endDt.diff(parsedStart.dt, "minutes").minutes);
+			}
+		}
 	}
 
 	const minutes = parsedStart.kind === "datetime" && spanMin !== null && spanMin > 0 ? spanMin : null;
@@ -335,15 +398,12 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 }
 
 function setProperty(edits: TextEdit[], vevent: IcsComponent, name: string, nextLine: string | null): void {
-	const existing = vevent.properties.filter((p) => p.name === name);
-	if (existing.length === 0) {
+	const first = propOf(vevent, name);
+	if (first === undefined) {
 		if (nextLine !== null) edits.push({ start: vevent.endLine.start, end: vevent.endLine.start, text: nextLine });
 		return;
 	}
-	edits.push({ start: existing[0]!.start, end: existing[0]!.end, text: nextLine ?? "" });
-	for (let i = 1; i < existing.length; i++) {
-		edits.push({ start: existing[i]!.start, end: existing[i]!.end, text: "" });
-	}
+	edits.push({ start: first.start, end: first.end, text: nextLine ?? "" });
 }
 
 /** Whether the task has an event: it has a scheduled date and does not repeat. A deadline alone never makes one. */
@@ -395,38 +455,35 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 	const summaryText = expectedSummary(task);
 	const summaryProp = propOf(vevent, "SUMMARY");
 	const currentSummary = summaryProp === undefined ? null : unescapeIcsText(summaryProp.value);
-	const summaryChanged = currentSummary !== unixLineEnds(summaryText);
+	const summaryChanged = currentSummary !== summaryText;
 
+	const desiredMinutes = plannedDurationOf(task.plannedDurationMin) ?? DEFAULT_DURATION_MIN;
 	const scheduleChanged =
 		!moveSameMoment(scheduled, event.start, "UTC") ||
 		event.multiDay ||
-		(scheduled.kind === "datetime" && event.minutes !== schedule.desiredMinutes);
+		(scheduled.kind === "datetime" && event.minutes !== desiredMinutes);
 
 	const descProp = propOf(vevent, "DESCRIPTION");
-	const currentDesc = descProp === undefined ? null : unescapeIcsText(descProp.value);
-	const nextDesc = mergeDeadlineLine(currentDesc, formatDeadlineLine(task, scheduled));
-	const descChanged = nextDesc !== currentDesc;
+	const currentDescRaw = descProp === undefined ? null : descProp.value;
+	const deadlineLine = formatDeadlineLine(task, scheduled);
+	const nextDescRaw = mergeDeadlineRaw(currentDescRaw, deadlineLine === null ? null : escapeIcsText(deadlineLine));
+	const descChanged = nextDescRaw !== currentDescRaw;
 
 	if (!summaryChanged && !scheduleChanged && !descChanged) return text;
 
 	const edits: TextEdit[] = [];
-	if (summaryChanged) setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText)));
+	if (summaryChanged) {
+		setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText), summaryProp?.params));
+	}
 
 	if (scheduleChanged) {
 		setProperty(edits, vevent, "DTSTART", schedule.dtstartLine);
-		const hasDtend = propOf(vevent, "DTEND") !== undefined;
-		const hasDuration = propOf(vevent, "DURATION") !== undefined;
-		if (hasDtend) {
-			setProperty(edits, vevent, "DTEND", schedule.dtendLine);
-			if (hasDuration) setProperty(edits, vevent, "DURATION", null);
-		} else if (hasDuration) {
-			setProperty(edits, vevent, "DURATION", schedule.dtendLine);
-		} else {
-			edits.push({ start: vevent.endLine.start, end: vevent.endLine.start, text: schedule.dtendLine });
-		}
+		setProperty(edits, vevent, "DTEND", schedule.dtendLine);
+		setProperty(edits, vevent, "DURATION", null);
 
 		const seqProp = propOf(vevent, "SEQUENCE");
-		const nextSeq = (seqProp === undefined ? 0 : (wholeNumber(seqProp.value) ?? 0)) + 1;
+		const rawSeq = seqProp === undefined ? null : wholeNumber(seqProp.value);
+		const nextSeq = rawSeq !== null && rawSeq < MAX_SEQUENCE ? rawSeq + 1 : 1;
 		setProperty(edits, vevent, "SEQUENCE", formatIcsLine("SEQUENCE", String(nextSeq)));
 
 		if (schedule.vtimezone !== null) {
@@ -442,7 +499,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 	}
 
 	if (descChanged) {
-		setProperty(edits, vevent, "DESCRIPTION", nextDesc === null ? null : formatIcsLine("DESCRIPTION", escapeIcsText(nextDesc)));
+		setProperty(edits, vevent, "DESCRIPTION", nextDescRaw === null ? null : formatIcsLine("DESCRIPTION", nextDescRaw, descProp?.params));
 	}
 
 	const stamp = formatUtcInstant(now);
@@ -459,11 +516,13 @@ export function readEvent(text: string, zone: string): ReadEvent {
 }
 
 /** What the event changes on the task. */
-export function eventPatch(task: CalendarTask, event: Extract<ReadEvent, { kind: "event" }>): EventPatch {
+export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 	const patch: EventPatch["patch"] = {};
 
-	if (event.summary !== unixLineEnds(expectedSummary(task))) {
-		const collapsed = collapseWhitespace(event.summary);
+	const cleanTitle = cleanIcsText(task.title);
+	const cleanSummary = cleanIcsText(event.summary);
+	if (cleanSummary !== cleanTitle && cleanSummary !== `${DONE_PREFIX}${cleanTitle}`) {
+		const collapsed = collapseWhitespace(cleanSummary);
 		const withoutCheck = collapsed.startsWith(DONE_PREFIX)
 			? collapsed.slice(DONE_PREFIX.length)
 			: collapsed === DONE_MARK
@@ -471,7 +530,7 @@ export function eventPatch(task: CalendarTask, event: Extract<ReadEvent, { kind:
 				: collapsed;
 		if (withoutCheck.length > 0) {
 			const nextTitle = requireTitle(withoutCheck);
-			if (nextTitle !== task.title) patch.title = nextTitle;
+			if (nextTitle !== cleanTitle && nextTitle !== task.title) patch.title = nextTitle;
 		}
 	}
 
@@ -479,8 +538,10 @@ export function eventPatch(task: CalendarTask, event: Extract<ReadEvent, { kind:
 		patch.scheduled = event.start;
 	}
 
-	if (!event.multiDay && event.minutes !== null && event.minutes <= MAX_DURATION_MIN) {
-		if (event.minutes !== effectiveDurationMin(task)) patch.plannedDurationMin = event.minutes;
+	if (!event.multiDay && event.minutes !== null && isDurationMinutes(event.minutes)) {
+		if (event.minutes !== (plannedDurationOf(task.plannedDurationMin) ?? DEFAULT_DURATION_MIN)) {
+			patch.plannedDurationMin = event.minutes;
+		}
 	}
 
 	return { patch, rewrite: event.multiDay };

@@ -5,73 +5,119 @@ import { unixLineEnds } from "../text";
 
 const MAX_LINE_BYTES = 75;
 const CRLF = "\r\n";
-const NAME_RE = /^[A-Za-z0-9-]+$/u;
+const NAME_RE = /^[A-Za-z0-9_-]+$/u;
 const PARAM_QUOTE_RE = /[;:,]/u;
 
-const ESCAPE_MAP: Readonly<Record<string, string>> = {
-	"\\": "\\\\",
-	";": "\\;",
-	",": "\\,",
-	"\n": "\\n",
-};
+const ESCAPE_PAIRS: readonly (readonly [string, string])[] = [
+	["\\", "\\\\"],
+	[";", "\\;"],
+	[",", "\\,"],
+	["\n", "\\n"],
+];
+const ESCAPE_MAP: ReadonlyMap<string, string> = new Map(ESCAPE_PAIRS);
+const UNESCAPE_MAP: ReadonlyMap<string, string> = new Map([
+	...ESCAPE_PAIRS.map(([plain, escaped]): [string, string] => [escaped.slice(1), plain]),
+	["N", "\n"],
+]);
 
-const UNESCAPE_MAP: Readonly<Record<string, string>> = {
-	"\\": "\\",
-	";": ";",
-	",": ",",
-	n: "\n",
-	N: "\n",
-};
-
-export interface IcsLine {
-	/** Uppercase property name, e.g. "DTSTART". */
-	name: string;
-	/** Uppercase parameter names; outer double quotes are stripped from values. */
-	params: ReadonlyMap<string, string>;
-	/** Raw property value (not text-unescaped). */
-	value: string;
+interface Span {
 	/** Start offset in the source string, inclusive. */
 	start: number;
 	/** End offset in the source string, exclusive (includes its trailing line break). */
 	end: number;
 }
 
-export interface IcsComponent {
+export interface IcsLine extends Span {
+	/** Uppercase property name, e.g. "DTSTART". */
+	name: string;
+	/** Uppercase parameter names; outer double quotes are stripped from values. */
+	params: ReadonlyMap<string, string>;
+	/** Raw property value (not text-unescaped). */
+	value: string;
+}
+
+export interface IcsComponent extends Span {
 	/** Uppercase component name, e.g. "VCALENDAR", "VEVENT", "VTIMEZONE". */
 	name: string;
 	/** Direct property lines of this component (excluding nested components). */
 	properties: IcsLine[];
 	/** Direct child components in source order. */
 	children: IcsComponent[];
-	beginLine: IcsLine;
 	endLine: IcsLine;
-	start: number;
-	end: number;
 }
 
-export type IcsParseResult = { ok: true; calendar: IcsComponent } | { ok: false; reason: string };
+type IcsParseResult = { ok: true; calendar: IcsComponent } | { ok: false; reason: string };
 
-export interface TextEdit {
-	start: number;
-	end: number;
+export interface TextEdit extends Span {
 	text: string;
 }
 
-/** Escapes iCalendar TEXT values (backslashes, semicolons, commas and line breaks) after normalizing line endings. */
+interface RawTextPiece {
+	/** Raw text of the line before its escaped line break (not unescaped). */
+	text: string;
+	/** The escaped line break that followed (`\n` or `\N`), or `""` for the last piece. */
+	sep: string;
+}
+
+/** Removes ASCII control characters forbidden in iCalendar text, keeping tab and normalized line breaks. */
+export function cleanIcsText(text: string): string {
+	const unix = unixLineEnds(text);
+	let out = "";
+	let start = 0;
+	for (let i = 0; i < unix.length; i++) {
+		const code = unix.charCodeAt(i);
+		if ((code < 0x20 && code !== 0x09 && code !== 0x0a) || code === 0x7f) {
+			out += unix.slice(start, i);
+			start = i + 1;
+		}
+	}
+	return start === 0 ? unix : out + unix.slice(start);
+}
+
+/** Escapes iCalendar TEXT values (backslashes, semicolons, commas and line breaks) after cleaning control chars. */
 export function escapeIcsText(text: string): string {
-	return unixLineEnds(text).replace(/[\\;,\n]/gu, (ch) => ESCAPE_MAP[ch] ?? ch);
+	return cleanIcsText(text).replace(/[\\;,\n]/gu, (ch) => ESCAPE_MAP.get(ch) ?? ch);
 }
 
 /** Unescapes iCalendar TEXT values (escaped backslashes, semicolons, commas and newlines). */
 export function unescapeIcsText(raw: string): string {
-	return raw.replace(/\\([\\;,nN])/gu, (_match, ch: string) => UNESCAPE_MAP[ch] ?? ch);
+	return raw.replace(/\\([\\;,nN])/gu, (_match, ch: string) => UNESCAPE_MAP.get(ch) ?? ch);
+}
+
+/** Splits raw iCalendar TEXT on unescaped `\n` / `\N`, preserving every other escape sequence and separator. */
+export function splitRawIcsLines(raw: string): RawTextPiece[] {
+	const pieces: RawTextPiece[] = [];
+	let start = 0;
+	let i = 0;
+	while (i < raw.length) {
+		if (raw.charCodeAt(i) === 92 && i + 1 < raw.length) {
+			const next = raw.charCodeAt(i + 1);
+			if (next === 110 || next === 78) {
+				pieces.push({ text: raw.slice(start, i), sep: raw.slice(i, i + 2) });
+				i += 2;
+				start = i;
+				continue;
+			}
+			i += 2;
+			continue;
+		}
+		i++;
+	}
+	pieces.push({ text: raw.slice(start), sep: "" });
+	return pieces;
 }
 
 /** Formats one property line, folded at 75 UTF-8 bytes without splitting any code point, ending in CRLF. */
-export function formatIcsLine(name: string, value: string, params?: Readonly<Record<string, string>>): string {
+export function formatIcsLine(
+	name: string,
+	value: string,
+	params?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
+): string {
 	let raw = name;
 	if (params !== undefined) {
-		for (const [key, val] of Object.entries(params)) {
+		const entries: Iterable<readonly [string, string]> =
+			params instanceof Map ? (params as ReadonlyMap<string, string>) : Object.entries(params);
+		for (const [key, val] of entries) {
 			raw += PARAM_QUOTE_RE.test(val) ? `;${key}="${val}"` : `;${key}=${val}`;
 		}
 	}
@@ -111,10 +157,8 @@ export function applyTextEdits(source: string, edits: readonly TextEdit[]): stri
 	return out + source.slice(cursor);
 }
 
-interface RawLogicalLine {
+interface RawLogicalLine extends Span {
 	raw: string;
-	start: number;
-	end: number;
 }
 
 function unfoldLines(text: string): { ok: true; lines: RawLogicalLine[] } | { ok: false; reason: string } {
@@ -209,12 +253,7 @@ function parseContentLine(logical: RawLogicalLine): IcsLine | null {
 	};
 }
 
-interface OpenComponent {
-	name: string;
-	properties: IcsLine[];
-	children: IcsComponent[];
-	beginLine: IcsLine;
-}
+type OpenComponent = Pick<IcsComponent, "name" | "properties" | "children"> & { start: number };
 
 /** Parses an iCalendar document into its VCALENDAR component tree with source spans. Never throws. */
 export function parseIcs(text: string): IcsParseResult {
@@ -232,7 +271,7 @@ export function parseIcs(text: string): IcsParseResult {
 			if (line.params.size > 0 || !NAME_RE.test(line.value)) {
 				return { ok: false, reason: "Invalid BEGIN line" };
 			}
-			stack.push({ name: line.value.toUpperCase(), properties: [], children: [], beginLine: line });
+			stack.push({ name: line.value.toUpperCase(), properties: [], children: [], start: line.start });
 		} else if (line.name === "END") {
 			if (line.params.size > 0) return { ok: false, reason: "Invalid END line" };
 			const top = stack.pop();
@@ -243,9 +282,8 @@ export function parseIcs(text: string): IcsParseResult {
 				name: top.name,
 				properties: top.properties,
 				children: top.children,
-				beginLine: top.beginLine,
 				endLine: line,
-				start: top.beginLine.start,
+				start: top.start,
 				end: line.end,
 			};
 			const parent = stack[stack.length - 1];

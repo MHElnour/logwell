@@ -7,6 +7,7 @@ import {
 	moveSameMoment,
 	moveTimed,
 	moveToDate,
+	plannedDurationOf,
 	resizedDuration,
 	slotRange,
 	slotSpec,
@@ -300,7 +301,7 @@ function resolveDrop(
 			const next = slotSpec(dateOf(col), ((p.y - col.getBoundingClientRect().top) / HOUR_PX) * 60, zone);
 			if (next.kind !== "datetime") return NONE;
 			const startMin = wallMinutesOf(next.local);
-			const duration = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? task.plannedDurationMin : null;
+			const duration = plannedDurationOf(task.plannedDurationMin);
 			return {
 				ghost: {
 					kind: "slot",

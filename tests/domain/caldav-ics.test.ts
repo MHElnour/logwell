@@ -1,26 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { applyTextEdits, escapeIcsText, formatIcsLine, parseIcs, unescapeIcsText } from "../../src/domain/caldav/ics";
+import { applyTextEdits, cleanIcsText, escapeIcsText, formatIcsLine, parseIcs, splitRawIcsLines, unescapeIcsText } from "../../src/domain/caldav/ics";
+import { elapsed } from "../perf/measure";
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
-describe("iCalendar text escaping", () => {
-	it("escapes backslashes, semicolons, commas and all line endings", () => {
-		expect(escapeIcsText("a\\b;c,d\ne\r\nf\rg")).toBe("a\\\\b\\;c\\,d\\ne\\nf\\ng");
+describe("iCalendar text escaping and raw line splitting", () => {
+	it("strips forbidden control characters while keeping tab and normalized line breaks", () => {
+		expect(cleanIcsText("a\u0000b\u0007c\u000bd\u001fe\u007ff\tg\r\nh\ri")).toBe("abcdef\tg\nh\ni");
+	});
+
+	it("escapes backslashes, semicolons, commas, control characters and all line endings", () => {
+		expect(escapeIcsText("a\\b;c,d\u0007\ne\r\nf\rg")).toBe("a\\\\b\\;c\\,d\\ne\\nf\\ng");
 	});
 
 	it("unescapes escaped characters, including uppercase \\N, without misreading \\\\n", () => {
 		expect(unescapeIcsText("a\\\\b\\;c\\,d\\ne\\Nf")).toBe("a\\b;c,d\ne\nf");
 		expect(unescapeIcsText("C:\\\\new")).toBe("C:\\new");
 	});
+
+	it("splits raw text on unescaped \\n and \\N while preserving separators, \\\\n, other escapes and a trailing backslash", () => {
+		expect(splitRawIcsLines("")).toEqual([{ text: "", sep: "" }]);
+		expect(splitRawIcsLines('say \\"hi\\" 10\\:30\\NC:\\\\new\\nnext')).toEqual([
+			{ text: 'say \\"hi\\" 10\\:30', sep: "\\N" },
+			{ text: "C:\\\\new", sep: "\\n" },
+			{ text: "next", sep: "" },
+		]);
+		expect(splitRawIcsLines("C:\\\\\\nnext")).toEqual([
+			{ text: "C:\\\\", sep: "\\n" },
+			{ text: "next", sep: "" },
+		]);
+		expect(splitRawIcsLines("abc\\")).toEqual([{ text: "abc\\", sep: "" }]);
+		expect(splitRawIcsLines("a\\n")).toEqual([
+			{ text: "a", sep: "\\n" },
+			{ text: "", sep: "" },
+		]);
+	});
 });
 
 describe("line formatting and folding", () => {
-	it("writes short lines with CRLF and quotes parameters only when needed", () => {
+	it("writes short lines with CRLF, supports Map parameters and quotes values only when needed", () => {
 		expect(formatIcsLine("SUMMARY", "Hello")).toBe("SUMMARY:Hello\r\n");
 		expect(formatIcsLine("DTSTART", "20270105", { VALUE: "DATE" })).toBe("DTSTART;VALUE=DATE:20270105\r\n");
 		expect(formatIcsLine("ORGANIZER", "mailto:a@example.com", { CN: "Lee; Ann: Office" })).toBe(
 			'ORGANIZER;CN="Lee; Ann: Office":mailto:a@example.com\r\n',
 		);
+		const params = new Map([
+			["ALTREP", "cid:x"],
+			["LANGUAGE", "de"],
+		]);
+		expect(formatIcsLine("DESCRIPTION", "Hallo", params)).toBe('DESCRIPTION;ALTREP="cid:x";LANGUAGE=de:Hallo\r\n');
 	});
 
 	it("folds at 75 UTF-8 bytes without splitting multi-byte characters or surrogate pairs", () => {
@@ -48,11 +76,12 @@ describe("line formatting and folding", () => {
 });
 
 describe("parsing iCalendar structure", () => {
-	it("handles BOM, LF endings, space/tab folds, lowercase names and quoted parameters", () => {
+	it("handles BOM, LF endings, space/tab folds, lowercase names, underscores and quoted parameters", () => {
 		const text = [
 			"\uFEFFbegin:vcalendar",
 			"version:2.0",
 			"begin:vevent",
+			"x-app_name:1",
 			'organizer;cn="Lee; Ann: Office":mailto:ann@example.com',
 			"summary:Call",
 			"\t the",
@@ -73,10 +102,10 @@ describe("parsing iCalendar structure", () => {
 		const vevent = res.calendar.children[0]!;
 		expect(vevent.name).toBe("VEVENT");
 		expect(vevent.children.map((c) => c.name)).toEqual(["VALARM"]);
-		expect(vevent.properties.map((p) => p.name)).toEqual(["ORGANIZER", "SUMMARY"]);
-		expect(vevent.properties[0]?.params.get("CN")).toBe("Lee; Ann: Office");
-		expect(vevent.properties[0]?.value).toBe("mailto:ann@example.com");
-		expect(vevent.properties[1]?.value).toBe("Call the bank");
+		expect(vevent.properties.map((p) => p.name)).toEqual(["X-APP_NAME", "ORGANIZER", "SUMMARY"]);
+		expect(vevent.properties[1]?.params.get("CN")).toBe("Lee; Ann: Office");
+		expect(vevent.properties[1]?.value).toBe("mailto:ann@example.com");
+		expect(vevent.properties[2]?.value).toBe("Call the bank");
 	});
 
 	it("records exact spans for folded properties and components so edits preserve untouched bytes", () => {
@@ -131,12 +160,13 @@ describe("parsing iCalendar structure", () => {
 		const bigQuoted = `BEGIN:VCALENDAR\r\nSUMMARY;CN="${"a".repeat(200_000)}`;
 		const bigValue = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:${"a".repeat(200_000)}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
 
-		const t0 = performance.now();
-		expect(parseIcs(bigGarbage).ok).toBe(false);
-		expect(parseIcs(bigQuoted).ok).toBe(false);
-		const parsed = parseIcs(bigValue);
-		expect(parsed.ok).toBe(true);
-		if (parsed.ok) expect(parsed.calendar.children[0]?.properties[0]?.value.length).toBe(200_000);
-		expect(performance.now() - t0).toBeLessThan(500);
+		const ms = elapsed(() => {
+			expect(parseIcs(bigGarbage).ok).toBe(false);
+			expect(parseIcs(bigQuoted).ok).toBe(false);
+			const parsed = parseIcs(bigValue);
+			expect(parsed.ok).toBe(true);
+			if (parsed.ok) expect(parsed.calendar.children[0]?.properties[0]?.value.length).toBe(200_000);
+		});
+		expect(ms).toBeLessThan(500);
 	});
 });
