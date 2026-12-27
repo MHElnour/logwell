@@ -3,6 +3,7 @@ import { isDurationMinutes, requireTitle } from "../tasks";
 import { collapseWhitespace, wholeNumber } from "../text";
 import {
 	addDays,
+	compactIso,
 	dateSpecDisplayLocal,
 	dateSpecWallDate,
 	DAY_MIN,
@@ -85,7 +86,8 @@ const ICS_LOCAL_FORMAT = "yyyyMMdd'T'HHmmss";
 const ICS_UTC_FORMAT = `${ICS_LOCAL_FORMAT}'Z'`;
 
 const ICS_DATE_VALUE_RE = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/u;
-const ICS_DURATION_RE = /^([+-])?P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$/u;
+// Six digits a number at most: a longer length is no real one, and date arithmetic throws on a huge one.
+const ICS_DURATION_RE = /^([+-])?P(?:(\d{1,6})W|(?:(\d{1,6})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,6})M)?(?:(\d{1,6})S)?)?)$/u;
 const DEADLINE_LINE_RE = new RegExp(
 	`^${DEADLINE_PREFIX}(?:[1-9]|[12]\\d|3[01]) (?:${MONTH_LONG.join("|")})(?: \\d{4})?(?:, (?:[01]\\d|2[0-3]):[0-5]\\d)?$`,
 	"u",
@@ -111,10 +113,6 @@ function formatOffset(minutes: number): string {
 
 function formatUtcInstant(instant: Instant): string {
 	return formatLatin(instantInZone(instant, "UTC"), ICS_UTC_FORMAT);
-}
-
-function compactIso(iso: string): string {
-	return iso.replace(/[-:]/gu, "");
 }
 
 function formatVtimezone(tz: string, fromYear: number, toYear: number): string {
@@ -148,9 +146,11 @@ function resolveZone(raw: string): string | null {
 	return null;
 }
 
-function expectedSummary(task: CalendarTask): string {
+/** The summary that says the task's title, with the ✓ when `done`. */
+function summaryOf(task: CalendarTask, done: boolean): string {
 	const title = cleanIcsText(task.title);
-	return task.status === "completed" ? `${DONE_PREFIX}${title}` : title;
+	// A ✓ with no title after it gets no space: a server may trim one.
+	return done ? `${DONE_PREFIX}${title}`.trimEnd() : title;
 }
 
 function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | null {
@@ -172,20 +172,21 @@ function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | n
 }
 
 /** Replaces or removes all Logwell deadline lines in raw DESCRIPTION text while preserving every other piece and separator. */
-function mergeDeadlineRaw(existingRaw: string | null, rawDeadline: string | null): string | null {
+function mergeDeadlineRaw(existingRaw: string | null, deadline: string | null): string | null {
+	const rawDeadline = deadline === null ? null : escapeIcsText(deadline);
 	if (existingRaw === null) return rawDeadline;
 	const parts = splitRawIcsLines(existingRaw);
 	const kept: typeof parts = [];
 	let placed = false;
 
 	for (const part of parts) {
-		if (DEADLINE_LINE_RE.test(unescapeIcsText(part.text))) {
-			if (rawDeadline !== null && !placed) {
-				kept.push({ text: rawDeadline, sep: part.sep });
-				placed = true;
-			}
-		} else {
+		const said = unescapeIcsText(part.text);
+		if (!DEADLINE_LINE_RE.test(said)) {
 			kept.push(part);
+		} else if (rawDeadline !== null && !placed) {
+			// A server may escape it in its own way (a bare comma): a line that says the same stays as it is.
+			kept.push(said === deadline ? part : { text: rawDeadline, sep: part.sep });
+			placed = true;
 		}
 	}
 
@@ -249,6 +250,7 @@ function parseIcsDateValue(line: IcsLine, fallbackZone: string): ParsedDateValue
 	if (valueType === "DATE") return hasTime ? null : { kind: "date", date };
 	if (!hasTime) return null;
 
+	const wall = `${date}T${m[4]}:${m[5]}`;
 	const hh = Number(m[4]);
 	const mm = Number(m[5]);
 	const ss = Number(m[6]);
@@ -259,21 +261,17 @@ function parseIcsDateValue(line: IcsLine, fallbackZone: string): ParsedDateValue
 	let spec: TimedDateSpec;
 	if (m[7] === "Z") {
 		if (tzid !== undefined || !isValidZone(fallbackZone)) return null;
-		const utcLocal = `${date}T${m[4]}:${m[5]}`;
-		dt = instantInZone(`${utcLocal}:${m[6]}Z`, fallbackZone);
+		// The moment stays in UTC, so a length in days is 24 hours a day; only the date value is in the local zone.
+		dt = instantInZone(`${wall}:${m[6]}Z`, "UTC");
 		if (!dt.isValid) return null;
-		const local = wallTimeOf(dt);
+		const local = wallTimeOf(dt.setZone(fallbackZone));
 		// In the second occurrence of a repeated fall-back hour, wall time in fallbackZone maps to the first hour instead.
-		if (dateSpecDisplayLocal({ kind: "datetime", local, tz: fallbackZone }, "UTC") === utcLocal) {
-			spec = { kind: "datetime", local, tz: fallbackZone };
-		} else {
-			dt = dt.toUTC();
-			spec = { kind: "datetime", local: utcLocal, tz: "UTC" };
-		}
+		const isSame = dateSpecDisplayLocal({ kind: "datetime", local, tz: fallbackZone }, "UTC") === wall;
+		spec = isSame ? { kind: "datetime", local, tz: fallbackZone } : { kind: "datetime", local: wall, tz: "UTC" };
 	} else {
 		const zone = tzid !== undefined ? resolveZone(tzid) : isValidZone(fallbackZone) ? fallbackZone : null;
 		if (zone === null) return null;
-		const base = wallTimeToDateTime(`${date}T${m[4]}:${m[5]}`, zone);
+		const base = wallTimeToDateTime(wall, zone);
 		dt = ss > 0 ? base.plus({ seconds: ss }) : base;
 		if (!dt.isValid) return null;
 		spec = { kind: "datetime", local: wallTimeOf(dt), tz: zone };
@@ -389,13 +387,36 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 	};
 }
 
+function addLine(vevent: IcsComponent, line: string): TextEdit {
+	return { start: vevent.endLine.start, end: vevent.endLine.start, text: line };
+}
+
+/** Sets a property of ours, which an event holds once: extra copies are removed. */
 function setProperty(edits: TextEdit[], vevent: IcsComponent, name: string, nextLine: string | null): void {
-	const first = propOf(vevent, name);
-	if (first === undefined) {
-		if (nextLine !== null) edits.push({ start: vevent.endLine.start, end: vevent.endLine.start, text: nextLine });
-		return;
+	let found = false;
+	for (const prop of vevent.properties) {
+		if (prop.name !== name) continue;
+		edits.push({ start: prop.start, end: prop.end, text: found ? "" : (nextLine ?? "") });
+		found = true;
 	}
-	edits.push({ start: first.start, end: first.end, text: nextLine ?? "" });
+	if (!found && nextLine !== null) edits.push(addLine(vevent, nextLine));
+}
+
+/** The edits that leave the deadline line in the first DESCRIPTION only, or in none without a deadline. */
+function descriptionEdits(vevent: IcsComponent, deadline: string | null): TextEdit[] {
+	const found = vevent.properties.filter((p) => p.name === "DESCRIPTION");
+	if (found.length === 0) {
+		return deadline === null ? [] : [addLine(vevent, formatIcsLine("DESCRIPTION", escapeIcsText(deadline)))];
+	}
+	const edits: TextEdit[] = [];
+	found.forEach((prop, i) => {
+		const next = mergeDeadlineRaw(prop.value, i === 0 ? deadline : null);
+		if (next === prop.value) return;
+		// An extra description that held nothing but our line goes with it.
+		const gone = next === null || (next === "" && i > 0);
+		edits.push({ start: prop.start, end: prop.end, text: gone ? "" : formatIcsLine("DESCRIPTION", next, prop.paramText) });
+	});
+	return edits;
 }
 
 /** Whether the task has an event: it has a scheduled date and does not repeat. A deadline alone never makes one. */
@@ -422,7 +443,7 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 		formatIcsLine("DTSTAMP", formatUtcInstant(now)),
 		schedule.dtstartLine,
 		schedule.dtendLine,
-		formatIcsLine("SUMMARY", escapeIcsText(expectedSummary(task))),
+		formatIcsLine("SUMMARY", escapeIcsText(summaryOf(task, task.status === "completed"))),
 	);
 	const deadlineLine = formatDeadlineLine(task, scheduled);
 	if (deadlineLine !== null) parts.push(formatIcsLine("DESCRIPTION", escapeIcsText(deadlineLine)));
@@ -444,7 +465,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 	const { event, vevent, calendar } = read;
 	const schedule = buildSchedule(task, scheduled);
 
-	const summaryText = expectedSummary(task);
+	const summaryText = summaryOf(task, task.status === "completed");
 	const summaryProp = propOf(vevent, "SUMMARY");
 	const currentSummary = summaryProp === undefined ? null : unescapeIcsText(summaryProp.value);
 	const summaryChanged = currentSummary !== summaryText;
@@ -455,15 +476,10 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 		event.multiDay ||
 		(scheduled.kind === "datetime" && event.minutes !== desiredMinutes);
 
-	const descProp = propOf(vevent, "DESCRIPTION");
-	const currentDescRaw = descProp === undefined ? null : descProp.value;
-	const deadlineLine = formatDeadlineLine(task, scheduled);
-	const nextDescRaw = mergeDeadlineRaw(currentDescRaw, deadlineLine === null ? null : escapeIcsText(deadlineLine));
-	const descChanged = nextDescRaw !== currentDescRaw;
+	const edits = descriptionEdits(vevent, formatDeadlineLine(task, scheduled));
 
-	if (!summaryChanged && !scheduleChanged && !descChanged) return text;
+	if (!summaryChanged && !scheduleChanged && edits.length === 0) return text;
 
-	const edits: TextEdit[] = [];
 	if (summaryChanged) {
 		setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText), summaryProp?.paramText));
 	}
@@ -490,10 +506,6 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 		}
 	}
 
-	if (descChanged) {
-		setProperty(edits, vevent, "DESCRIPTION", nextDescRaw === null ? null : formatIcsLine("DESCRIPTION", nextDescRaw, descProp?.paramText));
-	}
-
 	const stamp = formatUtcInstant(now);
 	setProperty(edits, vevent, "DTSTAMP", formatIcsLine("DTSTAMP", stamp));
 	setProperty(edits, vevent, "LAST-MODIFIED", formatIcsLine("LAST-MODIFIED", stamp));
@@ -511,15 +523,19 @@ export function readEvent(text: string, zone: string): ReadEvent {
 export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 	const patch: EventPatch["patch"] = {};
 
-	const cleanTitle = cleanIcsText(task.title);
+	const cleanTitle = summaryOf(task, false);
 	const cleanSummary = cleanIcsText(event.summary);
-	if (cleanSummary !== cleanTitle && cleanSummary !== `${DONE_PREFIX}${cleanTitle}`) {
+	if (cleanSummary !== cleanTitle && cleanSummary !== summaryOf(task, true)) {
 		const collapsed = collapseWhitespace(cleanSummary);
-		const withoutCheck = collapsed.startsWith(DONE_PREFIX)
-			? collapsed.slice(DONE_PREFIX.length)
-			: collapsed === DONE_MARK
-				? ""
-				: collapsed;
+		// A leading ✓ is our mark, except on an open task whose own title starts with one.
+		const marked = task.status === "completed" || !cleanTitle.startsWith(DONE_MARK);
+		const withoutCheck = !marked
+			? collapsed
+			: collapsed.startsWith(DONE_PREFIX)
+				? collapsed.slice(DONE_PREFIX.length)
+				: collapsed === DONE_MARK
+					? ""
+					: collapsed;
 		if (withoutCheck.length > 0) {
 			const nextTitle = requireTitle(withoutCheck);
 			if (nextTitle !== cleanTitle && nextTitle !== task.title) patch.title = nextTitle;

@@ -1,6 +1,6 @@
 import type { Clock } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
-import { utcDateOf } from "../domain/time";
+import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
 import { type JournalEntry, journalLine, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
@@ -69,7 +69,7 @@ export interface BackupInfo {
 type BackupCopy = Pick<BackupInfo, "path" | "kind" | "stamp">;
 
 function fileStamp(date: Date): string {
-	return date.toISOString().replace(/[-:]/g, "").replace(".", "");
+	return compactIso(date.toISOString()).replace(".", "");
 }
 
 /** The backup folder of a database. Throws for a dbId that is not a safe folder name. */

@@ -158,6 +158,12 @@ export function calendarDurationOf(minutes: number | null): number {
 	return plannedDurationOf(minutes) ?? DEFAULT_DURATION_MIN;
 }
 
+/** The days a block of a planned length can reach past its first: its whole days, plus one for the split of the first. */
+function extraDaysOf(durationMin: number | null): number {
+	const planned = plannedDurationOf(durationMin);
+	return planned === null ? 0 : Math.ceil(planned / DAY_MIN) + 1;
+}
+
 const NO_RECORDS: readonly OccurrenceRecord[] = [];
 
 function compareAllDay(a: AllDayEntry, b: AllDayEntry): number {
@@ -241,9 +247,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	// whole days of its duration (plus one for the split of the first day).
 	const inRange = (local: string, durationMin: number | null): boolean => {
 		const n = dayNum(local);
-		const planned = plannedDurationOf(durationMin);
-		const extra = planned !== null ? Math.ceil(planned / DAY_MIN) + 1 : 0;
-		return n <= maxNum && n + extra >= minNum;
+		return n <= maxNum && n + extraDaysOf(durationMin) >= minNum;
 	};
 
 	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task. Returns the entry of its
@@ -324,9 +328,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			// Every occurrence in range; of a task that no longer repeats, the days it keeps, also beside its own entry.
 			// The window is widened like the zone pre-check and a timed block that started before the first day; a
 			// skipped occurrence is not shown.
-			const planned = plannedDurationOf(task.plannedDurationMin);
-			const extra = planned !== null ? Math.ceil(planned / DAY_MIN) + 1 : 0;
-			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
+			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extraDaysOf(task.plannedDurationMin)));
 			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
 			for (const o of projectOccurrences(task, records, from, to, ctx, overrides)) {
 				if (o.kind !== "skipped") place(task, o.spec, o.kind, o.date);

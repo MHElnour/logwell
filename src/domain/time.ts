@@ -23,6 +23,11 @@ export function formatLatin(dt: DateTime, format: string): string {
 	return dt.toFormat(format, LATIN_DIGITS);
 }
 
+/** ISO text without its "-" and ":", the compact form of calendar files and backup file names. */
+export function compactIso(iso: string): string {
+	return iso.replace(/[-:]/g, "");
+}
+
 /** The clock time of `dt` in its own zone as "HH:mm". */
 export function clockTimeOf(dt: DateTime): string {
 	return formatLatin(dt, "HH:mm");

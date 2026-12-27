@@ -479,3 +479,117 @@ describe("changing a stored event", () => {
 		);
 	});
 });
+
+describe("an event no one can read by its length", () => {
+	const START = "DTSTART;TZID=Europe/Berlin:20270105T100000";
+	const NINES = "9".repeat(310);
+	const lengthOf = (duration: string): string => stored("SUMMARY:Call the bank", START, `DURATION:${duration}`);
+
+	it.each<[string, string]>([
+		["hours past any number", `PT${NINES}H`],
+		["minutes past any number", `PT${NINES}M`],
+		["seconds past any number", `PT${NINES}S`],
+		["days past any number", `P${NINES}D`],
+		["weeks past any number", `P${NINES}W`],
+		["days past any calendar", "P999999999999D"],
+		["a length below zero past any number", `-PT${NINES}H`],
+	])("is unreadable and never throws: %s", (_name, duration) => {
+		expect(readEvent(lengthOf(duration), BERLIN).kind).toBe("unreadable");
+		expect(updatedEvent(lengthOf(duration), task(), LATER)).toBeNull();
+	});
+
+	it.each<[string, (n: string) => string]>([
+		["weeks", (n) => `P${n}W`],
+		["days", (n) => `P${n}D`],
+		["hours", (n) => `PT${n}H`],
+		["minutes", (n) => `PT${n}M`],
+		["seconds", (n) => `PT${n}S`],
+	])("takes six digits of %s and not seven", (_name, duration) => {
+		expect(read(lengthOf(duration("999999"))).minutes).toBeGreaterThan(0);
+		expect(readEvent(lengthOf(duration("1000000")), BERLIN).kind).toBe("unreadable");
+	});
+});
+
+describe("a day-long length on a start in UTC", () => {
+	it.each<[string, string, DateSpec]>([
+		["when the clock goes forward", "20270327T110000Z", timed("2027-03-27T12:00", BERLIN)],
+		["when the clock goes back", "20271030T080000Z", timed("2027-10-30T10:00", BERLIN)],
+	])("is 24 hours %s", (_name, start, shown) => {
+		expect(read(stored(`DTSTART:${start}`, "DURATION:P1D"))).toMatchObject({ start: shown, minutes: 1440, multiDay: false });
+	});
+});
+
+describe("the deadline line a server stored in its own way", () => {
+	const t = (patch: Partial<Task> = {}): Task => task({ deadline: timed("2027-01-09T17:00", BERLIN), ...patch });
+
+	it.each<[string, string]>([
+		["alone", "DESCRIPTION:Deadline: 9 January, 17:00"],
+		["between the user's own lines", "DESCRIPTION:Bring the form\\nDeadline: 9 January, 17:00\\nAsk for Lee"],
+	])("is left as it is when it says the same: %s", (_name, description) => {
+		const text = stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", description);
+		expect(updated(text, t())).toBe(text);
+		expect(lineOf(updated(text, t({ title: "Call Ann" })), "DESCRIPTION")).toBe(description);
+	});
+});
+
+describe("an event with more than one description", () => {
+	const descriptions = (text: string): string[] => eventLines(text).filter((l) => l.startsWith("DESCRIPTION"));
+	const withDescriptions = (...lines: string[]): string => stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", ...lines);
+
+	it.each<[string, string[], Partial<Task>, string[]]>([
+		["both lose a deadline the task no longer has", ["DESCRIPTION:Deadline: 9 January", "DESCRIPTION:Deadline: 1 May\\nNotes"], {}, ["DESCRIPTION:Notes"]],
+		["only the first gets the deadline", ["DESCRIPTION:Deadline: 1 May\\nAgenda", "DESCRIPTION;LANGUAGE=de:Deadline: 2 May\\nNotes\\n"], { deadline: day("2027-01-09") }, ["DESCRIPTION:Deadline: 9 January\\nAgenda", "DESCRIPTION;LANGUAGE=de:Notes\\n"]],
+		["one emptied goes away, one the other app left empty stays", ["DESCRIPTION:Agenda", "DESCRIPTION:", "DESCRIPTION:Deadline: 9 January", "DESCRIPTION:Deadline: 1 May\\n"], { deadline: day("2027-01-09") }, ["DESCRIPTION:Deadline: 9 January\\nAgenda", "DESCRIPTION:"]],
+	])("settles in one update: %s", (_name, lines, patch, expected) => {
+		const t = task(patch);
+		const once = updated(withDescriptions(...lines), t);
+		expect(descriptions(once)).toEqual(expected);
+		expect(updatedEvent(once, t, LATER)).toBe(once);
+	});
+
+	it("settles in one update, whatever the descriptions", () => {
+		const line = fc.constantFrom("Deadline: 1 May", "Deadline: 9 January", "Notes", "");
+		const description = fc.array(line, { maxLength: 3 }).map((lines) => `DESCRIPTION:${lines.join("\\n")}`);
+		fc.assert(
+			fc.property(fc.array(description, { maxLength: 4 }), fc.constantFrom(null, day("2027-01-09")), (lines, deadline) => {
+				const t = task({ deadline });
+				const once = updated(withDescriptions(...lines), t);
+				expect(updatedEvent(once, t, LATER)).toBe(once);
+			}),
+			{ numRuns: 500 },
+		);
+	});
+});
+
+describe("the version and time stamps written more than once", () => {
+	it("are one each after a write, and no other line is dropped", () => {
+		const others = ["COMMENT:twice", "COMMENT:twice"];
+		const text = stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", "SEQUENCE:4", "LAST-MODIFIED:20261201T000000Z", ...others, "SEQUENCE:9", "DTSTAMP:20261202T000000Z", "LAST-MODIFIED:20261202T000000Z");
+		const out = updated(text, task({ scheduled: day("2027-01-07") }));
+		expect(eventLines(out).filter((l) => /^(SEQUENCE|DTSTAMP|LAST-MODIFIED)[;:]/u.test(l)).sort()).toEqual(["DTSTAMP:20261228T083015Z", "LAST-MODIFIED:20261228T083015Z", "SEQUENCE:5"]);
+		expect(eventLines(out).filter((l) => l.startsWith("COMMENT"))).toEqual(others);
+	});
+});
+
+describe("a title that starts with ✓ of its own, renamed in the calendar", () => {
+	it.each<[string, string, string]>([
+		["with a space after it", "✓ list", "✓ lists"],
+		["with no space after it", "✓list", "✓ lists"],
+	])("keeps the ✓ while the task is open: %s", (_name, title, summary) => {
+		const event = read(stored(`SUMMARY:${summary}`, "DTSTART;VALUE=DATE:20270105"));
+		expect(eventPatch(task({ title }), event).patch).toEqual({ title: summary });
+	});
+});
+
+describe("a completed task whose title has nothing a calendar can hold", () => {
+	it.each<[string, string, string]>([
+		["only control characters", "\u0007\u0000", "SUMMARY:✓"],
+		["a space before a control character", "Call \u0007", "SUMMARY:✓ Call"],
+	])("writes no space at the end and sees no change: %s", (_name, title, summary) => {
+		const t = task({ title, status: "completed", completedAt: NOW });
+		const text = newEvent(t, "u1", NOW);
+		expect(lineOf(text, "SUMMARY")).toBe(summary);
+		expect(updatedEvent(text, t, LATER)).toBe(text);
+		expect(eventPatch(t, read(text))).toEqual({ patch: {}, rewrite: false });
+	});
+});

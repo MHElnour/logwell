@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "preact/hooks";
 import { FOCUS_RANGES } from "../../app/settings";
+import { plannedDurationOf } from "../../domain/calendar";
 import type { ActiveTimer, FocusSetConfig } from "../../domain/focus";
 import { clamp } from "../../domain/text";
 import type { DbData } from "../../persistence/schema";
@@ -145,7 +146,8 @@ export function TaskPicker(props: { host: UiHost; state: DbData; timer: ActiveTi
 				select.value = shown.current;
 			});
 	};
-	const planned = task !== undefined && task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? formatDuration(task.plannedDurationMin) : "—";
+	const plannedMin = plannedDurationOf(task?.plannedDurationMin ?? null);
+	const planned = plannedMin === null ? "—" : formatDuration(plannedMin);
 	const focused = task !== undefined ? focusedText(focusTotalsOf(state).get(task.id) ?? 0) : "";
 	return (
 		<div class={`cp-focus-task${value === "" ? " is-none" : ""}`}>
