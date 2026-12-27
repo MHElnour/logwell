@@ -7,8 +7,8 @@ import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock, drainPromises } from "../helpers";
-import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, load, makeTask, withTask } from "./fixtures";
-import { collectionsOf, CURRENT_SCHEMA_VERSION, HISTORY_LIMIT } from "../../src/persistence/schema";
+import { atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, load, makeTask, withTask } from "./fixtures";
+import { collectionsOf, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
 import { type JournalEntry, replayJournal } from "../../src/persistence/journal";
 import { BackupStore, dbBackupRoot, SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
@@ -241,7 +241,7 @@ describe("CpbaseStore: fault injection", () => {
 	});
 
 	it("a newer schema opens read-only and is never written", async () => {
-		const text = emptyDbText().replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":99');
+		const text = atSchema(emptyDbText(), 99);
 		const h = harness(text);
 		await h.store.open();
 		expect(h.store.readOnlyState).toEqual({ reason: "newer-schema", version: 99 });
@@ -1192,7 +1192,7 @@ describe("only the revision just written is a self-write", () => {
 describe("a newer-schema database becomes writable again when the file is valid again", () => {
 	it("an external change back to a current-schema file reloads it and clears read-only", async () => {
 		const base = emptyDbText();
-		const h = harness(base.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":99'));
+		const h = harness(atSchema(base, 99));
 		await h.store.open();
 		expect(h.store.readOnlyState?.reason).toBe("newer-schema");
 		h.events.length = 0;
@@ -1209,7 +1209,7 @@ describe("a newer-schema database becomes writable again when the file is valid 
 
 	it("the same revision with the schema version lowered is not skipped as a self-write", async () => {
 		const base = emptyDbText();
-		const h = harness(base.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":99'));
+		const h = harness(atSchema(base, 99));
 		await h.store.open();
 		h.fs.files.set(DB_PATH, base);
 		await h.store.handleExternalChange();
@@ -1218,9 +1218,9 @@ describe("a newer-schema database becomes writable again when the file is valid 
 
 	it("a still-newer file stays read-only, shows what can be read, and is never written", async () => {
 		const base = emptyDbText();
-		const h = harness(base.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":99'));
+		const h = harness(atSchema(base, 99));
 		await h.store.open();
-		const other = descendant(base, (d) => withTask(d, makeTask("theirs")).next, "r-newer0000001").replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":100');
+		const other = atSchema(descendant(base, (d) => withTask(d, makeTask("theirs")).next, "r-newer0000001"), 100);
 		h.fs.files.set(DB_PATH, other);
 		await h.store.handleExternalChange();
 		expect(h.store.readOnlyState?.reason).toBe("newer-schema");
@@ -1485,7 +1485,7 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		await h.saveNow();
 		const good = h.dbText();
 		h.addTask(makeTask("pending"));
-		const newer = descendant(good, (d) => d, "r-newer").replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":99');
+		const newer = atSchema(descendant(good, (d) => d, "r-newer"), 99);
 		h.fs.files.set(DB_PATH, newer);
 		await h.store.handleExternalChange();
 		expect(h.store.readOnlyState?.reason).toBe("newer-schema");

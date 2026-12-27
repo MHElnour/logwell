@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildList } from "../../src/app/views";
 import { emptyFilter, quadrantOf } from "../../src/domain/queries";
 import { type Priority, type TagColor } from "../../src/domain/types";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { frozenText } from "../persistence/fixtures";
 import { appHarness } from "./harness";
 
 // Priority defaults, its independence from the matrix, sort and filter, and the list icon and color commands.
@@ -162,7 +161,7 @@ describe("global search honors the priority sort and filter", () => {
 
 describe("importing a v1 backup", () => {
 	it("migrates it forward: priority 0, color null, and the import applies", async () => {
-		const text = readFileSync(join(import.meta.dirname, "..", "fixtures", "schema-v1.cpbase"), "utf8");
+		const text = frozenText(1);
 		const h = await appHarness();
 		const r = h.app.data.previewImport(text);
 		if (!r.ok) throw new Error(r.message);

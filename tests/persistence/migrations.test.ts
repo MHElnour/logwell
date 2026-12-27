@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { MIGRATIONS, type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
@@ -9,12 +7,11 @@ import { validateDb } from "../../src/persistence/validate";
 import { journalLine, type JournalOp } from "../../src/persistence/journal";
 import type { OccurrenceRecord, Task } from "../../src/domain/types";
 import { done, movedDate, noted, rule, series, skipped } from "../domain/recurrence-fixtures";
-import { asSchema6, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, type Harness, harness, load, loadWithIssues, makeTask } from "./fixtures";
+import { asSchema6, atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, emptyDbText, frozenText, type Harness, harness, load, loadWithIssues, makeTask } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema
 // arriving while Logwell is open is in external-versions.test.ts.
 
-const fixture = (version: number) => readFileSync(join(import.meta.dirname, "..", "fixtures", `schema-v${version}.cpbase`), "utf8");
 const SNAPSHOTS = "plugin/backups/5c2e8a40-1b7d-4f3e-9a51-0d6c2f1e7b90/snapshots";
 const NOW = "2026-10-05T10:00:00.000Z";
 
@@ -49,7 +46,7 @@ const withTypedHabits = (text: string): string => {
 	if (!text.includes(OPAQUE_HABIT)) throw new Error("the fixture's habit line changed");
 	return text.replace(OPAQUE_HABIT, TYPED_HABIT);
 };
-const atCurrent = (text: string, version: number) => text.replace(`"schemaVersion":${version}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION}`);
+const atCurrent = (text: string) => atSchema(text, CURRENT_SCHEMA_VERSION);
 
 const GYM = "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8";
 const RENT = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
@@ -67,7 +64,7 @@ interface Frozen {
 const FROZEN: Frozen[] = [
 	{
 		version: 1,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t, 1))))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t))))),
 		read: (d) => {
 			expect(d.tasks.size).toBe(3);
 			expect(d.trash.size).toBe(1);
@@ -81,7 +78,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 2,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t, 2))))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(withEmptySections(atCurrent(t))))),
 		read: (d) => {
 			expect(d.categories.get("5e0d1c2b-3a49-4f58-8e67-7d6c5b4a3921")?.color).toBe("purple");
 			expect([...d.tasks.values()].map((t) => t.priority).sort()).toEqual([0, 1, 1, 2, 3]);
@@ -93,7 +90,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 3,
-		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(atCurrent(t, 3)))),
+		written: (t) => withEmptyOverrides(withEmptySyncLinks(withTypedHabits(atCurrent(t)))),
 		read: (d) => {
 			// Tasks in and out of sections, subtasks and trashed tasks included.
 			expect(d.sections.size).toBe(3);
@@ -108,7 +105,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 4,
-		written: (t) => withDueTimes(withEmptyOverrides(withEmptySyncLinks(atCurrent(t, 4)))),
+		written: (t) => withDueTimes(withEmptyOverrides(withEmptySyncLinks(atCurrent(t)))),
 		read: (d) => {
 			expect(d.syncLinks.size).toBe(0);
 			const gym = d.tasks.get(GYM)?.recurrence;
@@ -128,7 +125,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 5,
-		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t, 5))),
+		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t))),
 		read: (d) => {
 			// One link of each kind as typed values, unknown fields kept.
 			expect(d.syncLinks.size).toBe(4);
@@ -162,7 +159,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 6,
-		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t, 6))),
+		written: (t) => withDueTimes(withEmptyOverrides(atCurrent(t))),
 		read: (d) => {
 			expect(d.tasks.get("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f")?.recurrence?.versions[0]?.rule.freq).toBe("yearly");
 			expect(d.occurrenceOverrides.size).toBe(0);
@@ -170,7 +167,7 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 7,
-		written: (t) => withDueTimes(atCurrent(t, 7)),
+		written: (t) => withDueTimes(atCurrent(t)),
 		read: (d) => {
 			// The notes of two days of one repeating task, unknown fields kept; the task itself has none.
 			expect([...d.occurrenceOverrides]).toEqual([
@@ -202,7 +199,7 @@ const FROZEN: Frozen[] = [
 ];
 
 describe.each(FROZEN)("the frozen v$version fixture", ({ version, written, read }) => {
-	const text = fixture(version);
+	const text = frozenText(version);
 	const loaded = () => {
 		const r = loadText(text, "2026-10-07T10:00:00.000Z", CALENDAR);
 		if (r.kind !== "ok") throw new Error(`fixture did not load: ${JSON.stringify(r)}`);
@@ -223,7 +220,7 @@ describe.each(FROZEN)("the frozen v$version fixture", ({ version, written, read 
 
 describe("opening an older file", () => {
 	it("writes a pre-migration snapshot of the original text first, then the current file, and notifies once", async () => {
-		const text = fixture(4);
+		const text = frozenText(4);
 		const h = harness(text);
 		await h.store.open();
 		expect(h.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: 4, to: CURRENT_SCHEMA_VERSION }]);
@@ -244,14 +241,14 @@ describe("opening an older file", () => {
 	});
 
 	it("a v1 file runs every step in one load: one snapshot, one notice from 1 to the current schema", async () => {
-		const h = harness(fixture(1));
+		const h = harness(frozenText(1));
 		await h.store.open();
 		expect(h.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: 1, to: CURRENT_SCHEMA_VERSION }]);
 		expect((await h.fs.list(SNAPSHOTS)).filter((p) => p.includes("/pre-migration-"))).toHaveLength(1);
 	});
 
 	it("reopening the migrated file does not migrate, snapshot or notify again", async () => {
-		const h = harness(fixture(4));
+		const h = harness(frozenText(4));
 		await h.store.open();
 		const again = harness(h.fs.files.get(DB_PATH) ?? "");
 		await again.store.open();
@@ -260,7 +257,7 @@ describe("opening an older file", () => {
 	});
 
 	it("the current fixture opens without a migration, a snapshot or a notice", async () => {
-		const text = fixture(CURRENT_SCHEMA_VERSION);
+		const text = frozenText(CURRENT_SCHEMA_VERSION);
 		const h = harness(text);
 		await h.store.open();
 		expect(h.events.filter((e) => e.type === "migrated")).toEqual([]);
@@ -269,7 +266,7 @@ describe("opening an older file", () => {
 	});
 
 	it("a file with a newer schema (current + 1) stays read-only and is not written", async () => {
-		const newer = fixture(1).replace('"schemaVersion":1', `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`);
+		const newer = atSchema(frozenText(1), CURRENT_SCHEMA_VERSION + 1);
 		expect(loadText(newer, "2026-10-01T10:00:00.000Z", CALENDAR).kind).toBe("newer");
 		const h = harness(newer);
 		await h.store.open();
@@ -291,7 +288,7 @@ describe("the migration steps", () => {
 		const step = MIGRATIONS.filter((m) => m.from === 1);
 
 		it("adds priority 0 to every task (including trashed ones) and color null to every category, nothing else", () => {
-			const parsed = parseDbText(fixture(1));
+			const parsed = parseDbText(frozenText(1));
 			if (!parsed.ok) throw new Error("fixture unreadable");
 			const migrated = runMigrations(parsed.raw, step);
 			expect(migrated.schemaVersion).toBe(2);
@@ -311,7 +308,7 @@ describe("the migration steps", () => {
 		});
 
 		it("validates the new fields: a bad priority is rejected, a bad category color is cleared with an issue", () => {
-			const v2 = fixture(1).replace('"schemaVersion":1', '"schemaVersion":2');
+			const v2 = atSchema(frozenText(1), 2);
 			const badPriority = v2.replace('"status":"open"', '"priority":7,"status":"open"');
 			expect(loadText(badPriority, "2026-10-01T10:00:00.000Z", CALENDAR).kind).toBe("failed");
 			const badColor = v2.replace('"name":"Study"', '"name":"Study","color":"mauve"');
@@ -334,7 +331,7 @@ describe("the migration steps", () => {
 		const step = MIGRATIONS.find((m) => m.from === 2)!;
 
 		it("adds sectionId null to every task, trashed ones too, and changes nothing else", () => {
-			const parsed = parseDbText(fixture(2));
+			const parsed = parseDbText(frozenText(2));
 			if (!parsed.ok) throw new Error("fixture unreadable");
 			const migrated = runMigrations(parsed.raw, [step]);
 			expect(migrated.schemaVersion).toBe(3);
@@ -432,7 +429,7 @@ describe("the migration steps", () => {
 			const base = load(emptyDbText());
 			const own = { taskId: "t1", occurrenceDate: "2026-10-05", note: { path, linkedAt }, modifiedAt: linkedAt };
 			const text = serializeDb({ ...base, tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-05", own]]) });
-			const r = loadWithIssues(text.replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${version}`), NOW);
+			const r = loadWithIssues(atSchema(text, version), NOW);
 			expect(days(r.data)).toEqual([`t1:2026-10-05 ${stays}`]);
 			expect(r.issues).toEqual(issues);
 		});
@@ -543,7 +540,7 @@ describe("the migration steps", () => {
 	});
 
 	it("#13: a build of schema 7 finds a schema 8 file newer, so it opens it read-only and keeps the moved dates", () => {
-		const parsed = parseDbText(fixture(8));
+		const parsed = parseDbText(frozenText(8));
 		if (!parsed.ok) throw new Error("fixture unreadable");
 		expect(planMigration(parsed.raw.schemaVersion as number, MIGRATIONS.filter((m) => m.from < 7), 7)).toEqual({ kind: "newer", version: 8 });
 	});
@@ -563,7 +560,7 @@ describe("the migration steps", () => {
 				occurrenceRecords: new Map(records.map((x) => [`${x.taskId}:${x.occurrenceDate}`, x])),
 			};
 		};
-		const v7 = () => serializeDb(data()).replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":7');
+		const v7 = () => atSchema(serializeDb(data()), 7);
 		const FILLED = {
 			"t1:2026-10-01": at("2026-10-01T07:00"),
 			"t1:2026-10-03": at("2026-10-03T18:00"),
@@ -601,7 +598,7 @@ describe("the migration steps", () => {
 		const step = MIGRATIONS.find((m) => m.from === 4)!;
 
 		it("adds an empty syncLinks collection and changes nothing else", () => {
-			const parsed = parseDbText(fixture(4));
+			const parsed = parseDbText(frozenText(4));
 			if (!parsed.ok) throw new Error("fixture unreadable");
 			expect(runMigrations(parsed.raw, [step])).toEqual({ ...parsed.raw, schemaVersion: 5, syncLinks: [] });
 		});
@@ -636,7 +633,7 @@ describe("migration runner", () => {
 	});
 
 	it("backs up the file before writing the migrated version", async () => {
-		const v0 = fixture(1).replace('"schemaVersion":1', '"schemaVersion":0');
+		const v0 = atSchema(frozenText(1), 0);
 		const toV1: Migration = {
 			from: 0,
 			describe: "test step",

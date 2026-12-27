@@ -11,12 +11,12 @@ import { REFERENCES } from "../../src/persistence/references";
 import { done, repeating, rule, series } from "../domain/recurrence-fixtures";
 import { TAG_LENGTH_MESSAGE } from "../../src/domain/tags";
 import { appHarness } from "../app/harness";
-import { CALENDAR, load, loadWithIssues, makeSection, makeTag, makeTask } from "./fixtures";
+import { CALENDAR, frozenText, load, loadWithIssues, makeSection, makeTag, makeTask } from "./fixtures";
 
 describe("sections", () => {
 	// Repairs on load for sections and Task.sectionId. Each one records an issue.
 
-	const V3 = readFileSync(join(import.meta.dirname, "..", "fixtures", "schema-v3.cpbase"), "utf8");
+	const V3 = frozenText(3);
 	const STUDY = "5e0d1c2b-3a49-4f58-8e67-7d6c5b4a3921";
 	const WORK = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 	const WEEK1 = "a1b2c3d4-0001-4a00-8000-00000000a001";
@@ -286,7 +286,7 @@ describe("years 0000 to 0099", () => {
 describe("list name keys", () => {
 	// A list's stored name key is never trusted: it is recomputed from the name on load, like a section's (#30).
 
-	const V5 = readFileSync(join(import.meta.dirname, "..", "fixtures", "schema-v5.cpbase"), "utf8");
+	const V5 = frozenText(5);
 	const WORK = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 	const NOW = "2026-10-02T10:00:00.000Z";
 

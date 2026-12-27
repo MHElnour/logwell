@@ -3,7 +3,7 @@ import type { OccurrenceRecord, Recurrence, Section, SyncLink, Task } from "../.
 import { applyOps } from "../../src/persistence/journal";
 import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 import { movedDate, noted } from "../domain/recurrence-fixtures";
-import { asSchema6, DB_PATH, descendant, type Harness, harness, makeTask } from "./fixtures";
+import { asSchema6, atSchema, DB_PATH, descendant, type Harness, harness, makeTask } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. When memory
 // holds data that the older schema cannot hold, a conflict copy keeps it first: one row per such kind of data.
@@ -29,7 +29,7 @@ function asOlder(version: OlderVersion, base: string, revision: string): string 
 	};
 	const written = descendant(base, strip, revision);
 	if (version === 6) return asSchema6(written);
-	const text = written.replace(/"schemaVersion":\d+/u, `"schemaVersion":${version}`);
+	const text = atSchema(written, version);
 	// Schema 4 has no syncLinks collection at all.
 	return version === 4 ? text.replace(',\n"syncLinks":[]\n}\n', "\n}\n") : text;
 }
@@ -129,7 +129,7 @@ describe("a file from an older schema arriving externally", () => {
 			},
 			'"freq":"yearly"',
 			() => undefined,
-			(base) => descendant(base, (d) => ({ ...d, trash: new Map() }), "r-old-remote").replace(/"schemaVersion":\d+/u, '"schemaVersion":5'),
+			(base) => atSchema(descendant(base, (d) => ({ ...d, trash: new Map() }), "r-old-remote"), 5),
 		],
 		[
 			6,

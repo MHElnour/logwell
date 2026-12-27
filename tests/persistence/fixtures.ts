@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { categoryNameKey } from "../../src/domain/tasks";
 import type { DateSpec, ID, Section, Tag, Task } from "../../src/domain/types";
 import { BackupStore, dbBackupRoot } from "../../src/persistence/backups";
@@ -66,9 +68,21 @@ export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z", c
 	return { data: r.data, issues: r.issues, migratedFrom: r.migratedFrom };
 }
 
+/** A frozen database file as the version that ended at schema `version` wrote it (tests/fixtures). */
+export function frozenText(version: number): string {
+	return readFileSync(join(import.meta.dirname, "..", "fixtures", `schema-v${version}.cpbase`), "utf8");
+}
+
+/** `text` with another schema version in its header. */
+export function atSchema(text: string, version: number): string {
+	const out = text.replace(/"schemaVersion":\d+/u, `"schemaVersion":${version}`);
+	if (!out.includes(`"schemaVersion":${version},`)) throw new Error("the text has no schema version");
+	return out;
+}
+
 /** A text without day notes as schema 6, which cannot hold them, writes it. */
 export function asSchema6(text: string): string {
-	const older = text.replace(/"schemaVersion":\d+/u, '"schemaVersion":6').replace('"occurrenceOverrides":[],\n', "");
+	const older = atSchema(text, 6).replace('"occurrenceOverrides":[],\n', "");
 	if (older.includes('"occurrenceOverrides"')) throw new Error("schema 6 has no notes of days");
 	return older;
 }
