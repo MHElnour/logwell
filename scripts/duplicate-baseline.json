@@ -15,7 +15,6 @@
 	{"rule":"similar","places":["src/app/FocusService.ts FocusService.pause","src/app/FocusService.ts FocusService.resume"],"size":45,"note":"Variants: pause and resume"},
 	{"rule":"similar","places":["src/app/FocusService.ts FocusService.skip","src/app/FocusService.ts FocusService.stop"],"size":35,"note":"Variants: skip and stop"},
 	{"rule":"similar","places":["src/domain/queries.ts hasPastDate","src/domain/queries.ts hasPastScheduleAndDeadline"],"size":30,"note":"Variants: one date past, both dates past"},
-	{"rule":"similar","places":["src/obsidian/dom.ts el","src/obsidian/tickTickDialogs.ts el"],"size":43,"note":"Copy: el of dom.ts owns it, with its arguments in another order"},
 	{"rule":"similar","places":["src/ui/MatrixSection.tsx MatrixSection","src/ui/board/BoardView.tsx BoardView"],"size":59,"note":"Copy: moving the focus with the arrow keys"},
 	{"rule":"similar","places":["src/ui/format.ts formatDateSpec","src/ui/format.ts absoluteDateSpec"],"size":49,"note":"Variants: a relative and an absolute date"},
 	{"rule":"similar","places":["src/ui/repeat.ts repeatLine","src/ui/repeat.ts repeatRowText"],"size":44,"note":"Copy: a repeat in one line"},

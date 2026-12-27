@@ -3,6 +3,7 @@ import { SYNCED_LIST_OPEN_MAX } from "../app/taskIndex";
 import type { LinkOption } from "../app/tickTickLink";
 import type { FirstSyncPlan, PendingTrash } from "../app/syncModel";
 import { plural } from "../domain/text";
+import { el } from "./dom";
 import { openFormModal } from "./formModal";
 
 // The dialogs of the TickTick sync. Each form is plain DOM built by a function
@@ -10,16 +11,8 @@ import { openFormModal } from "./formModal";
 
 let seq = 0;
 
-type Attrs = Record<string, string>;
-
-function el<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls = "", text = "", attr: Attrs = {}): HTMLElementTagNameMap[K] {
-	const node = parent.createEl(tag, { cls: cls === "" ? undefined : cls, attr });
-	if (text !== "") node.textContent = text;
-	return node;
-}
-
 function button(parent: HTMLElement, label: string, cta: boolean, onClick: () => void): HTMLButtonElement {
-	const b = el(parent, "button", cta ? "mod-cta" : "", label, { type: "button" });
+	const b = el(parent, "button", cta ? "mod-cta" : "", { type: "button" }, label);
 	b.addEventListener("click", onClick);
 	return b;
 }
@@ -46,15 +39,15 @@ const LINK_TIP =
 /** Choose a TickTick list, or create one with the list's name. Keyboard: Up and Down move, Enter continues. */
 export function buildLinkForm(container: HTMLElement, deps: LinkFormDeps): { focus: () => void } {
 	const id = ++seq;
-	el(container, "p", "cp-tt-lead", "Choose a TickTick list. Tasks, sections, tags, priority, dates and completion sync both ways.");
-	el(container, "p", "cp-tt-lead", LINK_TIP);
+	el(container, "p", "cp-tt-lead", {}, "Choose a TickTick list. Tasks, sections, tags, priority, dates and completion sync both ways.");
+	el(container, "p", "cp-tt-lead", {}, LINK_TIP);
 	const labelId = `cp-tt-options-${id}`;
-	el(container, "span", "cp-sr-only", "TickTick lists", { id: labelId });
-	const status = el(container, "p", "cp-tt-status", "Loading your TickTick lists…", { role: "status" });
-	const box = el(container, "div", "cp-tt-options", "", { role: "listbox", "aria-labelledby": labelId });
+	el(container, "span", "cp-sr-only", { id: labelId }, "TickTick lists");
+	const status = el(container, "p", "cp-tt-status", { role: "status" }, "Loading your TickTick lists…");
+	const box = el(container, "div", "cp-tt-options", { role: "listbox", "aria-labelledby": labelId });
 	box.hidden = true;
-	el(container, "p", "cp-tt-warn", LIMITS_TEXT);
-	el(container, "p", "cp-tt-lead", "Repeating tasks and TickTick notes are not synced. A tag name can be used only once, whatever its parent (TickTick allows one tag per name).");
+	el(container, "p", "cp-tt-warn", {}, LIMITS_TEXT);
+	el(container, "p", "cp-tt-lead", {}, "Repeating tasks and TickTick notes are not synced. A tag name can be used only once, whatever its parent (TickTick allows one tag per name).");
 	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Cancel", false, deps.onCancel);
 	const next = button(actions, "Continue", true, () => selected !== null && deps.onContinue(selected));
@@ -84,14 +77,14 @@ export function buildLinkForm(container: HTMLElement, deps: LinkFormDeps): { foc
 	const draw = (loaded: LinkOption[]) => {
 		options = loaded;
 		rows = loaded.map((o, i) => {
-			const row = el(box, "div", `cp-tt-option${o.disabled ? " is-disabled" : ""}`, "", {
+			const row = el(box, "div", `cp-tt-option${o.disabled ? " is-disabled" : ""}`, {
 				role: "option",
 				"aria-selected": "false",
 				tabindex: "-1",
 				...(o.disabled ? { "aria-disabled": "true" } : {}),
 			});
-			el(row, "span", "cp-tt-option-name", o.label);
-			if (o.detail !== "") el(row, "span", "cp-tt-option-detail", o.detail);
+			el(row, "span", "cp-tt-option-name", {}, o.label);
+			if (o.detail !== "") el(row, "span", "cp-tt-option-detail", {}, o.detail);
 			row.addEventListener("click", () => select(i));
 			row.addEventListener("keydown", (e) => {
 				if (e.key === "ArrowDown") move(i, 1);
@@ -138,6 +131,7 @@ export function buildPreviewForm(container: HTMLElement, deps: PreviewFormDeps):
 		container,
 		"p",
 		"cp-tt-lead",
+		{},
 		both
 			? "Both lists already have tasks. They are not matched: every task is copied to the other side."
 			: "Open tasks are copied to the side that does not have them. Nothing is matched or removed.",
@@ -145,13 +139,13 @@ export function buildPreviewForm(container: HTMLElement, deps: PreviewFormDeps):
 	const counts = el(container, "div", "cp-tt-counts");
 	const box = (n: number, text: string) => {
 		const b = el(counts, "div", "cp-tt-count");
-		el(b, "b", "", String(n));
-		el(b, "span", "", text);
+		el(b, "b", "", {}, String(n));
+		el(b, "span", "", {}, text);
 	};
 	box(plan.toLogwell, `open ${plan.toLogwell === 1 ? "task comes" : "tasks come"} to Logwell`);
 	box(plan.toTickTick, `open ${plan.toTickTick === 1 ? "task goes" : "tasks go"} to TickTick`);
-	if (both) el(container, "p", "cp-tt-warn", "Tasks that exist on both sides will appear twice. Delete the copy you don't want; the delete syncs.");
-	el(container, "p", "cp-tt-lead", "A backup is taken first (Data > Backups).");
+	if (both) el(container, "p", "cp-tt-warn", {}, "Tasks that exist on both sides will appear twice. Delete the copy you don't want; the delete syncs.");
+	el(container, "p", "cp-tt-lead", {}, "A backup is taken first (Data > Backups).");
 	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Back", false, deps.onBack);
 	const sync = button(actions, "Sync", true, deps.onSync);
@@ -180,15 +174,15 @@ export function buildMissingForm(container: HTMLElement, deps: MissingFormDeps):
 	const { pending } = deps;
 	const n = pending.tasks.length;
 	if (pending.reason === "emptied") {
-		el(container, "p", "cp-tt-lead", `It had ${plural(n, "task")} at the last sync. Move ${n === 1 ? "it" : `all ${n}`} to Trash in Logwell?`);
+		el(container, "p", "cp-tt-lead", {}, `It had ${plural(n, "task")} at the last sync. Move ${n === 1 ? "it" : `all ${n}`} to Trash in Logwell?`);
 		const keep = el(container, "p", "cp-tt-lead");
-		el(keep, "b", "", "Keep");
+		el(keep, "b", "", {}, "Keep");
 		keep.append(" keeps them in Logwell and unlinks the list, so nothing is deleted.");
 	} else {
-		el(container, "p", "cp-tt-lead", "They were deleted there or moved to a list that isn't synced. Move them to Trash in Logwell too?");
-		const list = el(container, "ul", "cp-tt-titles", "", { tabindex: "0" });
-		for (const t of pending.tasks) el(list, "li", "", t.title);
-		el(container, "p", "cp-tt-lead", "Keep leaves them in Logwell only. They show Not synced and are not sent to TickTick again.");
+		el(container, "p", "cp-tt-lead", {}, "They were deleted there or moved to a list that isn't synced. Move them to Trash in Logwell too?");
+		const list = el(container, "ul", "cp-tt-titles", { tabindex: "0" });
+		for (const t of pending.tasks) el(list, "li", "", {}, t.title);
+		el(container, "p", "cp-tt-lead", {}, "Keep leaves them in Logwell only. They show Not synced and are not sent to TickTick again.");
 	}
 	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Keep", false, () => deps.onChoose("keep"));
