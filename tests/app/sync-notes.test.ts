@@ -94,6 +94,23 @@ describe("description notes from TickTick", () => {
 		expect(s.link("task", s.task("Plan the week").id)!.noteBySync).toBe(false);
 	});
 
+	it("#311: linking and unlinking a note of the user's own leaves the link alone, so TickTick's text still makes a note", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		s.tt.add(s.projectId, { title: "Plan the week" });
+		await run(s);
+		const id = s.task("Plan the week").id;
+		const link = s.link("task", id);
+		s.h.notes.set("Mine/Week.md", "My own plan");
+		await s.h.app.tasks.linkNote(id, "Mine/Week.md");
+		await s.h.app.tasks.unlinkNote(id);
+		expect(s.link("task", id)).toBe(link);
+		s.tt.edit(s.ttIdOf("Plan the week"), { content: "TickTick text" });
+		await run(s);
+		expect(s.h.notes.files.get(noteOf(s, "Plan the week"))).toBe("TickTick text\n");
+		expect(s.h.notes.files.get("Mine/Week.md")).toBe("My own plan");
+	});
+
 	it("never sends content for a task whose note the sync did not create", async () => {
 		const s = await ready();
 		s.notesOn = true;
