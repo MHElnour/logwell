@@ -134,7 +134,7 @@ function installWraps(session, view) {
 	wrapAll(Object.getPrototypeOf(store.deps.local), ["setLastWritten", "getLastWritten"], "local.");
 	if (store.backups !== null && store.backups !== undefined) {
 		const b = store.backups;
-		wrapAll(Object.getPrototypeOf(b), ["writeSnapshot", "appendJournal", "resetJournal", "readJournal", "listSnapshots", "hasDailySnapshot", "prune", "headerOf"], "backups.");
+		wrapAll(Object.getPrototypeOf(b), ["writeSnapshot", "writeBase", "ensureBase", "pruneBases", "appendJournal", "resetJournal", "readJournal", "listSnapshots", "hasDailySnapshot", "prune", "headerOf"], "backups.");
 		wrapAll(Object.getPrototypeOf(b.fs), ["read", "write", "append", "exists", "list", "remove", "mkdir"], "adapter.");
 	}
 	// Obsidian's own file API (live instances)

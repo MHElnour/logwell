@@ -7,10 +7,10 @@ import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock, drainPromises } from "../helpers";
-import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, load, makeTask, withTask } from "./fixtures";
+import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, CURRENT_SCHEMA_VERSION, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
-import { type JournalEntry, replayJournal } from "../../src/persistence/journal";
+import { chainFrom, type JournalEntry, replayJournal } from "../../src/persistence/journal";
 import { BackupStore, dbBackupRoot, SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
 import type { DbFile } from "../../src/persistence/gateway";
 
@@ -47,7 +47,7 @@ describe("CpbaseStore: open and save", () => {
 		expect(after.meta.baseRevision).toBe("r-000000000000");
 		expect(after.meta.history).toEqual(["r-000000000000"]);
 		expect(after.meta.writtenBy).toBe("d-test");
-		const journal = h.fs.files.get(`${BACKUP_ROOT}/db-1/journal.ndjson`) ?? "";
+		const journal = h.fs.files.get(JOURNAL_PATH) ?? "";
 		expect(journal).toContain('"id":"t1"');
 		expect(h.local.getLastWritten("db-1")).toBe(after.meta.revision);
 	});
@@ -369,7 +369,7 @@ describe("write, reload and recovery", () => {
 	}
 
 	function journalText(h: Harness): string {
-		return h.fs.files.get(`${BACKUP_ROOT}/db-1/journal.ndjson`) ?? "";
+		return h.fs.files.get(JOURNAL_PATH) ?? "";
 	}
 
 	describe("saves are compare-and-swap", () => {
@@ -466,7 +466,7 @@ describe("write, reload and recovery", () => {
 	});
 
 	describe("journal replay after a failed write", () => {
-		it("replayJournal follows the last entry for a base", () => {
+		it("the last entry for a base is the one replayed", () => {
 			const base = load(emptyDbText());
 			const entries: JournalEntry[] = [
 				{ rev: "r-x", base: "r-000000000000", at: "", ops: [{ c: "tasks", id: "t1", v: makeTask("t1") }] },
@@ -481,9 +481,9 @@ describe("write, reload and recovery", () => {
 				},
 				{ rev: "r-z", base: "r-y", at: "", ops: [{ c: "tasks", id: "t3", v: makeTask("t3") }] },
 			];
-			const r = replayJournal(base, entries, "r-000000000000");
-			expect(r.revision).toBe("r-z");
-			expect([...r.data.tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
+			const chain = chainFrom(entries, "r-000000000000");
+			expect(chain.map((e) => e.rev)).toEqual(["r-y", "r-z"]);
+			expect([...replayJournal(base, chain).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
 		});
 
 		it("recovery keeps every edit made after a failed write", async () => {
@@ -813,7 +813,7 @@ describe("save retries, lineage and snapshots", () => {
 		it("lists snapshots by this device's file stamp", async () => {
 			const fs = new MemoryFileGateway();
 			const clock = new FakeClock();
-			const backups = new BackupStore(fs, "root", clock);
+			const backups = new BackupStore(fs, "root", clock, "d-test");
 			const text = (revision: string, writtenAt: string) => {
 				const d = load(emptyDbText());
 				return serializeDb({ ...d, meta: { ...d.meta, revision, writtenAt } });
@@ -887,7 +887,7 @@ describe("save retries, lineage and snapshots", () => {
 
 		it("BackupStore keeps every path inside its root", async () => {
 			const fs = new MemoryFileGateway();
-			const backups = new BackupStore(fs, "root/db-1", new FakeClock());
+			const backups = new BackupStore(fs, "root/db-1", new FakeClock(), "d-test");
 			const path = await backups.writeConflict("x", "../../../evil");
 			expect(path.startsWith("root/db-1/conflicts/")).toBe(true);
 			expect(path).not.toContain("..");
@@ -1071,7 +1071,7 @@ describe("a snapshot stamped in the future (clock jumped back) never outranks la
 	it("future-stamped snapshots have a limit of their own and never push out real ones", async () => {
 		const fs = new MemoryFileGateway();
 		const clock = new FakeClock("2027-10-01T10:00:00.000Z");
-		const backups = new BackupStore(fs, "root", clock);
+		const backups = new BackupStore(fs, "root", clock, "d-test");
 		const text = (revision: string) => emptyDbText("db-1", revision);
 		for (let i = 0; i < 12; i++) {
 			await backups.writeSnapshot("hourly", text(`r-future${i}`));
@@ -1149,18 +1149,20 @@ describe("only the revision just written is a self-write", () => {
 	}
 	const types = (events: StoreEvent[]) => events.map((e) => e.type);
 
-	it("a rollback to an older own revision reloads it (no conflict while clean) and later saves keep it", async () => {
+	it("#315: a rollback to an older own revision loads it, keeps the newer one as a conflict copy, and later saves go on from it", async () => {
 		const { h, texts } = await threeSaves();
 		h.fs.files.set(DB_PATH, texts[0]);
 		await h.store.handleExternalChange();
 		expect([...h.store.data.tasks.keys()]).toEqual(["t1"]);
-		expect(types(h.events)).not.toContain("conflict");
+		expect(types(h.events).filter((t) => t === "conflict")).toHaveLength(1);
+		const [copy] = await h.store.listConflicts();
+		expect([...load(h.fs.files.get(copy!.path)!).tasks.keys()]).toEqual(["t1", "t2", "t3"]);
 		h.addTask(makeTask("t4"));
 		await h.saveNow();
 		expect([...load(h.dbText()).tasks.keys()].sort()).toEqual(["t1", "t4"]);
 	});
 
-	it("with pending edits the rollback takes the fork path: conflict copy, rolled-back version loaded", async () => {
+	it("with pending edits the rollback keeps them in the conflict copy too", async () => {
 		const { h, texts } = await threeSaves();
 		h.addTask(makeTask("pending"));
 		h.fs.files.set(DB_PATH, texts[0]);
@@ -1286,7 +1288,7 @@ describe("a retry after a write that threw (header intact) is still our own writ
 	});
 });
 
-describe("recoverLatest stops at the first usable snapshot", () => {
+describe("recoverLatest reads only the copies it needs", () => {
 	async function manySnapshots() {
 		const h = harness();
 		await h.store.open();
@@ -1303,10 +1305,9 @@ describe("recoverLatest stops at the first usable snapshot", () => {
 		await h.store.close();
 		return h;
 	}
-	const snapshotReads = (spy: { mock: { calls: unknown[][] } }): number =>
-		spy.mock.calls.filter((c) => String(c[0]).includes("/snapshots/")).length;
+	const copyReads = (spy: { mock: { calls: unknown[][] } }): number => spy.mock.calls.filter((c) => String(c[0]).endsWith(".cpbase")).length;
 
-	it("reads one snapshot when the newest one is valid, and still reaches the last write", async () => {
+	it("reads one copy when the newest one is valid, and still reaches the last write", async () => {
 		const h = await manySnapshots();
 		expect((await h.store.listSnapshots()).length).toBeGreaterThanOrEqual(4);
 		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
@@ -1315,23 +1316,22 @@ describe("recoverLatest stops at the first usable snapshot", () => {
 			const s2 = h.newStore();
 			await s2.open();
 			expect([...s2.data.tasks.keys()].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
-			expect(snapshotReads(spy)).toBe(1);
+			expect(copyReads(spy)).toBe(1);
 		} finally {
 			spy.mockRestore();
 		}
 	});
 
-	it("skips an unreadable newest snapshot and reads only up to the next valid one", async () => {
+	it("skips an unreadable newest copy and takes the next one", async () => {
 		const h = await manySnapshots();
-		const [newest] = await h.store.listSnapshots();
-		h.fs.files.set(newest!.path, "garbage");
+		h.fs.files.set((await h.store.listSnapshots())[0]!.path, "garbage");
 		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
 		const spy = vi.spyOn(BackupStore.prototype, "read");
 		try {
 			const s2 = h.newStore();
 			await s2.open();
-			expect(s2.data.tasks.has("c")).toBe(true);
-			expect(snapshotReads(spy)).toBe(2);
+			expect([...s2.data.tasks.keys()].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
+			expect(copyReads(spy)).toBe(2);
 		} finally {
 			spy.mockRestore();
 		}
@@ -1415,31 +1415,29 @@ describe("close() with edits that cannot be kept", () => {
 });
 
 describe("a torn journal line", () => {
-	const JOURNAL = `${BACKUP_ROOT}/db-1/journal.ndjson`;
-
 	it("#102: later entries stay readable and the next snapshot still resets the journal", async () => {
 		const h = harness();
 		await h.store.open();
 		h.addTask(makeTask("t1"));
 		await h.saveNow();
 		// The app quits in the middle of an append: the last line has no end.
-		const journal = h.fs.files.get(JOURNAL) ?? "";
-		h.fs.files.set(JOURNAL, journal.slice(0, journal.length - 20));
+		const journal = h.fs.files.get(JOURNAL_PATH) ?? "";
+		h.fs.files.set(JOURNAL_PATH, journal.slice(0, journal.length - 20));
 		const s = h.newStore();
 		await s.open();
 		h.addTask(makeTask("t2"), s);
 		await h.saveNow(s);
 		h.addTask(makeTask("t3"), s);
 		await h.saveNow(s);
-		const backups = new BackupStore(h.fs, dbBackupRoot(BACKUP_ROOT, "db-1"), h.clock);
+		const backups = new BackupStore(h.fs, dbBackupRoot(BACKUP_ROOT, "db-1"), h.clock, "d-test");
 		const ids = (await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id));
 		expect(ids).toEqual(["t2", "t3"]);
 
-		// The hourly snapshot covers every entry, so the journal is cleared.
+		// The hourly snapshot covers every entry, so the journal keeps the edits of the last one only.
 		h.clock.advance(SNAPSHOT_INTERVAL_MS);
 		h.addTask(makeTask("t4"), s);
 		await h.saveNow(s);
-		expect(h.fs.files.get(JOURNAL)).toBe("");
+		expect((await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id))).toEqual(["t4"]);
 
 		// Damage after one more save recovers it from the snapshot and the journal.
 		h.addTask(makeTask("t5"), s);
@@ -1592,7 +1590,7 @@ describe("the retry after a write that threw but landed", () => {
 		const h = harness();
 		await h.store.open();
 		h.addTask(makeTask("t1"));
-		h.fs.failNextWrite((p) => p === DB_PATH, 1_000_000); // the whole file lands, then the write throws
+		landUnseen(h);
 		await h.saveNow();
 		const landed = revisionOf(h.dbText());
 		// Another device syncs the landed file and reads it.

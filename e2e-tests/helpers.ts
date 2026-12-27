@@ -15,20 +15,11 @@ const SEED_SETTINGS: Record<string, unknown> = {
 	...(JSON.parse(readFileSync(new URL("./vault-config/logwell-data.json", import.meta.url), "utf8")) as Record<string, unknown>),
 };
 
-let initialWindowSize: [number, number] | null = null;
 let initialTheme: "light" | "dark" | null = null;
 
 /** Restores Obsidian and plugin state kept outside the vault so grouped specs cannot affect each other. */
 async function restoreSharedState(): Promise<void> {
-	// Capture baseline window size and theme once per worker.
-	if (initialWindowSize === null) {
-		initialWindowSize = (await browser.execute(() => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
-			return [width, height];
-		})) as [number, number];
-	}
-	const targetSize = initialWindowSize;
+	// Capture the baseline theme once per worker.
 	if (initialTheme === null) {
 		initialTheme = await browser.execute(() => (document.body.classList.contains("theme-light") ? "light" : "dark"));
 	}
@@ -103,23 +94,20 @@ async function restoreSharedState(): Promise<void> {
 	);
 	if (!themeMatches) await setTheme(initialTheme);
 
-	// Restore window size only when changed (no pause when already matching).
-	const currentSize = (await browser.execute(() => {
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		const [width, height] = (window as any).require("@electron/remote").getCurrentWindow().getSize() as [number, number];
-		return [width, height];
-	})) as [number, number];
-	if (currentSize[0] !== targetSize[0] || currentSize[1] !== targetSize[1]) {
-		await browser.execute(
-			(w, h) => {
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				(window as any).require("@electron/remote").getCurrentWindow().setSize(w, h);
-			},
-			targetSize[0],
-			targetSize[1],
-		);
-		await browser.pause(200);
-	}
+	await setPageSize(1024, 800);
+}
+
+/**
+ * Gives the page this size, whatever the size of the window: a tiling window manager keeps its own, and what fits
+ * without scrolling must not depend on the monitor. Every test starts at 1024 by 800 (`freshDatabase`).
+ */
+export async function setPageSize(width: number, height: number): Promise<void> {
+	await browser.sendCommand("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+	await browser.waitUntil(() => browser.execute((w, h) => window.innerWidth === w && window.innerHeight === h, width, height), {
+		timeout: 5000,
+		interval: 50,
+		timeoutMsg: `the page is not ${width} by ${height}`,
+	});
 }
 
 export interface FreshDatabaseOptions {
@@ -151,7 +139,7 @@ export async function freshDatabase(opts: FreshDatabaseOptions = {}): Promise<vo
 		}
 	});
 	if (opts.vault !== false) await obsidianPage.resetVault();
-	// The test window is about 1024 px wide. Collapse Obsidian's side docks so the app gets
+	// The page is 1024 px wide. Collapse Obsidian's side docks so the app gets
 	// the full width (sidebar visible above the 800 px breakpoint, as on a laptop).
 	await browser.executeObsidian(({ app }) => {
 		app.workspace.leftSplit.collapse();

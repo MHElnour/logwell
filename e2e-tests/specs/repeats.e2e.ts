@@ -150,7 +150,7 @@ describe("Recurrence", function () {
 		await popover.waitForDisplayed({ timeout: 5000, timeoutMsg: "the date popover did not open again" });
 		await pickDate(popover, tomorrow);
 		await domClick(popover.$("button=Move"));
-		const option = browser.$(".checkpoint-choice .cp-choice-option");
+		const option = browser.$$(".checkpoint-choice .cp-choice-option")[0]!;
 		await option.waitForDisplayed({ timeout: 5000, timeoutMsg: "the question did not open" });
 		expect(await option.getText()).toContain("Only this date");
 		await domClick(option);

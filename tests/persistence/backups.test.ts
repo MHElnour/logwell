@@ -23,7 +23,7 @@ function dbText(revision: string, writtenAt: string): string {
 function setup() {
 	const fs = new CountingGateway();
 	const clock = new FakeClock();
-	return { fs, clock, backups: new BackupStore(fs, "root", clock) };
+	return { fs, clock, backups: new BackupStore(fs, "root", clock, "d-test") };
 }
 
 describe("BackupStore listing", () => {

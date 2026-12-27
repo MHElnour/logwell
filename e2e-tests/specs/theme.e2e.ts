@@ -66,7 +66,7 @@ describe("Dark and light themes", function () {
 			const section = await visibleTasksSection();
 			await showInbox(section);
 			await expect((await visibleApp()).$(".cp-sidebar")).toBeDisplayed();
-			for (const sel of [".cp-main-header", ".cp-add-bar .cp-qa-bar", ".cp-add-bar .cp-qa-tool"]) {
+			for (const sel of [".cp-main-header", ".cp-add-bar .cp-qa-bar", '.cp-add-bar .cp-qa-tool[data-tool="date"]', '.cp-add-bar .cp-qa-tool[data-tool="more"]']) {
 				await expect(section.$(sel)).toBeDisplayed();
 			}
 			expect(await cssVar(".cp-app", "--cp-accent")).not.toBe("");

@@ -21,7 +21,7 @@ The banner says "Database file is damaged or has a merge conflict", with the rea
 
 When Logwell knows the database's id, from the file's header or from this device, it saves the damaged text as a copy, listed on the Data page under **Conflicts**. If it found a valid backup, it shows that backup and the banner says "Showing the newest valid backup. Nothing is written until you choose." Otherwise it says "No valid backup was found. Nothing is written."
 
-- **Restore backup** writes the backup shown into the database file. It includes the changes this device logged after that snapshot.
+- **Restore backup** writes the backup shown into the database file. It includes the changes this device logged after that snapshot. If the last changes this device saved are not in any backup, a notice says so.
 - **Open conflict view** opens the Data page and writes nothing. A damaged copy whose header cannot be read shows only **Dismiss**, which moves it to the "resolved" folder. Logwell keeps the 10 copies you handled last there.
 
 To repair the file yourself, fix it and Logwell loads it once it is valid.
@@ -47,7 +47,7 @@ A notice says "The database changed outside Obsidian while this device had other
 
 Related notices:
 
-- "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy." **Open conflict view** leads to the copy. A version already kept as a conflict copy when the other version was loaded is not reported again, whether you chose **Keep theirs** or have not chosen yet.
+- "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy." **Open conflict view** leads to the copy. This also covers changes that could not be written to the database file before Obsidian was closed by force. A version already kept as a conflict copy when the other version was loaded is not reported again, whether you chose **Keep theirs** or have not chosen yet.
 - "Changes made to … just before it closed could not be saved to the file. They were kept as a conflict copy." This also covers the last save when Obsidian quits.
 - "A sync conflict copy of a Logwell database appeared: …" A sync tool made its own copy of the file. Logwell does not read or merge it. The active database is the one you use.
 

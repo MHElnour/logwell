@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { QueryContext } from "../domain/queries";
 import { RELOAD_LABEL, REPLACE_ALL_LABEL } from "../app/store";
-import { type BackupInfo, DAILY_KEEP, SNAPSHOT_KEEP } from "../persistence/backups";
+import { type BackupInfo, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_KEEP } from "../persistence/backups";
 import { MERGE_COPY_NAME, formatInstant, mergeCopyAdvice } from "./format";
 import type { UiHost } from "./host";
 import { useUniqueId } from "./hooks";
@@ -192,9 +192,12 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 					<section class="cp-data-section is-wide">
 						<h3>Backups</h3>
 						<p class="cp-hint">
-							Snapshots are kept in the plugin folder on this device: the newest {SNAPSHOT_KEEP}, plus the newest{" "}
-							{DAILY_KEEP} daily ones. One is taken at session start, hourly while you make changes, and before an import or
-							a restore.
+							Snapshots are kept in the plugin folder: the newest {SNAPSHOT_KEEP}, plus the newest {DAILY_KEEP} daily ones.
+							One is taken at session start, hourly while you make changes, and before an import or a restore.
+						</p>
+						<p class="cp-hint">
+							Devices that sync this folder share the list. Each device also keeps its own latest {DEVICE_KEEP} copies, not
+							listed here, to recover the changes saved on it.
 						</p>
 						{snapshots.length === 0 ? (
 							<p class="cp-hint">No backups yet.</p>
