@@ -379,6 +379,174 @@ describe("a device killed before its local storage reached the disk", () => {
 		await expectToldOnce(a, kept, "theirs");
 	});
 
+	it("#315: the edits of many tries on a full disk are logged once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const full = failingWrites(a, (p) => p.endsWith(".cpbase"));
+		for (let i = 0; i < 10; i++) failJournalOnce(a);
+		await save(a, ...Array.from({ length: 11 }, (_, i) => `e${i}`));
+		full.restore();
+		expect(a.fs.files.get(JOURNAL_PATH)!.split('"id":"e0"')).toHaveLength(2 + 1);
+	});
+
+	const theirs = (text: string): string => descendant(text, (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	const failingWrites = (a: Harness, match: (path: string) => boolean) =>
+		interceptWrite(a, match, () => {
+			throw new Error("not writable");
+		});
+	const failJournalOnce = (a: Harness): void => a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+	/** Fails the entry of the next save, and the second try once the database file is written. */
+	const failJournalForOneSave = (a: Harness): void => {
+		failJournalOnce(a);
+		failJournalOnce(a);
+	};
+
+	/** `act` returns the version that another device goes on from, and calls `remember` where local storage was last written. */
+	it.each<{ name: string; act: (a: Harness, remember: () => void) => Promise<string>; shown?: string; kept: string[] }>([
+		{
+			name: "a last save whose journal entry could only be written after the database file",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				failJournalOnce(a);
+				await save(a, "two");
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "a save whose journal entry could not be written, and one more",
+			act: async (a, remember) => {
+				await save(a, "one");
+				failJournalForOneSave(a);
+				await save(a, "two");
+				remember();
+				const text = a.dbText();
+				await save(a, "three");
+				return text;
+			},
+			kept: ["one", "three", "two"],
+		},
+		{
+			name: "a save whose journal entry was damaged later, and one more",
+			act: async (a, remember) => {
+				await save(a, "one", "two");
+				remember();
+				const text = a.dbText();
+				await save(a, "three");
+				const lines = a.fs.files.get(JOURNAL_PATH)!.split("\n");
+				a.fs.files.set(JOURNAL_PATH, lines.map((line) => (line.includes(`"rev":"${revisionOf(text)}"`) ? line.slice(0, 40) : line)).join("\n"));
+				return text;
+			},
+			// No full copy leads there any more, so the copy is the other version with the edit on top.
+			kept: ["one", "theirs", "three", "two"],
+		},
+		{
+			name: "a save whose journal entry could not be written, and a session that showed it",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				failJournalForOneSave(a);
+				await save(a, "two");
+				return text;
+			},
+			shown: "two",
+			kept: ["one", "two"],
+		},
+		{
+			name: "two saves whose journal entries could only be written when the database closed",
+			act: async (a, remember) => {
+				const text = a.dbText();
+				failJournalForOneSave(a);
+				await save(a, "one");
+				remember();
+				for (let i = 0; i < 2; i++) failJournalOnce(a);
+				await save(a, "two");
+				await a.store.close();
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "the first save after the update from 0.6.0, when the journal could not be started",
+			act: async (a, remember) => {
+				await save(a, "one");
+				await a.store.close();
+				asOlderVersion(a);
+				failJournalOnce(a);
+				await reopen(a);
+				remember();
+				const text = a.dbText();
+				await save(a, "two");
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "saves after a session that ended with a landed save kept in a copy",
+			act: async (a, remember) => {
+				await save(a, "one");
+				landUnseen(a);
+				await save(a, "two");
+				const locked = failingWrites(a, (p) => p === a.dbPath);
+				await a.store.close();
+				locked.restore();
+				await reopen(a);
+				remember();
+				const text = a.dbText();
+				await save(a, "three", "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "saves after a cancelled quit that kept edits in a copy",
+			act: async (a, remember) => {
+				await save(a, "one");
+				const text = a.dbText();
+				const locked = failingWrites(a, (p) => p === a.dbPath);
+				await save(a, "two");
+				await a.store.flushBeforeQuit();
+				locked.restore();
+				remember();
+				await save(a, "three", "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "two saves on a full disk, of which only the journal took the second",
+			act: async (a, remember) => {
+				await save(a, "one");
+				failJournalOnce(a);
+				const full = failingWrites(a, (p) => p.endsWith(".cpbase"));
+				await save(a, "two", "three");
+				full.restore();
+				remember();
+				return a.dbText();
+			},
+			kept: ["one", "three", "two"],
+		},
+	])("#315: after $name: edits missing from another version are in the copy, told once", async ({ act, shown, kept }) => {
+		const a = harness();
+		await a.store.open();
+		let kill = (): void => {};
+		const text = await act(a, () => {
+			kill = forgetful(a);
+		});
+		kill();
+		if (shown !== undefined) {
+			await reopen(a);
+			expect(a.store.data.tasks.has(shown)).toBe(true);
+			await a.store.close();
+		}
+		await arrive(a, theirs(text), "file replaced", false);
+		await expectToldOnce(a, kept, "theirs");
+	});
+
 	it("#315: an imported database is found too", async () => {
 		const a = harness();
 		await a.store.open();

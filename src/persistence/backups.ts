@@ -378,10 +378,33 @@ export class BackupStore {
 	/** True once this store knows the journal ends with a line break, so an append starts a line of its own. */
 	private journalEndsLine = false;
 
+	/** Entries that are not in the journal yet: an append failed, or they are of use only when another entry follows. */
+	private waiting: JournalEntry[] = [];
+
+	/** Adds an entry to the journal together with the next one. */
+	appendWithNext(entry: JournalEntry): void {
+		const last = this.waiting.at(-1);
+		// The retry of a save that reached neither the journal nor the file holds its edits too, and takes its place:
+		// however many tries a full disk refuses, the edits wait once.
+		if (last !== undefined && last.ops.length > 0 && entry.base === last.rev && last.ops.every((op, i) => op === entry.ops[i])) {
+			this.waiting.pop();
+			entry = { ...entry, base: last.base };
+		}
+		this.waiting.push(entry);
+	}
+
+	/** Adds an entry to the journal, after those an earlier append could not add: a gap would hide what follows it. */
 	async appendJournal(entry: JournalEntry): Promise<void> {
+		this.appendWithNext(entry);
+		await this.appendWaiting();
+	}
+
+	/** Adds the entries that are not in the journal yet. */
+	async appendWaiting(): Promise<void> {
+		if (this.waiting.length === 0) return;
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.deviceDir);
-		let line = journalLine(entry);
+		let line = this.waiting.map(journalLine).join("");
 		if (!this.journalEndsLine) {
 			// A crash during an earlier append can leave a torn line without its end.
 			const text = await this.fs.read(this.journalPath);
@@ -390,6 +413,7 @@ export class BackupStore {
 		this.journalEndsLine = false;
 		await this.fs.append(this.journalPath, line);
 		this.journalEndsLine = true;
+		this.waiting = [];
 	}
 
 	/**

@@ -635,9 +635,15 @@ export class CpbaseStore {
 		return holding === null ? null : serializeDb(holding.data);
 	}
 
-	/** What this device's journal has after `incoming`, on top of it, or null when there is nothing: it stands in for copies that are gone. */
+	/**
+	 * What this device's journal has after `incoming`, or else after the newest version it goes on from that leads to
+	 * `target`, on top of it. Null when there is nothing. It stands in for copies that are gone.
+	 */
 	private async replayOn(incoming: DbData, target: string): Promise<string | null> {
-		const chain = chainThrough(await this.requireBackups().readJournal(), incoming.meta.revision, target);
+		const entries = await this.requireBackups().readJournal();
+		const { revision, history } = incoming.meta;
+		const from = [...history, revision].reverse().find((r) => chainTo(entries, r, target) !== null) ?? revision;
+		const chain = chainThrough(entries, from, target);
 		const replayed = chain.length === 0 ? null : this.replaySnapshot(serializeDb(incoming), chain);
 		return replayed === null ? null : serializeDb(replayed.data);
 	}
@@ -681,7 +687,7 @@ export class CpbaseStore {
 		const hint = this.deps.local.getLastWritten(dbId);
 		const last = lastStanding(entries, hint);
 		const logged = last === null ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own };
-		if (hint === null || entries.some((e) => e.rev === hint)) return logged;
+		if (hint === null || entries.some((e) => e.rev === hint || e.base === hint)) return logged;
 		const state = { revision: hint, own: hint };
 		await this.standOn(dbId, state, false);
 		return state;
@@ -696,7 +702,8 @@ export class CpbaseStore {
 		try {
 			await this.requireBackups().appendJournal({ rev: revision, base: told ? revision : null, at: this.now(), ops: [], own });
 		} catch {
-			// Local storage has it. If that is lost too, the next open tells once more what was told.
+			// Local storage has it, and the next save logs it too. If the app is killed before that and local storage
+			// is lost, the next open tells once more what was told.
 		}
 	}
 
@@ -732,7 +739,7 @@ export class CpbaseStore {
 		const there = meta.deviceRevisions.get(this.deps.deviceId);
 		if (holdsRevision(meta, revision)) {
 			// A write that was taken for failed can have landed.
-			if (there !== undefined && there !== own) await this.standOn(meta.dbId, { revision, own: there }, false);
+			if (there !== undefined && there !== own) await this.standOn(meta.dbId, { revision: meta.revision, own: there }, false);
 			return null;
 		}
 		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
@@ -914,6 +921,8 @@ export class CpbaseStore {
 			return;
 		}
 		this.casFailures = 0;
+		// What held the journal is often gone by now, and there may be no next save to write the entry with.
+		if (!logged) await done(backups.appendWaiting());
 		this.attempted.clear();
 		this.attempt = null;
 		this.unsaved = { base: null, snapshot: null };
@@ -1265,6 +1274,8 @@ export class CpbaseStore {
 			// For example the conflict copy of a concurrent external change could not be written.
 			this.emit({ type: "save-error", message: `Saving failed: ${err instanceof Error ? err.message : String(err)}` });
 		}
+		// The last chance for journal entries that no save after them could write. Local storage has the revision too.
+		await this.backups?.appendWaiting().catch(() => undefined);
 		// Changes are still pending: the file was deleted (a save never recreates
 		// a missing file) or could not be written. Keep them as a conflict copy
 		// rather than dropping them when the session ends. This does not depend on
@@ -1296,5 +1307,10 @@ export class CpbaseStore {
 	private async tellPendingKept(path: string): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path });
 		await this.goOnFrom(this.data.meta);
+		// When the quit is cancelled, the next save goes on from the attempt and not from there.
+		if (this.attempt !== null) {
+			const { revision, own } = this.standingIn(this.attempt);
+			this.requireBackups().appendWithNext({ rev: revision, base: null, at: this.now(), ops: [], own });
+		}
 	}
 }
