@@ -557,7 +557,7 @@ describe("matrix section", () => {
 			expect(seen.at(-1)).toBe("Moved to Important, not urgent");
 		});
 
-		it("a right press during a drag does not cancel it", async () => {
+		it.each([["right press", 2], ["press of another pointer", 0]])("a %s during a drag neither cancels it nor starts a second one", async (_name, button) => {
 			const m = await mountApp();
 			await seed(m);
 			await openMatrix(m);
@@ -565,11 +565,26 @@ describe("matrix section", () => {
 			const row = card(m.root, "Sort photos");
 			await dragTo(row, centers.neither, centers.important, false);
 			const other = card(m.root, "Reply");
-			other.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
+			other.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button }));
+			other.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: centers.important.x, clientY: centers.important.y }));
 			await settle();
-			expect(matrix(m.root).querySelector(".cp-matrix-ghost")).not.toBeNull();
+			expect(matrix(m.root).querySelectorAll(".cp-matrix-ghost")).toHaveLength(1);
 			await releaseAt(row, centers.important);
 			expect(quadrantOfCard(card(m.root, "Sort photos"))).toBe("important");
+			expect(quadrantOfCard(card(m.root, "Reply"))).toBe("urgent");
+		});
+
+		it("closing the view during a drag ends the drag: the next Escape is not taken by it", async () => {
+			const m = await mountApp();
+			await seed(m);
+			await openMatrix(m);
+			const centers = stubQuadrantRects(m.root);
+			await dragTo(card(m.root, "Sort photos"), centers.neither, centers.important, false);
+			m.unmount();
+			const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+			window.dispatchEvent(escape);
+			expect(escape.defaultPrevented).toBe(false);
+			expect(quadrantFlags("neither")).toMatchObject(flags(m, "Sort photos"));
 		});
 
 		it("is-dragging and is-drop-target come from state: a re-render during the drag keeps them", async () => {
