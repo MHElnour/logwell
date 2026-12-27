@@ -207,7 +207,9 @@ export function resolveWallTime(local: LocalDateTime, tz: string): ResolvedWallT
  */
 export function wallTimeToDateTime(local: LocalDateTime, tz: string): DateTime {
 	const dt = DateTime.fromISO(local, { zone: tz });
-	return dt.isValid ? (dt.getPossibleOffsets()[0] ?? dt) : dt;
+	// Only a time soon after the clock went back can be the second one; looking for the first costs more than the reading.
+	const wentBack = dt.isValid && dt.zone.offset(dt.toMillis() - DAY_MS) > dt.offset;
+	return wentBack ? (dt.getPossibleOffsets()[0] ?? dt) : dt;
 }
 
 // Conversions between zones. Luxon's zone math (Intl formatting per call) was 40% of a

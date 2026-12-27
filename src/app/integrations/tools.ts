@@ -36,7 +36,7 @@ import { sectionsOfList } from "../../domain/sections";
 import { compareSortKeys } from "../../domain/sortKey";
 import { type TagNode, resolveTagName, tagLabel, tagNamesOf, tagTree, tagsByLabel } from "../../domain/tags";
 import { categoryNameKey, isActiveSeries, isOpen, resolveListName, subtaskCounts, subtasksOf } from "../../domain/tasks";
-import { normalizedText } from "../../domain/text";
+import { normalizedText, utf8Base64 } from "../../domain/text";
 import { isValidLocalDate } from "../../domain/time";
 import {
 	type Category,
@@ -632,10 +632,7 @@ function decodeCursor(raw: string, sort: TaskSort, view: FindView | null): Curso
 }
 
 function encodeBase64Url(text: string): string {
-	const bytes = UTF8.encode(text);
-	let binary = "";
-	for (const b of bytes) binary += String.fromCharCode(b);
-	return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/u, "");
+	return utf8Base64(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/u, "");
 }
 
 function decodeBase64Url(token: string): string {

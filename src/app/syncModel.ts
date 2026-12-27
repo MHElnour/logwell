@@ -211,10 +211,6 @@ export function failureReason(message: string): string {
 	return message.replace(/^TickTick: /u, "");
 }
 
-export function isNotFound(err: unknown): boolean {
-	return err instanceof TickTickError && err.kind === "not-found";
-}
-
 /** An epoch time cut to the whole second, as `ttStamp` sends it. */
 export function wholeSecond(ms: number): number {
 	return Math.floor(ms / 1000) * 1000;
