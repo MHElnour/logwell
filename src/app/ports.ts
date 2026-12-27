@@ -304,3 +304,67 @@ export interface TickTickApi {
 	/** POST /tag. An existing name (under any parent) changes nothing. */
 	createTag(tag: TtTagCreate): Promise<void>;
 }
+
+/** The user name and password (an app password where the service has them) of the calendar account. */
+export interface CalDavLogin {
+	userName: string;
+	password: string;
+}
+
+/**
+ * Why a calendar call failed: the reasons every server shares, and
+ * - `address`: the address cannot be used (see `serverAddress`), or the server named one that cannot.
+ * - `changed`: the event is no longer the version named, or one with that name is already there. Read it again.
+ * - `refused`: the server understood and will not do it (HTTP 403 and other rejections of a write).
+ */
+export type CalDavErrorKind = RemoteErrorKind | "address" | "changed" | "refused";
+
+/** The only error a `CalDavApi` throws. */
+export class CalDavError extends RemoteError<CalDavErrorKind> {
+	override readonly name = "CalDavError";
+}
+
+/** A calendar on the server. The address ends in "/". */
+export interface CalDavCalendar {
+	url: string;
+	name: string;
+}
+
+/** An event as the server lists it: its file name in the calendar ("<uid>.ics") and its version. */
+export interface CalDavEntry {
+	name: string;
+	etag: string;
+}
+
+export interface CalDavEvent extends CalDavEntry {
+	/** The iCalendar text. */
+	text: string;
+}
+
+/** Whether a calendar is still there, and a text that changes with every change in it (null when the server has none). */
+export type CalDavState = { exists: false } | { exists: true; version: string | null };
+
+/**
+ * A calendar server (CalDAV). Each method throws `CalDavError` on failure and never retries; the sync decides what a
+ * failure means. A list is complete or it is an error: an event missing from an answer is never read as deleted.
+ */
+export interface CalDavApi {
+	/** Where the calendars of the user are, found from the address the user typed. */
+	findHome(address: string): Promise<string>;
+	/** The calendars in `home` that hold events and that the user may change. */
+	listCalendars(home: string): Promise<CalDavCalendar[]>;
+	/** Makes an empty calendar for events. `id` is the last part of its address. */
+	createCalendar(home: string, id: string, name: string): Promise<CalDavCalendar>;
+	/** Some servers keep answering for a deleted calendar, so "exists" means the server still calls it a calendar. */
+	calendarState(calendar: string): Promise<CalDavState>;
+	/** Every event in the calendar, without its text. */
+	listEvents(calendar: string): Promise<CalDavEntry[]>;
+	/** The events with these names; null only for one the server itself says is not there. */
+	readEvents(calendar: string, names: readonly string[]): Promise<Map<string, CalDavEvent | null>>;
+	/** Adds an event; `changed` when the name is taken. Resolves with its version, or null when the server did not say. */
+	createEvent(calendar: string, name: string, text: string): Promise<string | null>;
+	/** Replaces an event that is still at `entry.etag`, else `changed`. Resolves like `createEvent`. */
+	updateEvent(calendar: string, entry: CalDavEntry, text: string): Promise<string | null>;
+	/** Deletes an event that is still at `entry.etag`, else `changed`. One already gone is no failure, or `changed`: servers differ. */
+	deleteEvent(calendar: string, entry: CalDavEntry): Promise<void>;
+}
