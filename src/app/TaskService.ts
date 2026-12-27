@@ -1,10 +1,11 @@
-import { DomainError, invalidValue } from "../domain/errors";
+import { DomainError, invalidValue, refuseReadOnly } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { currentOccurrence, indexOccurrenceRecords, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, currentOccurrence, indexOccurrenceRecords, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
+import { sameJson } from "../domain/text";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
 import {
 	type DateSpec,
@@ -315,7 +316,7 @@ export class TaskService {
 		let recurrence: Recurrence | null = null;
 		if (input.repeat !== undefined && input.repeat !== null) {
 			// Quick Add creates a repeating task in one write; its date becomes the anchor.
-			if (parentId !== null) throw new DomainError("InvalidValue", "A subtask cannot repeat.");
+			if (parentId !== null) invalidValue(SUBTASK_REPEAT_TEXT);
 			if (deadline !== null) throw new DomainError("InvalidValue", NO_DEADLINE);
 			const started = this.startSeries(scheduled, input.repeat);
 			if (started.problem !== null) invalidValue(started.problem);
@@ -468,7 +469,7 @@ export class TaskService {
 	updateIn(tx: Tx, id: ID, patch: TaskPatch): TaskResult {
 		const warnings: WallTimeWarning[] = [];
 		const { current, next, moved, reanchored } = this.patched(tx, id, patch, warnings);
-		if (!moved && JSON.stringify(next) === JSON.stringify(current)) return { task: current, warnings, changed: false };
+		if (!moved && sameJson(next, current)) return { task: current, warnings, changed: false };
 		next.modifiedAt = tx.now;
 		tx.put("tasks", next);
 		return reanchored === undefined ? { task: next, warnings, changed: true } : { task: next, warnings, changed: true, reanchored };
@@ -516,7 +517,7 @@ export class TaskService {
 				const base = t.id === id ? next : t;
 				const sortKey = rewritten.get(t.id) ?? base.sortKey;
 				const record: Task = { ...base, sortKey };
-				if (!(moved && t.id === id) && JSON.stringify(record) === JSON.stringify(t)) continue;
+				if (!(moved && t.id === id) && sameJson(record, t)) continue;
 				record.modifiedAt = tx.now;
 				tx.put("tasks", record);
 				changed = true;
@@ -854,9 +855,7 @@ export class TaskService {
 		const task = this.store.state.tasks.get(id);
 		if (task === undefined) throw new DomainError("NotFound", "The task no longer exists.");
 		if (task.recurrence !== null) invalidValue("A repeating task links an existing note to each day.");
-		if (this.store.readOnlyState !== null) {
-			throw new DomainError("ReadOnly", "The database is read-only until the problem shown in the banner is resolved.");
-		}
+		if (this.store.readOnlyState !== null) refuseReadOnly();
 		const path = await this.notes.createNote(this.settings.noteFolder(), sanitizeNoteName(task.title));
 		await this.linkNote(id, path);
 		return path;

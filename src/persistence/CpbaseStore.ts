@@ -1,4 +1,4 @@
-import { DomainError } from "../domain/errors";
+import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
 import { BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
@@ -529,9 +529,7 @@ export class CpbaseStore {
 			// A change after close would be silently lost.
 			throw new DomainError("ReadOnly", "This database was closed. Open it again and retry.");
 		}
-		if (this.readOnly !== null) {
-			throw new DomainError("ReadOnly", "The database is read-only until the problem shown in the banner is resolved.");
-		}
+		if (this.readOnly !== null) refuseReadOnly();
 	}
 
 	/** Applies a new in-memory state and schedules a save. */

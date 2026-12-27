@@ -1,6 +1,6 @@
 import type { CheckpointApp } from "../../app/App";
 import { DST_WARNING_TEXT } from "../../app/TaskService";
-import { comingDates, plainRule } from "../../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, comingDates, plainRule } from "../../domain/recurrence";
 import { tagLabel, tagLeaf } from "../../domain/tags";
 import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../../domain/tasks";
 import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type Recurrence, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
@@ -15,7 +15,7 @@ import {
 	readDateText,
 	rebaseDecisions,
 } from "../../parsing";
-import { type DateInputs, specFromInputs, specInputs } from "../format";
+import { type DateInputs, SUBTASK_LIST_TEXT, specFromInputs, specInputs } from "../format";
 import { NEVER_END, type RepeatChoice, repeatLine, sameChoice } from "../repeat";
 import type { PickerEnv } from "../RepeatPicker";
 import { DEADLINE_CLEARED_TEXT } from "../repeatActions";
@@ -44,8 +44,6 @@ export interface QuickAddEnv {
 }
 
 const TITLE_FALLBACK_TEXT = "Title was empty after removing recognized items; kept the full text";
-const SUBTASK_CATEGORY_NOTICE = "A subtask stays in its parent's list";
-const SUBTASK_REPEAT_NOTICE = "A subtask cannot repeat.";
 
 /** Where focus should go after the next render. */
 export type FocusTarget = { kind: "input" } | { kind: "panel" } | { kind: "chip"; id: string } | { kind: "tool"; tool: PopoverKind };
@@ -367,7 +365,7 @@ export class QuickAddModel {
 
 	/** The notice shown with a chip (the parser's, adjusted for a subtask's fixed category). */
 	noticeFor(chip: Chip): string | undefined {
-		if (this.isFixedCategory(chip) && (chip.status === "suggestion" || chip.status === "unresolved" || chip.status === "invalid")) return SUBTASK_CATEGORY_NOTICE;
+		if (this.isFixedCategory(chip) && (chip.status === "suggestion" || chip.status === "unresolved" || chip.status === "invalid")) return SUBTASK_LIST_TEXT;
 		return chip.notice;
 	}
 
@@ -768,7 +766,7 @@ export class QuickAddModel {
 		const repeat = this.repeatValue();
 		// A subtask does not repeat: say so here, before the write.
 		if (repeat !== null && this.parent !== undefined) {
-			this.message = SUBTASK_REPEAT_NOTICE;
+			this.message = SUBTASK_REPEAT_TEXT;
 			this.notify();
 			return "invalid";
 		}

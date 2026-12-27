@@ -11,7 +11,7 @@ import { updateTask } from "./actions";
 import { CategoryIcon, Icon, SrOnly } from "./common";
 import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { dateReader } from "./DateField";
-import { type DateInputs, dateTone, formatDateSpec, formatDuration } from "./format";
+import { type DateInputs, SUBTASK_LIST_TEXT, dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
 import { focusOpener } from "./DetailsPopover";
 import { DurationPresets } from "./DurationPresets";
@@ -165,7 +165,7 @@ export function TaskProperties(props: {
 				icon={<CategoryIcon host={host} list={category} />}
 				label="List"
 				value={category?.name ?? INBOX_NAME}
-				offReason={task.parentId === null ? undefined : "A subtask stays in its parent's list"}
+				offReason={task.parentId === null ? undefined : SUBTASK_LIST_TEXT}
 			>
 				{(titleId) => (
 					<>

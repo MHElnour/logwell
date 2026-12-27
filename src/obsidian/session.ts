@@ -10,7 +10,6 @@ import { joinPath } from "../domain/notes";
 import { randomId, systemClock } from "../domain/ports";
 import { BackupStore, dbBackupRoot } from "../persistence/backups";
 import { CpbaseStore, type StoreEvent } from "../persistence/CpbaseStore";
-import { storableDbId } from "../persistence/schema";
 import { accentClass } from "../ui/accent";
 import { mergeCopyAdvice } from "../ui/format";
 import type CheckpointPlugin from "../main";
@@ -110,7 +109,7 @@ export class DbSession {
 			new SecretStorageTickTickSecret(obsidian, () => plugin.settings.tickTickSecretId),
 			// No database id until the store is open: the switch then reads off and setEnabled does nothing.
 			new LocalStorageTickTickDevice(obsidian, () =>
-				this.store.isLoaded ? storableDbId(this.store.data.meta.dbId, this.store.readOnlyState !== null) : null,
+				this.store.isLoaded ? this.app.store.storableDbId() : null,
 			),
 		);
 		const app = this.app;

@@ -1,6 +1,5 @@
 [
 	{"rule":"copy","places":["src/ui/board/useBoardDrag.ts useBoardDrag","src/ui/matrix/useMatrixDrag.ts useMatrixDrag"],"size":94,"note":"Copy: placing the drag ghost"},
-	{"rule":"copy","places":["src/app/taskIndex.ts TaskIndex.filterCandidates","src/app/taskIndex.ts TaskIndex.filterCandidates"],"size":37,"note":"Copy: two candidate sets built the same way in one method"},
 	{"rule":"copy","places":["src/ui/RepeatPicker.tsx MonthDay","src/ui/quickadd/QuickAddEditor.tsx ChipPanel"],"size":33,"note":"Copy: the options of a select"},
 	{"rule":"copy","places":["src/app/SyncService.ts SyncService.planFirstSync","src/app/SyncService.ts SyncService.applyFirstSync"],"size":29,"note":"Copy: the checks before a first sync"},
 	{"rule":"copy","places":["src/app/TaskService.ts TaskService.emptyTrash","src/app/TaskService.ts TaskService.purgeExpired"],"size":28,"note":"Copy: removing trash entries"},
@@ -16,9 +15,6 @@
 	{"rule":"copy","places":["src/app/DataService.ts mergeSameNameSections","src/persistence/validate.ts repairReferences"],"size":10,"note":"Copy: the key of a section name in a list"},
 	{"rule":"copy","places":["src/ui/TaskDetails.tsx dayView","src/ui/repeatActions.ts recordsOf","src/ui/rowMeta.tsx movedMark"],"size":10,"note":"Copy: the records of one task; recordsOf owns it"},
 	{"rule":"copy","places":["src/ui/TaskRow.tsx TaskRowView","src/ui/board/BoardCard.tsx BoardItem"],"size":10,"note":"Small: opening the task menu from a row and from a card"},
-	{"rule":"copy","places":["src/app/RecurrenceService.ts sameValue","src/app/TaskService.ts TaskService.updateIn","src/app/TaskService.ts TaskService.place","src/app/views.ts sameView"],"size":9,"note":"Copy: comparing two values as text"},
-	{"rule":"copy","places":["src/app/settings.ts sanitizeSettings","src/domain/focus.ts isNum"],"size":9,"note":"Copy: a finite number; isNum owns it"},
-	{"rule":"copy","places":["src/app/store.ts AppStore.storableDbId","src/obsidian/session.ts DbSession"],"size":8,"note":"Copy: storableDbId of the store owns it"},
 	{"rule":"copy","places":["src/obsidian/QuickAddModal.ts QuickAddModal.onOpen","src/obsidian/host.ts ViewHost.pickNote"],"size":8,"note":"Small: the path of a picked note"},
 	{"rule":"copy","places":["src/ui/repeatActions.ts notifyMoved","src/ui/repeatActions.ts askScope"],"size":8,"note":"Copy: a date with \" at \" before its time"},
 	{"rule":"similar","places":["src/app/FocusService.ts FocusService.pause","src/app/FocusService.ts FocusService.resume"],"size":45,"note":"Variants: pause and resume"},
@@ -30,12 +26,7 @@
 	{"rule":"similar","places":["src/ui/format.ts formatDateSpec","src/ui/format.ts absoluteDateSpec"],"size":49,"note":"Variants: a relative and an absolute date"},
 	{"rule":"similar","places":["src/ui/repeat.ts repeatLine","src/ui/repeat.ts repeatRowText"],"size":44,"note":"Copy: a repeat in one line"},
 	{"rule":"similar","places":["src/app/integrations/mcp.ts toolErrorResponse","src/app/integrations/mcp.ts toolSuccessResponse"],"size":34,"note":"Variants: an error and a success answer"},
-	{"rule":"type","places":["src/app/FocusService.ts FocusService.resolveRecovery","src/domain/focus.ts resolveRecovery","src/obsidian/focusHost.ts RecoveryChoice","src/ui/focus/Controls.tsx RecoveryBanner"],"size":4,"note":"Copy: RecoveryChoice names it"},
 	{"rule":"type","places":["src/obsidian/aiAppsSettings.ts statusDescriptor","src/obsidian/aiAppsSettings.ts renderStatus"],"size":2,"note":"Small: a type inside one file"},
 	{"rule":"type","places":["src/parsing/cursor.ts CursorToken","src/parsing/parse.ts Decisions"],"size":2,"note":"Different ideas: a token kind and a decision kind"},
-	{"rule":"type","places":["src/ui/calendar/dnd.ts Ghost","src/ui/calendar/entries.tsx dropClass"],"size":2,"note":"Copy: a type without a name"},
-	{"rule":"type","places":["src/app/DataService.ts mergeSameNameSections","src/persistence/validate.ts MutableCollections"],"size":2,"note":"Copy: a type without a name"},
-	{"rule":"text","places":["src/app/FocusService.ts FocusService.requireWritable","src/app/TaskService.ts TaskService.createDescriptionNote","src/app/store.ts READ_ONLY_MESSAGE","src/persistence/CpbaseStore.ts CpbaseStore.assertWritable"],"size":4,"note":"Copy: READ_ONLY_MESSAGE owns it"},
-	{"rule":"text","places":["src/app/RecurrenceService.ts RecurrenceService.setRepeatIn","src/app/TaskService.ts TaskService.createIn","src/ui/quickadd/QuickAddModel.ts SUBTASK_REPEAT_NOTICE"],"size":3,"note":"Copy: SUBTASK_REPEAT_NOTICE owns it"},
-	{"rule":"text","places":["src/ui/TaskProperties.tsx TaskProperties","src/ui/quickadd/AddBarPopovers.tsx MorePopover","src/ui/quickadd/QuickAddModel.ts SUBTASK_CATEGORY_NOTICE"],"size":3,"note":"Copy: SUBTASK_CATEGORY_NOTICE owns it"}
+	{"rule":"type","places":["src/app/DataService.ts mergeSameNameSections","src/persistence/validate.ts MutableCollections"],"size":2,"note":"Copy: a type without a name"}
 ]

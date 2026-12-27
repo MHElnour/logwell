@@ -1086,6 +1086,9 @@ export type MoveScope = "only" | "later";
 /** Per scope why a date cannot move there, or null when it can; `isSame` when both come to the same, so there is nothing to choose. */
 export type MoveChoices = Readonly<Record<MoveScope, string | null>> & { readonly isSame: boolean };
 
+/** Why a subtask takes no repeat. */
+export const SUBTASK_REPEAT_TEXT = "A subtask cannot repeat.";
+
 /** Why an ended series takes no new date: it repeats again only through Reopen. */
 export const REPEAT_ENDED_TEXT = "This repeat has ended. Reopen the task to change its date.";
 

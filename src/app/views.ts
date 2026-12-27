@@ -90,10 +90,6 @@ export function dateTone(date: LocalDate, today: LocalDate): GroupTone | undefin
 	return undefined;
 }
 
-export function sameView(a: TaskView, b: TaskView): boolean {
-	return JSON.stringify(a) === JSON.stringify(b);
-}
-
 export function viewTitle(view: TaskView, state: DbData): string {
 	switch (view.kind) {
 		case "today":
