@@ -527,20 +527,21 @@ export class CpbaseStore {
 	private async recoverHolding(revision: string): Promise<RecoveredState | null> {
 		const backups = this.requireBackups();
 		let best: RecoveredState | null = null;
-		/** Every revision `best` is known to hold. */
-		let held = new Set<string>();
+		/** Every revision a copy read so far holds. An older state than one of these cannot hold more, so it is not read. */
+		const seen = new Set<string>();
 		for (const { path, chain, ...copy } of backups.newestContentFirst(await backups.allSources(), revision)) {
-			if (held.has(chain.at(-1)?.rev ?? copy.revision)) continue;
+			if (seen.has(chain.at(-1)?.rev ?? copy.revision)) continue;
 			const text = await backups.read(path);
 			const header = text === null ? null : readHeader(text);
 			if (text === null || header === null) continue;
 			// Judged from the header, so only a copy that will do is loaded.
 			const holds = new Set([...header.history, header.revision, ...header.deviceRevisions.values(), ...chain.map((e) => e.rev)]);
-			if (!holds.has(revision) || (best !== null && !holds.has(best.data.meta.revision))) continue;
-			const replayed = this.replaySnapshot(text, chain);
-			if (replayed === null) continue;
-			best = { ...replayed, from: path };
-			held = holds;
+			if (holds.has(revision) && (best === null || holds.has(best.data.meta.revision))) {
+				const replayed = this.replaySnapshot(text, chain);
+				if (replayed === null) continue;
+				best = { ...replayed, from: path };
+			}
+			for (const r of holds) seen.add(r);
 		}
 		return best;
 	}

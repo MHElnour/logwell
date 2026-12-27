@@ -204,6 +204,36 @@ describe("a sync tool that carries the backup folder", () => {
 		expect([...h.store.data.tasks.keys()]).toEqual([last]);
 	});
 
+	it("#315: a damaged file is recovered with one read for each line of versions, however many devices share the folder", async () => {
+		const a = harness();
+		await a.store.open();
+		const others = [..."bcefghi"].map((id) => a.device(`d-${id}`, "backups"));
+		for (const h of others) await h.store.open();
+		// The others hand one file round. None of them sees what is saved here.
+		await save(a, "mine");
+		let text = others[0]!.dbText();
+		for (let turn = 0; turn < 21; turn++) {
+			const h = others[turn % others.length]!;
+			for (const device of [a, ...others]) device.clock.advance(2 * SNAPSHOT_INTERVAL_MS);
+			h.fs.files.set(h.dbPath, text);
+			await h.store.handleExternalChange();
+			await save(h, `t${turn}`);
+			text = h.dbText();
+		}
+		expect(filesUnder(a, `${ROOT}/`).filter(([p]) => p.endsWith(".cpbase")).length).toBeGreaterThan(20);
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		a.fs.files.set(a.dbPath, "garbage");
+		const read = a.fs.read.bind(a.fs);
+		const reads: string[] = [];
+		a.fs.read = async (p) => {
+			if (p.startsWith(ROOT) && p.endsWith(".cpbase")) reads.push(p);
+			return read(p);
+		};
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine"]);
+		expect(reads.length, reads.join()).toBe(2);
+	});
+
 	it("#315: a journal damaged into a loop leads nowhere", () => {
 		const entry = (rev: string, base: string): JournalEntry => ({ rev, base, at: "", ops: [] });
 		expect(chainTo([entry("r-1", "r-2"), entry("r-2", "r-1")], "r-0", "r-2")).toBeNull();
