@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { updatedEvent } from "../../src/domain/caldav/event";
 import { applyTextEdits, cleanIcsText, escapeIcsText, formatIcsLine, parseIcs, splitRawIcsLines, unescapeIcsText } from "../../src/domain/caldav/ics";
 import { elapsed } from "../perf/measure";
+import { day, makeTask } from "../persistence/fixtures";
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
@@ -38,17 +40,12 @@ describe("iCalendar text escaping and raw line splitting", () => {
 });
 
 describe("line formatting and folding", () => {
-	it("writes short lines with CRLF, supports Map parameters and quotes values only when needed", () => {
+	it("writes short lines with CRLF and quotes parameter values only when needed", () => {
 		expect(formatIcsLine("SUMMARY", "Hello")).toBe("SUMMARY:Hello\r\n");
 		expect(formatIcsLine("DTSTART", "20270105", { VALUE: "DATE" })).toBe("DTSTART;VALUE=DATE:20270105\r\n");
 		expect(formatIcsLine("ORGANIZER", "mailto:a@example.com", { CN: "Lee; Ann: Office" })).toBe(
 			'ORGANIZER;CN="Lee; Ann: Office":mailto:a@example.com\r\n',
 		);
-		const params = new Map([
-			["ALTREP", "cid:x"],
-			["LANGUAGE", "de"],
-		]);
-		expect(formatIcsLine("DESCRIPTION", "Hallo", params)).toBe('DESCRIPTION;ALTREP="cid:x";LANGUAGE=de:Hallo\r\n');
 	});
 
 	it("folds at 75 UTF-8 bytes without splitting multi-byte characters or surrogate pairs", () => {
@@ -72,6 +69,23 @@ describe("line formatting and folding", () => {
 			expect(parsed.ok).toBe(true);
 			if (parsed.ok) expect(parsed.calendar.children[0]?.properties[0]?.value).toBe(sample);
 		}
+	});
+});
+
+describe("changing a line keeps its parameters as written", () => {
+	const task = makeTask("t1", { title: "New", scheduled: day("2027-01-05"), deadline: day("2027-01-09") });
+
+	it.each<[string, string, string]>([
+		["a quoted part before a comma", 'SUMMARY;X="a",b:Old', 'SUMMARY;X="a",b:New'],
+		["one name twice", "SUMMARY;X=a;X=b:Old", "SUMMARY;X=a;X=b:New"],
+		["lower-case names", "SUMMARY;language=de:Old", "SUMMARY;language=de:New"],
+		["quotes that are not needed", 'SUMMARY;CN="Ann":Old', 'SUMMARY;CN="Ann":New'],
+		["a fold inside the parameters", 'SUMMARY;X="a: \r\n b":Old', 'SUMMARY;X="a: b":New'],
+		["on the description too", 'DESCRIPTION;x="a",b;x=c:Old', 'DESCRIPTION;x="a",b;x=c:Deadline: 9 January\\nOld'],
+	])("%s", (_name, line, expected) => {
+		const source = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u1\r\nDTSTART;VALUE=DATE:20270105\r\n${line}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+		const out = updatedEvent(source, task, "2027-01-02T09:00:00.000Z");
+		expect(out?.replace(/\r\n /gu, "").split("\r\n")).toContain(expected);
 	});
 });
 

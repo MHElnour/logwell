@@ -146,12 +146,16 @@ export interface WeekLayout {
 	hours: DayHours[];
 }
 
-/** How long the calendar draws a timed task with no planned duration. */
-export const DEFAULT_DURATION_MIN = 30;
+const DEFAULT_DURATION_MIN = 30;
 
 /** The planned minutes of a task, or null when absent or not above 0. */
 export function plannedDurationOf(minutes: number | null): number | null {
 	return minutes !== null && minutes > 0 ? minutes : null;
+}
+
+/** How long a timed task takes on a calendar: its planned minutes, or 30 without any. */
+export function calendarDurationOf(minutes: number | null): number {
+	return plannedDurationOf(minutes) ?? DEFAULT_DURATION_MIN;
 }
 
 const NO_RECORDS: readonly OccurrenceRecord[] = [];
@@ -264,7 +268,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			if (shown.isValid && startDate <= maxDay) {
 				const planned = plannedDurationOf(task.plannedDurationMin);
 				const noDuration = planned === null;
-				const durationMin = planned ?? DEFAULT_DURATION_MIN;
+				const durationMin = calendarDurationOf(planned);
 				const startMin = sameZone ? wallMinutesOf(scheduled.local) : shown.hour * 60 + shown.minute;
 				// Segment i covers day startDate + i: the rest of the first day, then whole days.
 				const firstLen = Math.min(durationMin, DAY_MIN - startMin);

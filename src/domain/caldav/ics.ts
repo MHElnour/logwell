@@ -32,6 +32,8 @@ export interface IcsLine extends Span {
 	name: string;
 	/** Uppercase parameter names; outer double quotes are stripped from values. */
 	params: ReadonlyMap<string, string>;
+	/** The parameters exactly as written, each with its ";" (unfolded); "" without any. */
+	paramText: string;
 	/** Raw property value (not text-unescaped). */
 	value: string;
 }
@@ -107,17 +109,15 @@ export function splitRawIcsLines(raw: string): RawTextPiece[] {
 	return pieces;
 }
 
-/** Formats one property line, folded at 75 UTF-8 bytes without splitting any code point, ending in CRLF. */
-export function formatIcsLine(
-	name: string,
-	value: string,
-	params?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
-): string {
+/**
+ * Formats one property line, folded at 75 UTF-8 bytes without splitting any code point, ending in CRLF. `params` is
+ * the parameters to write, or a parsed line's `paramText` to write back as it was.
+ */
+export function formatIcsLine(name: string, value: string, params: string | Readonly<Record<string, string>> = ""): string {
 	let raw = name;
-	if (params !== undefined) {
-		const entries: Iterable<readonly [string, string]> =
-			params instanceof Map ? (params as ReadonlyMap<string, string>) : Object.entries(params);
-		for (const [key, val] of entries) {
+	if (typeof params === "string") raw += params;
+	else {
+		for (const [key, val] of Object.entries(params)) {
 			raw += PARAM_QUOTE_RE.test(val) ? `;${key}="${val}"` : `;${key}=${val}`;
 		}
 	}
@@ -216,6 +216,7 @@ function parseContentLine(logical: RawLogicalLine): IcsLine | null {
 	if (!NAME_RE.test(name)) return null;
 
 	const params = new Map<string, string>();
+	const paramStart = i;
 	while (i < raw.length && raw.charCodeAt(i) === 59) {
 		i++; // skip ';'
 		const pStart = i;
@@ -247,6 +248,7 @@ function parseContentLine(logical: RawLogicalLine): IcsLine | null {
 	return {
 		name: name.toUpperCase(),
 		params,
+		paramText: raw.slice(paramStart, i),
 		value: raw.slice(i + 1),
 		start,
 		end,

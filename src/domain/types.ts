@@ -20,6 +20,9 @@ export type DateSpec =
 	| { kind: "date"; date: LocalDate }
 	| { kind: "datetime"; local: LocalDateTime; tz: string };
 
+/** A `DateSpec` with a clock time. */
+export type TimedDateSpec = Extract<DateSpec, { kind: "datetime" }>;
+
 export interface DescriptionNote {
 	path: string;
 	linkedAt: Instant;

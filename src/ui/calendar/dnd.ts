@@ -2,7 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import type { TaskPatch } from "../../app/TaskService";
 import {
 	type CalendarContext,
-	DEFAULT_DURATION_MIN,
+	calendarDurationOf,
 	type TimedSegment,
 	moveSameMoment,
 	moveTimed,
@@ -309,7 +309,7 @@ function resolveDrop(
 					colDate: dateOf(col),
 					date: dateOf(col),
 					startMin,
-					lenMin: Math.min(duration ?? DEFAULT_DURATION_MIN, DAY_MIN - startMin),
+					lenMin: Math.min(calendarDurationOf(duration), DAY_MIN - startMin),
 					label: slotRange(next.local, duration, zone),
 					resize: false,
 				},

@@ -1,4 +1,4 @@
-import { DEFAULT_DURATION_MIN, moveSameMoment, plannedDurationOf } from "../calendar";
+import { calendarDurationOf, moveSameMoment } from "../calendar";
 import { isDurationMinutes, requireTitle } from "../tasks";
 import { collapseWhitespace, wholeNumber } from "../text";
 import {
@@ -22,7 +22,7 @@ import {
 	yearMonthOf,
 	zoneTransitions,
 } from "../time";
-import { MONTH_LONG, type DateSpec, type Instant, type LocalDate, type Task } from "../types";
+import { MONTH_LONG, type DateSpec, type Instant, type LocalDate, type Task, type TimedDateSpec } from "../types";
 import {
 	applyTextEdits,
 	cleanIcsText,
@@ -70,7 +70,6 @@ export interface EventPatch {
 }
 
 type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
-type TimedDateSpec = Extract<DateSpec, { kind: "datetime" }>;
 
 const PRODID = "-//Logwell//Calendar Sync//EN";
 const DONE_PREFIX = "✓ ";
@@ -139,19 +138,12 @@ function formatVtimezone(tz: string, fromYear: number, toYear: number): string {
 
 /** Longest valid IANA zone suffix (at most 3 path parts); never passes oversized strings to `isValidZone`. */
 function resolveZone(raw: string): string | null {
-	if (raw.length === 0) return null;
 	if (raw.length <= MAX_ZONE_LEN && isValidZone(raw)) return raw;
-	const cuts: number[] = [];
-	let pos = raw.length;
-	for (let n = 0; n < 3; n++) {
-		const slash = raw.lastIndexOf("/", pos - 1);
-		if (slash === -1) break;
-		cuts.push(slash + 1);
-		pos = slash;
-	}
-	for (let i = cuts.length - 1; i >= 0; i--) {
-		const tail = raw.slice(cuts[i]);
-		if (tail.length <= MAX_ZONE_LEN && isValidZone(tail)) return tail;
+	// One character past the limit, so a part counts as whole only with the "/" before it: the first part never does.
+	const parts = raw.slice(-(MAX_ZONE_LEN + 1)).split("/");
+	for (let n = Math.min(3, parts.length - 1); n > 0; n--) {
+		const tail = parts.slice(-n).join("/");
+		if (isValidZone(tail)) return tail;
 	}
 	return null;
 }
@@ -219,7 +211,7 @@ function buildSchedule(task: CalendarTask, scheduled: DateSpec): EventSchedule {
 			vtimezone: null,
 		};
 	}
-	const minutes = plannedDurationOf(task.plannedDurationMin) ?? DEFAULT_DURATION_MIN;
+	const minutes = calendarDurationOf(task.plannedDurationMin);
 	const resolvedStart = resolveWallTime(scheduled.local, scheduled.tz);
 	const startDt = wallTimeToDateTime(resolvedStart.local, scheduled.tz);
 	const endDt = startDt.plus({ minutes });
@@ -263,7 +255,7 @@ function parseIcsDateValue(line: IcsLine, fallbackZone: string): ParsedDateValue
 	if (hh > 23 || mm > 59 || ss > 59) return null;
 
 	const tzid = line.params.get("TZID");
-	let dt: ReturnType<typeof wallTimeToDateTime>;
+	let dt: DateTimeValue["dt"];
 	let spec: TimedDateSpec;
 	if (m[7] === "Z") {
 		if (tzid !== undefined || !isValidZone(fallbackZone)) return null;
@@ -457,7 +449,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 	const currentSummary = summaryProp === undefined ? null : unescapeIcsText(summaryProp.value);
 	const summaryChanged = currentSummary !== summaryText;
 
-	const desiredMinutes = plannedDurationOf(task.plannedDurationMin) ?? DEFAULT_DURATION_MIN;
+	const desiredMinutes = calendarDurationOf(task.plannedDurationMin);
 	const scheduleChanged =
 		!moveSameMoment(scheduled, event.start, "UTC") ||
 		event.multiDay ||
@@ -473,7 +465,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 
 	const edits: TextEdit[] = [];
 	if (summaryChanged) {
-		setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText), summaryProp?.params));
+		setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText), summaryProp?.paramText));
 	}
 
 	if (scheduleChanged) {
@@ -499,7 +491,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 	}
 
 	if (descChanged) {
-		setProperty(edits, vevent, "DESCRIPTION", nextDescRaw === null ? null : formatIcsLine("DESCRIPTION", nextDescRaw, descProp?.params));
+		setProperty(edits, vevent, "DESCRIPTION", nextDescRaw === null ? null : formatIcsLine("DESCRIPTION", nextDescRaw, descProp?.paramText));
 	}
 
 	const stamp = formatUtcInstant(now);
@@ -539,7 +531,7 @@ export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 	}
 
 	if (!event.multiDay && event.minutes !== null && isDurationMinutes(event.minutes)) {
-		if (event.minutes !== (plannedDurationOf(task.plannedDurationMin) ?? DEFAULT_DURATION_MIN)) {
+		if (event.minutes !== calendarDurationOf(task.plannedDurationMin)) {
 			patch.plannedDurationMin = event.minutes;
 		}
 	}

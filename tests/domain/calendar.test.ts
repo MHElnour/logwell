@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type CalendarContext, dayHours, layoutMonth, layoutWeek, monthGrid, type TimedSegment, weekDays, type WeekStart, weekStartOf } from "../../src/domain/calendar";
+import { type CalendarContext, calendarDurationOf, dayHours, layoutMonth, layoutWeek, monthGrid, type TimedSegment, weekDays, type WeekStart, weekStartOf } from "../../src/domain/calendar";
 import { isDeadlineMissed } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
@@ -841,6 +841,17 @@ describe("calendar layout", () => {
 				}
 			}
 		});
+	});
+});
+
+describe("how long a timed task takes on a calendar", () => {
+	it.each<[string, number | null, number]>([
+		["its planned length", 45, 45],
+		["30 minutes with none", null, 30],
+		["30 minutes for zero", 0, 30],
+		["30 minutes for a length below zero", -15, 30],
+	])("is %s", (_name, planned, minutes) => {
+		expect(calendarDurationOf(planned)).toBe(minutes);
 	});
 });
 

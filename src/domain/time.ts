@@ -1,6 +1,6 @@
 import { DateTime, IANAZone } from "luxon";
 import type { Clock } from "./ports";
-import type { DateSpec, Instant, LocalDate, LocalDateTime, WeekStart } from "./types";
+import type { DateSpec, Instant, LocalDate, LocalDateTime, TimedDateSpec, WeekStart } from "./types";
 
 // Time rules. Date-only values stay "YYYY-MM-DD" and
 // are never turned into instants. Timed values are wall time plus an IANA
@@ -277,7 +277,7 @@ function sameZoneIsExact(local: string, tz: string): boolean {
 	return isSteadyDay(wallDateOf(local), tz);
 }
 
-function convert(spec: Extract<DateSpec, { kind: "datetime" }>, displayZone: string): Converted {
+function convert(spec: TimedDateSpec, displayZone: string): Converted {
 	const cacheable = isValidZone(spec.tz) && isValidZone(displayZone);
 	const key = cacheable ? `${spec.local}|${spec.tz}|${displayZone}` : "";
 	if (cacheable) {
