@@ -233,6 +233,8 @@ function taskIn({ tasks, trash }: DbData): (id: string) => object | undefined {
  */
 function hasSeen(theirs: DbData, saves: readonly JournalEntry[]): boolean | null {
 	const task = taskIn(theirs);
+	/** Records that a newer save changed, and that `theirs` has with a later time. */
+	const later = new Set<string>();
 	for (const { at, ops } of saves) {
 		let made = false;
 		// Of two changes to one record in a save, the last is what it saved.
@@ -249,8 +251,13 @@ function hasSeen(theirs: DbData, saves: readonly JournalEntry[]): boolean | null
 			if (there === undefined) return null;
 			const stamp = recordTimestamp(here);
 			// Edited since: what this save made of it is gone either way.
-			if (recordTimestamp(there) > stamp) continue;
+			if (recordTimestamp(there) > stamp) {
+				later.add(`${c} ${id}`);
+				continue;
+			}
 			if (serializeRecord(c, there) !== serializeRecord(c, here)) return null;
+			// The later time was this save's own: the newer one undid it, and that was not seen there.
+			if (later.has(`${c} ${id}`)) return false;
 			const age = Date.parse(at) - Date.parse(stamp);
 			if (age >= 0 && age <= SAVE_MAX_DELAY_MS) made = true;
 		}

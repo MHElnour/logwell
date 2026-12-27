@@ -1377,6 +1377,23 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await expectToldOnce(a, ["common", "mine"], "theirs0");
 	});
 
+	it("#315: an undone edit that a device with 0.6.0 has seen, but not that it was undone, is in the copy as it is here", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const before = a.store.data.tasks.get("common")!;
+		await save(a, "common");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		a.addTask(before);
+		await a.saveNow();
+		await saveMany(b);
+		await a.store.close();
+		await arrive(a, withRevisions(b.dbText(), null), "file replaced", false);
+		const [told] = a.events.filter((e) => e.type === "lost-revision");
+		expect(load(a.fs.files.get(told!.path!)!).tasks.get("common")).toEqual(before);
+	});
+
 	it("#315: an edit made while such a file is compared is in a copy", async () => {
 		const a = harness();
 		await a.store.open();
