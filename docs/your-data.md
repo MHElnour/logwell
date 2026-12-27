@@ -10,7 +10,7 @@ Logwell keeps your tasks in one database file in your vault. This page explains 
 
 **Settings.** In `.obsidian/plugins/logwell/data.json`.
 
-**Backups.** In `.obsidian/plugins/logwell/backups/`, with one folder for each database. They stay on this device.
+**Backups.** In `.obsidian/plugins/logwell/backups/`, with one folder for each database. If your sync tool also syncs the `.obsidian` folder, your devices share this folder; otherwise it stays on this device. See [Backups on several devices](#backups-on-several-devices).
 
 **This device.** Obsidian's local storage holds what belongs to one device, such as a running focus timer, the habit reminders already shown, the new tasks TickTick sync sent but has not linked yet, the AI apps switch and port (for this vault), and per database each AI access key's name, app, access, lists and fingerprint plus the last 200 calls (time, key, tool, result, and the task's ID when there is one). It does not sync.
 
@@ -22,7 +22,7 @@ To take back a change, see [Undo](tasks.md#undo).
 
 ## Back up and restore
 
-Logwell keeps snapshots of each database on this device. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
+Logwell keeps snapshots of each database in its backup folder. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
 
 | Group | Labels and when they are taken | Kept |
 | --- | --- | --- |
@@ -39,7 +39,17 @@ To restore a snapshot:
 
 All records are replaced with the snapshot's, after a **Before restore** backup. Each restore adds two snapshots, so trying several old ones in a row pushes out the oldest. **Restore** is unavailable while the database is read-only; see [Troubleshooting](troubleshooting.md#the-database-opened-read-only).
 
-Snapshots are a safety net on one device. Use **Export backup** for a file you can keep anywhere.
+Snapshots sit next to the plugin, in your vault's `.obsidian` folder. Use **Export backup** for a file you can keep anywhere.
+
+### Backups on several devices
+
+If your devices share the backup folder, they share one list of snapshots, with the limits above for all of them together. A snapshot from one device can then push out an older one from another.
+
+So that no device depends on that list for its own changes, each device also keeps its own files in the `devices` folder inside the database's backup folder: its latest 2 full copies and a log of the changes saved after them. No other device changes or removes them. If another version of the database replaces changes you saved on this device, Logwell uses these files to restore them as a conflict copy. When the other devices saved more than 50 times in between, it cannot always tell that changes are missing, and then shows no notice. So sync often. These files are not listed on the Data page.
+
+**Space.** The backups of a database take up to 17 snapshots, up to 10 handled conflict copies, and 2 copies for each device, each about the size of the database file. Conflict copies that wait for your choice come on top.
+
+**A device you no longer use.** Logwell never deletes another device's files. To free the space, delete the files in the `devices` folder that have not changed for a long time. The start of each file name is the device's id, and the files of a device you still use have recent dates. First make sure that all changes from the old device have reached your database.
 
 ## Sync
 
