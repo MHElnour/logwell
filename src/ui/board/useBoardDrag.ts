@@ -1,12 +1,12 @@
 import { useRef, useState } from "preact/hooks";
 import type { BoardColumn } from "../../domain/board";
 import type { ID } from "../../domain/types";
-import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller, hitTest, overElement } from "../drag";
-import { pressedItem, useDragController } from "../useDragController";
+import { type DragPoint, hitTest, overDetailsPane } from "../drag";
+import { beginGhostDrag, pressedItem, useDragController } from "../useDragController";
 import { virtualHandle } from "../virtual";
 
-// Dragging a board card. The gesture is the shared src/ui/drag.ts; this file draws the ghost and the
-// drop line and says where the card landed: the target column and the full sibling order after the drop. The
+// Dragging a board card. The gesture and the copy under the pointer are shared (`beginGhostDrag`); this
+// file draws the drop line and says where the card landed: the target column and the full sibling order after the drop. The
 // write is the caller's (one TaskService.place, so one undo entry).
 
 export interface BoardDrop {
@@ -44,9 +44,6 @@ interface BoardDrag {
 	draggingId: ID | null;
 	over: BoardOver | null;
 }
-
-/** The details pane floats over the board below 1200 px; a point over it is not a drop target. */
-const overPane = (root: HTMLElement, p: DragPoint) => overElement(root, p, ".cp-details-pane");
 
 /** How many of `els` the point is below the middle of: the insertion index among them. */
 function insertionIndex(y: number, els: readonly HTMLElement[]): number {
@@ -91,8 +88,6 @@ export function useBoardDrag(deps: BoardDragDeps): BoardDrag {
 		const root = depsRef.current.root();
 		const fromEl = item.closest<HTMLElement>(".cp-board-col");
 		if (id === undefined || root === null || fromEl === null) return;
-		// A second press (the right button, another pointer) never cancels a drag in progress.
-		if (controller.current?.active) return;
 		const from = fromEl.dataset.column ?? "";
 		const isSub = item.classList.contains("is-sub");
 		// From the store, not the column's cards: a re-render during the drag may move the card.
@@ -101,29 +96,15 @@ export function useBoardDrag(deps: BoardDragDeps): BoardDrag {
 		// A subtask moves as itself; a parent moves with its whole card.
 		const moving = isSub ? item : (item.closest<HTMLElement>(".cp-board-card") ?? item);
 
-		let ghost: HTMLElement | null = null;
-		let lastPoint: { x: number; y: number } | null = null;
-		let mine: DragController | null = null;
-		const scroller = createAutoScroller(() => [
-			...root.querySelectorAll<HTMLElement>(".cp-board-scroll, .cp-board-col-body"),
-		]);
+		let lastPoint: DragPoint | null = null;
 		// The autoscroll moves the cards under a still pointer: the drop target follows the scroll.
 		const onScroll = () => {
 			if (lastPoint !== null) setOver(landing(lastPoint)?.over ?? null);
 		};
-		const clear = () => {
-			root.removeEventListener("scroll", onScroll, true);
-			scroller.stop();
-			ghost?.remove();
-			ghost = null;
-			if (controller.current === mine) controller.current = null;
-			setDraggingId(null);
-			setOver(null);
-		};
 
 		/** The landing for a point: where, and the sibling order. Null when the point is over no column. */
-		const landing = (p: { x: number; y: number }): { over: BoardOver; drop: BoardDrop | null } | null => {
-			if (overPane(root, p)) return null;
+		const landing = (p: DragPoint): { over: BoardOver; drop: BoardDrop | null } | null => {
+			if (overDetailsPane(root, p)) return null;
 			const cols = depsRef.current.columns();
 			const colEl = hitTest(p, root.querySelectorAll<HTMLElement>(".cp-board-col"));
 			const to = cols.find((c) => c.id === colEl?.dataset.column);
@@ -163,42 +144,36 @@ export function useBoardDrag(deps: BoardDragDeps): BoardDrag {
 			};
 		};
 
-		mine = beginPointerDrag(e, item, {
-			onStart() {
-				// The card keeps its place (dimmed); a clone follows the pointer, because the column scrolls
-				// and would clip a card moved by a transform.
-				const rootRect = root.getBoundingClientRect();
-				const rect = moving.getBoundingClientRect();
-				ghost = moving.cloneNode(true) as HTMLElement;
-				ghost.classList.remove("is-dragging", "is-selected");
-				ghost.classList.add("cp-board-ghost");
-				for (const attr of ["data-task-id", "role", "aria-selected", "tabindex", "id"]) ghost.removeAttribute(attr);
+		beginGhostDrag(e, item, controller, {
+			source: moving,
+			root,
+			cls: "cp-board-ghost",
+			// A card holds the items of its subtasks, which look and answer like cards of their own.
+			strip: (ghost) => {
 				for (const el of ghost.querySelectorAll("[data-task-id], [id], [tabindex]")) {
 					el.classList.remove("is-dragging", "is-selected");
 					for (const attr of ["data-task-id", "id", "tabindex", "role", "aria-selected"]) el.removeAttribute(attr);
 				}
-				ghost.setAttribute("aria-hidden", "true");
-				ghost.style.left = `${rect.left - rootRect.left}px`;
-				ghost.style.top = `${rect.top - rootRect.top}px`;
-				ghost.style.width = `${rect.width}px`;
-				root.appendChild(ghost);
+			},
+			scrollers: () => root.querySelectorAll<HTMLElement>(".cp-board-scroll, .cp-board-col-body"),
+			land: landing,
+			onStart: () => {
 				root.addEventListener("scroll", onScroll, true);
 				setDraggingId(id);
 			},
-			onMove(p, origin) {
-				if (ghost !== null) ghost.style.transform = `translate(${p.x - origin.x}px, ${p.y - origin.y}px)`;
+			onOver: (hit, p) => {
 				lastPoint = p;
-				scroller.update(p);
-				setOver(landing(p)?.over ?? null);
+				setOver(hit?.over ?? null);
 			},
-			onDrop(p) {
-				const hit = landing(p);
-				clear();
+			onEnd: () => {
+				root.removeEventListener("scroll", onScroll, true);
+				setDraggingId(null);
+				setOver(null);
+			},
+			onDrop: (hit) => {
 				if (hit?.drop != null) depsRef.current.onDrop(hit.drop);
 			},
-			onCancel: clear,
 		});
-		if (mine !== null) controller.current = mine;
 	};
 
 	return { onPointerDown, draggingId, over };

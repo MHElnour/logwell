@@ -12,7 +12,7 @@ import { IconButton } from "./common";
 import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
-import { routedMoves, useMoveEvent } from "./moveKeys";
+import { takeMoveKey, useMoveEvent } from "./moveKeys";
 import { MATRIX_MOVE_EVENT } from "./matrix/keys";
 import { QUADRANT_INFO, QUADRANT_LIST, adjacentQuadrant } from "./matrix/quadrants";
 import { useMatrixDrag } from "./matrix/useMatrixDrag";
@@ -122,20 +122,7 @@ export function MatrixSection(props: {
 		return true;
 	};
 
-	const onKeyDownCapture = (e: KeyboardEvent) => {
-		const row = e.target as HTMLElement | null;
-		if (row === null || !row.classList?.contains("cp-task-row") || e.ctrlKey || e.metaKey || e.shiftKey) return;
-		// The view's Scope already moved the card for this key (Obsidian's hotkeys run before the page).
-		if (routedMoves.has(e)) {
-			e.preventDefault();
-			e.stopPropagation();
-			return;
-		}
-		if (!keyMove(row, e.key, e.altKey)) return;
-		// Before the row's own handler: Alt+Arrow must not move focus between cards.
-		e.preventDefault();
-		e.stopPropagation();
-	};
+	const onKeyDownCapture = (e: KeyboardEvent) => takeMoveKey(e, "cp-task-row", (row) => keyMove(row, e.key, e.altKey));
 
 	// Alt+Arrow arrives as an event from the view's Scope (see matrix/keys.ts); the matrix consumes every one.
 	useMoveEvent(gridRef, MATRIX_MOVE_EVENT, ".cp-task-row", (row, key) => {
