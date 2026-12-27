@@ -257,7 +257,8 @@ export class BackupStore {
 
 	/**
 	 * Removes this device's older bases. Call it only when the newest one holds what is in the database file: until
-	 * then an older one can be all there is. A clean-up that fails is no error; the next one tries again.
+	 * then an older one can be all there is. The newest is known by its path, so a copy from a clock that was ahead
+	 * needs no place of its own here. A clean-up that fails is no error; the next one tries again.
 	 */
 	async pruneBases(): Promise<void> {
 		if (!this.basesToTrim) return;
@@ -267,7 +268,7 @@ export class BackupStore {
 				const parsed = parseSnapshotName(path);
 				if (parsed !== null && path !== this.base?.path) older.push({ path, ...parsed });
 			}
-			await this.trim(older, DEVICE_KEEP - 1);
+			for (const c of older.sort(this.newestFirst).slice(DEVICE_KEEP - 1)) await this.fs.remove(c.path);
 			this.basesToTrim = false;
 		} catch {
 			// See above.

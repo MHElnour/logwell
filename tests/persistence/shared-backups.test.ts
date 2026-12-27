@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
 import { collectionsOf, type DbData } from "../../src/persistence/schema";
+import { chainTo, type JournalEntry } from "../../src/persistence/journal";
 import { readHeader, revisionOf } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
 import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
@@ -140,6 +141,28 @@ describe("a sync tool that carries the backup folder", () => {
 		a.fs.files.set(a.dbPath, damaged(b.dbText()));
 		await reopen(a);
 		expect([...a.store.data.tasks.keys()]).toEqual(["mine1", "mine2"]);
+	});
+
+	it.each([
+		{ last: "d-a", first: "d-z" },
+		{ last: "d-z", first: "d-a" },
+	])("#315: of two other devices that went on from the same version, the one that saved last ($last) is shown", async ({ last, first }) => {
+		const h = harness();
+		await h.store.open();
+		const at = (id: string, minute: number): void => {
+			const entry: JournalEntry = { rev: `r-${id}`, base: "r-000000000000", at: `2026-10-01T10:0${minute}:00.000Z`, ops: [{ c: "tasks", id, v: makeTask(id) }] };
+			h.fs.files.set(`${ROOT}/devices/${id}.journal.ndjson`, `${JSON.stringify(entry)}\n`);
+		};
+		at(first, 1);
+		at(last, 2);
+		h.fs.files.set(h.dbPath, "garbage");
+		await reopen(h);
+		expect([...h.store.data.tasks.keys()]).toEqual([last]);
+	});
+
+	it("#315: a journal damaged into a loop leads nowhere", () => {
+		const entry = (rev: string, base: string): JournalEntry => ({ rev, base, at: "", ops: [] });
+		expect(chainTo([entry("r-1", "r-2"), entry("r-2", "r-1")], "r-0", "r-2")).toBeNull();
 	});
 
 	it("#315: three devices keep one history and two bases each", async () => {
@@ -405,6 +428,7 @@ describe("the bases of this device", () => {
 		await saveHourly(a, "ahead", 3);
 		a.clock.set("2026-10-01T12:00:00.000Z");
 		await saveHourly(a, "after", 3);
+		expect(ownBases(a)).toHaveLength(DEVICE_KEEP);
 		await save(a, "last");
 		expect(await fromOwnFiles(a)).toEqual(["after0", "after1", "after2", "ahead0", "ahead1", "ahead2", "last", "mine1", "mine2"]);
 	});
