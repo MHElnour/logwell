@@ -55,3 +55,10 @@ export function canonical(value: unknown): unknown {
 	}
 	return value;
 }
+
+/** The UTF-8 bytes of a text in Base64. */
+export function utf8Base64(text: string): string {
+	let binary = "";
+	for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+	return btoa(binary);
+}

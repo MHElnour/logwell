@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capitalize, clamp, collapseWhitespace, normalizedText, plural, pluralWord, unixLineEnds, wholeNumber } from "../../src/domain/text";
+import { capitalize, clamp, collapseWhitespace, normalizedText, plural, pluralWord, unixLineEnds, wholeNumber, utf8Base64 } from "../../src/domain/text";
 
 describe("text helpers", () => {
 	it.each<[string, number | null]>([["12", 12], [" 007 ", 7], ["0", 0], ["", null], ["-3", null], ["1.5", null], ["1e2", null], ["2 weeks", null]])(
@@ -30,6 +30,11 @@ describe("text helpers", () => {
 	it("normalizedText is NFC with the ends trimmed; unixLineEnds turns every line ending into \\n", () => {
 		expect(normalizedText("  Café \n")).toBe("Café");
 		expect(unixLineEnds("a\r\nb\rc\nd")).toBe("a\nb\nc\nd");
+	});
+
+	it("utf8Base64 takes the UTF-8 bytes, so accents and emoji survive", () => {
+		expect(utf8Base64("sam:pässword ✓")).toBe("c2FtOnDDpHNzd29yZCDinJM=");
+		expect(utf8Base64("")).toBe("");
 	});
 
 	it("capitalize upper-cases the first letter only", () => {
