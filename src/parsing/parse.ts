@@ -9,7 +9,7 @@ import { tokenAtCursor } from "./cursor";
 import { rebaseDecisions } from "./rebase";
 import { parseRepeatText } from "./recurrence";
 import { LONE_MARKS, MASK_CHAR, SENTENCE_MARKS, SEPARATOR_MARKS, isSpaceChar, isWordChar, readingOf } from "./text";
-import { type Draft, NOTICE, draft } from "./chipDraft";
+import { type Draft, NOTICE, draft, refuseRepeat } from "./chipDraft";
 import { bindEnds, endDraft, partsStart, pickedEndDraft, requireStartDate } from "./repeatBinding";
 import { findDurationTokens, findLiteralTokens, findNoteTokens, findPriorityTokens, findRecurrence, findRepeatCounts, findWordTokens, type RepeatCount } from "./tokens";
 import type {
@@ -340,12 +340,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	// Two typed repeats are several patterns: not supported, neither applied.
 	const keptRepeats = drafts.filter((d) => d.chip.kind === "recurrence" && !dropped.has(d));
 	if (keptRepeats.length > 1) {
-		for (const d of keptRepeats) {
-			d.chip.status = "unsupported";
-			d.chip.notice = NOTICE.recurrence;
-			delete d.chip.rule;
-			delete d.chip.alternatives;
-		}
+		for (const d of keptRepeats) refuseRepeat(d.chip);
 	}
 	const typed = keptRepeats.length > 0;
 	// Only a repeat Quick Add built (applied, or a time to choose) takes start and end parts and splits a range into them;

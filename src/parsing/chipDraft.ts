@@ -45,3 +45,11 @@ export function draft(input: string, kind: ChipKind, span: Span, status: Chip["s
 	};
 	return { chip, field: FIELD_OF[kind] ?? null };
 }
+
+/** Marks a typed repeat that cannot be one: not supported, with no rule and no times to choose. */
+export function refuseRepeat(c: Chip): void {
+	c.status = "unsupported";
+	c.notice = NOTICE.recurrence;
+	delete c.rule;
+	delete c.alternatives;
+}
