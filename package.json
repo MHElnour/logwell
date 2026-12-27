@@ -24,7 +24,7 @@
     "obsidian-plugin"
   ],
   "devDependencies": {
-    "@eslint/js": "9.39.5",
+    "@eslint/js": "10.0.1",
     "@eslint/json": "2.1.2",
     "@types/luxon": "3.7.6",
     "@types/mocha": "^10.0.10",
