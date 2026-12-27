@@ -623,16 +623,11 @@ export class CpbaseStore {
 	private async lastRevision(dbId: string): Promise<string | null> {
 		const last = this.deps.local.getLastWritten(dbId);
 		if (last === null) return null;
-		const logged = (await this.loggedAfter(last)).at(-1);
+		const logged = chainFrom(await this.requireBackups().readJournal(), last).at(-1);
 		if (logged === undefined) return last;
 		this.deps.local.setLastWritten(dbId, logged.rev);
 		this.deps.local.setLastOwn(dbId, logged.rev);
 		return logged.rev;
-	}
-
-	/** The edits in this device's journal that go on from `revision`. */
-	private async loggedAfter(revision: string): Promise<JournalEntry[]> {
-		return chainFrom(await this.requireBackups().readJournal(), revision).filter((e) => e.ops.length > 0);
 	}
 
 	/**
@@ -642,8 +637,9 @@ export class CpbaseStore {
 	private async goOnFrom(meta: DbMeta): Promise<void> {
 		this.remember(meta);
 		try {
-			if ((await this.loggedAfter(meta.revision)).length === 0) return;
-			await this.requireBackups().appendJournal({ rev: newRevision(this.deps.ids), base: meta.revision, at: this.now(), ops: [] });
+			const backups = this.requireBackups();
+			if (chainFrom(await backups.readJournal(), meta.revision).length === 0) return;
+			await backups.appendJournal({ rev: newRevision(this.deps.ids), base: meta.revision, at: this.now(), ops: [] });
 		} catch {
 			// The next open then tells it once more.
 		}
@@ -662,17 +658,21 @@ export class CpbaseStore {
 		if (last === null) return null;
 		if (holdsRevision(meta, last)) {
 			// A write that was taken for failed can have landed.
-			const own = meta.deviceRevisions.get(this.deps.deviceId);
-			if (own !== undefined) this.deps.local.setLastOwn(meta.dbId, own);
+			const landed = meta.deviceRevisions.get(this.deps.deviceId);
+			if (landed !== undefined) this.deps.local.setLastOwn(meta.dbId, landed);
 			return null;
 		}
-		const content = await this.recoverRevision(last);
+		// The last known state can be another device's, without a copy of it here. Then only our own last revision matters.
+		const own = this.deps.local.getLastOwn(meta.dbId);
+		const theirs = own !== null && own !== last;
+		const ownMissing = theirs && own !== NOTHING_OWN && !holdsRevision(meta, own);
+		const content = (await this.recoverRevision(last)) ?? (ownMissing ? await this.recoverRevision(own) : null);
 		const kept = content === null ? null : this.load(content);
 		const ours = kept?.kind === "ok" ? kept.data : null;
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(last)));
-		if (!this.leavesOutEdits(incoming, ours, last, before)) {
+		if ((ours === null && theirs && !ownMissing) || !this.leavesOutEdits(incoming, ours, last, before)) {
 			// This state holds it, so the check need not be made again.
 			this.deps.local.setLastWritten(meta.dbId, meta.revision);
 			return null;
@@ -968,9 +968,19 @@ export class CpbaseStore {
 		// A placeholder (damaged on open, nothing recovered) has nothing worth keeping,
 		// and neither has the read-only view of a newer-schema file.
 		const placeholder = (damaged !== null && damaged.recoveredFrom === null) || this.readOnly?.reason === "newer-schema";
+		// A state shown from the backups can be later than any the file held, so an older file need not have lost it.
+		// A device that knows its last revision looks for that one instead (checkLostRevision, below).
+		const shownOnly =
+			damaged !== null &&
+			damaged.recoveredFrom !== RECOVERED_IN_MEMORY &&
+			ours.history.includes(incoming.meta.revision) &&
+			this.deps.local.getLastWritten(ours.dbId) !== null;
 		const fastForward =
 			this.unsavedCopy === null &&
-			(placeholder || (incoming.meta.dbId === ours.dbId && !this.isDirty && !this.leavesOutEdits(incoming, this.current, ours.revision, ours.history)));
+			(placeholder ||
+				(incoming.meta.dbId === ours.dbId &&
+					!this.isDirty &&
+					(shownOnly || !this.leavesOutEdits(incoming, this.current, ours.revision, ours.history))));
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).

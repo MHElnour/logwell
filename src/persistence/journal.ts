@@ -92,15 +92,15 @@ export function chainTo(entries: readonly JournalEntry[], from: string, to: stri
  * The last entry for a base is therefore the one that continues the chain; an
  * earlier one with the same base is a dead end. A write that threw may have
  * landed, so its retry continues from the attempted revision instead.
- * An entry without ops ends the chain the same way: what followed the base
- * before is kept elsewhere.
+ * An entry without ops is no save: it ends the chain at its base, since what
+ * followed there is kept elsewhere.
  */
 export function chainFrom(entries: readonly JournalEntry[], from: string): JournalEntry[] {
 	const next = new Map<string, JournalEntry>();
 	for (const e of entries) if (e.base !== null) next.set(e.base, e);
 	const chain: JournalEntry[] = [];
 	const seen = new Set<string>([from]);
-	for (let e = next.get(from); e !== undefined && !seen.has(e.rev); e = next.get(e.rev)) {
+	for (let e = next.get(from); e !== undefined && e.ops.length > 0 && !seen.has(e.rev); e = next.get(e.rev)) {
 		seen.add(e.rev);
 		chain.push(e);
 	}

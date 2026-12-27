@@ -172,6 +172,21 @@ describe("a sync tool that carries the backup folder", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
+	it("#315: a damaged file shows the newest of two versions that both went on from this device's last edit", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const [b, c] = [a.device("d-b", "backups"), a.device("d-c", "backups")];
+		for (const h of [b, c]) await h.store.open();
+		await saveHourly(b, "older", 2);
+		await saveHourly(c, "newer", 3);
+		a.clock.advance(6 * SNAPSHOT_INTERVAL_MS);
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine", "newer0", "newer1", "newer2"]);
+	});
+
 	it.each([
 		{ last: "d-a", first: "d-z" },
 		{ last: "d-z", first: "d-a" },
@@ -578,11 +593,84 @@ describe("edits missing from the version that ends a read-only state", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
-	it("#315: the same version coming back loads without a notice", async () => {
+	it.each([
+		{ name: "and nothing saved here is missing: nothing is told", saveAfter: false, told: [] },
+		{ name: "and so is an edit saved here after it: that is told", saveAfter: true, told: [["mine3", "theirs"]] },
+	])("#315: a version of another device, taken over after a notice, is gone on the next open, $name", async ({ saveAfter, told }) => {
+		const a = harness();
+		await a.store.open();
+		const older = a.dbText();
+		await save(a, "mine1", "mine2");
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		if (saveAfter) await save(a, "mine3");
+		await a.store.close();
+		await arrive(a, older, "file replaced", false);
+		expect(announced(a)).toEqual(told);
+	});
+
+	it("#315: a version of another device, taken over after a notice, is gone on the next open with an older edit of this device: that edit is in the copy", async () => {
+		const a = harness();
+		await a.store.open();
+		const older = a.dbText();
+		await save(a, "mine1");
+		const taken = descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+		await save(a, "mine2");
+		a.fs.files.set(a.dbPath, taken);
+		await a.store.handleExternalChange();
+		await a.store.close();
+		a.fs.files.set(a.dbPath, older);
+		await reopen(a);
+		expect(announced(a)).toEqual([["mine1"]]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each<{ name: string; between?: (a: Harness) => Promise<void> }>([
+		{ name: "after a save" },
+		{
+			name: "when the backups hold a later one of another device",
+			between: async (a) => {
+				const b = a.device("d-b", "backups");
+				b.clock.advance(SNAPSHOT_INTERVAL_MS);
+				await b.store.open();
+				await save(b, "theirs");
+			},
+		},
+		{
+			name: "after edits that could not be written were kept as a copy",
+			between: async (a) => {
+				await reopen(a);
+				const locked = interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("file locked");
+				});
+				await save(a, "e1");
+				await a.store.close();
+				locked.restore();
+			},
+		},
+	])("#315: the same version coming back $name loads without a notice", async ({ between }) => {
 		const a = await closed();
 		const text = a.dbText();
+		await between?.(a);
 		await arrive(a, text, "file damaged, then valid", false);
 		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: with the local storage lost, edits shown from the backups and missing from the file that comes back are in the copy", async () => {
+		const a = harness();
+		await a.store.open();
+		const older = a.dbText();
+		await save(a, "mine");
+		await a.store.close();
+		const renewed = a.device("d-new", "everything");
+		renewed.local.setKnownDbId("db-1");
+		renewed.fs.files.set(renewed.dbPath, damaged(older));
+		await renewed.store.open();
+		renewed.fs.files.set(renewed.dbPath, older);
+		await renewed.store.handleExternalChange();
+		expect(announced(renewed)).toEqual([["mine"]]);
 	});
 });
 
@@ -673,6 +761,24 @@ describe("edits whose write to the database file failed until the app was killed
 		expect(announced(a)).toEqual([]);
 	});
 
+	it.each([
+		{ name: "the file is whole again", restore: false },
+		{ name: "Restore backup finds it whole again", restore: true },
+	])("#315: Logwell stayed open, the file was damaged, and $name with another version: they are in the copy, told once", async ({ restore }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const locked = lock(a);
+		await save(a, "e1");
+		locked.restore();
+		const text = theirs(a.dbText());
+		a.fs.files.set(a.dbPath, damaged(text));
+		await a.store.handleExternalChange();
+		a.fs.files.set(a.dbPath, text);
+		await (restore ? a.store.restoreRecovered() : a.store.handleExternalChange());
+		await expectToldOnce(a, ["e1", "saved"], "theirs");
+	});
+
 	it("#315: the file was gone and is back as it was: they are in the copy, told once", async () => {
 		const a = harness();
 		await a.store.open();
@@ -743,6 +849,17 @@ describe("edits whose write to the database file failed until the app was killed
 			act: async (a) => {
 				const locked = lock(a);
 				await save(a, "e1");
+				await a.store.close();
+				locked.restore();
+				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
+			},
+		},
+		{
+			name: "edits kept as a copy when the database closed, whose write had landed after all",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+				const locked = lock(a);
 				await a.store.close();
 				locked.restore();
 				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
@@ -1002,7 +1119,8 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await a.store.close();
 		const b = a.device("d-b", "backups");
 		await b.store.open();
-		await saveMany(b);
+		// Hourly, so no journal leads from the edit to what is there now.
+		await saveHourly(b, "theirs", LONG);
 		a.clock.set(b.clock.now().toISOString());
 		a.fs.files.set(a.dbPath, damaged(b.dbText()));
 		await reopen(a);

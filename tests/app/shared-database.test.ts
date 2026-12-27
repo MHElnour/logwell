@@ -204,4 +204,22 @@ describe("a long absence from a shared database", () => {
 		await a.newStore().open();
 		expect(told(a)).toEqual([]);
 	});
+
+	it.each(STATES)("#315: after Keep theirs, what the other device deletes of its own work is no loss here, Logwell $state", async ({ open }) => {
+		// Both start from a database that neither has saved in.
+		const a = await appHarness();
+		const b = await otherDevice(a, "d-e");
+		await a.app.tasks.create({ title: "Only here" });
+		await a.saveNow();
+		const { id } = (await b.app.tasks.create({ title: "Only there" })).task;
+		await b.saveNow();
+		let store = await arrive(a, b, true);
+		expect(told(a)).toHaveLength(1);
+		await store.resolveConflict((await store.listConflicts())[0]!.path);
+		await b.app.tasks.purge((await b.app.tasks.delete(id)).batchId);
+		await sixtySaves(b);
+		store = await arrive(a, b, open);
+		expect(told(a)).toEqual([]);
+		expect(await store.listConflicts()).toEqual([]);
+	});
 });
