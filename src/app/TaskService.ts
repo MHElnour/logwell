@@ -229,10 +229,16 @@ function markPurgedLinks(tx: Tx, tasks: readonly Task[]): void {
 	for (const t of tasks) markGoneTaskLink(tx, t.id);
 }
 
-/** What a purge does to the tasks it removes for good: their occurrence records and day notes go, a TickTick link is marked for deletion. */
-function forgetTasks(tx: Tx, tasks: readonly Task[]): void {
+/**
+ * Removes Trash entries for good and returns how many: the occurrence records and day notes of their tasks go too, a
+ * TickTick link is marked for deletion.
+ */
+function purgeEntries(tx: Tx, entries: readonly TrashEntry[]): number {
+	for (const e of entries) tx.remove("trash", e.batchId);
+	const tasks = entries.flatMap((e) => e.tasks);
 	removeRecordsOf(tx, tasks);
 	markPurgedLinks(tx, tasks);
+	return entries.length;
 }
 
 export class TaskService {
@@ -730,8 +736,7 @@ export class TaskService {
 			"Delete permanently",
 			(tx) => {
 				const entry = tx.get("trash", batchId);
-				tx.remove("trash", batchId);
-				if (entry !== undefined) forgetTasks(tx, entry.tasks);
+				if (entry !== undefined) purgeEntries(tx, [entry]);
 			},
 			{ undoable: false },
 		);
@@ -740,12 +745,7 @@ export class TaskService {
 	emptyTrash(): Promise<number> {
 		return this.store.run(
 			"Empty trash",
-			(tx) => {
-				const all = tx.all("trash");
-				for (const e of all) tx.remove("trash", e.batchId);
-				forgetTasks(tx, all.flatMap((e) => e.tasks));
-				return all.length;
-			},
+			(tx) => purgeEntries(tx, tx.all("trash")),
 			{ undoable: false },
 		);
 	}
@@ -759,10 +759,7 @@ export class TaskService {
 			"Purge trash",
 			(tx) => {
 				// Decided again in the command: a restore or a new delete queued before it changes what has expired.
-				const expired = tx.all("trash").filter(isExpired);
-				for (const e of expired) tx.remove("trash", e.batchId);
-				forgetTasks(tx, expired.flatMap((e) => e.tasks));
-				return expired.length;
+				return purgeEntries(tx, tx.all("trash").filter(isExpired));
 			},
 			{ undoable: false },
 		);

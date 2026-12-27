@@ -2,7 +2,6 @@
 	{"rule":"copy","places":["src/ui/board/useBoardDrag.ts useBoardDrag","src/ui/matrix/useMatrixDrag.ts useMatrixDrag"],"size":94,"note":"Copy: placing the drag ghost"},
 	{"rule":"copy","places":["src/ui/RepeatPicker.tsx MonthDay","src/ui/quickadd/QuickAddEditor.tsx ChipPanel"],"size":33,"note":"Copy: the options of a select"},
 	{"rule":"copy","places":["src/app/SyncService.ts SyncService.planFirstSync","src/app/SyncService.ts SyncService.applyFirstSync"],"size":29,"note":"Copy: the checks before a first sync"},
-	{"rule":"copy","places":["src/app/TaskService.ts TaskService.emptyTrash","src/app/TaskService.ts TaskService.purgeExpired"],"size":28,"note":"Copy: removing trash entries"},
 	{"rule":"copy","places":["src/app/syncPull.ts PullApplier.applyPull","src/app/syncPull.ts PullApplier.applyPull","src/app/syncPull.ts PullApplier.applyPull"],"size":27,"note":"Copy: a matched pair, three times in one function"},
 	{"rule":"copy","places":["src/ui/Sidebar.tsx Sidebar","src/ui/focus/Insights.tsx History"],"size":25,"note":"Copy: adding or removing a key of a set"},
 	{"rule":"copy","places":["src/ui/actions.ts toggleComplete","src/ui/blockActions.ts completeBlockTask"],"size":25,"note":"Copy: completing or reopening a task from a view"},
