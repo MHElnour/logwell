@@ -815,10 +815,14 @@ export class CpbaseStore {
 		try {
 			result = await this.deps.file.write(content, (text) => this.isOnDisk(text));
 		} catch (err) {
-			requeue();
-			this.emit({ type: "save-error", message: err instanceof Error ? err.message : String(err) });
-			this.scheduleRetry();
-			return;
+			// The write can have landed all the same. Then nothing is unsaved.
+			if ((await this.deps.file.read().catch(() => null)) !== content) {
+				requeue();
+				this.emit({ type: "save-error", message: err instanceof Error ? err.message : String(err) });
+				this.scheduleRetry();
+				return;
+			}
+			result = { written: true };
 		}
 		if (!result.written) {
 			requeue();

@@ -7,7 +7,7 @@ import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock, drainPromises } from "../helpers";
-import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeTask, withTask } from "./fixtures";
+import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, CURRENT_SCHEMA_VERSION, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
 import { chainFrom, type JournalEntry, replayJournal } from "../../src/persistence/journal";
@@ -1590,7 +1590,7 @@ describe("the retry after a write that threw but landed", () => {
 		const h = harness();
 		await h.store.open();
 		h.addTask(makeTask("t1"));
-		h.fs.failNextWrite((p) => p === DB_PATH, 1_000_000); // the whole file lands, then the write throws
+		landUnseen(h);
 		await h.saveNow();
 		const landed = revisionOf(h.dbText());
 		// Another device syncs the landed file and reads it.

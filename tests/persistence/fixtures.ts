@@ -159,6 +159,19 @@ export function interceptWrite(h: Harness, match: (path: string) => boolean, bef
 	};
 }
 
+/** The next write of the database file lands whole, but reports an error; the read after it fails too, so nothing tells that it landed. */
+export function landUnseen(h: Harness): void {
+	h.fs.failNextWrite((p) => p === h.dbPath, 1_000_000);
+	const read = h.fs.read.bind(h.fs);
+	interceptWrite(h, (p) => p === h.dbPath, () => {
+		h.fs.read = async (p) => {
+			if (p !== h.dbPath) return read(p);
+			h.fs.read = read;
+			throw new Error("The file is busy.");
+		};
+	}, 1);
+}
+
 export function harness(
 	initial: string | null = emptyDbText(),
 	migrations?: Migration[],

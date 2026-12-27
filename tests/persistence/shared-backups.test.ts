@@ -5,7 +5,7 @@ import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry } from "../../src/persistence/journal";
 import { readHeader, revisionOf } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
-import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
+import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
 
 // The backup folder when a sync tool carries it: other devices write and delete files there, and the edits saved on
@@ -851,6 +851,29 @@ describe("edits whose write to the database file failed until the app was killed
 			},
 		},
 		{
+			name: "a write that failed after the whole file landed, and the file was damaged and came back",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+				const text = a.dbText();
+				a.fs.files.set(a.dbPath, damaged(text));
+				await a.store.handleExternalChange();
+				a.fs.files.set(a.dbPath, text);
+				await a.store.handleExternalChange();
+				expect(announced(a)).toEqual([]);
+			},
+		},
+		{
+			name: "a write that failed after the whole file landed, and another device went on from it",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+				a.fs.files.set(a.dbPath, theirs(a.dbText()));
+				await a.store.handleExternalChange();
+				expect(announced(a)).toEqual([]);
+			},
+		},
+		{
 			name: "a write that failed, and the one after it",
 			act: async (a) => {
 				a.fs.failNextWrite((p) => p === a.dbPath);
@@ -887,7 +910,7 @@ describe("edits whose write to the database file failed until the app was killed
 		{
 			name: "edits kept as a copy when the database closed, whose write had landed after all",
 			act: async (a) => {
-				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				landUnseen(a);
 				await save(a, "e1");
 				const locked = lock(a);
 				await a.store.close();
