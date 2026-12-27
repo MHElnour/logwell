@@ -3,7 +3,7 @@ import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal, savesUpTo } from "./journal";
+import { chainThrough, chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal, savesUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -621,6 +621,13 @@ export class CpbaseStore {
 		return holding === null ? null : serializeDb(holding.data);
 	}
 
+	/** What this device's journal has after `incoming`, on top of it, or null when there is nothing: it stands in for copies that are gone. */
+	private async replayOn(incoming: DbData, target: string): Promise<string | null> {
+		const chain = chainThrough(await this.requireBackups().readJournal(), incoming.meta.revision, target);
+		const replayed = chain.length === 0 ? null : this.replaySnapshot(serializeDb(incoming), chain);
+		return replayed === null ? null : serializeDb(replayed.data);
+	}
+
 	/**
 	 * Whether loading `incoming` drops edits: the one decision, on open and for a change while open. `state` is the
 	 * state it replaces and `ours` its content, or null when that is not known.
@@ -716,7 +723,8 @@ export class CpbaseStore {
 		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
 		const theirs = own !== revision;
 		const ownMissing = theirs && own !== null && !holdsRevision(meta, own);
-		const content = (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null);
+		const content =
+			(await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null) ?? (await this.replayOn(incoming, revision));
 		const kept = content === null ? null : this.load(content);
 		const ours = kept?.kind === "ok" ? kept.data : null;
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];

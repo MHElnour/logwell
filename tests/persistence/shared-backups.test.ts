@@ -699,6 +699,19 @@ describe("edits missing from the version that ends a read-only state", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
+	it("#315: with all full copies gone, the edits its journal has on top of the file are in the copy", async () => {
+		const a = await closed();
+		const text = a.dbText();
+		await reopen(a);
+		interceptWrite(a, (p) => p === a.dbPath, () => {
+			throw new Error("file locked");
+		}, 1);
+		await save(a, "logged");
+		for (const p of [...a.fs.files.keys()]) if (p.startsWith(`${ROOT}/`) && p.endsWith(".cpbase")) a.fs.files.delete(p);
+		await arrive(a, text, "file replaced", false);
+		await expectToldOnce(a, ["logged", "mine1", "mine2"], "mine1");
+	});
+
 	it("#315: when no backup is left, the notice comes once and names no copy", async () => {
 		const a = await closed();
 		removeUnder(a, `${ROOT}/`);
