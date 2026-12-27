@@ -514,7 +514,7 @@ describe("the clock changes of a zone", () => {
 		]);
 	});
 
-	it("finds all four transitions in a year for Africa/Casablanca (2017) and its Ramadan pause (2027)", () => {
+	it("finds all four transitions in a year for Africa/Casablanca (2017) and its Ramadan pause (2025)", () => {
 		expect(zoneTransitions("Africa/Casablanca", 2017, 2017)).toEqual([
 			{ local: "2017-01-01T00:00:00", fromMin: 0, toMin: 0 },
 			{ local: "2017-03-26T02:00:00", fromMin: 0, toMin: 60 },
@@ -522,10 +522,10 @@ describe("the clock changes of a zone", () => {
 			{ local: "2017-07-02T02:00:00", fromMin: 0, toMin: 60 },
 			{ local: "2017-10-29T03:00:00", fromMin: 60, toMin: 0 },
 		]);
-		expect(zoneTransitions("Africa/Casablanca", 2027, 2027)).toEqual([
-			{ local: "2027-01-01T00:00:00", fromMin: 60, toMin: 60 },
-			{ local: "2027-02-07T03:00:00", fromMin: 60, toMin: 0 },
-			{ local: "2027-03-14T02:00:00", fromMin: 0, toMin: 60 },
+		expect(zoneTransitions("Africa/Casablanca", 2025, 2025)).toEqual([
+			{ local: "2025-01-01T00:00:00", fromMin: 60, toMin: 60 },
+			{ local: "2025-02-23T03:00:00", fromMin: 60, toMin: 0 },
+			{ local: "2025-04-06T02:00:00", fromMin: 0, toMin: 60 },
 		]);
 	});
 
