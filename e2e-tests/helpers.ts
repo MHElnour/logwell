@@ -847,9 +847,7 @@ export async function menuTitles(): Promise<string[]> {
  * earlier, has run. A person cannot click that fast; a script can.
  */
 export async function pickMenuItem(title: string): Promise<void> {
-	await browser.executeAsync((done) => {
-		window.setTimeout(done, 0);
-	});
+	await browser.execute(() => new Promise<void>((done) => void window.setTimeout(done, 0)));
 	await browser.waitUntil(
 		() =>
 			browser.execute((t) => {
