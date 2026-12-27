@@ -1,6 +1,6 @@
 import type { ID, Task } from "./types";
 import { compareNewestFirst } from "./completed";
-import { compareSortKeys } from "./sortKey";
+import { compareByCreation } from "./sortKey";
 import { type ListEntry, type Quadrant, type QueryContext, entryOf, hasPastDate, isDueByToday, keyDate, nextSevenDaysEnd, quadrantOf, scheduleOf } from "./queries";
 import { dateSpecSortValue } from "./time";
 
@@ -56,8 +56,7 @@ function compareInGroup(ctx: QueryContext): (a: Task, b: Task) => number {
 			const sb = dateSpecSortValue(schedB, ctx.zone);
 			if (sa !== sb) return sa < sb ? -1 : 1;
 		}
-		if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
-		return compareSortKeys(a.id, b.id);
+		return compareByCreation(a, b);
 	};
 }
 

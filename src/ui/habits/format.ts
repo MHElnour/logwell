@@ -1,4 +1,4 @@
-import { type DayStatus, type HabitIndex, type Progress, describeGoal, describeSchedule, progressOn, versionAt } from "../../domain/habits";
+import { type DayStatus, type HabitIndex, type Progress, describeGoal, describeSchedule, progressOn, round6, versionAt } from "../../domain/habits";
 import { monthDayYearText } from "../../domain/recurrence";
 import { capitalize, clamp, plural, pluralWord } from "../../domain/text";
 import { addDays, clockTimeOf, instantInZone, utcDay } from "../../domain/time";
@@ -35,7 +35,7 @@ export function currentVersion(habit: Habit, today: LocalDate): HabitVersion {
 
 /** An amount without float noise: at most 6 decimals, no trailing zeros. */
 export function amountText(n: number): string {
-	return String(Math.round(n * 1e6) / 1e6);
+	return String(round6(n));
 }
 
 /** "12 days", "1 day", "4 weeks". */

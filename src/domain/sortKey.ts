@@ -14,6 +14,16 @@ export function compareSortKeys(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** The order of records with a sort key: by it, then by id, as two can share a key after a merge import. */
+export function compareBySortKey(a: { sortKey: string; id: string }, b: { sortKey: string; id: string }): number {
+	return compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id);
+}
+
+/** Oldest first, then by id. */
+export function compareByCreation(a: { createdAt: string; id: string }, b: { createdAt: string; id: string }): number {
+	return compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id);
+}
+
 /**
  * Returns a key k with a < k < b. `a = null` means the start, `b = null` the
  * end. Keys never end in "0", so there is always room between two keys.

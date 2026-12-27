@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
 import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId, recordSpec } from "../domain/recurrence";
-import { compareSortKeys } from "../domain/sortKey";
+import { compareByCreation, compareBySortKey, compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
 import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
 import type { Section, Task } from "../domain/types";
@@ -153,7 +153,7 @@ export class DataService {
 		const noteOn = noteResolver(state, ctx);
 
 		const tasks = [...state.tasks.values()]
-			.sort((a, b) => compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id))
+			.sort(compareByCreation)
 			.map((t) => {
 				// Raw on purpose: the file shows what is stored (null for a repeating task; see nextOccurrence).
 				const [scheduled, scheduledTz] = specParts(t.scheduled);
@@ -187,11 +187,11 @@ export class DataService {
 			});
 
 		const lists = [...state.categories.values()]
-			.sort((a, b) => compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id))
+			.sort(compareBySortKey)
 			.map((c) => [c.id, c.name, cell(c.icon), cell(c.color), bool(c.isInbox), c.sortKey, c.createdAt, c.modifiedAt]);
 
 		const sections = [...state.sections.values()]
-			.sort((a, b) => compareSortKeys(a.categoryId, b.categoryId) || compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id))
+			.sort((a, b) => compareSortKeys(a.categoryId, b.categoryId) || compareBySortKey(a, b))
 			.map((s) => [s.id, listName(s.categoryId), s.categoryId, s.name, s.sortKey, s.createdAt, s.modifiedAt]);
 
 		const tags = [...state.tags.values()]
@@ -233,7 +233,7 @@ export class DataService {
 			]);
 
 		const habits = [...state.habits.values()]
-			.sort((a, b) => compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id))
+			.sort(compareBySortKey)
 			.map((h) => {
 				const now = h.versions[h.versions.length - 1];
 				return [
@@ -257,7 +257,7 @@ export class DataService {
 			});
 
 		const checkins = [...state.checkins.values()]
-			.sort((a, b) => compareSortKeys(a.habitId, b.habitId) || compareSortKeys(a.date, b.date) || compareSortKeys(a.createdAt, b.createdAt) || compareSortKeys(a.id, b.id))
+			.sort((a, b) => compareSortKeys(a.habitId, b.habitId) || compareSortKeys(a.date, b.date) || compareByCreation(a, b))
 			.map((c) => [c.id, c.habitId, habitName(c.habitId), c.date, String(c.value), cell(c.note), c.createdAt, c.modifiedAt, cell(c.deletedAt)]);
 
 		return [

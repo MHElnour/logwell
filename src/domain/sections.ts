@@ -1,5 +1,5 @@
 import { DomainError } from "./errors";
-import { compareSortKeys } from "./sortKey";
+import { compareBySortKey } from "./sortKey";
 import { categoryNameKey } from "./tasks";
 import { normalizedText } from "./text";
 import type { ID, Section } from "./types";
@@ -21,12 +21,7 @@ export function assertUniqueSectionName(sections: Iterable<Section>, categoryId:
 	}
 }
 
-/** The order of a list's sections: by sortKey, then id for equal keys. */
-export function compareSections(a: Section, b: Section): number {
-	return compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id);
-}
-
-/** The sections of one list, in their order (`compareSections`). */
+/** The sections of one list, in their order (`compareBySortKey`). */
 export function sectionsOfList(sections: Iterable<Section>, categoryId: ID): Section[] {
-	return [...sections].filter((s) => s.categoryId === categoryId).sort(compareSections);
+	return [...sections].filter((s) => s.categoryId === categoryId).sort(compareBySortKey);
 }

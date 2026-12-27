@@ -1,7 +1,7 @@
 import type { Checkin, Habit, HabitGoal, HabitReminder, HabitSchedule, HabitVersion, ID, LocalDate, TagColor, TimeOfDay, WeekStart } from "./types";
 import { TIMES_OF_DAY, WEEKDAYS, WEEKDAY_SHORT } from "./types";
-import { compareSortKeys } from "./sortKey";
-import { WEEK_START_ISO as START_ISO, dateOf, dayNum, dayNumOf, isoWeekdayOfDay as isoWeekday, weekStartOfDay as weekStartNum } from "./time";
+import { compareByCreation, compareSortKeys } from "./sortKey";
+import { WEEK_START_ISO as START_ISO, dateOf, dayNum, dayNumOf, isoWeekdayOfDay as isoWeekday, weekStartOf, weekStartOfDay as weekStartNum } from "./time";
 
 // Habits. Pure: no
 // obsidian, no clock. `today` is always passed in. Dates are "YYYY-MM-DD".
@@ -64,7 +64,7 @@ export interface HabitInput {
 // -- day numbers ---------------------------------------------------------------
 
 /** Sums are rounded to the 6 decimals a value may have, so 0.7 + 0.1 meets 0.8. */
-function round6(x: number): number {
+export function round6(x: number): number {
 	return Math.round(x * 1e6) / 1e6;
 }
 
@@ -176,11 +176,6 @@ function toPeriod(p: NumPeriod): Period {
 
 const EMPTY_BY_DATE: ReadonlyMap<LocalDate, Checkin[]> = new Map();
 
-function byCreation(a: Checkin, b: Checkin): number {
-	if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
-	return compareSortKeys(a.id, b.id);
-}
-
 /**
  * Build once per `checkins` map (the caller caches it by map identity). Deleted check-ins and
  * check-ins of value 0 or less are left out of the active view; `records` keeps them all.
@@ -199,7 +194,7 @@ export function indexCheckins(checkins: ReadonlyMap<string, Checkin>): HabitInde
 	}
 	const dated = new Map<ID, Map<LocalDate, Checkin[]>>();
 	for (const [habitId, list] of lists) {
-		list.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : byCreation(a, b)));
+		list.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : compareByCreation(a, b)));
 		const m = new Map<LocalDate, Checkin[]>();
 		for (const c of list) {
 			const day = m.get(c.date);
@@ -500,7 +495,7 @@ export function sameRule(v: HabitVersion, goal: HabitGoal, schedule: HabitSchedu
  */
 export function nextVersion(habit: Habit, goal: HabitGoal, schedule: HabitSchedule, weekStart: WeekStart, today: LocalDate): HabitVersion[] {
 	const first = habit.versions[0]?.effectiveFrom ?? today;
-	let from = goal.period === "week" ? dateOf(weekStartNum(dayNum(today), weekStart)) : today;
+	let from = goal.period === "week" ? weekStartOf(today, weekStart) : today;
 	if (from < first) from = first;
 	if (habit.versions.length > 0) {
 		const rules = rulesOf(habit);

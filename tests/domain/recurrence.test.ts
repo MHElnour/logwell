@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type Weekday } from "../../src/domain/types";
 import { dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
@@ -859,6 +859,18 @@ describe("comingDates: the next dates of a series and its last one", () => {
 			for (const [r, end, last] of cases) expect(comingDates(repeating(series("2026-10-05", rule(r), end)), [], 3, on("2026-10-05")).last).toBe(last);
 		});
 		expect(ms).toBeLessThan(1000);
+	});
+});
+
+describe("the dates around one, where the rule changed", () => {
+	const every3 = rule({ interval: 3, afterCompletion: true });
+	it.each<[string, [string, RepeatRule][], string, string, string, string | null]>([
+		["the open date of an earlier rule that counts from completion is before it", [["2026-10-01", every3], ["2026-10-05", rule({ interval: 7 })]], "2026-10-08", "2026-10-08", "2026-10-01", "It has to stay after the date before it, Oct 1."],
+		["a day after that one is free", [["2026-10-01", every3], ["2026-10-05", rule({ interval: 7 })]], "2026-10-08", "2026-10-08", "2026-10-02", null],
+		["the first date of a later rule that counts from completion is after it", [["2026-10-01", rule({ interval: 7 })], ["2026-10-05", every3]], "2026-10-01", "2026-10-01", "2026-10-05", "Not possible: the next one is on Oct 5."],
+		["a day before that one is free", [["2026-10-01", rule({ interval: 7 })], ["2026-10-05", every3]], "2026-10-01", "2026-10-01", "2026-10-04", null],
+	])("#311: %s", (_name, rules, today, date, to, only) => {
+		expect(moveChoices(repeating(series("2026-10-01", rules)), [], date, { kind: "date", date: to }, on(today)).only).toBe(only);
 	});
 });
 

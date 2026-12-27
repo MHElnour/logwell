@@ -1,3 +1,4 @@
+import { completedDate } from "../domain/completed";
 import { DomainError, invalidValue } from "../domain/errors";
 import { type Clock, nowInstant } from "../domain/ports";
 import {
@@ -27,7 +28,7 @@ import {
 	takenProblem,
 } from "../domain/recurrence";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
-import { instantDay, isValidLocalDate, todayIn } from "../domain/time";
+import { isValidLocalDate, todayIn } from "../domain/time";
 import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
@@ -101,7 +102,7 @@ export function requireRepeatRule(rule: RepeatRule, weekStart: WeekStart): Repea
 
 /** Whether a completed subtask was completed before `day` in the display zone. */
 function checkedBefore(sub: Task, day: LocalDate, zone: string): boolean {
-	const checkedOn = sub.completedAt === null ? null : instantDay(sub.completedAt, zone);
+	const checkedOn = completedDate(sub, zone);
 	return checkedOn !== null && checkedOn < day;
 }
 

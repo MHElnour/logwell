@@ -1,5 +1,5 @@
 import { DomainError } from "./errors";
-import { compareSortKeys } from "./sortKey";
+import { compareByCreation, compareBySortKey, compareSortKeys } from "./sortKey";
 import { normalizedText, wholeNumber } from "./text";
 import { type Category, type ID, INBOX_ID, type Recurrence, type Section, TAG_COLORS, type Task } from "./types";
 
@@ -22,12 +22,7 @@ export function categoryNameKey(name: string): string {
 	return normalizedText(name).toLowerCase();
 }
 
-/** The order of the lists after the Inbox: by sort key, then by ID (lists can share a key after a merge import). */
-export function compareCategories(a: Category, b: Category): number {
-	return compareSortKeys(a.sortKey, b.sortKey) || compareSortKeys(a.id, b.id);
-}
-
-/** The lists in sidebar order, the order every list picker shows: Inbox first, then the others by `compareCategories`. */
+/** The lists in sidebar order, the order every list picker shows: Inbox first, then the others by `compareBySortKey`. */
 export function listsInSidebarOrder(categories: Iterable<Category>): Category[] {
 	let inbox: Category | undefined;
 	const rest: Category[] = [];
@@ -35,7 +30,7 @@ export function listsInSidebarOrder(categories: Iterable<Category>): Category[] 
 		if (c.id === INBOX_ID) inbox = c;
 		else rest.push(c);
 	}
-	rest.sort(compareCategories);
+	rest.sort(compareBySortKey);
 	return inbox === undefined ? rest : [inbox, ...rest];
 }
 
@@ -176,9 +171,7 @@ export function subtaskCounts(tasks: Iterable<Task>): Map<ID, SubtaskCount> {
 }
 
 export function compareTasksBySortKey(a: Task, b: Task): number {
-	if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
-	if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
-	return compareSortKeys(a.id, b.id);
+	return compareSortKeys(a.sortKey, b.sortKey) || compareByCreation(a, b);
 }
 
 /** Whether a task in the list `categoryId` may be in `section`: the section exists and is in that list. */

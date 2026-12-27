@@ -1,8 +1,8 @@
 import { DomainError } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
-import { assertUniqueSectionName, compareSections, requireSectionName, sectionsOfList } from "../domain/sections";
+import { assertUniqueSectionName, requireSectionName, sectionsOfList } from "../domain/sections";
 import { categoryNameKey } from "../domain/tasks";
-import { keyAfter, rekeyOrder } from "../domain/sortKey";
+import { compareBySortKey, keyAfter, rekeyOrder } from "../domain/sortKey";
 import type { ID, Section } from "../domain/types";
 import type { AppStore } from "./store";
 import type { Tx } from "./tx";
@@ -103,7 +103,7 @@ export class SectionService {
 			if (!keys.every((k, n) => n === 0 || keys[n - 1]! < k)) {
 				const inOrder = new Set(order);
 				const outside = sectionsOfList(tx.map("sections").values(), categoryId).filter((s) => !inOrder.has(s.id));
-				for (const [s, key] of rekeyOrder(sections, order.indexOf(id), outside, compareSections)) rewritten.set(s.id, key);
+				for (const [s, key] of rekeyOrder(sections, order.indexOf(id), outside, compareBySortKey)) rewritten.set(s.id, key);
 			}
 			let changed = false;
 			for (const [sid, sortKey] of rewritten) {
