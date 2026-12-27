@@ -193,7 +193,7 @@ describe("Board and list drag", function () {
 		await browser.waitUntil(async () => (await columnCardIds(section, "today")).length === 30, { timeout: 5000, timeoutMsg: "the Today column lacks 30 cards" });
 		const scrollable = await browser.execute((el) => (el as unknown as HTMLElement).scrollHeight > (el as unknown as HTMLElement).clientHeight, await body.getElement());
 		expect(scrollable).toBe(true);
-		const card = boardColumn(section, "today").$(".cp-board-card");
+		const card = boardColumn(section, "today").$$(".cp-board-card")[0]!;
 		await waitForStableRect(card);
 		await dragPointer(
 			() => grabPoint(card),
@@ -218,7 +218,7 @@ describe("Board and list drag", function () {
 		const section = await visibleTasksSection();
 		await showSidebarView(section, "Inbox");
 		await browser.waitUntil(async () => (await listRowIds(section)).length === 40, { timeout: 5000, timeoutMsg: "the Inbox lacks 40 rows" });
-		const first = section.$(".cp-task-row .cp-task-title");
+		const first = section.$$(".cp-task-row .cp-task-title")[0]!;
 		await waitForStableRect(first);
 		await dragPointer(
 			() => centerOf(first),
