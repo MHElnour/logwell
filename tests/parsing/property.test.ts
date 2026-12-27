@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { normalizeRepeatRule, repeatRuleProblem } from "../../src/domain/recurrence";
 import { parseQuickAdd, rebaseDecisions, tokenAtCursor } from "../../src/parsing";
@@ -147,8 +147,8 @@ const arbQuoted = fc
 	.map(([before, inner, after]) => ({ before: `${before} `, quoted: `"${inner.join(" ")}"`, after: ` ${after}` }));
 
 describe("parser properties", () => {
-	it("the unguarded parser never throws", () => {
-		fc.assert(
+	it("the unguarded parser never throws", async () => {
+		await fc.assert(
 			fc.property(arbText, arbZone, arbNow, fc.constantFrom("en" as const, "en-GB" as const), arbManual, arbPicks, (input, zone, now, locale, manual, picks) => {
 				const ctx = ctxFrom(zone, now, locale, manual, literalsFor(input, picks));
 				expect(() => parseUnguarded(input, ctx)).not.toThrow();
@@ -157,8 +157,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("a recurrence chip's rule is always storable (valid, normal form, the parse zone for a time)", () => {
-		fc.assert(
+	it("a recurrence chip's rule is always storable (valid, normal form, the parse zone for a time)", async () => {
+		await fc.assert(
 			fc.property(arbText, arbZone, arbNow, (input, zone, now) => {
 				const r = parseUnguarded(input, ctxFrom(zone, now, "en", [], []));
 				for (const c of r.chips) {
@@ -185,8 +185,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("never throws on arbitrary strings through the public entry point either", () => {
-		fc.assert(
+	it("never throws on arbitrary strings through the public entry point either", async () => {
+		await fc.assert(
 			fc.property(fc.string({ unit: "binary", maxLength: 80 }), (input) => {
 				expect(() => parseQuickAdd(input, makeCtx())).not.toThrow();
 			}),
@@ -194,8 +194,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("chips are sorted, never overlap, stay in bounds and quote the input exactly", () => {
-		fc.assert(
+	it("chips are sorted, never overlap, stay in bounds and quote the input exactly", async () => {
+		await fc.assert(
 			fc.property(arbText, arbZone, arbNow, fc.constantFrom("en" as const, "en-GB" as const), arbManual, (input, zone, now, locale, manual) => {
 				const r = parseUnguarded(input, ctxFrom(zone, now, locale, manual, []));
 				let prevEnd = 0;
@@ -213,8 +213,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("the title keeps every character outside the applied spans but whitespace runs, a lone mark beside a removed span and an emptied (), and drops those", () => {
-		fc.assert(
+	it("the title keeps every character outside the applied spans but whitespace runs, a lone mark beside a removed span and an emptied (), and drops those", async () => {
+		await fc.assert(
 			fc.property(arbText, arbZone, arbNow, arbManual, (input, zone, now, manual) => {
 				const r = parseUnguarded(input, ctxFrom(zone, now, "en", manual, []));
 				if (r.titleFallback) {
@@ -232,8 +232,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("text inside a closed double-quote pair stays in the title as typed, and no chip overlaps it", () => {
-		fc.assert(
+	it("text inside a closed double-quote pair stays in the title as typed, and no chip overlaps it", async () => {
+		await fc.assert(
 			fc.property(arbQuoted, arbZone, arbNow, (q, zone, now) => {
 				const input = q.before + q.quoted + q.after;
 				const r = parseUnguarded(input, ctxFrom(zone, now, "en", [], []));
@@ -246,8 +246,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("fields mirror the applied chips and blocking lists exactly the unresolved ones and a typed repeat's time to choose", () => {
-		fc.assert(
+	it("fields mirror the applied chips and blocking lists exactly the unresolved ones and a typed repeat's time to choose", async () => {
+		await fc.assert(
 			fc.property(arbText, arbZone, arbNow, arbManual, (input, zone, now, manual) => {
 				const r = parseUnguarded(input, ctxFrom(zone, now, "en", manual, []));
 				const a = applied(r);
@@ -292,8 +292,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("random literal decisions are honored: no chip overlaps a literal span", () => {
-		fc.assert(
+	it("random literal decisions are honored: no chip overlaps a literal span", async () => {
+		await fc.assert(
 			fc.property(arbText, arbPicks, arbZone, (input, picks, zone) => {
 				const decisions = literalsFor(input, picks);
 				const r = parseUnguarded(input, ctxFrom(zone, at(zone, "2026-10-01T06:00"), "en", [], decisions));
@@ -308,8 +308,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("a literal span's text always survives in the title", () => {
-		fc.assert(
+	it("a literal span's text always survives in the title", async () => {
+		await fc.assert(
 			fc.property(arbText, arbPicks, (input, picks) => {
 				const decisions = literalsFor(input, picks);
 				const r = parseUnguarded(input, ctxFrom(NY, at(NY, "2026-10-01T06:00"), "en", [], decisions));
@@ -323,8 +323,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("is stable: the same input gives the same result", () => {
-		fc.assert(
+	it("is stable: the same input gives the same result", async () => {
+		await fc.assert(
 			fc.property(arbText, arbZone, (input, zone) => {
 				const ctx = ctxFrom(zone, at(zone, "2026-10-01T06:00"), "en", [], []);
 				expect(parseUnguarded(input, ctx)).toEqual(parseUnguarded(input, ctx));
@@ -333,8 +333,8 @@ describe("parser properties", () => {
 		);
 	});
 
-	it("inserting a plugin token never changes the chips of unrelated words", () => {
-		fc.assert(
+	it("inserting a plugin token never changes the chips of unrelated words", async () => {
+		await fc.assert(
 			fc.property(fc.constantFrom("Buy milk", "Call mom", "Gym", "Café ☕"), fc.constantFrom("@Study", "#home", "[[Big]]"), (title, token) => {
 				const plain = parseUnguarded(`${title} tomorrow`, makeCtx());
 				const withToken = parseUnguarded(`${title} ${token} tomorrow`, makeCtx());
@@ -346,8 +346,8 @@ describe("parser properties", () => {
 });
 
 describe("rebaseDecisions properties", () => {
-	it("every kept decision still matches its text in the new input", () => {
-		fc.assert(
+	it("every kept decision still matches its text in the new input", async () => {
+		await fc.assert(
 			fc.property(
 				fc.string({ unit: "grapheme", maxLength: 40 }),
 				fc.nat(60),
@@ -375,8 +375,8 @@ describe("rebaseDecisions properties", () => {
 		);
 	});
 
-	it("an edit identical to the previous text keeps everything unchanged", () => {
-		fc.assert(
+	it("an edit identical to the previous text keeps everything unchanged", async () => {
+		await fc.assert(
 			fc.property(fc.string({ maxLength: 30 }), (s) => {
 				const d: SpanDecision[] = s.length ? [{ span: { start: 0, end: s.length }, text: s, kind: "literal" }] : [];
 				expect(rebaseDecisions(s, s, d)).toEqual(d);
@@ -386,8 +386,8 @@ describe("rebaseDecisions properties", () => {
 });
 
 describe("tokenAtCursor properties", () => {
-	it("never throws and returns a span that contains the cursor", () => {
-		fc.assert(
+	it("never throws and returns a span that contains the cursor", async () => {
+		await fc.assert(
 			fc.property(arbText, fc.integer({ min: -3, max: 200 }), (input, cursor) => {
 				const t = tokenAtCursor(input, cursor);
 				if (t === null) return;

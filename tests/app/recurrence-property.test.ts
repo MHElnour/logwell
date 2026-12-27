@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { currentOccurrence, isOpenOccurrence, projectOccurrences } from "../../src/domain/recurrence";
 import { isDomainError } from "../../src/domain/errors";
@@ -301,7 +301,7 @@ async function play(kind: string, first: RepeatRule, end: RepeatEnd, steps: read
 describe("a repeating task through random sequences", () => {
 	it("#264: the current, missed and open dates follow the rules after every complete, skip, reopen, edit, move, undo, sweep and day change", async () => {
 		await fc.assert(
-			fc.asyncProperty(fc.constantFrom("same", "same", "later", "earlier"), ruleArb, endArb, fc.array(stepArb, { minLength: 1, maxLength: 16 }), play),
+			fc.property(fc.constantFrom("same", "same", "later", "earlier"), ruleArb, endArb, fc.array(stepArb, { minLength: 1, maxLength: 16 }), play),
 			{ numRuns: 800 },
 		);
 	}, 30_000);

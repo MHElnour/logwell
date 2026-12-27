@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type CalendarContext, dayHours, layoutMonth, layoutWeek, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
 import { isDeadlineMissed } from "../../src/domain/queries";
@@ -531,12 +531,12 @@ describe("calendar layout", () => {
 			});
 		});
 
-		it("property: overlapping segments never share a column, and column < columns", () => {
+		it("property: overlapping segments never share a column, and column < columns", async () => {
 			const input = fc.array(
 				fc.record({ start: fc.integer({ min: 0, max: 1439 }), len: fc.integer({ min: 1, max: 600 }) }),
 				{ minLength: 0, maxLength: 30 },
 			);
-			fc.assert(
+			await fc.assert(
 				fc.property(input, (items) => {
 					const tasks = items.map((it, i) => block(`t${i}`, it.start, it.len));
 					const segments = seg(tasks, onDay);

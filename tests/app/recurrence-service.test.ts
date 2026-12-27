@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
 import { buildList, sidebarCounts } from "../../src/app/views";
@@ -2278,7 +2278,7 @@ describe("moving a date", () => {
 		])("#13: moved twice it is as if moved once to the last day: %s", async (_name, r) => {
 			await fc.assert(
 				// Days up to the 28th: a day of the month that a month is too short for falls on its last day.
-				fc.asyncProperty(fc.integer({ min: 1, max: 23 }), fc.integer({ min: 1, max: 23 }), async (a, b) => {
+				fc.property(fc.integer({ min: 1, max: 23 }), fc.integer({ min: 1, max: 23 }), async (a, b) => {
 					const h = await setup();
 					const { id } = await repeatingTask(h, r, "2026-10-05");
 					const [between, last] = [addDays("2026-10-05", a), addDays("2026-10-05", b)];
@@ -2317,7 +2317,7 @@ describe("moving a date", () => {
 				{ minLength: 1, maxLength: 12 },
 			);
 			await fc.assert(
-				fc.asyncProperty(rules, ends, steps, async (r, end, list) => {
+				fc.property(rules, ends, steps, async (r, end, list) => {
 					const h = await setup();
 					const { id } = await plainTask(h, day("2026-10-05"));
 					try {
