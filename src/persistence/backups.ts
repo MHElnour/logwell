@@ -1,26 +1,34 @@
-import type { Clock } from "../domain/ports";
+import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
-import { type JournalEntry, journalLine, parseJournal } from "./journal";
+import { chainFrom, type JournalEntry, journalLine, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
-import { readHeader } from "./serializer";
+import { readHeader, revisionOf } from "./serializer";
 
-// Snapshot + journal backups and conflict copies in the plugin folder
-// Device-local recovery data; never inside the vault
-// proper.
+// Snapshot + journal backups and conflict copies in the plugin folder, never
+// inside the vault proper. A sync tool can carry this folder too, so other
+// devices may add and remove files here at any time.
 //
 // <root>/snapshots/hourly-<stamp><meta>.cpbase     session start, then hourly
 // <root>/snapshots/reload-<stamp><meta>.cpbase     first save after an external reload
 // <root>/snapshots/<reason>-<stamp><meta>.cpbase   pre-migration, pre-repair, pre-import, pre-restore, pre-sync
 // <root>/snapshots/daily-<stamp><meta>.cpbase      one per (UTC) day
-// <root>/journal.ndjson                           mutations since the newest snapshot
+// <root>/devices/<deviceId>.journal.ndjson          mutations since that device's newest base
+// <root>/devices/<deviceId>.<hourly|reload>-<stamp><meta>.cpbase   that device's bases: full copies its journal goes on from
+// <root>/journal.ndjson                           the one journal of versions up to 0.6.0: read, never written
 // <root>/conflicts/<stamp>-<label><meta>.cpbase    forked, damaged or lost versions waiting for a choice
 // <root>/conflicts/resolved/<handled>-<name>       handled copies: the time of the choice, then the name above
 //
+// The snapshots are one history that all devices share. What a device needs to
+// recover its own edits is under devices/: only the device a name starts with
+// ever writes or removes the file. The files of an id no longer in use stay, and
+// recovery reads them.
+//
 // Three groups have a limit: the daily snapshots (newest 7), all other snapshots
 // together (newest 10) and the handled conflict copies (the 10 handled last). A
-// conflict copy waiting for a choice is never removed by a limit.
+// conflict copy waiting for a choice is never removed by a limit. A device keeps
+// its newest 2 bases, and never removes the one its journal goes on from.
 //
 // <meta> is "~<writtenAt>~<revision>" from the content's header, so listing
 // needs no file reads. writtenAt is compacted like <stamp>. A name
@@ -47,6 +55,8 @@ const SNAPSHOT_KINDS: readonly SnapshotKind[] = ["hourly", "daily", "reload", "p
 /** Every kind but daily shares this limit. */
 export const SNAPSHOT_KEEP = 10;
 export const DAILY_KEEP = 7;
+/** Full copies each device keeps for itself. */
+export const DEVICE_KEEP = 2;
 /** Conflict copies in `resolved/`. */
 const RESOLVED_KEEP = 10;
 export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
@@ -65,11 +75,18 @@ export interface BackupInfo {
 	stamp: string;
 }
 
+/** Full copies, newest first, and the journal entries that may continue them. */
+export interface RecoverySource {
+	copies: BackupInfo[];
+	journal: JournalEntry[];
+}
+
 /** What ordering and the limits need to know of a copy; all of it is in the file name. */
 type BackupCopy = Pick<BackupInfo, "path" | "kind" | "stamp">;
 
-function fileStamp(date: Date): string {
-	return date.toISOString().replace(/[-:]/g, "").replace(".", "");
+/** An ISO instant with milliseconds as it is written in file names. */
+function fileStamp(iso: string): string {
+	return iso.replace(/[-:.]/g, "");
 }
 
 /** The backup folder of a database. Throws for a dbId that is not a safe folder name. */
@@ -113,7 +130,7 @@ function metaSuffix(content: string): string {
 	const revision = header?.revision ?? "";
 	if (writtenAt !== "" && !ISO_RE.test(writtenAt)) return "";
 	if (!SAFE_REVISION_RE.test(revision)) return "";
-	return `~${writtenAt.replace(/[-:.]/g, "")}~${revision}`;
+	return `~${fileStamp(writtenAt)}~${revision}`;
 }
 
 /** Splits a backup file name into its base and the header values encoded in it (null: not encoded). */
@@ -128,16 +145,23 @@ function splitName(path: string): { base: string; meta: { revision: string; writ
 	return { base, meta: { revision, writtenAt } };
 }
 
+/** The kinds of a full copy taken by a save. A "before" copy can hold edits that no revision has yet. */
+export type BaseKind = "hourly" | "reload";
+
+const JOURNAL_NAME = "journal.ndjson";
+
 /** The stamp a conflict copy's name starts with: when it was written, or, in `resolved/`, when it was handled. */
 function conflictStamp(path: string): string {
 	return fileNameOf(path).split("-")[0] ?? "";
 }
 
+/** The kind and stamp in a snapshot's name, or in a device's copy after "<deviceId>." (no other part holds a "."). */
 function parseSnapshotName(path: string): { kind: SnapshotKind; stamp: string } | null {
 	const split = splitName(path);
 	if (split === null) return null;
+	const name = split.base.slice(split.base.indexOf(".") + 1);
 	for (const kind of SNAPSHOT_KINDS) {
-		if (split.base.startsWith(`${kind}-`)) return { kind, stamp: split.base.slice(kind.length + 1) };
+		if (name.startsWith(`${kind}-`)) return { kind, stamp: name.slice(kind.length + 1) };
 	}
 	return null;
 }
@@ -147,7 +171,10 @@ export class BackupStore {
 		private readonly fs: FileGateway,
 		readonly root: string,
 		private readonly clock: Clock,
-	) {}
+		private readonly deviceId: string,
+	) {
+		if (!isSafeId(deviceId)) throw new Error("The id of this device is not valid, so it cannot name its backup files.");
+	}
 
 	get snapshotDir(): string {
 		return joinPath(this.root, "snapshots");
@@ -157,16 +184,22 @@ export class BackupStore {
 		return joinPath(this.root, "conflicts");
 	}
 
-	get journalPath(): string {
-		return joinPath(this.root, "journal.ndjson");
+	get deviceDir(): string {
+		return joinPath(this.root, "devices");
 	}
 
-	async writeSnapshot(kind: SnapshotKind, content: string): Promise<string> {
+	/** The path of a file only this device writes and removes. An id holds no ".", so no other id's name starts like it. */
+	private ownPath(name: string): string {
+		return joinPath(this.deviceDir, `${this.deviceId}.${name}`);
+	}
+
+	get journalPath(): string {
+		return this.ownPath(JOURNAL_NAME);
+	}
+
+	private async writeCopy(dir: string, path: string, content: string): Promise<string> {
 		await this.fs.mkdir(this.root);
-		await this.fs.mkdir(this.snapshotDir);
-		const now = this.clock.now();
-		const stamp = fileStamp(now);
-		const path = joinPath(this.snapshotDir, `${kind}-${stamp}${metaSuffix(content)}${EXT}`);
+		await this.fs.mkdir(dir);
 		try {
 			await this.fs.write(path, content);
 		} catch (err) {
@@ -174,8 +207,71 @@ export class BackupStore {
 			await this.fs.remove(path).catch(() => undefined);
 			throw err;
 		}
-		if (kind === "daily") this.dailyDate = dayOf(stamp);
 		return path;
+	}
+
+	private copyName(kind: SnapshotKind, content: string): string {
+		return `${kind}-${fileStamp(nowInstant(this.clock))}${metaSuffix(content)}${EXT}`;
+	}
+
+	async writeSnapshot(kind: SnapshotKind, content: string): Promise<string> {
+		const path = await this.writeCopy(this.snapshotDir, joinPath(this.snapshotDir, this.copyName(kind, content)), content);
+		if (kind === "daily") this.dailyDate = dayOf(parseSnapshotName(path)?.stamp ?? "");
+		return path;
+	}
+
+	/** True when the shared history holds this revision as a full copy, whichever device wrote it. */
+	async hasSnapshotOf(revision: string): Promise<boolean> {
+		return (await this.listSnapshots()).some((s) => s.revision === revision && (s.kind === "hourly" || s.kind === "reload"));
+	}
+
+	/** This device's newest base, once this store wrote it or compared it with the content it should hold. */
+	private base: { path: string; revision: string | null } | null = null;
+	/** A base was written since the last clean-up, so the folder may hold too many. */
+	private basesToTrim = false;
+
+	/** Writes a full copy that only this device touches, for its journal to go on from. */
+	async writeBase(kind: BaseKind, content: string): Promise<string> {
+		const path = await this.writeCopy(this.deviceDir, this.ownPath(this.copyName(kind, content)), content);
+		this.base = { path, revision: revisionOf(content) };
+		this.basesToTrim = true;
+		return path;
+	}
+
+	/** Makes sure this device has a base with this content. */
+	async ensureBase(content: string): Promise<void> {
+		const revision = revisionOf(content);
+		if (this.base !== null && this.base.revision === revision) return;
+		for (const path of await this.ownBases()) {
+			// A crash can cut a copy short, and its name still looks complete.
+			if (splitName(path)?.meta?.revision !== revision || (await this.fs.read(path)) !== content) continue;
+			this.base = { path, revision };
+			return;
+		}
+		await this.writeBase("hourly", content);
+	}
+
+	private async ownBases(): Promise<string[]> {
+		return (await this.fs.list(this.deviceDir)).filter((p) => p.startsWith(this.ownPath("")) && parseSnapshotName(p) !== null);
+	}
+
+	/**
+	 * Removes this device's older bases. Call it only when the newest one holds what is in the database file: until
+	 * then an older one can be all there is. A clean-up that fails is no error; the next one tries again.
+	 */
+	async pruneBases(): Promise<void> {
+		if (!this.basesToTrim) return;
+		try {
+			const older: BackupCopy[] = [];
+			for (const path of await this.ownBases()) {
+				const parsed = parseSnapshotName(path);
+				if (parsed !== null && path !== this.base?.path) older.push({ path, ...parsed });
+			}
+			await this.trim(older, DEVICE_KEEP - 1);
+			this.basesToTrim = false;
+		} catch {
+			// See above.
+		}
 	}
 
 	/** The date of a daily snapshot known to exist, so most saves need no folder listing. */
@@ -203,7 +299,7 @@ export class BackupStore {
 
 	/** True when the stamp lies after the current time: the clock went back since it was written. */
 	isFutureStamp(stamp: string): boolean {
-		return sortStamp(stamp) > fileStamp(this.clock.now());
+		return sortStamp(stamp) > fileStamp(nowInstant(this.clock));
 	}
 
 	/**
@@ -219,14 +315,49 @@ export class BackupStore {
 		return kindRank(b.kind) - kindRank(a.kind);
 	};
 
+	/** The shared history. */
 	async listSnapshots(): Promise<BackupInfo[]> {
+		return this.infoOf(await this.fs.list(this.snapshotDir));
+	}
+
+	private async infoOf(paths: readonly string[]): Promise<BackupInfo[]> {
 		const result: BackupInfo[] = [];
-		for (const path of await this.fs.list(this.snapshotDir)) {
+		for (const path of paths) {
 			const parsed = parseSnapshotName(path);
 			if (parsed === null) continue;
 			result.push({ path, kind: parsed.kind, ...(await this.headerOf(path)), stamp: parsed.stamp });
 		}
 		return result.sort(this.newestFirst);
+	}
+
+	/** What only this device wrote. */
+	async ownSource(): Promise<RecoverySource> {
+		return { copies: await this.infoOf(await this.ownBases()), journal: await this.readJournal() };
+	}
+
+	/** Everything in the backup folder: the history, the files of every device id and the journal of older versions. */
+	async allSources(): Promise<RecoverySource> {
+		const files = await this.fs.list(this.deviceDir);
+		const journals: JournalEntry[][] = [];
+		for (const path of [joinPath(this.root, JOURNAL_NAME), ...files.filter((p) => p.endsWith(".ndjson") && p !== this.journalPath)]) {
+			journals.push(await this.readEntries(path));
+		}
+		// Of entries that go on from the same revision the last one counts: this device's own, then the one written last.
+		const lastAt = (entries: JournalEntry[]): string => String(entries.at(-1)?.at ?? "");
+		journals.sort((a, b) => (lastAt(a) < lastAt(b) ? -1 : 1));
+		return {
+			copies: await this.infoOf([...(await this.fs.list(this.snapshotDir)), ...files]),
+			journal: [...journals.flat(), ...(await this.readJournal())],
+		};
+	}
+
+	/** The copies of a source, the one whose journal entries end last first. */
+	newestContentFirst({ copies, journal }: RecoverySource): BackupInfo[] {
+		const contentStamp = (c: BackupInfo): string => {
+			const at = chainFrom(journal, c.revision).at(-1)?.at;
+			return typeof at === "string" && ISO_RE.test(at) ? fileStamp(at) : c.stamp;
+		};
+		return copies.map((c) => ({ ...c, stamp: contentStamp(c) })).sort(this.newestFirst);
 	}
 
 	/** Throws for a path outside this database's backup folder. */
@@ -247,6 +378,7 @@ export class BackupStore {
 
 	async appendJournal(entry: JournalEntry): Promise<void> {
 		await this.fs.mkdir(this.root);
+		await this.fs.mkdir(this.deviceDir);
 		let line = journalLine(entry);
 		if (!this.journalEndsLine) {
 			// A crash during an earlier append can leave a torn line without its end.
@@ -260,13 +392,19 @@ export class BackupStore {
 
 	async resetJournal(): Promise<void> {
 		await this.fs.mkdir(this.root);
+		await this.fs.mkdir(this.deviceDir);
 		this.journalEndsLine = false;
 		await this.fs.write(this.journalPath, "");
 		this.journalEndsLine = true;
 	}
 
+	/** This device's journal. */
 	async readJournal(): Promise<JournalEntry[]> {
-		const text = await this.fs.read(this.journalPath);
+		return this.readEntries(this.journalPath);
+	}
+
+	private async readEntries(path: string): Promise<JournalEntry[]> {
+		const text = await this.fs.read(path);
 		return text === null ? [] : parseJournal(text);
 	}
 
@@ -274,7 +412,7 @@ export class BackupStore {
 	async writeConflict(content: string, revision: string, path?: string): Promise<string> {
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.conflictDir);
-		path ??= joinPath(this.conflictDir, `${fileStamp(this.clock.now())}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
+		path ??= joinPath(this.conflictDir, `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
 		this.assertInside(path);
 		await this.fs.write(path, content);
 		return path;
@@ -306,7 +444,7 @@ export class BackupStore {
 		const dir = joinPath(this.conflictDir, "resolved");
 		await this.fs.mkdir(dir);
 		const name = fileNameOf(path);
-		const target = joinPath(dir, `${fileStamp(this.clock.now())}-${name}`);
+		const target = joinPath(dir, `${fileStamp(nowInstant(this.clock))}-${name}`);
 		await this.fs.write(target, text);
 		await this.fs.remove(path);
 		try {

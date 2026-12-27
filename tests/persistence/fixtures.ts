@@ -13,6 +13,11 @@ import { FakeClock, ManualScheduler, MemoryLocalState, sequentialIds, drainPromi
 
 export const DB_PATH = "Checkpoint.cpbase";
 export const BACKUP_ROOT = "plugin/backups";
+/** The files only the harness's device ("d-test") writes, for the database "db-1". */
+export const OWN_FILES = `${BACKUP_ROOT}/db-1/devices/d-test.`;
+export const JOURNAL_PATH = `${OWN_FILES}journal.ndjson`;
+/** The one journal of versions up to 0.6.0. */
+export const OLD_JOURNAL_PATH = `${BACKUP_ROOT}/db-1/journal.ndjson`;
 
 export function makeTask(id: string, patch: Partial<Task> = {}): Task {
 	return {
@@ -112,6 +117,7 @@ export function withTask(data: DbData, task: Task): { next: DbData; ops: Journal
 
 export interface Harness {
 	fs: MemoryFileGateway;
+	dbPath: string;
 	clock: FakeClock;
 	scheduler: ManualScheduler;
 	local: MemoryLocalState;
@@ -121,6 +127,12 @@ export interface Harness {
 	dbText(): string;
 	addTask(task: Task, store?: CpbaseStore): void;
 	saveNow(store?: CpbaseStore): Promise<void>;
+	/**
+	 * Another device with the database text this one has now, and its own clock and local storage. `shares` says which
+	 * files are the same ones: none, the backup folder, or also the database file (the same computer with its local
+	 * storage cleared).
+	 */
+	device(id: string, shares: "nothing" | "backups" | "everything"): Harness;
 }
 
 /**
@@ -154,17 +166,21 @@ export function harness(
 ): Harness {
 	const fs = new MemoryFileGateway();
 	if (initial !== null) fs.files.set(DB_PATH, initial);
+	return deviceHarness(fs, DB_PATH, "d-test", "", migrations, wrapFile);
+}
+
+function deviceHarness(fs: MemoryFileGateway, dbPath: string, deviceId: string, idPrefix: string, migrations: Migration[] | undefined, wrapFile: (file: DbFile) => DbFile): Harness {
 	const clock = new FakeClock();
 	const scheduler = new ManualScheduler();
 	const local = new MemoryLocalState();
 	const events: StoreEvent[] = [];
-	const ids = sequentialIds();
+	const ids = sequentialIds(idPrefix);
 	const deps = (): StoreDeps => ({
-		file: wrapFile(bindFile(fs, () => DB_PATH)),
-		backupsFor: (dbId) => new BackupStore(fs, dbBackupRoot(BACKUP_ROOT, dbId), clock),
+		file: wrapFile(bindFile(fs, () => dbPath)),
+		backupsFor: (dbId) => new BackupStore(fs, dbBackupRoot(BACKUP_ROOT, dbId), clock, deviceId),
 		clock,
 		ids,
-		deviceId: "d-test",
+		deviceId,
 		local,
 		scheduler,
 		calendar: () => CALENDAR,
@@ -173,13 +189,14 @@ export function harness(
 	});
 	const h: Harness = {
 		fs,
+		dbPath,
 		clock,
 		scheduler,
 		local,
 		events,
 		store: new CpbaseStore(deps()),
 		newStore: () => new CpbaseStore(deps()),
-		dbText: () => fs.files.get(DB_PATH) ?? "",
+		dbText: () => fs.files.get(dbPath) ?? "",
 		addTask(task, store = h.store) {
 			const { next, ops } = withTask(store.data, task);
 			store.commit(next, ops);
@@ -187,6 +204,14 @@ export function harness(
 		async saveNow(store = h.store) {
 			await store.flush();
 			await drainPromises();
+		},
+		device(id, shares) {
+			const otherFs = shares === "nothing" ? new MemoryFileGateway() : fs;
+			const otherPath = shares === "backups" ? `${id}/${dbPath}` : dbPath;
+			if (shares !== "everything") otherFs.files.set(otherPath, h.dbText());
+			const other = deviceHarness(otherFs, otherPath, id, id.slice(-1), migrations, wrapFile);
+			other.clock.set(clock.now().toISOString());
+			return other;
 		},
 	};
 	return h;

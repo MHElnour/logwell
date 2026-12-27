@@ -1,9 +1,9 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
-import { BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
+import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type RecoverySource, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { type JournalEntry, type JournalOp, replayJournal } from "./journal";
+import { chainTo, type JournalEntry, type JournalOp, replayJournal } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	CURRENT_SCHEMA_VERSION,
@@ -101,7 +101,7 @@ export interface StoreDeps {
 	calendar(): LoadCalendar;
 }
 
-/** A snapshot with the journal replayed on it, and the note links that the move to the days dropped. */
+/** A full copy with the journal replayed on it, and the note links that the move to the days dropped. */
 type ReplayedSnapshot = Pick<ReturnType<typeof moveSeriesNotes>, "data" | "dropped">;
 
 export type LoadResult =
@@ -215,7 +215,7 @@ export class CpbaseStore {
 	private cache = new RecordLineCache();
 	private pendingOps: JournalOp[] = [];
 	private needsFullWrite = false;
-	/** The journal chain no longer leads to the file's revision; the next save starts from a snapshot. */
+	/** This device's journal may not lead to the file's revision from a base of its own; the next save starts from a new one. */
 	private journalStale = false;
 	private disk: DiskState | null = null;
 	/** Counts commits, so an async step can tell whether one happened meanwhile. */
@@ -243,12 +243,13 @@ export class CpbaseStore {
 	 */
 	private thrownMeta: DbMeta | null = null;
 	/**
-	 * The snapshot of the newest save attempt that is not known to have reached
-	 * the file. The next attempt holds the same edits and more, so its snapshot
-	 * replaces this one: however many tries fail, they leave one snapshot and
-	 * push no other out. Cleared with `thrownMeta`; from then on it stays.
+	 * The copies (this device's base and the shared snapshot) of the newest save
+	 * attempt that is not known to have reached the file. The next attempt holds the
+	 * same edits and more, so its copies replace these: however many tries fail,
+	 * they leave one of each and push no other out. Cleared with `thrownMeta`; from
+	 * then on they stay.
 	 */
-	private unsavedSnapshot: string | null = null;
+	private unsaved: { base: string | null; snapshot: string | null } = { base: null, snapshot: null };
 	private lastSnapshotAt: number | null = null;
 	private closed = false;
 	/**
@@ -361,7 +362,8 @@ export class CpbaseStore {
 				if (result.issues.length > 0) this.needsFullWrite = true;
 				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
-				await this.checkLostRevision();
+				const lost = await this.checkLostRevision(result.data.meta);
+				if (lost !== null) this.emit(lost);
 				if (this.needsFullWrite) await this.saveNow();
 				// The session-start snapshot is not forced: it is skipped when unchanged.
 				else await this.snapshotIfDue(this.serialize(), false);
@@ -427,46 +429,58 @@ export class CpbaseStore {
 	// -- recovery --------------------------------------------------------------
 
 	/**
-	 * The snapshot this device wrote last (by its own clock) that is valid,
-	 * plus journal replay. Snapshots stamped in the future rank last; one of
-	 * them is taken only when it is the only one whose replay reaches the revision
-	 * this device last wrote, so a backward clock correction loses nothing.
+	 * What to show for a file that cannot be read: a state that holds the last
+	 * revision this device wrote, else the newest valid copy. The journal is
+	 * replayed on either. Copies stamped in the future rank last, so a backward
+	 * clock correction loses nothing.
 	 */
 	async recoverLatest(): Promise<(ReplayedSnapshot & { from: string }) | null> {
 		const backups = this.requireBackups();
-		const journal = await backups.readJournal();
 		const last = this.backupsDbId === null ? null : this.deps.local.getLastWritten(this.backupsDbId);
-		const reaches = (data: DbData): boolean => last !== null && lineageRelation(data.meta, last, []) === "descendant";
-		let best: (ReplayedSnapshot & { from: string }) | null = null;
-		// Newest first, future-stamped ones last. Only the first valid snapshot is
-		// a candidate unless it is a non-future one that misses the last write; then
-		// only future-stamped ones are worth loading, to find one that reaches it.
-		for (const snap of await backups.listSnapshots()) {
-			const future = backups.isFutureStamp(snap.stamp);
-			if (best !== null && !future) continue;
-			const text = await backups.read(snap.path);
-			if (text === null) continue;
-			const replayed = this.replaySnapshot(text, journal);
-			if (replayed === null) continue;
-			if (best === null) {
-				best = { ...replayed, from: snap.path };
-				if (future || last === null || reaches(replayed.data)) return best;
-			} else if (reaches(replayed.data)) {
-				return { ...replayed, from: snap.path };
+		const holding = last === null ? null : await this.recoverHolding(last);
+		if (holding !== null) return holding;
+		const all = await backups.allSources();
+		for (const copy of backups.newestContentFirst(all)) {
+			const text = await backups.read(copy.path);
+			const replayed = text === null ? null : this.replaySnapshot(text, all.journal);
+			if (replayed !== null) return { ...replayed, from: copy.path };
+		}
+		return null;
+	}
+
+	/** Where to look, in order: what only this device writes, then everything in the backup folder. */
+	private recoverySources(): (() => Promise<RecoverySource>)[] {
+		const backups = this.requireBackups();
+		return [() => backups.ownSource(), () => backups.allSources()];
+	}
+
+	/** The newest state that holds `revision`, from the first source that has one. */
+	private async recoverHolding(revision: string): Promise<(ReplayedSnapshot & { from: string }) | null> {
+		const backups = this.requireBackups();
+		for (const source of this.recoverySources()) {
+			const { copies, journal } = await source();
+			for (const copy of copies) {
+				const text = await backups.read(copy.path);
+				const header = text === null ? null : readHeader(text);
+				if (text === null || header === null) continue;
+				// Judged from the header, so only a copy that will do is loaded.
+				if (lineageRelation(header, revision, []) !== "descendant" && chainTo(journal, header.revision, revision) === null) continue;
+				const replayed = this.replaySnapshot(text, journal, revision, true);
+				if (replayed !== null) return { ...replayed, from: copy.path };
 			}
 		}
-		return best;
+		return null;
 	}
 
 	/**
-	 * A snapshot's content with the journal replayed on top (up to `untilRevision`), or null when it cannot be loaded. The
-	 * journal goes on from the snapshot as it was written, so the notes of repeating tasks move to their days after it:
+	 * A full copy's content with the journal replayed on top (replayJournal says how far), or null when it cannot be loaded. The
+	 * journal goes on from the copy as it was written, so the notes of repeating tasks move to their days after it:
 	 * a note linked or unlinked in an older version is replayed as it happened. `dropped` names the links that went.
 	 */
-	private replaySnapshot(text: string, journal: readonly JournalEntry[], untilRevision: string | null = null): ReplayedSnapshot | null {
+	private replaySnapshot(text: string, journal: readonly JournalEntry[], target: string | null = null, goOn = false): ReplayedSnapshot | null {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
-		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, untilRevision);
+		const replay = replayJournal(loaded.data, journal, loaded.data.meta.revision, target, goOn);
 		const data = fillDueDates(replay.data, loaded.migratedFrom);
 		return moveSeriesNotes({ ...data, meta: this.replayedMeta(loaded.data.meta, replay.revisions) }, this.now(), this.deps.calendar());
 	}
@@ -488,38 +502,41 @@ export class CpbaseStore {
 		};
 	}
 
-	/** The content of a specific revision from snapshots and the journal, if still available. */
+	/** The content of a specific revision from the backups; when no copy leads to exactly that one, a later state that holds it. */
 	async recoverRevision(target: string): Promise<string | null> {
 		const backups = this.requireBackups();
-		const journal = await backups.readJournal();
-		for (const snap of await backups.listSnapshots()) {
-			const text = await backups.read(snap.path);
-			if (text === null) continue;
-			if (snap.revision === target) return text;
-			const data = this.replaySnapshot(text, journal, target)?.data;
-			// The replayed header's revision is the revision the replay reached.
-			if (data?.meta.revision === target) return serializeDb(data);
+		for (const source of this.recoverySources()) {
+			const { copies, journal } = await source();
+			for (const copy of copies) {
+				if (chainTo(journal, copy.revision, target) === null) continue;
+				const text = await backups.read(copy.path);
+				const data = text === null ? undefined : this.replaySnapshot(text, journal, target)?.data;
+				// The replayed header's revision is the revision the replay reached.
+				if (data?.meta.revision === target) return copy.revision === target ? text : serializeDb(data);
+			}
 		}
-		return null;
+		const holding = await this.recoverHolding(target);
+		return holding === null ? null : serializeDb(holding.data);
 	}
 
 	/**
-	 * Our last write is missing from the file's lineage. Only a proven loss
-	 * is reported: our last revision may simply have scrolled out of
-	 * the capped history after many saves on another device. The recovered
-	 * content's own history is the evidence for a proven fork; see lineageRelation.
+	 * Checks a file about to be used for the last revision this device wrote, and
+	 * keeps a copy of that one when the file's lineage lacks it. Only a proven loss
+	 * is told (the event to emit): our last revision may simply have scrolled out of
+	 * the capped history after many saves on another device. The history that led to
+	 * it, from the recovered content, is the evidence for a proven fork; see lineageRelation.
 	 */
-	private async checkLostRevision(): Promise<void> {
-		const meta = this.data.meta;
+	private async checkLostRevision(meta: DbMeta): Promise<StoreEvent | null> {
 		const last = this.deps.local.getLastWritten(meta.dbId);
-		if (last === null || lineageRelation(meta, last, []) === "descendant") return;
+		if (last === null || lineageRelation(meta, last, []) === "descendant") return null;
 		const content = await this.recoverRevision(last);
-		const lastHistory = content === null ? [] : (readHeader(content)?.history ?? []);
-		const lost = lineageRelation(meta, last, lastHistory) === "fork";
+		const header = content === null ? null : readHeader(content);
+		const lineage = header === null ? [] : [...header.history, header.revision];
+		const lost = lineageRelation(meta, last, lineage.slice(0, Math.max(0, lineage.indexOf(last)))) === "fork";
 		const path = lost && content !== null ? await this.requireBackups().writeConflict(content, last) : null;
 		// Record the current state as known so the check (and the notice) happens once.
 		this.deps.local.setLastWritten(meta.dbId, meta.revision);
-		if (lost) this.emit({ type: "lost-revision", revision: last, path });
+		return lost ? { type: "lost-revision", revision: last, path } : null;
 	}
 
 	// -- writes ----------------------------------------------------------------
@@ -609,30 +626,32 @@ export class CpbaseStore {
 		const backups = this.requireBackups();
 		const ops = this.pendingOps;
 		const full = this.needsFullWrite;
-		// A full write, or a journal whose chain no longer leads to the file, starts from a snapshot.
+		// A full write, or a journal whose chain no longer leads to the file, starts from a full copy.
 		const snapshotFirst = full || this.journalStale;
 		// After an external reload it is a "reload" snapshot, so the Data page can
 		// name the reason.
-		const snapshotKind: SnapshotKind = this.journalStale ? "reload" : "hourly";
+		const snapshotKind: BaseKind = this.journalStale ? "reload" : "hourly";
 		this.pendingOps = [];
 		this.needsFullWrite = false;
 
 		const prev = this.thrownMeta ?? this.current.meta;
 		const meta = this.nextMeta(prev);
 		const content = serializeDb({ ...this.current, meta }, this.cache);
+		const journal = () => backups.appendJournal({ rev: meta.revision, base: prev.revision, at: meta.writtenAt, ops });
 		let journalOk = true;
 		try {
 			if (snapshotFirst) {
-				const replaced = this.unsavedSnapshot;
-				this.unsavedSnapshot = await backups.writeSnapshot(snapshotKind, content);
+				// This device's own copy first: recovery relies on it, and no other device can remove it.
+				await this.replaceUnsaved("base", await backups.writeBase(snapshotKind, content));
+				await this.replaceUnsaved("snapshot", await backups.writeSnapshot(snapshotKind, content));
 				if (snapshotKind === "hourly") this.lastSnapshotAt = this.deps.clock.now().getTime();
-				// Only once the new one is written, and a copy that cannot be removed is no reason to fail the save.
-				if (replaced !== null) await backups.removeCopy(replaced).catch(() => undefined);
 			} else {
-				await backups.appendJournal({ rev: meta.revision, base: prev.revision, at: meta.writtenAt, ops });
+				await journal();
 			}
 		} catch {
 			journalOk = false;
+			// An older base may still lead here, so the edits are logged. The ops of a full write are not all it changed.
+			if (snapshotFirst && !full) await journal().catch(() => undefined);
 		}
 		const requeue = (): void => {
 			this.pendingOps = [...ops, ...this.pendingOps];
@@ -677,7 +696,7 @@ export class CpbaseStore {
 		this.casFailures = 0;
 		this.attempted.clear();
 		this.thrownMeta = null;
-		this.unsavedSnapshot = null;
+		this.unsaved = { base: null, snapshot: null };
 		this.current = { ...this.current, meta };
 		this.disk = { revision: meta.revision };
 		if (snapshotFirst && journalOk) this.journalStale = false;
@@ -687,6 +706,15 @@ export class CpbaseStore {
 		await this.snapshotIfDue(content, !journalOk);
 	}
 
+	/** Records a copy written for a save attempt and removes that of the attempt before. */
+	private async replaceUnsaved(which: "base" | "snapshot", path: string): Promise<void> {
+		const replaced = this.unsaved[which];
+		this.unsaved[which] = path;
+		// A copy that cannot be removed is no reason to fail the save.
+		if (replaced !== null) await this.requireBackups().removeCopy(replaced).catch(() => undefined);
+	}
+
+	/** Keeps the backups up to date with `content`, which is what the database file holds. */
 	private async snapshotIfDue(content: string, force: boolean): Promise<void> {
 		const backups = this.requireBackups();
 		const now = this.deps.clock.now();
@@ -694,22 +722,22 @@ export class CpbaseStore {
 			// A negative interval means the clock went back: do not wait for the old time.
 			const elapsed = this.lastSnapshotAt === null ? null : now.getTime() - this.lastSnapshotAt;
 			const due = force || elapsed === null || elapsed < 0 || elapsed >= SNAPSHOT_INTERVAL_MS;
+			const header = due ? readHeader(content) : null;
 			if (due) {
-				const newest = (await backups.listSnapshots()).find((s) => s.kind === "hourly");
-				const revision = revisionOf(content) ?? "";
-				// Never a duplicate of the newest hourly snapshot (on open too).
-				// Other kinds do not stand in for an hourly one: only an
-				// hourly snapshot lets the journal be reset.
-				if (newest === undefined || newest.revision !== revision) {
-					await backups.writeSnapshot("hourly", content);
-					// The journal is truncated at a snapshot, but only when the
-					// snapshot covers its newest readable entry: that entry's revision
-					// is the snapshot's or one of its ancestors. An entry whose write
-					// never reached the file survives until then.
-					const header = readHeader(content);
-					const last = (await backups.readJournal()).at(-1);
-					if (header !== null && last !== undefined && lineageRelation(header, last.rev, []) === "descendant") await backups.resetJournal();
-				}
+				// Set until the base is there: without one the next save must not rely on the journal alone.
+				this.journalStale = true;
+				await backups.ensureBase(content);
+				this.journalStale = false;
+				// The journal is truncated at a base, but only when the base covers its
+				// newest readable entry: that entry's revision is the base's or one of its
+				// ancestors. An entry whose write never reached the file survives until then.
+				const last = (await backups.readJournal()).at(-1);
+				if (header !== null && last !== undefined && lineageRelation(header, last.rev, []) === "descendant") await backups.resetJournal();
+			}
+			await backups.pruneBases();
+			if (due) {
+				// The history needs no second copy of a revision, whichever device wrote the first.
+				if (!(await backups.hasSnapshotOf(header?.revision ?? ""))) await backups.writeSnapshot("hourly", content);
 				this.lastSnapshotAt = now.getTime();
 			}
 			if (!(await backups.hasDailySnapshot(now))) await backups.writeSnapshot("daily", content);
@@ -819,7 +847,7 @@ export class CpbaseStore {
 		this.disk = diskStateOf(text);
 		this.attempted.clear();
 		this.thrownMeta = null;
-		this.unsavedSnapshot = null;
+		this.unsaved = { base: null, snapshot: null };
 		this.unsavedCopy = null;
 		// Our version is kept as the conflict copy, so the loaded one is this
 		// device's base from now on: the next open does not report ours as lost.

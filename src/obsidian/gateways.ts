@@ -3,6 +3,7 @@ import type { NotePort } from "../app/ports";
 import { basenameOf, joinPath, noteNameCandidate } from "../domain/notes";
 import type { StoreLocalState } from "../persistence/CpbaseStore";
 import type { DbFile, FileGateway, FileWriteResult } from "../persistence/gateway";
+import { isSafeId } from "../persistence/schema";
 
 // Obsidian implementations of the persistence and note ports.
 
@@ -126,10 +127,11 @@ export class LocalStorageState implements StoreLocalState {
 	}
 }
 
+/** This device's id in this vault. It names the device's backup files, so a stored value that cannot go in a file name is replaced. */
 export function deviceId(app: App): string {
 	const key = `${LS_PREFIX}-device-id`;
 	const existing: unknown = app.loadLocalStorage(key);
-	if (typeof existing === "string" && existing.length > 0) return existing;
+	if (typeof existing === "string" && isSafeId(existing)) return existing;
 	const id = `d-${crypto.randomUUID().slice(0, 13)}`;
 	app.saveLocalStorage(key, id);
 	return id;

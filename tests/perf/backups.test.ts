@@ -31,9 +31,11 @@ describe("#35: backup retention listings", () => {
 		await h.saveNow();
 
 		let listings = 0;
+		let otherListings = 0;
 		const originalList = h.fs.list.bind(h.fs);
 		h.fs.list = async (dir: string) => {
 			if (dir.endsWith("/snapshots")) listings++;
+			else otherListings++;
 			return originalList(dir);
 		};
 
@@ -52,13 +54,14 @@ describe("#35: backup retention listings", () => {
 		perfLog(`issue-35: ${listings} snapshot listings for ${PLAIN_SAVES} plain saves (${(listings / PLAIN_SAVES).toFixed(2)} per save), ${snapshotsWritten} snapshots written`);
 		// Today: exactly 1 per save (prune). The loose bound leaves room for a fix to lower it.
 		expect(listings).toBeLessThanOrEqual(PLAIN_SAVES);
+		expect(otherListings, "a plain save lists no other folder").toBe(0);
 		await h.store.close();
 	});
 
 	it("logs one retention pass with the snapshot folder at its retention limits", async () => {
 		const gateway = new MemoryFileGateway();
 		const clock = new FakeClock("2026-10-01T10:00:00.000Z");
-		const backups = new BackupStore(gateway, `${BACKUP_ROOT}/db-1`, clock);
+		const backups = new BackupStore(gateway, `${BACKUP_ROOT}/db-1`, clock, "d-test");
 		const content = emptyDbText();
 		const now = clock.now().getTime();
 

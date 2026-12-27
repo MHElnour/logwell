@@ -23,4 +23,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#315) Fixed changes that could be lost when several devices share the `.obsidian` folder, for example through Git or a sync tool. Each device now keeps its own latest backups, which no other device overwrites or deletes, and uses them to restore changes that another version of the database replaced.
+
 ## Security
