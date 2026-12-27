@@ -59,21 +59,26 @@ Run `npm run e2e` locally before a release. CI does not run it, because it needs
 
 ## What CI checks
 
-**CI workflow** (`ci.yml`, on pushes to `main` and pull requests) runs three parts side by side, then a final `check` job that passes only if all three succeed:
+**CI workflow** (`ci.yml`, on pushes to `main` and pull requests) runs these jobs side by side, then a final `check` job that passes only if all of them succeed. `main` accepts a pull request only with a green `check`:
 
 - **code:** typecheck, lint, `check:duplicates` (no second copy of code that `src/` already has), production build, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files. When two pieces of code are alike on purpose, add them to `scripts/duplicate-baseline.json` with an `accepted` text that says why both exist. The check prints every new one with its reason, and fails for a new entry without one.
 - **unit tests:** the Vitest `unit` project.
 - **speed tests:** the Vitest `perf` project, alone on its own runner because it measures time.
+- **packages:** `npm run check:security` fails for a known security problem in a package that ships inside the plugin, and for a high or critical one in a package that only builds or tests it. Update the package; when there is no fixed version, add the advisory to `scripts/security-exceptions.json` with the reason it cannot do harm here. On a pull request, a second step checks the packages it adds or updates.
+- **code scan:** CodeQL reads the plugin code and the workflows for security mistakes. Any finding fails the job. Fix it; one that is wrong for this project is left out in `.github/codeql/codeql-config.yml` with the reason.
+
+Dependabot (`.github/dependabot.yml`) opens pull requests for newer packages and actions every week, and for security fixes at once. They run the same checks and are merged by hand. Actions are pinned to a commit, with the version in a comment that Dependabot keeps current.
 
 **Release workflow** (`release.yml`, on a tag like `0.2.0`) runs in two stages. The second starts only if the first passes.
 
-1. **Checks:** the CI workflow itself (typecheck, lint, production build, release notes lint, unit tests and speed tests, followed by the final `check` job), run on the tagged commit.
+1. **Checks:** the CI workflow itself (typecheck, lint, production build, release notes lint, unit tests, speed tests, packages and code scan, followed by the final `check` job), run on the tagged commit.
 2. **Release:**
-   1. `release-check.mjs verify <tag>` fails unless the tag is `x.y.z` with no prefix, equals the `manifest.json` and `package.json` versions, is listed in `versions.json`, and has a `docs/releases/<tag>.md` with the right title and at least one bullet. It prints the entries of that file, which become the release notes (`notes.md`).
-   2. The production build.
-   3. Packaging `logwell-claude-desktop.mcpb` from `bridge/` with `manifest.json` and `server/index.mjs` only (fails the release if the archive is missing or holds anything else).
-   4. A build provenance attestation for `main.js`, `manifest.json`, `styles.css` and `logwell-claude-desktop.mcpb`.
-   5. `gh release create` with those four files and the notes, as a pre-release while the major version is 0.
+   1. The tagged commit must be on `main`, so nothing is released that skipped a pull request.
+   2. `release-check.mjs verify <tag>` fails unless the tag is `x.y.z` with no prefix, equals the `manifest.json` and `package.json` versions, is listed in `versions.json`, and has a `docs/releases/<tag>.md` with the right title and at least one bullet. It prints the entries of that file, which become the release notes (`notes.md`).
+   3. The production build.
+   4. Packaging `logwell-claude-desktop.mcpb` from `bridge/` with `manifest.json` and `server/index.mjs` only (fails the release if the archive is missing or holds anything else).
+   5. A build provenance attestation for `main.js`, `manifest.json`, `styles.css` and `logwell-claude-desktop.mcpb`.
+   6. `gh release create` with those four files and the notes, as a pre-release while the major version is 0.
 
 ## Gated release steps for agents
 

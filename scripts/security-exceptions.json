@@ -1,0 +1,10 @@
+[
+  {
+    "id": "GHSA-42h4-gpjh-8xhf",
+    "reason": "domutils, through webdriverio's cheerio: slow on huge nested pages. Only the end-to-end tests load it, on their own test pages, and they never call getHTML, its one user. cheerio has no version that takes the fixed domutils 4."
+  },
+  {
+    "id": "GHSA-67qx-9g9r-35qr",
+    "reason": "domutils, through webdriverio's cheerio: slow when it reads a hostile news feed. The end-to-end tests read no feeds. cheerio has no version that takes the fixed domutils 4."
+  }
+]
