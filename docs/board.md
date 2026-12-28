@@ -57,7 +57,7 @@ Finished tasks stay close to their column. Every task column except Overdue ends
 
 You can move cards without the mouse. With a card focused:
 
-- Alt+Left and Alt+Right (Option+Left and Option+Right on Mac) move it to the next column.
+- Alt+Left and Alt+Right (Option+Left and Option+Right on Mac) move it one column to the left or right.
 - Alt+Up and Alt+Down (Option+Up and Option+Down on Mac) move it within its column, under **Sort: default**.
 
 Focus stays on the card after the move.
