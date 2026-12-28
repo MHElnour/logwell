@@ -47,7 +47,9 @@ For a save that fails while you work, see [Troubleshooting](troubleshooting.md#a
 
 ## Back up and restore
 
-If something goes wrong, you can go back to an earlier state. Logwell keeps snapshots of each database in its backup folder. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
+If something goes wrong, you can go back to an earlier state. Logwell keeps snapshots of each database in its backup folder. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first.
+
+Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
 
 | Group | Labels and when they are taken | Kept |
 | --- | --- | --- |
@@ -149,7 +151,9 @@ If you rename or move the active database file inside Obsidian, Logwell follows 
 
 ### Git
 
-Git merges text files line by line, and the database keeps one record per line. When two computers both saved a change, Git can merge the file and leave merge markers in it, so Logwell cannot read it. One line in the `.gitattributes` file at the top of your vault stops that: Git then keeps one whole file and never merges the database.
+Git merges text files line by line, and the database keeps one record per line. When two computers both saved a change, Git can merge the file and leave merge markers in it, so Logwell cannot read it.
+
+One line in the `.gitattributes` file at the top of your vault stops that: Git then keeps one whole file and never merges the database.
 
 ```
 *.cpbase merge=binary -text
