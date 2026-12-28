@@ -36,7 +36,7 @@ A task you delete in Logwell is deleted in TickTick, without a question. The sam
 
 A task completed or marked won't do in TickTick is completed in Logwell.
 
-An open task that is gone from TickTick, because you deleted it or moved it to a list that is not synced, goes to the Logwell Trash. A completed task that you delete in TickTick stays in Logwell as long as you do not change it there.
+An open task that is gone from TickTick, because you deleted it or moved it to a list that is not synced, goes to the Logwell Trash. A completed task that you delete in TickTick stays in Logwell. If you later change it in Logwell, for example you reopen or rename it, sync finds that it is gone and moves it to the Logwell Trash.
 
 - A task you delete in TickTick goes to the Trash at the second sync after the delete. TickTick still answers for a deleted task, so Logwell reads it twice to tell a delete from a change TickTick briefly left out of the list.
 - Its subtasks that are still in TickTick, or were never sent there, stay as top-level tasks.
@@ -114,7 +114,7 @@ You do not have to do anything to keep the two sides in step:
 - Logwell pulls when Obsidian opens and at the interval you set, 5 to 60 minutes.
 - **Sync now**, or the command **Sync with TickTick now**, syncs at once.
 
-A sync cannot be undone. Only **Move to Trash** in the window above has **Undo**.
+A sync cannot be undone. Only **Move to Trash**, described under [Delete and complete tasks](#delete-and-complete-tasks), has **Undo**.
 
 While the database is read-only, sync waits. If the database turns read-only or Obsidian closes right after TickTick took a new task, this device remembers the task. The next sync links it to its TickTick copy instead of sending it again.
 
@@ -150,7 +150,7 @@ So a very large change, or sync turned off for a long time, catches up over a fe
 
 ## Fix a sync error
 
-When a sync fails, you see a notice. A problem with one list, such as a deleted or full list, stops only that list. A problem with the token or the network, or too many requests, stops the whole sync. Nothing retries in a loop, and the next try is your next edit or pull.
+When a sync fails, you see a notice. It usually names the list where the sync stopped, but the one for too many requests does not. A problem with one list, such as a deleted or full list, stops only that list. A problem with the token or the network, or too many requests, stops the whole sync. Nothing retries in a loop, and the next try is your next edit or pull.
 
 | Notice | What to do |
 | --- | --- |
