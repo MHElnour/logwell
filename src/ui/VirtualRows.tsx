@@ -104,7 +104,8 @@ function indexMap(layout: Layout): Map<string, number> {
 const BOXES = ":is(.cp-task-rows, .cp-board-cards)";
 /** The drawn rows and cards of a scroller, and with them the headings and buttons of the groups. */
 const ROWS = `${BOXES} > :not(.cp-virtual-spacer)`;
-const LANDMARKS = `.cp-task-group > :not(.cp-task-rows), ${ROWS}`;
+const HEADINGS = ".cp-task-group > :not(.cp-task-rows)";
+const LANDMARKS = `${HEADINGS}, ${ROWS}`;
 
 /** Something that shows in a scroller: where its top sits below the scroller's, and what is right before and after it. */
 interface Landmark {
@@ -128,6 +129,9 @@ function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	// At its top a scroller stays there, so that what comes in first shows; a browser's own scroll anchoring does the same.
 	if (scroller.scrollTop <= 0) return null;
 	const view = scroller.getBoundingClientRect();
+	// The lists start in view: what is above them (a search field, the add bar) still shows, and stays where it is.
+	const start = scroller.querySelector(`${HEADINGS}, ${BOXES} > *`);
+	if (start === null || start.getBoundingClientRect().top >= view.top) return null;
 	const shown: ScrollAnchor["shown"] = [];
 	for (const el of scroller.querySelectorAll(LANDMARKS)) {
 		const r = el.getBoundingClientRect();

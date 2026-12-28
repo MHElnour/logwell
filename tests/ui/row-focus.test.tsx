@@ -65,15 +65,16 @@ const places: Record<string, Place> = {
 	},
 };
 
-async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` }), rowHeight: (i: number) => number = () => 52): Promise<AppMount> {
+async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` }), rowHeight: (i: number) => number = () => 52, gap = 0): Promise<AppMount> {
 	const h = await appHarness();
 	seedTasks(h, count, patch);
 	// The app reads from the styles what scrolls.
 	style.textContent = `${SCROLLERS} { overflow-y: auto }`;
 	document.head.appendChild(style);
 	layout = fakeLayout({
+		gap: (el) => (el.matches(".cp-board-cards") ? gap : 0),
 		viewport: (el) => (el.matches(SCROLLERS) ? VIEW : undefined),
-		height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? rowHeight(indexOfTaskId(el.dataset.taskId)) : el.matches(".cp-task-list button, .cp-board-col-head") ? 30 : undefined),
+		height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? rowHeight(indexOfTaskId(el.dataset.taskId)) : el.matches(".cp-main-header, .cp-search-box, .cp-add-bar") ? 40 : el.matches(".cp-task-list button, .cp-board-col-head") ? 30 : undefined),
 	});
 	fakeTimers();
 	const m = await mountApp({}, { harness: h });
@@ -483,5 +484,52 @@ describe("#335: rows above the view arrive or leave", () => {
 		expect(scroller(m, at).scrollTop).toBe(0);
 		expect(inView(m, at)[0]).toMatch(/^5000 at /);
 		expect(qa(m.root, `${at.list} .cp-task-row`).length).toBeLessThan(40);
+	});
+
+	const typeIn = async (m: AppMount, field: string, text: string) => typeInto(q<HTMLInputElement>(m.root, field), text);
+	const above: Record<string, { open: (m: AppMount) => Promise<unknown>; list: string; shows: string; change: (m: AppMount) => Promise<unknown> }> = {
+		"the search field, when a shorter text finds more": {
+			open: async (m) => {
+				await places.search!.open(m);
+				await typeIn(m, '.cp-search input[type="search"]', "Task rare");
+			},
+			list: places.search!.list,
+			shows: '.cp-search input[type="search"]',
+			change: (m) => typeIn(m, '.cp-search input[type="search"]', "Task"),
+		},
+		"Search this list, when a shorter text finds more": {
+			open: async (m) => {
+				await places["a list"]!.open(m);
+				await typeIn(m, ".cp-view-search", "Task rare");
+			},
+			list: places["a list"]!.list,
+			shows: ".cp-view-search",
+			change: (m) => typeIn(m, ".cp-view-search", "Task"),
+		},
+		"the add bar of Today, when overdue tasks arrive": {
+			open: (m) => click(sidebarItem(m.root, "Today")),
+			list: places["a list"]!.list,
+			shows: ".cp-tasks .cp-add-bar",
+			change: (m) => writtenElsewhere(m, first(m, 5).map((t) => ({ ...t, scheduled: day("2026-09-30") }))),
+		},
+	};
+
+	it.each(Object.keys(above))("what shows above the list stays in view: %s", async (name) => {
+		const { open, list, shows, change } = above[name]!;
+		const m = await mount({ open, list, control: "" }, 300, (i) => ({ title: `Task ${i > 200 ? "rare" : "often"} ${i}`, scheduled: day("2026-10-01") }));
+		await layout!.scrollTo(q(m.root, list), 30);
+		const at = q(m.root, shows).getBoundingClientRect().top;
+		await change(m);
+		expect(q(m.root, list).scrollTop).toBe(30);
+		expect(q(m.root, shows).getBoundingClientRect().top).toBe(at);
+	});
+
+	it("a gap between two rows at the top of the view still counts as the list", async () => {
+		const at = places["a board column"]!;
+		const m = await mount(at, 100, undefined, undefined, 8);
+		await layout!.scrollTo(scroller(m, at), 60 * 40 - 4);
+		const before = inView(m, at);
+		await writtenElsewhere(m, first(m, 3));
+		expect(inView(m, at)).toEqual(before);
 	});
 });
