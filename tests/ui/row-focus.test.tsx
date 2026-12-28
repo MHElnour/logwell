@@ -764,4 +764,21 @@ describe("#335: rows above the view arrive or leave", () => {
 		await settle();
 		expect(inView(m, at).slice(0, 3)).toEqual(before.slice(0, 3));
 	});
+
+	it.each([100, VIRTUAL_THRESHOLD + 150])("%i rows: the focused row that is sorted to the top keeps the focus, and the view stays", async (count) => {
+		const at = places["a list"]!;
+		const m = await mount(at, count, () => ({ priority: 0 }));
+		await pickItem(m, await openViewMenu(m, q(m.root, ".cp-tasks")), "Sort: by priority");
+		await layout!.scrollTo(scroller(m, at), 4000);
+		const before = inView(m, at);
+		const row = parseInt(before[2]!, 10);
+		item(m, at, row).focus();
+		await m.h.app.tasks.update(taskId(row + 1), { priority: 1 });
+		await settle();
+		expect(focusedIndex()).toBe(row);
+		expect(item(m, at, row).getBoundingClientRect().bottom).toBeLessThan(0);
+		// The two above it, and from there on what came after it.
+		expect(inView(m, at).slice(0, 2)).toEqual(before.slice(0, 2));
+		expect(inView(m, at)[2]).toBe(before[2]!.replace(String(row), String(row + 1)));
+	});
 });

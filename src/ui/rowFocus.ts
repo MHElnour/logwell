@@ -145,9 +145,10 @@ function restore(held: Held, controls: readonly string[]): void {
 		return true;
 	};
 	const control = (within: HTMLElement): boolean => controls.some((selector) => take(within.querySelector<HTMLElement>(`${selector}:not(:disabled)`)));
-	// The row is still there, only put elsewhere among the others: taking an element out to move it drops its focus.
+	// The row is still there, only put elsewhere among the others: taking an element out to move it drops its focus. The
+	// view stays, wherever the row went; one that a key moved is shown by the view that moved it.
 	if (root.contains(active)) {
-		active.focus(options);
+		active.focus({ preventScroll: true });
 		return;
 	}
 	if (focusNearest(held, 1, options) || focusNearest(held, -1, options)) return;
