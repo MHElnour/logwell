@@ -65,7 +65,7 @@ To set it, click the priority flag in the details pane or pick one in the row me
 When a task has several steps, you can add them as subtasks, one level deep.
 
 - To add one, type in the **Add subtask** bar in the details pane. It reads dates, tags, and priority like [Quick Add](quick-add.md). If you type `@list`, it stays in the title, because a subtask shares its parent's list and section.
-- To turn a task into a subtask, open **More task actions** and choose **Make subtask of…**. To turn it back, choose **Make top-level task**.
+- To turn a task into a subtask, open **More task actions** and choose **Make subtask of…**. Type part of the parent's title and choose it. To turn it back, choose **Make top-level task**.
 - When you complete the last subtask, the parent stays open.
 - When you complete a parent that has open subtasks, Logwell asks you first. If you choose **Complete all (N)**, it completes the parent and the open subtasks together.
 - A subtask cannot repeat. When a repeating task moves to a new date, its subtasks come back unchecked. See [Repeating tasks](repeating-tasks.md).

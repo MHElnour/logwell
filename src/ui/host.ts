@@ -137,7 +137,6 @@ export interface UiHost {
 	 */
 	showMenu(evt: MouseEvent | { x: number; y: number }, items: MenuSpec, onClose?: () => void): void;
 	pickNote(): Promise<string | null>;
-	pickTask(exclude: ID): Promise<ID | null>;
 	pickCategory(): Promise<ID | null>;
 	/**
 	 * A grid picker for a list icon. Resolves to a Lucide name, `null` for "None",

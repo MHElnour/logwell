@@ -27,5 +27,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 ## Fixed
 
 - (#336) Fixed Quick Add taking the focus out of the title when you clicked back into it right after picking a note or another value, so that Enter did not save the task. The month and the repeat options, there and in the task details, no longer take the focus back either when you click or type elsewhere right after they open.
+- (#4) Fixed **Assign to task…** and **Change task…** in the focus record, which left out subtasks and asked for "the parent task". They now open the same search as the **Focus on** card, and so does **Make subtask of…** in the task details.
 
 ## Security

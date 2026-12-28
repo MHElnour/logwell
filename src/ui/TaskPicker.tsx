@@ -14,6 +14,8 @@ export function TaskPicker(props: {
 	chosen: ID | null;
 	/** The name of the choice of no task; without it there is none. */
 	none?: string;
+	/** See `LinePopover`. */
+	fromMenu?: string;
 	/** Gets null for the choice of no task. */
 	onPick: (id: ID | null) => void;
 	onClose: () => void;
@@ -46,6 +48,7 @@ export function TaskPicker(props: {
 			lookOf={lookOf}
 			chosen={props.chosen}
 			none={props.none}
+			fromMenu={props.fromMenu}
 			onPick={pick}
 			onClose={props.onClose}
 		/>

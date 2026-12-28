@@ -126,9 +126,6 @@ export class U1Host implements UiHost {
 	async pickNote(): Promise<string | null> {
 		return null;
 	}
-	async pickTask() {
-		return null;
-	}
 	async pickCategory() {
 		return this.nextCategory;
 	}

@@ -887,10 +887,9 @@ describe("Focus page", () => {
 			await click(page.querySelector(".cp-focus-rec .cp-icon-button"));
 			const menu = m.host.menus.at(-1)!;
 			expect(menuTitles(menu)).toEqual(["Assign to task…", "Delete record"]);
-			const item = menuItem(menu, "Assign to task…");
-			m.host.pickTask = (async () => task.id) as unknown as typeof m.host.pickTask;
-			item.run();
+			menuItem(menu, "Assign to task…").run();
 			await settle();
+			await click(pickerRow(page, task.id));
 			const rec = [...m.h.app.store.state.focusSessions.values()][0]!;
 			expect(rec.taskId).toBe(task.id);
 			expect(text(page, ".cp-focus-set-name")).toBe("Later task");
@@ -1232,10 +1231,9 @@ describe("Focus page", () => {
 			const other = (await m.h.app.tasks.create({ title: "Other" })).task;
 			const notify = vi.spyOn(m.host as unknown as Notify, "notifyUndo");
 			const page = await openFocus(m);
-			const pick = vi.fn(async () => other.id);
-			m.host.pickTask = pick as unknown as typeof m.host.pickTask;
 			menuItem(await openMenu(page, m), "Change task…").run();
 			await settle();
+			await click(pickerRow(page, other.id));
 			expect([...m.h.app.store.state.focusSessions.values()][0]?.taskId).toBe(other.id);
 			expect(notify).toHaveBeenCalledTimes(1);
 			expect(notify.mock.calls[0]![1]).toBe("Assign focus record");
@@ -1249,6 +1247,62 @@ describe("Focus page", () => {
 			await expect(m.host.undoButtons.at(-1)!()).resolves.toBe(true);
 			await settle();
 			expect([...m.h.app.store.state.focusSessions.values()][0]?.taskId).toBe(other.id);
+		});
+
+		describe("the picker of a round", () => {
+			const isOpen = (page: HTMLElement) => page.querySelector(".cp-picker-pop") !== null;
+			/** A round on "Menu task", its picker open from the menu, beside "Quarterly report" with a subtask. */
+			async function openPicker() {
+				const m = await mountApp();
+				const task = await withTask(m);
+				const parent = (await m.h.app.tasks.create({ title: "Quarterly report" })).task;
+				const sub = (await m.h.app.tasks.create({ title: "Collect the numbers", parentId: parent.id })).task;
+				const page = await openFocus(m);
+				menuItem(await openMenu(page, m), "Change task…").run();
+				await settle();
+				expect(isOpen(page)).toBe(true);
+				const session = () => [...m.h.app.store.state.focusSessions.values()][0];
+				return { m, task, sub, page, session, round: q(page, ".cp-focus-rec"), more: q(page, ".cp-focus-round-more") };
+			}
+
+			it("#4: offers the open tasks and subtasks, with the round's own task chosen, and assigns a subtask", async () => {
+				const { m, sub, page, session, round, more } = await openPicker();
+				expect(q(page, ".cp-picker-pop").parentElement).toBe(round);
+				expect([document.activeElement, pickerField(page).placeholder]).toEqual([pickerField(page), "Find a task"]);
+				expect(pickerTexts(page)).toEqual(["Quarterly report › Collect the numbers", "Menu task", "Quarterly report"]);
+				expect(q(page, '.cp-picker-pop [aria-selected="true"] .cp-opt-label').textContent).toBe("Menu task");
+				await click(pickerRow(page, sub.id));
+				await settle();
+				expect([session()?.taskId, m.h.app.store.undoLabel, isOpen(page), document.activeElement]).toEqual([sub.id, "Assign focus record", false, more]);
+			});
+
+			it("#4: its own task picked again writes nothing", async () => {
+				const { m, task, page, session } = await openPicker();
+				const assign = vi.spyOn(m.h.app.focus, "assign");
+				await click(pickerRow(page, task.id));
+				expect([assign.mock.calls, session()?.taskId, isOpen(page)]).toEqual([[], task.id, false]);
+			});
+
+			it("#4: Escape gives the focus back to the button of the menu", async () => {
+				const { page, more } = await openPicker();
+				await pressKey(pickerField(page), "Escape");
+				expect([isOpen(page), document.activeElement]).toEqual([false, more]);
+			});
+
+			it.each([".cp-focus-round-name", ".cp-focus-round-more"])("#4: a press on the rest of the round (%s) closes it, as the menu opened it and not a part of the round", async (part) => {
+				const { page, round } = await openPicker();
+				q(round, part).dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+				await new Promise((r) => setTimeout(r, 0));
+				await settle();
+				expect(isOpen(page)).toBe(false);
+			});
+
+			it("#4: a record deleted meanwhile closes it", async () => {
+				const { m, page, session } = await openPicker();
+				await m.h.app.focus.deleteRecord(session()!.id);
+				await settle();
+				expect([isOpen(page), page.querySelector(".cp-focus-rec")]).toEqual([false, null]);
+			});
 		});
 
 		it("Delete record removes it and the Undo notice carries the store's label; Undo brings it back", async () => {

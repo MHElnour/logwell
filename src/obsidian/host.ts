@@ -6,7 +6,6 @@ import type { CheckpointSettings } from "../app/settings";
 import { isDomainError } from "../domain/errors";
 import { joinPath, noteNameCandidate } from "../domain/notes";
 import type { FocusSetConfig } from "../domain/focus";
-import { isOpen } from "../domain/tasks";
 import type { ID } from "../domain/types";
 import type CheckpointPlugin from "../main";
 import type { SpanDecision } from "../parsing";
@@ -130,15 +129,6 @@ export class ViewHost implements UiHost {
 
 	async pickNote(): Promise<string | null> {
 		return (await pickNote(this.plugin.app))?.path ?? null;
-	}
-
-	async pickTask(exclude: ID): Promise<ID | null> {
-		const state = this.app.store.state;
-		const candidates = [...state.tasks.values()]
-			.filter((t) => t.id !== exclude && t.parentId === null && isOpen(t))
-			.sort((a, b) => a.title.localeCompare(b.title));
-		const chosen = await pick(this.plugin.app, candidates, (t) => t.title, "Choose the parent task");
-		return chosen?.id ?? null;
 	}
 
 	async pickCategory(): Promise<ID | null> {

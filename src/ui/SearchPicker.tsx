@@ -45,6 +45,8 @@ export function SearchPicker<T>(props: {
 	chosen: string | null;
 	/** The name of the choice of nothing, which comes first while nothing is typed; without it there is no such row. */
 	none?: string;
+	/** See `LinePopover`. */
+	fromMenu?: string;
 	/** Gets null for the choice of nothing. */
 	onPick: (item: T | null) => void;
 	onClose: () => void;
@@ -136,6 +138,7 @@ export function SearchPicker<T>(props: {
 			cls="cp-picker-pop"
 			shrinks
 			keepsFocus
+			fromMenu={props.fromMenu}
 			titleId={`${id}-title`}
 			onClose={props.onClose}
 			head={

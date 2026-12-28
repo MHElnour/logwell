@@ -7426,6 +7426,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-focus-rec {
+	position: relative;
 	display: grid;
 	grid-template-columns: var(--cp-focus-dot) minmax(0, 1fr) auto var(--cp-focus-end-col);
 	gap: 0 var(--cp-focus-col-gap);

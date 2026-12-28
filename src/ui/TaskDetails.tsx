@@ -21,6 +21,7 @@ import { LinePopover } from "./LinePopover";
 import type { OpenProperty, PropertyId } from "./PropertyRow";
 import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence } from "./repeatActions";
 import { TagPicker } from "./TagInput";
+import { TaskPicker } from "./TaskPicker";
 import { TaskProperties } from "./TaskProperties";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
 
@@ -52,6 +53,8 @@ export function TaskDetails(props: {
 	const [showFields, setShowFields] = useState(false);
 	/** The property being edited, of the task it was opened for: another task's rows start closed. */
 	const [opened, setOpened] = useState<{ task: ID; property: OpenProperty } | null>(null);
+	/** The task whose parent is being picked: another task starts without the picker. */
+	const [pickingParent, setPickingParent] = useState<ID | null>(null);
 	const openings = useRef(0);
 	const newOpening = (id: PropertyId) => ({ task: props.taskId, property: { id, n: ++openings.current } });
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -99,6 +102,8 @@ export function TaskDetails(props: {
 	const focusSec = focusTotalsOf(state).get(task.id) ?? 0;
 	const remove = () => void deleteTask(host, task).then((ok) => ok && props.onSelect(null));
 
+	const setParent = (id: ID | null) => void host.app.tasks.setParent(task.id, id).catch((err: unknown) => host.error(err));
+
 	const menu = (evt: MouseEvent) =>
 		host.showMenu(evt, [
 			{ title: "Duplicate", icon: "copy", run: () => void duplicateTask(host, task).then((c) => c && props.onSelect(c.id)) },
@@ -106,21 +111,13 @@ export function TaskDetails(props: {
 				title: "Make subtask of…",
 				icon: "corner-down-right",
 				disabled: task.parentId !== null || subtasksOf(state.tasks.values(), task.id).length > 0,
-				run: () =>
-					void host.pickTask(task.id).then(async (pid) => {
-						if (pid === null) return;
-						try {
-							await host.app.tasks.setParent(task.id, pid);
-						} catch (err) {
-							host.error(err);
-						}
-					}),
+				run: () => setPickingParent(task.id),
 			},
 			{
 				title: "Make top-level task",
 				icon: "corner-left-up",
 				disabled: task.parentId === null,
-				run: () => void host.app.tasks.setParent(task.id, null).catch((err: unknown) => host.error(err)),
+				run: () => setParent(null),
 			},
 			{ title: "Urgent", icon: "zap", checked: task.urgent, run: () => void updateTask(host, task, { urgent: !task.urgent }) },
 			{ title: "Important", icon: "star", checked: task.important, run: () => void updateTask(host, task, { important: !task.important }) },
@@ -167,9 +164,20 @@ export function TaskDetails(props: {
 						cls={`cp-priority-button${priorityHue === null ? "" : ` cp-hue-${priorityHue}`}`}
 						onClick={(e) => host.showMenu(e, priorityItems(host, task, priorityLabel))}
 					/>
-					<IconButton host={host} icon={ICON.more} label="More task actions" onClick={menu} />
+					<IconButton host={host} icon={ICON.more} label="More task actions" cls="cp-details-more" onClick={menu} />
 					<IconButton host={host} icon={ICON.close} label="Close details" cls="cp-details-close" onClick={props.onClose} />
 				</div>
+				{pickingParent === task.id && (
+					<TaskPicker
+						host={host}
+						title="Find the parent task"
+						offers={(t) => t.parentId === null && t.id !== task.id}
+						chosen={null}
+						fromMenu=".cp-details-more"
+						onPick={(id) => id !== null && setParent(id)}
+						onClose={() => setPickingParent(null)}
+					/>
+				)}
 			</div>
 
 			<div class="cp-details-scroll">

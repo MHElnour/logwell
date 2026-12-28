@@ -14,9 +14,9 @@ export interface PopoverLook {
 	focus?: string;
 }
 
-/** Gives the focus to the button that opens the popover of `line`: its first one with `aria-haspopup`. */
-export function focusOpener(line: HTMLElement): void {
-	line.querySelector<HTMLElement>("[aria-haspopup]")?.focus({ preventScroll: true });
+/** Gives the focus to the button that opens the popover of `line`: `button`, or its first one with `aria-haspopup`. */
+export function focusOpener(line: HTMLElement, button = "[aria-haspopup]"): void {
+	line.querySelector<HTMLElement>(button)?.focus({ preventScroll: true });
 }
 
 /**
@@ -34,6 +34,11 @@ export function LinePopover(props: PopoverLook & {
 	shrinks?: boolean;
 	/** The focus stays in the field it opened with: a press on a row, a scrollbar or an empty part does not take it. */
 	keepsFocus?: boolean;
+	/**
+	 * The selector of the button in the line whose menu opened it. That button gets the focus back, and a press or a focus
+	 * elsewhere in the line closes it too, as nothing there belongs to it.
+	 */
+	fromMenu?: string;
 	/** Runs before Escape closes it, wherever in it the focus is. */
 	onEscape?: () => void;
 	children: ComponentChildren;
@@ -48,7 +53,7 @@ export function LinePopover(props: PopoverLook & {
 		// Opened from elsewhere ("Edit repeat…" in a row menu), the line can be out of sight.
 		line.scrollIntoView({ block: "nearest" });
 		return () => {
-			if (pop.contains(pop.ownerDocument.activeElement)) focusOpener(line);
+			if (pop.contains(pop.ownerDocument.activeElement)) focusOpener(line, props.fromMenu);
 		};
 	}, []);
 	usePopoverFit(ref, onClose, GAP, props.shrinks !== true);
@@ -65,16 +70,17 @@ export function LinePopover(props: PopoverLook & {
 		const line = pop?.parentElement;
 		if (pop == null || line == null) return;
 		const doc = pop.ownerDocument;
-		const endPress = onPressOutside(line, () => {
+		const inside = props.fromMenu === undefined ? line : pop;
+		const endPress = onPressOutside(inside, () => {
 			// After the press: the browser first moves the focus, and what waits in the editor is saved.
 			doc.defaultView?.setTimeout(() => {
 				const isLost = doc.activeElement === doc.body;
 				onClose();
-				if (isLost) focusOpener(line);
+				if (isLost) focusOpener(line, props.fromMenu);
 			}, 0);
 		});
 		const onFocus = (e: Event) => {
-			if (!line.contains(e.target as Node)) onClose();
+			if (!inside.contains(e.target as Node)) onClose();
 		};
 		// The popover is in the top layer: it would cover a dialog, which need not take the focus.
 		const dialogs = new MutationObserver((changes) => {

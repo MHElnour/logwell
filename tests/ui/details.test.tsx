@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -868,6 +868,70 @@ describe("details pane", () => {
 			expect(h.app.store.state.tasks.get(task.id)?.priority).toBe(2);
 			expect(top.querySelector('[aria-label="Priority: medium"]')).not.toBeNull();
 			expect(top.querySelector('[aria-label="More task actions"]')).not.toBeNull();
+		});
+
+		describe("Make subtask of…", () => {
+			/** The details of "Call the bank" with the picker of a parent open from the menu, beside two more tasks and a subtask. */
+			async function openParentPicker() {
+				const m = await mountApp();
+				const { h, host, root } = m;
+				const make = async (title: string, more: Partial<TaskInput> = {}) => (await h.app.tasks.create({ title, scheduled: { kind: "date", date: "2026-09-30" }, ...more })).task;
+				const report = await make("Quarterly report");
+				await make("Collect the numbers", { parentId: report.id });
+				await make("Annual budget");
+				const task = await make("Call the bank");
+				const d = await openTask(root, "Call the bank");
+				await click(q(d, '[aria-label="More task actions"]'));
+				menuItem(host.menus.at(-1), "Make subtask of…").run();
+				await settle();
+				const parentOf = () => h.app.store.state.tasks.get(task.id)?.parentId;
+				const isOpen = () => root.querySelector(".cp-picker-pop") !== null;
+				expect(isOpen()).toBe(true);
+				return { m, h, root, d, task, report, parentOf, more: q(d, '[aria-label="More task actions"]'), isOpen };
+			}
+
+			it("#4: offers the open top-level tasks except itself under the top line, and moves the task under the picked one", async () => {
+				const { h, d, report, parentOf, more, isOpen } = await openParentPicker();
+				expect(q(d, ".cp-picker-pop").parentElement).toBe(q(d, ".cp-details-top"));
+				expect([document.activeElement, pickerField(d).placeholder]).toEqual([pickerField(d), "Find the parent task"]);
+				expect(pickerTexts(d)).toEqual(["Annual budget", "Quarterly report"]);
+				expect(d.querySelector('.cp-picker-pop [aria-selected="true"]')).toBeNull();
+				await click(pickerRow(d, report.id));
+				await settle();
+				expect([parentOf(), isOpen(), document.activeElement]).toEqual([report.id, false, more]);
+				await h.app.store.undo();
+				expect(parentOf()).toBeNull();
+			});
+
+			it("#4: Escape changes nothing and gives the focus back to the button of the menu", async () => {
+				const { d, parentOf, more, isOpen } = await openParentPicker();
+				await pressKey(pickerField(d), "Escape");
+				expect([parentOf(), isOpen(), document.activeElement]).toEqual([null, false, more]);
+			});
+
+			it("#4: another task closes it, also when the first one is shown again", async () => {
+				const { root, isOpen } = await openParentPicker();
+				await openTask(root, "Annual budget");
+				expect(isOpen()).toBe(false);
+				await openTask(root, "Call the bank");
+				expect(isOpen()).toBe(false);
+			});
+
+			it("#4: another task shown without a press, as by a link in a note, closes it for good", async () => {
+				const { m, task, report, isOpen } = await openParentPicker();
+				for (const id of [report.id, task.id]) {
+					m.handle.current!.showTasks({ kind: "inbox" }, id);
+					await settle();
+					expect(isOpen()).toBe(false);
+				}
+			});
+
+			it("#4: a task deleted meanwhile closes it", async () => {
+				const { h, task, isOpen } = await openParentPicker();
+				await h.app.tasks.delete(task.id);
+				await settle();
+				expect(isOpen()).toBe(false);
+			});
 		});
 
 		it("#221: a repeating task shows, links and unlinks the note of its current day, and offers to create none", async () => {
