@@ -193,6 +193,11 @@ export async function settle(): Promise<void> {
 	}
 }
 
+/** Lets a change be drawn and its focus move, but no frame or timer pass: the earliest a user can act on what they see. */
+export async function drawn(): Promise<void> {
+	for (let i = 0; i < 4; i++) await Promise.resolve();
+}
+
 /** `settle` plus time for Preact's passive effects (it runs them after a frame or 100 ms). */
 export async function flushEffects(): Promise<void> {
 	await settle();

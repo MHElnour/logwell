@@ -15,7 +15,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, dateTool, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -649,6 +649,47 @@ describe("Focus moves of Quick Add", () => {
 		// Drawn, and no frame has passed yet.
 		await Promise.resolve();
 		expect(q(m.root, ".cp-pop").contains(document.activeElement)).toBe(true);
+		titleInput(m.root).focus();
+		await settle();
+		expect(document.activeElement).toBe(titleInput(m.root));
+	});
+
+	const openRepeat = async (root: HTMLElement) => {
+		await click(dateTool(root));
+		await click(q(root, '.cp-pop-row[data-row="repeat"]'));
+	};
+	const openCustom = async (root: HTMLElement) => {
+		await openRepeat(root);
+		await click(q(root, '.cp-date-pop [data-option="custom"]'));
+	};
+	const endOption = (root: HTMLElement) => qa(root, ".cp-repeat-custom button").find((b) => b.textContent === "Ends on")!;
+	it.each<[string, (root: HTMLElement) => Promise<unknown>, (root: HTMLElement) => HTMLElement, string]>([
+		["the date popover opens", async () => undefined, dateTool, '.cp-cal-day[data-date="2026-10-01"]'],
+		["the repeat presets open", async (root) => click(dateTool(root)), (root) => q(root, '.cp-pop-row[data-row="repeat"]'), '[data-option="never"]'],
+		["the custom repeat opens", openRepeat, (root) => q(root, '.cp-date-pop [data-option="custom"]'), '.cp-repeat-custom input[aria-label="Interval"]'],
+		["the presets come back from the custom repeat", openCustom, (root) => q(root, ".cp-repeat-back"), '[data-option="custom"]'],
+		["the month of a repeat's end opens", openCustom, endOption, '.is-end .cp-cal-day[tabindex="0"]'],
+		[
+			"the custom repeat comes back from the month of its end",
+			async (root) => {
+				await openCustom(root);
+				await click(endOption(root));
+			},
+			(root) => q(root, ".cp-repeat-back"),
+			".cp-repeat-end",
+		],
+		[
+			"the Repeat field closes",
+			async (root) => click(q(root, ".cp-repeat-button")),
+			(root) => q(root, '.cp-repeat-field [data-option="daily"]'),
+			".cp-repeat-button",
+		],
+	])("#336: when %s the focus moves at once, so going back to the title right after it keeps the focus there", async (_name, before, action, takes) => {
+		const m = await mountForm();
+		await before(m.root);
+		action(m.root).click();
+		await drawn();
+		expect(document.activeElement).toBe(q(m.root, takes));
 		titleInput(m.root).focus();
 		await settle();
 		expect(document.activeElement).toBe(titleInput(m.root));

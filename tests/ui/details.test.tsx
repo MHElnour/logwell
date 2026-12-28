@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -658,6 +658,70 @@ describe("details pane", () => {
 			requestRepeatEdit(id);
 			await settle();
 			expect(d.querySelector(".cp-repeat-custom")).not.toBeNull();
+		});
+	});
+
+	describe("#336: the focus after a frame", () => {
+		// A picker in a popover moved the focus one frame late, over what the user did in that frame.
+		const active = () => document.activeElement as HTMLElement;
+		async function open(id: "scheduled" | "repeat"): Promise<HTMLElement> {
+			const m = await mountApp();
+			await m.h.app.tasks.create({ title: "Call the bank" });
+			await settle();
+			const d = await openTask(m.root, "Call the bank");
+			await click(q(d, ".cp-due-chip"));
+			propButton(d, id).click();
+			await drawn();
+			return d;
+		}
+
+		it("typing a date right after the Scheduled popover opens keeps the focus in the line", async () => {
+			const d = await open("scheduled");
+			expect(active()).toBe(popDay(d, "2026-10-01"));
+			dateLine(d).focus();
+			await settle();
+			expect(active()).toBe(dateLine(d));
+		});
+
+		it("a click in the line right after an arrow key in the month keeps the focus there", async () => {
+			const d = await open("scheduled");
+			await settle();
+			keydown(active(), "ArrowDown");
+			await drawn();
+			expect(active()).toBe(popDay(d, "2026-10-08"));
+			dateLine(d).focus();
+			await settle();
+			expect(active()).toBe(dateLine(d));
+		});
+
+		it("an arrow key right after the Repeat popover opens keeps the option it went to", async () => {
+			const d = await open("repeat");
+			expect(active()).toBe(q(d, '[data-option="never"]'));
+			keydown(active(), "ArrowDown");
+			const next = active();
+			expect(next.dataset.option).toBe("daily");
+			await settle();
+			expect(active()).toBe(next);
+		});
+
+		it("Escape right after a popover opens gives the focus back to its row, where it stays", async () => {
+			for (const id of ["scheduled", "repeat"] as const) {
+				const d = await open(id);
+				keydown(active(), "Escape");
+				await settle();
+				expect(d.querySelector(".cp-details-pop")).toBeNull();
+				expect(active()).toBe(propButton(d, id));
+			}
+		});
+
+		it("arrow keys in one frame end on the day of the next month", async () => {
+			const d = await open("scheduled");
+			await settle();
+			for (let i = 0; i < 5; i++) keydown(active(), "ArrowDown");
+			await drawn();
+			expect(active()).toBe(popDay(d, "2026-11-05"));
+			await settle();
+			expect(active()).toBe(popDay(d, "2026-11-05"));
 		});
 	});
 

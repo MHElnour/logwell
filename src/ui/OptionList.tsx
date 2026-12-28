@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon, type IconHost } from "./common";
 import { ICON } from "./icons";
+import { focusWhenDrawn } from "./popoverKeys";
 
 interface Option<T extends string> {
 	id: T;
@@ -34,10 +35,10 @@ export function OptionList<T extends string>(props: {
 	const { options, value, host } = props;
 	const listRef = useRef<HTMLDivElement>(null);
 	const items = () => [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const want = props.autoFocus;
 		if (want === undefined || want === false) return;
-		items()[options.findIndex((o) => o.id === (want === true ? value : want))]?.focus();
+		focusWhenDrawn(items()[options.findIndex((o) => o.id === (want === true ? value : want))]);
 	}, []);
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (e.isComposing) return;

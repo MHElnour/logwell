@@ -1,5 +1,5 @@
-// The keys every popover has (the add bar's, the repeat picker's and those of the task details), and the press outside
-// that closes one.
+// The keys every popover has (the add bar's, the repeat picker's and those of the task details), the focus on what one
+// opens with, and the press outside that closes one.
 
 // tagName, not instanceof: the view can live in a popout window with its own HTMLElement classes.
 const isInput = (el: EventTarget | null): boolean => {
@@ -11,6 +11,15 @@ export function focusables(root: HTMLElement): HTMLElement[] {
 	return [...root.querySelectorAll<HTMLElement>("button, input, select")].filter(
 		(e) => !(e as HTMLButtonElement).disabled && e.getAttribute("tabindex") !== "-1",
 	);
+}
+
+/**
+ * Moves the focus from a layout effect, once everything that was drawn with `el` is done: a popover around it shows and
+ * places itself in a layout effect that runs later, and what is not shown takes no focus. Still before the next frame or
+ * key, so that it never takes the focus from where the user went.
+ */
+export function focusWhenDrawn(el: HTMLElement | null | undefined, options?: FocusOptions): void {
+	queueMicrotask(() => el?.focus(options));
 }
 
 /** Calls `onPress` at each press outside `anchor`, the element that holds a popover and its button. Returns what ends it. */
