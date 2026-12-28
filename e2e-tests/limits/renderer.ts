@@ -15,6 +15,16 @@
 
 export const RENDERER_SRC = `
 const L = { rafFallbacks: 0 };
+// The clock of every timed action. While the profiler records (record.ts), marks say where the action starts and ends.
+const startClock = () => {
+	if (window.__limitsRecording) performance.mark("logwell:start");
+	return performance.now();
+};
+const stopClock = (t0) => {
+	const ms = performance.now() - t0;
+	if (window.__limitsRecording) performance.mark("logwell:end");
+	return ms;
+};
 const frame = () => new Promise((resolve) => {
 	let done = false;
 	const finish = () => { if (!done) { done = true; resolve(); } };
@@ -41,14 +51,14 @@ const waitFor = async (cond, timeoutMs, what) => {
 	}
 };
 const timed = async (what, timeoutMs, action, cond) => {
-	const t0 = performance.now();
+	const t0 = startClock();
 	action();
 	// Preact re-renders in a microtask after the click handler.
 	await Promise.resolve();
 	await Promise.resolve();
 	await waitFor(cond, timeoutMs, what);
 	await frames(2);
-	return performance.now() - t0;
+	return stopClock(t0);
 };
 
 /**
@@ -168,6 +178,9 @@ const goTo = async (kind, arg, timeoutMs) => {
 };
 
 window.__limits = {
+	startClock,
+	stopClock,
+
 	/** Closes the database and the app tabs, so memory does not pile up between rows. */
 	async cleanup(timeoutMs = 10000) {
 		const p = plugin();
@@ -210,7 +223,7 @@ window.__limits = {
 		if (appRoot() !== null) throw new Error("the app is already open before the timed open");
 		await quiet(timeoutMs);
 		L.rafFallbacks = 0;
-		const t0 = performance.now();
+		const t0 = startClock();
 		await p.setActiveDatabase(path);
 		const session = await p.ready();
 		if (session === null || session === undefined) throw new Error("no session after ready()");
@@ -222,7 +235,7 @@ window.__limits = {
 			"the first rendered view",
 		);
 		await frames(2);
-		const ms = performance.now() - t0;
+		const ms = stopClock(t0);
 		const store = session.app.store;
 		return {
 			ms,
@@ -237,7 +250,7 @@ window.__limits = {
 	async save(id, settleMs, timeoutMs) {
 		const session = plugin().session;
 		await quiet(timeoutMs);
-		const t0 = performance.now();
+		const t0 = startClock();
 		const r = await session.app.tasks.complete(id);
 		if (r.kind !== "done") throw new Error("complete did not finish: " + r.kind);
 		// flush() resolving is not enough: the write may have failed and been re-queued (isDirty).
@@ -246,7 +259,7 @@ window.__limits = {
 			await session.store.flush();
 		}
 		if (session.store.readOnlyState !== null) throw new Error("the store went read-only");
-		const ms = performance.now() - t0;
+		const ms = stopClock(t0);
 		// The completed row stays in its view for a moment and then leaves with a render of its own, which must not
 		// fall into the next step.
 		await new Promise((resolve) => setTimeout(resolve, settleMs));

@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Script } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ACTIONS, repeatAction } from "../../e2e-tests/limits/actions";
 import { csvValues } from "../../e2e-tests/limits/csv";
 import { type Generated, generateDb } from "../../e2e-tests/limits/generate";
 import { type Call, measureRound, planFor } from "../../e2e-tests/limits/plan";
 import { RENDERER_SRC } from "../../e2e-tests/limits/renderer";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { type AppHarness, appHarness } from "../app/harness";
-import { mountApp } from "./app-helpers";
+import { mountApp, unmountAll } from "./app-helpers";
 
 // The renderer side of the limits harness is a string that no type check sees. Here it runs against the real app, so a
 // selector that no longer matches, or a step that starts on its own result, fails without opening Obsidian.
@@ -157,6 +158,59 @@ describe("the limits renderer's quiet start", () => {
 		await expect(call("step", "sidebar", "Inbox", 300)).rejects.toThrow(/did not become quiet/);
 		expect(tasksTitle()).toBe("Today");
 		await vi.waitFor(() => expect(left()).toBe(0), LIMIT_MS);
+	});
+});
+
+describe("the profiler's actions on the real app", () => {
+	const marks = (): string[] => performance.getEntriesByType("mark").map((m) => m.name).filter((name) => name.startsWith("logwell:"));
+	afterEach(() => {
+		performance.clearMarks();
+		Object.assign(window, { __limitsRecording: false });
+	});
+
+	it("each has an id of its own", () => {
+		expect(new Set(ACTIONS.map((a) => a.id)).size).toBe(ACTIONS.length);
+	});
+
+	/** The smallest size of every dimension the action allows, its own one first. */
+	const cases = ACTIONS.flatMap((action) => {
+		const dimensions = new Set([action.data.dimension, ...(action.needs ?? [])]);
+		return [...dimensions].map((dimension) => ({ id: action.id, action, dimension, count: Math.min(...rows.filter((row) => at(row, "dimension") === dimension).map((row) => Number(at(row, "count")))) }));
+	});
+
+	it.each(cases)("$id with $dimension: two repeats from changed data, and only the action is recorded", async ({ action, dimension, count }) => {
+		const { h, g } = await mount(dimension, count);
+		// What opening asks of Obsidian: the app leaves the window, and comes back with the database.
+		const plugin = { session: { app: h.app, store: h.store }, setActiveDatabase: () => Promise.resolve(), ready: () => Promise.resolve(plugin.session), openApp: () => mountApp({}, { harness: h }) };
+		Object.assign(window, { app: { plugins: { plugins: { logwell: plugin } } } });
+		for (let i = 0; i < 2; i++) {
+			const taskId = g.markers.completeTaskIds[i]!;
+			let recorded = 0;
+			const ms = await repeatAction(action, call, g, {
+				path: "Limits.cpbase",
+				taskId,
+				timeoutMs: LIMIT_MS,
+				close: () => Promise.resolve(unmountAll()),
+				around: async (run) => {
+					recorded++;
+					expect(h.app.store.state.tasks.get(taskId)!.status).toBe(action.limit === "render" ? "completed" : "open");
+					Object.assign(window, { __limitsRecording: true });
+					const result = await run();
+					Object.assign(window, { __limitsRecording: false });
+					return result;
+				},
+			});
+			expect(ms).toBeGreaterThan(0);
+			expect(recorded).toBe(1);
+			expect(h.app.store.state.tasks.get(taskId)!.status).toBe(action.limit === "open" ? "open" : "completed");
+		}
+		expect(marks()).toEqual(["logwell:start", "logwell:end", "logwell:start", "logwell:end"]);
+	}, 60_000);
+
+	it("marks nothing while nothing is recorded", async () => {
+		await mount("tasks_total", 100);
+		await call("step", "sidebar", "Inbox", LIMIT_MS);
+		expect(marks()).toEqual([]);
 	});
 });
 
