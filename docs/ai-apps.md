@@ -150,9 +150,9 @@ To see what your apps have asked for, open **Recent activity**. It lists the las
 - **When:** Only while the switch is on, Obsidian is open, and an app on this computer sends a request with a valid key. Logwell sends nothing out by itself. **Download extension** opens a download from GitHub in your browser.
 - **To where:** The connection stays on this computer (`127.0.0.1`). But a cloud AI app sends what it reads to its provider's servers to answer you.
 - **What is sent:** Only from the lists the key may see:
-  - **About your tasks:** titles, statuses, subtask titles, dates, durations, priorities, urgency and importance, repeat rules, done and skipped dates, created, changed and completed times, internal IDs, and linked note paths (plus whether the note exists; a note path can itself say something private).
+  - **About your tasks:** titles, statuses, subtask titles, dates, durations, priorities, urgency and importance, repeat rules, done and skipped dates, created, changed and completed times, internal IDs, internal order keys (in the marker for the next page of results), and linked note paths (plus whether the note exists; a note path can itself say something private).
   - **About your lists, sections and tags:** names, internal IDs and counts.
-  - **About Logwell:** your time zone, your week start and whether the database is read-only.
+  - **About Logwell:** today's date, your time zone, your week start, whether the database is read-only and Logwell's version number.
   - **Never sent:** note text, Trash, habits, focus records, backups, other settings or your TickTick token.
 - **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint, and the last 200 calls (time, key, tool, result, and the task's ID when there is one). Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
 - **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app. Give an app only the lists it needs.
