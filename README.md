@@ -5,16 +5,37 @@
 
 Logwell is a task manager for Obsidian. It brings tasks, a calendar, an Eisenhower matrix, a focus timer and habits into one tab, and keeps all of it in one database file in your vault.
 
-It is for people who plan their days in Obsidian and want their tasks next to their notes, without turning every task into a note. You type a task as a sentence, and Logwell finds the date, list, tags and priority in it. Most changes can be undone.
+It is for people who plan their days in Obsidian and want their tasks next to their notes.
+
+## Easy to understand
+
+- A task is open or completed. There is no other status.
+- A title is enough to add a task. Dates, tags and the rest can wait.
+- You do not need a note for each task. You can link one when you want room to write.
+- You can type a task as a sentence, and Logwell finds the date, list, tags and priority in it.
+- Most changes can be undone.
+- Your database is one plain text file that you can sync, and Logwell keeps backups of it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/today-dark.png">
   <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/today-light.png" alt="The Today view with lists, nested tags, overdue tasks and today's tasks">
 </picture>
 
-Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where it is new and still made for a larger screen: see [Phones and tablets](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md#phones-and-tablets).
+Logwell needs Obsidian 1.13.0 or newer. It also opens on phones and tablets, where it is new and still made for a larger screen: see [Phones and tablets](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md#phones-and-tablets).
 
-## Features
+## Install
+
+Logwell is in Obsidian's community plugin directory.
+
+1. In Obsidian, open Settings, then Community plugins. Turn on community plugins if they are off.
+2. Choose **Browse**, search for **Logwell** and choose **Install**, then **Enable**.
+3. Choose **Create database** in the notice that appears, pick a folder and choose **Create**.
+
+You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?id=logwell) and install it from there.
+
+[Getting started](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md) walks you through these steps and your first task.
+
+## What you can do
 
 - [Tasks](https://github.com/MHElnour/logwell/blob/main/docs/tasks.md) with dates, times, deadlines, durations, priorities, subtasks and a linked description note.
 - [Quick Add](https://github.com/MHElnour/logwell/blob/main/docs/quick-add.md) reads a line such as `Pay rent friday @Home #errands !1` as you type.
@@ -27,7 +48,7 @@ Logwell runs on Obsidian for desktop. It also opens on phones and tablets, where
 - [Habits](https://github.com/MHElnour/logwell/blob/main/docs/habits.md) with check-ins, streaks, goals and [reminders](https://github.com/MHElnour/logwell/blob/main/docs/habit-reminders.md).
 - A [task block](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md) that shows a live list of tasks inside any note.
 - Optional [TickTick sync](https://github.com/MHElnour/logwell/blob/main/docs/ticktick-sync.md), off until you turn it on. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
-- Optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md): AI apps on your computer can read your tasks. Desktop only, off by default.
+- Optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md): AI apps on your computer can read your tasks. Desktop only, off by default. Its **Download extension** button opens a file from GitHub in your browser.
 
 ## A closer look
 
@@ -104,34 +125,20 @@ See [Choose which tasks to show](https://github.com/MHElnour/logwell/blob/main/d
   <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/task-block-light.png" alt="A task block showing a live list of tasks">
 </picture>
 
-## Install
+## Privacy and network use
 
-Logwell is in Obsidian's community plugin directory.
+Your tasks stay in your vault, in one plain text file, and Logwell sends nothing by default and has no analytics or update checks. Only two features you turn on use the network: TickTick sync connects to `api.ticktick.com`, and the AI app connection listens on `127.0.0.1` on your computer, though a cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
 
-1. In Obsidian, open Settings, then Community plugins. Turn on community plugins if they are off.
-2. Choose **Browse**, search for **Logwell** and choose **Install**, then **Enable**.
-3. Choose **Create database** in the notice that appears.
-
-You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?id=logwell) and install it from there.
-
-[Getting started](https://github.com/MHElnour/logwell/blob/main/docs/getting-started.md) walks you through these steps and your first task.
-
-## Your data
-
-Your tasks stay in your vault, in one plain text file that works with Git and file-sync tools. Logwell keeps backups and never copies your notes into it. See [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
-
-## Network use
-
-Logwell sends nothing by default and has no analytics or update checks. TickTick sync connects to `api.ticktick.com`. The AI app connection only listens on `127.0.0.1` on your computer; an AI app may send what it reads to its provider. **Download extension** opens a file from GitHub in your browser. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
-
-## Documentation
+## Help
 
 - [Documentation](https://github.com/MHElnour/logwell/blob/main/docs/README.md): every page, from first steps to reference.
+- [Troubleshooting](https://github.com/MHElnour/logwell/blob/main/docs/troubleshooting.md): what to do when something does not work.
 - [Release notes](https://github.com/MHElnour/logwell/blob/main/docs/releases/README.md): what changed in each release.
+- [Issues](https://github.com/MHElnour/logwell/issues): report a bug or suggest an idea.
 
 ## Contributing
 
-Logwell is a personal project, and I don't accept code contributions. Bug reports and ideas are welcome in [Issues](https://github.com/MHElnour/logwell/issues).
+Logwell is a personal project, and I don't accept code contributions.
 
 ## License
 
