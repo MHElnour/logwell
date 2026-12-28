@@ -258,6 +258,8 @@ The vault `modify` event of the database file reaches the open session, or the s
 
 Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came.
 
+A copy that cannot be written stops the change: `takeExternal` leaves memory and the file as they are, raises a `save-error` and retries like a failed save. The tries leave one copy of the edits (`keptPending`): it is used again when it holds them all, else a new one is written under a name of its own before the older one is removed, never over it. A migrated or repaired version is loaded at once, but written only when a snapshot holds its text (`original`); until then the edits made in it are in the journal and this device's own copy.
+
 ### Backups on several devices
 
 A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/backups.ts`) splits it. `snapshots/` and `conflicts/` are one history for all devices, trimmed by whichever device saves. `devices/<deviceId>.…` is written and removed only by the device with that id: its journal and its bases, the 2 newest full copies its journal goes on from. A base is written before the shared snapshot, and older bases are removed only once the newest one holds what is in the database file. The files of an id no longer in use stay. The `journal.ndjson` of versions up to 0.6.0 is read, never written.

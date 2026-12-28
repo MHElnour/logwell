@@ -205,7 +205,7 @@ export class BackupStore {
 		try {
 			await this.fs.write(path, content);
 		} catch (err) {
-			// A write that failed halfway leaves a broken file, which would count against the limit.
+			// A write that failed halfway leaves a broken file, which would be listed and count against the limit.
 			await this.fs.remove(path).catch(() => undefined);
 			throw err;
 		}
@@ -454,14 +454,10 @@ export class BackupStore {
 		return text === null ? [] : parseJournal(text).map((e) => ({ ...e, by }));
 	}
 
-	/** Writes a conflict copy; with `path` (from an earlier call) it rewrites that copy. */
-	async writeConflict(content: string, revision: string, path?: string): Promise<string> {
-		await this.fs.mkdir(this.root);
-		await this.fs.mkdir(this.conflictDir);
-		path ??= joinPath(this.conflictDir, `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
-		this.assertInside(path);
-		await this.fs.write(path, content);
-		return path;
+	/** Writes a conflict copy. */
+	async writeConflict(content: string, revision: string): Promise<string> {
+		const name = `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`;
+		return this.writeCopy(this.conflictDir, joinPath(this.conflictDir, name), content);
 	}
 
 	/** Removes a snapshot or conflict copy that a newer copy of the same state replaced. */

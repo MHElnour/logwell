@@ -151,11 +151,14 @@ describe("#250: snapshot limits", () => {
 		expect(left).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-${i}`).concat("r-import"));
 	});
 
-	it("#250: a snapshot that fails halfway leaves no broken file to count against the limit", async () => {
+	it.each([
+		{ name: "#250: a snapshot", write: (b: BackupStore) => b.writeSnapshot("hourly", dbText("r-1", "2026-10-01T08:00:00.000Z")) },
+		{ name: "#332: a conflict copy", write: (b: BackupStore) => b.writeConflict(dbText("r-1", "2026-10-01T08:00:00.000Z"), "r-1") },
+	])("$name that fails halfway leaves no broken file to be listed or counted", async ({ write }) => {
 		const { fs, backups } = setup();
-		fs.failNextWrite((p) => p.includes("/snapshots/"), 40);
-		await expect(backups.writeSnapshot("hourly", dbText("r-1", "2026-10-01T08:00:00.000Z"))).rejects.toThrow("Injected write fault");
-		expect(await fs.list(backups.snapshotDir)).toEqual([]);
+		fs.failNextWrite(() => true, 40);
+		await expect(write(backups)).rejects.toThrow("Injected write fault");
+		expect([...fs.files.keys()]).toEqual([]);
 	});
 });
 
@@ -183,7 +186,8 @@ describe("#250: handled conflict copies", () => {
 
 	it("#250: an old copy handled now stays, and the ones handled longest ago go first", async () => {
 		const { fs, backups } = setup();
-		const old = await backups.writeConflict(dbText("r-old", "2026-01-01T08:00:00.000Z"), "r-old", "root/conflicts/20260101T080000000Z-r-old.cpbase");
+		const old = "root/conflicts/20260101T080000000Z-r-old.cpbase";
+		fs.files.set(old, dbText("r-old", "2026-01-01T08:00:00.000Z"));
 		for (let i = 10; i < 21; i++) fs.files.set(`${RESOLVED}/202609${i}T080000000Z-20260901T080000000Z-r-${i}.cpbase`, "x");
 		await backups.resolveConflict(old);
 		const left = await fs.list(RESOLVED);
