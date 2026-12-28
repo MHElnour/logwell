@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -768,6 +768,14 @@ describe("details pane", () => {
 			expect(names(d)).toEqual(["#Calls", "#Home", "#work"]);
 			await pressKey(field(d), "Escape");
 			expect([picker(d), document.activeElement === add]).toEqual([null, true]);
+		});
+
+		it("#4: after a press on the hint under the field, Down goes back to the field", async () => {
+			const { d } = await adding();
+			await typeInto(field(d), "garden");
+			await pressPlain(q(d, ".cp-tag-pop .cp-hint"));
+			await pressFocused("ArrowDown");
+			expect(document.activeElement).toBe(field(d));
 		});
 
 		it("#4: a press on the name of a tag closes it and gives the focus back to the button", async () => {

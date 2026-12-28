@@ -155,6 +155,34 @@ describe("a press on a part of a popover that takes no focus", () => {
 		}
 	});
 
+	it("#4: an arrow key goes back to the day that had the focus, and the next one moves on from it", async () => {
+		const m = await mountQuickForm();
+		await openDate(m.root);
+		const pop = q(m.root, ".cp-pop");
+		q(pop, '.cp-cal-day[tabindex="0"]').focus();
+		const day = document.activeElement!;
+		// A second press must not forget it.
+		for (const part of [".cp-cal-title", ".cp-date-pop-head"]) await pressPlain(q(pop, part));
+		await pressFocused("ArrowRight");
+		expect(document.activeElement).toBe(day);
+		await pressFocused("ArrowRight");
+		expect(document.activeElement).toBe(day.nextElementSibling);
+	});
+
+	it.each([
+		{ key: "ArrowDown", by: 0 },
+		{ key: "ArrowUp", by: -1 },
+	])("#4: $key goes to the control beside the press when nothing in the popover had the focus", async ({ key, by }) => {
+		const m = await mountQuickForm();
+		await openCustom(m.root);
+		const pop = q(m.root, ".cp-pop");
+		titleInput(m.root).focus();
+		await pressPlain(q(pop, ".cp-repeat-every > span"));
+		await pressFocused(key);
+		const controls = focusables(pop);
+		expect(controls.indexOf(document.activeElement as HTMLElement)).toBe(controls.indexOf(q(pop, ".cp-repeat-every button")) + by);
+	});
+
 	it.each([
 		{ key: "ArrowDown", to: "the first control", at: 0 },
 		{ key: "ArrowUp", to: "the last one", at: -1 },

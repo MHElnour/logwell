@@ -45,8 +45,11 @@ export function onPressOutside(area: HTMLElement, onPress: (lostFrom: Element | 
 	return () => doc.removeEventListener("mousedown", onMouseDown, true);
 }
 
-/** What was pressed last in each popover: Tab goes on from there while the popover itself has the focus. */
-const lastPressed = new WeakMap<HTMLElement, Element>();
+/**
+ * The last press in each popover, and what had the focus in it before: while the popover itself has the focus, Tab goes
+ * on from the one, and an arrow key goes back to the other.
+ */
+const lastPress = new WeakMap<HTMLElement, { on: Element; focused: HTMLElement | null }>();
 
 /**
  * What makes an element a popover, named by the text `titleId`: spread it on the element. A press on text, a gap or a
@@ -59,7 +62,11 @@ export function popoverBox(ref: { current: HTMLDivElement | null }, titleId: str
 		"aria-labelledby": titleId,
 		tabIndex: -1,
 		onMouseDown: (e: MouseEvent) => {
-			if (ref.current !== null) lastPressed.set(ref.current, e.target as Element);
+			const root = ref.current;
+			if (root === null) return;
+			const active = root.ownerDocument.activeElement as HTMLElement | null;
+			const focused = active === root ? (lastPress.get(root)?.focused ?? null) : root.contains(active) ? active : null;
+			lastPress.set(root, { on: e.target as Element, focused });
 		},
 		onKeyDown: (e: KeyboardEvent) => popoverKeyDown(e, ref.current, close),
 	};
@@ -76,7 +83,14 @@ export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close
 		// The focused control acts on its own (a button's click); the form must not save.
 		e.stopPropagation();
 		if (isInput(e.target)) e.preventDefault();
-	} else if (e.key === "Tab" && root !== null) {
+	} else if (root !== null && (e.key === "Tab" || (e.key.startsWith("Arrow") && root === root.ownerDocument.activeElement))) {
+		const press = lastPress.get(root);
+		if (e.key !== "Tab" && press?.focused != null && root.contains(press.focused)) {
+			e.preventDefault();
+			press.focused.focus();
+			return;
+		}
+		const isBack = e.key === "Tab" ? e.shiftKey : e.key === "ArrowUp" || e.key === "ArrowLeft";
 		const list = focusables(root);
 		const first = list[0];
 		const last = list[list.length - 1];
@@ -88,16 +102,15 @@ export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close
 		const isOutside = !root.contains(active);
 		// An option reached with the arrow keys is no Tab stop: Tab goes on from where it stands, and round at the end.
 		if (!isOutside && !list.includes(active as HTMLElement)) {
-			const pressed = active === root ? lastPressed.get(root) : undefined;
-			const from = pressed !== undefined && root.contains(pressed) ? pressed : active!;
-			const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
-			const near = (e.shiftKey ? [...list].reverse() : list).find((el) => from.compareDocumentPosition(el) & side);
+			const from = active === root && press !== undefined && root.contains(press.on) ? press.on : active!;
+			const side = isBack ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+			const near = (isBack ? [...list].reverse() : list).find((el) => from.compareDocumentPosition(el) & side);
 			e.preventDefault();
-			(near ?? (e.shiftKey ? last : first)).focus();
+			(near ?? (isBack ? last : first)).focus();
 			return;
 		}
-		if (!isOutside && active !== (e.shiftKey ? first : last)) return;
+		if (!isOutside && active !== (isBack ? first : last)) return;
 		e.preventDefault();
-		(e.shiftKey ? last : first).focus();
+		(isBack ? last : first).focus();
 	}
 }
