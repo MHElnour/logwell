@@ -174,7 +174,8 @@ export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iter
 				set = scroller.scrollTop;
 				return true;
 			};
-			if (putBack()) for (const box of scroller.querySelectorAll(BOXES)) virtualHandle(box)?.follow(putBack);
+			const moved = putBack();
+			for (const box of scroller.querySelectorAll(BOXES)) virtualHandle(box)?.follow(putBack, moved);
 		}
 		anchors.current = [];
 	});
@@ -189,9 +190,16 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	// Bumped to draw an item the keyboard is moving to.
 	const [, setTick] = useState(0);
 	const sizes = useRef(new Map<string, number>());
+	/**
+	 * What an item never drawn counts as. It is the average of the measured ones, taken again only while the start of the
+	 * listbox shows: above a scrolled view, one row that grows would move everything by a bit for each item not drawn.
+	 */
+	const average = useRef<number | null>(null);
 	const gap = useRef(0);
 	const pending = useRef<{ key: string; pick?: (item: HTMLElement) => HTMLElement | null; options?: FocusOptions } | null>(null);
 	const following = useRef<(() => void) | null>(null);
+	/** The last render asked for another one, which can draw and measure more items. */
+	const settling = useRef(false);
 	/** What the last render drew: the item indexes and keys in DOM order, and the range around the viewport. */
 	const drawn = useRef<{ indexes: number[]; keys: string[]; range: IndexRange }>({ indexes: [], keys: [], range: NO_RANGE });
 	const keyOfRef = useRef(props.keyOf);
@@ -222,12 +230,19 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	entered.current = entryView !== null;
 
 	const layout = useMemo<Layout | null>(() => {
-		if (!enabled) return null;
+		if (!enabled) {
+			average.current = null;
+			return null;
+		}
 		const keys = items.map((item) => keyOfRef.current(item));
 		const known = sizes.current;
-		let sum = 0;
-		for (const size of known.values()) sum += size;
-		const estimate = known.size > 0 ? sum / known.size : props.estimate;
+		const from = entryView ?? view;
+		if (average.current === null || from === null || from.top <= 0) {
+			let sum = 0;
+			for (const size of known.values()) sum += size;
+			average.current = known.size > 0 ? sum / known.size : null;
+		}
+		const estimate = average.current ?? props.estimate;
 		return { keys, offsets: itemOffsets(keys.length, (i) => known.get(keys[i]!) ?? estimate, gap.current), gap: gap.current, index: null };
 	}, [enabled, items, version]);
 	const layoutRef = useRef(layout);
@@ -333,11 +348,11 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 				pending.current = { key, pick, options };
 				setTick((t) => t + 1);
 			},
-			follow: (putBack) => {
-				const next = readView(box, scrollers);
-				if (next === null) return;
+			follow: (putBack, moved) => {
+				const next = moved ? readView(box, scrollers) : null;
+				if (next === null && !settling.current) return;
 				following.current = putBack;
-				setView(next);
+				if (next !== null) setView(next);
 			},
 			get pendingKey() {
 				return pending.current?.key ?? null;
@@ -399,14 +414,12 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			if (el !== null) (p.pick?.(el) ?? el).focus(p.options);
 		}
 		following.current?.();
-		if (!changed) following.current = null;
 		const next = readView(box, scrollers);
-		if (changed) {
-			setVersion((v) => v + 1);
-			if (next !== null) setView(next);
-		} else if (next !== null && (view === null || entered.current || stale(next))) {
-			setView(next);
-		}
+		const redraw = next !== null && (changed || view === null || entered.current || stale(next));
+		if (changed) setVersion((v) => v + 1);
+		if (redraw) setView(next);
+		settling.current = changed || redraw;
+		if (!settling.current) following.current = null;
 	});
 
 	if (!enabled || layout === null) {

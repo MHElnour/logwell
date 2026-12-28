@@ -532,4 +532,26 @@ describe("#335: rows above the view arrive or leave", () => {
 		await writtenElsewhere(m, first(m, 3));
 		expect(inView(m, at)).toEqual(before);
 	});
+
+	it.each([
+		{ moved: 0, rows: "the rows around it are drawn" },
+		{ moved: 290, rows: "rows above it are drawn with it for the first time" },
+	])("a row in view that grows moves only what is below it, in 1,000 rows: $rows", async ({ moved }) => {
+		const at = places["a list"]!;
+		const tall = new Set<number>();
+		const m = await mount(at, 1000, undefined, (i) => (tall.has(i) ? 78 : 52));
+		const main = scroller(m, at);
+		await layout!.scrollTo(main, 1000 * 52 * 0.8);
+		// The rows never drawn turn out taller than those that were.
+		const drawnFrom = Math.min(...qa(main, ".cp-task-row").map((r) => indexOfTaskId(r.dataset.taskId)).filter((i) => i > 0));
+		for (let i = 1; i < drawnFrom; i++) tall.add(i);
+		// Up by less than it takes to draw more.
+		await layout!.scrollTo(main, main.scrollTop - moved);
+		const before = inView(m, at);
+		const grows = parseInt(before[2]!, 10);
+		tall.add(grows);
+		await m.h.app.tasks.update(taskId(grows + 1), { plannedDurationMin: 30 });
+		await settle();
+		expect(inView(m, at).slice(0, 3)).toEqual(before.slice(0, 3));
+	});
 });

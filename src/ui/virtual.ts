@@ -106,10 +106,11 @@ export interface VirtualHandle {
 	 */
 	focusIndex(index: number, pick?: (item: HTMLElement) => HTMLElement | null, options?: FocusOptions): void;
 	/**
-	 * Draws the items that show after the scroller was moved to keep them in place. `putBack` runs after each render
-	 * until every drawn item is measured: one drawn now for the first time can be taller or shorter than it counted.
+	 * Called after a change with what keeps the items that show in place. `putBack` runs again after each render that
+	 * still comes, until every drawn item is measured: one drawn now for the first time can be taller or shorter than it
+	 * counted. `moved`: it has just scrolled, so there is one more to draw what shows now.
 	 */
-	follow(putBack: () => void): void;
+	follow(putBack: () => void, moved: boolean): void;
 	/** The key of an item that `focusIndex` is about to focus, or null. */
 	readonly pendingKey: string | null;
 	/** Viewport positions of every item from its offset, drawn or not (one layout read for the whole call). */
