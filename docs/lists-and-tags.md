@@ -74,7 +74,7 @@ To change a section, click the ⋯ button on its heading or column:
 
 ## Edit, reorder or delete a list
 
-To change a list, right-click it in the sidebar, or focus it and press the context-menu key or Shift+F10:
+To change a list, right-click it in the sidebar, or focus it and press the Context menu key or Shift+F10:
 
 - **Edit** renames it. Its tasks stay in it.
 - **Change icon…** and **Change color…** open the pickers. **None** clears either.
@@ -121,7 +121,7 @@ A tag name is used once, whatever its parent. If `home/calls` exists, you cannot
 
 ## Edit a tag
 
-To change a tag, right-click it in the sidebar, or focus it and press the context-menu key or Shift+F10, and choose **Edit**. You get the same window as **New tag**, already filled in.
+To change a tag, right-click it in the sidebar, or focus it and press the Context menu key or Shift+F10, and choose **Edit**. You get the same window as **New tag**, already filled in.
 
 - Change the **Name** to rename the tag on every task, including tasks in the Trash. Renaming a parent renames its children's paths too: `#home/garden` becomes `#house/garden`.
 - Change the **Parent** to move the tag under a top-level tag, or choose **None** to move it to the top. A tag with child tags has no parent, so its Parent stays **None**.
@@ -136,7 +136,7 @@ Renaming a tag does not change `tag:` lines in your notes, so edit them yourself
 
 ## Color or delete a tag
 
-Right-click a tag in the sidebar, or focus it and press the context-menu key or Shift+F10. You can choose **No color** or a color, such as **Color: green**, or **Delete**.
+Right-click a tag in the sidebar, or focus it and press the Context menu key or Shift+F10. You can choose **No color** or a color, such as **Color: green**, or **Delete**.
 
 **Delete** asks first, then removes the tag from every task, including tasks in the Trash. The notice offers **Undo**.
 

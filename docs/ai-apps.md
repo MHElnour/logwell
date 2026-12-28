@@ -154,7 +154,9 @@ To see what your apps have asked for, open **Recent activity**. It lists the las
   - **About your lists, sections and tags:** names, internal IDs and counts.
   - **About Logwell:** today's date, your time zone, your week start, whether the database is read-only and Logwell's version number.
   - **Never sent:** note text, Trash, habits, focus records, backups, other settings or your TickTick token.
-- **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint, and the last 200 calls (time, key, tool, result, and the task's ID when there is one). Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
+- **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint. It also keeps the last 200 calls.
+  - Each call has the time, key, tool and result, and the task's ID when there is one.
+  - Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
 - **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app. Give an app only the lists it needs.
 
 If a key is limited to some lists, this is what it sees of your tags and lists:

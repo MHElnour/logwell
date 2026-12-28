@@ -9,7 +9,9 @@ Logwell cannot import these files. For a backup that it can import, use **Export
 1. Open the Data page with **Data** at the bottom of the sidebar.
 2. Under **Backup and export**, choose **Export CSV**.
 
-Logwell saves any pending change first, then creates a folder in the root of your vault named `Logwell export YYYY-MM-DD HHmm`, for example `Logwell export 2026-10-05 1434`. The time is in the zone of the **Time zone** setting, or the device's zone when that is empty. If the name exists, ` (2)`, ` (3)` and so on are added. Existing files are never overwritten.
+Logwell saves any pending change first, then creates a folder in the root of your vault named `Logwell export YYYY-MM-DD HHmm`, for example `Logwell export 2026-10-05 1434`. The time is in the zone of the **Time zone** setting, or the device's zone when that is empty.
+
+If the name exists, ` (2)`, ` (3)` and so on are added. Existing files are never overwritten.
 
 A notice says "Exported 8 files to" and the folder. If a file cannot be written, the notice says how many files were written and that the folder is incomplete. Delete that folder and export again.
 
@@ -50,21 +52,21 @@ One row per task, subtasks included, ordered by `createdAt`, then `id`. Tasks in
 | `completedAt` | The completion time (UTC instant), else empty. |
 | `repeat` | The repeat rule in words, such as "every Mon, Fri", else empty. |
 | `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt`, `countFrom` and `reopened` (missed dates you reopened). Else empty. |
-| `nextOccurrence` | The date of the current occurrence, on the day of the export, of a repeating series that has not ended, else empty. A date that was moved shows the day it was moved to. |
+| `nextOccurrence` | The current date, on the day of the export, of a repeating series that has not ended, else empty. A date that was moved shows the day it was moved to. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
 | `note` | The vault path of the linked description note, else empty. The note's text is not exported. For a repeating task, the note of the day it is on; the notes of its other days are in `occurrences.csv`. |
 
 ## occurrences.csv
 
-One row per resolved occurrence of a repeating task, ordered by task and date.
+One row per completed or skipped date of a repeating task, ordered by task and date.
 
 | Column | Meaning |
 | --- | --- |
 | `taskId` | The repeating task's id. |
 | `task` | Its title. For a series in the Trash, the title comes from the Trash. |
 | `trashed` | `true` when the series is in the Trash, else `false`. |
-| `occurrenceDate` | The date the occurrence belongs to. |
+| `occurrenceDate` | The date of the repeat that the row belongs to. |
 | `status` | `done` or `skipped`. A missed date has no row. |
 | `resolvedAt` | The completion or skip time (UTC instant). |
 | `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |

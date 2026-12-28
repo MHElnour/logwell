@@ -19,14 +19,18 @@ Update Logwell on every device that uses the database before you edit it there. 
 
 The banner says "Database file is damaged or has a merge conflict", with the reason in brackets. The usual causes are a merge that left conflict markers in the file, or a sync tool that wrote a cut-off copy.
 
-When Logwell knows the database's id, from the file's header or from this device, it saves the damaged text as a copy, listed on the Data page under **Conflicts**. If it found a valid backup, it shows that backup and the banner says "Showing the newest valid backup. Nothing is written until you choose." Otherwise it says "No valid backup was found. Nothing is written."
+When Logwell knows the database's id, from the file's header or from this device, it saves the damaged text as a copy, listed on the Data page under **Conflicts**.
+
+If it found a valid backup, it shows that backup and the banner says "Showing the newest valid backup. Nothing is written until you choose." Otherwise it says "No valid backup was found. Nothing is written."
 
 - **Restore backup** writes the backup shown into the database file. It includes the changes this device logged after that snapshot. If the last changes this device saved are not in any backup, a notice says so.
 - **Open conflict view** opens the Data page and writes nothing. A damaged copy whose header cannot be read shows only **Dismiss**, which moves it to the "resolved" folder. Logwell keeps the 10 copies you handled last there.
 
 To repair the file yourself, fix it and Logwell loads it once it is valid.
 
-A change that was not saved yet when the file became damaged is kept as a conflict copy. When a valid file is back, Logwell loads it and shows the conflict notice with **Keep mine** and **Keep theirs**, so the change is never dropped without a word. If the database closes first, a notice points at the copy. The same applies when a file from a newer version of Logwell arrives while a change waits.
+A change that was not saved yet when the file became damaged is kept as a conflict copy. When a valid file is back, Logwell loads it and shows the conflict notice with **Keep mine** and **Keep theirs**, so the change is never dropped without a word.
+
+If the database closes first, a notice points at the copy. The same applies when a file from a newer version of Logwell arrives while a change waits.
 
 ### Version-control merge copy
 
@@ -34,7 +38,9 @@ The banner says "Git merged this database from two computers, so the file has me
 
 Logwell keeps a copy of that file and lists it on the Data page under **Conflicts** as "Version-control merge copy", with **Dismiss** only. It shows its newest valid backup in the meantime. To recover:
 
-1. Add the **Git sync** setting: **Open settings** in the notice leads to **Settings > Logwell > Database**, where **Add to .gitattributes** adds the line `*.cpbase merge=binary -text`. Commit the change; Git carries the line to your other computer with its next pull. If the **Git sync** row is not there, your vault is inside a larger repository (or already has the line): add the line to the `.gitattributes` file at the repository root. See [Your data](your-data.md#git).
+1. Add the **Git sync** setting. **Open settings** in the notice leads to **Settings > Logwell > Database**, where **Add to .gitattributes** adds the line `*.cpbase merge=binary -text`. Commit the change. Git carries the line to your other computer with its next pull.
+
+   If the **Git sync** row is not there, the line is already there, or your vault is inside a larger repository. In that case, add the line to the `.gitattributes` file at the repository root. See [Your data](your-data.md#git).
 2. Choose **Restore backup**. It writes the backup shown into the database file and keeps this computer's version. The merged file stays listed under **Conflicts** until you dismiss it. After the file reaches your other computer, Logwell there offers **Keep mine** and **Keep theirs**.
 
 The line works for merges made after it reached a computer. If your other computer pulls the line in the same pull as a conflicting change to the database, that pull still merges the file once, and the other computer can show this notice once more, only for that pull.
@@ -43,11 +49,15 @@ There is no merge: each computer keeps one whole version. Changes that only the 
 
 ## A conflict copy appeared after sync
 
-A notice says "The database changed outside Obsidian while this device had other changes. The other version is now loaded; yours was kept as a conflict copy." Two devices changed the database before a sync finished. Choose **Keep mine** or **Keep theirs**, in the notice or on the Data page under **Conflicts**. Neither button asks again, so first read [what each one replaces](your-data.md#sync).
+A notice says "The database changed outside Obsidian while this device had other changes. The other version is now loaded; yours was kept as a conflict copy." Two devices changed the database before a sync finished. Choose **Keep mine** or **Keep theirs**, in the notice or on the Data page under **Conflicts**.
+
+Neither button asks again, so first read [what each one replaces](your-data.md#choose-keep-mine-or-keep-theirs).
 
 Related notices:
 
-- "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy." **Open conflict view** leads to the copy. This also covers changes that could not be written to the database file before Obsidian was closed by force. A version already kept as a conflict copy when the other version was loaded is not reported again, whether you chose **Keep theirs** or have not chosen yet.
+- "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy." **Open conflict view** leads to the copy.
+  - This also covers changes that could not be written to the database file before Obsidian was closed by force.
+  - A version already kept as a conflict copy when the other version was loaded is not reported again, whether you chose **Keep theirs** or have not chosen yet.
 - "Changes made to … just before it closed could not be saved to the file. They were kept as a conflict copy." This also covers the last save when Obsidian quits.
 - "A sync conflict copy of a Logwell database appeared: …" A sync tool made its own copy of the file. Logwell does not read or merge it. The active database is the one you use.
 
@@ -64,7 +74,7 @@ Related notices:
 - If it was something you did yourself, try again.
 - If the notice names "TickTick sync", syncing stays stopped until the cause is fixed. The notice comes back at every sync, and a list you were linking stays linked. Report it.
 
-To [report it](#report-a-bug), or if it keeps coming back, copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
+To [report it](#report-a-bug), or if it keeps coming back, copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on Mac).
 
 ## You want an earlier version back
 
@@ -111,7 +121,7 @@ If it is slow at a smaller size, report it as a bug, with the number of tasks an
    - The Logwell version, from Settings, then Community plugins.
    - The Obsidian version and platform. Run Show debug info from the command palette.
    - Roughly how many tasks the database has, how large the file is and whether you sync it.
-   - Errors from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
+   - Errors from the developer console (Ctrl+Shift+I, or Cmd+Option+I on Mac).
    - Screenshots, if they help.
 
 Before you post, remove private content such as task titles and note paths.

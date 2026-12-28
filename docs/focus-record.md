@@ -39,18 +39,18 @@ Each change shows a notice with **Undo**, and the totals follow. The menu is not
 
 A closed or sleeping computer does not have to cost you the round. While a timer runs, Logwell saves it on this device about every 15 seconds.
 
-If Obsidian closes, restarts or crashes while the timer runs, or the computer sleeps for more than about a minute and a half, Logwell cannot know what happened in between. The next time it runs, the timer is paused and a dialog titled "Focus timer was interrupted" asks what to do. A timer you had paused yourself just stays paused.
+If Obsidian closes, restarts or crashes while the timer runs, or the computer sleeps for more than about a minute and a half, Logwell cannot know what happened in between. The next time it runs, the timer is paused and a window titled "Focus timer was interrupted" asks what to do. A timer you had paused yourself just stays paused.
 
 - **Resume** continues the round from where it stopped.
 - **Finish** saves the round up to the last moment Logwell saw it, as Recovered, and ends the set.
 - **Discard** drops the round and the rest of the set. The notice has **Undo**.
-- **Decide later** closes the dialog and keeps the timer paused.
+- **Decide later** closes the window and keeps the timer paused.
 
 **Discard** saves nothing of the interrupted round. Rounds saved earlier stay in the record.
 
 The interrupted round is not saved until you choose. While the question waits, a banner on the Focus page offers **Resume**, **Finish and save** and **Discard**. **Discard** there asks you to confirm first, and it cannot be undone.
 
-The status bar adds "Needs your answer". Clicking the status bar, **Open focus** and **Pause or resume focus** show the dialog again.
+The status bar adds "Needs your answer". Clicking the status bar, **Open focus** and **Pause or resume focus** show the window again.
 
 The time in between is not counted at first. In the focus record it shows under the round with its length, such as "+5m unobserved, not counted", with **Include** and **Exclude** buttons. **Include** adds it to the round's time, and you can change your mind at any time.
 
@@ -58,6 +58,8 @@ If Logwell saved the round just before Obsidian closed, it says so and ends the 
 
 ### Where the timer is kept
 
-The running timer stays on the device where you started it, with the database it belongs to. It is not in the database, so another computer does not show it. If the database file is replaced while the timer runs, for example when you put back a damaged file outside Obsidian, the timer stays with the database that is open now.
+The running timer stays on the device where you started it, with the database it belongs to. It is not in the database, so another computer does not show it.
+
+If the database file is replaced while the timer runs, for example when you put back a damaged file outside Obsidian, the timer stays with the database that is open now.
 
 If this device cannot save the timer, for example because its storage is full, a notice says so once. The timer keeps running, but a restart loses the current round. Saved rounds are in the database and sync with it. See [Your data](your-data.md).

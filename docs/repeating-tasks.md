@@ -29,7 +29,9 @@ A subtask cannot repeat. A repeating task can have subtasks, and they come back 
 
 ## Type a repeat
 
-You can write the repeat in the same line as the title. Quick Add reads a fixed set of phrases: a phrase from the tables below becomes the repeat, and anything else stays in the title. An `every …` that Quick Add cannot make shows "Recurrence not supported yet" and is never read as a date. To count from the day you complete the task, use the picker.
+You can write the repeat in the same line as the title. Quick Add reads a fixed set of phrases: a phrase from the tables below becomes the repeat, and anything else stays in the title.
+
+An `every …` that Quick Add cannot make shows "Recurrence not supported yet" and is never read as a date. To count from the day you complete the task, use the picker.
 
 | You type | It repeats |
 | --- | --- |
@@ -56,11 +58,15 @@ You can write the repeat in the same line as the title. Quick Add reads a fixed 
 
 Write numbers in digits, from 1 to 999. `every 0 days` and `every 1000 days` are refused, and `every two weeks` is not read.
 
-A single word such as `daily`, `weekly`, `monthly`, `yearly`, `quarterly`, `weekdays` or `mondays` repeats only when its phrase ends the text. The word can stand alone, or be followed only by its `on …`, a time, a start or an end, as in `Pay rent monthly on the 1st` or `Bday yearly on May 5`. So `Stretch daily` repeats, but `Daily standup` keeps its title.
+A single word such as `daily`, `weekly`, `monthly`, `yearly`, `quarterly`, `weekdays` or `mondays` repeats only when its phrase ends the text. The word can stand alone, or be followed only by its `on …`, a time, a start or an end, as in `Pay rent monthly on the 1st` or `Bday yearly on May 5`.
+
+So `Stretch daily` repeats, but `Daily standup` keeps its title.
 
 ### Give the repeat a time
 
-To give a repeat a time, add `at` right after it, such as `every monday at 9am` or `daily at 7:30pm`. A time right before the repeat works too: `Wake at 6am every day` repeats at 06:00. With a time range, such as `every monday at 5:30pm-6:30pm`, the task repeats at the start time, and `-6:30pm` stays in the title. `every monday 9am`, without `at`, repeats on Monday and reads `9am` as a time on its own.
+To give a repeat a time, add `at` right after it, such as `every monday at 9am` or `daily at 7:30pm`. A time right before the repeat works too: `Wake at 6am every day` repeats at 06:00.
+
+With a time range, such as `every monday at 5:30pm-6:30pm`, the task repeats at the start time, and `-6:30pm` stays in the title. `every monday 9am`, without `at`, repeats on Monday and reads `9am` as a time on its own.
 
 A bare hour from 1 to 12, such as `at 9`, makes Quick Add ask whether you mean 09:00 or 21:00. The task is not saved before you choose. Press Enter to open the choice; when you choose, the task is saved.
 
@@ -72,7 +78,7 @@ You can give the first and last date in the same line. Type them after the repea
 | --- | --- |
 | `starting Oct 12`, `from Oct 12`, `beginning Oct 12`, `on Oct 15` (not after a weekly form, where `on` names the days: `every week on Oct 12` only offers the date with "Use as date?"; write `every week starting Oct 12`) | Starts on that date |
 | `every day Oct 12`, `every day, Oct 12`, `every month Oct 15`, `every mon, wed - Oct 12` | Starts on that date: a date right after the repeat, or after a comma or a dash, is read on its own, and the repeat keeps all its weekdays |
-| `until Dec 1`, `till Dec 1`, `ending Dec 1`, `ending on Dec 1`, `ends on Dec 1`, `to Dec 1`, `through Dec 1` | Ends on that date, the last occurrence included |
+| `until Dec 1`, `till Dec 1`, `ending Dec 1`, `ending on Dec 1`, `ends on Dec 1`, `to Dec 1`, `through Dec 1` | Ends on that date, the last date included |
 | `for 5 times` | Ends after 5 times |
 | `for 2 weeks`, `for 3 mondays`, `for 6 months` | Ends that many weeks, Mondays or months after the first date: the date you type, pick or the view gives, else today |
 | `from Oct 12 until Dec 1`, `from Oct 12 to Dec 1`, `starting Oct 12 to Dec 1`, `starting Oct 12 ending Dec 1`, `Oct 12 to Dec 1` right after the repeat | Starts on Oct 12 and ends on Dec 1 |
@@ -137,7 +143,9 @@ If none of the choices in the list fits, choose **Custom…** in the picker:
 6. Choose **Never ends**, **Ends on** a date, or **Ends after** 1 to 999 times. For the date, pick a day, or type it, such as "Mar 31", and press Enter.
 7. Choose **Done** to save.
 
-The last line shows the repeat in words and its next dates, such as "Weekly · Mon, Thu" and "Next Dec 24, 28, 31 …". If the repeat ends later than the dates shown, its last date follows the dots, as in "Next Dec 23, 24, 25 … Mar 31". For a repeat that counts from completion, it shows the next date as if you complete the task today, such as "If done today, next Jan 6, 2027".
+The last line shows the repeat in words and its next dates, such as "Weekly · Mon, Thu" and "Next Dec 24, 28, 31 …". If the repeat ends later than the dates shown, its last date follows the dots, as in "Next Dec 23, 24, 25 … Mar 31".
+
+For a repeat that counts from completion, it shows the next date as if you complete the task today, such as "If done today, next Jan 6, 2027".
 
 In Quick Add, the editor opens with an end you typed, such as `until Dec 1`. That end holds unless you give another one here.
 
@@ -161,7 +169,7 @@ When a repeat reaches its end, Logwell completes the task and the notice says "T
 
 You can reopen an ended task to make it repeat again. If its end was already reached, the end is removed.
 
-## Complete or skip an occurrence
+## Complete or skip a date
 
 When you have done the task for this date, tick the checkbox. You can also press Ctrl+Enter (Cmd+Enter on Mac) on the row, or choose **Complete** in the row menu. The task moves to its next date.
 
@@ -253,7 +261,9 @@ A coming date always moves alone, so Logwell does not ask. You cannot move a com
 
 A date can move to a day after the date before it and before the next one. Outside that range, Logwell says why, such as "Not possible: the next one is on Dec 31." You can always keep the day and change the time.
 
-A moved date shows an arrow on its row or card and in the calendar, and the details say where it was: "Moved from Thu, Dec 31". It is still the same date of the repeat, so its note and its checkbox go with it. **Move back** in the details returns it to its own day and time. If you change the rule of the repeat, coming dates you moved also go back to their days.
+A moved date shows an arrow on its row or card and in the calendar, and the details say where it was: "Moved from Thu, Dec 31". It is still the same date of the repeat, so its note and its checkbox go with it.
+
+**Move back** in the details returns it to its own day and time. If you change the rule of the repeat, coming dates you moved also go back to their days.
 
 ### Move this and all later dates
 
@@ -269,7 +279,7 @@ If you change only the time, the series stays where it is. The new time applies 
 
 You cannot clear the date of a repeating task, or move it to a day you already completed or skipped. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date. Reopen the task first.
 
-## Review and reopen past occurrences
+## Review and reopen past dates
 
 Each date you complete adds a row to the **Completed** group of the task's views. Click the row to open the details on that day. You can also right-click it and choose **Open details** or **Reopen**. Skipped dates are not listed. See [Review what you finished](views.md#review-what-you-finished).
 
@@ -296,6 +306,8 @@ The [calendar](calendar.md) shows its dates like this:
 
 ## Duplicate or delete a repeating task
 
-**Duplicate** makes a copy without history. The copy starts on the current date if that is not past, or else on the next date from today. It keeps the end, unless the end would come before the copy's first date: then the copy never ends. A copy of a yearly repeat on Feb 29 repeats on Feb 28, so in leap years it is one day before the original.
+**Duplicate** makes a copy without history. The copy starts on the current date if that is not past, or else on the next date from today.
+
+It keeps the end, unless the end would come before the copy's first date: then the copy never ends. A copy of a yearly repeat on Feb 29 repeats on Feb 28, so in leap years it is one day before the original.
 
 **Delete** moves the task and its history to the Trash. Deleting it permanently from the Trash removes both, and this cannot be undone. The [CSV export](export.md) lists every completed or skipped date.

@@ -49,4 +49,6 @@ While a task is open, you can organize it and plan it. If you delete a task, ope
 
 ## Repeating tasks
 
-A repeating task is one task with many days, so you do not get a new copy each time. Each day can be done, skipped, or missed, and when you complete the current day, the task moves to its next date. Your past days stay in one history, and any day can link its own note. To learn more, see [Repeating tasks](repeating-tasks.md).
+A repeating task is one task with many days, so you do not get a new copy each time. Each day can be done, skipped, or missed, and when you complete the current day, the task moves to its next date.
+
+Your past days stay in one history, and any day can link its own note. To learn more, see [Repeating tasks](repeating-tasks.md).

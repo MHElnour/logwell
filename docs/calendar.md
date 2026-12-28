@@ -92,4 +92,6 @@ The calendar still works when space is small. The Unscheduled drawer and the det
 
 A repeating task shows every date in the range with a repeat icon, or an arrow for a date you moved to another day. A page icon after the title marks a day that has a note. Click a date to [open that day](repeating-tasks.md#open-one-day-of-a-repeating-task) in the details.
 
-A day the repeat no longer falls on stays when it has a note, as an outline without color. When you set the repeat to **Never**, the days you completed and those with a note stay too, without the repeat icon. When you choose **Stop repeating**, the task is completed, so its days show only with **Show completed** on. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).
+A day the repeat no longer falls on stays when it has a note, as an outline without color.
+
+When you set the repeat to **Never**, the days you completed and those with a note stay too, without the repeat icon. When you choose **Stop repeating**, the task is completed, so its days show only with **Show completed** on. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).

@@ -1,6 +1,8 @@
 # Focus
 
-Focus helps you stay with one thing by working in timed rounds with short breaks in between. You start a focus set, and Logwell runs the rounds and breaks for you, with a task or without one. Open the page with **Focus** at the top of the sidebar (or the bottom bar on phones), or with the command **Open focus**. To look at your saved rounds, or to learn what happens after a crash, see [Focus record](focus-record.md).
+Focus helps you stay with one thing by working in timed rounds with short breaks in between. You start a focus set, and Logwell runs the rounds and breaks for you, with a task or without one.
+
+Open the page with **Focus** at the top of the sidebar (or the bottom bar on phones), or with the command **Open focus**. To look at your saved rounds, or to learn what happens after a crash, see [Focus record](focus-record.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.png">
@@ -80,7 +82,9 @@ Click it, or press Enter or Space on it, to open the Focus page. It is hidden wh
 
 ## Hear and see when a phase ends
 
-So that you do not have to watch the clock, Logwell plays a short sound when a focus round starts, when a break starts and when a set ends. When a break starts, a notice says that the focus is done and it is time for a break. When a set ends, a notice starts with "Focus set done" and gives the rounds and the time.
+So that you do not have to watch the clock, Logwell plays a short sound when a focus round starts, when a break starts and when a set ends.
+
+When a break starts, a notice says that the focus is done and it is time for a break. When a set ends, a notice starts with "Focus set done" and gives the rounds and the time.
 
 When Obsidian is in the background, Logwell also sends a system notification if you allowed it. It asks for that permission once, the first time you start a set.
 

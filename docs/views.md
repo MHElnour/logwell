@@ -42,11 +42,11 @@ When you want to work on one area, open **Inbox**, a list or a tag to see its op
 
 ## Review what you finished
 
-**Completed** is your record of finished work. It lists every completed task, newest first. A repeating task adds one row for each time you completed it, such as "Weekly review · Fri, Oct 9". That row's menu has **Open details** and **Reopen**, and its checkbox reopens that date. See [Repeating tasks](repeating-tasks.md#review-and-reopen-past-occurrences).
+**Completed** is your record of finished work. It lists every completed task, newest first. A repeating task adds one row for each time you completed it, such as "Weekly review · Fri, Oct 9". That row's menu has **Open details** and **Reopen**, and its checkbox reopens that date. See [Repeating tasks](repeating-tasks.md#review-and-reopen-past-dates).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/completed-dark.png">
-  <img src="images/completed-light.png" alt="The Completed view: finished tasks newest first, including Water plants occurrences, each with its list and completion date">
+  <img src="images/completed-light.png" alt="The Completed view: finished tasks newest first, including Water plants dates, each with its list and completion date">
 </picture>
 
 The other views end with a collapsed group, such as **Completed · 3**. It holds the completed tasks that the view showed while they were open. In **Today** that includes overdue tasks you completed today.

@@ -76,7 +76,7 @@ If you want more room to write about a task, you can link it to one note in your
 
 - To use a note you already have, click **Link existing note** and pick it.
 - To start a new one, click **Create description note**. This makes and opens an empty note named after the task in **Description note folder**, which is `Task notes` unless you change it. The folder is created when needed. If the name is taken, the new note gets a number, such as `Pay rent (2)`.
-- When you edit the note, the preview in the details updates. Click **Open note** to open it in a tab, or hold Alt to open it in a split.
+- When you edit the note, the preview in the details updates. Click **Open note** to open it in a tab, or hold Alt (Option on Mac) to open it in a split.
 - To pick another note, click **Change**. To remove the link, click **Unlink**.
 - You can rename or move the note in Obsidian, and the link follows it.
 - If the pane says **Description note not found**, click **Relink** or **Unlink**. When one note has the same name as the missing one, **Relink to** offers it.
