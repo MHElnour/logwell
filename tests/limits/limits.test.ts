@@ -1,12 +1,14 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { classify, slowestView, summarize } from "../../e2e-tests/limits/classify";
 import { type Cell, formatCsv, parseCsv } from "../../e2e-tests/limits/csv";
 import { deviceText } from "../../e2e-tests/limits/device";
-import { generateDb } from "../../e2e-tests/limits/generate";
+import { EVERYTHING, generateDb } from "../../e2e-tests/limits/generate";
 import { planFor } from "../../e2e-tests/limits/plan";
 import { percentile } from "../perf/measure";
 import { loadWithIssues } from "../persistence/fixtures";
+import { compareBySortKey } from "../../src/domain/sortKey";
 import { INBOX_ID } from "../../src/domain/types";
 import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 
@@ -170,6 +172,57 @@ describe("generateDb: counts", () => {
 		expect(on((d) => d === TODAY)).toBeGreaterThan(10);
 		expect(on((d) => d < TODAY)).toBeGreaterThan(10);
 		expect(on((d) => d > TODAY)).toBeGreaterThan(10);
+	});
+
+	it.each([EVERYTHING.small, EVERYTHING.heavy])("everything of %i tasks is a valid database that holds what the profiler clicks", (total) => {
+		const g = generateDb("everything", total, OPTS);
+		const { data, issues } = load(g.text);
+		expect(issues).toEqual([]);
+		expect(data.tasks.size).toBe(total);
+		const edit = g.markers.edit!;
+		const top = [...data.tasks.values()].filter((t) => t.categoryId === g.markers.bigListId && t.parentId === null).sort(compareBySortKey);
+		expect(top.slice(0, 2).map((t) => t.id)).toEqual([edit.taskId, edit.repeatingId]);
+		expect(data.tasks.get(edit.taskId)).toMatchObject({ status: "open", recurrence: null, scheduled: null, deadline: null, tagKeys: [], priority: 0 });
+		expect(data.tasks.get(edit.repeatingId)).toMatchObject({ status: "open", recurrence: { anchor: TODAY, versions: [{ rule: { freq: "daily", interval: 1 } }] } });
+		expect(g.markers.completeTaskIds).not.toContain(edit.taskId);
+		expect(g.markers.completeTaskIds).not.toContain(edit.repeatingId);
+		expect(g.markers.completeTaskIds.length).toBeGreaterThan(50);
+		expect(data.habits.get(edit.habitId)?.versions[0]).toMatchObject({ goal: { type: "binary" }, schedule: { kind: "daily" } });
+		expect([...data.checkins.values()].filter((c) => c.habitId === edit.habitId && c.date === TODAY)).toEqual([]);
+		expect(count(data, (t) => t.categoryId === edit.syncListId && t.status === "open" && t.parentId === null && t.recurrence === null)).toBeGreaterThanOrEqual(100);
+		expect(count(data, (t) => t.parentId === g.markers.parentTaskId!)).toBeGreaterThanOrEqual(5);
+		expect(data.tags.get(g.markers.tagName.toLowerCase())?.displayName).toBe(g.markers.tagName);
+	});
+
+	it("everything at its heavy size is what performance.md says it is", () => {
+		const g = generateDb("everything", EVERYTHING.heavy, OPTS);
+		expect(g.summary).toMatchObject({ tasks: 50_000, lists: 100, tags: 200, habits: 20, checkins: 10_000, focusSessions: 5000 });
+		const { data } = load(g.text);
+		expect(count(data, (t) => t.parentId === g.markers.parentTaskId!)).toBe(100);
+		expect(count(data, (t) => t.categoryId === g.markers.bigListId && t.parentId === null)).toBe(5000 + 3);
+		expect(count(data, (t) => t.recurrence !== null)).toBe(501);
+		expect(count(data, (t) => t.scheduled?.kind === "datetime" && t.scheduled.local.startsWith("2026-10"))).toBeGreaterThan(600);
+	});
+
+	// The matrix compares its rows over time, so its databases must not change. One hash per dimension, over all its sizes.
+	it.each([
+		["tasks_total", "1800ca85dc88d516"],
+		["tasks_in_one_list", "2eb131bf1bb606ac"],
+		["lists", "51c5c20359a5fcbc"],
+		["sections_per_list", "6b1bdece5458a451"],
+		["tags", "33efa78ef93a9258"],
+		["tag_depth", "ba2ddf9a348a4ab8"],
+		["subtasks_per_task", "a0cecf4e3f9296e4"],
+		["repeating_tasks", "e1f144a4260798c6"],
+		["calendar_month", "7e37b9339db11fa6"],
+		["habits", "96c27029dd4b25d4"],
+		["checkins", "c14b4110e6d64aa5"],
+		["focus_sessions", "26d7215be4b75ceb"],
+		["title_length", "afe00e7f13abc19b"],
+	])("the databases of %s are the ones the results in the matrix were measured with", (dimension, expected) => {
+		const hash = createHash("sha256");
+		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(generateDb(dimension, row.count, OPTS).text);
+		expect(hash.digest("hex").slice(0, 16)).toBe(expected);
 	});
 
 	it("rejects an unknown dimension", () => {

@@ -37,8 +37,14 @@ import { uuid } from "../../tests/helpers";
 //   habits / checkins      N habits (60 check-ins each), or 5 habits sharing N check-ins.
 //   focus_sessions         N focus records over the past 18 months.
 //   title_length           one extra Inbox task whose title has N characters (words, with spaces).
+//   everything             a heavy user's database of N tasks in all, for the profiler. It is no row of the matrix. At
+//                          50,000 tasks: 100 lists, Big list with 5,000, 200 tags, one parent with 100 subtasks, 500
+//                          repeating tasks, 600 timed tasks this month, 20 habits with 10,000 check-ins and 5,000 focus
+//                          records. A smaller N scales all of them down, to what the profiler's actions still need.
 
 export const BIG_LIST_NAME = "Big list";
+/** The sizes `everything` is used at: a small one to try things, and the heavy one. */
+export const EVERYTHING = { small: 1000, heavy: 50_000 } as const;
 
 export interface GenOptions {
 	/** The local day "today" is, YYYY-MM-DD. Dates are spread around it. */
@@ -57,6 +63,21 @@ export interface Markers {
 	parentTaskId: string | null;
 	/** The task with the long title (title_length), or null. */
 	longTaskId: string | null;
+	/** A top-level tag, as the sidebar names it. */
+	tagName: string;
+	/** What the actions that change data work on, over and over (everything), or null. */
+	edit: Editable | null;
+}
+
+export interface Editable {
+	/** An open, plain task without a date, the first of Big list. */
+	taskId: string;
+	/** The second of Big list: it repeats every day from today on. */
+	repeatingId: string;
+	/** A habit of every day that is done with one click, and is not done today. */
+	habitId: string;
+	/** A list with 100 or more open, plain tasks, to sync. */
+	syncListId: string;
 }
 
 export interface Generated {
@@ -82,6 +103,8 @@ interface Sizes {
 	repeating: number;
 	calendarTasks: number;
 	longTitle: number;
+	/** The tasks that `Editable` names: 0 or 2. */
+	editTasks: number;
 }
 
 const BASE: Sizes = {
@@ -98,6 +121,7 @@ const BASE: Sizes = {
 	repeating: 0,
 	calendarTasks: 0,
 	longTitle: 0,
+	editTasks: 0,
 };
 
 const CHECKINS_PER_HABIT = 60;
@@ -132,6 +156,23 @@ function sizesFor(dimension: string, count: number): Sizes {
 			return { ...BASE, focus: count };
 		case "title_length":
 			return { ...BASE, longTitle: count };
+		case "everything": {
+			const scaled = (heavy: number, atLeast: number): number => Math.max(atLeast, Math.round((heavy * count) / EVERYTHING.heavy));
+			const size: Sizes = {
+				...BASE,
+				lists: scaled(100, 4),
+				tags: scaled(200, BASE.tags),
+				habits: scaled(20, BASE.habits),
+				checkins: scaled(10_000, 0),
+				focus: scaled(5000, 0),
+				bigListTasks: scaled(5000, 0),
+				parentSubtasks: scaled(100, 5),
+				repeating: scaled(500, 10),
+				calendarTasks: scaled(600, 12),
+				editTasks: 2,
+			};
+			return { ...size, tasks: count - size.bigListTasks - (1 + size.parentSubtasks) - size.repeating - size.calendarTasks - size.editTasks };
+		}
 		default:
 			throw new Error(`Unknown dimension "${dimension}"`);
 	}
@@ -493,6 +534,18 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		longTaskId = makeTask({ categoryId: INBOX_ID, title: text, sortKey: sortKey(0), scheduled: { kind: "date", date: today } }).id;
 	}
 
+	// The tasks the profiler changes, before all others of Big list.
+	let edit: Editable | null = null;
+	if (size.editTasks > 0) {
+		const plain = { categoryId: bigListId, plannedDurationMin: null, urgent: false, important: false, priority: 0 as const };
+		edit = {
+			taskId: makeTask({ ...plain, title: "Call the bank", sortKey: "T" }).id,
+			repeatingId: makeTask({ ...plain, title: "Water the plants", sortKey: "U", recurrence: { anchor: today, versions: [{ effectiveFrom: today, rule: rule({}) }], end: { kind: "never" }, endedAt: null } }).id,
+			habitId: uuid(K_HABIT, 1),
+			syncListId: listIds[1] as string,
+		};
+	}
+
 	// Habits and check-ins.
 	const habitIds: string[] = [];
 	for (let h = 0; h < size.habits; h++) {
@@ -563,12 +616,12 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 	const data: DbData = { ...db, categories, sections, tags, tasks, occurrenceRecords, habits, checkins, focusSessions };
 	const text = serializeDb(data);
 	// Plain tasks in Inbox first; then any other open plain task, for the sizes that leave Inbox thin.
-	const plain = [...tasks.values()].filter((t) => t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && t.id !== parentTaskId && t.id !== longTaskId);
+	const plain = [...tasks.values()].filter((t) => t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && t.id !== parentTaskId && t.id !== longTaskId && t.id !== edit?.taskId);
 	const complete = [...new Set([...openPlain, ...plain.map((t) => t.id)])];
 	return {
 		text,
 		sizeKb: new TextEncoder().encode(text).length / 1024,
-		markers: { bigListId, bigListName: BIG_LIST_NAME, completeTaskIds: complete, parentTaskId, longTaskId },
+		markers: { bigListId, bigListName: BIG_LIST_NAME, completeTaskIds: complete, parentTaskId, longTaskId, tagName: cap(TAG_BANK[0] as string), edit },
 		summary: {
 			tasks: tasks.size,
 			lists: listIds.length,
