@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { scrollersAround } from "./drag";
+import { hasOverlay, openedFrom, whenOverlaysClose } from "./overlays";
 import { ROW_ITEMS, holdToggle } from "./rowItem";
 import { virtualHandle } from "./virtual";
 
@@ -14,8 +15,6 @@ const BOXES = ".cp-task-rows, .cp-board-cards";
 const PARTS = "[data-quadrant], [data-column]";
 const COMPLETED = ".cp-completed-group";
 const COMPLETED_TOGGLE = ".cp-completed-toggle";
-/** What is open over the view and has the keys: a dialog, a menu, suggestions or a popover. */
-const OVERLAYS = ".modal-container, .menu, .suggestion-container, .cp-pop";
 
 /** One listbox as the last render drew it. */
 interface Box {
@@ -64,10 +63,16 @@ function isShown(el: HTMLElement): boolean {
 	});
 }
 
+/** What has the focus, or had it: while the menu of a row or a dialog that follows it has it, that row. */
+function readFocus(root: HTMLElement): HTMLElement | null {
+	const active = root.ownerDocument.activeElement as HTMLElement | null;
+	return root.contains(active) ? active : openedFrom(root);
+}
+
 /** Where the focused row of `root` is; null when no row there has the focus. */
 function readHeld(root: HTMLElement | null): Held | null {
-	const active = root?.ownerDocument.activeElement as HTMLElement | null | undefined;
-	if (root === null || active == null || !root.contains(active)) return null;
+	const active = root === null ? null : readFocus(root);
+	if (root === null || active === null) return null;
 	const row = active.closest<HTMLElement>(ROW_ITEMS);
 	const el = row?.closest<HTMLElement>(BOXES) ?? null;
 	if (row === null || el === null || !root.contains(el)) return null;
@@ -134,7 +139,7 @@ function restore(held: Held, controls: readonly string[]): void {
 	const doc = root.ownerDocument;
 	// Only a focus the change itself took away: not one that is already somewhere else.
 	if (doc.activeElement !== null && doc.activeElement !== doc.body) return;
-	if (root.closest("[hidden]") !== null || doc.querySelector(OVERLAYS) !== null) return;
+	if (root.closest("[hidden]") !== null) return;
 	// A row that is about to be drawn gets it.
 	if ([...root.querySelectorAll(BOXES)].some((box) => virtualHandle(box)?.pendingKey != null)) return;
 	const options: FocusOptions = { preventScroll: !held.shown };
@@ -165,18 +170,39 @@ function restore(held: Held, controls: readonly string[]): void {
  * Keeps the focus in a view when the focused row leaves it: the next row gets it, at the end the previous one, and with
  * no row left the toggle of the Completed group or the first of `controls` that is there. A row that only goes to
  * another group of the same list (the open Completed group, another day) is not followed: the focus keeps its place, so
- * the next key acts on the next task. Called by the component that draws every list of the view, after what focuses a
- * moved row. `root` holds the lists and stays when they empty; `view` names what it shows, and a change of it is not a
- * row that left.
+ * the next key acts on the next task. With a menu, a dialog or a popover open the focus waits until that closes. Called
+ * by the component that draws every list of the view, after what focuses a moved row. `root` holds the lists and stays
+ * when they empty; `view` names what it shows, and a change of it is not a row that left.
  */
 export function useRowFocus({ root, controls, view = "" }: { root: () => HTMLElement | null; controls: readonly string[]; view?: string }): void {
 	const held = useRef<Held | null>(null);
 	const lastView = useRef(view);
+	/** Ends the wait for what is open over the view, while a row that left it is still to be made up for. */
+	const endWait = useRef<(() => void) | null>(null);
+	const stopWaiting = () => {
+		endWait.current?.();
+		endWait.current = null;
+	};
 	// Read while the page still shows the last render, before the rows change.
-	held.current = lastView.current === view ? readHeld(root()) : null;
+	const viewChanged = lastView.current !== view;
+	held.current = viewChanged ? null : readHeld(root());
 	lastView.current = view;
 	useLayoutEffect(() => {
-		if (held.current !== null) restore(held.current, controls);
+		const was = held.current;
 		held.current = null;
+		if (viewChanged) stopWaiting();
+		if (was === null) return;
+		const doc = was.root.ownerDocument;
+		if (was.root.contains(was.active) && doc.activeElement !== doc.body) return;
+		if (!hasOverlay(doc)) {
+			restore(was, controls);
+			return;
+		}
+		stopWaiting();
+		endWait.current = whenOverlaysClose(doc, () => {
+			endWait.current = null;
+			restore(was, controls);
+		});
 	});
+	useLayoutEffect(() => stopWaiting, []);
 }

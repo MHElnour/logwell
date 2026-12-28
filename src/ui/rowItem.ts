@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { DateSpec, Task } from "../domain/types";
 import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
+import { showRowMenu } from "./overlays";
 import { reopenOccurrence } from "./repeatActions";
 import { LINGER_MS } from "./useLingering";
 
@@ -132,6 +133,6 @@ export function onItemKeyDown(
 	} else if (menu !== undefined && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
 		e.preventDefault();
 		const rect = el.getBoundingClientRect();
-		host.showMenu({ x: rect.left + 24, y: rect.bottom }, menu(el));
+		showRowMenu(host, el, { x: rect.left + 24, y: rect.bottom }, menu(el));
 	}
 }

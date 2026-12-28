@@ -6,7 +6,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
-import { type AppMount, click, day, fakeTimers, focusedIndex, indexOfTaskId, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
+import { type AppMount, click, contextMenu, day, fakeTimers, focusedIndex, indexOfTaskId, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { openMatrix } from "./matrix-helpers";
 import { weeklyFriday } from "./repeat-helpers";
@@ -319,13 +319,199 @@ describe("#335: the focused row goes to another group of its list", () => {
 	});
 });
 
+/** Something on the page that is not part of the view. */
+const elsewhere = (tag: string, cls = "") => {
+	const el = document.body.appendChild(document.createElement(tag));
+	el.className = cls;
+	return el;
+};
+
+describe("#335: the focused row leaves while something is open over the view", () => {
+	const OVERLAYS = ["modal-container", "menu", "suggestion-container", "cp-pop"];
+	const at = places["the matrix"]!;
+	/** How many observers of the page are running. */
+	const observed = () => {
+		const start = vi.spyOn(MutationObserver.prototype, "observe");
+		const end = vi.spyOn(MutationObserver.prototype, "disconnect");
+		return () => start.mock.contexts.filter((o, i) => start.mock.calls[i]![0] === document.body && !end.mock.contexts.includes(o)).length;
+	};
+	afterEach(() => void vi.restoreAllMocks());
+
+	it.each(OVERLAYS.flatMap((cls) => [6, VIRTUAL_THRESHOLD + 50].map((count) => ({ cls, count }))))("a .$cls, $count rows: once it closes, the next row gets the focus", async ({ cls, count }) => {
+		const m = await mount(at, count);
+		item(m, at, 1).focus();
+		const open = elsewhere("div", cls);
+		await deletedElsewhere(m, [1]);
+		expect(document.activeElement).toBe(document.body);
+		// More comes and goes before it closes.
+		await deletedElsewhere(m, [2]);
+		expect(document.activeElement).toBe(document.body);
+		open.remove();
+		await settle();
+		expect(focusedIndex()).toBe(3);
+	});
+
+	/** Opens a row's menu, which is on the page until the returned function closes it. */
+	const rowMenu = async (m: AppMount, open: () => Promise<unknown>): Promise<() => void> => {
+		const before = m.host.menus.length;
+		await open();
+		expect(m.host.menus).toHaveLength(before + 1);
+		const menu = elsewhere("div", "menu");
+		return () => {
+			menu.remove();
+			m.host.dismissMenu();
+		};
+	};
+	const menuKey = () => pressFocused("F10", { shiftKey: true });
+	const dialogWithFocus = () => {
+		const dialog = elsewhere("div", "modal-container");
+		dialog.appendChild(document.createElement("input")).focus();
+		return dialog;
+	};
+
+	it.each<[string, (m: AppMount) => Promise<unknown>]>([
+		["the menu key", menuKey],
+		["a right click", (m) => contextMenu(m, document.activeElement as HTMLElement)],
+	])("a dialog that has the focus, opened from the row's menu with %s: once it closes, the next row gets it", async (_name, openMenu) => {
+		for (const name of ["the matrix", "a board column"]) {
+			const place = places[name]!;
+			const m = await mount(place, 4);
+			item(m, place, 1).focus();
+			(await rowMenu(m, () => openMenu(m)))();
+			const dialog = dialogWithFocus();
+			await deletedElsewhere(m, [1]);
+			expect(document.activeElement).toBe(dialog.firstChild);
+			dialog.remove();
+			await settle();
+			expect(focusedIndex()).toBe(2);
+			await restoreTimers();
+			layout?.restore();
+		}
+	});
+
+	it.each([
+		{ next: "the menu closed first", gap: async () => {} },
+		{ next: "one dialog after the other", gap: async () => dialogWithFocus().remove() },
+	])("the row still counts in a dialog that directly follows its menu: $next", async ({ gap }) => {
+		const m = await mount(at, 4);
+		item(m, at, 1).focus();
+		(await rowMenu(m, menuKey))();
+		await gap();
+		const dialog = dialogWithFocus();
+		await settle();
+		await deletedElsewhere(m, [1]);
+		dialog.remove();
+		await settle();
+		expect(focusedIndex()).toBe(2);
+	});
+
+	it.each([
+		{ change: "is removed", act: (m: AppMount) => deletedElsewhere(m, [1]) },
+		{ change: "stays", act: (m: AppMount) => deletedElsewhere(m, [3]) },
+	])("a row whose menu closed long ago is not remembered: it $change while something else is open", async ({ act }) => {
+		for (const later of ["menu", "modal-container"]) {
+			const m = await mount(at, 5);
+			item(m, at, 1).focus();
+			(await rowMenu(m, menuKey))();
+			await settle();
+			// A click on nothing.
+			(document.activeElement as HTMLElement).blur();
+			const open = elsewhere("div", later);
+			await act(m);
+			open.remove();
+			await settle();
+			expect(document.activeElement).toBe(document.body);
+			await restoreTimers();
+			layout?.restore();
+		}
+	});
+
+	it.each([
+		{ had: "nothing", gone: "leaves", index: 1 },
+		{ had: "nothing", gone: "stays", index: 3 },
+		{ had: "a field", gone: "leaves", index: 1 },
+	])("a menu opened with the pointer while $had has the focus, and the row $gone: the focus stays where it was", async ({ had, index }) => {
+		const m = await mount(at, 5);
+		const field = elsewhere("input");
+		if (had === "a field") field.focus();
+		const was = document.activeElement;
+		const close = await rowMenu(m, () => contextMenu(m, item(m, at, 1)));
+		await deletedElsewhere(m, [index]);
+		close();
+		await settle();
+		expect(document.activeElement).toBe(was);
+		field.remove();
+	});
+
+	it("nothing is watched any more once the menu of a row has closed", async () => {
+		const watching = observed();
+		const m = await mount(at, 3);
+		item(m, at, 1).focus();
+		const close = await rowMenu(m, menuKey);
+		expect(watching()).toBe(0);
+		close();
+		await settle();
+		expect(watching()).toBe(0);
+	});
+
+	it("a menu that opens the next one: the focus waits for the last", async () => {
+		const m = await mount(at, 4);
+		item(m, at, 1).focus();
+		const first = elsewhere("div", "menu");
+		await deletedElsewhere(m, [1]);
+		let second: HTMLElement | null = null;
+		setTimeout(() => (second = elsewhere("div", "menu")), 0);
+		first.remove();
+		await settle();
+		expect(document.activeElement).toBe(document.body);
+		second!.remove();
+		await settle();
+		expect(focusedIndex()).toBe(2);
+	});
+
+	it("a dialog that gives the focus to something itself: it stays there", async () => {
+		const m = await mount(at, 4);
+		const field = elsewhere("input");
+		item(m, at, 1).focus();
+		const dialog = elsewhere("div", "modal-container");
+		await deletedElsewhere(m, [1]);
+		dialog.remove();
+		field.focus();
+		await settle();
+		expect(document.activeElement).toBe(field);
+		field.remove();
+	});
+
+	it("nothing is watched before a row left, once it closed, in another view, or when the view is gone", async () => {
+		const watching = observed();
+		const list = places["a list"]!;
+		const lose = async (m: AppMount, i: number) => {
+			item(m, list, i).focus();
+			const open = elsewhere("div", "menu");
+			expect(watching()).toBe(0);
+			await deletedElsewhere(m, [i]);
+			expect(watching()).toBe(1);
+			return open;
+		};
+		const m = await mount(list, 5);
+		(await lose(m, 0)).remove();
+		await settle();
+		expect(watching()).toBe(0);
+		const second = await lose(m, 1);
+		await click(sidebarItem(m.root, "Today"));
+		expect(watching()).toBe(0);
+		second.remove();
+		await list.open(m);
+		(document.activeElement as HTMLElement).blur();
+		const third = await lose(m, 2);
+		await restoreTimers();
+		expect(watching()).toBe(0);
+		third.remove();
+	});
+});
+
 describe("#335: the focus is left alone", () => {
 	const at = places["the matrix"]!;
-	const elsewhere = (tag: string, cls = "") => {
-		const el = document.body.appendChild(document.createElement(tag));
-		el.className = cls;
-		return el;
-	};
 
 	it("when it is in a field, or was taken off the row by a click on nothing", async () => {
 		const m = await mount(at, 3);
@@ -338,15 +524,6 @@ describe("#335: the focus is left alone", () => {
 		item(m, at, 1).focus();
 		(document.activeElement as HTMLElement).blur();
 		await deletedElsewhere(m, [1]);
-		expect(document.activeElement).toBe(document.body);
-	});
-
-	it.each(["modal-container", "menu", "suggestion-container", "cp-pop"])("while a .%s is open", async (cls) => {
-		const m = await mount(at, 3);
-		item(m, at, 0).focus();
-		const open = elsewhere("div", cls);
-		await deletedElsewhere(m, [0]);
-		open.remove();
 		expect(document.activeElement).toBe(document.body);
 	});
 
