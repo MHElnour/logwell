@@ -6,8 +6,8 @@ import { classify, type Result, slowestView, summarize, type Summary } from "./c
 import { type Cell, formatCsv, parseCsv } from "./csv";
 import { deviceText } from "./device";
 import { generateDb } from "./generate";
+import { call, installRenderer, localToday, removeBackups } from "./obsidian";
 import { measureRound, planFor } from "./plan";
-import { RENDERER_SRC } from "./renderer";
 
 // The limits harness (docs/development/performance.md). It is NOT part of `npm run e2e` (wdio.conf.mts globs
 // ./e2e-tests/specs/**). Run it, after a build, with
@@ -78,27 +78,7 @@ const rows: Row[] = matrix.slice(1).map((r, i) => ({
 	views: cell(r, "views_to_check"),
 }));
 
-function localToday(): string {
-	const d = new Date();
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 // -- driving Obsidian ---------------------------------------------------------------------------
-
-async function call<T>(method: string, ...args: unknown[]): Promise<T> {
-	return (await browser.executeObsidian(
-		async (_ctx, m, a) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			return await (window as any).__limits[m](...a);
-		},
-		method,
-		args,
-	)) as T;
-}
-
-async function installRenderer(): Promise<void> {
-	await browser.execute(RENDERER_SRC);
-}
 
 function slug(text: string): string {
 	return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -222,19 +202,6 @@ async function measureRow(row: Row, today: string, zone: string): Promise<Outcom
 	for (const [what, n] of lostFrames) outcome.notes.push(`${n} frames did not fire in ${what}`);
 	outcome.notes.push(`window ${size.w}x${size.h}`);
 	return outcome;
-}
-
-/** Removes the backups of the row's database, so they do not pile up on disk or change what the next open has to do. */
-async function removeBackups(): Promise<void> {
-	await browser.executeObsidian(async ({ app, plugins }) => {
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		const dir = (plugins as any).logwell.manifest.dir as string;
-		try {
-			await app.vault.adapter.rmdir(`${dir}/backups`, true);
-		} catch {
-			// No backups were written.
-		}
-	});
 }
 
 /** Closes the row's database, removes its file and its backups, so memory and disk do not pile up. */

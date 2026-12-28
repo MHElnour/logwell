@@ -4,11 +4,11 @@ import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import type { ProfileOptions } from "../../scripts/profile.mjs";
 import { ACTIONS, type Repeat, repeatAction } from "./actions";
-import { type Analysis, analyzeRecording, combine } from "./analyze";
+import { type Analysis, analyzeRecording, combine, type FunctionCoverage } from "./analyze";
 import { deviceText } from "./device";
 import { generateDb } from "./generate";
-import { connect, countedPass, loadedBundle, memoryPass, plainPass, recordedPass } from "./record";
-import { RENDERER_SRC } from "./renderer";
+import { call, connect, installRenderer, localToday, removeBackups } from "./obsidian";
+import { countedPass, loadedBundle, memoryPass, plainPass, recordedPass, type ScriptCoverage } from "./record";
 import { CLEANUP_SHARE, type Measured, type Run } from "./report";
 import { PLANTED, plantedSrc } from "./self-test";
 
@@ -28,34 +28,10 @@ const DB_PATH = "Limits.cpbase";
 const file = (path: string): string => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const outDir = file(`.notes/limits/profiles/${options.name}`);
 
-function localToday(): string {
-	const d = new Date();
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-async function call<T>(method: string, ...args: unknown[]): Promise<T> {
-	return (await browser.executeObsidian(
-		async (_ctx, m, a) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			return await (window as any).__limits[m](...a);
-		},
-		method,
-		args,
-	)) as T;
-}
-
 /** Closes the database and removes its backups, so that every open has the same work to do. */
 async function closeDatabase(): Promise<void> {
 	await call("cleanup");
-	await browser.executeObsidian(async ({ app, plugins }) => {
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		const dir = (plugins as any).logwell.manifest.dir as string;
-		try {
-			await app.vault.adapter.rmdir(`${dir}/backups`, true);
-		} catch {
-			// No backups were written.
-		}
-	});
+	await removeBackups();
 }
 
 async function reloadPlugin(): Promise<void> {
@@ -78,10 +54,10 @@ describe("profile", function () {
 		const data = generateDb(options.dimension, options.count, { today, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, dbId: crypto.randomUUID() });
 
 		// As in the limits harness: an empty vault, one database, a window of a fixed size.
-		await browser.execute(RENDERER_SRC);
+		await installRenderer();
 		await call("cleanup");
 		await obsidianPage.resetVault();
-		await browser.execute(RENDERER_SRC);
+		await installRenderer();
 		await call("prepareWindow");
 		writeFileSync(`${obsidianPage.getVaultPath()}/${DB_PATH}`, data.text);
 		await call("fileIndexed", DB_PATH, 20_000);
@@ -128,7 +104,7 @@ describe("profile", function () {
 			const { measured: m, cleanup } = await measure(action.id, action.name, action.limit, repeat);
 			if (options.memory || cleanup >= CLEANUP_SHARE) m.memory = await memoryPass(cdp, repeat, MEMORY_REPEATS);
 			// Last, because it loads the plugin again.
-			const scripts = await countedPass(
+			const { functions, blocks } = await countedPass(
 				cdp,
 				async () => {
 					await closeDatabase();
@@ -138,7 +114,8 @@ describe("profile", function () {
 				repeat,
 			);
 			const reloaded = await loadedBundle(cdp, mainJs);
-			m.counts = { start: reloaded.start, functions: scripts.find((s) => s.scriptId === reloaded.scriptId)?.functions ?? [] };
+			const of = (scripts: ScriptCoverage[]): FunctionCoverage[] => scripts.find((s) => s.scriptId === reloaded.scriptId)?.functions ?? [];
+			m.counts = { start: reloaded.start, functions: of(functions), blocks: of(blocks) };
 			measured.push(m);
 		}
 

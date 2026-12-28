@@ -1,6 +1,10 @@
+import { Session } from "node:inspector";
+import { Script } from "node:vm";
 import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
+import type { Repeat } from "../../e2e-tests/limits/actions";
 import { analyzeRecording, type Analysis, bundleResolver, combine, type Frame, garbageByFunction, type HeapNode, type Owner, type Place, type Resolve, runCounter, type TraceEvent } from "../../e2e-tests/limits/analyze";
+import { countedPass, type ScriptCoverage } from "../../e2e-tests/limits/record";
 import { answer, type Findings, report, reportOf } from "../../e2e-tests/limits/report";
 import { PLANTED } from "../../e2e-tests/limits/self-test";
 
@@ -145,6 +149,26 @@ describe("one recording", () => {
 		expect(a.long).toEqual([{ at: 0, ms: 70 }, { at: 200, ms: 50 }]);
 	});
 
+	it("work after the result is kept apart, without the waiting, the measuring and what comes when the recording stops", () => {
+		const a = analyze(
+			...between(0, 50),
+			span("RunTask", 0, 70),
+			span("RunTask", 100, 130),
+			span("RunTask", 150, 155),
+			// Past the 200 ms after the result.
+			span("RunTask", 240, 300),
+			...samples([0, 50, "own.page"], [50, 70, "own.page > own.late"], [100, 110, "own.page"], [110, 130, "lib.render"], [150, 155, "harness.reply"], [240, 300, "own.stop"]),
+		);
+		expect(partsOf(a)).toEqual({ own: 50 });
+		expect(Math.round(a.after.busyMs)).toBe(60);
+		const { after } = combine([a]);
+		expect(after.top).toMatchObject({ place: { name: "late" }, self: 20 });
+	});
+
+	it("nothing is busy after a result that nothing follows", () => {
+		expect(analyze(...between(0, 50), span("RunTask", 0, 50), ...samples([0, 50, "own.page"], [50, 250, "(idle)"])).after.busyMs).toBe(0);
+	});
+
 	it("the parts add up to the window", () => {
 		const a = analyze(...between(3.3, 97.7), span("RunTask", 1.1, 44.4), span("RunTask", 60.6, 99.9), span("Layout", 12.3, 23.4, forced), span("MinorGC", 20.2, 25.5), span("Paint", 61.1, 63.3), ...samples([0, 40, "own.page > lib.render"], [60, 80, "obs.app"]));
 		const sum = Object.values(a.parts).reduce((x, y) => x + y, 0);
@@ -225,12 +249,42 @@ describe("counts and memory", () => {
 		const mainJs = "function a() { loop(() => 1); function b() {} (() => 2)(); } function c() {}";
 		const [a, b, c] = ["function a", "function b", "function c"].map((text) => mainJs.indexOf(text)) as [number, number, number];
 		const arrow = mainJs.indexOf("() => 2");
-		// Obsidian puts 100 characters before main.js. The second arrow function and `c` were not counted.
-		const runs = runCounter([{ ranges: [range(100 + a, 100 + c - 1, 1), range(115, 128, 5000), range(130, 135, 7)] }, { ranges: [range(100 + b, 100 + arrow - 2, 20)] }], 100, mainJs);
+		// Obsidian puts 100 characters before main.js. The second arrow function and `c` did not run, and `b` is missing
+		// among the blocks.
+		const whole = range(100 + a, 100 + c - 1, 1);
+		const functions = [{ ranges: [whole] }, { ranges: [range(100 + b, 100 + arrow - 2, 20)] }];
+		const runs = runCounter({ start: 100, functions, blocks: [{ ranges: [whole, range(115, 128, 5000), range(130, 135, 7)] }] }, mainJs);
 		expect(runs(a + "function a".length)).toEqual({ runs: 1, busiest: { runs: 5000, offset: 15 } });
 		expect(runs(b + "function b".length)).toEqual({ runs: 20, busiest: null });
 		expect(runs(arrow)).toBeNull();
 		expect(runs(c + "function c".length)).toBeNull();
+	});
+
+	it("counts every function that ran in a real engine, also a hot one without a branch or a loop", async () => {
+		const mainJs = "(function () { function hot(x) { return x * 2 + 1; } function each(n) { let sum = 0; for (let i = 0; i < n; i++) sum += hot(i); return sum; } return each; })()";
+		const session = new Session();
+		session.connect();
+		try {
+			let each = (_n: number): number => 0;
+			let loads = 0;
+			// The engine keeps the code of a text it knows, so each load is another one.
+			const load = (): void => {
+				each = new Script(`${mainJs} // ${++loads}`, { filename: "profiler-count-test.js" }).runInThisContext() as typeof each;
+			};
+			const send = (method: string, params?: Record<string, unknown>) =>
+				new Promise<Record<string, unknown>>((resolve, reject) => session.post(method, params, (error, result) => (error === null ? resolve(result as Record<string, unknown>) : reject(new Error(error.message)))));
+			// Hot before the counting starts, as in the passes before it.
+			load();
+			for (let i = 0; i < 200; i++) each(10_000);
+			const repeat: Repeat = (around) => around(() => Promise.resolve(each(50_000)));
+			const { functions, blocks } = await countedPass({ send }, () => Promise.resolve(load()), repeat);
+			const of = (scripts: ScriptCoverage[]) => scripts.filter((s) => (s as unknown as { url: string }).url === "profiler-count-test.js").at(-1)!.functions;
+			const runs = runCounter({ start: 0, functions: of(functions), blocks: of(blocks) }, mainJs);
+			expect(runs(mainJs.indexOf("(x)"))).toEqual({ runs: 50_000, busiest: null });
+			expect(runs(mainJs.indexOf("(n)"))).toMatchObject({ runs: 1, busiest: { runs: 50_000 } });
+		} finally {
+			session.disconnect();
+		}
 	});
 
 	it("sums what each function creates over its places in the tree, per repeat, without the harness", () => {
@@ -290,13 +344,23 @@ describe("the report", () => {
 		expect(text).toContain("The window could not react for 110 ms (from 0.0 ms on)");
 	});
 
+	it.each([
+		["10 ms or more", "own.late", 10, "busy for 10 ms of the next 200 ms. No time here holds that. The function with the most time in it is `late` (own.ts:1), 10 ms."],
+		["no function in it", "(program)", 30, "busy for 30 ms of the next 200 ms. No time here holds that. No function ran in it: it was work of the browser itself, such as layout, painting or memory cleanup."],
+		["less than 10 ms", "own.late", 9, null],
+	])("tells of work after the result: %s", (_name, stack, late, expected) => {
+		const a = analyze(...between(0, 40), span("RunTask", 0, 40 + late), ...samples([0, 40, "own.page"], [40, 40 + late, stack], [40 + late, 300, "(idle)"]));
+		const line = report(findings([a], 40), "about").split("\n").find((l) => l.includes("After the result"));
+		expect(line ?? null).toBe(expected === null ? null : `- After the result was there, the window was ${expected}`);
+	});
+
 	it("lists the functions that forced layout, without those that show as 0.0 ms", () => {
 		const layouts = analyze(...between(0, 40), span("RunTask", 0, 40), span("Layout", 0, 10, forced), span("Layout", 20, 20.01, forced), ...samples([0, 20, "own.gap"], [20, 40, "own.row"]));
 		const text = report(findings([layouts], 40), "about");
 		expect(text).toContain("| Function | Time | Share |\n| --- | ---: | ---: |\n| `gap` (own.ts:1) | 10 ms | 25% |\n\nGarbage");
 	});
 
-	it("shows garbage when it was recorded, the busiest block, and a run count it does not know", () => {
+	it("shows garbage when it was recorded, the busiest block, and a question mark for a function that was not counted", () => {
 		const found = findings(five(recordingOf({ "own.work": 30, "own.page": 10 })), 30, {
 			garbage: [{ place: place("row", "own"), bytes: 2_048_000 }],
 			runsOf: (p) => (p.name === "work" ? { runs: 1, busiest: { runs: 9000, offset: 5 } } : null),

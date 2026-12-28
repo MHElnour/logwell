@@ -155,6 +155,12 @@ export interface Stack {
 	/** The part of `ms` that was style and layout which the function forced. */
 	forcedMs: number;
 }
+/** What went on after the result was on screen. */
+export interface After {
+	/** How long the window was busy with anything but the measuring, in the `AFTER_MS` after the result. */
+	busyMs: number;
+	stacks: Map<string, Stack>;
+}
 export interface Analysis {
 	windowMs: number;
 	parts: Record<Part, number>;
@@ -163,8 +169,14 @@ export interface Analysis {
 	long: { at: number; ms: number }[];
 	/** How far apart the samples are: nine of ten come within this time of the one before. */
 	sampleMs: number;
+	after: After;
 }
 
+/**
+ * A recording runs on for this long after the action (recordedPass), to show what the app still does then. The
+ * measuring itself stops the recording only later.
+ */
+export const AFTER_MS = 200;
 /** A longer stretch is what browsers call a long task. */
 export const LONG_MS = 50;
 /** A sample counts until the next one, but no longer than this: a longer gap means that no samples were taken. */
@@ -249,19 +261,7 @@ export function analyzeRecording(unordered: readonly TraceEvent[], resolve: Reso
 	const first = events.find((e) => e.name === "logwell:start");
 	const last = events.filter((e) => e.name === "logwell:end").at(-1);
 	if (first === undefined || last === undefined || last.ts <= first.ts) throw new Error("the recording does not hold the start and the end of the action");
-	const [from, to] = [first.ts, last.ts];
 	const main = events.filter((e) => e.pid === first.pid && e.tid === first.tid);
-	const spans = (is: (e: TraceEvent) => boolean): Span[] =>
-		merged(
-			main.filter((e) => e.ph === "X" && is(e)).map((e) => ({ start: e.ts, end: e.ts + (e.dur ?? 0), forced: (e.args?.beginData?.stackTrace?.length ?? 0) > 0 })),
-			from,
-			to,
-		);
-	const tasks = spans((e) => e.name === "RunTask");
-	const cleanup = spans((e) => CLEANUP.has(e.name));
-	const layout = spans((e) => LAYOUT.has(e.name));
-	const paint = spans((e) => PAINT.has(e.name));
-	const files = merged(fileSpans(main, to), from, to);
 	const { nodes, samples } = samplesOf(events, first);
 
 	const paths = new Map<number, Place[]>();
@@ -277,50 +277,67 @@ export function analyzeRecording(unordered: readonly TraceEvent[], resolve: Reso
 		return path;
 	};
 
-	const parts = Object.fromEntries(PARTS.map((part) => [part, 0])) as Record<Part, number>;
-	const stacks = new Map<string, Stack>();
-	const charge = (places: Place[], ms: number, forced: boolean): void => {
-		parts[places.at(-1)!.owner] += ms;
-		const key = places.map(placeKey).join("\n");
-		const stack = stacks.get(key) ?? { places, ms: 0, forcedMs: 0 };
-		stack.ms += ms;
-		if (forced) stack.forcedMs += ms;
-		stacks.set(key, stack);
+	const spansOf = (is: (e: TraceEvent) => boolean): Span[] =>
+		main.filter((e) => e.ph === "X" && is(e)).map((e) => ({ start: e.ts, end: e.ts + (e.dur ?? 0), forced: (e.args?.beginData?.stackTrace?.length ?? 0) > 0 }));
+	const all = {
+		tasks: spansOf((e) => e.name === "RunTask"),
+		cleanup: spansOf((e) => CLEANUP.has(e.name)),
+		layout: spansOf((e) => LAYOUT.has(e.name)),
+		paint: spansOf((e) => PAINT.has(e.name)),
 	};
 
-	const cuts = new Set([from, to]);
-	for (const span of [tasks, cleanup, layout, paint, files].flat()) cuts.add(span.start).add(span.end);
-	for (const { at } of samples) for (const cut of [at, at + MAX_SAMPLE_US]) if (cut > from && cut < to) cuts.add(cut);
-	const moments = [...cuts].sort((a, b) => a - b);
-	const [task, cleaning, layingOut, painting, onFile] = [follow(tasks), follow(cleanup), follow(layout), follow(paint), follow(files)];
-	let next = 0;
-	for (let i = 0; i + 1 < moments.length; i++) {
-		const t = moments[i]!;
-		const ms = (moments[i + 1]! - t) / 1000;
-		while (next < samples.length && samples[next]!.at <= t) next++;
-		const sample = samples[next - 1];
-		const node = sample !== undefined && t < sample.at + MAX_SAMPLE_US ? sample.node : undefined;
-		const places = node === undefined ? [] : pathOf(node);
-		// What the harness forces by looking for the result, the browser would have done a moment later anyway.
-		const script = places.at(-1);
-		const layoutNow = layingOut(t);
-		if (cleaning(t) !== undefined || (node !== undefined && nodes.get(node)?.callFrame.functionName === "(garbage collector)")) parts.cleanup += ms;
-		else if (layoutNow !== undefined) {
-			if (layoutNow.forced && script !== undefined && script.owner !== "measuring") charge(places, ms, true);
-			else parts.layout += ms;
-		} else if (painting(t) !== undefined) parts.paint += ms;
-		else if (tasks.length > 0 && task(t) === undefined) parts[onFile(t) === undefined ? "waiting" : "file"] += ms;
-		else if (script !== undefined) charge(places, ms, false);
-		else parts.unknown += ms;
-	}
+	/** What the time between two moments went to. */
+	const split = (from: number, to: number): Pick<Analysis, "parts" | "stacks"> & { tasks: Span[] } => {
+		const [tasks, cleanup, layout, paint, files] = [all.tasks, all.cleanup, all.layout, all.paint, fileSpans(main, to)].map((spans) => merged(spans, from, to)) as [Span[], Span[], Span[], Span[], Span[]];
+		const parts = Object.fromEntries(PARTS.map((part) => [part, 0])) as Record<Part, number>;
+		const stacks = new Map<string, Stack>();
+		const charge = (places: Place[], ms: number, forced: boolean): void => {
+			parts[places.at(-1)!.owner] += ms;
+			const key = places.map(placeKey).join("\n");
+			const stack = stacks.get(key) ?? { places, ms: 0, forcedMs: 0 };
+			stack.ms += ms;
+			if (forced) stack.forcedMs += ms;
+			stacks.set(key, stack);
+		};
+
+		const cuts = new Set([from, to]);
+		for (const span of [tasks, cleanup, layout, paint, files].flat()) cuts.add(span.start).add(span.end);
+		for (const { at } of samples) for (const cut of [at, at + MAX_SAMPLE_US]) if (cut > from && cut < to) cuts.add(cut);
+		const moments = [...cuts].sort((a, b) => a - b);
+		const [task, cleaning, layingOut, painting, onFile] = [follow(tasks), follow(cleanup), follow(layout), follow(paint), follow(files)];
+		let next = 0;
+		for (let i = 0; i + 1 < moments.length; i++) {
+			const t = moments[i]!;
+			const ms = (moments[i + 1]! - t) / 1000;
+			while (next < samples.length && samples[next]!.at <= t) next++;
+			const sample = samples[next - 1];
+			const node = sample !== undefined && t < sample.at + MAX_SAMPLE_US ? sample.node : undefined;
+			const places = node === undefined ? [] : pathOf(node);
+			// What the harness forces by looking for the result, the browser would have done a moment later anyway.
+			const script = places.at(-1);
+			const layoutNow = layingOut(t);
+			if (cleaning(t) !== undefined || (node !== undefined && nodes.get(node)?.callFrame.functionName === "(garbage collector)")) parts.cleanup += ms;
+			else if (layoutNow !== undefined) {
+				if (layoutNow.forced && script !== undefined && script.owner !== "measuring") charge(places, ms, true);
+				else parts.layout += ms;
+			} else if (painting(t) !== undefined) parts.paint += ms;
+			else if (all.tasks.length > 0 && task(t) === undefined) parts[onFile(t) === undefined ? "waiting" : "file"] += ms;
+			else if (script !== undefined) charge(places, ms, false);
+			else parts.unknown += ms;
+		}
+		return { parts, stacks, tasks };
+	};
 
 	const gaps = samples.slice(1).map((s, i) => (s.at - samples[i]!.at) / 1000);
+	const { parts, stacks, tasks } = split(first.ts, last.ts);
+	const after = split(last.ts, last.ts + AFTER_MS * 1000);
 	return {
-		windowMs: (to - from) / 1000,
+		windowMs: (last.ts - first.ts) / 1000,
 		parts,
 		stacks,
-		long: tasks.map((s) => ({ at: (s.start - from) / 1000, ms: (s.end - s.start) / 1000 })).filter((s) => s.ms >= LONG_MS),
+		long: tasks.map((s) => ({ at: (s.start - first.ts) / 1000, ms: (s.end - s.start) / 1000 })).filter((s) => s.ms >= LONG_MS),
 		sampleMs: percentile(gaps, 90),
+		after: { busyMs: after.tasks.reduce((sum, s) => sum + (s.end - s.start) / 1000, 0) - after.parts.measuring, stacks: after.stacks },
 	};
 }
 
@@ -335,7 +352,7 @@ export interface FunctionTime {
 	total: number;
 	forced: number;
 }
-export interface Combined extends Omit<Analysis, "stacks"> {
+export interface Combined extends Omit<Analysis, "stacks" | "after"> {
 	recordings: number;
 	/** How many the averages are made of. */
 	used: number;
@@ -344,6 +361,8 @@ export interface Combined extends Omit<Analysis, "stacks"> {
 	bottleneck: FunctionTime | null;
 	/** The function with the most time of its own, and the path of calls that costs it the most. */
 	top: { time: FunctionTime; path: Place[] } | null;
+	/** How long the window was busy after the result, and the function with the most time of its own in it. */
+	after: { busyMs: number; top: FunctionTime | null };
 }
 
 /** Named as the bottleneck: on top in this share of the recordings, 4 of 5. */
@@ -369,21 +388,25 @@ function functionTimes(stacks: Iterable<Stack>): FunctionTime[] {
 	return [...times.values()].sort((a, b) => b.self - a.self);
 }
 
+/** The stacks of several recordings as one, each with its average time. */
+function averaged(all: readonly Map<string, Stack>[]): Map<string, Stack> {
+	const stacks = new Map<string, Stack>();
+	for (const [key, { places, ms, forcedMs }] of all.flatMap((one) => [...one])) {
+		const stack = stacks.get(key) ?? { places, ms: 0, forcedMs: 0 };
+		stack.ms += ms / all.length;
+		stack.forcedMs += forcedMs / all.length;
+		stacks.set(key, stack);
+	}
+	return stacks;
+}
+
 /** One answer from all recordings: averages without the fastest and the slowest one, and the function that is on top in most. */
 export function combine(all: readonly Analysis[]): Combined {
 	if (all.length === 0) throw new Error("there is no recording");
 	const ordered = [...all].sort((a, b) => a.windowMs - b.windowMs);
 	const used = ordered.length > 2 ? ordered.slice(1, -1) : ordered;
 	const mean = (value: (a: Analysis) => number): number => used.reduce((sum, a) => sum + value(a), 0) / used.length;
-	const stacks = new Map<string, Stack>();
-	for (const analysis of used) {
-		for (const [key, { places, ms, forcedMs }] of analysis.stacks) {
-			const stack = stacks.get(key) ?? { places, ms: 0, forcedMs: 0 };
-			stack.ms += ms / used.length;
-			stack.forcedMs += forcedMs / used.length;
-			stacks.set(key, stack);
-		}
-	}
+	const stacks = averaged(used.map((a) => a.stacks));
 	const functions = functionTimes(stacks.values());
 	const onTop = new Map<string, number>();
 	for (const analysis of all) {
@@ -404,6 +427,7 @@ export function combine(all: readonly Analysis[]): Combined {
 		// Of the recording in the middle: stretches of two recordings do not line up.
 		long: ordered[Math.floor(ordered.length / 2)]!.long,
 		sampleMs: mean((a) => a.sampleMs),
+		after: { busyMs: mean((a) => a.after.busyMs), top: functionTimes(averaged(used.map((a) => a.after.stacks)).values())[0] ?? null },
 	};
 }
 
@@ -415,26 +439,35 @@ export interface Runs {
 	busiest: { runs: number; offset: number } | null;
 }
 
-/**
- * How often the function at an offset of main.js ran, with `start` characters before main.js in the script. Null when
- * the engine did not count it, which happens to some short functions.
- */
-export function runCounter(functions: readonly FunctionCoverage[], start: number, mainJs: string): (offset: number) => Runs | null {
-	return (offset) => {
+/** The two counts of `countedPass` for main.js, which starts after `start` characters of its script. */
+export interface Counts {
+	start: number;
+	/** One range per function: its runs. */
+	functions: FunctionCoverage[];
+	/** With the blocks inside each function, but without the functions the engine leaves out then. */
+	blocks: FunctionCoverage[];
+}
+
+/** How often the function at an offset of main.js ran. Null when it did not run in the repeat that was counted. */
+export function runCounter({ start, functions, blocks }: Counts, mainJs: string): (offset: number) => Runs | null {
+	const rangesOf = (counted: readonly FunctionCoverage[], offset: number): FunctionCoverage["ranges"] | null => {
 		let found: FunctionCoverage["ranges"] | null = null;
 		const at = offset + start;
 		// The smallest function around it: a sample gives a function's bracket, a count the word before it.
-		for (const { ranges } of functions) {
+		for (const { ranges } of counted) {
 			const [whole] = ranges;
 			if (whole === undefined || at < whole.startOffset || at >= whole.endOffset) continue;
 			if (found === null || whole.endOffset - whole.startOffset < found[0]!.endOffset - found[0]!.startOffset) found = ranges;
 		}
-		if (found === null) return null;
-		const [whole, ...blocks] = found as [FunctionCoverage["ranges"][number], ...FunctionCoverage["ranges"]];
 		// With more than its name in between, that is the function around the one that was not counted.
-		if (/[({]/.test(mainJs.slice(whole.startOffset - start, offset))) return null;
-		const busiest = blocks.reduce((most, block) => (block.count > most.count ? block : most), whole);
-		return { runs: whole.count, busiest: busiest === whole ? null : { runs: busiest.count, offset: busiest.startOffset - start } };
+		return found === null || /[({]/.test(mainJs.slice(found[0]!.startOffset - start, offset)) ? null : found;
+	};
+	return (offset) => {
+		const runs = rangesOf(functions, offset)?.[0]?.count;
+		if (runs === undefined) return null;
+		const [whole, ...inside] = rangesOf(blocks, offset) ?? [];
+		const busiest = inside.reduce((most, block) => (most === undefined || block.count > most.count ? block : most), whole);
+		return { runs, busiest: busiest === undefined || busiest === whole ? null : { runs: busiest.count, offset: busiest.startOffset - start } };
 	};
 }
 

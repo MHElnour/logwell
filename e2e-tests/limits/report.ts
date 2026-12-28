@@ -1,4 +1,4 @@
-import { analyzeRecording, bundleResolver, type Bundle, combine, type Combined, type FunctionCoverage, type FunctionTime, garbageByFunction, type HeapNode, LONG_MS, type Part, PARTS, type Place, runCounter, type Runs, type TraceEvent } from "./analyze";
+import { AFTER_MS, analyzeRecording, bundleResolver, type Bundle, combine, type Combined, type Counts, type FunctionTime, garbageByFunction, type HeapNode, LONG_MS, type Part, PARTS, type Place, runCounter, type Runs, type TraceEvent } from "./analyze";
 import { LIMITS, summarize } from "./classify";
 import { PLANTED, plantedAsOwn } from "./self-test";
 
@@ -24,12 +24,16 @@ export interface Measured {
 	/** The names of the recordings, one per recorded time. */
 	recordings: string[];
 	/** Null when that pass was not made. */
-	counts: { start: number; functions: FunctionCoverage[] } | null;
+	counts: Counts | null;
 	memory: HeapNode[] | null;
 }
 
 /** Cleanup of memory from this share of the time on is looked into without being asked. */
 export const CLEANUP_SHARE = 0.15;
+/** Less would show as 0.0 ms. */
+const SHOWN_MS = 0.05;
+/** Less work than this after the result is not worth a line. */
+const BUSY_AFTER_MS = 10;
 /** From this share on an action is waiting more than working, so no function is to blame. */
 const MOSTLY = 0.5;
 const ROWS = 10;
@@ -89,6 +93,13 @@ export function answer({ name, limit, plain, result, runsOf }: Findings): string
 	return `${time} ${percent(parts.own, windowMs)} of it is our code. ${called(bottleneck.place)} takes ${percent(bottleneck.self, windowMs)}, ${ms(bottleneck.self)} while recorded,${ran === "" ? " more than any other function" : ran}.${from}`;
 }
 
+/** What the app still does once the result is there, which no time of the action holds. */
+function afterwards({ after }: Combined): string[] {
+	if (after.busyMs < BUSY_AFTER_MS) return [];
+	const most = after.top === null || after.top.self < SHOWN_MS ? " No function ran in it: it was work of the browser itself, such as layout, painting or memory cleanup." : ` The function with the most time in it is ${called(after.top.place)}, ${ms(after.top.self)}.`;
+	return [`- After the result was there, the window was busy for ${ms(after.busyMs)} of the next ${AFTER_MS} ms. No time here holds that.${most}`];
+}
+
 /** The path of calls, one per line. Libraries call themselves over and over, so a run of their calls is one line. */
 function pathLines(path: readonly Place[]): string[] {
 	const lines: string[] = [];
@@ -124,8 +135,7 @@ export function report(findings: Findings, about: string): string {
 	const calm = summarize(plain)!;
 	const slowed = summarize(recorded)!;
 	const slower = Math.round(100 * (slowed.p50 / calm.p50 - 1));
-	// Less would show as 0.0 ms.
-	const forced = functions.filter((f) => f.forced >= 0.05).sort((a, b) => b.forced - a.forced);
+	const forced = functions.filter((f) => f.forced >= SHOWN_MS).sort((a, b) => b.forced - a.forced);
 	const totals = functions.filter((f) => f.place.owner !== "library").sort((a, b) => b.total - a.total);
 	return [
 		`# ${name}`,
@@ -142,10 +152,11 @@ export function report(findings: Findings, about: string): string {
 		`- All other times here were recorded. Recording made it ${Math.abs(slower)}% ${slower < 0 ? "faster" : "slower"} (${ms(slowed.p50)} at p50).`,
 		`- The parts add up to ${ms(windowMs)}, the average of ${result.used} of ${count(result.recordings)} recordings${result.used < result.recordings ? " (without the fastest and the slowest)" : ""}. One sample came about every ${result.sampleMs.toFixed(1)} ms.`,
 		"- Layout that a function forces counts as time of that function. The clock runs on for two frames after the result is there, and what is left of them is other waiting.",
+		...afterwards(result),
 		"",
 		"## Functions",
 		"",
-		"Runs were counted in a repeat of their own. A question mark means that the engine did not count the function. The engine merges some short functions into the one that calls them, and their time then counts for the caller.",
+		"Runs, and those of the busiest block, were counted in repeats of their own. A question mark means that the function is not in the plugin, or did not run in the counted repeat. The engine merges some short functions into the one that calls them, and their time then counts for the caller.",
 		"",
 		"The most time of their own, with built-in functions they call and layout they force:",
 		"",
@@ -182,7 +193,7 @@ export function reportOf(run: Run, { mainJs, map, recording }: Files, selfTest: 
 	const bundle = bundleResolver({ mainJs, map, scriptId: run.scriptId, startLine: run.startLine });
 	const resolve = selfTest ? plantedAsOwn(bundle.resolve) : bundle.resolve;
 	const findings = run.measured.map((m): Findings => {
-		const runs = m.counts === null ? null : runCounter(m.counts.functions, m.counts.start, mainJs);
+		const runs = m.counts === null ? null : runCounter(m.counts, mainJs);
 		return {
 			...m,
 			result: combine(m.recordings.map((name) => analyzeRecording(recording(name), resolve))),

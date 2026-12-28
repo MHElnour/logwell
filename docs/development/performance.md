@@ -118,7 +118,7 @@ The command makes an unminified build, opens Obsidian, writes the report and put
 The output is in `.notes/limits/profiles/<action>-<dimension>-<count>/`, which is gitignored. `report.md` shows, in this order:
 
 1. The answer: how long the action takes, against its limit, and the function behind it with its file and line. A function is named only when it is on top in at least 4 of 5 recordings. Otherwise the report says that the time is spread out, or that most of it is waiting.
-2. What the time went to: our code, libraries, Obsidian, style and layout, painting, memory cleanup, waiting for the file, other waiting. What has no name is "unknown".
+2. What the time went to: our code, libraries, Obsidian, style and layout, painting, memory cleanup, waiting for the file, other waiting. What has no name is "unknown". When the window was busy for 10 ms or more in the 0.2 s after the result, a line says for how long and which function took the most of it. That work is in no time of the action, but it can hold up the next click.
 3. The 10 functions with the most time of their own, and the 10 with the most time including what they call.
 4. The path of calls that leads to the top function.
 5. Layout forced by a function, garbage by function, and stretches of 50 ms or more in which the window could not react.
@@ -130,17 +130,19 @@ Each kind of recording slows the app down, so each one has its own pass:
 | Plain | 20 | The real time. Nothing is recorded. |
 | Recorded | 5 | Where the time goes, from a trace with a sample of the running function about every 0.5 ms. |
 | Memory | 3 | Which functions create garbage. Only with `--memory`, or when cleanup takes 15% of the time or more. |
-| Counted | 1 | How often each function ran, and the busiest block inside it. |
+| Counted | 2 | How often each function ran, and in a second repeat the busiest block inside it. |
 
 The engine merges some short functions into the function that calls them. The samples cannot tell the two apart then, so the time counts for the caller. If the function that is named does little itself, look at what it calls.
 
-Every repeat starts as a round of the limits harness does: from the same view, with one more task completed. The plain and the recorded pass then wait half a second, so that nothing from the step before is still running. The limits harness does not wait, so its times can be higher.
+Every repeat is a round of the limits harness: from the same view, with one more task completed, and from a quiet window. The plain pass measures just what the harness measures, so the two agree.
+
+Runs are counted in one repeat of their own. A question mark means that the function is not in the plugin, or did not run in that repeat.
 
 To look closer by hand, open a recording (`<action>-1.json` and so on) in Chrome: developer tools, **Performance**, **Load profile**. The action lies between the marks `logwell:start` and `logwell:end`.
 
 `npm run profile -- --self-test` checks the profiler itself. It plants a busy function, layout forced in a loop and a wait of 100 ms, and fails when one of them is not found.
 
-The parts are in `e2e-tests/limits/`: `actions.ts` (the table of actions), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `report.ts` and `self-test.ts`.
+The parts are in `e2e-tests/limits/`: `actions.ts` (the table of actions), `obsidian.ts` (what the limits harness and the profiler both do in Obsidian), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `report.ts` and `self-test.ts`.
 
 ## Latest results
 

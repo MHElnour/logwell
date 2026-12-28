@@ -1,12 +1,11 @@
-import { browser } from "@wdio/globals";
 import type { Repeat } from "./actions";
-import type { FunctionCoverage, HeapNode, TraceEvent } from "./analyze";
+import { AFTER_MS, type FunctionCoverage, type HeapNode, type TraceEvent } from "./analyze";
 
-// The profiler's connection to Obsidian's developer tools and its four passes (docs/development/performance.md, "Find a
+// The four passes of the profiler, over a connection to Obsidian's developer tools (docs/development/performance.md, "Find a
 // bottleneck"). Every kind of recording slows down what it records, so no two share a pass, and only the plain pass
 // gives the times the report quotes.
 
-interface Cdp {
+export interface Cdp {
 	send(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>;
 	on(event: string, handler: (params: Record<string, unknown>) => void): void;
 	once(event: string, handler: () => void): void;
@@ -27,27 +26,12 @@ const CATEGORIES = [
 	// The file operations.
 	"node.fs.async",
 ];
-/**
- * The pause before the action. Starting the samples keeps the window busy for about 0.1 s, which must be over by then.
- * The plain pass waits as long, so that both start from the same quiet window and can be compared.
- */
+/** The pause between starting the recording and the action: starting the samples keeps the window busy for about 0.1 s. */
 const START_MS = 500;
-/** The last samples arrive in batches, a moment after the action. */
-const END_MS = 200;
 /** One allocation in about this many bytes is noted. */
 const HEAP_SAMPLE_BYTES = 32_768;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-export async function connect(): Promise<Cdp> {
-	const options = (browser.capabilities as Record<string, unknown>)["goog:chromeOptions"] as { debuggerAddress?: string } | undefined;
-	const port = Number(options?.debuggerAddress?.split(":")[1]);
-	if (!Number.isInteger(port)) throw new Error("Obsidian gave no address for its developer tools");
-	// It has no types and comes with wdio, so the import must not be checked.
-	const name = "chrome-remote-interface";
-	const { default: open } = (await import(name)) as { default: (o: Record<string, unknown>) => Promise<Cdp> };
-	return open({ host: "127.0.0.1", port, target: (targets: { url: string }[]) => targets.find((t) => t.url.startsWith("app://obsidian.md/index")) ?? targets[0] });
-}
 
 /** Where the plugin's main.js is in the window: the id of its script, and how many characters and lines Obsidian puts before it. */
 export async function loadedBundle(cdp: Cdp, mainJs: string): Promise<{ scriptId: string; start: number; startLine: number }> {
@@ -70,17 +54,10 @@ export async function loadedBundle(cdp: Cdp, mainJs: string): Promise<{ scriptId
 	return found;
 }
 
-/** Pass 1: the real times, with nothing recorded. */
+/** Pass 1: the real times, with nothing recorded, measured just as the limits harness does. */
 export async function plainPass(repeat: Repeat, times: number): Promise<number[]> {
 	const ms: number[] = [];
-	for (let i = 0; i < times; i++) {
-		ms.push(
-			await repeat(async (run) => {
-				await pause(START_MS);
-				return run();
-			}),
-		);
-	}
+	for (let i = 0; i < times; i++) ms.push(await repeat((run) => run()));
 	return ms;
 }
 
@@ -101,7 +78,8 @@ export async function recordedPass(cdp: Cdp, repeat: Repeat, times: number, keep
 					await marks(true);
 					await pause(START_MS);
 					const result = await run();
-					await pause(END_MS);
+					// What still runs now is work after the result. The last samples also need this moment to arrive.
+					await pause(AFTER_MS);
 					return result;
 				} finally {
 					await marks(false);
@@ -117,30 +95,45 @@ export async function recordedPass(cdp: Cdp, repeat: Repeat, times: number, keep
 	return ms;
 }
 
+export interface ScriptCoverage {
+	scriptId: string;
+	functions: FunctionCoverage[];
+}
+
 /**
- * Pass 3: how often each function, and each block inside it, ran. The engine counts blocks only in code it compiles
- * while counting, so `reload` loads the plugin again first. Counting also stops it from optimizing: no times come back.
+ * Pass 3: how often each function ran, and each block inside it. That takes a repeat each: while the engine counts
+ * blocks, it leaves out a function without a branch or a loop once that has run often. It counts blocks only in code it
+ * compiles while counting, so `reload` loads the plugin again first. Counting also stops it from optimizing: no times
+ * come back.
  */
-export async function countedPass(cdp: Cdp, reload: () => Promise<void>, repeat: Repeat): Promise<{ scriptId: string; functions: FunctionCoverage[] }[]> {
+export async function countedPass(cdp: Pick<Cdp, "send">, reload: () => Promise<void>, repeat: Repeat): Promise<{ functions: ScriptCoverage[]; blocks: ScriptCoverage[] }> {
+	const counted = async (detailed: boolean, prepare: () => Promise<void>): Promise<ScriptCoverage[]> => {
+		await cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed });
+		try {
+			await prepare();
+			// Not counted: the first repeat after a reload fills the caches, which the other passes found filled, and the
+			// engine counts some functions once too often in the first one after a change of what it counts.
+			await repeat((run) => run());
+			let scripts: ScriptCoverage[] = [];
+			await repeat(async (run) => {
+				// Taking the counts also sets them back to zero.
+				await cdp.send("Profiler.takePreciseCoverage");
+				const result = await run();
+				scripts = (await cdp.send("Profiler.takePreciseCoverage"))["result"] as ScriptCoverage[];
+				return result;
+			});
+			return scripts;
+		} finally {
+			await cdp.send("Profiler.stopPreciseCoverage");
+		}
+	};
 	await cdp.send("Profiler.enable");
-	await cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
-	let scripts: { scriptId: string; functions: FunctionCoverage[] }[] = [];
 	try {
-		await reload();
-		// The first time after a reload fills the caches, which the other passes found filled.
-		await repeat((run) => run());
-		await repeat(async (run) => {
-			// Taking the counts also sets them back to zero.
-			await cdp.send("Profiler.takePreciseCoverage");
-			const result = await run();
-			scripts = (await cdp.send("Profiler.takePreciseCoverage"))["result"] as typeof scripts;
-			return result;
-		});
+		const blocks = await counted(true, reload);
+		return { functions: await counted(false, () => Promise.resolve()), blocks };
 	} finally {
-		await cdp.send("Profiler.stopPreciseCoverage");
 		await cdp.send("Profiler.disable");
 	}
-	return scripts;
 }
 
 /** Pass 4: which functions create the memory that has to be cleaned up, objects already thrown away included. */
