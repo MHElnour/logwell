@@ -24,6 +24,7 @@ import { CompletedGroup } from "./CompletedGroup";
 import { useLingering } from "./useLingering";
 import { ScopeMenuButton } from "./ViewMenu";
 import { VIRTUAL_THRESHOLD, virtualHandle } from "./virtual";
+import { useScrollAnchor } from "./VirtualRows";
 import { onWindowedListKeyDown } from "./virtualKeys";
 
 // The Eisenhower matrix section. The layout comes from src/domain/matrix.ts;
@@ -44,6 +45,16 @@ export function initialMatrixState(): MatrixSectionState {
 
 const NO_GROUPS: Record<Quadrant, MatrixGroup[]> = { "urgent-important": [], important: [], urgent: [], neither: [] };
 const LABEL = new Map(QUADRANT_LIST.map((q) => [q.id, q.title]));
+
+/** What scrolls a quadrant, and what scrolls instead in a narrow pane, where the quadrants show in full. */
+const QUADRANT_SCROLLER = ".cp-matrix-q-body";
+const SECTION_SCROLLER = ".cp-matrix-main";
+
+/** The open tasks of a quadrant: every group but the Completed one. */
+const openCountOf = (groups: MatrixGroup[]) => groups.reduce((n, g) => (g.id === "completed" ? n : n + g.entries.length), 0);
+
+/** A quadrant with more open tasks than the threshold draws only the cards near its view. */
+const isWindowed = (groups: MatrixGroup[]) => openCountOf(groups) > VIRTUAL_THRESHOLD;
 
 /** Moves a task to a quadrant; true when a change was written. A move to the current one writes nothing. */
 async function moveToQuadrant(host: UiHost, id: ID, to: Quadrant): Promise<boolean> {
@@ -87,6 +98,12 @@ export function MatrixSection(props: {
 	const counts = useSubtaskCounts(host, state.tasks, props.visible);
 
 	const { select, selectedDay } = useSelection(host, ui, setUi);
+
+	// For the whole section and before the focus moves: in a narrow pane the quadrants share its scroller.
+	useScrollAnchor(QUADRANT_ORDER.filter((q) => isWindowed(quadrants[q])).join(" "), () => {
+		const main = gridRef.current?.closest<HTMLElement>(SECTION_SCROLLER) ?? null;
+		return main === null ? [] : [...main.querySelectorAll<HTMLElement>(QUADRANT_SCROLLER), main];
+	});
 
 	useLayoutEffect(() => {
 		const p = pending.current;
@@ -231,8 +248,7 @@ function QuadrantCard(props: {
 	const { host, quadrant, groups, idBase } = props;
 	const info = QUADRANT_INFO[quadrant];
 	const titleId = `${idBase}-title`;
-	const openCount = groups.reduce((n, g) => (g.id === "completed" ? n : n + g.entries.length), 0);
-	const windowed = openCount > VIRTUAL_THRESHOLD;
+	const windowed = isWindowed(groups);
 	return (
 		<section class={`cp-matrix-q ${info.cls}${props.isDropTarget ? " is-drop-target" : ""}`} data-quadrant={quadrant} aria-labelledby={titleId}>
 			<div class="cp-matrix-q-head">
@@ -245,7 +261,7 @@ function QuadrantCard(props: {
 					</span>
 					<span class="cp-matrix-q-sub">{info.subtitle}</span>
 				</div>
-				<span class="cp-matrix-q-count">{openCount}</span>
+				<span class="cp-matrix-q-count">{openCountOf(groups)}</span>
 				<IconButton
 					host={host}
 					icon={ICON.add}
@@ -293,9 +309,8 @@ function QuadrantCard(props: {
 										entries={g.entries}
 										labelledBy={headingId}
 										windowed={windowed}
-										// Each quadrant scrolls by itself; in a narrow pane they show in full and the section scrolls.
-										scroller=".cp-matrix-q-body"
-										outerScroller=".cp-matrix-main"
+										scroller={QUADRANT_SCROLLER}
+										outerScroller={SECTION_SCROLLER}
 										draggingId={props.draggingId}
 										// The Completed toggle is a control, so the rows before it end there.
 										joined={{ before: i > 0, after: i < groups.length - 1 && groups[i + 1]!.id !== "completed" }}

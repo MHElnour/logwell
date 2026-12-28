@@ -8,7 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import { TaskList } from "../../src/ui/TaskList";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { dragTo, fakeTimers, focusedIndex, mountNode, pressFocused, pressKey, pressTab, releaseAt, restoreTimers, rowOf, seedTasks, settle, taskId, U1Host } from "./app-helpers";
+import { dragTo, fakeTimers, focusedIndex, indexOfTaskId, mountNode, pressFocused, pressKey, pressTab, releaseAt, restoreTimers, rowOf, seedTasks, settle, taskId, U1Host } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 import { cssSection } from "./styles-helpers";
 
@@ -43,7 +43,7 @@ async function mount(count: number, opts: { virtualize?: boolean; groups?: (all:
 	if (opts.layout !== false) {
 		layout = fakeLayout({
 			viewport: (el) => (el.classList.contains("cp-main") ? VIEWPORT : undefined),
-			height: (el) => (el.classList.contains("cp-task-row") ? ROW : el.classList.contains("cp-group-heading") ? HEAD : undefined),
+			height: (el) => (el.classList.contains("cp-task-row") ? ROW : el.matches(".cp-group-heading, .cp-completed-toggle") ? HEAD : undefined),
 		});
 	}
 	let selected: ID | null = null;
@@ -684,6 +684,82 @@ describe("drag and drop into another group", () => {
 		// Before row 7: after rows 0..6.
 		expect(order.indexOf(taskId(561))).toBe(7);
 		expect(order[8]).toBe(taskId(8));
+	});
+});
+
+describe("#335: crossing the threshold while scrolled", () => {
+	/** Rows 100 to 199 are two lines tall; the list has a group of 100 and one with the rest, less the tasks `without`. */
+	const mountMixed = async (count: number, without: () => number) => {
+		const groups = (all: ViewGroup[]): ViewGroup[] => {
+			const entries = all[0]!.entries.filter((e) => e.task.id !== taskId(without() + 1));
+			const cut = entries.findIndex((e) => e.task.id === taskId(101));
+			return [
+				{ key: "a", date: null, label: "First", entries: entries.slice(0, cut) },
+				{ key: "b", date: null, label: "Second", entries: entries.slice(cut) },
+			];
+		};
+		const m = await mount(count, { groups, layout: false });
+		layout = fakeLayout({
+			viewport: (el) => (el.classList.contains("cp-main") ? VIEWPORT : undefined),
+			height: (el) => {
+				if (el.classList.contains("cp-group-heading")) return HEAD;
+				const i = el.classList.contains("cp-task-row") ? indexOfTaskId(el.dataset.taskId) : -1;
+				return i < 0 ? undefined : i >= 20 && i < 90 ? 78 : ROW;
+			},
+		});
+		await m.draw();
+		return m;
+	};
+
+	it.each([
+		["falls to it", -1, 0],
+		["passes it", 0, -1],
+	])("a list of two groups that %s keeps the rows in view where they are", async (_, before, after) => {
+		let without = before;
+		const m = await mountMixed(VIRTUAL_THRESHOLD + 1, () => without);
+		await layout!.scrollTo(m.main, 1e9);
+		await layout!.scrollTo(m.main, m.main.scrollTop - 1200);
+		const first = rows(m).find((r) => r.getBoundingClientRect().bottom > 0 && r !== rowOf(m.root, 0))!;
+		const at = first.getBoundingClientRect().top;
+		expect(indexOfTaskId(first.dataset.taskId)).toBeGreaterThan(100);
+		without = after;
+		await m.draw();
+		expect(first.isConnected).toBe(true);
+		expect(first.getBoundingClientRect().top).toBe(at);
+	});
+
+	it("another view in the same place keeps the scroll position, not the Completed button of the last one", async () => {
+		const m = await mount(300);
+		const entries = buildList(m.h.app.store.state, { kind: "inbox" }, m.h.app.queryContext(), ascending, "").groups[0]!.entries;
+		const completed = { entries: entries.slice(0, 1), open: false, onToggle: () => undefined, resetKey: "" };
+		const view = (from: number, to: number) => m.draw([{ key: "all", date: null, entries: entries.slice(from, to) }], { completed });
+		await view(1, 101);
+		await layout!.scrollTo(m.main, 1e9);
+		const top = m.main.scrollTop;
+		await view(101, 300);
+		expect(m.root.querySelector(".cp-virtual-spacer")).not.toBeNull();
+		expect(m.main.scrollTop).toBe(top);
+	});
+
+	it("collapsing a section that takes the list to the threshold keeps the heading that was clicked where it is", async () => {
+		// 98 rows, then 4 in "Later" and 50 in "Someday": all of "Later" and the start of "Someday" are in view.
+		const m = await mount(152);
+		const [later, someday] = [await m.h.app.sections.create("inbox", "Later"), await m.h.app.sections.create("inbox", "Someday")];
+		for (let i = 98; i < 152; i++) await m.h.app.tasks.update(taskId(i + 1), { sectionId: i < 102 ? later.id : someday.id });
+		let collapsed = false;
+		const draw = () =>
+			m.draw(buildList(m.h.app.store.state, { kind: "inbox" }, m.h.app.queryContext(), ascending, "", undefined, { groupBy: "section" }).groups, {
+				sections: { categoryId: "inbox", hasAny: true, collapsed: (k) => collapsed && k.endsWith(later.id), onToggle: () => undefined, addRequest: 0 },
+			});
+		await draw();
+		const heading = m.root.querySelectorAll<HTMLElement>(".cp-section-heading")[1]!;
+		await layout!.scrollTo(m.main, HEAD + 98 * ROW);
+		expect(heading.getBoundingClientRect().top).toBe(0);
+		expect(m.root.querySelector(".cp-virtual-spacer")).not.toBeNull();
+		collapsed = true;
+		await draw();
+		expect(m.root.querySelector(".cp-virtual-spacer")).toBeNull();
+		expect(heading.getBoundingClientRect().top).toBe(0);
 	});
 });
 

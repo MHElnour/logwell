@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { covers, itemOffsets, rangeIn, renderIndices, VIRTUAL_THRESHOLD, virtualHandle, windowPlan } from "../../src/ui/virtual";
 import { render } from "preact";
-import { VirtualRows } from "../../src/ui/VirtualRows";
+import { useRef } from "preact/hooks";
+import { VirtualRows, useScrollAnchor } from "../../src/ui/VirtualRows";
 import { CalendarSection, initialCalendarState } from "../../src/ui/CalendarSection";
 import { appHarness } from "../app/harness";
 import { dragTo, fakeResizeObserver, focusedIndex, mountNode, pressFocused, pressKey, seedTasks, settle, taskId, U1Host } from "./app-helpers";
@@ -223,24 +224,29 @@ describe("#335: a windowed list inside an outer scroller", () => {
 					renderItem={(k) => (
 						<div key={k} class="t-row" data-k={k} tabIndex={0} />
 					)}
-					box={{ class: "t-box", style: "row-gap: 4px" }}
+					box={{ class: "cp-task-rows t-box", style: "row-gap: 4px" }}
 					scroller=".t-inner"
 					outerScroller={opts.outer === null ? undefined : (opts.outer ?? ".t-outer")}
 					estimate={ROW}
 				/>
 			</div>
 		);
-		const draw = async () => {
-			render(
-				<div class="t-outer">
+		/** What draws both lists holds their scrollers in place, as TaskList and the matrix do. */
+		const Lists = () => {
+			const ref = useRef<HTMLDivElement>(null);
+			useScrollAnchor(now.enabled, () => [...ref.current!.querySelectorAll<HTMLElement>(".t-inner"), ref.current!]);
+			return (
+				<div class="t-outer" ref={ref}>
 					<div class="t-column">
 						{list("a")}
 						<div class="t-between" />
 						{list("b")}
 					</div>
-				</div>,
-				root,
+				</div>
 			);
+		};
+		const draw = async () => {
+			render(<Lists />, root);
 			await settle();
 		};
 		await draw();

@@ -14,7 +14,7 @@ import { ICON } from "./icons";
 import { sectionMenu } from "./sectionActions";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
 import { type RowSet, TaskRows } from "./TaskRows";
-import type { Joined } from "./VirtualRows";
+import { type Joined, useScrollAnchor } from "./VirtualRows";
 import { useListReorder } from "./useListReorder";
 import { VIRTUAL_THRESHOLD } from "./virtual";
 import { onWindowedListKeyDown } from "./virtualKeys";
@@ -128,19 +128,24 @@ export function TaskList(props: {
 	const explicit = props.completed !== undefined && props.completed.entries.length > 0 ? props.completed : null;
 	// The section headings show under "Group by: Section" once the list has a section.
 	const sectioned = props.sections !== undefined && props.sections.hasAny && props.groups.some((g) => g.section !== undefined);
-	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
 	const { groups, completed } = split;
 	const shownGroups = groups.filter((g) => g.entries.length > 0 || (sectioned && g.section !== undefined));
 	const isCollapsed = (g: ViewGroup) => sectioned && g.section !== undefined && props.sections !== undefined && props.sections.collapsed(sectionKey(props.sections.categoryId, g.section.id));
 	// The rows the listboxes would draw (the paged Completed group draws at most a page at a time).
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
 	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
+	const scroller = props.scroller ?? ".cp-main";
+	useScrollAnchor(windowed, () => {
+		const el = listRef.current?.closest<HTMLElement>(scroller) ?? null;
+		return el === null ? [] : [el];
+	});
+	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
 	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null, joined?: Joined) => (
 		<TaskRows
 			entries={entries}
 			labelledBy={labelledBy}
 			windowed={windowed}
-			scroller={props.scroller ?? ".cp-main"}
+			scroller={scroller}
 			draggingId={reorder.draggingId}
 			joined={joined}
 			renderRow={(entry, set) => row(entry, day, set)}

@@ -6,7 +6,7 @@ import type { Task } from "../../src/domain/types";
 import { MatrixSection, initialMatrixState } from "../../src/ui/MatrixSection";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
-import { type AppMount, U1Host, click, day, dragTo, fakeResizeObserver, focusedIndex, keydown, mountApp, mountNode, pressFocused, pressKey, pressTab, releaseAt, rowOf, seedTasks, settle, taskId, undoDepth } from "./app-helpers";
+import { type AppMount, U1Host, click, day, dragTo, fakeResizeObserver, focusedIndex, indexOfTaskId, keydown, mountApp, mountNode, pressFocused, pressKey, pressTab, releaseAt, rowOf, seedTasks, settle, taskId, undoDepth } from "./app-helpers";
 import { cardsIn, completedToggle, matrix, openMatrix, quadrantEl } from "./matrix-helpers";
 import { cssBlock } from "./styles-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
@@ -37,8 +37,8 @@ interface Mount extends AppMount {
 	section: HTMLElement;
 }
 
-/** The fake layout of the matrix; `narrow` is read on every measure. */
-function layOut(narrow: () => boolean): void {
+/** The fake layout of the matrix; `narrow` is read on every measure. `rowHeight` gives task i its card's height. */
+function layOut(narrow: () => boolean, rowHeight: (i: number) => number = () => ROW): void {
 	const gap = parseFloat(/row-gap:\s*([^;]+);/.exec(cssBlock(".checkpoint-view .cp-matrix-q .cp-task-rows"))?.[1] ?? "0");
 	// What VirtualRows reads is the stylesheet's own gap.
 	gapStyle = document.head.appendChild(document.createElement("style"));
@@ -49,7 +49,7 @@ function layOut(narrow: () => boolean): void {
 			return narrow() && el.classList.contains("cp-matrix-main") ? SECTION_VIEW : undefined;
 		},
 		height: (el) => {
-			if (el.classList.contains("cp-task-row")) return ROW;
+			if (el.classList.contains("cp-task-row")) return rowHeight(indexOfTaskId(el.dataset.taskId));
 			if (el.classList.contains("cp-matrix-group-label") || el.classList.contains("cp-completed-toggle")) return LABEL;
 			if (el.classList.contains("cp-matrix-q-head")) return HEAD;
 			return el.classList.contains("cp-matrix-header") ? 0 : undefined;
@@ -59,11 +59,11 @@ function layOut(narrow: () => boolean): void {
 }
 
 /** The app's matrix over `count` seeded tasks; `patch` puts task i in its quadrant and date group. */
-async function mount(count: number, patch: (i: number) => Partial<Task>, opts: { narrow?: boolean } = {}): Promise<Mount> {
+async function mount(count: number, patch: (i: number) => Partial<Task>, opts: { narrow?: boolean; rowHeight?: (i: number) => number } = {}): Promise<Mount> {
 	const h = await appHarness();
 	seedTasks(h, count, patch);
 	let narrow = opts.narrow === true;
-	layOut(() => narrow);
+	layOut(() => narrow, opts.rowHeight);
 	const m = await mountApp({}, { harness: h });
 	await openMatrix(m);
 	return Object.assign(m, { setNarrow: (on: boolean) => void (narrow = on), section: m.root.querySelector<HTMLElement>(".cp-matrix-main")! });
@@ -258,6 +258,90 @@ describe.each([
 		expect(undoDepth(m)).toBe(undo + 1);
 		await expect(m.host.undoButtons.at(-1)!()).resolves.toBe(true);
 		expect(quadrantOf(taskIn(m, 2))).toBe("urgent-important");
+	});
+});
+
+describe.each([
+	["wide", false],
+	["narrow", true],
+] as const)("#335: crossing the threshold while scrolled in a %s pane", (_, narrow) => {
+	const q = "urgent-important";
+	// 100 overdue cards, most of them two lines tall, then the cards without a date.
+	const mixed = (count: number, extra: Partial<Task> = {}) =>
+		mount(count, (i) => ({ ...quadrantFlags(q), scheduled: i < 100 ? day("2026-09-30") : null, ...(i === 150 ? extra : {}) }), { narrow, rowHeight: (i) => (i >= 20 && i < 80 ? 72 : ROW) });
+	const scrollerOf = (m: Mount) => (narrow ? m.section : body(m, q));
+	/** The cards of the matrix in view, each with where its top is. */
+	const shown = (m: Mount) => {
+		const view = scrollerOf(m).getBoundingClientRect();
+		return [...matrix(m.root).querySelectorAll<HTMLElement>(".cp-task-row")].flatMap((r) => {
+			const at = r.getBoundingClientRect();
+			return at.bottom > view.top && at.top < view.bottom ? [`${indexOfTaskId(r.dataset.taskId)} at ${Math.round(at.top - view.top)}`] : [];
+		});
+	};
+	/** Jumps far into the second group, so that cards of the first one are never drawn. */
+	const jump = async (m: Mount) => {
+		await layout!.scrollTo(scrollerOf(m), 1e9);
+		// The end of quadrant I at the bottom of the view, then some cards up.
+		const list = quadrantEl(m.root, q).getBoundingClientRect().bottom - scrollerOf(m).getBoundingClientRect().bottom;
+		await layout!.scrollTo(scrollerOf(m), scrollerOf(m).scrollTop + (narrow ? list : 0) - 700);
+	};
+
+	it("a card moved out keeps the cards in view where they are, also when tall cards above were never drawn", async () => {
+		const m = await mixed(VIRTUAL_THRESHOLD + 1);
+		await jump(m);
+		const before = shown(m);
+		expect(before.length).toBeGreaterThan(5);
+		expect(cardOf(m, 50)).toBeNull();
+		await m.h.app.tasks.update(taskId(151), quadrantFlags("neither"));
+		await settle();
+		expect(cardsIn(m.root, q)).toHaveLength(VIRTUAL_THRESHOLD);
+		expect(shown(m)).toEqual(before);
+	});
+
+	it("a card moved in keeps the cards in view where they are, also when it comes in above them", async () => {
+		const m = await mixed(VIRTUAL_THRESHOLD + 1, { ...quadrantFlags("neither"), scheduled: day("2026-09-01") });
+		expect(cardsIn(m.root, q)).toHaveLength(VIRTUAL_THRESHOLD);
+		await jump(m);
+		const before = shown(m);
+		expect(before.length).toBeGreaterThan(5);
+		await m.h.app.tasks.update(taskId(151), quadrantFlags(q));
+		await settle();
+		expect(cardsIn(m.root, q).length).toBeLessThan(60);
+		expect(shown(m)).toEqual(before);
+	});
+
+	it("a group that goes with its last card, above the view, moves nothing", async () => {
+		const m = await mount(VIRTUAL_THRESHOLD + 1, (i) => ({ ...quadrantFlags(q), scheduled: i === 150 ? day("2026-09-30") : null }), { narrow });
+		await jump(m);
+		const before = shown(m);
+		await m.h.app.tasks.update(taskId(151), quadrantFlags("neither"));
+		await settle();
+		expect(quadrantEl(m.root, q).querySelector(".is-overdue")).toBeNull();
+		expect(shown(m)).toEqual(before);
+	});
+
+	it("at the top a card that comes in first shows", async () => {
+		const m = await mixed(VIRTUAL_THRESHOLD + 1, { ...quadrantFlags("neither"), scheduled: day("2026-09-01") });
+		await m.h.app.tasks.update(taskId(151), quadrantFlags(q));
+		await settle();
+		expect(scrollerOf(m).scrollTop).toBe(0);
+		expect(shown(m)[0]).toMatch(/^150 at /);
+	});
+});
+
+describe("#335: a narrow pane scrolled past the quadrant that crosses the threshold", () => {
+	it.each([
+		["falls to it", quadrantFlags("urgent-important"), quadrantFlags("neither")],
+		["passes it", quadrantFlags("neither"), quadrantFlags("urgent-important")],
+	])("keeps the cards of the quadrant in view where they are when the one above %s", async (_, from, to) => {
+		// Quadrant I holds 150 cards and one that comes or goes, quadrant II 100.
+		const m = await mount(251, (i) => (i < 150 ? quadrantFlags("urgent-important") : i < 250 ? quadrantFlags("important") : from), { narrow: true, rowHeight: (i) => (i >= 20 && i < 140 ? 72 : ROW) });
+		const second = quadrantEl(m.root, "important");
+		await layout!.scrollTo(m.section, second.getBoundingClientRect().top + 50 * STEP);
+		const top = cardOf(m, 200)!.getBoundingClientRect().top;
+		await m.h.app.tasks.update(taskId(251), to);
+		await settle();
+		expect(cardOf(m, 200)!.getBoundingClientRect().top).toBe(top);
 	});
 });
 

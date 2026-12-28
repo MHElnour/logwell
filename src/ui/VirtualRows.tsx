@@ -91,29 +91,6 @@ function readView(box: HTMLElement, { inner, outer }: Scrollers): View | null {
 	return { top: Math.max(view.top, outerTop), bottom: Math.min(view.bottom, outerTop + outerHeight) };
 }
 
-/** Where the scrollers' visible part starts and ends on the page. */
-function visibleBand({ inner, outer }: Scrollers): { top: number; bottom: number } {
-	const a = inner.getBoundingClientRect();
-	if (outer === null) return a;
-	const b = outer.getBoundingClientRect();
-	return { top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) };
-}
-
-/** The first drawn item (`keys`, in DOM order, spacers aside) that shows in the scrollers, and where its top sits in the outermost one. */
-function firstVisible(box: HTMLElement, scrollers: Scrollers, keys: readonly string[]): { key: string; offset: number } | null {
-	const view = visibleBand(scrollers);
-	const from = (scrollers.outer ?? scrollers.inner).getBoundingClientRect().top;
-	let k = 0;
-	for (const child of box.children) {
-		if (isSpacer(child)) continue;
-		const key = keys[k++];
-		if (key === undefined) return null;
-		const r = child.getBoundingClientRect();
-		if (r.bottom > view.top && r.top < view.bottom) return { key, offset: r.top - from };
-	}
-	return null;
-}
-
 function readGap(box: HTMLElement): number {
 	const gap = parseFloat(box.ownerDocument.defaultView?.getComputedStyle(box).rowGap ?? "");
 	return Number.isFinite(gap) ? gap : 0;
@@ -122,6 +99,58 @@ function readGap(box: HTMLElement): number {
 function indexMap(layout: Layout): Map<string, number> {
 	if (layout.index === null) layout.index = new Map(layout.keys.map((k, i) => [k, i]));
 	return layout.index;
+}
+
+/** The drawn rows and cards of a scroller, and with them the headings and buttons of the groups. */
+const ROWS = ":is(.cp-task-rows, .cp-board-cards) > :not(.cp-virtual-spacer)";
+const LANDMARKS = `.cp-task-group > :not(.cp-task-rows), ${ROWS}`;
+
+/** A scroller, what shows in it from the top, each with where its top sits below the scroller's, and every row drawn in it. */
+interface ScrollAnchor {
+	scroller: HTMLElement;
+	shown: { el: Element; top: number }[];
+	rows: Element[];
+}
+
+function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
+	// At its top a scroller stays there, so that what comes in first shows; a browser's own scroll anchoring does the same.
+	if (scroller.scrollTop <= 0) return null;
+	const view = scroller.getBoundingClientRect();
+	const shown: ScrollAnchor["shown"] = [];
+	for (const el of scroller.querySelectorAll(LANDMARKS)) {
+		const r = el.getBoundingClientRect();
+		if (r.bottom > view.top && r.top < view.bottom) shown.push({ el, top: r.top - view.top });
+	}
+	return { scroller, shown, rows: [...scroller.querySelectorAll(ROWS)] };
+}
+
+/**
+ * Keeps what a scrolled view shows where it is when windowing turns on or off in it. A row that was never drawn counts
+ * as the average height and takes its real one when every row is drawn, so the content above the view changes its
+ * height. Called by the component that draws every listbox of the `scrollers` (an inner one before the one around it),
+ * so that the places are read while the page still shows the last render, before the first listbox changes, and put
+ * back once, after the last one did. `state` says which listboxes are windowed. A scroll the browser already corrected
+ * (scroll anchoring) leaves nothing to put back.
+ */
+export function useScrollAnchor(state: string | boolean, scrollers: () => Iterable<HTMLElement>): void {
+	const last = useRef(state);
+	const anchors = useRef<ScrollAnchor[]>([]);
+	if (last.current !== state) {
+		last.current = state;
+		anchors.current = [...scrollers()].map(readAnchor).filter((a) => a !== null);
+	}
+	useLayoutEffect(() => {
+		for (const { scroller, shown, rows } of anchors.current) {
+			// No row is left: another view took the place of this one, and only its headings may have stayed.
+			if (!rows.some((el) => scroller.contains(el))) continue;
+			// The first one still there: the card at the top may be the one that left.
+			const anchor = shown.find(({ el }) => scroller.contains(el));
+			if (anchor === undefined) continue;
+			const moved = anchor.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+			if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
+		}
+		anchors.current = [];
+	});
 }
 
 export function VirtualRows<T>(props: VirtualRowsProps<T>) {
@@ -142,8 +171,6 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	const wasEnabled = useRef(false);
 	/** The last render read the viewport itself (entryView): the effect stores it, replacing an older `view`. */
 	const entered = useRef(false);
-	/** The item at the top of the viewport when windowing turned off, and its top below the (outermost) scroller's top. */
-	const anchor = useRef<{ key: string; offset: number } | null>(null);
 
 	// Turning windowing on (a column or list crossing the threshold): the plain items of the last render are still in
 	// the DOM. Measure them and the gap before the first windowed layout, so it puts every item where it was (an
@@ -162,15 +189,6 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		}
 		const scrollers = scrollersOf(box, props);
 		entryView = scrollers === null ? null : readView(box, scrollers);
-	}
-	// Turning windowing off (a column falling to the threshold): the drawn items are still in the DOM. A card that was
-	// never drawn counted as the average height, and in the plain markup it has its real one, so the content under a
-	// scrolled viewport would move. Remember the first visible item and where it sits in the scroller; the effect
-	// below puts it back after the plain commit. Fixed-height rows come out with no change to make.
-	if (!enabled && wasEnabled.current && boxRef.current !== null) {
-		const box = boxRef.current;
-		const scrollers = scrollersOf(box, props);
-		anchor.current = scrollers === null ? null : firstVisible(box, scrollers, drawn.current.keys);
 	}
 	wasEnabled.current = enabled;
 	entered.current = entryView !== null;
@@ -334,27 +352,6 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			if (next !== null) setView(next);
 		} else if (next !== null && (view === null || entered.current || stale(next))) {
 			setView(next);
-		}
-	});
-
-	// Windowing just turned off: put the item that was at the top of the viewport back where it was.
-	useLayoutEffect(() => {
-		const a = anchor.current;
-		if (enabled || a === null) return;
-		anchor.current = null;
-		const box = boxRef.current;
-		const scrollers = scrollersOf(box, props);
-		const k = drawn.current.keys.indexOf(a.key);
-		const el = k < 0 ? undefined : box?.children[k];
-		if (scrollers === null || el === undefined) return;
-		const { inner, outer } = scrollers;
-		const off = () => el.getBoundingClientRect().top - (outer ?? inner).getBoundingClientRect().top - a.offset;
-		const delta = off();
-		if (Math.abs(delta) > 0.5) inner.scrollTop += delta;
-		// What the inner one cannot scroll (it shows its full height) is the outer one's.
-		if (outer !== null) {
-			const rest = off();
-			if (Math.abs(rest) > 0.5) outer.scrollTop += rest;
 		}
 	});
 

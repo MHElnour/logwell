@@ -21,7 +21,7 @@ import { sectionMenu } from "../sectionActions";
 import { taskRowFor } from "../TaskRow";
 import { VIRTUAL_THRESHOLD } from "../virtual";
 import { onWindowedColumnKeyDown } from "../virtualKeys";
-import { VirtualRows } from "../VirtualRows";
+import { VirtualRows, useScrollAnchor } from "../VirtualRows";
 import { BoardCard } from "./BoardCard";
 import { BOARD_MOVE_EVENT } from "./keys";
 import { type BoardDrop, useBoardDrag } from "./useBoardDrag";
@@ -320,6 +320,8 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 	const cardCount = column.cards.length;
 	// A column with more items (cards and their subtasks) than the threshold draws only the cards near its viewport.
 	const windowed = column.cards.reduce((n, c) => n + 1 + c.subtasks.length, 0) > VIRTUAL_THRESHOLD;
+	const bodyRef = useRef<HTMLDivElement>(null);
+	useScrollAnchor(windowed, () => (bodyRef.current === null ? [] : [bodyRef.current]));
 	const dragged = props.draggingId;
 	const pinned = [
 		dragged === null ? null : (column.cards.find((c) => c.entry.task.id === dragged || c.subtasks.some((s) => s.task.id === dragged))?.entry.task.id ?? null),
@@ -400,7 +402,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 					/>
 				)}
 			</div>
-			<div class="cp-board-col-body" onKeyDownCapture={windowed ? (e) => onWindowedColumnKeyDown(e, e.currentTarget) : undefined}>
+			<div class="cp-board-col-body" ref={bodyRef} onKeyDownCapture={windowed ? (e) => onWindowedColumnKeyDown(e, e.currentTarget) : undefined}>
 				<VirtualRows
 					enabled={windowed}
 					items={column.cards}
