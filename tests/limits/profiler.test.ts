@@ -460,9 +460,14 @@ describe("the overview", () => {
 	it.each([
 		["nothing over", run(calm), "Nothing is over its limit. Name of sync is the closest, with 100% of its limit."],
 		[
-			"something over",
-			run([...calm, timed("board", "render", all(312)), timed("drag", "smooth", all(700, 260))]),
-			"Over the limit: Name of drag (260 ms of 50 ms), Name of board (312 ms of 200 ms). Of the others, Name of sync is the closest, with 100% of its limit.",
+			"one over",
+			run([...calm, timed("board", "render", all(312))]),
+			"1 of 5 actions is over its limit, none of them so far that it counts as broke. The worst: Name of board (312 ms of 200 ms). Name of sync is the closest of the others, with 100% of its limit.",
+		],
+		[
+			"many over, and only the worst three by name",
+			run([...calm, timed("board", "render", all(312)), timed("matrix", "render", all(7805)), timed("day", "render", all(250)), timed("drag", "smooth", all(700, 260))]),
+			"4 of 8 actions are over their limit, 2 of them so far that it counts as broke. The worst: Name of matrix (7,805 ms of 200 ms), Name of drag (260 ms of 50 ms), Name of board (312 ms of 200 ms). Name of sync is the closest of the others, with 100% of its limit.",
 		],
 		["a failure", run(calm.slice(0, 1), { failed: [{ name: "Tag", error: "timed out" }] }), "Nothing that was measured is over its limit. Name of open is the closest, with 90% of its limit. One action failed: Tag."],
 		["a stop", run(calm.slice(1, 2), { rounds: { done: 7, planned: 20 } }), "Nothing is over its limit. Name of list is the closest, with 75% of its limit. The run was stopped after 7 of 20 rounds."],
@@ -480,6 +485,14 @@ describe("the overview", () => {
 			"| Name of scroll | under 50 ms | under 50 ms | under 50 ms | 50 ms | under 100% | pass |",
 		]);
 		expect(text).toContain("- Name of sync takes 400 ms in all at p75. No limit judges that.");
+	});
+
+	it.each([
+		[1999, "1000%"],
+		[2000, "10 times"],
+		[87_428, "437 times"],
+	])("gives the share of %i ms of 200 ms as %s", (ms, share) => {
+		expect(overviewOf(run([timed("board", "render", all(ms))])).text).toContain(`| 200 ms | ${share} | broke |`);
 	});
 
 	it("gives the commands that zoom in on the slowest three", () => {

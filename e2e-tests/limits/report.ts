@@ -63,6 +63,8 @@ const PART_NAME: Record<Part, string> = {
 const ms = (value: number): string => `${value >= 10 ? Math.round(value).toLocaleString("en-US") : value.toFixed(1)} ms`;
 const percent = (part: number, whole: number): string => `${Math.round((100 * part) / whole)}%`;
 const count = (n: number): string => n.toLocaleString("en-US");
+/** The share of a limit. As a percentage it is hard to read from 10 times the limit on. */
+const share = (part: number, whole: number): string => (part >= 10 * whole ? `${count(Math.round(part / whole))} times` : percent(part, whole));
 const times = (n: number): string => (n === 1 ? "once" : `${count(n)} times`);
 const called = (place: Place): string => `\`${place.name}\`${place.where === "" ? "" : ` (${place.where})`}`;
 
@@ -260,8 +262,8 @@ export interface Overview {
 	failed: { name: string; error: string }[];
 }
 
-/** So many of the slowest get the command that zooms in on them. */
-const ZOOM_INS = 3;
+/** So many of the slowest are named first, and get the command that zooms in on them. */
+const SLOWEST = 3;
 
 /** The report of the overview. `ok` is false when an action failed. */
 export function overviewOf({ about, data, rounds, measured, failed }: Overview): { text: string; ok: boolean } {
@@ -276,8 +278,13 @@ export function overviewOf({ about, data, rounds, measured, failed }: Overview):
 		.sort((a, b) => Number(b.known) - Number(a.known) || b.share - a.share);
 	const over = ranked.filter((m) => judge(m.p75, m.limit) !== "pass");
 	const closest = ranked.find((m) => m.known && !over.includes(m));
-	const near = closest === undefined ? "" : `${closest.name} is the closest, with ${percent(closest.p75, LIMITS[closest.limit].pass)} of its limit.`;
-	const first = over.length === 0 ? `Nothing${failed.length === 0 ? "" : " that was measured"} is over its limit. ${near}` : `Over the limit: ${over.map((m) => `${m.name} (${shown(m.p75, m.limit)} of ${count(LIMITS[m.limit].pass)} ms)`).join(", ")}.${near === "" ? "" : ` Of the others, ${near}`}`;
+	const near = closest === undefined ? "" : ` ${closest.name} is the closest${over.length === 0 ? "" : " of the others"}, with ${percent(closest.p75, LIMITS[closest.limit].pass)} of its limit.`;
+	const broke = over.filter((m) => judge(m.p75, m.limit) === "broke").length;
+	const worst = over.slice(0, SLOWEST).map((m) => `${m.name} (${shown(m.p75, m.limit)} of ${count(LIMITS[m.limit].pass)} ms)`);
+	const first =
+		over.length === 0
+			? `Nothing${failed.length === 0 ? "" : " that was measured"} is over its limit.`
+			: `${over.length} of ${ranked.length} actions ${over.length === 1 ? "is over its" : "are over their"} limit, ${broke === 0 ? "none" : broke} of them so far that it counts as broke. The worst: ${worst.join(", ")}.`;
 	const notes = [
 		...(failed.length === 0 ? [] : [`${failed.length === 1 ? "One action" : `${failed.length} actions`} failed: ${failed.map((f) => f.name).join(", ")}.`]),
 		...(rounds.done < rounds.planned ? [`The run was stopped after ${rounds.done} of ${rounds.planned} rounds.`] : []),
@@ -285,11 +292,11 @@ export function overviewOf({ about, data, rounds, measured, failed }: Overview):
 	const text = [
 		"# Overview",
 		"",
-		[first.trim(), ...notes].join(" "),
+		[`${first}${near}`, ...notes].join(" "),
 		"",
 		"Zoom in on the slowest:",
 		"",
-		...ranked.slice(0, ZOOM_INS).map((m) => `    npm run profile -- ${m.id} --data ${data}`),
+		...ranked.slice(0, SLOWEST).map((m) => `    npm run profile -- ${m.id} --data ${data}`),
 		"",
 		about,
 		"",
@@ -300,7 +307,7 @@ export function overviewOf({ about, data, rounds, measured, failed }: Overview):
 			ranked.map((m) => {
 				const { pass } = LIMITS[m.limit];
 				const repeats = m.plain.length === rounds.done ? "" : ` (${times(m.plain.length)})`;
-				return [`${m.name}${repeats}`, ...[m.summary.p50, m.summary.p75, m.summary.p90].map((value) => shown(value, m.limit)), `${count(pass)} ms`, m.known ? percent(m.p75, pass) : "under 100%", judge(m.p75, m.limit)];
+				return [`${m.name}${repeats}`, ...[m.summary.p50, m.summary.p75, m.summary.p90].map((value) => shown(value, m.limit)), `${count(pass)} ms`, m.known ? share(m.p75, pass) : "under 100%", judge(m.p75, m.limit)];
 			}),
 		),
 		"",
