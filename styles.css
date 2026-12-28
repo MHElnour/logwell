@@ -4432,6 +4432,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 /* A press on its text or a gap gives it the focus, for its keys only. */
+.checkpoint-view .cp-qa-panel:focus,
+.checkpoint-quick-add-modal .cp-qa-panel:focus,
 .checkpoint-view .cp-pop:focus,
 .checkpoint-quick-add-modal .cp-pop:focus {
 	outline: none;

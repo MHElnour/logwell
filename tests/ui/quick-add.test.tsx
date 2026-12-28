@@ -15,7 +15,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -1846,5 +1846,48 @@ describe("All fields", () => {
 		expect(duration.placeholder).toBe("min");
 		const dateInputs = [...root.querySelectorAll<HTMLInputElement>('.cp-quick-add-fields input[type="date"]')];
 		expect(dateInputs.map((i) => i.max)).toEqual(["9999-12-31", "9999-12-31"]);
+	});
+});
+
+describe("the keys of the panel that edits a chip", () => {
+	const panelOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".cp-qa-panel");
+	/** Opens the panel of the date chip in "Pay rent friday 6pm". */
+	const openPanel = async () => {
+		const m = await mountQuickForm();
+		await typeInto(titleInput(m.root), "Pay rent friday 6pm");
+		const chip = q(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main');
+		await click(chip);
+		expect(panelOf(m.root)).not.toBeNull();
+		return { ...m, chip: () => q(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main') };
+	};
+
+	it.each([
+		{ name: "its title", part: ".cp-qa-panel-title" },
+		{ name: "a gap in it", part: ".cp-qa-panel" },
+	])("#4: a press on $name gives it the focus: Enter saves nothing, Escape closes it and goes back to the chip", async ({ part }) => {
+		const m = await openPanel();
+		await pressPlain(q(m.root, part));
+		expect(document.activeElement).toBe(panelOf(m.root));
+		await pressFocused("Enter");
+		expect([panelOf(m.root) !== null, m.saved]).toEqual([true, []]);
+		await pressFocused("Escape");
+		expect([panelOf(m.root), document.activeElement, m.closed.n]).toEqual([null, m.chip(), 0]);
+	});
+
+	it("#4: Enter that ends a composition in a field of it applies nothing", async () => {
+		const m = await openPanel();
+		await pressKey(q(panelOf(m.root)!, "input"), "Enter", { isComposing: true });
+		expect(panelOf(m.root)).not.toBeNull();
+	});
+
+	it.each([".cp-qa-apply", ".cp-qa-cancel"])("#4: Escape on the button %s closes the panel, and Enter there is only a click", async (button) => {
+		const m = await openPanel();
+		const seen: string[] = [];
+		m.root.addEventListener("keydown", (e) => seen.push(e.key));
+		q(m.root, button).focus();
+		const enter = await pressFocused("Enter");
+		expect([enter.defaultPrevented, panelOf(m.root) !== null, m.saved]).toEqual([false, true, []]);
+		await pressFocused("Escape");
+		expect([panelOf(m.root), document.activeElement, seen]).toEqual([null, m.chip(), []]);
 	});
 });

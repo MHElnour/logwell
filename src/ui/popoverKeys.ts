@@ -65,7 +65,7 @@ export function popoverBox(ref: { current: HTMLDivElement | null }, titleId: str
 	};
 }
 
-/** The keys every popover shares. */
+/** The keys every popover shares. Without `root`, for a part of a form such as the panel of a chip, Tab goes on past its end. */
 export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close: () => void): void {
 	if (e.isComposing) return;
 	if (e.key === "Escape") {

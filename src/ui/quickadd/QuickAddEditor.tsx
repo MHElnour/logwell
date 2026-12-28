@@ -8,7 +8,7 @@ import { SelectOptions, SrOnly } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
-import { onPressOutside } from "../popoverKeys";
+import { onPressOutside, popoverKeyDown } from "../popoverKeys";
 import { chipActionHint, chipHint, chipLabel } from "./chipLabels";
 import { DatePopover, MorePopover } from "./AddBarPopovers";
 import { manualPills } from "./manualPills";
@@ -345,17 +345,10 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 		else model.pickNote(chip, value);
 	};
 
-	const onKey = (e: KeyboardEvent) => {
-		if (e.isComposing) return;
-		if (e.key === "Enter") {
-			e.preventDefault();
-			e.stopPropagation();
-			apply();
-		} else if (e.key === "Escape") {
-			e.preventDefault();
-			e.stopPropagation();
-			model.closePanel();
-		}
+	/** Enter in a field applies; on a button it is a click. The panel has the focus after a press on its text or a gap. */
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (e.key === "Enter" && !e.isComposing && (e.target as Element).matches("input, select")) apply();
+		popoverKeyDown(e, null, () => model.closePanel());
 	};
 
 	const title =
@@ -374,12 +367,12 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 			<>
 				<label class="cp-field">
 					<span>Date</span>
-					<input ref={dateRef} type="date" value={initial.date} onKeyDown={onKey} />
+					<input ref={dateRef} type="date" value={initial.date} />
 				</label>
 				{chip.kind === "scheduled" && (
 					<label class="cp-field">
 						<span>Time</span>
-						<input ref={timeRef} type="time" value={initial.time} onKeyDown={onKey} />
+						<input ref={timeRef} type="time" value={initial.time} />
 					</label>
 				)}
 			</>
@@ -400,7 +393,7 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 		body = (
 			<label class="cp-field">
 				<span>{kind === "categories" ? "List" : kind === "candidates" ? "Note" : "Value"}</span>
-				<select ref={selectRef} class="dropdown" onKeyDown={onKey}>
+				<select ref={selectRef} class="dropdown">
 					<SelectOptions options={options} chosen={initial} />
 				</select>
 			</label>
@@ -408,7 +401,7 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 	}
 
 	return (
-		<div class="cp-qa-panel" role="group" aria-labelledby={titleId}>
+		<div class="cp-qa-panel" role="group" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
 			<span id={titleId} class="cp-qa-panel-title">
 				{title}
 			</span>
