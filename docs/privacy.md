@@ -1,6 +1,6 @@
 # Privacy
 
-Logwell keeps your tasks in a file in your vault and sends nothing anywhere by default. It has no accounts, no analytics and no update checks.
+This page tells you what Logwell does with your data and when it uses the network. Logwell keeps your tasks in a file in your vault and sends nothing anywhere by default. It has no accounts, no analytics and no update checks.
 
 Two optional features use the network. Each stays off until you turn it on for a device. Its page says when it connects, where data goes, what is sent, what is kept, and how to stop it:
 
