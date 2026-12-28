@@ -16,10 +16,8 @@ You can rename Inbox and change its icon and color, but you cannot delete it.
 
 ## Put a task in a list
 
-There are a few ways to get a task into the right list:
-
 - Add the task from the list's view.
-- Type `@name` in Quick Add, as in `Pay rent friday @Home`. Quick Add never creates a list, so see [Fix an unknown list or note](quick-add.md#fix-an-unknown-list-or-note) if the name matches none.
+- Type `@name` in Quick Add, as in `Pay rent friday @Home`. Quick Add never creates a list. If no list has that name, see [Fix an unknown list or note](quick-add.md#fix-an-unknown-list-or-note).
 - Choose **Move to list…** in the row menu.
 
 A subtask always stays in its parent's list and section, and moves with its parent.
@@ -54,8 +52,6 @@ To see the groups in the list layout, choose **View options**, **Group by…**, 
 On the board, each section is a column of cards that you can drag between. See [Board](board.md).
 
 ## Move a task into a section
-
-There are a few ways to move a task into another section.
 
 - Drag the task into the section, in the list or on the board.
 - Choose **Move to section…** in the row menu, then a section or **No section**. The menu item shows for top-level tasks when the list has sections.
