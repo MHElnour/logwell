@@ -73,12 +73,17 @@ export function QuickAddEditor(props: {
 		if (el !== root.ownerDocument.activeElement) el?.focus();
 	}, [model, model.focusTick]);
 
-	// A press outside the bar and its popover closes the popover (no focus change: the press went elsewhere).
+	// A press on anything but the popover and the controls of the bar closes the popover. As with Escape, a focus that it
+	// leaves on nothing goes back to the title when it was there, else to the button of the popover.
 	const popover = model.popover;
 	useEffect(() => {
 		const wrap = wrapRef.current;
 		if (popover === null || wrap === null) return;
-		return onPressOutside(wrap, () => model.closePopover(false));
+		return onPressOutside(wrap, (lostFrom) => {
+			const input = inputRef.current;
+			model.closePopover(lostFrom !== null && lostFrom !== input);
+			if (lostFrom !== null && lostFrom === input) input.focus();
+		});
 	}, [model, popover]);
 
 	// Keep the highlight layer aligned when a long input scrolls (onScroll) and when its own content changes

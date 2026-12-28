@@ -167,6 +167,57 @@ describe("a press on a part of a popover that takes no focus", () => {
 	});
 });
 
+describe("a press on a part of the bar that is no control, with a popover open", () => {
+	it.each<{ name: string; part: string; tool: (root: HTMLElement) => HTMLElement }>([
+		{ name: "the plus icon", part: ".cp-qa-lead", tool: dateTool },
+		{ name: "the gap between the controls", part: ".cp-qa-bar", tool: moreTool },
+	])("#4: on $name closes it and gives the focus to its button", async ({ part, tool }) => {
+		const m = await mountQuickForm();
+		await click(tool(m.root));
+		await pressPlain(q(m.root, part));
+		await settle();
+		expect([m.root.querySelector(".cp-pop"), document.activeElement, m.closed.n]).toEqual([null, tool(m.root), 0]);
+	});
+
+	it("#4: gives the focus back to the title field when it was there", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		titleInput(m.root).focus();
+		await pressPlain(q(m.root, ".cp-qa-lead"));
+		await settle();
+		expect([datePop(m.root), document.activeElement]).toEqual([null, titleInput(m.root)]);
+	});
+
+	it("#4: does so where something around the bar takes the focus, such as the code block of a note", async () => {
+		const m = await mountQuickForm();
+		m.root.tabIndex = -1;
+		await click(dateTool(m.root));
+		await pressPlain(q(m.root, ".cp-qa-lead"));
+		await settle();
+		expect([datePop(m.root), document.activeElement]).toEqual([null, dateTool(m.root)]);
+	});
+
+	it("#4: a press in the title field leaves the popover open and the focus in the field", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const title = titleInput(m.root);
+		title.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+		title.focus();
+		await settle();
+		expect([datePop(m.root) !== null, document.activeElement]).toEqual([true, title]);
+	});
+
+	it("#4: a press on a field elsewhere closes it and leaves the focus there", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const other = q<HTMLInputElement>(m.root, '.cp-quick-add-fields input[type="date"]');
+		other.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+		other.focus();
+		await settle();
+		expect([datePop(m.root), document.activeElement]).toEqual([null, other]);
+	});
+});
+
 describe("Escape and Enter", () => {
 	it("Escape in the popover closes only the popover, returns focus to the tool and does not reach the form", async () => {
 		const m = await mountQuickForm();

@@ -72,20 +72,11 @@ export function LinePopover(props: PopoverLook & {
 		if (pop == null || line == null) return;
 		const doc = pop.ownerDocument;
 		const inside = props.fromMenu === undefined ? line : pop;
-		/** The controls of the line act on their own: its button closes the popover, a clear button also drops the entry. */
-		const isPartOf = (target: Element) => {
-			const control = pop.contains(target) ? pop : target.closest("button, label");
-			return control !== null && inside.contains(control);
-		};
-		const onPress = () => {
-			// After the press: the browser first moves the focus, and what waits in the editor is saved.
-			doc.defaultView?.setTimeout(() => {
-				const isLost = doc.activeElement === doc.body;
-				onClose();
-				if (isLost) focusOpener(line, props.fromMenu);
-			}, 0);
-		};
-		const endPress = onPressOutside(pop, onPress, isPartOf);
+		// The controls of the line act on their own: its button closes the popover, a clear button also drops the entry.
+		const endPress = onPressOutside(inside, (lostFrom) => {
+			onClose();
+			if (lostFrom !== null) focusOpener(line, props.fromMenu);
+		});
 		const onFocus = (e: Event) => {
 			if (!inside.contains(e.target as Node)) onClose();
 		};

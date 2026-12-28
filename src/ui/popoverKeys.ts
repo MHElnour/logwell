@@ -23,13 +23,23 @@ export function focusWhenDrawn(el: HTMLElement | null | undefined, options?: Foc
 }
 
 /**
- * Calls `onPress` at each press outside `anchor`, the element that holds a popover and its button. With `isInside`, that
- * tells which presses are inside. Returns what ends it.
+ * Calls `onPress` after each press that is neither on a popover nor on a control in `area`, the line of that popover (or
+ * the popover alone): those act on their own. By then the browser has moved the focus, and what waited in the popover is
+ * saved. `lostFrom` is what had the focus when the press left it on nothing, or on what is around the area; else null.
+ * Returns what ends it.
  */
-export function onPressOutside(anchor: HTMLElement, onPress: () => void, isInside: (target: Element) => boolean = (target) => anchor.contains(target)): () => void {
-	const doc = anchor.ownerDocument;
+export function onPressOutside(area: HTMLElement, onPress: (lostFrom: Element | null) => void): () => void {
+	const doc = area.ownerDocument;
 	const onMouseDown = (e: MouseEvent) => {
-		if (!isInside(e.target as Element)) onPress();
+		const target = e.target as Element;
+		const control = target.closest('[role="dialog"], button, label, input');
+		if (control !== null && area.contains(control)) return;
+		const before = doc.activeElement;
+		doc.defaultView?.setTimeout(() => {
+			const now = doc.activeElement;
+			const isLost = now === null || now === doc.body || (area.contains(target) && now.contains(area));
+			onPress(isLost ? (before ?? doc.body) : null);
+		}, 0);
 	};
 	doc.addEventListener("mousedown", onMouseDown, true);
 	return () => doc.removeEventListener("mousedown", onMouseDown, true);
