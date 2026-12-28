@@ -183,7 +183,8 @@ describe("#250: handled conflict copies", () => {
 
 	it("#250: an old copy handled now stays, and the ones handled longest ago go first", async () => {
 		const { fs, backups } = setup();
-		const old = await backups.writeConflict(dbText("r-old", "2026-01-01T08:00:00.000Z"), "r-old", "root/conflicts/20260101T080000000Z-r-old.cpbase");
+		const old = "root/conflicts/20260101T080000000Z-r-old.cpbase";
+		fs.files.set(old, dbText("r-old", "2026-01-01T08:00:00.000Z"));
 		for (let i = 10; i < 21; i++) fs.files.set(`${RESOLVED}/202609${i}T080000000Z-20260901T080000000Z-r-${i}.cpbase`, "x");
 		await backups.resolveConflict(old);
 		const left = await fs.list(RESOLVED);

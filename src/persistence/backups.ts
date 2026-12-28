@@ -454,12 +454,11 @@ export class BackupStore {
 		return text === null ? [] : parseJournal(text).map((e) => ({ ...e, by }));
 	}
 
-	/** Writes a conflict copy; with `path` (from an earlier call) it rewrites that copy. */
-	async writeConflict(content: string, revision: string, path?: string): Promise<string> {
+	/** Writes a conflict copy. */
+	async writeConflict(content: string, revision: string): Promise<string> {
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.conflictDir);
-		path ??= joinPath(this.conflictDir, `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
-		this.assertInside(path);
+		const path = joinPath(this.conflictDir, `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`);
 		await this.fs.write(path, content);
 		return path;
 	}

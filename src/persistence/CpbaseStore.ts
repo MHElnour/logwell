@@ -60,6 +60,12 @@ interface Standing {
 	own: string | null;
 }
 
+/** A conflict copy of the version in memory: its path, and the commit count it holds. */
+interface ConflictCopy {
+	path: string;
+	commits: number;
+}
+
 /** `recoveredFrom` value when the damage arrived while open and the open state is the recovery. */
 const RECOVERED_IN_MEMORY = "in-memory";
 
@@ -362,8 +368,11 @@ export class CpbaseStore {
 	 * Restore backup writes them. `meta` says which revisions the edits go on from.
 	 */
 	private unsavedCopy: { path: string; meta: DbMeta } | null = null;
-	/** The conflict copy a final save kept pending edits in, and the commit count it holds. */
-	private keptPending: { path: string; commits: number } | null = null;
+	/**
+	 * The conflict copy of a version that is still in memory: a final save before a quit that was cancelled wrote it,
+	 * or a try to take in another version that failed after it. The next try uses it, or replaces it when edits were added.
+	 */
+	private keptPending: ConflictCopy | null = null;
 
 	constructor(private readonly deps: StoreDeps) {}
 
@@ -437,6 +446,7 @@ export class CpbaseStore {
 
 	private replaceData(data: DbData): void {
 		this.current = data;
+		this.keptPending = null;
 		// The line cache is keyed by record identity, so a reload starts fresh.
 		this.cache = new RecordLineCache();
 	}
@@ -935,6 +945,7 @@ export class CpbaseStore {
 		this.attempted.clear();
 		this.attempt = null;
 		this.unsaved = { base: null, snapshot: null };
+		this.keptPending = null;
 		this.current = { ...this.current, meta };
 		this.disk = { revision: meta.revision };
 		if (snapshotFirst && journalOk) this.journalStale = false;
@@ -1030,10 +1041,13 @@ export class CpbaseStore {
 		if (result.kind !== "ok") {
 			// Keep the in-memory state (the newest valid one) and stop writing. The
 			// pending edits are kept as a copy, announced when a valid file returns.
-			if (this.isDirty) {
-				const meta = this.attempt ?? this.current.meta;
-				this.unsavedCopy = { path: await this.writeConflictCopy(), meta };
-			}
+			// They are nowhere else, so their copy comes before that of the damaged text.
+			let copy = this.isDirty ? await this.writeConflictCopy() : null;
+			if (result.kind === "failed") await this.requireBackups().writeConflict(text, damagedCopyLabel(result.failure));
+			// No await from the last look at what is pending to the read-only state, so
+			// every command is in the copy or is refused.
+			while (this.isDirty && copy?.commits !== this.commits) copy = await this.writeConflictCopy();
+			if (copy !== null) this.unsavedCopy = { path: copy.path, meta: this.attempt ?? this.current.meta };
 			this.pendingOps = [];
 			this.needsFullWrite = false;
 			this.disk = diskStateOf(text);
@@ -1042,7 +1056,6 @@ export class CpbaseStore {
 				this.setReadOnly({ reason: "newer-schema", version: result.version });
 				this.emit({ type: "loaded", cause: "external" });
 			} else {
-				await this.requireBackups().writeConflict(text, damagedCopyLabel(result.failure));
 				// Damage while open: the state that was open is the newest
 				// valid one, so it is what "Restore backup" writes (pending edits included).
 				const recoveredFrom = damaged !== null ? damaged.recoveredFrom : RECOVERED_IN_MEMORY;
@@ -1070,14 +1083,18 @@ export class CpbaseStore {
 		let conflictPath: string | null = null;
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy).
-		if (replacesOurs) conflictPath = this.unsavedCopy?.path ?? (await this.writeConflictCopy());
+		let copy: ConflictCopy | null = null;
+		if (this.unsavedCopy !== null) conflictPath = this.unsavedCopy.path;
+		else if (replacesOurs) copy = await this.writeConflictCopy();
 		// An older file cannot hold sections (before v3), repeating
 		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6) or the notes of a repeating task's
 		// days (before v7), so replacing newer memory with it would silently drop them.
 		// Keep them as a conflict copy first.
 		else if (result.migratedFrom !== null && result.migratedFrom < ours.schemaVersion && this.holdsDataNewerThan(result.migratedFrom)) {
-			conflictPath = await this.writeConflictCopy();
+			copy = await this.writeConflictCopy();
 		}
+		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy();
+		conflictPath ??= copy?.path ?? null;
 		// No await from the decision to the replacement, so no command can slip in
 		// between and be lost. (A read-only state, which has one more, takes no commands.)
 		this.attachBackups(incoming.meta.dbId);
@@ -1142,29 +1159,26 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * Saves the in-memory version (with pending edits) as a conflict copy. A
-	 * command committed while the copy is written is added to it.
+	 * Saves the in-memory version (with pending edits) as a conflict copy, in the place of the one there is of it
+	 * (`keptPending`). A copy that holds edits is never written over, since it can be all there is of them: the new one
+	 * is there under a name of its own before the older one goes. A command committed while the copy is written is added.
+	 * One can still come in before the caller goes on, so a caller that is about to drop this version looks at `commits`
+	 * once more.
 	 */
-	private async writeConflictCopy(): Promise<string> {
+	private async writeConflictCopy(): Promise<ConflictCopy> {
 		const backups = this.requireBackups();
-		let dirtyMeta: DbMeta | null = null;
-		let path: string | undefined;
-		let pathRevision: string | null = null;
 		for (;;) {
-			const seen = this.commits;
-			const data = this.data;
-			const meta = this.isDirty ? (dirtyMeta ??= this.nextMeta(data.meta)) : data.meta;
-			// The name carries the revision. A commit that made the copy a new
-			// revision gets a new name; the older copy (a subset) is removed.
-			const written = await backups.writeConflict(
-				serializeDb({ ...data, meta }),
-				meta.revision,
-				meta.revision === pathRevision ? path : undefined,
-			);
-			if (path !== undefined && written !== path) await backups.removeCopy(path);
-			path = written;
-			pathRevision = meta.revision;
-			if (this.commits === seen) return path;
+			const { commits, data, keptPending: older } = this;
+			// One that holds every commit stays as it is, unless it was dismissed meanwhile.
+			if (older?.commits === commits && (await backups.read(older.path).catch(() => null)) !== null) return older;
+			// The name carries the revision, and with edits that is a new one each time.
+			const meta = this.isDirty ? this.nextMeta(data.meta) : data.meta;
+			const path = await backups.writeConflict(serializeDb({ ...data, meta }), meta.revision);
+			const written = { path, commits };
+			this.keptPending = written;
+			// The edits are safe, so an older copy that cannot be removed is no error.
+			if (older !== null && older.path !== path) await backups.removeCopy(older.path).catch(() => undefined);
+			if (this.commits === commits) return written;
 		}
 	}
 
@@ -1296,15 +1310,8 @@ export class CpbaseStore {
 			// Edits kept when the file turned unreadable never reached a file: say where they are.
 			await this.tellPendingKept(this.unsavedCopy.path);
 		} else if (this.current !== null && this.isDirty && this.backups !== null) {
-			// A copy kept by an earlier final save that holds every commit is not written twice.
-			if (this.keptPending?.commits === this.commits) {
-				await this.tellPendingKept(this.keptPending.path);
-				return;
-			}
 			try {
-				const path = await this.writeConflictCopy();
-				this.keptPending = { path, commits: this.commits };
-				await this.tellPendingKept(path);
+				await this.tellPendingKept((await this.writeConflictCopy()).path);
 			} catch (err) {
 				// This must never reject: a session switch and the quit wait for it.
 				// Say plainly that the edits are gone instead. Not a save error: no

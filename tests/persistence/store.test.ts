@@ -835,7 +835,16 @@ describe("save retries, lineage and snapshots", () => {
 			await h.saveNow();
 			h.fs.files.set(DB_PATH, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-other0000001"));
 			interceptWrite(h, (p) => p.includes("/conflicts/"), () => h.addTask(makeTask("during")), 1);
+			// The app can be killed at any moment, so the older copy goes only once the newer one is there.
+			const remove = h.fs.remove.bind(h.fs);
+			const kept: boolean[] = [];
+			h.fs.remove = async (path) => {
+				await remove(path);
+				kept.push([...h.fs.files.keys()].some((p) => p.includes("/conflicts/") && load(h.fs.files.get(p)!).tasks.has("x")));
+			};
 			await h.store.handleExternalChange();
+			expect(kept.length).toBeGreaterThan(0);
+			expect(kept).not.toContain(false);
 			const conflicts = await h.store.listConflicts();
 			expect(conflicts).toHaveLength(1);
 			const [c] = conflicts;
@@ -1511,6 +1520,89 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		expect(h.fs.files.get(kept.path)).toContain('"id":"pending"');
 	});
 
+	const damagedText = (good: string): string => `<<<<<<< HEAD\n${good}=======\n${good}>>>>>>> other\n`;
+	const newerText = (good: string): string => descendant(good, (d) => d, "r-newer").replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, '"schemaVersion":99');
+	const theirsText = (good: string): string => descendant(good, (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	it.each([
+		{ name: "a damaged file, with an edit waiting", arriving: damagedText, waiting: ["pending"] },
+		{ name: "a damaged file, with nothing waiting", arriving: damagedText, waiting: [] },
+		{ name: "a newer-schema file, with an edit waiting", arriving: newerText, waiting: ["pending"] },
+		{ name: "a version that forks, with an edit waiting", arriving: theirsText, waiting: ["pending"] },
+	])("#332: $name: an edit made at any moment while the copies are written is in the copy the user is told about", async ({ arriving, waiting }) => {
+		let accepted = 0;
+		// The edit comes after the n-th change of the backup folder, and that many turns of the promise queue later.
+		for (let change = 0; change < 4; change++) {
+			for (let turns = 0; turns < 30; turns++) {
+				const h = harness();
+				await h.store.open();
+				h.addTask(makeTask("saved"));
+				await h.saveNow();
+				const good = h.dbText();
+				for (const id of waiting) h.addTask(makeTask(id));
+				h.fs.files.set(DB_PATH, arriving(good));
+				let changes = 0;
+				let taken = false;
+				const editLater = async (): Promise<void> => {
+					for (let i = 0; i < turns; i++) await Promise.resolve();
+					// Once the store is read-only it refuses the edit, and the user is told.
+					if (h.store.readOnlyState !== null || h.store.data.tasks.has("theirs")) return;
+					h.addTask(makeTask("during"));
+					taken = true;
+				};
+				const write = h.fs.write.bind(h.fs);
+				h.fs.write = async (path, data) => {
+					await write(path, data);
+					if (path.includes("/conflicts/") && changes++ === change) void editLater();
+				};
+				await h.store.handleExternalChange();
+				h.fs.write = write;
+				await drainPromises();
+				if (!taken) continue;
+				accepted++;
+				if (h.store.readOnlyState !== null) {
+					h.fs.files.set(DB_PATH, theirsText(good));
+					await h.store.handleExternalChange();
+				}
+				const copy = load(h.fs.files.get(conflictEvent(h.events).path)!);
+				expect([...copy.tasks.keys()].sort(), `change ${change}, ${turns} turns`).toEqual(["during", ...waiting, "saved"].sort());
+				const copies = (await h.store.listConflicts()).filter((c) => h.fs.files.get(c.path)?.includes('"id":"during"'));
+				expect(copies).toHaveLength(1);
+			}
+		}
+		expect(accepted).toBeGreaterThan(0);
+	});
+
+	it("#332: while the copy of the damaged file cannot be written, the edits are in one copy, brought up to date by each try", async () => {
+		const h = harness();
+		await h.store.open();
+		h.fs.files.set(DB_PATH, "garbage");
+		const full = interceptWrite(h, (p) => p.includes("-damaged"), () => {
+			throw new Error("disk full");
+		});
+		const edits: string[] = [];
+		/** What each conflict copy with an edit holds. It is there before the damaged text is tried: the app can be killed in between. */
+		const copies = async () =>
+			(await h.store.listConflicts()).map((c) => h.fs.files.get(c.path)!).filter((text) => text !== "garbage").map((text) => [...load(text).tasks.keys()]);
+		for (let i = 1; i <= 4; i++) {
+			h.clock.advance(SAVE_RETRY_MS);
+			edits.push(`t${i}`);
+			h.addTask(makeTask(`t${i}`));
+			await expect(h.store.handleExternalChange()).rejects.toThrow("disk full");
+			expect(full.hits).toBe(i);
+			expect(h.store.isDirty).toBe(true);
+			expect(await copies()).toEqual([edits]);
+		}
+		full.restore();
+		edits.push("t5");
+		h.addTask(makeTask("t5"));
+		await h.store.handleExternalChange();
+		expect(h.store.readOnlyState?.reason).toBe("damaged");
+		expect(await copies()).toEqual([edits]);
+		await h.store.close();
+		const kept = h.events.find((e) => e.type === "pending-saved-as-conflict");
+		expect([...load(h.fs.files.get(kept?.type === "pending-saved-as-conflict" ? kept.path : "")!).tasks.keys()]).toEqual(edits);
+	});
+
 	it("#101: Restore backup writes the edit, so a later valid file is no conflict", async () => {
 		const h = harness();
 		await h.store.open();
@@ -1698,6 +1790,150 @@ describe("the last save before the app quits", () => {
 		h.fs.failNextWrite((p) => p === DB_PATH);
 		await h.store.close();
 		expect(await h.store.listConflicts()).toHaveLength(1);
+	});
+
+	it("#332: an edit made after a cancelled quit is in the copy too when the next quit cannot save either", async () => {
+		const h = harness();
+		await h.store.open();
+		for (const id of ["first", "second"]) {
+			h.addTask(makeTask(id));
+			h.fs.failNextWrite((p) => p === DB_PATH);
+			h.clock.advance(1000);
+			await h.store.flushBeforeQuit();
+		}
+		const copies = await h.store.listConflicts();
+		expect(copies.map((c) => [...load(h.fs.files.get(c.path)!).tasks.keys()])).toEqual([["first", "second"]]);
+	});
+
+	describe.each<{ name: string; ends: StoreEvent["type"]; next: (h: Harness) => Promise<void> }>([
+		{ name: "a damaged file arrives", ends: "read-only", next: (h) => (h.fs.files.set(DB_PATH, "garbage"), h.store.handleExternalChange()) },
+		{ name: "the next quit cannot save either", ends: "pending-saved-as-conflict", next: (h) => h.store.flushBeforeQuit() },
+	])("#332: after a cancelled quit whose edits are in a conflict copy, another edit is made and $name:", ({ ends, next }) => {
+		async function quitAndEdit() {
+			const h = harness();
+			await h.store.open();
+			interceptWrite(h, (p) => p === DB_PATH, () => {
+				throw new Error("file locked");
+			});
+			h.addTask(makeTask("first"));
+			await h.store.flushBeforeQuit();
+			h.addTask(makeTask("second"));
+			h.events.length = 0;
+			return h;
+		}
+		/** The edits in each listed copy that can be read. */
+		const copies = async (h: Harness) =>
+			(await h.store.listConflicts()).map((c) => h.fs.files.get(c.path)!).filter((text) => parseDbText(text).ok).map((text) => [...load(text).tasks.keys()]);
+
+		it("a new copy that fails halfway leaves the one there, and the next try replaces it", async () => {
+			const h = await quitAndEdit();
+			for (let i = 0; i < 12; i++) {
+				h.fs.failNextWrite((p) => p.includes("/conflicts/"), 40);
+				await next(h).catch(() => undefined);
+				expect(await copies(h)).toEqual([["first"]]);
+			}
+			await next(h);
+			expect(await copies(h)).toEqual([["first", "second"]]);
+		});
+
+		it("the app being killed while the new copy is written leaves the one there", async () => {
+			const h = await quitAndEdit();
+			const write = h.fs.write.bind(h.fs);
+			await new Promise<void>((killed) => {
+				h.fs.write = async (path, data) => {
+					if (!path.includes("/conflicts/")) return write(path, data);
+					h.fs.files.set(path, data.slice(0, 40));
+					killed();
+					await new Promise(() => undefined);
+				};
+				void next(h);
+			});
+			h.fs.write = write;
+			h.store = h.newStore();
+			await h.store.open();
+			expect(await copies(h)).toContainEqual(["first"]);
+		});
+
+		it("the older copy is only gone once the new one is there, and one that cannot be removed is no error", async () => {
+			const h = await quitAndEdit();
+			const [older] = await h.store.listConflicts();
+			let there: string[][] = [];
+			h.fs.remove = async (path) => {
+				if (path !== older!.path) return;
+				there = await copies(h);
+				throw new Error("file locked");
+			};
+			await next(h);
+			expect(there).toContainEqual(["first", "second"]);
+			expect(h.events.map((e) => e.type)).toContain(ends);
+		});
+	});
+
+	it.each<{ name: string; meanwhile: (h: Harness) => Promise<void>; holds: string[] }>([
+		{
+			name: "a save that succeeded",
+			meanwhile: async (h) => {
+				await h.saveNow();
+				h.addTask(makeTask("second"));
+			},
+			holds: ["first", "second"],
+		},
+		{
+			name: "an import that could not be saved",
+			meanwhile: (h) => {
+				h.fs.failNextWrite((p) => p === DB_PATH);
+				return h.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), null);
+			},
+			holds: ["imported"],
+		},
+	])("#332: after a cancelled quit and $name, the next quit that cannot save keeps a copy of its own", async ({ meanwhile, holds }) => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("first"));
+		h.fs.failNextWrite((p) => p === DB_PATH);
+		await h.store.flushBeforeQuit();
+		h.clock.advance(1000);
+		await meanwhile(h);
+		h.fs.failNextWrite((p) => p === DB_PATH);
+		await h.store.flushBeforeQuit();
+		const [newest, older] = await h.store.listConflicts();
+		const { tasks, meta } = load(h.fs.files.get(newest!.path)!);
+		expect([...tasks.keys()]).toEqual(holds);
+		expect(meta.baseRevision).toBe(h.store.data.meta.revision);
+		expect([...load(h.fs.files.get(older!.path)!).tasks.keys()]).toEqual(["first"]);
+	});
+
+	it("#332: a second quit with no new edit uses the copy of the first one, also when nothing can be written any more", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("pending"));
+		h.fs.failNextWrite((p) => p === DB_PATH);
+		await h.store.flushBeforeQuit();
+		const [copy] = await h.store.listConflicts();
+		interceptWrite(h, () => true, () => {
+			throw new Error("disk full");
+		});
+		h.events.length = 0;
+		await h.store.flushBeforeQuit();
+		expect(h.events).toContainEqual({ type: "pending-saved-as-conflict", path: copy!.path });
+		expect(h.events.map((e) => e.type)).not.toContain("edits-lost");
+	});
+
+	it("#332: after a cancelled quit whose copy was dismissed, the next quit that cannot save keeps the edits in a new one", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("pending"));
+		interceptWrite(h, (p) => p === DB_PATH, () => {
+			throw new Error("file locked");
+		});
+		await h.store.flushBeforeQuit();
+		const [dismissed] = await h.store.listConflicts();
+		await h.store.resolveConflict(dismissed!.path);
+		h.events.length = 0;
+		await h.store.flushBeforeQuit();
+		const waiting = await h.store.listConflicts();
+		expect(waiting.map((c) => [...load(h.fs.files.get(c.path)!).tasks.keys()])).toEqual([["pending"]]);
+		expect(h.events).toContainEqual({ type: "pending-saved-as-conflict", path: waiting[0]!.path });
 	});
 
 	it("#117: a save that succeeds keeps no copy, and nothing pending writes nothing", async () => {
