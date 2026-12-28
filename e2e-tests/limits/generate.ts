@@ -41,6 +41,7 @@ import { uuid } from "../../tests/helpers";
 //                          50,000 tasks: 100 lists, Big list with 5,000, 200 tags, one parent with 100 subtasks, 500
 //                          repeating tasks, 600 timed tasks this month, 20 habits with 10,000 check-ins and 5,000 focus
 //                          records. A smaller N scales all of them down, to what the profiler's actions still need.
+//                          Nearly every task has a title of its own.
 
 export const BIG_LIST_NAME = "Big list";
 /** The sizes `everything` is used at: a small one to try things, and the heavy one. */
@@ -105,6 +106,8 @@ interface Sizes {
 	longTitle: number;
 	/** The tasks that `Editable` names: 0 or 2. */
 	editTasks: number;
+	/** Nearly every task has a title of its own. Without it, many tasks share theirs. */
+	ownTitles: boolean;
 }
 
 const BASE: Sizes = {
@@ -122,6 +125,7 @@ const BASE: Sizes = {
 	calendarTasks: 0,
 	longTitle: 0,
 	editTasks: 0,
+	ownTitles: false,
 };
 
 const CHECKINS_PER_HABIT = 60;
@@ -170,6 +174,7 @@ function sizesFor(dimension: string, count: number): Sizes {
 				repeating: scaled(500, 10),
 				calendarTasks: scaled(600, 12),
 				editTasks: 2,
+				ownTitles: true,
 			};
 			return { ...size, tasks: count - size.bigListTasks - (1 + size.parentSubtasks) - size.repeating - size.calendarTasks - size.editTasks };
 		}
@@ -248,6 +253,10 @@ const OBJECTS = [
 	"the budget spreadsheet",
 ];
 const EXTRAS = ["before lunch", "this week", "with the whole team", "if there is time", "and send a summary", "for the new term", "at the weekend", "(urgent)"];
+// What a title is made of when it has to be the task's own. The things have a number.
+const THINGS = ["invoice", "order", "ticket", "contract", "report", "booking", "form", "claim", "card", "receipt", "letter", "quote"];
+const PEOPLE = ["Maria", "Sam", "Alex", "Nadia", "Tom", "Ines", "Karim", "Lena", "Paul", "Yuki", "Omar", "Clara", "Ben", "Sofia", "Hugo", "Amal", "Erik", "Rosa", "Leo", "Mina"];
+const PLACES = ["Leeds", "Lisbon", "Berlin", "Oslo", "Cairo", "Lyon", "Porto", "Turin", "Ghent", "Malmo", "Cork", "Basel", "Graz", "Split", "Bergen", "Seville", "Utrecht", "Krakow", "Tartu", "Bath"];
 const LIST_NAMES = ["Work", "Home", "Study", "Errands", "Health", "Finance", "Reading", "Projects", "Travel", "Ideas", "Garden", "Car", "Family", "Admin"];
 const TAG_BANK = [
 	"work",
@@ -378,7 +387,10 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		const r = rnd();
 		return r < 0.55 ? 0 : r < 0.7 ? 3 : r < 0.85 ? 2 : 1;
 	};
-	const title = (): string => `${pick(VERBS)} ${pick(OBJECTS)}${rnd() < 0.2 ? ` ${pick(EXTRAS)}` : ""}`;
+	const ownTitle = (): string =>
+		rnd() < 0.8 ? `${pick(VERBS)} ${pick(THINGS)} ${1000 + Math.floor(rnd() * 9000)} for ${pick(PEOPLE)}` : `${pick(VERBS)} ${pick(OBJECTS)} with ${pick(PEOPLE)} in ${pick(PLACES)}`;
+	const shortTitle = (): string => (size.ownTitles ? ownTitle() : `${pick(VERBS)} ${pick(OBJECTS)}`);
+	const title = (): string => `${shortTitle()}${!size.ownTitles && rnd() < 0.2 ? ` ${pick(EXTRAS)}` : ""}`;
 	const tagKeysFor = (i: number): string[] => {
 		if (usableTags.length === 0) return [];
 		const a = spread(i, usableTags.length);
@@ -435,7 +447,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			// Two subtasks under every 25th task, in the parent's list.
 			const parent: Task = top;
 			parentIds.add(parent.id);
-			finishSome(makeTask({ categoryId: parent.categoryId, sectionId: parent.sectionId, parentId: parent.id, title: `${pick(VERBS)} ${pick(OBJECTS)}`, sortKey: sortKey(i + 1) }));
+			finishSome(makeTask({ categoryId: parent.categoryId, sectionId: parent.sectionId, parentId: parent.id, title: shortTitle(), sortKey: sortKey(i + 1) }));
 			continue;
 		}
 		const categoryId = pool[spread(i, pool.length)] as string;

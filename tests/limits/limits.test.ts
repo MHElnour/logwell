@@ -204,6 +204,15 @@ describe("generateDb: counts", () => {
 		expect(count(data, (t) => t.scheduled?.kind === "datetime" && t.scheduled.local.startsWith("2026-10"))).toBeGreaterThan(600);
 	});
 
+	// A page that sorts by title is slower when many tasks share one, which is not how a real database looks.
+	it("everything at its heavy size gives nearly every open task a title of its own", () => {
+		const { data } = load(generateDb("everything", EVERYTHING.heavy, OPTS).text);
+		const titles = [...data.tasks.values()].filter((t) => t.status === "open").map((t) => t.title);
+		const uses = new Map<string, number>();
+		for (const title of titles) uses.set(title, (uses.get(title) ?? 0) + 1);
+		expect(titles.filter((title) => uses.get(title) === 1).length / titles.length).toBeGreaterThanOrEqual(0.95);
+	});
+
 	// The matrix compares its rows over time, so its databases must not change. One hash per dimension, over all its sizes.
 	it.each([
 		["tasks_total", "1800ca85dc88d516"],

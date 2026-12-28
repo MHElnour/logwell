@@ -118,7 +118,7 @@ npm run profile -- --all --data everything:1000 --repeats 2
 
 It does all the actions, from opening a page to dragging a task, on one heavy database and ranks them by how much of their limit they use. The first lines of the report say how many actions are over their limit and name the worst three, or say that none is. They also name the one that comes closest to its limit. Below them is the command that zooms in on each of the slowest three. The second command is a quick try on small data.
 
-The data are called `everything`: 50,000 tasks and a lot of every other kind of data, all in one database. They are no row of the matrix.
+The data are called `everything`: 50,000 tasks and a lot of every other kind of data, all in one database. Nearly every task has a title of its own, as in real use. They are no row of the matrix.
 
 The database is opened 5 times first. Then come 10 rounds on one open database. A round does every action once, from the same starting view and from a quiet window, and puts back what it changed right after it. `--repeats` takes up to 20 rounds. An action that took over 2 seconds in a round is measured only 3 times. The table says so when an action has another number of repeats than the rest. Two things stay until the end: the task that the save completed, and the link of the list that syncs. Nothing is recorded, and the build is the normal one. The whole run should take 12 to 14 minutes.
 
