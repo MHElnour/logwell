@@ -152,7 +152,6 @@ export async function runActions(group: ReturnType<typeof groupOf>): Promise<voi
 				expect(took).toEqual({ ms: expect.any(Number) as number, stall: action.limit === "smooth" ? 0 : null });
 				expect(took.ms).toBeGreaterThan(0);
 				expect(recorded).toBe(1);
-				await call("reset", LIMIT_MS);
 				expectStartingView();
 				if (action.limit !== "save") expect(dataOf(h)).toEqual(before);
 				expect(h.store.isDirty).toBe(false);

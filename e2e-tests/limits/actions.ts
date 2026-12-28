@@ -153,7 +153,10 @@ export interface RepeatOptions {
 	around: Around;
 }
 
-/** One repeat of an action: a round as the limits harness does it, with `around` put around the measured part alone. */
+/**
+ * One repeat of an action: a round as the limits harness does it, with `around` put around the measured part alone. It
+ * ends with what the action changed put back, so that a change that does not go back fails here, not in the next repeat.
+ */
 export async function repeatAction(action: Action, call: Call, g: Generated, { path: file, taskId, timeoutMs, close, around }: RepeatOptions): Promise<Took> {
 	if (action.limit === "open") {
 		await close();
@@ -180,5 +183,6 @@ export async function repeatAction(action: Action, call: Call, g: Generated, { p
 		return call<T>(method, ...args);
 	};
 	await measureRound(measured, steps, taskId, () => timeoutMs, { save: () => undefined, step: () => undefined });
+	await call("reset", timeoutMs);
 	return took;
 }

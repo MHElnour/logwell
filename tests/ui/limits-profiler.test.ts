@@ -144,6 +144,8 @@ describe("the sync of the profiler", { timeout: 60_000 }, () => {
 		await expect(call("step", "syncSame", list, LIMIT_MS)).rejects.toThrow("the real TickTick client was called: listProjects");
 		Object.assign(window, { app: { ...(window as unknown as { app: object }).app, workspace: { detachLeavesOfType: () => undefined, iterateRootLeaves: () => undefined } } });
 		await expect(call("cleanup", LIMIT_MS)).rejects.toThrow("the real TickTick client was called: listProjects");
+		// It has closed and told: closing again is quiet, so the actions after it can go on.
+		await expect(call("cleanup", LIMIT_MS)).resolves.toBe(true);
 		// The list is linked, and nothing else of the app's own sync was touched.
 		expect([...h.app.store.state.syncLinks.values()].filter((l) => l.kind === "list").map((l) => l.logwellId)).toEqual([list]);
 	});

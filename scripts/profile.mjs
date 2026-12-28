@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const REPEATS = 20;
+/** An overview measures over 40 actions, so it repeats each less often. */
+const OVERVIEW_REPEATS = 10;
 /** The data that is no row of the matrix. */
 const EVERYTHING = "everything";
 
@@ -26,7 +28,7 @@ export function readArgs(argv, actions, sizes) {
 		allowPositionals: true,
 		options: { data: { type: "string" }, memory: { type: "boolean", default: false }, all: { type: "boolean", default: false }, "self-test": { type: "boolean", default: false }, repeats: { type: "string" } },
 	});
-	const repeats = values.repeats === undefined ? REPEATS : Number(values.repeats);
+	const repeats = values.repeats === undefined ? (values.all ? OVERVIEW_REPEATS : REPEATS) : Number(values.repeats);
 	if (!Number.isInteger(repeats) || repeats < 1 || repeats > REPEATS) throw new Error(`--repeats takes a whole number from 1 to ${REPEATS}, not "${values.repeats}".`);
 	if (values["self-test"]) {
 		if (positionals.length > 0 || values.data !== undefined || values.memory || values.all) throw new Error("--self-test takes no action, no --data, no --memory and no --all.");

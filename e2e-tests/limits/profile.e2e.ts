@@ -4,12 +4,12 @@ import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import type { ProfileOptions } from "../../scripts/profile.mjs";
 import { closeLeftoverMenus, dragPointer, restoreMenus, useDomMenus, writeNote } from "../helpers";
-import { type Action, ACTIONS, NOTE_PATH, NOTE_TEXT, type Repeat, repeatAction } from "./actions";
+import { ACTIONS, NOTE_PATH, NOTE_TEXT, type Repeat, repeatAction } from "./actions";
 import { type Analysis, analyzeRecording, combine, type FunctionCoverage } from "./analyze";
-import type { Took } from "./classify";
 import { deviceText } from "./device";
 import { generateDb } from "./generate";
 import { call as callWindow, connect, installRenderer, localToday, removeBackups } from "./obsidian";
+import { runOverview } from "./overview";
 import type { Call } from "./plan";
 import { countedPass, loadedBundle, memoryPass, plainPass, recordedPass, type ScriptCoverage } from "./record";
 import { CLEANUP_SHARE, type Measured, type Overview, type Run } from "./report";
@@ -25,8 +25,6 @@ const options = JSON.parse(process.env.LOGWELL_PROFILE) as ProfileOptions;
 
 const RECORDINGS = 5;
 const MEMORY_REPEATS = 3;
-/** How often the overview opens the database: once takes seconds, and the times hardly differ. */
-const OPENINGS = 5;
 /** What one action may take. */
 const ACTION_MS = 60_000;
 const DB_PATH = "Limits.cpbase";
@@ -93,48 +91,29 @@ describe("profile", function () {
 			rmSync(`${obsidianPage.getVaultPath()}/${DB_PATH}`, { force: true });
 		};
 
-		/** Every action once per round, on one open database. An action that fails is not tried again. */
-		const overview = async (): Promise<void> => {
-			const taskIds = [...data.markers.completeTaskIds];
-			const took = new Map<string, Took[]>(ACTIONS.map((a) => [a.id, []]));
-			const errors = new Map<string, string>();
-			// An action that failed may have stopped halfway, so the others go on from a new start.
-			const reopen = async (): Promise<void> => {
-				await browser.releaseActions();
-				await closeLeftoverMenus();
-				await closeDatabase();
-				await writeDatabase();
-				await call("open", DB_PATH, ACTION_MS);
-			};
-			const once = async (action: Action): Promise<void> => {
-				if (errors.has(action.id)) return;
-				// Only the first action of a round completes a task: with a save before each, a run would take twice as long.
-				const taskId = action.limit === "save" ? taskIds.shift()! : null;
-				try {
-					took.get(action.id)!.push(await repeatAction(action, call, data, { path: DB_PATH, taskId, timeoutMs: ACTION_MS, close: closeDatabase, around: (run) => run() }));
-				} catch (error) {
-					errors.set(action.id, error instanceof Error ? error.message : String(error));
-					console.log(`${action.name} failed: ${errors.get(action.id)}`);
-					await reopen();
-				}
-			};
-			const [openings, inRound] = [ACTIONS.filter((a) => a.limit === "open"), ACTIONS.filter((a) => a.limit !== "open")];
-			for (const action of openings) for (let i = 0; i < Math.min(OPENINGS, options.repeats); i++) await once(action);
-			for (let round = 1; round <= options.repeats; round++) {
-				const start = Date.now();
-				for (const action of inRound) await once(action);
-				save({
-					about,
-					data: `${options.dimension}:${options.count}`,
-					rounds: { done: round, planned: options.repeats },
-					measured: ACTIONS.filter((a) => !errors.has(a.id)).map(({ id, name, limit, showsTotal }) => ({ id, name, limit, showsTotal, plain: took.get(id)! })),
-					failed: ACTIONS.filter((a) => errors.has(a.id)).map(({ id, name }) => ({ name, error: errors.get(id)! })),
-				});
-				console.log(`Round ${round} of ${options.repeats}: ${Math.round((Date.now() - start) / 1000)} s`);
-			}
-		};
 		if (options.overview) {
-			await overview();
+			await runOverview({
+				actions: ACTIONS,
+				data,
+				dataName: `${options.dimension}:${options.count}`,
+				about,
+				repeats: options.repeats,
+				path: DB_PATH,
+				timeoutMs: ACTION_MS,
+				call,
+				// An action that failed may have stopped halfway.
+				close: async () => {
+					await browser.releaseActions();
+					await closeLeftoverMenus();
+					await closeDatabase();
+				},
+				reopen: async () => {
+					await writeDatabase();
+					await call("open", DB_PATH, ACTION_MS);
+				},
+				save,
+				log: (line) => console.log(line),
+			});
 			await finish();
 			return;
 		}

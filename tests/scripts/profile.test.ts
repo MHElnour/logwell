@@ -14,8 +14,9 @@ describe("the profiler's command line", () => {
 		["other data", ["calendar-month", "--data", "repeating_tasks:1000"], { overview: false, action: "calendar-month", dimension: "repeating_tasks", count: 1000, repeats: 20, memory: false, name: "calendar-month-repeating_tasks-1000" }],
 		["memory and fewer repeats", ["open", "--memory", "--repeats", "3"], { overview: false, action: "open", dimension: "tasks_total", count: 50_000, repeats: 3, memory: true, name: "open-tasks_total-50000" }],
 		["the heavy data of the overview for one action", ["today", "--data", "everything:50000"], { overview: false, action: "today", dimension: "everything", count: 50_000, repeats: 20, memory: false, name: "today-everything-50000" }],
-		["the overview", ["--all"], { overview: true, action: null, dimension: "everything", count: 50_000, repeats: 20, memory: false, name: "overview-everything-50000" }],
+		["the overview", ["--all"], { overview: true, action: null, dimension: "everything", count: 50_000, repeats: 10, memory: false, name: "overview-everything-50000" }],
 		["a small overview", ["--all", "--data", "everything:1000", "--repeats", "2"], { overview: true, action: null, dimension: "everything", count: 1000, repeats: 2, memory: false, name: "overview-everything-1000" }],
+		["an overview with as many repeats as a zoom in", ["--all", "--repeats", "20"], { overview: true, action: null, dimension: "everything", count: 50_000, repeats: 20, memory: false, name: "overview-everything-50000" }],
 		["the self-test", ["--self-test"], { overview: false, action: null, dimension: "tasks_total", count: 1000, repeats: 20, memory: false, name: "self-test" }],
 	])("reads %s", (_name, argv, expected) => {
 		expect(read(...argv)).toEqual(expected);
