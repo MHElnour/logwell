@@ -60,7 +60,7 @@ function isShown(el: HTMLElement): boolean {
 	const r = el.getBoundingClientRect();
 	return scrollersAround(el).every((s) => {
 		const view = s.getBoundingClientRect();
-		return r.bottom > view.top && r.top < view.bottom;
+		return r.bottom > view.top && r.top < view.bottom && r.right > view.left && r.left < view.right;
 	});
 }
 

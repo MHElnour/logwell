@@ -3,8 +3,8 @@ import { settle } from "./app-helpers";
 // A tiny block layout for happy-dom, which has none, for the windowed-list tests.
 // Every element stacks its children top to bottom; a rule gives the height of leaves (a row, a heading, a
 // card); a spacer is as tall as its `--cp-virtual-h`; a scroller is as tall as its viewport and moves its content
-// up by its scrollTop. Board columns sit side by side, 300 px wide with a 10 px gap. getBoundingClientRect,
-// clientHeight, scrollHeight and scrollTop follow that layout, and focus() and scrollIntoView() scroll like a browser, until `restore()`.
+// up by its scrollTop. Board columns sit side by side, 300 px wide with a 10 px gap, in a page 1000 px wide, and move
+// left by the scrollLeft of what holds them. getBoundingClientRect, clientHeight, scrollHeight and scrollTop follow that layout, and focus() and scrollIntoView() scroll like a browser, until `restore()`.
 
 export interface LayoutRules {
 	/** The height of an element that is not a scroller, or undefined to sum its children. */
@@ -36,12 +36,14 @@ const PAGE_W = 1000;
 
 export function fakeLayout(rules: LayoutRules): FakeLayout {
 	const scrollTops = new WeakMap<HTMLElement, number>();
+	const scrollLefts = new WeakMap<Element, number>();
 	const saved = {
 		rect: Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")!,
 		// happy-dom keeps clientHeight on HTMLElement and the others on Element.
 		clientHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight"),
 		scrollHeight: Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight"),
 		scrollTop: Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop"),
+		scrollLeft: Object.getOwnPropertyDescriptor(Element.prototype, "scrollLeft"),
 	};
 	const viewport = (el: HTMLElement) => rules.viewport(el);
 	// Board columns sit side by side: together they are as tall as the tallest.
@@ -103,7 +105,7 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 	const horizontal = (el: HTMLElement): { left: number; width: number } => {
 		if (el.classList.contains("cp-board-col") && el.parentElement !== null) {
 			const cols = [...el.parentElement.children].filter((c) => c.classList.contains("cp-board-col"));
-			return { left: cols.indexOf(el) * (COLUMN_W + COLUMN_GAP), width: COLUMN_W };
+			return { left: cols.indexOf(el) * (COLUMN_W + COLUMN_GAP) - (scrollLefts.get(el.parentElement) ?? 0), width: COLUMN_W };
 		}
 		if (floats(el)) return { left: placed(el).left, width: px(el.style.width) };
 		return el.parentElement === null ? { left: 0, width: PAGE_W } : horizontal(el.parentElement);
@@ -144,12 +146,25 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		},
 	});
 
+	Object.defineProperty(Element.prototype, "scrollLeft", {
+		configurable: true,
+		get(this: Element) {
+			return scrollLefts.get(this) ?? 0;
+		},
+		set(this: Element, v: number) {
+			const cols = [...this.children].filter(inline).length;
+			scrollLefts.set(this, Math.min(Math.max(0, v), Math.max(0, cols * (COLUMN_W + COLUMN_GAP) - COLUMN_GAP - PAGE_W)));
+		},
+	});
+
 	/** Scrolls every scroller around an element just enough to show it, the nearest first. */
 	const show = (el: HTMLElement) => {
 		for (let s = el.parentElement; s !== null; s = s.parentElement) {
+			const r = el.getBoundingClientRect();
+			if (r.left < 0) s.scrollLeft += r.left;
+			else if (r.right > PAGE_W) s.scrollLeft += r.right - PAGE_W;
 			const vp = viewport(s);
 			if (vp === undefined) continue;
-			const r = el.getBoundingClientRect();
 			const sr = s.getBoundingClientRect();
 			const before = s.scrollTop;
 			if (r.top < sr.top) s.scrollTop = before - (sr.top - r.top);
@@ -194,6 +209,7 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 				[HTMLElement.prototype, "clientHeight", saved.clientHeight],
 				[Element.prototype, "scrollHeight", saved.scrollHeight],
 				[Element.prototype, "scrollTop", saved.scrollTop],
+				[Element.prototype, "scrollLeft", saved.scrollLeft],
 			] as const) {
 				if (d === undefined) delete (target as unknown as Record<string, unknown>)[name];
 				else Object.defineProperty(target, name, d);

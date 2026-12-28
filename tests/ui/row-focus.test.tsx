@@ -71,7 +71,7 @@ async function mount(place: Place, count: number, patch: (i: number) => Partial<
 	const h = await appHarness();
 	seedTasks(h, count, patch);
 	// The app reads from the styles what scrolls.
-	style.textContent = `${SCROLLERS} { overflow-y: auto }`;
+	style.textContent = `${SCROLLERS} { overflow-y: auto } .cp-board-scroll { overflow-x: auto }`;
 	document.head.appendChild(style);
 	layout = fakeLayout({
 		gap: (el) => (el.matches(".cp-board-cards") ? gap : 0),
@@ -195,6 +195,21 @@ describe("#335: the focused row leaves", () => {
 		expect(m.root.querySelector(`${at.list} [data-task-id="${taskId(102)}"]`)).toBeNull();
 		await deletedElsewhere(m, [100]);
 		expect(focusedIndex()).toBe(101);
+	});
+
+	it.each([
+		{ side: "left", card: 0, scrolled: 600 },
+		{ side: "right", card: 6, scrolled: 0 },
+	])("a focused card out of sight to the $side leaves without moving the board", async ({ card, scrolled }) => {
+		const board: Place = { open: (m) => openBoard(m, "Upcoming"), list: ".cp-tasks .cp-board", control: "" };
+		const m = await mount(board, 14, (i) => ({ scheduled: day(`2026-10-0${2 + (i % 7)}`) }));
+		const across = q(m.root, ".cp-board-scroll");
+		item(m, board, card).focus();
+		across.scrollLeft = scrolled;
+		expect(across.scrollLeft).toBe(scrolled);
+		await deletedElsewhere(m, [card]);
+		expect(focusedIndex()).toBe(card + 7);
+		expect(across.scrollLeft).toBe(scrolled);
 	});
 
 	it.each([6, VIRTUAL_THRESHOLD + 50])("%i rows: a focused row out of sight leaves without moving the view", async (count) => {
