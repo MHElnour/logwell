@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import { hostname, userInfo } from "node:os";
 import { describe, expect, it } from "vitest";
-import { classify, LIMITS } from "../../e2e-tests/limits/classify";
+import { classify, slowestView, summarize } from "../../e2e-tests/limits/classify";
 import { type Cell, formatCsv, parseCsv } from "../../e2e-tests/limits/csv";
+import { deviceText } from "../../e2e-tests/limits/device";
 import { generateDb } from "../../e2e-tests/limits/generate";
+import { percentile } from "../perf/measure";
 import { loadWithIssues } from "../persistence/fixtures";
 import { INBOX_ID } from "../../src/domain/types";
 import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
@@ -31,6 +34,15 @@ describe("limits matrix", () => {
 	it("round-trips through the CSV helpers byte for byte", () => {
 		expect(formatCsv(matrix)).toBe(matrixText);
 	});
+
+	it("has the percentile and repeat columns after render_ms, filled or empty in every row", () => {
+		const added = ["open_p50", "open_p90", "save_p50", "save_p90", "render_p50", "render_p90", "repeats"];
+		expect(header.slice(header.indexOf("render_ms") + 1, header.indexOf("ui_ok"))).toEqual(added);
+		for (const row of matrix.slice(1)) {
+			expect(row).toHaveLength(header.length);
+			for (const name of added) expect(col(row, name)).toMatch(/^\d*$/);
+		}
+	});
 });
 
 describe("generateDb: every dimension at step 1 is a valid current-schema database", () => {
@@ -44,8 +56,16 @@ describe("generateDb: every dimension at step 1 is a valid current-schema databa
 			expect(g.sizeKb).toBeGreaterThan(0);
 			// Every marker the harness clicks exists.
 			expect(data.categories.get(g.markers.bigListId)?.name).toBe(g.markers.bigListName);
-			for (const id of g.markers.completeTaskIds) expect(data.tasks.get(id)?.status).toBe("open");
-			expect(g.markers.completeTaskIds.length).toBeGreaterThanOrEqual(3);
+			// One task per repeat, 20 by default: open, on its own, and never one a step selects.
+			const ids = g.markers.completeTaskIds;
+			expect(ids.length).toBeGreaterThanOrEqual(20);
+			expect(new Set(ids).size).toBe(ids.length);
+			const parents = new Set([...data.tasks.values()].map((t) => t.parentId));
+			const unfit = ids.filter((id) => {
+				const t = data.tasks.get(id);
+				return t === undefined || t.status !== "open" || t.parentId !== null || t.recurrence !== null || parents.has(id) || id === g.markers.parentTaskId || id === g.markers.longTaskId;
+			});
+			expect(unfit).toEqual([]);
 		});
 	}
 });
@@ -157,29 +177,101 @@ describe("generateDb: counts", () => {
 	});
 });
 
+describe("percentile", () => {
+	// 20 values: 10, 20, ... 200.
+	const twenty = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
+
+	it.each([
+		["one value is every percentile", [7], 75, 7],
+		["p50 of 20 values is the 10th smallest", twenty, 50, 100],
+		["p75 of 20 values is the 15th smallest", twenty, 75, 150],
+		["p90 of 20 values is the 18th smallest", twenty, 90, 180],
+		["unsorted input is sorted by number", [100, 9, 30, 2], 75, 30],
+		["an empty list gives 0", [], 75, 0],
+	])("%s", (_name, values, p, expected) => {
+		expect(percentile(values, p)).toBe(expected);
+	});
+
+	it("leaves the given list as it was", () => {
+		const values = [3, 1, 2];
+		percentile(values, 50);
+		expect(values).toEqual([3, 1, 2]);
+	});
+});
+
+describe("the repeats of a row", () => {
+	const times = (n: number, ms: number) => Array<number>(n).fill(ms);
+
+	it("summarizes as p50, p75 and p90, and a time never measured as nothing", () => {
+		expect(summarize(Array.from({ length: 20 }, (_, i) => i + 1))).toEqual({ p50: 10, p75: 15, p90: 18 });
+		expect(summarize([])).toBeNull();
+	});
+
+	it("a view with one very slow time does not win over a view that is slow every time", () => {
+		const views = new Map([
+			["Inbox", [...times(19, 40), 5000]],
+			["Today", times(20, 120)],
+			["Upcoming", times(20, 60)],
+		]);
+		expect(slowestView(views)).toEqual({ view: "Today", summary: { p50: 120, p75: 120, p90: 120 } });
+	});
+
+	it("works out each view on its own, never over all views together", () => {
+		// Together, the 75th percentile would be 500, which no single view's is.
+		const views = new Map([
+			["list", [...times(14, 10), ...times(6, 500)]],
+			["board", times(20, 300)],
+		]);
+		expect(slowestView(views)).toEqual({ view: "list", summary: { p50: 10, p75: 500, p90: 500 } });
+	});
+
+	it("skips a view that was never measured", () => {
+		expect(slowestView(new Map([["list", []], ["board", [5]]]))?.view).toBe("board");
+		expect(slowestView(new Map([["list", []]]))).toBeNull();
+		expect(slowestView(new Map())).toBeNull();
+	});
+});
+
 describe("classify", () => {
 	const m = (open_ms: number | null, save_ms: number | null, render_ms: number | null, failed = false) => classify({ open_ms, save_ms, render_ms, failed });
+	const one = { open_ms: (v: number) => m(v, 10, 10), save_ms: (v: number) => m(10, v, 10), render_ms: (v: number) => m(10, 10, v) };
 
-	it("passes when every time is under its limit", () => {
-		expect(m(999, 199, 299)).toBe("pass");
+	it.each([
+		["open_ms", 1000, "pass"],
+		["open_ms", 1001, "slow"],
+		["open_ms", 3000, "slow"],
+		["open_ms", 3001, "broke"],
+		["open_ms", 60_000, "broke"],
+		["save_ms", 200, "pass"],
+		["save_ms", 201, "slow"],
+		["save_ms", 600, "slow"],
+		["save_ms", 601, "broke"],
+		["save_ms", 60_000, "broke"],
+		["render_ms", 200, "pass"],
+		["render_ms", 201, "slow"],
+		["render_ms", 500, "slow"],
+		["render_ms", 501, "broke"],
+		["render_ms", 60_000, "broke"],
+	] as const)("%s of %i is %s", (time, ms, result) => {
+		expect(one[time](ms)).toBe(result);
 	});
-	it("a time at its limit is slow, not pass", () => {
-		expect(m(LIMITS.open, 10, 10)).toBe("slow");
-	});
-	it("is slow up to three times a limit", () => {
-		expect(m(3000, 10, 10)).toBe("slow");
-		expect(m(10, 600, 10)).toBe("slow");
-		expect(m(10, 10, 900)).toBe("slow");
-	});
-	it("is broke over three times a limit", () => {
-		expect(m(3001, 10, 10)).toBe("broke");
-		expect(m(10, 601, 10)).toBe("broke");
-		expect(m(10, 10, 901)).toBe("broke");
+
+	it("is broke when any time is broke, whatever the others are", () => {
+		expect(m(1001, 10, 501)).toBe("broke");
 	});
 	it("is broke on a failure, even with good times", () => {
 		expect(m(10, 10, 10, true)).toBe("broke");
 	});
 	it("ignores a metric that was not measured", () => {
 		expect(m(500, null, null)).toBe("pass");
+	});
+});
+
+describe("the machine in the results", () => {
+	it("is the processor and the memory, never the computer or the user", () => {
+		const text = deviceText();
+		expect(text).toMatch(/^.+, \d+ GB$/);
+		expect(text).not.toContain(hostname());
+		expect(text).not.toContain(userInfo().username);
 	});
 });

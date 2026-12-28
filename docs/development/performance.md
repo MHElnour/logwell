@@ -12,14 +12,19 @@ For each row of [`tests/limits/limits-matrix.csv`](../../tests/limits/limits-mat
 
 1. Builds a valid, deterministic database with that count through the project's own serializer (`e2e-tests/limits/generate.ts`).
 2. Resets the sandboxed vault (a copy of `test-vault/`), writes the database into it and sets a 1400 by 900 window.
-3. Measures three times inside the Obsidian window (`e2e-tests/limits/renderer.ts`), so WebDriver round trips never count. Each clock stops two animation frames after the view appears, so layout and paint are included, with a floor of about 17 to 33 ms.
-4. Classifies the row (`e2e-tests/limits/classify.ts`) and writes it back into the CSV at once, so an interrupted run keeps what it has.
+3. Opens the database 20 times, closed in between. Closing is not timed, and the backups are removed in between, so every open has the same work to do. The last one stays open.
+4. Runs 20 rounds (`e2e-tests/limits/plan.ts`). Each round goes back to the same starting view, not timed: the Today list, no popover, no selected task, the calendar on Week. It completes one task and times the save, so the data changes and no view can answer from an unchanged cache. Then it does every step of the row's `views_to_check` once and times it.
+5. Classifies the row (`e2e-tests/limits/classify.ts`) and writes it back into the CSV at once, so an interrupted run keeps what it has.
+
+Every time is taken inside the Obsidian window (`e2e-tests/limits/renderer.ts`), so WebDriver round trips never count. Each clock stops two animation frames after the view appears, so layout and paint are included, with a floor of about 17 to 33 ms. A step whose result is on screen before its click fails the row, since the clock would measure nothing.
+
+p50, p75 and p90 are the times that 50, 75 and 90 percent of the repeats did not go over. A row is judged by p75, so one hiccup does not decide it.
 
 ```mermaid
 flowchart LR
   A[limits-matrix.csv row] --> B[generate.ts generateDb]
   B --> C[sandboxed vault]
-  C --> D[renderer.ts open, save, step]
+  C --> D[renderer.ts open, reset, save, step]
   D --> E[classify.ts classify]
   E --> F[limits-matrix.csv]
   D --> G[.notes/limits/shots]
@@ -28,12 +33,14 @@ flowchart LR
 | Column | What it holds |
 | --- | --- |
 | `db_size_kb` | The size of the generated database file. |
-| `open_ms` | From `setActiveDatabase` to the first rendered Today view. |
-| `save_ms` | Completing one task until the store is no longer dirty, so the write reached the file. The next two saves go into `notes`. |
-| `render_ms` | The slowest counted view switch in `views_to_check`. |
+| `open_ms` | From `setActiveDatabase` to the first rendered Today view, at p75. |
+| `save_ms` | Completing one task until the store is no longer dirty, so the write reached the file, at p75. |
+| `render_ms` | The p75 of the slowest counted view in `views_to_check`. Each view is worked out on its own, never all views mixed. |
+| `open_p50`, `open_p90`, `save_p50`, `save_p90`, `render_p50`, `render_p90` | p50 and p90 of the same times. The render columns belong to the view that gave `render_ms`. |
+| `repeats` | How often each time was to be measured. A row that failed holds fewer times, and `notes` says where it stopped. 1 marks a single measurement from before. |
 | `ui_ok` | `yes` or `no`, filled in by hand from the screenshots. |
 | `result` | `pass`, `slow`, `broke` or `skipped`. |
-| `notes`, `version`, `device`, `date` | Context: data summary, per-view times, manifest version plus `+main`, machine, day. |
+| `notes`, `version`, `device`, `date` | Context: data summary, the first open, save and view times (the first click after opening is often the slowest), the p75 of every view and the view that gave `render_ms`, manifest version plus `+main`, processor and memory, day. |
 
 Once a dimension breaks, the harness skips its larger steps. Screenshots go to `.notes/limits/shots/` and CPU profiles to `.notes/limits/profiles/`, both gitignored.
 
@@ -41,11 +48,13 @@ Once a dimension breaks, the harness skips its larger steps. Screenshots go to `
 
 | Time | Pass | Slow | Broke |
 | --- | --- | --- | --- |
-| `open_ms` | under 1,000 ms | 1,000 to 3,000 ms | over 3,000 ms |
-| `save_ms` | under 200 ms | 200 to 600 ms | over 600 ms |
-| `render_ms` | under 300 ms | 300 to 900 ms | over 900 ms |
+| `open_ms` | up to 1,000 ms | up to 3,000 ms | over 3,000 ms |
+| `render_ms`, a click that changes what you see | up to 200 ms | up to 500 ms | over 500 ms |
+| `save_ms`, in the background | up to 200 ms | up to 600 ms | over 600 ms |
 
-A row passes when all three times pass. It is broke when any time is over three times its limit, or on an error, a freeze or the 60 s budget of a row. A row with `ui_ok` set to `no` (something overflows, overlaps, is cut off or unreachable) is also broke, but `classify` cannot see that: change its `result` by hand.
+Each limit is included: exactly 200 ms passes. The click limits are those of Interaction to Next Paint (INP, how long until the screen answers a click). Opening and saving have our own limits. INP is defined for real visits, and this test only takes its limits and its way of timing. The clock here also waits until the new view is there and two frames have passed, so these times are a little stricter.
+
+A row passes when all three times pass. It is broke when any time is over its broke limit, or on an error, a freeze or a timeout: each action has 60 s, and all the repeats of a row have 10 minutes together. A row with `ui_ok` set to `no` (something overflows, overlaps, is cut off or unreachable) is also broke, but `classify` cannot see that: change its `result` by hand.
 
 The limit of a dimension is its last `pass` step, rounded down. Between the last `pass` and the first `broke`, Logwell would warn instead of refusing.
 
@@ -74,19 +83,19 @@ These run in `npm test`, in Node or happy-dom, not in Obsidian. The timed ones l
 | `tests/ui/perf-virtual-list.test.tsx`, `perf-virtual-board.test.tsx`, `perf-virtual-app.test.tsx` | Above 150 rows (`VIRTUAL_THRESHOLD` in `src/ui/virtual.ts`), lists and board columns draw only the rows near the viewport, including arrow-key navigation across windowing edges, both ends, and nested subtasks on the board, and the lingering hold on completion. |
 | `tests/ui/perf-layout-reads.test.tsx` | Quick Add reads its input's scroll position only when its own text changes. |
 
-`tests/limits/limits.test.ts` checks the harness itself: the matrix shape, the CSV round trip, the generated databases and `classify`.
+`tests/limits/limits.test.ts` checks the harness itself: the matrix shape, the CSV round trip, the generated databases, the percentiles and `classify`. `tests/ui/limits-renderer.test.ts` runs the renderer and every view plan against the app, without Obsidian.
 
 The task index check in `tests/app/task-index.test.ts` (a unit test, not in the `perf` project) runs 300 seeded commands. After every step it compares the index, each list's order, the sidebar and subtask counts and the change feed with a fresh build. Every 10th step and on the last, it also compares every view, board, calendar and matrix built with the index against the full read. The runs that break the index on purpose, to show the check catches it, run only with `CHECKPOINT_TAMPER_CHECKS=1`. Run them after changing that check or the index's `verify`.
 
 ## Run the checks
 
-Use a quiet machine, one run at a time, and keep the mouse off the Obsidian window. The `device` column is read with `sysctl`; where that is missing it reads `unknown CPU`.
+Use a quiet machine, one run at a time, and keep the mouse off the Obsidian window.
 
 1. Keep the latest run: `mkdir -p docs/development/performance/results/<YYYY-MM-DD>-<label>`, then copy `tests/limits/limits-matrix.csv` into it. The harness overwrites that file.
-2. Run the unit perf tests: `npx vitest run --project perf` and `npx vitest run tests/ui/perf-renders tests/ui/perf-virtual-list tests/limits`.
+2. Run the unit perf tests: `npx vitest run --project perf` and `npx vitest run tests/ui/perf-renders tests/ui/perf-virtual-list tests/ui/limits-renderer tests/limits`.
 3. Build the release bundle and run the matrix:
    `npm run build && npx wdio run ./wdio.conf.mts --spec ./e2e-tests/limits/limits.e2e.ts`.
-   The harness is not part of `npm run e2e`. To run part of it, set `LIMITS_MAX_STEP` (the highest step, default 5) or `LIMITS_ONLY` (a comma list of dimensions).
+   The harness is not part of `npm run e2e`. To run part of it, set `LIMITS_MAX_STEP` (the highest step, default 5) or `LIMITS_ONLY` (a comma list of dimensions). `LIMITS_REPEATS` sets how often each time is measured, 20 by default. Fewer is only for trying the harness out.
 4. Read the summary the run prints, and open the screenshots in `.notes/limits/shots/`: `<dimension>-<step>.png` is each row's slowest view.
 5. Set `ui_ok` to `yes` or `no` for every measured row in the CSV. The harness keeps whatever `ui_ok` held before, so check every row. Change `result` to `broke` where `ui_ok` is `no`.
 6. Compare with the run you archived in step 1: `git diff --no-index --word-diff docs/development/performance/results/<YYYY-MM-DD>-<label>/limits-matrix.csv tests/limits/limits-matrix.csv`. The CSV writer keeps the quoting, so the diff shows only measured cells. A single row that moves while its neighbours do not is noise: rerun it with `LIMITS_ONLY`.
@@ -98,6 +107,8 @@ Use a quiet machine, one run at a time, and keep the mouse off the Obsidian wind
 8. Update the latest results below and add a line for the archived run under older runs.
 
 ## Latest results
+
+These numbers are single measurements judged by the older limits. They are replaced after the new run.
 
 [`tests/limits/limits-matrix.csv`](../../tests/limits/limits-matrix.csv) holds the latest run, and `tests/limits/limits.test.ts` reads it. Run of 2026-10-08 (machine in the `device` column), TickTick sync off: all 65 rows pass and the UI holds at every size.
 
@@ -127,3 +138,4 @@ Findings:
 | Release A | Cached date math, one render pass per change, memoized rows. | 61 / 3 / 1 | 1,344 / 236 / 1,057, broke |
 | Release B | Windowed lists and board columns above 150 rows. | 64 / 1 / 0 | 516 / 167 / 54, pass |
 | Release C | Task blocks in notes; a regression check. | 65 / 0 / 0 | 500 / 156 / 55, pass |
+| 2026-10-08, one measurement | The last run with one measurement of each time and the older limits. | 65 / 0 / 0 | 503 / 156 / 52, pass |

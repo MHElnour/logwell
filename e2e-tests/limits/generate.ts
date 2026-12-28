@@ -51,7 +51,7 @@ export interface GenOptions {
 export interface Markers {
 	bigListId: string;
 	bigListName: string;
-	/** Open, plain, top-level tasks the harness may complete (never a parent, never repeating). */
+	/** Open, plain, top-level tasks the harness may complete, one per repeat (never a parent, repeating or a marker below). */
 	completeTaskIds: string[];
 	/** The parent with the subtasks (subtasks_per_task), or null. */
 	parentTaskId: string | null;
@@ -562,14 +562,9 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 
 	const data: DbData = { ...db, categories, sections, tags, tasks, occurrenceRecords, habits, checkins, focusSessions };
 	const text = serializeDb(data);
-	// Prefer plain tasks in Inbox; fall back to any open plain task when the baseline left Inbox thin.
-	const complete = openPlain.slice(0, 5);
-	if (complete.length < 3) {
-		for (const t of tasks.values()) {
-			if (complete.length >= 5) break;
-			if (t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && !complete.includes(t.id) && t.id !== parentTaskId) complete.push(t.id);
-		}
-	}
+	// Plain tasks in Inbox first; then any other open plain task, for the sizes that leave Inbox thin.
+	const plain = [...tasks.values()].filter((t) => t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && t.id !== parentTaskId && t.id !== longTaskId);
+	const complete = [...new Set([...openPlain, ...plain.map((t) => t.id)])];
 	return {
 		text,
 		sizeKb: new TextEncoder().encode(text).length / 1024,

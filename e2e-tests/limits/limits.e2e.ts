@@ -1,11 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
-import { classify, type Result } from "./classify";
+import { classify, type Result, slowestView, summarize, type Summary } from "./classify";
 import { type Cell, formatCsv, parseCsv } from "./csv";
-import { type Generated, generateDb } from "./generate";
+import { deviceText } from "./device";
+import { generateDb } from "./generate";
+import { measureRound, planFor } from "./plan";
 import { RENDERER_SRC } from "./renderer";
 
 // The limits harness (docs/development/performance.md). It is NOT part of `npm run e2e` (wdio.conf.mts globs
@@ -14,19 +15,26 @@ import { RENDERER_SRC } from "./renderer";
 //   npm run build && npx wdio run ./wdio.conf.mts --spec ./e2e-tests/limits/limits.e2e.ts
 //
 // For each row of tests/limits/limits-matrix.csv it generates a valid current-schema database (generate.ts), writes it into
-// the sandboxed vault, and measures in the real renderer (renderer.ts): open, save, view render. It writes the
-// numbers back into the CSV after every row, so an interrupted run keeps what it has.
+// the sandboxed vault, and measures in the real renderer (renderer.ts): first the opens, closed in between, then as many
+// rounds of one save and the row's view steps (plan.ts). Each time is judged at its 75th percentile (classify.ts). It
+// writes the numbers back into the CSV after every row, so an interrupted run keeps what it has.
 //
 // Environment:
 //   LIMITS_MAX_STEP  highest step to run (default 5; 1 = the smallest size of each dimension)
 //   LIMITS_ONLY      comma list of dimensions to run (default all)
+//   LIMITS_REPEATS   how often each time is measured (default 20; fewer is only for trying the harness out)
 //
 // Keep the real mouse off the Obsidian window while it runs, and run one row at a time (there is no parallelism).
 
 const MAX_STEP = Number(process.env.LIMITS_MAX_STEP ?? 5);
 const ONLY = (process.env.LIMITS_ONLY ?? "").split(",").map((s) => s.trim()).filter((s) => s !== "");
-/** The README's 60 s per-row timeout: every measured phase of a row shares this budget. */
-const ROW_BUDGET_MS = 60_000;
+const REPEATS = Number(process.env.LIMITS_REPEATS ?? 20);
+if (!Number.isInteger(REPEATS) || REPEATS < 1) throw new Error(`LIMITS_REPEATS must be a whole number from 1, not "${process.env.LIMITS_REPEATS}"`);
+/** What one action may take: an open, the way back to the starting view, a save or a view step. */
+const ACTION_MS = 60_000;
+/** What all the repeats of one row may take together. */
+const ROW_MS = 10 * 60_000;
+const TIMES = ["open", "save", "render"] as const;
 const DB_PATH = "Limits.cpbase";
 
 const csvPath = fileURLToPath(new URL("../../tests/limits/limits-matrix.csv", import.meta.url));
@@ -41,19 +49,11 @@ interface Row {
 	views: string;
 }
 
-interface Step {
-	label: string;
-	kind: string;
-	arg: string;
-	/** Counts towards render_ms (it is one of the row's views_to_check); the others only get you there. */
-	counted: boolean;
-}
-
 interface Outcome {
 	sizeKb: number | null;
-	open: number | null;
-	save: number | null;
-	render: number | null;
+	open: Summary | null;
+	save: Summary | null;
+	render: Summary | null;
 	failed: boolean;
 	notes: string[];
 }
@@ -77,71 +77,6 @@ const rows: Row[] = matrix.slice(1).map((r, i) => ({
 	count: Number(cell(r, "count")),
 	views: cell(r, "views_to_check"),
 }));
-
-/** The steps of a row, from its views_to_check text. */
-function planFor(views: string, g: Generated): Step[] {
-	const big = g.markers.bigListName;
-	const sidebar = (label: string, name = label, counted = true): Step => ({ label: name, kind: "sidebar", arg: label, counted });
-	const openMore: Step = { label: "more popover", kind: "popoverOpen", arg: "", counted: false };
-	switch (views) {
-		case "Inbox, Today, Upcoming":
-			return [sidebar("Inbox"), sidebar("Today"), sidebar("Upcoming")];
-		case "that list, List and Board":
-		case "that list, Board":
-			return [sidebar(big, "list"), { label: "board", kind: "mode", arg: "Board", counted: true }];
-		case "sidebar, list picker":
-			return [sidebar("Inbox", "sidebar"), openMore, { label: "list picker", kind: "popover", arg: "list", counted: true }];
-		case "sidebar tag tree, tag suggester":
-			return [sidebar("Inbox", "sidebar tag tree"), openMore, { label: "tag suggester", kind: "popover", arg: "tags", counted: true }];
-		case "sidebar tag tree":
-			return [sidebar("Inbox", "sidebar tag tree")];
-		case "details pane, list":
-			return [sidebar(big, "list"), { label: "details pane", kind: "select", arg: g.markers.parentTaskId ?? "", counted: true }];
-		case "Today, Upcoming, calendar month":
-			return [
-				sidebar("Upcoming"),
-				sidebar("Today"),
-				{ label: "calendar week", kind: "rail", arg: "Calendar", counted: false },
-				{ label: "calendar month", kind: "cal", arg: "Month", counted: true },
-			];
-		case "calendar month and week":
-			return [
-				{ label: "calendar week", kind: "rail", arg: "Calendar", counted: true },
-				{ label: "calendar month", kind: "cal", arg: "Month", counted: true },
-			];
-		case "Habits page, Today block":
-			return [
-				{ label: "habits page", kind: "rail", arg: "Habits", counted: true },
-				{ label: "tasks", kind: "rail", arg: "Tasks", counted: false },
-				sidebar("Inbox", "Inbox", false),
-				sidebar("Today", "today block"),
-			];
-		case "Habits page, open time":
-			return [{ label: "habits page", kind: "rail", arg: "Habits", counted: true }];
-		case "Focus page history, open time":
-			return [{ label: "focus page", kind: "rail", arg: "Focus", counted: true }];
-		case "list row, details pane":
-			return [sidebar("Inbox", "list row"), { label: "details pane", kind: "select", arg: g.markers.longTaskId ?? "", counted: true }];
-		default:
-			throw new Error(`No step plan for views_to_check "${views}"`);
-	}
-}
-
-// -- machine facts ----------------------------------------------------------------------------
-
-function sysctl(name: string): string {
-	try {
-		return execFileSync("sysctl", ["-n", name], { encoding: "utf8" }).trim();
-	} catch {
-		return "";
-	}
-}
-
-function deviceText(): string {
-	const brand = sysctl("machdep.cpu.brand_string") || "unknown CPU";
-	const bytes = Number(sysctl("hw.memsize"));
-	return Number.isFinite(bytes) && bytes > 0 ? `${brand}, ${Math.round(bytes / 2 ** 30)} GB` : brand;
-}
 
 function localToday(): string {
 	const d = new Date();
@@ -169,6 +104,11 @@ function slug(text: string): string {
 	return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+/** p50/p75/p90 in ms, or a dash for a time that was not measured. */
+function percentiles(t: Summary | null | undefined): string {
+	return t === null || t === undefined ? "-" : [t.p50, t.p75, t.p90].map((v) => Math.round(v)).join("/");
+}
+
 const results: { row: Row; result: string; outcome: Outcome | null }[] = [];
 
 async function measureRow(row: Row, today: string, zone: string): Promise<Outcome> {
@@ -178,6 +118,9 @@ async function measureRow(row: Row, today: string, zone: string): Promise<Outcom
 	outcome.sizeKb = generated.sizeKb;
 	const s = generated.summary;
 	outcome.notes.push(`${s.tasks} tasks, ${s.lists} lists, ${s.tags} tags, ${s.habits} habits, ${s.checkins} check-ins, ${s.focusSessions} focus`);
+	const steps = planFor(row.views, generated);
+	const ids = generated.markers.completeTaskIds;
+	if (ids.length < REPEATS) throw new Error(`${row.dimension} has ${ids.length} tasks to complete, too few for ${REPEATS} rounds`);
 
 	// Reset: close what the previous row left, restore the vault, write this row's database.
 	await installRenderer();
@@ -193,58 +136,105 @@ async function measureRow(row: Row, today: string, zone: string): Promise<Outcom
 		outcome.notes.push(`window via WebDriver (${windowHow})`);
 	}
 	const now = Date.now();
-	const started = (): number => Date.now() - now;
-	const remaining = (): number => {
-		const left = ROW_BUDGET_MS - started();
-		if (left <= 0) throw new Error(`row timeout: more than ${ROW_BUDGET_MS / 1000} s`);
-		return left;
+	const left = (): number => {
+		const rest = ROW_MS - (Date.now() - now);
+		if (rest <= 0) throw new Error(`row timeout: more than ${ROW_MS / 1000} s`);
+		return Math.min(ACTION_MS, rest);
 	};
 
+	const opens: number[] = [];
+	const saves: number[] = [];
+	/** The times of every step, counted or not, by its label. */
+	const views = new Map<string, number[]>(steps.map((step) => [step.label, []]));
+	const lostFrames = new Map<string, number>();
+	const lost = (what: string, n: number): void => {
+		if (n > 0) lostFrames.set(what, (lostFrames.get(what) ?? 0) + n);
+	};
+	const shots = new Map<string, string>();
+	let readyMs = 0;
+	let where = "";
+
 	try {
-		// open_ms
-		const open = await call<{ ms: number; readyMs: number; tasks: number; readOnly: boolean; rafFallbacks: number }>("open", DB_PATH, remaining());
-		outcome.open = open.ms;
-		outcome.notes.push(`ready ${Math.round(open.readyMs)} ms`);
-		if (open.readOnly) throw new Error("the database opened read-only");
-		if (open.rafFallbacks > 0) outcome.notes.push(`${open.rafFallbacks} animation frames did not fire`);
+		// open_ms: the database stays open after the last one.
+		for (let i = 0; i < REPEATS; i++) {
+			where = `open ${i + 1} of ${REPEATS}`;
+			if (i > 0) {
+				await call("cleanup");
+				// Without the backups of the open before, every open has the same work to do.
+				await removeBackups();
+			}
+			const open = await call<{ ms: number; readyMs: number; readOnly: boolean; rafFallbacks: number }>("open", DB_PATH, left());
+			if (open.readOnly) throw new Error("the database opened read-only");
+			opens.push(open.ms);
+			if (i === 0) readyMs = open.readyMs;
+			lost("open", open.rafFallbacks);
+		}
 		await browser.saveScreenshot(`${shotsDir}${row.dimension}-${row.step}-open.png`);
 
-		// save_ms: the first completion is the number; the next two are context.
-		const times = await call<number[]>("save", generated.markers.completeTaskIds.slice(0, 3), remaining());
-		outcome.save = times[0] ?? null;
-		if (times.length > 1) outcome.notes.push(`later saves ${times.slice(1).map((t) => Math.round(t)).join("/")} ms`);
-
-		// render_ms: the slowest counted view.
-		const steps = planFor(row.views, generated);
-		const seen: string[] = [];
-		let slowest: { ms: number; file: string } | null = null;
-		let n = 0;
-		for (const step of steps) {
-			n++;
-			const r = await call<{ ms: number; rafFallbacks: number }>("step", step.kind, step.arg, remaining());
-			seen.push(`${step.label} ${Math.round(r.ms)}${step.counted ? "" : "*"}`);
-			if (r.rafFallbacks > 0) outcome.notes.push(`${r.rafFallbacks} frames did not fire in ${step.label}`);
-			const file = `${shotsDir}${row.dimension}-${row.step}-${n}-${slug(step.label)}.png`;
-			await browser.saveScreenshot(file);
-			if (step.counted && (outcome.render === null || r.ms > outcome.render)) {
-				outcome.render = r.ms;
-				slowest = { ms: r.ms, file };
-			}
+		// save_ms and render_ms: one completed task and one pass over the steps per round.
+		for (let round = 0; round < REPEATS; round++) {
+			where = `round ${round + 1} of ${REPEATS}`;
+			await measureRound(call, steps, ids[round]!, left, {
+				save: (ms) => void saves.push(ms),
+				step: async (step, ms, rafFallbacks, n) => {
+					views.get(step.label)!.push(ms);
+					lost(step.label, rafFallbacks);
+					if (round > 0) return;
+					const file = `${shotsDir}${row.dimension}-${row.step}-${n}-${slug(step.label)}.png`;
+					await browser.saveScreenshot(file);
+					shots.set(step.label, file);
+				},
+			});
 		}
-		outcome.notes.push(`views: ${seen.join(", ")}${seen.some((x) => x.endsWith("*")) ? " (* not counted)" : ""}`);
-		if (slowest !== null) copyFileSync(slowest.file, `${shotsDir}${row.dimension}-${row.step}.png`);
-		outcome.notes.push(`window ${size.w}x${size.h}`);
 	} catch (err) {
 		outcome.failed = true;
 		const message = err instanceof Error ? err.message : String(err);
-		outcome.notes.push(`error: ${message.replace(/\s+/g, " ").slice(0, 220)}`);
+		outcome.notes.push(`error in ${where}: ${message.replace(/\s+/g, " ").slice(0, 220)}`);
 		try {
 			await browser.saveScreenshot(`${shotsDir}${row.dimension}-${row.step}.png`);
 		} catch {
 			// The window may be frozen; the note above says why.
 		}
 	}
+
+	// A row that failed keeps what it measured. render_ms is the slowest counted view.
+	const counted = new Map(steps.filter((step) => step.counted).map((step) => [step.label, views.get(step.label)!]));
+	const slowest = slowestView(counted);
+	outcome.open = summarize(opens);
+	outcome.save = summarize(saves);
+	outcome.render = slowest?.summary ?? null;
+
+	const ms = (v: number): string => String(Math.round(v));
+	if (opens.length > 0) outcome.notes.push(`first open ${ms(opens[0]!)} ms (ready ${ms(readyMs)} ms)`);
+	if (saves.length > 0) outcome.notes.push(`first save ${ms(saves[0]!)} ms`);
+	const seen = steps.filter((step) => views.get(step.label)!.length > 0);
+	if (seen.length > 0) {
+		const list = (value: (times: number[]) => number): string => seen.map((step) => `${step.label} ${ms(value(views.get(step.label)!))}${step.counted ? "" : "*"}`).join(", ");
+		outcome.notes.push(`first views: ${list((times) => times[0]!)}`);
+		outcome.notes.push(`p75 views: ${list((times) => summarize(times)!.p75)}${seen.some((step) => !step.counted) ? " (* not counted)" : ""}`);
+	}
+	if (slowest !== null) {
+		outcome.notes.push(`render is ${slowest.view}`);
+		const shot = shots.get(slowest.view);
+		// A failed row keeps the picture of its failure.
+		if (!outcome.failed && shot !== undefined) copyFileSync(shot, `${shotsDir}${row.dimension}-${row.step}.png`);
+	}
+	for (const [what, n] of lostFrames) outcome.notes.push(`${n} frames did not fire in ${what}`);
+	outcome.notes.push(`window ${size.w}x${size.h}`);
 	return outcome;
+}
+
+/** Removes the backups of the row's database, so they do not pile up on disk or change what the next open has to do. */
+async function removeBackups(): Promise<void> {
+	await browser.executeObsidian(async ({ app, plugins }) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const dir = (plugins as any).logwell.manifest.dir as string;
+		try {
+			await app.vault.adapter.rmdir(`${dir}/backups`, true);
+		} catch {
+			// No backups were written.
+		}
+	});
 }
 
 /** Closes the row's database, removes its file and its backups, so memory and disk do not pile up. */
@@ -252,15 +242,7 @@ async function afterRow(): Promise<void> {
 	try {
 		await installRenderer();
 		await call("cleanup");
-		await browser.executeObsidian(async ({ app, plugins }) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			const dir = (plugins as any).logwell.manifest.dir as string;
-			try {
-				await app.vault.adapter.rmdir(`${dir}/backups`, true);
-			} catch {
-				// No backups were written.
-			}
-		});
+		await removeBackups();
 	} catch {
 		// A frozen renderer cannot clean up; the next row's reset will try again.
 	}
@@ -270,8 +252,8 @@ async function afterRow(): Promise<void> {
 // -- the matrix -----------------------------------------------------------------------------------
 
 describe("limits", function () {
-	// A full row is generation, reset, open, save, views and screenshots; only the measured part has the 60 s budget.
-	this.timeout(10 * 60_000);
+	// Beside the measured part a row is generation, reset, screenshots and cleanup.
+	this.timeout(ROW_MS + 5 * 60_000);
 
 	const broken = new Map<string, number>();
 	let version = "";
@@ -286,8 +268,8 @@ describe("limits", function () {
 		today = localToday();
 		zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		// A frozen renderer must come back as an error, not as the WebDriver default of 30 s then silence.
-		await browser.setTimeout({ script: ROW_BUDGET_MS + 30_000 });
-		console.log(`limits: ${version}, ${device}, ${today}, zone ${zone}, max step ${MAX_STEP}${ONLY.length > 0 ? `, only ${ONLY.join("+")}` : ""}`);
+		await browser.setTimeout({ script: ACTION_MS + 30_000 });
+		console.log(`limits: ${version}, ${device}, ${today}, zone ${zone}, ${REPEATS} repeats, max step ${MAX_STEP}${ONLY.length > 0 ? `, only ${ONLY.join("+")}` : ""}`);
 	});
 
 	for (const row of rows) {
@@ -298,22 +280,28 @@ describe("limits", function () {
 			const brokeAt = broken.get(row.dimension);
 			let result: Result | "skipped";
 			let outcome: Outcome | null = null;
+			let notes: string;
 			if (brokeAt !== undefined) {
 				result = "skipped";
-				for (const col of ["db_size_kb", "open_ms", "save_ms", "render_ms"]) setCell(csvRow, col, "");
-				setCell(csvRow, "notes", `skipped: step ${brokeAt} of ${row.dimension} broke`);
+				notes = `skipped: step ${brokeAt} of ${row.dimension} broke`;
 			} else {
 				outcome = await measureRow(row, today, zone);
-				result = classify({ open_ms: outcome.open, save_ms: outcome.save, render_ms: outcome.render, failed: outcome.failed });
-				const round = (v: number | null): string => (v === null ? "" : String(Math.round(v)));
-				setCell(csvRow, "db_size_kb", round(outcome.sizeKb));
-				setCell(csvRow, "open_ms", round(outcome.open));
-				setCell(csvRow, "save_ms", round(outcome.save));
-				setCell(csvRow, "render_ms", round(outcome.render));
-				setCell(csvRow, "notes", outcome.notes.join("; "));
+				// Judged as written: whole milliseconds.
+				const judged = (t: Summary | null): number | null => (t === null ? null : Math.round(t.p75));
+				result = classify({ open_ms: judged(outcome.open), save_ms: judged(outcome.save), render_ms: judged(outcome.render), failed: outcome.failed });
+				notes = outcome.notes.join("; ");
 				if (result === "broke") broken.set(row.dimension, row.step);
 				await afterRow();
 			}
+			const round = (v: number | null | undefined): string => (v === null || v === undefined ? "" : String(Math.round(v)));
+			setCell(csvRow, "db_size_kb", round(outcome?.sizeKb));
+			for (const time of TIMES) {
+				setCell(csvRow, `${time}_ms`, round(outcome?.[time]?.p75));
+				setCell(csvRow, `${time}_p50`, round(outcome?.[time]?.p50));
+				setCell(csvRow, `${time}_p90`, round(outcome?.[time]?.p90));
+			}
+			setCell(csvRow, "repeats", outcome === null ? "" : String(REPEATS));
+			setCell(csvRow, "notes", notes);
 			setCell(csvRow, "result", result);
 			setCell(csvRow, "version", version);
 			setCell(csvRow, "device", device);
@@ -321,20 +309,19 @@ describe("limits", function () {
 			// Quote what needs it; a field that was empty and quote-free stays that way.
 			writeFileSync(csvPath, formatCsv(matrix));
 			results.push({ row, result, outcome });
-			const o = outcome;
 			console.log(
-				`limits: ${row.dimension.padEnd(18)} ${String(row.count).padStart(6)}  size ${String(Math.round(o?.sizeKb ?? 0)).padStart(6)} KB  open ${String(Math.round(o?.open ?? 0)).padStart(5)}  save ${String(Math.round(o?.save ?? 0)).padStart(4)}  render ${String(Math.round(o?.render ?? 0)).padStart(5)}  ${result}`,
+				`limits: ${row.dimension.padEnd(18)} ${String(row.count).padStart(6)}  size ${String(Math.round(outcome?.sizeKb ?? 0)).padStart(6)} KB  ${TIMES.map((t) => `${t} ${percentiles(outcome?.[t])}`).join("  ")}  ${result}`,
 			);
 		});
 	}
 
 	after(() => {
-		const line = (cols: string[]): string => cols.map((c, i) => (i === 0 ? c.padEnd(18) : c.padStart(8))).join(" ");
-		console.log("\nlimits: summary");
-		console.log(line(["dimension", "count", "size_kb", "open_ms", "save_ms", "render_ms", "result"]));
+		const line = (cols: string[]): string => cols.map((c, i) => (i === 0 ? c.padEnd(18) : c.padStart(i < 3 ? 8 : 16))).join(" ");
+		console.log(`\nlimits: summary, times in ms as p50/p75/p90 of ${REPEATS} repeats`);
+		console.log(line(["dimension", "count", "size_kb", ...TIMES, "result"]));
 		for (const { row, result, outcome } of results) {
-			const v = (n: number | null | undefined): string => (n === null || n === undefined ? "-" : String(Math.round(n)));
-			console.log(line([row.dimension, String(row.count), v(outcome?.sizeKb), v(outcome?.open), v(outcome?.save), v(outcome?.render), result]));
+			const size = outcome?.sizeKb === null || outcome?.sizeKb === undefined ? "-" : String(Math.round(outcome.sizeKb));
+			console.log(line([row.dimension, String(row.count), size, ...TIMES.map((t) => percentiles(outcome?.[t])), result]));
 		}
 		if (existsSync(shotsDir)) console.log(`limits: screenshots in ${shotsDir}`);
 	});

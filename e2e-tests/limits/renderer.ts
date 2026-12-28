@@ -7,7 +7,8 @@
 //  - the clock starts right before the action (a click, or `setActiveDatabase`);
 //  - it stops two animation frames after the expected DOM has appeared, so the layout and the first paint of the
 //    render are inside the time (the first frame callback runs before that frame is painted, the second after);
-//  - a step waits at most `timeoutMs`, then throws (the harness calls that row broke).
+//  - a step waits at most `timeoutMs`, then throws (the harness calls that row broke);
+//  - a step whose result is already on screen throws before its click: the clock would measure nothing.
 // The two-frame wait is a floor of roughly 17-33 ms on every step. Query helpers only see the visible app view,
 // because background tabs keep hidden copies.
 
@@ -53,6 +54,73 @@ const plugin = () => window.app.plugins.plugins.logwell;
 
 const RAIL_ROOT = { Tasks: ".cp-tasks", Calendar: ".cp-calendar", Habits: ".cp-habits", Focus: ".cp-focus", Matrix: ".cp-matrix" };
 
+/** One view step: what it clicks, looked up now, and how to tell that its result is on screen. */
+const stepFor = (kind, arg) => {
+	switch (kind) {
+		case "sidebar": {
+			const btn = need(
+				Array.from(appRoot().querySelectorAll(".cp-sidebar .cp-sidebar-item")).find((b) => textOf(b.querySelector(".cp-sidebar-label")) === arg),
+				"sidebar item " + arg,
+			);
+			return {
+				what: "view " + arg,
+				click: () => btn.click(),
+				done: () => textOf(q(".cp-tasks .cp-main-title")) === arg && (q(".cp-task-list") !== null || q(".cp-board") !== null),
+			};
+		}
+		case "mode": {
+			const btn = need(Array.from(appRoot().querySelectorAll(".cp-tasks .cp-segmented button")).find((b) => textOf(b) === arg), "mode button " + arg);
+			return {
+				what: "mode " + arg,
+				click: () => btn.click(),
+				done: () => btn.getAttribute("aria-pressed") === "true" && (arg === "Board" ? q(".cp-board") !== null : q(".cp-task-list") !== null),
+			};
+		}
+		case "rail": {
+			const btn = need(appRoot().querySelector('.cp-mode-bar button[aria-label="' + arg + '"], .cp-db-footer button[aria-label="' + arg + '"]'), "section button " + arg);
+			const root = need(RAIL_ROOT[arg], "root of " + arg);
+			return { what: "section " + arg, click: () => btn.click(), done: () => q(root) !== null };
+		}
+		case "cal": {
+			const btn = need(Array.from(appRoot().querySelectorAll(".cp-calendar .cp-segmented button")).find((b) => textOf(b) === arg), "calendar mode " + arg);
+			return {
+				what: "calendar " + arg,
+				click: () => btn.click(),
+				done: () => btn.getAttribute("aria-pressed") === "true" && q(arg === "Month" ? ".cp-cal-month" : ".cp-cal-week") !== null,
+			};
+		}
+		case "select": {
+			const row = need(
+				Array.from(appRoot().querySelectorAll('.cp-task-row[data-task-id="' + arg + '"]')).find(shown) || null,
+				"task row " + arg,
+			);
+			return {
+				what: "details of " + arg,
+				click: () => row.click(),
+				done: () => q('.cp-task-row.is-selected[data-task-id="' + arg + '"]') !== null && q(".cp-details-pane .cp-details:not(.cp-empty-state)") !== null,
+			};
+		}
+		case "popoverOpen": {
+			const btn = need(q('.cp-qa-tool[data-tool="more"]'), "the add bar more button");
+			return { what: "more popover", click: () => btn.click(), done: () => q(".cp-more-pop") !== null };
+		}
+		case "popover": {
+			const row = need(q('.cp-more-pop .cp-pop-row[data-row="' + arg + '"]'), "popover row " + arg);
+			return { what: "popover " + arg, click: () => row.click(), done: () => q(".cp-more-pop .cp-pop-choices") !== null };
+		}
+		default:
+			throw new Error("unknown step " + kind);
+	}
+};
+
+/** Takes a step that is not timed; nothing to do when its result is on screen already. */
+const goTo = async (kind, arg, timeoutMs) => {
+	const s = stepFor(kind, arg);
+	if (s.done()) return;
+	s.click();
+	await waitFor(s.done, timeoutMs, s.what);
+};
+
 window.__limits = {
 	/** Closes the database and the app tabs, so memory does not pile up between rows. */
 	async cleanup() {
@@ -91,6 +159,7 @@ window.__limits = {
 	/** open_ms: setActiveDatabase until ready() and the first rendered Today view with its rail. */
 	async open(path, timeoutMs) {
 		const p = plugin();
+		if (appRoot() !== null) throw new Error("the app is already open before the timed open");
 		L.rafFallbacks = 0;
 		const t0 = performance.now();
 		await p.setActiveDatabase(path);
@@ -115,79 +184,58 @@ window.__limits = {
 		};
 	},
 
-	/** save_ms: complete tasks through the app service and wait until the file write is done. */
-	async save(ids, timeoutMs) {
+	/** save_ms: complete one task through the app service and wait until the file write is done. */
+	async save(id, settleMs, timeoutMs) {
 		const session = plugin().session;
-		const times = [];
-		for (const id of ids) {
-			const t0 = performance.now();
-			const r = await session.app.tasks.complete(id);
-			if (r.kind !== "done") throw new Error("complete did not finish: " + r.kind);
-			// flush() resolving is not enough: the write may have failed and been re-queued (isDirty).
-			for (let tries = 0; session.store.isDirty; tries++) {
-				if (performance.now() - t0 > timeoutMs || tries > 20) throw new Error("the save did not reach the file");
-				await session.store.flush();
-			}
-			if (session.store.readOnlyState !== null) throw new Error("the store went read-only");
-			times.push(performance.now() - t0);
+		const t0 = performance.now();
+		const r = await session.app.tasks.complete(id);
+		if (r.kind !== "done") throw new Error("complete did not finish: " + r.kind);
+		// flush() resolving is not enough: the write may have failed and been re-queued (isDirty).
+		for (let tries = 0; session.store.isDirty; tries++) {
+			if (performance.now() - t0 > timeoutMs || tries > 20) throw new Error("the save did not reach the file");
+			await session.store.flush();
 		}
-		return times;
+		if (session.store.readOnlyState !== null) throw new Error("the store went read-only");
+		const ms = performance.now() - t0;
+		// The completed row stays in its view for a moment and then leaves with a render of its own, which must not
+		// fall into the next step.
+		await new Promise((resolve) => setTimeout(resolve, settleMs));
+		await frames(2);
+		return ms;
+	},
+
+	/**
+	 * Back to where every round starts: the Today list, no popover, no selected task, the calendar on Week. Not timed.
+	 * The board and month modes are kept per view, so they are switched back where they are.
+	 */
+	async reset(timeoutMs) {
+		await goTo("rail", "Tasks", timeoutMs);
+		if (q(".cp-more-pop") !== null) {
+			need(q('.cp-qa-tool[data-tool="more"]'), "the add bar more button").click();
+			await waitFor(() => q(".cp-more-pop") === null, timeoutMs, "the popover to close");
+		}
+		const close = q(".cp-tasks .cp-details-close");
+		if (close !== null) {
+			close.click();
+			await waitFor(() => q(".cp-tasks .cp-details-pane") === null, timeoutMs, "the details to close");
+		}
+		if (q(".cp-tasks .cp-board") !== null) await goTo("mode", "List", timeoutMs);
+		if (appRoot().querySelector(".cp-calendar .cp-cal-month") !== null) {
+			await goTo("rail", "Calendar", timeoutMs);
+			await goTo("cal", "Week", timeoutMs);
+			await goTo("rail", "Tasks", timeoutMs);
+		}
+		await goTo("sidebar", "Today", timeoutMs);
+		await frames(2);
+		return true;
 	},
 
 	/** One timed view step. kind: sidebar | mode | rail | cal | select | popoverOpen | popover. */
 	async step(kind, arg, timeoutMs) {
 		L.rafFallbacks = 0;
-		let ms;
-		switch (kind) {
-			case "sidebar": {
-				const btn = need(
-					Array.from(appRoot().querySelectorAll(".cp-sidebar .cp-sidebar-item")).find((b) => textOf(b.querySelector(".cp-sidebar-label")) === arg),
-					"sidebar item " + arg,
-				);
-				ms = await timed("view " + arg, timeoutMs, () => btn.click(), () =>
-					textOf(q(".cp-tasks .cp-main-title")) === arg && (q(".cp-task-list") !== null || q(".cp-board") !== null));
-				break;
-			}
-			case "mode": {
-				const btn = need(Array.from(appRoot().querySelectorAll(".cp-tasks .cp-segmented button")).find((b) => textOf(b) === arg), "mode button " + arg);
-				ms = await timed("mode " + arg, timeoutMs, () => btn.click(), () =>
-					btn.getAttribute("aria-pressed") === "true" && (arg === "Board" ? q(".cp-board") !== null : q(".cp-task-list") !== null));
-				break;
-			}
-			case "rail": {
-				const btn = need(appRoot().querySelector('.cp-mode-bar button[aria-label="' + arg + '"], .cp-db-footer button[aria-label="' + arg + '"]'), "section button " + arg);
-				const root = need(RAIL_ROOT[arg], "root of " + arg);
-				ms = await timed("section " + arg, timeoutMs, () => btn.click(), () => q(root) !== null);
-				break;
-			}
-			case "cal": {
-				const btn = need(Array.from(appRoot().querySelectorAll(".cp-calendar .cp-segmented button")).find((b) => textOf(b) === arg), "calendar mode " + arg);
-				ms = await timed("calendar " + arg, timeoutMs, () => btn.click(), () =>
-					btn.getAttribute("aria-pressed") === "true" && q(arg === "Month" ? ".cp-cal-month" : ".cp-cal-week") !== null);
-				break;
-			}
-			case "select": {
-				const row = need(
-					Array.from(appRoot().querySelectorAll('.cp-task-row[data-task-id="' + arg + '"]')).find(shown) || null,
-					"task row " + arg,
-				);
-				ms = await timed("details of " + arg, timeoutMs, () => row.click(), () =>
-					q('.cp-task-row.is-selected[data-task-id="' + arg + '"]') !== null && q(".cp-details-pane .cp-details:not(.cp-empty-state)") !== null);
-				break;
-			}
-			case "popoverOpen": {
-				const btn = need(q('.cp-qa-tool[data-tool="more"]'), "the add bar more button");
-				ms = await timed("more popover", timeoutMs, () => btn.click(), () => q(".cp-more-pop") !== null);
-				break;
-			}
-			case "popover": {
-				const row = need(q('.cp-more-pop .cp-pop-row[data-row="' + arg + '"]'), "popover row " + arg);
-				ms = await timed("popover " + arg, timeoutMs, () => row.click(), () => q(".cp-more-pop .cp-pop-choices") !== null);
-				break;
-			}
-			default:
-				throw new Error("unknown step " + kind);
-		}
+		const s = stepFor(kind, arg);
+		if (s.done()) throw new Error("already on screen before the click: " + s.what);
+		const ms = await timed(s.what, timeoutMs, s.click, s.done);
 		return { ms, rafFallbacks: L.rafFallbacks };
 	},
 };

@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
+import { deviceText } from "./device";
 import { generateDb } from "./generate";
 import { PROFILE_SRC } from "./profile-renderer";
 import { RENDERER_SRC } from "./renderer";
@@ -40,14 +40,6 @@ const manifestPath = fileURLToPath(new URL("../../manifest.json", import.meta.ur
 function localToday(): string {
 	const d = new Date();
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-function sysctl(name: string): string {
-	try {
-		return execFileSync("sysctl", ["-n", name], { encoding: "utf8" }).trim();
-	} catch {
-		return "";
-	}
 }
 
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -116,7 +108,7 @@ describe("profile", function () {
 		const today = localToday();
 		const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		const version = (JSON.parse(readFileSync(manifestPath, "utf8")) as { version: string }).version;
-		const device = `${sysctl("machdep.cpu.brand_string")}, ${Math.round(Number(sysctl("hw.memsize")) / 2 ** 30)} GB`;
+		const device = deviceText();
 
 		const big = generateDb("tasks_total", TASKS, { today, zone, dbId: crypto.randomUUID() });
 		const warm = generateDb("tasks_total", 1000, { today, zone, dbId: crypto.randomUUID() });
