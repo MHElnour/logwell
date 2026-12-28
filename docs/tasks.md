@@ -95,7 +95,7 @@ Deleted tasks stay in the Trash for 30 days, and are then deleted for good. See 
 
 ## Undo
 
-If you change something by mistake, you can take it back. Click **Undo** on a notice, press Ctrl+Z (Cmd+Z on Mac) outside text fields and popovers, or run **Undo last task change**.
+If you change something by mistake, you can take it back. Click **Undo** on a notice, press Ctrl+Z (Cmd+Z on Mac) outside text fields and popovers, or run **Undo last task change**. Holding the keys down undoes one change; press again for the next.
 
 - Logwell keeps the last 50 changes.
 - The **Undo** button on a notice undoes only that change. If another change happened since, it tells you.

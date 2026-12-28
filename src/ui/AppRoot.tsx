@@ -341,6 +341,8 @@ function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
 			if (target.closest(".cp-qa-panel") !== null) return;
 			if (root.querySelector('[role="dialog"]') !== null || doc.querySelector(".modal-container, .menu") !== null) return;
 			e.preventDefault();
+			// Holding the key undoes one change only.
+			if (e.repeat) return;
 			void host.app.store.undo().then(
 				(label) => host.notify(undoneText(label)),
 				(err: unknown) => (isDomainError(err) ? host.notify(err.message) : host.error(err)),

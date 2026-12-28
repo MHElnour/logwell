@@ -325,7 +325,7 @@ describe("main header", () => {
 
 describe("undo shortcut", () => {
 	/** Presses Ctrl+Z on `el` (on the body when nothing has the focus). True when the page took the key. */
-	const ctrlZ = (el: Element, key = "z") => keydown(el, key, { ctrlKey: true }).defaultPrevented;
+	const ctrlZ = (el: Element, key = "z", repeat = false) => keydown(el, key, { ctrlKey: true, repeat }).defaultPrevented;
 	const tasksOf = (m: AppMount) => m.h.app.store.state.tasks.size;
 	const openDatePopover = async (m: AppMount) => {
 		await click(q(m.root, '.cp-qa-tool[data-tool="date"]'));
@@ -351,6 +351,22 @@ describe("undo shortcut", () => {
 		expect(ctrlZ(target(m.root), key)).toBe(true);
 		await settle();
 		expect([tasksOf(m), m.host.messages.length]).toEqual([1, 1]);
+	});
+
+	it.each(places)("#4: holding the key on %s undoes one change, and the next press the next one", async (_name, target) => {
+		const m = await withTasks(3);
+		for (const [left, repeat] of [[2, false], [2, true], [2, true], [1, false], [1, true]] as const) {
+			expect(ctrlZ(target(m.root), "z", repeat)).toBe(true);
+			await settle();
+			expect(tasksOf(m)).toBe(left);
+		}
+	});
+
+	it("#4: a held key is left alone where a press would be", async () => {
+		const m = await withTasks();
+		expect(ctrlZ(q(m.root, ".cp-qa input"), "z", true)).toBe(false);
+		await openDatePopover(m);
+		expect(ctrlZ(document.body, "z", true)).toBe(false);
 	});
 
 	it("#4: undoes after a press by an open popover of the add bar has closed it", async () => {

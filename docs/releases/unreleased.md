@@ -23,6 +23,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 - (#335) The Eisenhower matrix opens and scrolls much faster when you have thousands of tasks.
 - (#4) On the Focus page you now search for the task to focus on: click the **Focus on** card and type part of its title. Each task shows its list, and a subtask its parent. The page also opens much faster when you have thousands of tasks.
+- (#4) Holding Ctrl+Z (Cmd+Z on Mac) now undoes only one change. Press it again to undo the one before.
 
 ## Fixed
 
