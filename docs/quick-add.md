@@ -119,7 +119,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 - If you type today's date without a year, it means today. `Feb 29` without a year is the next leap day.
 - A two-digit number after a comma is not a year. `Party May 5, 20 guests` is May 5, with "20 guests" in the title.
 - The **Date order** setting decides what `10/5` means. With Day/month order, `from 12 Oct` sets the date, but "from" stays in the title. `Oct 15` is 15 October, as in Month/day order.
-- `a day` and `a week` alone, as in `3 times a day`, are not dates.
+- In `Pills 3 times a day`, "a day" sets nothing by itself. Quick Add only offers it with "Use as date?", and the same goes for "a week" in `twice a week`.
 - Four digits after `at` are a 24-hour time, also in a repeat: `every day at 0900`.
 
 ### Deadlines and durations
