@@ -163,7 +163,7 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	const [, setTick] = useState(0);
 	const sizes = useRef(new Map<string, number>());
 	const gap = useRef(0);
-	const pending = useRef<{ key: string; pick?: (item: HTMLElement) => HTMLElement | null } | null>(null);
+	const pending = useRef<{ key: string; pick?: (item: HTMLElement) => HTMLElement | null; options?: FocusOptions } | null>(null);
 	/** What the last render drew: the item indexes and keys in DOM order, and the range around the viewport. */
 	const drawn = useRef<{ indexes: number[]; keys: string[]; range: IndexRange }>({ indexes: [], keys: [], range: NO_RANGE });
 	const keyOfRef = useRef(props.keyOf);
@@ -267,6 +267,9 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			get count() {
 				return layoutRef.current?.keys.length ?? 0;
 			},
+			get keys() {
+				return layoutRef.current?.keys ?? [];
+			},
 			indexOfKey: (key) => {
 				const l = layoutRef.current;
 				return l === null ? -1 : (indexMap(l).get(key) ?? -1);
@@ -276,15 +279,15 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 				const k = drawnPosition(el);
 				return k < 0 ? -1 : (drawn.current.indexes[k] ?? -1);
 			},
-			focusIndex: (index, pick) => {
+			focusIndex: (index, pick, options) => {
 				const key = layoutRef.current?.keys[index];
 				if (key === undefined) return;
 				const el = elementAt(index);
 				if (el !== null) {
-					(pick?.(el) ?? el).focus();
+					(pick?.(el) ?? el).focus(options);
 					return;
 				}
-				pending.current = { key, pick };
+				pending.current = { key, pick, options };
 				setTick((t) => t + 1);
 			},
 			get pendingKey() {
@@ -344,7 +347,7 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			const index = indexMap(l).get(p.key);
 			const el = index === undefined ? null : elementAt(index);
 			if (index === undefined || el !== null) pending.current = null;
-			if (el !== null) (p.pick?.(el) ?? el).focus();
+			if (el !== null) (p.pick?.(el) ?? el).focus(p.options);
 		}
 		const next = readView(box, scrollers);
 		if (changed) {

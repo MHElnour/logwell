@@ -17,6 +17,7 @@ import { Segmented } from "./Segmented";
 import { SyncStatusLine } from "./SyncStatusLine";
 import { DetailsPane } from "./TaskDetails";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
+import { useRowFocus } from "./rowFocus";
 import { TaskList, sectionKey } from "./TaskList";
 import { TrashList } from "./TrashList";
 import { useLingering } from "./useLingering";
@@ -165,10 +166,13 @@ export function TasksSection(props: {
 	};
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 	const showCategory = view.kind !== "category" && view.kind !== "inbox";
+	const mainRef = useRef<HTMLElement>(null);
+	// Another view, or the list instead of the board, is not a row that left.
+	useRowFocus({ root: () => mainRef.current, controls: [".cp-board-add", ".cp-main-add", ".cp-view-menu-button"], view: `${viewKey}|${boardOn}` });
 
 	return (
 		<div class={`cp-tasks${ui.selectedId !== null ? " has-details" : ""}`}>
-			<main class={`cp-main${boardOn ? " is-board" : ""}`}>
+			<main class={`cp-main${boardOn ? " is-board" : ""}`} ref={mainRef}>
 				<header class="cp-main-header">
 					{props.sidebarToggle}
 					<h2 class="cp-main-title">{viewTitle(view, state)}</h2>
@@ -230,6 +234,7 @@ export function TasksSection(props: {
 						host={host}
 						icon={ICON.add}
 						label="Quick add task"
+						cls="cp-main-add"
 						disabled={readOnly}
 						onClick={() =>
 							host.quickAdd({

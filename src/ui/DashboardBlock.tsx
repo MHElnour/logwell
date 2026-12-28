@@ -8,6 +8,7 @@ import type { DbData } from "../persistence/schema";
 import { type IconHost, IconButton } from "./common";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
+import { useRowFocus } from "./rowFocus";
 import { TaskList } from "./TaskList";
 import type { BlockRowOps } from "./TaskRow";
 import { useLingeringShown } from "./useLingering";
@@ -136,9 +137,12 @@ function TasksBody(props: BlockTasksBody) {
 	const entries = withHeld(props.entries, shown.current, held, props.state.tasks);
 	shown.current = entries;
 	const groups = useMemo<ViewGroup[]>(() => [{ key: "block", date: null, entries }], [entries]);
+	const bodyRef = useRef<HTMLDivElement>(null);
+	// The whole block: its rows go for a message when none is left, its header stays.
+	useRowFocus({ root: () => bodyRef.current?.parentElement ?? null, controls: [".cp-block-open"] });
 	if (entries.length === 0) return <Message tone="info" lines={[NO_TASKS_TEXT]} />;
 	return (
-		<div class="cp-block-body">
+		<div class="cp-block-body" ref={bodyRef}>
 			<TaskList
 				host={props.host}
 				state={props.state}

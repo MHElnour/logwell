@@ -18,6 +18,7 @@ import { MATRIX_MOVE_EVENT } from "./matrix/keys";
 import { QUADRANT_INFO, QUADRANT_LIST, adjacentQuadrant } from "./matrix/quadrants";
 import { useMatrixDrag } from "./matrix/useMatrixDrag";
 import { DetailsPane } from "./TaskDetails";
+import { useRowFocus } from "./rowFocus";
 import { taskRowFor } from "./TaskRow";
 import { type RowSet, TaskRows } from "./TaskRows";
 import { CompletedGroup } from "./CompletedGroup";
@@ -136,6 +137,9 @@ export function MatrixSection(props: {
 		if (task === undefined) return;
 		(quadrant.querySelector<HTMLElement>(".cp-completed-toggle") ?? quadrant.querySelector<HTMLElement>(".cp-matrix-q-add"))?.focus();
 	});
+
+	// After the effect above, which takes the focus along with a card a key moved.
+	useRowFocus({ root: () => gridRef.current, controls: [".cp-matrix-q-add"] });
 
 	const moveFromKeyboard = (id: ID, to: Quadrant) => {
 		pending.current = { id, q: to };

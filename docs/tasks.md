@@ -170,6 +170,8 @@ On a focused row, you can use these keys:
 - Ctrl+Enter (Cmd+Enter on Mac) completes or reopens.
 - The Context menu key or Shift+F10 opens the row menu.
 
+When the focused row leaves the list, for example because you completed or deleted the task, the focus goes to the next row. At the end of the list it goes to the previous one. This works the same in lists, search, the board, the matrix, the calendar's **Unscheduled** list and task blocks.
+
 ## Good to know
 
 - **Title length:** A task title can be up to 500 characters.

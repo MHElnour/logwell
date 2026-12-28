@@ -92,6 +92,8 @@ export function covers(have: IndexRange, need: IndexRange): boolean {
 export interface VirtualHandle {
 	/** The number of items, drawn or not. */
 	readonly count: number;
+	/** Their keys, in order; a new array whenever they change. */
+	readonly keys: readonly string[];
 	/** The item's index, or -1. */
 	indexOfKey(key: string): number;
 	/** The drawn element of an item, or null when it is not drawn. */
@@ -100,9 +102,9 @@ export interface VirtualHandle {
 	indexOfElement(el: Element): number;
 	/**
 	 * Draws the item (if it is not drawn yet) and focuses it, or the element `pick` chooses inside it. Focusing
-	 * scrolls it into view the way the browser does for any focused element.
+	 * scrolls it into view the way the browser does for any focused element, unless `options` say not to.
 	 */
-	focusIndex(index: number, pick?: (item: HTMLElement) => HTMLElement | null): void;
+	focusIndex(index: number, pick?: (item: HTMLElement) => HTMLElement | null, options?: FocusOptions): void;
 	/** The key of an item that `focusIndex` is about to focus, or null. */
 	readonly pendingKey: string | null;
 	/** Viewport positions of every item from its offset, drawn or not (one layout read for the whole call). */

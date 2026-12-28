@@ -11,6 +11,7 @@ import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqu
 import type { UiHost } from "./host";
 import { ICON, categoryText } from "./icons";
 import { DetailsPane } from "./TaskDetails";
+import { useRowFocus } from "./rowFocus";
 import { TaskList } from "./TaskList";
 
 export interface SearchSectionState extends Selection {
@@ -141,10 +142,12 @@ export function SearchSection(props: {
 	// Counted only while the results are shown: the list below would otherwise scan every task on each store change of a hidden section.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && searching);
 	const { select, selectedDay } = useSelection(host, ui, setUi);
+	const mainRef = useRef<HTMLElement>(null);
+	useRowFocus({ root: () => mainRef.current, controls: ['input[type="search"]'] });
 
 	return (
 		<div class={`cp-search${ui.selectedId !== null ? " has-details" : ""}`}>
-			<main class="cp-main">
+			<main class="cp-main" ref={mainRef}>
 				<header class="cp-main-header">
 					{props.sidebarToggle}
 					<h2 class="cp-main-title">Search</h2>

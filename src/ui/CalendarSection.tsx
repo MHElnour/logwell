@@ -18,6 +18,7 @@ import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqu
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { DetailsPane } from "./TaskDetails";
+import { useRowFocus } from "./rowFocus";
 import { TaskList } from "./TaskList";
 import { ScopeMenuButton } from "./ViewMenu";
 
@@ -105,6 +106,8 @@ export function CalendarSection(props: {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const toggleRef = useRef<HTMLButtonElement>(null);
 	const dnd = useCalDnd(host, calCtx, () => rootRef.current);
+	// The rows of the Unscheduled drawer.
+	useRowFocus({ root: () => rootRef.current, controls: [".cp-cal-unscheduled-close"] });
 	
 	// Below 1200 px the drawers float; they start under the header so its controls (the Unscheduled
 	// toggle) are never covered. The header's height changes when it wraps, so follow it.

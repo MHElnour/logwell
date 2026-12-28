@@ -5,6 +5,9 @@ import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
 import { reopenOccurrence } from "./repeatActions";
 
+/** The focusable items of every task list and board column. */
+export const ROW_ITEMS = ".cp-task-row, .cp-board-item";
+
 /**
  * Sent to a focused row when Cmd/Ctrl+Enter is pressed. The view's keymap
  * scope sends it, because Obsidian's global Mod+Enter hotkeys stop the
@@ -85,7 +88,8 @@ export function onItemKeyDown(
 		items[e.key === "ArrowDown" ? Math.min(i + 1, items.length - 1) : Math.max(i - 1, 0)]?.focus();
 	} else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 		e.preventDefault();
-		toggle();
+		// Held down, the key would go on to the next row once the focus is there, and complete that one too.
+		if (!e.repeat) toggle();
 	} else if (e.key === "Enter" || e.key === " ") {
 		e.preventDefault();
 		open();

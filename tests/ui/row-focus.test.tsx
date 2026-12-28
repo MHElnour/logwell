@@ -1,0 +1,361 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { quadrantFlags } from "../../src/domain/matrix";
+import type { Task } from "../../src/domain/types";
+import { LINGER_MS } from "../../src/ui/useLingering";
+import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
+import { appHarness } from "../app/harness";
+import { type AppMount, click, day, fakeTimers, focusedIndex, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
+import { openBoard } from "./board-helpers";
+import { openMatrix } from "./matrix-helpers";
+import { type FakeLayout, fakeLayout } from "./virtual-layout";
+
+// When the focused row leaves its list (completed, deleted, edited, undone, synced), the row that took its place gets
+// the focus. The whole app runs over the fake layout of virtual-layout.ts, so the same cases run below and above the
+// threshold where only the rows near the view are drawn.
+
+let layout: FakeLayout | null = null;
+const style = document.createElement("style");
+afterEach(async () => {
+	await restoreTimers();
+	style.remove();
+	document.querySelectorAll(".menu, .modal-container, .suggestion-container").forEach((e) => e.remove());
+	layout?.restore();
+	layout = null;
+});
+
+const VIEW = 520;
+const SCROLLERS = ".cp-main:not(.is-board), .cp-matrix-q-body, .cp-board-col-body, .cp-cal-unscheduled";
+
+interface Place {
+	open: (m: AppMount) => Promise<unknown>;
+	/** Where its rows are. */
+	list: string;
+	/** An edit that takes a task out of it; without one a move to another list does. */
+	leave?: Partial<Task>;
+	/** What gets the focus when the last row is gone. */
+	control: string;
+}
+
+const places: Record<string, Place> = {
+	"a list": { open: (m) => click(sidebarItem(m.root, "Inbox")), list: ".cp-tasks .cp-main", control: '.cp-tasks [aria-label="Quick add task"]' },
+	"a board column": { open: (m) => openBoard(m, "Inbox"), list: ".cp-tasks .cp-board-col", control: ".cp-tasks .cp-board-add" },
+	"the matrix": { open: openMatrix, list: '.cp-matrix-q[data-quadrant="neither"]', leave: quadrantFlags("urgent"), control: '.cp-matrix-q[data-quadrant="neither"] .cp-matrix-q-add' },
+	search: {
+		open: async (m) => {
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
+			await typeInto(q<HTMLInputElement>(m.root, '.cp-search input[type="search"]'), "Task");
+		},
+		list: ".cp-search .cp-main",
+		leave: { title: "Something else" },
+		control: '.cp-search input[type="search"]',
+	},
+	"the Unscheduled drawer": {
+		open: async (m) => {
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Calendar"]'));
+			await click(qa(m.root, ".cp-calendar button").find((b) => /unscheduled/i.test(b.textContent + (b.getAttribute("aria-label") ?? ""))));
+		},
+		list: ".cp-cal-unscheduled",
+		leave: { scheduled: day("2026-10-05") },
+		control: ".cp-cal-unscheduled-close",
+	},
+};
+
+async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` })): Promise<AppMount> {
+	const h = await appHarness();
+	seedTasks(h, count, patch);
+	// The app reads from the styles what scrolls.
+	style.textContent = `${SCROLLERS} { overflow-y: auto }`;
+	document.head.appendChild(style);
+	layout = fakeLayout({
+		viewport: (el) => (el.matches(SCROLLERS) ? VIEW : undefined),
+		height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? 52 : el.matches(".cp-task-list button, .cp-board-col-head") ? 30 : undefined),
+	});
+	fakeTimers();
+	const m = await mountApp({}, { harness: h });
+	await place.open(m);
+	return m;
+}
+
+const item = (m: AppMount, place: Place, i: number) => q(m.root, `${place.list} :is(.cp-task-row, .cp-board-item)[data-task-id="${taskId(i + 1)}"]`);
+/** Lets the check animation's hold of a completed row end. */
+const holdEnds = async () => {
+	await vi.advanceTimersByTimeAsync(LINGER_MS + 10);
+	await settle();
+};
+
+/** The file changed on disk: another device deleted these tasks. */
+async function deletedElsewhere(m: AppMount, indexes: number[]): Promise<void> {
+	const data = m.h.store.data;
+	const tasks = new Map(data.tasks);
+	for (const i of indexes) tasks.delete(taskId(i + 1));
+	m.h.store.commit({ ...data, tasks }, indexes.map((i) => ({ c: "tasks", id: taskId(i + 1), v: null })));
+	m.h.app.store.notifyReloaded();
+	await settle();
+}
+
+const ways: Record<string, (m: AppMount, place: Place, i: number) => Promise<unknown>> = {
+	"completed with the key": async () => {
+		await pressFocused("Enter", { ctrlKey: true });
+		await holdEnds();
+	},
+	"deleted from its menu": async (m) => {
+		await pressFocused("F10", { shiftKey: true });
+		menuItem(m.host.menus.at(-1), "Delete").run();
+		await settle();
+	},
+	"edited out of the view": async (m, place, i) => {
+		await m.h.app.tasks.update(taskId(i + 1), place.leave ?? { categoryId: (await m.h.app.categories.create(`Errands ${i}`)).id });
+		await settle();
+	},
+	"deleted by another device": (m, _place, i) => deletedElsewhere(m, [i]),
+};
+
+const cases = Object.keys(places).flatMap((place) =>
+	Object.keys(ways).flatMap((way) => [
+		{ place, way, count: 6 },
+		{ place, way, count: VIRTUAL_THRESHOLD + 50 },
+	]),
+);
+
+describe("#335: the focused row leaves", () => {
+	it.each(cases)("$place, $count rows, $way: the next row gets the focus, at the end the previous one", async ({ place, way, count }) => {
+		const at = places[place]!;
+		const m = await mount(at, count);
+		item(m, at, 2).focus();
+		await ways[way]!(m, at, 2);
+		expect(focusedIndex()).toBe(3);
+		expect(document.activeElement!.closest(at.list)).not.toBeNull();
+		item(m, at, count - 1).focus();
+		await ways[way]!(m, at, count - 1);
+		expect(focusedIndex()).toBe(count - 2);
+	});
+
+	it.each(Object.keys(places))("%s: with no row left the focus goes to its own control", async (name) => {
+		const at = places[name]!;
+		const m = await mount(at, 1);
+		item(m, at, 0).focus();
+		await ways["edited out of the view"]!(m, at, 0);
+		expect(document.activeElement).toBe(q(m.root, at.control));
+	});
+
+	it("several rows that leave at once count as one: the first one left after them gets the focus", async () => {
+		const at = places["a list"]!;
+		for (const count of [8, VIRTUAL_THRESHOLD + 50]) {
+			const m = await mount(at, count);
+			item(m, at, 2).focus();
+			await deletedElsewhere(m, [1, 2, 3, 4]);
+			expect(focusedIndex()).toBe(5);
+			await deletedElsewhere(m, Array.from({ length: count - 5 }, (_, i) => i + 5));
+			expect(focusedIndex()).toBe(0);
+			await restoreTimers();
+			layout?.restore();
+		}
+	});
+
+	it("a group that goes with all its rows hands the focus to the next group", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, 4, (i) => ({ scheduled: i < 2 ? day("2026-10-01") : null }));
+		item(m, at, 0).focus();
+		await deletedElsewhere(m, [0, 1]);
+		expect(focusedIndex()).toBe(2);
+	});
+
+	it("a list that falls to the threshold draws every row, and the next one gets the focus also when it was not drawn", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, VIRTUAL_THRESHOLD + 1);
+		await layout!.scrollTo(q(m.root, `${at.list} .cp-matrix-q-body`), 5000);
+		item(m, at, 100).focus();
+		// Scrolled away: the focused row stays drawn, the rows around it do not.
+		await layout!.scrollTo(q(m.root, `${at.list} .cp-matrix-q-body`), 0);
+		expect(m.root.querySelector(`${at.list} [data-task-id="${taskId(102)}"]`)).toBeNull();
+		await deletedElsewhere(m, [100]);
+		expect(focusedIndex()).toBe(101);
+	});
+
+	it.each([6, VIRTUAL_THRESHOLD + 50])("%i rows: a focused row out of sight leaves without moving the view", async (count) => {
+		const at = places["a list"]!;
+		const m = await mount(at, count, (i) => ({ title: `Task ${i}${"!".repeat(i % 2)}` }));
+		const main = q(m.root, at.list);
+		// Six rows fit, so the view of the short list is made longer than them by its Completed group.
+		if (count === 6) {
+			for (let i = 0; i < 20; i++) await m.h.app.tasks.create({ title: `Later ${i}` });
+			await settle();
+		}
+		item(m, at, 1).focus();
+		await layout!.scrollTo(main, 600);
+		const before = main.scrollTop;
+		expect(before).toBeGreaterThan(400);
+		await m.h.app.tasks.update(taskId(2), { categoryId: (await m.h.app.categories.create("Errands")).id });
+		await settle();
+		expect(focusedIndex()).toBe(2);
+		expect(main.scrollTop).toBe(before);
+	});
+
+	it("Undo of an added task gives the focus back to the list", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, 3);
+		const added = await m.h.app.tasks.create({ title: "Added" });
+		await settle();
+		q(m.root, `${at.list} [data-task-id="${added.task.id}"]`).focus();
+		await m.h.app.store.undo();
+		await settle();
+		expect(focusedIndex()).toBe(2);
+	});
+
+	it("a checkbox with the focus counts as its row", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, 3);
+		const box = q<HTMLInputElement>(item(m, at, 0), "input");
+		box.focus();
+		await click(box);
+		await holdEnds();
+		expect(focusedIndex()).toBe(1);
+	});
+
+	it.each([
+		["the parent's next subtask", 1, [1], 2],
+		["at the last subtask, the next card", 2, [2], 3],
+		["the card after a parent that went with its subtasks", 1, [0, 1, 2], 3],
+	] as const)("a nested subtask: %s", async (_name, focused, gone, next) => {
+		const at = places["a board column"]!;
+		for (const count of [4, VIRTUAL_THRESHOLD + 50]) {
+			const m = await mount(at, count, (i) => ({ parentId: i === 1 || i === 2 ? taskId(1) : null }));
+			item(m, at, focused).focus();
+			await deletedElsewhere(m, [...gone]);
+			expect(focusedIndex()).toBe(next);
+			await restoreTimers();
+			layout?.restore();
+		}
+	});
+
+	it("a column that goes with its last card hands the focus to the next column", async () => {
+		const at = places["a board column"]!;
+		const m = await mount({ ...at, open: (x) => openBoard(x, "Today") }, 2, (i) => ({ scheduled: day(i === 0 ? "2026-09-30" : "2026-10-01") }));
+		item(m, at, 0).focus();
+		await deletedElsewhere(m, [0]);
+		expect(m.root.querySelectorAll(".cp-board-item")).toHaveLength(1);
+		expect(focusedIndex()).toBe(1);
+	});
+});
+
+describe("#335: the focused row goes to another group of its list", () => {
+	it.each(["the matrix", "a list"])("%s: into the open Completed group, the focus stays with the open rows, then goes to the group's toggle", async (name) => {
+		const at = places[name]!;
+		const m = await mount(at, 3, (i) => (i === 2 ? { status: "completed", completedAt: "2026-09-30T10:00:00Z" } : {}));
+		if (name === "a list" && m.root.querySelector(`${at.list} .cp-completed-toggle`) === null) throw new Error("no Completed group");
+		await click(q(m.root, `${at.list} .cp-completed-toggle`));
+		item(m, at, 0).focus();
+		await ways["completed with the key"]!(m, at, 0);
+		expect(focusedIndex()).toBe(1);
+		await ways["completed with the key"]!(m, at, 1);
+		expect(document.activeElement).toBe(q(m.root, `${at.list} .cp-completed-toggle`));
+		// Reopening one of the completed rows keeps the place among those.
+		const done = qa(m.root, `${at.list} .cp-completed-group .cp-task-row`);
+		done[0]!.focus();
+		const next = done[1]!.dataset.taskId;
+		await pressFocused("Enter", { ctrlKey: true });
+		expect((document.activeElement as HTMLElement).dataset.taskId).toBe(next);
+	});
+
+	it("out of a Completed group that goes with it, the focus goes to the open rows", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, 3, (i) => (i === 2 ? { status: "completed", completedAt: "2026-09-30T10:00:00Z", scheduled: day("2026-10-01") } : {}));
+		await click(q(m.root, `${at.list} .cp-completed-toggle`));
+		item(m, at, 2).focus();
+		await pressFocused("Enter", { ctrlKey: true });
+		expect(m.root.querySelector(`${at.list} .cp-completed-toggle`)).toBeNull();
+		expect(focusedIndex()).toBe(1);
+	});
+
+	it("into another day, the focus stays at its place", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, 3, () => ({ scheduled: day("2026-10-01") }));
+		item(m, at, 0).focus();
+		await m.h.app.tasks.update(taskId(1), { scheduled: day("2026-10-20") });
+		await settle();
+		expect(focusedIndex()).toBe(1);
+	});
+});
+
+describe("#335: the focus is left alone", () => {
+	const at = places["the matrix"]!;
+	const elsewhere = (tag: string, cls = "") => {
+		const el = document.body.appendChild(document.createElement(tag));
+		el.className = cls;
+		return el;
+	};
+
+	it("when it is in a field, or was taken off the row by a click on nothing", async () => {
+		const m = await mount(at, 3);
+		const field = elsewhere("input");
+		item(m, at, 0).focus();
+		field.focus();
+		await deletedElsewhere(m, [0]);
+		expect(document.activeElement).toBe(field);
+		field.remove();
+		item(m, at, 1).focus();
+		(document.activeElement as HTMLElement).blur();
+		await deletedElsewhere(m, [1]);
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	it.each(["modal-container", "menu", "suggestion-container", "cp-pop"])("while a .%s is open", async (cls) => {
+		const m = await mount(at, 3);
+		item(m, at, 0).focus();
+		const open = elsewhere("div", cls);
+		await deletedElsewhere(m, [0]);
+		open.remove();
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	it("in a section that is not shown", async () => {
+		const m = await mount(at, 3);
+		item(m, at, 0).focus();
+		// Hidden and changed at once, as by a command: the focus is still on the row then.
+		const section = m.root.querySelector<HTMLElement>(".cp-matrix")!.parentElement!;
+		section.hidden = true;
+		await deletedElsewhere(m, [0]);
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	it("when another view takes the place of this one", async () => {
+		const list = places["a list"]!;
+		const m = await mount(list, 3);
+		item(m, list, 0).focus();
+		await click(sidebarItem(m.root, "Today"));
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	it("when a key moves the card: the focus goes along with it", async () => {
+		const m = await mount(at, 3);
+		item(m, at, 0).focus();
+		await pressFocused("1");
+		expect(focusedIndex()).toBe(0);
+		expect(document.activeElement!.closest<HTMLElement>("[data-quadrant]")!.dataset.quadrant).toBe("urgent-important");
+	});
+
+	it("when a key moves the card to where it is not drawn yet: no other card gets the focus on the way", async () => {
+		const m = await mount(at, VIRTUAL_THRESHOLD + 50, (i) => (i === 100 || i === 101 ? {} : quadrantFlags("urgent-important")));
+		item(m, at, 100).focus();
+		const focused: number[] = [];
+		m.root.addEventListener("focusin", () => focused.push(focusedIndex()));
+		await pressFocused("1");
+		expect(focused).toEqual([100]);
+	});
+});
+
+describe("#335: a held Cmd/Ctrl+Enter", () => {
+	it("completes one task, not every task the focus comes to", async () => {
+		const at = places["the matrix"]!;
+		const m = await mount(at, 3);
+		item(m, at, 0).focus();
+		await pressFocused("Enter", { ctrlKey: true });
+		for (let i = 0; i < 3; i++) {
+			await holdEnds();
+			await pressFocused("Enter", { ctrlKey: true, repeat: true });
+		}
+		expect([...m.h.app.store.state.tasks.values()].filter((t) => t.status === "completed")).toHaveLength(1);
+		expect(focusedIndex()).toBe(1);
+	});
+});
