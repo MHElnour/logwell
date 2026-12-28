@@ -116,8 +116,9 @@ export function BoardView(props: {
 		if (!props.readOnly && sectioned) setAddingIn(props.addCategoryId);
 	}, [props.addSectionRequest]);
 	// The card to focus once the re-render put it in its new place. A ref, never the event target: that
-	// element is gone after the move. `column` is where a key sent it, so a quick second key builds on it.
-	const pending = useRef<{ id: ID; column: string } | null>(null);
+	// element is gone after the move. `column` is where a key sent it, so a quick second key builds on it; `from` is what
+	// the board showed then.
+	const pending = useRef<{ id: ID; column: string; from: BoardColumn[] } | null>(null);
 	const columnsRef = useRef(columns);
 	columnsRef.current = columns;
 	const propsRef = useRef(props);
@@ -125,13 +126,15 @@ export function BoardView(props: {
 
 	useLayoutEffect(() => {
 		const p = pending.current;
-		if (p === null) return;
+		// Wait for the write to land: a render before it (the announcement reset) shows the card where it was.
+		if (p === null || p.from === columns) return;
 		const el = [...(rootRef.current?.querySelectorAll<HTMLElement>(".cp-board-item") ?? [])].find((e) => e.dataset.taskId === p.id);
-		// Wait for the card to be in the column the key sent it to: a render before the write lands
-		// (the announcement reset) still shows it in the old one, and it is rebuilt when it moves.
+		// Another change may land before the write: the card is then still in the old column, and is rebuilt when it moves.
 		if (el === undefined || el.closest<HTMLElement>(".cp-board-col")?.dataset.column !== p.column) return;
 		pending.current = null;
 		el.focus();
+		// Moved within its column it may have kept the focus, and then focusing it scrolls nothing.
+		el.scrollIntoView({ block: "nearest", inline: "nearest" });
 	});
 
 	/**
@@ -193,7 +196,7 @@ export function BoardView(props: {
 	};
 
 	const moveFromKeyboard = (id: ID, columnId: string, to: BoardColumn | null, order: ID[], message: (title: string) => string) => {
-		pending.current = { id, column: columnId };
+		pending.current = { id, column: columnId, from: columnsRef.current };
 		// Clear first: the same message twice in a row is only announced when the text changes in between.
 		setAnnouncement("");
 		void write(id, order, to).then((moved) => {

@@ -397,6 +397,21 @@ describe("#335: a card moved with a key into a long list that is scrolled away f
 		expect(document.activeElement!.closest(column)).not.toBeNull();
 		expect(shows(m, column)).toBe(true);
 	});
+
+	it.each([
+		{ key: "ArrowUp", moves: -12 },
+		{ key: "ArrowDown", moves: 12 },
+	])("Alt+$key again and again: the board column scrolls along with the card", async ({ key, moves }) => {
+		const at = places["a board column"]!;
+		const m = await mount(at, COUNT);
+		await layout!.scrollTo(q(m.root, at.scroller!), 6000);
+		item(m, at, 118).focus();
+		for (let i = 0; i < Math.abs(moves); i++) {
+			await pressFocused(key, { altKey: true });
+			expect(focusedIndex()).toBe(118);
+			expect(shows(m, at.scroller!)).toBe(true);
+		}
+	});
 });
 
 describe("#335: a held Cmd/Ctrl+Enter", () => {
