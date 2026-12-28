@@ -1,6 +1,6 @@
 # Task block in notes
 
-A task block puts a live list of your open tasks, your completed ones, or both, inside a note, such as a project note or a daily page. It shows the tasks that match the filters you write and updates by itself.
+You can see your tasks inside a note, such as a project note or a daily page, without leaving it. A task block puts a live list there, of your open tasks, your completed ones, or both. It shows the tasks that match the filters you write and updates by itself.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/block-dashboard-dark.png">
@@ -11,7 +11,7 @@ From the block you can complete a task, reopen a completed one, or open it in Lo
 
 ## Add a block to a note
 
-Type a code block with the language `logwell`, and write one filter per line:
+To add a block, type a code block with the language `logwell`, and write one filter per line:
 
 ````
 ```logwell
@@ -21,37 +21,60 @@ scheduled: this week
 ```
 ````
 
-Move the cursor out of the block in Live Preview, or switch to reading view, to see the list. A block needs at least one `list`, `tag`, `due`, `scheduled` or `linked` line to say which tasks to show; without one it asks for it instead of listing every task. A note can hold several blocks, also inside callouts and embedded notes.
+Move the cursor out of the block in Live Preview, or switch to reading view, to see the list. A note can hold several blocks, also inside callouts and embedded notes.
+
+A block needs at least one `list`, `tag`, `due`, `scheduled` or `linked` line to say which tasks to show. Without one, it asks for it instead of listing every task. `section`, `priority`, `quadrant` and `status` alone do not choose tasks.
 
 ## Choose which tasks to show
 
-Write each filter as `key: value`. Capitals do not matter, and blank lines are ignored. Each filter can appear once. Every line narrows the list: a task has to match all of them. Write at least one of `list`, `tag`, `due`, `scheduled` or `linked`. `section`, `priority`, `quadrant` and `status` alone do not choose tasks.
+Write each filter as `key: value`. Capitals do not matter, and blank lines are ignored. Each filter can appear once, and a task has to match every line.
 
 | Filter | What it matches | Example |
 | --- | --- | --- |
-| `status` | `open` (the default), `completed` or `all`. With `completed` the block lists completed tasks instead of open ones, with `all` both; see [Show completed tasks](#show-completed-tasks). It does not choose tasks by itself. | `status: completed` |
+| `status` | `open` (the default), `completed` or `all`. With `completed` the block lists completed tasks instead of open ones, and with `all` it lists both. See [Show completed tasks](#show-completed-tasks). | `status: completed` |
 | `list` | Tasks in the list with that name. Use `Inbox` for the Inbox. Capitals, spaces, `-` and `_` do not matter, and an exact name wins, so `list: homework` finds "Home work". | `list: Home` |
 | `section` | Tasks in that section of the list. It needs a `list` line. | `section: Planning` |
-| `tag` | Tasks with that tag or a tag nested under it, so `tag: home` also matches `#home/garden`. Write a nested tag by its own name (`tag: garden`) or its full path. A tag name may be written with or without `#`. Renaming a tag does not change `tag:` lines in your notes; edit them yourself. Separate several tags with commas: a task with any of them shows. | `tag: errands` or `tag: home, work` |
+| `tag` | Tasks with that tag or a tag nested under it. | `tag: errands` or `tag: home, work` |
 | `due` | `today`, `overdue`, `this week`, `next 7 days`, one date as `DD-MM-YYYY`, or a range like `01-10-2026 to 15-10-2026`. Matches a task's deadline only. | `due: overdue` or `due: 20-10-2026` |
 | `scheduled` | The same values. Matches a task's planned date only; for a repeating task, its current occurrence. | `scheduled: 20-10-2026 to 25-10-2026` |
 | `priority` | `high`, `medium`, `low` or `none`. | `priority: high, medium` |
 | `quadrant` | A quadrant of the [Eisenhower matrix](matrix.md): `1` to `4`, or `urgent and important`, `important not urgent`, `urgent not important`, `neither`. | `quadrant: 1` |
 | `linked` | `this note`: tasks whose [description note](tasks.md) is the note that holds the block; for a repeating task, the note of its current day. | `linked: this note` |
 
-For `tag`, `priority` and `quadrant`, separate several values with commas: a task matches any of them.
+For `tag`, `priority` and `quadrant`, you can write several values with commas between them. A task then has to match any one of them.
 
-`due` and `scheduled` each look at one date, so `due: overdue` means the deadline has passed and `scheduled: overdue` means the planned date has passed. A repeating task has no deadline, so `due` never shows it; `scheduled` uses its current occurrence. Write both lines to ask for both: a task then needs a deadline and a planned date that each match. (The Date filter in [Search](views.md) still looks at both dates at once.) `this week` runs from the first to the last day of the current week, as set by **Week starts on** (see [Settings and commands](settings-and-commands.md)).
+About tags:
 
-A date is written day, month, year with two digits each for the day and the month: `02-10-2026` is 2 October 2026. A range has two dates joined by `to`, and both days are included; the first must not be after the second. The date can be in the past or the future, and spaces and capitals around `to` do not matter. Month names, weekdays, words like `tomorrow`, slashes and year-first dates are not read.
+- `tag: home` also matches `#home/garden`.
+- Write a nested tag by its own name (`tag: garden`) or its full path.
+- A tag name may be written with or without `#`.
+- Renaming a tag does not change `tag:` lines in your notes. Edit them yourself.
+
+`due` and `scheduled` each look at one date. `due: overdue` means the deadline has passed, and `scheduled: overdue` means the planned date has passed. The Date filter in [Search](views.md) is different, because it looks at both dates at once.
+
+A repeating task has no deadline, so `due` never shows it. `scheduled` uses its current occurrence. If you write both lines, a task needs a deadline and a planned date that each match.
+
+`this week` runs from the first to the last day of the current week, as set by **Week starts on** (see [Settings and commands](settings-and-commands.md)).
+
+Write a date as day, month, year, with two digits for the day and for the month: `02-10-2026` is 2 October 2026. A range has two dates joined by `to`. Both days are included, and the first must not be after the second.
+
+The date can be in the past or the future, and spaces and capitals around `to` do not matter. Month names, weekdays, words like `tomorrow`, slashes and year-first dates are not read.
 
 In an embedded note, `linked: this note` means the embedded note. Renaming the note does not break the block.
 
 ## Show completed tasks
 
-Add `status: completed` to list completed tasks instead of open ones. Without a `status` line, or with `status: open`, a block shows open tasks only. Add `status: all` to show both: the open tasks first, as an open block lists them, then the completed ones, as a completed block lists them.
+A block can also show what you have already done. Without a `status` line, or with `status: open`, it shows open tasks only. Add `status: completed` to list completed tasks instead. Add `status: all` to show both: first the open tasks, then the completed ones.
 
-A completed block shows the rows of the **Completed** view in [Views](views.md): completed tasks, plus one row for each completed occurrence of a repeating task, newest first. Subtasks are not nested under their parents; each is its own row. Every other filter narrows the rows as usual. For a completed occurrence, `list`, `section`, `tag`, `priority` and `quadrant` look at its task, `scheduled` and `linked` look at that day and its note, and `due` never shows it, because a repeating task has no deadline. Completed tasks and completed days are never overdue, so `due: overdue` and `scheduled: overdue` show nothing in a completed block (and nothing completed in a block with `status: all`).
+A completed block shows the rows of the **Completed** view in [Views](views.md). These are completed tasks, plus one row for each completed occurrence of a repeating task, newest first. Subtasks are not nested under their parents; each is its own row.
+
+Every other filter narrows the rows as usual. For a completed occurrence:
+
+- `list`, `section`, `tag`, `priority` and `quadrant` look at its task.
+- `scheduled` and `linked` look at that day and its note.
+- `due` never shows it, because a repeating task has no deadline.
+
+Completed tasks and completed days are never overdue. So `due: overdue` and `scheduled: overdue` show nothing in a completed block, and nothing completed in a block with `status: all`.
 
 ````
 ```logwell
@@ -62,15 +85,17 @@ list: Work
 
 ## Read the block
 
-The block shows open tasks, or completed ones with `status: completed`, or both with `status: all`, in the list's usual order (completed ones newest first, after the open ones). A subtask shows under its parent when both match. A subtask that matches without its parent shows with the parent's title in front of it. When the block has no `list` line, each row also shows its list. Rows look like the rows in Logwell, with the date, tags, subtask count and priority, but have no menu and cannot be dragged.
+The rows look like the rows in Logwell, with the date, tags, subtask count and priority, but they have no menu and cannot be dragged. Open tasks are in the list's usual order, and completed ones are newest first. A subtask shows under its parent when both match. A subtask that matches without its parent shows with the parent's title in front of it. When the block has no `list` line, each row also shows its list.
 
 The header lists your filters, a `status` line included, and shows how many tasks matched; a subtask counts with its parent. A long result scrolls inside the block.
 
 ## Complete a task
 
-Tick the checkbox to complete the task. A notice says what was completed and offers **Undo**. A task with open subtasks asks first, as it does in the app: choose **Complete all (n)** to complete them all. A repeating task completes its current occurrence.
+You can complete a task right in the note. Tick its checkbox. A notice says what was completed and offers **Undo**. A task with open subtasks asks first, as it does in the app: choose **Complete all (n)** to complete them all. A repeating task completes its current occurrence.
 
-The row stays a moment so you see the check, then leaves. Tick it again in that moment to reopen the task. In a block with `status: all` the row does not leave: it moves from the open tasks to the completed ones, and unticking moves it back, unless the block filters for overdue tasks: a completed task is never overdue, so its row stays a moment and then leaves.
+The row stays a moment so you see the check, then leaves. Tick it again in that moment to reopen the task.
+
+In a block with `status: all` the row does not leave. It moves from the open tasks to the completed ones, and unticking moves it back. The exception is a block that filters for overdue tasks: a completed task is never overdue, so its row stays a moment and then leaves.
 
 In a completed block, untick a row to reopen it, as in the **Completed** view:
 
@@ -80,17 +105,26 @@ In a completed block, untick a row to reopen it, as in the **Completed** view:
 ## Open a task or the app
 
 - Click a row to open the task in Logwell, in its list, with its details pane open.
-- Click **Open in Logwell** in the top-right corner of the block to open the app on the view closest to your filters: **Completed** when there is a `status: completed` line (a `status: all` block follows the rest of this list), otherwise the list when there is a `list` line, otherwise the tag (when the `tag` line comes down to one tag; a child tag listed with its parent counts as the parent), otherwise Today or Upcoming for a `due` or `scheduled` line. Otherwise the button only opens the app.
+- Click **Open in Logwell** in the top-right corner of the block to open the app on the view closest to your filters.
+
+The view is chosen in this order. A block with `status: all` skips the first line.
+
+1. **Completed**, when there is a `status: completed` line.
+2. The list, when there is a `list` line.
+3. The tag, when the `tag` line comes down to one tag. A child tag listed with its parent counts as the parent.
+4. Today, for `due` or `scheduled` with `today` or `overdue`, and Upcoming for other dates.
+
+If none of these fit, the button only opens the app.
 
 In Live Preview, clicking a row, a checkbox or **Open in Logwell** leaves the cursor where it was, so the block stays drawn.
 
 ## Use the keyboard
 
-Tab to a row and use Up and Down to move between rows. Enter or Space opens the task, and Cmd+Enter or Ctrl+Enter completes it.
+You can use a block without a mouse. Tab to a row and use Up and Down to move between rows. Enter or Space opens the task, and Ctrl+Enter (Cmd+Enter on Mac) completes it.
 
 ## When the block updates
 
-The block redraws a moment after any change to your tasks, including a change of what syncs with TickTick that adds or removes a task's "Not synced" mark. There is nothing to refresh. A block in a collapsed callout or on a tab you are not looking at waits until you see it.
+There is nothing to refresh. The block redraws a moment after any change to your tasks. This includes a change of what syncs with TickTick that adds or removes a task's "Not synced" mark. A block in a collapsed callout, or on a tab you are not looking at, waits until you see it.
 
 After midnight, a block that depends on the date, such as `scheduled: today` or `due: today`, moves on to the new day by itself within a minute.
 
@@ -100,10 +134,10 @@ If you open a different database, or close it, the blocks follow. If you turn Lo
 
 | The block says | What to do |
 | --- | --- |
-| No list named "Wrok". | Check the list name. Sections and tags say the same. |
+| No list named "Wrok". | Check the list name. Sections and tags have messages like this one. |
 | "homework" matches several lists: Home work, Home-work. Use the exact name. | Two lists differ only by spaces, `-` or `_`. Type the full name of one. |
 | Unknown filter "colour". | Use one of the filters above. |
-| Unknown due value "soon". Use today, overdue, this week, next 7 days, a date like 20-10-2026, or a range like 01-10-2026 to 15-10-2026. | Use one of the values the message lists. A date needs a two-digit day and month, a real day, and a range must end on or after its start. Scheduled says the same; priority, quadrant and linked list their own values. |
+| Unknown due value "soon". Use today, overdue, this week, next 7 days, a date like 20-10-2026, or a range like 01-10-2026 to 15-10-2026. | Use one of the values the message lists. A date needs a two-digit day and month and must be a real day, and a range must end on or after its start. `scheduled` has the same message; `priority`, `quadrant` and `linked` list their own values. |
 | A tag name is missing in "home,". | A comma has nothing after or before it. Remove it or write the tag name. |
 | Expected "key: value", got "...". | Add the colon after the filter name. |
 | Unknown status value "done". Use open, completed or all. | Write `status: open`, `status: completed` or `status: all`. |
@@ -114,7 +148,7 @@ If you open a different database, or close it, the blocks follow. If you turn Lo
 | No tasks found. | The filters are fine, and no task matches them: no open task, or no completed one with `status: completed`. |
 | Open a Logwell database to see tasks. | Open or create a database (see [Getting started](getting-started.md)). The block fills in. |
 
-A block with several problems lists each one. The message replaces the rows until you fix the block.
+If a block has several problems, it lists each one. The message replaces the rows until you fix the block.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/block-message-dark.png">
@@ -123,7 +157,7 @@ A block with several problems lists each one. The message replaces the rows unti
 
 ## Examples
 
-The action items of a meeting note: link tasks to the note, then show them in it.
+Here are some blocks you can copy. For the action items of a meeting, link tasks to the meeting note, then show them in it:
 
 ````
 ```logwell
