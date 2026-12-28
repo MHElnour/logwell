@@ -35,5 +35,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#4) Fixed an open **Date** or **Priority, list, tags and note** popover of an add bar staying open and no longer listening to the keyboard after a click on the plus icon or a gap in the bar. Such a click now closes it.
 - (#4) Fixed Escape doing nothing in the small panel that edits a recognized date, list or note of an add bar, after a click on its text and on its **Apply** and **Cancel** buttons.
 - (#4) Fixed Escape not closing the **Unscheduled** list of the calendar after a click on its title or an empty part of it.
+- (#4) Fixed Escape and Enter doing nothing in the field for a new section after a click on the message under it, such as the one for a name that is taken.
 
 ## Security

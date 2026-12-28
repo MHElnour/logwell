@@ -39,7 +39,15 @@ export function AddSectionField(props: {
 		}
 	};
 	return (
-		<div class={`cp-section-add-field${props.cls === undefined ? "" : ` ${props.cls}`}`}>
+		<div
+			class={`cp-section-add-field${props.cls === undefined ? "" : ` ${props.cls}`}`}
+			// A press on the error or a gap belongs to the field, as to a label: the field keeps the focus and its keys.
+			onMouseDown={(e) => {
+				if (e.target === inputRef.current) return;
+				e.preventDefault();
+				inputRef.current?.focus();
+			}}
+		>
 			<input
 				ref={inputRef}
 				type="text"
