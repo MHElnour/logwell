@@ -104,7 +104,10 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 					if (ref.current !== null) ref.current.checked = doneRef.current;
 				}, 0);
 			}}
-			onKeyDown={(e) => e.stopPropagation()}
+			onKeyDown={(e) => {
+				// Its keys are not those of the row around it. Escape is for what is around the row.
+				if (e.key !== "Escape") e.stopPropagation();
+			}}
 		/>
 	);
 }

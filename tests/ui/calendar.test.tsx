@@ -767,6 +767,19 @@ describe("calendar section", () => {
 			expect([cal(m.root).querySelector(".cp-cal-unscheduled"), document.activeElement]).toEqual([null, toggle]);
 		});
 
+		it("#4: Escape closes the drawer from the checkbox of a row too, whose other keys stay its own", async () => {
+			const m = await mountApp();
+			await m.h.app.tasks.create({ title: "Someday" });
+			await openCalendar(m);
+			await click(byLabel(cal(m.root), "Unscheduled"));
+			const box = q(cal(m.root), ".cp-cal-unscheduled .cp-task-row .cp-task-checkbox");
+			for (const key of ["Enter", " ", "ArrowDown", "ContextMenu"]) expect([key, keydown(box, key).defaultPrevented]).toEqual([key, false]);
+			await settle();
+			expect(cal(m.root).querySelector(".cp-details")).toBeNull();
+			await pressKey(box, "Escape");
+			expect(cal(m.root).querySelector(".cp-cal-unscheduled")).toBeNull();
+		});
+
 		it("#4: Escape that cancels a composition leaves the drawer open", async () => {
 			const m = await mountApp();
 			await openCalendar(m);
