@@ -9,8 +9,8 @@
 //    render are inside the time (the first frame callback runs before that frame is painted, the second after);
 //  - a step waits at most `timeoutMs`, then throws (the harness calls that row broke);
 //  - a step whose result is already on screen throws before its click: the clock would measure nothing.
-// The two-frame wait is a floor of roughly 17-33 ms on every step. Query helpers only see the visible app view,
-// because background tabs keep hidden copies.
+// The two-frame wait is a floor on every step of one to two frames of the screen: about 17 to 33 ms at 60 Hz and
+// half of that at 120 Hz. Query helpers only see the visible app view, because background tabs keep hidden copies.
 
 export const RENDERER_SRC = `
 const L = { rafFallbacks: 0 };
@@ -51,6 +51,16 @@ const timed = async (what, timeoutMs, action, cond) => {
 };
 const need = (el, what) => { if (el === null || el === undefined) throw new Error("not found: " + what); return el; };
 const plugin = () => window.app.plugins.plugins.logwell;
+
+/**
+ * Obsidian redraws the tab bar after a tab is detached, then shrinks a copy of each closed header out of view. So
+ * while the main area has more headers than tabs, that work would still share the thread with a timed step.
+ */
+const closedTabsGone = () => {
+	let tabs = 0;
+	window.app.workspace.iterateRootLeaves(() => { tabs++; });
+	return document.querySelectorAll(".mod-root .workspace-tab-header").length <= tabs;
+};
 
 const RAIL_ROOT = { Tasks: ".cp-tasks", Calendar: ".cp-calendar", Habits: ".cp-habits", Focus: ".cp-focus", Matrix: ".cp-matrix" };
 
@@ -123,10 +133,12 @@ const goTo = async (kind, arg, timeoutMs) => {
 
 window.__limits = {
 	/** Closes the database and the app tabs, so memory does not pile up between rows. */
-	async cleanup() {
+	async cleanup(timeoutMs = 10000) {
 		const p = plugin();
 		window.app.workspace.detachLeavesOfType("checkpoint-app");
 		await p.setActiveDatabase("");
+		await waitFor(closedTabsGone, timeoutMs, "the closed tabs to leave the tab bar");
+		await frames(2);
 		return true;
 	},
 

@@ -107,3 +107,53 @@ describe("the limits renderer on the real app", () => {
 		expect(has(`.cp-tasks .cp-task-row[data-task-id="${id}"]`)).toBe(false);
 	});
 });
+
+describe("the limits renderer's cleanup", () => {
+	const TIMEOUT_MS = 2000;
+
+	/** A main area with one tab left in the workspace and `closing` headers Obsidian has not removed yet. */
+	function tabBar(closing: number): HTMLElement[] {
+		const header = (parent: Element): HTMLElement => {
+			const el = parent.appendChild(document.createElement("div"));
+			el.className = "workspace-tab-header";
+			return el;
+		};
+		const split = (cls: string): HTMLElement => {
+			const el = document.body.appendChild(document.createElement("div"));
+			el.className = `limits-split ${cls}`;
+			return el;
+		};
+		const main = split("mod-root");
+		header(main);
+		// A sidebar tab is not a tab of the main area.
+		header(split("mod-left-split"));
+		Object.assign(window, {
+			app: {
+				plugins: { plugins: { logwell: { setActiveDatabase: () => Promise.resolve() } } },
+				workspace: { detachLeavesOfType: () => undefined, iterateRootLeaves: (cb: () => void) => cb() },
+			},
+		});
+		renderer().runInThisContext();
+		return Array.from({ length: closing }, () => header(main));
+	}
+
+	afterEach(() => document.querySelectorAll(".limits-split").forEach((el) => el.remove()));
+
+	it("waits until every closed tab's header is gone", async () => {
+		const closing = tabBar(2);
+		let done = false;
+		const cleanup = call("cleanup", TIMEOUT_MS).then(() => (done = true));
+		for (const header of closing) {
+			await new Promise((resolve) => setTimeout(resolve, 60));
+			expect(done).toBe(false);
+			header.remove();
+		}
+		await cleanup;
+		expect(done).toBe(true);
+	});
+
+	it("fails when a closed tab's header stays", async () => {
+		tabBar(1);
+		await expect(call("cleanup", 50)).rejects.toThrow(/waiting for the closed tabs to leave the tab bar/);
+	});
+});

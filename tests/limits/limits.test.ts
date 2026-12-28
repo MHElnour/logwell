@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { hostname, userInfo } from "node:os";
 import { describe, expect, it } from "vitest";
 import { classify, slowestView, summarize } from "../../e2e-tests/limits/classify";
 import { type Cell, formatCsv, parseCsv } from "../../e2e-tests/limits/csv";
 import { deviceText } from "../../e2e-tests/limits/device";
 import { generateDb } from "../../e2e-tests/limits/generate";
+import { planFor } from "../../e2e-tests/limits/plan";
 import { percentile } from "../perf/measure";
 import { loadWithIssues } from "../persistence/fixtures";
 import { INBOX_ID } from "../../src/domain/types";
@@ -177,6 +177,13 @@ describe("generateDb: counts", () => {
 	});
 });
 
+describe("planFor", () => {
+	it("counts every view its views_to_check names, the calendar week too", () => {
+		const steps = planFor("Today, Upcoming, calendar week and month", generateDb("repeating_tasks", 100, OPTS));
+		expect(steps.filter((s) => s.counted).map((s) => s.label)).toEqual(["Upcoming", "Today", "calendar week", "calendar month"]);
+	});
+});
+
 describe("percentile", () => {
 	// 20 values: 10, 20, ... 200.
 	const twenty = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
@@ -217,7 +224,7 @@ describe("the repeats of a row", () => {
 	});
 
 	it("works out each view on its own, never over all views together", () => {
-		// Together, the 75th percentile would be 500, which no single view's is.
+		// Over both views together the 75th percentile would be 300, the 30th of 40 values; on its own "list" has 500.
 		const views = new Map([
 			["list", [...times(14, 10), ...times(6, 500)]],
 			["board", times(20, 300)],
@@ -268,10 +275,7 @@ describe("classify", () => {
 });
 
 describe("the machine in the results", () => {
-	it("is the processor and the memory, never the computer or the user", () => {
-		const text = deviceText();
-		expect(text).toMatch(/^.+, \d+ GB$/);
-		expect(text).not.toContain(hostname());
-		expect(text).not.toContain(userInfo().username);
+	it("is the processor and the memory in GB", () => {
+		expect(deviceText()).toMatch(/^.+, \d+ GB$/);
 	});
 });

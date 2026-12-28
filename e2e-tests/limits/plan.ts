@@ -31,11 +31,11 @@ export function planFor(views: string, g: Generated): Step[] {
 			return [sidebar("Inbox", "sidebar tag tree")];
 		case "details pane, list":
 			return [sidebar(big, "list"), { label: "details pane", kind: "select", arg: g.markers.parentTaskId ?? "", counted: true }];
-		case "Today, Upcoming, calendar month":
+		case "Today, Upcoming, calendar week and month":
 			return [
 				sidebar("Upcoming"),
 				sidebar("Today"),
-				{ label: "calendar week", kind: "rail", arg: "Calendar", counted: false },
+				{ label: "calendar week", kind: "rail", arg: "Calendar", counted: true },
 				{ label: "calendar month", kind: "cal", arg: "Month", counted: true },
 			];
 		case "calendar month and week":
