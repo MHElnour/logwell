@@ -66,6 +66,11 @@ Rules:
    ```
 
 8. CI creates the release. Check the Actions tab, then the Releases page.
+9. While the version is `0.x`, CI publishes the release as a pre-release, and Obsidian does not offer a pre-release to users. After checking it, make it the latest release:
+
+   ```sh
+   gh release edit 0.7.0 --prerelease=false --latest
+   ```
 
 If the pull request needs another change, do not add a commit to it, because the tag would not include that commit. Close the pull request, delete the local tag (`git tag -d 0.7.0`) and the release branch, fix the problem through its own pull request, and start again.
 
