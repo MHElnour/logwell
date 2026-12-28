@@ -8,6 +8,7 @@ import { appHarness } from "../app/harness";
 import { type AppMount, click, day, fakeTimers, focusedIndex, indexOfTaskId, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { openMatrix } from "./matrix-helpers";
+import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // What stays when rows come and go. When the focused row leaves its list (completed, deleted, edited, undone, synced),
@@ -362,6 +363,39 @@ describe("#335: the focus is left alone", () => {
 		m.root.addEventListener("focusin", () => focused.push(focusedIndex()));
 		await pressFocused("1");
 		expect(focused).toEqual([100]);
+	});
+});
+
+describe("#335: a card moved with a key into a long list that is scrolled away from its new place", () => {
+	const COUNT = 300;
+	const shows = (m: AppMount, scroller: string) => {
+		const at = document.activeElement!.getBoundingClientRect();
+		const view = q(m.root, scroller).getBoundingClientRect();
+		return at.top >= view.top && at.bottom <= view.bottom;
+	};
+
+	it("the quadrant goes to it and stays there", async () => {
+		const at = places["the matrix"]!;
+		// It lands first in the quadrant; the cards it lands among were never drawn and are taller than those that were.
+		const m = await mount({ ...at, open: openMatrix }, COUNT + 1, (i) => (i === COUNT ? { ...quadrantFlags("urgent"), createdAt: "2020-01-01T00:00:00Z" } : {}), (i) => (i > 20 && i < 60 ? 78 : 52));
+		await layout!.scrollTo(q(m.root, at.scroller!), 6000);
+		q(m.root, `[data-task-id="${taskId(COUNT + 1)}"]`).focus();
+		await pressFocused("4");
+		expect(focusedIndex()).toBe(COUNT);
+		expect(document.activeElement!.closest(at.list)).not.toBeNull();
+		expect(shows(m, at.scroller!)).toBe(true);
+	});
+
+	it("the board column goes to it and stays there", async () => {
+		const column = '.cp-board-col[data-column="2026-10-03"] .cp-board-col-body';
+		const m = await mount({ ...places["a board column"]!, open: (x) => openBoard(x, "Upcoming") }, COUNT, (i) => ({ priority: i === 20 ? 2 : i < 100 ? 3 : 1, scheduled: day(i === 20 ? "2026-10-02" : "2026-10-03") }));
+		await pickItem(m, await openViewMenu(m, q(m.root, ".cp-tasks")), "Sort: by priority");
+		await layout!.scrollTo(q(m.root, column), 12000);
+		q(m.root, `[data-task-id="${taskId(21)}"].cp-board-item`).focus();
+		await pressFocused("ArrowRight", { altKey: true });
+		expect(focusedIndex()).toBe(20);
+		expect(document.activeElement!.closest(column)).not.toBeNull();
+		expect(shows(m, column)).toBe(true);
 	});
 });
 

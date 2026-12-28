@@ -159,11 +159,15 @@ export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iter
 			// The first one that is still there and in its place: the card at the top may be the one that left or was moved.
 			const anchor = shown.find((s) => scroller.contains(s.el) && keptItsPlace(s));
 			if (anchor === undefined) continue;
+			let set = scroller.scrollTop;
 			const putBack = (): boolean => {
-				if (!scroller.contains(anchor.el)) return false;
+				// Scrolled by something else since: the focus went to a moved card, or a key or the wheel came. That one counts.
+				if (scroller.scrollTop !== set || !scroller.contains(anchor.el)) return false;
 				const moved = anchor.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
 				if (Math.abs(moved) <= 0.5) return false;
 				scroller.scrollTop += moved;
+				// Read back: a browser rounds it, and stops it at the end.
+				set = scroller.scrollTop;
 				return true;
 			};
 			if (putBack()) for (const box of scroller.querySelectorAll(BOXES)) virtualHandle(box)?.follow(putBack);

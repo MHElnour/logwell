@@ -13,11 +13,6 @@ export interface LayoutRules {
 	viewport(el: HTMLElement): number | undefined;
 	/** The space between an element's children (a flex column's `row-gap`); none by default. */
 	gap?(el: HTMLElement): number | undefined;
-	/**
-	 * Elements placed by their own `top`, `left` and `translate()` instead of in the stack: "fixed" ones on the page, "absolute"
-	 * ones in their parent, which they scroll with and whose scroller they make longer when they reach past its end.
-	 */
-	floating?: { selector: string; position: "fixed" | "absolute" };
 }
 
 export interface FakeLayout {
@@ -44,20 +39,12 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 	const viewport = (el: HTMLElement) => rules.viewport(el);
 	// Board columns sit side by side: together they are as tall as the tallest.
 	const inline = (el: Element) => el.classList.contains("cp-board-col");
-	const floats = (el: Element) => rules.floating !== undefined && el.matches(rules.floating.selector);
-	const px = (value: string) => parseFloat(value) || 0;
-	const placed = (el: HTMLElement) => {
-		const [x, y] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(el.style.transform)?.slice(1).map(Number) ?? [0, 0];
-		const on = rules.floating!.position === "absolute" ? el.parentElement! : null;
-		return { top: (on === null ? 0 : top(on)) + px(el.style.top) + y!, left: (on === null ? 0 : horizontal(on).left) + px(el.style.left) + x! };
-	};
 	const stacked = (parent: HTMLElement, stop: Element | null): number => {
 		const gap = rules.gap?.(parent) ?? 0;
 		let sum = 0;
 		let row = 0;
 		let first = true;
 		for (const c of parent.children) {
-			if (floats(c)) continue;
 			if (!first) sum += gap;
 			first = false;
 			if (c === stop) break;
@@ -67,13 +54,6 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		return sum + row;
 	};
 	const contentHeight = (el: HTMLElement): number => stacked(el, null);
-	/** All a scroller can show: its content, and an absolute element that reaches past it. */
-	const scrollable = (el: HTMLElement): number => {
-		let end = contentHeight(el);
-		if (rules.floating?.position !== "absolute") return end;
-		for (const f of el.querySelectorAll<HTMLElement>(rules.floating.selector)) end = Math.max(end, placed(f).top + height(f) - top(el) + scrollTopOf(el));
-		return end;
-	};
 	const height = (el: HTMLElement): number => {
 		if (el.hidden || el.style?.display === "none") return 0;
 		const vp = viewport(el);
@@ -87,7 +67,6 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 	const top = (el: HTMLElement): number => {
 		const parent = el.parentElement;
 		if (parent === null) return 0;
-		if (floats(el)) return placed(el).top;
 		const t = top(parent) - (viewport(parent) !== undefined ? scrollTopOf(parent) : 0);
 		if (!inline(el)) return t + stacked(parent, el);
 		// A column starts at the top of its row, after the stacked siblings before it.
@@ -103,7 +82,6 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 			const cols = [...el.parentElement.children].filter((c) => c.classList.contains("cp-board-col"));
 			return { left: cols.indexOf(el) * (COLUMN_W + COLUMN_GAP), width: COLUMN_W };
 		}
-		if (floats(el)) return { left: placed(el).left, width: px(el.style.width) };
 		return el.parentElement === null ? { left: 0, width: PAGE_W } : horizontal(el.parentElement);
 	};
 
@@ -125,7 +103,7 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 	Object.defineProperty(Element.prototype, "scrollHeight", {
 		configurable: true,
 		get(this: HTMLElement) {
-			return viewport(this) !== undefined ? Math.max(scrollable(this), viewport(this)!) : height(this);
+			return viewport(this) !== undefined ? Math.max(contentHeight(this), viewport(this)!) : height(this);
 		},
 	});
 	Object.defineProperty(Element.prototype, "scrollTop", {
@@ -136,7 +114,7 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		set(this: HTMLElement, v: number) {
 			const vp = viewport(this);
 			if (vp === undefined) return;
-			const max = Math.max(0, scrollable(this) - vp);
+			const max = Math.max(0, contentHeight(this) - vp);
 			scrollTops.set(this, Math.min(Math.max(0, v), max));
 		},
 	});
@@ -151,7 +129,9 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 			const before = s.scrollTop;
 			if (r.top < sr.top) s.scrollTop = before - (sr.top - r.top);
 			else if (r.bottom > sr.top + vp) s.scrollTop = before + (r.bottom - (sr.top + vp));
-			if (s.scrollTop !== before) s.dispatchEvent(new Event("scroll"));
+			// The event comes later, with the frame: what the focus interrupted is drawn first.
+			const scrolled = s;
+			if (s.scrollTop !== before) setTimeout(() => scrolled.dispatchEvent(new Event("scroll")), 0);
 		}
 	};
 	// Like a browser, focusing an element shows it; so does asking for it (only as { block: "nearest" } here).
