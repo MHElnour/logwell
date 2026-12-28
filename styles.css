@@ -5451,6 +5451,11 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	background: var(--cp-surface-pane);
 }
 
+/* A press on its text or a gap gives it the focus, for its keys only. */
+.checkpoint-view .cp-cal-unscheduled:focus {
+	outline: none;
+}
+
 .checkpoint-view .cp-cal-unscheduled-title {
 	margin: 0;
 	padding: var(--size-4-1) var(--size-4-2) var(--size-4-2);

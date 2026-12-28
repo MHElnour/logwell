@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, dateLine, day, dragTo, expectLabelsResolve, fakeResizeObserver, keydown, mountApp, openProp, pressKey, q, releaseAt, settle, strayAriaLabels, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, at, byLabel, click, dateLine, day, dragTo, expectLabelsResolve, fakeResizeObserver, keydown, mountApp, openProp, pressFocused, pressKey, pressPlain, q, releaseAt, settle, strayAriaLabels, timeLine, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { storeOverride } from "../app/harness";
 import { movedDate, movesOf } from "../domain/recurrence-fixtures";
@@ -748,6 +748,32 @@ describe("calendar section", () => {
 			expect(seen).toEqual([]);
 			expect(document.activeElement).toBe(toggle);
 			expect(cal(m.root).closest<HTMLElement>(".cp-section")!.hidden).toBe(false);
+		});
+
+		it.each([
+			{ name: "its title", part: ".cp-cal-unscheduled-title" },
+			{ name: "a gap in its head", part: ".cp-cal-unscheduled-head" },
+			{ name: "the empty part under the rows", part: "" },
+		])("#4: Escape closes the drawer after a press on $name, and gives the focus to the toggle", async ({ part }) => {
+			const m = await mountApp();
+			await m.h.app.tasks.create({ title: "Someday" });
+			await openCalendar(m);
+			const toggle = byLabel(cal(m.root), "Unscheduled")!;
+			await click(toggle);
+			const drawer = q(cal(m.root), ".cp-cal-unscheduled");
+			await pressPlain(part === "" ? drawer : q(drawer, part));
+			expect(document.activeElement).toBe(drawer);
+			await pressFocused("Escape");
+			expect([cal(m.root).querySelector(".cp-cal-unscheduled"), document.activeElement]).toEqual([null, toggle]);
+		});
+
+		it("#4: Escape that cancels a composition leaves the drawer open", async () => {
+			const m = await mountApp();
+			await openCalendar(m);
+			await click(byLabel(cal(m.root), "Unscheduled"));
+			const drawer = q(cal(m.root), ".cp-cal-unscheduled");
+			expect((await pressKey(drawer, "Escape", { isComposing: true })).defaultPrevented).toBe(false);
+			expect(drawer.isConnected).toBe(true);
 		});
 
 		it("closing the details brings the unscheduled drawer back (it only hides while details are open)", async () => {

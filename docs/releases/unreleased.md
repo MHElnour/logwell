@@ -34,5 +34,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#4) Fixed Escape, Tab and the arrow keys doing nothing in the **Date** and **Priority, list, tags and note** popovers of Quick Add, and in the repeat options there, after a click on a heading or an empty part of them.
 - (#4) Fixed an open **Date** or **Priority, list, tags and note** popover of an add bar staying open and no longer listening to the keyboard after a click on the plus icon or a gap in the bar. Such a click now closes it.
 - (#4) Fixed Escape doing nothing in the small panel that edits a recognized date, list or note of an add bar, after a click on its text and on its **Apply** and **Cancel** buttons.
+- (#4) Fixed Escape not closing the **Unscheduled** list of the calendar after a click on its title or an empty part of it.
 
 ## Security

@@ -216,6 +216,8 @@ export function CalendarSection(props: {
 				<aside
 					class="cp-cal-unscheduled"
 					aria-labelledby={unscheduledTitleId}
+					// A press on its text or a gap gives it the focus, so that Escape goes on working.
+					tabIndex={-1}
 					onPointerDown={(e) => {
 						// A row of the drawer drags onto the grid. Controls inside a row (the checkbox) keep their click.
 						const target = e.target as HTMLElement;
@@ -227,7 +229,7 @@ export function CalendarSection(props: {
 					}}
 					onKeyDown={(e) => {
 						// Escape closes only the drawer: the key must not reach Obsidian's handlers.
-						if (e.key === "Escape") {
+						if (e.key === "Escape" && !e.isComposing) {
 							e.preventDefault();
 							e.stopPropagation();
 							closeUnscheduled();
