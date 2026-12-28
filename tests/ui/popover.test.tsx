@@ -79,6 +79,16 @@ describe("the popover layer", () => {
 		expect(sizes.watched()).toEqual([]);
 	});
 
+	it("#4: a popover above its anchor stays there when it gets shorter, as a picker does while its field is typed in", () => {
+		const sizes = fakeResizeObserver();
+		const layout = fakePopoverLayout({ barTop: 500, popHeight: 400, windowHeight: 900 });
+		const pop = mountPop(document.body);
+		expect(pop.classList.contains("is-above")).toBe(true);
+		layout.popHeight = 100;
+		sizes.resize(pop);
+		expect(pop.classList.contains("is-above")).toBe(true);
+	});
+
 	it.each<{ name: string; from: string; shiftKey: boolean; to: string }>([
 		{ name: "Tab goes to the next one", from: "b", shiftKey: false, to: "c" },
 		{ name: "Shift+Tab goes to the one before", from: "b", shiftKey: true, to: "a" },
@@ -553,6 +563,8 @@ describe("fitPopover", () => {
 		["stays below when above is no better", { anchorTop: 60, anchorBottom: 112, limitBottom: 400 }, { above: false, maxHeight: 400 - 112 - 8 - 12 }],
 		["never goes under a minimum height, even with almost no space", { anchorTop: 10, anchorBottom: 62, limitBottom: 80 }, { maxHeight: 160 }],
 		["does not flip when the popover fits below", { natural: 200, anchorTop: 600, anchorBottom: 652, limitBottom: 900 }, { above: false }],
+		["#4: stays above once it is there, when it gets short enough to fit below", { natural: 40, anchorTop: 600, anchorBottom: 652, limitBottom: 900, staysAbove: true }, { above: true, maxHeight: 600 - 0 - 8 - 12 }],
+		["#4: goes below again when that side has become the roomier one", { natural: 40, anchorTop: 200, anchorBottom: 252, limitBottom: 900, staysAbove: true }, { above: false }],
 	])("%s", (_name, patch, fit) => {
 		expect(fitPopover({ ...base, ...patch })).toMatchObject(fit);
 	});

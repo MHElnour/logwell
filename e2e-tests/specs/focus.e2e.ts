@@ -145,7 +145,8 @@ describe("Focus", function () {
 		// The defaults are 4 rounds of 25 minutes: 3 steps down to one round; 4 steps of 5 and 4 of 1 down to one minute.
 		await stepSetting(focus, "Decrease rounds", 3);
 		await stepSetting(focus, "Decrease focus", 8);
-		await focus.$(".cp-focus-task select").selectByAttribute("value", taskId);
+		await focus.$(".cp-focus-task-button").click();
+		await focus.$(`.cp-picker-pop [role="option"][id$="-option-${taskId}"]`).click();
 		await focus.$("button=Start focus").click();
 
 		await browser.waitUntil(async () => (await timerState()) !== null, { timeout: 5000, timeoutMsg: "the set did not start" });

@@ -10,6 +10,7 @@
 // flips above it when that is clearly roomier. Its body scrolls; the Clear / OK footer stays visible.
 // A popover that may cover its anchor (those of the task details) and fits neither under nor above it is laid over it
 // instead: moved up from its place under it only as far as it must, so that it scrolls only in a window that is too short.
+// Any other keeps the side it opened on while that is the roomier one, also when what it holds gets shorter.
 // Without the Popover API it stays where the stylesheet puts it (under the anchor, inside its container),
 // so every clipping container around the anchor limits it too.
 
@@ -35,6 +36,8 @@ interface FitInput {
 	gap: number;
 	/** Whether it may cover its anchor when it fits neither under nor above it. */
 	canCover?: boolean;
+	/** Whether it is above the anchor now and stays there, although it would fit under it again. */
+	staysAbove?: boolean;
 }
 
 interface Fit {
@@ -52,7 +55,7 @@ export function fitPopover(i: FitInput): Fit {
 		const top = Math.max(i.limitTop + POP_MARGIN, i.limitBottom - POP_MARGIN - i.natural);
 		return { above: false, maxHeight: heightIn(i.limitBottom - i.limitTop - 2 * POP_MARGIN), lift: i.anchorBottom + i.gap - top };
 	}
-	const flip = i.natural > below && above > below;
+	const flip = above > below && (i.natural > below || i.staysAbove === true);
 	return { above: flip, maxHeight: heightIn(flip ? above : below), lift: 0 };
 }
 
@@ -117,12 +120,13 @@ function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean): void
 	pop.style.setProperty("--cp-pop-anchor-w", `${a.width}px`);
 	// Measure the unconstrained size and the default placement.
 	pop.style.removeProperty("--cp-pop-max");
+	const wasAbove = pop.classList.contains("is-above");
 	pop.classList.remove("is-above");
 	const box = pop.getBoundingClientRect();
 	if (box.height === 0 && a.height === 0) return; // no layout (not rendered)
 	const doc = pop.ownerDocument;
 	const limits = layered ? windowLimits(doc) : inPlaceLimits(anchor);
-	const fit = fitPopover({ anchorTop: a.top, anchorBottom: a.bottom, ...limits, natural: box.height, gap, canCover });
+	const fit = fitPopover({ anchorTop: a.top, anchorBottom: a.bottom, ...limits, natural: box.height, gap, canCover, staysAbove: wasAbove && !canCover });
 	/** From the anchor to the popover; negative when it covers the anchor. */
 	const distance = gap - fit.lift;
 	pop.style.setProperty("--cp-pop-gap", `${distance}px`);

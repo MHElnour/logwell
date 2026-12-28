@@ -605,6 +605,11 @@ export async function openProp(pane: HTMLElement, id: PropertyId): Promise<HTMLE
 	return propRow(pane, id);
 }
 
+/** A popover that searches a list: its field, its rows as text, and the row of an item (null for the choice of nothing). */
+export const pickerField = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-picker-pop input");
+export const pickerTexts = (root: ParentNode) => qa(root, ".cp-picker-pop .cp-opt-label").map((el) => el.textContent);
+export const pickerRow = (root: ParentNode, id: string | null) => qa(root, ".cp-picker-pop .cp-opt").find((el) => el.id.endsWith(`-option-${id ?? ""}`))!;
+
 /** The line of a date popover of the details that holds the date as text, and the one with the time. */
 export const dateLine = (root: ParentNode) => q<HTMLInputElement>(root, '.cp-date-editor [aria-label="Type a date"]');
 export const timeLine = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-date-time input");

@@ -4,7 +4,7 @@ import { settle } from "./app-helpers";
 // Every element stacks its children top to bottom; a rule gives the height of leaves (a row, a heading, a
 // card); a spacer is as tall as its `--cp-virtual-h`; a scroller is as tall as its viewport and moves its content
 // up by its scrollTop. Board columns sit side by side, 300 px wide with a 10 px gap. getBoundingClientRect,
-// clientHeight, scrollHeight and scrollTop follow that layout, and focus() scrolls like a browser, until `restore()`.
+// clientHeight, scrollHeight and scrollTop follow that layout, and focus() and scrollIntoView() scroll like a browser, until `restore()`.
 
 export interface LayoutRules {
 	/** The height of an element that is not a scroller, or undefined to sum its children. */
@@ -119,24 +119,35 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		},
 	});
 
-	// Like a browser, focusing an element scrolls every scroller around it just enough to show it, the nearest first.
+	/** Scrolls every scroller around an element just enough to show it, the nearest first. */
+	const reveal = (el: HTMLElement) => {
+		for (let s = el.parentElement; s !== null; s = s.parentElement) {
+			const vp = viewport(s);
+			if (vp === undefined) continue;
+			const r = el.getBoundingClientRect();
+			const sr = s.getBoundingClientRect();
+			const before = s.scrollTop;
+			if (r.top < sr.top) s.scrollTop = before - (sr.top - r.top);
+			else if (r.bottom > sr.top + vp) s.scrollTop = before + (r.bottom - (sr.top + vp));
+			if (s.scrollTop !== before) s.dispatchEvent(new Event("scroll"));
+		}
+	};
+	// Like a browser, focusing an element shows it; so does asking for it (only as { block: "nearest" } here).
 	const focus = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "focus")!;
 	Object.defineProperty(HTMLElement.prototype, "focus", {
 		configurable: true,
 		writable: true,
 		value: function (this: HTMLElement, opts?: FocusOptions) {
 			(focus.value as (o?: FocusOptions) => void).call(this, opts);
-			if (opts?.preventScroll === true) return;
-			for (let s = this.parentElement; s !== null; s = s.parentElement) {
-				const vp = viewport(s);
-				if (vp === undefined) continue;
-				const r = this.getBoundingClientRect();
-				const sr = s.getBoundingClientRect();
-				const before = s.scrollTop;
-				if (r.top < sr.top) s.scrollTop = before - (sr.top - r.top);
-				else if (r.bottom > sr.top + vp) s.scrollTop = before + (r.bottom - (sr.top + vp));
-				if (s.scrollTop !== before) s.dispatchEvent(new Event("scroll"));
-			}
+			if (opts?.preventScroll !== true) reveal(this);
+		},
+	});
+	const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+	Object.defineProperty(Element.prototype, "scrollIntoView", {
+		configurable: true,
+		writable: true,
+		value: function (this: HTMLElement) {
+			reveal(this);
 		},
 	});
 
@@ -154,6 +165,7 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 				[HTMLElement.prototype, "clientHeight", saved.clientHeight],
 				[Element.prototype, "scrollHeight", saved.scrollHeight],
 				[Element.prototype, "scrollTop", saved.scrollTop],
+				[Element.prototype, "scrollIntoView", scrollIntoView],
 			] as const) {
 				if (d === undefined) delete (target as unknown as Record<string, unknown>)[name];
 				else Object.defineProperty(target, name, d);

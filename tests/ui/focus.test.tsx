@@ -5,7 +5,7 @@ import * as focusDomain from "../../src/domain/focus";
 import type { FocusSetConfig } from "../../src/domain/focus";
 import type { FocusSession } from "../../src/domain/types";
 import { useFocus } from "../../src/ui/hooks";
-import { type AppMount, U1Host, click, flushEffects, menuItem, mountApp, mountNode, settle, unmountAll } from "./app-helpers";
+import { type AppMount, U1Host, click, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressKey, q, settle, unmountAll } from "./app-helpers";
 import type { MenuSpec } from "../../src/ui/host";
 import { type AppHarness, appHarness, makeReadOnly } from "../app/harness";
 import { SetLine, stepFor } from "../../src/ui/focus/Controls";
@@ -52,6 +52,14 @@ describe("Focus page", () => {
 	function valueOf(page: HTMLElement, label: string): string {
 		const group = [...page.querySelectorAll<HTMLElement>(".cp-focus-settings [role='group']")].find((g) => g.querySelector(".cp-focus-field-label")?.textContent === label);
 		return group?.querySelector(".cp-focus-value")?.textContent ?? "";
+	}
+	/** The button of the "Focus on" card, and the task it names. */
+	const focusOn = (page: HTMLElement) => q(page, ".cp-focus-task-button");
+	const focusTask = (page: HTMLElement) => q(focusOn(page), ".cp-focus-task-value").textContent;
+	/** Picks a task in the card; null for "No task". */
+	async function pickTask(page: HTMLElement, id: string | null): Promise<void> {
+		await click(focusOn(page));
+		await click(pickerRow(page, id));
 	}
 	const text = (el: ParentNode, sel: string) => el.querySelector(sel)?.textContent?.trim();
 	/** Text excluding nodes hidden by a selector (e.g. `.cp-sr-only` for visible text or `[aria-hidden="true"]` for screen readers). */
@@ -394,11 +402,9 @@ describe("Focus page", () => {
 			const task = (await m.h.app.tasks.create({ title: "Write report" })).task;
 			await settle();
 			const page = await openFocus(m);
-			const pick = page.querySelector<HTMLSelectElement>(".cp-focus-task select")!;
-			expect([...pick.options].map((o) => o.textContent)).toEqual(["No task", "Write report"]);
-			pick.value = task.id;
-			pick.dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
+			await click(focusOn(page));
+			expect(pickerTexts(page)).toEqual(["No task", "Write report"]);
+			await click(pickerRow(page, task.id));
 			await pressButton(page, "Start focus");
 			expect(m.h.app.focus.timer()?.taskId).toBe(task.id);
 		});
@@ -427,13 +433,6 @@ describe("Focus page", () => {
 		});
 
 		const oneMinuteHost = (h: AppHarness) => Object.assign(new U1Host(h), { focusConfig: () => cfg(1, 60) });
-		const pickTask = async (page: HTMLElement, id: string): Promise<HTMLSelectElement> => {
-			const select = page.querySelector<HTMLSelectElement>(".cp-focus-task select")!;
-			select.value = id;
-			select.dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
-			return select;
-		};
 		const startButton = (page: HTMLElement) => buttonByText(page, "Start again") ?? buttonByText(page, "Start focus");
 
 		it.each<[string, (m: AppMount, page: HTMLElement, taskId: string) => Promise<void>]>([
@@ -455,11 +454,11 @@ describe("Focus page", () => {
 			const task = (await m.h.app.tasks.create({ title: "Write report" })).task;
 			await settle();
 			const page = await openFocus(m);
-			const select = await pickTask(page, task.id);
-			expect(select.value).toBe(task.id);
+			await pickTask(page, task.id);
+			expect(focusTask(page)).toBe("Write report");
 			await act(m, page, task.id);
 			expect(m.h.app.focus.timer()).toBeNull();
-			expect(select.value).toBe("");
+			expect(focusTask(page)).toBe("No task");
 			expect(page.querySelector(".cp-focus-task")?.classList.contains("is-none")).toBe(true);
 			await click(startButton(page));
 			expect(m.h.app.focus.timer()?.taskId).toBeNull();
@@ -473,10 +472,10 @@ describe("Focus page", () => {
 			await pressButton(page, "Start focus");
 			await tickFor(m, 60);
 			expect(m.h.app.focus.timer()).toBeNull();
-			const select = await pickTask(page, task.id);
-			expect(select.value).toBe(task.id);
+			await pickTask(page, task.id);
+			expect(focusTask(page)).toBe("Write report");
 			await settle();
-			expect(select.value).toBe(task.id);
+			expect(focusTask(page)).toBe("Write report");
 			await click(startButton(page));
 			expect(m.h.app.focus.timer()?.taskId).toBe(task.id);
 		});
@@ -486,13 +485,13 @@ describe("Focus page", () => {
 			const task = (await m.h.app.tasks.create({ title: "Write report" })).task;
 			await settle();
 			const page = await openFocus(m);
-			const select = await pickTask(page, task.id);
+			await pickTask(page, task.id);
 			await m.h.app.tasks.complete(task.id);
 			await settle();
-			expect(select.value).toBe("");
+			expect(focusTask(page)).toBe("No task");
 			await m.h.app.store.undo();
 			await settle();
-			expect(select.value).toBe(task.id);
+			expect(focusTask(page)).toBe("Write report");
 		});
 
 		it("changing the task during a focus goes through startFocus (Split or Reassign), during a break it reassigns", async () => {
@@ -503,34 +502,105 @@ describe("Focus page", () => {
 			const startFocus = vi.fn(async () => undefined);
 			m.host.startFocus = startFocus;
 			const page = await openFocus(m);
-			const pick = page.querySelector<HTMLSelectElement>(".cp-focus-task select")!;
-			pick.value = b.id;
-			pick.dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
+			await pickTask(page, b.id);
 			expect(startFocus).toHaveBeenCalledWith(b.id);
 			expect(m.h.app.focus.timer()?.taskId).toBe(a.id);
 			await tickFor(m, 60);
 			expect(m.h.app.focus.timer()?.phase).toBe("short-break");
-			pick.value = b.id;
-			pick.dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
+			await pickTask(page, b.id);
 			expect(m.h.app.focus.timer()?.taskId).toBe(b.id);
 			expect(startFocus).toHaveBeenCalledTimes(1);
 		});
 
-		it("a cancelled change puts the picker back on the running task", async () => {
+		it("a cancelled change leaves the running task shown", async () => {
 			const m = await mountApp();
 			const a = (await m.h.app.tasks.create({ title: "A" })).task;
 			const b = (await m.h.app.tasks.create({ title: "B" })).task;
 			await m.h.app.focus.start(cfg(2, 60), a.id);
 			m.host.startFocus = vi.fn(async () => undefined);
 			const page = await openFocus(m);
-			const pick = page.querySelector<HTMLSelectElement>(".cp-focus-task select")!;
-			expect(pick.value).toBe(a.id);
-			pick.value = b.id;
-			pick.dispatchEvent(new Event("change", { bubbles: true }));
+			expect(focusTask(page)).toBe("A");
+			await pickTask(page, b.id);
+			expect(focusTask(page)).toBe("A");
+		});
+
+		it.each<["split" | "reassign", string[]]>([
+			["split", ["split A", "running B"]],
+			["reassign", ["running B"]],
+		])("#4: a task picked during a round and answered with %s is the running task, and shown", async (answer, expected) => {
+			const m = await mountApp();
+			const a = (await m.h.app.tasks.create({ title: "A" })).task;
+			const b = (await m.h.app.tasks.create({ title: "B" })).task;
+			await m.h.app.focus.start(cfg(2, 120), a.id);
+			await tickFor(m, 60);
+			m.host.startFocus = async (id) => void (await m.h.app.focus[answer](id));
+			const page = await openFocus(m);
+			await pickTask(page, b.id);
 			await settle();
-			expect(pick.value).toBe(a.id);
+			const { tasks, focusSessions } = m.h.app.store.state;
+			const name = (id: string | null) => (id === null ? "none" : tasks.get(id)!.title);
+			expect([...[...focusSessions.values()].map((s) => `${s.status} ${name(s.taskId)}`), `running ${name(m.h.app.focus.timer()!.taskId)}`]).toEqual(expected);
+			expect(focusTask(page)).toBe("B");
+		});
+
+		it("#4: picking the running task again, or closing the picker, asks and changes nothing, in a round and in a break", async () => {
+			const m = await mountApp();
+			const a = (await m.h.app.tasks.create({ title: "A" })).task;
+			await m.h.app.focus.start(cfg(2, 60), a.id);
+			const startFocus = vi.fn(async () => undefined);
+			m.host.startFocus = startFocus;
+			const reassign = vi.spyOn(m.h.app.focus, "reassign");
+			const page = await openFocus(m);
+			for (const phase of ["focus", "short-break"]) {
+				expect(m.h.app.focus.timer()?.phase).toBe(phase);
+				await pickTask(page, a.id);
+				await click(focusOn(page));
+				await pressKey(pickerField(page), "Escape");
+				expect([page.querySelector(".cp-picker-pop"), document.activeElement, focusTask(page)]).toEqual([null, focusOn(page), "A"]);
+				await tickFor(m, 60);
+			}
+			expect([startFocus.mock.calls, reassign.mock.calls]).toEqual([[], []]);
+		});
+
+		it("#4: a click on the words Focus on opens the picker, and closes it again", async () => {
+			const m = await mountApp();
+			const page = await openFocus(m);
+			const label = q(page, ".cp-focus-task-label");
+			const isOpen = () => page.querySelector(".cp-picker-pop") !== null;
+			await click(label);
+			expect([isOpen(), document.activeElement, labelledBy(focusOn(page))]).toEqual([true, pickerField(page), "Focus on No task"]);
+			// The press keeps the focus in the field until the click closes the picker.
+			const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+			label.dispatchEvent(press);
+			expect(press.defaultPrevented).toBe(true);
+			await new Promise((r) => setTimeout(r, 0));
+			await click(label);
+			expect([isOpen(), document.activeElement]).toEqual([false, focusOn(page)]);
+		});
+
+		it("#4: a task completed while the picker is open is not picked", async () => {
+			const m = await mountApp();
+			const task = (await m.h.app.tasks.create({ title: "Write report" })).task;
+			await settle();
+			const page = await openFocus(m);
+			await click(focusOn(page));
+			await m.h.app.tasks.complete(task.id);
+			await settle();
+			await click(pickerRow(page, task.id));
+			expect(focusTask(page)).toBe("No task");
+			await m.h.app.store.undo();
+			await settle();
+			expect(focusTask(page)).toBe("No task");
+		});
+
+		it("#4: the running task stays shown after it is completed", async () => {
+			const m = await mountApp();
+			const task = (await m.h.app.tasks.create({ title: "Write report" })).task;
+			await m.h.app.focus.start(cfg(2, 60), task.id);
+			const page = await openFocus(m);
+			await m.h.app.tasks.complete(task.id);
+			await settle();
+			expect(focusTask(page)).toBe("Write report");
 		});
 
 		it("choosing No task during a focus goes through startFocus(null) too", async () => {
@@ -540,13 +610,10 @@ describe("Focus page", () => {
 			const startFocus = vi.fn(async () => undefined);
 			m.host.startFocus = startFocus;
 			const page = await openFocus(m);
-			const pick = page.querySelector<HTMLSelectElement>(".cp-focus-task select")!;
-			pick.value = "";
-			pick.dispatchEvent(new Event("change", { bubbles: true }));
-			await settle();
+			await pickTask(page, null);
 			expect(startFocus).toHaveBeenCalledWith(null);
 			expect(m.h.app.focus.timer()?.taskId).toBe(a.id);
-			expect(pick.value).toBe(a.id);
+			expect(focusTask(page)).toBe("A");
 		});
 	});
 

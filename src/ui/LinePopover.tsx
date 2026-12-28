@@ -21,13 +21,19 @@ export function focusOpener(line: HTMLElement): void {
 
 /**
  * The popover of a line, such as a property in the task details, inside that line (its parent element): under it, or
- * above or over it where the window leaves no room under it. Escape, a press or a focus outside the line, and a dialog
- * close it. The focus it holds then goes to the button that opened it.
+ * above it or, unless it `shrinks`, over it where the window leaves no room under it. Escape, a press or a focus
+ * outside the line, and a dialog close it. The focus it holds then goes to the button that opened it.
  */
 export function LinePopover(props: PopoverLook & {
 	/** The id of the text that names it. */
 	titleId: string;
 	onClose: () => void;
+	/** What stays in place above the part that scrolls. */
+	head?: ComponentChildren;
+	/** Keeps clear of the line: with little room it is less high, not laid over the line. For a list, which scrolls anyway. */
+	shrinks?: boolean;
+	/** The focus stays in the field it opened with: a press on a row, a scrollbar or an empty part does not take it. */
+	keepsFocus?: boolean;
 	/** Runs before Escape closes it, wherever in it the focus is. */
 	onEscape?: () => void;
 	children: ComponentChildren;
@@ -45,7 +51,7 @@ export function LinePopover(props: PopoverLook & {
 			if (pop.contains(pop.ownerDocument.activeElement)) focusOpener(line);
 		};
 	}, []);
-	usePopoverFit(ref, onClose, GAP, true);
+	usePopoverFit(ref, onClose, GAP, props.shrinks !== true);
 	useLayoutEffect(() => {
 		const pop = ref.current;
 		if (pop === null) return;
@@ -86,8 +92,21 @@ export function LinePopover(props: PopoverLook & {
 		if (e.key === "Escape" && !e.isComposing) props.onEscape?.();
 		popoverKeyDown(e, ref.current, onClose);
 	};
+	const onMouseDown = (e: MouseEvent) => {
+		// In the field a press places the cursor and selects text.
+		if ((e.target as Element).tagName !== "INPUT") e.preventDefault();
+	};
 	return (
-		<div ref={ref} class={`cp-pop cp-line-pop ${props.cls ?? ""}`} role="dialog" aria-labelledby={props.titleId} tabIndex={-1} onKeyDown={onKeyDown}>
+		<div
+			ref={ref}
+			class={`cp-pop cp-line-pop ${props.cls ?? ""}`}
+			role="dialog"
+			aria-labelledby={props.titleId}
+			tabIndex={-1}
+			onKeyDown={onKeyDown}
+			onMouseDown={props.keepsFocus === true ? onMouseDown : undefined}
+		>
+			{props.head}
 			<div class="cp-pop-body">{props.children}</div>
 		</div>
 	);
