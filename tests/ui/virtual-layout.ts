@@ -13,6 +13,8 @@ export interface LayoutRules {
 	viewport(el: HTMLElement): number | undefined;
 	/** The space between an element's children (a flex column's `row-gap`); none by default. */
 	gap?(el: HTMLElement): number | undefined;
+	/** The step a scroller moves by, as a browser rounds a scroll position to the pixels of the screen; any position when left out. */
+	snap?: number;
 	/**
 	 * Elements placed by their own `top`, `left` and `translate()` instead of in the stack: "fixed" ones on the page, "absolute"
 	 * ones in their parent, which they scroll with and whose scroller they make longer when they reach past its end.
@@ -137,7 +139,8 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 			const vp = viewport(this);
 			if (vp === undefined) return;
 			const max = Math.max(0, scrollable(this) - vp);
-			scrollTops.set(this, Math.min(Math.max(0, v), max));
+			const to = Math.min(Math.max(0, v), max);
+			scrollTops.set(this, rules.snap === undefined ? to : Math.round(to / rules.snap) * rules.snap);
 		},
 	});
 

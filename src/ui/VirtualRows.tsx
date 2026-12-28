@@ -125,6 +125,15 @@ interface ScrollAnchor {
 /** Still where it was among the others: one of its neighbours is the same. A row that was moved by itself has two new ones. */
 const keptItsPlace = ({ el, before, after }: Landmark) => el.previousElementSibling === before || el.nextElementSibling === after;
 
+/** The most the browser's own scroll anchoring leaves between where something was and where it puts it, in px. */
+const BROWSER_ANCHOR_PX = 4;
+
+/**
+ * How far what a scroller shows still is from its place, at the position it was last set to: a browser rounds that to
+ * the pixels of the screen. The next change makes up for it, or a part of a pixel for each would add up.
+ */
+const owed = new WeakMap<HTMLElement, { at: number; px: number }>();
+
 function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	// At its top a scroller stays there, so that what comes in first shows; a browser's own scroll anchoring does the same.
 	if (scroller.scrollTop <= 0) return null;
@@ -132,10 +141,12 @@ function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	// The lists start in view: what is above them (a search field, the add bar) still shows, and stays where it is.
 	const start = scroller.querySelector(`${HEADINGS}, ${BOXES} > *`);
 	if (start === null || start.getBoundingClientRect().top >= view.top) return null;
+	const debt = owed.get(scroller);
+	const zero = view.top + (debt?.at === scroller.scrollTop ? debt.px : 0);
 	const shown: ScrollAnchor["shown"] = [];
 	for (const el of scroller.querySelectorAll(LANDMARKS)) {
 		const r = el.getBoundingClientRect();
-		if (r.bottom > view.top && r.top < view.bottom) shown.push({ el, top: r.top - view.top, before: el.previousElementSibling, after: el.nextElementSibling });
+		if (r.bottom > view.top && r.top < view.bottom) shown.push({ el, top: r.top - zero, before: el.previousElementSibling, after: el.nextElementSibling });
 	}
 	return { scroller, shown, rows: [...scroller.querySelectorAll(ROWS)] };
 }
@@ -165,14 +176,18 @@ export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iter
 			if (anchor === undefined) continue;
 			let set = scroller.scrollTop;
 			const putBack = (): boolean => {
-				// Scrolled by something else since: the focus went to a moved card, or a key or the wheel came. That one counts.
-				if (scroller.scrollTop !== set || !scroller.contains(anchor.el)) return false;
+				if (!scroller.contains(anchor.el)) return false;
+				const from = scroller.scrollTop;
 				const moved = anchor.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
-				if (Math.abs(moved) <= 0.5) return false;
-				scroller.scrollTop += moved;
+				// Scrolled by something else since, such as the focus that went to a moved card. That one counts. The browser's
+				// own scroll anchoring is not that: it leaves this in place, give or take what it rounds off.
+				if (from !== set && Math.abs(moved) > BROWSER_ANCHOR_PX) return false;
+				if (moved !== 0) scroller.scrollTop = from + moved;
 				// Read back: a browser rounds it, and stops it at the end.
 				set = scroller.scrollTop;
-				return true;
+				const px = moved - (set - from);
+				owed.set(scroller, { at: set, px: Math.abs(px) < 1 ? px : 0 });
+				return set !== from;
 			};
 			const moved = putBack();
 			for (const box of scroller.querySelectorAll(BOXES)) virtualHandle(box)?.follow(putBack, moved);

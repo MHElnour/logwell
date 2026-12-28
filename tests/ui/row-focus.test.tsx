@@ -65,7 +65,7 @@ const places: Record<string, Place> = {
 	},
 };
 
-async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` }), rowHeight: (i: number) => number = () => 52, gap = 0): Promise<AppMount> {
+async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` }), rowHeight: (i: number) => number = () => 52, { gap = 0, snap }: { gap?: number; snap?: number } = {}): Promise<AppMount> {
 	const h = await appHarness();
 	seedTasks(h, count, patch);
 	// The app reads from the styles what scrolls.
@@ -73,6 +73,7 @@ async function mount(place: Place, count: number, patch: (i: number) => Partial<
 	document.head.appendChild(style);
 	layout = fakeLayout({
 		gap: (el) => (el.matches(".cp-board-cards") ? gap : 0),
+		snap,
 		viewport: (el) => (el.matches(SCROLLERS) ? VIEW : undefined),
 		height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? rowHeight(indexOfTaskId(el.dataset.taskId)) : el.matches(".cp-main-header, .cp-search-box, .cp-add-bar") ? 40 : el.matches(".cp-task-list button, .cp-board-col-head") ? 30 : undefined),
 	});
@@ -526,11 +527,70 @@ describe("#335: rows above the view arrive or leave", () => {
 
 	it("a gap between two rows at the top of the view still counts as the list", async () => {
 		const at = places["a board column"]!;
-		const m = await mount(at, 100, undefined, undefined, 8);
+		const m = await mount(at, 100, undefined, undefined, { gap: 8 });
 		await layout!.scrollTo(scroller(m, at), 60 * 40 - 4);
 		const before = inView(m, at);
 		await writtenElsewhere(m, first(m, 3));
 		expect(inView(m, at)).toEqual(before);
+	});
+
+	it.each([100, VIRTUAL_THRESHOLD + 100])("%i rows: what the browser rounds off does not add up over many changes", async (count) => {
+		const at = places["a list"]!;
+		const m = await mount(at, count, undefined, (i) => (i >= 5000 ? 44.4 : 52), { snap: 1 / 1.1 });
+		await layout!.scrollTo(scroller(m, at), 4000);
+		const row = item(m, at, parseInt(inView(m, at)[2]!, 10));
+		const before = row.getBoundingClientRect().top;
+		for (const [i, t] of first(m, 20).entries()) {
+			await writtenElsewhere(m, [t]);
+			expect(Math.abs(row.getBoundingClientRect().top - before), `after ${i + 1}`).toBeLessThan(0.5);
+		}
+		// A scroll starts anew: nothing is made up for that the user has seen and moved since.
+		await layout!.scrollTo(scroller(m, at), 4200);
+		const later = row.getBoundingClientRect().top;
+		await writtenElsewhere(m, [{ ...first(m, 21)[20]!, title: "The last one" }]);
+		expect(Math.abs(row.getBoundingClientRect().top - later)).toBeLessThan(0.5);
+	});
+
+	it("a change that moves nothing in view does not touch the scroll position: that would stop a scroll in progress", async () => {
+		const at = places["a list"]!;
+		const m = await mount(at, VIRTUAL_THRESHOLD + 100);
+		const main = scroller(m, at);
+		await layout!.scrollTo(main, 4000);
+		const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+		const set = vi.fn();
+		Object.defineProperty(main, "scrollTop", { configurable: true, get: () => own.get!.call(main) as number, set });
+		const below = parseInt(inView(m, at)[3]!, 10);
+		await m.h.app.tasks.update(taskId(below + 1), { title: "Renamed" });
+		await deletedElsewhere(m, [below + 2]);
+		expect(inView(m, at).length).toBeGreaterThan(5);
+		expect(set).not.toHaveBeenCalled();
+	});
+
+	it("a browser that also holds the view, and rounds it its own way, does not end that", async () => {
+		const at = places["the matrix"]!;
+		// Every row never drawn is taller than it counts, so the view is put back once more for those drawn next.
+		const m = await mount(at, VIRTUAL_THRESHOLD + 200, undefined, (i) => (i < 250 ? 78 : 52));
+		const body = scroller(m, at);
+		await layout!.scrollTo(body, 14000);
+		const row = item(m, at, parseInt(inView(m, at)[2]!, 10));
+		const before = row.getBoundingClientRect().top;
+		// Once the first change is laid out, it moves the view by its own part of a pixel.
+		const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+		let reads = Infinity;
+		Object.defineProperty(body, "scrollTop", {
+			configurable: true,
+			get: () => {
+				if (reads-- === 0) own.set!.call(body, (own.get!.call(body) as number) - 0.9);
+				return own.get!.call(body) as number;
+			},
+			set: (v: number) => {
+				own.set!.call(body, v);
+				if (reads === Infinity) reads = 1;
+			},
+		});
+		await deletedElsewhere(m, Array.from({ length: 40 }, (_, i) => i));
+		expect(reads).toBeLessThan(0);
+		expect(Math.abs(row.getBoundingClientRect().top - before)).toBeLessThan(0.5);
 	});
 
 	it.each([
