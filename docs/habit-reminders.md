@@ -1,6 +1,6 @@
 # Habit reminders
 
-A reminder tells you at a set time that a habit is not done yet. It shows once a day, only on days the habit is scheduled, and only while the goal is not met.
+A reminder helps you remember a habit: at the time you pick, it tells you the habit is not done yet. It shows once a day, only on days the habit is scheduled, and only while the goal is not met.
 
 ## Set a reminder
 
@@ -8,21 +8,21 @@ A reminder tells you at a set time that a habit is not done yet. It shows once a
 2. Under **Reminder**, turn on **Remind me** and set the time. The time starts at 20:00.
 3. Choose **Create habit** or **Save**.
 
-The first time you save a habit with a reminder, Logwell asks for permission to show system notifications. To stop a reminder, turn off **Remind me** and save.
+On a computer, the first time you save a habit with a reminder, Logwell asks for permission to show system notifications. To stop a reminder, turn off **Remind me** and save.
 
-A reminder that you add, or move to a time that has already passed today, starts tomorrow. Moving the time later today makes it remind you again today.
+A reminder that you add, or move to a time that has already passed today, starts tomorrow. The same happens on another device that first sees it after that time. Moving the time later today makes it remind you again today.
 
 ## Act on a reminder
 
-The reminder is a notice, such as "Time for Read · 20 of 30 min". It stays until you act on it or close it.
+The reminder is a notice, such as "Time for Read · 20 of 30 min". It stays until you act on it, close it, or the day ends.
 
 - **Check in** checks a done-or-not habit in and adds 1 to a count. For an amount, it opens the Habits page with the amount field ready. The notice that follows offers **Undo**.
-- **Snooze 10 min** reminds you again after ten minutes if the goal is still not met. Checking in during the snooze cancels it.
+- **Snooze 10 min** reminds you again after ten minutes if the goal is still not met. If you meet the goal during the snooze, the reminder is cancelled. For a goal per week, any check-in that day cancels it.
 - Closing the notice ends the reminder for today.
 
 When several habits are due at once, one notice names them all, with **Open habits**.
 
-While Obsidian is in the background, a system notification appears too, if you allowed it. Click it to open the Habits page.
+On a computer, while Obsidian is in the background, a system notification appears too, if you allowed it. Click it to open the Habits page.
 
 ## Know when reminders run
 
