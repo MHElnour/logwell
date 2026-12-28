@@ -195,6 +195,15 @@ describe("all recordings of an action", () => {
 		expect(combine(recordings).bottleneck?.place.name ?? null).toBe(expected);
 	});
 
+	it.each([
+		["10%", 10, "a"],
+		["less than 10%", 9, null],
+	])("a function on top in every recording with %s of the time", (_name, ms, expected) => {
+		const others = Array.from({ length: 20 }, (_, i): [number, number, string] => [ms + 4 * i, ms + 4 * (i + 1), `lib.f${i}`]);
+		const a = analyze(...between(0, 100), span("RunTask", 0, 100), ...samples([0, ms, "own.a"], ...others, [ms + 80, 100, "(program)"]));
+		expect(combine([a, a, a, a, a]).bottleneck?.place.name ?? null).toBe(expected);
+	});
+
 	it("averages without the fastest and the slowest", () => {
 		const c = combine([10, 20, 30, 40, 500].map((ms) => recordingOf({ "own.a": ms })));
 		expect(c).toMatchObject({ recordings: 5, used: 3, windowMs: 30 });
@@ -333,6 +342,26 @@ describe("the report", () => {
 	])("starts with the answer: %s", (_name, found, expected) => {
 		expect(answer(found)).toBe(expected);
 		expect(report(found, "about").split("\n").slice(0, 3)).toEqual(["# Calendar month", "", expected]);
+	});
+
+	/** 100 ms of which our function has 40, some of it layout it forces. */
+	const layoutOf = (forcedMs: number): Analysis => analyze(...between(0, 100), span("RunTask", 0, 100), span("Layout", 0, forcedMs, forced), ...samples([0, 40, "own.gap"], [40, 70, "lib.render"], [70, 100, "own.page"]));
+
+	it.each([
+		["half of its time", 20, " Of its 40 ms, 20 ms is layout: the function is where the browser had to lay out the page, because it asks for a size. The size and the styles of the page may be the cause as much as the function."],
+		["less than half of its time", 19, ""],
+	])("the answer says when the named function forces layout for %s", (_name, forcedMs, expected) => {
+		const found = findings(five(layoutOf(forcedMs)), 100);
+		expect(answer(found)).toBe(`Calendar month takes 100 ms, within the 200 ms limit. 70% of it is our code. \`gap\` (own.ts:1) takes 40%, 40 ms while recorded, and runs 5,000 times.${expected}`);
+	});
+
+	it.each([
+		["1 ms or more, in our code and in libraries", [span("Layout", 0, 0.6, forced), span("Layout", 50, 50.4, forced)], ' In this table it is 1.0 ms of "Our code" and "Libraries" together.'],
+		["less than 1 ms", [span("Layout", 0, 0.5, forced), span("Layout", 50, 50.4, forced)], ""],
+		["1 ms or more, but in Obsidian's code", [span("Layout", 80, 90, forced)], ""],
+	])("the table's note tells how much is forced layout: %s", (_name, layouts, expected) => {
+		const a = analyze(...between(0, 100), span("RunTask", 0, 100), ...layouts, ...samples([0, 40, "own.gap"], [40, 70, "lib.render"], [70, 100, "obs.app"]));
+		expect(report(findings([a], 100), "about")).toContain(`\n- Layout that a function forces counts as time of that function.${expected} The clock runs on`);
 	});
 
 	it("has its parts in order, and says how much slower the recorded pass was", () => {

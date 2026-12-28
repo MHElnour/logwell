@@ -357,7 +357,7 @@ export interface Combined extends Omit<Analysis, "stacks" | "after"> {
 	/** How many the averages are made of. */
 	used: number;
 	functions: FunctionTime[];
-	/** The function that was on top in enough of the recordings, or null when none was. */
+	/** The function that was on top in enough of the recordings and has enough of the time, or null when there is none. */
 	bottleneck: FunctionTime | null;
 	/** The function with the most time of its own, and the path of calls that costs it the most. */
 	top: { time: FunctionTime; path: Place[] } | null;
@@ -367,6 +367,8 @@ export interface Combined extends Omit<Analysis, "stacks" | "after"> {
 
 /** Named as the bottleneck: on top in this share of the recordings, 4 of 5. */
 const ON_TOP = 0.8;
+/** And with at least this share of the time: making a smaller one faster changes little. */
+const MIN_SHARE = 0.1;
 
 function functionTimes(stacks: Iterable<Stack>): FunctionTime[] {
 	const times = new Map<string, FunctionTime>();
@@ -413,13 +415,14 @@ export function combine(all: readonly Analysis[]): Combined {
 		const top = functionTimes(analysis.stacks.values())[0];
 		if (top !== undefined) onTop.set(top.key, (onTop.get(top.key) ?? 0) + 1);
 	}
-	const bottleneck = functions.find((f) => (onTop.get(f.key) ?? 0) >= Math.ceil(ON_TOP * all.length)) ?? null;
+	const windowMs = mean((a) => a.windowMs);
+	const bottleneck = functions.find((f) => f.self >= MIN_SHARE * windowMs && (onTop.get(f.key) ?? 0) >= Math.ceil(ON_TOP * all.length)) ?? null;
 	const time = bottleneck ?? functions[0];
 	const paths = [...stacks.values()].filter((s) => time !== undefined && placeKey(s.places.at(-1)!) === time.key).sort((a, b) => b.ms - a.ms);
 	return {
 		recordings: all.length,
 		used: used.length,
-		windowMs: mean((a) => a.windowMs),
+		windowMs,
 		parts: Object.fromEntries(PARTS.map((part) => [part, mean((a) => a.parts[part])])) as Record<Part, number>,
 		functions,
 		bottleneck,

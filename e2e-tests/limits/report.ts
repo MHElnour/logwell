@@ -36,6 +36,10 @@ const SHOWN_MS = 0.05;
 const BUSY_AFTER_MS = 10;
 /** From this share on an action is waiting more than working, so no function is to blame. */
 const MOSTLY = 0.5;
+/** From this share of a function's own time on, the answer says that it is layout. */
+const LAYOUT_SHARE = 0.5;
+/** Less forced layout than this is not worth telling. */
+const FORCED_MS = 1;
 const ROWS = 10;
 
 const PART_NAME: Record<Part, string> = {
@@ -90,7 +94,12 @@ export function answer({ name, limit, plain, result, runsOf }: Findings): string
 	const ran = runs === null ? "" : ` and runs ${times(runs.runs)}`;
 	const caller = bottleneck.place.owner === "own" ? undefined : result.top?.path.filter((place) => place.owner === "own").at(-1);
 	const from = caller === undefined ? "" : ` Our code calls it from ${called(caller)}.`;
-	return `${time} ${percent(parts.own, windowMs)} of it is our code. ${called(bottleneck.place)} takes ${percent(bottleneck.self, windowMs)}, ${ms(bottleneck.self)} while recorded,${ran === "" ? " more than any other function" : ran}.${from}`;
+	// The first function that asks for a size gets the layout of all that changed before it.
+	const layout =
+		bottleneck.forced < LAYOUT_SHARE * bottleneck.self
+			? ""
+			: ` Of its ${ms(bottleneck.self)}, ${ms(bottleneck.forced)} is layout: the function is where the browser had to lay out the page, because it asks for a size. The size and the styles of the page may be the cause as much as the function.`;
+	return `${time} ${percent(parts.own, windowMs)} of it is our code. ${called(bottleneck.place)} takes ${percent(bottleneck.self, windowMs)}, ${ms(bottleneck.self)} while recorded,${ran === "" ? " more than any other function" : ran}.${from}${layout}`;
 }
 
 /** What the app still does once the result is there, which no time of the action holds. */
@@ -135,6 +144,7 @@ export function report(findings: Findings, about: string): string {
 	const calm = summarize(plain)!;
 	const slowed = summarize(recorded)!;
 	const slower = Math.round(100 * (slowed.p50 / calm.p50 - 1));
+	const forcedInTable = functions.filter((f) => f.place.owner === "own" || f.place.owner === "library").reduce((sum, f) => sum + f.forced, 0);
 	const forced = functions.filter((f) => f.forced >= SHOWN_MS).sort((a, b) => b.forced - a.forced);
 	const totals = functions.filter((f) => f.place.owner !== "library").sort((a, b) => b.total - a.total);
 	return [
@@ -151,7 +161,7 @@ export function report(findings: Findings, about: string): string {
 		`- The real time is ${ms(calm.p50)} at p50, ${ms(calm.p75)} at p75 and ${ms(calm.p90)} at p90, measured ${times(plain.length)} with nothing recorded. The limit is for p75.`,
 		`- All other times here were recorded. Recording made it ${Math.abs(slower)}% ${slower < 0 ? "faster" : "slower"} (${ms(slowed.p50)} at p50).`,
 		`- The parts add up to ${ms(windowMs)}, the average of ${result.used} of ${count(result.recordings)} recordings${result.used < result.recordings ? " (without the fastest and the slowest)" : ""}. One sample came about every ${result.sampleMs.toFixed(1)} ms.`,
-		"- Layout that a function forces counts as time of that function. The clock runs on for two frames after the result is there, and what is left of them is other waiting.",
+		`- Layout that a function forces counts as time of that function.${forcedInTable < FORCED_MS ? "" : ` In this table it is ${ms(forcedInTable)} of "${PART_NAME.own}" and "${PART_NAME.library}" together.`} The clock runs on for two frames after the result is there, and what is left of them is other waiting.`,
 		...afterwards(result),
 		"",
 		"## Functions",

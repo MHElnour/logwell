@@ -117,7 +117,7 @@ The command makes an unminified build, opens Obsidian, writes the report and put
 
 The output is in `.notes/limits/profiles/<action>-<dimension>-<count>/`, which is gitignored. `report.md` shows, in this order:
 
-1. The answer: how long the action takes, against its limit, and the function behind it with its file and line. A function is named only when it is on top in at least 4 of 5 recordings. Otherwise the report says that the time is spread out, or that most of it is waiting.
+1. The answer: how long the action takes, against its limit, and the function behind it with its file and line. A function is named only when it is on top in at least 4 of 5 recordings and has at least 10% of the time. When half of its time or more is layout it forces, the answer says so, since the page's size and styles may then be the cause as much as the function. Otherwise the report says that the time is spread out, or that most of it is waiting.
 2. What the time went to: our code, libraries, Obsidian, style and layout, painting, memory cleanup, waiting for the file, other waiting. What has no name is "unknown". When the window was busy for 10 ms or more in the 0.2 s after the result, a line says for how long and which function took the most of it. That work is in no time of the action, but it can hold up the next click.
 3. The 10 functions with the most time of their own, and the 10 with the most time including what they call.
 4. The path of calls that leads to the top function.
