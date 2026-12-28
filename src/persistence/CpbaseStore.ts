@@ -35,6 +35,8 @@ export const SAVE_MAX_DELAY_MS = 2000;
 export const SAVE_RETRY_MS = 5000;
 /** Compare-and-swap failures in a row before the store reports them and backs off. */
 const CAS_FAILURE_LIMIT = 3;
+/** How often a final save starts again for edits made while it ran, so that a quit always ends. */
+const FINAL_SAVE_LIMIT = 5;
 
 export interface Scheduler {
 	set(fn: () => void, ms: number): number;
@@ -1329,14 +1331,24 @@ export class CpbaseStore {
 		await this.enqueue(() => this.saveOrKeepPending());
 	}
 
-	/** Saves what is pending; what cannot be saved is kept as a conflict copy. Never rejects. */
+	/** Saves what is pending, also what is committed meanwhile (a quit goes on taking edits); what cannot be saved is kept as a conflict copy. Never rejects. */
 	private async saveOrKeepPending(): Promise<void> {
-		try {
-			await this.saveNow();
-		} catch (err) {
-			// For example the conflict copy of a concurrent external change could not be written.
-			this.emit({ type: "save-error", message: `Saving failed: ${err instanceof Error ? err.message : String(err)}` });
+		for (let left = FINAL_SAVE_LIMIT; left > 0; left--) {
+			const { commits } = this;
+			try {
+				await this.saveNow();
+			} catch (err) {
+				this.emit({ type: "save-error", message: `Saving failed: ${err instanceof Error ? err.message : String(err)}` });
+			}
+			// A newer edit gets a save of its own before anything is kept as a copy.
+			if (this.commits !== commits && left > 1) continue;
+			await this.keepPending();
+			if (this.commits === commits) return;
 		}
+	}
+
+	/** Keeps what a final save left pending as a conflict copy, and says so. Never rejects. */
+	private async keepPending(): Promise<void> {
 		// The last chance for journal entries that no save after them could write. Local storage has the revision too.
 		await this.backups?.appendWaiting().catch(() => undefined);
 		// Changes are still pending: the file was deleted (a save never recreates

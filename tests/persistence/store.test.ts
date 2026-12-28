@@ -2099,6 +2099,45 @@ describe("the last save before the app quits", () => {
 		expect(h.events).toContainEqual({ type: "pending-saved-as-conflict", path: waiting[0]!.path });
 	});
 
+	it.each([
+		{ name: "in the file, and in no copy,", locked: false },
+		{ name: "in the one conflict copy, when the file cannot be written,", locked: true },
+	])("#332: an edit made at any moment while the quit saves is $name before the app may go", async ({ locked }) => {
+		for (let at = 0; ; at++) {
+			const h = harness();
+			await h.store.open();
+			// The quit's save also writes a snapshot, after the file.
+			h.clock.advance(SNAPSHOT_INTERVAL_MS);
+			h.addTask(makeTask("pending"));
+			let changes = 0;
+			const during = <A extends [string, ...unknown[]]>(apply: (...args: A) => Promise<void>) => async (...args: A): Promise<void> => {
+				if (changes++ === at) h.addTask(makeTask("during"));
+				if (locked && args[0] === DB_PATH) throw new Error("file locked");
+				await apply(...args);
+			};
+			Object.assign(h.fs, { write: during(h.fs.write.bind(h.fs)), append: during(h.fs.append.bind(h.fs)), remove: during(h.fs.remove.bind(h.fs)) });
+			await h.store.flushBeforeQuit();
+			if (changes <= at) {
+				expect(at).toBeGreaterThan(3);
+				return;
+			}
+			const copies = (await h.store.listConflicts()).map((c) => [...load(h.fs.files.get(c.path)!).tasks.keys()]);
+			expect(copies, `change ${at}`).toEqual(locked ? [["during", "pending"]] : []);
+			if (!locked) expect([...load(h.dbText()).tasks.keys()], `change ${at}`).toEqual(["during", "pending"]);
+			expect(h.events.some((e) => e.type === "edits-lost")).toBe(false);
+		}
+	});
+
+	it("#332: a quit ends although an edit comes in with every save, and none is lost", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("t0"));
+		const saves = interceptWrite(h, (p) => p === DB_PATH, () => h.addTask(makeTask(`t${saves.hits}`)));
+		await h.store.flushBeforeQuit();
+		const [copy] = await h.store.listConflicts();
+		expect(load(h.fs.files.get(copy!.path)!).tasks.size).toBe(saves.hits + 1);
+	});
+
 	it("#117: a save that succeeds keeps no copy, and nothing pending writes nothing", async () => {
 		const h = harness();
 		await h.store.open();
