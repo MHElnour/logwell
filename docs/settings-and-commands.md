@@ -1,10 +1,10 @@
 # Settings and commands
 
-Settings let you choose the active database and adjust how Logwell reads dates, shows tasks and plays sounds. Commands let you reach Logwell from the command palette or your own hotkeys.
+You can make Logwell fit the way you work. Settings choose the active database and change how dates are read, how tasks are shown and which sounds play. Commands let you reach Logwell from the command palette or your own hotkeys.
 
 ## Change a setting
 
-Open Settings, then Logwell. Each change is saved and applied at once. Your settings are kept with the plugin, so a vault sync tool can carry them to your other devices.
+Open Settings, then Logwell. Each change is saved and applied at once. Settings are kept with the plugin, so a vault sync tool can carry them to your other devices. **Sync with TickTick on this device** and the AI apps settings stay on each device.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/settings-dark.png">
@@ -16,8 +16,10 @@ Open Settings, then Logwell. Each change is saved and applied at once. Your sett
 | Setting | What it does | Default |
 | --- | --- | --- |
 | **Active database** | The `.cpbase` file that Quick Add, commands and the app use. Pick a file from your vault. Changing it opens that database. | None until you create one |
-| **Git sync** | Stops Git from merging the database line by line, so a conflict offers **Keep mine** or **Keep theirs**. **Add to .gitattributes** adds the line `*.cpbase merge=binary -text` to the `.gitattributes` file at the top of your vault. Shown only in a vault with a `.git` folder and no such line yet; in a vault inside a larger repository, add the line at the repository root. See [Git](your-data.md#git). | |
+| **Git sync** | Stops Git from merging the database line by line, so a conflict offers **Keep mine** or **Keep theirs**. The button is **Add to .gitattributes**. See the note below. | |
 | **Create database** | Creates a new `.cpbase` file in a folder you choose and makes it active. See [Create your database](getting-started.md#create-your-database). | |
+
+**Git sync** adds the line `*.cpbase merge=binary -text` to the `.gitattributes` file at the top of your vault. It is shown only in a vault with a `.git` folder that does not have the line yet. If your vault is inside a larger repository, add the line at the repository root yourself. See [Git](your-data.md#git).
 
 ### Tasks
 
@@ -40,7 +42,7 @@ Open Settings, then Logwell. Each change is saved and applied at once. Your sett
 | **Sound theme** | The sound for the start of a focus round, the start of a break and a finished set: **Chime**, **Soft**, **Digital** or **None**. | Chime |
 | **Sound volume** | From 0 to 100, in steps of 5. | 60 |
 | **Play** | Plays the three sounds of the current theme at the current volume. | |
-| **Skip focus rounds under a minute** | A round you end with **Stop** or **Finish** within a minute is not saved. A notice offers **Undo**. | On |
+| **Skip focus rounds under a minute** | A round you end with **Stop** or **Finish** within a minute is not saved. A notice offers **Undo**. **Finish** on the last round of a set is kept when the set already has a saved round. | On |
 
 You set the length of a focus round, the breaks and the number of rounds on the Focus page. See [Focus](focus.md).
 
