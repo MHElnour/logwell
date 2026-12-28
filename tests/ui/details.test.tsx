@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -129,6 +129,14 @@ describe("details pane", () => {
 			await settle();
 			expect(pop(d)).toBeNull();
 			expect(document.activeElement).toBe(button);
+		});
+
+		it("#4: a press on a part of the row that takes no focus closes the editor, saves its entry and gives the focus back", async () => {
+			const { d, stored } = await open("Plan", { scheduled: at("2026-10-02", "18:00") });
+			await openProp(d, "scheduled");
+			await typeDate(d, "Oct 14");
+			await pressPlain(propRow(d, "scheduled"));
+			expect([pop(d), document.activeElement, stored().scheduled]).toEqual([null, propButton(d, "scheduled"), at("2026-10-14", "18:00")]);
 		});
 
 		it("folding the rows or selecting another task closes the editor, and it stays closed on the way back", async () => {
@@ -749,6 +757,12 @@ describe("details pane", () => {
 			expect(names(d)).toEqual(["#Calls", "#Home", "#work"]);
 			await pressKey(field(d), "Escape");
 			expect([picker(d), document.activeElement === add]).toEqual([null, true]);
+		});
+
+		it("#4: a press on the name of a tag closes it and gives the focus back to the button", async () => {
+			const { d, add } = await adding();
+			await pressPlain(q(d, ".cp-tag-pill-name"));
+			expect([picker(d), document.activeElement]).toEqual([null, add]);
 		});
 
 		it.each<{ typed: string; names: string[]; says?: string }>([
@@ -1587,6 +1601,7 @@ describe("duration in the details line", () => {
 						(document.activeElement as HTMLElement).blur();
 						await settle();
 					}],
+					["#4: a press on the text of the line", () => pressPlain(q(t.d(), ".cp-day-line strong"))],
 				] as const) {
 					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("false");
 					await click(t.button("Move…"));

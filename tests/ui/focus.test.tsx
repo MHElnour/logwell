@@ -5,7 +5,7 @@ import * as focusDomain from "../../src/domain/focus";
 import type { FocusSetConfig } from "../../src/domain/focus";
 import type { FocusSession } from "../../src/domain/types";
 import { useFocus } from "../../src/ui/hooks";
-import { type AppMount, U1Host, click, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressKey, q, settle, unmountAll } from "./app-helpers";
+import { type AppMount, U1Host, click, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressKey, pressPlain, q, settle, unmountAll } from "./app-helpers";
 import type { MenuSpec } from "../../src/ui/host";
 import { type AppHarness, appHarness, makeReadOnly } from "../app/harness";
 import { SetLine, stepFor } from "../../src/ui/focus/Controls";
@@ -576,6 +576,16 @@ describe("Focus page", () => {
 			await new Promise((r) => setTimeout(r, 0));
 			await click(label);
 			expect([isOpen(), document.activeElement]).toEqual([false, focusOn(page)]);
+		});
+
+		it.each([".cp-focus-task-planned", ".cp-focus-task-meta", ".cp-focus-task"])("#4: a press on %s, a part of the card that takes no focus, closes the picker and gives the focus back", async (part) => {
+			const m = await mountApp();
+			const task = (await m.h.app.tasks.create({ title: "Write report", plannedDurationMin: 30 })).task;
+			const page = await openFocus(m);
+			await pickTask(page, task.id);
+			await click(focusOn(page));
+			await pressPlain(q(page, part));
+			expect([page.querySelector(".cp-picker-pop"), document.activeElement]).toEqual([null, focusOn(page)]);
 		});
 
 		it("#4: a task completed while the picker is open is not picked", async () => {

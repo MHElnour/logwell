@@ -22,11 +22,14 @@ export function focusWhenDrawn(el: HTMLElement | null | undefined, options?: Foc
 	queueMicrotask(() => el?.focus(options));
 }
 
-/** Calls `onPress` at each press outside `anchor`, the element that holds a popover and its button. Returns what ends it. */
-export function onPressOutside(anchor: HTMLElement, onPress: () => void): () => void {
+/**
+ * Calls `onPress` at each press outside `anchor`, the element that holds a popover and its button. With `isInside`, that
+ * tells which presses are inside. Returns what ends it.
+ */
+export function onPressOutside(anchor: HTMLElement, onPress: () => void, isInside: (target: Element) => boolean = (target) => anchor.contains(target)): () => void {
 	const doc = anchor.ownerDocument;
 	const onMouseDown = (e: MouseEvent) => {
-		if (!anchor.contains(e.target as Node)) onPress();
+		if (!isInside(e.target as Element)) onPress();
 	};
 	doc.addEventListener("mousedown", onMouseDown, true);
 	return () => doc.removeEventListener("mousedown", onMouseDown, true);

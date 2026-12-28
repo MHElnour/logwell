@@ -21,8 +21,9 @@ export function focusOpener(line: HTMLElement, button = "[aria-haspopup]"): void
 
 /**
  * The popover of a line, such as a property in the task details, inside that line (its parent element): under it, or
- * above it or, unless it `shrinks`, over it where the window leaves no room under it. Escape, a press or a focus
- * outside the line, and a dialog close it. The focus it holds then goes to the button that opened it.
+ * above it or, unless it `shrinks`, over it where the window leaves no room under it. Escape, a press on anything but it
+ * and the controls of the line, a focus outside the line, and a dialog close it. The focus it holds then goes to the
+ * button that opened it, as does a focus that such a press leaves on nothing.
  */
 export function LinePopover(props: PopoverLook & {
 	/** The id of the text that names it. */
@@ -71,14 +72,20 @@ export function LinePopover(props: PopoverLook & {
 		if (pop == null || line == null) return;
 		const doc = pop.ownerDocument;
 		const inside = props.fromMenu === undefined ? line : pop;
-		const endPress = onPressOutside(inside, () => {
+		/** The controls of the line act on their own: its button closes the popover, a clear button also drops the entry. */
+		const isPartOf = (target: Element) => {
+			const control = pop.contains(target) ? pop : target.closest("button, label");
+			return control !== null && inside.contains(control);
+		};
+		const onPress = () => {
 			// After the press: the browser first moves the focus, and what waits in the editor is saved.
 			doc.defaultView?.setTimeout(() => {
 				const isLost = doc.activeElement === doc.body;
 				onClose();
 				if (isLost) focusOpener(line, props.fromMenu);
 			}, 0);
-		});
+		};
+		const endPress = onPressOutside(pop, onPress, isPartOf);
 		const onFocus = (e: Event) => {
 			if (!inside.contains(e.target as Node)) onClose();
 		};

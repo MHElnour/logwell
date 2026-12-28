@@ -525,6 +525,12 @@ export async function typeInto(el: HTMLInputElement | HTMLTextAreaElement | HTML
 	await settle();
 }
 
+/** A press on something that takes no focus, as the browser does it: after it, the focus is on nothing. */
+export async function pressPlain(el: Element): Promise<void> {
+	if (el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) (document.activeElement as HTMLElement | null)?.blur();
+	await settle();
+}
+
 /** Sends a keydown and returns it (`defaultPrevented` tells whether a handler took it); no re-render yet. */
 export function keydown(el: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
 	const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
