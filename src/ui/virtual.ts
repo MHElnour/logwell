@@ -3,7 +3,7 @@
 // that lets the drag and keyboard code reach a windowed listbox's rows that are not drawn. VirtualRows.tsx
 // renders with it. No obsidian import.
 
-/** A list (Tasks section) or a board column with more rows than this draws only the rows near the viewport. */
+/** A list (Tasks section), a board column or a matrix quadrant with more rows than this draws only the rows near the viewport. */
 export const VIRTUAL_THRESHOLD = 150;
 
 /** How far above and below the viewport rows are drawn. A redraw happens once the viewport comes within half of it of the drawn edge. */

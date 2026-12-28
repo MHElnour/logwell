@@ -21,6 +21,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#335) The Eisenhower matrix opens and scrolls much faster when you have thousands of tasks.
+
 ## Fixed
 
 ## Security
