@@ -127,7 +127,9 @@ See [Choose which tasks to show](https://github.com/MHElnour/logwell/blob/main/d
 
 ## Privacy and network use
 
-Your tasks stay in your vault, in one plain text file, and Logwell sends nothing by default and has no analytics or update checks. Only two features you turn on use the network: TickTick sync connects to `api.ticktick.com`, and the AI app connection listens on `127.0.0.1` on your computer, though a cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
+Your tasks stay in your vault, in one plain text file, and Logwell sends nothing by default and has no analytics or update checks.
+
+Only two features you turn on use the network: TickTick sync connects to `api.ticktick.com`, and the AI app connection listens on `127.0.0.1` on your computer, though a cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
 
 ## Help
 
