@@ -25,4 +25,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#336) Fixed Quick Add taking the focus out of the title when you clicked back into it right after picking a note or another value, so that Enter did not save the task.
+
 ## Security

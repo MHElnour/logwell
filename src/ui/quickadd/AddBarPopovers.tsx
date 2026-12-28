@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
@@ -63,10 +63,10 @@ function Row(props: {
 	);
 }
 
-/** A native time or date input inside a popover row; it takes focus when it appears. */
+/** A native time or date input inside a popover row; it takes focus when it appears, not a frame later (see QuickAddEditor). */
 function FieldEdit(props: { type: "time" | "date"; label: string; value: string; onValue: (v: string) => void; onDone: () => void }) {
 	const ref = useRef<HTMLInputElement>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		ref.current?.focus();
 	}, []);
 	return (
@@ -300,8 +300,9 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const close = (refocus: boolean) => model.closePopover(refocus);
 	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
 
-	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu.
-	useEffect(() => {
+	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu. After
+	// usePopoverFit, which shows the popover: what is not shown takes no focus.
+	useLayoutEffect(() => {
 		const root = rootRef.current;
 		if (root === null) return;
 		const target = sub === null ? root.querySelector<HTMLElement>(".cp-pri-flag.is-on") : root.querySelector<HTMLElement>(".cp-pop-back");

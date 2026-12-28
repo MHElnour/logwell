@@ -348,6 +348,23 @@ describe("Notes", () => {
 		expect(formTasks(m)[0]!.title).toBe("Draft");
 	});
 
+	it("#336: going back to the title right after a pick keeps the focus there, and Enter saves with the note linked", async () => {
+		const m = await mountForm({ resolveNote: resolve });
+		await typeInto(titleInput(m.root), "Draft [[Plan]]");
+		await click(chipMain(chips(m.root)[0]!));
+		q<HTMLButtonElement>(m.root, ".cp-qa-panel .cp-qa-apply").click();
+		// The pick is drawn, and no frame has passed yet.
+		await Promise.resolve();
+		expect(m.root.querySelector(".cp-qa-panel")).toBeNull();
+		expect(document.activeElement).toBe(chipMain(chips(m.root)[0]!));
+		titleInput(m.root).focus();
+		await settle();
+		expect(document.activeElement).toBe(titleInput(m.root));
+		await pressKey(document.activeElement!, "Enter");
+		expect(formTasks(m)).toHaveLength(1);
+		expect(formTasks(m)[0]).toMatchObject({ title: "Draft", descriptionNote: { path: "A/Plan.md" } });
+	});
+
 	it("a unique match links the note directly; a missing note stays in the title with a notice", async () => {
 		const m = await mountForm({ resolveNote: resolve });
 		await typeInto(titleInput(m.root), "See [[Solo]] and [[Ghost]]");
@@ -616,6 +633,37 @@ describe("Keyboard", () => {
 		expect(m.root.querySelector(".cp-qa-panel")).toBeNull();
 		expect(evt.defaultPrevented).toBe(true);
 		expect(formTasks(m)).toHaveLength(0);
+	});
+});
+
+describe("Focus moves of Quick Add", () => {
+	it.each([
+		["the more menu", async (_root: HTMLElement) => undefined, '[data-tool="more"]'],
+		["a submenu of the more menu", async (root: HTMLElement) => click(q(root, '[data-tool="more"]')), ".cp-more-pop .cp-pop-row"],
+		["the Time field", async (root: HTMLElement) => click(dateTool(root)), '.cp-pop-row[data-row="time"]'],
+		["the Deadline field", async (root: HTMLElement) => click(dateTool(root)), '.cp-pop-row[data-row="deadline"]'],
+	])("#336: opening %s moves the focus at once, so going back to the title right after it keeps the focus there", async (_name, before, opener) => {
+		const m = await mountForm();
+		await before(m.root);
+		q(m.root, opener).click();
+		// Drawn, and no frame has passed yet.
+		await Promise.resolve();
+		expect(q(m.root, ".cp-pop").contains(document.activeElement)).toBe(true);
+		titleInput(m.root).focus();
+		await settle();
+		expect(document.activeElement).toBe(titleInput(m.root));
+	});
+
+	it("#336: a save that keeps the form open does not focus the title again when it has the focus", async () => {
+		// Focusing makes the browser lay out what the save just redrew.
+		const m = await mountForm({ keepOpen: true });
+		await typeInto(titleInput(m.root), "Call the bank");
+		titleInput(m.root).focus();
+		const focus = vi.spyOn(titleInput(m.root), "focus");
+		await pressKey(titleInput(m.root), "Enter");
+		expect(m.saved).toEqual(["Call the bank"]);
+		expect(focus).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(titleInput(m.root));
 	});
 });
 
