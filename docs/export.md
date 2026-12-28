@@ -1,13 +1,17 @@
 # CSV export
 
-**Export CSV** writes your Logwell data as spreadsheet files, so you can sort, count and chart your tasks, focus time and habits in a spreadsheet app. Nothing is sent anywhere, and the export never changes your data. Logwell cannot import these files. For a backup that it can import, use **Export backup**. See [Your data](your-data.md#export-a-backup).
+You can take your data into a spreadsheet app, to sort, count and chart your tasks, focus time and habits. **Export CSV** writes the files for that. Nothing is sent anywhere, and the export never changes your data.
+
+Logwell cannot import these files. For a backup that it can import, use **Export backup**. See [Your data](your-data.md#export-a-backup).
 
 ## Export your data
 
 1. Open the Data page with **Data** at the bottom of the sidebar.
 2. Under **Backup and export**, choose **Export CSV**.
 
-Logwell saves any pending change first, then creates a folder in the root of your vault named `Logwell export YYYY-MM-DD HHmm`, for example `Logwell export 2026-10-05 1434`. The time is in the zone of the **Time zone** setting, or the device's zone when that is empty. If the name exists, ` (2)`, ` (3)` and so on are added. Existing files are never overwritten.
+Logwell saves any pending change first, then creates a folder in the root of your vault named `Logwell export YYYY-MM-DD HHmm`, for example `Logwell export 2026-10-05 1434`. The time is in the zone of the **Time zone** setting, or the device's zone when that is empty.
+
+If the name exists, ` (2)`, ` (3)` and so on are added. Existing files are never overwritten.
 
 A notice says "Exported 8 files to" and the folder. If a file cannot be written, the notice says how many files were written and that the folder is incomplete. Delete that folder and export again.
 
@@ -15,7 +19,7 @@ The folder is part of your vault, so your sync tool and other plugins see it. De
 
 ## Read the files
 
-- There is one file for each kind of record. The first row holds the column names below.
+- There are 8 files, one for each kind of record. The first row holds the column names below, in the order shown.
 - The files are UTF-8 with a byte order mark, so spreadsheet apps read accents, emoji and other scripts correctly.
 - Fields are separated by commas and rows end with CRLF. A field that holds a comma, a double quote or a line break is wrapped in double quotes, and its quotes are doubled.
 - Dates are written as stored: `2026-10-05` for a day, `2026-10-05T09:00` for a wall time (its zone is in the next column), `2026-10-05T07:00:00.000Z` for an instant in UTC.
@@ -27,7 +31,7 @@ When you open a file, choose UTF-8 and the comma separator if your app asks. If 
 
 ## tasks.csv
 
-One row per task, subtasks included, ordered by `createdAt`. Tasks in the Trash are not exported.
+One row per task, subtasks included, ordered by `createdAt`, then `id`. Tasks in the Trash are not exported.
 
 | Column | Meaning |
 | --- | --- |
@@ -48,21 +52,21 @@ One row per task, subtasks included, ordered by `createdAt`. Tasks in the Trash 
 | `completedAt` | The completion time (UTC instant), else empty. |
 | `repeat` | The repeat rule in words, such as "every Mon, Fri", else empty. |
 | `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt`, `countFrom` and `reopened` (missed dates you reopened). Else empty. |
-| `nextOccurrence` | The date of the current occurrence, on the day of the export, of a repeating series that has not ended, else empty. A date that was moved shows the day it was moved to. |
+| `nextOccurrence` | The date a repeating task is on at the moment of the export, if its series has not ended, else empty. A date that was moved shows the day it was moved to. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
 | `note` | The vault path of the linked description note, else empty. The note's text is not exported. For a repeating task, the note of the day it is on; the notes of its other days are in `occurrences.csv`. |
 
 ## occurrences.csv
 
-One row per resolved occurrence of a repeating task, ordered by task and date.
+One row per completed or skipped date of a repeating task, ordered by task and date.
 
 | Column | Meaning |
 | --- | --- |
 | `taskId` | The repeating task's id. |
 | `task` | Its title. For a series in the Trash, the title comes from the Trash. |
 | `trashed` | `true` when the series is in the Trash, else `false`. |
-| `occurrenceDate` | The date the occurrence belongs to. |
+| `occurrenceDate` | The date of the repeat that the row belongs to. |
 | `status` | `done` or `skipped`. A missed date has no row. |
 | `resolvedAt` | The completion or skip time (UTC instant). |
 | `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |
@@ -77,11 +81,11 @@ One row per resolved occurrence of a repeating task, ordered by task and date.
 
 ## sections.csv
 
-`id`, `list` (the list name), `listId`, `name`, `sortKey`, `createdAt`, `modifiedAt`.
+`id`, `list` (the list name), `listId`, `name`, `sortKey`, `createdAt`, `modifiedAt`. Ordered by `listId`, then `sortKey`.
 
 ## tags.csv
 
-`key` (the lower-case path, such as `home/garden`), `displayName`, `color`, `createdAt`, `modifiedAt`.
+`key` (the lower-case path, such as `home/garden`), `displayName`, `color`, `createdAt`, `modifiedAt`. Ordered by `key`.
 
 ## focus-sessions.csv
 
@@ -102,6 +106,8 @@ One row per finished focus round, ordered by start.
 
 ## habits.csv
 
+One row per habit, archived ones included, ordered by `sortKey`.
+
 | Column | Meaning |
 | --- | --- |
 | `id`, `name`, `icon`, `color` | The habit. |
@@ -117,4 +123,4 @@ One row per finished focus round, ordered by start.
 
 One row per check-in, deleted ones included.
 
-`id`, `habitId`, `habit` (the habit's name), `date` (the day it counts for), `value`, `note`, `createdAt`, `modifiedAt`, `deletedAt` (empty unless you deleted it).
+`id`, `habitId`, `habit` (the habit's name), `date` (the day it counts for), `value`, `note`, `createdAt`, `modifiedAt`, `deletedAt` (empty unless you deleted it). Ordered by `habitId`, then `date`, then `createdAt`.

@@ -1,72 +1,168 @@
 # Architecture
 
-This page explains what each layer is for and how a change travels from a click to the file and back to every view. What the product does, feature by feature, is in the product spec. Code identifiers keep the name Checkpoint; the manifest id is `logwell`.
+Welcome. If you are new to the code, start here. This page shows the parts of Logwell, how a change travels from a click to the file and back to every view, and where to begin for common changes. What the plugin does, feature by feature, is in the [user guide](../README.md).
+
+In the code, Logwell still has its earlier name, Checkpoint. The manifest id is `logwell`.
 
 ## Overview
 
-Logwell is a desktop Obsidian plugin for tasks, lists, a calendar, an Eisenhower matrix, a focus timer, habits and repeating tasks. A database is one `.cpbase` JSON file in the vault, shown in one Logwell tab.
+Logwell is an Obsidian plugin for tasks, lists, a calendar, an Eisenhower matrix, a focus timer, habits and repeating tasks. It runs on computers and phones. A database is one `.cpbase` JSON file in the vault, shown in one Logwell tab.
 
-The code has six layers. Dependencies point down: `src/obsidian` uses `src/ui` and `src/app`; `src/ui` uses `src/app` and the persistence types; `src/app` uses `src/persistence`, which uses `src/domain`. Only `src/obsidian` and `src/main.ts` import `obsidian`; the lint rules in `eslint.config.mjs` enforce the layers.
+The three diagrams below use the levels of the C4 model, a way of drawing software from far away to close up.
+
+### Level 1: system context
+
+This level shows Logwell and the people and programs around it.
+
+```mermaid
+---
+title: Logwell and its surroundings
+---
+flowchart TD
+  U[You] -->|manage tasks with| L[Logwell]
+  L -->|runs inside| O[Obsidian]
+  L -->|keeps its database in| V[Your vault]
+  L -->|syncs with, if connected| T[TickTick]
+  A[AI app on the same computer] -->|reads tasks from, if allowed| L
+```
+
+### Level 2: containers
+
+This level shows each part that runs or stores something.
+
+```mermaid
+---
+title: What runs and what stores
+---
+flowchart TD
+  A[AI app] -->|calls over HTTP| S[Local server for AI apps]
+  A -->|starts| E[Claude Desktop extension]
+  E -->|forwards requests to| S
+  P[Plugin inside Obsidian] -->|starts and stops| S
+  P -->|loads and saves| D[(Database file .cpbase)]
+  P -->|writes and recovers from| B[(Backups and journal)]
+  P -->|reads and saves| C[(Plugin settings)]
+  P -->|reads and saves| L[(Device storage)]
+  P -->|syncs with| T[TickTick]
+```
+
+- The database file is in the vault. The backups and the journal (a short list of the latest saved changes) are in the `backups` folder of the plugin.
+- The plugin settings are the plugin's `data.json` file.
+- Device storage is kept by Obsidian on one device and is never in the database file. It holds things such as the running focus timer and AI app keys. The TickTick token is in Obsidian's secret storage.
+- The local server is part of the plugin, and it runs only on computers, while it is switched on.
+
+### Level 3: components
+
+This level shows the layers inside the plugin, and which layer uses which. An arrow points from the code that imports to the code it imports.
+
+```mermaid
+---
+title: The layers and their imports
+---
+flowchart TD
+  O[obsidian] -->|uses| U[ui]
+  O -->|uses| A[app]
+  O -->|uses| P[persistence]
+  O -->|uses| R[domain and parsing]
+  U -->|uses| A
+  U -->|uses| P
+  U -->|uses| R
+  A -->|uses| P
+  A -->|uses| R
+  P -->|uses| R
+```
 
 - `src/domain`: the product rules as pure functions and types. It has no clock and no I/O: the current time and day come in as arguments. It imports nothing above it (one type comes from `src/parsing`).
 - `src/parsing`: the Quick Add parser and the task block parser. Pure, like `src/domain`, and it imports only `src/domain`.
-- `src/persistence`: the file format, loading, saving, backups and recovery. It reaches files through the ports in `src/persistence/gateway.ts`, never through Obsidian.
+- `src/persistence`: the file format, loading, saving, backups and recovery. It reaches files through the ports in `src/persistence/gateway.ts`, never through Obsidian. A port is an interface that a lower layer declares and `src/obsidian` implements.
 - `src/app`: the services that change data, the command queue, Undo and the read selectors. It reaches Obsidian through the ports in `src/app/ports.ts`.
 - `src/obsidian`: the adapters that implement those ports, the view, modals, settings, notices and the TickTick client.
-- `src/ui`: the components (TSX). They reach Obsidian only through `UiHost` (`src/ui/host.ts`) and never write storage.
+- `src/ui`: the components (TSX). From `src/persistence` they take types and the backup definitions (`src/ui/DataSection.tsx`). They reach Obsidian only through `UiHost` (`src/ui/host.ts`) and never write storage.
+
+`src/main.ts`, the plugin's entry point, is not in the picture. It imports from `obsidian`, `app`, `domain`, `persistence` and `ui`, and `src/obsidian` takes types from it. Only `src/obsidian` and `src/main.ts` import the `obsidian` package. The lint rules in `eslint.config.mjs` stop `domain`, `parsing`, `persistence` and `app` from importing `obsidian`, `src/obsidian` or `src/ui`, stop `ui` from importing `obsidian`, and stop `domain` and `parsing` from importing `persistence` or `app`.
 
 ## Start-up and session
 
-The plugin opens one database at a time, the one named by the **Active database** setting. A `DbSession` (`src/obsidian/session.ts`) owns it: it wires the store to the vault, builds the app services and maps store events to notices. Opens are queued (`queueOpen` in `src/main.ts`).
+The plugin opens one database at a time, the one named by the **Active database** setting. The open database with everything built around it is a session. A `DbSession` (`src/obsidian/session.ts`) owns it: it wires the store to the vault, builds the app services and maps store events to notices. Opens are queued (`queueOpen` in `src/main.ts`).
 
 ```mermaid
+---
+title: Opening a database
+---
 flowchart TD
-  A["main.ts onload: settings, view, commands, block"] --> B["onLayoutReady: openActiveDatabase"]
-  B --> C[main.ts reopen]
-  C --> D[session.ts DbSession constructor]
-  D --> E[CpbaseStore.ts over gateways.ts]
-  D --> F["App.ts CheckpointApp: AppStore and services"]
-  D --> G[SyncService.ts and tickTickScheduler.ts]
-  C --> H["DbSession.open: store.open, focus, renames, trash purge, series end"]
-  H --> I[DbSession.startSync]
-  I --> J[plugin.events session]
-  J --> K[CheckpointView.ts renderApp]
-  K --> L[host.ts ViewHost]
-  L --> M[AppRoot.tsx]
+  A[main.ts onload] -->|when the layout is ready| C[main.ts reopen]
+  C -->|creates| D[session.ts DbSession]
+  D -->|builds| E[CpbaseStore.ts]
+  D -->|builds| F[App.ts CheckpointApp]
+  D -->|builds| G[SyncService.ts]
+  C -->|then calls| H[DbSession.open]
+  H -->|then| I[DbSession.startSync]
+  I -->|then emits| J[session event]
+  J -->|heard by| K[CheckpointView.ts renderApp]
+  K -->|draws| M[AppRoot.tsx]
 ```
 
 `CheckpointApp` (`src/app/App.ts`) is the composition root of the app layer: one `AppStore` and every service, plus `queryContext()`, the context every view reads. A view whose file is not the active database shows **Make active** instead of the app.
 
-Closing a session stops the TickTick sync, lets a focus write finish, saves the note renames still queued (`NoteRenameTracker` in `src/app/noteRenames.ts`, reached as `app.noteRenames`, follows each note rename into the tasks' note paths) and closes the store, which saves what is pending. A note rename during a switch reaches both the database being closed (`closingSession` in `src/main.ts`; once its store has closed the rename waits in its rename queue) and, once it is open, the new one. When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise. A database switch first waits for a TickTick request in flight, at most `SYNC_CLOSE_WAIT_MS` (`DbSession.settleSync`); plugin unload does not wait, so closing stays synchronous there. Once the plugin is unloaded no open runs, not even one queued before or a switch still closing the old database, and a session whose open fails is closed, so no session outlives the plugin or stays open unused.
+Closing a session stops the TickTick sync, lets a focus write finish, saves the note renames still queued (`NoteRenameTracker` in `src/app/noteRenames.ts`, reached as `app.noteRenames`, follows each note rename into the tasks' note paths) and closes the store, which saves what is pending.
+
+A note rename during a switch reaches both the database being closed (`closingSession` in `src/main.ts`; once its store has closed the rename waits in its rename queue) and, once it is open, the new one.
+
+When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise.
+
+A database switch first waits for a TickTick request in flight, at most `SYNC_CLOSE_WAIT_MS` (`DbSession.settleSync`); plugin unload does not wait, so closing stays synchronous there.
+
+Once the plugin is unloaded no open runs, not even one queued before or a switch still closing the old database, and a session whose open fails is closed, so no session outlives the plugin or stays open unused.
 
 ## A change
 
 Every write is one command: one call to `AppStore.run` in `src/app/store.ts`. A command saves once and undoes in one step, however many records it touches. The view calls a helper such as `toggleComplete` in `src/ui/actions.ts`, or a service method directly, and the service runs `store.run(label, tx => ...)`.
 
 ```mermaid
+---
+title: Writing, when a plain task is completed
+---
 flowchart TD
-  A[TaskRow.tsx checkbox] --> B[actions.ts toggleComplete]
-  B --> C[TaskService.complete]
-  C --> D[store.ts AppStore.run]
-  D --> E[events.ts CommandQueue]
-  E --> F[tx.ts Tx, then finish]
-  F --> G[CpbaseStore.commit]
-  F --> H[undo stack entry]
-  F --> I[bus changed with changes]
-  F --> O[store.ts change feed, changesSince]
-  I --> N[taskIndex.ts TaskIndex updates the changed tasks]
-  I --> J[hooks.ts useAppState]
-  J --> K[TasksSection.tsx calls views.ts buildList]
-  N --> K
-  O --> P[useLingering.ts holds just-completed rows]
-  P --> K
-  K --> L[TaskList.tsx, VirtualRows.tsx]
-  L --> M[rowMemo.ts skips unchanged rows]
+  A[TaskRow.tsx checkbox] -->|click| B[actions.ts toggleComplete]
+  B -->|calls| C[TaskService.complete]
+  C -->|calls| D[store.ts AppStore.run]
+  D -->|queues in| E[events.ts CommandQueue]
+  E -->|runs the command on| F[tx.ts Tx]
+  F -->|finish commits to| G[CpbaseStore.commit]
+  F -->|finish adds| H[Undo entry]
+  F -->|finish emits| I[changed event]
 ```
 
-The `CommandQueue` (`src/app/events.ts`) runs one command at a time, in order. A read-only store refuses the command with `DomainError("ReadOnly")`. The command reads and writes through a `Tx` (`src/app/tx.ts`), a copy-on-write view of the state. `Tx.finish` keeps only records that are not the same object as before the command: it compares by identity, not by value, so a command that puts a fresh copy of an unchanged record writes it. A command that wants to write nothing for a no-change edit returns before `tx.put`.
+```mermaid
+---
+title: Redrawing after the change
+---
+flowchart TD
+  I[changed event] -->|updates| N[taskIndex.ts TaskIndex]
+  I -->|re-renders through| J[hooks.ts useAppState]
+  I -->|is kept in| O[change feed in store.ts]
+  J -->|draws| K[TasksSection.tsx]
+  K -->|reads buildList from| V[views.ts]
+  V -->|takes candidates from| N
+  P[useLingering.ts] -->|reads| O
+  P -->|holds completed rows in| K
+  K -->|shows| L[TaskList.tsx and VirtualRows.tsx]
+  L -->|skips unchanged rows with| M[rowMemo.ts]
+```
 
-Before the commit, `referenceProblems` (`src/persistence/references.ts`) checks the command's result against `REFERENCES`, the one table of links between records (a task's list, section, parent and tags; a section's list; the tags above a tag). It reads the records the command wrote and, for each record it removed, the records that point at it, which `TaskIndex` gives while it is built. Only the links the command breaks count: a record that held the same broken pointer before the command is not blamed for it. A command that breaks a link is refused with `DomainError("ReferenceConflict")` and nothing is committed: `AppStore.referenceMode` is "enforce" by default, in Obsidian and in the tests, background commands and the TickTick pull included. With "report" the command is saved instead, unless no `onReferenceProblem` is set. `onReferenceProblem` is told in both modes whether the command was saved; the session logs the record ids to the console and shows its own notice only for a saved one. Undo runs the same check on the reverted state and always refuses (`UndoConflict`).
+### The command
+
+The `CommandQueue` (`src/app/events.ts`) runs one command at a time, in order. A read-only store refuses the command with `DomainError("ReadOnly")`. The command reads and writes through a `Tx` (`src/app/tx.ts`), a copy-on-write view of the state. `Tx.finish` keeps only records that are not the same object as before the command: it compares by identity, not by value, so a command that puts a fresh copy of an unchanged record writes it.
+
+A command that wants to write nothing for a no-change edit returns before `tx.put`.
+
+### Checking the links between records
+
+Before the commit, `referenceProblems` (`src/persistence/references.ts`) checks the command's result against `REFERENCES`, the one table of links between records (a task's list, section, parent and tags; a section's list; the tags above a tag). It reads the records the command wrote and, for each record it removed, the records that point at it, which `TaskIndex` gives while it is built. Only the links the command breaks count: a record that held the same broken pointer before the command is not blamed for it.
+
+A command that breaks a link is refused with `DomainError("ReferenceConflict")` and nothing is committed: `AppStore.referenceMode` is "enforce" by default, in Obsidian and in the tests, background commands and the TickTick pull included. With "report" the command is saved instead, unless no `onReferenceProblem` is set. `onReferenceProblem` is told in both modes whether the command was saved; the session logs the record ids to the console and shows its own notice only for a saved one. Undo runs the same check on the reverted state and always refuses (`UndoConflict`).
+
+### Telling the views
 
 Records are immutable: a change is a fresh object, and only the collections a command touched get a fresh map. Views and the serializer rely on that identity. `CpbaseStore.commit` swaps the state in memory at once and schedules the save, so views never wait for the file.
 
@@ -74,98 +170,175 @@ The store then emits `changed` (declared as `AppEvents` in `src/app/store.ts`, s
 
 Listeners use the list to narrow their work: the task index (`src/app/taskIndex.ts`), the task block (`src/obsidian/dashboardBlock.ts`) and the TickTick scheduler.
 
-The store also keeps the change lists of the last 64 `changed` events and counts the events (`AppStore.version`). `changesSince(version)` returns every change written since that count, oldest first, the records themselves; it returns nothing (`undefined`), never part of the list, when a reload or a replacement came in between or the count is older than the last 64 events. A view that renders after several changes reads them from there: `useLingering` (`src/ui/useLingering.ts`) holds a task for its check animation when a change since its last render took it from open to completed, and releases one reopened, without a pass over every task. When the store cannot list the changes it holds nothing new (a task completed by a reload does not animate) and only releases held tasks that are open again. A hidden section looks at nothing; when shown again it starts from the current count.
+The store also keeps the change lists of the last 64 `changed` events and counts the events (`AppStore.version`). `changesSince(version)` returns every change written since that count, oldest first, the records themselves; it returns nothing (`undefined`), never part of the list, when a reload or a replacement came in between or the count is older than the last 64 events.
 
-The task index (`TaskIndex`, built in `TaskService` and reached as `app.tasks.lists`) holds which tasks can be in each Tasks view: the tasks of each list, the dated tasks (a schedule, a deadline or a repeat rule) for Today and Upcoming, the tasks of each tag, the completed tasks, the open tasks, the open counts of lists and tags, and the subtask counts of every parent. It also keeps each list's tasks in sort order, built the first time the Inbox or a list is read and moved by a binary search after that (an order that one event moves more than 64 places of is dropped and sorted again on the next read), so the Inbox and list rows come out of `candidates` already in order and `arrangeHierarchy` does not sort them. For each task in the change list it takes the record out as it was and puts it in as it is. A `changed` without a list drops it, and the next read builds it again in one pass. It is current while the store's task map is the one it describes, so a save (a new state with the same task map) keeps it. A `changed` whose command started from another task map (its `base`), or replaced a record other than the one the index holds, drops it too (a write that skipped the store); so does a read that finds another task map. `buildList` and `buildBoard` filter only the view's candidates from it, and `sidebarCounts` reads its counts and counts Today and Upcoming over the dated tasks. The calendar and the Eisenhower matrix read their view menu's tasks through `menuTasks` (`src/app/views.ts`): `filterCandidates` gives the smallest of the index's sets that the menu's lists, tags and status allow, and for the calendar the dated tasks, but only a set that holds at most half of all tasks (reading a set costs more per task than reading the task map). The calendar places the dated tasks and takes its Unscheduled count from the index's open tasks with the default menu (`calendarTasks`); it reads, sorts and makes the drawer's rows only while the drawer is open (`unscheduledTasks`). The matrix shows every task by default, so then it reads every task. The subtask counts (`subtaskCounts()`, read by `useSubtaskCounts` in `src/ui/hooks.ts` and by a task block for its shown parents) never change once handed out: a change that moves a parent's count gives a new map in which only that parent has a new count object, so rows, which compare counts by value, and memos keyed on the map redraw only for that parent. Without an index both read every task: that path is the reference the index is tested against (`tests/app/task-index.test.ts`). The candidates may hold extra tasks, never fewer: each view still applies its full test. The TickTick sync reads a linked list's tasks and the 999 open-task cap from the same index; `assertSyncedRoom` checks that cap at the end of every task command that can add open tasks to a list and of a list delete (`CategoryService.delete`, which receives the index).
+A view that renders after several changes reads them from there: `useLingering` (`src/ui/useLingering.ts`) holds a task for its check animation when a change since its last render took it from open to completed, and releases one reopened, without a pass over every task. When the store cannot list the changes it holds nothing new (a task completed by a reload does not animate) and only releases held tasks that are open again. A hidden section looks at nothing; when shown again it starts from the current count.
+
+### The task index
+
+The task index (`TaskIndex`, built in `TaskService` and reached as `app.tasks.lists`) holds which tasks can be in each Tasks view: the tasks of each list, the dated tasks (a schedule, a deadline or a repeat rule) for Today and Upcoming, the tasks of each tag, the completed tasks, the open tasks, the open counts of lists and tags, and the subtask counts of every parent.
+
+It also keeps each list's tasks in sort order, built the first time the Inbox or a list is read and moved by a binary search after that (an order that one event moves more than 64 places of is dropped and sorted again on the next read), so the Inbox and list rows come out of `candidates` already in order and `arrangeHierarchy` does not sort them.
+
+For each task in the change list it takes the record out as it was and puts it in as it is. A `changed` without a list drops it, and the next read builds it again in one pass. It is current while the store's task map is the one it describes, so a save (a new state with the same task map) keeps it. A `changed` whose command started from another task map (its `base`), or replaced a record other than the one the index holds, drops it too (a write that skipped the store); so does a read that finds another task map.
+
+`buildList` and `buildBoard` filter only the view's candidates from it, and `sidebarCounts` reads its counts and counts Today and Upcoming over the dated tasks. The calendar and the Eisenhower matrix read their view menu's tasks through `menuTasks` (`src/app/views.ts`): `filterCandidates` gives the smallest of the index's sets that the menu's lists, tags and status allow, and for the calendar the dated tasks, but only a set that holds at most half of all tasks (reading a set costs more per task than reading the task map).
+
+The calendar places the dated tasks and takes its Unscheduled count from the index's open tasks with the default menu (`calendarTasks`); it reads, sorts and makes the drawer's rows only while the drawer is open (`unscheduledTasks`). The matrix shows every task by default, so then it reads every task.
+
+The subtask counts (`subtaskCounts()`, read by `useSubtaskCounts` in `src/ui/hooks.ts` and by a task block for its shown parents) never change once handed out: a change that moves a parent's count gives a new map in which only that parent has a new count object, so rows, which compare counts by value, and memos keyed on the map redraw only for that parent. Without an index both read every task: that path is the reference the index is tested against (`tests/app/task-index.test.ts`). The candidates may hold extra tasks, never fewer: each view still applies its full test.
+
+The TickTick sync reads a linked list's tasks and the 999 open-task cap from the same index; `assertSyncedRoom` checks that cap at the end of every task command that can add open tasks to a list and of a list delete (`CategoryService.delete`, which receives the index).
 
 `useAppState` (`src/ui/hooks.ts`) ignores the list and re-renders the app on every `changed` and `status` event. `TasksSection.tsx`, `CalendarSection.tsx`, `MatrixSection.tsx` and `SearchSection.tsx` call the selectors in `src/app/views.ts` only while shown and only when the collections they read changed (Search checks every title, once per change), and `rowMemo.ts` skips every row whose inputs are the same.
+
+### Undo
 
 `AppStore.undo` pops the newest entry of the undo stack and restores the `before` values; `DomainError("UndoConflict")` is the refusal of an Undo whose record changed since, or whose removal would strand a tag in use. A read-only store refuses before taking the entry, so it stays; a conflict drops it. Each entry has an increasing id, and a notice undoes its own entry by that id.
 
 Services return a `WriteResult` (`src/app/writes.ts`) with the command's label. A caller takes `store.undoMark()` right before the write; `notifyWrite` (`src/ui/writeNotice.ts`) hands the result and the mark to `ViewHost.notifyUndo` (`src/obsidian/host.ts`), which binds its Undo button with `undoFor(mark, label)` to the one entry pushed under that label since the mark (writes under other labels in between do not count; none or two or more bind nothing, and the button refuses). The button reverts that entry only while it is the newest, checked inside the command queue.
 
-Maintenance writes pass `{ undoable: false }`. The depth of Undo and what it covers are in the Data and safety section of the spec.
+Maintenance writes pass `{ undoable: false }`. Logwell keeps the last 50 Undo steps. What Undo covers for a user is in [Undo](../tasks.md#undo).
 
 ## Saving, backups and recovery
 
 `CpbaseStore` (`src/persistence/CpbaseStore.ts`) debounces the save, journals it, then writes the file with a compare-and-swap, so it never overwrites a version it has not seen. Its own write queue keeps saves, outside changes and restores apart.
 
 ```mermaid
+---
+title: Saving
+---
 flowchart TD
-  A[CpbaseStore.commit] --> B[scheduleSave]
-  B -->|debounce timer| B2[flush]
-  B2 --> C[CpbaseStore.saveNow]
-  C --> D[serializer.ts serializeDb]
-  C --> E["backups.ts appendJournal, or writeBase and writeSnapshot"]
-  C --> F["gateways.ts VaultDbFile.write: vault.process compare-and-swap"]
-  F -->|written| G["CpbaseStore.snapshotIfDue, backups.ts prune"]
-  F -->|file changed| H[CpbaseStore.applyExternal]
-  I[main.ts vault modify] --> J[handleExternalChange] --> H
-  H -->|fork| K[writeConflictCopy, then conflict event]
-  K --> L["session.ts onStoreEvent: Keep mine or Keep theirs"]
-  M[CpbaseStore.open] --> N["loadText: parseDbText, migrations.ts, validate.ts validateDb"]
-  N -->|failed| O["enterDamaged: conflict copy, recoverLatest"]
-  O --> P[full copy plus journal.ts replayJournal]
+  A[CpbaseStore.commit] -->|calls| B[scheduleSave]
+  B -->|after a short wait| C[CpbaseStore.saveNow]
+  C -->|makes the text with| D[serializer.ts serializeDb]
+  C -->|first writes to| E[journal and bases in backups.ts]
+  C -->|then writes with| F[gateways.ts VaultDbFile.write]
+  F -->|if written, then| G[snapshot and prune]
+  F -->|if the file changed| H[CpbaseStore.applyExternal]
 ```
 
-On open, `loadText` parses the file, runs the steps in `src/persistence/migrations.ts` and validates every record with `validateDb` (`src/persistence/validate.ts`), which also repairs broken references: `repairReferences` does what each row of `REFERENCES` names for a record whose target is missing (`load`: a task to Inbox, to No section or to the top level; a section dropped; a missing tag, or a missing tag above a tag, recreated) and records the row's issue; the links the table keeps (a trashed task's list, section, parent and tags) stay as they are. The note link of a repeating task belongs to one of its days: `occurrenceOverrides` (schema 7) holds an `OccurrenceOverride` per task and day, beside `occurrenceRecords`, and the task's own `descriptionNote` stays null. The same record holds the day a date was moved to (`movedTo`, schema 8; its note may then be null); its key and the occurrence record's stay the date it was moved from. The engine reads the moves through `movesOf` in its context (`movesResolver`; inside a command `movesIn`, which also sees the moves the command wrote), and `occurrenceSpec` and `occurrenceDay` return the moved value. A done or skipped date is not computed again: its `OccurrenceRecord` keeps what it was due (`due`, schema 8, read through `recordSpec`; none means all day on its own date), so no later change of the repeat alters it. Files before schema 8 read it from the rule, so `fillDueDates` (`src/persistence/seriesNotes.ts`) writes the timed ones from the file's own rules, in the Trash too and after a journal replay. Files before schema 7 kept one note on the task, so every load ends with `moveSeriesNotes` (`src/persistence/seriesNotes.ts`), which moves such a note to the day the task stands on. It is a load step and not a migration, because that day depends on the clock and the display zone, and it changes nothing when no repeating task has a note. A migrated or repaired file gets a snapshot first and a notice, and only a repair that changed something rewrites it. Only `issues` (what a repair changed) make the store rewrite the file, on open and on an outside reload, each with a `repaired` event; `notes` (a problem left as it is, such as two sections of one name in a list) only give a `noticed` event on open.
+```mermaid
+---
+title: Opening and outside changes
+---
+flowchart TD
+  I[vault modify event] -->|calls| J[handleExternalChange]
+  J -->|queues| H[CpbaseStore.applyExternal]
+  H -->|if both sides changed, calls| K[writeConflictCopy]
+  K -->|then raises a conflict shown by| L[session.ts onStoreEvent]
+  M[CpbaseStore.open] -->|calls| N[loadText]
+  N -->|parses, migrates and checks with| V[validate.ts validateDb]
+  N -->|if it fails, leads to| O[enterDamaged]
+  O -->|reads backups with| R[recoverLatest]
+  R -->|replays changes with| P[journal.ts replayJournal]
+```
+
+### Opening a file
+
+On open, `loadText` parses the file, runs the steps in `src/persistence/migrations.ts` and validates every record with `validateDb` (`src/persistence/validate.ts`), which also repairs broken references: `repairReferences` does what each row of `REFERENCES` names for a record whose target is missing (`load`: a task to Inbox, to No section or to the top level; a section dropped; a missing tag, or a missing tag above a tag, recreated) and records the row's issue; the links the table keeps (a trashed task's list, section, parent and tags) stay as they are.
+
+The note link of a repeating task belongs to one of its days: `occurrenceOverrides` (schema 7) holds an `OccurrenceOverride` per task and day, beside `occurrenceRecords`, and the task's own `descriptionNote` stays null.
+
+The same record holds the day a date was moved to (`movedTo`, schema 8; its note may then be null); its key and the occurrence record's stay the date it was moved from. The engine reads the moves through `movesOf` in its context (`movesResolver`; inside a command `movesIn`, which also sees the moves the command wrote), and `occurrenceSpec` and `occurrenceDay` return the moved value.
+
+A done or skipped date is not computed again: its `OccurrenceRecord` keeps what it was due (`due`, schema 8, read through `recordSpec`; none means all day on its own date), so no later change of the repeat alters it. Files before schema 8 read it from the rule, so `fillDueDates` (`src/persistence/seriesNotes.ts`) writes the timed ones from the file's own rules, in the Trash too and after a journal replay.
+
+Files before schema 7 kept one note on the task, so every load ends with `moveSeriesNotes` (`src/persistence/seriesNotes.ts`), which moves such a note to the day the task stands on. It is a load step and not a migration, because that day depends on the clock and the display zone, and it changes nothing when no repeating task has a note.
+
+A migrated or repaired file gets a snapshot first and a notice, and only a repair that changed something rewrites it. Only `issues` (what a repair changed) make the store rewrite the file, on open and on an outside reload, each with a `repaired` event; `notes` (a problem left as it is, such as two sections of one name in a list) only give a `noticed` event on open.
+
+### Writing the file
 
 A save writes a journal entry (`src/persistence/journal.ts`) to this device's journal in the plugin's backup folder, then writes the database text through `VaultDbFile` in `src/obsidian/gateways.ts`. A snapshot that fails after the file was written (or on open) is a `backup-error` event, not a `save-error`: the file is fine, and the next save tries the snapshot again. Its `vault.process` callback checks that the file still holds a revision this device read or wrote. If not, the store treats the text as an outside change.
 
-The vault `modify` event of the database file reaches the open session, or the session still opening (`openingSession` in `src/main.ts`), whose store queues it after its open. `applyExternal` handles both a vault `modify` event and a failed compare-and-swap, and decides between ignore, reload and conflict copy by whether the incoming revision is our own, descends from ours or forks (`leavesOutEdits`, below); the session turns a conflict into the **Keep mine** and **Keep theirs** notice. Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came.
+### Changes from outside
 
-A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/backups.ts`) splits it. `snapshots/` and `conflicts/` are one history for all devices, trimmed by whichever device saves. `devices/<deviceId>.…` is written and removed only by the device with that id: its journal and its bases, the 2 newest full copies its journal goes on from. A base is written before the shared snapshot, and older bases are removed only once the newest one holds what is in the database file. The files of an id no longer in use stay. The `journal.ndjson` of versions up to 0.6.0 is read, never written. `recoverLatest` and `recoverRevision` look at everything in the folder. A state that holds the one this device stands on comes before a newer one that does not; of several that hold it the newest wins, whichever device wrote it, and one that goes on from another is newer whatever their clocks say. `checkLostRevision` looks for that state in the loaded file on open, and when a readable file ends a read-only state.
+The vault `modify` event of the database file reaches the open session, or the session still opening (`openingSession` in `src/main.ts`), whose store queues it after its open. `applyExternal` handles both a vault `modify` event and a failed compare-and-swap, and decides between ignore, reload and conflict copy by whether the incoming revision is our own, descends from ours or forks (`leavesOutEdits`, below); the session turns a conflict into the **Keep mine** and **Keep theirs** notice.
 
-`leavesOutEdits` decides whether a version that arrives drops edits, on open and in `applyExternal`. The header names the last 50 revisions (`history`) and, per device id, the last revision that device wrote that the state holds (`deviceRevisions`, the 32 devices that saved last; only a save writes it). Its first entry, `REVISIONS_START`, is the revision the names start from, so a device that has saved since then and is not named was not seen. An incoming history under 50 entries that lacks our revision, or one that holds an ancestor of it, is a fork. After more saves than that, `deviceRevisions` decides: it names this device's last own revision, or a later one that the journal shows was saved on top of it (`savedOnTop`), or edits are missing. Version 0.6.0 drops the entry when it saves. Then the records tell: `hasSeen` looks for what this device's last saves wrote, exactly as they stamped it, and `holdsEditsMissingFrom` compares all records when that says nothing. A record that is not there counts as missing, although it can have been deleted there. After a notice the incoming version is the one this device knows, so nothing is told twice.
+Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came.
 
-The last entry of this device's journal says where it stands (`standing`): its last save, or the version it went on from after a notice (`goOnFrom`, an entry with `own`, the last revision of this device in that version). Local storage can lose its last changes when the app is killed, so it is a hint only: it counts when the journal does not know the revision it names, which is so after a save with 0.6.0. An entry that cannot be written is tried again once the database file is written, and else kept and written with the next one (`appendJournal`), so the journal has no gap. A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries, with the edits of the last one only. Each entry names the one before it of the same device (`after`): two devices with a copied id write one journal, and this tells their entries apart (`ownEntries`).
+### Backups on several devices
+
+A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/backups.ts`) splits it. `snapshots/` and `conflicts/` are one history for all devices, trimmed by whichever device saves. `devices/<deviceId>.…` is written and removed only by the device with that id: its journal and its bases, the 2 newest full copies its journal goes on from. A base is written before the shared snapshot, and older bases are removed only once the newest one holds what is in the database file. The files of an id no longer in use stay. The `journal.ndjson` of versions up to 0.6.0 is read, never written.
+
+`recoverLatest` and `recoverRevision` look at everything in the folder. A state that holds the one this device stands on comes before a newer one that does not; of several that hold it the newest wins, whichever device wrote it, and one that goes on from another is newer whatever their clocks say. `checkLostRevision` looks for that state in the loaded file on open, and when a readable file ends a read-only state.
+
+### Dropped edits
+
+`leavesOutEdits` decides whether a version that arrives drops edits, on open and in `applyExternal`. The header names the last 50 revisions (`history`) and, per device id, the last revision that device wrote that the state holds (`deviceRevisions`, the 32 devices that saved last; only a save writes it). Its first entry, `REVISIONS_START`, is the revision the names start from, so a device that has saved since then and is not named was not seen.
+
+An incoming history under 50 entries that lacks our revision, or one that holds an ancestor of it, is a fork. After more saves than that, `deviceRevisions` decides: it names this device's last own revision, or a later one that the journal shows was saved on top of it (`savedOnTop`), or edits are missing.
+
+Version 0.6.0 drops the entry when it saves. Then the records tell: `hasSeen` looks for what this device's last saves wrote, exactly as they stamped it, and `holdsEditsMissingFrom` compares all records when that says nothing. A record that is not there counts as missing, although it can have been deleted there. After a notice the incoming version is the one this device knows, so nothing is told twice.
+
+### The journal
+
+The last entry of this device's journal says where it stands (`standing`): its last save, or the version it went on from after a notice (`goOnFrom`, an entry with `own`, the last revision of this device in that version). Local storage can lose its last changes when the app is killed, so it is a hint only: it counts when the journal does not know the revision it names, which is so after a save with 0.6.0. An entry that cannot be written is tried again once the database file is written, and else kept and written with the next one (`appendJournal`), so the journal has no gap.
+
+A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries, with the edits of the last one only. Each entry names the one before it of the same device (`after`): two devices with a copied id write one journal, and this tells their entries apart (`ownEntries`).
 
 The entry is written before the database file is. If that write keeps failing until the app is killed, the next open therefore finds the edits missing from the file and keeps them as a conflict copy. Every retry goes on from the attempt before it (`attempt`), which may have landed. The entry of `goOnFrom` also ends what the journal still has after the loaded version, since those edits are in a copy. When no full copy leads to them, the copy is the incoming version with the journal's entries applied to it, from the newest version in its history that they go on from (`replayOn`); when that is not possible either, the notice names no copy.
 
+### Read-only states
+
 The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells when the state it wrote lacks the one this device stands on).
 
-`AppStore.run` refuses commands in both states, and the UI shows `ReadOnlyBanner` (`src/ui/Banners.tsx`). The rules, the snapshot kinds, when each is taken and how many are kept are in the Data and safety section of the spec.
+`AppStore.run` refuses commands in both states, and the UI shows `ReadOnlyBanner` (`src/ui/Banners.tsx`). What a user sees of backups, snapshots and restoring is in [Back up and restore](../your-data.md#back-up-and-restore).
 
 ## The TickTick sync cycle
 
 The session builds one `SyncService` (`src/app/SyncService.ts`) and one `TickTickScheduler` (`src/obsidian/tickTickScheduler.ts`). The scheduler decides when to sync; the engine decides what to change on each side. `SyncService` runs one sync at a time and reads TickTick; its steps are in their own files: `PullApplier` (`src/app/syncPull.ts`) writes the pull, `Pusher` (`src/app/syncPush.ts`) sends Logwell's changes and `LinkBook` (`src/app/syncLinkBook.ts`) keeps the links, the `pendingDelete` marks and the creates waiting to be linked. What they share (labels, results and failures, the pull plan, link drafts, field hashes, TickTick's tags) is in `src/app/syncModel.ts`.
 
 ```mermaid
+---
+title: One TickTick sync
+---
 flowchart TD
-  A["tickTickScheduler.ts: open, pull timer, push after an edit, sync command"] --> B[SyncService.sync]
-  B --> C[SyncService.runSync]
-  C --> D["1. pull: InboxAliasApi in tickTickInbox.ts"]
-  D --> E["tickTickHttp.ts TickTickHttp over requestUrl"]
-  D --> F["2. syncPull.ts PullApplier.applyPull in store.run, not undoable"]
-  F --> G["ticktick/mapping.ts fieldHashes and TaskService *In(tx) methods"]
-  F --> H["3. links of what the pull settled, own store.run"]
-  H --> I["4. syncNotes.ts SyncNotes.run"]
-  I --> J["5. syncPush.ts Pusher.push through InboxAliasApi"]
-  J --> K["6. syncLinkBook.ts LinkBook.writeLinks in store.run"]
+  A[tickTickScheduler.ts] -->|starts| B[SyncService.sync]
+  B -->|calls| C[SyncService.runSync]
+  C -->|1. pulls through| D[tickTickInbox.ts InboxAliasApi]
+  D -->|sends with| E[tickTickHttp.ts TickTickHttp]
+  C -->|2. writes the pull with| F[syncPull.ts PullApplier]
+  F -->|compares with| G[ticktick/mapping.ts]
+  C -->|3. links what settled with| K[syncLinkBook.ts LinkBook]
+  C -->|4. syncs notes with| I[syncNotes.ts SyncNotes]
+  C -->|5. pushes with| J[syncPush.ts Pusher]
+  J -->|sends through| D
+  C -->|6. saves links with| K
 ```
 
 The scheduler listens to `changed` and arms a delayed push only for edits that touch a linked list; the sync's own labels (`SYNC_OWN_LABELS`) never trigger one. The scheduler is the one queue of triggers: `SyncService.sync` called during a run returns that run and queues nothing. A trigger during a run runs once after it.
 
-A sync pulls every linked list, then writes everything pulled as one command that is not undoable. A linked list whose TickTick list answers 404 is skipped with a `list-gone` failure (the session's notice offers Unlink); its tasks and links stay as they are, and the other lists sync. Deleting a list (`CategoryService.delete`) removes its list link and its sections' links in the same command, and its tasks keep their links; the sync then also reads the project those task links name, for those tasks only, so they leave it like tasks moved out of a linked list (moved to the Inbox's project, or deleted in TickTick). Each field compares as a hash from `src/domain/ticktick/mapping.ts` against the base stored in the `syncLinks` collection, so the engine knows which side changed.
+A sync pulls every linked list, then writes everything pulled as one command that is not undoable. A linked list whose TickTick list answers 404 is skipped with a `list-gone` failure (the session's notice offers Unlink); its tasks and links stay as they are, and the other lists sync.
+
+Deleting a list (`CategoryService.delete`) removes its list link and its sections' links in the same command, and its tasks keep their links; the sync then also reads the project those task links name, for those tasks only, so they leave it like tasks moved out of a linked list (moved to the Inbox's project, or deleted in TickTick).
+
+Each field compares as a hash from `src/domain/ticktick/mapping.ts` against the base stored in the `syncLinks` collection, so the engine knows which side changed.
 
 The engine writes tasks through the `*In(tx, ...)` methods of `TaskService` and `SectionService`, so a pulled change obeys the same rules as an edit by hand. The pull command writes no links. A separate links command then links what the pull settled, before any push, so a failed push or a reload does not import them again.
 
-Description notes run next (`src/app/syncNotes.ts`), then the push sends what differs, list by list. Last, `LinkBook.writeLinks` saves what TickTick confirmed, as its own command, even after a failed push. A task TickTick created whose link could not be written (the database turned read-only), or whose create answer was lost, waits in `LinkBook.creates`, kept on this device per database through `TickTickPendingPort` (`LocalStorageTickTickPending` in `src/obsidian/tickTickPorts.ts`); the pull links it by TickTick's id or title, and it is forgotten only after the links command of step 3 has committed. The timings and behavior rules are in the TickTick sync section of the spec.
+Description notes run next (`src/app/syncNotes.ts`), then the push sends what differs, list by list. Last, `LinkBook.writeLinks` saves what TickTick confirmed, as its own command, even after a failed push.
+
+A task TickTick created whose link could not be written (the database turned read-only), or whose create answer was lost, waits in `LinkBook.creates`, kept on this device per database through `TickTickPendingPort` (`LocalStorageTickTickPending` in `src/obsidian/tickTickPorts.ts`); the pull links it by TickTick's id or title, and it is forgotten only after the links command of step 3 has committed. When a sync runs, seen from the user's side, is in [When it syncs](../ticktick-sync.md#when-it-syncs).
 
 ## The AI app connection
 
-The AI app connection is an opt-in loopback MCP server inside Logwell, off by default and desktop only. Requests travel through pure TypeScript modules in `src/app/integrations/` over the shared read layer (`AppStore`, `TaskIndex`, `src/app/views.ts`, `src/domain/`). Only `src/obsidian/aiAppsServer.ts` touches Node's `http` module, and only via a guarded `require("http")` behind `Platform.isDesktop` while switched on. On phones and tablets, the settings page is hidden and the server is never loaded.
+The AI app connection is a server inside Logwell that speaks MCP (the protocol AI apps use to call tools). It answers only on this computer (loopback), is off by default and runs only on desktop. Requests travel through pure TypeScript modules in `src/app/integrations/` over the shared read layer (`AppStore`, `TaskIndex`, `src/app/views.ts`, `src/domain/`). Only `src/obsidian/aiAppsServer.ts` touches Node's `http` module, and only via a guarded `require("http")` behind `Platform.isDesktop` while switched on. On phones and tablets, the settings page is hidden and the server is never loaded.
 
 ```mermaid
-flowchart LR
-  A[AI app] -->|direct HTTP| C[aiAppsServer.ts]
-  A -->|stdio| B[bridge/server/index.mjs]
-  B -->|POST 127.0.0.1/mcp| C
-  C --> D[keys.ts AccessKeyStore]
-  D --> E[mcp.ts handleMcpRequest]
-  E --> F[keys.ts RateLimiter and ActivityLog]
-  E --> G[tools.ts read tools]
-  G --> H[TaskIndex, views.ts, domain rules]
+---
+title: A request from an AI app
+---
+flowchart TD
+  A[AI app] -->|sends HTTP to| C[aiAppsServer.ts]
+  A -->|or talks stdio to| B[bridge/server/index.mjs]
+  B -->|posts to| C
+  C -->|checks the key with| D[keys.ts AccessKeyStore]
+  C -->|then hands to| E[mcp.ts handleMcpRequest]
+  E -->|limits and records with| F[keys.ts RateLimiter and ActivityLog]
+  E -->|calls| G[tools.ts read tools]
+  G -->|reads| H[TaskIndex, views.ts, domain]
 ```
 
 | Part | File | Responsibility |
@@ -230,7 +403,7 @@ npm run e2e          # builds first; local only
 | A setting | `src/app/settings.ts` (`DEFAULT_SETTINGS`, `sanitizeSettings`), `getSettingDefinitions()` in `src/obsidian/SettingTab.ts`, `SettingsPort` in `src/app/ports.ts` if a service reads it |
 | A command | `registerCommands()` in `src/main.ts` |
 | A Tasks view rule | `src/domain/queries.ts`, `src/app/views.ts`, `src/ui/TasksSection.tsx` |
-| A rail section | `SectionId` in `src/ui/host.ts`, `SECTIONS` in `src/ui/AppRoot.tsx`, a `<Name>Section.tsx` (mockup first) |
+| A rail section | `SectionId` in `src/ui/host.ts`, `SECTIONS` in `src/ui/AppRoot.tsx`, a `<Name>Section.tsx` |
 | A Quick Add token | `src/parsing/tokens.ts`, `parse.ts`, `src/ui/quickadd/QuickAddModel.ts` |
 | A task block filter | `src/parsing/blockQuery.ts`, `compileBlockQuery` in `src/domain/blockQuery.ts`, `src/app/blockView.ts` |
 | A synced field | `src/domain/ticktick/mapping.ts`, `src/app/syncPull.ts` (pull), `src/app/syncPush.ts` (push) |

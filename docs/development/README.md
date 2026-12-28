@@ -1,12 +1,30 @@
 # Development
 
-These pages are for people and agents who change Logwell's code or docs. The user guide is in [`docs/`](../README.md), and release notes are in [`docs/releases/`](../releases/README.md).
+Welcome. These pages are for anyone who changes Logwell's code or docs. To use the plugin, read the [user guide](../README.md). What changed in each version is in the [release notes](../releases/README.md).
 
-Read them in this order:
+## Where to start
 
-1. [`architecture.md`](architecture.md): how the code is organized and why. It covers the layers, how a change flows from a view to the file and back, and a glossary. Read it before changing code.
-2. [`releasing.md`](releasing.md): the version scheme, the release notes rules and how a release is cut.
-3. [`performance.md`](performance.md): how limits are measured, the budgets, the procedure and the latest results.
+- To change code, read [`architecture.md`](architecture.md) first. It shows the parts of Logwell, how a change travels from a view to the file and back, and where to begin for common changes. It ends with a glossary.
+- To release a version, read [`releasing.md`](releasing.md): the version numbers, the release notes rules and the steps.
+- To work on speed, read [`performance.md`](performance.md): the budgets, how to measure and the latest results.
+
+## Set up and check
+
+CI uses Node.js 26. Clone the repository, then run `npm ci` to install the packages.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Builds `main.js` and builds it again after each change |
+| `npm run build` | Builds `main.js` for release |
+| `npm run test:changed` | A quick run of the unit tests your changes can affect, compared with `origin/main` |
+| `npm test` | All unit tests, then the speed tests |
+| `npm run typecheck` | Checks the TypeScript types |
+| `npm run lint` | Checks the code rules, with no warnings allowed |
+| `npm run check:duplicates` | Fails when new code copies something `src/` already has |
+| `npm run check:security` | Looks for known security problems in packages |
+| `npm run e2e` | Builds, then runs the end-to-end tests in a real Obsidian window, which it downloads |
+
+Before you open a pull request, run `typecheck`, `lint`, `check:duplicates`, `build`, `test` and `e2e`.
 
 ## Tests
 

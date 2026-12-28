@@ -1,12 +1,14 @@
 # Releasing Logwell
 
-Releases are cut by tagging. CI builds the files and publishes the GitHub release, using the release notes file as its body. The checks live in `scripts/release-check.mjs`; the tests are in `tests/release/`.
+This page shows how a new version of Logwell goes out. A version is released by pushing its tag, a Git label with the version number. CI (GitHub Actions) then builds the files and publishes the GitHub release, with the release notes file as its text. Only the maintainer pushes a tag and publishes a release.
+
+The checks live in `scripts/release-check.mjs`; the tests are in `tests/release/`.
 
 ## Version scheme
 
 - While Logwell is in beta, versions are `0.MINOR.PATCH`.
 - A milestone or a new feature is a minor bump. Fixes are patch bumps.
-- `1.0.0` means feature-complete and listed in the community plugins.
+- `1.0.0` will be the first feature-complete version.
 - Releases are marked as pre-releases while the major version is 0.
 - Tags are the bare version (`0.2.0`, never `v0.2.0`), as Obsidian requires. `.npmrc` sets `tag-version-prefix=""` so `npm version` tags that way.
 - `versions.json` maps each plugin version to the minimum Obsidian version it needs. It is filled in from `manifest.json` `minAppVersion` on every bump.
@@ -24,29 +26,55 @@ Rules:
 - Every change that a user can notice adds a line to `unreleased.md` in the commit that makes it. Tests, refactors and notes about internals do not.
 - When a change comes from a GitHub issue, name the issue and credit the reporter: `- (#12) Fixed ... Thanks to @user for reporting.` A change that does not come from an issue has no number and no thanks.
 - A **patch** release may contain only Fixed and Security entries. Anything under Added, Changed or Removed needs a minor bump (a major bump once the version is 1.0.0 or higher).
-- Keep the five headings as they are. Empty sections are fine; the release leaves them out of the version file.
+- Keep the headings of the empty template as they are. Empty sections are fine; the release leaves them out of the version file.
 
 ## Cutting a release
 
-1. Make sure `main` is clean and green, and `docs/releases/unreleased.md` lists the changes.
-2. If `bridge/` changed since the last release, raise `version` in `bridge/manifest.json` and say in `docs/releases/unreleased.md` that the Claude Desktop extension changed.
-3. Run one of:
+`main` is protected, so the version commit goes through a pull request like any other change. The tag is made on your computer first and pushed only after the merge. The steps below use `0.7.0` as the example.
+
+1. Make sure `main` is green, and `docs/releases/unreleased.md` lists the changes. If `bridge/` changed since the last release, raise `version` in `bridge/manifest.json` and say in `unreleased.md` that the Claude Desktop extension changed. Both go to `main` through a pull request before you go on.
+2. Run the end-to-end tests with `npm run e2e`. CI does not run them, because they need a real Obsidian window. Run `npm run screenshots` when the look changed.
+3. Start a release branch from an up-to-date `main`:
 
    ```sh
+   git switch main
+   git pull
+   git switch -c release/0.7.0
+   ```
+
+4. Set the new version. This makes one commit and the tag `0.7.0`, both only on your computer:
+
+   ```sh
+   npm version minor   # new features
    npm version patch   # fixes only
-   npm version minor   # milestones and features
    ```
 
-4. Push the commit and the tag:
+5. Push the branch without the tag, and open a pull request. Do not use `--follow-tags` here.
 
    ```sh
-   git push --follow-tags
-   # or: git push && git push --tags
+   git push -u origin release/0.7.0
+   gh pr create --base main --title "0.7.0"
    ```
 
-5. CI creates the release. Check the Actions tab, then the Releases page.
+6. Merge the pull request with a merge commit. A squash or rebase merge makes a new commit, so the tagged commit would not be on `main` and the release would fail.
+7. Push the tag:
 
-`npm version` does this, in order:
+   ```sh
+   git switch main
+   git pull
+   git push origin 0.7.0
+   ```
+
+8. CI creates the release. Check the Actions tab, then the Releases page.
+9. While the version is `0.x`, CI publishes the release as a pre-release, and Obsidian does not offer a pre-release to users. After checking it, make it the latest release:
+
+   ```sh
+   gh release edit 0.7.0 --prerelease=false --latest
+   ```
+
+If the pull request needs another change, do not add a commit to it, because the tag would not include that commit. Close the pull request, delete the local tag (`git tag -d 0.7.0`) and the release branch, fix the problem through its own pull request, and start again.
+
+### What `npm version` does
 
 1. **preversion**: `node scripts/release-check.mjs pre`, then typecheck, lint and unit tests. The bump type comes from npm (`npm_new_version` against `npm_old_version`). You can also run `node scripts/release-check.mjs pre patch` by hand. It fails when `unreleased.md` has no entries, has an unknown heading or loose entries, carries Added, Changed or Removed entries in a patch, or when `docs/releases/<new version>.md` already exists.
 2. npm bumps `package.json` and `package-lock.json`.
@@ -55,11 +83,9 @@ Rules:
 
 If the pre check fails, nothing has changed yet. Fix `unreleased.md`, commit, and run `npm version` again. The version step checks everything before it writes anything, so a failure there leaves the files as they were (npm has already bumped `package.json`: run `git checkout package.json package-lock.json`).
 
-Run `npm run e2e` locally before a release. CI does not run it, because it needs a real Obsidian window. Run `npm run screenshots` when the look changed.
-
 ## What CI checks
 
-**CI workflow** (`ci.yml`, on pushes to `main` and pull requests) runs these jobs side by side, then a final `check` job that passes only if all of them succeed. `main` accepts a pull request only with a green `check`:
+**CI workflow** (`ci.yml`, on pull requests and on pushes to `main`; a push that changes only docs is skipped, except under `docs/releases/`) runs these jobs side by side, then a final `check` job that passes only if all of them succeed. `main` accepts a pull request only with a green `check`:
 
 - **code:** typecheck, lint, `check:duplicates` (no second copy of code that `src/` already has), production build, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files. When two pieces of code are alike on purpose, add them to `scripts/duplicate-baseline.json` with an `accepted` text that says why both exist. The check prints every new one with its reason, and fails for a new entry without one.
 - **unit tests:** the Vitest `unit` project.
@@ -79,18 +105,3 @@ Dependabot (`.github/dependabot.yml`) opens pull requests for newer packages and
    4. Packaging `logwell-claude-desktop.mcpb` from `bridge/` with `manifest.json` and `server/index.mjs` only (fails the release if the archive is missing or holds anything else).
    5. A build provenance attestation for `main.js`, `manifest.json`, `styles.css` and `logwell-claude-desktop.mcpb`.
    6. `gh release create` with those four files and the notes, as a pre-release while the major version is 0.
-
-## Gated release steps for agents
-
-Preparing a release does not authorize pushing, tagging, publishing, commenting on GitHub issues or closing them. An agent prepares the work, reports, and stops. The user pushes the tag and decides which issues to close or comment on. Closing an issue normally happens through the merged pull request that says `Closes #<n>`.
-
-## Before the public submission
-
-Logwell is not in the community plugin list yet. Submission needs:
-
-- a public repository (also what makes BRAT installs possible);
-- a `LICENSE` file (done: MIT);
-- a `README.md` that says what the plugin does;
-- `manifest.json` with a permanent id (`logwell`), a description that does not mention Obsidian or "This plugin" and ends with punctuation, and a version that matches the release tag;
-- a GitHub release whose tag equals the manifest version and which carries `main.js`, `manifest.json`, `styles.css` (plus `logwell-claude-desktop.mcpb` for the optional Claude Desktop extension);
-- a submission at community.obsidian.md, following the current guidelines there.

@@ -1,37 +1,107 @@
 # Tasks
 
-A task is something you want to do, such as "Pay rent". It has a title and can have a date, a deadline, a list, tags, a priority, subtasks and a linked note.
-
-## Add a task
-
-Type in the add bar at the top of a list view and press Enter, or run the command **Quick add task**. You can type details with the title, such as `Pay rent friday @Home`. A title alone creates a task in Inbox with no date. See [Quick Add](quick-add.md).
-
-## Read a task row
+A task is something you want to do, such as "Pay rent" or "Call the bank". All it needs is a title. Everything else is optional, so add it when it helps you. See [How Logwell works](how-logwell-works.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/today-dark.png">
   <img src="images/today-light.png" alt="The Today view: overdue and today tasks with tags, lists, durations, time focused and dates on each row">
 </picture>
 
-A row has two lines. The first line is the title and, at its right edge, the date. The second line is small and gray and holds everything else the task has, always in the same order. A task with nothing to show there has one line, and a long second line wraps instead of hiding anything.
+## Add a task
 
-| Mark on the second line | What it means |
-| --- | --- |
-| A colored dot and a name | The list (not shown inside that list's own view). |
-| `#name` in color | A tag. Every tag is listed. |
-| An alarm clock and a date | The deadline. A red alarm clock is a missed deadline. |
-| An arrow | The date shown is one of a repeating task that you moved to another day. Hover the icon to read where it was. |
-| A circular arrow | The task repeats. Hover the icon to read the rule, such as "Repeats every Fri at 16:10". |
-| `2/5 subtasks` | Subtasks done out of total. |
-| A page | The task has a description note. For a repeating task, the one of its current day. On a completed day it is a button that opens the note of that day. |
-| A timer and `1h` | The planned time, when nothing has been focused yet. |
-| A target and `25m of 30m` | The time focused, with the planned time when there is one. |
-| `Urgent` or `Important` | The matrix flags. |
-| `Not synced` | An open task of a TickTick list that does not sync. |
+1. Click the add bar, click the **Quick add task** button at the top of a view, or run the **Quick add task** command.
+2. Type a title and any details, such as `Pay rent friday @Home`.
+3. Press Enter to save the task.
 
-The date on the first line is gray. It is red when the task is late and blue when it is today. A task that has only a deadline shows it there, with an alarm clock: an alarm clock always means a deadline. Under a heading that already names the day, such as Today or a day in Upcoming, the row does not repeat that day: it shows the time, or nothing for an all-day task. A completed task is faint, with no line through its title. The checkbox takes the priority color: red for high, yellow for medium, blue for low.
+Where a task with only a title goes depends on where you add it:
 
-On the keyboard, Up and Down move between rows, Enter or Space opens the details, Cmd+Enter (Ctrl+Enter on Windows and Linux) completes, and the context-menu key or Shift+F10 opens the row menu.
+- With the **Quick add task** command, or in **Inbox** or **Upcoming**, it goes to **Inbox** with no date.
+- From the add bar or **Quick add task** button in **Today**, it gets today's date.
+- From the add bar or **Quick add task** button in a list or tag view, it gets that list or tag.
+
+To learn what else you can type, see [Quick Add](quick-add.md).
+
+## Complete or reopen a task
+
+When you finish a task, click its checkbox. You can also press Ctrl+Enter (Cmd+Enter on Mac) on a focused row, or choose **Complete** in the row menu.
+
+- To reopen a completed task, click the checkbox again or choose **Reopen**. Its subtasks stay as they are.
+- When you complete a repeating task, only its current date is done, and the task moves on to the next one.
+
+## Set a date, a deadline and a duration
+
+A task can have a scheduled date, a deadline, and a duration.
+
+- **Scheduled:** when you plan to do the task, with an optional time.
+- **Deadline:** when it must be done, separate from **Scheduled**. Repeating tasks have no deadline.
+- **Duration:** the planned length. The [calendar](calendar.md) sizes the block by it.
+
+You set them in the task's details:
+
+1. Click a row to open its details.
+2. Click the date in the header to show the fields.
+3. Click **Scheduled**, **Deadline**, or **Duration**.
+
+In the window of a date:
+
+- Click **Today**, **Tomorrow**, **Next week**, **Tonight**, or **Clear** to save at once. **Tonight** uses your **Evening time** setting. A repeating task has no **Clear**.
+- Pick a day, or type a date such as `Friday 6pm`, as in [Quick Add](quick-add.md). You can set a time below the month. A time alone, such as `6pm`, keeps the chosen day.
+- To save, click **OK**, press Enter, or click outside. To discard, press Escape.
+- Text that is not valid gets a red frame and is not saved.
+- On a phone, the time field opens the phone's time picker.
+
+In the window of **Duration**, you can pick a preset or type a whole number of minutes from 1 to 1440. It is saved when you press Enter or close the window, and Escape discards it. If you type anything else, you see a message and nothing is saved.
+
+Times use your **Time zone** setting, or your device zone. To see how dated tasks show up in **Today** and **Upcoming**, read [Views](views.md).
+
+## Set a priority
+
+A priority shows how much a task matters. It is **High**, **Medium**, **Low**, or **None**, always in that order.
+
+To set it, click the priority flag in the details pane or pick one in the row menu. In [Quick Add](quick-add.md), you can type `!1`, `!2`, or `!3`. Priority never changes the [Eisenhower matrix](matrix.md) quadrant.
+
+## Add subtasks
+
+When a task has several steps, you can add them as subtasks, one level deep.
+
+- To add one, type in the **Add subtask** bar in the details pane. It reads dates, tags, and priority like [Quick Add](quick-add.md). If you type `@list`, it stays in the title, because a subtask shares its parent's list and section.
+- To turn a task into a subtask, open **More task actions** and choose **Make subtask of…**. To turn it back, choose **Make top-level task**.
+- When you complete the last subtask, the parent stays open.
+- When you complete a parent that has open subtasks, Logwell asks you first. If you choose **Complete all (N)**, it completes the parent and the open subtasks together.
+- A subtask cannot repeat. When a repeating task moves to a new date, its subtasks come back unchecked. See [Repeating tasks](repeating-tasks.md).
+
+## Link a description note
+
+If you want more room to write about a task, you can link it to one note in your vault. The note stays an ordinary Markdown file, and Logwell stores only its path.
+
+- To use a note you already have, click **Link existing note** and pick it.
+- To start a new one, click **Create description note**. This makes and opens an empty note named after the task in **Description note folder**, which is `Task notes` unless you change it. The folder is created when needed. If the name is taken, the new note gets a number, such as `Pay rent (2)`.
+- When you edit the note, the preview in the details updates. Click **Open note** to open it in a tab, or hold Alt (Option on Mac) to open it in a split.
+- To pick another note, click **Change**. To remove the link, click **Unlink**.
+- You can rename or move the note in Obsidian, and the link follows it.
+- If the pane says **Description note not found**, click **Relink** or **Unlink**. When one note has the same name as the missing one, **Relink to** offers it.
+- Under **Also linked from**, you can see other tasks that share the note.
+
+A repeating task has no note of its own. Instead, each day links an existing note. See [Keep a note for each day](repeating-tasks.md#keep-a-note-for-each-day).
+
+Logwell never copies, edits, or deletes your notes, except a note created by [TickTick sync](ticktick-sync.md).
+
+## Duplicate or delete a task
+
+- To make a copy, choose **Duplicate**. You get an open copy below the task, with the same details and note link, and copies of its subtasks. The copy of a repeating task has the current day's note on its first day.
+- To remove a task, choose **Delete**. The task and its subtasks move to the Trash, and you see a notice with **Undo**. If the task has subtasks, you are first asked to confirm with **Move to trash**.
+
+Deleted tasks stay in the Trash for 30 days, and are then deleted for good. See [Restore a deleted task](views.md#restore-a-deleted-task).
+
+## Undo
+
+If you change something by mistake, you can take it back. Click **Undo** on a notice, press Ctrl+Z (Cmd+Z on Mac) outside a text field, or run **Undo last task change**.
+
+- Logwell keeps the last 50 changes.
+- The **Undo** button on a notice undoes only that change. If another change happened since, it tells you.
+- If an item changed since, Undo refuses, so that it never overwrites the later edit. That step leaves the history, and next time, Undo takes the step before it.
+- When you rename a note in Obsidian, its task links follow, and Undo does not change that back.
+- Deleting permanently, emptying Trash, and the 30-day clean-up cannot be undone.
 
 ## Edit a task in the details pane
 
@@ -40,80 +110,74 @@ On the keyboard, Up and Down move between rows, Enter or Space opens the details
   <img src="images/task-details-light.png" alt="Quarterly report selected in Today with its details pane open: the date, the title, the linked note, three subtasks and Focused: 1h 40m of 2h planned">
 </picture>
 
-Click a row to open its details. From top to bottom you see:
+The details pane is where you see and change one task. Click a row to open it. From top to bottom:
 
-- The checkbox, the date, a priority flag, **More task actions** and **Close details**. Click the date to show the fields; it then says **Details**, and another click hides them.
-- **Subtask of** and the parent's title, for a subtask.
-- The title. Edit it in place; an empty title brings back the old one.
-- The fields, one line each: **Scheduled**, **Repeat**, **Deadline**, **Duration**, **List** and **Matrix**.
-- For a repeating task, the day shown and its state, with **Move…** to move that day. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
-- The note. See [Link a description note](#link-a-description-note).
-- **Tags**, with a plus button to add one.
-- **Subtasks**, with the **Add subtask** bar.
-- The time focused, such as "Focused: 50m of 1h 30m planned", once you have focused on the task.
-- **Start focus**, which starts a [focus timer](focus.md), and **Delete**, which does the same as [Delete](#duplicate-or-delete-a-task) in the menu. These two stay at the bottom of the pane.
+- **Header:** the checkbox, the date or **No date**, the priority flag, **More task actions**, and **Close details**. Click the date to show the fields. While they are open it says **Details**, and another click hides them.
+- On a subtask, **Subtask of** and the parent's title. Click it to open the parent.
+- **Title:** edit it right there. If you leave it empty, the old title comes back.
+- **Fields:** **Scheduled**, **Repeat**, **Deadline**, **Duration**, **List**, and **Matrix**. Subtasks hide **Repeat** and keep their parent's **List**.
+- **This day:** the day shown, its state, and **Move…** on a repeating task. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
+- **Note**, **Tags** with **Add tag** or `+`, and **Subtasks** on top-level tasks.
+- Focused time, such as "Focused: 1h 40m of 2h planned", once you have focused.
+- **Start focus** and **Delete** at the bottom. See [Focus](focus.md).
 
-Click a field to change it in a small window below it. Escape or a click outside closes the window. The × that appears at the end of the line when you point at it clears a date, a deadline or a duration; on a touch screen it always shows. A date that has passed is red.
+### Change a field
 
-In the window of a date, **Today**, **Tomorrow**, **Next week**, **Tonight** and **Clear** save at once; the date of a repeating task has no **Clear**. You can also pick a day, or type a date as in [Quick Add](quick-add.md), such as "Friday 6pm", and set a time below the month. A time alone, such as "6pm", keeps the chosen day. **OK**, Enter or a click outside then saves what you entered, and Escape drops it. A text that is not a date or a time gets a red frame and is not saved. On a phone the time opens the phone's own time picker.
+To change something, click its field. A small window opens below it, and you can press Escape or click outside to close it. If you select another task, any open window closes, so your edits never end up in the wrong task.
 
-A duration you type is saved when the window closes; Escape drops it. It is a whole number of minutes from 1 to 1440. Any other entry shows a message in the window and is not saved.
+- To clear **Scheduled**, **Deadline**, or **Duration**, hover over it and click **×**. On a touch screen, **×** always shows. Repeating tasks have no **×** on **Scheduled**.
+- On an open task, a past date is red.
 
-Selecting another task closes an open window, so nothing you started for one task is saved to the next.
+## Use the task menus
 
-**More task actions** holds **Duplicate**, **Make subtask of…**, **Make top-level task**, **Urgent**, **Important**, **Show ID and timestamps** and **Delete**.
+You can do a lot with a task without opening it. Right-click its row, or press the Context menu key or Shift+F10, to open the row menu:
 
-Right-click a row for the row menu: **Open details**, **Complete**, **Start focus**, the **Schedule for** items, **Clear schedule**, the priorities, **Move to list…**, **Move to section…**, the **Move to quadrant** items, **Duplicate** and **Delete**.
+- **Open details**, **Complete** or **Reopen**, **Start focus**, **Duplicate**, and **Delete**.
+- **Schedule for today**, **Schedule for tomorrow**, **Schedule for next week**, and **Clear schedule**, which is disabled on repeating tasks.
+- **Priority** items, **Move to list…**, **Move to section…** on top-level tasks in lists with sections, and **Move to quadrant** items.
+- On active repeating tasks: **Skip this occurrence**, **Edit repeat…**, and **Stop repeating**.
 
-## Set a date, a deadline and a duration
+Click **More task actions** in the details header for **Duplicate**, **Make subtask of…**, **Make top-level task**, **Urgent**, **Important**, **Show ID and timestamps**, and **Delete**.
 
-- **Scheduled** is when you plan to do the task: a date, or a date and a time.
-- **Deadline** is when it must be done. It is separate from the scheduled date.
-- **Duration** is the planned length: pick one, or type 1 to 1440 minutes. The [calendar](calendar.md) sizes the task's block by it.
+## Read a task row
 
-Times show in the zone of the **Time zone** setting, your device zone unless you set one. [Views](views.md) explains which tasks Today and Upcoming show.
+A row has two lines. The first has the title and date, and the small gray second line has all the other marks, always in the same order. A long title is cut off with "…", but a long second line wraps, so nothing there is hidden. A task with no extra marks uses one line.
 
-## Set a priority
+| Mark on the second line | What it means |
+| --- | --- |
+| Colored dot and name | The list, hidden inside its own view and **Inbox**. |
+| `#name` in color | A tag. Every tag is shown. |
+| Alarm clock and date | The deadline with a scheduled date. Red means missed. |
+| Arrow | A moved repeating day or time. Hover to see where it was. |
+| Circular arrow | The task repeats. Hover for the rule, such as "Repeats every Fri at 16:10". |
+| `2/5 subtasks` | Completed subtasks out of the total. |
+| Page icon | The linked note, or a repeat's current day note. Click it on a completed day to open it. |
+| Timer and `1h` | Planned duration, before any focus time is recorded. |
+| Target and `25m of 30m` | Focused time, with planned duration if set, or `25m` alone. |
+| `Urgent` or `Important` | The matrix flags, hidden inside the matrix. |
+| `Not synced` | This open task does not sync, although its list syncs with TickTick. |
 
-A priority is high, medium, low or none, and every picker, menu and filter lists them in that order. Set it with the flag in the details pane, the row menu, or `!1`, `!2` or `!3` in [Quick Add](quick-add.md). Priority never changes the task's [matrix](matrix.md) quadrant.
+- The date on the first line is gray, red when late, and blue when today.
+- A deadline-only task shows its deadline there with an alarm clock. An alarm clock always means a deadline.
+- Under a day heading, such as **Today** or a day in **Upcoming**, the row does not repeat the day. It shows only the time, and nothing for an all-day task. A deadline-only all-day task shows the alarm clock alone.
+- A completed task is faint, with no line through its title.
+- The checkbox takes the priority color: red for high, yellow for medium, and blue for low.
 
-## Add subtasks
+On a focused row, you can use these keys:
 
-A task can have subtasks, one level deep.
+- Up and Down move between rows.
+- Enter or Space opens details.
+- Ctrl+Enter (Cmd+Enter on Mac) completes or reopens.
+- The Context menu key or Shift+F10 opens the row menu.
 
-- Type in the **Add subtask** bar in the details pane. It reads dates, tags and priority like Quick Add. A typed `@list` stays in the title, because a subtask always stays in its parent's list and section.
-- Or choose **Make subtask of…** in **More task actions** and pick the parent. **Make top-level task** turns it back.
-- Completing the last subtask leaves the parent open. Completing a parent with open subtasks asks first: **Complete all (N)** completes them together.
-- A subtask cannot repeat. A repeating task can have subtasks, and they come back unchecked with each new date. See [Repeating tasks](repeating-tasks.md).
+## Good to know
 
-## Link a description note
+- **Title length:** A task title can be up to 500 characters.
+- **Read-only databases:** While the database is read-only, Undo is refused like any other change.
+- **Undo after a TickTick sync:** After a sync, Undo refuses some steps, and they leave the history. This happens when:
+  - A synced task or section uses a tag, list, or section you just created.
+  - A synced task or section uses a tag you renamed.
+  - A synced subtask sits under a task you just created.
 
-A task can link one note in your vault for its long description. The note stays an ordinary note, and Logwell stores only its path.
-
-- **Link existing note** picks a note from your vault.
-- **Create description note** makes an empty note named after the task in the **Description note folder** ("Task notes" unless you change it) and opens it. The folder is created when needed. A taken name gets a number, such as "Pay rent (2)".
-- The details pane shows the note and updates as you edit it. **Open note** opens it in a tab; hold Alt for a split.
-- **Change** links another note and **Unlink** removes the link.
-- When you rename or move the note in Obsidian, the link follows, also in a database you are switching away from at that moment.
-- When the note is gone, the pane says "Description note not found" with **Relink** and **Unlink**. If one note has the same name, **Relink to** offers it.
-- Several tasks can link one note. The pane lists the others under "Also linked from".
-
-A repeating task has no note of its own: each of its days links one, and only a note that already exists. See [Keep a note for each day](repeating-tasks.md#keep-a-note-for-each-day).
-
-Logwell never copies, edits or deletes your notes, except a note that [TickTick sync](ticktick-sync.md) creates.
-
-## Complete or reopen a task
-
-Click the checkbox, press Cmd+Enter (Ctrl+Enter) on a focused row, or choose **Complete** in the row menu. Click the checkbox again to reopen the task; its subtasks stay as they are. Completing a repeating task completes one date and shows the next.
-
-## Duplicate or delete a task
-
-**Duplicate** makes an open copy below the task, with the same details, the same note link and copies of its subtasks. The copy of a repeating task gets the note of the current day, on its first day.
-
-**Delete** moves the task and its subtasks to the Trash, and a notice offers **Undo**. When the task has subtasks, you confirm with **Move to trash** first.
-
-The Trash keeps a deleted task for 30 days; then it is deleted for good. To bring one back, see [Restore a deleted task](views.md#restore-a-deleted-task).
-
-## Undo
-
-Most changes show a notice with **Undo**. You can also press Cmd+Z (Ctrl+Z) in the app outside a text field, or run the command **Undo last task change**. Logwell keeps the last 50 changes. Undo refuses when something it would change was edited since. A change that cannot be undone because it was edited since is dropped from the history; the next Undo takes the change before it. If a task or section synced from TickTick now uses a tag you just created or renamed, or a list or section you just created, or a subtask synced from TickTick sits under a task you just created, undoing that step is refused and the step leaves the undo history. Rename or delete it from its menu instead. The same goes for undoing the delete of a subtask whose parent a TickTick sync has since moved to the Trash: the subtask stays in the Trash, and restoring it from there brings it back as a top-level task. While the database is read-only, Undo is refused like every other change. The Undo button on a notice undoes only that change; if another change was made since, it says so instead. Following note renames, deleting permanently, emptying the Trash and the 30-day clean-up cannot be undone.
+  Instead, rename or delete the tag, list, section or task you created or renamed, from its menu.
+- **Deleted subtask after sync:** Say you deleted a subtask, and TickTick sync then moved its parent to the Trash. Undo is refused and the subtask stays in Trash. To get it back, restore it as a top-level task.
