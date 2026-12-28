@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { ACCENTS, DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
 import { accentClass } from "../../src/ui/accent";
 import { ICON, listIcon } from "../../src/ui/icons";
-import { click, contextMenu, menuItem, mountApp, q, settle, tagRow } from "./app-helpers";
+import { makeReadOnly } from "../app/harness";
+import { type AppMount, click, contextMenu, flushEffects, keydown, menuItem, mountApp, mountNode, pressPlain, q, settle, tagRow, typeInto } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 // Design tokens' markup hooks, page icons and sidebar, accent, empty states.
@@ -323,24 +324,131 @@ describe("main header", () => {
 });
 
 describe("undo shortcut", () => {
-	const ctrlZ = (el: Element) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+	/** Presses Ctrl+Z on `el` (on the body when nothing has the focus). True when the page took the key. */
+	const ctrlZ = (el: Element, key = "z") => keydown(el, key, { ctrlKey: true }).defaultPrevented;
+	const tasksOf = (m: AppMount) => m.h.app.store.state.tasks.size;
+	const openDatePopover = async (m: AppMount) => {
+		await click(q(m.root, '.cp-qa-tool[data-tool="date"]'));
+		return q(m.root, ".cp-qa-pop, .cp-pop");
+	};
+	async function withTasks(count = 1) {
+		const m = await mountApp();
+		for (let i = 0; i < count; i++) await m.h.app.tasks.create({ title: `Undoable ${i}`, scheduled: { kind: "date", date: "2026-10-01" } });
+		await settle();
+		return m;
+	}
 
-	it("undoes from the list but ignores events inside popovers and the add bar", async () => {
-		const { h, root } = await mountApp();
-		await h.app.tasks.create({ title: "Undoable" });
+	type Place = [name: string, target: (root: HTMLElement) => Element];
+	const places: Place[] = [
+		["a row", (root) => q(root, ".cp-tasks .cp-task-row")],
+		["the checkbox of a task", (root) => q(root, ".cp-tasks .cp-task-checkbox")],
+		["a button of the add bar", (root) => q(root, '.cp-qa-tool[data-tool="date"]')],
+		["nothing", () => document.body],
+	];
+
+	it.each(places.flatMap(([name, target]) => ["z", "Z"].map((key) => [name, key, target] as const)))("#4: undoes one change with the focus on %s (key %s, as with Caps Lock)", async (_name, key, target) => {
+		const m = await withTasks(2);
+		expect(ctrlZ(target(m.root), key)).toBe(true);
 		await settle();
-		const dateTool = root.querySelector<HTMLElement>('.cp-qa-tool[data-tool="date"]')!;
-		dateTool.click();
+		expect([tasksOf(m), m.host.messages.length]).toEqual([1, 1]);
+	});
+
+	it("#4: undoes after a press by an open popover of the add bar has closed it", async () => {
+		const m = await withTasks();
+		await openDatePopover(m);
+		await pressPlain(q(m.root, ".cp-tasks .cp-main-title"));
+		expect(m.root.querySelector(".cp-qa-pop, .cp-pop")).toBeNull();
+		expect(ctrlZ(document.activeElement!)).toBe(true);
 		await settle();
-		const pop = root.querySelector<HTMLElement>(".cp-qa-pop, .cp-pop")!;
-		expect(pop).not.toBeNull();
-		expect(ctrlZ(dateTool)).toBe(true); // not prevented
-		expect(ctrlZ(pop.querySelector("button")!)).toBe(true);
+		expect(tasksOf(m)).toBe(0);
+	});
+
+	it("leaves the key to an open popover, wherever the focus is", async () => {
+		const m = await withTasks();
+		const pop = await openDatePopover(m);
+		for (const el of [q(pop, "button"), q(m.root, '.cp-qa-tool[data-tool="date"]'), document.body]) expect(ctrlZ(el)).toBe(false);
 		await settle();
-		expect(h.app.store.state.tasks.size).toBe(1);
-		expect(ctrlZ(root.querySelector(".cp-tasks")!)).toBe(false); // handled
+		expect(tasksOf(m)).toBe(1);
+	});
+
+	it.each(["modal-container", "menu"])("#4: leaves the key to an open dialog or menu (%s)", async (cls) => {
+		const m = await withTasks();
+		const over = mountNode(null, document.body);
+		over.classList.add(cls);
+		expect([ctrlZ(document.body), ctrlZ(q(m.root, ".cp-tasks .cp-task-row"))]).toEqual([false, false]);
+		over.remove();
+		expect(ctrlZ(document.body)).toBe(true);
 		await settle();
-		expect(h.app.store.state.tasks.size).toBe(0);
+		expect(tasksOf(m)).toBe(0);
+	});
+
+	it("#4: leaves the key to the panel that edits a chip of the add bar", async () => {
+		const m = await withTasks();
+		await typeInto(q<HTMLInputElement>(m.root, ".cp-qa input"), "Pay rent friday 6pm");
+		await click(q(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main'));
+		expect([".cp-qa-panel", ".cp-qa-apply"].map((part) => ctrlZ(q(m.root, part)))).toEqual([false, false]);
+		await settle();
+		expect(tasksOf(m)).toBe(1);
+	});
+
+	it("leaves the key to a text field", async () => {
+		const m = await withTasks();
+		expect(ctrlZ(q(m.root, ".cp-qa input"))).toBe(false);
+		await settle();
+		expect(tasksOf(m)).toBe(1);
+	});
+
+	it.each(places)("#4: does nothing on %s when the key was already taken, as by a hotkey", async (_name, target) => {
+		const m = await withTasks();
+		const take = (e: Event) => e.preventDefault();
+		window.addEventListener("keydown", take, true);
+		ctrlZ(target(m.root));
+		window.removeEventListener("keydown", take, true);
+		await settle();
+		expect(tasksOf(m)).toBe(1);
+	});
+
+	it("#4: only the page in front takes the key when nothing has the focus", async () => {
+		const [behind, front] = [await withTasks(), await withTasks()];
+		behind.host.active = false;
+		expect(ctrlZ(document.body)).toBe(true);
+		await settle();
+		expect([tasksOf(behind), tasksOf(front)]).toEqual([1, 0]);
+	});
+
+	it("#4: a page that is gone leaves the key alone", async () => {
+		const gone = await withTasks();
+		await flushEffects();
+		gone.unmount();
+		expect(ctrlZ(document.body)).toBe(false);
+		await settle();
+		expect(tasksOf(gone)).toBe(1);
+	});
+
+	it.each(places)("#4: says why nothing is undone on %s while the database is read-only", async (_name, target) => {
+		const m = await withTasks();
+		await makeReadOnly(m.h);
+		await settle();
+		const before = m.h.dbText();
+		expect(ctrlZ(target(m.root))).toBe(true);
+		await settle();
+		expect(m.host.messages).toEqual(["The database is read-only until the problem shown in the banner is resolved."]);
+		expect([tasksOf(m), m.h.dbText()]).toEqual([1, before]);
+	});
+
+	it("#4: goes on in the window its tab moved to", async () => {
+		const moved: ((win: Window) => void)[] = [];
+		const proto = HTMLElement.prototype as { onWindowMigrated?: (listener: (win: Window) => void) => () => void };
+		proto.onWindowMigrated = (listener) => (moved.push(listener), () => undefined);
+		onTestFinished(() => void delete proto.onWindowMigrated);
+		const m = await withTasks(2);
+		await flushEffects();
+		const popout = document.implementation.createHTMLDocument();
+		popout.body.append(m.root);
+		for (const listener of moved) listener(window);
+		expect([ctrlZ(document.body), ctrlZ(popout.body)]).toEqual([false, true]);
+		await settle();
+		expect(tasksOf(m)).toBe(1);
 	});
 });
 

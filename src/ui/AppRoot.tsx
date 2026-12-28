@@ -7,7 +7,7 @@ import { CalendarSection, type CalendarSectionState, initialCalendarState } from
 import { cancelMoveToSection } from "./actions";
 import { ReadOnlyBanner } from "./Banners";
 import { accentClass } from "./accent";
-import { Icon, IconButton, SrOnly } from "./common";
+import { Icon, IconButton, SrOnly, isUndoKey } from "./common";
 import { DataSection } from "./DataSection";
 import { FocusSection } from "./FocusSection";
 import { type HabitFocusRequest, HabitsSection, type HabitsSectionState, initialHabitsState } from "./HabitsSection";
@@ -159,19 +159,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		});
 	}, [props.handle]);
 
-	// Cmd/Ctrl+Z outside text fields undoes the last task change.
-	const onKeyDown = (e: KeyboardEvent) => {
-		if (!(e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey)) return;
-		const target = e.target as HTMLElement;
-		if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
-		// Popovers, menus, dialogs and the add bar keep their own keys.
-		if (target.closest?.('.cp-qa, .cp-pop, [role="dialog"], [role="menu"]') != null) return;
-		e.preventDefault();
-		void host.app.store.undo().then(
-			(label) => host.notify(undoneText(label)),
-			(err: unknown) => (isDomainError(err) ? host.notify(err.message) : host.error(err)),
-		);
-	};
+	useUndoKey(appRef, host);
 
 	const readOnly = host.app.store.readOnlyState;
 	const dbName = databaseFileName(host.settings().activeDatabasePath);
@@ -212,7 +200,6 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		<div
 			ref={appRef}
 			class={`cp-app cp-theme ${accentClass(host.settings())}${sidebarOpen ? " is-sidebar-open" : ""}${collapsed ? " is-sidebar-collapsed" : ""}`}
-			onKeyDown={onKeyDown}
 		>
 			<div class="cp-app-row">
 				<div class="cp-sidebar-pane">
@@ -333,4 +320,45 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 			</nav>
 		</div>
 	);
+}
+
+/**
+ * Cmd/Ctrl+Z undoes the last change, from anywhere in the page but a text field, and with the focus on nothing (as after
+ * a click on text) while the page is the one in front. An open dialog, menu or popover keeps the key, and so does what
+ * took it before, such as a hotkey. One listener on the document, so that one press never undoes twice.
+ */
+function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
+	useEffect(() => {
+		const root = ref.current!;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (!isUndoKey(e) || e.defaultPrevented) return;
+			const target = e.target as HTMLElement;
+			const doc = root.ownerDocument;
+			if (target === doc.body ? !host.isActive() : !root.contains(target)) return;
+			// A click on a checkbox leaves the focus on it, and it has nothing of its own to undo.
+			if (target.matches('input:not([type="checkbox"]), textarea') || target.isContentEditable) return;
+			// The panel that edits a chip of the add bar is no popover, but has fields and keys of its own.
+			if (target.closest(".cp-qa-panel") !== null) return;
+			if (root.querySelector('[role="dialog"]') !== null || doc.querySelector(".modal-container, .menu") !== null) return;
+			e.preventDefault();
+			void host.app.store.undo().then(
+				(label) => host.notify(undoneText(label)),
+				(err: unknown) => (isDomainError(err) ? host.notify(err.message) : host.error(err)),
+			);
+		};
+		let detach = () => {};
+		const attach = () => {
+			detach();
+			const doc = root.ownerDocument;
+			doc.addEventListener("keydown", onKeyDown);
+			detach = () => doc.removeEventListener("keydown", onKeyDown);
+		};
+		attach();
+		// A tab moved to a window of its own is in another document.
+		const offMigrated = root.onWindowMigrated?.(attach);
+		return () => {
+			offMigrated?.();
+			detach();
+		};
+	}, [host]);
 }

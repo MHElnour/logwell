@@ -82,6 +82,11 @@ export class U1Host implements UiHost {
 	isPhone() {
 		return false;
 	}
+	/** Whether its page is the one in front. */
+	active = true;
+	isActive() {
+		return this.active;
+	}
 	notify(m: string) {
 		this.messages.push(m);
 	}

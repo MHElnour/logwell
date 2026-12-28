@@ -36,5 +36,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#4) Fixed Escape doing nothing in the small panel that edits a recognized date, list or note of an add bar, after a click on its text and on its **Apply** and **Cancel** buttons.
 - (#4) Fixed Escape not closing the **Unscheduled** list of the calendar after a click on its title, an empty part of it or the checkbox of a task.
 - (#4) Fixed Escape and Enter doing nothing in the field for a new section after a click on the message under it, such as the one for a name that is taken.
+- (#4) Fixed Ctrl+Z (Cmd+Z on Mac) doing nothing after a click on the checkbox of a task, on text or on an empty part of the page, after a click beside an open popover of an add bar, or with Caps Lock on.
 
 ## Security
