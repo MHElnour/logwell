@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ListEntry } from "../domain/queries";
 import type { ID } from "../domain/types";
 import { entryKey } from "./format";
-import { VirtualRows } from "./VirtualRows";
+import { type Joined, VirtualRows } from "./VirtualRows";
 
 /** A typical row's height, before any row was measured; real heights are measured (a row is one or two lines). */
 const ROW_ESTIMATE_PX = 52;
@@ -29,6 +29,8 @@ export function TaskRows(props: {
 	outerScroller?: string;
 	/** The task being dragged: its row stays drawn while the list scrolls. */
 	draggingId: ID | null;
+	/** Where the group before or after has its rows right next to these, with only a plain heading between; see `VirtualRows`. */
+	joined?: Joined;
 	/** Draws one row (`taskRowFor`); `set` is given only while windowed. */
 	renderRow: (entry: ListEntry, set?: RowSet) => ComponentChildren;
 }) {
@@ -45,6 +47,7 @@ export function TaskRows(props: {
 			outerScroller={props.outerScroller}
 			estimate={ROW_ESTIMATE_PX}
 			pinned={[props.draggingId]}
+			joined={props.joined}
 		/>
 	);
 }

@@ -14,6 +14,7 @@ import { ICON } from "./icons";
 import { sectionMenu } from "./sectionActions";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
 import { type RowSet, TaskRows } from "./TaskRows";
+import type { Joined } from "./VirtualRows";
 import { useListReorder } from "./useListReorder";
 import { VIRTUAL_THRESHOLD } from "./virtual";
 import { onWindowedListKeyDown } from "./virtualKeys";
@@ -134,13 +135,14 @@ export function TaskList(props: {
 	// The rows the listboxes would draw (the paged Completed group draws at most a page at a time).
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
 	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
-	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null) => (
+	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null, joined?: Joined) => (
 		<TaskRows
 			entries={entries}
 			labelledBy={labelledBy}
 			windowed={windowed}
 			scroller={props.scroller ?? ".cp-main"}
 			draggingId={reorder.draggingId}
+			joined={joined}
 			renderRow={(entry, set) => row(entry, day, set)}
 		/>
 	);
@@ -235,7 +237,7 @@ export function TaskList(props: {
 									<span class="cp-group-count">{countOpenEntries(g.entries)}</span>
 								</div>
 							)}
-							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today))}
+							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today), { before: i > 0, after: i < shownGroups.length - 1 })}
 						</div>
 					);
 				})}

@@ -6,7 +6,7 @@ import type { Task } from "../../src/domain/types";
 import { MatrixSection, initialMatrixState } from "../../src/ui/MatrixSection";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
-import { type AppMount, U1Host, click, day, dragTo, fakeResizeObserver, focusedIndex, keydown, mountApp, mountNode, pressFocused, pressKey, releaseAt, rowOf, seedTasks, settle, taskId, undoDepth } from "./app-helpers";
+import { type AppMount, U1Host, click, day, dragTo, fakeResizeObserver, focusedIndex, keydown, mountApp, mountNode, pressFocused, pressKey, pressTab, releaseAt, rowOf, seedTasks, settle, taskId, undoDepth } from "./app-helpers";
 import { cardsIn, completedToggle, matrix, openMatrix, quadrantEl } from "./matrix-helpers";
 import { cssBlock } from "./styles-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
@@ -79,11 +79,6 @@ const inView = (el: HTMLElement, scroller: HTMLElement) => {
 	return r.top >= s.top && r.bottom <= s.bottom;
 };
 const taskIn = (m: AppMount, i: number) => m.h.app.store.state.tasks.get(taskId(i + 1))!;
-const tab = async (shiftKey = false) => {
-	const e = keydown(document.activeElement!, "Tab", { shiftKey });
-	await settle();
-	return e;
-};
 /** 300 overdue cards, then 300 without a date, all in quadrant I. */
 const twoGroups = (i: number): Partial<Task> => ({ ...quadrantFlags("urgent-important"), scheduled: i < 300 ? day("2026-09-30") : null });
 /** Quadrant I holds cards 0 to 399, quadrant II cards 400 to 799. */
@@ -120,7 +115,10 @@ describe("#335: a wide pane", () => {
 		expect(contentTop(m, q, 0)).toBe(LABEL);
 		expect(contentTop(m, q, 1)).toBe(LABEL + STEP);
 		await layout!.scrollTo(body(m, q), 200 * STEP);
-		expect(cardOf(m, 0)).toBeNull();
+		// The quadrant's first and last card stay, so that Tab from outside reaches them; the ones next to them do not.
+		expect(contentTop(m, q, 0)).toBe(LABEL);
+		expect(contentTop(m, q, 599)).toBe(full - ROW);
+		for (const i of [1, 299, 300, 598]) expect(cardOf(m, i)).toBeNull();
 		for (const i of [198, 200, 205]) expect(contentTop(m, q, i)).toBe(LABEL + i * STEP);
 		await layout!.scrollTo(body(m, q), full);
 		expect(contentTop(m, q, 599)).toBe(full - ROW);
@@ -156,17 +154,36 @@ describe("#335: a wide pane", () => {
 		const scroller = body(m, "urgent-important");
 		cardOf(m, 5)!.focus();
 		await layout!.scrollTo(scroller, 200 * STEP);
-		expect((await tab()).defaultPrevented).toBe(true);
+		expect((await pressTab()).defaultPrevented).toBe(true);
 		expect(focusedIndex()).toBe(6);
 		await layout!.scrollTo(scroller, 290 * STEP);
 		cardOf(m, 299)!.focus();
 		await layout!.scrollTo(scroller, 500 * STEP);
 		expect(cardOf(m, 300)).toBeNull();
-		await tab();
+		await pressTab();
 		expect(focusedIndex()).toBe(300);
 		await layout!.scrollTo(scroller, 0);
-		await tab(true);
+		await pressTab(true);
 		expect(focusedIndex()).toBe(299);
+	});
+
+	it("Tab from the + button reaches the first card and Shift+Tab from below the last one, wherever the quadrant is scrolled", async () => {
+		const m = await mount(600, twoGroups);
+		const add = (q: Quadrant) => quadrantEl(m.root, q).querySelector<HTMLElement>(".cp-matrix-q-add")!;
+		const scroller = body(m, "urgent-important");
+		for (const top of [0, 150 * STEP, 600 * STEP]) {
+			await layout!.scrollTo(scroller, top);
+			add("urgent-important").focus();
+			await pressTab();
+			expect(focusedIndex(), `Tab at ${top}`).toBe(0);
+			await layout!.scrollTo(scroller, top);
+			add("important").focus();
+			await pressTab(true);
+			expect(focusedIndex(), `Shift+Tab at ${top}`).toBe(599);
+			expect(inView(cardOf(m, 599)!, scroller)).toBe(true);
+			expect(contentTop(m, "urgent-important", 599)).toBe(2 * LABEL + 599 * STEP - 4);
+		}
+		expect(cardsIn(m.root, "urgent-important").length).toBeLessThan(40);
 	});
 
 	it("the selected card stays selected after scrolling away and back", async () => {
@@ -262,14 +279,14 @@ describe("#335: focus after a move", () => {
 });
 
 describe("#335: a narrow pane", () => {
-	it("draws only the cards the section shows; a quadrant far below draws none until it is reached", async () => {
+	it("draws only the cards the section shows; a quadrant far away draws only its first and last card", async () => {
 		const m = await mount(800, twoQuadrants, { narrow: true });
 		const quadrant = HEAD + LABEL + 400 * STEP - 4;
 		expect(quadrantEl(m.root, "important").getBoundingClientRect().top).toBe(quadrant);
 		expect(cardsIn(m.root, "urgent-important").length).toBeLessThan(35);
-		expect(cardsIn(m.root, "important")).toHaveLength(0);
+		expect(cardsIn(m.root, "important")).toEqual([cardOf(m, 400), cardOf(m, 799)]);
 		await layout!.scrollTo(m.section, quadrant + HEAD + LABEL + 100 * STEP);
-		expect(cardsIn(m.root, "urgent-important")).toHaveLength(0);
+		expect(cardsIn(m.root, "urgent-important")).toEqual([cardOf(m, 0), cardOf(m, 399)]);
 		expect(cardOf(m, 500)!.getBoundingClientRect().top).toBe(0);
 		expect(cardOf(m, 501)!.getBoundingClientRect().top).toBe(STEP);
 		expect(cardsIn(m.root, "important").length).toBeLessThan(50);
@@ -282,7 +299,7 @@ describe("#335: a narrow pane", () => {
 		expect(focusedIndex()).toBe(60);
 		expect(inView(cardOf(m, 60)!, m.section)).toBe(true);
 		await layout!.scrollTo(m.section, 500 * STEP);
-		await tab();
+		await pressTab();
 		expect(focusedIndex()).toBe(61);
 		expect(inView(cardOf(m, 61)!, m.section)).toBe(true);
 	});
@@ -304,7 +321,7 @@ describe("#335: a narrow pane", () => {
 		expect(cardOf(m, 0)!.getBoundingClientRect().top).toBe(HEAD + LABEL);
 		expect(cardOf(m, 14)).not.toBeNull();
 		expect(cardOf(m, 300)).toBeNull();
-		expect(cardsIn(m.root, "important")).toHaveLength(0);
+		expect(cardsIn(m.root, "important")).toEqual([cardOf(m, 400), cardOf(m, 799)]);
 		await resized(false);
 		expect(cardOf(m, 0)!.getBoundingClientRect().top).toBe(HEAD + LABEL);
 		expect(cardOf(m, 400)!.getBoundingClientRect().top).toBe(HEAD + QUADRANT_VIEW + HEAD + LABEL);

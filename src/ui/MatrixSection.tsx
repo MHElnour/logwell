@@ -264,7 +264,7 @@ function QuadrantCard(props: {
 						aria-labelledby={titleId}
 						onKeyDownCapture={windowed ? (e) => onWindowedListKeyDown(e, e.currentTarget) : undefined}
 					>
-						{groups.map((g) => {
+						{groups.map((g, i) => {
 							const day = groupDay({ key: g.id, date: null }, props.ctx.today);
 							const row = (entry: ListEntry, set?: RowSet) =>
 								taskRowFor(props, props.counts, entry, true, { showMatrix: false, dragging: entry.task.id === props.draggingId, groupDay: day, ...set });
@@ -297,6 +297,8 @@ function QuadrantCard(props: {
 										scroller=".cp-matrix-q-body"
 										outerScroller=".cp-matrix-main"
 										draggingId={props.draggingId}
+										// The Completed toggle is a control, so the rows before it end there.
+										joined={{ before: i > 0, after: i < groups.length - 1 && groups[i + 1]!.id !== "completed" }}
 										renderRow={row}
 									/>
 								</div>

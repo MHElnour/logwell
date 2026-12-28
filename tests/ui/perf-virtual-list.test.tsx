@@ -8,7 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import { TaskList } from "../../src/ui/TaskList";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { dragTo, fakeTimers, focusedIndex, mountNode, pressFocused, pressKey, releaseAt, restoreTimers, rowOf, seedTasks, settle, taskId, U1Host } from "./app-helpers";
+import { dragTo, fakeTimers, focusedIndex, mountNode, pressFocused, pressKey, pressTab, releaseAt, restoreTimers, rowOf, seedTasks, settle, taskId, U1Host } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 import { cssSection } from "./styles-helpers";
 
@@ -167,7 +167,11 @@ describe("above the threshold", () => {
 	it("scrolling draws the rows at the new position, each at its true offset", async () => {
 		const m = await mount(2000);
 		await layout!.scrollTo(m.main, 1000 * ROW);
-		expect(rowOf(m.root, 0)).toBeNull();
+		// The first and the last row stay, so that Tab from outside reaches them; the ones next to them do not.
+		expect(contentTop(m, rowOf(m.root, 0)!)).toBe(0);
+		expect(rowOf(m.root, 1)).toBeNull();
+		expect(rowOf(m.root, 1998)).toBeNull();
+		expect(contentTop(m, rowOf(m.root, 1999)!)).toBe(1999 * ROW);
 		for (const i of [995, 1000, 1009]) {
 			const el = rowOf(m.root, i);
 			expect(el, `row ${i}`).not.toBeNull();
@@ -179,7 +183,7 @@ describe("above the threshold", () => {
 		expect(contentTop(m, rowOf(m.root, 1999)!)).toBe(1999 * ROW);
 	});
 
-	it("a group far below the viewport draws no row until it is reached; its heading stays", async () => {
+	it("a group far below the viewport draws its first rows only when it is reached; its heading stays", async () => {
 		const m = await mount(600, {
 			groups: (all) => [
 				{ key: "a", date: null, label: "First", entries: all[0]!.entries.slice(0, 300) },
@@ -192,8 +196,8 @@ describe("above the threshold", () => {
 		await layout!.scrollTo(m.main, HEAD + 300 * ROW);
 		expect(rowOf(m.root, 300)).not.toBeNull();
 		expect(contentTop(m, rowOf(m.root, 300)!)).toBe(2 * HEAD + 300 * ROW);
-		// The first group's rows went once the viewport left it.
-		expect(rowOf(m.root, 0)).toBeNull();
+		// The first group's rows went once the viewport left it, but for the list's first one.
+		expect(rowOf(m.root, 1)).toBeNull();
 		expect(rows(m).length).toBeLessThan(60);
 	});
 });
@@ -303,6 +307,63 @@ describe("keyboard", () => {
 		await settle();
 		expect(back.defaultPrevented).toBe(true);
 		expect(focusedIndex()).toBe(299);
+	});
+
+	it.each([
+		["one group", (all: ViewGroup[]) => all],
+		["two groups", twoGroups],
+	])("Tab into the list from outside reaches its first row and Shift+Tab its last, wherever it is scrolled: %s", async (_, groups) => {
+		const m = await mount(600, { groups });
+		const before = mountNode(<button type="button" />);
+		document.body.insertBefore(before, m.root);
+		const after = mountNode(<button type="button" />);
+		const end = 600 * ROW;
+		for (const top of [0, 300 * ROW, end]) {
+			await layout!.scrollTo(m.main, top);
+			before.querySelector("button")!.focus();
+			await pressTab();
+			expect(focusedIndex(), `Tab at ${top}`).toBe(0);
+			await layout!.scrollTo(m.main, top);
+			after.querySelector("button")!.focus();
+			await pressTab(true);
+			expect(focusedIndex(), `Shift+Tab at ${top}`).toBe(599);
+			expect(m.main.scrollTop).toBe(layout!.contentHeight(m.main) - VIEWPORT);
+		}
+		expect(rows(m).length).toBeLessThan(40);
+	});
+
+	it("Tab from a section's heading buttons reaches its first row and Shift+Tab from the next heading its last, wherever it is scrolled", async () => {
+		const m = await mount(400);
+		const s = await m.h.app.sections.create("inbox", "Later");
+		for (const e of buildList(m.h.app.store.state, { kind: "inbox" }, m.h.app.queryContext(), ascending, "").groups[0]!.entries.slice(200)) {
+			await m.h.app.tasks.update(e.task.id, { sectionId: s.id });
+		}
+		const groups = buildList(m.h.app.store.state, { kind: "inbox" }, m.h.app.queryContext(), ascending, "", undefined, { groupBy: "section" }).groups;
+		await m.draw(groups, { sections: { categoryId: "inbox", hasAny: true, collapsed: () => false, onToggle: () => undefined, addRequest: 0 } });
+		const heading = m.root.querySelectorAll<HTMLElement>(".cp-section-heading")[1]!;
+		for (const top of [0, 100 * ROW, 300 * ROW]) {
+			await layout!.scrollTo(m.main, top);
+			heading.querySelector<HTMLElement>(".cp-section-menu")!.focus({ preventScroll: true });
+			await pressTab();
+			expect(focusedIndex(), `Tab at ${top}`).toBe(200);
+			await layout!.scrollTo(m.main, top);
+			heading.querySelector<HTMLElement>(".cp-section-toggle")!.focus({ preventScroll: true });
+			await pressTab(true);
+			expect(focusedIndex(), `Shift+Tab at ${top}`).toBe(199);
+		}
+	});
+
+	it("a list of many short days still draws few rows, and Tab walks on from one day to the next", async () => {
+		const m = await mount(300, {
+			groups: (all) => Array.from({ length: 100 }, (_, i) => ({ key: `d${i}`, date: null, label: `Day ${i}`, entries: all[0]!.entries.slice(3 * i, 3 * i + 3) })),
+		});
+		expect(rows(m).length).toBeLessThan(40);
+		rowOf(m.root, 0)!.focus();
+		for (let i = 1; i <= 25; i++) {
+			await pressTab();
+			if (focusedIndex() !== i) throw new Error(`Tab ${i}: focus is on ${focusedIndex()}`);
+		}
+		expect(rows(m).length).toBeLessThan(50);
 	});
 
 	it("Tab out of a section's last row is left to the browser: the next section's heading buttons come first", async () => {
@@ -636,11 +697,12 @@ describe("collapse", () => {
 		let collapsed = false;
 		const sections = () => ({ categoryId: "inbox", hasAny: true, collapsed: (k: string) => collapsed && k === "section:inbox:none", onToggle: () => undefined, addRequest: 0 });
 		await m.draw(groups(), { sections: sections() });
-		expect(rowOf(m.root, 2000)).toBeNull();
+		expect(rowOf(m.root, 2001)).toBeNull();
 		collapsed = true;
 		await m.draw(groups(), { sections: sections() });
 		// "No section" shows only its heading; "Later" now starts right under it and draws its first rows.
 		expect(rowOf(m.root, 0)).toBeNull();
+		expect(rowOf(m.root, 2001)).not.toBeNull();
 		const first = rowOf(m.root, 2000);
 		expect(first).not.toBeNull();
 		expect(contentTop(m, first!)).toBe(2 * HEAD);

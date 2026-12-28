@@ -561,6 +561,23 @@ export async function pressKey(el: Element, key: string, init: KeyboardEventInit
 /** `pressKey` on the focused element. */
 export const pressFocused = (key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> => pressKey(document.activeElement!, key, init);
 
+/**
+ * Presses Tab (or Shift+Tab) on the focused element. When no handler takes the key, the focus goes where a browser
+ * takes it: the next (previous) element of the page that is drawn and can be tabbed to.
+ */
+export async function pressTab(shiftKey = false): Promise<KeyboardEvent> {
+	const from = document.activeElement as HTMLElement;
+	const e = keydown(from, "Tab", { shiftKey });
+	if (!e.defaultPrevented) {
+		const stops = [...document.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex]")].filter(
+			(el) => el.tabIndex >= 0 && !el.hasAttribute("disabled") && el.closest("[hidden]") === null,
+		);
+		stops[stops.indexOf(from) + (shiftKey ? -1 : 1)]?.focus();
+	}
+	await settle();
+	return e;
+}
+
 /** A pointer event at (x, y): the primary mouse button unless `init` says otherwise. */
 export function pointer(type: string, x: number, y: number, init: { button?: number; pointerType?: string; id?: number } = {}): PointerEvent {
 	return new PointerEvent(type, {

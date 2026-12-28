@@ -9,7 +9,8 @@ import { type IndexRange, OVERSCAN_PX, type VirtualHandle, covers, itemOffsets, 
 // lines; a card varies); an item never measured counts as the average of those that were.
 //
 // Pinned items stay drawn wherever they are: the one holding focus (so focus, and keys, survive scrolling it out of
-// view), a dragged row (the pointer capture lives on it) and one the keyboard is moving to. Preact never moves a
+// view), a dragged row (the pointer capture lives on it), one the keyboard is moving to, and the first and last item:
+// Tab from a control outside the listbox is the browser's, and it can only reach what is drawn. Preact never moves a
 // kept keyed child while the order of the kept ones is unchanged, so a pinned row keeps its element, its focus and
 // its pointer capture while the window slides past it.
 
@@ -33,6 +34,18 @@ interface VirtualRowsProps<T> {
 	estimate: number;
 	/** Keys always drawn: a dragged row, a card the keyboard moved here. */
 	pinned?: readonly (string | null | undefined)[];
+	/** Where another listbox comes right before or after this one. Default: nowhere, so both ends stay drawn. */
+	joined?: Joined;
+}
+
+/**
+ * The sides of a listbox where Tab goes on into another listbox, with no control in between. There
+ * `onWindowedListKeyDown` draws the row the key goes to, so the end on that side need not stay drawn: a list of
+ * hundreds of short groups would draw hundreds of rows.
+ */
+export interface Joined {
+	before: boolean;
+	after: boolean;
 }
 
 interface View {
@@ -364,6 +377,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		const i = indexMap(layout).get(key);
 		if (i !== undefined) pins.push(i);
 	};
+	if (props.joined?.before !== true) pins.push(0);
+	if (props.joined?.after !== true) pins.push(layout.keys.length - 1);
 	for (const key of props.pinned ?? []) pin(key);
 	pin(pending.current?.key);
 	// The item holding focus, read from the DOM of the last render (it is not committed again yet).

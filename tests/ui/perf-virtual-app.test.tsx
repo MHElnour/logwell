@@ -79,11 +79,12 @@ describe("the Tasks section with 2,000 rows", () => {
 		expect(m.main.scrollTop).toBe(top);
 	});
 
-	it("a new task goes to the end as today: drawn there when the end is in view, the scroll position kept otherwise", async () => {
+	it("a new task goes to the end as today, and the scroll position is kept", async () => {
 		const m = await mount();
 		const { task } = await m.h.app.tasks.create({ title: "Fresh" });
 		await settle();
-		expect(m.main.querySelector(`.cp-task-row[data-task-id="${task.id}"]`)).toBeNull();
+		// The last row is always drawn, the one before it only near the view.
+		expect(rowOf(m.main, COUNT - 1)).toBeNull();
 		expect(m.main.scrollTop).toBe(0);
 		await layout!.scrollTo(m.main, (COUNT + 1) * ROW);
 		const fresh = m.main.querySelector<HTMLElement>(`.cp-task-row[data-task-id="${task.id}"]`)!;

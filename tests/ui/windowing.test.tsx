@@ -160,7 +160,7 @@ describe("the Unscheduled drawer", () => {
 			await layout!.scrollTo(m.drawer, 200 * ROW);
 			await settle();
 			expect(rowOf(m, 200)).not.toBeNull();
-			expect(rowOf(m, 0)).toBeNull();
+			expect(rowOf(m, 1)).toBeNull();
 			expect(rows(m).length).toBeLessThan(60);
 		});
 
@@ -250,29 +250,31 @@ describe("#335: a windowed list inside an outer scroller", () => {
 	}
 	const lists: Record<string, string[]> = Object.fromEntries(["a", "b"].map((name) => [name, Array.from({ length: COUNT }, (_, i) => `${name}${i}`)]));
 	const drawn = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".t-row")].map((r) => Number(r.dataset.k!.slice(1)));
+	/** The two rows that are always drawn, for Tab from outside the list. */
+	const ENDS = [0, COUNT - 1];
 	const at = (root: HTMLElement, key: string) => root.querySelector<HTMLElement>(`[data-k="${key}"]`);
 
 	it("draws only what the outer scroller shows when the inner one grows to its full height", async () => {
 		const m = await mount();
 		expect(layout!.contentHeight(m.outer)).toBe(2 * FULL);
 		// 400 px of viewport and 600 px of overscan.
-		expect(drawn(m.first)).toEqual(Array.from({ length: Math.ceil(1000 / STEP) }, (_, i) => i));
-		// The second list is far below: none of its rows is drawn until the outer scroller gets there.
-		expect(drawn(m.second)).toEqual([]);
+		expect(drawn(m.first)).toEqual([...Array.from({ length: Math.ceil(1000 / STEP) }, (_, i) => i), COUNT - 1]);
+		// The second list is far below: only its ends are drawn until the outer scroller gets there.
+		expect(drawn(m.second)).toEqual(ENDS);
 		await layout!.scrollTo(m.outer, FULL + 100 * STEP);
-		expect(drawn(m.first)).toEqual([]);
+		expect(drawn(m.first)).toEqual(ENDS);
 		expect(drawn(m.second).length).toBeLessThan(45);
 		expect(at(m.root, "b100")!.getBoundingClientRect().top).toBe(0);
 		expect(at(m.root, "b109")!.getBoundingClientRect().top).toBe(9 * STEP);
 		// Back up: the end of the first list.
 		await layout!.scrollTo(m.outer, FULL - 400);
-		expect(drawn(m.first).at(-1)).toBe(COUNT - 1);
+		expect(drawn(m.first)).toContain(COUNT - 2);
 		expect(at(m.root, `a${COUNT - 1}`)!.getBoundingClientRect().bottom).toBe(400);
 	});
 
 	it("draws what shows in both when both scroll", async () => {
 		const m = await mount({ inner: 3000 });
-		expect(drawn(m.first).at(-1)).toBeLessThan(30);
+		expect(drawn(m.first).at(-2)).toBeLessThan(30);
 		// The inner list scrolled, the outer one not: rows from 200 on, as many as the outer viewport holds.
 		await layout!.scrollTo(m.first, 200 * STEP);
 		expect(at(m.root, "a200")!.getBoundingClientRect().top).toBe(0);
@@ -295,7 +297,7 @@ describe("#335: a windowed list inside an outer scroller", () => {
 		const row = at(m.root, "a3")!;
 		row.focus();
 		await layout!.scrollTo(m.outer, FULL + 100 * STEP);
-		expect(drawn(m.first)).toEqual([3]);
+		expect(drawn(m.first)).toEqual([0, 3, COUNT - 1]);
 		expect(document.activeElement).toBe(row);
 		virtualHandle(m.second.querySelector(".t-box"))!.focusIndex(400);
 		await settle();
@@ -325,8 +327,8 @@ describe("#335: a windowed list inside an outer scroller", () => {
 		await layout!.scrollTo(m.first, 0);
 		for (const el of [m.outer, m.first, m.second]) sizes.resize(el);
 		await settle();
-		expect(drawn(m.first)).toContain(0);
-		expect(drawn(m.second)).toContain(0);
+		expect(drawn(m.first)).toContain(1);
+		expect(drawn(m.second)).toContain(1);
 		expect(at(m.root, "b0")!.getBoundingClientRect().top).toBe(300);
 		// Unmounted: nothing is watched any more.
 		render(null, m.root);
@@ -336,11 +338,11 @@ describe("#335: a windowed list inside an outer scroller", () => {
 	it("draws its rows when what is above it shrinks and brings it into view without a scroll", async () => {
 		const sizes = fakeResizeObserver();
 		const m = await mount({ inner: 300, between: 3000 });
-		expect(drawn(m.second)).toEqual([]);
+		expect(drawn(m.second)).toEqual(ENDS);
 		m.now.between = 0;
 		sizes.resize(m.root.querySelector(".t-column")!);
 		await settle();
-		expect(drawn(m.second)).toContain(0);
+		expect(drawn(m.second)).toContain(1);
 	});
 
 	it("a scroll reads the outer scroller's place once per list, before anything is redrawn", async () => {

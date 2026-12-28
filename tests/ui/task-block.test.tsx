@@ -620,7 +620,7 @@ describe("long results", () => {
 		expect(layout.contentHeight(body)).toBe(2000 * ROW);
 		await layout.scrollTo(body, 1000 * ROW);
 		expect(titles(m)).toContain("Task 1000");
-		expect(titles(m)).not.toContain("Task 0");
+		expect(titles(m)).not.toContain("Task 1");
 		// The count is the whole result, not the drawn rows.
 		expect(m.root.querySelector(".cp-block-count")!.textContent).toBe("2000 tasks");
 	});
