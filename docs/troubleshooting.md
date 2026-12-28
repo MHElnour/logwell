@@ -1,10 +1,10 @@
 # Troubleshooting
 
-What to do when Logwell shows a warning or does not behave as you expect. For where your data lives and how backups work, see [Your data](your-data.md).
+When Logwell shows a warning or does not behave as you expect, start here. Find the heading that matches what you see. For where your data lives and how backups work, see [Your data](your-data.md).
 
 ## The database opened read-only
 
-A read-only database shows a banner at the top of the app. You can look at everything, but Logwell writes nothing to the file, and **Export backup**, **Export CSV**, **Import backup** and **Restore** are unavailable. The banner names one of three causes.
+A read-only database shows a banner at the top of the app. You can look at everything, but Logwell writes nothing to the file, and **Export backup**, **Export CSV**, **Import backup**, **Restore** and **Keep mine** are unavailable. The banner names one of three causes.
 
 ### The database is newer than this plugin
 
@@ -43,7 +43,7 @@ There is no merge: each computer keeps one whole version. Changes that only the 
 
 ## A conflict copy appeared after sync
 
-A notice says "The database changed outside Obsidian while this device had other changes. The other version is now loaded; yours was kept as a conflict copy." Two devices changed the database before a sync finished. Choose **Keep mine** or **Keep theirs**, in the notice or on the Data page under **Conflicts**. See [Your data](your-data.md#sync).
+A notice says "The database changed outside Obsidian while this device had other changes. The other version is now loaded; yours was kept as a conflict copy." Two devices changed the database before a sync finished. Choose **Keep mine** or **Keep theirs**, in the notice or on the Data page under **Conflicts**. Neither button asks again, so first read [what each one replaces](your-data.md#sync).
 
 Related notices:
 
@@ -66,9 +66,9 @@ Related notices:
 
 To [report it](#report-a-bug), or if it keeps coming back, copy the lines that start with `Logwell:` from the developer console (Ctrl+Shift+I, or Cmd+Option+I on macOS).
 
-## Restore a backup
+## You want an earlier version back
 
-Open the Data page, find the snapshot under **Backups** and choose **Restore**. See [Your data](your-data.md#back-up-and-restore). To restore a file you made with **Export backup**, use **Import backup**. See [Your data](your-data.md#import-a-backup).
+Open the Data page, find the snapshot under **Backups** and choose **Restore**. This replaces every record in the database, and **Undo** cannot take it back. See [Your data](your-data.md#back-up-and-restore). To restore a file you made with **Export backup**, use **Import backup**. See [Your data](your-data.md#import-a-backup).
 
 ## A notice says the database could not be saved
 
@@ -80,11 +80,11 @@ Open the Data page, find the snapshot under **Backups** and choose **Restore**. 
 
 ## A habit reminder did not fire
 
-Reminders fire only while Obsidian is open and the habit's goal is not met yet; see [Habit reminders](habit-reminders.md#know-when-reminders-run) for every condition.
+The most common reason is that Obsidian was closed at the reminder time. The reminder then appears when you open it later that day. A reminder also stays away when the habit's goal is already met. See [Habit reminders](habit-reminders.md#know-when-reminders-run) for every condition.
 
-## Focus recovery after sleep or a crash
+## The focus timer is paused after sleep or a crash
 
-After a crash, a close or sleep, the timer waits paused for your choice; see [Focus record](focus-record.md#recover-the-timer-after-a-crash-or-sleep).
+After a crash, a close or sleep, the timer waits paused for your choice. See [Focus record](focus-record.md#recover-the-timer-after-a-crash-or-sleep).
 
 ## An AI app cannot connect
 
@@ -97,14 +97,14 @@ Logwell is measured at 50,000 tasks. On a fast laptop, 50,000 tasks (about 16 MB
 If it feels slow:
 
 - Update Logwell to the latest release.
-- Empty the Trash. It is also emptied for good after 30 days.
+- Empty the Trash. This deletes those tasks for good. Tasks also leave the Trash for good after 30 days.
 - Obsidian Sync Standard has a 5 MB file limit, about 15,000 tasks.
 
 If it is slow at a smaller size, report it as a bug, with the number of tasks and the size of the database file.
 
 ## Report a bug
 
-1. Open the [issue form](https://github.com/MHElnour/checkpoint/issues/new/choose) and choose Bug report.
+1. Open the [issue form](https://github.com/MHElnour/logwell/issues/new/choose) and choose Bug report.
 2. Fill in the form:
    - What happened, and what you expected instead.
    - The smallest set of steps that triggers it.
