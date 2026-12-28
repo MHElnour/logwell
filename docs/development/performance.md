@@ -42,7 +42,7 @@ flowchart LR
 | `result` | `pass`, `slow`, `broke` or `skipped`. |
 | `notes`, `version`, `device`, `date` | Context: data summary, the first open, save and view times (the first click after opening is often the slowest), the p75 of every view and the view that gave `render_ms`, manifest version plus `+main`, processor and memory, day. |
 
-Once a dimension breaks, the harness skips its larger steps. Screenshots go to `.notes/limits/shots/` and CPU profiles to `.notes/limits/profiles/`, both gitignored.
+Once a dimension breaks, the harness skips its larger steps. Screenshots go to `.notes/limits/shots/`, which is gitignored.
 
 ## Budgets
 
@@ -83,7 +83,7 @@ These run in `npm test`, in Node or happy-dom, not in Obsidian. The timed ones l
 | `tests/ui/perf-virtual-list.test.tsx`, `perf-virtual-board.test.tsx`, `perf-virtual-app.test.tsx` | Above 150 rows (`VIRTUAL_THRESHOLD` in `src/ui/virtual.ts`), lists and board columns draw only the rows near the viewport, including arrow-key navigation across windowing edges, both ends, and nested subtasks on the board, and the lingering hold on completion. |
 | `tests/ui/perf-layout-reads.test.tsx` | Quick Add reads its input's scroll position only when its own text changes. |
 
-`tests/limits/limits.test.ts` checks the harness itself: the matrix shape, the CSV round trip, the generated databases, the percentiles and `classify`. `tests/ui/limits-renderer.test.ts` runs the renderer and every view plan against the app, without Obsidian.
+`tests/limits/limits.test.ts` checks the harness itself: the matrix shape, the CSV round trip, the generated databases, the percentiles and `classify`. `tests/ui/limits-renderer.test.ts` runs the renderer, every view plan and every action of the profiler against the app, without Obsidian. `tests/limits/profiler.test.ts` checks the profiler's numbers and report on small recordings with known answers, and `tests/scripts/profile.test.ts` its command line.
 
 The task index check in `tests/app/task-index.test.ts` (a unit test, not in the `perf` project) runs 300 seeded commands. After every step it compares the index, each list's order, the sidebar and subtask counts and the change feed with a fresh build. Every 10th step and on the last, it also compares every view, board, calendar and matrix built with the index against the full read. The runs that break the index on purpose, to show the check catches it, run only with `CHECKPOINT_TAMPER_CHECKS=1`. Run them after changing that check or the index's `verify`.
 
@@ -99,12 +99,48 @@ Use a quiet machine, one run at a time, and keep the mouse off the Obsidian wind
 4. Read the summary the run prints, and open the screenshots in `.notes/limits/shots/`: `<dimension>-<step>.png` is each row's slowest view.
 5. Set `ui_ok` to `yes` or `no` for every measured row in the CSV. The harness keeps whatever `ui_ok` held before, so check every row. Change `result` to `broke` where `ui_ok` is `no`.
 6. Compare with the run you archived in step 1: `git diff --no-index --word-diff docs/development/performance/results/<YYYY-MM-DD>-<label>/limits-matrix.csv tests/limits/limits-matrix.csv`. The CSV writer keeps the quoting, so the diff shows only measured cells. A single row that moves while its neighbours do not is noise: rerun it with `LIMITS_ONLY`.
-7. To see where the time goes at 50,000 tasks, profile with the unminified build:
-   1. `LOGWELL_PROFILE_BUILD=1 node esbuild.config.mjs production` writes an unminified `main.js` and `main.js.map`.
-   2. `npx wdio run ./wdio.conf.mts --spec ./e2e-tests/limits/profile.e2e.ts` writes CPU profiles of open, save and view switches to `.notes/limits/profiles/`. `PROFILE_TASKS` sets the size.
-   3. `npx tsx e2e-tests/limits/profile-report.ts` prints the tables, naming functions by `src/` file and line, and writes them to `.notes/limits/profiles/report.txt`.
-   4. `npm run build` puts the minified bundle back.
+7. To see where the time of a slow action goes, use the profiler: [Find a bottleneck](#find-a-bottleneck).
 8. Update the latest results below and add a line for the archived run under older runs.
+
+## Find a bottleneck
+
+The profiler measures one action in real Obsidian and says where its time goes:
+
+```
+npm run profile -- calendar-month
+npm run profile -- calendar-month --data repeating_tasks:1000
+```
+
+`--data` takes a dimension and one of its counts from the matrix. Without it, the action uses the largest data it depends on. `npm run profile` alone lists the actions. `--memory` always records memory. `--repeats 3` makes a quick try, which is too few to trust.
+
+The command makes an unminified build, opens Obsidian, writes the report and puts the normal build back, also after a failure or Ctrl+C. The same rules hold as above: a quiet machine, plugged in, and no mouse on the window.
+
+The output is in `.notes/limits/profiles/<action>-<dimension>-<count>/`, which is gitignored. `report.md` shows, in this order:
+
+1. The answer: how long the action takes, against its limit, and the function behind it with its file and line. A function is named only when it is on top in at least 4 of 5 recordings. Otherwise the report says that the time is spread out, or that most of it is waiting.
+2. What the time went to: our code, libraries, Obsidian, style and layout, painting, memory cleanup, waiting for the file, other waiting. What has no name is "unknown".
+3. The 10 functions with the most time of their own, and the 10 with the most time including what they call.
+4. The path of calls that leads to the top function.
+5. Layout forced by a function, garbage by function, and stretches of 50 ms or more in which the window could not react.
+
+Each kind of recording slows the app down, so each one has its own pass:
+
+| Pass | Repeats | What it gives |
+| --- | ---: | --- |
+| Plain | 20 | The real time. Nothing is recorded. |
+| Recorded | 5 | Where the time goes, from a trace with a sample of the running function about every 0.5 ms. |
+| Memory | 3 | Which functions create garbage. Only with `--memory`, or when cleanup takes 15% of the time or more. |
+| Counted | 1 | How often each function ran, and the busiest block inside it. |
+
+The engine merges some short functions into the function that calls them. The samples cannot tell the two apart then, so the time counts for the caller. If the function that is named does little itself, look at what it calls.
+
+Every repeat starts as a round of the limits harness does: from the same view, with one more task completed. The plain and the recorded pass then wait half a second, so that nothing from the step before is still running. The limits harness does not wait, so its times can be higher.
+
+To look closer by hand, open a recording (`<action>-1.json` and so on) in Chrome: developer tools, **Performance**, **Load profile**. The action lies between the marks `logwell:start` and `logwell:end`.
+
+`npm run profile -- --self-test` checks the profiler itself. It plants a busy function, layout forced in a loop and a wait of 100 ms, and fails when one of them is not found.
+
+The parts are in `e2e-tests/limits/`: `actions.ts` (the table of actions), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `report.ts` and `self-test.ts`.
 
 ## Latest results
 
