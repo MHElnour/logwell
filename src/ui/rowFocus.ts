@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { scrollersAround } from "./drag";
-import { ROW_ITEMS } from "./rowItem";
+import { ROW_ITEMS, holdToggle } from "./rowItem";
 import { virtualHandle } from "./virtual";
 
 // The keyboard focus of the shared task rows and board cards. A row that is completed, deleted, edited, undone or
@@ -110,6 +110,7 @@ function focusNearest(held: Held, step: 1 | -1, options: FocusOptions): boolean 
 		if (items === undefined) drawn.set(el, (items = new Map(itemsIn(el).map((item) => [keyOf(item), item]))));
 		const item = items.get(key);
 		if (item !== undefined) {
+			holdToggle(item);
 			item.focus(options);
 			return true;
 		}
@@ -117,7 +118,12 @@ function focusNearest(held: Held, step: 1 | -1, options: FocusOptions): boolean 
 		const index = handle?.indexOfKey(key) ?? -1;
 		if (handle === undefined || index < 0) continue;
 		// Not drawn: its listbox draws it, then focuses it.
-		handle.focusIndex(index, (card) => itemsOf(card).at(step > 0 ? 0 : -1) ?? null, options);
+		const pick = (card: HTMLElement) => {
+			const row = itemsOf(card).at(step > 0 ? 0 : -1) ?? null;
+			if (row !== null) holdToggle(row);
+			return row;
+		};
+		handle.focusIndex(index, pick, options);
 		return true;
 	}
 	return false;
@@ -132,22 +138,24 @@ function restore(held: Held, controls: readonly string[]): void {
 	// A row that is about to be drawn gets it.
 	if ([...root.querySelectorAll(BOXES)].some((box) => virtualHandle(box)?.pendingKey != null)) return;
 	const options: FocusOptions = { preventScroll: !held.shown };
-	const focus = (el: HTMLElement | null | undefined): boolean => {
-		el?.focus(options);
-		return el != null;
+	const take = (el: HTMLElement | null | undefined): boolean => {
+		if (el == null) return false;
+		holdToggle(el);
+		el.focus(options);
+		return true;
 	};
-	const control = (within: HTMLElement): boolean => controls.some((selector) => focus(within.querySelector<HTMLElement>(`${selector}:not(:disabled)`)));
+	const control = (within: HTMLElement): boolean => controls.some((selector) => take(within.querySelector<HTMLElement>(`${selector}:not(:disabled)`)));
 	// The row is still there, only put elsewhere among the others: taking an element out to move it drops its focus.
 	if (root.contains(active)) {
-		focus(active);
+		active.focus(options);
 		return;
 	}
 	if (focusNearest(held, 1, options) || focusNearest(held, -1, options)) return;
-	if (part.isConnected && (focus(part.querySelector<HTMLElement>(COMPLETED_TOGGLE)) || (held.completed && focus(itemsIn(part).at(-1))) || control(part))) return;
+	if (part.isConnected && (take(part.querySelector<HTMLElement>(COMPLETED_TOGGLE)) || (held.completed && take(itemsIn(part).at(-1))) || control(part))) return;
 	// The column went with its last card, or has no control of its own: on to the next one, else the previous one.
 	const at = held.parts.indexOf(part);
 	for (const other of [...held.parts.slice(at + 1), ...held.parts.slice(0, Math.max(at, 0)).reverse()]) {
-		if (root.contains(other) && (focus(itemsIn(other)[0]) || control(other))) return;
+		if (root.contains(other) && (take(itemsIn(other)[0]) || control(other))) return;
 	}
 	control(root);
 }

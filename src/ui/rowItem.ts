@@ -4,6 +4,7 @@ import type { DateSpec, Task } from "../domain/types";
 import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
 import { reopenOccurrence } from "./repeatActions";
+import { LINGER_MS } from "./useLingering";
 
 /** The focusable items of every task list and board column. */
 export const ROW_ITEMS = ".cp-task-row, .cp-board-item";
@@ -14,6 +15,41 @@ export const ROW_ITEMS = ".cp-task-row, .cp-board-item";
  * keydown before it reaches the row (see CheckpointView).
  */
 export const TOGGLE_COMPLETE_EVENT = "cp-toggle-complete";
+
+/** What ends the wait of each element that `holdToggle` was called for. */
+const held = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * Called for what gets the focus because the focused row left its list: a row, or the heading or button that takes over
+ * when no row is left. The toggle key was meant for the row that left. So for as long as a completed row stays,
+ * Cmd/Ctrl+Enter does nothing here, and an Enter that is held down does nothing until it is pressed anew: on a button
+ * it would click again and again. Every other key works at once.
+ */
+export function holdToggle(el: HTMLElement): void {
+	const win = el.ownerDocument.defaultView;
+	if (win === null) return;
+	held.get(el)?.();
+	let isFresh = true;
+	const timer = win.setTimeout(() => (isFresh = false), LINGER_MS);
+	const onKey = (e: Event) => {
+		const key = e.type === TOGGLE_COMPLETE_EVENT ? null : (e as KeyboardEvent);
+		if (key !== null && key.key !== "Enter") return;
+		if (key?.repeat !== true && !(isFresh && (key === null || key.metaKey || key.ctrlKey))) {
+			end();
+			return;
+		}
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	};
+	const events = ["keydown", TOGGLE_COMPLETE_EVENT];
+	const end = () => {
+		win.clearTimeout(timer);
+		held.delete(el);
+		for (const name of events) el.removeEventListener(name, onKey, true);
+	};
+	for (const name of events) el.addEventListener(name, onKey, true);
+	held.set(el, end);
+}
 
 /**
  * The completion toggle of a task row or board item: the transient `is-completing` and

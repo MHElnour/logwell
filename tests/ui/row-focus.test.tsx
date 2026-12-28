@@ -2,12 +2,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { quadrantFlags } from "../../src/domain/matrix";
 import type { Task } from "../../src/domain/types";
+import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
 import { type AppMount, click, day, fakeTimers, focusedIndex, indexOfTaskId, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { openMatrix } from "./matrix-helpers";
+import { weeklyFriday } from "./repeat-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
@@ -271,6 +273,7 @@ describe("#335: the focused row goes to another group of its list", () => {
 		item(m, at, 0).focus();
 		await ways["completed with the key"]!(m, at, 0);
 		expect(focusedIndex()).toBe(1);
+		await holdEnds();
 		await ways["completed with the key"]!(m, at, 1);
 		expect(document.activeElement).toBe(q(m.root, `${at.list} .cp-completed-toggle`));
 		// Reopening one of the completed rows keeps the place among those.
@@ -428,6 +431,153 @@ describe("#335: a held Cmd/Ctrl+Enter", () => {
 		}
 		expect([...m.h.app.store.state.tasks.values()].filter((t) => t.status === "completed")).toHaveLength(1);
 		expect(focusedIndex()).toBe(1);
+	});
+});
+
+describe("#335: a second press right after a row left", () => {
+	const presses: Record<string, () => Promise<unknown>> = {
+		"Ctrl+Enter on the row": () => pressFocused("Enter", { ctrlKey: true }),
+		"the key event the view sends": async () => (document.activeElement!.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT)), settle()),
+	};
+	const completed = (m: AppMount) => [...m.h.app.store.state.tasks.values()].filter((t) => t.status === "completed").map((t) => t.title);
+	const wait = async (ms: number) => {
+		await vi.advanceTimersByTimeAsync(ms);
+		await settle();
+	};
+
+	it.each(Object.keys(presses))("%s: the repeating task is completed once, and the task that took its place is not", async (name) => {
+		const press = presses[name]!;
+		const today: Place = { open: (m) => click(sidebarItem(m.root, "Today")), list: places["a list"]!.list, control: "" };
+		const m = await mount(today, 4, (i) => ({ title: `Task ${i}`, scheduled: day("2026-10-01") }));
+		const { task } = await m.h.app.tasks.create({ title: "Stretch", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { ...weeklyFriday.rule, freq: "daily" } } } as never);
+		await settle();
+		q(m.root, `${today.list} [data-task-id="${task.id}"]`).focus();
+		await press();
+		expect(m.h.app.store.state.occurrenceRecords.size).toBe(1);
+		const next = focusedIndex();
+		expect(m.root.querySelector(`${today.list} [data-task-id="${task.id}"]`)).toBeNull();
+		for (const ms of [80, LINGER_MS - 100]) {
+			await wait(ms);
+			await press();
+			expect(completed(m), `${ms} ms`).toEqual([]);
+		}
+		expect(focusedIndex()).toBe(next);
+		// Once it has been there for as long as a completed row stays, the key works as always.
+		await wait(30);
+		await press();
+		expect(completed(m)).toEqual([`Task ${next}`]);
+	});
+
+	it.each([
+		{ rows: "drawn", count: 6, gone: [1, 2] },
+		{ rows: "not drawn yet", count: VIRTUAL_THRESHOLD + 100, gone: Array.from({ length: 80 }, (_, i) => i + 1) },
+	])("the row that got the focus was $rows: only its own toggle waits", async ({ count, gone }) => {
+		const at = places["a list"]!;
+		const m = await mount(at, count);
+		item(m, at, 1).focus();
+		await deletedElsewhere(m, gone);
+		const next = focusedIndex();
+		expect(next).toBe(gone.at(-1)! + 1);
+		await pressFocused("Enter", { ctrlKey: true });
+		expect(completed(m)).toEqual([]);
+		// Every other key works at once, and so does the toggle of the row it goes to.
+		await pressFocused("ArrowDown");
+		expect(focusedIndex()).toBe(next + 1);
+		await pressFocused("Enter", { ctrlKey: true });
+		expect(completed(m)).toEqual([m.h.app.store.state.tasks.get(taskId(next + 2))!.title]);
+	});
+
+	it("a row that takes the focus over twice waits from the second time on", async () => {
+		const at = places["a list"]!;
+		const m = await mount(at, 3);
+		item(m, at, 0).focus();
+		await deletedElsewhere(m, [0]);
+		await wait(300);
+		await pressFocused("ArrowDown");
+		await deletedElsewhere(m, [2]);
+		expect(focusedIndex()).toBe(1);
+		await wait(200);
+		await pressFocused("Enter", { ctrlKey: true });
+		expect(completed(m)).toEqual([]);
+	});
+
+	/** What gets the focus in place of the only task of a quadrant. */
+	const controls: Record<string, { focus: string; leaves: (m: AppMount) => Promise<unknown>; patch?: Partial<Task>; opened?: string }> = {
+		"the Completed heading": { focus: ".cp-completed-toggle", leaves: async () => (await pressFocused("Enter", { ctrlKey: true }), holdEnds()) },
+		"the + button": { focus: ".cp-matrix-q-add", leaves: (m) => deletedElsewhere(m, [0]) },
+		"the Completed heading, of a card moved with a key": {
+			patch: { ...quadrantFlags("urgent"), status: "completed", completedAt: "2026-09-30T10:00:00Z" },
+			opened: '.cp-matrix-q[data-quadrant="urgent"] .cp-completed-toggle',
+			focus: ".cp-completed-toggle",
+			leaves: () => pressFocused("4"),
+		},
+	};
+	/** Whether the browser would click the focused button for this key press. */
+	const clicks = async (init: KeyboardEventInit) => !(await pressFocused("Enter", init)).defaultPrevented;
+	const ctrl = { ctrlKey: true };
+
+	it.each(Object.keys(controls))("%s that got the focus waits too, and for as long as the key is held", async (name) => {
+		const { patch = {}, opened, focus, leaves } = controls[name]!;
+		const at = places["the matrix"]!;
+		const mounted = async () => {
+			const m = await mount(at, 1, () => patch);
+			if (opened !== undefined) await click(q(m.root, opened));
+			q(m.root, `[data-task-id="${taskId(1)}"]`).focus();
+			await leaves(m);
+			expect(document.activeElement).toBe(q(m.root, `${at.list} ${focus}`));
+			return m;
+		};
+		await mounted();
+		// Held on: also when Ctrl is let go first.
+		for (const ms of [30, 200, LINGER_MS, LINGER_MS]) {
+			await wait(ms);
+			expect(await clicks({ ...ctrl, repeat: true })).toBe(false);
+			expect(await clicks({ repeat: true })).toBe(false);
+		}
+		// Let go and pressed anew after that, it does what it does on any button.
+		expect(await clicks(ctrl)).toBe(true);
+		expect(await clicks({ ...ctrl, repeat: true })).toBe(true);
+		await restoreTimers();
+		layout?.restore();
+
+		await mounted();
+		await wait(80);
+		expect(await clicks(ctrl)).toBe(false);
+		// This second press is held on past the wait.
+		await wait(LINGER_MS);
+		expect(await clicks({ ...ctrl, repeat: true })).toBe(false);
+		await restoreTimers();
+		layout?.restore();
+
+		await mounted();
+		expect(await clicks({})).toBe(true);
+		await restoreTimers();
+		layout?.restore();
+
+		await mounted();
+		expect((await pressFocused(" ")).defaultPrevented).toBe(false);
+	});
+
+	it("a key still held on the row that got the focus does not open it", async () => {
+		const at = places["a list"]!;
+		const m = await mount(at, 4);
+		item(m, at, 1).focus();
+		await deletedElsewhere(m, [1]);
+		await wait(LINGER_MS + 10);
+		await pressFocused("Enter", { repeat: true });
+		expect(m.root.querySelector(".cp-details")).toBeNull();
+		await pressFocused("Enter");
+		expect(m.root.querySelector(".cp-details")).not.toBeNull();
+	});
+
+	it("a click on its checkbox works at once", async () => {
+		const at = places["a list"]!;
+		const m = await mount(at, 6);
+		item(m, at, 1).focus();
+		await deletedElsewhere(m, [1]);
+		expect(focusedIndex()).toBe(2);
+		await click(q(document.activeElement as HTMLElement, ".cp-task-checkbox"));
+		expect(completed(m)).toEqual(["Task 002"]);
 	});
 });
 

@@ -14,6 +14,7 @@ import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCou
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { takeMoveKey, useMoveEvent } from "./moveKeys";
+import { holdToggle } from "./rowItem";
 import { MATRIX_MOVE_EVENT } from "./matrix/keys";
 import { QUADRANT_INFO, QUADRANT_LIST, adjacentQuadrant } from "./matrix/quadrants";
 import { useMatrixDrag } from "./matrix/useMatrixDrag";
@@ -135,7 +136,10 @@ export function MatrixSection(props: {
 		// completed" off (completed and moved at once), to the quadrant's + button.
 		pending.current = null;
 		if (task === undefined) return;
-		(quadrant.querySelector<HTMLElement>(".cp-completed-toggle") ?? quadrant.querySelector<HTMLElement>(".cp-matrix-q-add"))?.focus();
+		const next = quadrant.querySelector<HTMLElement>(".cp-completed-toggle") ?? quadrant.querySelector<HTMLElement>(".cp-matrix-q-add");
+		if (next === null) return;
+		holdToggle(next);
+		next.focus();
 	});
 
 	// After the effect above, which takes the focus along with a card a key moved.
