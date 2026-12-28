@@ -116,11 +116,13 @@ npm run profile -- --all
 npm run profile -- --all --data everything:1000 --repeats 2
 ```
 
-It does all the actions, from opening a page to dragging a task, on one heavy database and ranks them by how much of their limit they use. The first lines of the report say what is over its limit, or that nothing is, and which action comes closest. Below them is the command that zooms in on each of the slowest three. The second command is a quick try on small data.
+It does all the actions, from opening a page to dragging a task, on one heavy database and ranks them by how much of their limit they use. The first lines of the report say how many actions are over their limit and name the worst three, or say that none is. They also name the one that comes closest to its limit. Below them is the command that zooms in on each of the slowest three. The second command is a quick try on small data.
 
 The data are called `everything`: 50,000 tasks and a lot of every other kind of data, all in one database. They are no row of the matrix.
 
-The database is opened 5 times first. Then come 20 rounds on one open database. A round does every action once, from the same starting view and from a quiet window, and undoes what it changed. Two things stay until the end: the task that the save completed, and the link of the list that syncs. Nothing is recorded, and the build is the normal one. The whole run should take 10 to 15 minutes.
+The database is opened 5 times first. Then come 10 rounds on one open database. A round does every action once, from the same starting view and from a quiet window, and puts back what it changed right after it. `--repeats` takes up to 20 rounds. An action that took over 2 seconds in a round is measured only 3 times. The table says so when an action has another number of repeats than the rest. Two things stay until the end: the task that the save completed, and the link of the list that syncs. Nothing is recorded, and the build is the normal one. The whole run should take 12 to 14 minutes.
+
+Pages stay loaded after they were opened. So from the second round on, the times include what the hidden pages cost, as in a long session. The first time of a page can be much shorter than the later ones.
 
 - An action that fails is listed with its error, and the others go on. The command then ends with a failure.
 - The results are written after every round. After Ctrl+C there is still a report of the finished rounds.
@@ -134,7 +136,7 @@ npm run profile -- calendar-month
 npm run profile -- calendar-month --data everything:50000
 ```
 
-`--data` takes a dimension and one of its counts from the matrix, or `everything`. Without it, the action uses the largest data it depends on. Some actions, such as those that change a task, only work on `everything`. `npm run profile` alone lists the actions. `--memory` always records memory. `--repeats 3` makes a quick try, which is too few to trust.
+`--data` takes a dimension and one of its counts from the matrix, or `everything`. Without it, the action uses the largest data it depends on. Some actions, such as those that change a task, only work on `everything`. `npm run profile` alone lists the actions. `--memory` always records memory. An action is measured 20 times, whatever it takes. `--repeats 3` makes a quick try, which is too few to trust.
 
 The command makes an unminified build, opens Obsidian, writes the report and puts the normal build back, also after a failure or Ctrl+C. Its times can differ a little from the overview: the build is another one, and a task is completed before every repeat instead of once per round.
 
@@ -169,7 +171,7 @@ To look closer by hand, open a recording (`<action>-1.json` and so on) in Chrome
 
 Every action is one row of `e2e-tests/limits/actions.ts`, for the overview and for zooming in. A new kind of click is a new step in `renderer.ts`. A test fails when a page or a sidebar view has no action. `tests/ui/limits-*.test.ts` run every action twice without Obsidian, except the ones that need a real pointer or a note.
 
-The other parts are in `e2e-tests/limits/`: `obsidian.ts` (what the limits harness and the profiler both do in Obsidian), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `sync-fake.ts` (the stand-in for TickTick), `report.ts` and `self-test.ts`.
+The other parts are in `e2e-tests/limits/`: `obsidian.ts` (what the limits harness and the profiler both do in Obsidian), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `sync-fake.ts` (the stand-in for TickTick), `overview.ts` (the rounds), `report.ts` and `self-test.ts`.
 
 ## Latest results
 
