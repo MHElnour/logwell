@@ -848,6 +848,19 @@ export async function pickMenuItem(title: string): Promise<void> {
 	);
 }
 
+/** Picks the open menu's item with this title with real keys: Down until it is the selected one, then Enter. */
+export async function pickMenuItemWithKeys(title: string): Promise<void> {
+	await browser.waitUntil(async () => (await menuTitles()).includes(title), { timeout: 5000, timeoutMsg: `no menu item "${title}"` });
+	// The menu takes keys only once it has loaded (see `pickMenuItem`).
+	await browser.execute(() => new Promise<void>((done) => void window.setTimeout(done, 0)));
+	const isSelected = () => browser.execute((t) => document.querySelector(".menu .menu-item.selected .menu-item-title")?.textContent === t, title);
+	// One round through the menu is enough: Down goes from the last item to the first.
+	const count = (await menuTitles()).length;
+	for (let i = 0; i < count && !(await isSelected()); i++) await browser.keys("ArrowDown");
+	if (!(await isSelected())) throw new Error(`the arrow keys did not reach the menu item "${title}"`);
+	await browser.keys("Enter");
+}
+
 // -- Board helpers ----------------------------------------------------------------------------
 
 /** Clicks a view ("Today", "Upcoming", "Inbox") in the sidebar and waits until the Tasks section shows it. */

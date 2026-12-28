@@ -13,6 +13,7 @@ import {
 	getTask,
 	pickDate,
 	pickMenuItem,
+	pickMenuItemWithKeys,
 	plusDays,
 	restoreMenus,
 	showInbox,
@@ -122,6 +123,36 @@ describe("task details", () => {
 			expect(await section.$(".cp-details-title").getValue()).toBe("Water the plants");
 		});
 	}
+
+	it("#4: \"Make subtask of…\" picked with the keys opens the task picker, where typing and Enter set the parent", async function () {
+		await createTask("Annual budget");
+		const report = await createTask("Quarterly report");
+		const more = section.$(".cp-details-more");
+		const picker = section.$(".cp-details-top > .cp-picker-pop");
+		const menus = await useDomMenus();
+		try {
+			await more.click();
+			await pickMenuItemWithKeys("Make subtask of…");
+		} finally {
+			await restoreMenus(menus);
+		}
+		await picker.waitForDisplayed({ timeout: 5000, timeoutMsg: "the task picker did not open" });
+		await browser.$(".menu").waitForExist({ reverse: true, timeout: 5000, timeoutMsg: "the menu stayed open" });
+		// Nothing the menu does after it closed may close the picker, and its Enter must not have picked the marked task.
+		await browser.pause(500);
+		await expect(picker).toBeDisplayed();
+		await expect(picker.$('input[role="combobox"]')).toBeFocused();
+		await expect(picker.$$('[role="option"]')).toBeElementsArrayOfSize(2);
+		expect((await getTask(id))?.parentId).toBeNull();
+
+		await browser.keys([..."quart"]);
+		await expect(picker.$$('[role="option"]')).toBeElementsArrayOfSize(1);
+		await expect(picker.$(`[role="option"][id$="-option-${report}"]`)).toBeDisplayed();
+		await browser.keys("Enter");
+		await waitClosed();
+		await waitForTask("parentId", report);
+		await expect(more).toBeFocused();
+	});
 
 	it("#247: List opens with the task's own list in view, also when it is the last of more than fit", async function () {
 		let last = "";

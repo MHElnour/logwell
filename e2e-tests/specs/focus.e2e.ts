@@ -8,7 +8,7 @@
 // clock (the bundle is evaluated again), so that test writes a stale active timer into local storage
 // while the plugin is disabled and then enables it.
 import { browser, expect } from "@wdio/globals";
-import { appToday, createTask, freshDatabase, restoreMenus, useDomMenus, visibleFocus, visibleTasksSection } from "../helpers";
+import { appToday, createTask, domClick, freshDatabase, pickMenuItem, restoreMenus, seedFocusSession, useDomMenus, visibleFocus, visibleTasksSection } from "../helpers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -173,6 +173,61 @@ describe("Focus", function () {
 		const chip = tasks.$(`.cp-task-row[data-task-id="${taskId}"] .cp-meta-focus`);
 		await chip.waitForExist({ timeout: 5000, timeoutMsg: "no focus chip on the task row" });
 		await expect(chip).toHaveText(expect.stringContaining("1m"));
+	});
+
+	it("#4: a round gets a subtask from the task picker its menu opens, and Escape in that picker changes nothing", async function () {
+		const report = await createTask("Quarterly report");
+		const subtask = await createTask("Collect the numbers", { parentId: report });
+		const today = await appToday();
+		const [start, end] = [`${today}T08:00:00.000Z`, `${today}T08:25:00.000Z`];
+		await seedFocusSession({
+			id: "f0c00000-0000-4000-8000-000000000001",
+			deviceId: "test-device",
+			taskId: null,
+			taskTitleSnapshot: "",
+			plannedSec: 1500,
+			status: "completed",
+			segments: [{ start, end }],
+			unobserved: [],
+			splitFrom: null,
+			setId: "50c00000-0000-4000-8000-000000000001",
+			setRounds: 1,
+			setRound: 1,
+			startedAt: start,
+			endedAt: end,
+			finalizedAt: end,
+		});
+		const focus = await visibleFocus();
+		await focus.$(".cp-focus-set-head").click();
+		const more = focus.$(".cp-focus-rec .cp-focus-round-more");
+		await more.waitForExist({ timeout: 5000, timeoutMsg: "the set did not open" });
+		const picker = focus.$(".cp-focus-rec > .cp-picker-pop");
+		/** Picks an item of the round's menu, and waits for the picker with the focus in its field. */
+		const openPicker = async (item: string) => {
+			// With the DOM: the button is invisible until the pointer is on the round, and a notice can lie over it.
+			await domClick(more);
+			await pickMenuItem(item);
+			await picker.waitForDisplayed({ timeout: 5000, timeoutMsg: "the task picker did not open" });
+			await browser.$(".menu").waitForExist({ reverse: true, timeout: 5000, timeoutMsg: "the menu stayed open" });
+			// Nothing the menu does after it closed may close the picker.
+			await browser.pause(500);
+			await expect(picker).toBeDisplayed();
+			await expect(picker.$('input[role="combobox"]')).toBeFocused();
+		};
+		const waitClosed = () => picker.waitForExist({ reverse: true, timeout: 5000, timeoutMsg: "the task picker stayed open" });
+
+		await openPicker("Assign to task…");
+		await picker.$(`[role="option"][id$="-option-${subtask}"]`).click();
+		await waitClosed();
+		await browser.waitUntil(async () => (await records())[0]?.taskId === subtask, { timeout: 5000, timeoutMsg: "the record did not get the subtask" });
+		await expect(more).toBeFocused();
+
+		const before = await records();
+		await openPicker("Change task…");
+		await browser.keys("Escape");
+		await waitClosed();
+		expect(await records()).toEqual(before);
+		await expect(more).toBeFocused();
 	});
 
 	it("reloading the plugin while a focus runs asks what to do with the gap; Finish keeps it pending, Include counts it", async function () {
