@@ -25,6 +25,8 @@ export function TaskRows(props: {
 	windowed: boolean;
 	/** The scrolling ancestor the windowed rows follow (`closest()` selector). */
 	scroller: string;
+	/** An ancestor of `scroller` that scrolls instead of it in some layouts; see `VirtualRows`. */
+	outerScroller?: string;
 	/** The task being dragged: its row stays drawn while the list scrolls. */
 	draggingId: ID | null;
 	/** Draws one row (`taskRowFor`); `set` is given only while windowed. */
@@ -40,6 +42,7 @@ export function TaskRows(props: {
 			renderItem={(entry: ListEntry, i: number) => renderRow(entry, windowed ? { setSize: entries.length, posInSet: i + 1 } : undefined)}
 			box={{ class: "cp-task-rows", role: "listbox", "aria-labelledby": props.labelledBy }}
 			scroller={props.scroller}
+			outerScroller={props.outerScroller}
 			estimate={ROW_ESTIMATE_PX}
 			pinned={[props.draggingId]}
 		/>
