@@ -1,12 +1,14 @@
 # Connect AI apps
 
-An AI app on your computer can read your Logwell tasks while Obsidian is open. The connection stays off until you turn it on and make an access key.
+You can ask an AI app on your computer about your tasks, for example what is due this week. For that, the app needs your permission to read them while Obsidian is open.
+
+The connection stays off until you turn it on and make an access key. An access key is a long secret text, like a password, that you give to the app.
 
 This works on desktop computers only. The web and phone versions of AI apps cannot connect, because Logwell only listens on this computer.
 
 ## What it does
 
-With a key you make in Logwell, an AI app can:
+Once an app has a key, it can:
 
 - Read your lists, sections, tags and task counts.
 - Search your tasks, for example "What is due this week in Home?"
@@ -14,7 +16,7 @@ With a key you make in Logwell, an AI app can:
 
 ## What it can never do
 
-No key can ever:
+Some things stay closed to every key. No key can ever:
 
 - Delete tasks permanently or empty the Trash.
 - Delete lists, or rename or delete tags.
@@ -29,6 +31,8 @@ In this version an AI app can only read. It cannot add, change, complete or dele
 
 ## Turn it on
 
+Turning it on takes one switch.
+
 1. Open Obsidian **Settings**, then **Logwell**, then **AI apps**.
 2. Turn on **Allow AI apps on this computer**. It works at once. You do not restart anything.
 3. Whenever you turn the switch on and the open database has no key yet, Logwell opens **New access key**.
@@ -38,6 +42,8 @@ Logwell listens on `127.0.0.1`, which is your own computer's private address. Ot
 ## Make an access key
 
 Make one key for each AI app, so you can remove one without touching the others.
+
+Anyone who has a key, and can run a program on this computer, can read what the key may see: the items under [What is sent](#connections-and-privacy). So keep it to yourself. To take a key back, choose **Revoke** on it, and it stops at once.
 
 1. Choose **New access key**.
 2. Choose the **App**.
@@ -50,7 +56,9 @@ Logwell then shows the setup steps for your app, with the key already filled in.
 
 ## Set up your app
 
-Keep Obsidian open. In the text below, `<your key>` stands for your key. On the setup screen it is already filled in.
+Now you give the key to the app, and each app has its own steps. Keep Obsidian open while you do this.
+
+In the text below, `<your key>` stands for your key. On the setup screen it is already filled in.
 
 If you changed the port in Logwell, use your number in place of `27125`.
 
@@ -67,9 +75,9 @@ The copy buttons on the setup screen appear only right after you create or repla
 2. Type `claude mcp list` and press Enter. Logwell is listed as connected.
 3. Start Claude Code and ask: "What is on my list today?"
 
-Logwell copies the command and never runs it, on purpose: running it would mean the plugin starting other programs.
+The command makes Logwell available in every folder. It needs the `claude` terminal command, which the editor extension alone does not add.
 
-The command makes Logwell available in every folder. It needs the `claude` terminal command, which the editor extension alone does not add. If it says `logwell` already exists, run `claude mcp remove logwell --scope user` first.
+Logwell copies the command and never runs it. This is on purpose, because running it would mean the plugin starting other programs.
 
 ### Claude Desktop
 
@@ -117,9 +125,11 @@ Claude Code and VS Code keep your access key as plain text in a file in your hom
 
 ## See the steps again, or replace a key
 
-Each key has a row in **AI apps** showing its name, its app (when different from the name), its access, its lists, **Set up** and **Revoke**. **Set up** shows the same steps again, but not the key.
+Each key has its own row in **AI apps**. The row shows the name, the app when it differs from the name, the access and the lists, with **Set up** and **Revoke**. **Set up** shows the same steps again, but not the key.
 
-If you need the key again, choose **Make a new key** on that screen. Logwell asks first. The old key stops working at once. The name, access and lists stay the same. Then change the key in your app:
+If you need the key again, you cannot see the old one, but you can replace it: choose **Make a new key** on that screen. Logwell asks first. The old key stops working at once. The name, access and lists stay the same.
+
+Then change the key in your app:
 
 - **Claude Code:** open a terminal, paste both lines and press Enter (**Copy command**), type `claude mcp list` and press Enter, and start a new session.
 
@@ -133,7 +143,7 @@ If you need the key again, choose **Make a new key** on that screen. Logwell ask
 
 ## Recent activity
 
-**Recent activity** lists the last 200 calls: the time, the key, the tool and how it went.
+To see what your apps have asked for, open **Recent activity**. It lists the last 200 calls: the time, the key, the tool and how it went.
 
 ## Connections and privacy
 
@@ -147,9 +157,17 @@ If you need the key again, choose **Make a new key** on that screen. Logwell ask
 - **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint, and the last 200 calls (time, key, tool, result, and the task's ID when there is one). Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
 - **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app. Give an app only the lists it needs.
 
-Tags and lists: a key limited to some lists does not see a tag that is used only in other lists. Tasks in Trash also count as using a tag. A visible child tag shows its parent. Tags that no task uses are visible as long as the key can see at least one list. If you delete a list, its tasks move to Inbox, so a key that can see Inbox then sees them. A key whose chosen lists are all deleted sees nothing.
+If a key is limited to some lists, this is what it sees of your tags and lists:
+
+- It does not see a tag that is used only in other lists. Tasks in Trash also count as using a tag.
+- A visible child tag shows its parent.
+- Tags that no task uses are visible as long as the key can see at least one list.
+- If you delete a list, its tasks move to Inbox, so a key that can see Inbox then sees them.
+- A key whose chosen lists are all deleted sees nothing.
 
 ## Stop it
+
+You can cut an app off at any time.
 
 - **Remove one app:** choose **Revoke** on its key. It stops at once.
 - **Stop everything:** turn off **Allow AI apps on this computer**. The connection closes at once.
@@ -161,10 +179,10 @@ Tags and lists: a key limited to some lists does not see a tag that is used only
 | The app cannot connect. | Open Obsidian, check that the switch is on, and that the port in your app matches Logwell's. |
 | Dragging the extension onto Claude Desktop does not work (Windows). | Press Win+R and run `claude-desktop.exe "<path to the file>"`, or open **Settings**, **Extensions**, **Advanced settings**, **Install Extension** in Claude Desktop. |
 | Logwell says the port is in use. | Change **Port** in Logwell, then change it in your apps too. In Claude Desktop, set the **Port** field in the Logwell extension's settings (not an address). Two vaults that are open with the switch on need different ports. |
-| The app says unauthorized (or in Claude Desktop, "Logwell did not accept the access key"). | The key is wrong or removed, or you switched to another database. Each database has its own keys; switching back to the other database makes the old key work again. Otherwise, if the key is listed, choose **Set up**, then **Make a new key**; if it is not listed, choose **New access key**. Then paste the new key into your app. |
+| The app says unauthorized (or in Claude Desktop, "Logwell did not accept the access key"). | The key is wrong or removed, or you switched to another database. Each database has its own keys, so switching back makes the old key work again. Otherwise make a new one and paste it into your app: **Set up**, then **Make a new key**, if the key is listed, or **New access key** if it is not. |
 | The app says "No Logwell database is open." | Open or create an active Logwell database in Obsidian. If the database file is damaged with no valid backup, recover it first. |
 | A list or task is not found. | Check the lists chosen for the key. |
 | Claude Code says `logwell` already exists. | Run `claude mcp remove logwell --scope user`, then the add command again. |
-| The app says it reached a limit. | Wait a minute. |
+| The app says it reached a limit. | A key can make 120 calls a minute. Wait a minute. |
 
 For every tool and field, see the [AI apps tool reference](ai-apps-tools.md).
