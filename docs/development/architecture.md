@@ -330,7 +330,7 @@ The AI app connection is a server inside Logwell that speaks MCP (the protocol A
 ---
 title: A request from an AI app
 ---
-flowchart LR
+flowchart TD
   A[AI app] -->|sends HTTP to| C[aiAppsServer.ts]
   A -->|or talks stdio to| B[bridge/server/index.mjs]
   B -->|posts to| C
