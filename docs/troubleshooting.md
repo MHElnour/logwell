@@ -40,7 +40,7 @@ Logwell keeps a copy of that file and lists it on the Data page under **Conflict
 
 1. Add the **Git sync** setting. **Open settings** in the notice leads to **Settings > Logwell > Database**, where **Add to .gitattributes** adds the line `*.cpbase merge=binary -text`. Commit the change. Git carries the line to your other computer with its next pull.
 
-   If the **Git sync** row is not there, the line is already there, or your vault is inside a larger repository. In that case, add the line to the `.gitattributes` file at the repository root. See [Your data](your-data.md#git).
+   If the **Git sync** row is not there, check why. If the line is already in your `.gitattributes`, you need to do nothing more. If your vault is inside a larger repository, add the line to the `.gitattributes` file at the repository root. See [Your data](your-data.md#git).
 2. Choose **Restore backup**. It writes the backup shown into the database file and keeps this computer's version. The merged file stays listed under **Conflicts** until you dismiss it. After the file reaches your other computer, Logwell there offers **Keep mine** and **Keep theirs**.
 
 The line works for merges made after it reached a computer. If your other computer pulls the line in the same pull as a conflicting change to the database, that pull still merges the file once, and the other computer can show this notice once more, only for that pull.

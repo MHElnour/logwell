@@ -125,12 +125,12 @@ The database is one file, so any tool that syncs your vault syncs it. Use one de
 
 ### When the file changes outside Logwell
 
-When the file changes from outside, Logwell loads the new version. It does so also when the change arrives while the database is still opening.
+When the file changes from outside, Logwell loads the new version, even if the change arrives while the database is still opening.
 
 It keeps your version as a conflict copy when:
 
 - This device has unsaved changes at that moment.
-- The new version leaves out changes that were already saved. That is also so when the file is put back to an older version, for example by a sync tool.
+- The new version leaves out changes that were already saved. This includes a file that was put back to an older version, for example by a sync tool.
 
 ### Do not edit the file by hand
 

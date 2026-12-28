@@ -52,7 +52,7 @@ One row per task, subtasks included, ordered by `createdAt`, then `id`. Tasks in
 | `completedAt` | The completion time (UTC instant), else empty. |
 | `repeat` | The repeat rule in words, such as "every Mon, Fri", else empty. |
 | `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt`, `countFrom` and `reopened` (missed dates you reopened). Else empty. |
-| `nextOccurrence` | The current date, on the day of the export, of a repeating series that has not ended, else empty. A date that was moved shows the day it was moved to. |
+| `nextOccurrence` | The date a repeating task is on at the moment of the export, if its series has not ended, else empty. A date that was moved shows the day it was moved to. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
 | `note` | The vault path of the linked description note, else empty. The note's text is not exported. For a repeating task, the note of the day it is on; the notes of its other days are in `occurrences.csv`. |

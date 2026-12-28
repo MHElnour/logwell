@@ -44,7 +44,7 @@ You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?
 - [Repeating tasks](https://github.com/MHElnour/logwell/blob/main/docs/repeating-tasks.md) that stay one task and keep their history.
 - A [calendar](https://github.com/MHElnour/logwell/blob/main/docs/calendar.md) with week and month views, where you drag tasks to reschedule them.
 - An [Eisenhower matrix](https://github.com/MHElnour/logwell/blob/main/docs/matrix.md) that sorts tasks by urgency and importance.
-- [Focus](https://github.com/MHElnour/logwell/blob/main/docs/focus.md): timed rounds with breaks, and a [record](https://github.com/MHElnour/logwell/blob/main/docs/focus-record.md) of every round.
+- [Focus](https://github.com/MHElnour/logwell/blob/main/docs/focus.md): timed rounds with breaks, and a [record](https://github.com/MHElnour/logwell/blob/main/docs/focus-record.md) of your rounds.
 - [Habits](https://github.com/MHElnour/logwell/blob/main/docs/habits.md) with check-ins, streaks, goals and [reminders](https://github.com/MHElnour/logwell/blob/main/docs/habit-reminders.md).
 - A [task block](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md) that shows a live list of tasks inside any note.
 - Optional [TickTick sync](https://github.com/MHElnour/logwell/blob/main/docs/ticktick-sync.md), off until you turn it on. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
@@ -90,7 +90,7 @@ Show any list as columns for its sections and drag tasks between them.
 
 ### [Focus](https://github.com/MHElnour/logwell/blob/main/docs/focus.md)
 
-Work in timed rounds with breaks, tied to a task, and keep a record of every round.
+Work in timed rounds with breaks, tied to a task, and keep a record of your rounds.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/focus-dark.png">
@@ -127,9 +127,9 @@ See [Choose which tasks to show](https://github.com/MHElnour/logwell/blob/main/d
 
 ## Privacy and network use
 
-Your tasks stay in your vault, in one plain text file, and Logwell sends nothing by default and has no analytics or update checks.
+Your tasks stay in your vault, in one plain text file. Logwell sends nothing by default and has no analytics or update checks.
 
-Only two features you turn on use the network: TickTick sync connects to `api.ticktick.com`, and the AI app connection listens on `127.0.0.1` on your computer, though a cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
+Only two features you turn on use the network: TickTick sync connects to `api.ticktick.com`, and the AI app connection listens on `127.0.0.1` on your computer. A cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
 
 ## Help
 

@@ -70,7 +70,7 @@ A done date of a repeating task is its own item, with status `completed`, no dea
 
 Returns one `task`, with every field of a detailed item and these:
 
-- `subtasks`: `id`, `title` and `status`, up to 100.
+- subtasks (up to 100): each with `id`, `title` and `status`.
 - `recentOccurrences`: the last 20 done or skipped dates, each with `occurrenceDate`, `status`, `resolvedAt` and `due`.
 - `noteExists`: whether the linked note exists. The note's text is never read.
 - `repeat`: `active`, `summary`, `currentOccurrence`, `movedFrom`, `rule` and `end`, or null.

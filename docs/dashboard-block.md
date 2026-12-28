@@ -36,7 +36,7 @@ Write each filter as `key: value`. Capitals do not matter, and blank lines are i
 | `section` | Tasks in that section of the list. It needs a `list` line. | `section: Planning` |
 | `tag` | Tasks with that tag or a tag nested under it. | `tag: errands` or `tag: home, work` |
 | `due` | `today`, `overdue`, `this week`, `next 7 days`, one date as `DD-MM-YYYY`, or a range like `01-10-2026 to 15-10-2026`. Matches a task's deadline only. | `due: overdue` or `due: 20-10-2026` |
-| `scheduled` | The same values. Matches a task's planned date only; for a repeating task, its current date. | `scheduled: 20-10-2026 to 25-10-2026` |
+| `scheduled` | The same values. Matches a task's planned date only; for a repeating task, the repeat's current date. | `scheduled: 20-10-2026 to 25-10-2026` |
 | `priority` | `high`, `medium`, `low` or `none`. | `priority: high, medium` |
 | `quadrant` | A quadrant of the [Eisenhower matrix](matrix.md): `1` to `4`, or `urgent and important`, `important not urgent`, `urgent not important`, `neither`. | `quadrant: 1` |
 | `linked` | `this note`: tasks whose [description note](tasks.md) is the note that holds the block; for a repeating task, the note of its current day. | `linked: this note` |
@@ -52,7 +52,7 @@ About tags:
 
 `due` and `scheduled` each look at one date. `due: overdue` means the deadline has passed, and `scheduled: overdue` means the planned date has passed. The Date filter in [Search](views.md) is different, because it looks at both dates at once.
 
-A repeating task has no deadline, so `due` never shows it. `scheduled` uses its current date. If you write both lines, a task needs a deadline and a planned date that each match.
+A repeating task has no deadline, so `due` never shows it. `scheduled` uses the repeat's current date. If you write both lines, a task needs a deadline and a planned date that each match.
 
 `this week` runs from the first to the last day of the current week, as set by **Week starts on** (see [Settings and commands](settings-and-commands.md)).
 
@@ -93,7 +93,7 @@ The header lists your filters, a `status` line included, and shows how many task
 
 ## Complete a task
 
-You can complete a task right in the note. Tick its checkbox. A notice says what was completed and offers **Undo**. A task with open subtasks asks first, as it does in the app: choose **Complete all (n)** to complete them all. A repeating task completes its current date.
+You can complete a task right in the note. Tick its checkbox. A notice says what was completed and offers **Undo**. A task with open subtasks asks first, as it does in the app: choose **Complete all (n)** to complete them all. A repeating task completes the repeat's current date.
 
 The row stays a moment so you see the check, then leaves. Tick it again in that moment to reopen the task.
 
