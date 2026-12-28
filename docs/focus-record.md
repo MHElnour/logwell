@@ -11,7 +11,7 @@ A pomo is a completed focus round with at least one minute of focus. A round you
 Below it, the **Focus record** lists your history by day, newest day first. Each day shows its total, and its focus sets hang on one line, each with a dot in the color of how it ended.
 
 - The first line of a set shows what you worked on (the task, "No task", or "Several tasks") and the set's total.
-- The second line shows the dots, how far the set got, such as "3/4 rounds", its time range and how it ended: done, stopped, recovered or in progress. Hover over it to see the full count and, when stopped, which round it stopped after.
+- The second line shows one dot for each kind of round the set has, how far the set got, such as "3/4 rounds", its time range and how it ended: done, stopped, recovered or in progress. Hover over it to see the full count and, when stopped, which round it stopped after.
 
 Sets start closed, so click one to see its rounds. The set that is running starts open. **Show more** loads older rounds.
 
