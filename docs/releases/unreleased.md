@@ -30,5 +30,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#315) Fixed saved changes being dropped without a notice when Obsidian was closed by force right after the save, and another version of the database then arrived. They are now kept as a conflict copy.
 - (#332) Fixed a change that could be lost when you made it at the very moment the database file turned out to be damaged, was written by a newer version, or was replaced by another version. It is now in the conflict copy with your other changes.
 - (#332) Fixed changes being lost when Logwell kept them as a conflict copy because it could not save them while Obsidian was closing, you stayed in Obsidian and handled that copy, and closing could not save them again. They are now kept in a new conflict copy.
+- (#332) Fixed Logwell saying nothing and not trying again when it could not keep a copy of your changes, or of a damaged database file, for example because the disk was full. A notice now tells you, and Logwell tries again until the copy is written. Until then it does not touch the database file.
 
 ## Security

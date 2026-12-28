@@ -151,11 +151,14 @@ describe("#250: snapshot limits", () => {
 		expect(left).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-${i}`).concat("r-import"));
 	});
 
-	it("#250: a snapshot that fails halfway leaves no broken file to count against the limit", async () => {
+	it.each([
+		{ name: "#250: a snapshot", write: (b: BackupStore) => b.writeSnapshot("hourly", dbText("r-1", "2026-10-01T08:00:00.000Z")) },
+		{ name: "#332: a conflict copy", write: (b: BackupStore) => b.writeConflict(dbText("r-1", "2026-10-01T08:00:00.000Z"), "r-1") },
+	])("$name that fails halfway leaves no broken file to be listed or counted", async ({ write }) => {
 		const { fs, backups } = setup();
-		fs.failNextWrite((p) => p.includes("/snapshots/"), 40);
-		await expect(backups.writeSnapshot("hourly", dbText("r-1", "2026-10-01T08:00:00.000Z"))).rejects.toThrow("Injected write fault");
-		expect(await fs.list(backups.snapshotDir)).toEqual([]);
+		fs.failNextWrite(() => true, 40);
+		await expect(write(backups)).rejects.toThrow("Injected write fault");
+		expect([...fs.files.keys()]).toEqual([]);
 	});
 });
 

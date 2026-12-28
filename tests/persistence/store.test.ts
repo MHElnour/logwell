@@ -7,7 +7,7 @@ import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock, drainPromises } from "../helpers";
-import { BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
+import { asSchema6, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, CURRENT_SCHEMA_VERSION, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
 import { chainFrom, type JournalEntry, replayJournal } from "../../src/persistence/journal";
@@ -1587,7 +1587,7 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 			h.clock.advance(SAVE_RETRY_MS);
 			edits.push(`t${i}`);
 			h.addTask(makeTask(`t${i}`));
-			await expect(h.store.handleExternalChange()).rejects.toThrow("disk full");
+			await h.store.handleExternalChange();
 			expect(full.hits).toBe(i);
 			expect(h.store.isDirty).toBe(true);
 			expect(await copies()).toEqual([edits]);
@@ -1601,6 +1601,168 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		await h.store.close();
 		const kept = h.events.find((e) => e.type === "pending-saved-as-conflict");
 		expect([...load(h.fs.files.get(kept?.type === "pending-saved-as-conflict" ? kept.path : "")!).tasks.keys()]).toEqual(edits);
+	});
+
+	const foundBy = [
+		{ way: "its modify event", find: (h: Harness) => h.store.handleExternalChange() },
+		{ way: "the next save", find: (h: Harness) => h.store.flush() },
+	];
+	it.each([
+		...foundBy.flatMap((by) => [
+			{ name: "a damaged file, with an edit waiting,", arriving: damagedText, waiting: ["pending"], ...by },
+			{ name: "a version that forks, with an edit waiting,", arriving: theirsText, waiting: ["pending"], ...by },
+		]),
+		{ name: "a damaged file, with nothing waiting,", arriving: damagedText, waiting: [], ...foundBy[0]! },
+		{ name: "a version that forks, with nothing waiting,", arriving: (good: string) => theirsText(emptyDbText(load(good).meta.dbId)), waiting: [], ...foundBy[0]! },
+	])("#332: $name is found by $way and its conflict copy cannot be written: the user is told, nothing is dropped or overwritten, and the retry takes it in", async ({ arriving, waiting, find }) => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("saved"));
+		await h.saveNow();
+		for (const id of waiting) h.addTask(makeTask(id));
+		// The timer of the edit's own save is not what is looked at here.
+		h.scheduler.timers.clear();
+		const arrived = arriving(h.dbText());
+		h.fs.files.set(DB_PATH, arrived);
+		h.events.length = 0;
+		const full = interceptWrite(h, (p) => p.includes("/conflicts/"), () => {
+			throw new Error("disk full");
+		});
+		await find(h);
+		// Each try is one timer away from the one before it, also when a flush came in between.
+		for (let tries = 1; tries <= 3; tries++) {
+			expect(full.hits).toBe(tries);
+			expect(h.events).toEqual(Array.from({ length: tries }, () => ({ type: "save-error", message: "disk full" })));
+			expect(h.dbText()).toBe(arrived);
+			expect(h.store.isDirty).toBe(waiting.length > 0);
+			expect([...h.store.data.tasks.keys()]).toEqual(["saved", ...waiting]);
+			h.scheduler.advance(SAVE_RETRY_MS - 1);
+			await drainPromises();
+			expect(full.hits).toBe(tries);
+			if (tries === 2) await h.store.flush();
+			else h.scheduler.advance(1);
+			await drainPromises();
+			await drainPromises();
+		}
+		full.restore();
+		h.scheduler.advance(SAVE_RETRY_MS);
+		await h.store.flush();
+		expect(h.store.isDirty).toBe(false);
+		expect(h.scheduler.pending).toBe(0);
+		expect(h.dbText()).toBe(arrived);
+		expect(h.events.map((e) => e.type)).toContain(arriving === damagedText ? "read-only" : "conflict");
+		const texts = (await h.store.listConflicts()).map((c) => h.fs.files.get(c.path)!);
+		expect(texts.includes(arrived)).toBe(arriving === damagedText);
+		const ours = texts.filter((text) => text !== arrived).map((text) => [...load(text).tasks.keys()].sort());
+		expect(ours).toEqual(arriving === damagedText && waiting.length === 0 ? [] : [[...waiting, "saved"]]);
+	});
+
+	describe.each([
+		{ name: "was repaired", kind: "pre-repair", version: (text: string) => descendant(text, (d) => withTask(d, makeTask("t1", { categoryId: "missing" })).next, "r-remote") },
+		{ name: "was upgraded", kind: "pre-migration", version: (text: string) => asSchema6(descendant(text, (d) => withTask(d, makeTask("t1")).next, "r-remote")) },
+	])("#332: a version that $name on reload, while no backup of its text can be written,", ({ kind, version }) => {
+		async function arrives() {
+			const h = harness();
+			await h.store.open();
+			const arrived = version(h.dbText());
+			h.fs.files.set(DB_PATH, arrived);
+			const full = interceptWrite(h, (p) => p.includes("/snapshots/"), () => {
+				throw new Error("disk full");
+			});
+			await h.store.handleExternalChange();
+			return { h, arrived, full };
+		}
+
+		it("is not overwritten before that backup is there, which is written once", async () => {
+			const { h, arrived, full } = await arrives();
+			h.addTask(makeTask("mine"));
+			await h.saveNow();
+			expect(h.events.filter((e) => e.type === "save-error")).toHaveLength(2);
+			expect(h.dbText()).toBe(arrived);
+			full.restore();
+			h.scheduler.advance(SAVE_RETRY_MS);
+			await h.store.flush();
+			expect([...load(h.dbText()).tasks.keys()]).toEqual(["mine", "t1"]);
+			for (const id of ["later1", "later2"]) {
+				h.clock.advance(1000);
+				h.addTask(makeTask(id));
+				await h.saveNow();
+			}
+			const backups = (await h.store.listSnapshots()).filter((s) => s.kind === kind);
+			expect(backups.map((s) => h.fs.files.get(s.path))).toEqual([arrived]);
+		});
+
+		it("leaves the edits made meanwhile where the next start finds them when the app is killed", async () => {
+			const { h, arrived, full } = await arrives();
+			const edits = ["mine1", "mine2", "mine3"];
+			for (const id of edits) {
+				h.addTask(makeTask(id));
+				h.clock.advance(SAVE_RETRY_MS);
+				h.scheduler.advance(SAVE_RETRY_MS);
+				await h.store.flush();
+			}
+			expect(h.dbText()).toBe(arrived);
+			full.restore();
+			h.events.length = 0;
+			h.store = h.newStore();
+			await h.store.open();
+			const lost = h.events.find((e) => e.type === "lost-revision");
+			const path = lost?.type === "lost-revision" ? lost.path : null;
+			expect((await h.store.listConflicts()).map((c) => c.path)).toEqual([path]);
+			await h.store.restoreConflict(path!);
+			expect([...load(h.dbText()).tasks.keys()]).toEqual([...edits, "t1"]);
+		});
+
+		it("does not hide what was saved before it from the next start, when nothing else can be written either", async () => {
+			const h = harness();
+			await h.store.open();
+			const old = h.dbText();
+			h.addTask(makeTask("saved"));
+			await h.saveNow();
+			h.fs.files.set(DB_PATH, version(h.dbText()));
+			const full = interceptWrite(h, (p) => p !== DB_PATH, () => {
+				throw new Error("disk full");
+			});
+			await h.store.handleExternalChange();
+			h.addTask(makeTask("mine"));
+			await h.saveNow();
+			full.restore();
+			h.fs.files.set(DB_PATH, descendant(old, (d) => d, "r-other"));
+			h.events.length = 0;
+			h.store = h.newStore();
+			await h.store.open();
+			const lost = h.events.find((e) => e.type === "lost-revision");
+			const path = lost?.type === "lost-revision" ? lost.path : null;
+			expect([...load(h.fs.files.get(path!)!).tasks.keys()]).toEqual(["saved"]);
+		});
+	});
+
+	it("#332: a copy that cannot be written for another database that arrives leaves the open one in its own backup folder", async () => {
+		const h = harness();
+		// What this device saved in the other database is missing from the version that arrives.
+		const other = harness(emptyDbText("db-2"));
+		await other.store.open();
+		for (const id of ["there1", "there2"]) {
+			other.addTask(makeTask(id));
+			await other.saveNow();
+		}
+		await h.store.open();
+		h.addTask(makeTask("mine"));
+		await h.saveNow();
+		h.fs.files.set(DB_PATH, "garbage");
+		await h.store.handleExternalChange();
+		for (const [path, text] of other.fs.files) if (path !== DB_PATH) h.fs.files.set(path, text);
+		h.local.setLastWritten("db-2", other.local.getLastWritten("db-2")!);
+		h.fs.files.set(DB_PATH, descendant(emptyDbText("db-2"), (d) => d, "r-elsewhere"));
+		h.fs.failNextWrite((p) => p.includes("/db-2/conflicts/"));
+		await h.store.handleExternalChange();
+		expect(h.events.at(-1)).toEqual({ type: "save-error", message: "Injected write fault" });
+		expect(h.store.backupStore?.root).toBe(`${BACKUP_ROOT}/db-1`);
+		h.scheduler.advance(SAVE_RETRY_MS);
+		await h.store.flush();
+		expect(h.store.data.meta.dbId).toBe("db-2");
+		const kept = [...h.fs.files].filter(([p, text]) => p.includes("/conflicts/") && text !== "garbage").map(([p, text]) => [p.split("/")[2], [...load(text).tasks.keys()]]);
+		expect(kept).toEqual([["db-1", ["mine"]], ["db-2", ["there1", "there2"]]]);
 	});
 
 	it("#101: Restore backup writes the edit, so a later valid file is no conflict", async () => {
@@ -1830,6 +1992,7 @@ describe("the last save before the app quits", () => {
 			for (let i = 0; i < 12; i++) {
 				h.fs.failNextWrite((p) => p.includes("/conflicts/"), 40);
 				await next(h).catch(() => undefined);
+				expect((await h.store.listConflicts()).length).toBe(1);
 				expect(await copies(h)).toEqual([["first"]]);
 			}
 			await next(h);

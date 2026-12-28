@@ -69,6 +69,9 @@ interface ConflictCopy {
 /** `recoveredFrom` value when the damage arrived while open and the open state is the recovery. */
 const RECOVERED_IN_MEMORY = "in-memory";
 
+/** What a load changed, which makes the store write the file. */
+type RewriteReason = Pick<Extract<LoadResult, { kind: "ok" }>, "migratedFrom" | "issues">;
+
 /** Why database text could not be loaded. */
 type LoadFailure = ParseFailure | "invalid" | "unsupported";
 
@@ -373,6 +376,10 @@ export class CpbaseStore {
 	 * or a try to take in another version that failed after it. The next try uses it, or replaces it when edits were added.
 	 */
 	private keptPending: ConflictCopy | null = null;
+	/** The file holds a version that could not be taken in, since what it replaces could not be kept. The next flush tries again. */
+	private externalWaits = false;
+	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
+	private original: { result: RewriteReason; text: string } | null = null;
 
 	constructor(private readonly deps: StoreDeps) {}
 
@@ -500,7 +507,7 @@ export class CpbaseStore {
 	}
 
 	/** Keep the original text before a migrated or repaired version is written. */
-	private async backupBeforeRewrite(result: { migratedFrom: number | null; issues: string[] }, text: string): Promise<void> {
+	private async backupBeforeRewrite(result: RewriteReason, text: string): Promise<void> {
 		if (result.migratedFrom !== null) await this.requireBackups().writeSnapshot("pre-migration", text);
 		else if (result.issues.length > 0) await this.requireBackups().writeSnapshot("pre-repair", text);
 	}
@@ -808,6 +815,12 @@ export class CpbaseStore {
 		this.retryHandle = this.deps.scheduler.set(() => void this.flush(), SAVE_RETRY_MS);
 	}
 
+	/** Tells the user that the database is not saved as it is in memory, and tries again later. */
+	private saveFailed(err: unknown): void {
+		this.emit({ type: "save-error", message: err instanceof Error ? err.message : String(err) });
+		this.scheduleRetry();
+	}
+
 	private clearTimers(): void {
 		const { scheduler } = this.deps;
 		for (const h of [this.debounceHandle, this.maxDelayHandle, this.retryHandle]) if (h !== null) scheduler.clear(h);
@@ -819,7 +832,8 @@ export class CpbaseStore {
 	/** Writes pending changes now (called on blur, visibility change and unload). */
 	flush(): Promise<void> {
 		this.clearTimers();
-		return this.enqueue(() => this.saveNow());
+		// With edits pending, the save itself finds the version that waits.
+		return this.enqueue(() => (this.externalWaits && !this.isDirty ? this.handleExternalNow() : this.saveNow()));
 	}
 
 	/**
@@ -890,7 +904,6 @@ export class CpbaseStore {
 		};
 		const copied = !snapshotFirst || (await done(copy()));
 		const journalOk = logged && copied;
-		this.deps.local.setLastWritten(meta.dbId, meta.revision);
 		const requeue = (): void => {
 			this.pendingOps = [...ops, ...this.pendingOps];
 			this.needsFullWrite = this.needsFullWrite || full;
@@ -902,14 +915,18 @@ export class CpbaseStore {
 		this.attempted.add(meta.revision);
 		this.attempt = meta;
 		try {
+			// After the journal and this device's own copy: they hold the edits when this cannot be written.
+			if (this.original !== null) await this.backupBeforeRewrite(this.original.result, this.original.text);
+			this.original = null;
+			// Not sooner: the next open would look for a save that can be in no file, and not for the one before it.
+			this.deps.local.setLastWritten(meta.dbId, meta.revision);
 			result = await this.deps.file.write(content, (text) => this.isOnDisk(text));
 		} catch (err) {
 			// The write can have landed all the same. Then nothing is unsaved.
 			if ((await this.deps.file.read().catch(() => null)) !== content) {
 				requeue();
 				await logAgain();
-				this.emit({ type: "save-error", message: err instanceof Error ? err.message : String(err) });
-				this.scheduleRetry();
+				this.saveFailed(err);
 				return;
 			}
 			result = { written: true };
@@ -920,10 +937,10 @@ export class CpbaseStore {
 			// The file is gone. No retry; the plugin's delete or rename
 			// handling decides and tells the user.
 			if (result.current === null) return;
-			this.casFailures++;
 			// The file changed after our last read and its modify event is
 			// still on its way. Handle it now; with our changes pending, it is a fork.
-			await this.applyExternal(result.current);
+			if (!(await this.takeExternal(result.current))) return;
+			this.casFailures++;
 			// Our changes are still pending only when the file held one of our
 			// own revisions, which is now the compare-and-swap base: try again. A
 			// save must never stall silently, so repeated failures are reported once
@@ -1007,10 +1024,33 @@ export class CpbaseStore {
 		if (this.current === null || this.closed) return;
 		const text = await this.deps.file.read();
 		if (text === null) return;
-		await this.applyExternal(text);
+		await this.takeExternal(text);
 	}
 
-	/** Handles text found in the file that this store did not write (a modify event, or a failed compare-and-swap). */
+	/**
+	 * Takes in text found in the file that this store did not write (a modify event, or a failed compare-and-swap). When
+	 * what it replaces, or a damaged text, cannot be kept as a copy, nothing changes, the user is told, a retry follows
+	 * and the result is false.
+	 */
+	private async takeExternal(text: string): Promise<boolean> {
+		const { disk, backups, backupsDbId } = this;
+		this.externalWaits = false;
+		try {
+			await this.applyExternal(text);
+			return true;
+		} catch (err) {
+			// It was taken in, and what failed came after that, for example a view that was told.
+			if (this.disk !== disk) throw err;
+			// The version can be of another database.
+			this.backups = backups;
+			this.backupsDbId = backupsDbId;
+			this.externalWaits = true;
+			this.saveFailed(err);
+			return false;
+		}
+	}
+
+	/** Decides what to do with the text for takeExternal. It sets `disk` once the text is taken in, and not before. */
 	private async applyExternal(text: string): Promise<void> {
 		if (this.current === null) return;
 		const damaged = this.readOnly?.reason === "damaged" ? this.readOnly : null;
@@ -1104,6 +1144,7 @@ export class CpbaseStore {
 		this.clearTimers();
 		this.pendingOps = [];
 		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
+		this.original = this.needsFullWrite ? { result, text } : null;
 		// The journal chain ends at our last revision, not at the loaded one.
 		this.journalStale = true;
 		this.replaceData(incoming);
@@ -1134,10 +1175,7 @@ export class CpbaseStore {
 			const ownThere = this.standingIn(incoming.meta).own;
 			if (replacesOurs || lost !== null) await this.goOnFrom(incoming.meta);
 			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
-			if (this.needsFullWrite) {
-				await this.backupBeforeRewrite(result, text);
-				await this.saveNow();
-			}
+			if (this.needsFullWrite) await this.saveNow();
 		}
 	}
 
