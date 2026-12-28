@@ -51,8 +51,11 @@ Once a dimension breaks, the harness skips its larger steps. Screenshots go to `
 | `open_ms` | up to 1,000 ms | up to 3,000 ms | over 3,000 ms |
 | `render_ms`, a click that changes what you see | up to 200 ms | up to 500 ms | over 500 ms |
 | `save_ms`, in the background | up to 200 ms | up to 600 ms | over 600 ms |
+| Smooth: scrolling, dragging and sync, only in the profiler | up to 50 ms | up to 200 ms | over 200 ms |
 
 Each limit is included: exactly 200 ms passes. The click limits are those of Interaction to Next Paint (INP, how long until the screen answers a click). Opening and saving have our own limits. INP is defined for real visits, and this test only takes its limits and its way of timing. The clock here also waits until the new view is there and two frames have passed, so these times are a little stricter.
+
+Smooth is not how long something takes. It is the longest stretch in which the window could not react. Both of its numbers are our own: 50 ms is what browsers call a long task, and 200 ms is as long as a click may take. Browsers report no stretch under 50 ms, so the profiler then says "under 50 ms".
 
 A row passes when all three times pass. It is broke when any time is over its broke limit, or on an error, a freeze or a timeout: each action has 60 s, and all the repeats of a row have 10 minutes together. A row with `ui_ok` set to `no` (something overflows, overlaps, is cut off or unreachable) is also broke, but `classify` cannot see that: change its `result` by hand.
 
@@ -99,21 +102,41 @@ Use a quiet machine, one run at a time, and keep the mouse off the Obsidian wind
 4. Read the summary the run prints, and open the screenshots in `.notes/limits/shots/`: `<dimension>-<step>.png` is each row's slowest view.
 5. Set `ui_ok` to `yes` or `no` for every measured row in the CSV. The harness keeps whatever `ui_ok` held before, so check every row. Change `result` to `broke` where `ui_ok` is `no`.
 6. Compare with the run you archived in step 1: `git diff --no-index --word-diff docs/development/performance/results/<YYYY-MM-DD>-<label>/limits-matrix.csv tests/limits/limits-matrix.csv`. The CSV writer keeps the quoting, so the diff shows only measured cells. A single row that moves while its neighbours do not is noise: rerun it with `LIMITS_ONLY`.
-7. To see where the time of a slow action goes, use the profiler: [Find a bottleneck](#find-a-bottleneck).
+7. To rank the actions, or to see where the time of a slow one goes, use the profiler: [Find a bottleneck](#find-a-bottleneck).
 8. Update the latest results below and add a line for the archived run under older runs.
 
 ## Find a bottleneck
 
-The profiler measures one action in real Obsidian and says where its time goes:
+The profiler works in real Obsidian and in two steps. First the overview shows which actions are slow. Then you zoom in on one, and it says where the time goes. The same rules hold as above: a quiet machine, plugged in, and no mouse on the window.
+
+### Start with the overview
+
+```
+npm run profile -- --all
+npm run profile -- --all --data everything:1000 --repeats 2
+```
+
+It does all the actions, from opening a page to dragging a task, on one heavy database and ranks them by how much of their limit they use. The first lines of the report say what is over its limit, or that nothing is, and which action comes closest. Below them is the command that zooms in on each of the slowest three. The second command is a quick try on small data.
+
+The data are called `everything`: 50,000 tasks and a lot of every other kind of data, all in one database. They are no row of the matrix.
+
+The database is opened 5 times first. Then come 20 rounds on one open database. A round does every action once, from the same starting view and from a quiet window, and undoes what it changed. Two things stay until the end: the task that the save completed, and the link of the list that syncs. Nothing is recorded, and the build is the normal one. The whole run should take 10 to 15 minutes.
+
+- An action that fails is listed with its error, and the others go on. The command then ends with a failure.
+- The results are written after every round. After Ctrl+C there is still a report of the finished rounds.
+- A sync talks to a stand-in for TickTick inside the window. No request leaves the computer, and the action fails if one tries to.
+- A script does the scrolling, frame by frame. The real pointer does the dragging.
+
+### Zoom in on one action
 
 ```
 npm run profile -- calendar-month
-npm run profile -- calendar-month --data repeating_tasks:1000
+npm run profile -- calendar-month --data everything:50000
 ```
 
-`--data` takes a dimension and one of its counts from the matrix. Without it, the action uses the largest data it depends on. `npm run profile` alone lists the actions. `--memory` always records memory. `--repeats 3` makes a quick try, which is too few to trust.
+`--data` takes a dimension and one of its counts from the matrix, or `everything`. Without it, the action uses the largest data it depends on. Some actions, such as those that change a task, only work on `everything`. `npm run profile` alone lists the actions. `--memory` always records memory. `--repeats 3` makes a quick try, which is too few to trust.
 
-The command makes an unminified build, opens Obsidian, writes the report and puts the normal build back, also after a failure or Ctrl+C. The same rules hold as above: a quiet machine, plugged in, and no mouse on the window.
+The command makes an unminified build, opens Obsidian, writes the report and puts the normal build back, also after a failure or Ctrl+C. Its times can differ a little from the overview: the build is another one, and a task is completed before every repeat instead of once per round.
 
 The output is in `.notes/limits/profiles/<action>-<dimension>-<count>/`, which is gitignored. `report.md` shows, in this order:
 
@@ -134,7 +157,7 @@ Each kind of recording slows the app down, so each one has its own pass:
 
 The engine merges some short functions into the function that calls them. The samples cannot tell the two apart then, so the time counts for the caller. If the function that is named does little itself, look at what it calls.
 
-Every repeat is a round of the limits harness: from the same view, with one more task completed, and from a quiet window. The plain pass measures just what the harness measures, so the two agree.
+Every repeat is a round of the limits harness: from the same view, with one more task completed, and from a quiet window. The plain pass measures views, opening and saving just as the harness does, so the two agree.
 
 Runs are counted in one repeat of their own. A question mark means that the function is not in the plugin, or did not run in that repeat.
 
@@ -142,7 +165,11 @@ To look closer by hand, open a recording (`<action>-1.json` and so on) in Chrome
 
 `npm run profile -- --self-test` checks the profiler itself. It plants a busy function, layout forced in a loop and a wait of 100 ms, and fails when one of them is not found.
 
-The parts are in `e2e-tests/limits/`: `actions.ts` (the table of actions), `obsidian.ts` (what the limits harness and the profiler both do in Obsidian), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `report.ts` and `self-test.ts`.
+### Add an action
+
+Every action is one row of `e2e-tests/limits/actions.ts`, for the overview and for zooming in. A new kind of click is a new step in `renderer.ts`. A test fails when a page or a sidebar view has no action. `tests/ui/limits-*.test.ts` run every action twice without Obsidian, except the ones that need a real pointer or a note.
+
+The other parts are in `e2e-tests/limits/`: `obsidian.ts` (what the limits harness and the profiler both do in Obsidian), `record.ts` (the passes), `analyze.ts` (recordings to numbers), `sync-fake.ts` (the stand-in for TickTick), `report.ts` and `self-test.ts`.
 
 ## Latest results
 
@@ -166,7 +193,7 @@ Findings:
 - No dimension broke, so every limit, 50,000 tasks included, lies above the measured range. `tasks_total` has the highest save time (156 ms) and the second-highest open time, after `focus_sessions`. Saving rewrites the whole file, so `save_ms` grows with the task count.
 - Repeating tasks are the slowest dimension: 5,000 of them render in about 290 ms, on the 300 ms limit. Noise moves it between `pass` and `slow`.
 - File size alone is not the bottleneck: 100,000 check-ins (20 MB) open in 342 ms.
-- The harness has no rows for task blocks or a running sync; the unit perf tests cover them.
+- The harness has no rows for task blocks or a running sync; the unit perf tests cover them, and the profiler measures both.
 
 ## Older runs
 
