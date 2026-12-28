@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { classify, slowestView, summarize } from "../../e2e-tests/limits/classify";
+import { classify, judge, judged, slowestView, summarize } from "../../e2e-tests/limits/classify";
 import { type Cell, formatCsv, parseCsv } from "../../e2e-tests/limits/csv";
 import { deviceText } from "../../e2e-tests/limits/device";
 import { EVERYTHING, generateDb } from "../../e2e-tests/limits/generate";
@@ -314,6 +314,15 @@ describe("classify", () => {
 		["render_ms", 60_000, "broke"],
 	] as const)("%s of %i is %s", (time, ms, result) => {
 		expect(one[time](ms)).toBe(result);
+	});
+
+	it.each([
+		[50, "pass"],
+		[51, "slow"],
+		[200, "slow"],
+		[201, "broke"],
+	] as const)("a stretch of %i ms without a reaction is %s", (ms, result) => {
+		expect(judge(judged({ ms: 5000, stall: ms }), "smooth")).toBe(result);
 	});
 
 	it("is broke when any time is broke, whatever the others are", () => {

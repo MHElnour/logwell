@@ -1,4 +1,5 @@
 import type { Repeat } from "./actions";
+import type { Took } from "./classify";
 import { AFTER_MS, type FunctionCoverage, type HeapNode, type TraceEvent } from "./analyze";
 
 // The four passes of the profiler, over a connection to Obsidian's developer tools (docs/development/performance.md, "Find a
@@ -55,22 +56,22 @@ export async function loadedBundle(cdp: Cdp, mainJs: string): Promise<{ scriptId
 }
 
 /** Pass 1: the real times, with nothing recorded, measured just as the limits harness does. */
-export async function plainPass(repeat: Repeat, times: number): Promise<number[]> {
-	const ms: number[] = [];
-	for (let i = 0; i < times; i++) ms.push(await repeat((run) => run()));
-	return ms;
+export async function plainPass(repeat: Repeat, times: number): Promise<Took[]> {
+	const took: Took[] = [];
+	for (let i = 0; i < times; i++) took.push(await repeat((run) => run()));
+	return took;
 }
 
 /** Pass 2: a trace with script samples of each repeat. `keep` gets the events of one repeat at a time. */
-export async function recordedPass(cdp: Cdp, repeat: Repeat, times: number, keep: (events: TraceEvent[], n: number) => void): Promise<number[]> {
-	const ms: number[] = [];
+export async function recordedPass(cdp: Cdp, repeat: Repeat, times: number, keep: (events: TraceEvent[], n: number) => void): Promise<Took[]> {
+	const took: Took[] = [];
 	const marks = (on: boolean): Promise<unknown> => cdp.send("Runtime.evaluate", { expression: `window.__limitsRecording = ${on}` });
 	for (let i = 0; i < times; i++) {
 		const events: TraceEvent[] = [];
 		const onData = (e: Record<string, unknown>): void => {
 			for (const event of e["value"] as TraceEvent[]) events.push(event);
 		};
-		ms.push(
+		took.push(
 			await repeat(async (run) => {
 				cdp.on("Tracing.dataCollected", onData);
 				await cdp.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordAsMuchAsPossible", includedCategories: CATEGORIES, excludedCategories: ["*"] } });
@@ -92,7 +93,7 @@ export async function recordedPass(cdp: Cdp, repeat: Repeat, times: number, keep
 		);
 		keep(events, i + 1);
 	}
-	return ms;
+	return took;
 }
 
 export interface ScriptCoverage {

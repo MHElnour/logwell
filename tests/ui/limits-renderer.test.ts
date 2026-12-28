@@ -1,66 +1,21 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Script } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACTIONS, repeatAction } from "../../e2e-tests/limits/actions";
 import { csvValues } from "../../e2e-tests/limits/csv";
-import { type Generated, generateDb } from "../../e2e-tests/limits/generate";
-import { type Call, measureRound, planFor } from "../../e2e-tests/limits/plan";
-import { RENDERER_SRC } from "../../e2e-tests/limits/renderer";
+import { measureRound, planFor } from "../../e2e-tests/limits/plan";
 import { LINGER_MS } from "../../src/ui/useLingering";
-import { type AppHarness, appHarness } from "../app/harness";
-import { mountApp, unmountAll } from "./app-helpers";
-
-// The renderer side of the limits harness is a string that no type check sees. Here it runs against the real app, so a
-// selector that no longer matches, or a step that starts on its own result, fails without opening Obsidian.
-
-// The day of the app harness's clock, so the generated Today view has rows.
-const TODAY = "2026-10-01";
-const LIMIT_MS = 5000;
+import { call, expectStartingView, LIMIT_MS, mountLimits as mount, renderer, showEverything, tasksTitle } from "./limits-helpers";
 
 const [header = [], ...rows] = csvValues(readFileSync(join(__dirname, "../limits/limits-matrix.csv"), "utf8"));
 const at = (row: string[], name: string): string => row[header.indexOf(name)] ?? "";
 /** The first, and so smallest, row of each different views_to_check (a later entry of a Map wins, hence the reverse). */
 const plans = [...new Map([...rows].reverse().map((r) => [at(r, "views_to_check"), { views: at(r, "views_to_check"), dimension: at(r, "dimension"), count: Number(at(r, "count")) }])).values()];
 
-/** The renderer as `browser.execute` runs it: the body of a function. Throws when it does not parse. */
-const renderer = (): Script => new Script(`(function () {${RENDERER_SRC}})()`);
-
-const call: Call = async <T>(method: string, ...args: unknown[]): Promise<T> => {
-	const methods = (window as unknown as { __limits: Record<string, (...a: unknown[]) => unknown> }).__limits;
-	return (await methods[method]!(...args)) as T;
-};
-
-beforeEach(() => {
-	// happy-dom lays nothing out: an element counts as shown unless it, or a parent, is hidden.
-	vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
-		return (this.closest("[hidden]") === null ? [{}] : []) as unknown as DOMRectList;
-	});
-});
+beforeEach(showEverything);
 afterEach(() => vi.restoreAllMocks());
 
-async function mount(dimension: string, count: number): Promise<{ h: AppHarness; g: Generated }> {
-	const g = generateDb(dimension, count, { today: TODAY, zone: "Europe/Berlin", dbId: "limits-renderer-db" });
-	const h = await appHarness({ initial: g.text });
-	await mountApp({}, { harness: h });
-	Object.assign(window, { app: { plugins: { plugins: { logwell: { session: { app: h.app, store: h.store } } } } } });
-	renderer().runInThisContext();
-	return { h, g };
-}
-
 const has = (selector: string): boolean => document.querySelector(selector) !== null;
-const tasksTitle = (): string | null | undefined => document.querySelector(".cp-tasks .cp-main-title")?.textContent;
-
-function expectStartingView(): void {
-	expect(document.querySelector(".cp-tasks")!.closest("[hidden]")).toBeNull();
-	expect(tasksTitle()).toBe("Today");
-	expect(has(".cp-tasks .cp-board")).toBe(false);
-	expect(has(".cp-details-pane")).toBe(false);
-	expect(has(".cp-more-pop")).toBe(false);
-	expect(has(".cp-calendar .cp-cal-week")).toBe(true);
-	expect(has(".cp-calendar .cp-cal-month")).toBe(false);
-}
 
 describe("the limits renderer on the real app", () => {
 	it("is JavaScript that parses", () => {
@@ -158,59 +113,6 @@ describe("the limits renderer's quiet start", () => {
 		await expect(call("step", "sidebar", "Inbox", 300)).rejects.toThrow(/did not become quiet/);
 		expect(tasksTitle()).toBe("Today");
 		await vi.waitFor(() => expect(left()).toBe(0), LIMIT_MS);
-	});
-});
-
-describe("the profiler's actions on the real app", () => {
-	const marks = (): string[] => performance.getEntriesByType("mark").map((m) => m.name).filter((name) => name.startsWith("logwell:"));
-	afterEach(() => {
-		performance.clearMarks();
-		Object.assign(window, { __limitsRecording: false });
-	});
-
-	it("each has an id of its own", () => {
-		expect(new Set(ACTIONS.map((a) => a.id)).size).toBe(ACTIONS.length);
-	});
-
-	/** The smallest size of every dimension the action allows, its own one first. */
-	const cases = ACTIONS.flatMap((action) => {
-		const dimensions = new Set([action.data.dimension, ...(action.needs ?? [])]);
-		return [...dimensions].map((dimension) => ({ id: action.id, action, dimension, count: Math.min(...rows.filter((row) => at(row, "dimension") === dimension).map((row) => Number(at(row, "count")))) }));
-	});
-
-	it.each(cases)("$id with $dimension: two repeats from changed data, and only the action is recorded", async ({ action, dimension, count }) => {
-		const { h, g } = await mount(dimension, count);
-		// What opening asks of Obsidian: the app leaves the window, and comes back with the database.
-		const plugin = { session: { app: h.app, store: h.store }, setActiveDatabase: () => Promise.resolve(), ready: () => Promise.resolve(plugin.session), openApp: () => mountApp({}, { harness: h }) };
-		Object.assign(window, { app: { plugins: { plugins: { logwell: plugin } } } });
-		for (let i = 0; i < 2; i++) {
-			const taskId = g.markers.completeTaskIds[i]!;
-			let recorded = 0;
-			const ms = await repeatAction(action, call, g, {
-				path: "Limits.cpbase",
-				taskId,
-				timeoutMs: LIMIT_MS,
-				close: () => Promise.resolve(unmountAll()),
-				around: async (run) => {
-					recorded++;
-					expect(h.app.store.state.tasks.get(taskId)!.status).toBe(action.limit === "render" ? "completed" : "open");
-					Object.assign(window, { __limitsRecording: true });
-					const result = await run();
-					Object.assign(window, { __limitsRecording: false });
-					return result;
-				},
-			});
-			expect(ms).toBeGreaterThan(0);
-			expect(recorded).toBe(1);
-			expect(h.app.store.state.tasks.get(taskId)!.status).toBe(action.limit === "open" ? "open" : "completed");
-		}
-		expect(marks()).toEqual(["logwell:start", "logwell:end", "logwell:start", "logwell:end"]);
-	}, 60_000);
-
-	it("marks nothing while nothing is recorded", async () => {
-		await mount("tasks_total", 100);
-		await call("step", "sidebar", "Inbox", LIMIT_MS);
-		expect(marks()).toEqual([]);
 	});
 });
 

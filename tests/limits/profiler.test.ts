@@ -2,11 +2,14 @@ import { Session } from "node:inspector";
 import { Script } from "node:vm";
 import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
-import type { Repeat } from "../../e2e-tests/limits/actions";
+import { NOTE_TEXT, type Repeat } from "../../e2e-tests/limits/actions";
 import { analyzeRecording, type Analysis, bundleResolver, combine, type Frame, garbageByFunction, type HeapNode, type Owner, type Place, type Resolve, runCounter, type TraceEvent } from "../../e2e-tests/limits/analyze";
+import type { LIMITS, Took } from "../../e2e-tests/limits/classify";
 import { countedPass, type ScriptCoverage } from "../../e2e-tests/limits/record";
-import { answer, type Findings, report, reportOf } from "../../e2e-tests/limits/report";
+import { answer, type Findings, type Overview, overviewOf, report, reportOf, type Timed } from "../../e2e-tests/limits/report";
 import { PLANTED } from "../../e2e-tests/limits/self-test";
+import { fakeTickTickSrc } from "../../e2e-tests/limits/sync-fake";
+import { parseBlockQuery } from "../../src/parsing/blockQuery";
 
 // The profiler's numbers (docs/development/performance.md, "Find a bottleneck"), checked on small recordings written by
 // hand, each with a known answer. The run in Obsidian is local only (`npm run profile -- --self-test`).
@@ -176,6 +179,9 @@ describe("one recording", () => {
 	});
 });
 
+/** A repeat that is judged by the time it took. */
+const tookOf = (ms: number): Took => ({ ms, stall: null });
+
 /** A recording of `ms` in which each function runs alone for its time, all of it in one task unless some is idle. */
 function recordingOf(times: Record<string, number>, idle = 0): Analysis {
 	let at = 0;
@@ -285,7 +291,7 @@ describe("counts and memory", () => {
 			// Hot before the counting starts, as in the passes before it.
 			load();
 			for (let i = 0; i < 200; i++) each(10_000);
-			const repeat: Repeat = (around) => around(() => Promise.resolve(each(50_000)));
+			const repeat: Repeat = (around) => around(() => Promise.resolve({ ms: each(50_000), stall: null }));
 			const { functions, blocks } = await countedPass({ send }, () => Promise.resolve(load()), repeat);
 			const of = (scripts: ScriptCoverage[]) => scripts.filter((s) => (s as unknown as { url: string }).url === "profiler-count-test.js").at(-1)!.functions;
 			const runs = runCounter({ start: 0, functions: of(functions), blocks: of(blocks) }, mainJs);
@@ -308,8 +314,8 @@ describe("the report", () => {
 	const findings = (recordings: Analysis[], plainMs: number, extra: Partial<Findings> = {}): Findings => ({
 		name: "Calendar month",
 		limit: "render",
-		plain: Array<number>(20).fill(plainMs),
-		recorded: recordings.map((r) => r.windowMs),
+		plain: Array<Took>(20).fill(tookOf(plainMs)),
+		recorded: recordings.map((r) => tookOf(r.windowMs)),
 		result: combine(recordings),
 		runsOf: () => ({ runs: 5000, busiest: null }),
 		whereIs: () => "src/a.ts:1",
@@ -403,6 +409,106 @@ describe("the report", () => {
 	});
 });
 
+describe("an action that has to be smooth", () => {
+	const stalls = (...ms: number[]): Took[] => ms.map((stall) => ({ ms: 1200, stall }));
+	const busy = recordingOf({ "own.work": 120, "own.page": 10 }, 870);
+	const smooth = (plain: Took[], extra: Partial<Findings> = {}): Findings => ({
+		name: "Scroll a long list",
+		limit: "smooth",
+		plain,
+		recorded: stalls(130),
+		result: combine([busy]),
+		runsOf: () => null,
+		whereIs: () => "",
+		garbage: null,
+		...extra,
+	});
+
+	it.each([
+		["short stretches are never called 0 ms", stalls(0, 0, 0, 80), "Scroll a long list: the longest stretch without a reaction is under 50 ms, within the 50 ms limit."],
+		["a long one is over", stalls(0, 120, 120, 120), "Scroll a long list: the longest stretch without a reaction is 120 ms, over the 50 ms limit."],
+		["a very long one is broke", stalls(300), "Scroll a long list: the longest stretch without a reaction is 300 ms, far over the 50 ms limit, and past the 200 ms from which it counts as broke."],
+	])("%s", (_name, plain, expected) => {
+		expect(answer(smooth(plain)).startsWith(expected)).toBe(true);
+	});
+
+	it("names the function although the window mostly waits for the next frame", () => {
+		expect(answer(smooth(stalls(120)))).toContain("`work` (own.ts:1) takes 12%");
+	});
+
+	it("shows the whole time only where it says something, and not as judged", () => {
+		expect(report(smooth(stalls(0)), "about")).not.toContain("in all");
+		expect(report(smooth(stalls(0), { showsTotal: true }), "about")).toContain("- It takes 1,200 ms in all at p75. No limit judges that.");
+	});
+
+	it("takes the stretch of a recording from the recording", () => {
+		const events = [...between(100, 400), span("RunTask", 60, 170), span("RunTask", 200, 240), ...samples([100, 170, "page"], [170, 400, "(idle)"])];
+		const { code, map } = transformSync("export const a = 1;", { sourcemap: "external" });
+		const measured = [{ id: "scroll-list", name: "Scroll a long list", limit: "smooth" as const, plain: stalls(0), recorded: stalls(0), recordings: ["one"], counts: null, memory: null }];
+		const { text } = reportOf({ about: "about", scriptId: "7", startLine: 0, measured }, { mainJs: code, map, recording: () => events }, false);
+		expect(text).toContain("The longest stretch was then 70 ms at p50.");
+	});
+});
+
+describe("the overview", () => {
+	const timed = (id: string, limit: keyof typeof LIMITS, took: Took[], extra: Partial<Timed> = {}): Timed => ({ id, name: `Name of ${id}`, limit, plain: took, ...extra });
+	const all = (ms: number, stall: number | null = null): Took[] => Array<Took>(20).fill({ ms, stall });
+	const run = (measured: Timed[], extra: Partial<Overview> = {}): Overview => ({ about: "about", data: "everything:50000", rounds: { done: 20, planned: 20 }, measured, failed: [], ...extra });
+	const calm = [timed("open", "open", all(900).slice(0, 5)), timed("list", "render", all(150)), timed("scroll", "smooth", all(1000, 0)), timed("sync", "smooth", all(400, 50), { showsTotal: true })];
+	const answerOf = (overview: Overview): string => overviewOf(overview).text.split("\n")[2]!;
+
+	it.each([
+		["nothing over", run(calm), "Nothing is over its limit. Name of sync is the closest, with 100% of its limit."],
+		[
+			"something over",
+			run([...calm, timed("board", "render", all(312)), timed("drag", "smooth", all(700, 260))]),
+			"Over the limit: Name of drag (260 ms of 50 ms), Name of board (312 ms of 200 ms). Of the others, Name of sync is the closest, with 100% of its limit.",
+		],
+		["a failure", run(calm.slice(0, 1), { failed: [{ name: "Tag", error: "timed out" }] }), "Nothing that was measured is over its limit. Name of open is the closest, with 90% of its limit. One action failed: Tag."],
+		["a stop", run(calm.slice(1, 2), { rounds: { done: 7, planned: 20 } }), "Nothing is over its limit. Name of list is the closest, with 75% of its limit. The run was stopped after 7 of 20 rounds."],
+	])("starts with the answer: %s", (_name, overview, expected) => {
+		expect(answerOf(overview)).toBe(expected);
+	});
+
+	it("ranks by the share of the limit, with what is too short to be measured last", () => {
+		const { text } = overviewOf(run([...calm, timed("board", "render", [...all(100).slice(0, 14), ...all(312).slice(0, 6)])]));
+		expect(text.split("\n").filter((line) => line.startsWith("| Name"))).toEqual([
+			"| Name of board | 100 ms | 312 ms | 312 ms | 200 ms | 156% | slow |",
+			"| Name of sync | 50 ms | 50 ms | 50 ms | 50 ms | 100% | pass |",
+			"| Name of open (5 times) | 900 ms | 900 ms | 900 ms | 1,000 ms | 90% | pass |",
+			"| Name of list | 150 ms | 150 ms | 150 ms | 200 ms | 75% | pass |",
+			"| Name of scroll | under 50 ms | under 50 ms | under 50 ms | 50 ms | under 100% | pass |",
+		]);
+		expect(text).toContain("- Name of sync takes 400 ms in all at p75. No limit judges that.");
+	});
+
+	it("gives the commands that zoom in on the slowest three", () => {
+		const commands = overviewOf(run(calm)).text.split("\n").filter((line) => line.includes("npm run"));
+		expect(commands).toEqual(["sync", "open", "list"].map((id) => `    npm run profile -- ${id} --data everything:50000`));
+	});
+
+	it("lists what failed with its error, and says so", () => {
+		const { text, ok } = overviewOf(run(calm, { failed: [{ name: "Tag", error: "not found:\n  tag Work" }] }));
+		expect(ok).toBe(false);
+		expect(text).toContain("## Failed\n\n- Tag: not found: tag Work\n");
+		expect(overviewOf(run(calm)).ok).toBe(true);
+	});
+});
+
+describe("what the profiler puts into Obsidian", () => {
+	it("a note of ten blocks without a mistake", () => {
+		const blocks = [...NOTE_TEXT.matchAll(/^```logwell\n([\s\S]*?)\n```$/gmu)].map((m) => parseBlockQuery(m[1]!));
+		expect(blocks).toHaveLength(10);
+		expect(blocks.flatMap((block) => block.errors)).toEqual([]);
+		expect(blocks[0]!.filters).toEqual({ list: "Big list" });
+	});
+
+	it("the TickTick of the tests as a script of its own", async () => {
+		const made = new Script(`(function () { const window = {}; ${await fakeTickTickSrc()}; return window.__limitsFake; })()`).runInThisContext() as { FakeTickTick: new (clock: { now: () => Date }) => { addProject(name: string): { name: string } } };
+		expect(new made.FakeTickTick({ now: () => new Date() }).addProject("Synced list").name).toBe("Synced list");
+	});
+});
+
 describe("the self-test", () => {
 	const good = {
 		busyLoop: recordingOf({ "own.planted > own.busyLoop": 100, "own.planted": 1 }),
@@ -426,7 +532,7 @@ describe("the self-test", () => {
 			for (const e of events) for (const node of e.args?.data?.cpuProfile?.nodes ?? []) if (node.id > 1) node.callFrame = frame(node.callFrame.functionName);
 			return events;
 		};
-		const measured = PLANTED.map(({ id, name }) => ({ id, name, limit: "render" as const, plain: [100], recorded: [100], recordings: [`${id}-1`], counts: null, memory: null }));
+		const measured = PLANTED.map(({ id, name }) => ({ id, name, limit: "render" as const, plain: [tookOf(100)], recorded: [tookOf(100)], recordings: [`${id}-1`], counts: null, memory: null }));
 		const { code, map } = transformSync("export const a = 1;", { sourcemap: "external" });
 		return reportOf({ about: "about", scriptId: "7", startLine: 0, measured }, { mainJs: code, map, recording }, true);
 	};

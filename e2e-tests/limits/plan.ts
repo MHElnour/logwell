@@ -73,11 +73,11 @@ export interface RoundReport {
 
 /**
  * One round of a row: back to the starting view (not timed), complete `taskId` and time its save, then time every step
- * once. `left` gives the time the next action may take.
+ * once. Without a `taskId` nothing is completed. `left` gives the time the next action may take.
  */
-export async function measureRound(call: Call, steps: readonly Step[], taskId: string, left: () => number, report: RoundReport): Promise<void> {
+export async function measureRound(call: Call, steps: readonly Step[], taskId: string | null, left: () => number, report: RoundReport): Promise<void> {
 	await call("reset", left());
-	await report.save(await call<number>("save", taskId, LINGER_MS, left()));
+	if (taskId !== null) await report.save(await call<number>("save", taskId, LINGER_MS, left()));
 	for (const [i, step] of steps.entries()) {
 		const r = await call<{ ms: number; rafFallbacks: number }>("step", step.kind, step.arg, left());
 		await report.step(step, r.ms, r.rafFallbacks, i + 1);

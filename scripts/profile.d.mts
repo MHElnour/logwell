@@ -1,7 +1,9 @@
 import type { Action } from "../e2e-tests/limits/actions";
 
 export interface ProfileOptions {
-	/** Null for the self-test. */
+	/** Measure every action, without recording any. */
+	overview: boolean;
+	/** Null for the overview and the self-test. */
 	action: string | null;
 	dimension: string;
 	count: number;
@@ -16,9 +18,9 @@ export interface ProfileTools {
 	build(profiling: boolean): Promise<number>;
 	/** Runs Obsidian. */
 	record(options: ProfileOptions): Promise<number>;
-	/** Writes and prints the report. False when the self-test missed something. */
+	/** Writes and prints the report. False when an action of the overview failed or the self-test missed something. */
 	report(options: ProfileOptions): boolean;
 }
 export function readArgs(argv: readonly string[], actions: readonly Action[], sizes: ReadonlyMap<string, readonly number[]>): ProfileOptions;
-export function sizesOf(rows: readonly (readonly string[])[]): Map<string, number[]>;
+export function sizesOf(rows: readonly (readonly string[])[], everything: readonly number[]): Map<string, number[]>;
 export function profile(options: ProfileOptions, tools: ProfileTools): Promise<boolean>;
