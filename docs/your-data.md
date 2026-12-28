@@ -1,6 +1,6 @@
 # Your data
 
-Logwell keeps your tasks in one database file in your vault. This page explains where your data lives, how it is saved and backed up, and how to sync, export and import it.
+Your tasks stay with you, in one database file in your own vault. This page shows where your data lives, how it is saved and backed up, and how to get it back, sync it, export it and import it.
 
 ## Where your data lives
 
@@ -16,13 +16,13 @@ Logwell keeps your tasks in one database file in your vault. This page explains 
 
 ## How Logwell saves
 
-Logwell saves a moment after you stop editing, and at the latest a couple of seconds later. It also saves when the window loses focus or is hidden, and when Obsidian quits. If the last save before Obsidian quits or a database closes fails, your changes are kept as a conflict copy. If a save fails, see [Troubleshooting](troubleshooting.md#a-notice-says-the-database-could-not-be-saved).
+Logwell saves a moment after you stop editing, and at the latest a couple of seconds later. It also saves when the window loses focus or is hidden, and when Obsidian quits. If the last save before Obsidian quits or a database closes fails, your changes are kept as a conflict copy. If that copy cannot be written either, a notice says that the changes are lost. If a save fails, see [Troubleshooting](troubleshooting.md#a-notice-says-the-database-could-not-be-saved).
 
 To take back a change, see [Undo](tasks.md#undo).
 
 ## Back up and restore
 
-Logwell keeps snapshots of each database in its backup folder. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
+If something goes wrong, you can go back to an earlier state. Logwell keeps snapshots of each database in its backup folder. The Data page, opened with **Data** at the bottom of the sidebar, lists them under **Backups**, newest first. Each one has a label that says why it was taken. Logwell keeps a fixed number in each group and removes the oldest ones:
 
 | Group | Labels and when they are taken | Kept |
 | --- | --- | --- |
@@ -32,14 +32,22 @@ Logwell keeps snapshots of each database in its backup folder. The Data page, op
 
 Logwell also logs each saved change, so a damaged file can be recovered up to the last one.
 
+A restore replaces every record in the database with the snapshot's: tasks, lists, habits, focus records, the Trash and the rest. Your notes and settings stay as they are. Logwell takes a **Before restore** backup first. **Undo** cannot take a restore back, and the restore clears the Undo history; to go back, restore the **Before restore** backup.
+
 To restore a snapshot:
 
 1. Open the Data page and find the snapshot under **Backups**.
 2. Choose **Restore**, then **Restore** again to confirm.
 
-All records are replaced with the snapshot's, after a **Before restore** backup. Each restore adds two snapshots, so trying several old ones in a row pushes out the oldest. **Restore** is unavailable while the database is read-only; see [Troubleshooting](troubleshooting.md#the-database-opened-read-only).
+Each restore adds two snapshots, so trying several old ones in a row pushes out the oldest. **Restore** is unavailable while the database is read-only; see [Troubleshooting](troubleshooting.md#the-database-opened-read-only).
 
 Snapshots sit next to the plugin, in your vault's `.obsidian` folder. Use **Export backup** for a file you can keep anywhere.
+
+### A damaged or read-only database
+
+When Logwell cannot read the file, or a newer version of Logwell saved it, the database opens read-only. You can look at everything, and nothing is written to the file.
+
+For a damaged file, **Restore backup** in the banner writes the backup that is shown into the database file. It replaces the damaged text without asking again. Logwell keeps a copy of that text under **Conflicts**, when it can tell which database the file is. See [The database opened read-only](troubleshooting.md#the-database-opened-read-only) for each cause and what to do.
 
 ### Backups on several devices
 
@@ -49,7 +57,9 @@ So that no device depends on that list for its own changes, each device also kee
 
 **Space.** The backups of a database take up to 17 snapshots, up to 10 handled conflict copies, and 2 copies for each device, each about the size of the database file. Conflict copies that wait for your choice come on top.
 
-**A device you no longer use.** Logwell never deletes another device's files. To free the space, delete the files in the `devices` folder that have not changed for a long time. The start of each file name is the device's id, and the files of a device you still use have recent dates. First make sure that all changes from the old device have reached your database.
+**A device you no longer use.** Logwell never deletes another device's files. To free the space, you can delete them yourself. Logwell cannot bring them back, so first make sure that all changes from the old device have reached your database.
+
+Then delete the files in the `devices` folder that have not changed for a long time. The start of each file name is the device's id, and the files of a device you still use have recent dates.
 
 ## Sync
 
@@ -59,12 +69,12 @@ The database is one file, so any tool that syncs your vault syncs it. Use one de
 - **Other file-sync tools.** No change is needed.
 - **Git.** See [Git](#git) below: one line in `.gitattributes` is needed.
 
-When the file changes from outside, Logwell loads the new version, also when the change arrives while the database is still opening. Logwell tells versions apart by the revision on the file's first line, which every save writes anew. An edit that leaves the first line as it is, such as changing a task's line by hand, is not seen as a change, and the next save overwrites it. Edit tasks in Logwell, not in the file. If this device has unsaved changes at that moment, or the new version leaves out changes that were already saved, Logwell loads it and keeps yours as a conflict copy. That is also so when the file is put back to an older version, for example by a sync tool. A notice offers **Keep mine** and **Keep theirs**:
+When the file changes from outside, Logwell loads the new version, also when the change arrives while the database is still opening. Logwell tells versions apart by the revision on the file's first line, which every save writes anew. An edit that leaves the first line as it is, such as changing a task's line by hand, is not seen as a change, and the next save overwrites it. Edit tasks in Logwell, not in the file. If this device has unsaved changes at that moment, or the new version leaves out changes that were already saved, Logwell loads it and keeps yours as a conflict copy. That is also so when the file is put back to an older version, for example by a sync tool. A notice tells you, and you choose between **Keep mine** and **Keep theirs**. There is no merge: you keep one version. Neither button asks again, so read this first:
 
-- **Keep mine** writes your version on top of the current one, after a **Before restore** backup.
-- **Keep theirs** keeps the current version and moves your copy to a "resolved" folder.
+- **Keep mine** replaces every record with those in your copy. What only the current version had leaves the database, but it is in the **Before restore** backup taken first. **Undo** cannot take this back, and it clears the Undo history.
+- **Keep theirs** keeps the current version and moves your copy to a "resolved" folder. The app does not list that folder, so you cannot choose that copy again from Logwell.
 
-The same buttons are on the Data page under **Conflicts**. A copy whose header cannot be read shows only **Dismiss**. A copy that waits for your choice is never deleted. Of the copies you handled, Logwell keeps the last 10. There is no merge: you keep one version.
+The same buttons are on the Data page under **Conflicts**. A version-control merge copy, or a copy whose header cannot be read, shows only **Dismiss**. A copy that waits for your choice is never deleted. Of the copies you handled, Logwell keeps the last 10.
 
 ### Git
 
@@ -90,7 +100,7 @@ If you rename or move the active database file inside Obsidian, Logwell follows 
 
 ## Upgrade the database
 
-A database written by an older version of Logwell is upgraded once when you open it. A **Before upgrade** snapshot is taken first, and a notice says "The database was upgraded from schema X to Y. A backup was taken first."
+You do not have to do anything to upgrade. A database written by an older version of Logwell is upgraded once when you open it. A **Before upgrade** snapshot is taken first, and a notice says "The database was upgraded from schema X to Y. A backup was taken first."
 
 An older version of Logwell cannot write a newer database: it opens it read-only. Update Logwell on every device that uses the database. See [Troubleshooting](troubleshooting.md#the-database-is-newer-than-this-plugin).
 
@@ -105,14 +115,16 @@ The file is named `logwell-backup-YYYY-MM-DD.json`, with " (2)" and so on if tha
 
 ## Import a backup
 
+An import changes the database, so Logwell shows you a preview first. Either import takes a **Before import** backup. **Undo** cannot take an import back, and it clears the Undo history; to go back, restore that backup.
+
 1. Choose **Import backup** and pick a Logwell backup file from your vault.
 2. Read the preview: the file's schema version, how many records of each kind it holds, and how many records a merge would add, overwrite and remove. Open **Records a merge would change** to see them. If Logwell had to repair something in the backup, such as two notes linked to the same day of a repeating task, the preview lists it. The backup file itself is not changed.
 3. Choose one:
-   - **Merge by ID** adds records you do not have. When a record exists on both sides, the newer one wins. A task you purged from the Trash can come back from an older backup. A section from the backup is not added when the same list here already has a section of that name (for example one you deleted and created again); its tasks go to the section here.
-   - **Replace all** replaces every record with the file's.
+   - **Merge by ID** adds records you do not have. When a record exists on both sides, the newer one wins. When a task is in the Trash on one side and not on the other, the later action wins; the preview lists it. A task you purged from the Trash can come back from an older backup. A section from the backup is not added when the same list here already has a section of that name (for example one you deleted and created again); its tasks go to the section here.
+   - **Replace all** replaces every record with the file's. Records that only your database has are gone from it, and stay in the **Before import** backup.
    - **Cancel** changes nothing.
 
-Either import takes a **Before import** backup first. A backup from a newer version is refused until you update Logwell. If the database changes while the preview is open, nothing is imported and the preview opens again.
+A backup from a newer version is refused until you update Logwell. If the database changes while the preview is open, nothing is imported and the preview opens again.
 
 Export and import are unavailable while the database is read-only.
 
