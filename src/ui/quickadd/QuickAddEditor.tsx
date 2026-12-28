@@ -57,23 +57,20 @@ export function QuickAddEditor(props: {
 		if (props.autoFocus === true) inputRef.current?.focus();
 	}, []);
 
-	// Focus requests from the controller (after a dismiss, a pick or a blocked save).
-	useEffect(() => {
+	// Focus requests from the controller (after a dismiss, a pick or a blocked save). A layout effect: the focus moves
+	// with the change that asked for it. One frame later it would take the focus from where the user went meanwhile.
+	useLayoutEffect(() => {
 		const target = model.focus;
 		if (target === null) return;
 		model.focus = null;
 		const root = rootRef.current;
 		if (root === null) return;
-		if (target.kind === "panel") {
-			root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input")?.focus();
-		} else if (target.kind === "tool") {
-			root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`)?.focus();
-		} else if (target.kind === "chip") {
-			const main = root.querySelector<HTMLElement>(`[data-chip-id="${target.id}"] .cp-qa-chip-main`);
-			(main ?? inputRef.current)?.focus();
-		} else {
-			inputRef.current?.focus();
-		}
+		let el: HTMLElement | null = inputRef.current;
+		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input");
+		else if (target.kind === "tool") el = root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`);
+		else if (target.kind === "chip") el = root.querySelector<HTMLElement>(`[data-chip-id="${target.id}"] .cp-qa-chip-main`) ?? el;
+		// Focusing forces a layout of all the commit touched, so not after a save when the title already has the focus.
+		if (el !== root.ownerDocument.activeElement) el?.focus();
 	}, [model, model.focusTick]);
 
 	// A press outside the bar and its popover closes the popover (no focus change: the press went elsewhere).

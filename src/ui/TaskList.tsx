@@ -7,26 +7,22 @@ import type { DbData } from "../persistence/schema";
 import { CompletedGroup } from "./CompletedGroup";
 import { AddSectionField } from "./AddSectionField";
 import { EmptyState, Icon, IconButton, SrOnly } from "./common";
-import { entryKey, formatDate } from "./format";
+import { formatDate } from "./format";
 import { useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { sectionMenu } from "./sectionActions";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
+import { type RowSet, TaskRows } from "./TaskRows";
 import { useListReorder } from "./useListReorder";
 import { VIRTUAL_THRESHOLD } from "./virtual";
 import { onWindowedListKeyDown } from "./virtualKeys";
-import { VirtualRows } from "./VirtualRows";
 
 // Task list with keyboard navigation: arrow keys
 // move between rows, Enter opens details, Cmd/Ctrl+Enter toggles completion,
 // the context-menu key or Shift+F10 opens the row menu. The row is TaskRow.
 
 export { TOGGLE_COMPLETE_EVENT } from "./rowItem";
-
-/** A typical row's height, before any row was measured; real heights are measured (a row is one or two lines). */
-const ROW_ESTIMATE_PX = 52;
-const NO_PINS: readonly string[] = [];
 
 /** The key a section's collapsed state is kept under: the list and the section ("none" = No section). */
 export function sectionKey(categoryId: ID, sectionId: ID | null): string {
@@ -138,29 +134,20 @@ export function TaskList(props: {
 	// The rows the listboxes would draw (the paged Completed group draws at most a page at a time).
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
 	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
-	const pinned = reorder.draggingId === null ? NO_PINS : [reorder.draggingId];
-	/**
-	 * A listbox of option rows only: headings and their buttons sit outside it (a listbox owns only options). Windowed,
-	 * each row tells assistive technology the listbox's size and its position, since not every row is in the DOM.
-	 */
-	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null) =>
-		entries.length > 0 && (
-			<VirtualRows
-				enabled={windowed}
-				items={entries}
-				keyOf={entryKey}
-				renderItem={windowed ? (entry: ListEntry, i: number) => row(entry, day, { size: entries.length, pos: i + 1 }) : (entry: ListEntry) => row(entry, day)}
-				box={{ class: "cp-task-rows", role: "listbox", "aria-labelledby": labelledBy }}
-				scroller={props.scroller ?? ".cp-main"}
-				estimate={ROW_ESTIMATE_PX}
-				pinned={pinned}
-			/>
-		);
-	const row = (entry: ListEntry, day: LocalDate | null, set?: { size: number; pos: number }) =>
+	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null) => (
+		<TaskRows
+			entries={entries}
+			labelledBy={labelledBy}
+			windowed={windowed}
+			scroller={props.scroller ?? ".cp-main"}
+			draggingId={reorder.draggingId}
+			renderRow={(entry, set) => row(entry, day, set)}
+		/>
+	);
+	const row = (entry: ListEntry, day: LocalDate | null, set?: RowSet) =>
 		taskRowFor(props, counts, entry, props.showCategory, {
 			dragging: reorder.draggingId === entry.task.id,
-			setSize: set?.size,
-			posInSet: set?.pos,
+			...set,
 			block: props.block,
 			groupDay: day,
 		});

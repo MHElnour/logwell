@@ -24,6 +24,11 @@ interface VirtualRowsProps<T> {
 	box: Record<string, string>;
 	/** The scrolling ancestor, found with `closest()`. */
 	scroller: string;
+	/**
+	 * An ancestor of `scroller` that can scroll too (`closest()` selector), where a layout lets `scroller` grow to its
+	 * full height instead of scrolling. The viewport is then what shows in both.
+	 */
+	outerScroller?: string;
 	/** The height of an item before any item was measured, in px. */
 	estimate: number;
 	/** Keys always drawn: a dragged row, a card the keyboard moved here. */
@@ -31,7 +36,7 @@ interface VirtualRowsProps<T> {
 }
 
 interface View {
-	/** The scroller's viewport, in px from the listbox's top. */
+	/** The scroller's viewport, in px from the listbox's top; `bottom` is above `top` when `scroller` is outside the outer one. */
 	top: number;
 	bottom: number;
 }
@@ -47,24 +52,51 @@ const NO_RANGE: IndexRange = { start: 0, end: 0 };
 
 const isSpacer = (el: Element) => el.classList.contains("cp-virtual-spacer");
 
-/** The viewport of `scroller` relative to `box`, or null while the scroller is hidden (a section not shown). */
-function readView(box: HTMLElement, scroller: HTMLElement): View | null {
-	const height = scroller.clientHeight;
-	if (height <= 0) return null;
-	const top = scroller.getBoundingClientRect().top + scroller.clientTop - box.getBoundingClientRect().top;
-	return { top, bottom: top + height };
+/** What scrolls a listbox: its scroller and, when it has one, the outer scroller around that. */
+interface Scrollers {
+	inner: HTMLElement;
+	outer: HTMLElement | null;
 }
 
-/** The first drawn item (`keys`, in DOM order, spacers aside) that shows in `scroller`, and where its top sits in it. */
-function firstVisible(box: HTMLElement, scroller: HTMLElement, keys: readonly string[]): { key: string; offset: number } | null {
-	const view = scroller.getBoundingClientRect();
+function scrollersOf(box: HTMLElement | null, props: { scroller: string; outerScroller?: string }): Scrollers | null {
+	const inner = box?.closest<HTMLElement>(props.scroller) ?? null;
+	if (inner === null) return null;
+	return { inner, outer: props.outerScroller === undefined ? null : (inner.parentElement?.closest<HTMLElement>(props.outerScroller) ?? null) };
+}
+
+/** The viewport of the scrollers relative to `box`, or null while a scroller is hidden (a section not shown). */
+function readView(box: HTMLElement, { inner, outer }: Scrollers): View | null {
+	const height = inner.clientHeight;
+	if (height <= 0) return null;
+	const boxTop = box.getBoundingClientRect().top;
+	const top = inner.getBoundingClientRect().top + inner.clientTop - boxTop;
+	const view = { top, bottom: top + height };
+	if (outer === null) return view;
+	const outerHeight = outer.clientHeight;
+	if (outerHeight <= 0) return null;
+	const outerTop = outer.getBoundingClientRect().top + outer.clientTop - boxTop;
+	return { top: Math.max(view.top, outerTop), bottom: Math.min(view.bottom, outerTop + outerHeight) };
+}
+
+/** Where the scrollers' visible part starts and ends on the page. */
+function visibleBand({ inner, outer }: Scrollers): { top: number; bottom: number } {
+	const a = inner.getBoundingClientRect();
+	if (outer === null) return a;
+	const b = outer.getBoundingClientRect();
+	return { top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) };
+}
+
+/** The first drawn item (`keys`, in DOM order, spacers aside) that shows in the scrollers, and where its top sits in the outermost one. */
+function firstVisible(box: HTMLElement, scrollers: Scrollers, keys: readonly string[]): { key: string; offset: number } | null {
+	const view = visibleBand(scrollers);
+	const from = (scrollers.outer ?? scrollers.inner).getBoundingClientRect().top;
 	let k = 0;
 	for (const child of box.children) {
 		if (isSpacer(child)) continue;
 		const key = keys[k++];
 		if (key === undefined) return null;
 		const r = child.getBoundingClientRect();
-		if (r.bottom > view.top && r.top < view.bottom) return { key, offset: r.top - view.top };
+		if (r.bottom > view.top && r.top < view.bottom) return { key, offset: r.top - from };
 	}
 	return null;
 }
@@ -97,7 +129,7 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	const wasEnabled = useRef(false);
 	/** The last render read the viewport itself (entryView): the effect stores it, replacing an older `view`. */
 	const entered = useRef(false);
-	/** The item at the top of the viewport when windowing turned off, and its top below the scroller's top. */
+	/** The item at the top of the viewport when windowing turned off, and its top below the (outermost) scroller's top. */
 	const anchor = useRef<{ key: string; offset: number } | null>(null);
 
 	// Turning windowing on (a column or list crossing the threshold): the plain items of the last render are still in
@@ -115,8 +147,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			const h = child.getBoundingClientRect().height;
 			if (h > 0) sizes.current.set(key, h);
 		}
-		const scroller = box.closest<HTMLElement>(props.scroller);
-		entryView = scroller === null ? null : readView(box, scroller);
+		const scrollers = scrollersOf(box, props);
+		entryView = scrollers === null ? null : readView(box, scrollers);
 	}
 	// Turning windowing off (a column falling to the threshold): the drawn items are still in the DOM. A card that was
 	// never drawn counted as the average height, and in the plain markup it has its real one, so the content under a
@@ -124,8 +156,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	// below puts it back after the plain commit. Fixed-height rows come out with no change to make.
 	if (!enabled && wasEnabled.current && boxRef.current !== null) {
 		const box = boxRef.current;
-		const scroller = box.closest<HTMLElement>(props.scroller);
-		anchor.current = scroller === null ? null : firstVisible(box, scroller, drawn.current.keys);
+		const scrollers = scrollersOf(box, props);
+		anchor.current = scrollers === null ? null : firstVisible(box, scrollers, drawn.current.keys);
 	}
 	wasEnabled.current = enabled;
 	entered.current = entryView !== null;
@@ -185,16 +217,21 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	// code reach the items that are not drawn.
 	useLayoutEffect(() => {
 		const box = boxRef.current;
-		const scroller = box?.closest<HTMLElement>(props.scroller) ?? null;
-		if (!enabled || box === null || scroller === null) return;
+		const scrollers = scrollersOf(box, props);
+		if (!enabled || box === null || scrollers === null) return;
+		const { inner, outer } = scrollers;
 		const check = () => {
-			const next = readView(box, scroller);
+			const next = readView(box, scrollers);
 			if (next !== null && stale(next)) setView(next);
 		};
 		const win = box.ownerDocument.defaultView;
-		scroller.addEventListener("scroll", check, { passive: true });
+		inner.addEventListener("scroll", check, { passive: true });
+		outer?.addEventListener("scroll", check, { passive: true });
 		const ro = win !== null && typeof win.ResizeObserver === "function" ? new win.ResizeObserver(check) : null;
-		ro?.observe(scroller);
+		ro?.observe(inner);
+		// Up to the outer scroller, also what lies in between: a list beside this one that grows moves this one there
+		// without a scroll.
+		if (outer !== null) for (let el = inner.parentElement; el !== null; el = el === outer ? null : el.parentElement) ro?.observe(el);
 		const handle: VirtualHandle = {
 			get count() {
 				return layoutRef.current?.keys.length ?? 0;
@@ -237,7 +274,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		};
 		const unregister = registerVirtual(box, handle);
 		return () => {
-			scroller.removeEventListener("scroll", check);
+			inner.removeEventListener("scroll", check);
+			outer?.removeEventListener("scroll", check);
 			ro?.disconnect();
 			unregister();
 		};
@@ -247,8 +285,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	useLayoutEffect(() => {
 		const box = boxRef.current;
 		const l = layoutRef.current;
-		const scroller = box?.closest<HTMLElement>(props.scroller) ?? null;
-		if (!enabled || box === null || l === null || scroller === null) return;
+		const scrollers = scrollersOf(box, props);
+		if (!enabled || box === null || l === null || scrollers === null) return;
 		let changed = false;
 		const g = readGap(box);
 		if (Math.abs(g - gap.current) > 0.01) {
@@ -277,7 +315,7 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			if (index === undefined || el !== null) pending.current = null;
 			if (el !== null) (p.pick?.(el) ?? el).focus();
 		}
-		const next = readView(box, scroller);
+		const next = readView(box, scrollers);
 		if (changed) {
 			setVersion((v) => v + 1);
 			if (next !== null) setView(next);
@@ -292,12 +330,19 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		if (enabled || a === null) return;
 		anchor.current = null;
 		const box = boxRef.current;
-		const scroller = box?.closest<HTMLElement>(props.scroller) ?? null;
+		const scrollers = scrollersOf(box, props);
 		const k = drawn.current.keys.indexOf(a.key);
 		const el = k < 0 ? undefined : box?.children[k];
-		if (scroller === null || el === undefined) return;
-		const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - a.offset;
-		if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
+		if (scrollers === null || el === undefined) return;
+		const { inner, outer } = scrollers;
+		const off = () => el.getBoundingClientRect().top - (outer ?? inner).getBoundingClientRect().top - a.offset;
+		const delta = off();
+		if (Math.abs(delta) > 0.5) inner.scrollTop += delta;
+		// What the inner one cannot scroll (it shows its full height) is the outer one's.
+		if (outer !== null) {
+			const rest = off();
+			if (Math.abs(rest) > 0.5) outer.scrollTop += rest;
+		}
 	});
 
 	if (!enabled || layout === null) {

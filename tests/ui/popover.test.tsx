@@ -180,6 +180,19 @@ describe("the popover layer", () => {
 			expect(calls.shown).toEqual([morePop(root)!]);
 		});
 
+		it("#336: the day gets the focus only once the popover around it is shown and placed", async () => {
+			const { shown } = fakePopoverApi();
+			fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+			const { root } = await mountQuickForm();
+			const seen: unknown[] = [];
+			root.addEventListener("focusin", (e) => {
+				const pop = datePop(root);
+				if (pop?.contains(e.target as Node) === true) seen.push([(e.target as HTMLElement).dataset.date, shown.includes(pop), prop(pop, "--cp-pop-top")]);
+			});
+			await click(dateTool(root));
+			expect(seen).toEqual([["2026-10-01", true, `${152 + 8}px`]]);
+		});
+
 		it("without the Popover API the popover stays in place, unchanged (no attribute, no window position)", async () => {
 			fakePopoverLayout({ barTop: 100, popHeight: 480, windowHeight: 900 });
 			const { root } = await mountQuickForm();

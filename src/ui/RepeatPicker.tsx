@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ComingDates, FREQ_UNIT, MAX_END_COUNT, MAX_INTERVAL, ordinal, weekdayOf } from "../domain/recurrence";
 import { capitalize, pluralWord, wholeNumber } from "../domain/text";
 import { type LocalDate, REPEAT_FREQS, type RepeatEnd, type Weekday, type WeekStart } from "../domain/types";
@@ -10,7 +10,7 @@ import { ICON } from "./icons";
 import { MonthGrid, useMonthView } from "./MonthPicker";
 import { NumberStepper } from "./NumberStepper";
 import { OptionList } from "./OptionList";
-import { popoverKeyDown } from "./popoverKeys";
+import { focusWhenDrawn, popoverKeyDown } from "./popoverKeys";
 import {
 	NTH_OPTIONS,
 	PRESET_IDS,
@@ -137,9 +137,9 @@ export function RepeatCustom(props: CustomProps) {
 	const focusEnd = useRef(false);
 	const intervalRef = useRef<HTMLInputElement>(null);
 	const endRef = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (isPickingEnd) return;
-		(focusEnd.current ? endRef : intervalRef).current?.focus();
+		focusWhenDrawn((focusEnd.current ? endRef : intervalRef).current);
 		focusEnd.current = true;
 	}, [isPickingEnd]);
 	const id = useUniqueId("cp-repeat");
@@ -430,7 +430,7 @@ export function RepeatField(props: {
 	const close = () => props.onOpenChange(false);
 	// Whoever closes the picker (Done, Escape, the Quick Add modal's Escape), focus goes back to its button.
 	const wasOpen = useRef(false);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (wasOpen.current && !open) buttonRef.current?.focus();
 		wasOpen.current = open;
 	}, [open]);

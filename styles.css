@@ -5701,9 +5701,16 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	color: var(--cp-blue-text);
 }
 
-/* Matrix cards reuse the shared calm task row. */
-.checkpoint-view .cp-matrix-q .cp-task-row {
+/* Matrix cards reuse the shared calm task row. The space between them is a gap of the listbox: a long one
+   (src/ui/VirtualRows.tsx) counts its gap when it places the cards, and would not count a margin of theirs. */
+.checkpoint-view .cp-matrix-q .cp-task-rows {
+	display: flex;
+	flex-direction: column;
+	row-gap: 4px;
 	margin-bottom: 4px;
+}
+
+.checkpoint-view .cp-matrix-q .cp-task-row {
 	cursor: grab;
 }
 

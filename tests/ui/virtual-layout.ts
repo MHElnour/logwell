@@ -11,6 +11,8 @@ export interface LayoutRules {
 	height(el: HTMLElement): number | undefined;
 	/** The viewport height of a scroller, or undefined for any other element. */
 	viewport(el: HTMLElement): number | undefined;
+	/** The space between an element's children (a flex column's `row-gap`); none by default. */
+	gap?(el: HTMLElement): number | undefined;
 }
 
 export interface FakeLayout {
@@ -37,17 +39,21 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 	const viewport = (el: HTMLElement) => rules.viewport(el);
 	// Board columns sit side by side: together they are as tall as the tallest.
 	const inline = (el: Element) => el.classList.contains("cp-board-col");
-	const stacked = (children: Iterable<Element>, stop: Element | null): number => {
+	const stacked = (parent: HTMLElement, stop: Element | null): number => {
+		const gap = rules.gap?.(parent) ?? 0;
 		let sum = 0;
 		let row = 0;
-		for (const c of children) {
+		let first = true;
+		for (const c of parent.children) {
+			if (!first) sum += gap;
+			first = false;
 			if (c === stop) break;
 			if (inline(c)) row = Math.max(row, height(c as HTMLElement));
 			else sum += height(c as HTMLElement);
 		}
 		return sum + row;
 	};
-	const contentHeight = (el: HTMLElement): number => stacked(el.children, null);
+	const contentHeight = (el: HTMLElement): number => stacked(el, null);
 	const height = (el: HTMLElement): number => {
 		if (el.hidden || el.style?.display === "none") return 0;
 		const vp = viewport(el);
@@ -62,10 +68,14 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		const parent = el.parentElement;
 		if (parent === null) return 0;
 		const t = top(parent) - (viewport(parent) !== undefined ? scrollTopOf(parent) : 0);
-		if (!inline(el)) return t + stacked(parent.children, el);
+		if (!inline(el)) return t + stacked(parent, el);
 		// A column starts at the top of its row, after the stacked siblings before it.
-		const before = [...parent.children];
-		return t + stacked(before.slice(0, before.indexOf(el)).filter((c) => !inline(c)), null);
+		let before = 0;
+		for (const c of parent.children) {
+			if (c === el) break;
+			if (!inline(c)) before += height(c as HTMLElement);
+		}
+		return t + before;
 	};
 	const horizontal = (el: HTMLElement): { left: number; width: number } => {
 		if (el.classList.contains("cp-board-col") && el.parentElement !== null) {
@@ -109,7 +119,7 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		},
 	});
 
-	// Like a browser, focusing an element scrolls its nearest scroller just enough to show it.
+	// Like a browser, focusing an element scrolls every scroller around it just enough to show it, the nearest first.
 	const focus = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "focus")!;
 	Object.defineProperty(HTMLElement.prototype, "focus", {
 		configurable: true,
@@ -117,16 +127,16 @@ export function fakeLayout(rules: LayoutRules): FakeLayout {
 		value: function (this: HTMLElement, opts?: FocusOptions) {
 			(focus.value as (o?: FocusOptions) => void).call(this, opts);
 			if (opts?.preventScroll === true) return;
-			let s = this.parentElement;
-			while (s !== null && viewport(s) === undefined) s = s.parentElement;
-			if (s === null) return;
-			const vp = viewport(s)!;
-			const r = this.getBoundingClientRect();
-			const sr = s.getBoundingClientRect();
-			const before = s.scrollTop;
-			if (r.top < sr.top) s.scrollTop = before - (sr.top - r.top);
-			else if (r.bottom > sr.top + vp) s.scrollTop = before + (r.bottom - (sr.top + vp));
-			if (s.scrollTop !== before) s.dispatchEvent(new Event("scroll"));
+			for (let s = this.parentElement; s !== null; s = s.parentElement) {
+				const vp = viewport(s);
+				if (vp === undefined) continue;
+				const r = this.getBoundingClientRect();
+				const sr = s.getBoundingClientRect();
+				const before = s.scrollTop;
+				if (r.top < sr.top) s.scrollTop = before - (sr.top - r.top);
+				else if (r.bottom > sr.top + vp) s.scrollTop = before + (r.bottom - (sr.top + vp));
+				if (s.scrollTop !== before) s.dispatchEvent(new Event("scroll"));
+			}
 		},
 	});
 

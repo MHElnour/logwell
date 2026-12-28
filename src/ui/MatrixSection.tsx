@@ -9,6 +9,7 @@ import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { writeTask } from "./actions";
 import { IconButton } from "./common";
+import { entryKey } from "./format";
 import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
@@ -18,9 +19,12 @@ import { QUADRANT_INFO, QUADRANT_LIST, adjacentQuadrant } from "./matrix/quadran
 import { useMatrixDrag } from "./matrix/useMatrixDrag";
 import { DetailsPane } from "./TaskDetails";
 import { taskRowFor } from "./TaskRow";
+import { type RowSet, TaskRows } from "./TaskRows";
 import { CompletedGroup } from "./CompletedGroup";
 import { useLingering } from "./useLingering";
 import { ScopeMenuButton } from "./ViewMenu";
+import { VIRTUAL_THRESHOLD, virtualHandle } from "./virtual";
+import { onWindowedListKeyDown } from "./virtualKeys";
 
 // The Eisenhower matrix section. The layout comes from src/domain/matrix.ts;
 // this file draws it and offers the moves: the context menu (actions.ts), the keys 1-4 and
@@ -87,10 +91,27 @@ export function MatrixSection(props: {
 	useLayoutEffect(() => {
 		const p = pending.current;
 		if (p === null) return;
-		const card = gridRef.current?.querySelector<HTMLElement>(`[data-quadrant="${p.q}"] [data-task-id="${p.id}"]`);
-		if (card === null || card === undefined) return;
-		pending.current = null;
-		card.focus();
+		const quadrant = gridRef.current?.querySelector<HTMLElement>(`[data-quadrant="${p.q}"]`);
+		if (quadrant == null) return;
+		const card = quadrant.querySelector<HTMLElement>(`[data-task-id="${p.id}"]`);
+		if (card !== null) {
+			pending.current = null;
+			card.focus();
+			return;
+		}
+		// In a long quadrant the card may be there but not drawn: its listbox draws it, then focuses it.
+		const key = entryKey({ task: { id: p.id }, occurrence: null });
+		for (const box of quadrant.querySelectorAll(".cp-task-rows")) {
+			const handle = virtualHandle(box);
+			const index = handle?.indexOfKey(key) ?? -1;
+			if (handle === undefined || index < 0) continue;
+			pending.current = null;
+			handle.focusIndex(index);
+			return;
+		}
+		// Moved, but in no listbox (its Completed group is closed): it must not take the focus when it shows up later.
+		const task = state.tasks.get(p.id);
+		if (task === undefined || quadrantOf(task) === p.q) pending.current = null;
 	});
 
 	const moveFromKeyboard = (id: ID, to: Quadrant) => {
@@ -211,6 +232,7 @@ function QuadrantCard(props: {
 	const info = QUADRANT_INFO[quadrant];
 	const titleId = `${idBase}-title`;
 	const openCount = groups.reduce((n, g) => (g.id === "completed" ? n : n + g.entries.length), 0);
+	const windowed = openCount > VIRTUAL_THRESHOLD;
 	return (
 		<section class={`cp-matrix-q ${info.cls}${props.isDropTarget ? " is-drop-target" : ""}`} data-quadrant={quadrant} aria-labelledby={titleId}>
 			<div class="cp-matrix-q-head">
@@ -236,10 +258,16 @@ function QuadrantCard(props: {
 				{groups.length === 0 ? (
 					<p class="cp-matrix-q-empty">No tasks</p>
 				) : (
-					<div class="cp-task-list cp-matrix-q-list" role="group" aria-labelledby={titleId}>
+					<div
+						class="cp-task-list cp-matrix-q-list"
+						role="group"
+						aria-labelledby={titleId}
+						onKeyDownCapture={windowed ? (e) => onWindowedListKeyDown(e, e.currentTarget) : undefined}
+					>
 						{groups.map((g) => {
 							const day = groupDay({ key: g.id, date: null }, props.ctx.today);
-							const row = (entry: ListEntry) => taskRowFor(props, props.counts, entry, true, { showMatrix: false, dragging: entry.task.id === props.draggingId, groupDay: day });
+							const row = (entry: ListEntry, set?: RowSet) =>
+								taskRowFor(props, props.counts, entry, true, { showMatrix: false, dragging: entry.task.id === props.draggingId, groupDay: day, ...set });
 							if (g.id === "completed") {
 								return (
 									<CompletedGroup
@@ -250,7 +278,7 @@ function QuadrantCard(props: {
 										entries={g.entries}
 										open={props.completedOpen}
 										onToggle={props.onToggleCompleted}
-										renderRow={row}
+										renderRow={(entry) => row(entry)}
 										cls="cp-matrix-group is-completed"
 									/>
 								);
@@ -261,9 +289,16 @@ function QuadrantCard(props: {
 									<div class={`cp-matrix-group-label${g.tone === undefined ? "" : ` is-${g.tone}`}`} id={headingId}>
 										{g.label}
 									</div>
-									<div class="cp-task-rows" role="listbox" aria-labelledby={headingId}>
-										{g.entries.map(row)}
-									</div>
+									<TaskRows
+										entries={g.entries}
+										labelledBy={headingId}
+										windowed={windowed}
+										// Each quadrant scrolls by itself; in a narrow pane they show in full and the section scrolls.
+										scroller=".cp-matrix-q-body"
+										outerScroller=".cp-matrix-main"
+										draggingId={props.draggingId}
+										renderRow={row}
+									/>
 								</div>
 							);
 						})}
