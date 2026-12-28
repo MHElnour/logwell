@@ -99,9 +99,11 @@ export const ACTIONS: readonly Action[] = [
 	},
 	{ id: "list-picker", name: "List picker", limit: "render", data: on("lists", 500), steps: () => path(["popoverOpen", ""], ["popover", "list"]) },
 	{ id: "tag-picker", name: "Tag picker", limit: "render", data: on("tags", 1000), steps: () => path(["popoverOpen", ""], ["popover", "tags"]) },
+	{ id: "focus-picker", name: "Task picker of Focus", limit: "render", data: EVERYTHING_HEAVY, steps: () => path(["rail", "Focus"], ["focusPicker", ""]) },
 
 	// Typing: the last letter, set with an input event. The add bar of a list is Quick Add with the same parser and marks.
 	{ id: "type-search", name: "One letter in Search", limit: "render", data: on("tasks_total", 50_000), steps: () => path(["rail", "Search"], ["typeSearch", "cal"]) },
+	{ id: "focus-picker-letter", name: "One letter in the task picker of Focus", limit: "render", data: EVERYTHING_HEAVY, steps: () => path(["rail", "Focus"], ["focusPicker", ""], ["typePicker", "c"]) },
 	{ id: "type-text", name: "One letter in Quick Add", limit: "render", data: EVERYTHING_HEAVY, steps: () => path(["typeTask", "Call the bank"]) },
 	{ id: "type-marks", name: "One letter in Quick Add, with a date, a tag and a list", limit: "render", data: EVERYTHING_HEAVY, steps: () => path(["typeTask", "Call the bank tomorrow #work @Work"]) },
 
