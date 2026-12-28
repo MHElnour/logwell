@@ -37,8 +37,15 @@ import { uuid } from "../../tests/helpers";
 //   habits / checkins      N habits (60 check-ins each), or 5 habits sharing N check-ins.
 //   focus_sessions         N focus records over the past 18 months.
 //   title_length           one extra Inbox task whose title has N characters (words, with spaces).
+//   everything             a heavy user's database of N tasks in all, for the profiler. It is no row of the matrix. At
+//                          50,000 tasks: 100 lists, Big list with 5,000, 200 tags, one parent with 100 subtasks, 500
+//                          repeating tasks, 600 timed tasks this month, 20 habits with 10,000 check-ins and 5,000 focus
+//                          records. A smaller N scales all of them down, to what the profiler's actions still need.
+//                          Nearly every task has a title of its own.
 
 export const BIG_LIST_NAME = "Big list";
+/** The sizes `everything` is used at: a small one to try things, and the heavy one. */
+export const EVERYTHING = { small: 1000, heavy: 50_000 } as const;
 
 export interface GenOptions {
 	/** The local day "today" is, YYYY-MM-DD. Dates are spread around it. */
@@ -51,12 +58,27 @@ export interface GenOptions {
 export interface Markers {
 	bigListId: string;
 	bigListName: string;
-	/** Open, plain, top-level tasks the harness may complete (never a parent, never repeating). */
+	/** Open, plain, top-level tasks the harness may complete, one per repeat (never a parent, repeating or a marker below). */
 	completeTaskIds: string[];
 	/** The parent with the subtasks (subtasks_per_task), or null. */
 	parentTaskId: string | null;
 	/** The task with the long title (title_length), or null. */
 	longTaskId: string | null;
+	/** A top-level tag, as the sidebar names it. */
+	tagName: string;
+	/** What the actions that change data work on, over and over (everything), or null. */
+	edit: Editable | null;
+}
+
+export interface Editable {
+	/** An open, plain task without a date, the first of Big list. */
+	taskId: string;
+	/** The second of Big list: it repeats every day from today on. */
+	repeatingId: string;
+	/** A habit of every day that is done with one click, and is not done today. */
+	habitId: string;
+	/** A list with 100 or more open, plain tasks, to sync. */
+	syncListId: string;
 }
 
 export interface Generated {
@@ -82,6 +104,10 @@ interface Sizes {
 	repeating: number;
 	calendarTasks: number;
 	longTitle: number;
+	/** The tasks that `Editable` names: 0 or 2. */
+	editTasks: number;
+	/** Nearly every task has a title of its own. Without it, many tasks share theirs. */
+	ownTitles: boolean;
 }
 
 const BASE: Sizes = {
@@ -98,6 +124,8 @@ const BASE: Sizes = {
 	repeating: 0,
 	calendarTasks: 0,
 	longTitle: 0,
+	editTasks: 0,
+	ownTitles: false,
 };
 
 const CHECKINS_PER_HABIT = 60;
@@ -132,6 +160,24 @@ function sizesFor(dimension: string, count: number): Sizes {
 			return { ...BASE, focus: count };
 		case "title_length":
 			return { ...BASE, longTitle: count };
+		case "everything": {
+			const scaled = (heavy: number, atLeast: number): number => Math.max(atLeast, Math.round((heavy * count) / EVERYTHING.heavy));
+			const size: Sizes = {
+				...BASE,
+				lists: scaled(100, 4),
+				tags: scaled(200, BASE.tags),
+				habits: scaled(20, BASE.habits),
+				checkins: scaled(10_000, 0),
+				focus: scaled(5000, 0),
+				bigListTasks: scaled(5000, 0),
+				parentSubtasks: scaled(100, 5),
+				repeating: scaled(500, 10),
+				calendarTasks: scaled(600, 12),
+				editTasks: 2,
+				ownTitles: true,
+			};
+			return { ...size, tasks: count - size.bigListTasks - (1 + size.parentSubtasks) - size.repeating - size.calendarTasks - size.editTasks };
+		}
 		default:
 			throw new Error(`Unknown dimension "${dimension}"`);
 	}
@@ -207,6 +253,10 @@ const OBJECTS = [
 	"the budget spreadsheet",
 ];
 const EXTRAS = ["before lunch", "this week", "with the whole team", "if there is time", "and send a summary", "for the new term", "at the weekend", "(urgent)"];
+// What a title is made of when it has to be the task's own. The things have a number.
+const THINGS = ["invoice", "order", "ticket", "contract", "report", "booking", "form", "claim", "card", "receipt", "letter", "quote"];
+const PEOPLE = ["Maria", "Sam", "Alex", "Nadia", "Tom", "Ines", "Karim", "Lena", "Paul", "Yuki", "Omar", "Clara", "Ben", "Sofia", "Hugo", "Amal", "Erik", "Rosa", "Leo", "Mina"];
+const PLACES = ["Leeds", "Lisbon", "Berlin", "Oslo", "Cairo", "Lyon", "Porto", "Turin", "Ghent", "Malmo", "Cork", "Basel", "Graz", "Split", "Bergen", "Seville", "Utrecht", "Krakow", "Tartu", "Bath"];
 const LIST_NAMES = ["Work", "Home", "Study", "Errands", "Health", "Finance", "Reading", "Projects", "Travel", "Ideas", "Garden", "Car", "Family", "Admin"];
 const TAG_BANK = [
 	"work",
@@ -337,7 +387,10 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		const r = rnd();
 		return r < 0.55 ? 0 : r < 0.7 ? 3 : r < 0.85 ? 2 : 1;
 	};
-	const title = (): string => `${pick(VERBS)} ${pick(OBJECTS)}${rnd() < 0.2 ? ` ${pick(EXTRAS)}` : ""}`;
+	const ownTitle = (): string =>
+		rnd() < 0.8 ? `${pick(VERBS)} ${pick(THINGS)} ${1000 + Math.floor(rnd() * 9000)} for ${pick(PEOPLE)}` : `${pick(VERBS)} ${pick(OBJECTS)} with ${pick(PEOPLE)} in ${pick(PLACES)}`;
+	const shortTitle = (): string => (size.ownTitles ? ownTitle() : `${pick(VERBS)} ${pick(OBJECTS)}`);
+	const title = (): string => `${shortTitle()}${!size.ownTitles && rnd() < 0.2 ? ` ${pick(EXTRAS)}` : ""}`;
 	const tagKeysFor = (i: number): string[] => {
 		if (usableTags.length === 0) return [];
 		const a = spread(i, usableTags.length);
@@ -394,7 +447,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			// Two subtasks under every 25th task, in the parent's list.
 			const parent: Task = top;
 			parentIds.add(parent.id);
-			finishSome(makeTask({ categoryId: parent.categoryId, sectionId: parent.sectionId, parentId: parent.id, title: `${pick(VERBS)} ${pick(OBJECTS)}`, sortKey: sortKey(i + 1) }));
+			finishSome(makeTask({ categoryId: parent.categoryId, sectionId: parent.sectionId, parentId: parent.id, title: shortTitle(), sortKey: sortKey(i + 1) }));
 			continue;
 		}
 		const categoryId = pool[spread(i, pool.length)] as string;
@@ -493,6 +546,18 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		longTaskId = makeTask({ categoryId: INBOX_ID, title: text, sortKey: sortKey(0), scheduled: { kind: "date", date: today } }).id;
 	}
 
+	// The tasks the profiler changes, before all others of Big list.
+	let edit: Editable | null = null;
+	if (size.editTasks > 0) {
+		const plain = { categoryId: bigListId, plannedDurationMin: null, urgent: false, important: false, priority: 0 as const };
+		edit = {
+			taskId: makeTask({ ...plain, title: "Call the bank", sortKey: "T" }).id,
+			repeatingId: makeTask({ ...plain, title: "Water the plants", sortKey: "U", recurrence: { anchor: today, versions: [{ effectiveFrom: today, rule: rule({}) }], end: { kind: "never" }, endedAt: null } }).id,
+			habitId: uuid(K_HABIT, 1),
+			syncListId: listIds[1] as string,
+		};
+	}
+
 	// Habits and check-ins.
 	const habitIds: string[] = [];
 	for (let h = 0; h < size.habits; h++) {
@@ -562,18 +627,13 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 
 	const data: DbData = { ...db, categories, sections, tags, tasks, occurrenceRecords, habits, checkins, focusSessions };
 	const text = serializeDb(data);
-	// Prefer plain tasks in Inbox; fall back to any open plain task when the baseline left Inbox thin.
-	const complete = openPlain.slice(0, 5);
-	if (complete.length < 3) {
-		for (const t of tasks.values()) {
-			if (complete.length >= 5) break;
-			if (t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && !complete.includes(t.id) && t.id !== parentTaskId) complete.push(t.id);
-		}
-	}
+	// Plain tasks in Inbox first; then any other open plain task, for the sizes that leave Inbox thin.
+	const plain = [...tasks.values()].filter((t) => t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && t.id !== parentTaskId && t.id !== longTaskId && t.id !== edit?.taskId);
+	const complete = [...new Set([...openPlain, ...plain.map((t) => t.id)])];
 	return {
 		text,
 		sizeKb: new TextEncoder().encode(text).length / 1024,
-		markers: { bigListId, bigListName: BIG_LIST_NAME, completeTaskIds: complete, parentTaskId, longTaskId },
+		markers: { bigListId, bigListName: BIG_LIST_NAME, completeTaskIds: complete, parentTaskId, longTaskId, tagName: cap(TAG_BANK[0] as string), edit },
 		summary: {
 			tasks: tasks.size,
 			lists: listIds.length,
