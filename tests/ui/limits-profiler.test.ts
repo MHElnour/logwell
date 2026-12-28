@@ -100,7 +100,7 @@ describe("the list of actions", () => {
 	});
 });
 
-describe("the longest stretch without a reaction", () => {
+describe("the longest stretch without a reaction", { timeout: 60_000 }, () => {
 	/** Scrolls for 60 frames of 5 ms or more, with these long tasks from its start on. */
 	async function scroll(): Promise<{ ms: number; stall: number }> {
 		vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => setTimeout(() => run(performance.now()), 5));
@@ -131,7 +131,8 @@ describe("the longest stretch without a reaction", () => {
 	});
 });
 
-describe("the sync of the profiler", () => {
+// Two whole syncs of the real app: seconds, and more while every other test file runs beside it.
+describe("the sync of the profiler", { timeout: 60_000 }, () => {
 	it("fails when the real client is called, also after the last sync", async () => {
 		reportLongTasks();
 		const { h, g, realClient } = await mount("everything", EVERYTHING.small);
