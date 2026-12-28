@@ -108,6 +108,58 @@ describe("the limits renderer on the real app", () => {
 	});
 });
 
+describe("the limits renderer's quiet start", () => {
+	/** Work left behind: each piece blocks the window, and starts the next with a timer. Tells how many are to come. */
+	function leaveWork(pieces: number): () => number {
+		let left = pieces;
+		const piece = (): void => {
+			const start = performance.now();
+			while (performance.now() - start < 60);
+			if (--left > 0) window.setTimeout(piece, 50);
+		};
+		window.setTimeout(piece, 50);
+		return () => left;
+	}
+
+	it("an open does not contain the work left behind", async () => {
+		const setActiveDatabase = vi.fn(() => Promise.reject(new Error(`opened with ${left()} pieces to come`)));
+		Object.assign(window, { app: { plugins: { plugins: { logwell: { setActiveDatabase } } } } });
+		renderer().runInThisContext();
+		const left = leaveWork(3);
+		await expect(call("open", "Limits.cpbase", LIMIT_MS)).rejects.toThrow("opened with 0 pieces to come");
+	});
+
+	it("a save does not contain the work left behind", async () => {
+		const { h, g } = await mount("tasks_total", 100);
+		const complete = vi.spyOn(h.app.tasks, "complete");
+		const left = leaveWork(3);
+		let atStart = -1;
+		complete.mockImplementation(() => {
+			atStart = left();
+			return Promise.reject(new Error("stop here"));
+		});
+		await expect(call("save", g.markers.completeTaskIds[0]!, 0, LIMIT_MS)).rejects.toThrow("stop here");
+		expect(atStart).toBe(0);
+	});
+
+	it("a step does not contain the work left behind", async () => {
+		await mount("tasks_total", 100);
+		const left = leaveWork(3);
+		let atClick = -1;
+		document.addEventListener("click", () => (atClick = left()), { capture: true, once: true });
+		await call("step", "sidebar", "Inbox", LIMIT_MS);
+		expect(atClick).toBe(0);
+	});
+
+	it("fails instead of measuring when the window stays busy", async () => {
+		await mount("tasks_total", 100);
+		const left = leaveWork(8);
+		await expect(call("step", "sidebar", "Inbox", 300)).rejects.toThrow(/did not become quiet/);
+		expect(tasksTitle()).toBe("Today");
+		await vi.waitFor(() => expect(left()).toBe(0), LIMIT_MS);
+	});
+});
+
 describe("the limits renderer's cleanup", () => {
 	const TIMEOUT_MS = 2000;
 

@@ -4,6 +4,7 @@
 // taken with `performance.now()` in the renderer, so WebDriver round trips never count.
 //
 // Rules shared by every step:
+//  - an action starts from a quiet window, so it does not pay for work the action before it left behind;
 //  - the clock starts right before the action (a click, or `setActiveDatabase`);
 //  - it stops two animation frames after the expected DOM has appeared, so the layout and the first paint of the
 //    render are inside the time (the first frame callback runs before that frame is painted, the second after);
@@ -48,6 +49,41 @@ const timed = async (what, timeoutMs, action, cond) => {
 	await waitFor(cond, timeoutMs, what);
 	await frames(2);
 	return performance.now() - t0;
+};
+
+/**
+ * Waits, not timed, until the window has reacted without a stall for QUIET_MS. A stall is a gap of more than STALL_MS
+ * between two timers (a timer alone can be 16 ms late on Windows), or no animation frame for LATE_FRAME_MS.
+ * It sees work on the window's thread, also a chain of timers that each start within QUIET_MS of the last piece, and
+ * drawing that holds up the frames. It does not see a timer that fires later than that, pieces shorter than STALL_MS,
+ * or work beside the window that holds up no frame, such as a file being written.
+ */
+const QUIET_MS = 120;
+const STALL_MS = 20;
+const LATE_FRAME_MS = 50;
+const quiet = async (timeoutMs) => {
+	const start = performance.now();
+	let since = start;
+	let last = start;
+	let lastFrame = start;
+	let watching = true;
+	const onFrame = () => {
+		lastFrame = performance.now();
+		if (watching) requestAnimationFrame(onFrame);
+	};
+	requestAnimationFrame(onFrame);
+	try {
+		for (;;) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const now = performance.now();
+			if (now - last > STALL_MS || now - lastFrame > LATE_FRAME_MS) since = now;
+			last = now;
+			if (now - since >= QUIET_MS) return;
+			if (now - start > timeoutMs) throw new Error("the window did not become quiet in " + Math.round(now - start) + " ms, last frame " + Math.round(now - lastFrame) + " ms ago");
+		}
+	} finally {
+		watching = false;
+	}
 };
 const need = (el, what) => { if (el === null || el === undefined) throw new Error("not found: " + what); return el; };
 const plugin = () => window.app.plugins.plugins.logwell;
@@ -172,6 +208,7 @@ window.__limits = {
 	async open(path, timeoutMs) {
 		const p = plugin();
 		if (appRoot() !== null) throw new Error("the app is already open before the timed open");
+		await quiet(timeoutMs);
 		L.rafFallbacks = 0;
 		const t0 = performance.now();
 		await p.setActiveDatabase(path);
@@ -199,6 +236,7 @@ window.__limits = {
 	/** save_ms: complete one task through the app service and wait until the file write is done. */
 	async save(id, settleMs, timeoutMs) {
 		const session = plugin().session;
+		await quiet(timeoutMs);
 		const t0 = performance.now();
 		const r = await session.app.tasks.complete(id);
 		if (r.kind !== "done") throw new Error("complete did not finish: " + r.kind);
@@ -244,6 +282,7 @@ window.__limits = {
 
 	/** One timed view step. kind: sidebar | mode | rail | cal | select | popoverOpen | popover. */
 	async step(kind, arg, timeoutMs) {
+		await quiet(timeoutMs);
 		L.rafFallbacks = 0;
 		const s = stepFor(kind, arg);
 		if (s.done()) throw new Error("already on screen before the click: " + s.what);

@@ -16,7 +16,7 @@ For each row of [`tests/limits/limits-matrix.csv`](../../tests/limits/limits-mat
 4. Runs 20 rounds (`e2e-tests/limits/plan.ts`). Each round goes back to the same starting view, not timed: the Today list, no popover, no selected task, the calendar on Week. It completes one task and times the save, so the data changes and no view can answer from an unchanged cache. Then it does every step of the row's `views_to_check` once and times it.
 5. Classifies the row (`e2e-tests/limits/classify.ts`) and writes it back into the CSV at once, so an interrupted run keeps what it has.
 
-Every time is taken inside the Obsidian window (`e2e-tests/limits/renderer.ts`), so WebDriver round trips never count. Each clock stops two animation frames after the view appears, so layout and paint are included, with a floor of one to two frames of the screen: about 17 to 33 ms at 60 Hz and half of that at 120 Hz. A step whose result is on screen before its click fails the row, since the clock would measure nothing.
+Every time is taken inside the Obsidian window (`e2e-tests/limits/renderer.ts`), so WebDriver round trips never count. Before each clock starts, the harness waits, not timed, until the window has reacted without a stall for 120 ms, so no time holds work that the action before it left behind. A window that stays busy fails the row. Each clock stops two animation frames after the view appears, so layout and paint are included, with a floor of one to two frames of the screen: about 17 to 33 ms at 60 Hz and half of that at 120 Hz. A step whose result is on screen before its click fails the row, since the clock would measure nothing.
 
 p50, p75 and p90 are the times that 50, 75 and 90 percent of the repeats did not go over. A row is judged by p75, so one hiccup does not decide it.
 
@@ -89,7 +89,7 @@ The task index check in `tests/app/task-index.test.ts` (a unit test, not in the 
 
 ## Run the checks
 
-Use a quiet machine, one run at a time, and keep the mouse off the Obsidian window. A laptop must be plugged in. A full run is 65 rows of about 20 seconds or more each, so plan for about half an hour.
+Use a quiet machine, one run at a time, and keep the mouse off the Obsidian window. A laptop must be plugged in. A full run is 65 rows of about 30 seconds or more each, so plan for about 45 minutes.
 
 1. Keep the latest run: `mkdir -p docs/development/performance/results/<YYYY-MM-DD>-<label>`, then copy `tests/limits/limits-matrix.csv` into it. The harness overwrites that file.
 2. Run the unit perf tests: `npx vitest run --project perf` and `npx vitest run tests/ui/perf-renders tests/ui/perf-virtual-list tests/ui/limits-renderer tests/limits`.
