@@ -43,7 +43,7 @@ flowchart LR
   Trash -->|Restore| Completed
 ```
 
-Organize and plan while a task is open, if you want to. Deleting moves an open or completed task to the [Trash](views.md#restore-a-deleted-task) for 30 days before it is removed for good. Restoring brings it back in the same state it had.
+While a task is open, you can organize it and plan it. Deleting moves an open or completed task to the [Trash](views.md#restore-a-deleted-task) for 30 days before it is removed for good. Restoring brings it back in the same state it had.
 
 ## Repeating tasks
 
