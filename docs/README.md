@@ -5,6 +5,7 @@ Logwell is a task manager for Obsidian, with a calendar, an Eisenhower matrix, a
 ## Start
 
 - [Getting started](getting-started.md): install Logwell, create a database and add your first task.
+- [How Logwell works](how-logwell-works.md): how tasks, lists, tags, dates, priority, the matrix and repeats fit together.
 
 ## Everyday basics
 
