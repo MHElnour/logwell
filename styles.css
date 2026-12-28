@@ -1881,20 +1881,20 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: 13px;
 }
 
-/* -- A popover of the pane: as wide as the line or card it belongs to, one look for its lists and fields -- */
+/* -- The popover of a line or card: as wide as that, one look for its lists and fields -- */
 
-.checkpoint-view .cp-pop.cp-details-pop {
+.checkpoint-view .cp-pop.cp-line-pop {
 	display: flex;
 	flex-direction: column;
 	width: var(--cp-pop-anchor-w, 100%);
 }
 
-.checkpoint-view .cp-pop.cp-details-pop:focus {
+.checkpoint-view .cp-pop.cp-line-pop:focus {
 	outline: none;
 }
 
 /* A line of the fields card is inside the card's border: its popover reaches over that, to the card's edges. */
-.checkpoint-view .cp-details-fields .cp-pop.cp-details-pop {
+.checkpoint-view .cp-details-fields .cp-pop.cp-line-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) + 2 * var(--border-width));
 	margin-left: var(--border-width);
 }
@@ -1905,7 +1905,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 /* The options of List and Matrix stand under the row's value: what the check column takes is left of it. */
-.checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {
+.checkpoint-view .cp-pop.cp-line-pop.cp-list-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) - var(--cp-details-label) - 6px);
 }
 
@@ -2153,7 +2153,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-quick-add-modal .cp-pop .cp-dur .cp-dur-btn,
 .checkpoint-view .cp-pop .cp-dur .cp-dur-btn,
-.checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn {
+.checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn {
 	min-width: 0;
 	height: var(--cp-details-field);
 	padding: 0 2px;
@@ -2168,13 +2168,13 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-quick-add-modal .cp-pop .cp-dur .cp-dur-btn:hover,
 .checkpoint-view .cp-pop .cp-dur .cp-dur-btn:hover,
-.checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn:hover {
+.checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn:hover {
 	color: var(--text-normal);
 }
 
 .checkpoint-quick-add-modal .cp-pop .cp-dur .cp-dur-btn.is-on,
 .checkpoint-view .cp-pop .cp-dur .cp-dur-btn.is-on,
-.checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn.is-on {
+.checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn.is-on {
 	border-color: transparent;
 	background: var(--cp-accent-soft-on);
 	color: var(--cp-accent-text);

@@ -4,10 +4,10 @@ import { useStableCallback } from "./hooks";
 import { usePopoverFit } from "./popoverFit";
 import { focusables, onPressOutside, popoverKeyDown } from "./popoverKeys";
 
-/** The space between a line of the details and its popover. */
+/** The space between a line and its popover. */
 const GAP = 4;
 
-/** What differs between the popovers of the details. */
+/** What differs between the popovers of lines. */
 export interface PopoverLook {
 	cls?: string;
 	/** The selector of what gets the focus; without it, the first control does. */
@@ -20,11 +20,11 @@ export function focusOpener(line: HTMLElement): void {
 }
 
 /**
- * A popover of the task details, inside the line it belongs to (its parent element): under it, or above or over it where
- * the window leaves no room under it. Escape, a press or a focus outside the line, and a dialog close it. The focus it
- * holds then goes to the button that opened it.
+ * The popover of a line, such as a property in the task details, inside that line (its parent element): under it, or
+ * above or over it where the window leaves no room under it. Escape, a press or a focus outside the line, and a dialog
+ * close it. The focus it holds then goes to the button that opened it.
  */
-export function DetailsPopover(props: PopoverLook & {
+export function LinePopover(props: PopoverLook & {
 	/** The id of the text that names it. */
 	titleId: string;
 	onClose: () => void;
@@ -87,7 +87,7 @@ export function DetailsPopover(props: PopoverLook & {
 		popoverKeyDown(e, ref.current, onClose);
 	};
 	return (
-		<div ref={ref} class={`cp-pop cp-details-pop ${props.cls ?? ""}`} role="dialog" aria-labelledby={props.titleId} tabIndex={-1} onKeyDown={onKeyDown}>
+		<div ref={ref} class={`cp-pop cp-line-pop ${props.cls ?? ""}`} role="dialog" aria-labelledby={props.titleId} tabIndex={-1} onKeyDown={onKeyDown}>
 			<div class="cp-pop-body">{props.children}</div>
 		</div>
 	);

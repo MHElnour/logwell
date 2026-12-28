@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "preact/hooks";
-import { DetailsPopover } from "../../src/ui/DetailsPopover";
+import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
 import { popoverKeyDown } from "../../src/ui/popoverKeys";
 import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, q, settle } from "./app-helpers";
@@ -384,9 +384,9 @@ describe("the popover layer", () => {
 		const mountDetailsPop = (parent: HTMLElement = document.body, onClose: () => void = () => undefined) =>
 			mountNode(
 				<div class="anchor">
-					<DetailsPopover titleId="t" onClose={onClose}>
+					<LinePopover titleId="t" onClose={onClose}>
 						<button>a</button>
-					</DetailsPopover>
+					</LinePopover>
 				</div>,
 				parent,
 			).querySelector<HTMLElement>(".cp-pop")!;

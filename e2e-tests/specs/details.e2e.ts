@@ -22,7 +22,7 @@ import {
 
 type Property = "scheduled" | "deadline" | "duration" | "list" | "matrix";
 
-const POPOVER = ".cp-details-pop";
+const POPOVER = ".cp-line-pop";
 
 const resetDatabase = databaseOnlyReset();
 

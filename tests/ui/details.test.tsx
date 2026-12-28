@@ -28,7 +28,7 @@ describe("details pane", () => {
 
 	describe("#247: the property rows", () => {
 		const rows = (d: HTMLElement) => qa(d, ".cp-prop").map((r) => [q(r, ".cp-prop-label").textContent, q(r, ".cp-prop-value").textContent, q(r, ".cp-prop-value").className.replace(/cp-prop-value ?/, "")]);
-		const pop = (d: HTMLElement) => d.querySelector<HTMLElement>(".cp-details-pop");
+		const pop = (d: HTMLElement) => d.querySelector<HTMLElement>(".cp-line-pop");
 		/** A press as the browser does it: the focus moves after the mousedown. */
 		const press = async (el: HTMLElement) => {
 			el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -114,7 +114,7 @@ describe("details pane", () => {
 			expect(labelledBy(pop(d)!)).toBe("Matrix");
 			expect(pop(d)!.contains(document.activeElement)).toBe(true);
 			await click(propButton(d, "list"));
-			expect(qa(d, ".cp-details-pop").map((p) => labelledBy(p))).toEqual(["List"]);
+			expect(qa(d, ".cp-line-pop").map((p) => labelledBy(p))).toEqual(["List"]);
 			await click(propButton(d, "list"));
 			expect(pop(d)).toBeNull();
 
@@ -142,7 +142,7 @@ describe("details pane", () => {
 			await click(propButton(d, "matrix"));
 			for (const title of ["Other", "Plan"]) {
 				const shown = await openTask(m.root, title);
-				expect(shown.querySelector(".cp-details-pop"), title).toBeNull();
+				expect(shown.querySelector(".cp-line-pop"), title).toBeNull();
 			}
 		});
 
@@ -543,7 +543,7 @@ describe("details pane", () => {
 			await c.type(d);
 			await m.h.app.tasks.delete(id);
 			await settle();
-			expect([m.root.querySelector(".cp-details-pop"), m.host.messages]).toEqual([null, []]);
+			expect([m.root.querySelector(".cp-line-pop"), m.host.messages]).toEqual([null, []]);
 		});
 
 		it("#247: a mouse click on the row saves the date typed and closes it, and the next one opens it", async () => {
@@ -709,7 +709,7 @@ describe("details pane", () => {
 				const d = await open(id);
 				keydown(active(), "Escape");
 				await settle();
-				expect(d.querySelector(".cp-details-pop")).toBeNull();
+				expect(d.querySelector(".cp-line-pop")).toBeNull();
 				expect(active()).toBe(propButton(d, id));
 			}
 		});
@@ -744,7 +744,7 @@ describe("details pane", () => {
 		it("opens under the tags with the focus in its field and offers the tags the task does not have", async () => {
 			const { d, add } = await adding();
 			expect([add.getAttribute("aria-haspopup"), add.getAttribute("aria-expanded")]).toEqual(["dialog", "true"]);
-			expect(labelledBy(q(d, ".cp-tag-pills .cp-details-pop"))).toBe("Add tag");
+			expect(labelledBy(q(d, ".cp-tag-pills .cp-line-pop"))).toBe("Add tag");
 			expect(document.activeElement).toBe(field(d));
 			expect(names(d)).toEqual(["#Calls", "#Home", "#work"]);
 			await pressKey(field(d), "Escape");
@@ -808,7 +808,7 @@ describe("details pane", () => {
 			const target = c.to(d);
 			expect((await pressKey(from, "Tab", { shiftKey: c.shiftKey })).defaultPrevented).toBe(true);
 			expect(document.activeElement).toBe(target);
-			expect(d.querySelector(".cp-details-pop")).not.toBeNull();
+			expect(d.querySelector(".cp-line-pop")).not.toBeNull();
 		});
 
 		it("a tag that cannot be made says why and stays open", async () => {
@@ -1710,7 +1710,7 @@ describe("duration in the details line", () => {
 
 				it.each<{ name: string; focused: (t: Awaited<ReturnType<typeof monFri>>) => HTMLElement }>([
 					{ name: "#13: Escape", focused: date },
-					{ name: "#247: Escape with the focus on the popover itself", focused: (t) => q(t.d(), ".cp-details-pop") },
+					{ name: "#247: Escape with the focus on the popover itself", focused: (t) => q(t.d(), ".cp-line-pop") },
 				])("$name drops the entry and closes, and nothing is asked", async ({ focused }) => {
 					const t = await monFri(null);
 					await fields(t);

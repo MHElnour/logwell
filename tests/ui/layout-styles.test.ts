@@ -377,7 +377,7 @@ describe("details pane", () => {
 
 	it("#247: the pane's main offers and a chosen length are tinted with the accent tokens, which a light theme makes paler", () => {
 		expect(cssBlock(".checkpoint-view .cp-details .cp-tint-button,")).toMatch(/background:\s*var\(--cp-accent-soft\)/);
-		for (const on of [".cp-tint-button:not(:disabled):hover", ".cp-details-pop .cp-duration .cp-dur-btn.is-on"])
+		for (const on of [".cp-tint-button:not(:disabled):hover", ".cp-line-pop .cp-duration .cp-dur-btn.is-on"])
 			expect(cssBlock(`.checkpoint-view ${on} {`), on).toMatch(/background:\s*var\(--cp-accent-soft-on\)/);
 	});
 
@@ -390,14 +390,14 @@ describe("details pane", () => {
 	});
 
 	it("#247: a line's popover is as wide as its card, List and Matrix as wide as its value, and a long option ends in an ellipsis", () => {
-		const pop = cssBlock(".checkpoint-view .cp-pop.cp-details-pop {");
+		const pop = cssBlock(".checkpoint-view .cp-pop.cp-line-pop {");
 		expect(pop).toMatch(/width:\s*var\(--cp-pop-anchor-w, 100%\)/);
 		expect(pop).toMatch(/flex-direction:\s*column/);
 		// A line is inside the card's border: its popover reaches over that on both sides.
-		const inCard = cssBlock(".checkpoint-view .cp-details-fields .cp-pop.cp-details-pop {");
+		const inCard = cssBlock(".checkpoint-view .cp-details-fields .cp-pop.cp-line-pop {");
 		expect(inCard).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) \+ 2 \* var\(--border-width\)\)/);
 		expect(inCard).toMatch(/margin-left:\s*var\(--border-width\)/);
-		expect(cssBlock(".checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {")).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) - var\(--cp-details-label\) - 6px\)/);
+		expect(cssBlock(".checkpoint-view .cp-pop.cp-line-pop.cp-list-pop {")).toMatch(/width:\s*calc\(var\(--cp-pop-anchor-w, 100%\) - var\(--cp-details-label\) - 6px\)/);
 		const label = cssBlock(".checkpoint-view .cp-opt-label {");
 		for (const cut of [/min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(label).toMatch(cut);
 	});
@@ -516,7 +516,7 @@ describe("details pane", () => {
 	it("#247: the lengths of the Duration popover share its width, also with a larger font", () => {
 		expect(cssBlock(".checkpoint-view .cp-duration {")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
 		// Three classes, so the padding wins over Obsidian's rule for buttons on a tablet.
-		const btn = cssBlock(".checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn {");
+		const btn = cssBlock(".checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn {");
 		expect(btn).toMatch(/min-width:\s*0/);
 		expect(btn).toMatch(/padding:\s*0 2px/);
 		expect(btn).toMatch(/white-space:\s*nowrap/);

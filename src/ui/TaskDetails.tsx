@@ -17,7 +17,7 @@ import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { ICON } from "./icons";
-import { DetailsPopover } from "./DetailsPopover";
+import { LinePopover } from "./LinePopover";
 import type { OpenProperty, PropertyId } from "./PropertyRow";
 import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence } from "./repeatActions";
 import { TagPicker } from "./TagInput";
@@ -367,7 +367,7 @@ function DayArea({ host, task, view, ctx, onBack }: { host: UiHost; task: Task; 
 					</button>
 				)}
 				{isEditing && movable !== null && (
-					<DetailsPopover {...DATE_POPOVER} titleId={titleId} onClose={close}>
+					<LinePopover {...DATE_POPOVER} titleId={titleId} onClose={close}>
 						<DateEditor
 							host={host}
 							ctx={ctx}
@@ -380,7 +380,7 @@ function DayArea({ host, task, view, ctx, onBack }: { host: UiHost; task: Task; 
 							onClose={close}
 							isMove
 						/>
-					</DetailsPopover>
+					</LinePopover>
 				)}
 			</div>
 			{moved !== null && (
@@ -495,7 +495,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 					{task.tagKeys.length === 0 && <span>Add tag</span>}
 				</button>
 				{isAdding && (
-					<DetailsPopover cls="cp-tag-pop" titleId={titleId} onClose={() => setAdding(false)}>
+					<LinePopover cls="cp-tag-pop" titleId={titleId} onClose={() => setAdding(false)}>
 						<TagPicker
 							host={host}
 							app={host.app}
@@ -507,7 +507,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 							}}
 							onError={(err) => host.error(err)}
 						/>
-					</DetailsPopover>
+					</LinePopover>
 				)}
 			</div>
 		</div>
