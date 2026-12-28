@@ -5,13 +5,14 @@ import type { Task } from "../../src/domain/types";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
-import { type AppMount, click, day, fakeTimers, focusedIndex, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
+import { type AppMount, click, day, fakeTimers, focusedIndex, indexOfTaskId, menuItem, mountApp, pressFocused, q, qa, restoreTimers, seedTasks, settle, sidebarItem, taskId, typeInto } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { openMatrix } from "./matrix-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
-// When the focused row leaves its list (completed, deleted, edited, undone, synced), the row that took its place gets
-// the focus. The whole app runs over the fake layout of virtual-layout.ts, so the same cases run below and above the
+// What stays when rows come and go. When the focused row leaves its list (completed, deleted, edited, undone, synced),
+// the row that took its place gets the focus; when rows above the view arrive or leave, what the view shows stays where
+// it is. The whole app runs over the fake layout of virtual-layout.ts, so the same cases run below and above the
 // threshold where only the rows near the view are drawn.
 
 let layout: FakeLayout | null = null;
@@ -31,6 +32,8 @@ interface Place {
 	open: (m: AppMount) => Promise<unknown>;
 	/** Where its rows are. */
 	list: string;
+	/** What scrolls them; `list` itself when left out. */
+	scroller?: string;
 	/** An edit that takes a task out of it; without one a move to another list does. */
 	leave?: Partial<Task>;
 	/** What gets the focus when the last row is gone. */
@@ -39,8 +42,8 @@ interface Place {
 
 const places: Record<string, Place> = {
 	"a list": { open: (m) => click(sidebarItem(m.root, "Inbox")), list: ".cp-tasks .cp-main", control: '.cp-tasks [aria-label="Quick add task"]' },
-	"a board column": { open: (m) => openBoard(m, "Inbox"), list: ".cp-tasks .cp-board-col", control: ".cp-tasks .cp-board-add" },
-	"the matrix": { open: openMatrix, list: '.cp-matrix-q[data-quadrant="neither"]', leave: quadrantFlags("urgent"), control: '.cp-matrix-q[data-quadrant="neither"] .cp-matrix-q-add' },
+	"a board column": { open: (m) => openBoard(m, "Inbox"), list: ".cp-tasks .cp-board-col", scroller: ".cp-tasks .cp-board-col-body", control: ".cp-tasks .cp-board-add" },
+	"the matrix": { open: openMatrix, list: '.cp-matrix-q[data-quadrant="neither"]', scroller: '.cp-matrix-q[data-quadrant="neither"] .cp-matrix-q-body', leave: quadrantFlags("urgent"), control: '.cp-matrix-q[data-quadrant="neither"] .cp-matrix-q-add' },
 	search: {
 		open: async (m) => {
 			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
@@ -61,7 +64,7 @@ const places: Record<string, Place> = {
 	},
 };
 
-async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` })): Promise<AppMount> {
+async function mount(place: Place, count: number, patch: (i: number) => Partial<Task> = (i) => ({ title: `Task ${String(i).padStart(3, "0")}` }), rowHeight: (i: number) => number = () => 52): Promise<AppMount> {
 	const h = await appHarness();
 	seedTasks(h, count, patch);
 	// The app reads from the styles what scrolls.
@@ -69,7 +72,7 @@ async function mount(place: Place, count: number, patch: (i: number) => Partial<
 	document.head.appendChild(style);
 	layout = fakeLayout({
 		viewport: (el) => (el.matches(SCROLLERS) ? VIEW : undefined),
-		height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? 52 : el.matches(".cp-task-list button, .cp-board-col-head") ? 30 : undefined),
+		height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? rowHeight(indexOfTaskId(el.dataset.taskId)) : el.matches(".cp-task-list button, .cp-board-col-head") ? 30 : undefined),
 	});
 	fakeTimers();
 	const m = await mountApp({}, { harness: h });
@@ -78,18 +81,34 @@ async function mount(place: Place, count: number, patch: (i: number) => Partial<
 }
 
 const item = (m: AppMount, place: Place, i: number) => q(m.root, `${place.list} :is(.cp-task-row, .cp-board-item)[data-task-id="${taskId(i + 1)}"]`);
+/** The rows of a place that show, each with where its top is. */
+const inView = (m: AppMount, place: Place) => {
+	const view = q(m.root, place.scroller ?? place.list).getBoundingClientRect();
+	return qa(m.root, `${place.list} :is(.cp-task-row, .cp-board-item)`).flatMap((r) => {
+		const at = r.getBoundingClientRect();
+		return at.bottom > view.top && at.top < view.bottom ? [`${indexOfTaskId(r.dataset.taskId)} at ${Math.round(at.top - view.top)}`] : [];
+	});
+};
 /** Lets the check animation's hold of a completed row end. */
 const holdEnds = async () => {
 	await vi.advanceTimersByTimeAsync(LINGER_MS + 10);
 	await settle();
 };
 
-/** The file changed on disk: another device deleted these tasks. */
+/** The file changed on disk: another device deleted or wrote these tasks. */
 async function deletedElsewhere(m: AppMount, indexes: number[]): Promise<void> {
 	const data = m.h.store.data;
 	const tasks = new Map(data.tasks);
 	for (const i of indexes) tasks.delete(taskId(i + 1));
 	m.h.store.commit({ ...data, tasks }, indexes.map((i) => ({ c: "tasks", id: taskId(i + 1), v: null })));
+	m.h.app.store.notifyReloaded();
+	await settle();
+}
+async function writtenElsewhere(m: AppMount, written: Task[]): Promise<void> {
+	const data = m.h.store.data;
+	const tasks = new Map(data.tasks);
+	for (const t of written) tasks.set(t.id, t);
+	m.h.store.commit({ ...data, tasks }, written.map((t) => ({ c: "tasks", id: t.id, v: t })));
 	m.h.app.store.notifyReloaded();
 	await settle();
 }
@@ -177,6 +196,7 @@ describe("#335: the focused row leaves", () => {
 		const at = places["a list"]!;
 		const m = await mount(at, count, (i) => ({ title: `Task ${i}${"!".repeat(i % 2)}` }));
 		const main = q(m.root, at.list);
+		const shown = () => inView(m, at);
 		// Six rows fit, so the view of the short list is made longer than them by its Completed group.
 		if (count === 6) {
 			for (let i = 0; i < 20; i++) await m.h.app.tasks.create({ title: `Later ${i}` });
@@ -184,12 +204,12 @@ describe("#335: the focused row leaves", () => {
 		}
 		item(m, at, 1).focus();
 		await layout!.scrollTo(main, 600);
-		const before = main.scrollTop;
-		expect(before).toBeGreaterThan(400);
+		const before = shown();
+		expect(main.scrollTop).toBe(600);
 		await m.h.app.tasks.update(taskId(2), { categoryId: (await m.h.app.categories.create("Errands")).id });
 		await settle();
 		expect(focusedIndex()).toBe(2);
-		expect(main.scrollTop).toBe(before);
+		expect(shown()).toEqual(before);
 	});
 
 	it("Undo of an added task gives the focus back to the list", async () => {
@@ -357,5 +377,62 @@ describe("#335: a held Cmd/Ctrl+Enter", () => {
 		}
 		expect([...m.h.app.store.state.tasks.values()].filter((t) => t.status === "completed")).toHaveLength(1);
 		expect(focusedIndex()).toBe(1);
+	});
+});
+
+describe("#335: rows above the view arrive or leave", () => {
+	/** Tasks of two heights, so that one never drawn does not count as what it is. */
+	const uneven = (i: number) => (i % 7 < 2 ? 78 : 52);
+	const scroller = (m: AppMount, at: Place) => q(m.root, at.scroller ?? at.list);
+	/** `count` new tasks that come first in every list. */
+	const first = (m: AppMount, count: number): Task[] => {
+		const like = m.h.store.data.tasks.get(taskId(50))!;
+		return Array.from({ length: count }, (_, i) => ({ ...like, id: taskId(5001 + i), title: `Task  ${i}`, sortKey: `U${String(i).padStart(4, "0")}`, createdAt: "2020-01-01T00:00:00Z" }));
+	};
+	const changes: Record<string, (m: AppMount) => Promise<void>> = {
+		"one arrives": (m) => writtenElsewhere(m, first(m, 1)),
+		"100 arrive": (m) => writtenElsewhere(m, first(m, 100)),
+		"40 leave": (m) => deletedElsewhere(m, Array.from({ length: 40 }, (_, i) => i)),
+	};
+	const rows = Object.keys(places).flatMap((place) => [100, VIRTUAL_THRESHOLD + 100].flatMap((count) => Object.keys(changes).map((change) => ({ place, count, change }))));
+
+	it.each(rows)("$place, $count rows, $change: the view shows the same rows at the same place", async ({ place, count, change }) => {
+		const at = places[place]!;
+		const m = await mount(at, count, undefined, uneven);
+		await layout!.scrollTo(scroller(m, at), count * 52 * 0.8);
+		const before = inView(m, at);
+		expect(before.length).toBeGreaterThan(5);
+		await changes[change]!(m);
+		expect(inView(m, at)).toEqual(before);
+	});
+
+	it.each([100, VIRTUAL_THRESHOLD + 100])("%i rows: the row at the top of the view that goes to the start of the list does not take the view along", async (count) => {
+		const at = places["a list"]!;
+		const m = await mount(at, count);
+		await layout!.scrollTo(scroller(m, at), 4000);
+		const before = inView(m, at);
+		const top = parseInt(before[0]!, 10);
+		await writtenElsewhere(m, [{ ...m.h.store.data.tasks.get(taskId(top + 1))!, sortKey: "U" }]);
+		expect(inView(m, at)).toEqual(expect.arrayContaining(before.slice(1)));
+	});
+
+	it.each([100, VIRTUAL_THRESHOLD + 100])("%i rows: a row that arrives among those in view moves only what is below it", async (count) => {
+		const at = places["a list"]!;
+		const m = await mount(at, count);
+		await layout!.scrollTo(scroller(m, at), 4000);
+		const before = inView(m, at);
+		const [upper, lower] = [parseInt(before[1]!, 10), parseInt(before[2]!, 10)];
+		await writtenElsewhere(m, [{ ...first(m, 1)[0]!, sortKey: `${m.h.store.data.tasks.get(taskId(upper + 1))!.sortKey}V` }]);
+		expect(lower).toBe(upper + 1);
+		expect(inView(m, at).slice(0, 3)).toEqual([...before.slice(0, 2), expect.stringMatching(/^5000 at /)]);
+	});
+
+	it("at its top a list shows what arrives first", async () => {
+		const at = places["a list"]!;
+		const m = await mount(at, VIRTUAL_THRESHOLD + 100);
+		await writtenElsewhere(m, first(m, 100));
+		expect(scroller(m, at).scrollTop).toBe(0);
+		expect(inView(m, at)[0]).toMatch(/^5000 at /);
+		expect(qa(m.root, `${at.list} .cp-task-row`).length).toBeLessThan(40);
 	});
 });

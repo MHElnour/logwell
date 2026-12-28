@@ -321,7 +321,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 	// A column with more items (cards and their subtasks) than the threshold draws only the cards near its viewport.
 	const windowed = column.cards.reduce((n, c) => n + 1 + c.subtasks.length, 0) > VIRTUAL_THRESHOLD;
 	const bodyRef = useRef<HTMLDivElement>(null);
-	useScrollAnchor(windowed, () => (bodyRef.current === null ? [] : [bodyRef.current]));
+	useScrollAnchor([column], () => (bodyRef.current === null ? [] : [bodyRef.current]));
 	const dragged = props.draggingId;
 	const pinned = [
 		dragged === null ? null : (column.cards.find((c) => c.entry.task.id === dragged || c.subtasks.some((s) => s.task.id === dragged))?.entry.task.id ?? null),

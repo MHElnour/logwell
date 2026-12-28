@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type IndexRange, OVERSCAN_PX, type VirtualHandle, covers, itemOffsets, rangeIn, registerVirtual, renderIndices, windowPlan } from "./virtual";
+import { type IndexRange, OVERSCAN_PX, type VirtualHandle, covers, itemOffsets, rangeIn, registerVirtual, renderIndices, virtualHandle, windowPlan } from "./virtual";
 
 // One listbox of task rows, or one board column's
 // cards. Disabled, it renders `items.map(renderItem)` inside the listbox element, exactly as the plain markup did.
@@ -101,16 +101,28 @@ function indexMap(layout: Layout): Map<string, number> {
 	return layout.index;
 }
 
+const BOXES = ":is(.cp-task-rows, .cp-board-cards)";
 /** The drawn rows and cards of a scroller, and with them the headings and buttons of the groups. */
-const ROWS = ":is(.cp-task-rows, .cp-board-cards) > :not(.cp-virtual-spacer)";
+const ROWS = `${BOXES} > :not(.cp-virtual-spacer)`;
 const LANDMARKS = `.cp-task-group > :not(.cp-task-rows), ${ROWS}`;
 
-/** A scroller, what shows in it from the top, each with where its top sits below the scroller's, and every row drawn in it. */
+/** Something that shows in a scroller: where its top sits below the scroller's, and what is right before and after it. */
+interface Landmark {
+	el: Element;
+	top: number;
+	before: Element | null;
+	after: Element | null;
+}
+
+/** A scroller, what shows in it from the top, and every row drawn in it. */
 interface ScrollAnchor {
 	scroller: HTMLElement;
-	shown: { el: Element; top: number }[];
+	shown: Landmark[];
 	rows: Element[];
 }
+
+/** Still where it was among the others: one of its neighbours is the same. A row that was moved by itself has two new ones. */
+const keptItsPlace = ({ el, before, after }: Landmark) => el.previousElementSibling === before || el.nextElementSibling === after;
 
 function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	// At its top a scroller stays there, so that what comes in first shows; a browser's own scroll anchoring does the same.
@@ -119,23 +131,24 @@ function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	const shown: ScrollAnchor["shown"] = [];
 	for (const el of scroller.querySelectorAll(LANDMARKS)) {
 		const r = el.getBoundingClientRect();
-		if (r.bottom > view.top && r.top < view.bottom) shown.push({ el, top: r.top - view.top });
+		if (r.bottom > view.top && r.top < view.bottom) shown.push({ el, top: r.top - view.top, before: el.previousElementSibling, after: el.nextElementSibling });
 	}
 	return { scroller, shown, rows: [...scroller.querySelectorAll(ROWS)] };
 }
 
 /**
- * Keeps what a scrolled view shows where it is when windowing turns on or off in it. A row that was never drawn counts
- * as the average height and takes its real one when every row is drawn, so the content above the view changes its
- * height. Called by the component that draws every listbox of the `scrollers` (an inner one before the one around it),
+ * Keeps what a scrolled view shows where it is when the rows above it change: tasks arrive or leave there, or windowing
+ * turns on or off (a row that was never drawn counts as the average height, and takes its real one when every row is
+ * drawn). Called by the component that draws every listbox of the `scrollers` (an inner one before the one around it),
  * so that the places are read while the page still shows the last render, before the first listbox changes, and put
- * back once, after the last one did. `state` says which listboxes are windowed. A scroll the browser already corrected
- * (scroll anchoring) leaves nothing to put back.
+ * back once, after the last one did. `state` changes with the rows and with what is windowed. The browser's own scroll
+ * anchoring does this only where the rows that show stay in the page, and not every browser has it; after this it finds
+ * nothing left to correct.
  */
-export function useScrollAnchor(state: string | boolean, scrollers: () => Iterable<HTMLElement>): void {
+export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iterable<HTMLElement>): void {
 	const last = useRef(state);
 	const anchors = useRef<ScrollAnchor[]>([]);
-	if (last.current !== state) {
+	if (last.current.length !== state.length || last.current.some((s, i) => s !== state[i])) {
 		last.current = state;
 		anchors.current = [...scrollers()].map(readAnchor).filter((a) => a !== null);
 	}
@@ -143,11 +156,17 @@ export function useScrollAnchor(state: string | boolean, scrollers: () => Iterab
 		for (const { scroller, shown, rows } of anchors.current) {
 			// No row is left: another view took the place of this one, and only its headings may have stayed.
 			if (!rows.some((el) => scroller.contains(el))) continue;
-			// The first one still there: the card at the top may be the one that left.
-			const anchor = shown.find(({ el }) => scroller.contains(el));
+			// The first one that is still there and in its place: the card at the top may be the one that left or was moved.
+			const anchor = shown.find((s) => scroller.contains(s.el) && keptItsPlace(s));
 			if (anchor === undefined) continue;
-			const moved = anchor.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
-			if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
+			const putBack = (): boolean => {
+				if (!scroller.contains(anchor.el)) return false;
+				const moved = anchor.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+				if (Math.abs(moved) <= 0.5) return false;
+				scroller.scrollTop += moved;
+				return true;
+			};
+			if (putBack()) for (const box of scroller.querySelectorAll(BOXES)) virtualHandle(box)?.follow(putBack);
 		}
 		anchors.current = [];
 	});
@@ -164,6 +183,7 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	const sizes = useRef(new Map<string, number>());
 	const gap = useRef(0);
 	const pending = useRef<{ key: string; pick?: (item: HTMLElement) => HTMLElement | null; options?: FocusOptions } | null>(null);
+	const following = useRef<(() => void) | null>(null);
 	/** What the last render drew: the item indexes and keys in DOM order, and the range around the viewport. */
 	const drawn = useRef<{ indexes: number[]; keys: string[]; range: IndexRange }>({ indexes: [], keys: [], range: NO_RANGE });
 	const keyOfRef = useRef(props.keyOf);
@@ -203,6 +223,21 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		return { keys, offsets: itemOffsets(keys.length, (i) => known.get(keys[i]!) ?? estimate, gap.current), gap: gap.current, index: null };
 	}, [enabled, items, version]);
 	const layoutRef = useRef(layout);
+	// The items changed: those that showed stay drawn for this render, wherever they are now, so `useScrollAnchor` can put
+	// the scroller back to them before the page shows. `entryView` was read from every item, so its places come from there.
+	const shownBefore: string[] = [];
+	const lastItems = useRef(items);
+	if (lastItems.current !== items) {
+		lastItems.current = items;
+		const { keys } = drawn.current;
+		const old = entryView === null ? layoutRef.current : { keys, offsets: itemOffsets(keys.length, (i) => sizes.current.get(keys[i]!) ?? props.estimate, gap.current) };
+		const seen = entryView ?? view;
+		if (enabled && old !== null && seen !== null) {
+			// The viewport last stored can be off by as much as `stale` allows.
+			const { start, end } = rangeIn(old.offsets, seen.top - OVERSCAN_PX / 2, seen.bottom + OVERSCAN_PX / 2);
+			shownBefore.push(...old.keys.slice(start, end));
+		}
+	}
 	layoutRef.current = layout;
 
 	/** The drawn element of an item, or null. */
@@ -290,6 +325,12 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 				pending.current = { key, pick, options };
 				setTick((t) => t + 1);
 			},
+			follow: (putBack) => {
+				const next = readView(box, scrollers);
+				if (next === null) return;
+				following.current = putBack;
+				setView(next);
+			},
 			get pendingKey() {
 				return pending.current?.key ?? null;
 			},
@@ -349,6 +390,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 			if (index === undefined || el !== null) pending.current = null;
 			if (el !== null) (p.pick?.(el) ?? el).focus(p.options);
 		}
+		following.current?.();
+		if (!changed) following.current = null;
 		const next = readView(box, scrollers);
 		if (changed) {
 			setVersion((v) => v + 1);
@@ -385,6 +428,7 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 	const box = boxRef.current;
 	const position = drawnPosition(box?.ownerDocument.activeElement ?? null);
 	if (position >= 0) pin(drawn.current.keys[position]);
+	for (const key of shownBefore) pin(key);
 	const indexes = renderIndices(range, pins, layout.keys.length);
 	drawn.current = { indexes, keys: indexes.map((i) => layout.keys[i]!), range };
 	return (

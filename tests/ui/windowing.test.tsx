@@ -234,7 +234,7 @@ describe("#335: a windowed list inside an outer scroller", () => {
 		/** What draws both lists holds their scrollers in place, as TaskList and the matrix do. */
 		const Lists = () => {
 			const ref = useRef<HTMLDivElement>(null);
-			useScrollAnchor(now.enabled, () => [...ref.current!.querySelectorAll<HTMLElement>(".t-inner"), ref.current!]);
+			useScrollAnchor([now.enabled], () => [...ref.current!.querySelectorAll<HTMLElement>(".t-inner"), ref.current!]);
 			return (
 				<div class="t-outer" ref={ref}>
 					<div class="t-column">

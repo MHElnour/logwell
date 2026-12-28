@@ -135,7 +135,7 @@ export function TaskList(props: {
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
 	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
 	const scroller = props.scroller ?? ".cp-main";
-	useScrollAnchor(windowed, () => {
+	useScrollAnchor([windowed, ...props.groups.map((g) => g.entries), props.completed?.entries], () => {
 		const el = listRef.current?.closest<HTMLElement>(scroller) ?? null;
 		return el === null ? [] : [el];
 	});

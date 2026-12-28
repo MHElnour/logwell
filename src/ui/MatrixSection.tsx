@@ -101,7 +101,7 @@ export function MatrixSection(props: {
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 
 	// For the whole section and before the focus moves: in a narrow pane the quadrants share its scroller.
-	useScrollAnchor(QUADRANT_ORDER.filter((q) => isWindowed(quadrants[q])).join(" "), () => {
+	useScrollAnchor([quadrants], () => {
 		const main = gridRef.current?.closest<HTMLElement>(SECTION_SCROLLER) ?? null;
 		return main === null ? [] : [...main.querySelectorAll<HTMLElement>(QUADRANT_SCROLLER), main];
 	});
