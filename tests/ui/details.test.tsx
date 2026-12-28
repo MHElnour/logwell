@@ -765,6 +765,14 @@ describe("details pane", () => {
 			expect([picker(d), document.activeElement]).toEqual([null, add]);
 		});
 
+		it.each([true, false])("#4: a tag removed gives its focus to the button and leaves nothing open (popover open: %s)", async (isOpen) => {
+			const { d, add, tags } = await adding();
+			if (!isOpen) await pressKey(field(d), "Escape");
+			q(d, ".cp-tag-remove").focus();
+			await click(q(d, ".cp-tag-remove"));
+			expect([tags(), picker(d), document.activeElement]).toEqual([[], null, add]);
+		});
+
 		it.each<{ typed: string; names: string[]; says?: string }>([
 			{ typed: "Home", names: ["#Calls", "#Home"] },
 			{ typed: "#cal", names: ["#Calls", "New tag: cal"] },

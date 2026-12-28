@@ -476,7 +476,14 @@ function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
 function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task: Task }) {
 	const [isAdding, setAdding] = useState(false);
 	const titleId = useUniqueId("cp-add-tag");
+	const addRef = useRef<HTMLButtonElement>(null);
 	const save = (tagKeys: string[]) => void updateTask(host, task, { tagKeys });
+	const remove = (key: string) => {
+		setAdding(false);
+		// The remove button goes away with the tag.
+		addRef.current?.focus();
+		save(task.tagKeys.filter((k) => k !== key));
+	};
 	return (
 		<div class="cp-details-section cp-details-tags">
 			<div class="cp-section-heading">Tags</div>
@@ -486,12 +493,13 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 						<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
 							#{tagLabel(state.tags, k)}
 						</span>
-						<button type="button" class="cp-tag-remove" aria-label={`Remove tag ${tagLabel(state.tags, k)}`} onClick={() => save(task.tagKeys.filter((x) => x !== k))}>
+						<button type="button" class="cp-tag-remove" aria-label={`Remove tag ${tagLabel(state.tags, k)}`} onClick={() => remove(k)}>
 							<Icon host={host} icon={ICON.close} />
 						</button>
 					</span>
 				))}
 				<button
+					ref={addRef}
 					type="button"
 					class={`cp-add-tag${task.tagKeys.length === 0 ? " cp-quiet-row" : ""}`}
 					aria-label="Add tag"
