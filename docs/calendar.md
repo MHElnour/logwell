@@ -75,7 +75,7 @@ A repeating task has no edge to drag, and neither does a block that already runs
 
 ## Schedule a task from the Unscheduled drawer
 
-Tasks without a date wait in the **Unscheduled** drawer, so you can give them a day from the calendar. Click **Unscheduled** in the header, which shows how many there are. Tasks with only a deadline are listed too, repeating tasks never are, and the drawer follows the view options.
+Open tasks without a date wait in the **Unscheduled** drawer, so you can give them a day from the calendar. Click **Unscheduled** in the header, which shows how many there are. Tasks with only a deadline are listed too, repeating tasks never are, and the drawer follows the view options.
 
 Drag a task from the drawer onto the calendar:
 
