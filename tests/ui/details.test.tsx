@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
 import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -195,6 +195,8 @@ describe("details pane", () => {
 			const foot = (d: HTMLElement) => qa<HTMLButtonElement>(pop(d)!, ".cp-pop-foot button");
 			const ok = (d: HTMLElement) => foot(d).at(-1)!;
 			const monthName = (d: HTMLElement) => q(pop(d)!, ".cp-cal-title").textContent;
+			let hiding: ReturnType<typeof fakeResizeObserver>;
+			beforeEach(() => void (hiding = fakeResizeObserver()));
 			/** Plan on Friday Oct 2 at 18:00 unless told otherwise, one of its dates open, and how often the store wrote since. */
 			async function dates(input: Partial<TaskInput> = { scheduled: at("2026-10-02", "18:00") }, id: "scheduled" | "deadline" = "scheduled") {
 				const o = await open("Plan", input);
@@ -268,6 +270,15 @@ describe("details pane", () => {
 				"Enter in the time": { end: (d) => pressKey(timeLine(d), "Enter"), isSaved: true },
 				"a press outside": { end: (d) => press(q(d, ".cp-details-title")), isSaved: true },
 				"the focus elsewhere": { end: async (d) => (q(d, ".cp-due-chip").focus(), settle()), isSaved: true },
+				"#4: the section is hidden": {
+					end: async (d) => {
+						fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+						d.closest<HTMLElement>(".cp-section")!.hidden = true;
+						hiding.resize(pop(d)!);
+						await settle();
+					},
+					isSaved: true,
+				},
 				"a dialog over it": { end: async () => (openDialog(), settle()), isSaved: true },
 				"the row's button": { end: (d) => click(propButton(d, "scheduled")), isSaved: true },
 				Escape: { end: () => pressKey(document.activeElement!, "Escape"), isSaved: false },
@@ -1626,6 +1637,22 @@ describe("duration in the details line", () => {
 					expect(document.activeElement, name).toBe(t.button("Move…"));
 				}
 				expect([t.asked, t.m.host.messages, t.m.h.app.store.state === state]).toEqual([[], [], true]);
+			});
+
+			it("#4: another section closes the Move popover and drops its entry", async () => {
+				const sizes = fakeResizeObserver();
+				const t = await monFri(null);
+				fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+				await click(t.button("Move…"));
+				await typeInto(dateLine(t.editor()!), "Oct 3");
+				const pop = q(t.d(), ".cp-line-pop");
+				t.m.handle.current!.showSection("focus");
+				await settle();
+				sizes.resize(pop);
+				await settle();
+				t.m.handle.current!.showSection("tasks");
+				await settle();
+				expect([t.editor(), t.asked, t.moves()]).toEqual([null, [], []]);
 			});
 
 			it("#247: a quick pick only fills the Move popover; Tonight brings the evening time", async () => {

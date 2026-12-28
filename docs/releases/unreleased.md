@@ -29,6 +29,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#336) Fixed Quick Add taking the focus out of the title when you clicked back into it right after picking a note or another value, so that Enter did not save the task. The month and the repeat options, there and in the task details, no longer take the focus back either when you click or type elsewhere right after they open.
 - (#4) Fixed **Assign to task…** and **Change task…** in the focus record, which left out subtasks and asked for "the parent task". They now open the same search as the **Focus on** card, and so does **Make subtask of…** in the task details.
 - (#4) Fixed the popovers for a tag and for moving a day in the task details, which stayed open but no longer listened to the keyboard after a click on the text beside them. Such a click now closes them.
+- (#4) Fixed an open popover, such as the date of a task, still standing there without the keyboard focus when you switched to another section with a hotkey and came back. Switching now closes it, and a date you entered is saved.
 - (#4) Fixed the keyboard focus getting lost when you remove a tag in the task details. It now goes to **Add tag**.
 
 ## Security

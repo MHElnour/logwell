@@ -22,8 +22,8 @@ export function focusOpener(line: HTMLElement, button = "[aria-haspopup]"): void
 /**
  * The popover of a line, such as a property in the task details, inside that line (its parent element): under it, or
  * above it or, unless it `shrinks`, over it where the window leaves no room under it. Escape, a press on anything but it
- * and the controls of the line, a focus outside the line, and a dialog close it. The focus it holds then goes to the
- * button that opened it, as does a focus that such a press leaves on nothing.
+ * and the controls of the line, a focus outside the line, a dialog, and leaving its section or tab close it. The focus it
+ * holds then goes to the button that opened it, as does a focus that such a press leaves on nothing.
  */
 export function LinePopover(props: PopoverLook & {
 	/** The id of the text that names it. */

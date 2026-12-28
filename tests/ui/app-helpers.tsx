@@ -456,6 +456,7 @@ export interface PopoverLayout {
 export function fakePopoverLayout(opts: PopoverLayout): PopoverLayout {
 	const box = (top: number, height: number, left = 0, width = 0) => rect(left, top, left + width, top + height);
 	const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+		if (this.closest("[hidden]") !== null) return box(0, 0);
 		if (this.matches(".cp-qa-barwrap, .cp-prop, .cp-tag-pills, .anchor")) return box(opts.barTop, 52, (opts.barRight ?? 500) - 400, 400);
 		if (this.classList.contains("cp-pop") || this.classList.contains("pop")) return box(opts.barTop + 60, opts.popHeight, 0, opts.popWidth ?? 336);
 		if (this.classList.contains("fake-clip")) return box(0, opts.clipBottom ?? 0, 0, 600);

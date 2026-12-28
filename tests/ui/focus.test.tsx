@@ -5,7 +5,7 @@ import * as focusDomain from "../../src/domain/focus";
 import type { FocusSetConfig } from "../../src/domain/focus";
 import type { FocusSession } from "../../src/domain/types";
 import { useFocus } from "../../src/ui/hooks";
-import { type AppMount, U1Host, click, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressKey, pressPlain, q, settle, unmountAll } from "./app-helpers";
+import { type AppMount, U1Host, click, fakePopoverLayout, fakeResizeObserver, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressKey, pressPlain, q, settle, unmountAll } from "./app-helpers";
 import type { MenuSpec } from "../../src/ui/host";
 import { type AppHarness, appHarness, makeReadOnly } from "../app/harness";
 import { SetLine, stepFor } from "../../src/ui/focus/Controls";
@@ -586,6 +586,22 @@ describe("Focus page", () => {
 			await click(focusOn(page));
 			await pressPlain(q(page, part));
 			expect([page.querySelector(".cp-picker-pop"), document.activeElement]).toEqual([null, focusOn(page)]);
+		});
+
+		it("#4: another section closes the picker, and it is still closed on the way back", async () => {
+			const sizes = fakeResizeObserver();
+			const m = await mountApp();
+			const page = await openFocus(m);
+			fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+			await click(focusOn(page));
+			const pop = q(page, ".cp-picker-pop");
+			m.handle.current!.showSection("tasks");
+			await settle();
+			sizes.resize(pop);
+			await settle();
+			m.handle.current!.showSection("focus");
+			await settle();
+			expect([page.querySelector(".cp-picker-pop"), focusOn(page).getAttribute("aria-expanded")]).toEqual([null, "false"]);
 		});
 
 		it("#4: a task completed while the picker is open is not picked", async () => {

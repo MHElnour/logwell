@@ -89,6 +89,22 @@ describe("the popover layer", () => {
 		expect(pop.classList.contains("is-above")).toBe(true);
 	});
 
+	it("#4: a popover is closed once its section is hidden, not when it only changes its size", async () => {
+		const sizes = fakeResizeObserver();
+		const layout = fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+		const { root } = await mountQuickForm();
+		await click(dateTool(root));
+		const pop = datePop(root)!;
+		layout.popHeight = 400;
+		sizes.resize(pop);
+		await settle();
+		expect(datePop(root)).toBe(pop);
+		root.hidden = true;
+		sizes.resize(pop);
+		await settle();
+		expect(datePop(root)).toBeNull();
+	});
+
 	it.each<{ name: string; from: string; shiftKey: boolean; to: string }>([
 		{ name: "Tab goes to the next one", from: "b", shiftKey: false, to: "c" },
 		{ name: "Shift+Tab goes to the one before", from: "b", shiftKey: true, to: "a" },

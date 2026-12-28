@@ -146,8 +146,8 @@ function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean): void
  * Attaches a popover to its anchor for as long as it is open: puts it in the top layer when the
  * Popover API exists, and fits it again when its own size changes, its window is resized or a scroll in
  * its document moves the anchor. When a scroll takes the anchor out of the window or out of the visible box of its
- * nearest clipping container (under a view's header, say), `onAnchorGone` is called (the caller
- * closes the popover). Returns the detach function, which removes the listeners and hides it.
+ * nearest clipping container (under a view's header, say), or when it is hidden with its section or its tab,
+ * `onAnchorGone` is called (the caller closes the popover). Returns the detach function, which removes the listeners and hides it.
  * Only the element's own document and window are used, so pop-out windows work.
  */
 function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, canCover: boolean): () => void {
@@ -189,7 +189,13 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, 
 	view?.addEventListener("resize", onResize);
 	doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
 	// Content with a state of its own (the repeat editor) changes the height without a render of the popover.
-	const sizes = typeof view?.ResizeObserver === "function" ? new view.ResizeObserver(onResize) : null;
+	const onOwnSize = () => {
+		const { width, height } = pop.getBoundingClientRect();
+		// Hidden with what it stands in. It would come back without the focus, which the browser took from it.
+		if (width === 0 && height === 0) onAnchorGone();
+		else onResize();
+	};
+	const sizes = typeof view?.ResizeObserver === "function" ? new view.ResizeObserver(onOwnSize) : null;
 	sizes?.observe(pop);
 	return () => {
 		sizes?.disconnect();
