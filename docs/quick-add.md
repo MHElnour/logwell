@@ -1,6 +1,6 @@
 # Quick Add
 
-Quick Add turns one line of text into a task. You type what you want to do the way you would say it, and Logwell picks out the date, list, tags, priority, duration, note and repeat while you type.
+Quick Add turns one line of text into a task. You type the title and its details together in one line, and Logwell picks out the date, list, tags, priority, duration, note and repeat while you type.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/quick-add-dark.png">
@@ -40,9 +40,9 @@ Sometimes your words can mean two things, and the chip lets you pick.
 - `friday` typed on a Friday asks for Today or Next week.
 - In a repeat, such as `every day at 7`, the task is not saved until you choose. Enter opens the choice, and choosing saves.
 
-A weekday can also disagree with the day you give. For example, you type `Friday 15th` and the 15th is a Thursday. The chip says "The 15th is a Thursday" and asks for that day or the nearest Friday that is not already past.
+A weekday can also disagree with the day you give. For example, you type `Friday 15th` and the 15th is a Thursday. The chip says "The 15th is a Thursday" and asks for that day or the nearest Friday that is not already past. The task is not saved until you choose, unless a later date replaces it.
 
-With a time such as `at 7`, each day comes at 07:00 or 19:00. The task is not saved until you choose, unless a later date replaces it.
+If you also typed a time such as `at 7`, each day comes at 07:00 or 19:00.
 
 ## Fix an unknown list or note
 
@@ -88,7 +88,7 @@ You can do all of this without the mouse.
 
 ## What you can type
 
-Here is everything Quick Add reads. You do not need to learn it all, because the chips show you what it found.
+Here is what you can type. You do not need to learn it all, because the chips show you what it found.
 
 | You want | You type | Notes |
 | --- | --- | --- |
@@ -116,9 +116,9 @@ Here is everything Quick Add reads. You do not need to learn it all, because the
 
 - A number with no `th` counts as the day only at the end, before punctuation or before a time. `Read Friday 2 chapters` keeps "2 chapters" in the title.
 - A day alone needs `on`. `the 20th` stays in the title.
-- Without a year, today's date is today, and `Feb 29` is the next leap day.
+- If you type today's date without a year, it means today. `Feb 29` without a year is the next leap day.
 - A two-digit number after a comma is not a year. `Party May 5, 20 guests` is May 5, with "20 guests" in the title.
-- The **Date order** setting decides what `10/5` means. With Day/month order, `from 12 Oct` is a date, and `Oct 15` is 15 October, as in Month/day order.
+- The **Date order** setting decides what `10/5` means. With Day/month order, `from 12 Oct` sets the date, but "from" stays in the title. `Oct 15` is 15 October, as in Month/day order.
 - `a day` and `a week` alone, as in `3 times a day`, are not dates.
 - Four digits after `at` are a 24-hour time, also in a repeat: `every day at 0900`.
 
@@ -176,16 +176,16 @@ Sometimes a word that looks like a date is just part of your title.
   - `Pay \by friday` stays "Pay by friday", with no deadline.
   - `\@Work` stays "@Work".
 
-## Good to know
-
-- If nothing is left of the title, Logwell keeps the full text as the title.
-- A comma or semicolon next to a recognized word is removed with it.
-- Another mark, such as `-`, `.` or `!`, is removed when it is left at the start or end of the title with no word attached to it. So are empty parentheses. `Pay rent - tomorrow`, `Pay rent tomorrow.` and `Pay rent (@Work).` all become "Pay rent".
-- A mark attached to a word of the title stays, as in `Wow! tomorrow` or `Pay rent: tomorrow`.
-
 ## Daylight saving
 
 Your clock changes twice a year in some places, and Logwell handles both days.
 
 - A time that does not exist on a spring-forward day moves to the next valid time. Its chip says "Adjusted for daylight saving".
 - A time that happens twice on a fall-back day uses the first one. Its chip says "Ambiguous time; using first occurrence".
+
+## Good to know
+
+- If nothing is left of the title, Logwell keeps the full text as the title.
+- A comma or semicolon next to a recognized word is removed with it.
+- Another mark, such as `-`, `.` or `!`, is removed when it is left at the start or end of the title with no word attached to it. So are empty parentheses. `Pay rent - tomorrow`, `Pay rent tomorrow.` and `Pay rent (@Work).` all become "Pay rent".
+- A mark attached to a word of the title stays, as in `Wow! tomorrow` or `Pay rent: tomorrow`.
