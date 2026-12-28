@@ -1,16 +1,18 @@
 # How Logwell works
 
-Logwell keeps your tasks inside Obsidian, next to your notes, without turning every task into a note. A task is open or done. Everything else is optional.
+Logwell keeps your tasks inside Obsidian, next to your notes, and a task does not need a note of its own. Each task is open or done. Everything else is optional.
 
-Your tasks live in one database file in your vault, and you can link any task to a regular note when you want more room to write. Every view reads the same tasks: lists, boards, the calendar, the Eisenhower matrix, and the focus timer.
+Your tasks live in one database file in your vault. When you want more room to write, you can link a task to a regular note. Every view reads the same tasks: lists, boards, the calendar, the Eisenhower matrix, and the focus timer.
 
 ## A task is open or done
 
-A task is either **open** or **completed**. There is no other status. If you want a stage such as "In progress", add a [section](lists-and-tags.md#add-a-section) for it.
+A task is either **open** or **completed**. There is no other status. If you want a stage such as "In progress", you can add a [section](lists-and-tags.md#add-a-section) for it.
 
-A title alone, such as "Call the bank", is enough to add a task.
+You can add a task with only a title, such as "Call the bank". Dates, tags and the rest can wait until you need them.
 
 ## What each part answers
+
+Here is where to put each thing you know about a task.
 
 | Question | Part of Logwell | Learn more |
 | --- | --- | --- |
@@ -25,10 +27,10 @@ A title alone, such as "Call the bank", is enough to add a task.
 
 **Priority** and the **Urgent** and **Important** flags do different jobs. Changing one never changes the other.
 
-- Set a **Priority** to color the checkbox red for high, yellow for medium, or blue for low, and to sort or group any list.
+- Set a **Priority** to color the checkbox red for high, yellow for medium, or blue for low. You can also sort or group any list by priority.
 - Set **Urgent** or **Important** to place a task in the [Eisenhower matrix](matrix.md).
 
-For example, mark "Call the bank" as **Urgent** and **Important** so it sits in **Urgent and important**. Leave its priority at **None** for a plain checkbox, or set it to **High** for a red checkbox at the top of a priority-sorted list.
+Say you mark "Call the bank" as **Urgent** and **Important**. It then sits in **Urgent and important**. You can leave its priority at **None** for a plain checkbox, or set it to **High** for a red checkbox at the top of a list sorted by priority.
 
 ## The life of a task
 
@@ -43,8 +45,8 @@ flowchart LR
   Trash -->|Restore| Completed
 ```
 
-While a task is open, you can organize it and plan it. Deleting moves an open or completed task to the [Trash](views.md#restore-a-deleted-task) for 30 days before it is removed for good. Restoring brings it back in the same state it had.
+While a task is open, you can organize it and plan it. If you delete a task, open or completed, it stays in the [Trash](views.md#restore-a-deleted-task) for 30 days before it is removed for good. When you restore it, it comes back in the same state it had.
 
 ## Repeating tasks
 
-A repeating task is one task with many days, not a new copy each time. Each day can be done, skipped, or missed, and completing the current day moves the task to its next date. Past days stay in one history, and any day can link its own note; see [Repeating tasks](repeating-tasks.md).
+For things you do again and again, one repeating task holds many days, so you do not get a new copy each time. Each day can be done, skipped, or missed, and when you complete the current day, the task moves to its next date. Your past days stay in one history, and any day can link its own note; see [Repeating tasks](repeating-tasks.md).
