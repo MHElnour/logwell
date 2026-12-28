@@ -31,6 +31,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#335) Fixed Tab and Shift+Tab stopping in the middle of a long list, board column or matrix quadrant when you came from outside it. They now reach its first and its last task.
 - (#335) Fixed tasks jumping under you when you had scrolled a list or a matrix quadrant and it went from 151 tasks to 150, or back.
 - (#335) Fixed dragging a card in a narrow matrix, where the quadrants are in one column: holding the card near the top or bottom edge now scrolls the page, and the copy under the pointer and the marked quadrant stay right while it scrolls.
+- (#335) Fixed the keyboard focus getting lost when you moved a completed card with the keys to a quadrant where it does not show. The focus now goes to the **Completed** heading of that quadrant.
 - (#4) Fixed **Assign to task…** and **Change task…** in the focus record, which left out subtasks and asked for "the parent task". They now open the same search as the **Focus on** card, and so does **Make subtask of…** in the task details.
 - (#4) Fixed the popovers for a tag and for moving a day in the task details, which stayed open but no longer listened to the keyboard after a click on the text beside them. Such a click now closes them.
 - (#4) Fixed an open popover, such as the date of a task, still standing there without the keyboard focus when you switched to another section with a hotkey and came back. Switching now closes it, and a date you entered is saved.

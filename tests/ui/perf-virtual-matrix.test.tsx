@@ -8,6 +8,7 @@ import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
 import { type AppMount, U1Host, click, day, dragTo, fakeResizeObserver, focusedIndex, indexOfTaskId, keydown, mountApp, mountNode, pressFocused, pressKey, pressTab, releaseAt, rowOf, seedTasks, settle, taskId, undoDepth } from "./app-helpers";
 import { cardsIn, completedToggle, matrix, openMatrix, quadrantEl } from "./matrix-helpers";
+import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { cssBlock, cssSection } from "./styles-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
@@ -413,8 +414,61 @@ describe("#335: a narrow pane scrolled past the quadrant that crosses the thresh
 });
 
 describe("#335: focus after a move", () => {
+	const done = { status: "completed", completedAt: "2026-09-30T08:00:00.000Z" } as const;
+	const moves: [string, string, KeyboardEventInit][] = [
+		["4", "4", {}],
+		["Alt+ArrowRight", "ArrowRight", { altKey: true }],
+	];
+
+	it.each(moves)("a completed card sent with %s to a quadrant whose Completed group is closed: the focus goes to that group's toggle", async (_, key, init) => {
+		const m = await mount(2, (i) => ({ ...quadrantFlags(i === 0 ? "urgent" : "neither"), ...done }));
+		await click(completedToggle(m.root, "urgent"));
+		cardOf(m, 0)!.focus();
+		await pressFocused(key, init);
+		expect(quadrantOf(taskIn(m, 0))).toBe("neither");
+		expect(document.activeElement).toBe(completedToggle(m.root, "neither"));
+		// Enter opens the group from there, and the card is in it.
+		await click(document.activeElement);
+		expect(cardsIn(m.root, "neither")).toContain(cardOf(m, 0));
+	});
+
+	it.each(moves)("a completed card sent with %s past the rows its new Completed group shows: the focus goes to the group's toggle", async (_, key, init) => {
+		// Card 0 was completed first, so it is the last of the 31 in quadrant IV, which shows 20.
+		const m = await mount(31, (i) => ({ ...quadrantFlags(i === 0 ? "urgent" : "neither"), ...done, completedAt: `2026-09-30T08:${String(i).padStart(2, "0")}:00.000Z` }));
+		await click(completedToggle(m.root, "urgent"));
+		await click(completedToggle(m.root, "neither"));
+		cardOf(m, 0)!.focus();
+		await pressFocused(key, init);
+		expect(cardOf(m, 0)).toBeNull();
+		expect(document.activeElement).toBe(completedToggle(m.root, "neither"));
+	});
+
+	it.each(moves)("a completed card sent with %s into an open Completed group that shows it keeps the focus", async (_, key, init) => {
+		const m = await mount(2, (i) => ({ ...quadrantFlags(i === 0 ? "urgent" : "neither"), ...done }));
+		await click(completedToggle(m.root, "urgent"));
+		await click(completedToggle(m.root, "neither"));
+		cardOf(m, 0)!.focus();
+		await pressFocused(key, init);
+		expect(quadrantEl(m.root, "neither").contains(cardOf(m, 0))).toBe(true);
+		expect(document.activeElement).toBe(cardOf(m, 0));
+	});
+
+	it("a card completed and moved at once while Show completed is off: the focus goes to the + button of its new quadrant", async () => {
+		const m = await mount(2, () => quadrantFlags("urgent"));
+		await pickItem(m, await openViewMenu(m, matrix(m.root)), "Show completed");
+		const card = cardOf(m, 0)!;
+		card.focus();
+		// Both keys before the page is drawn again.
+		keydown(card, "Enter", { ctrlKey: true });
+		keydown(card, "4");
+		await settle();
+		expect(taskIn(m, 0).status).toBe("completed");
+		expect(quadrantOf(taskIn(m, 0))).toBe("neither");
+		expect(cardOf(m, 0)).toBeNull();
+		expect(document.activeElement).toBe(quadrantEl(m.root, "neither").querySelector(".cp-matrix-q-add"));
+	});
+
 	it("a card that lands in a closed Completed group does not take the focus when the group opens later", async () => {
-		const done = { status: "completed", completedAt: "2026-09-30T08:00:00.000Z" } as const;
 		const m = await mount(2, (i) => ({ ...quadrantFlags(i === 0 ? "urgent" : "neither"), ...done }));
 		await click(completedToggle(m.root, "urgent"));
 		const card = cardOf(m, 0)!;

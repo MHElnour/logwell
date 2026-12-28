@@ -74,7 +74,7 @@ Focus a card, then:
 - Press 1, 2, 3 or 4 to send it to quadrant I, II, III or IV.
 - Press Alt (Option on Mac) with an arrow key to move it to the quadrant next to it in that direction.
 
-The card keeps focus after the move, and a screen reader announces where it went.
+The card keeps focus after the move, and a screen reader announces where it went. A completed card can land where it does not show, because the **Completed** group there is closed or shows only its first rows. The focus then goes to that group's heading: press Enter to open or close it.
 
 ### Use the menus
 

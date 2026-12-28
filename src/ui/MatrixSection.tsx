@@ -126,9 +126,15 @@ export function MatrixSection(props: {
 			handle.focusIndex(index);
 			return;
 		}
-		// Moved, but in no listbox (its Completed group is closed): it must not take the focus when it shows up later.
 		const task = state.tasks.get(p.id);
-		if (task === undefined || quadrantOf(task) === p.q) pending.current = null;
+		// Not moved yet: a render before the write landed.
+		if (task !== undefined && quadrantOf(task) !== p.q) return;
+		// Moved, but in no listbox. It must not take the focus when it shows up later, and the focus must not end on
+		// nothing: it goes to the Completed group that is closed or shows only its first rows, or, with "Show
+		// completed" off (completed and moved at once), to the quadrant's + button.
+		pending.current = null;
+		if (task === undefined) return;
+		(quadrant.querySelector<HTMLElement>(".cp-completed-toggle") ?? quadrant.querySelector<HTMLElement>(".cp-matrix-q-add"))?.focus();
 	});
 
 	const moveFromKeyboard = (id: ID, to: Quadrant) => {
