@@ -1,12 +1,12 @@
 # How Logwell works
 
-Logwell keeps your tasks inside Obsidian, next to your notes, and a task does not need a note of its own. Each task is open or done. Everything else is optional.
+Logwell keeps your tasks inside Obsidian, next to your notes. You do not need to make a note for each task. Each task is open or completed. Everything else is optional.
 
 Your tasks live in one database file in your vault. When you want more room to write, you can link a task to a regular note. Every view reads the same tasks: lists, boards, the calendar, the Eisenhower matrix, and the focus timer.
 
 ## A task is open or done
 
-A task is either **open** or **completed**. There is no other status. If you want a stage such as "In progress", you can add a [section](lists-and-tags.md#add-a-section) for it.
+A task is either **open** or **completed**. There is no other status, and "completed" is the app's word for done. If you want a stage such as "In progress", you can add a [section](lists-and-tags.md#add-a-section) for it.
 
 You can add a task with only a title, such as "Call the bank". Dates, tags and the rest can wait until you need them.
 
@@ -45,8 +45,8 @@ flowchart LR
   Trash -->|Restore| Completed
 ```
 
-While a task is open, you can organize it and plan it. If you delete a task, open or completed, it stays in the [Trash](views.md#restore-a-deleted-task) for 30 days before it is removed for good. When you restore it, it comes back in the same state it had.
+While a task is open, you can organize it and plan it. If you delete a task, open or completed, it stays in the [Trash](views.md#restore-a-deleted-task) for 30 days. After that, it is removed for good. When you restore it, it comes back in the same state it had.
 
 ## Repeating tasks
 
-For things you do again and again, one repeating task holds many days, so you do not get a new copy each time. Each day can be done, skipped, or missed, and when you complete the current day, the task moves to its next date. Your past days stay in one history, and any day can link its own note; see [Repeating tasks](repeating-tasks.md).
+A repeating task is one task with many days, so you do not get a new copy each time. Each day can be done, skipped, or missed, and when you complete the current day, the task moves to its next date. Your past days stay in one history, and any day can link its own note. To learn more, see [Repeating tasks](repeating-tasks.md).
