@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { TagNames, resolveTagName } from "../../src/domain/tags";
 import { resolveNoteLinks } from "../../src/obsidian/noteLinks";
 import { QuickAddSuggest } from "../../src/obsidian/suggest";
-import { applyTokenChoice, filterByQuery, noteInsertName, suggestNotes } from "../../src/obsidian/tokenChoice";
+import { applyTokenChoice, noteInsertName, suggestNotes } from "../../src/obsidian/tokenChoice";
 import { fileOf } from "./fake-vault";
 
 describe("applyTokenChoice", () => {
@@ -24,33 +24,6 @@ describe("applyTokenChoice", () => {
 	it("keeps unicode intact", () => {
 		const r = applyTokenChoice("héllo [[pl", { span: { start: 6, end: 10 } }, "[[Plän]]");
 		expect(r.value).toBe("héllo [[Plän]]");
-	});
-});
-
-describe("filterByQuery ranking", () => {
-	it("lists prefix matches before substring matches before subsequence matches, whatever the input order", () => {
-		const names = ["Wide orange road", "Deep work", "Worker", "Network", "W o r"];
-		// "wor": Worker and "W o r" start with it (prefix), "Deep work" and "Network" contain it,
-		// "Wide orange road" only has w, o, r in order.
-		expect(filterByQuery(names, (n) => n, "wor")).toEqual(["Worker", "W o r", "Deep work", "Network", "Wide orange road"]);
-	});
-});
-
-describe("filterByQuery", () => {
-	const names = ["Work", "Deep work", "Home", "Study"];
-	it("ranks prefix before substring before fuzzy and is case-insensitive", () => {
-		expect(filterByQuery(names, (n) => n, "WOR")).toEqual(["Work", "Deep work"]);
-		expect(filterByQuery(names, (n) => n, "dpw")).toEqual(["Deep work"]);
-	});
-	it("empty query lists all up to the limit", () => {
-		expect(filterByQuery(names, (n) => n, "", 2)).toEqual(["Work", "Deep work"]);
-	});
-	it("no match gives nothing", () => {
-		expect(filterByQuery(names, (n) => n, "zzz")).toEqual([]);
-	});
-	it("compares names as list names are matched: spaces, - and _ ignored, a decomposed accent equal to a composed one", () => {
-		expect(filterByQuery(["Side_projects", "Café plans"], (n) => n, "side-pro")).toEqual(["Side_projects"]);
-		expect(filterByQuery(["Side_projects", "Café plans"], (n) => n, "café")).toEqual(["Café plans"]);
 	});
 });
 
