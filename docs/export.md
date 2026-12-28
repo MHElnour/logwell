@@ -1,6 +1,8 @@
 # CSV export
 
-**Export CSV** writes your Logwell data as spreadsheet files, so you can sort, count and chart your tasks, focus time and habits in a spreadsheet app. Nothing is sent anywhere, and the export never changes your data. Logwell cannot import these files. For a backup that it can import, use **Export backup**. See [Your data](your-data.md#export-a-backup).
+You can take your data into a spreadsheet app, to sort, count and chart your tasks, focus time and habits. **Export CSV** writes the files for that. Nothing is sent anywhere, and the export never changes your data.
+
+Logwell cannot import these files. For a backup that it can import, use **Export backup**. See [Your data](your-data.md#export-a-backup).
 
 ## Export your data
 
@@ -15,7 +17,7 @@ The folder is part of your vault, so your sync tool and other plugins see it. De
 
 ## Read the files
 
-- There is one file for each kind of record. The first row holds the column names below.
+- There are 8 files, one for each kind of record. The first row holds the column names below, in the order shown.
 - The files are UTF-8 with a byte order mark, so spreadsheet apps read accents, emoji and other scripts correctly.
 - Fields are separated by commas and rows end with CRLF. A field that holds a comma, a double quote or a line break is wrapped in double quotes, and its quotes are doubled.
 - Dates are written as stored: `2026-10-05` for a day, `2026-10-05T09:00` for a wall time (its zone is in the next column), `2026-10-05T07:00:00.000Z` for an instant in UTC.
@@ -27,7 +29,7 @@ When you open a file, choose UTF-8 and the comma separator if your app asks. If 
 
 ## tasks.csv
 
-One row per task, subtasks included, ordered by `createdAt`. Tasks in the Trash are not exported.
+One row per task, subtasks included, ordered by `createdAt`, then `id`. Tasks in the Trash are not exported.
 
 | Column | Meaning |
 | --- | --- |
@@ -77,11 +79,11 @@ One row per resolved occurrence of a repeating task, ordered by task and date.
 
 ## sections.csv
 
-`id`, `list` (the list name), `listId`, `name`, `sortKey`, `createdAt`, `modifiedAt`.
+`id`, `list` (the list name), `listId`, `name`, `sortKey`, `createdAt`, `modifiedAt`. Ordered by `listId`, then `sortKey`.
 
 ## tags.csv
 
-`key` (the lower-case path, such as `home/garden`), `displayName`, `color`, `createdAt`, `modifiedAt`.
+`key` (the lower-case path, such as `home/garden`), `displayName`, `color`, `createdAt`, `modifiedAt`. Ordered by `key`.
 
 ## focus-sessions.csv
 
@@ -102,6 +104,8 @@ One row per finished focus round, ordered by start.
 
 ## habits.csv
 
+One row per habit, archived ones included, ordered by `sortKey`.
+
 | Column | Meaning |
 | --- | --- |
 | `id`, `name`, `icon`, `color` | The habit. |
@@ -117,4 +121,4 @@ One row per finished focus round, ordered by start.
 
 One row per check-in, deleted ones included.
 
-`id`, `habitId`, `habit` (the habit's name), `date` (the day it counts for), `value`, `note`, `createdAt`, `modifiedAt`, `deletedAt` (empty unless you deleted it).
+`id`, `habitId`, `habit` (the habit's name), `date` (the day it counts for), `value`, `note`, `createdAt`, `modifiedAt`, `deletedAt` (empty unless you deleted it). Ordered by `habitId`, then `date`, then `createdAt`.
