@@ -757,6 +757,10 @@ describe("board and matrix styles", () => {
 		expect(bare).not.toMatch(/\.cp-board-col\.is-(overdue|today|tomorrow)\s+\.cp-board-col-title/);
 	});
 
+	it("#335: the copy of a dragged card is fixed, so it neither scrolls away from the pointer nor makes a scroller longer", () => {
+		for (const ghost of [".checkpoint-view .cp-matrix-ghost {", ".checkpoint-view .cp-board-ghost,"]) expect(cssBlock(ghost)).toMatch(/position: fixed;\s*top: 0;\s*left: 0;/);
+	});
+
 	it("#247: board cards use --cp-surface, --cp-card-shadow, a single selected border, first-line checkbox, aligned subtasks, and a foot hairline that a nested subtask does not have", () => {
 		expect(css).toContain("--cp-card-shadow: 0 1px 2px var(--background-modifier-box-shadow);");
 		const card = cssBlock(".checkpoint-view .cp-board-card {");

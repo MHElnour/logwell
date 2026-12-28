@@ -333,6 +333,19 @@ describe("board drag", () => {
 		expect(order.indexOf(taskId(1))).toBe(304);
 	});
 
+	it("the drop line follows a column that scrolls under a still pointer", async () => {
+		const m = await mount({ count: 400 });
+		const zero = itemOf(m, 0)!;
+		zero.dispatchEvent(pointer("pointerdown", 100, HEAD + CARD / 2));
+		zero.dispatchEvent(pointer("pointermove", 100, HEAD + 3 * CARD + 5));
+		await settle();
+		const marked = () => indexOfTaskId(m.root.querySelector<HTMLElement>(".is-drop-before")?.dataset.taskId);
+		expect(marked()).toBe(3);
+		await layout!.scrollTo(m.body("none"), 100 * CARD);
+		expect(marked()).toBe(103);
+		await pressFocused("Escape");
+	});
+
 	it("drops a card into another long column, placed among cards that are not drawn", async () => {
 		const m = await mount({ count: 400, sectionOf: (i) => (i < 200 ? null : "Later") });
 		const later = m.root.querySelectorAll<HTMLElement>(".cp-board-col")[1]!.dataset.column!;

@@ -5810,9 +5810,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: grabbing;
 }
 
-/* The ghost lives in the grid, outside .cp-matrix-q, so it carries the card look itself. */
+/* The ghost lives in the grid, outside .cp-matrix-q, so it carries the card look itself. Fixed: it stays under the
+   pointer when the section scrolls below 800 px (`placeGhost`, src/ui/useDragController.ts). */
 .checkpoint-view .cp-matrix-ghost {
-	position: absolute;
+	position: fixed;
+	top: 0;
+	left: 0;
 	z-index: var(--layer-popover);
 	box-sizing: border-box;
 	margin: 0;
@@ -6308,10 +6311,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: grabbing;
 }
 
-/* The ghost lives in .cp-board, outside the columns, so it carries the card look itself. */
+/* The ghost lives in .cp-board, outside the columns, so it carries the card look itself. Fixed, as the matrix ghost is. */
 .checkpoint-view .cp-board-ghost,
 .checkpoint-view .cp-board-item.cp-board-ghost {
-	position: absolute;
+	position: fixed;
+	top: 0;
+	left: 0;
 	z-index: var(--layer-popover);
 	box-sizing: border-box;
 	margin: 0;

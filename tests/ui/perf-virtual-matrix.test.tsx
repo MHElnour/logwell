@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Quadrant, quadrantOf } from "../../src/domain/queries";
 import { QUADRANT_ORDER, quadrantFlags } from "../../src/domain/matrix";
 import type { Task } from "../../src/domain/types";
@@ -8,7 +8,7 @@ import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";
 import { type AppMount, U1Host, click, day, dragTo, fakeResizeObserver, focusedIndex, indexOfTaskId, keydown, mountApp, mountNode, pressFocused, pressKey, pressTab, releaseAt, rowOf, seedTasks, settle, taskId, undoDepth } from "./app-helpers";
 import { cardsIn, completedToggle, matrix, openMatrix, quadrantEl } from "./matrix-helpers";
-import { cssBlock } from "./styles-helpers";
+import { cssBlock, cssSection } from "./styles-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // An Eisenhower matrix quadrant above VIRTUAL_THRESHOLD rows draws only the rows near its viewport. The app runs over the
@@ -44,6 +44,7 @@ function layOut(narrow: () => boolean, rowHeight: (i: number) => number = () => 
 	gapStyle = document.head.appendChild(document.createElement("style"));
 	gapStyle.textContent = `.cp-matrix-q .cp-task-rows { row-gap: ${gap}px }`;
 	layout = fakeLayout({
+		floating: { selector: ".cp-matrix-ghost", position: cssBlock(".checkpoint-view .cp-matrix-ghost {").includes("position: fixed") ? "fixed" : "absolute" },
 		viewport: (el) => {
 			if (el.classList.contains("cp-matrix-q-body")) return narrow() ? undefined : QUADRANT_VIEW;
 			return narrow() && el.classList.contains("cp-matrix-main") ? SECTION_VIEW : undefined;
@@ -326,6 +327,72 @@ describe.each([
 		await settle();
 		expect(scrollerOf(m).scrollTop).toBe(0);
 		expect(shown(m)[0]).toMatch(/^150 at /);
+	});
+});
+
+describe("#335: dragging in a narrow pane, where the section scrolls", () => {
+	const X = 100;
+	/** What scrolls below 800 px, from the stylesheet: the drag asks which elements around the grid scroll. */
+	const narrowStyle = () => {
+		const rules = cssBlock("@container cp-app (max-width: 800px)", cssSection("M4 matrix"));
+		gapStyle!.textContent += `.cp-matrix-main { ${cssBlock(".checkpoint-view .cp-matrix-main", rules)} }`;
+	};
+	const quadrantAt = (m: Mount, y: number) =>
+		QUADRANT_ORDER.find((q) => {
+			const r = quadrantEl(m.root, q).getBoundingClientRect();
+			return y >= r.top && y < r.bottom;
+		});
+	const highlighted = (m: Mount) => matrix(m.root).querySelector<HTMLElement>(".is-drop-target")?.dataset.quadrant;
+
+	/** 30 cards in quadrant I and 30 in II; card 2 is picked up 5 px below its top and held at `y`. */
+	async function hold(y: number) {
+		const m = await mount(60, (i) => quadrantFlags(i < 30 ? "urgent-important" : "important"), { narrow: true });
+		narrowStyle();
+		const card = cardOf(m, 2)!;
+		await dragTo(card, { x: X, y: card.getBoundingClientRect().top + 5 }, { x: X, y }, false);
+		const ghostTop = () => matrix(m.root).querySelector(".cp-matrix-ghost")!.getBoundingClientRect().top;
+		return { m, card, ghostTop };
+	}
+
+	it("holding a card at the bottom edge scrolls the section to its end and stops there; the copy stays under the pointer", async () => {
+		const frames: FrameRequestCallback[] = [];
+		const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+		try {
+			const y = SECTION_VIEW - 5;
+			const { m, card, ghostTop } = await hold(y);
+			const end = layout!.contentHeight(m.section) - SECTION_VIEW;
+			const run = () => {
+				const before = m.section.scrollTop;
+				for (const cb of frames.splice(0)) cb(0);
+				if (m.section.scrollTop !== before) m.section.dispatchEvent(new Event("scroll"));
+			};
+			run();
+			run();
+			expect(m.section.scrollTop).toBeGreaterThan(0);
+			expect(ghostTop()).toBe(y - 5);
+			for (let i = 0; i < 300; i++) run();
+			await settle();
+			expect(m.section.scrollTop).toBe(end);
+			expect(ghostTop()).toBe(y - 5);
+			expect(highlighted(m)).toBe(quadrantAt(m, y));
+			await releaseAt(card, { x: X, y });
+			expect(quadrantOf(taskIn(m, 2))).toBe(quadrantAt(m, y));
+		} finally {
+			raf.mockRestore();
+		}
+	});
+
+	it("after the wheel, the copy and the highlighted quadrant are right before the pointer moves", async () => {
+		const y = 400;
+		const { m, card, ghostTop } = await hold(y);
+		expect(ghostTop()).toBe(y - 5);
+		expect(highlighted(m)).toBe("urgent-important");
+		await layout!.scrollTo(m.section, quadrantEl(m.root, "important").getBoundingClientRect().top);
+		expect(ghostTop()).toBe(y - 5);
+		expect(highlighted(m)).toBe("important");
+		await releaseAt(card, { x: X, y });
+		expect(quadrantOf(taskIn(m, 2))).toBe("important");
+		expect(undoDepth(m)).toBe(1);
 	});
 });
 

@@ -64,7 +64,7 @@ When a task becomes more or less pressing, move it. Each way below sets the task
 Drag a card onto another quadrant. The card stays dimmed in place while a copy follows the pointer. When you drop it, a notice says where it went and offers **Undo**.
 
 - Press Escape to cancel a drag.
-- Hold the card near the top or bottom of a long quadrant to scroll it.
+- Hold the card near the top or bottom of a long quadrant to scroll it. When the quadrants are in one column, hold it near the top or bottom of the page.
 - Dragging works with a mouse or pen. On a touch screen, use the menu or the details pane.
 
 ### Use the keyboard
