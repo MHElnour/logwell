@@ -547,6 +547,10 @@ describe("the popover layer", () => {
 			expect(css).toMatch(/\.cp-more-pop[^{]*\{[^}]*overflow-y:\s*auto/);
 		});
 
+		it("#4: a popover that gets the focus from a press on its text shows no ring, in the page and in the Quick Add window", () => {
+			expect(css).toMatch(/\.checkpoint-view \.cp-pop:focus,\s*\.checkpoint-quick-add-modal \.cp-pop:focus \{\s*outline: none;/);
+		});
+
 		it("resets the browser's popover styles and places a top-layer popover from the variables", async () => {
 			const rule = css.match(/\.checkpoint-view \.cp-pop\[popover\],\s*\.checkpoint-quick-add-modal \.cp-pop\[popover\]\s*\{([^}]*)\}/);
 			expect(rule).not.toBeNull();

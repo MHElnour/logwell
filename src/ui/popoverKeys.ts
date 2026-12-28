@@ -1,4 +1,4 @@
-// The keys every popover has (the add bar's, the repeat picker's and those of the task details), the focus on what one
+// What every popover is and does (the add bar's, the repeat picker's and those of lines): its keys, the focus on what one
 // opens with, and the press outside that closes one.
 
 // tagName, not instanceof: the view can live in a popout window with its own HTMLElement classes.
@@ -35,6 +35,26 @@ export function onPressOutside(anchor: HTMLElement, onPress: () => void, isInsid
 	return () => doc.removeEventListener("mousedown", onMouseDown, true);
 }
 
+/** What was pressed last in each popover: Tab goes on from there while the popover itself has the focus. */
+const lastPressed = new WeakMap<HTMLElement, Element>();
+
+/**
+ * What makes an element a popover, named by the text `titleId`: spread it on the element. A press on text, a gap or a
+ * disabled control in it gives it the focus itself, so that its keys go on working.
+ */
+export function popoverBox(ref: { current: HTMLDivElement | null }, titleId: string, close: () => void) {
+	return {
+		ref,
+		role: "dialog" as const,
+		"aria-labelledby": titleId,
+		tabIndex: -1,
+		onMouseDown: (e: MouseEvent) => {
+			if (ref.current !== null) lastPressed.set(ref.current, e.target as Element);
+		},
+		onKeyDown: (e: KeyboardEvent) => popoverKeyDown(e, ref.current, close),
+	};
+}
+
 /** The keys every popover shares. */
 export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close: () => void): void {
 	if (e.isComposing) return;
@@ -58,8 +78,10 @@ export function popoverKeyDown(e: KeyboardEvent, root: HTMLElement | null, close
 		const isOutside = !root.contains(active);
 		// An option reached with the arrow keys is no Tab stop: Tab goes on from where it stands, and round at the end.
 		if (!isOutside && !list.includes(active as HTMLElement)) {
+			const pressed = active === root ? lastPressed.get(root) : undefined;
+			const from = pressed !== undefined && root.contains(pressed) ? pressed : active!;
 			const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
-			const near = (e.shiftKey ? [...list].reverse() : list).find((el) => active!.compareDocumentPosition(el) & side);
+			const near = (e.shiftKey ? [...list].reverse() : list).find((el) => from.compareDocumentPosition(el) & side);
 			e.preventDefault();
 			(near ?? (e.shiftKey ? last : first)).focus();
 			return;

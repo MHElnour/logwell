@@ -10,7 +10,7 @@ import { ICON } from "./icons";
 import { MonthGrid, useMonthView } from "./MonthPicker";
 import { NumberStepper } from "./NumberStepper";
 import { OptionList } from "./OptionList";
-import { focusWhenDrawn, popoverKeyDown } from "./popoverKeys";
+import { focusWhenDrawn, popoverBox } from "./popoverKeys";
 import {
 	NTH_OPTIONS,
 	PRESET_IDS,
@@ -387,13 +387,7 @@ export function RepeatPicker(props: FacesProps & { onClose: () => void }) {
 	const titleId = useUniqueId("cp-repeat-pop");
 	const rootRef = useRef<HTMLDivElement>(null);
 	return (
-		<div
-			ref={rootRef}
-			class="cp-pop cp-repeat-pop is-inline"
-			role="dialog"
-			aria-labelledby={titleId}
-			onKeyDown={(e) => popoverKeyDown(e, rootRef.current, props.onClose)}
-		>
+		<div {...popoverBox(rootRef, titleId, props.onClose)} class="cp-pop cp-repeat-pop is-inline">
 			<div class="cp-pop-body">
 				<RepeatFaces {...props} titleId={titleId} />
 			</div>

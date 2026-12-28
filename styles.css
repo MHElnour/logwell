@@ -1889,10 +1889,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	width: var(--cp-pop-anchor-w, 100%);
 }
 
-.checkpoint-view .cp-pop.cp-line-pop:focus {
-	outline: none;
-}
-
 /* A line of the fields card is inside the card's border: its popover reaches over that, to the card's edges. */
 .checkpoint-view .cp-details-fields .cp-pop.cp-line-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) + 2 * var(--border-width));
@@ -4433,6 +4429,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font-size: var(--font-ui-small);
 	/* Limited only by the window (popoverFit.ts); scrolls only when the window is too short. */
 	max-height: var(--cp-pop-max, none);
+}
+
+/* A press on its text or a gap gives it the focus, for its keys only. */
+.checkpoint-view .cp-pop:focus,
+.checkpoint-quick-add-modal .cp-pop:focus {
+	outline: none;
 }
 
 /* Not enough room below the bar: open above it. */

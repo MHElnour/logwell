@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
+import { focusables } from "../../src/ui/popoverKeys";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
-import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressKey, q, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressFocused, pressKey, pressPlain, q, qa, settle, titleInput, typeInto } from "./app-helpers";
 
 // The add bar (highlighting, manual pills, tools), the date popover and the more menu.
 // Real services and parser, a fake host. The harness clock is 2026-10-01T10:00Z (Thursday),
@@ -100,6 +101,69 @@ describe("add bar tools", () => {
 		m.unmount();
 		expect(spy.mock.calls.some(([type]) => type === "mousedown")).toBe(true);
 		spy.mockRestore();
+	});
+});
+
+describe("a press on a part of a popover that takes no focus", () => {
+	const openDate = (root: HTMLElement) => click(dateTool(root));
+	const openCustom = async (root: HTMLElement) => {
+		await openDate(root);
+		await click(q(root, '.cp-pop-row[data-row="repeat"]'));
+		await click(qa(root, ".cp-repeat-presets .cp-opt").at(-1));
+	};
+	const openMore = (root: HTMLElement) => click(moreTool(root));
+	const openTags = async (root: HTMLElement) => {
+		await openMore(root);
+		await click(q(root, '.cp-pop-row[data-row="tags"]'));
+	};
+	it.each<{ name: string; open: (root: HTMLElement) => Promise<void>; part: string; tool: (root: HTMLElement) => HTMLElement }>([
+		{ name: "the month name", open: openDate, part: ".cp-cal-title", tool: dateTool },
+		{ name: "the gap around the switch", open: openDate, part: ".cp-date-pop-head", tool: dateTool },
+		{ name: "the title of the custom repeat", open: openCustom, part: ".cp-repeat-head > span", tool: dateTool },
+		{ name: "the heading of the more menu", open: openMore, part: ".cp-pop-label", tool: moreTool },
+		{ name: "the text of a submenu", open: openTags, part: ".cp-pop-empty", tool: moreTool },
+	])("#4: on $name leaves the keys working: Enter saves nothing, Tab goes to a control, Escape closes and gives the focus back", async (c) => {
+		const m = await mountQuickForm();
+		await typeInto(titleInput(m.root), "Pay rent");
+		await c.open(m.root);
+		const pop = q(m.root, ".cp-pop");
+		await pressPlain(q(pop, c.part));
+		expect(document.activeElement).toBe(pop);
+		await pressFocused("Enter");
+		expect([m.saved, pop.isConnected]).toEqual([[], true]);
+		await pressFocused("Tab");
+		expect([pop.contains(document.activeElement), document.activeElement?.tagName]).toEqual([true, "BUTTON"]);
+		await pressPlain(q(pop, c.part));
+		await pressFocused("Escape");
+		expect([m.root.querySelector(".cp-pop"), document.activeElement, m.closed.n]).toEqual([null, c.tool(m.root), 0]);
+	});
+
+	it("#4: Tab goes on from where the press was, and Shift+Tab goes back from there", async () => {
+		const m = await mountQuickForm();
+		await openCustom(m.root);
+		const pop = q(m.root, ".cp-pop");
+		const controls = focusables(pop);
+		const after = controls.indexOf(q(pop, ".cp-repeat-every button"));
+		expect(after).toBeGreaterThan(1);
+		for (const [shiftKey, to] of [
+			[false, after],
+			[true, after - 1],
+		] as const) {
+			await pressPlain(q(pop, ".cp-repeat-every > span"));
+			await pressFocused("Tab", { shiftKey });
+			expect(controls.indexOf(document.activeElement as HTMLElement)).toBe(to);
+		}
+	});
+
+	it.each([
+		{ key: "ArrowDown", to: "the first control", at: 0 },
+		{ key: "ArrowUp", to: "the last one", at: -1 },
+	])("#4: $key goes to $to of the more menu", async ({ key, at }) => {
+		const m = await mountQuickForm();
+		await openMore(m.root);
+		await pressPlain(q(m.root, ".cp-pop-label"));
+		await pressFocused(key);
+		expect(document.activeElement).toBe(qa(morePop(m.root)!, "button").at(at));
 	});
 });
 

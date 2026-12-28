@@ -31,5 +31,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#4) Fixed the popovers for a tag and for moving a day in the task details, which stayed open but no longer listened to the keyboard after a click on the text beside them. Such a click now closes them.
 - (#4) Fixed an open popover, such as the date of a task, still standing there without the keyboard focus when you switched to another section with a hotkey and came back. Switching now closes it, and a date you entered is saved.
 - (#4) Fixed the keyboard focus getting lost when you remove a tag in the task details. It now goes to **Add tag**.
+- (#4) Fixed Escape, Tab and the arrow keys doing nothing in the **Date** and **Priority, list, tags and note** popovers of Quick Add, and in the repeat options there, after a click on a heading or an empty part of them.
 
 ## Security

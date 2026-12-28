@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { useStableCallback } from "./hooks";
 import { usePopoverFit } from "./popoverFit";
-import { focusables, onPressOutside, popoverKeyDown } from "./popoverKeys";
+import { focusables, onPressOutside, popoverBox } from "./popoverKeys";
 
 /** The space between a line and its popover. */
 const GAP = 4;
@@ -101,23 +101,22 @@ export function LinePopover(props: PopoverLook & {
 			doc.removeEventListener("focusin", onFocus);
 		};
 	}, []);
+	const box = popoverBox(ref, props.titleId, onClose);
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (e.key === "Escape" && !e.isComposing) props.onEscape?.();
-		popoverKeyDown(e, ref.current, onClose);
+		box.onKeyDown(e);
 	};
 	const onMouseDown = (e: MouseEvent) => {
+		box.onMouseDown(e);
 		// In the field a press places the cursor and selects text.
-		if ((e.target as Element).tagName !== "INPUT") e.preventDefault();
+		if (props.keepsFocus === true && (e.target as Element).tagName !== "INPUT") e.preventDefault();
 	};
 	return (
 		<div
-			ref={ref}
+			{...box}
 			class={`cp-pop cp-line-pop ${props.cls ?? ""}`}
-			role="dialog"
-			aria-labelledby={props.titleId}
-			tabIndex={-1}
 			onKeyDown={onKeyDown}
-			onMouseDown={props.keepsFocus === true ? onMouseDown : undefined}
+			onMouseDown={onMouseDown}
 		>
 			{props.head}
 			<div class="cp-pop-body">{props.children}</div>

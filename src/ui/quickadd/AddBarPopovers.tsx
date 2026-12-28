@@ -15,7 +15,7 @@ import { useUniqueId } from "../hooks";
 import { ICON } from "../icons";
 
 import { quadrantWords } from "../matrix/quadrants";
-import { focusables, popoverKeyDown } from "../popoverKeys";
+import { focusables, popoverBox } from "../popoverKeys";
 import { usePopoverFit } from "../popoverFit";
 import { QaIcon, type SetIcon } from "./QaIcon";
 import type { QuickAddModel } from "./QuickAddModel";
@@ -125,6 +125,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	};
 	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
 	const close = (refocus: boolean) => model.closePopover(refocus);
+	const box = popoverBox(rootRef, dialogLabelId, () => close(true));
 	const pick = (date: LocalDate) => {
 		model.setDate(date);
 		month.show(date, false);
@@ -147,13 +148,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 
 	if (face === "custom") {
 		return (
-			<div
-				ref={rootRef}
-				class="cp-pop cp-date-pop cp-repeat-pop"
-				role="dialog"
-				aria-labelledby={dialogLabelId}
-				onKeyDown={(e) => popoverKeyDown(e, rootRef.current, () => close(true))}
-			>
+			<div {...box} class="cp-pop cp-date-pop cp-repeat-pop">
 				<div class="cp-pop-body">
 					<RepeatCustom
 						{...repeatEnv()}
@@ -171,13 +166,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	}
 
 	return (
-		<div
-			ref={rootRef}
-			class="cp-pop cp-date-pop"
-			role="dialog"
-			aria-labelledby={dialogLabelId}
-			onKeyDown={(e) => popoverKeyDown(e, rootRef.current, () => close(true))}
-		>
+		<div {...box} class="cp-pop cp-date-pop">
 			<SrOnly id={dialogLabelId}>Date and duration</SrOnly>
 			<div class="cp-date-pop-head">
 				<SrOnly id={switchLabelId}>Date or duration</SrOnly>
@@ -298,6 +287,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const tagKeys = model.tagKeysValue();
 	const notePath = model.notePathValue();
 	const close = (refocus: boolean) => model.closePopover(refocus);
+	const box = popoverBox(rootRef, dialogLabelId, () => close(true));
 	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
 
 	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu. After
@@ -314,7 +304,8 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 		if (!e.isComposing && root !== null && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
 			const list = focusables(root);
 			const at = list.indexOf(root.ownerDocument.activeElement as HTMLElement);
-			const next = list[(at + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length];
+			// With the focus on the popover itself, Down starts at the first control and Up at the last.
+			const next = list[e.key === "ArrowDown" ? (at + 1) % list.length : (at <= 0 ? list.length : at) - 1];
 			if (next !== undefined) {
 				e.preventDefault();
 				e.stopPropagation();
@@ -322,7 +313,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 				return;
 			}
 		}
-		popoverKeyDown(e, root, () => close(true));
+		box.onKeyDown(e);
 	};
 
 	const onFlagKey = (e: KeyboardEvent, index: number) => {
@@ -466,7 +457,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	}
 
 	return (
-		<div ref={rootRef} class="cp-pop cp-more-pop" role="dialog" aria-labelledby={dialogLabelId} onKeyDown={onKeyDown}>
+		<div {...box} class="cp-pop cp-more-pop" onKeyDown={onKeyDown}>
 			<SrOnly id={dialogLabelId}>Priority, list, tags and note</SrOnly>
 			{body}
 		</div>

@@ -526,9 +526,16 @@ export async function typeInto(el: HTMLInputElement | HTMLTextAreaElement | HTML
 	await settle();
 }
 
-/** A press on something that takes no focus, as the browser does it: after it, the focus is on nothing. */
+/**
+ * A press on something that takes no focus itself, as the browser does it: what is around it gets the focus when it can
+ * (`tabindex`), else the focus is on nothing.
+ */
 export async function pressPlain(el: Element): Promise<void> {
-	if (el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) (document.activeElement as HTMLElement | null)?.blur();
+	if (el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) {
+		const around = el.closest<HTMLElement>("[tabindex]");
+		if (around === null) (document.activeElement as HTMLElement | null)?.blur();
+		else around.focus();
+	}
 	await settle();
 }
 
