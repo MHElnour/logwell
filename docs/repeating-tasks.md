@@ -9,7 +9,11 @@ Some things come back, such as "Pay rent" every month. A repeating task stays on
 
 ## Make a task repeat
 
-The quickest way is to type `every …` in Quick Add, such as `Pay rent every month on the 1st @Home`. You can also use the picker. You find it in the **Repeat** row of the add bar's date picker, in the **Repeat** field under **All fields** in the **Quick add task** window, or in the **Repeat** line of the details pane.
+The quickest way is to type `every …` in Quick Add, such as `Pay rent every month on the 1st @Home`. You can also use the picker, which you find in three places:
+
+- The **Repeat** row of the add bar's date picker.
+- The **Repeat** field under **All fields** in the **Quick add task** window.
+- The **Repeat** line of the details pane.
 
 Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly** or **Custom…**. Here is how the dates are chosen:
 
@@ -25,7 +29,7 @@ A subtask cannot repeat. A repeating task can have subtasks, and they come back 
 
 ## Type a repeat
 
-You can write the repeat in the same line as the title. Quick Add reads a fixed set of phrases: a phrase from the tables below becomes the repeat, and anything else stays in the title. An `every …` that Quick Add cannot make shows "Recurrence not supported yet" and is never read as a date.
+You can write the repeat in the same line as the title. Quick Add reads a fixed set of phrases: a phrase from the tables below becomes the repeat, and anything else stays in the title. An `every …` that Quick Add cannot make shows "Recurrence not supported yet" and is never read as a date. To count from the day you complete the task, use the picker.
 
 | You type | It repeats |
 | --- | --- |
@@ -54,11 +58,15 @@ Write numbers in digits, from 1 to 999. `every 0 days` and `every 1000 days` are
 
 A single word such as `daily`, `weekly`, `monthly`, `yearly`, `quarterly`, `weekdays` or `mondays` repeats only when its phrase ends the text. The word can stand alone, or be followed only by its `on …`, a time, a start or an end, as in `Pay rent monthly on the 1st` or `Bday yearly on May 5`. So `Stretch daily` repeats, but `Daily standup` keeps its title.
 
-To give a repeat a time, add `at` right after it, such as `every monday at 9am` or `daily at 7:30pm`. A time right before the repeat works too: `Wake at 6am every day` repeats at 06:00. With a time range, such as `every monday at 5:30pm-6:30pm`, the task repeats at the start time, and `-6:30pm` stays in the title.
+### Give the repeat a time
+
+To give a repeat a time, add `at` right after it, such as `every monday at 9am` or `daily at 7:30pm`. A time right before the repeat works too: `Wake at 6am every day` repeats at 06:00. With a time range, such as `every monday at 5:30pm-6:30pm`, the task repeats at the start time, and `-6:30pm` stays in the title. `every monday 9am`, without `at`, repeats on Monday and reads `9am` as a time on its own.
 
 A bare hour from 1 to 12, such as `at 9`, makes Quick Add ask whether you mean 09:00 or 21:00. The task is not saved before you choose. Press Enter to open the choice; when you choose, the task is saved.
 
-You can also give the first and last date in the same line. Type them after the repeat and its time, in any order:
+### Give it a first and a last date
+
+You can give the first and last date in the same line. Type them after the repeat and its time, in any order:
 
 | You type | It does |
 | --- | --- |
@@ -83,7 +91,15 @@ An end that leaves no date for the repeat, such as `every friday until Wednesday
 
 Two bare weekdays after a complete repeat, as in `every day Mon-Fri` or `every day from Monday to Friday`, are not read as a start and an end, or as the repeat's days. They stay one "Use as date?" suggestion. Write `starting Monday until Friday` for a start and an end, or `every mon-fri` for those weekdays.
 
-Not supported yet. These show "Recurrence not supported yet" and set nothing:
+Without a repeat, the same words are read like this:
+
+- `until Dec 1` is a deadline.
+- A range such as `Oct 12 to Dec 1` sets a scheduled date and a deadline.
+- `ending`, `starting`, `till`, `beginning` and `from` stay in the title, and the date after them is read as a date.
+
+### What is not supported yet
+
+These show "Recurrence not supported yet" and set nothing:
 
 - Hourly or minute repeats: `every 3 hours`.
 - Several times or patterns in one task: `every monday at 9 and friday at 5`, `every 2nd and 4th tuesday`, two `every` phrases.
@@ -94,23 +110,20 @@ Not supported yet. These show "Recurrence not supported yet" and set nothing:
 
 A start or an end after such a phrase sets nothing either, as in `every 8 hours starting tomorrow`. The same goes for a date right after it, as in `every 8 hours tomorrow`, which is only offered with "Use as date?".
 
-Some words are not read as repeats and stay in the title:
+### Words that stay in the title
 
-- `3 times a day`, `twice a week`, `biweekly`, `bimonthly`, `each monday` and `each day`.
-- `the 1st of the month` without `each` or `every`. Write `the 1st of each month`.
+The title keeps everything that was not read, with no stray comma: `Read every day, 20 pages` becomes "Read 20 pages". These words are not read as repeats, so they stay too:
+
+- `biweekly`, `bimonthly`, `each monday` and `each day`. Quick Add offers nothing for them.
+- `3 times a day` and `twice a week`. Quick Add may offer "a day" or "a week" with "Use as date?".
+- `the 1st of the month` without `each` or `every`. Quick Add may offer "the month" with "Use as date?". Write `the 1st of each month`.
 - A part of the day after a weekday: `every sunday evening` repeats on Sunday, and "evening" stays in the title.
 
-For some of these, Quick Add may still offer a part such as "the month" with "Use as date?". `every monday 9am` repeats on Monday and reads `9am` as a time on its own. To count from the day you complete the task, use the picker.
+### When you picked a value by hand
 
-A value you pick by hand wins, and the typed one is offered as a "Replace …?" chip. Without a repeat, the same words are read like this:
+A value you pick by hand wins, and the typed one is offered as a "Replace …?" chip. Picking **Never** counts as no repeat here, so `until Dec 1` is then a deadline.
 
-- `until Dec 1` is a deadline.
-- A range such as `Oct 12 to Dec 1` sets a scheduled date and a deadline.
-- `ending`, `starting`, `till`, `beginning` and `from` stay in the title, and the date after them is read as a date.
-
-Picking **Never** counts as no repeat here, so `until Dec 1` is then a deadline. If you picked a repeat in the picker, a typed `until` date ends it, but `for …` stays text. An end that leaves the picked repeat no date is refused in the same way. If the picked repeat already has an end, the typed one is offered as a replacement.
-
-The title keeps everything that was not read, with no stray comma: `Read every day, 20 pages` becomes "Read 20 pages".
+If you picked a repeat in the picker, a typed `until` date ends it, but `for …` stays text. An end that leaves the picked repeat no date is refused in the same way. If the picked repeat already has an end, the typed one is offered as a replacement.
 
 ## Set a custom repeat
 
