@@ -1263,6 +1263,14 @@ describe("8. Dates", () => {
 			// the later date wins
 			{ in: "Call this morning tomorrow", locale: "any", title: "Call this morning", s: "2026-10-08", brief: ["scheduled|superseded|this morning", "scheduled|applied|tomorrow"] },
 		])("#6: $in", (row) => checkRow(row));
+
+		it.each<Row>([
+			{ in: "Report in half a quarter", locale: "any", title: "Report in half a quarter", chips: ["suggestion|scheduled|in half a quarter|d=2026-11-21|n=Use as date?"] },
+			{ in: "Report in 1.5 quarters", locale: "any", title: "Report in 1.5 quarters", chips: ["suggestion|scheduled|in 1.5 quarters|d=2027-02-21|n=Use as date?"] },
+			{ in: "Report by half a quarter", locale: "any", title: "Report by half a quarter", chips: ["suggestion|deadline|by half a quarter|d=2026-11-21|n=Use as date?"] },
+			// as a whole number of quarters is
+			{ in: "Report in 2 quarters", locale: "any", title: "Report in 2 quarters", chips: ["suggestion|scheduled|in 2 quarters|d=2027-04-07|n=Use as date?"] },
+		])("#324: a fraction of a quarter is only offered: $in", (row) => checkRow(row));
 	});
 
 	describe("two dates in one sentence", () => {

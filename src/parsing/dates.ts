@@ -32,6 +32,9 @@ const THIS_WORD_RE = /\bthis\b/iu;
 // No lookbehind (iOS): the character before is matched and ignored.
 const LEADING_ZERO_TIME_RE = /(?:^|[^\d:.])0[1-9]:[0-5]\d(?!\d)/u;
 const PAST_WORD_RE = /^(?:last|past|previous)\b/iu;
+// A fraction of a quarter ("in half a quarter", "in 1.5 quarters"): chrono counts its days, but a time counted in
+// quarters names no day, as a whole number of quarters does not.
+const FRACTION_OF_QUARTER_RE = /(?:\bhalf(?:\s+an?)?|\d\.\d+)\s*(?:quarters?|qtr)\b/iu;
 
 export type DateOutcome =
 	| { status: "applied" | "suggestion"; date: DateSpec; warning?: WallTimeWarning }
@@ -530,7 +533,7 @@ const meridiemKnownOf = (r: chrono.ParsedResult): boolean => r.start.isCertain("
 function readResult(r: chrono.ParsedResult, clock: Clock, fixed?: LocalDate): { date: LocalDate; dayCertain: boolean; hourCertain: boolean; outcome: DateOutcome } | null {
 	const { env, today, nowLocal, todayWeekday } = clock;
 	const start = r.start;
-	const dayKnown = fixed !== undefined || start.isCertain("day");
+	const dayKnown = fixed !== undefined || (start.isCertain("day") && !FRACTION_OF_QUARTER_RE.test(r.text));
 	const dayCertain = dayKnown || start.isCertain("weekday");
 	const hourCertain = start.isCertain("hour");
 	// The wall time chrono read, as UTC: its fields are the date, hour and minute, whatever the zone.
