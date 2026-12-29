@@ -134,6 +134,9 @@ const BROWSER_ANCHOR_PX = 4;
  */
 const owed = new WeakMap<HTMLElement, { at: number; px: number }>();
 
+/** What showed when a change began, while `useScrollAnchor` holds the view by it. */
+const holding = new WeakSet<Element>();
+
 function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	// At its top a scroller stays there, so that what comes in first shows; a browser's own scroll anchoring does the same.
 	if (scroller.scrollTop <= 0) return null;
@@ -166,9 +169,11 @@ export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iter
 	if (last.current.length !== state.length || last.current.some((s, i) => s !== state[i])) {
 		last.current = state;
 		anchors.current = [...scrollers()].map(readAnchor).filter((a) => a !== null);
+		for (const { shown } of anchors.current) for (const { el } of shown) holding.add(el);
 	}
 	useLayoutEffect(() => {
 		for (const { scroller, shown, rows } of anchors.current) {
+			for (const { el } of shown) holding.delete(el);
 			// No row is left: another view took the place of this one, and only its headings may have stayed.
 			if (!rows.some((el) => scroller.contains(el))) continue;
 			// The first one that is still there and in its place: the card at the top may be the one that left or was moved.
@@ -261,19 +266,18 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		return { keys, offsets: itemOffsets(keys.length, (i) => known.get(keys[i]!) ?? estimate, gap.current), gap: gap.current, index: null };
 	}, [enabled, items, version]);
 	const layoutRef = useRef(layout);
-	// The items changed: those that showed stay drawn for this render, wherever they are now, so `useScrollAnchor` can put
-	// the scroller back to them before the page shows. `entryView` was read from every item, so its places come from there.
+	// The items changed: the drawn ones that `useScrollAnchor` holds the view by stay drawn for this render, wherever they
+	// are now, so it can put the scroller back to them before the page shows. A listbox drawn before this one can have
+	// changed already, so where the viewport is cannot tell which these are.
 	const shownBefore: string[] = [];
 	const lastItems = useRef(items);
 	if (lastItems.current !== items) {
 		lastItems.current = items;
-		const { keys } = drawn.current;
-		const old = entryView === null ? layoutRef.current : { keys, offsets: itemOffsets(keys.length, (i) => sizes.current.get(keys[i]!) ?? props.estimate, gap.current) };
-		const seen = entryView ?? view;
-		if (enabled && old !== null && seen !== null) {
-			// The viewport last stored can be off by as much as `stale` allows.
-			const { start, end } = rangeIn(old.offsets, seen.top - OVERSCAN_PX / 2, seen.bottom + OVERSCAN_PX / 2);
-			shownBefore.push(...old.keys.slice(start, end));
+		let k = 0;
+		for (const child of boxRef.current?.children ?? []) {
+			if (isSpacer(child)) continue;
+			const key = drawn.current.keys[k++];
+			if (key !== undefined && holding.has(child)) shownBefore.push(key);
 		}
 	}
 	layoutRef.current = layout;

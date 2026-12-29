@@ -908,6 +908,20 @@ describe("#335: rows above the view arrive or leave", () => {
 		expect(set).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ then: "every row is still drawn", count: 80, added: 60 },
+		{ then: "the list passes the threshold", count: 100, added: 60 },
+		{ then: "it was past it before", count: VIRTUAL_THRESHOLD + 50, added: 60 },
+	])("a new group that comes in above the view leaves the same rows in view: $then", async ({ count, added }) => {
+		const today: Place = { open: (m) => click(sidebarItem(m.root, "Today")), list: places["a list"]!.list, control: "" };
+		const m = await mount(today, count, (i) => ({ title: `Task ${i}`, scheduled: day("2026-10-01") }));
+		await layout!.scrollTo(scroller(m, today), 3000);
+		const before = inView(m, today);
+		expect(before.length).toBeGreaterThan(5);
+		await writtenElsewhere(m, first(m, added).map((t) => ({ ...t, scheduled: day("2026-09-20") })));
+		expect(inView(m, today)).toEqual(before);
+	});
+
 	it("a browser that also holds the view, and rounds it its own way, does not end that", async () => {
 		const at = places["the matrix"]!;
 		// Every row never drawn is taller than it counts, so the view is put back once more for those drawn next.
