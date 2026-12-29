@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CalendarAction, type CalendarDecision, decide, eventName, type EventState } from "../../src/domain/caldav/decision";
+import { type CalendarAction, type CalendarDecision, decide, eventName, type EventState, goneAtOnce } from "../../src/domain/caldav/decision";
 import { type CalendarTask, newEvent, readEvent, syncedValues, updatedEvent } from "../../src/domain/caldav/event";
 import type { CalendarLink, DateSpec, Task } from "../../src/domain/types";
 import { day, makeCalendarLink, makeTask, timed } from "../persistence/fixtures";
@@ -504,5 +504,77 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 				expect(back, label).toMatchObject({ summary: `${extra.done ? "✓ " : ""}${ours.title}`, start: ours.scheduled, minutes: start.kind === "date" ? null : ours.plannedDurationMin });
 			}
 		}
+	});
+});
+
+describe("many events gone at once", () => {
+	type Decided = { taskId: string; task: Task | null; link: CalendarLink | null; action: Exclude<CalendarAction, { kind: "read" }> };
+	const decided = (t: Task | null, link: CalendarLink | null, event: EventState): Decided => {
+		const action = decideFor(t, link, event);
+		if (action.kind === "read") throw new Error("not decided yet");
+		return { taskId: "t1", task: t, link, action };
+	};
+	const deleted = decided(task(), linkOf(), GONE);
+	const crossedOut = decided(task(), linkOf(), there(cancelled));
+	const movedHere = decided(task({ scheduled: AT_15 }), linkOf(), GONE);
+	const crossedOutMovedHere = decided(task({ scheduled: AT_15 }), linkOf(), there(cancelled));
+	const kept = decided(task(), linkOf(), there(null, "v1"));
+	const changed = decided(task(), linkOf(), there(edited(textOf(AGREED), { title: "Call Ann" })));
+	const finished = decided(task(DONE), linkOf(), GONE);
+	const finishedKept = decided(task(DONE), linkOf(task(DONE)), there(null, "v1"));
+	const trashed = decided(null, linkOf(), GONE);
+	const undated = decided(task(NO_DATE), linkOf(), there(null, "v1"));
+	const unlinked = decided(task(), null, UNLISTED);
+	const unlinkedCrossedOut = decided(task(), null, there(cancelled));
+	const foreign = decided(task(), linkOf(AGREED, { calendar: "c-0" }), GONE);
+	const onItsWay = decided(task(), linkOf(AGREED, { etag: null, base: {}, sent: syncedValues(AGREED) }), GONE);
+	const crossedOutOnItsWay = decided(task(), linkOf(AGREED, { etag: null, base: {}, sent: syncedValues(AGREED) }), there(cancelled));
+	const times = (n: number, d: Decided): Decided[] => Array.from({ length: n }, () => ({ ...d }));
+	const NONE: ReadonlySet<string> = new Set();
+
+	it.each<[string, Decided[], number]>([
+		["none", times(9, kept), 0],
+		["one, the only one there is", [deleted], 0],
+		["four of many", [...times(4, deleted), kept], 0],
+		["five of many", [...times(5, deleted), ...times(100, kept)], 5],
+		["five, deleted and cancelled together", [...times(3, deleted), ...times(2, crossedOut), kept], 5],
+		["five, two of them moved here since", [...times(3, deleted), movedHere, crossedOutMovedHere, kept], 5],
+		["two of two", times(2, deleted), 2],
+		["two of three", [...times(2, deleted), kept], 0],
+		["two, beside one that changed in the calendar", [...times(2, deleted), changed], 0],
+		["all, beside a finished task whose event is there", [...times(2, deleted), finishedKept], 2],
+		["all, beside tasks that get their first event", [...times(2, deleted), ...times(3, unlinked)], 2],
+		["all, beside events on their way after a send that failed", [...times(2, deleted), onItsWay, crossedOutOnItsWay], 2],
+		["events on their way after a send that failed", [...times(9, onItsWay), ...times(9, crossedOutOnItsWay), kept], 0],
+		["all, beside a link of another connection", [...times(2, deleted), ...times(3, foreign)], 2],
+		["all, beside tasks without a date", [...times(2, deleted), ...times(3, undated)], 2],
+		["cancelled ones that had no link", [...times(9, unlinkedCrossedOut), kept], 0],
+		["many of finished tasks", [...times(9, finished), kept], 0],
+		["many of tasks in the Trash", [...times(9, trashed), kept], 0],
+		["four of open tasks and many of finished ones", [...times(4, deleted), ...times(9, finished), kept], 0],
+	])("%s: how many wait for the user", (_name, all, count) => {
+		const waiting = goneAtOnce(all, NONE);
+		expect(waiting).toEqual(count === 0 ? [] : all.filter((d) => [deleted, crossedOut, movedHere, crossedOutMovedHere].some((gone) => gone.action === d.action)));
+		expect(waiting).toHaveLength(count);
+	});
+
+	it.each<[string, Decided[], Decided[], number]>([
+		["one of five was finished since", times(5, deleted), [...times(4, deleted), finished, kept], 4],
+		["one of five has no date any more", times(5, deleted), [...times(4, deleted), undated, kept], 4],
+		["a new task got its event beside two of two", times(2, deleted), [...times(2, deleted), kept], 2],
+		["the events of all but one are there again", times(5, deleted), [deleted, ...times(5, kept)], 1],
+		["the event of each is there again", times(2, deleted), times(3, kept), 0],
+		["the task was moved here", times(2, deleted), [movedHere, crossedOut, kept], 2],
+	])("a task that waits goes on waiting while its event is gone: %s", (_name, before, after, count) => {
+		const named = (all: Decided[]): Decided[] => all.map((d, i) => ({ ...d, taskId: `t${i}` }));
+		const first = goneAtOnce(named(before), NONE);
+		expect(first).toHaveLength(before.length);
+		const waiting = goneAtOnce(named(after), new Set(first.map((d) => d.taskId)));
+		expect(waiting).toEqual(named(after).slice(0, count));
+	});
+
+	it("one more that is gone beside a few that wait does not wait with them", () => {
+		const all = [{ ...deleted, taskId: "waits" }, { ...deleted, taskId: "new" }, { ...kept, taskId: "kept" }];
+		expect(goneAtOnce(all, new Set(["waits"])).map((d) => d.taskId)).toEqual(["waits"]);
 	});
 });

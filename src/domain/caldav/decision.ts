@@ -222,3 +222,25 @@ export function decide(input: CalendarDecision): CalendarAction {
 	if (read.cancelled && link !== null && !isWithoutEvent(link) && !comesBack(synced, values)) return { kind: "clear" };
 	return merge(input, synced, known, event.etag, event.text, read);
 }
+
+/** So many events gone at once look like a mistake or a broken calendar, not like a user who deleted them. */
+const MANY_GONE = 5;
+const LEAST_ALL_GONE = 2;
+
+/**
+ * The decisions that wait until the user chose: those of the open tasks whose events were deleted or cancelled, when
+ * they are five or more, or all of at least two linked ones; else those of them that wait already, by the task ids in
+ * `waiting`. Every other decision goes on. It takes the decisions of a whole sync, each event read, so that none that
+ * may be gone is missing from the count.
+ */
+export function goneAtOnce<T extends Pick<CalendarDecision, "taskId" | "task" | "link"> & { action: Exclude<CalendarAction, { kind: "read" }> }>(decided: readonly T[], waiting: ReadonlySet<ID>): T[] {
+	const linked = decided.filter(({ task, link, action }) => link !== null && !isOnItsWay(action) && action.kind !== "skip" && task?.status === "open" && syncsToCalendar(task));
+	const gone = linked.filter(({ action }) => action.kind === "clear" || ("putBack" in action && action.putBack));
+	const isAll = gone.length === linked.length && gone.length >= LEAST_ALL_GONE;
+	return gone.length >= MANY_GONE || isAll ? gone : gone.filter(({ taskId }) => waiting.has(taskId));
+}
+
+/** Whether the event is sent once more, new or no longer cancelled, because the last send failed. */
+function isOnItsWay(action: CalendarAction): boolean {
+	return "putBack" in action && !action.putBack && isEmpty(action.link.base);
+}
