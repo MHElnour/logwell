@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { makeReadOnly } from "../app/harness";
-import { DB_PATH } from "../persistence/fixtures";
+import { newerCopyLabel } from "../../src/persistence/backups";
+import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { atSchema, DB_PATH } from "../persistence/fixtures";
 import { type AppMount, click, mountApp, q } from "./app-helpers";
 
 // Not the real limits, so a number typed into the page's text shows.
@@ -109,6 +111,18 @@ describe("#224: a file with Git merge markers", () => {
 		const section = [...m.root.querySelectorAll(".cp-data-section")].find((s) => s.querySelector("h3")?.textContent === "Conflicts")!;
 		const item = await vi.waitFor(() => q(section, "li"));
 		expect(item.textContent).toContain("Damaged file copy");
+	});
+});
+
+describe("a conflict copy that needs a newer version of Logwell", () => {
+	it("is named so and offers Dismiss only", async () => {
+		const m = await mountApp();
+		await m.h.store.backupStore!.writeConflict(atSchema(m.h.dbText(), CURRENT_SCHEMA_VERSION + 1), newerCopyLabel(CURRENT_SCHEMA_VERSION + 1));
+		await click(m.root.querySelector('.cp-db-footer [aria-label="Data"]'));
+		const section = [...m.root.querySelectorAll(".cp-data-section")].find((s) => s.querySelector("h3")?.textContent === "Conflicts")!;
+		const item = await vi.waitFor(() => q(section, "li"));
+		expect(item.textContent).toContain("Copy from a newer version");
+		expect([...item.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Dismiss"]);
 	});
 });
 

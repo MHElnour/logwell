@@ -9,8 +9,8 @@ Source: https://github.com/ (see repository README)
 `;
 
 const production = process.argv[2] === "production";
-// Profiling build for the limits harness (e2e-tests/limits/profile.e2e.ts): production settings, but not minified, with an external
-// source map, so CPU profiles show real function names. Never used for a release: `npm run build` does not set it.
+// Profiling build (`npm run profile`): production settings, but not minified, with an external
+// source map, so recordings show real function names. Never used for a release: `npm run build` does not set it.
 const profiling = process.env.LOGWELL_PROFILE_BUILD === "1";
 
 const context = await esbuild.context({

@@ -191,13 +191,8 @@ describe("sync links", () => {
 			expect(next.syncLinks.get("list:inbox")).toEqual(l);
 			const removed = applyOps(next, [{ c: "syncLinks", id: "list:inbox", v: null }]);
 			expect(removed.syncLinks.size).toBe(0);
-			const replayed = replayJournal(
-				data,
-				[{ rev: "r-1", base: data.meta.revision, at: NOW, ops: [{ c: "syncLinks", id: "list:inbox", v: l }] }],
-				data.meta.revision,
-			);
-			expect(replayed.revision).toBe("r-1");
-			expect(replayed.data.syncLinks.get("list:inbox")).toEqual(l);
+			const replayed = replayJournal(data, [{ rev: "r-1", base: data.meta.revision, at: NOW, ops: [{ c: "syncLinks", id: "list:inbox", v: l }] }]);
+			expect(replayed.syncLinks.get("list:inbox")).toEqual(l);
 		});
 
 		it("a damaged op fails like a damaged file record", () => {

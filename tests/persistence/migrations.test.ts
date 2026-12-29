@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { MIGRATIONS, type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
-import { CURRENT_SCHEMA_VERSION, type DbData, inboxCategory, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData, inboxCategory, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { parseDbText, serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
 import type { JournalOp } from "../../src/persistence/journal";
@@ -305,6 +305,51 @@ describe("opening an older file", () => {
 		await h.store.close();
 		expect(h.dbText()).toBe(newer);
 		expect(h.fs.writes).toEqual([]);
+	});
+});
+
+describe("a database of a released version", () => {
+	/** `text` as 0.7.0 writes it: its header names the last revision of each device. */
+	const named = (text: string): string => text.replace('"writtenBy"', '"deviceRevisions":{"start:":"r-b1c2d3e4f5a6","d-a81f00000001":"r-c2d3e4f5a6b7"},"writtenBy"');
+	const RELEASED = [
+		...[1, 2, 3, 4, 5, 6, 7].map((version) => ({ name: `schema ${version}`, text: frozenText(version) })),
+		{ name: "schema 8 of 0.6.0", text: frozenText(8) },
+		{ name: "schema 8 of 0.7.0", text: named(frozenText(8)) },
+	];
+	const ROOT = SNAPSHOTS.replace("/snapshots", "");
+
+	it.each(RELEASED)("$name: an edit writes it as schema 8, with every record and every backup as it was, and a backup restores", async ({ text }) => {
+		const h = harness(text);
+		h.clock.set(NOW);
+		const before = loadWithIssues(text, NOW).data;
+		const snapshot = `${SNAPSHOTS}/daily-20261001T080000000Z.cpbase`;
+		const backups: [string, string][] = [
+			[snapshot, text],
+			[`${ROOT}/journal.ndjson`, `{"rev":"${before.meta.revision}","base":null,"at":"2026-10-01T08:00:00.000Z","ops":[]}\n`],
+			[`${ROOT}/conflicts/20261001T080000000Z-r-1.cpbase`, text],
+		];
+		for (const [path, content] of backups) h.fs.files.set(path, content);
+		await h.store.open();
+		h.addTask(makeTask("new"));
+		await h.saveNow();
+		expect(h.dbText()).toContain(`"schemaVersion":${UNLINKED_SCHEMA_VERSION},`);
+		expect(h.dbText()).not.toContain("calendarLinks");
+		const after = loadWithIssues(h.dbText(), NOW);
+		expect(after.issues).toEqual([]);
+		expect(collectionsOf(after.data)).toEqual({ ...collectionsOf(before), tasks: new Map([...before.tasks, ["new", makeTask("new")]]) });
+		expect(backups.map(([path]) => [path, h.fs.files.get(path)])).toEqual(backups);
+		expect(h.events.filter((e) => e.type === "conflict" || e.type === "lost-revision" || e.type === "read-only")).toEqual([]);
+		await h.store.restoreSnapshot(snapshot);
+		expect(collectionsOf(h.store.data)).toEqual(collectionsOf(before));
+	});
+
+	it("schema 8 of 0.7.0: opened and closed, it is not written", async () => {
+		const text = named(frozenText(8));
+		const h = harness(text);
+		await h.store.open();
+		await h.store.close();
+		expect(h.dbText()).toBe(text);
+		expect(h.fs.writes).not.toContain(DB_PATH);
 	});
 });
 

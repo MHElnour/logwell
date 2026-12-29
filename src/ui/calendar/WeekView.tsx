@@ -1,16 +1,18 @@
 import type { MutableRef } from "preact/hooks";
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import { type CalendarContext, type DayHours, type TimedSegment, layoutWeek } from "../../domain/calendar";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type CalendarContext, type DayHours, type DayItem, type DrawnBlock, type FoldedWindow, type TimedSegment, dayItems, layoutWeek } from "../../domain/calendar";
 import { plural } from "../../domain/text";
 import { pad2 } from "../../domain/time";
 import type { ID, LocalDate, Task } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
+import { isFocusLost } from "../popoverKeys";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, dropClass, isDragged, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, dropClass, isDragged, isSelectedEntry, timedKey } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
-import { ALLDAY_LIMIT, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
+import { FoldedTasks } from "./FoldedTasks";
+import { ALLDAY_LIMIT, NARROW_DAY_PX, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
@@ -47,6 +49,37 @@ function HourMark({ day, hours }: { day: LocalDate; hours: DayHours | undefined 
 /** Either half of a block that runs past midnight: resizing it would cut the task at the day end, so it has no handle. */
 const crossesMidnight = (seg: TimedSegment) => seg.continued || seg.endMin - seg.startMin < seg.durationMin;
 
+type WeekItems = ReadonlyMap<LocalDate, DayItem[]>;
+const NO_ITEMS: WeekItems = new Map();
+
+/** The elements of a day's items, in the same order. */
+const itemElements = (column: Element) => [...column.children].filter((el) => el.matches(".cp-cal-entry, .cp-cal-folded"));
+
+/**
+ * Keeps the focus on a task when its block folds, or its "+k" goes because everything is drawn: the "+k" that now holds
+ * it gets the focus, or its block. Of the tasks of a "+k", the selected one counts, else the first.
+ */
+function useItemFocus(grid: HTMLElement | null, items: WeekItems, selectedId: ID | null): void {
+	const drawn = useRef(items);
+	// Read while the page still shows the last render, before its elements change.
+	const active = grid?.ownerDocument.activeElement;
+	const column = active?.closest<HTMLElement>(".cp-cal-daycol");
+	let held: { el: Element; column: HTMLElement; item: DayItem | undefined } | null = null;
+	if (active != null && column != null && grid!.contains(column)) {
+		const at = itemElements(column).findIndex((el) => el.contains(active));
+		if (at !== -1) held = { el: itemElements(column)[at]!, column, item: drawn.current.get(column.dataset.date!)?.[at] };
+	}
+	drawn.current = items;
+	useLayoutEffect(() => {
+		if (held?.item === undefined || held.el.isConnected || !isFocusLost(held.el.ownerDocument)) return;
+		const { item, column } = held;
+		const key = timedKey("folded" in item ? (item.folded.find((s) => s.task.id === selectedId) ?? item.folded[0]!) : item.segment);
+		const at = (items.get(column.dataset.date!) ?? []).findIndex((i) => ("folded" in i ? i.folded : [i.segment]).some((s) => timedKey(s) === key));
+		const el = itemElements(column)[at] as HTMLElement | undefined;
+		(el?.querySelector<HTMLElement>(".cp-cal-folded-button") ?? el)?.focus({ preventScroll: true });
+	}, [items]);
+}
+
 /** The week grid. All geometry comes from layoutWeek; nothing is recomputed here. */
 export function WeekView(props: {
 	host: UiHost;
@@ -78,13 +111,34 @@ export function WeekView(props: {
 	const nowMin = nowMinutes(ctx.now, ctx.zone);
 
 	const scrollerRef = useRef<HTMLDivElement>(null);
+	/** Whether the days are narrow; null until the week shows for the first time. */
+	const [isNarrow, setNarrow] = useState<boolean | null>(null);
 	useLayoutEffect(() => {
 		const el = scrollerRef.current;
 		if (el === null || !props.visible) return;
 		const top = props.scrollMemo.current ?? initialScrollTop(nowMin, todayVisible);
 		props.scrollMemo.current = top;
 		el.scrollTop = top;
+		// Read after the scroll offset, which made the browser lay out the page. In a view that is not shown the days have
+		// no width: the last one counts.
+		const measure = () => {
+			const width = el.querySelector(".cp-cal-daycol")?.getBoundingClientRect().width ?? 0;
+			setNarrow((known) => (width > 0 ? width < NARROW_DAY_PX : (known ?? false)));
+		};
+		measure();
+		const win = el.ownerDocument.defaultView;
+		const sizes = typeof win?.ResizeObserver === "function" ? new win.ResizeObserver(measure) : null;
+		sizes?.observe(el);
+		return () => sizes?.disconnect();
 	}, [props.visible]);
+
+	// What is drawn stays during a drag: the dragged block could fold, which would end it.
+	const drawnNarrow = useRef(isNarrow);
+	if (dnd.dragging === null || drawnNarrow.current === null) drawnNarrow.current = isNarrow;
+	const form = drawnNarrow.current;
+	// Until the width is known the days are empty: that is settled before the first paint, so no block is drawn twice.
+	const items = useMemo<WeekItems>(() => (form === null ? NO_ITEMS : new Map(days.map((date) => [date, dayItems(layout.groups.get(date) ?? [], form)]))), [days, layout, form]);
+	useItemFocus(scrollerRef.current, items, props.selectedId);
 
 	const onScroll = () => {
 		const el = scrollerRef.current;
@@ -110,7 +164,7 @@ export function WeekView(props: {
 	const colorOf = (task: Task) => state.categories.get(task.categoryId)?.color;
 	const headId = (date: LocalDate) => `${base}-head-${date}`;
 
-	const block = (seg: TimedSegment) => {
+	const block = ({ segment: seg, columns, isCrowded }: DrawnBlock) => {
 		const view = describeTimed(seg, ctx);
 		const { task } = seg;
 		return (
@@ -119,12 +173,12 @@ export function WeekView(props: {
 				view={view}
 				listColor={colorOf(seg.task)}
 				selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
-				extraClass={seg.endMin - seg.startMin < SHORT_BLOCK_MIN ? "is-short" : undefined}
+				extraClass={[...(seg.endMin - seg.startMin < SHORT_BLOCK_MIN ? ["is-short"] : []), ...(isCrowded ? ["is-crowded"] : [])].join(" ") || undefined}
 				style={{
 					"--cp-start": String(seg.startMin),
 					"--cp-len": String(seg.endMin - seg.startMin),
 					"--cp-col": String(seg.column),
-					"--cp-cols": String(seg.columns),
+					"--cp-cols": String(columns),
 				}}
 				onSelect={props.onSelect}
 				dragging={isDragged(dnd.dragging, seg)}
@@ -138,6 +192,19 @@ export function WeekView(props: {
 			</EntryButton>
 		);
 	};
+
+	const foldedTasks = (fold: FoldedWindow) => (
+		<FoldedTasks
+			key={`folded-${fold.startMin}`}
+			host={host}
+			fold={fold}
+			ctx={ctx}
+			colorOf={colorOf}
+			selectedId={props.selectedId}
+			selectedDay={props.selectedDay}
+			onSelect={props.onSelect}
+		/>
+	);
 
 	/** One all-day cell: at most ALLDAY_LIMIT entries while collapsed, then "+k more". */
 	const allDayCell = (date: LocalDate) => {
@@ -233,7 +300,7 @@ export function WeekView(props: {
 						{days.map((date, i) => (
 							<div key={date} class={`cp-cal-daycol${date === ctx.today ? " is-today" : ""}${dropClass(ghost, date, "grid")}`} data-date={date} role="group" aria-labelledby={headId(date)}>
 								<HourMark day={date} hours={layout.hours[i]} />
-								{(layout.timed.get(date) ?? []).map(block)}
+								{(items.get(date) ?? []).map((item) => ("folded" in item ? foldedTasks(item) : block(item)))}
 								{ghost?.kind === "slot" && ghost.date === date && (
 									<div
 										class={`cp-cal-ghost${ghost.resize ? " is-resize" : ""}`}

@@ -1,4 +1,4 @@
-import type { ID, Task } from "./types";
+import type { ID, LocalDate, Task } from "./types";
 import { compareNewestFirst } from "./completed";
 import { compareByCreation } from "./sortKey";
 import { type ListEntry, type Quadrant, type QueryContext, entryOf, hasPastDate, isDueByToday, keyDate, nextSevenDaysEnd, quadrantOf, scheduleOf } from "./queries";
@@ -33,7 +33,8 @@ const GROUPS: { id: MatrixGroupId; label: string; tone?: "overdue" | "today" }[]
 	{ id: "completed", label: "Completed" },
 ];
 
-function groupOf(task: Task, ctx: QueryContext, held: ReadonlySet<ID>): MatrixGroupId {
+/** `next7End` is `nextSevenDaysEnd(ctx)`, worked out once per layout rather than once per task. */
+function groupOf(task: Task, ctx: QueryContext, held: ReadonlySet<ID>, next7End: LocalDate): MatrixGroupId {
 	// A task completed a moment ago stays in its date group until its check animation ends.
 	if (task.status === "completed" && !held.has(task.id)) return "completed";
 	if (hasPastDate(task, ctx)) return "overdue";
@@ -41,7 +42,7 @@ function groupOf(task: Task, ctx: QueryContext, held: ReadonlySet<ID>): MatrixGr
 	if (isDueByToday(task, ctx)) return "today";
 	const key = keyDate(task, ctx);
 	if (key === null) return "nodate";
-	return key <= nextSevenDaysEnd(ctx) ? "next7" : "later";
+	return key <= next7End ? "next7" : "later";
 }
 
 /** Scheduled tasks first by time, then the rest; ties by creation time, then id. */
@@ -68,8 +69,9 @@ export function matrixQuadrants(
 ): Record<Quadrant, MatrixGroup[]> {
 	const buckets = {} as Record<Quadrant, Map<MatrixGroupId, Task[]>>;
 	for (const q of QUADRANT_ORDER) buckets[q] = new Map();
+	const next7End = nextSevenDaysEnd(ctx);
 	for (const t of tasks) {
-		const g = groupOf(t, ctx, held);
+		const g = groupOf(t, ctx, held, next7End);
 		const bucket = buckets[quadrantOf(t)];
 		const list = bucket.get(g);
 		if (list === undefined) bucket.set(g, [t]);

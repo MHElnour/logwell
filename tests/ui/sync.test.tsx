@@ -8,7 +8,8 @@ import { linkedList, type SyncHarness, syncHarness } from "../app/sync-harness";
 import { contextMenu, menuItem, mountApp, settle, sidebarItem, U1Host } from "./app-helpers";
 import { TickTickError } from "../../src/app/ports";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
-import { isListSynced, notSyncedReason } from "../../src/app/syncMarks";
+import { isListSynced, isUnseenLinkChange, notSyncedReason } from "../../src/app/syncMarks";
+import type { Change } from "../../src/app/tx";
 import { countPushable, defaultOption, loadLinkOptions } from "../../src/app/tickTickLink";
 import { isInboxProjectId } from "../../src/domain/ticktick/inbox";
 
@@ -245,6 +246,31 @@ describe("sync screens", () => {
 			expect(chip(root, "Water the plants")!.getAttribute("title")).toBe("This task repeats in TickTick, so it is not synced");
 		});
 
+		it("#341: a link added, replaced or removed alone reaches the marks on screen at once", async () => {
+			const { s, root } = await mount(true);
+			const listId = await linkedWork(s);
+			const { task } = await s.h.app.tasks.create({ title: "Water the plants", categoryId: listId });
+			await s.sync.sync();
+			sidebarItem(root, "Work").click();
+			await settle();
+			const { syncLinks } = s.h.app.store.state;
+			const [taskLink, listLink] = [syncLinks.get(syncLinkId("task", task.id))!, syncLinks.get(syncLinkId("list", listId))!];
+			const write = async (link: SyncLink | null, id = syncLinkId("task", task.id)) => {
+				await s.h.app.store.run("test links", (tx) => (link === null ? tx.remove("syncLinks", id) : tx.put("syncLinks", { ...link, modifiedAt: tx.now })), { undoable: false });
+				await settle();
+				return [chip(root, "Water the plants")?.getAttribute("title") ?? null, sidebarItem(root, "Work").querySelector(".cp-sync-mark") !== null, root.querySelector(".cp-tasks .cp-sync-status") !== null];
+			};
+			const [excluded, kept] = ["This task repeats in TickTick, so it is not synced", "Kept in Logwell only, not synced with TickTick"];
+			expect(await write({ ...taskLink, mode: "excluded" })).toEqual([excluded, true, true]);
+			expect(await write({ ...taskLink, mode: "localOnly" })).toEqual([kept, true, true]);
+			expect(await write(null)).toEqual([null, true, true]);
+			expect(await write({ ...taskLink, mode: "localOnly" })).toEqual([kept, true, true]);
+			expect(await write(taskLink)).toEqual([null, true, true]);
+			expect(await write({ ...taskLink, mode: "excluded" })).toEqual([excluded, true, true]);
+			expect(await write(null, syncLinkId("list", listId))).toEqual([null, false, false]);
+			expect(await write(listLink)).toEqual([excluded, true, true]);
+		});
+
 		it("#135: a board card shows the mark as the row does, as soon as its link changes", async () => {
 			const { s, root } = await mount(true);
 			const id = await linkedWork(s);
@@ -317,6 +343,36 @@ describe("sync screen logic", () => {
 			expect(notSyncedReason(links, task({ categoryId: "M", recurrence: {} }))).toBeNull();
 			expect(notSyncedReason(links, task({ status: "completed" }))).toBeNull();
 			expect(notSyncedReason(new Map(), task({ recurrence: {} }))).toBeNull();
+		});
+	});
+
+	describe("which link changes a mark shows", () => {
+		const of = (kind: SyncLink["kind"], mode?: SyncLink["mode"], over: Partial<SyncLink> = {}): SyncLink => ({ ...link(kind, "t1", mode)[1], ...over });
+		const plain = of("task");
+
+		it.each<{ name: string; before: SyncLink | undefined; after: SyncLink | undefined; unseen: boolean }>([
+			{ name: "a list is linked", before: undefined, after: of("list"), unseen: false },
+			{ name: "a list is unlinked", before: of("list"), after: undefined, unseen: false },
+			{ name: "a list was pulled again", before: of("list"), after: of("list", undefined, { lastPulledAt: "y" }), unseen: true },
+			{ name: "a task becomes excluded", before: plain, after: of("task", "excluded"), unseen: false },
+			{ name: "a task is excluded no more", before: of("task", "excluded"), after: plain, unseen: false },
+			{ name: "a task becomes kept in Logwell only", before: of("task", "sync"), after: of("task", "localOnly"), unseen: false },
+			{ name: "a task is kept in Logwell only no more", before: of("task", "localOnly"), after: of("task", "sync"), unseen: false },
+			{ name: "one reason replaces the other", before: of("task", "excluded"), after: of("task", "localOnly"), unseen: false },
+			{ name: "an excluded link arrives", before: undefined, after: of("task", "excluded"), unseen: false },
+			{ name: "a link kept in Logwell only goes", before: of("task", "localOnly"), after: undefined, unseen: false },
+			{ name: "an excluded link is written again", before: of("task", "excluded"), after: of("task", "excluded", { etag: "b" }), unseen: true },
+			{ name: "a synced task is linked", before: undefined, after: plain, unseen: true },
+			{ name: "the link of a synced task goes", before: plain, after: undefined, unseen: true },
+			{ name: "a synced task was pulled", before: plain, after: of("task", "sync", { etag: "b" }), unseen: true },
+			{ name: "a section is linked", before: undefined, after: of("section"), unseen: true },
+		])("#341: $name: unseen is $unseen", ({ before, after, unseen }) => {
+			expect(isUnseenLinkChange({ c: "syncLinks", id: "x", before, after })).toBe(unseen);
+		});
+
+		it("#341: a change of any other record is never one of them", () => {
+			const change: Change = { c: "tasks", id: "t1", before: undefined, after: undefined };
+			expect(isUnseenLinkChange(change)).toBe(false);
 		});
 	});
 

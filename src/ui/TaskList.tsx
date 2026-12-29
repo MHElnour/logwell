@@ -7,26 +7,23 @@ import type { DbData } from "../persistence/schema";
 import { CompletedGroup } from "./CompletedGroup";
 import { AddSectionField } from "./AddSectionField";
 import { EmptyState, Icon, IconButton, SrOnly } from "./common";
-import { entryKey, formatDate } from "./format";
+import { formatDate } from "./format";
 import { useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { sectionMenu } from "./sectionActions";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
+import { type RowSet, TaskRows } from "./TaskRows";
+import { type Joined, useScrollAnchor } from "./VirtualRows";
 import { useListReorder } from "./useListReorder";
 import { VIRTUAL_THRESHOLD } from "./virtual";
 import { onWindowedListKeyDown } from "./virtualKeys";
-import { VirtualRows } from "./VirtualRows";
 
 // Task list with keyboard navigation: arrow keys
 // move between rows, Enter opens details, Cmd/Ctrl+Enter toggles completion,
 // the context-menu key or Shift+F10 opens the row menu. The row is TaskRow.
 
 export { TOGGLE_COMPLETE_EVENT } from "./rowItem";
-
-/** A typical row's height, before any row was measured; real heights are measured (a row is one or two lines). */
-const ROW_ESTIMATE_PX = 52;
-const NO_PINS: readonly string[] = [];
 
 /** The key a section's collapsed state is kept under: the list and the section ("none" = No section). */
 export function sectionKey(categoryId: ID, sectionId: ID | null): string {
@@ -76,12 +73,12 @@ export function TaskList(props: {
 	 * `collapsed` and `onToggle` are keyed by `sectionKey`. `addRequest` opens the name field when it changes.
 	 */
 	sections?: { categoryId: ID; hasAny: boolean; collapsed: (key: string) => boolean; onToggle: (key: string) => void; addRequest: number };
+	/** What the user chose to see (`useScrollAnchor`); a change of it is not a change of the tasks. Omit it where nothing can be chosen. */
+	view?: string;
 	/**
-	 * With more than VIRTUAL_THRESHOLD rows, draw only the rows near the viewport of `scroller`: the Tasks section, the
-	 * task block and the calendar's Unscheduled drawer turn it on. Search leaves it off.
+	 * The scrolling ancestor (`closest()` selector). With more than VIRTUAL_THRESHOLD rows, only those near its viewport
+	 * are drawn. Default: `.cp-main`, of the Tasks and Search sections.
 	 */
-	virtualize?: boolean;
-	/** The scrolling ancestor the windowed rows follow (`closest()` selector). Default: the Tasks section's `.cp-main`. */
 	scroller?: string;
 	/** Set in a dashboard block, whose rows have no menu and complete through this handler. */
 	block?: BlockRowOps;
@@ -131,36 +128,33 @@ export function TaskList(props: {
 	const explicit = props.completed !== undefined && props.completed.entries.length > 0 ? props.completed : null;
 	// The section headings show under "Group by: Section" once the list has a section.
 	const sectioned = props.sections !== undefined && props.sections.hasAny && props.groups.some((g) => g.section !== undefined);
-	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
 	const { groups, completed } = split;
 	const shownGroups = groups.filter((g) => g.entries.length > 0 || (sectioned && g.section !== undefined));
 	const isCollapsed = (g: ViewGroup) => sectioned && g.section !== undefined && props.sections !== undefined && props.sections.collapsed(sectionKey(props.sections.categoryId, g.section.id));
 	// The rows the listboxes would draw (the paged Completed group draws at most a page at a time).
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
-	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
-	const pinned = reorder.draggingId === null ? NO_PINS : [reorder.draggingId];
-	/**
-	 * A listbox of option rows only: headings and their buttons sit outside it (a listbox owns only options). Windowed,
-	 * each row tells assistive technology the listbox's size and its position, since not every row is in the DOM.
-	 */
-	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null) =>
-		entries.length > 0 && (
-			<VirtualRows
-				enabled={windowed}
-				items={entries}
-				keyOf={entryKey}
-				renderItem={windowed ? (entry: ListEntry, i: number) => row(entry, day, { size: entries.length, pos: i + 1 }) : (entry: ListEntry) => row(entry, day)}
-				box={{ class: "cp-task-rows", role: "listbox", "aria-labelledby": labelledBy }}
-				scroller={props.scroller ?? ".cp-main"}
-				estimate={ROW_ESTIMATE_PX}
-				pinned={pinned}
-			/>
-		);
-	const row = (entry: ListEntry, day: LocalDate | null, set?: { size: number; pos: number }) =>
+	const windowed = drawable > VIRTUAL_THRESHOLD;
+	const scroller = props.scroller ?? ".cp-main";
+	useScrollAnchor([windowed, ...props.groups.map((g) => g.entries), props.completed?.entries], () => {
+		const el = listRef.current?.closest<HTMLElement>(scroller) ?? null;
+		return el === null ? [] : [el];
+	}, props.view);
+	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
+	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null, joined?: Joined) => (
+		<TaskRows
+			entries={entries}
+			labelledBy={labelledBy}
+			windowed={windowed}
+			scroller={scroller}
+			draggingId={reorder.draggingId}
+			joined={joined}
+			renderRow={(entry, set) => row(entry, day, set)}
+		/>
+	);
+	const row = (entry: ListEntry, day: LocalDate | null, set?: RowSet) =>
 		taskRowFor(props, counts, entry, props.showCategory, {
 			dragging: reorder.draggingId === entry.task.id,
-			setSize: set?.size,
-			posInSet: set?.pos,
+			...set,
 			block: props.block,
 			groupDay: day,
 		});
@@ -248,7 +242,7 @@ export function TaskList(props: {
 									<span class="cp-group-count">{countOpenEntries(g.entries)}</span>
 								</div>
 							)}
-							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today))}
+							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today), { before: i > 0, after: i < shownGroups.length - 1 })}
 						</div>
 					);
 				})}

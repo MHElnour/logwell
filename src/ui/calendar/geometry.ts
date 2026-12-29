@@ -9,6 +9,9 @@ export const HOUR_PX = 48;
  */
 export const SHORT_BLOCK_MIN = 45;
 
+/** A day of the week narrower than this folds sooner: three blocks side by side in it show no title. */
+export const NARROW_DAY_PX = 140;
+
 /** Entries shown per all-day cell before "+k more", as in the month view. */
 export const ALLDAY_LIMIT = 3;
 

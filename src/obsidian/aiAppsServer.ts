@@ -126,7 +126,7 @@ function isValidBindPort(port: number): boolean {
 /** Loads Node's `http` module on desktop only. Never called while off or on mobile. */
 function loadNodeHttp(): HttpModuleLike | null {
 	if (!Platform.isDesktop) return null;
-	// eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef -- Desktop-only local server behind Platform.isDesktop; dynamic ESM loading of http fails in Obsidian.
+	// Desktop-only local server behind Platform.isDesktop; dynamic ESM loading of http fails in Obsidian.
 	return require("http") as HttpModuleLike;
 }
 

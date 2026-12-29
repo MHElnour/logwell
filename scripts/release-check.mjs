@@ -70,7 +70,13 @@ function fail(message) {
 
 /** Remove `<!-- ... -->` comments (the template's examples must not count as entries). */
 export function stripComments(text) {
-	return text.replace(/<!--[\s\S]*?-->/g, "");
+	// Again until nothing changes: taking one comment out can join the halves of another.
+	let previous;
+	do {
+		previous = text;
+		text = text.replace(/<!--[\s\S]*?-->/g, "");
+	} while (text !== previous);
+	return text;
 }
 
 /**

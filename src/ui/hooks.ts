@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { AppEvents } from "../app/store";
+import { isUnseenLinkChange } from "../app/syncMarks";
 import type { ActiveTimer } from "../domain/focus";
 import { nowInstant } from "../domain/ports";
 import type { QueryContext } from "../domain/queries";
@@ -9,13 +11,16 @@ import type { ID, Instant, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import type { UiHost } from "./host";
 
-/** Re-renders on every store change and status change. */
+/** Re-renders on every status change and every store change, but not when all it wrote is links no mark shows (after a sync). */
 export function useAppState(host: UiHost): DbData {
 	const store = host.app.store;
 	const [, setTick] = useState(0);
 	useEffect(() => {
 		const bump = () => setTick((n) => n + 1);
-		const offChanged = store.bus.on("changed", bump);
+		const onChanged = ({ changes }: AppEvents["changed"]) => {
+			if (changes?.every(isUnseenLinkChange) !== true) bump();
+		};
+		const offChanged = store.bus.on("changed", onChanged);
 		const offStatus = store.bus.on("status", bump);
 		return () => {
 			offChanged();
@@ -66,18 +71,26 @@ export type Select = (id: ID | null, day?: LocalDate | null) => void;
 /**
  * A section's selection. `select` has a fixed identity (memoized rows get it) and always sets both parts, so a day never
  * outlives its task. The day returned is the one to show: null once it is the current one or the task no longer has it
- * (its note unlinked, the rule changed), so the pane falls back to the current day; an Undo brings the day back. A day
- * that became the current one, by the date or a reopen, is forgotten: the pane follows the task from then on.
+ * (its note unlinked, the rule changed), so the pane falls back to the current day; an Undo brings the day back.
  */
 export function useSelection<S extends Selection>(host: Pick<UiHost, "app">, ui: S, setUi: (update: (s: S) => S) => void): { select: Select; selectedDay: LocalDate | null } {
 	const select = useStableCallback((id: ID | null, day: LocalDate | null = null) => setUi((s) => ({ ...s, selectedId: id, selectedDay: day })));
+	const kind = selectedDayKind(host, ui);
+	return { select, selectedDay: kind === null || kind === "current" ? null : ui.selectedDay };
+}
+
+const selectedDayKind = (host: Pick<UiHost, "app">, { selectedId, selectedDay }: Selection) => (selectedId === null || selectedDay === null ? null : host.app.tasks.dayKind(selectedId, selectedDay));
+
+/**
+ * Forgets the selected day of a section once it is the current one, by the date or a reopen: its details follow the task
+ * from then on. The app calls it for every section, as a hidden one is not drawn and would miss the day passing by.
+ */
+export function useFollowedDay<S extends Selection>(host: Pick<UiHost, "app">, ui: S, setUi: (update: (s: S) => S) => void): void {
 	const { selectedId, selectedDay } = ui;
-	const kind = selectedId === null || selectedDay === null ? null : host.app.tasks.dayKind(selectedId, selectedDay);
-	const isCurrent = kind === "current";
+	const isCurrent = selectedDayKind(host, ui) === "current";
 	useEffect(() => {
 		if (isCurrent) setUi((s) => (s.selectedId === selectedId && s.selectedDay === selectedDay ? { ...s, selectedDay: null } : s));
 	}, [isCurrent, selectedId, selectedDay]);
-	return { select, selectedDay: kind === null || isCurrent ? null : selectedDay };
 }
 
 const NO_SUBTASK_COUNTS: ReadonlyMap<ID, SubtaskCount> = new Map();

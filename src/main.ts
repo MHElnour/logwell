@@ -85,7 +85,7 @@ export default class CheckpointPlugin extends Plugin {
 		});
 
 		// Flush pending saves when the window hides or loses focus.
-		this.registerDomEvent(document, "visibilitychange", () => void this.session?.store.flush());
+		this.registerDomEvent(this.app.workspace.containerEl.doc, "visibilitychange", () => void this.session?.store.flush());
 		this.registerDomEvent(window, "blur", () => void this.session?.store.flush());
 		// Quitting does not always unload plugins first; Obsidian waits for a task added here, and any
 		// task holds the close, so one is added only when a database has work left. A database being
@@ -507,7 +507,7 @@ export default class CheckpointPlugin extends Plugin {
 			this.registerDomEvent(bar, "keydown", (evt) => {
 				if (evt.key !== "Enter" && evt.key !== " ") return;
 				evt.preventDefault();
-				open();
+				if (!evt.repeat) open();
 			});
 		}
 		this.focusHost = new FocusHost(

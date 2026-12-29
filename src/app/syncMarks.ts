@@ -1,7 +1,8 @@
 import { listsInSidebarOrder } from "../domain/tasks";
-import type { ID, SyncLink, Task } from "../domain/types";
+import type { ID, SyncLink, SyncLinkMode, Task } from "../domain/types";
 import { syncLinkId } from "../domain/types";
 import type { DbData } from "../persistence/schema";
+import type { Change } from "./tx";
 
 // What the UI marks as synced, read from the links alone. One reader for the sidebar
 // marker, the list header and the "Not synced" chip.
@@ -42,6 +43,13 @@ export function hasLinkedList(state: Pick<DbData, "categories" | "syncLinks">): 
 /** Why an open task in a synced list is not synced (the "Not synced" chip), or null when it syncs or is not in a synced list. */
 export type NotSyncedReason = "repeats" | "excluded" | "kept";
 
+/** Why a task whose link has this mode does not sync, or null when it syncs. */
+function modeReason(mode: SyncLinkMode | undefined): NotSyncedReason | null {
+	if (mode === "excluded") return "excluded";
+	if (mode === "localOnly") return "kept";
+	return null;
+}
+
 /**
  * An open task of a synced list that does not sync: it repeats in Logwell, its link is `excluded` (it repeats
  * in TickTick) or `localOnly` (kept in Logwell only). A task whose link has not arrived yet is not marked.
@@ -49,10 +57,17 @@ export type NotSyncedReason = "repeats" | "excluded" | "kept";
 export function notSyncedReason(links: Links, task: Pick<Task, "id" | "categoryId" | "status" | "recurrence">): NotSyncedReason | null {
 	if (links.size === 0 || task.status !== "open" || !isListSynced(links, task.categoryId)) return null;
 	if (task.recurrence !== null) return "repeats";
-	const mode = links.get(syncLinkId("task", task.id))?.mode;
-	if (mode === "excluded") return "excluded";
-	if (mode === "localOnly") return "kept";
-	return null;
+	return modeReason(links.get(syncLinkId("task", task.id))?.mode);
+}
+
+/** All that the marks above read of one link: that a list has one, and why its task does not sync. */
+function linkMark(link: SyncLink | undefined): "synced" | NotSyncedReason | null {
+	return link?.kind === "list" ? "synced" : modeReason(link?.mode);
+}
+
+/** A change of a link that no mark shows, such as its etag or the time of its last pull: nothing on screen differs. */
+export function isUnseenLinkChange(change: Change): boolean {
+	return change.c === "syncLinks" && linkMark(change.before as SyncLink | undefined) === linkMark(change.after as SyncLink | undefined);
 }
 
 /** The chip's tooltip. */

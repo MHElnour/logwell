@@ -738,6 +738,66 @@ describe("conflict copies and 'Open conflict view'", () => {
 		expect(msg).toMatch(/back/);
 	});
 
+	it("#348: the backups of a closed database whose file is gone: 'Open Data page' opens nothing, and names where they are kept", async () => {
+		const fake = setup();
+		const plugin = await loadPlugin(fake, A);
+		const old = plugin.session!;
+		await plugin.setActiveDatabase(B);
+		fake.files.delete(A);
+		emit(old, { type: "lost-revision", revision: "r-lost", path: null });
+		const openApp = vi.spyOn(plugin, "openApp").mockResolvedValue(null);
+		await notices.actions.at(-1)!.run("Open Data page");
+		expect(openApp).not.toHaveBeenCalled();
+		expect(notices.actions.at(-1)!.message).toBe(`${A} was not found. Its backups are kept in config/plugins/logwell/backups/db-a/snapshots. They show on the Data page once the database file is back.`);
+	});
+
+	const elsewhere = (text: string, revision: string) => descendant(text, (d) => withTask(d, makeTask(revision)).next, revision);
+	/** A quit tells of a conflict copy and is cancelled, and its notice stays while the other database is opened. */
+	async function switchedAfterQuit(fake: FakeApp) {
+		const plugin = await loadPlugin(fake, A);
+		const other = elsewhere(fake.files.get(A)!, "r-other");
+		await plugin.session!.app.tasks.create({ title: "Water the plants" });
+		fake.files.set(A, other);
+		await plugin.session!.store.flushBeforeQuit();
+		const notice = notices.actions.find((n) => n.labels.includes("Keep theirs"))!;
+		const [handled] = conflictCopies(fake);
+		await plugin.setActiveDatabase(B);
+		return { plugin, other, notice, handled };
+	}
+
+	it("#348: Keep theirs in the notice of a database that was closed since: nothing is told when it is opened again", async () => {
+		const fake = setup();
+		const { plugin, other, notice, handled } = await switchedAfterQuit(fake);
+		await notice.run("Keep theirs");
+		expect(conflictCopies(fake)).not.toContain(handled);
+		notices.actions.length = 0;
+		await plugin.setActiveDatabase(A);
+		expect(fake.files.get(A)).toBe(other);
+		expect(notices.actions).toEqual([]);
+		expect(notices.errors).toEqual([]);
+	});
+
+	it("#348: Keep theirs in the notice of a database that was closed since: a later version without what was saved there meanwhile is told", async () => {
+		const fake = setup();
+		const { plugin, other, notice, handled } = await switchedAfterQuit(fake);
+		const later = elsewhere(other, "r-later");
+		fake.files.set(A, later);
+		await plugin.setActiveDatabase(A);
+		await plugin.session!.app.tasks.create({ title: "Call the bank" });
+		await plugin.session!.store.flush();
+		await notice.run("Keep theirs");
+		expect(conflictCopies(fake)).not.toContain(handled);
+		await plugin.setActiveDatabase(B);
+
+		notices.actions.length = 0;
+		fake.files.set(A, elsewhere(later, "r-final"));
+		await plugin.setActiveDatabase(A);
+		expect(titles(fake.files.get(A))).not.toContain("Call the bank");
+		expect(notices.actions.map((n) => n.labels)).toEqual([["Open conflict view"]]);
+		expect(conflictCopies(fake).some((p) => titles(fake.plugin.files.get(p)).includes("Call the bank"))).toBe(true);
+		expect(notices.errors).toEqual([]);
+	});
+
 	it("for the current session whose file is momentarily missing (a sync tool rewriting it): still opens the Data view", async () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
@@ -804,6 +864,48 @@ describe("conflict copies and 'Open conflict view'", () => {
 			expect(notice.labels).toEqual(labels);
 			expect(notice.message).toBe("Database file is damaged or has a merge conflict. It is read-only; nothing is written until you choose.");
 		});
+	});
+
+	it.each([
+		{ name: "one this version can restore", newer: undefined, labels: ["Keep mine", "Keep theirs"] },
+		{ name: "one that needs a newer version of Logwell", newer: true, labels: ["Dismiss"] },
+	])("the notice of a conflict copy, $name, offers $labels", async ({ newer, labels }) => {
+		const plugin = await loadPlugin(setup(), A);
+		emit(plugin.session, { type: "conflict", path: "conflicts/x.cpbase", newer });
+		const notice = notices.actions.at(-1)!;
+		expect(notice.labels).toEqual(labels);
+		expect(notice.timeout).toBe(0);
+		if (newer) {
+			const dismiss = vi.spyOn(plugin.session!.app.store, "keepTheirs").mockResolvedValue(undefined);
+			await notice.run("Dismiss");
+			expect(dismiss).toHaveBeenCalledWith("conflicts/x.cpbase");
+		}
+	});
+
+	it.each([
+		{ name: "all of them in a copy", event: { path: "conflicts/x.cpbase" }, message: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.", labels: ["Open conflict view"] },
+		{
+			name: "some of them in a copy",
+			event: { path: "conflicts/x.cpbase", partial: true as const },
+			message: "Changes this device saved earlier are missing from the database file. What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too.",
+			labels: ["Open conflict view"],
+		},
+		{
+			name: "none of them in a copy",
+			event: { path: null },
+			message: "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page.",
+			labels: ["Open Data page"],
+		},
+	])("#348: the notice of saved changes missing from the file, with $name, says so and leads there", async ({ event, message, labels }) => {
+		const plugin = await loadPlugin(setup(), A);
+		emit(plugin.session, { type: "lost-revision", revision: "r-lost", ...event });
+		const notice = notices.actions.at(-1)!;
+		expect(notice.message).toBe(message);
+		expect(notice.labels).toEqual(labels);
+		expect(notice.timeout).toBe(0);
+		const openApp = vi.spyOn(plugin, "openApp").mockResolvedValue(null);
+		await notice.run(labels[0]);
+		expect(openApp).toHaveBeenCalledWith("data");
 	});
 
 	it("#118: a change listener that throws: the write still succeeds, the other listeners run, the error is shown, and an outside change still offers Keep mine", async () => {

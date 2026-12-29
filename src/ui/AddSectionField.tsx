@@ -39,7 +39,15 @@ export function AddSectionField(props: {
 		}
 	};
 	return (
-		<div class={`cp-section-add-field${props.cls === undefined ? "" : ` ${props.cls}`}`}>
+		<div
+			class={`cp-section-add-field${props.cls === undefined ? "" : ` ${props.cls}`}`}
+			// A press on the error or a gap belongs to the field, as to a label: the field keeps the focus and its keys.
+			onMouseDown={(e) => {
+				if (e.target === inputRef.current) return;
+				e.preventDefault();
+				inputRef.current?.focus();
+			}}
+		>
 			<input
 				ref={inputRef}
 				type="text"
@@ -51,12 +59,13 @@ export function AddSectionField(props: {
 				maxLength={80}
 				onInput={() => error !== "" && setError("")}
 				onKeyDown={(e) => {
+					if (e.isComposing) return;
 					if (e.key === "Escape") {
 						// Only the field closes: not the details pane, not the app.
 						e.preventDefault();
 						e.stopPropagation();
 						props.onClose();
-					} else if (e.key === "Enter" && !e.isComposing) {
+					} else if (e.key === "Enter") {
 						e.preventDefault();
 						e.stopPropagation();
 						void submit();

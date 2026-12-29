@@ -9,18 +9,25 @@ import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { writeTask } from "./actions";
 import { IconButton } from "./common";
+import { entryKey } from "./format";
 import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { takeMoveKey, useMoveEvent } from "./moveKeys";
+import { holdToggle } from "./rowItem";
 import { MATRIX_MOVE_EVENT } from "./matrix/keys";
 import { QUADRANT_INFO, QUADRANT_LIST, adjacentQuadrant } from "./matrix/quadrants";
 import { useMatrixDrag } from "./matrix/useMatrixDrag";
 import { DetailsPane } from "./TaskDetails";
+import { useRowFocus } from "./rowFocus";
 import { taskRowFor } from "./TaskRow";
+import { type RowSet, TaskRows } from "./TaskRows";
 import { CompletedGroup } from "./CompletedGroup";
 import { useLingering } from "./useLingering";
 import { ScopeMenuButton } from "./ViewMenu";
+import { VIRTUAL_THRESHOLD, virtualHandle } from "./virtual";
+import { useScrollAnchor } from "./VirtualRows";
+import { onWindowedListKeyDown } from "./virtualKeys";
 
 // The Eisenhower matrix section. The layout comes from src/domain/matrix.ts;
 // this file draws it and offers the moves: the context menu (actions.ts), the keys 1-4 and
@@ -40,6 +47,16 @@ export function initialMatrixState(): MatrixSectionState {
 
 const NO_GROUPS: Record<Quadrant, MatrixGroup[]> = { "urgent-important": [], important: [], urgent: [], neither: [] };
 const LABEL = new Map(QUADRANT_LIST.map((q) => [q.id, q.title]));
+
+/** What scrolls a quadrant, and what scrolls instead in a narrow pane, where the quadrants show in full. */
+const QUADRANT_SCROLLER = ".cp-matrix-q-body";
+const SECTION_SCROLLER = ".cp-matrix-main";
+
+/** The open tasks of a quadrant: every group but the Completed one. */
+const openCountOf = (groups: MatrixGroup[]) => groups.reduce((n, g) => (g.id === "completed" ? n : n + g.entries.length), 0);
+
+/** A quadrant with more open tasks than the threshold draws only the cards near its view. */
+const isWindowed = (groups: MatrixGroup[]) => openCountOf(groups) > VIRTUAL_THRESHOLD;
 
 /** Moves a task to a quadrant; true when a change was written. A move to the current one writes nothing. */
 async function moveToQuadrant(host: UiHost, id: ID, to: Quadrant): Promise<boolean> {
@@ -84,14 +101,52 @@ export function MatrixSection(props: {
 
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 
+	const filterKey = JSON.stringify(ui.filter);
+	// For the whole section and before the focus moves: in a narrow pane the quadrants share its scroller.
+	useScrollAnchor([quadrants], () => {
+		const main = gridRef.current?.closest<HTMLElement>(SECTION_SCROLLER) ?? null;
+		return main === null ? [] : [...main.querySelectorAll<HTMLElement>(QUADRANT_SCROLLER), main];
+	}, filterKey);
+
 	useLayoutEffect(() => {
+		// The page was left before the move was drawn: the card must not take the focus when it is shown again.
+		if (!props.visible) pending.current = null;
 		const p = pending.current;
 		if (p === null) return;
-		const card = gridRef.current?.querySelector<HTMLElement>(`[data-quadrant="${p.q}"] [data-task-id="${p.id}"]`);
-		if (card === null || card === undefined) return;
+		const quadrant = gridRef.current?.querySelector<HTMLElement>(`[data-quadrant="${p.q}"]`);
+		if (quadrant == null) return;
+		const card = quadrant.querySelector<HTMLElement>(`[data-task-id="${p.id}"]`);
+		if (card !== null) {
+			pending.current = null;
+			card.focus();
+			return;
+		}
+		// In a long quadrant the card may be there but not drawn: its listbox draws it, then focuses it.
+		const key = entryKey({ task: { id: p.id }, occurrence: null });
+		for (const box of quadrant.querySelectorAll(".cp-task-rows")) {
+			const handle = virtualHandle(box);
+			const index = handle?.indexOfKey(key) ?? -1;
+			if (handle === undefined || index < 0) continue;
+			pending.current = null;
+			handle.focusIndex(index);
+			return;
+		}
+		const task = state.tasks.get(p.id);
+		// Not moved yet: a render before the write landed.
+		if (task !== undefined && quadrantOf(task) !== p.q) return;
+		// Moved, but in no listbox. It must not take the focus when it shows up later, and the focus must not end on
+		// nothing: it goes to the Completed group that is closed or shows only its first rows, or, with "Show
+		// completed" off (completed and moved at once), to the quadrant's + button.
 		pending.current = null;
-		card.focus();
+		if (task === undefined) return;
+		const next = quadrant.querySelector<HTMLElement>(".cp-completed-toggle") ?? quadrant.querySelector<HTMLElement>(".cp-matrix-q-add");
+		if (next === null) return;
+		holdToggle(next);
+		next.focus();
 	});
+
+	// After the effect above, which takes the focus along with a card a key moved.
+	useRowFocus({ root: () => gridRef.current, controls: [".cp-matrix-q-add"] });
 
 	const moveFromKeyboard = (id: ID, to: Quadrant) => {
 		pending.current = { id, q: to };
@@ -174,7 +229,7 @@ export function MatrixSection(props: {
 							onSelect={select}
 							draggingId={drag.draggingId}
 							isDropTarget={drag.overQuadrant === q}
-							completedResetKey={JSON.stringify(ui.filter)}
+							completedResetKey={filterKey}
 							completedOpen={ui.completedOpen[q] === true}
 							onToggleCompleted={() => setUi((s) => ({ ...s, completedOpen: { ...s.completedOpen, [q]: s.completedOpen[q] !== true } }))}
 						/>
@@ -210,7 +265,7 @@ function QuadrantCard(props: {
 	const { host, quadrant, groups, idBase } = props;
 	const info = QUADRANT_INFO[quadrant];
 	const titleId = `${idBase}-title`;
-	const openCount = groups.reduce((n, g) => (g.id === "completed" ? n : n + g.entries.length), 0);
+	const windowed = isWindowed(groups);
 	return (
 		<section class={`cp-matrix-q ${info.cls}${props.isDropTarget ? " is-drop-target" : ""}`} data-quadrant={quadrant} aria-labelledby={titleId}>
 			<div class="cp-matrix-q-head">
@@ -223,7 +278,7 @@ function QuadrantCard(props: {
 					</span>
 					<span class="cp-matrix-q-sub">{info.subtitle}</span>
 				</div>
-				<span class="cp-matrix-q-count">{openCount}</span>
+				<span class="cp-matrix-q-count">{openCountOf(groups)}</span>
 				<IconButton
 					host={host}
 					icon={ICON.add}
@@ -236,10 +291,16 @@ function QuadrantCard(props: {
 				{groups.length === 0 ? (
 					<p class="cp-matrix-q-empty">No tasks</p>
 				) : (
-					<div class="cp-task-list cp-matrix-q-list" role="group" aria-labelledby={titleId}>
-						{groups.map((g) => {
+					<div
+						class="cp-task-list cp-matrix-q-list"
+						role="group"
+						aria-labelledby={titleId}
+						onKeyDownCapture={windowed ? (e) => onWindowedListKeyDown(e, e.currentTarget) : undefined}
+					>
+						{groups.map((g, i) => {
 							const day = groupDay({ key: g.id, date: null }, props.ctx.today);
-							const row = (entry: ListEntry) => taskRowFor(props, props.counts, entry, true, { showMatrix: false, dragging: entry.task.id === props.draggingId, groupDay: day });
+							const row = (entry: ListEntry, set?: RowSet) =>
+								taskRowFor(props, props.counts, entry, true, { showMatrix: false, dragging: entry.task.id === props.draggingId, groupDay: day, ...set });
 							if (g.id === "completed") {
 								return (
 									<CompletedGroup
@@ -250,7 +311,7 @@ function QuadrantCard(props: {
 										entries={g.entries}
 										open={props.completedOpen}
 										onToggle={props.onToggleCompleted}
-										renderRow={row}
+										renderRow={(entry) => row(entry)}
 										cls="cp-matrix-group is-completed"
 									/>
 								);
@@ -261,9 +322,17 @@ function QuadrantCard(props: {
 									<div class={`cp-matrix-group-label${g.tone === undefined ? "" : ` is-${g.tone}`}`} id={headingId}>
 										{g.label}
 									</div>
-									<div class="cp-task-rows" role="listbox" aria-labelledby={headingId}>
-										{g.entries.map(row)}
-									</div>
+									<TaskRows
+										entries={g.entries}
+										labelledBy={headingId}
+										windowed={windowed}
+										scroller={QUADRANT_SCROLLER}
+										outerScroller={SECTION_SCROLLER}
+										draggingId={props.draggingId}
+										// The Completed toggle is a control, so the rows before it end there.
+										joined={{ before: i > 0, after: i < groups.length - 1 && groups[i + 1]!.id !== "completed" }}
+										renderRow={row}
+									/>
 								</div>
 							);
 						})}

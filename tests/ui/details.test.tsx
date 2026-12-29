@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
 import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, fakePopoverLayout, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, popDay, pressKey, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, flushEffects, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -28,7 +28,7 @@ describe("details pane", () => {
 
 	describe("#247: the property rows", () => {
 		const rows = (d: HTMLElement) => qa(d, ".cp-prop").map((r) => [q(r, ".cp-prop-label").textContent, q(r, ".cp-prop-value").textContent, q(r, ".cp-prop-value").className.replace(/cp-prop-value ?/, "")]);
-		const pop = (d: HTMLElement) => d.querySelector<HTMLElement>(".cp-details-pop");
+		const pop = (d: HTMLElement) => d.querySelector<HTMLElement>(".cp-line-pop");
 		/** A press as the browser does it: the focus moves after the mousedown. */
 		const press = async (el: HTMLElement) => {
 			el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -114,7 +114,7 @@ describe("details pane", () => {
 			expect(labelledBy(pop(d)!)).toBe("Matrix");
 			expect(pop(d)!.contains(document.activeElement)).toBe(true);
 			await click(propButton(d, "list"));
-			expect(qa(d, ".cp-details-pop").map((p) => labelledBy(p))).toEqual(["List"]);
+			expect(qa(d, ".cp-line-pop").map((p) => labelledBy(p))).toEqual(["List"]);
 			await click(propButton(d, "list"));
 			expect(pop(d)).toBeNull();
 
@@ -131,6 +131,14 @@ describe("details pane", () => {
 			expect(document.activeElement).toBe(button);
 		});
 
+		it("#4: a press on a part of the row that takes no focus closes the editor, saves its entry and gives the focus back", async () => {
+			const { d, stored } = await open("Plan", { scheduled: at("2026-10-02", "18:00") });
+			await openProp(d, "scheduled");
+			await typeDate(d, "Oct 14");
+			await pressPlain(propRow(d, "scheduled"));
+			expect([pop(d), document.activeElement, stored().scheduled]).toEqual([null, propButton(d, "scheduled"), at("2026-10-14", "18:00")]);
+		});
+
 		it("folding the rows or selecting another task closes the editor, and it stays closed on the way back", async () => {
 			const { m, d } = await open("Plan");
 			await m.h.app.tasks.create({ title: "Other" });
@@ -142,7 +150,7 @@ describe("details pane", () => {
 			await click(propButton(d, "matrix"));
 			for (const title of ["Other", "Plan"]) {
 				const shown = await openTask(m.root, title);
-				expect(shown.querySelector(".cp-details-pop"), title).toBeNull();
+				expect(shown.querySelector(".cp-line-pop"), title).toBeNull();
 			}
 		});
 
@@ -187,6 +195,8 @@ describe("details pane", () => {
 			const foot = (d: HTMLElement) => qa<HTMLButtonElement>(pop(d)!, ".cp-pop-foot button");
 			const ok = (d: HTMLElement) => foot(d).at(-1)!;
 			const monthName = (d: HTMLElement) => q(pop(d)!, ".cp-cal-title").textContent;
+			let hiding: ReturnType<typeof fakeResizeObserver>;
+			beforeEach(() => void (hiding = fakeResizeObserver()));
 			/** Plan on Friday Oct 2 at 18:00 unless told otherwise, one of its dates open, and how often the store wrote since. */
 			async function dates(input: Partial<TaskInput> = { scheduled: at("2026-10-02", "18:00") }, id: "scheduled" | "deadline" = "scheduled") {
 				const o = await open("Plan", input);
@@ -260,6 +270,15 @@ describe("details pane", () => {
 				"Enter in the time": { end: (d) => pressKey(timeLine(d), "Enter"), isSaved: true },
 				"a press outside": { end: (d) => press(q(d, ".cp-details-title")), isSaved: true },
 				"the focus elsewhere": { end: async (d) => (q(d, ".cp-due-chip").focus(), settle()), isSaved: true },
+				"#4: the section is hidden": {
+					end: async (d) => {
+						fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+						d.closest<HTMLElement>(".cp-section")!.hidden = true;
+						hiding.resize(pop(d)!);
+						await settle();
+					},
+					isSaved: true,
+				},
 				"a dialog over it": { end: async () => (openDialog(), settle()), isSaved: true },
 				"the row's button": { end: (d) => click(propButton(d, "scheduled")), isSaved: true },
 				Escape: { end: () => pressKey(document.activeElement!, "Escape"), isSaved: false },
@@ -543,7 +562,7 @@ describe("details pane", () => {
 			await c.type(d);
 			await m.h.app.tasks.delete(id);
 			await settle();
-			expect([m.root.querySelector(".cp-details-pop"), m.host.messages]).toEqual([null, []]);
+			expect([m.root.querySelector(".cp-line-pop"), m.host.messages]).toEqual([null, []]);
 		});
 
 		it("#247: a mouse click on the row saves the date typed and closes it, and the next one opens it", async () => {
@@ -661,6 +680,70 @@ describe("details pane", () => {
 		});
 	});
 
+	describe("#336: the focus after a frame", () => {
+		// A picker in a popover moved the focus one frame late, over what the user did in that frame.
+		const active = () => document.activeElement as HTMLElement;
+		async function open(id: "scheduled" | "repeat"): Promise<HTMLElement> {
+			const m = await mountApp();
+			await m.h.app.tasks.create({ title: "Call the bank" });
+			await settle();
+			const d = await openTask(m.root, "Call the bank");
+			await click(q(d, ".cp-due-chip"));
+			propButton(d, id).click();
+			await drawn();
+			return d;
+		}
+
+		it("typing a date right after the Scheduled popover opens keeps the focus in the line", async () => {
+			const d = await open("scheduled");
+			expect(active()).toBe(popDay(d, "2026-10-01"));
+			dateLine(d).focus();
+			await settle();
+			expect(active()).toBe(dateLine(d));
+		});
+
+		it("a click in the line right after an arrow key in the month keeps the focus there", async () => {
+			const d = await open("scheduled");
+			await settle();
+			keydown(active(), "ArrowDown");
+			await drawn();
+			expect(active()).toBe(popDay(d, "2026-10-08"));
+			dateLine(d).focus();
+			await settle();
+			expect(active()).toBe(dateLine(d));
+		});
+
+		it("an arrow key right after the Repeat popover opens keeps the option it went to", async () => {
+			const d = await open("repeat");
+			expect(active()).toBe(q(d, '[data-option="never"]'));
+			keydown(active(), "ArrowDown");
+			const next = active();
+			expect(next.dataset.option).toBe("daily");
+			await settle();
+			expect(active()).toBe(next);
+		});
+
+		it("Escape right after a popover opens gives the focus back to its row, where it stays", async () => {
+			for (const id of ["scheduled", "repeat"] as const) {
+				const d = await open(id);
+				keydown(active(), "Escape");
+				await settle();
+				expect(d.querySelector(".cp-line-pop")).toBeNull();
+				expect(active()).toBe(propButton(d, id));
+			}
+		});
+
+		it("arrow keys in one frame end on the day of the next month", async () => {
+			const d = await open("scheduled");
+			await settle();
+			for (let i = 0; i < 5; i++) keydown(active(), "ArrowDown");
+			await drawn();
+			expect(active()).toBe(popDay(d, "2026-11-05"));
+			await settle();
+			expect(active()).toBe(popDay(d, "2026-11-05"));
+		});
+	});
+
 	describe("#247: the tag popover", () => {
 		const picker = (d: HTMLElement) => d.querySelector<HTMLElement>(".cp-tag-picker");
 		const field = (d: HTMLElement) => q<HTMLInputElement>(picker(d)!, "input");
@@ -680,11 +763,33 @@ describe("details pane", () => {
 		it("opens under the tags with the focus in its field and offers the tags the task does not have", async () => {
 			const { d, add } = await adding();
 			expect([add.getAttribute("aria-haspopup"), add.getAttribute("aria-expanded")]).toEqual(["dialog", "true"]);
-			expect(labelledBy(q(d, ".cp-tag-pills .cp-details-pop"))).toBe("Add tag");
+			expect(labelledBy(q(d, ".cp-tag-pills .cp-line-pop"))).toBe("Add tag");
 			expect(document.activeElement).toBe(field(d));
 			expect(names(d)).toEqual(["#Calls", "#Home", "#work"]);
 			await pressKey(field(d), "Escape");
 			expect([picker(d), document.activeElement === add]).toEqual([null, true]);
+		});
+
+		it("#4: after a press on the hint under the field, Down goes back to the field", async () => {
+			const { d } = await adding();
+			await typeInto(field(d), "garden");
+			await pressPlain(q(d, ".cp-tag-pop .cp-hint"));
+			await pressFocused("ArrowDown");
+			expect(document.activeElement).toBe(field(d));
+		});
+
+		it("#4: a press on the name of a tag closes it and gives the focus back to the button", async () => {
+			const { d, add } = await adding();
+			await pressPlain(q(d, ".cp-tag-pill-name"));
+			expect([picker(d), document.activeElement]).toEqual([null, add]);
+		});
+
+		it.each([true, false])("#4: a tag removed gives its focus to the button and leaves nothing open (popover open: %s)", async (isOpen) => {
+			const { d, add, tags } = await adding();
+			if (!isOpen) await pressKey(field(d), "Escape");
+			q(d, ".cp-tag-remove").focus();
+			await click(q(d, ".cp-tag-remove"));
+			expect([tags(), picker(d), document.activeElement]).toEqual([[], null, add]);
 		});
 
 		it.each<{ typed: string; names: string[]; says?: string }>([
@@ -744,7 +849,7 @@ describe("details pane", () => {
 			const target = c.to(d);
 			expect((await pressKey(from, "Tab", { shiftKey: c.shiftKey })).defaultPrevented).toBe(true);
 			expect(document.activeElement).toBe(target);
-			expect(d.querySelector(".cp-details-pop")).not.toBeNull();
+			expect(d.querySelector(".cp-line-pop")).not.toBeNull();
 		});
 
 		it("a tag that cannot be made says why and stays open", async () => {
@@ -804,6 +909,208 @@ describe("details pane", () => {
 			expect(h.app.store.state.tasks.get(task.id)?.priority).toBe(2);
 			expect(top.querySelector('[aria-label="Priority: medium"]')).not.toBeNull();
 			expect(top.querySelector('[aria-label="More task actions"]')).not.toBeNull();
+		});
+
+		it("#4: Enter that saved a property and is still down does not open its popover again", async () => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Call the bank" });
+			const d = await openTask(root, "Call the bank");
+			const pop = await openProp(d, "scheduled");
+			await typeInto(dateLine(pop), "Oct 14");
+			dateLine(pop).focus();
+			await pressFocused("Enter");
+			expect([d.querySelector(".cp-line-pop"), document.activeElement]).toEqual([null, propButton(d, "scheduled")]);
+			expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+			expect((await pressFocused("Enter")).defaultPrevented).toBe(false);
+		});
+
+		it("#4: Enter and Escape that end a composition neither leave the title nor put the old one back", async () => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Call the bank" });
+			const title = q<HTMLTextAreaElement>(await openTask(root, "Call the bank"), ".cp-details-title");
+			title.focus();
+			await typeInto(title, "Call the bank today");
+			for (const key of ["Enter", "Escape"]) await pressFocused(key, { isComposing: true });
+			expect([document.activeElement, title.value]).toEqual([title, "Call the bank today"]);
+		});
+
+		interface TitleField {
+			m: AppMount;
+			id: string;
+			/** Types a title; `save` then leaves the field. */
+			type: (title: string) => Promise<void>;
+			save: (title: string) => Promise<void>;
+		}
+		it.each<{ name: string; go: (t: TitleField) => Promise<unknown>; shown: string; stored?: string; message?: string }>([
+			{ name: "a refused save", go: (t) => ((t.m.h.app.tasks.update = () => Promise.reject(new Error("read-only"))), t.save("B")), shown: "A", message: "read-only" },
+			{
+				name: "a title typed while the one before is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.type("C");
+					release();
+				},
+				shown: "C",
+				stored: "B",
+			},
+			{
+				name: "a title typed while the two before are being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save("C");
+					await t.type("D");
+					release();
+				},
+				shown: "D",
+				stored: "C",
+			},
+			{
+				name: "the old title put back while a new one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save("A");
+					release();
+				},
+				shown: "A",
+			},
+			{
+				name: "a title cleared while another one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save(" ");
+					release();
+				},
+				shown: "B",
+				message: "A task needs a title. The previous title was restored.",
+			},
+			{
+				name: "a title changed elsewhere while one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					void t.m.h.app.tasks.update(t.id, { title: "C" });
+					release();
+				},
+				shown: "C",
+			},
+			{ name: "another change of the task while typing", go: async (t) => (await t.type("B"), t.m.h.app.tasks.update(t.id, { important: true })), shown: "B", stored: "A" },
+			{ name: "a title changed elsewhere while typing", go: async (t) => (await t.type("B"), t.m.h.app.tasks.update(t.id, { title: "C" })), shown: "C" },
+		])("#341: the title field after $name", async ({ go, shown, stored = shown, message }) => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "A" });
+			const title = q<HTMLTextAreaElement>(await openTask(m.root, "A"), ".cp-details-title");
+			const type = async (text: string) => {
+				title.focus();
+				await typeInto(title, text);
+			};
+			const save = async (text: string) => {
+				await type(text);
+				title.blur();
+				await settle();
+			};
+			const inStore = () => m.h.app.store.state.tasks.get(task.id)!.title;
+			await go({ m, id: task.id, type, save });
+			await settle();
+			expect([title.value, inStore()]).toEqual([shown, stored]);
+			expect(m.host.messages).toEqual(message === undefined ? [] : [expect.stringContaining(message)]);
+			// Leaving the field saves what was typed since, and nothing when that is what is stored.
+			const steps = undoDepth(m);
+			title.focus();
+			title.blur();
+			await settle();
+			expect([title.value, inStore(), undoDepth(m)]).toEqual([shown, shown, steps + (shown === stored ? 0 : 1)]);
+		});
+
+		it("#341: a change elsewhere leaves the text of a running composition alone", async () => {
+			const { h, root } = await mountApp();
+			const { task } = await h.app.tasks.create({ title: "Call the bank" });
+			const title = q<HTMLTextAreaElement>(await openTask(root, "Call the bank"), ".cp-details-title");
+			title.focus();
+			title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+			await typeInto(title, "Call the bank to");
+			// Setting the value, even to the same text, ends a composition.
+			const set = vi.spyOn(title, "value", "set");
+			await h.app.tasks.update(task.id, { important: true });
+			await settle();
+			expect([title.value, set.mock.calls]).toEqual(["Call the bank to", []]);
+		});
+
+		describe("Make subtask of…", () => {
+			/** The details of "Call the bank" with the picker of a parent open from the menu, beside two more tasks and a subtask. */
+			async function openParentPicker() {
+				const m = await mountApp();
+				const { h, host, root } = m;
+				const make = async (title: string, more: Partial<TaskInput> = {}) => (await h.app.tasks.create({ title, scheduled: { kind: "date", date: "2026-09-30" }, ...more })).task;
+				const report = await make("Quarterly report");
+				await make("Collect the numbers", { parentId: report.id });
+				await make("Annual budget");
+				const task = await make("Call the bank");
+				const d = await openTask(root, "Call the bank");
+				await click(q(d, '[aria-label="More task actions"]'));
+				menuItem(host.menus.at(-1), "Make subtask of…").run();
+				await settle();
+				const parentOf = () => h.app.store.state.tasks.get(task.id)?.parentId;
+				const isOpen = () => root.querySelector(".cp-picker-pop") !== null;
+				expect(isOpen()).toBe(true);
+				return { m, h, root, d, task, report, parentOf, more: q(d, '[aria-label="More task actions"]'), isOpen };
+			}
+
+			it("#4: offers the open top-level tasks except itself under the top line, and moves the task under the picked one", async () => {
+				const { h, d, report, parentOf, more, isOpen } = await openParentPicker();
+				expect(q(d, ".cp-picker-pop").parentElement).toBe(q(d, ".cp-details-top"));
+				expect([document.activeElement, pickerField(d).placeholder]).toEqual([pickerField(d), "Find the parent task"]);
+				expect(pickerTexts(d)).toEqual(["Annual budget", "Quarterly report"]);
+				expect(d.querySelector('.cp-picker-pop [aria-selected="true"]')).toBeNull();
+				await click(pickerRow(d, report.id));
+				await settle();
+				expect([parentOf(), isOpen(), document.activeElement]).toEqual([report.id, false, more]);
+				await h.app.store.undo();
+				expect(parentOf()).toBeNull();
+			});
+
+			it("#4: Enter still held from the menu picks no task; the next press does", async () => {
+				const { d, parentOf, isOpen } = await openParentPicker();
+				expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+				expect([parentOf(), isOpen(), document.activeElement]).toEqual([null, true, pickerField(d)]);
+				await pressFocused("Enter");
+				expect([parentOf() !== null, isOpen()]).toEqual([true, false]);
+				// The focus is back on the button of the menu, which the key still down does not press.
+				expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+			});
+
+			it("#4: Escape changes nothing and gives the focus back to the button of the menu", async () => {
+				const { d, parentOf, more, isOpen } = await openParentPicker();
+				await pressKey(pickerField(d), "Escape");
+				expect([parentOf(), isOpen(), document.activeElement]).toEqual([null, false, more]);
+			});
+
+			it("#4: another task closes it, also when the first one is shown again", async () => {
+				const { root, isOpen } = await openParentPicker();
+				await openTask(root, "Annual budget");
+				expect(isOpen()).toBe(false);
+				await openTask(root, "Call the bank");
+				expect(isOpen()).toBe(false);
+			});
+
+			it("#4: another task shown without a press, as by a link in a note, closes it for good", async () => {
+				const { m, task, report, isOpen } = await openParentPicker();
+				for (const id of [report.id, task.id]) {
+					m.handle.current!.showTasks({ kind: "inbox" }, id);
+					await settle();
+					expect(isOpen()).toBe(false);
+				}
+			});
+
+			it("#4: a task deleted meanwhile closes it", async () => {
+				const { h, task, isOpen } = await openParentPicker();
+				await h.app.tasks.delete(task.id);
+				await settle();
+				expect(isOpen()).toBe(false);
+			});
 		});
 
 		it("#221: a repeating task shows, links and unlinks the note of its current day, and offers to create none", async () => {
@@ -1459,6 +1766,7 @@ describe("duration in the details line", () => {
 						(document.activeElement as HTMLElement).blur();
 						await settle();
 					}],
+					["#4: a press on the text of the line", () => pressPlain(q(t.d(), ".cp-day-line strong"))],
 				] as const) {
 					expect(t.button("Move…")!.getAttribute("aria-expanded")).toBe("false");
 					await click(t.button("Move…"));
@@ -1475,6 +1783,22 @@ describe("duration in the details line", () => {
 					expect(document.activeElement, name).toBe(t.button("Move…"));
 				}
 				expect([t.asked, t.m.host.messages, t.m.h.app.store.state === state]).toEqual([[], [], true]);
+			});
+
+			it("#4: another section closes the Move popover and drops its entry", async () => {
+				const sizes = fakeResizeObserver();
+				const t = await monFri(null);
+				fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+				await click(t.button("Move…"));
+				await typeInto(dateLine(t.editor()!), "Oct 3");
+				const pop = q(t.d(), ".cp-line-pop");
+				t.m.handle.current!.showSection("focus");
+				await settle();
+				sizes.resize(pop);
+				await settle();
+				t.m.handle.current!.showSection("tasks");
+				await settle();
+				expect([t.editor(), t.asked, t.moves()]).toEqual([null, [], []]);
 			});
 
 			it("#247: a quick pick only fills the Move popover; Tonight brings the evening time", async () => {
@@ -1646,7 +1970,7 @@ describe("duration in the details line", () => {
 
 				it.each<{ name: string; focused: (t: Awaited<ReturnType<typeof monFri>>) => HTMLElement }>([
 					{ name: "#13: Escape", focused: date },
-					{ name: "#247: Escape with the focus on the popover itself", focused: (t) => q(t.d(), ".cp-details-pop") },
+					{ name: "#247: Escape with the focus on the popover itself", focused: (t) => q(t.d(), ".cp-line-pop") },
 				])("$name drops the entry and closes, and nothing is asked", async ({ focused }) => {
 					const t = await monFri(null);
 					await fields(t);
@@ -1805,6 +2129,30 @@ describe("duration in the details line", () => {
 			m.h.clock.set("2026-10-02T08:00:00.000Z");
 			await m.rerender();
 			expect(heading(m)).toBe(expected);
+		});
+
+		it.each(["Tasks", "Calendar", "Matrix", "Search"])("#341: a chosen day that became the current one while %s was hidden is followed there from then on", async (page) => {
+			const { m } = await gym(async (h, id) => {
+				h.notes.files.set("Fri.md", "");
+				await h.app.tasks.linkNote(id, "Fri.md", "2026-10-02");
+				await h.app.tasks.linkNote([...h.app.store.state.tasks.values()].find((t) => t.title === "Dentist")!.id, "Fri.md");
+			});
+			const show = (name: string) => click(q(m.root, `.cp-mode-bar [aria-label="${name}"]`));
+			const section = () => q(m.root, ".cp-section:not([hidden])");
+			const days = () => [dayText(q(section(), ".cp-details")), dayButtons(section()).filter((b) => b.textContent.startsWith("Back to")).length];
+			await show(page);
+			if (page === "Search") await typeInto(q<HTMLInputElement>(section(), 'input[type="search"]'), "Dentist");
+			// The one way to a chosen day that every page has: the note of Friday's Gym is the dentist's too.
+			await click(qa(section(), ".cp-cal-entry, .cp-task-row").find((e) => e.textContent.includes("Dentist")));
+			await click(q(section(), ".cp-also-linked button"));
+			expect(days()).toEqual(["Fri, Oct 2 · Coming up", 1]);
+			await show("Habits");
+			m.h.clock.set("2026-10-02T08:00:00.000Z");
+			await m.rerender();
+			await flushEffects();
+			m.h.clock.set("2026-10-03T08:00:00.000Z");
+			await show(page);
+			expect(days()).toEqual(["Sat, Oct 3 · Today", 0]);
 		});
 
 		it("#221: a chosen day that became the current one is followed from then on, past a second midnight too", async () => {

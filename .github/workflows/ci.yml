@@ -35,11 +35,12 @@ jobs:
         part:
           - code
           - unit tests
+          - tool tests
           - speed tests
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -71,21 +72,85 @@ jobs:
       - if: matrix.part == 'unit tests'
         run: npx vitest run --project unit
 
+      # The tests of the speed and duplicate-check tools. A change to a page can break them.
+      - if: matrix.part == 'tool tests'
+        run: npx vitest run --project tools
+
       - if: matrix.part == 'speed tests'
         run: npx vitest run --project perf
+
+  # Packages with known security problems. The rules are in scripts/security-audit.mjs.
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - run: npm run check:security
+
+      # The packages this pull request itself adds or updates.
+      - if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
+  # Reads the code for security mistakes. Any finding fails the job, so it blocks a merge and a
+  # release alike. One that is wrong for this project is left out in codeql-config.yml, with the reason.
+  code-scan:
+    name: code scan (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          output: scan-results
+          # The Security tab follows `main` and pull requests. A release only needs the answer below.
+          upload: ${{ github.ref_type == 'tag' && 'never' || 'always' }}
+
+      - name: No security findings
+        run: |
+          shopt -s nullglob
+          files=(scan-results/*.sarif)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "The scan wrote no results." >&2
+            exit 1
+          fi
+          jq -r '.runs[].results[] | .locations[0].physicalLocation as $at
+            | "\($at.artifactLocation.uri):\($at.region.startLine // 1)  \(.ruleId)  \(.message.text)"' "${files[@]}" > findings.txt
+          if [ -s findings.txt ]; then
+            cat findings.txt
+            exit 1
+          fi
+          echo "No findings."
 
   # Always runs even if a part fails or is cancelled: GitHub treats a skipped required check as
   # passed, so without `if: always()` a failed run could look green.
   check:
-    needs: parts
+    needs: [parts, packages, code-scan]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require all check parts to pass
+      - name: Require every job above to pass
         env:
-          RESULT: ${{ needs.parts.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "Check parts result: ${RESULT:-}"
-          if [ "${RESULT:-}" != "success" ]; then
-            exit 1
-          fi
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done

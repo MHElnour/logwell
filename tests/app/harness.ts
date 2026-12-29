@@ -146,6 +146,14 @@ export async function appHarness(options: AppHarnessOptions = {}): Promise<AppHa
 	return { ...h, app, notes };
 }
 
+/** Another device that goes on from what `h` has saved, with its own files, clock, ids and local storage. */
+export async function otherDevice(h: AppHarness, id: string): Promise<AppHarness> {
+	const other = h.device(id, "nothing");
+	await other.store.open();
+	const notes = new FakeNotes();
+	return { ...other, app: new CheckpointApp(other.store, other.clock, sequentialIds(id.slice(-1)), { ...SETTINGS }, notes), notes };
+}
+
 /** Stores what one date of a repeating task has of its own, such as the day it was moved to (`movedDate`), as one command. */
 export async function storeOverride(h: Pick<AppHarness, "app">, own: OccurrenceOverride): Promise<void> {
 	await h.app.store.run("Move date", (tx) => tx.put("occurrenceOverrides", own));

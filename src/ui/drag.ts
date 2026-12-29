@@ -204,6 +204,17 @@ export function hitTest<T extends Element>(p: DragPoint, candidates: Iterable<T>
 	return null;
 }
 
+/** The elements around `el` that can scroll it. */
+export function scrollersAround(el: HTMLElement): HTMLElement[] {
+	const out: HTMLElement[] = [];
+	const win = el.ownerDocument.defaultView;
+	for (let e = el.parentElement; e !== null && win !== null; e = e.parentElement) {
+		const { overflowX, overflowY } = win.getComputedStyle(e);
+		if ([overflowX, overflowY].some((o) => o === "auto" || o === "scroll")) out.push(e);
+	}
+	return out;
+}
+
 const AUTOSCROLL_EDGE_PX = 40;
 const AUTOSCROLL_MAX_SPEED = 18;
 

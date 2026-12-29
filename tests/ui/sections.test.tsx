@@ -10,7 +10,7 @@ import { TaskList } from "../../src/ui/TaskList";
 import { makeReadOnly } from "../app/harness";
 import type { QuickAddPreset } from "../../src/ui/host";
 import { LINGER_MS } from "../../src/ui/useLingering";
-import { type AppMount, click, dragTo, fakeTimers, mountApp, mountNode, pressKey, q, quickModel, rect, rowTitles, settle, sidebarItem, taskOf, typeInto, U1Host } from "./app-helpers";
+import { type AppMount, click, dragTo, fakeTimers, mountApp, mountNode, pressFocused, pressKey, pressPlain, q, quickModel, rect, rowTitles, settle, sidebarItem, taskOf, typeInto, U1Host } from "./app-helpers";
 import { board, cardTitles, columnEl, columnEls, columnTitles, item, modeButton, openBoard, stubBoardRects } from "./board-helpers";
 import { FRIDAY, weeklyFriday } from "./repeat-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
@@ -237,6 +237,44 @@ describe('"Add section" in the view menu', () => {
 		expect(bubbled).not.toHaveBeenCalled();
 		expect(m.root.querySelector(".cp-tasks .cp-details")).not.toBeNull();
 		expect(sectionNames(m)).toEqual(["Alpha", "Beta"]);
+	});
+
+	it("#4: Enter still held from what opened the field creates nothing and shows no error", async () => {
+		const m = await mountApp();
+		await seed(m);
+		await inboxBySection(m);
+		await openViewMenu(m, m.root.querySelector(".cp-tasks")!);
+		menuRun(m.host, "Add section");
+		await settle();
+		expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+		expect([document.activeElement, m.root.querySelector(".cp-section-error")]).toEqual([m.root.querySelector(".cp-tasks .cp-section-name-input"), null]);
+	});
+
+	it("#4: Escape and Enter that end a composition leave the field open and create nothing", async () => {
+		const m = await mountApp();
+		const onClose = vi.fn();
+		mountNode(<AddSectionField host={m.host} categoryId={INBOX_ID} onClose={onClose} />);
+		await typeInto(document.activeElement as HTMLInputElement, "Gamma");
+		for (const key of ["Escape", "Enter"]) expect((await pressFocused(key, { isComposing: true })).defaultPrevented).toBe(false);
+		expect([sectionNames(m), onClose.mock.calls.length]).toEqual([[], 0]);
+	});
+
+	it("#4: a press on the error leaves the focus in the field, so Escape still closes it", async () => {
+		const m = await mountApp();
+		await seed(m);
+		await inboxBySection(m);
+		await openViewMenu(m, m.root.querySelector(".cp-tasks")!);
+		menuRun(m.host, "Add section");
+		await settle();
+		const input = m.root.querySelector<HTMLInputElement>(".cp-tasks .cp-section-name-input")!;
+		await typeInto(input, "ALPHA");
+		await pressKey(input, "Enter");
+		// Also when the focus was elsewhere meanwhile.
+		input.blur();
+		await pressPlain(m.root.querySelector(".cp-tasks .cp-section-error")!);
+		expect(document.activeElement).toBe(input);
+		await pressFocused("Escape");
+		expect(m.root.querySelector(".cp-tasks .cp-section-name-input")).toBeNull();
 	});
 
 	it("a duplicate name (ignoring case) shows an inline error and keeps the field", async () => {

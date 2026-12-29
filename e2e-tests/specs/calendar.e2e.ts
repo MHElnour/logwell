@@ -451,7 +451,8 @@ describe("Calendar", function () {
 			);
 		const seven = await label(7 * 48 - 7, 7);
 		expect(seven).not.toBeNull();
-		expect(seven!.scrollTop).toBe(7 * 48 - 7);
+		// On a scaled screen a scroll position is a whole number of screen pixels, not of page pixels.
+		expect(Math.abs(seven!.scrollTop - (7 * 48 - 7))).toBeLessThan(1);
 		expect(seven!.labelTop).toBeGreaterThanOrEqual(seven!.stickyBottom - 0.5);
 		const midnight = await label(0, 0);
 		expect(midnight!.labelTop).toBeGreaterThanOrEqual(midnight!.stickyBottom - 0.5);

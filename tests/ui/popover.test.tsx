@@ -2,10 +2,10 @@
 import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "preact/hooks";
-import { DetailsPopover } from "../../src/ui/DetailsPopover";
+import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
-import { popoverKeyDown } from "../../src/ui/popoverKeys";
-import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, q, settle } from "./app-helpers";
+import { limitHeldEnter, popoverKeyDown } from "../../src/ui/popoverKeys";
+import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, popDay, pressFocused, q, settle, text } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -77,6 +77,32 @@ describe("the popover layer", () => {
 		expect(fit()).toEqual([true, `${500 - 8 - 12}px`]);
 		render(null, pop.parentElement!.parentElement!);
 		expect(sizes.watched()).toEqual([]);
+	});
+
+	it("#4: a popover above its anchor stays there when it gets shorter, as a picker does while its field is typed in", () => {
+		const sizes = fakeResizeObserver();
+		const layout = fakePopoverLayout({ barTop: 500, popHeight: 400, windowHeight: 900 });
+		const pop = mountPop(document.body);
+		expect(pop.classList.contains("is-above")).toBe(true);
+		layout.popHeight = 100;
+		sizes.resize(pop);
+		expect(pop.classList.contains("is-above")).toBe(true);
+	});
+
+	it("#4: a popover is closed once its section is hidden, not when it only changes its size", async () => {
+		const sizes = fakeResizeObserver();
+		const layout = fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+		const { root } = await mountQuickForm();
+		await click(dateTool(root));
+		const pop = datePop(root)!;
+		layout.popHeight = 400;
+		sizes.resize(pop);
+		await settle();
+		expect(datePop(root)).toBe(pop);
+		root.hidden = true;
+		sizes.resize(pop);
+		await settle();
+		expect(datePop(root)).toBeNull();
 	});
 
 	it.each<{ name: string; from: string; shiftKey: boolean; to: string }>([
@@ -178,6 +204,19 @@ describe("the popover layer", () => {
 			moreTool(root).click();
 			await settle();
 			expect(calls.shown).toEqual([morePop(root)!]);
+		});
+
+		it("#336: the day gets the focus only once the popover around it is shown and placed", async () => {
+			const { shown } = fakePopoverApi();
+			fakePopoverLayout({ barTop: 100, popHeight: 300, windowHeight: 900 });
+			const { root } = await mountQuickForm();
+			const seen: unknown[] = [];
+			root.addEventListener("focusin", (e) => {
+				const pop = datePop(root);
+				if (pop?.contains(e.target as Node) === true) seen.push([(e.target as HTMLElement).dataset.date, shown.includes(pop), prop(pop, "--cp-pop-top")]);
+			});
+			await click(dateTool(root));
+			expect(seen).toEqual([["2026-10-01", true, `${152 + 8}px`]]);
 		});
 
 		it("without the Popover API the popover stays in place, unchanged (no attribute, no window position)", async () => {
@@ -371,9 +410,9 @@ describe("the popover layer", () => {
 		const mountDetailsPop = (parent: HTMLElement = document.body, onClose: () => void = () => undefined) =>
 			mountNode(
 				<div class="anchor">
-					<DetailsPopover titleId="t" onClose={onClose}>
+					<LinePopover titleId="t" onClose={onClose}>
 						<button>a</button>
-					</DetailsPopover>
+					</LinePopover>
 				</div>,
 				parent,
 			).querySelector<HTMLElement>(".cp-pop")!;
@@ -508,6 +547,10 @@ describe("the popover layer", () => {
 			expect(css).toMatch(/\.cp-more-pop[^{]*\{[^}]*overflow-y:\s*auto/);
 		});
 
+		it("#4: a popover that gets the focus from a press on its text shows no ring, in the page and in the Quick Add window", () => {
+			expect(css).toMatch(/\.checkpoint-view \.cp-pop:focus,\s*\.checkpoint-quick-add-modal \.cp-pop:focus \{\s*outline: none;/);
+		});
+
 		it("resets the browser's popover styles and places a top-layer popover from the variables", async () => {
 			const rule = css.match(/\.checkpoint-view \.cp-pop\[popover\],\s*\.checkpoint-quick-add-modal \.cp-pop\[popover\]\s*\{([^}]*)\}/);
 			expect(rule).not.toBeNull();
@@ -530,6 +573,103 @@ describe("the popover layer", () => {
 // The date popover (about 480 px tall) must not be cut off at the bottom of short
 // views and of the Quick Add modal, or OK would hide under Obsidian's status bar.
 
+describe("Enter held down", () => {
+	/** The browser presses a button on Enter, also while it repeats, unless the key was taken. */
+	const enter = async (el: Element, repeat = false) => {
+		const e = keydown(el, "Enter", { repeat });
+		if (!e.defaultPrevented && el.tagName === "BUTTON") (el as HTMLElement).click();
+		await settle();
+		return !e.defaultPrevented;
+	};
+	const enterFocused = (repeat = false) => enter(document.activeElement!, repeat);
+
+	it("#4: since before a popover opened presses no button and picks no day in it, and saves nothing around it", async () => {
+		const m = await mountQuickForm();
+		const tool = dateTool(m.root);
+		tool.focus();
+		await enter(tool);
+		const day = () => popDay(m.root, "2026-10-08");
+		for (const el of [q(datePop(m.root)!, ".cp-quick-btn"), day()]) {
+			expect([await enter(el, true), datePop(m.root) !== null, day().className.includes("is-picked"), m.saved]).toEqual([false, true, false, []]);
+		}
+		await enter(day());
+		expect(day().className).toContain("is-picked");
+	});
+
+	it("#4: goes on pressing the month arrow it was pressed on", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const next = q(datePop(m.root)!, '[aria-label="Next month"]');
+		next.focus();
+		const title = () => text(datePop(m.root)!.querySelector(".cp-cal-title"));
+		const seen = [title()];
+		for (const repeat of [false, true, true]) {
+			expect(await enter(next, repeat)).toBe(true);
+			seen.push(title());
+		}
+		expect(new Set(seen).size).toBe(4);
+	});
+
+	it.each([["Date", dateTool, datePop], ["Priority, list, tags and note", moreTool, morePop]] as const)("#4: after a press that closed the popover does not open %s again", async (_name, tool, pop) => {
+		const m = await mountQuickForm();
+		tool(m.root).focus();
+		await enterFocused();
+		expect(pop(m.root)).not.toBeNull();
+		await pressFocused("Escape");
+		// The focus is back on the button; the key now down was pressed in the popover.
+		expect([pop(m.root), document.activeElement]).toEqual([null, tool(m.root)]);
+		expect([await enterFocused(true), pop(m.root)]).toEqual([false, null]);
+		await enterFocused();
+		expect(pop(m.root)).not.toBeNull();
+	});
+
+	describe("the control it was pressed on", () => {
+		const mount = () => {
+			const root = mountNode(
+				<div>
+					<button id="a" type="button" />
+					<button id="b" type="button" />
+					<input />
+					<textarea />
+				</div>,
+			);
+			const off = limitHeldEnter(root);
+			const press = (sel: string, repeat: boolean) => !keydown(q(root, sel), "Enter", { repeat }).defaultPrevented;
+			return { root, off, press };
+		};
+
+		it("#4: takes repeats, another one does not", () => {
+			const { press } = mount();
+			expect([press("#a", true), press("#a", false), press("#a", true), press("#b", true), press("#a", true)]).toEqual([false, true, true, false, true]);
+		});
+
+		it("#4: is forgotten when the key is let go or the focus was elsewhere meanwhile", () => {
+			const { root, press } = mount();
+			for (const end of [
+				() => q(root, "#a").dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true })),
+				() => (q(root, "#b").focus(), q(root, "#a").focus()),
+			]) {
+				q(root, "#a").focus();
+				expect(press("#a", false)).toBe(true);
+				end();
+				expect(press("#a", true)).toBe(false);
+			}
+		});
+
+		it("#4: letting go of another key does not end it", () => {
+			const { root, press } = mount();
+			press("#a", false);
+			q(root, "#a").dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
+			expect(press("#a", true)).toBe(true);
+		});
+
+		it("#4: acts once when it is a field, and goes on in a text of several lines", () => {
+			const { press } = mount();
+			expect([press("input", false), press("input", true), press("textarea", false), press("textarea", true)]).toEqual([true, false, true, true]);
+		});
+	});
+});
+
 describe("fitPopover", () => {
 	const base = { anchorTop: 100, anchorBottom: 152, limitTop: 0, limitBottom: 1000, natural: 480, gap: 8 };
 
@@ -540,6 +680,8 @@ describe("fitPopover", () => {
 		["stays below when above is no better", { anchorTop: 60, anchorBottom: 112, limitBottom: 400 }, { above: false, maxHeight: 400 - 112 - 8 - 12 }],
 		["never goes under a minimum height, even with almost no space", { anchorTop: 10, anchorBottom: 62, limitBottom: 80 }, { maxHeight: 160 }],
 		["does not flip when the popover fits below", { natural: 200, anchorTop: 600, anchorBottom: 652, limitBottom: 900 }, { above: false }],
+		["#4: stays above once it is there, when it gets short enough to fit below", { natural: 40, anchorTop: 600, anchorBottom: 652, limitBottom: 900, staysAbove: true }, { above: true, maxHeight: 600 - 0 - 8 - 12 }],
+		["#4: goes below again when that side has become the roomier one", { natural: 40, anchorTop: 200, anchorBottom: 252, limitBottom: 900, staysAbove: true }, { above: false }],
 	])("%s", (_name, patch, fit) => {
 		expect(fitPopover({ ...base, ...patch })).toMatchObject(fit);
 	});

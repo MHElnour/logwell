@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { mkcalendarBody, multigetBody, propfindBody, readMultistatus } from "../../src/domain/caldav/dav";
 import { cleanIcsText } from "../../src/domain/caldav/ics";
@@ -59,14 +59,14 @@ describe("reading XML", () => {
 		expect(readXml(xml)).toBeNull();
 	});
 
-	it("gives back whatever was written, and nothing when the end is missing", () => {
+	it("gives back whatever was written, and nothing when the end is missing", async () => {
 		const text = fc.string({ unit: "grapheme" }).map(cleanIcsText);
 		const name = fc.constantFrom("a", "href", "getetag", "x-y.z_1");
 		const tree = fc.letrec<{ node: Shape }>((tie) => ({
 			node: fc.tuple(name, fc.constant<Record<string, string>>({}), text, fc.oneof({ maxDepth: 4 }, fc.constant<Shape[]>([]), fc.array(tie("node"), { maxLength: 3 }))),
 		})).node;
 		const write = ([name, , own, children]: Shape): string => `<d:${name}>${escapeXml(own)}${children.map(write).join("")}</d:${name}>`;
-		fc.assert(
+		await fc.assert(
 			fc.property(tree, fc.nat(), (node, cut) => {
 				const xml = write(node);
 				expect(read(xml)).toEqual(node);
@@ -76,9 +76,9 @@ describe("reading XML", () => {
 		);
 	});
 
-	it("never throws, and reads thousands of levels", () => {
+	it("never throws, and reads thousands of levels", async () => {
 		const piece = fc.constantFrom("<a", "<a>", "</a>", "/>", "<!--", "-->", "<![CDATA[", "]]>", "<?", "&", ";", "&#", "x='", '"', "<", ">", " ");
-		fc.assert(fc.property(fc.array(fc.oneof(piece, fc.string())).map((l) => l.join("")), (xml) => void readXml(xml)), { numRuns: 2000 });
+		await fc.assert(fc.property(fc.array(fc.oneof(piece, fc.string())).map((l) => l.join("")), (xml) => void readXml(xml)), { numRuns: 2000 });
 		expect(readXml("<a>".repeat(50_000) + "</a>".repeat(50_000))).not.toBeNull();
 	});
 });

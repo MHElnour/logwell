@@ -120,6 +120,8 @@ export interface UiHost {
 	settings(): CheckpointSettings;
 	/** On a phone (not a tablet) a time is entered with the system's own picker. */
 	isPhone(): boolean;
+	/** Whether this is the page in front: a key pressed with the focus on nothing is for it. */
+	isActive(): boolean;
 
 	notify(message: string): void;
 	/** Shows the error message of a failed command; `context`, when given, says first what failed. */
@@ -137,7 +139,6 @@ export interface UiHost {
 	 */
 	showMenu(evt: MouseEvent | { x: number; y: number }, items: MenuSpec, onClose?: () => void): void;
 	pickNote(): Promise<string | null>;
-	pickTask(exclude: ID): Promise<ID | null>;
 	pickCategory(): Promise<ID | null>;
 	/**
 	 * A grid picker for a list icon. Resolves to a Lucide name, `null` for "None",

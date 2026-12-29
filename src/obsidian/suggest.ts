@@ -1,12 +1,13 @@
 import { categoryText } from "../ui/icons";
 import { AbstractInputSuggest, type App } from "obsidian";
 import type { CheckpointApp } from "../app/App";
+import { filterByQuery } from "../domain/matching";
 import { noteLinkPath } from "../domain/notes";
 import { resolveListPath } from "../domain/tasks";
 import { tagsByLabel } from "../domain/tags";
 import type { SpanDecision } from "../parsing";
 import { tokenAtCursor } from "../parsing";
-import { applyTokenChoice, filterByQuery, suggestNotes } from "./tokenChoice";
+import { applyTokenChoice, suggestNotes } from "./tokenChoice";
 
 type Token = NonNullable<ReturnType<typeof tokenAtCursor>>;
 

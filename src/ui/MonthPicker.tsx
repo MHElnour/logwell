@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../app/settings";
 import { type YearMonth, addDays, monthStart, shiftMonth, yearMonthOf } from "../domain/time";
 import type { LocalDate } from "../domain/types";
@@ -7,6 +7,7 @@ import { weekdayInitials } from "./format";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
 import { dayLabel, monthGrid, shiftDateByMonths } from "./monthDays";
+import { focusWhenDrawn } from "./popoverKeys";
 import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 
 // The quick picks and the month grid of a date popover: the add bar's and that of the task details.
@@ -83,15 +84,14 @@ export function MonthGrid(props: {
 	const titleId = useUniqueId("cp-cal-title");
 	const gridRef = useRef<HTMLDivElement>(null);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const mode = moveFocus.current;
 		if (mode === null) return;
 		// Not there yet: the day is in the month of the next render.
 		const day = gridRef.current?.querySelector<HTMLElement>(`.cp-cal-day[data-date="${focusDateRef.current}"]`);
 		if (day == null) return;
 		moveFocus.current = null;
-		if (mode === "no-scroll") day.focus({ preventScroll: true });
-		else day.focus();
+		focusWhenDrawn(day, mode === "no-scroll" ? { preventScroll: true } : undefined);
 	});
 
 	const onDayKey = (e: KeyboardEvent, eventDate: LocalDate) => {

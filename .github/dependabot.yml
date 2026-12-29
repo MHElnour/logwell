@@ -1,0 +1,44 @@
+# Dependabot opens pull requests for newer versions. Nothing merges by itself: they run the same
+# checks as every other pull request. Security updates come at once; the waiting time below holds
+# only for ordinary updates, so that a bad release is found by others first.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    ignore:
+      # The types of the oldest Obsidian version the plugin supports (minAppVersion in manifest.json).
+      # Newer ones would let code use what that version does not have. Raise both together.
+      - dependency-name: obsidian
+        versions: [">=1.14.0"]
+    groups:
+      # What users get: one pull request each, so a change in behavior is easy to trace.
+      # Tools that only build and test share one.
+      # ESLint and its plugins need matching major versions, so they move together, majors too.
+      eslint:
+        applies-to: version-updates
+        patterns: ["eslint", "@eslint/*", "typescript-eslint", "eslint-plugin-*"]
+      tools:
+        applies-to: version-updates
+        dependency-type: development
+        update-types: [minor, patch]
+      tools-security:
+        applies-to: security-updates
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    groups:
+      actions:
+        patterns: ["*"]

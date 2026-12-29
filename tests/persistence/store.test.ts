@@ -7,10 +7,10 @@ import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock, drainPromises } from "../helpers";
-import { atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, load, makeTask, withTask } from "./fixtures";
+import { asSchema6, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
-import { type JournalEntry, replayJournal } from "../../src/persistence/journal";
+import { chainFrom, type JournalEntry, replayJournal } from "../../src/persistence/journal";
 import { BackupStore, dbBackupRoot, SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
 import type { DbFile } from "../../src/persistence/gateway";
 
@@ -47,7 +47,7 @@ describe("CpbaseStore: open and save", () => {
 		expect(after.meta.baseRevision).toBe("r-000000000000");
 		expect(after.meta.history).toEqual(["r-000000000000"]);
 		expect(after.meta.writtenBy).toBe("d-test");
-		const journal = h.fs.files.get(`${BACKUP_ROOT}/db-1/journal.ndjson`) ?? "";
+		const journal = h.fs.files.get(JOURNAL_PATH) ?? "";
 		expect(journal).toContain('"id":"t1"');
 		expect(h.local.getLastWritten("db-1")).toBe(after.meta.revision);
 	});
@@ -369,7 +369,7 @@ describe("write, reload and recovery", () => {
 	}
 
 	function journalText(h: Harness): string {
-		return h.fs.files.get(`${BACKUP_ROOT}/db-1/journal.ndjson`) ?? "";
+		return h.fs.files.get(JOURNAL_PATH) ?? "";
 	}
 
 	describe("saves are compare-and-swap", () => {
@@ -466,7 +466,7 @@ describe("write, reload and recovery", () => {
 	});
 
 	describe("journal replay after a failed write", () => {
-		it("replayJournal follows the last entry for a base", () => {
+		it("the last entry for a base is the one replayed", () => {
 			const base = load(emptyDbText());
 			const entries: JournalEntry[] = [
 				{ rev: "r-x", base: "r-000000000000", at: "", ops: [{ c: "tasks", id: "t1", v: makeTask("t1") }] },
@@ -481,9 +481,9 @@ describe("write, reload and recovery", () => {
 				},
 				{ rev: "r-z", base: "r-y", at: "", ops: [{ c: "tasks", id: "t3", v: makeTask("t3") }] },
 			];
-			const r = replayJournal(base, entries, "r-000000000000");
-			expect(r.revision).toBe("r-z");
-			expect([...r.data.tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
+			const chain = chainFrom(entries, "r-000000000000");
+			expect(chain.map((e) => e.rev)).toEqual(["r-y", "r-z"]);
+			expect([...replayJournal(base, chain).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
 		});
 
 		it("recovery keeps every edit made after a failed write", async () => {
@@ -813,7 +813,7 @@ describe("save retries, lineage and snapshots", () => {
 		it("lists snapshots by this device's file stamp", async () => {
 			const fs = new MemoryFileGateway();
 			const clock = new FakeClock();
-			const backups = new BackupStore(fs, "root", clock);
+			const backups = new BackupStore(fs, "root", clock, "d-test");
 			const text = (revision: string, writtenAt: string) => {
 				const d = load(emptyDbText());
 				return serializeDb({ ...d, meta: { ...d.meta, revision, writtenAt } });
@@ -835,7 +835,16 @@ describe("save retries, lineage and snapshots", () => {
 			await h.saveNow();
 			h.fs.files.set(DB_PATH, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-other0000001"));
 			interceptWrite(h, (p) => p.includes("/conflicts/"), () => h.addTask(makeTask("during")), 1);
+			// The app can be killed at any moment, so the older copy goes only once the newer one is there.
+			const remove = h.fs.remove.bind(h.fs);
+			const kept: boolean[] = [];
+			h.fs.remove = async (path) => {
+				await remove(path);
+				kept.push([...h.fs.files.keys()].some((p) => p.includes("/conflicts/") && load(h.fs.files.get(p)!).tasks.has("x")));
+			};
 			await h.store.handleExternalChange();
+			expect(kept.length).toBeGreaterThan(0);
+			expect(kept).not.toContain(false);
 			const conflicts = await h.store.listConflicts();
 			expect(conflicts).toHaveLength(1);
 			const [c] = conflicts;
@@ -887,7 +896,7 @@ describe("save retries, lineage and snapshots", () => {
 
 		it("BackupStore keeps every path inside its root", async () => {
 			const fs = new MemoryFileGateway();
-			const backups = new BackupStore(fs, "root/db-1", new FakeClock());
+			const backups = new BackupStore(fs, "root/db-1", new FakeClock(), "d-test");
 			const path = await backups.writeConflict("x", "../../../evil");
 			expect(path.startsWith("root/db-1/conflicts/")).toBe(true);
 			expect(path).not.toContain("..");
@@ -1071,7 +1080,7 @@ describe("a snapshot stamped in the future (clock jumped back) never outranks la
 	it("future-stamped snapshots have a limit of their own and never push out real ones", async () => {
 		const fs = new MemoryFileGateway();
 		const clock = new FakeClock("2027-10-01T10:00:00.000Z");
-		const backups = new BackupStore(fs, "root", clock);
+		const backups = new BackupStore(fs, "root", clock, "d-test");
 		const text = (revision: string) => emptyDbText("db-1", revision);
 		for (let i = 0; i < 12; i++) {
 			await backups.writeSnapshot("hourly", text(`r-future${i}`));
@@ -1149,18 +1158,20 @@ describe("only the revision just written is a self-write", () => {
 	}
 	const types = (events: StoreEvent[]) => events.map((e) => e.type);
 
-	it("a rollback to an older own revision reloads it (no conflict while clean) and later saves keep it", async () => {
+	it("#315: a rollback to an older own revision loads it, keeps the newer one as a conflict copy, and later saves go on from it", async () => {
 		const { h, texts } = await threeSaves();
 		h.fs.files.set(DB_PATH, texts[0]);
 		await h.store.handleExternalChange();
 		expect([...h.store.data.tasks.keys()]).toEqual(["t1"]);
-		expect(types(h.events)).not.toContain("conflict");
+		expect(types(h.events).filter((t) => t === "conflict")).toHaveLength(1);
+		const [copy] = await h.store.listConflicts();
+		expect([...load(h.fs.files.get(copy!.path)!).tasks.keys()]).toEqual(["t1", "t2", "t3"]);
 		h.addTask(makeTask("t4"));
 		await h.saveNow();
 		expect([...load(h.dbText()).tasks.keys()].sort()).toEqual(["t1", "t4"]);
 	});
 
-	it("with pending edits the rollback takes the fork path: conflict copy, rolled-back version loaded", async () => {
+	it("with pending edits the rollback keeps them in the conflict copy too", async () => {
 		const { h, texts } = await threeSaves();
 		h.addTask(makeTask("pending"));
 		h.fs.files.set(DB_PATH, texts[0]);
@@ -1286,7 +1297,7 @@ describe("a retry after a write that threw (header intact) is still our own writ
 	});
 });
 
-describe("recoverLatest stops at the first usable snapshot", () => {
+describe("recoverLatest reads only the copies it needs", () => {
 	async function manySnapshots() {
 		const h = harness();
 		await h.store.open();
@@ -1303,10 +1314,9 @@ describe("recoverLatest stops at the first usable snapshot", () => {
 		await h.store.close();
 		return h;
 	}
-	const snapshotReads = (spy: { mock: { calls: unknown[][] } }): number =>
-		spy.mock.calls.filter((c) => String(c[0]).includes("/snapshots/")).length;
+	const copyReads = (spy: { mock: { calls: unknown[][] } }): number => spy.mock.calls.filter((c) => String(c[0]).endsWith(".cpbase")).length;
 
-	it("reads one snapshot when the newest one is valid, and still reaches the last write", async () => {
+	it("reads one copy when the newest one is valid, and still reaches the last write", async () => {
 		const h = await manySnapshots();
 		expect((await h.store.listSnapshots()).length).toBeGreaterThanOrEqual(4);
 		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
@@ -1315,23 +1325,22 @@ describe("recoverLatest stops at the first usable snapshot", () => {
 			const s2 = h.newStore();
 			await s2.open();
 			expect([...s2.data.tasks.keys()].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
-			expect(snapshotReads(spy)).toBe(1);
+			expect(copyReads(spy)).toBe(1);
 		} finally {
 			spy.mockRestore();
 		}
 	});
 
-	it("skips an unreadable newest snapshot and reads only up to the next valid one", async () => {
+	it("skips an unreadable newest copy and takes the next one", async () => {
 		const h = await manySnapshots();
-		const [newest] = await h.store.listSnapshots();
-		h.fs.files.set(newest!.path, "garbage");
+		h.fs.files.set((await h.store.listSnapshots())[0]!.path, "garbage");
 		h.fs.files.set(DB_PATH, h.dbText().slice(0, 60));
 		const spy = vi.spyOn(BackupStore.prototype, "read");
 		try {
 			const s2 = h.newStore();
 			await s2.open();
-			expect(s2.data.tasks.has("c")).toBe(true);
-			expect(snapshotReads(spy)).toBe(2);
+			expect([...s2.data.tasks.keys()].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
+			expect(copyReads(spy)).toBe(2);
 		} finally {
 			spy.mockRestore();
 		}
@@ -1415,31 +1424,29 @@ describe("close() with edits that cannot be kept", () => {
 });
 
 describe("a torn journal line", () => {
-	const JOURNAL = `${BACKUP_ROOT}/db-1/journal.ndjson`;
-
 	it("#102: later entries stay readable and the next snapshot still resets the journal", async () => {
 		const h = harness();
 		await h.store.open();
 		h.addTask(makeTask("t1"));
 		await h.saveNow();
 		// The app quits in the middle of an append: the last line has no end.
-		const journal = h.fs.files.get(JOURNAL) ?? "";
-		h.fs.files.set(JOURNAL, journal.slice(0, journal.length - 20));
+		const journal = h.fs.files.get(JOURNAL_PATH) ?? "";
+		h.fs.files.set(JOURNAL_PATH, journal.slice(0, journal.length - 20));
 		const s = h.newStore();
 		await s.open();
 		h.addTask(makeTask("t2"), s);
 		await h.saveNow(s);
 		h.addTask(makeTask("t3"), s);
 		await h.saveNow(s);
-		const backups = new BackupStore(h.fs, dbBackupRoot(BACKUP_ROOT, "db-1"), h.clock);
+		const backups = new BackupStore(h.fs, dbBackupRoot(BACKUP_ROOT, "db-1"), h.clock, "d-test");
 		const ids = (await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id));
 		expect(ids).toEqual(["t2", "t3"]);
 
-		// The hourly snapshot covers every entry, so the journal is cleared.
+		// The hourly snapshot covers every entry, so the journal keeps the edits of the last one only.
 		h.clock.advance(SNAPSHOT_INTERVAL_MS);
 		h.addTask(makeTask("t4"), s);
 		await h.saveNow(s);
-		expect(h.fs.files.get(JOURNAL)).toBe("");
+		expect((await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id))).toEqual(["t4"]);
 
 		// Damage after one more save recovers it from the snapshot and the journal.
 		h.addTask(makeTask("t5"), s);
@@ -1513,6 +1520,251 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		expect(h.fs.files.get(kept.path)).toContain('"id":"pending"');
 	});
 
+	const damagedText = (good: string): string => `<<<<<<< HEAD\n${good}=======\n${good}>>>>>>> other\n`;
+	const newerText = (good: string): string => atSchema(descendant(good, (d) => d, "r-newer"), 99);
+	const theirsText = (good: string): string => descendant(good, (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	it.each([
+		{ name: "a damaged file, with an edit waiting", arriving: damagedText, waiting: ["pending"] },
+		{ name: "a damaged file, with nothing waiting", arriving: damagedText, waiting: [] },
+		{ name: "a newer-schema file, with an edit waiting", arriving: newerText, waiting: ["pending"] },
+		{ name: "a version that forks, with an edit waiting", arriving: theirsText, waiting: ["pending"] },
+	])("#332: $name: an edit made at any moment while the copies are written is in the copy the user is told about", async ({ arriving, waiting }) => {
+		let accepted = 0;
+		// The edit comes after the n-th change of the backup folder, and that many turns of the promise queue later.
+		for (let change = 0; change < 4; change++) {
+			for (let turns = 0; turns < 30; turns++) {
+				const h = harness();
+				await h.store.open();
+				h.addTask(makeTask("saved"));
+				await h.saveNow();
+				const good = h.dbText();
+				for (const id of waiting) h.addTask(makeTask(id));
+				h.fs.files.set(DB_PATH, arriving(good));
+				let changes = 0;
+				let taken = false;
+				const editLater = async (): Promise<void> => {
+					for (let i = 0; i < turns; i++) await Promise.resolve();
+					// Once the store is read-only it refuses the edit, and the user is told.
+					if (h.store.readOnlyState !== null || h.store.data.tasks.has("theirs")) return;
+					h.addTask(makeTask("during"));
+					taken = true;
+				};
+				const write = h.fs.write.bind(h.fs);
+				h.fs.write = async (path, data) => {
+					await write(path, data);
+					if (path.includes("/conflicts/") && changes++ === change) void editLater();
+				};
+				await h.store.handleExternalChange();
+				h.fs.write = write;
+				await drainPromises();
+				if (!taken) continue;
+				accepted++;
+				if (h.store.readOnlyState !== null) {
+					h.fs.files.set(DB_PATH, theirsText(good));
+					await h.store.handleExternalChange();
+				}
+				const copy = load(h.fs.files.get(conflictEvent(h.events).path)!);
+				expect([...copy.tasks.keys()].sort(), `change ${change}, ${turns} turns`).toEqual(["during", ...waiting, "saved"].sort());
+				const copies = (await h.store.listConflicts()).filter((c) => h.fs.files.get(c.path)?.includes('"id":"during"'));
+				expect(copies).toHaveLength(1);
+			}
+		}
+		expect(accepted).toBeGreaterThan(0);
+	});
+
+	it("#332: while the copy of the damaged file cannot be written, the edits are in one copy, brought up to date by each try", async () => {
+		const h = harness();
+		await h.store.open();
+		h.fs.files.set(DB_PATH, "garbage");
+		const full = interceptWrite(h, (p) => p.includes("-damaged"), () => {
+			throw new Error("disk full");
+		});
+		const edits: string[] = [];
+		/** What each conflict copy with an edit holds. It is there before the damaged text is tried: the app can be killed in between. */
+		const copies = async () =>
+			(await h.store.listConflicts()).map((c) => h.fs.files.get(c.path)!).filter((text) => text !== "garbage").map((text) => [...load(text).tasks.keys()]);
+		for (let i = 1; i <= 4; i++) {
+			h.clock.advance(SAVE_RETRY_MS);
+			edits.push(`t${i}`);
+			h.addTask(makeTask(`t${i}`));
+			await h.store.handleExternalChange();
+			expect(full.hits).toBe(i);
+			expect(h.store.isDirty).toBe(true);
+			expect(await copies()).toEqual([edits]);
+		}
+		full.restore();
+		edits.push("t5");
+		h.addTask(makeTask("t5"));
+		await h.store.handleExternalChange();
+		expect(h.store.readOnlyState?.reason).toBe("damaged");
+		expect(await copies()).toEqual([edits]);
+		await h.store.close();
+		const kept = h.events.find((e) => e.type === "pending-saved-as-conflict");
+		expect([...load(h.fs.files.get(kept?.type === "pending-saved-as-conflict" ? kept.path : "")!).tasks.keys()]).toEqual(edits);
+	});
+
+	const foundBy = [
+		{ way: "its modify event", find: (h: Harness) => h.store.handleExternalChange() },
+		{ way: "the next save", find: (h: Harness) => h.store.flush() },
+	];
+	it.each([
+		...foundBy.flatMap((by) => [
+			{ name: "a damaged file, with an edit waiting,", arriving: damagedText, waiting: ["pending"], ...by },
+			{ name: "a version that forks, with an edit waiting,", arriving: theirsText, waiting: ["pending"], ...by },
+		]),
+		{ name: "a damaged file, with nothing waiting,", arriving: damagedText, waiting: [], ...foundBy[0]! },
+		{ name: "a version that forks, with nothing waiting,", arriving: (good: string) => theirsText(emptyDbText(load(good).meta.dbId)), waiting: [], ...foundBy[0]! },
+	])("#332: $name is found by $way and its conflict copy cannot be written: the user is told, nothing is dropped or overwritten, and the retry takes it in", async ({ arriving, waiting, find }) => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("saved"));
+		await h.saveNow();
+		for (const id of waiting) h.addTask(makeTask(id));
+		// The timer of the edit's own save is not what is looked at here.
+		h.scheduler.timers.clear();
+		const arrived = arriving(h.dbText());
+		h.fs.files.set(DB_PATH, arrived);
+		h.events.length = 0;
+		const full = interceptWrite(h, (p) => p.includes("/conflicts/"), () => {
+			throw new Error("disk full");
+		});
+		await find(h);
+		// Each try is one timer away from the one before it, also when a flush came in between.
+		for (let tries = 1; tries <= 3; tries++) {
+			expect(full.hits).toBe(tries);
+			expect(h.events).toEqual(Array.from({ length: tries }, () => ({ type: "save-error", message: "disk full" })));
+			expect(h.dbText()).toBe(arrived);
+			expect(h.store.isDirty).toBe(waiting.length > 0);
+			expect([...h.store.data.tasks.keys()]).toEqual(["saved", ...waiting]);
+			h.scheduler.advance(SAVE_RETRY_MS - 1);
+			await drainPromises();
+			expect(full.hits).toBe(tries);
+			if (tries === 2) await h.store.flush();
+			else h.scheduler.advance(1);
+			await drainPromises();
+			await drainPromises();
+		}
+		full.restore();
+		h.scheduler.advance(SAVE_RETRY_MS);
+		await h.store.flush();
+		expect(h.store.isDirty).toBe(false);
+		expect(h.scheduler.pending).toBe(0);
+		expect(h.dbText()).toBe(arrived);
+		expect(h.events.map((e) => e.type)).toContain(arriving === damagedText ? "read-only" : "conflict");
+		const texts = (await h.store.listConflicts()).map((c) => h.fs.files.get(c.path)!);
+		expect(texts.includes(arrived)).toBe(arriving === damagedText);
+		const ours = texts.filter((text) => text !== arrived).map((text) => [...load(text).tasks.keys()].sort());
+		expect(ours).toEqual(arriving === damagedText && waiting.length === 0 ? [] : [[...waiting, "saved"]]);
+	});
+
+	describe.each([
+		{ name: "was repaired", kind: "pre-repair", version: (text: string) => descendant(text, (d) => withTask(d, makeTask("t1", { categoryId: "missing" })).next, "r-remote") },
+		{ name: "was upgraded", kind: "pre-migration", version: (text: string) => asSchema6(descendant(text, (d) => withTask(d, makeTask("t1")).next, "r-remote")) },
+	])("#332: a version that $name on reload, while no backup of its text can be written,", ({ kind, version }) => {
+		async function arrives() {
+			const h = harness();
+			await h.store.open();
+			const arrived = version(h.dbText());
+			h.fs.files.set(DB_PATH, arrived);
+			const full = interceptWrite(h, (p) => p.includes("/snapshots/"), () => {
+				throw new Error("disk full");
+			});
+			await h.store.handleExternalChange();
+			return { h, arrived, full };
+		}
+
+		it("is not overwritten before that backup is there, which is written once", async () => {
+			const { h, arrived, full } = await arrives();
+			h.addTask(makeTask("mine"));
+			await h.saveNow();
+			expect(h.events.filter((e) => e.type === "save-error")).toHaveLength(2);
+			expect(h.dbText()).toBe(arrived);
+			full.restore();
+			h.scheduler.advance(SAVE_RETRY_MS);
+			await h.store.flush();
+			expect([...load(h.dbText()).tasks.keys()]).toEqual(["mine", "t1"]);
+			for (const id of ["later1", "later2"]) {
+				h.clock.advance(1000);
+				h.addTask(makeTask(id));
+				await h.saveNow();
+			}
+			const backups = (await h.store.listSnapshots()).filter((s) => s.kind === kind);
+			expect(backups.map((s) => h.fs.files.get(s.path))).toEqual([arrived]);
+		});
+
+		it("leaves the edits made meanwhile where the next start finds them when the app is killed", async () => {
+			const { h, arrived, full } = await arrives();
+			const edits = ["mine1", "mine2", "mine3"];
+			for (const id of edits) {
+				h.addTask(makeTask(id));
+				h.clock.advance(SAVE_RETRY_MS);
+				h.scheduler.advance(SAVE_RETRY_MS);
+				await h.store.flush();
+			}
+			expect(h.dbText()).toBe(arrived);
+			full.restore();
+			h.events.length = 0;
+			h.store = h.newStore();
+			await h.store.open();
+			const lost = h.events.find((e) => e.type === "lost-revision");
+			const path = lost?.type === "lost-revision" ? lost.path : null;
+			expect((await h.store.listConflicts()).map((c) => c.path)).toEqual([path]);
+			await h.store.restoreConflict(path!);
+			expect([...load(h.dbText()).tasks.keys()]).toEqual([...edits, "t1"]);
+		});
+
+		it("does not hide what was saved before it from the next start, when nothing else can be written either", async () => {
+			const h = harness();
+			await h.store.open();
+			const old = h.dbText();
+			h.addTask(makeTask("saved"));
+			await h.saveNow();
+			h.fs.files.set(DB_PATH, version(h.dbText()));
+			const full = interceptWrite(h, (p) => p !== DB_PATH, () => {
+				throw new Error("disk full");
+			});
+			await h.store.handleExternalChange();
+			h.addTask(makeTask("mine"));
+			await h.saveNow();
+			full.restore();
+			h.fs.files.set(DB_PATH, descendant(old, (d) => d, "r-other"));
+			h.events.length = 0;
+			h.store = h.newStore();
+			await h.store.open();
+			const lost = h.events.find((e) => e.type === "lost-revision");
+			const path = lost?.type === "lost-revision" ? lost.path : null;
+			expect([...load(h.fs.files.get(path!)!).tasks.keys()]).toEqual(["saved"]);
+		});
+	});
+
+	it("#332: a copy that cannot be written for another database that arrives leaves the open one in its own backup folder", async () => {
+		const h = harness();
+		// What this device saved in the other database is missing from the version that arrives.
+		const other = harness(emptyDbText("db-2"));
+		await other.store.open();
+		for (const id of ["there1", "there2"]) {
+			other.addTask(makeTask(id));
+			await other.saveNow();
+		}
+		await h.store.open();
+		h.addTask(makeTask("mine"));
+		await h.saveNow();
+		h.fs.files.set(DB_PATH, "garbage");
+		await h.store.handleExternalChange();
+		for (const [path, text] of other.fs.files) if (path !== DB_PATH) h.fs.files.set(path, text);
+		h.local.setLastWritten("db-2", other.local.getLastWritten("db-2")!);
+		h.fs.files.set(DB_PATH, descendant(emptyDbText("db-2"), (d) => d, "r-elsewhere"));
+		h.fs.failNextWrite((p) => p.includes("/db-2/conflicts/"));
+		await h.store.handleExternalChange();
+		expect(h.events.at(-1)).toEqual({ type: "save-error", message: "Injected write fault" });
+		expect(h.store.backupStore?.root).toBe(`${BACKUP_ROOT}/db-1`);
+		h.scheduler.advance(SAVE_RETRY_MS);
+		await h.store.flush();
+		expect(h.store.data.meta.dbId).toBe("db-2");
+		const kept = [...h.fs.files].filter(([p, text]) => p.includes("/conflicts/") && text !== "garbage").map(([p, text]) => [p.split("/")[2], [...load(text).tasks.keys()]]);
+		expect(kept).toEqual([["db-1", ["mine"]], ["db-2", ["there1", "there2"]]]);
+	});
+
 	it("#101: Restore backup writes the edit, so a later valid file is no conflict", async () => {
 		const h = harness();
 		await h.store.open();
@@ -1527,6 +1779,22 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 		await h.store.handleExternalChange();
 		expect(h.events.some((e) => e.type === "conflict")).toBe(false);
 		expect([...h.store.data.tasks.keys()].sort()).toEqual(["pending", "saved", "theirs"]);
+	});
+});
+
+describe("a damaged file of a database this device never had", () => {
+	it("#348: is damaged in another way while it is shown: no save is reported as failed or tried again, and nothing is written", async () => {
+		const h = harness("garbage");
+		await h.store.open();
+		h.events.length = 0;
+		h.fs.files.set(DB_PATH, "other garbage");
+		await h.store.handleExternalChange();
+		expect(h.events.map((e) => e.type)).toEqual(["read-only"]);
+		expect(h.scheduler.pending).toBe(0);
+		expect([...h.fs.files]).toEqual([[DB_PATH, "other garbage"]]);
+		h.fs.files.set(DB_PATH, emptyDbText());
+		await h.store.handleExternalChange();
+		expect(h.store.readOnlyState).toBeNull();
 	});
 });
 
@@ -1592,7 +1860,7 @@ describe("the retry after a write that threw but landed", () => {
 		const h = harness();
 		await h.store.open();
 		h.addTask(makeTask("t1"));
-		h.fs.failNextWrite((p) => p === DB_PATH, 1_000_000); // the whole file lands, then the write throws
+		landUnseen(h);
 		await h.saveNow();
 		const landed = revisionOf(h.dbText());
 		// Another device syncs the landed file and reads it.
@@ -1700,6 +1968,190 @@ describe("the last save before the app quits", () => {
 		h.fs.failNextWrite((p) => p === DB_PATH);
 		await h.store.close();
 		expect(await h.store.listConflicts()).toHaveLength(1);
+	});
+
+	it("#332: an edit made after a cancelled quit is in the copy too when the next quit cannot save either", async () => {
+		const h = harness();
+		await h.store.open();
+		for (const id of ["first", "second"]) {
+			h.addTask(makeTask(id));
+			h.fs.failNextWrite((p) => p === DB_PATH);
+			h.clock.advance(1000);
+			await h.store.flushBeforeQuit();
+		}
+		const copies = await h.store.listConflicts();
+		expect(copies.map((c) => [...load(h.fs.files.get(c.path)!).tasks.keys()])).toEqual([["first", "second"]]);
+	});
+
+	describe.each<{ name: string; ends: StoreEvent["type"]; next: (h: Harness) => Promise<void> }>([
+		{ name: "a damaged file arrives", ends: "read-only", next: (h) => (h.fs.files.set(DB_PATH, "garbage"), h.store.handleExternalChange()) },
+		{ name: "the next quit cannot save either", ends: "pending-saved-as-conflict", next: (h) => h.store.flushBeforeQuit() },
+	])("#332: after a cancelled quit whose edits are in a conflict copy, another edit is made and $name:", ({ ends, next }) => {
+		async function quitAndEdit() {
+			const h = harness();
+			await h.store.open();
+			interceptWrite(h, (p) => p === DB_PATH, () => {
+				throw new Error("file locked");
+			});
+			h.addTask(makeTask("first"));
+			await h.store.flushBeforeQuit();
+			h.addTask(makeTask("second"));
+			h.events.length = 0;
+			return h;
+		}
+		/** The edits in each listed copy that can be read. */
+		const copies = async (h: Harness) =>
+			(await h.store.listConflicts()).map((c) => h.fs.files.get(c.path)!).filter((text) => parseDbText(text).ok).map((text) => [...load(text).tasks.keys()]);
+
+		it("a new copy that fails halfway leaves the one there, and the next try replaces it", async () => {
+			const h = await quitAndEdit();
+			for (let i = 0; i < 12; i++) {
+				h.fs.failNextWrite((p) => p.includes("/conflicts/"), 40);
+				await next(h).catch(() => undefined);
+				expect((await h.store.listConflicts()).length).toBe(1);
+				expect(await copies(h)).toEqual([["first"]]);
+			}
+			await next(h);
+			expect(await copies(h)).toEqual([["first", "second"]]);
+		});
+
+		it("the app being killed while the new copy is written leaves the one there", async () => {
+			const h = await quitAndEdit();
+			const write = h.fs.write.bind(h.fs);
+			await new Promise<void>((killed) => {
+				h.fs.write = async (path, data) => {
+					if (!path.includes("/conflicts/")) return write(path, data);
+					h.fs.files.set(path, data.slice(0, 40));
+					killed();
+					await new Promise(() => undefined);
+				};
+				void next(h);
+			});
+			h.fs.write = write;
+			h.store = h.newStore();
+			await h.store.open();
+			expect(await copies(h)).toContainEqual(["first"]);
+		});
+
+		it("the older copy is only gone once the new one is there, and one that cannot be removed is no error", async () => {
+			const h = await quitAndEdit();
+			const [older] = await h.store.listConflicts();
+			let there: string[][] = [];
+			h.fs.remove = async (path) => {
+				if (path !== older!.path) return;
+				there = await copies(h);
+				throw new Error("file locked");
+			};
+			await next(h);
+			expect(there).toContainEqual(["first", "second"]);
+			expect(h.events.map((e) => e.type)).toContain(ends);
+		});
+	});
+
+	it.each<{ name: string; meanwhile: (h: Harness) => Promise<void>; holds: string[] }>([
+		{
+			name: "a save that succeeded",
+			meanwhile: async (h) => {
+				await h.saveNow();
+				h.addTask(makeTask("second"));
+			},
+			holds: ["first", "second"],
+		},
+		{
+			name: "an import that could not be saved",
+			meanwhile: (h) => {
+				h.fs.failNextWrite((p) => p === DB_PATH);
+				return h.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), null);
+			},
+			holds: ["imported"],
+		},
+	])("#332: after a cancelled quit and $name, the next quit that cannot save keeps a copy of its own", async ({ meanwhile, holds }) => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("first"));
+		h.fs.failNextWrite((p) => p === DB_PATH);
+		await h.store.flushBeforeQuit();
+		h.clock.advance(1000);
+		await meanwhile(h);
+		h.fs.failNextWrite((p) => p === DB_PATH);
+		await h.store.flushBeforeQuit();
+		const [newest, older] = await h.store.listConflicts();
+		const { tasks, meta } = load(h.fs.files.get(newest!.path)!);
+		expect([...tasks.keys()]).toEqual(holds);
+		expect(meta.baseRevision).toBe(h.store.data.meta.revision);
+		expect([...load(h.fs.files.get(older!.path)!).tasks.keys()]).toEqual(["first"]);
+	});
+
+	it("#332: a second quit with no new edit uses the copy of the first one, also when nothing can be written any more", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("pending"));
+		h.fs.failNextWrite((p) => p === DB_PATH);
+		await h.store.flushBeforeQuit();
+		const [copy] = await h.store.listConflicts();
+		interceptWrite(h, () => true, () => {
+			throw new Error("disk full");
+		});
+		h.events.length = 0;
+		await h.store.flushBeforeQuit();
+		expect(h.events).toContainEqual({ type: "pending-saved-as-conflict", path: copy!.path });
+		expect(h.events.map((e) => e.type)).not.toContain("edits-lost");
+	});
+
+	it("#332: after a cancelled quit whose copy was dismissed, the next quit that cannot save keeps the edits in a new one", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("pending"));
+		interceptWrite(h, (p) => p === DB_PATH, () => {
+			throw new Error("file locked");
+		});
+		await h.store.flushBeforeQuit();
+		const [dismissed] = await h.store.listConflicts();
+		await h.store.resolveConflict(dismissed!.path);
+		h.events.length = 0;
+		await h.store.flushBeforeQuit();
+		const waiting = await h.store.listConflicts();
+		expect(waiting.map((c) => [...load(h.fs.files.get(c.path)!).tasks.keys()])).toEqual([["pending"]]);
+		expect(h.events).toContainEqual({ type: "pending-saved-as-conflict", path: waiting[0]!.path });
+	});
+
+	it.each([
+		{ name: "in the file, and in no copy,", locked: false },
+		{ name: "in the one conflict copy, when the file cannot be written,", locked: true },
+	])("#332: an edit made at any moment while the quit saves is $name before the app may go", async ({ locked }) => {
+		for (let at = 0; ; at++) {
+			const h = harness();
+			await h.store.open();
+			// The quit's save also writes a snapshot, after the file.
+			h.clock.advance(SNAPSHOT_INTERVAL_MS);
+			h.addTask(makeTask("pending"));
+			let changes = 0;
+			const during = <A extends [string, ...unknown[]]>(apply: (...args: A) => Promise<void>) => async (...args: A): Promise<void> => {
+				if (changes++ === at) h.addTask(makeTask("during"));
+				if (locked && args[0] === DB_PATH) throw new Error("file locked");
+				await apply(...args);
+			};
+			Object.assign(h.fs, { write: during(h.fs.write.bind(h.fs)), append: during(h.fs.append.bind(h.fs)), remove: during(h.fs.remove.bind(h.fs)) });
+			await h.store.flushBeforeQuit();
+			if (changes <= at) {
+				expect(at).toBeGreaterThan(3);
+				return;
+			}
+			const copies = (await h.store.listConflicts()).map((c) => [...load(h.fs.files.get(c.path)!).tasks.keys()]);
+			expect(copies, `change ${at}`).toEqual(locked ? [["during", "pending"]] : []);
+			if (!locked) expect([...load(h.dbText()).tasks.keys()], `change ${at}`).toEqual(["during", "pending"]);
+			expect(h.events.some((e) => e.type === "edits-lost")).toBe(false);
+		}
+	});
+
+	it("#332: a quit ends although an edit comes in with every save, and none is lost", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("t0"));
+		const saves = interceptWrite(h, (p) => p === DB_PATH, () => h.addTask(makeTask(`t${saves.hits}`)));
+		await h.store.flushBeforeQuit();
+		const [copy] = await h.store.listConflicts();
+		expect(load(h.fs.files.get(copy!.path)!).tasks.size).toBe(saves.hits + 1);
 	});
 
 	it("#117: a save that succeeds keeps no copy, and nothing pending writes nothing", async () => {

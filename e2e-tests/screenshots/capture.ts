@@ -88,15 +88,19 @@ function readPngSize(buf: Buffer): { width: number; height: number } {
  * Waits for N animation frames so layout and font paints settle.
  */
 export async function waitFrames(count = 2): Promise<void> {
-	await browser.executeAsync((n, done) => {
-		let left = n;
-		const step = () => {
-			left -= 1;
-			if (left <= 0) done();
-			else requestAnimationFrame(step);
-		};
-		requestAnimationFrame(step);
-	}, count);
+	await browser.execute(
+		(n) =>
+			new Promise<void>((done) => {
+				let left = n;
+				const step = () => {
+					left -= 1;
+					if (left <= 0) done();
+					else requestAnimationFrame(step);
+				};
+				requestAnimationFrame(step);
+			}),
+		count,
+	);
 }
 
 async function blurActive(): Promise<void> {
@@ -111,17 +115,17 @@ async function blurActive(): Promise<void> {
  * Attaches once and stays attached until `clearDeviceMetrics()` detaches it.
  */
 async function cdpSend<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-	const result = (await browser.executeAsync(
-		async (m, p, done) => {
+	const result = (await browser.execute(
+		async (m, p) => {
 			try {
 				// eslint-disable-next-line @typescript-eslint/no-explicit-any
 				const remote = (window as any).require("@electron/remote");
 				const wc = remote.getCurrentWindow().webContents;
 				if (!wc.debugger.isAttached()) wc.debugger.attach("1.3");
 				const res = await wc.debugger.sendCommand(m, p);
-				done({ ok: true, res });
+				return { ok: true, res };
 			} catch (err) {
-				done({ ok: false, error: err instanceof Error ? err.message : String(err) });
+				return { ok: false, error: err instanceof Error ? err.message : String(err) };
 			}
 		},
 		method,
@@ -145,7 +149,7 @@ export async function setViewportMetrics(width: number, height: number, deviceSc
 }
 
 export async function clearDeviceMetrics(): Promise<void> {
-	await browser.executeAsync(async (done) => {
+	await browser.execute(async () => {
 		try {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			const remote = (window as any).require("@electron/remote");
@@ -157,7 +161,6 @@ export async function clearDeviceMetrics(): Promise<void> {
 		} catch {
 			// Ignore on teardown.
 		}
-		done();
 	});
 }
 
@@ -207,7 +210,7 @@ async function assertNoHoveredControl(): Promise<void> {
  * that Obsidian's bundled Inter font is loaded. Never modifies Logwell's own styles.
  */
 export async function installScreenshotStyle(extraCss = ""): Promise<{ interFamily: string; fontsLoaded: string[] }> {
-	const info = (await browser.executeAsync(async (styleId, cleanCls, extra, done) => {
+	const info = (await browser.execute(async (styleId, cleanCls, extra) => {
 		const allFonts: FontFace[] = [];
 		document.fonts.forEach((f) => allFonts.push(f));
 		const interCandidates = allFonts.filter((f) => /inter/i.test(f.family));
@@ -323,7 +326,7 @@ export async function installScreenshotStyle(extraCss = ""): Promise<{ interFami
 			if (f.status === "loaded") loaded.push(`${f.family}:${f.weight}:${f.style}`);
 		});
 
-		done({ interFamily, fontsLoaded: [...new Set(loaded)] });
+		return { interFamily, fontsLoaded: [...new Set(loaded)] };
 	}, SCREENSHOT_STYLE_ID, CLEAN_STANDALONE_CLASS, extraCss)) as { interFamily: string; fontsLoaded: string[] };
 
 	const hasInter = info.fontsLoaded.some((entry) => /inter/i.test(entry));
@@ -495,8 +498,8 @@ export async function renderShowcase(
 	const dataUrl = `data:image/png;base64,${appPng.toString("base64")}`;
 	await setViewportMetrics(layout.canvasWidth, layout.canvasHeight, SCALE);
 	try {
-		const mounted = (await browser.executeAsync(
-			async (html, src, t, f, l, done) => {
+		const mounted = (await browser.execute(
+			async (html, src, t, f, l) => {
 				try {
 					document.documentElement.dataset.cpPrevOverflow = document.documentElement.style.overflow;
 					document.body.dataset.cpPrevOverflow = document.body.style.overflow;
@@ -543,9 +546,9 @@ export async function renderShowcase(
 					}
 					await win.setShowcase({ src, theme: t, feature: f, ...l });
 					await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-					done({ ok: true });
+					return { ok: true };
 				} catch (err) {
-					done({ ok: false, error: err instanceof Error ? err.message : String(err) });
+					return { ok: false, error: err instanceof Error ? err.message : String(err) };
 				}
 			},
 			SHOWCASE_HTML,

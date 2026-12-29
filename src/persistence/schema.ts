@@ -63,8 +63,50 @@ export interface DbMeta {
 	revision: string;
 	baseRevision: string | null;
 	history: string[];
+	/**
+	 * Per device id, the last revision that device wrote that this state holds, the newest write last. Under
+	 * REVISIONS_START, the revision the first of these saves was built on: every save since then is counted. Empty for a
+	 * file no version after 0.6.0 has saved.
+	 */
+	deviceRevisions: ReadonlyMap<string, string>;
+	/**
+	 * Of a database that has had calendar links, the revision the first of an unbroken run of such versions was built
+	 * on. An older version drops the links and this too, so two versions that share it differ only in links that were
+	 * made or removed. Not in a file without them.
+	 */
+	linksStart?: string;
 	writtenBy: string;
 	writtenAt: Instant;
+}
+
+/** How many devices a header names; the one that has not saved for longest goes first, and the start before any. */
+const DEVICE_REVISIONS_LIMIT = 32;
+
+/** The key of the revision a header's `deviceRevisions` begin at. No device id has a colon (isSafeId). */
+export const REVISIONS_START = "start:";
+
+/** The `deviceRevisions` of a parsed header. It comes from a synced file, so an entry that is not a plain id and revision is left out. */
+export function readDeviceRevisions(raw: unknown): ReadonlyMap<string, string> {
+	const entries = isRecord(raw) ? Object.entries(raw) : [];
+	const valid = entries.filter((e): e is [string, string] => (isSafeId(e[0]) || e[0] === REVISIONS_START) && typeof e[1] === "string" && isSafeId(e[1]));
+	return new Map(valid.slice(-DEVICE_REVISIONS_LIMIT));
+}
+
+/** The `deviceRevisions` after `deviceId` saved `revision` on top of `prev`. */
+export function withDeviceRevision(prev: Pick<DbMeta, "revision" | "deviceRevisions">, deviceId: string, revision: string): ReadonlyMap<string, string> {
+	const before = prev.deviceRevisions.size === 0 ? [[REVISIONS_START, prev.revision] as const] : [...prev.deviceRevisions];
+	const others = before.filter(([id]) => id !== deviceId);
+	return new Map([...others, [deviceId, revision] as const].slice(-DEVICE_REVISIONS_LIMIT));
+}
+
+/** The `linksStart` of a parsed header, when it has a valid one. */
+export function readLinksStart({ schemaVersion, linksStart }: Record<string, unknown>): Pick<DbMeta, "linksStart"> {
+	return Number(schemaVersion) > UNLINKED_SCHEMA_VERSION && typeof linksStart === "string" && isSafeId(linksStart) ? { linksStart } : {};
+}
+
+/** The `linksStart` of a version of schema `version` saved on top of `prev`. */
+export function linksStartOf(prev: Pick<DbMeta, "revision" | "linksStart">, version: number): string | undefined {
+	return version > UNLINKED_SCHEMA_VERSION ? (prev.linksStart ?? prev.revision) : undefined;
 }
 
 export const HEADER_KEYS = [
@@ -74,6 +116,8 @@ export const HEADER_KEYS = [
 	"revision",
 	"baseRevision",
 	"history",
+	"deviceRevisions",
+	"linksStart",
 	"writtenBy",
 	"writtenAt",
 ] as const satisfies readonly (keyof DbMeta)[];
@@ -266,6 +310,16 @@ export function recordId(collection: CollectionName, record: unknown): string {
 	return COLLECTION_SPECS[collection].idOf(record as Record<string, unknown>);
 }
 
+/** When a record was last edited, to compare two versions of it: modifiedAt, or the closest equivalent; "" when it has none. */
+export function recordTimestamp(record: unknown): string {
+	const r = record as Record<string, unknown>;
+	for (const k of ["modifiedAt", "deletedAt", "finalizedAt", "resolvedAt", "createdAt"]) {
+		const v = r[k];
+		if (typeof v === "string") return v;
+	}
+	return "";
+}
+
 /** Whether a task, live or in a trash entry, matches `pred`. */
 export function someTask(data: Pick<DbCollections, "tasks" | "trash">, pred: (task: Task) => boolean): boolean {
 	for (const t of data.tasks.values()) if (pred(t)) return true;
@@ -379,6 +433,7 @@ export function createEmptyDb(opts: { dbId: string; revision: string; deviceId: 
 			revision: opts.revision,
 			baseRevision: null,
 			history: [],
+			deviceRevisions: new Map(),
 			writtenBy: opts.deviceId,
 			writtenAt: opts.now,
 		},
