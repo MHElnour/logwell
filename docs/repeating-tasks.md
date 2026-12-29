@@ -22,6 +22,7 @@ Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly*
 - A yearly repeat on Feb 29 falls on Feb 28 in other years.
 - When you change an existing repeat to **Yearly**, it keeps the month and day of the series' first date. The picker shows them.
 - A task's time applies to every date.
+- A time from another time zone keeps the weekday and the day of the month it has there. A task at Monday 23:00 in New York shows on Tuesday when your time zone is Berlin, and **Weekly** still says "on Monday".
 
 The **Repeat** line in the details shows the repeat and its end in short, such as "Every Friday · ends Mar 31". On a row or card, a repeating task shows a repeat icon. Hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
 

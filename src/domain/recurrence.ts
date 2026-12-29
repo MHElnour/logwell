@@ -764,7 +764,7 @@ export function ruleSpec(rec: Recurrence | null, date: LocalDate): DateSpec {
 }
 
 /** The display-zone day the rule gives a date, whatever it was moved to; the date itself when the task no longer repeats. */
-export function ruleDay(rec: Recurrence | null, date: LocalDate, zone: string): LocalDate {
+function ruleDay(rec: Recurrence | null, date: LocalDate, zone: string): LocalDate {
 	return rec === null ? date : dateSpecDate(ruleSpec(rec, date), zone);
 }
 

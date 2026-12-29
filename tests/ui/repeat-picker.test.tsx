@@ -1071,6 +1071,35 @@ describe("the picker with series, panes and the calendar", () => {
 			expect(q(section, ".cp-details .cp-repeat-day[data-day='FR']").getAttribute("aria-pressed")).toBe("true");
 			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.weekdays).toBeNull();
 		});
+
+		// The app shows Europe/Berlin. A weekday and a day of the month belong to the zone the time is in: named from the
+		// day on screen, each pick would move the task a day.
+		const ownDays = [
+			["shown a day later than in its own zone", "2026-10-05T23:00", "America/New_York", "MO", "on Monday", 5, "on the 5th"],
+			["shown a day earlier than in its own zone", "2026-10-06T01:00", "Asia/Tokyo", "TU", "on Tuesday", 6, "on the 6th"],
+			["in the zone of the app", "2026-10-05T23:00", "Europe/Berlin", "MO", "on Monday", 5, "on the 5th"],
+		] as const;
+		it.each(ownDays.flatMap(([shown, ...row]) => [[`a plain task with a time ${shown}`, false, ...row] as const, [`a daily task with a time ${shown}`, true, ...row] as const]))(
+			"#349: %s gets the weekday and the day of that zone, and stays where it is",
+			async (_name, repeats, local, tz, weekday, weekdayHint, day, dayHint) => {
+				const m = await mountM7();
+				const scheduled = { kind: "datetime", local, tz } as const;
+				const t = (await m.h.app.tasks.create({ title: "Call", scheduled, ...(repeats ? { repeat: { rule: { ...weeklyFriday.rule, freq: "daily" } } } : {}) } as never)).task;
+				const section = await showInbox(m);
+				await click(rowFor(section, "Call"));
+				const opt = (id: string) => q(section, `.cp-details [data-option="${id}"]`);
+				await openProp(q(section, ".cp-details"), "repeat");
+				expect([opt("weekly").querySelector("small")?.textContent, opt("monthly").querySelector("small")?.textContent]).toEqual([weekdayHint, dayHint]);
+				await click(opt("weekly"));
+				expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "weekly", weekdays: [weekday] });
+				expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual(scheduled);
+				await openProp(q(section, ".cp-details"), "repeat");
+				expect([opt("weekly").querySelector("small")?.textContent, opt("monthly").querySelector("small")?.textContent]).toEqual([weekdayHint, dayHint]);
+				await click(opt("monthly"));
+				expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day } });
+				expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual(scheduled);
+			},
+		);
 	});
 
 	describe("which pane takes the Edit repeat… request", () => {

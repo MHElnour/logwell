@@ -44,5 +44,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#351) The button that moves tasks to the Trash after a TickTick sync is now spelled **Move to trash**, as in the task's delete question.
 - (#351) Fixed the keyboard focus getting lost when you remove the note link under **All fields** in Quick Add. It now goes to **Link existing note**.
 - (#351) Fixed the keyboard focus getting lost in the task details after you link a note or choose **Unlink**. It now goes to **Change** or **Link existing note**.
+- (#349) Fixed **Weekly**, **Monthly** and **Yearly** in the repeat picker of the task details naming the wrong day for a task whose time is from another time zone, so that every pick moved the task a day. They now name the weekday and the day the time has in its own zone, and the task stays where it is. A repeat that this already put on the wrong day is not corrected: move the task to the right day and pick the repeat again.
 
 ## Security
