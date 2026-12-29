@@ -785,7 +785,7 @@ export class CpbaseStore {
 		ours ??= withEdits({ ...incoming, calendarLinks: new Map(), occurrenceOverrides: new Map() }, savesUpTo((await this.requireBackups().allSources()).journal, revision));
 		const moved = version < 8 ? [...ours.occurrenceOverrides].filter(([, o]) => o.movedTo !== undefined) : [];
 		if (moved.length === 0 && !lacksLinks(ours, incoming)) return typeof linksStart === "string" ? { content: null } : null;
-		const occurrenceOverrides = new Map([...incoming.occurrenceOverrides, ...moved.map(([id, o]) => [id, { ...o, ...incoming.occurrenceOverrides.get(id), movedTo: o.movedTo }] as const)]);
+		const occurrenceOverrides = new Map([...incoming.occurrenceOverrides, ...moved.map(([id, o]) => [id, { ...o, ...incoming.occurrenceOverrides.get(id) }] as const)]);
 		const left = applyOps({ ...incoming, occurrenceOverrides, calendarLinks: new Map([...incoming.calendarLinks, ...ours.calendarLinks]) }, []);
 		return { content: serializeDb(left), partial: true };
 	}
