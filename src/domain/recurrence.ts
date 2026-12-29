@@ -1,6 +1,6 @@
 import type { QueryContext } from "./queries";
 import { clamp, plural } from "./text";
-import { civilOf, dateOf, dateSpecDate, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, sameDateSpec, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
+import { civilOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, sameDateSpec, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
 import type {
 	DateSpec,
 	DescriptionNote,
@@ -1028,6 +1028,20 @@ export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateS
 	return ruleAtTimeOf(movedRule(explicitRule(newestRule(rec), rec.anchor), from, dateSpecWallDate(to)), to);
 }
 
+/**
+ * A new value for the date `date` of a series, as its rule keeps it. A time is entered in the display zone. On the day
+ * the date shows there, while its moment still is on the date in the zone of the rule's time, it is that moment written
+ * in the rule's zone: the date stays the date it is, with its records, notes and moves, and only the time changes. Any
+ * other value is returned as it is: another day than the date shows, a moment on another day in the rule's zone, a day
+ * without a time, and every value for a rule without a time.
+ */
+export function timeOnOwnDay(rec: Recurrence, date: LocalDate, to: DateSpec, zone: string): DateSpec {
+	const { tz } = ruleAt(rec, date);
+	if (to.kind === "date" || tz === null || tz === to.tz || dateSpecDate(to, zone) !== ruleDay(rec, date, zone)) return to;
+	const local = dateSpecDisplayLocal(to, tz);
+	return local !== null && dateSpecWallDate({ kind: "datetime", local, tz }) === date ? { kind: "datetime", local, tz } : to;
+}
+
 /** What a step from `date` to the one before or after it reads: the series, what is behind it, the open after-completion dates and the day number. */
 function stepFrom(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, { weekStart }: OccurrenceContext) {
 	const c = compile(task.recurrence);
@@ -1132,7 +1146,7 @@ export function moveChoices(task: Task | undefined, records: readonly Occurrence
 	const previous = previousDateOf(task, records, date, ctx);
 	const next = nextDateOf(task, records, date, ctx);
 	const day = dateSpecDate(to, ctx.zone);
-	const target = dateSpecWallDate(to);
+	const target = dateSpecWallDate(timeOnOwnDay(rec, date, to, ctx.zone));
 	const [, floor] = previous === null ? [null, null] : daysOf(previous);
 	const [ceiling] = next === null ? [null] : daysOf(next);
 	const early = floor !== null && (day <= floor || target <= previous!) ? `It has to stay after the date before it, ${monthDayText(floor)}.` : null;

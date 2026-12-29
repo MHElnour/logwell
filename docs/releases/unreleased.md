@@ -47,5 +47,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#349) Fixed **Weekly**, **Monthly** and **Yearly** in the repeat picker of the task details naming the wrong day for a task whose time is from another time zone, so that every pick moved the task a day. They now name the weekday and the day the time has in its own zone, and the task stays where it is. A repeat that this already put on the wrong day is not corrected: move the task to the right day and pick the repeat again.
 - (#349) Fixed **Duplicate** of an overdue repeating task whose time is from another time zone: the copy could be overdue from the start, or start a day late. It now starts on the first date that shows today or later.
 - (#349) Fixed a change of the repeat of a task whose time is from another time zone applying a day off: it could add a missed date for yesterday, or leave out the date of today. The change now applies from the date that shows today.
+- (#349) Fixed a new time for a repeating task whose time is from another time zone. Entered on the day the task shows, with **This and all later dates**, it was refused with "That date is already completed or skipped." or moved the repeat to another day. While the new time is on the same day in the repeat's own time zone, only the time now changes, and the repeat keeps that zone.
 
 ## Security

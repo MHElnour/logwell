@@ -241,6 +241,46 @@ describe("what the question says", () => {
 		expect(m.asked).toEqual([{ title: c.title, message: "", buttons: ["Only this date", "This and all later dates"], lines: c.lines }]);
 	});
 
+	// The app shows Europe/Berlin and today is Thursday Oct 1. "Gym" is daily in another zone and its first date is done.
+	it.each<{ name: string; first: DateSpec; date: string; to: DateSpec; kept: DateSpec; line: string }>([
+		{
+			// 01:00 in Tokyo is 18:00 of the day before here: the date of Oct 3 shows on Friday Oct 2.
+			name: "shown the day before its own",
+			first: at("2026-10-02", "01:00", "Asia/Tokyo"),
+			date: "2026-10-03",
+			to: at("2026-10-02", "20:00"),
+			kept: at("2026-10-03", "03:00", "Asia/Tokyo"),
+			line: "Repeats every day at 03:00 from Fri, Oct 2.",
+		},
+		{
+			// 23:00 in New York is 05:00 of the day after here: the date of Oct 1 shows on Friday Oct 2.
+			name: "shown the day after its own",
+			first: at("2026-09-30", "23:00", "America/New_York"),
+			date: "2026-10-01",
+			to: at("2026-10-02", "03:00"),
+			kept: at("2026-10-01", "21:00", "America/New_York"),
+			line: "Repeats every day at 21:00 from Fri, Oct 2.",
+		},
+		{
+			// 10:00 in New York is 16:00 of the same day here: the date of Oct 2 shows on Friday Oct 2.
+			name: "shown on the day with the number of its own",
+			first: at("2026-10-01", "10:00", "America/New_York"),
+			date: "2026-10-02",
+			to: at("2026-10-02", "17:00"),
+			kept: at("2026-10-02", "11:00", "America/New_York"),
+			line: "Repeats every day at 11:00 from Fri, Oct 2.",
+		},
+	])("#349: a new time on the day a date shows, $name, can go to every later date and changes only the time", async (c) => {
+		const { m, id } = await gym(c.first, rule(), (m, id) => m.h.app.recurrence.complete(id));
+		const { anchor } = taskById(m, id).recurrence!;
+		m.answer.value = "later";
+		await move(m, id, c.to);
+		expect(m.asked[0]!.lines![1]).toBe(c.line);
+		expect(taskById(m, id).recurrence?.anchor).toBe(anchor);
+		expect(taskById(m, id).recurrence).not.toHaveProperty("anchoredAt");
+		expect(shows(m, id)).toEqual(c.kept);
+	});
+
 	it("#13: the rule named is the rule the repeat then has", async () => {
 		const { m, id } = await gym(day("2026-10-14"), rule({ freq: "monthly", monthly: { kind: "nth", n: 2, weekday: "WE" } }));
 		m.answer.value = "later";

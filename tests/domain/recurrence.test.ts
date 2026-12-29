@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, timeOnOwnDay, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type Weekday } from "../../src/domain/types";
 import { dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
@@ -1070,6 +1070,43 @@ describe("a series seen from another zone starts from today", () => {
 		const r = rule(timed);
 		const copy = restartedSeries(repeating(series("2026-10-02", r)), [], on("2026-10-06", "MO", zone));
 		expect([copy.anchor, shownDay(r, copy.anchor, zone)]).toEqual([anchor, shown]);
+	});
+});
+
+// A date of a series is a day in the zone of the rule's time; a new time for it is entered in the display zone.
+describe("a new time for a date of a series from another zone", () => {
+	const BERLIN = "Europe/Berlin";
+	const NEW_YORK = "America/New_York";
+	const at = (local: string, tz: string): DateSpec => ({ kind: "datetime", local, tz });
+	const daily = (time: string | null, tz: string | null) => series("2026-10-05", rule({ time, tz }));
+
+	it.each<[string, Recurrence, string, DateSpec, string, DateSpec | null]>([
+		// 01:00 in Berlin shows at 19:00 of the day before in New York; 20:00 there is 02:00 in Berlin, still Oct 7.
+		["on the day it shows, the day before its own", daily("01:00", BERLIN), "2026-10-07", at("2026-10-06T20:00", NEW_YORK), NEW_YORK, at("2026-10-07T02:00", BERLIN)],
+		// 23:00 in New York shows at 05:00 of the day after in Berlin; 03:00 there is 21:00 in New York, still Oct 6.
+		["on the day it shows, the day after its own", daily("23:00", NEW_YORK), "2026-10-06", at("2026-10-07T03:00", BERLIN), BERLIN, at("2026-10-06T21:00", NEW_YORK)],
+		["on the day it shows, in the display zone", daily("19:00", BERLIN), "2026-10-06", at("2026-10-06T20:00", BERLIN), BERLIN, null],
+		// 10:00 in New York shows at 16:00 of the same day in Berlin; 17:00 there is 11:00 in New York.
+		["on the day it shows, which has the number of its own", daily("10:00", NEW_YORK), "2026-10-06", at("2026-10-06T17:00", BERLIN), BERLIN, at("2026-10-06T11:00", NEW_YORK)],
+		// 12:00 in New York shows at 18:00 in Berlin; 02:00 of the day after is 20:00 in New York, a move to another day here.
+		["on another day than it shows, inside its own day", daily("12:00", NEW_YORK), "2026-10-06", at("2026-10-07T02:00", BERLIN), BERLIN, null],
+		["at the moment it has", daily("10:00", NEW_YORK), "2026-10-06", at("2026-10-06T16:00", BERLIN), BERLIN, at("2026-10-06T10:00", NEW_YORK)],
+		// 10:00 in New York is 16:00 in Berlin, a day of October 7 that is no longer the date's own there.
+		["on the day with the date's own number, outside its own day", daily("01:00", BERLIN), "2026-10-07", at("2026-10-07T20:00", NEW_YORK), NEW_YORK, null],
+		["on the day it shows, but outside its own day", daily("01:00", BERLIN), "2026-10-07", at("2026-10-06T10:00", NEW_YORK), NEW_YORK, null],
+		["made all day", daily("01:00", BERLIN), "2026-10-07", { kind: "date", date: "2026-10-06" }, NEW_YORK, null],
+		["for a rule without a time", daily(null, null), "2026-10-06", at("2026-10-07T03:00", BERLIN), BERLIN, null],
+	])("#349: %s, it is kept in the zone of the rule only on the day it shows and inside its own day", (_name, rec, date, to, zone, kept) => {
+		expect(timeOnOwnDay(rec, date, to, zone)).toEqual(kept ?? to);
+	});
+
+	it.each<[string, Recurrence, string, DateSpec, string]>([
+		["shown the day before its own", daily("01:00", BERLIN), "2026-10-07", at("2026-10-06T20:00", NEW_YORK), NEW_YORK],
+		["shown the day after its own", daily("23:00", NEW_YORK), "2026-10-06", at("2026-10-07T03:00", BERLIN), BERLIN],
+		["in the display zone", daily("19:00", BERLIN), "2026-10-06", at("2026-10-06T20:00", BERLIN), BERLIN],
+	])("#349: a new time on the day a date shows, %s, may go to every later date though the date before it is done", (_name, rec, date, to, zone) => {
+		const before = dateRange("2026-10-05", date).slice(0, -1).map((d) => done(d));
+		expect(moveChoices(repeating(rec), before, date, to, on("2026-10-06", "MO", zone))).toMatchObject({ only: null, later: null });
 	});
 });
 

@@ -276,6 +276,8 @@ The repeat starts again on the new day. The dates you missed before it disappear
 
 If you change only the time, the series stays where it is. The new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date.
 
+A repeat whose time is from another time zone keeps that zone while the new time is on the same day there. A new time that is on another day there puts the repeat in your time zone, and the repeat may then start again on that day, as described above. When that day is the day of the date before it, the new time cannot go to every later date **Only this date** still works.
+
 ### What is not possible
 
 You cannot clear the date of a repeating task, or move it to a day you already completed or skipped. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date. Reopen the task first.
