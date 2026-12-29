@@ -739,6 +739,14 @@ export class CpbaseStore {
 		return typeof linksStart === "string" ? { content: null } : null;
 	}
 
+	/** The newest version with calendar links that the one with this header goes on from, whichever device saved it. */
+	private async lastLinkedBefore({ history }: DbMeta): Promise<Standing | undefined> {
+		const { journal } = await this.requireBackups().allSources();
+		const linked = new Map(journal.filter((e) => typeof e.linksStart === "string").map((e) => [e.rev, e.linksStart]));
+		const revision = [...history].reverse().find((r) => linked.has(r));
+		return revision === undefined ? undefined : { revision, own: null, linksStart: linked.get(revision) };
+	}
+
 	/** The content of a specific revision from the backups; when no copy leads to exactly that one, a later state that holds it. */
 	async recoverRevision(target: string): Promise<string | null> {
 		for await (const { text, chain } of this.copiesLeadingTo(target)) {
@@ -1423,24 +1431,20 @@ export class CpbaseStore {
 					return;
 				}
 			}
+			// Edits kept when the file turned unreadable are in what is shown.
+			const shown = { ...this.data, meta: this.unsavedCopy?.meta ?? this.data.meta };
+			const isShown = (s: Standing): boolean => holdsRevision(shown.meta, s.revision);
+			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const last = await this.standing(this.data.meta.dbId);
-			if (last !== null) {
-				// Edits kept when the file turned unreadable are in what is shown.
-				const shown = { ...this.data, meta: this.unsavedCopy?.meta ?? this.data.meta };
-				const isShown = (s: Standing): boolean => holdsRevision(shown.meta, s.revision);
-				// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
-				const states: Standing[] = [];
-				if (isShown(last)) states.push(last);
-				// No backup had the last edits of this device, or they would be shown.
-				else this.emit(await this.keepLost(last.revision, null));
-				if (last.linked !== undefined) states.push(last.linked);
-				for (const s of states) {
-					const found = await this.checkState(shown, schemaVersionOf(shown), s);
-					if (typeof found === "object") this.emit(found);
-				}
-				// A database that had calendar links is not written as one that never did.
-				if (states.some((s) => isShown(s) && typeof s.linksStart === "string")) this.current = { ...this.data, meta: { ...this.data.meta, schemaVersion: CURRENT_SCHEMA_VERSION } };
+			// No backup had the last edits of this device, or they would be shown.
+			if (last !== null && !isShown(last)) this.emit(await this.keepLost(last.revision, null));
+			const states = [last !== null && isShown(last) ? last : undefined, last?.linked, await this.lastLinkedBefore(shown.meta)].filter((s) => s !== undefined);
+			for (const s of states.filter((s, i) => states.findIndex((other) => other.revision === s.revision) === i)) {
+				const found = await this.checkState(shown, schemaVersionOf(shown), s);
+				if (typeof found === "object") this.emit(found);
 			}
+			// A database that had calendar links is not written as one that never did.
+			if (states.some((s) => isShown(s) && typeof s.linksStart === "string")) this.current = { ...this.data, meta: { ...this.data.meta, schemaVersion: CURRENT_SCHEMA_VERSION } };
 			this.readOnly = null;
 			this.needsFullWrite = true;
 			// The compare-and-swap base is the damaged text, so a file that changed

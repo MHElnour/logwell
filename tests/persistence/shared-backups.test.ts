@@ -2430,6 +2430,29 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		expect(linksTold(a)).toEqual([["mine"]]);
 	});
 
+	it.each([
+		{ name: "new here", saved: false },
+		{ name: "that saved before the link", saved: true },
+	])("Restore backup on a device $name, of a version that dropped another device's links: they are in a copy, and the version stays 9", async ({ saved }) => {
+		const { a, before } = await linked();
+		await a.store.close();
+		a.clock.advance(60_000);
+		const theirs = asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-theirs"));
+		const stamp = a.clock.now().toISOString().replace(/[-:.]/gu, "");
+		a.fs.files.set(`${ROOT}/devices/d-b.hourly-${stamp}~${stamp}~r-theirs.cpbase`, theirs);
+		const here = a.device("d-new", "backups");
+		// The hint of a device whose last save was made before the link.
+		if (saved) here.local.setLastWritten("db-1", revisionOf(before)!);
+		// Cut short: the header still names the database, which this device may never have seen.
+		here.fs.files.set(here.dbPath, theirs.slice(0, -20));
+		await here.store.open();
+		expect(here.store.data.tasks.has("theirs")).toBe(true);
+		await here.store.restoreRecovered();
+		expect(linksTold(here)).toEqual([["mine"]]);
+		expect(readHeader(here.dbText())?.schemaVersion).toBe(9);
+		await expectToldOnce(here, ["first", "h0", "mine"], "theirs");
+	});
+
 	/** The backups lose what is in their full copies: the files, or all but the start of each, as a crash can leave them. */
 	const withoutCopies = (h: Harness, cutShort: boolean): void => {
 		for (const [path, text] of filesUnder(h, BACKUP_ROOT)) {
