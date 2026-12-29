@@ -41,6 +41,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#4) Fixed an open popover, such as the date of a task, still standing there without the keyboard focus when you switched to another section with a hotkey and came back. Switching now closes it, and a date you entered is saved.
 - (#4) Fixed the keyboard focus getting lost when you remove a tag in the task details. It now goes to **Add tag**.
 - (#4) Fixed the keyboard focus getting lost when you remove a value you picked in Quick Add, such as a date or a priority, with its ×. It now goes to the next value, else to the previous one, a recognized chip or the title.
+- (#4) Fixed the keyboard focus getting lost after the note picker of Quick Add closes, with a note picked or not. The focus now goes back to the **Priority, list, tags and note** button.
 - (#4) Fixed Escape, Tab and the arrow keys doing nothing in the **Date** and **Priority, list, tags and note** popovers of Quick Add, and in the repeat options there, after a click on a heading or an empty part of them.
 - (#4) Fixed an open **Date** or **Priority, list, tags and note** popover of an add bar staying open and no longer listening to the keyboard after a click on the plus icon or a gap in the bar. Such a click now closes it.
 - (#4) Fixed Escape doing nothing in the small panel that edits a recognized date, list or note of an add bar, after a click on its text and on its **Apply** and **Cancel** buttons.

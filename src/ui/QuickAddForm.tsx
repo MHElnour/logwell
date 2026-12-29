@@ -218,9 +218,7 @@ export function QuickAddForm(props: {
 								<button
 									type="button"
 									class="cp-field-action"
-									onClick={() => {
-										void props.pickNote().then((p) => p !== null && model.setNote(p));
-									}}
+									onClick={() => void model.linkPickedNote(props.pickNote)}
 								>
 									Link existing note
 								</button>

@@ -15,7 +15,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, notePicker, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -714,6 +714,56 @@ describe("Focus moves of Quick Add", () => {
 		expect(m.saved).toEqual(["Call the bank"]);
 		expect(focus).not.toHaveBeenCalled();
 		expect(document.activeElement).toBe(titleInput(m.root));
+	});
+
+	describe("after the note picker", () => {
+		const MORE = '.cp-qa-tool[data-tool="more"]';
+		const LINK = ".cp-quick-add-note .cp-field-action";
+		const NOTE = '.cp-qa-manual[data-kind="note"]';
+		/** The form with its note picker open, from the more menu or from the button of All fields. */
+		async function openPicker(from: "menu" | "field") {
+			const picker = notePicker();
+			const m = await mountForm({ pickNote: picker.pickNote });
+			if (from === "menu") await click(q(m.root, MORE));
+			const opener = q(m.root, from === "menu" ? '.cp-pop-row[data-row="note"]' : LINK);
+			opener.focus();
+			await click(opener);
+			// The picker keeps the focus it took.
+			expect([m.root.querySelector(".cp-pop"), document.activeElement!.parentElement]).toEqual([null, document.body]);
+			return { m, picker };
+		}
+
+		it.each([
+			["a pick from the more menu", "menu", "Budget.md", MORE],
+			["a cancel from the more menu", "menu", null, MORE],
+			["a pick from All fields, whose button is gone", "field", "Budget.md", MORE],
+			["a cancel from All fields, back on its button", "field", null, LINK],
+		] as const)("#4: the focus is not lost after %s", async (_name, from, path, focus) => {
+			const { m, picker } = await openPicker(from);
+			picker.close(path);
+			await settle();
+			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect(document.activeElement).toBe(q(m.root, focus));
+		});
+
+		it.each(["Budget.md", null])("#4: the focus stays where the user moved it before the picker answered (%s)", async (path) => {
+			const { m, picker } = await openPicker("menu");
+			picker.close(path);
+			titleInput(m.root).focus();
+			await settle();
+			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect(document.activeElement).toBe(titleInput(m.root));
+		});
+
+		it("#4: does nothing for a form that is gone by then", async () => {
+			const { m } = await quickModel();
+			const picker = notePicker();
+			const done = m.linkPickedNote(picker.pickNote);
+			m.dispose();
+			picker.close("Budget.md");
+			await done;
+			expect([m.focus, m.notePathValue()]).toEqual([null, null]);
+		});
 	});
 });
 

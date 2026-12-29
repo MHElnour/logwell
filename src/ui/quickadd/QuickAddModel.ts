@@ -45,13 +45,16 @@ export interface QuickAddEnv {
 
 const TITLE_FALLBACK_TEXT = "Title was empty after removing recognized items; kept the full text";
 
-/** Where focus should go after the next render. A `value` is the × of the value set by hand at that place in the row. */
+/**
+ * Where focus should go after the next render. A `value` is the × of the value set by hand at that place in the row.
+ * With `ifLost` a tool takes the focus only when that render leaves it on nothing.
+ */
 export type FocusTarget =
 	| { kind: "input" }
 	| { kind: "panel" }
 	| { kind: "chip"; id: string }
 	| { kind: "value"; index: number }
-	| { kind: "tool"; tool: PopoverKind };
+	| { kind: "tool"; tool: PopoverKind; ifLost?: boolean };
 
 /** The add bar's two popovers. At most one is open. */
 export type PopoverKind = "date" | "more";
@@ -674,6 +677,19 @@ export class QuickAddModel {
 		if (path === null) this.manual.delete("note");
 		else this.pickManual("note");
 		this.update();
+	}
+
+	/**
+	 * Links the note picked in a dialog of its own (`pick`, null when cancelled), over a closed popover. What opened it is
+	 * gone by then, so the focus the dialog gives back goes to the more button, unless something has it.
+	 */
+	async linkPickedNote(pick: () => Promise<string | null>): Promise<void> {
+		this.closePopover(false);
+		const path = await pick();
+		if (this.disposed) return;
+		this.requestFocus({ kind: "tool", tool: "more", ifLost: true });
+		if (path === null) this.notify();
+		else this.setNote(path);
 	}
 
 	/**

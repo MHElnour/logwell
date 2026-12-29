@@ -8,7 +8,7 @@ import { SelectOptions, SrOnly, isUndoKey } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
-import { onPressOutside, popoverKeyDown } from "../popoverKeys";
+import { isFocusLost, onPressOutside, popoverKeyDown } from "../popoverKeys";
 import { chipActionHint, chipHint, chipLabel } from "./chipLabels";
 import { DatePopover, MorePopover } from "./AddBarPopovers";
 import { manualPills } from "./manualPills";
@@ -64,7 +64,7 @@ export function QuickAddEditor(props: {
 		if (target === null) return;
 		model.focus = null;
 		const root = rootRef.current;
-		if (root === null) return;
+		if (root === null || (target.kind === "tool" && target.ifLost === true && !isFocusLost(root.ownerDocument))) return;
 		let el: HTMLElement | null = inputRef.current;
 		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input");
 		else if (target.kind === "tool") el = root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`);

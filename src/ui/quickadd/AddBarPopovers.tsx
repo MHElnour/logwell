@@ -286,8 +286,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const categoryName = categories.find((c) => c.id === model.categoryValue())?.name ?? INBOX_NAME;
 	const tagKeys = model.tagKeysValue();
 	const notePath = model.notePathValue();
-	const close = (refocus: boolean) => model.closePopover(refocus);
-	const box = popoverBox(rootRef, dialogLabelId, () => close(true));
+	const box = popoverBox(rootRef, dialogLabelId, () => model.closePopover(true));
 	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
 
 	// Focus goes to the current priority flag when the menu opens, and to the first control of a submenu. After
@@ -324,14 +323,6 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 		e.preventDefault();
 		e.stopPropagation();
 		next.focus();
-	};
-
-	const pickNote = () => {
-		// The note picker is a modal of its own: close the popover first, then apply the choice.
-		close(false);
-		void props.pickNote().then((path) => {
-			if (path !== null) model.setNote(path);
-		});
 	};
 
 	let body: ComponentChildren;
@@ -381,7 +372,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					label="Description note"
 					row="note"
 					value={notePath === null ? "None" : noteDisplayName(notePath)}
-					onClick={pickNote}
+					onClick={() => void model.linkPickedNote(props.pickNote)}
 				/>
 				<Row
 					setIcon={setIcon}
