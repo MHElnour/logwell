@@ -49,7 +49,7 @@
     "webdriverio": "^10.2.0"
   },
   "dependencies": {
-    "chrono-node": "2.10.1",
+    "chrono-node": "2.10.3",
     "luxon": "3.7.2",
     "preact": "10.27.3"
   },
