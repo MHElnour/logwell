@@ -3,7 +3,7 @@ import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
 import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
-import { readHeader, revisionOf } from "../../src/persistence/serializer";
+import { readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
 import { asSchema8, atSchema, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
@@ -2454,6 +2454,17 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		expect(linksTold(here)).toEqual([["mine"]]);
 		expect(readHeader(here.dbText())?.schemaVersion).toBe(9);
 		await expectToldOnce(here, ["first", "h0", "mine"], "theirs");
+	});
+
+	it("an older version already kept a copy of our state without them in the shared folder: they are in a copy of their own, told once", async () => {
+		const { a, before } = await linked();
+		await a.store.close();
+		const { revision } = a.store.data.meta;
+		await a.store.backupStore!.writeConflict(asSchema8(serializeDb({ ...unlinked(load(a.dbText())), meta: { ...load(a.dbText()).meta, schemaVersion: 8, linksStart: undefined } })), revision);
+		a.clock.advance(60_000);
+		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		expect(linksTold(a)).toEqual([["mine"]]);
+		await expectToldOnce(a, ["first", "h0", "mine"], "theirs");
 	});
 
 	/** The backups lose what is in their full copies: the files, or all but the start of each, as a crash can leave them. */

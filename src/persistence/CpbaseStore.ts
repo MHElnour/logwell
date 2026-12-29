@@ -863,13 +863,14 @@ export class CpbaseStore {
 		if (editedFrom !== null) await this.standOn(editedFrom.dbId, this.standingIn(editedFrom), true, backups);
 	}
 
-	/** The conflict copy that waits for a choice and holds exactly the state of `revision`, when there is a sound one. */
-	private async conflictCopyOf(revision: string): Promise<{ path: string; text: string } | null> {
+	/** The conflict copy that waits for a choice and holds exactly this state, when there is a sound one. One of an older version of Logwell can lack its links. */
+	private async conflictCopyOf({ revision, linksStart }: Standing): Promise<{ path: string; text: string } | null> {
 		const backups = this.requireBackups();
 		for (const { path, revision: held } of await backups.listConflicts()) {
 			const text = held === revision ? await backups.read(path) : null;
 			const loaded = text === null ? null : this.load(text);
-			if (text !== null && loaded?.kind === "ok" && loaded.data.meta.revision === revision) return { path, text };
+			if (text === null || loaded?.kind !== "ok" || loaded.data.meta.revision !== revision) continue;
+			if (typeof linksStart !== "string" || loaded.data.meta.linksStart === linksStart) return { path, text };
 		}
 		return null;
 	}
@@ -910,7 +911,7 @@ export class CpbaseStore {
 		const { revision, own } = state;
 		if (holdsRevision(meta, revision)) {
 			const dropped = await this.droppedOf(incoming, version, state);
-			if (dropped !== null) return this.keepLost(revision, dropped.content);
+			if (dropped !== null) return this.keepLost(state, dropped.content);
 			const there = meta.deviceRevisions.get(this.deps.deviceId);
 			// A write that was taken for failed can have landed.
 			return there !== undefined && there !== own ? "newer" : "holds";
@@ -919,7 +920,7 @@ export class CpbaseStore {
 		const theirs = own !== revision;
 		const ownMissing = theirs && own !== null && !holdsRevision(meta, own);
 		// Edits that no save has are in a copy made before they were dropped, which the user may not have been told of.
-		const waiting = await this.conflictCopyOf(revision);
+		const waiting = await this.conflictCopyOf(state);
 		const content =
 			waiting?.text ?? (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null) ?? (await this.replayOn(incoming, revision));
 		const kept = content === null ? null : this.load(content);
@@ -930,12 +931,13 @@ export class CpbaseStore {
 		// Which edits it has says nothing about what a version between the two could not hold.
 		const dropped = ours !== null && wasDropped(ours, incoming, version);
 		if (!dropped && ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before)))) return "newer";
-		return this.keepLost(revision, content);
+		return this.keepLost(state, content);
 	}
 
-	/** Keeps the state of `revision`, which a version leaves out, as a conflict copy unless one waits already; the event says so. */
-	private async keepLost(revision: string, content: string | null): Promise<StoreEvent> {
-		const waiting = await this.conflictCopyOf(revision);
+	/** Keeps a state that a version leaves out as a conflict copy unless one waits already; the event says so. */
+	private async keepLost(state: Standing, content: string | null): Promise<StoreEvent> {
+		const { revision } = state;
+		const waiting = await this.conflictCopyOf(state);
 		return { type: "lost-revision", revision, path: waiting?.path ?? (content === null ? null : await this.requireBackups().writeConflict(content, revision)) };
 	}
 
@@ -1439,7 +1441,7 @@ export class CpbaseStore {
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const last = await this.standing(this.data.meta.dbId);
 			// No backup had the last edits of this device, or they would be shown.
-			if (last !== null && !isShown(last)) this.emit(await this.keepLost(last.revision, null));
+			if (last !== null && !isShown(last)) this.emit(await this.keepLost(last, null));
 			const states = [last !== null && isShown(last) ? last : undefined, last?.linked, await this.lastLinkedBefore(shown.meta)].filter((s) => s !== undefined);
 			// Loading a copy of an older version upgraded it, which brings nothing back that it could not hold.
 			const { recoveredFrom } = this.readOnly;
