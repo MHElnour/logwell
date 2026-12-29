@@ -139,7 +139,6 @@ export interface HeaderInfo {
 	linksStart?: string;
 	schemaVersion: number;
 	dbId: string;
-	writtenBy: string;
 	writtenAt: string;
 }
 
@@ -162,7 +161,6 @@ export function readHeader(text: string): HeaderInfo | null {
 			...readLinksStart(h),
 			schemaVersion: typeof h.schemaVersion === "number" ? h.schemaVersion : 0,
 			dbId: typeof h.dbId === "string" ? h.dbId : "",
-			writtenBy: typeof h.writtenBy === "string" ? h.writtenBy : "",
 			writtenAt: typeof h.writtenAt === "string" ? h.writtenAt : "",
 		};
 	} catch {

@@ -827,35 +827,12 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * What this device stood on up to `revision` (standingsUpTo), with the saves of version 0.6.0 that full copies still
-	 * have. That version logs them in a journal of all devices, which another one can have started again, so this device's
-	 * own journal has only the last one, from local storage. They came after the entry before that.
-	 */
-	private async standingsWithCopies(revision: string): Promise<JournalEntry[]> {
-		const backups = this.requireBackups();
-		const journal = await backups.readJournal();
-		const stood = standingsUpTo(journal, revision);
-		const at = stood.findIndex((e) => e.own === e.rev && e.base === null);
-		if (at === -1) return stood;
-		const known = new Set(journal.map((e) => e.rev));
-		const before = journal[journal.indexOf(stood[at]!) - 1]?.at ?? "";
-		const saves: JournalEntry[] = [];
-		for (const { path, revision: rev, writtenAt } of (await backups.allSources()).copies) {
-			if (known.has(rev) || writtenAt <= before) continue;
-			if (readHeader((await backups.read(path)) ?? "")?.writtenBy !== this.deps.deviceId) continue;
-			known.add(rev);
-			saves.push({ rev, base: null, at: writtenAt, ops: [] });
-		}
-		return [...stood.slice(0, at + 1), ...saves.sort((a, b) => (a.at < b.at ? 1 : -1)), ...stood.slice(at + 1)];
-	}
-
-	/**
 	 * What is left of the state `revision` of this device when nothing leads to it any more: the newest one before it
 	 * that can be rebuilt, or else `incoming`, with the edits that the journal has since then. What `incoming` goes on
 	 * from is not missing there.
 	 */
 	private async remainsOf(incoming: DbData, revision: string): Promise<string | null> {
-		const stood = await this.standingsWithCopies(revision);
+		const stood = standingsUpTo(await this.requireBackups().readJournal(), revision);
 		const there = stood.findIndex((e) => holdsRevision(incoming.meta, e.rev));
 		const missing = there === -1 ? stood : stood.slice(0, there);
 		const found = missing.length === 0 ? null : await this.recoverHolding(missing.map((e) => e.rev));

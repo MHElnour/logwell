@@ -38,6 +38,5 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed moved dates of repeating tasks that could go missing without a notice when a device with version 0.5.0 saved the database and the backups here were damaged or gone. The dates that the log of saved changes still has are now restored as a conflict copy.
 - (#348) Fixed the notice about missing changes saying that no backup was found although earlier ones were there. It now says that no complete copy was found, and **Open Data page** leads to the earlier backups.
 - (#348) Fixed the last saved change missing from what Logwell restores when the backups could not be written at that save, the database file became damaged after it, and Obsidian was then closed by force.
-- (#348) Fixed the message that no backup of missing changes was found after an update from version 0.6.0, when several devices share the backup folder and it still had older backups of this device. The newest of them is now restored as a conflict copy, and the notice says that some changes may be missing from it.
 
 ## Security
