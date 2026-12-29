@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, flushEffects, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -932,6 +932,111 @@ describe("details pane", () => {
 			await typeInto(title, "Call the bank today");
 			for (const key of ["Enter", "Escape"]) await pressFocused(key, { isComposing: true });
 			expect([document.activeElement, title.value]).toEqual([title, "Call the bank today"]);
+		});
+
+		interface TitleField {
+			m: AppMount;
+			id: string;
+			/** Types a title; `save` then leaves the field. */
+			type: (title: string) => Promise<void>;
+			save: (title: string) => Promise<void>;
+		}
+		it.each<{ name: string; go: (t: TitleField) => Promise<unknown>; shown: string; stored?: string; message?: string }>([
+			{ name: "a refused save", go: (t) => ((t.m.h.app.tasks.update = () => Promise.reject(new Error("read-only"))), t.save("B")), shown: "A", message: "read-only" },
+			{
+				name: "a title typed while the one before is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.type("C");
+					release();
+				},
+				shown: "C",
+				stored: "B",
+			},
+			{
+				name: "a title typed while the two before are being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save("C");
+					await t.type("D");
+					release();
+				},
+				shown: "D",
+				stored: "C",
+			},
+			{
+				name: "the old title put back while a new one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save("A");
+					release();
+				},
+				shown: "A",
+			},
+			{
+				name: "a title cleared while another one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save(" ");
+					release();
+				},
+				shown: "B",
+				message: "A task needs a title. The previous title was restored.",
+			},
+			{
+				name: "a title changed elsewhere while one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					void t.m.h.app.tasks.update(t.id, { title: "C" });
+					release();
+				},
+				shown: "C",
+			},
+			{ name: "another change of the task while typing", go: async (t) => (await t.type("B"), t.m.h.app.tasks.update(t.id, { important: true })), shown: "B", stored: "A" },
+			{ name: "a title changed elsewhere while typing", go: async (t) => (await t.type("B"), t.m.h.app.tasks.update(t.id, { title: "C" })), shown: "C" },
+		])("#341: the title field after $name", async ({ go, shown, stored = shown, message }) => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "A" });
+			const title = q<HTMLTextAreaElement>(await openTask(m.root, "A"), ".cp-details-title");
+			const type = async (text: string) => {
+				title.focus();
+				await typeInto(title, text);
+			};
+			const save = async (text: string) => {
+				await type(text);
+				title.blur();
+				await settle();
+			};
+			const inStore = () => m.h.app.store.state.tasks.get(task.id)!.title;
+			await go({ m, id: task.id, type, save });
+			await settle();
+			expect([title.value, inStore()]).toEqual([shown, stored]);
+			expect(m.host.messages).toEqual(message === undefined ? [] : [expect.stringContaining(message)]);
+			// Leaving the field saves what was typed since, and nothing when that is what is stored.
+			const steps = undoDepth(m);
+			title.focus();
+			title.blur();
+			await settle();
+			expect([title.value, inStore(), undoDepth(m)]).toEqual([shown, shown, steps + (shown === stored ? 0 : 1)]);
+		});
+
+		it("#341: a change elsewhere leaves the text of a running composition alone", async () => {
+			const { h, root } = await mountApp();
+			const { task } = await h.app.tasks.create({ title: "Call the bank" });
+			const title = q<HTMLTextAreaElement>(await openTask(root, "Call the bank"), ".cp-details-title");
+			title.focus();
+			title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+			await typeInto(title, "Call the bank to");
+			// Setting the value, even to the same text, ends a composition.
+			const set = vi.spyOn(title, "value", "set");
+			await h.app.tasks.update(task.id, { important: true });
+			await settle();
+			expect([title.value, set.mock.calls]).toEqual(["Call the bank to", []]);
 		});
 
 		describe("Make subtask of…", () => {
@@ -2024,6 +2129,30 @@ describe("duration in the details line", () => {
 			m.h.clock.set("2026-10-02T08:00:00.000Z");
 			await m.rerender();
 			expect(heading(m)).toBe(expected);
+		});
+
+		it.each(["Tasks", "Calendar", "Matrix", "Search"])("#341: a chosen day that became the current one while %s was hidden is followed there from then on", async (page) => {
+			const { m } = await gym(async (h, id) => {
+				h.notes.files.set("Fri.md", "");
+				await h.app.tasks.linkNote(id, "Fri.md", "2026-10-02");
+				await h.app.tasks.linkNote([...h.app.store.state.tasks.values()].find((t) => t.title === "Dentist")!.id, "Fri.md");
+			});
+			const show = (name: string) => click(q(m.root, `.cp-mode-bar [aria-label="${name}"]`));
+			const section = () => q(m.root, ".cp-section:not([hidden])");
+			const days = () => [dayText(q(section(), ".cp-details")), dayButtons(section()).filter((b) => b.textContent.startsWith("Back to")).length];
+			await show(page);
+			if (page === "Search") await typeInto(q<HTMLInputElement>(section(), 'input[type="search"]'), "Dentist");
+			// The one way to a chosen day that every page has: the note of Friday's Gym is the dentist's too.
+			await click(qa(section(), ".cp-cal-entry, .cp-task-row").find((e) => e.textContent.includes("Dentist")));
+			await click(q(section(), ".cp-also-linked button"));
+			expect(days()).toEqual(["Fri, Oct 2 · Coming up", 1]);
+			await show("Habits");
+			m.h.clock.set("2026-10-02T08:00:00.000Z");
+			await m.rerender();
+			await flushEffects();
+			m.h.clock.set("2026-10-03T08:00:00.000Z");
+			await show(page);
+			expect(days()).toEqual(["Sat, Oct 3 · Today", 0]);
 		});
 
 		it("#221: a chosen day that became the current one is followed from then on, past a second midnight too", async () => {

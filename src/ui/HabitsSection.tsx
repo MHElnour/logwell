@@ -46,6 +46,8 @@ export function HabitsSection(props: {
 	ui: HabitsSectionState;
 	setUi: (update: (s: HabitsSectionState) => HabitsSectionState) => void;
 	focusRequest: HabitFocusRequest | null;
+	/** True while the section is shown. */
+	visible: boolean;
 	sidebarToggle?: ComponentChildren;
 }) {
 	const { host, ctx, ui, setUi } = props;

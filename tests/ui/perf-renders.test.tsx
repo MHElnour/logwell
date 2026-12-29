@@ -6,19 +6,31 @@ import * as format from "../../src/ui/format";
 import { useFocus } from "../../src/ui/hooks";
 import * as rowMeta from "../../src/ui/rowMeta";
 import * as virtual from "../../src/ui/virtual";
-import { type AppMount, click, fakeTimers, flushEffects, mountApp, mountNode, seedTasks, settle, typeInto } from "./app-helpers";
+import { type AppMount, byLabel, click, drawn, fakeTimers, flushEffects, holdQueue, mountApp, mountNode, q, seedTasks, settle, typeInto, undoDepth } from "./app-helpers";
+import { cal, weekDates } from "./calendar-helpers";
+import { input as habitInput } from "./habits-helpers";
 import * as queries from "../../src/domain/queries";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
-import { syncLinkId } from "../../src/domain/types";
-import { appHarness, storeOverride } from "../app/harness";
+import { type SyncLink, syncLinkId } from "../../src/domain/types";
+import { type Change } from "../../src/app/tx";
+import * as calendarPage from "../../src/ui/CalendarSection";
+import * as focusPage from "../../src/ui/FocusSection";
+import * as habitsPage from "../../src/ui/HabitsSection";
+import * as matrixPage from "../../src/ui/MatrixSection";
+import * as searchPage from "../../src/ui/SearchSection";
+import * as sidebar from "../../src/ui/Sidebar";
+import { DEFAULT_SETTINGS } from "../../src/app/settings";
+import { appHarness, makeReadOnly, makeWritable, storeOverride } from "../app/harness";
+import { linkedList, syncHarness } from "../app/sync-harness";
 import { movedDate } from "../domain/recurrence-fixtures";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
 // Tasks section render that rebuilds its rows), globalSearch (once per change of what Search reads, only while
 // Search is shown), the format helper TaskRow calls on every render of a dated row, and what a list does once for all
-// its rows: the split into open and completed (isOpenEntry) and the places of a windowed list (itemOffsets).
+// its rows: the split into open and completed (isOpenEntry) and the places of a windowed list (itemOffsets). The Sidebar
+// is drawn with every redraw of the app, and each page (its section) counts its own.
 
 vi.mock("../../src/app/views", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/app/views")>();
@@ -33,6 +45,30 @@ vi.mock("../../src/ui/rowMeta", async (importActual) => {
 	return { ...actual, metaLine: vi.fn(actual.metaLine) };
 });
 
+vi.mock("../../src/ui/CalendarSection", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/CalendarSection")>();
+	return { ...actual, CalendarSection: vi.fn(actual.CalendarSection) };
+});
+vi.mock("../../src/ui/FocusSection", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/FocusSection")>();
+	return { ...actual, FocusSection: vi.fn(actual.FocusSection) };
+});
+vi.mock("../../src/ui/HabitsSection", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/HabitsSection")>();
+	return { ...actual, HabitsSection: vi.fn(actual.HabitsSection) };
+});
+vi.mock("../../src/ui/MatrixSection", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/MatrixSection")>();
+	return { ...actual, MatrixSection: vi.fn(actual.MatrixSection) };
+});
+vi.mock("../../src/ui/SearchSection", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/SearchSection")>();
+	return { ...actual, SearchSection: vi.fn(actual.SearchSection) };
+});
+vi.mock("../../src/ui/Sidebar", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/Sidebar")>();
+	return { ...actual, Sidebar: vi.fn(actual.Sidebar) };
+});
 vi.mock("../../src/ui/virtual", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/ui/virtual")>();
 	return { ...actual, itemOffsets: vi.fn(actual.itemOffsets) };
@@ -476,6 +512,238 @@ describe("rows and sync links", () => {
 			await flushEffects();
 			expect(rowRenders() - r2).toBe(0);
 		});
+	});
+});
+
+describe("app redraws and sync links", () => {
+	// A sync writes the links in commands of their own, right after what it pulled. Most of those writes alter no mark on
+	// screen (an etag, the last pull), and then the app is not drawn again.
+
+	const redraws = () => vi.mocked(sidebar.Sidebar).mock.calls.length;
+
+	it("#341: a sync that pulls changes redraws the app once", async () => {
+		const s = await syncHarness();
+		const m = await mountApp({}, { harness: s.h });
+		const { listId } = await linkedList(s);
+		for (const title of ["Call the bank", "Buy milk", "Water the plants"]) await s.h.app.tasks.create({ title, categoryId: listId, scheduled: { kind: "date", date: "2026-10-01" } });
+		await s.sync.sync();
+		await flushEffects();
+		for (const title of ["Call the bank", "Buy milk"]) s.tt.edit(s.ttIdOf(title), { title: `${title} today` });
+		s.tick();
+		const labels: string[] = [];
+		s.h.app.store.bus.on("changed", (e) => labels.push(e.label));
+		const before = redraws();
+		expect((await s.sync.sync()).pulled).toBe(2);
+		await flushEffects();
+		// What it pulled, the links of that, the time of the pull.
+		expect(labels).toHaveLength(3);
+		expect(redraws() - before).toBe(1);
+		const titles = [...m.root.querySelectorAll(".cp-tasks .cp-task-title")].map((t) => t.textContent.trim());
+		expect(titles.sort()).toEqual(["Buy milk today", "Call the bank today", "Water the plants"]);
+	});
+
+	const link = (over: Partial<SyncLink> = {}): SyncLink => ({ kind: "task", logwellId: "t1", ttId: "tt1", ttProjectId: "p", etag: "a", base: {}, noteBySync: false, lastPulledAt: null, modifiedAt: "x", ...over });
+	const change = (before: SyncLink | undefined, after: SyncLink | undefined): Change => ({ c: "syncLinks", id: "task:t1", before, after });
+	const unseen = change(link(), link({ etag: "b", modifiedAt: "y" }));
+
+	it.each<{ name: string; emit: (store: AppMount["h"]["app"]["store"]) => void; drawn: number }>([
+		{ name: "link writes that alter no mark", emit: (s) => s.bus.emit("changed", { label: "x", changes: [unseen, unseen] }), drawn: 0 },
+		{ name: "one link among them that alters a mark", emit: (s) => s.bus.emit("changed", { label: "x", changes: [unseen, change(link(), link({ mode: "localOnly" }))] }), drawn: 1 },
+		{ name: "a link write together with another record", emit: (s) => s.bus.emit("changed", { label: "x", changes: [unseen, { c: "tasks", id: "t1", before: undefined, after: undefined }] }), drawn: 1 },
+		{ name: "a change without a list of records", emit: (s) => s.bus.emit("changed", { label: "x" }), drawn: 1 },
+		{ name: "a change of the status", emit: (s) => s.notifyStatus(), drawn: 1 },
+	])("#341: $name: $drawn redraws", async ({ emit, drawn: expected }) => {
+		const m = await mountApp();
+		await flushEffects();
+		const before = redraws();
+		emit(m.h.app.store);
+		await flushEffects();
+		expect(redraws() - before).toBe(expected);
+	});
+});
+
+describe("hidden pages", () => {
+	// Every page stays mounted while another one is shown. A hidden one is not drawn again for a change: it is drawn once
+	// when it is shown, and that first drawing already has everything that happened meanwhile.
+
+	const PAGES = ["Calendar", "Focus", "Habits", "Matrix", "Search"] as const;
+	type Page = (typeof PAGES)[number];
+	const draws = (): Record<Page, number> => ({
+		Calendar: vi.mocked(calendarPage.CalendarSection).mock.calls.length,
+		Focus: vi.mocked(focusPage.FocusSection).mock.calls.length,
+		Habits: vi.mocked(habitsPage.HabitsSection).mock.calls.length,
+		Matrix: vi.mocked(matrixPage.MatrixSection).mock.calls.length,
+		Search: vi.mocked(searchPage.SearchSection).mock.calls.length,
+	});
+	const drawsSince = (before: Record<Page, number>) => Object.fromEntries(PAGES.map((p) => [p, draws()[p] - before[p]]));
+	const button = (m: AppMount, page: Page | "Tasks") => byLabel(q(m.root, ".cp-mode-bar"), page)!;
+	const shown = (m: AppMount) => q(m.root, ".cp-section:not([hidden])");
+
+	/** Every page was opened, with a task selected where a page has details; Tasks is shown. */
+	async function openedPages() {
+		const m = await mountApp();
+		const { app } = m.h;
+		const { task } = await app.tasks.create({ title: "Call the bank", scheduled: { kind: "date", date: "2026-10-01" } });
+		const habit = await app.habits.create(habitInput({ name: "Stretch", goal: { type: "binary", target: 1, unit: null, period: "day" } }));
+		for (const page of PAGES) {
+			await click(button(m, page));
+			if (page === "Search") await typeInto(q<HTMLInputElement>(m.root, '.cp-search-box input[type="search"]'), "call");
+			const entry = shown(m).querySelector(".cp-cal-entry, .cp-task-row");
+			if (entry !== null) await click(entry);
+		}
+		await click(button(m, "Tasks"));
+		await flushEffects();
+		return { m, id: task.id, habitId: habit.id };
+	}
+
+	it("#341: a change draws no hidden page", async () => {
+		const { m, id, habitId } = await openedPages();
+		const before = draws();
+		await m.h.app.tasks.update(id, { title: "Call the dentist" });
+		await m.h.app.habits.toggle(habitId, "2026-10-01", true);
+		await flushEffects();
+		expect(q(m.root, ".cp-tasks .cp-task-title").textContent.trim()).toBe("Call the dentist");
+		expect(drawsSince(before)).toEqual({ Calendar: 0, Focus: 0, Habits: 0, Matrix: 0, Search: 0 });
+	});
+
+	it.each(PAGES)("#341: a change draws %s once while it is shown, and no other page", async (page) => {
+		const { m, id } = await openedPages();
+		await click(button(m, page));
+		await flushEffects();
+		const before = draws();
+		await m.h.app.tasks.update(id, { title: "Call the dentist" });
+		await flushEffects();
+		expect(drawsSince(before)).toEqual({ Calendar: 0, Focus: 0, Habits: 0, Matrix: 0, Search: 0, [page]: 1 });
+	});
+
+	type Opened = Awaited<ReturnType<typeof openedPages>>;
+	const titles = (m: AppMount) => [...shown(m).querySelectorAll<HTMLElement>(".cp-cal-entry .cp-sr-only, .cp-task-row .cp-task-title")].map((e) => e.textContent.trim().split(",")[0]);
+	const detailsTitle = (m: AppMount) => shown(m).querySelector<HTMLTextAreaElement>(".cp-details-title")?.value;
+	const rename = ({ m, id }: Opened) => m.h.app.tasks.update(id, { title: "Call the dentist" });
+	const renamed = (m: AppMount) => expect([titles(m), detailsTitle(m)]).toEqual([["Call the dentist"], "Call the dentist"]);
+
+	it.each<{ name: string; change: (o: Opened) => Promise<unknown>; sees: Partial<Record<Page, (m: AppMount) => void>> }>([
+		{ name: "a renamed task", change: rename, sees: { Calendar: renamed, Matrix: renamed, Search: renamed } },
+		{
+			name: "an undone change",
+			change: async (o) => {
+				await rename(o);
+				await settle();
+				await o.m.h.app.store.undo();
+			},
+			sees: { Calendar: (m) => expect([titles(m), detailsTitle(m)]).toEqual([["Call the bank"], "Call the bank"]) },
+		},
+		{
+			name: "a deleted task",
+			change: ({ m, id }) => m.h.app.tasks.delete(id),
+			sees: Object.fromEntries((["Calendar", "Matrix", "Search"] as const).map((page) => [page, (m: AppMount) => expect(shown(m).querySelector(".cp-details")!.textContent).toContain("no longer available")])),
+		},
+		{
+			name: "a file that became read-only, then was repaired with another content",
+			change: async ({ m }) => {
+				await m.h.saveNow();
+				const saved = m.h.dbText();
+				await makeReadOnly(m.h);
+				m.h.app.store.notifyStatus();
+				await settle();
+				await makeWritable(m.h, saved.replaceAll("Call the bank", "Call the dentist"));
+				m.h.app.store.notifyReloaded();
+			},
+			sees: { Calendar: renamed, Matrix: renamed, Search: renamed },
+		},
+		{
+			name: "another first day of the week",
+			change: async ({ m }) => {
+				m.host.settings = () => ({ ...DEFAULT_SETTINGS, weekStart: "SU" });
+				await m.rerender();
+			},
+			sees: { Calendar: (m) => expect(weekDates(m.root)[0]).toBe("2026-09-27") },
+		},
+		{
+			name: "a new day",
+			change: async ({ m }) => {
+				m.h.clock.set("2026-10-02T08:00:00.000Z");
+				await m.rerender();
+			},
+			sees: {
+				Calendar: (m) => expect(cal(m.root).querySelector(".cp-cal-dayhead.is-today")!.getAttribute("data-date")).toBe("2026-10-02"),
+				Matrix: (m) => expect(shown(m).textContent).toContain("Overdue"),
+			},
+		},
+		{
+			name: "another time zone",
+			change: async ({ m }) => {
+				(m.h.app as unknown as { settings: { zone: () => string } }).settings.zone = () => "America/New_York";
+				await m.rerender();
+			},
+			// 10:00 UTC is 06:00 there.
+			sees: { Calendar: (m) => expect(cal(m.root).querySelector<HTMLElement>(".cp-cal-now")!.style.getPropertyValue("--cp-start")).toBe("360") },
+		},
+		{ name: "a check-in", change: ({ m, habitId }) => m.h.app.habits.toggle(habitId, "2026-10-01", true), sees: { Habits: (m) => expect(q(shown(m), ".cp-habit-check").getAttribute("aria-pressed")).toBe("true") } },
+		{ name: "a running timer", change: ({ m, id }) => m.h.app.focus.start({ rounds: 1, focusSec: 1500, breakSec: 300, longBreakSec: 900 }, id), sees: { Focus: (m) => expect(shown(m).textContent).toContain("Pause") } },
+		{
+			name: "a timer that ran out",
+			change: async ({ m, id }) => {
+				await m.h.app.focus.start({ rounds: 1, focusSec: 60, breakSec: 60, longBreakSec: 60 }, id);
+				for (let i = 0; i < 61; i++) {
+					m.h.clock.advance(1000);
+					await m.h.app.focus.tick();
+				}
+			},
+			sees: { Focus: (m) => expect([q(shown(m), ".cp-focus-today").textContent, shown(m).textContent.includes("Pause")]).toEqual(["1m today", false]) },
+		},
+		{
+			name: "a timer that ran and was stopped",
+			change: async ({ m, id }) => {
+				await m.h.app.focus.start({ rounds: 1, focusSec: 1500, breakSec: 300, longBreakSec: 900 }, id);
+				await settle();
+				m.h.clock.advance(10 * 60_000);
+				await m.h.app.focus.stop();
+			},
+			sees: { Focus: (m) => expect([q(shown(m), ".cp-focus-today").textContent, shown(m).querySelector(".cp-focus-history")!.textContent]).toEqual(["10m today", expect.stringContaining("Call the bank")]) },
+		},
+	])("#341: the first drawing of each page has $name from while it was hidden", async ({ change, sees }) => {
+		const opened = await openedPages();
+		const { m } = opened;
+		await change(opened);
+		await flushEffects();
+		for (const page of PAGES) {
+			button(m, page).click();
+			await drawn();
+			sees[page]?.(m);
+			// Nothing is left to come: drawing everything again, its effects included, changes nothing.
+			const first = shown(m).innerHTML;
+			await flushEffects();
+			await m.rerender();
+			expect(shown(m).innerHTML).toBe(first);
+		}
+		expect(m.host.messages).toEqual([]);
+	});
+
+	it.each(["Calendar", "Matrix", "Search"] as const)("#341: %s shows the stored title after an edit that was saved and undone while it was hidden", async (page) => {
+		const { m, id } = await openedPages();
+		await click(button(m, page));
+		const stored = () => m.h.app.store.state.tasks.get(id)!.title;
+		const title = q<HTMLTextAreaElement>(shown(m), ".cp-details-title");
+		// Leaving the page takes the focus from the field, which saves it: the save lands when the page is hidden.
+		const release = holdQueue(m);
+		title.focus();
+		await typeInto(title, "Call the dentist");
+		title.blur();
+		await click(button(m, "Tasks"));
+		release();
+		await settle();
+		expect(stored()).toBe("Call the dentist");
+		await m.h.app.store.undo();
+		await settle();
+		button(m, page).click();
+		await drawn();
+		expect([detailsTitle(m), stored()]).toEqual(["Call the bank", "Call the bank"]);
+		const steps = undoDepth(m);
+		title.focus();
+		title.blur();
+		await settle();
+		expect([stored(), undoDepth(m)]).toEqual(["Call the bank", steps]);
 	});
 });
 

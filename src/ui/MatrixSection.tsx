@@ -109,6 +109,8 @@ export function MatrixSection(props: {
 	}, filterKey);
 
 	useLayoutEffect(() => {
+		// The page was left before the move was drawn: the card must not take the focus when it is shown again.
+		if (!props.visible) pending.current = null;
 		const p = pending.current;
 		if (p === null) return;
 		const quadrant = gridRef.current?.querySelector<HTMLElement>(`[data-quadrant="${p.q}"]`);

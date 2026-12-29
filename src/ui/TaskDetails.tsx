@@ -433,32 +433,39 @@ function dayCheckbox(host: UiHost, task: Task, view: DayView) {
 
 /** Clearing the title restores the previous value with a message. */
 function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
-	const [value, setValue] = useState(task.title);
-	const committed = useRef(task.title);
-	useEffect(() => {
-		if (task.title !== committed.current) {
-			committed.current = task.title;
-			setValue(task.title);
-		}
+	/** What was typed and is not stored yet. Without it (null) the field shows the stored title, so it never keeps an old one. */
+	const [draft, setDraft] = useState<string | null>(null);
+	/** How many saves of this field are running. */
+	const saving = useRef(0);
+	// A title changed elsewhere replaces what is being typed; one that this field saves does not.
+	useLayoutEffect(() => {
+		if (saving.current === 0) setDraft(null);
 	}, [task.title]);
 	const commit = async () => {
-		if (value.trim() === "") {
-			setValue(task.title);
+		if (draft === null) return;
+		if (draft.trim() === "") {
+			setDraft(null);
 			host.notify("A task needs a title. The previous title was restored.");
 			return;
 		}
-		if (value.trim() === task.title) return;
-		committed.current = value.trim();
-		const ok = await updateTask(host, task, { title: value });
-		if (!ok) setValue(task.title);
+		// While a save runs, the title shown as stored is about to change: putting it back is an edit too.
+		if (draft.trim() === task.title && saving.current === 0) {
+			setDraft(null);
+			return;
+		}
+		saving.current++;
+		await updateTask(host, task, { title: draft });
+		saving.current--;
+		// Saved or refused, only what was typed since stays.
+		setDraft((d) => (d === draft ? null : d));
 	};
 	return (
 		<textarea
 			class="cp-details-title"
 			aria-label="Task title"
 			rows={1}
-			value={value}
-			onInput={(e) => setValue(e.currentTarget.value)}
+			value={draft ?? task.title}
+			onInput={(e) => setDraft(e.currentTarget.value)}
 			onBlur={() => void commit()}
 			onKeyDown={(e) => {
 				if (e.isComposing) return;
@@ -466,7 +473,7 @@ function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
 					e.preventDefault();
 					e.currentTarget.blur();
 				} else if (e.key === "Escape") {
-					setValue(task.title);
+					setDraft(null);
 				}
 			}}
 		/>
