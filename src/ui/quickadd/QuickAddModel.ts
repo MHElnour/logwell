@@ -54,6 +54,8 @@ export type FocusTarget =
 	| { kind: "panel" }
 	| { kind: "chip"; id: string }
 	| { kind: "value"; index: number }
+	/** The button of All fields that links a note. */
+	| { kind: "noteLink" }
 	| { kind: "tool"; tool: PopoverKind; ifLost?: boolean };
 
 /** The add bar's two popovers. At most one is open. */

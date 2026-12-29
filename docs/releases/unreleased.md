@@ -42,5 +42,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed a conflict copy and a notice about changes when this device had only upgraded the database file, and a device with version 0.5.0 went on from the file as it was before.
 - (#351) Fixed the text of the **Upcoming days** setting, which said that the list starts today. It starts tomorrow.
 - (#351) The button that moves tasks to the Trash after a TickTick sync is now spelled **Move to trash**, as in the task's delete question.
+- (#351) Fixed the keyboard focus getting lost when you remove the note link under **All fields** in Quick Add. It now goes to **Link existing note**.
 
 ## Security

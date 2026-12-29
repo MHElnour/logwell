@@ -68,6 +68,8 @@ export function QuickAddEditor(props: {
 		let el: HTMLElement | null = inputRef.current;
 		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input");
 		else if (target.kind === "tool") el = root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`);
+		// All fields is beside the bar, in the form. A note typed in the text takes the link's place, without a button.
+		else if (target.kind === "noteLink") el = root.closest(".cp-quick-add")?.querySelector<HTMLElement>(".cp-quick-add-note .cp-field-action") ?? el;
 		else if (target.kind === "chip") el = root.querySelector<HTMLElement>(`[data-chip-id="${target.id}"] .cp-qa-chip-main`) ?? el;
 		else if (target.kind === "value") {
 			// Without a value there, the one before it, else the chip next to the values.
