@@ -4,7 +4,7 @@ import { SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
 import { applyOps, journalLine, parseJournal } from "../../src/persistence/journal";
 import { type DbData, HISTORY_LIMIT, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { movedDate, noted } from "../domain/recurrence-fixtures";
-import { asSchema6, asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, JOURNAL_PATH, load, makeCalendarLink, makeTask } from "./fixtures";
+import { asSchema6, asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, JOURNAL_PATH, load, makeCalendarLink, makeTask } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. When memory
 // holds data that the older schema cannot hold, a conflict copy keeps it first: one row per such kind of data.
@@ -86,6 +86,57 @@ describe("a file from an older schema arriving externally", () => {
 		expect(h.events.some((e) => e.type === "conflict")).toBe(false);
 		expect(h.store.data.meta.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
 		expect(h.store.readOnlyState).toBeNull();
+	});
+
+	const older = (base: string): string => asOlder(7, base, "r-old-remote");
+	it.each<{ name: string; load: () => Promise<Harness> }>([
+		{
+			name: "arrives after a quit that was cancelled",
+			load: async () => {
+				const h = harness();
+				await h.store.open();
+				await h.store.flushBeforeQuit();
+				h.fs.files.set(DB_PATH, older(h.dbText()));
+				await h.store.handleExternalChange();
+				return h;
+			},
+		},
+		{
+			name: "is opened during a quit that is cancelled",
+			load: async () => {
+				const h = harness(older(emptyDbText()));
+				await Promise.all([h.store.open(), h.store.flushBeforeQuit()]);
+				return h;
+			},
+		},
+		{
+			name: "arrives while the file cannot be written",
+			load: async () => {
+				const h = harness();
+				await h.store.open();
+				h.fs.files.set(DB_PATH, older(h.dbText()));
+				h.fs.failNextWrite((p) => p === DB_PATH);
+				await h.store.handleExternalChange();
+				return h;
+			},
+		},
+	])("#348: a v7 file $name: its upgrade is told once, when the file and the backup are written", async ({ load }) => {
+		const h = await load();
+		const upgrades = () => h.events.filter((e) => e.type === "migrated");
+		const before = h.dbText();
+		expect(before).toContain('"schemaVersion":7,');
+		expect(upgrades()).toEqual([]);
+		for (const id of ["next", "last"]) {
+			h.addTask(makeTask(id));
+			await h.saveNow();
+			expect(h.dbText()).toContain(`"schemaVersion":${UNLINKED_SCHEMA_VERSION},`);
+			expect([...h.fs.files].filter(([p]) => p.includes("/pre-migration-")).map(([, text]) => text)).toContain(before);
+			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to: UNLINKED_SCHEMA_VERSION }]);
+		}
+		await h.store.close();
+		h.store = h.newStore();
+		await h.store.open();
+		expect(upgrades()).toHaveLength(1);
 	});
 
 	it.each<[version: OlderVersion, held: string, seed: (h: Harness) => void, inCopy: string | null, after: (h: Harness) => void, older?: (base: string) => string]>([
@@ -281,14 +332,9 @@ describe("a file from an older schema arriving externally", () => {
 			// Changed as text, since loading it would upgrade it.
 			const theirs = before.replace('"revision":"r-before"', '"revision":"r-theirs"').replace('"r-made"]', from === "r-made" ? '"r-made"]' : '"r-made","r-before"]').replace('"title":"Task t1"', '"title":"Renamed there"');
 			const h = harness(before);
-			const push = h.events.push.bind(h.events);
-			h.events.push = (...events) => {
-				const count = push(...events);
-				if (edit === "with the upgrade" && events.some((e) => e.type === "migrated") && !h.store.data.tasks.has("mine")) h.addTask(makeTask("mine"));
-				return count;
-			};
+			if (edit === "with the upgrade") interceptWrite(h, (p) => p.includes("/pre-migration-"), () => h.addTask(makeTask("mine")), 1);
 			await h.store.open();
-			h.events.push = push;
+			expect(load(h.dbText()).tasks.has("mine")).toBe(edit === "with the upgrade");
 			expect(h.store.data.occurrenceRecords.get("t1:2026-10-01")?.due).toBeDefined();
 			// Another device can have upgraded another version since, and share the backup folder.
 			h.clock.advance(1000);

@@ -130,6 +130,7 @@ export type StoreEvent =
 	| { type: "repaired"; issues: string[] }
 	/** Problems found on open and left as they are (nothing is written for them). */
 	| { type: "noticed"; notes: string[] }
+	/** The file was written in the newer schema, after a backup of it as it was. */
 	| { type: "migrated"; from: number; to: number }
 	| { type: "saved"; revision: string }
 	| { type: "save-error"; message: string }
@@ -469,6 +470,8 @@ export class CpbaseStore {
 	private quitting = false;
 	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
 	private original: { result: RewriteReason; text: string } | null = null;
+	/** The schema version the file still has while memory holds its migration; the save that writes it says so. */
+	private upgradesFrom: number | null = null;
 
 	constructor(private readonly deps: StoreDeps) {}
 
@@ -578,7 +581,7 @@ export class CpbaseStore {
 				if (lost.length > 0) await this.goOnFrom(result.data.meta);
 				// Not sooner: a save makes the file this device's own, and the next open looks for nothing before it.
 				this.needsFullWrite = this.mayRewrite(result);
-				if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
+				this.upgradesFrom = result.migratedFrom;
 				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
 				if (this.needsFullWrite) await this.saveNow();
@@ -1233,6 +1236,9 @@ export class CpbaseStore {
 		if (snapshotFirst && journalOk) this.journalStale = false;
 		if (!journalOk) this.journalStale = true;
 		this.emit({ type: "saved", revision: meta.revision });
+		const { upgradesFrom } = this;
+		this.upgradesFrom = null;
+		if (upgradesFrom !== null) this.emit({ type: "migrated", from: upgradesFrom, to: meta.schemaVersion });
 		await this.snapshotIfDue(content, !journalOk);
 	}
 
@@ -1424,6 +1430,7 @@ export class CpbaseStore {
 		this.pendingOps = [];
 		this.needsFullWrite = this.mayRewrite(result);
 		this.original = result.issues.length > 0 || result.migratedFrom !== null ? { result, text } : null;
+		this.upgradesFrom = result.migratedFrom;
 		// The journal chain ends at our last revision, not at the loaded one.
 		this.journalStale = true;
 		this.replaceData(incoming);
@@ -1440,7 +1447,6 @@ export class CpbaseStore {
 		// a repaired file is saved even when a handler of the reload throws.
 		for (const { path, meta } of conflicts) this.emit({ type: "conflict", path, ...(meta.schemaVersion > CURRENT_SCHEMA_VERSION ? { newer: true } : {}) });
 		for (const event of lost) this.emit(event);
-		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(incoming) });
 		this.reportRepairs(result.issues);
 		try {
 			this.emit({ type: "loaded", cause: "external" });
