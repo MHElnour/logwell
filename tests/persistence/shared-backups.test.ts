@@ -5,7 +5,7 @@ import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
 import { readHeader, revisionOf } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
-import { asSchema8, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
+import { asSchema8, atSchema, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
 
 // The backup folder when a sync tool carries it: other devices write and delete files there, and the edits saved on
@@ -2090,6 +2090,26 @@ describe("calendar links and a version that cannot hold them", () => {
 		const a = await sharedCopyWithoutLinks([]);
 		await a.store.restoreRecovered();
 		expect(readHeader(a.dbText())?.schemaVersion).toBe(9);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("edits kept when a newer file came, then a file that cannot hold the links of the newer one: both are in a copy", async () => {
+		const { a, before } = await linked();
+		const other = makeCalendarLink("other");
+		const newer = atSchema(descendant(a.dbText(), (d) => ({ ...withTask(d, makeTask("other")).next, calendarLinks: new Map([["other", other]]) }), "r-newer"), 10);
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, newer);
+		await a.store.handleExternalChange();
+		expect(a.store.readOnlyState?.reason).toBe("newer-schema");
+		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		const [ours, view] = a.events.flatMap((e) => (e.type === "conflict" ? [a.fs.files.get(e.path)!] : []));
+		expect(linksIn(ours!)).toEqual([LINK]);
+		expect([...load(ours!).tasks.keys()]).toEqual(["mine", "pending"]);
+		// The copy of the newer file keeps its version, so only a build that knows it reads it.
+		expect(readHeader(view!)?.schemaVersion).toBe(10);
+		expect(view).toContain('"event":"other.ics"');
+		await a.store.close();
+		await reopen(a);
 		expect(announced(a)).toEqual([]);
 	});
 });

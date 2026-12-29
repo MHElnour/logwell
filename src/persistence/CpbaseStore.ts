@@ -1175,29 +1175,30 @@ export class CpbaseStore {
 		// The version the arriving file was written as. A file written by an older build after ours holds no calendar links,
 		// also when it descends from our revision, and so does one rolled back to before the first link.
 		const incomingVersion = result.migratedFrom ?? schemaVersionOf(incoming);
-		let conflictPath: string | null = null;
+		const conflicts: string[] = [];
 		// Edits kept when the file turned unreadable are already in their copy (and
-		// a newer-schema memory is not ours to copy).
+		// a newer-schema memory is not ours to copy, but for what the next file cannot hold).
 		let copy: ConflictCopy | null = null;
-		if (this.unsavedCopy !== null) conflictPath = this.unsavedCopy.path;
+		if (this.unsavedCopy !== null) conflicts.push(this.unsavedCopy.path);
 		else if (replacesOurs) copy = await this.writeConflictCopy();
 		// An older file cannot hold sections (before v3), repeating
 		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6), the notes of a repeating task's
 		// days (before v7), moved dates (before v8) or calendar links (before v9), so replacing newer memory with it
 		// would silently drop them. Keep them as a conflict copy first.
-		else if (holdsDataNewerThan(this.current, incomingVersion)) {
+		const isCopied = copy !== null || (this.unsavedCopy !== null && this.readOnly?.reason !== "newer-schema");
+		if (!isCopied && holdsDataNewerThan(this.current, incomingVersion)) {
 			// The view of a newer file attached no backups: its copy belongs with those of its own database.
 			this.attachBackups(ours.dbId);
 			copy = await this.writeConflictCopy();
 		}
 		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy();
-		conflictPath ??= copy?.path ?? null;
+		if (copy !== null) conflicts.push(copy.path);
 		// No await from the decision to the replacement, so no command can slip in
 		// between and be lost. (A read-only state, which has one more, takes no commands.)
 		this.attachBackups(incoming.meta.dbId);
 		const kept = this.unsavedCopy?.meta ?? ours;
 		const last = this.readOnly === null ? null : await this.standing(incoming.meta.dbId);
-		const lost = last !== null && (conflictPath === null || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming) : null;
+		const lost = last !== null && (conflicts.length === 0 || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming) : null;
 		this.clearTimers();
 		this.pendingOps = [];
 		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
@@ -1216,7 +1217,7 @@ export class CpbaseStore {
 		}
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
-		if (conflictPath !== null) this.emit({ type: "conflict", path: conflictPath });
+		for (const path of conflicts) this.emit({ type: "conflict", path });
 		if (lost !== null) this.emit(lost);
 		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(incoming) });
 		this.reportRepairs(result.issues);
@@ -1230,7 +1231,7 @@ export class CpbaseStore {
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
 			const ownThere = this.standingIn(incoming.meta).own;
-			if (conflictPath !== null || lost !== null) await this.goOnFrom(incoming.meta);
+			if (conflicts.length > 0 || lost !== null) await this.goOnFrom(incoming.meta);
 			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
 			if (this.needsFullWrite) await this.saveNow();
 		}
