@@ -21,7 +21,7 @@ import { sectionMenu } from "../sectionActions";
 import { taskRowFor } from "../TaskRow";
 import { VIRTUAL_THRESHOLD } from "../virtual";
 import { onWindowedColumnKeyDown } from "../virtualKeys";
-import { VirtualRows } from "../VirtualRows";
+import { VirtualRows, useScrollAnchor } from "../VirtualRows";
 import { BoardCard } from "./BoardCard";
 import { BOARD_MOVE_EVENT } from "./keys";
 import { type BoardDrop, useBoardDrag } from "./useBoardDrag";
@@ -83,7 +83,7 @@ export function BoardView(props: {
 	addCategoryId: ID;
 	/** Changes when the view menu's "Add section" is picked: the "+ Add section" column opens its field. */
 	addSectionRequest: number;
-	/** Identifies the view and its filter; a change starts each Completed group's paging again. */
+	/** Identifies the view and its filter; a change starts each Completed group's paging again, and no column holds its cards in place over it. */
 	resetKey: string;
 	completedOpen: (columnId: string) => boolean;
 	onToggleCompleted: (columnId: string) => void;
@@ -116,8 +116,9 @@ export function BoardView(props: {
 		if (!props.readOnly && sectioned) setAddingIn(props.addCategoryId);
 	}, [props.addSectionRequest]);
 	// The card to focus once the re-render put it in its new place. A ref, never the event target: that
-	// element is gone after the move. `column` is where a key sent it, so a quick second key builds on it.
-	const pending = useRef<{ id: ID; column: string } | null>(null);
+	// element is gone after the move. `column` is where a key sent it, so a quick second key builds on it; `from` is what
+	// the board showed then.
+	const pending = useRef<{ id: ID; column: string; from: BoardColumn[] } | null>(null);
 	const columnsRef = useRef(columns);
 	columnsRef.current = columns;
 	const propsRef = useRef(props);
@@ -125,13 +126,15 @@ export function BoardView(props: {
 
 	useLayoutEffect(() => {
 		const p = pending.current;
-		if (p === null) return;
+		// Wait for the write to land: a render before it (the announcement reset) shows the card where it was.
+		if (p === null || p.from === columns) return;
 		const el = [...(rootRef.current?.querySelectorAll<HTMLElement>(".cp-board-item") ?? [])].find((e) => e.dataset.taskId === p.id);
-		// Wait for the card to be in the column the key sent it to: a render before the write lands
-		// (the announcement reset) still shows it in the old one, and it is rebuilt when it moves.
+		// Another change may land before the write: the card is then still in the old column, and is rebuilt when it moves.
 		if (el === undefined || el.closest<HTMLElement>(".cp-board-col")?.dataset.column !== p.column) return;
 		pending.current = null;
 		el.focus();
+		// Moved within its column it may have kept the focus, and then focusing it scrolls nothing.
+		el.scrollIntoView({ block: "nearest", inline: "nearest" });
 	});
 
 	/**
@@ -193,7 +196,7 @@ export function BoardView(props: {
 	};
 
 	const moveFromKeyboard = (id: ID, columnId: string, to: BoardColumn | null, order: ID[], message: (title: string) => string) => {
-		pending.current = { id, column: columnId };
+		pending.current = { id, column: columnId, from: columnsRef.current };
 		// Clear first: the same message twice in a row is only announced when the text changes in between.
 		setAnnouncement("");
 		void write(id, order, to).then((moved) => {
@@ -320,6 +323,8 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 	const cardCount = column.cards.length;
 	// A column with more items (cards and their subtasks) than the threshold draws only the cards near its viewport.
 	const windowed = column.cards.reduce((n, c) => n + 1 + c.subtasks.length, 0) > VIRTUAL_THRESHOLD;
+	const bodyRef = useRef<HTMLDivElement>(null);
+	useScrollAnchor([column], () => (bodyRef.current === null ? [] : [bodyRef.current]), props.resetKey);
 	const dragged = props.draggingId;
 	const pinned = [
 		dragged === null ? null : (column.cards.find((c) => c.entry.task.id === dragged || c.subtasks.some((s) => s.task.id === dragged))?.entry.task.id ?? null),
@@ -400,7 +405,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 					/>
 				)}
 			</div>
-			<div class="cp-board-col-body" onKeyDownCapture={windowed ? (e) => onWindowedColumnKeyDown(e, e.currentTarget) : undefined}>
+			<div class="cp-board-col-body" ref={bodyRef} onKeyDownCapture={windowed ? (e) => onWindowedColumnKeyDown(e, e.currentTarget) : undefined}>
 				<VirtualRows
 					enabled={windowed}
 					items={column.cards}

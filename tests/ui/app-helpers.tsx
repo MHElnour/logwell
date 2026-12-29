@@ -82,6 +82,11 @@ export class U1Host implements UiHost {
 	isPhone() {
 		return false;
 	}
+	/** Whether its page is the one in front. */
+	active = true;
+	isActive() {
+		return this.active;
+	}
 	notify(m: string) {
 		this.messages.push(m);
 	}
@@ -124,9 +129,6 @@ export class U1Host implements UiHost {
 		return [];
 	}
 	async pickNote(): Promise<string | null> {
-		return null;
-	}
-	async pickTask() {
 		return null;
 	}
 	async pickCategory() {
@@ -381,6 +383,30 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 	return m;
 }
 
+/**
+ * A note picker that does what Obsidian's dialog does, in its order: it takes the focus; `close` takes it off the page,
+ * gives the focus back to what had it, if that is still there, and answers after that (null when cancelled).
+ */
+export function notePicker() {
+	const picker = {
+		close: (_path: string | null): void => {
+			throw new Error("The picker is not open");
+		},
+		pickNote: () =>
+			new Promise<string | null>((resolve) => {
+				const opener = document.activeElement as HTMLElement;
+				const field = document.body.appendChild(document.createElement("input"));
+				field.focus();
+				picker.close = (path) => {
+					field.remove();
+					if (opener.isConnected) opener.focus();
+					window.setTimeout(() => resolve(path), 0);
+				};
+			}),
+	};
+	return picker;
+}
+
 /** The parts of a Quick Add form: the title input, the tools and their popovers, a day of the date popover's month. */
 export const titleInput = (root: ParentNode) => root.querySelector<HTMLInputElement>(".cp-quick-add-title")!;
 export const qaTool = (root: ParentNode, label: string) => root.querySelector<HTMLButtonElement>(`.cp-qa-tool[aria-label="${label}"]`)!;
@@ -459,6 +485,7 @@ export interface PopoverLayout {
 export function fakePopoverLayout(opts: PopoverLayout): PopoverLayout {
 	const box = (top: number, height: number, left = 0, width = 0) => rect(left, top, left + width, top + height);
 	const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+		if (this.closest("[hidden]") !== null) return box(0, 0);
 		if (this.matches(".cp-qa-barwrap, .cp-prop, .cp-tag-pills, .anchor")) return box(opts.barTop, 52, (opts.barRight ?? 500) - 400, 400);
 		if (this.classList.contains("cp-pop") || this.classList.contains("pop")) return box(opts.barTop + 60, opts.popHeight, 0, opts.popWidth ?? 336);
 		if (this.classList.contains("fake-clip")) return box(0, opts.clipBottom ?? 0, 0, 600);
@@ -528,6 +555,19 @@ export async function typeInto(el: HTMLInputElement | HTMLTextAreaElement | HTML
 	await settle();
 }
 
+/**
+ * A press on something that takes no focus itself, as the browser does it: what is around it gets the focus when it can
+ * (`tabindex`), else the focus is on nothing.
+ */
+export async function pressPlain(el: Element): Promise<void> {
+	if (el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) {
+		const around = el.closest<HTMLElement>("[tabindex]");
+		if (around === null) (document.activeElement as HTMLElement | null)?.blur();
+		else around.focus();
+	}
+	await settle();
+}
+
 /** Sends a keydown and returns it (`defaultPrevented` tells whether a handler took it); no re-render yet. */
 export function keydown(el: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
 	const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
@@ -544,6 +584,23 @@ export async function pressKey(el: Element, key: string, init: KeyboardEventInit
 
 /** `pressKey` on the focused element. */
 export const pressFocused = (key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> => pressKey(document.activeElement!, key, init);
+
+/**
+ * Presses Tab (or Shift+Tab) on the focused element. When no handler takes the key, the focus goes where a browser
+ * takes it: the next (previous) element of the page that is drawn and can be tabbed to.
+ */
+export async function pressTab(shiftKey = false): Promise<KeyboardEvent> {
+	const from = document.activeElement as HTMLElement;
+	const e = keydown(from, "Tab", { shiftKey });
+	if (!e.defaultPrevented) {
+		const stops = [...document.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex]")].filter(
+			(el) => el.tabIndex >= 0 && !el.hasAttribute("disabled") && el.closest("[hidden]") === null,
+		);
+		stops[stops.indexOf(from) + (shiftKey ? -1 : 1)]?.focus();
+	}
+	await settle();
+	return e;
+}
 
 /** A pointer event at (x, y): the primary mouse button unless `init` says otherwise. */
 export function pointer(type: string, x: number, y: number, init: { button?: number; pointerType?: string; id?: number } = {}): PointerEvent {
@@ -604,6 +661,11 @@ export async function openProp(pane: HTMLElement, id: PropertyId): Promise<HTMLE
 	if (button.getAttribute("aria-expanded") !== "true") await click(button);
 	return propRow(pane, id);
 }
+
+/** A popover that searches a list: its field, its rows as text, and the row of an item (null for the choice of nothing). */
+export const pickerField = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-picker-pop input");
+export const pickerTexts = (root: ParentNode) => qa(root, ".cp-picker-pop .cp-opt-label").map((el) => el.textContent);
+export const pickerRow = (root: ParentNode, id: string | null) => qa(root, ".cp-picker-pop .cp-opt").find((el) => el.id.endsWith(`-option-${id ?? ""}`))!;
 
 /** The line of a date popover of the details that holds the date as text, and the one with the time. */
 export const dateLine = (root: ParentNode) => q<HTMLInputElement>(root, '.cp-date-editor [aria-label="Type a date"]');

@@ -151,6 +151,7 @@ const RAIL_ROOT = { Tasks: ".cp-tasks", Calendar: ".cp-calendar", Habits: ".cp-h
 const noteRoot = () => Array.from(document.querySelectorAll(".workspace-leaf.mod-active .markdown-preview-view")).find(shown) || null;
 /** The row of a task in the open note, else in the app. */
 const rowOf = (id) => Array.from((noteRoot() || appRoot()).querySelectorAll('.cp-task-row[data-task-id="' + id + '"]')).find(shown) || null;
+const pickerField = () => q(".cp-focus .cp-picker-pop input");
 const countPill = (page) => textOf(q(page + " .cp-count-pill"));
 const menuItem = (title) => Array.from(document.querySelectorAll(".menu .menu-item")).find((el) => textOf(el.querySelector(".menu-item-title")) === title) || null;
 const typeInto = (input, text) => {
@@ -304,6 +305,23 @@ const stepFor = (kind, arg) => {
 		case "popover": {
 			const row = need(q('.cp-more-pop .cp-pop-row[data-row="' + arg + '"]'), "popover row " + arg);
 			return { what: "popover " + arg, click: () => row.click(), done: () => q(".cp-more-pop .cp-pop-choices") !== null };
+		}
+		case "focusPicker": {
+			const btn = need(q(".cp-focus .cp-focus-task-button"), "the button of the Focus on card");
+			return {
+				what: "the task picker",
+				click: () => btn.click(),
+				done: () => q(".cp-focus .cp-picker-pop .cp-opt") !== null,
+				async leave(timeoutMs) {
+					need(pickerField(), "the field of the task picker").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+					await waitFor(() => pickerField() === null, timeoutMs, "the task picker to close");
+				},
+			};
+		}
+		// One letter in the field, which is empty. The rows that match mark it.
+		case "typePicker": {
+			const input = need(pickerField(), "the field of the task picker");
+			return { what: "the tasks with " + arg, click: () => typeInto(input, arg), done: () => q(".cp-focus .cp-picker-pop .cp-picker-match") !== null };
 		}
 		case "next": {
 			const btn = need(q('.cp-calendar button[aria-label="Next ' + arg + '"]'), "the button for the next " + arg);

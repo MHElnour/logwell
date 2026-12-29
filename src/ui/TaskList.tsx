@@ -14,6 +14,7 @@ import { ICON } from "./icons";
 import { sectionMenu } from "./sectionActions";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
 import { type RowSet, TaskRows } from "./TaskRows";
+import { type Joined, useScrollAnchor } from "./VirtualRows";
 import { useListReorder } from "./useListReorder";
 import { VIRTUAL_THRESHOLD } from "./virtual";
 import { onWindowedListKeyDown } from "./virtualKeys";
@@ -72,12 +73,12 @@ export function TaskList(props: {
 	 * `collapsed` and `onToggle` are keyed by `sectionKey`. `addRequest` opens the name field when it changes.
 	 */
 	sections?: { categoryId: ID; hasAny: boolean; collapsed: (key: string) => boolean; onToggle: (key: string) => void; addRequest: number };
+	/** What the user chose to see (`useScrollAnchor`); a change of it is not a change of the tasks. Omit it where nothing can be chosen. */
+	view?: string;
 	/**
-	 * With more than VIRTUAL_THRESHOLD rows, draw only the rows near the viewport of `scroller`: the Tasks section, the
-	 * task block and the calendar's Unscheduled drawer turn it on. Search leaves it off.
+	 * The scrolling ancestor (`closest()` selector). With more than VIRTUAL_THRESHOLD rows, only those near its viewport
+	 * are drawn. Default: `.cp-main`, of the Tasks and Search sections.
 	 */
-	virtualize?: boolean;
-	/** The scrolling ancestor the windowed rows follow (`closest()` selector). Default: the Tasks section's `.cp-main`. */
 	scroller?: string;
 	/** Set in a dashboard block, whose rows have no menu and complete through this handler. */
 	block?: BlockRowOps;
@@ -127,20 +128,26 @@ export function TaskList(props: {
 	const explicit = props.completed !== undefined && props.completed.entries.length > 0 ? props.completed : null;
 	// The section headings show under "Group by: Section" once the list has a section.
 	const sectioned = props.sections !== undefined && props.sections.hasAny && props.groups.some((g) => g.section !== undefined);
-	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
 	const { groups, completed } = split;
 	const shownGroups = groups.filter((g) => g.entries.length > 0 || (sectioned && g.section !== undefined));
 	const isCollapsed = (g: ViewGroup) => sectioned && g.section !== undefined && props.sections !== undefined && props.sections.collapsed(sectionKey(props.sections.categoryId, g.section.id));
 	// The rows the listboxes would draw (the paged Completed group draws at most a page at a time).
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
-	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
-	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null) => (
+	const windowed = drawable > VIRTUAL_THRESHOLD;
+	const scroller = props.scroller ?? ".cp-main";
+	useScrollAnchor([windowed, ...props.groups.map((g) => g.entries), props.completed?.entries], () => {
+		const el = listRef.current?.closest<HTMLElement>(scroller) ?? null;
+		return el === null ? [] : [el];
+	}, props.view);
+	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
+	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null, joined?: Joined) => (
 		<TaskRows
 			entries={entries}
 			labelledBy={labelledBy}
 			windowed={windowed}
-			scroller={props.scroller ?? ".cp-main"}
+			scroller={scroller}
 			draggingId={reorder.draggingId}
+			joined={joined}
 			renderRow={(entry, set) => row(entry, day, set)}
 		/>
 	);
@@ -235,7 +242,7 @@ export function TaskList(props: {
 									<span class="cp-group-count">{countOpenEntries(g.entries)}</span>
 								</div>
 							)}
-							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today))}
+							{rows(g.entries, headed ? nameIds : labelId, groupDay(g, props.ctx.today), { before: i > 0, after: i < shownGroups.length - 1 })}
 						</div>
 					);
 				})}

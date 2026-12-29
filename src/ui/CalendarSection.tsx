@@ -18,6 +18,7 @@ import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqu
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { DetailsPane } from "./TaskDetails";
+import { useRowFocus } from "./rowFocus";
 import { TaskList } from "./TaskList";
 import { ScopeMenuButton } from "./ViewMenu";
 
@@ -105,6 +106,8 @@ export function CalendarSection(props: {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const toggleRef = useRef<HTMLButtonElement>(null);
 	const dnd = useCalDnd(host, calCtx, () => rootRef.current);
+	// The rows of the Unscheduled drawer.
+	useRowFocus({ root: () => rootRef.current, controls: [".cp-cal-unscheduled-close"] });
 	
 	// Below 1200 px the drawers float; they start under the header so its controls (the Unscheduled
 	// toggle) are never covered. The header's height changes when it wraps, so follow it.
@@ -216,6 +219,8 @@ export function CalendarSection(props: {
 				<aside
 					class="cp-cal-unscheduled"
 					aria-labelledby={unscheduledTitleId}
+					// A press on its text or a gap gives it the focus, so that Escape goes on working.
+					tabIndex={-1}
 					onPointerDown={(e) => {
 						// A row of the drawer drags onto the grid. Controls inside a row (the checkbox) keep their click.
 						const target = e.target as HTMLElement;
@@ -227,7 +232,7 @@ export function CalendarSection(props: {
 					}}
 					onKeyDown={(e) => {
 						// Escape closes only the drawer: the key must not reach Obsidian's handlers.
-						if (e.key === "Escape") {
+						if (e.key === "Escape" && !e.isComposing) {
 							e.preventDefault();
 							e.stopPropagation();
 							closeUnscheduled();
@@ -252,8 +257,8 @@ export function CalendarSection(props: {
 						label="Unscheduled tasks"
 						subtaskCounts={subtaskCounts}
 						onSelect={select}
-						// Above VIRTUAL_THRESHOLD rows the drawer, its own scroller, draws only the rows near its viewport (#66).
-						virtualize={true}
+						view={JSON.stringify(ui.filter)}
+						// The drawer is its own scroller (#66).
 						scroller=".cp-cal-unscheduled"
 					/>
 				</aside>

@@ -16,6 +16,7 @@ import { wholeNumber } from "../domain/text";
 import { todayIn } from "../domain/time";
 import { accentClass } from "../ui/accent";
 import { formatInstant } from "../ui/format";
+import { limitHeldEnter } from "../ui/popoverKeys";
 import { type AiAppsDialogDeps, confirmRevokeKey, openDbId, openNewKeyDialog, openSetupDialog } from "./aiAppsDialogs";
 import { type AiAppsServer, MAX_AI_APPS_PORT, MIN_AI_APPS_PORT } from "./aiAppsServer";
 import { el } from "./dom";
@@ -110,6 +111,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 		{
 			name: "Allow AI apps on this computer",
 			render: (setting: Setting) => {
+				limitHeldEnter(setting.settingEl);
 				const cfg = deps.aiApps.config.load();
 				const status = statusDescriptor(deps.aiApps, cfg.on);
 				renderStatus(setting.descEl, status.dot, status.text);
@@ -153,6 +155,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 			name: "Port",
 			desc: "Change it only if another program uses this number. Then change it in your apps too.",
 			render: (setting: Setting) => {
+				limitHeldEnter(setting.settingEl);
 				const cfg = deps.aiApps.config.load();
 				setting.addText((text) => {
 					text.setValue(String(cfg.port));
@@ -194,7 +197,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 					};
 
 					input.addEventListener("keydown", (evt) => {
-						if (evt.key === "Enter") {
+						if (evt.key === "Enter" && !evt.isComposing) {
 							evt.preventDefault();
 							commit();
 						}
@@ -213,6 +216,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 	const keysHeadingRow: SettingGroupItem = {
 		name: "Access keys",
 		render: (setting: Setting) => {
+			limitHeldEnter(setting.settingEl);
 			setting
 				.setName("Access keys")
 				.setHeading()
@@ -252,6 +256,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 				: keys.map((key) => ({
 						name: key.name,
 						render: (setting: Setting) => {
+							limitHeldEnter(setting.settingEl);
 							setting
 								.setName(key.name)
 								.setDesc(formatKeySubtitle(key, categories!))

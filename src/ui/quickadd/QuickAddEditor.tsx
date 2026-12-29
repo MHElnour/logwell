@@ -4,11 +4,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { clamp } from "../../domain/text";
 import type { Chip } from "../../parsing";
-import { SelectOptions, SrOnly } from "../common";
+import { SelectOptions, SrOnly, isUndoKey } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
-import { onPressOutside } from "../popoverKeys";
+import { isFocusLost, onPressOutside, popoverKeyDown } from "../popoverKeys";
 import { chipActionHint, chipHint, chipLabel } from "./chipLabels";
 import { DatePopover, MorePopover } from "./AddBarPopovers";
 import { manualPills } from "./manualPills";
@@ -64,21 +64,31 @@ export function QuickAddEditor(props: {
 		if (target === null) return;
 		model.focus = null;
 		const root = rootRef.current;
-		if (root === null) return;
+		if (root === null || (target.kind === "tool" && target.ifLost === true && !isFocusLost(root.ownerDocument))) return;
 		let el: HTMLElement | null = inputRef.current;
 		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input");
 		else if (target.kind === "tool") el = root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`);
 		else if (target.kind === "chip") el = root.querySelector<HTMLElement>(`[data-chip-id="${target.id}"] .cp-qa-chip-main`) ?? el;
+		else if (target.kind === "value") {
+			// Without a value there, the one before it, else the chip next to the values.
+			const values = [...root.querySelectorAll<HTMLElement>(".cp-qa-manual-remove")];
+			el = values[target.index] ?? values.at(-1) ?? [...root.querySelectorAll<HTMLElement>(".cp-qa-chip-main")].at(-1) ?? el;
+		}
 		// Focusing forces a layout of all the commit touched, so not after a save when the title already has the focus.
 		if (el !== root.ownerDocument.activeElement) el?.focus();
 	}, [model, model.focusTick]);
 
-	// A press outside the bar and its popover closes the popover (no focus change: the press went elsewhere).
+	// A press on anything but the popover and the controls of the bar closes the popover. As with Escape, a focus that it
+	// leaves on nothing goes back to the title when it was there, else to the button of the popover.
 	const popover = model.popover;
 	useEffect(() => {
 		const wrap = wrapRef.current;
 		if (popover === null || wrap === null) return;
-		return onPressOutside(wrap, () => model.closePopover(false));
+		return onPressOutside(wrap, (lostFrom) => {
+			const input = inputRef.current;
+			model.closePopover(lostFrom !== null && lostFrom !== input);
+			if (lostFrom !== null && lostFrom === input) input.focus();
+		});
 	}, [model, popover]);
 
 	// Keep the highlight layer aligned when a long input scrolls (onScroll) and when its own content changes
@@ -121,8 +131,13 @@ export function QuickAddEditor(props: {
 		tags: model.env.app.store.state.tags,
 	};
 
+	/** With a draft in the bar the undo key is meant for that, never for the last saved change. A field undoes its own text. */
+	const onUndoKey = (e: KeyboardEvent) => {
+		if (isUndoKey(e) && model.hasDraft) e.stopPropagation();
+	};
+
 	return (
-		<div ref={rootRef} class="cp-qa">
+		<div ref={rootRef} class="cp-qa" onKeyDown={onUndoKey}>
 			<div class="cp-qa-card">
 				<div ref={wrapRef} class="cp-qa-barwrap">
 					<div class="cp-qa-bar">
@@ -234,7 +249,7 @@ export function QuickAddEditor(props: {
 									</div>
 								);
 							})}
-							{pills.map((pill) => (
+							{pills.map((pill, index) => (
 								<div
 									key={pill.key}
 									role="listitem"
@@ -244,7 +259,15 @@ export function QuickAddEditor(props: {
 								>
 									<QaIcon setIcon={props.setIcon} name={pill.icon} cls="cp-qa-chip-icon" />
 									<span class="cp-qa-manual-label">{pill.label}</span>
-									<button type="button" class="cp-qa-manual-remove" aria-label={`Remove ${pill.label}`} onClick={() => pill.remove()}>
+									<button
+										type="button"
+										class="cp-qa-manual-remove"
+										aria-label={`Remove ${pill.label}`}
+										onClick={() => {
+											model.requestFocus({ kind: "value", index });
+											pill.remove();
+										}}
+									>
 										<QaIcon setIcon={props.setIcon} name={ICON.close} />
 									</button>
 								</div>
@@ -340,17 +363,10 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 		else model.pickNote(chip, value);
 	};
 
-	const onKey = (e: KeyboardEvent) => {
-		if (e.isComposing) return;
-		if (e.key === "Enter") {
-			e.preventDefault();
-			e.stopPropagation();
-			apply();
-		} else if (e.key === "Escape") {
-			e.preventDefault();
-			e.stopPropagation();
-			model.closePanel();
-		}
+	/** Enter in a field applies; on a button it is a click. The panel has the focus after a press on its text or a gap. */
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (e.key === "Enter" && !e.isComposing && (e.target as Element).matches("input, select")) apply();
+		popoverKeyDown(e, null, () => model.closePanel());
 	};
 
 	const title =
@@ -369,12 +385,12 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 			<>
 				<label class="cp-field">
 					<span>Date</span>
-					<input ref={dateRef} type="date" value={initial.date} onKeyDown={onKey} />
+					<input ref={dateRef} type="date" value={initial.date} />
 				</label>
 				{chip.kind === "scheduled" && (
 					<label class="cp-field">
 						<span>Time</span>
-						<input ref={timeRef} type="time" value={initial.time} onKeyDown={onKey} />
+						<input ref={timeRef} type="time" value={initial.time} />
 					</label>
 				)}
 			</>
@@ -395,7 +411,7 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 		body = (
 			<label class="cp-field">
 				<span>{kind === "categories" ? "List" : kind === "candidates" ? "Note" : "Value"}</span>
-				<select ref={selectRef} class="dropdown" onKeyDown={onKey}>
+				<select ref={selectRef} class="dropdown">
 					<SelectOptions options={options} chosen={initial} />
 				</select>
 			</label>
@@ -403,7 +419,7 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 	}
 
 	return (
-		<div class="cp-qa-panel" role="group" aria-labelledby={titleId}>
+		<div class="cp-qa-panel" role="group" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
 			<span id={titleId} class="cp-qa-panel-title">
 				{title}
 			</span>

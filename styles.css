@@ -1881,20 +1881,16 @@ body.is-tablet .checkpoint-view .cp-app {
 	height: 13px;
 }
 
-/* -- A popover of the pane: as wide as the line or card it belongs to, one look for its lists and fields -- */
+/* -- The popover of a line or card: as wide as that, one look for its lists and fields -- */
 
-.checkpoint-view .cp-pop.cp-details-pop {
+.checkpoint-view .cp-pop.cp-line-pop {
 	display: flex;
 	flex-direction: column;
 	width: var(--cp-pop-anchor-w, 100%);
 }
 
-.checkpoint-view .cp-pop.cp-details-pop:focus {
-	outline: none;
-}
-
 /* A line of the fields card is inside the card's border: its popover reaches over that, to the card's edges. */
-.checkpoint-view .cp-details-fields .cp-pop.cp-details-pop {
+.checkpoint-view .cp-details-fields .cp-pop.cp-line-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) + 2 * var(--border-width));
 	margin-left: var(--border-width);
 }
@@ -1905,7 +1901,7 @@ body.is-tablet .checkpoint-view .cp-app {
 }
 
 /* The options of List and Matrix stand under the row's value: what the check column takes is left of it. */
-.checkpoint-view .cp-pop.cp-details-pop.cp-list-pop {
+.checkpoint-view .cp-pop.cp-line-pop.cp-list-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) - var(--cp-details-label) - 6px);
 }
 
@@ -2021,6 +2017,78 @@ body.is-tablet .checkpoint-view .cp-app {
 	box-shadow: none;
 	background: none;
 	font-size: inherit;
+	text-overflow: ellipsis;
+}
+
+/* -- The picker that searches: the field stays, the list under it scrolls -- */
+
+.checkpoint-view .cp-pop.cp-line-pop.cp-picker-pop {
+	width: max(var(--cp-pop-anchor-w, 100%), 260px);
+	max-height: min(340px, var(--cp-pop-max, 340px));
+}
+
+.checkpoint-view .cp-picker-head {
+	flex: none;
+	padding: 8px 8px 4px;
+}
+
+.checkpoint-view .cp-picker-pop .cp-pop-body {
+	padding: 2px 8px 8px;
+	scroll-padding-block: 2px 8px;
+}
+
+.checkpoint-view .cp-pop .cp-picker-row {
+	cursor: pointer;
+}
+
+/* Only one row stands out: the marked one, which Enter picks. The pointer marks the row it moves over. */
+.checkpoint-view .cp-pop .cp-picker-row:hover {
+	background: none;
+}
+
+.checkpoint-view .cp-pop .cp-picker-row.is-marked {
+	background: var(--background-modifier-hover);
+}
+
+.checkpoint-view .cp-picker-pop .cp-opt-label {
+	display: flex;
+}
+
+/* The parent, the arrow after it and the title are the parts of the label. */
+.checkpoint-view .cp-picker-pop .cp-parent-prefix {
+	display: contents;
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
+	white-space: pre;
+}
+
+/* Where the label is too narrow the parent alone gives way, down to a few letters, and only then the title. */
+.checkpoint-view .cp-picker-parent {
+	flex: 0 999999 auto;
+	min-width: 2.4em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.checkpoint-view .cp-picker-parent.is-short {
+	flex: none;
+}
+
+.checkpoint-view .cp-picker-text {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.checkpoint-view .cp-picker-match {
+	color: var(--cp-accent-text);
+	font-weight: var(--font-semibold);
+}
+
+.checkpoint-view .cp-picker-pop .cp-opt-hint {
+	max-width: 35%;
+	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
@@ -2153,7 +2221,7 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-quick-add-modal .cp-pop .cp-dur .cp-dur-btn,
 .checkpoint-view .cp-pop .cp-dur .cp-dur-btn,
-.checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn {
+.checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn {
 	min-width: 0;
 	height: var(--cp-details-field);
 	padding: 0 2px;
@@ -2168,13 +2236,13 @@ body.is-tablet .checkpoint-view .cp-app {
 
 .checkpoint-quick-add-modal .cp-pop .cp-dur .cp-dur-btn:hover,
 .checkpoint-view .cp-pop .cp-dur .cp-dur-btn:hover,
-.checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn:hover {
+.checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn:hover {
 	color: var(--text-normal);
 }
 
 .checkpoint-quick-add-modal .cp-pop .cp-dur .cp-dur-btn.is-on,
 .checkpoint-view .cp-pop .cp-dur .cp-dur-btn.is-on,
-.checkpoint-view .cp-details-pop .cp-duration .cp-dur-btn.is-on {
+.checkpoint-view .cp-line-pop .cp-duration .cp-dur-btn.is-on {
 	border-color: transparent;
 	background: var(--cp-accent-soft-on);
 	color: var(--cp-accent-text);
@@ -4363,6 +4431,14 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	max-height: var(--cp-pop-max, none);
 }
 
+/* A press on its text or a gap gives it the focus, for its keys only. */
+.checkpoint-view .cp-qa-panel:focus,
+.checkpoint-quick-add-modal .cp-qa-panel:focus,
+.checkpoint-view .cp-pop:focus,
+.checkpoint-quick-add-modal .cp-pop:focus {
+	outline: none;
+}
+
 /* Not enough room below the bar: open above it. */
 .checkpoint-view .cp-pop.is-above,
 .checkpoint-quick-add-modal .cp-pop.is-above {
@@ -5375,6 +5451,11 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	background: var(--cp-surface-pane);
 }
 
+/* A press on its text or a gap gives it the focus, for its keys only. */
+.checkpoint-view .cp-cal-unscheduled:focus {
+	outline: none;
+}
+
 .checkpoint-view .cp-cal-unscheduled-title {
 	margin: 0;
 	padding: var(--size-4-1) var(--size-4-2) var(--size-4-2);
@@ -5729,9 +5810,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: grabbing;
 }
 
-/* The ghost lives in the grid, outside .cp-matrix-q, so it carries the card look itself. */
+/* The ghost lives in the grid, outside .cp-matrix-q, so it carries the card look itself. Fixed: it stays under the
+   pointer when the section scrolls below 800 px (`placeGhost`, src/ui/useDragController.ts). */
 .checkpoint-view .cp-matrix-ghost {
-	position: absolute;
+	position: fixed;
+	top: 0;
+	left: 0;
 	z-index: var(--layer-popover);
 	box-sizing: border-box;
 	margin: 0;
@@ -6227,10 +6311,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: grabbing;
 }
 
-/* The ghost lives in .cp-board, outside the columns, so it carries the card look itself. */
+/* The ghost lives in .cp-board, outside the columns, so it carries the card look itself. Fixed, as the matrix ghost is. */
 .checkpoint-view .cp-board-ghost,
 .checkpoint-view .cp-board-item.cp-board-ghost {
-	position: absolute;
+	position: fixed;
+	top: 0;
+	left: 0;
 	z-index: var(--layer-popover);
 	box-sizing: border-box;
 	margin: 0;
@@ -6556,6 +6642,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* The "Focus on" card above the ring. */
 .checkpoint-view .cp-focus-task {
+	position: relative;
 	width: min(420px, 100%);
 	box-sizing: border-box;
 	display: flex;
@@ -6572,23 +6659,23 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font-size: 11.5px;
 	font-weight: var(--font-medium);
 	line-height: 1.2;
+	cursor: pointer;
 }
 
-.checkpoint-view .cp-focus-task-select {
-	position: relative;
+/* Every part of a button's look is set, with a weight that a theme's own button styles do not reach. */
+.checkpoint-view .cp-focus-task .cp-focus-task-button[aria-haspopup] {
+	appearance: none;
 	display: flex;
 	align-items: center;
-	min-width: 0;
-}
-
-.checkpoint-view .cp-focus-task select {
-	appearance: none;
+	justify-content: flex-start;
+	gap: 8px;
+	box-sizing: border-box;
 	width: 100%;
 	min-width: 0;
 	height: auto;
 	min-height: 28px;
 	margin: 0;
-	padding: 2px 24px 2px 0;
+	padding: 2px 0;
 	border: 0;
 	border-radius: 6px;
 	background: transparent;
@@ -6597,36 +6684,35 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font: inherit;
 	font-size: 13.5px;
 	font-weight: var(--font-medium);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	letter-spacing: normal;
+	text-align: start;
+	text-transform: none;
 	cursor: pointer;
 }
 
-.checkpoint-view .cp-focus-task.is-none select {
+.checkpoint-view .cp-focus-task.is-none .cp-focus-task-button[aria-haspopup] {
 	color: var(--text-muted);
 }
 
-/* The option list takes the select text color; keep it readable. */
-.checkpoint-view .cp-focus-task select option {
-	color: var(--text-normal);
-}
-
-.checkpoint-view .cp-focus-task select:focus-visible {
+.checkpoint-view .cp-focus-task .cp-focus-task-button[aria-haspopup]:focus-visible {
 	outline: 2px solid var(--cp-accent);
 	outline-offset: 2px;
 }
 
+.checkpoint-view .cp-focus-task-value {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .checkpoint-view .cp-focus-task-chevron {
-	position: absolute;
-	right: 0;
-	top: 50%;
 	display: flex;
+	flex: none;
 	width: 16px;
 	height: 16px;
-	margin-top: -8px;
 	color: var(--text-muted);
-	pointer-events: none;
 }
 
 .checkpoint-view .cp-focus-task-chevron svg {
@@ -7354,6 +7440,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-focus-rec {
+	position: relative;
 	display: grid;
 	grid-template-columns: var(--cp-focus-dot) minmax(0, 1fr) auto var(--cp-focus-end-col);
 	gap: 0 var(--cp-focus-col-gap);
@@ -7515,7 +7602,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 @media (pointer: coarse) {
-	.checkpoint-view .cp-focus-task select {
+	.checkpoint-view .cp-focus-task .cp-focus-task-button[aria-haspopup] {
 		min-height: var(--cp-hit);
 	}
 

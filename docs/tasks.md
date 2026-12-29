@@ -65,7 +65,7 @@ To set it, click the priority flag in the details pane or pick one in the row me
 When a task has several steps, you can add them as subtasks, one level deep.
 
 - To add one, type in the **Add subtask** bar in the details pane. It reads dates, tags, and priority like [Quick Add](quick-add.md). If you type `@list`, it stays in the title, because a subtask shares its parent's list and section.
-- To turn a task into a subtask, open **More task actions** and choose **Make subtask of…**. To turn it back, choose **Make top-level task**.
+- To turn a task into a subtask, open **More task actions** and choose **Make subtask of…**. Type part of the parent's title and choose it. To turn it back, choose **Make top-level task**.
 - When you complete the last subtask, the parent stays open.
 - When you complete a parent that has open subtasks, Logwell asks you first. If you choose **Complete all (N)**, it completes the parent and the open subtasks together.
 - A subtask cannot repeat. When a repeating task moves to a new date, its subtasks come back unchecked. See [Repeating tasks](repeating-tasks.md).
@@ -95,7 +95,7 @@ Deleted tasks stay in the Trash for 30 days, and are then deleted for good. See 
 
 ## Undo
 
-If you change something by mistake, you can take it back. Click **Undo** on a notice, press Ctrl+Z (Cmd+Z on Mac) outside a text field, or run **Undo last task change**.
+If you change something by mistake, you can take it back. Click **Undo** on a notice, press Ctrl+Z (Cmd+Z on Mac) outside text fields, popovers and an add bar you have started to fill in, or run **Undo last task change**. Holding the keys down undoes one change; press again for the next.
 
 - Logwell keeps the last 50 changes.
 - The **Undo** button on a notice undoes only that change. If another change happened since, it tells you.
@@ -169,6 +169,8 @@ On a focused row, you can use these keys:
 - Enter or Space opens details.
 - Ctrl+Enter (Cmd+Enter on Mac) completes or reopens.
 - The Context menu key or Shift+F10 opens the row menu.
+
+When the focused row leaves the list, for example because you completed or deleted the task, the focus goes to the next row. At the end of the list it goes to the previous one. For a moment Ctrl+Enter does nothing there, so a quick second press after the task has left does not complete the next one. This works the same in lists, search, the board, the matrix, the calendar's **Unscheduled** list and task blocks.
 
 ## Good to know
 

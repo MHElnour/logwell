@@ -17,6 +17,7 @@ import { Segmented } from "./Segmented";
 import { SyncStatusLine } from "./SyncStatusLine";
 import { DetailsPane } from "./TaskDetails";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
+import { useRowFocus } from "./rowFocus";
 import { TaskList, sectionKey } from "./TaskList";
 import { TrashList } from "./TrashList";
 import { useLingering } from "./useLingering";
@@ -165,10 +166,16 @@ export function TasksSection(props: {
 	};
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 	const showCategory = view.kind !== "category" && view.kind !== "inbox";
+	const mainRef = useRef<HTMLElement>(null);
+	// The view with its sort and its search text; and how that is laid out.
+	const filterKey = `${viewKey}|${JSON.stringify(ui.filter)}|${ui.text}`;
+	const shownKey = `${filterKey}|${boardOn}|${groupBy}`;
+	// Another view, sort or search, or the list instead of the board, is not a row that left.
+	useRowFocus({ root: () => mainRef.current, controls: [".cp-board-add", ".cp-main-add", ".cp-view-menu-button"], view: shownKey });
 
 	return (
 		<div class={`cp-tasks${ui.selectedId !== null ? " has-details" : ""}`}>
-			<main class={`cp-main${boardOn ? " is-board" : ""}`}>
+			<main class={`cp-main${boardOn ? " is-board" : ""}`} ref={mainRef}>
 				<header class="cp-main-header">
 					{props.sidebarToggle}
 					<h2 class="cp-main-title">{viewTitle(view, state)}</h2>
@@ -230,6 +237,7 @@ export function TasksSection(props: {
 						host={host}
 						icon={ICON.add}
 						label="Quick add task"
+						cls="cp-main-add"
 						disabled={readOnly}
 						onClick={() =>
 							host.quickAdd({
@@ -261,7 +269,7 @@ export function TasksSection(props: {
 								showCompleted={ui.showCompleted}
 								addCategoryId={preset.addCategoryId}
 								addSectionRequest={addSectionRequest}
-								resetKey={`${viewKey}|${JSON.stringify(ui.filter)}|${ui.text}`}
+								resetKey={filterKey}
 								completedOpen={(id) => ui.completedOpen[`board:${viewKey}:${id}`] === true}
 								onToggleCompleted={(id) => {
 									const key = `board:${viewKey}:${id}`;
@@ -277,7 +285,7 @@ export function TasksSection(props: {
 									host={host}
 									sort={DRAG_VIEWS.has(view.kind) ? ui.filter.sort : undefined}
 									readOnly={readOnly}
-									virtualize={true}
+									view={shownKey}
 									subtaskCounts={subtaskCounts}
 									state={state}
 									groups={groups}
@@ -305,7 +313,7 @@ export function TasksSection(props: {
 													entries: completedEntries,
 													open: ui.completedOpen[viewKey] === true,
 													onToggle: () => setUi((s) => ({ ...s, completedOpen: { ...s.completedOpen, [viewKey]: s.completedOpen[viewKey] !== true } })),
-													resetKey: `${viewKey}|${JSON.stringify(ui.filter)}|${ui.text}`,
+													resetKey: filterKey,
 												}
 											: undefined
 									}

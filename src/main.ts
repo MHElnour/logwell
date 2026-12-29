@@ -507,7 +507,7 @@ export default class CheckpointPlugin extends Plugin {
 			this.registerDomEvent(bar, "keydown", (evt) => {
 				if (evt.key !== "Enter" && evt.key !== " ") return;
 				evt.preventDefault();
-				open();
+				if (!evt.repeat) open();
 			});
 		}
 		this.focusHost = new FocusHost(

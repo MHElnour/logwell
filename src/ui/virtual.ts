@@ -3,11 +3,14 @@
 // that lets the drag and keyboard code reach a windowed listbox's rows that are not drawn. VirtualRows.tsx
 // renders with it. No obsidian import.
 
-/** A list (Tasks section), a board column or a matrix quadrant with more rows than this draws only the rows near the viewport. */
+/** A task list (Search included), a board column, a matrix quadrant or a picker with more rows than this draws only the rows near the viewport. */
 export const VIRTUAL_THRESHOLD = 150;
 
 /** How far above and below the viewport rows are drawn. A redraw happens once the viewport comes within half of it of the drawn edge. */
 export const OVERSCAN_PX = 600;
+
+/** The listboxes of rows and cards, windowed or not. */
+export const ROW_BOXES = ":is(.cp-task-rows, .cp-board-cards)";
 
 /** A half-open run of item indexes [start, end); empty when start === end. */
 export interface IndexRange {
@@ -92,6 +95,8 @@ export function covers(have: IndexRange, need: IndexRange): boolean {
 export interface VirtualHandle {
 	/** The number of items, drawn or not. */
 	readonly count: number;
+	/** Their keys, in order; a new array whenever they change. */
+	readonly keys: readonly string[];
 	/** The item's index, or -1. */
 	indexOfKey(key: string): number;
 	/** The drawn element of an item, or null when it is not drawn. */
@@ -100,9 +105,15 @@ export interface VirtualHandle {
 	indexOfElement(el: Element): number;
 	/**
 	 * Draws the item (if it is not drawn yet) and focuses it, or the element `pick` chooses inside it. Focusing
-	 * scrolls it into view the way the browser does for any focused element.
+	 * scrolls it into view the way the browser does for any focused element, unless `options` say not to.
 	 */
-	focusIndex(index: number, pick?: (item: HTMLElement) => HTMLElement | null): void;
+	focusIndex(index: number, pick?: (item: HTMLElement) => HTMLElement | null, options?: FocusOptions): void;
+	/**
+	 * Called after a change with what keeps the items that show in place. `putBack` runs again after each render that
+	 * still comes, until every drawn item is measured: one drawn now for the first time can be taller or shorter than it
+	 * counted. `moved`: it has just scrolled, so there is one more to draw what shows now.
+	 */
+	follow(putBack: () => void, moved: boolean): void;
 	/** The key of an item that `focusIndex` is about to focus, or null. */
 	readonly pendingKey: string | null;
 	/** Viewport positions of every item from its offset, drawn or not (one layout read for the whole call). */

@@ -645,7 +645,8 @@ function merged(found) {
  * outside src/ (tests, scripts), where an export may have its only reader.
  */
 export function findDuplicates(sources, root, isUsedElsewhere = () => false) {
-	const all = collect(sources, root);
+	// TypeScript names every file with "/", also on Windows.
+	const all = collect(sources, root.replaceAll("\\", "/"));
 	const taken = new Set();
 	const pairOf = (a, b) => `${siteKey(a)}|${siteKey(b)}`;
 	const take = (list) => {

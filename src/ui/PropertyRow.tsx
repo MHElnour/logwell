@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { IconButton } from "./common";
-import { DetailsPopover, type PopoverLook } from "./DetailsPopover";
+import { LinePopover, type PopoverLook } from "./LinePopover";
 import type { UiHost } from "./host";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
@@ -17,7 +17,7 @@ export interface OpenProperty {
 
 /**
  * A property of a task in the details: icon, label and value as text, and a clear button when `onClear` is given. A click
- * opens `children` in a popover under the row; a second click closes it, as what closes any DetailsPopover does.
+ * opens `children` in a popover under the row; a second click closes it, as what closes any LinePopover does.
  */
 export function PropertyRow(props: {
 	host: UiHost;
@@ -86,9 +86,9 @@ export function PropertyRow(props: {
 				/>
 			)}
 			{open !== null && (
-				<DetailsPopover key={open.n} {...props.pop} titleId={`${id}-title`} onClose={() => props.onClose(open.n)} onEscape={dropEntry}>
+				<LinePopover key={open.n} {...props.pop} titleId={`${id}-title`} onClose={() => props.onClose(open.n)} onEscape={dropEntry}>
 					{props.children(`${id}-title`)}
-				</DetailsPopover>
+				</LinePopover>
 			)}
 		</div>
 	);

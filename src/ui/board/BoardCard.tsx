@@ -9,6 +9,7 @@ import { taskMenu } from "../actions";
 import { TaskCheckbox } from "../common";
 import { dueSpecOf } from "../format";
 import type { UiHost } from "../host";
+import { showRowMenu } from "../overlays";
 import { onItemKeyDown, useCompleteToggle } from "../rowItem";
 import { dueMark, metaLine, metaMarks, toneOf } from "../rowMeta";
 import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "../rowMemo";
@@ -106,7 +107,7 @@ function BoardItem(props: CommonProps & {
 			onAnimationEnd={animationEnded}
 			onContextMenu={(e) => {
 				e.preventDefault();
-				host.showMenu(e, menuFor(e.currentTarget));
+				showRowMenu(host, e.currentTarget, e, menuFor(e.currentTarget));
 			}}
 		>
 			<div class="cp-board-line">

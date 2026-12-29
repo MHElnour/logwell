@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { type LinkedNotes, type SearchResults, globalSearch, linkedNotes, searchNoteContent } from "../app/views";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type LinkedNotes, type SearchResults, type ViewGroup, globalSearch, linkedNotes, searchNoteContent } from "../app/views";
 import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
 import type { ID } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -11,6 +11,7 @@ import { type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqu
 import type { UiHost } from "./host";
 import { ICON, categoryText } from "./icons";
 import { DetailsPane } from "./TaskDetails";
+import { useRowFocus } from "./rowFocus";
 import { TaskList } from "./TaskList";
 
 export interface SearchSectionState extends Selection {
@@ -137,14 +138,18 @@ export function SearchSection(props: {
 		[state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.categories, state.habits, ui.query, ui.filter, noteMatches, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_RESULTS,
 	);
+	// The same array until the results change: the list splits and lays out thousands of rows for a new one.
+	const groups = useMemo<ViewGroup[]>(() => [{ key: "all", date: null, entries: results.tasks }], [results.tasks]);
 	const searching = ui.query.trim() !== "";
 	// Counted only while the results are shown: the list below would otherwise scan every task on each store change of a hidden section.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && searching);
 	const { select, selectedDay } = useSelection(host, ui, setUi);
+	const mainRef = useRef<HTMLElement>(null);
+	useRowFocus({ root: () => mainRef.current, controls: ['input[type="search"]'] });
 
 	return (
 		<div class={`cp-search${ui.selectedId !== null ? " has-details" : ""}`}>
-			<main class="cp-main">
+			<main class="cp-main" ref={mainRef}>
 				<header class="cp-main-header">
 					{props.sidebarToggle}
 					<h2 class="cp-main-title">Search</h2>
@@ -233,7 +238,8 @@ export function SearchSection(props: {
 							<TaskList
 								host={host}
 								state={state}
-								groups={[{ key: "all", date: null, entries: results.tasks }]}
+								groups={groups}
+								view={`${ui.query}|${JSON.stringify(ui.filter)}`}
 								ctx={ctx}
 								selectedId={ui.selectedId}
 								selectedDay={selectedDay}

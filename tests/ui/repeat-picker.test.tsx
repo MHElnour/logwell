@@ -14,7 +14,7 @@ import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyMoved, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
-import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressKey, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
+import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
@@ -800,6 +800,14 @@ describe("the repeat picker", () => {
 			await settle();
 			expect(root.querySelector(".cp-repeat-pop")).toBeNull();
 			expect(document.activeElement).toBe(button);
+		});
+
+		it("#4: a press on a part of the picker that takes no focus leaves Escape working", async () => {
+			const root = mountNode(<Field value={null} onChange={() => undefined} />);
+			await click(q(root, ".cp-repeat-button"));
+			await pressPlain(q(root, ".cp-pop-body"));
+			await pressFocused("Escape");
+			expect([root.querySelector(".cp-repeat-pop"), document.activeElement]).toEqual([null, q(root, ".cp-repeat-button")]);
 		});
 
 		it("can be disabled with a title (a subtask does not repeat)", () => {

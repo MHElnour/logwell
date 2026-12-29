@@ -64,7 +64,7 @@ When a task becomes more or less pressing, move it. Each way below sets the task
 Drag a card onto another quadrant. The card stays dimmed in place while a copy follows the pointer. When you drop it, a notice says where it went and offers **Undo**.
 
 - Press Escape to cancel a drag.
-- Hold the card near the top or bottom of a long quadrant to scroll it.
+- Hold the card near the top or bottom of a long quadrant to scroll it. When the quadrants are in one column, hold it near the top or bottom of the page.
 - Dragging works with a mouse or pen. On a touch screen, use the menu or the details pane.
 
 ### Use the keyboard
@@ -74,7 +74,7 @@ Focus a card, then:
 - Press 1, 2, 3 or 4 to send it to quadrant I, II, III or IV.
 - Press Alt (Option on Mac) with an arrow key to move it to the quadrant next to it in that direction.
 
-The card keeps focus after the move, and a screen reader announces where it went.
+The card keeps focus after the move, and a screen reader announces where it went. A completed card can land where it does not show, because the **Completed** group there is closed or shows only its first rows. The focus then goes to that group's heading: press Enter to open or close it.
 
 ### Use the menus
 
