@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type Weekday } from "../../src/domain/types";
-import { dateSpecWallDate } from "../../src/domain/time";
+import { dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
 import { dateRange, done, movedDate, movesOf, noted, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
@@ -1034,6 +1034,42 @@ describe("Duplicate of a yearly series (#12)", () => {
 	it("#12: a Feb 29 source counting from completion starts on its current occurrence (it counts from the completion)", () => {
 		const copy = copyOf(series("2024-02-29", yearly({ afterCompletion: true })));
 		expect(copy.anchor).toBe("2025-02-28");
+	});
+});
+
+// A time in another zone is shown the day before or after its own date, and a series is anchored on its own date.
+describe("a series seen from another zone starts from today", () => {
+	const BERLIN = "Europe/Berlin";
+	const LOS_ANGELES = "America/Los_Angeles";
+	const NEW_YORK = "America/New_York";
+	const shownDay = (r: RepeatRule, date: string, zone: string): string => (r.time === null || r.tz === null ? date : dateSpecDate({ kind: "datetime", local: `${date}T${r.time}`, tz: r.tz }, zone));
+
+	it.each<[string, Partial<RepeatRule>, string, string]>([
+		["a time shown the day before its own date", { time: "07:00", tz: BERLIN }, LOS_ANGELES, "2026-10-07"],
+		["a time shown the day after its own date", { time: "23:00", tz: NEW_YORK }, BERLIN, "2026-10-05"],
+		["a time shown on its own date, from another zone", { time: "12:00", tz: NEW_YORK }, BERLIN, "2026-10-06"],
+		["a time in the display zone", { time: "07:00", tz: BERLIN }, BERLIN, "2026-10-06"],
+		["no time", {}, LOS_ANGELES, "2026-10-06"],
+	])("#349: the first own day shown today or later, for %s", (_name, timed, zone, expected) => {
+		const r = rule(timed);
+		expect(ownDayShownFrom(r, "2026-10-06", zone)).toBe(expected);
+		expect(shownDay(r, expected, zone)).toBe("2026-10-06");
+	});
+
+	// Tuesday 2026-10-06 is today. The source started on Friday Oct 2 and nothing was completed, so it is overdue.
+	it.each<[string, Partial<RepeatRule>, string, string, string]>([
+		["counted from completion, shown the day before its own date", { interval: 2, afterCompletion: true, time: "07:00", tz: BERLIN }, LOS_ANGELES, "2026-10-07", "2026-10-06"],
+		["counted from completion, shown the day after its own date", { interval: 2, afterCompletion: true, time: "23:00", tz: NEW_YORK }, BERLIN, "2026-10-05", "2026-10-06"],
+		["counted from completion, in the display zone", { interval: 2, afterCompletion: true, time: "07:00", tz: BERLIN }, BERLIN, "2026-10-06", "2026-10-06"],
+		["every 2 days, shown the day before its own date", { interval: 2, time: "07:00", tz: BERLIN }, LOS_ANGELES, "2026-10-08", "2026-10-07"],
+		["every 2 days, shown the day after its own date", { interval: 2, time: "23:00", tz: NEW_YORK }, BERLIN, "2026-10-06", "2026-10-07"],
+		["every 2 days, in the display zone", { interval: 2, time: "07:00", tz: BERLIN }, BERLIN, "2026-10-06", "2026-10-06"],
+		["every day, shown the day before its own date", { time: "07:00", tz: BERLIN }, LOS_ANGELES, "2026-10-07", "2026-10-06"],
+		["every day, shown the day after its own date", { time: "23:00", tz: NEW_YORK }, BERLIN, "2026-10-05", "2026-10-06"],
+	])("#349: a copy of an overdue series %s starts on its first date shown today or later", (_name, timed, zone, anchor, shown) => {
+		const r = rule(timed);
+		const copy = restartedSeries(repeating(series("2026-10-02", r)), [], on("2026-10-06", "MO", zone));
+		expect([copy.anchor, shownDay(r, copy.anchor, zone)]).toEqual([anchor, shown]);
 	});
 });
 

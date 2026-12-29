@@ -768,6 +768,18 @@ function ruleDay(rec: Recurrence | null, date: LocalDate, zone: string): LocalDa
 	return rec === null ? date : dateSpecDate(ruleSpec(rec, date), zone);
 }
 
+/**
+ * The first day of a rule's own zone that the rule shows on `day` or later in the display zone. A time in another zone is
+ * shown the day before or after its own date, so "from today" is from this date of the rule, not from the one that has
+ * today's number.
+ */
+export function ownDayShownFrom(r: RepeatRule, day: LocalDate, zone: string): LocalDate {
+	if (r.time === null || r.tz === null || r.tz === zone) return day;
+	const last = dayNum(day) + ZONE_SHIFT_DAYS;
+	for (let d = last - 2 * ZONE_SHIFT_DAYS; d < last; d++) if (dateSpecDate(specOf(r, dateOf(d)), zone) >= day) return dateOf(d);
+	return dateOf(last);
+}
+
 /** What a done or skipped date was due then: the day, or the day and time, its record keeps. No rule changes it afterwards. */
 export function recordSpec(record: OccurrenceRecord): DateSpec {
 	return record.due ?? { kind: "date", date: record.occurrenceDate };
@@ -1251,10 +1263,12 @@ export function restartedSeries(task: Task & { recurrence: Recurrence }, records
 	const rec = task.recurrence;
 	const { today, weekStart } = ctx;
 	const cur = currentOccurrence(task, records, ctx);
-	let anchor = today;
+	// Today as a date of the rule: the anchor is a day of the rule's own zone.
+	const from = ownDayShownFrom(ruleAt(rec, today), today, ctx.zone);
+	let anchor = from;
 	if (cur !== null && ruleDay(rec, cur, ctx.zone) >= today) anchor = cur;
 	else if (!ruleAt(rec, today).afterCompletion) {
-		const next = generate(compile(rec), dayNum(today), Infinity, weekStart).next();
+		const next = generate(compile(rec), dayNum(from), Infinity, weekStart).next();
 		if (next.done !== true) anchor = dateOf(next.value);
 	}
 	// A yearly rule takes its month and day from the anchor: a copy of a Feb 29 series is anchored on its clamped
