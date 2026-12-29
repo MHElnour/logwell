@@ -2297,6 +2297,130 @@ describe("calendar links and a version that cannot hold them", () => {
 	});
 });
 
+describe("calendar links that a version without them dropped, unseen at first", () => {
+	const linksIn = (text: string) => [...load(text).calendarLinks.keys()].sort();
+	/** The links in each copy the user was told about; null for a notice without a copy. */
+	const linksTold = (h: Harness) => h.events.flatMap((e) => (e.type === "conflict" || e.type === "lost-revision" ? [e.path === null ? null : linksIn(h.fs.files.get(e.path)!)] : []));
+	const links = (h: Harness, ...ids: string[]) => h.setCalendarLinks([...h.store.data.calendarLinks.values(), ...ids.map((id) => makeCalendarLink(id))]);
+	const unlinked = (d: DbData): DbData => ({ ...d, calendarLinks: new Map() });
+
+	/** A device that saved the task "mine" and its link, and the file it wrote before that. */
+	async function linked(): Promise<{ a: Harness; before: string }> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "first");
+		const before = a.dbText();
+		await saveHourly(a, "h", 1);
+		await save(a, "mine");
+		links(a, "mine");
+		await a.saveNow();
+		return { a, before };
+	}
+
+	/** What the file is after a device without calendar links saved it on top of ours, then one with them that made a link of its own. */
+	async function linkedAgain(a: Harness, unseen = 0): Promise<string> {
+		const older = asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-older"));
+		const b = a.device("d-b", "nothing");
+		b.fs.files.set(b.dbPath, older);
+		await b.store.open();
+		links(b, "theirs");
+		await b.saveNow();
+		await b.store.close();
+		return descendants(b.dbText(), unseen, "c");
+	}
+
+	it.each([0, 60].flatMap((unseen) => ARRIVALS.flatMap((arrival) => [true, false].map((open) => ({ unseen, arrival, open, state: open ? "open" : "closed" })))))(
+		"$arrival while Logwell is $state, by one that has other links by now, $unseen saves on: ours are in the copy, told once",
+		async ({ unseen, arrival, open }) => {
+			const { a } = await linked();
+			const theirs = await linkedAgain(a, unseen);
+			expect(readHeader(theirs)?.schemaVersion).toBe(9);
+			if (!open) await a.store.close();
+			await arrive(a, theirs, arrival, open);
+			expect(linksTold(a)).toEqual([["mine"]]);
+			await expectToldOnce(a, ["first", "h0", "mine"], "theirs");
+		},
+	);
+
+	it.each([0, 60].flatMap((unseen) => [true, false].map((open) => ({ unseen, open, state: open ? "open" : "closed" }))))(
+		"a link removed on another device that has them, while Logwell is $state, $unseen saves on: nothing is told",
+		async ({ unseen, open }) => {
+			const { a } = await linked();
+			const b = a.device("d-b", "nothing");
+			await b.store.open();
+			b.setCalendarLinks([]);
+			await b.saveNow();
+			links(b, "first");
+			await b.saveNow();
+			if (!open) await a.store.close();
+			await arrive(a, descendants(b.dbText(), unseen, "c"), "file replaced", open);
+			expect(linksTold(a)).toEqual([]);
+			expect([...a.store.data.calendarLinks.keys()]).toEqual(["first"]);
+		},
+	);
+
+	/** The backups lose what is in their full copies: the files, or all but the start of each, as a crash can leave them. */
+	const withoutCopies = (h: Harness, cutShort: boolean): void => {
+		for (const [path, text] of filesUnder(h, BACKUP_ROOT)) {
+			if (!path.endsWith(".cpbase")) continue;
+			if (cutShort) h.fs.files.set(path, text.slice(0, text.indexOf("\n") + 20));
+			else h.fs.files.delete(path);
+		}
+	};
+
+	it.each([
+		{ name: "gone", cutShort: false, logged: true, told: ["mine"] },
+		{ name: "cut short", cutShort: true, logged: true, told: ["mine"] },
+		{ name: "gone, and the journal without its edits", cutShort: false, logged: false, told: null },
+		{ name: "cut short, and the journal without its edits", cutShort: true, logged: false, told: null },
+	])("a version without them came, and every full copy is $name: they are told once, with what the journal has of them", async ({ cutShort, logged, told }) => {
+		const { a } = await linked();
+		await a.store.close();
+		withoutCopies(a, cutShort);
+		if (!logged) {
+			const lines = a.fs.files.get(JOURNAL_PATH)!.trimEnd().split("\n").map((line) => JSON.parse(line) as JournalEntry);
+			a.fs.files.set(JOURNAL_PATH, lines.map((e) => `${JSON.stringify({ ...e, base: null, ops: [] })}\n`).join(""));
+		}
+		await arrive(a, asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-theirs")), "file replaced", false);
+		expect(linksTold(a)).toEqual([told]);
+		// The copy has what came since too, so keeping it drops nothing.
+		await expectToldOnce(a, told === null ? [] : ["first", "h0", "mine", "theirs"], "theirs");
+	});
+
+	it("a device that never had links, and every full copy is gone: a version that goes on from it is taken with no notice", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		withoutCopies(a, false);
+		await arrive(a, descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		expect(linksTold(a)).toEqual([]);
+	});
+
+	it.each([0, 60])("another device made the first link, %i saves on: opening its file reads no copy of an earlier state", async (unseen) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		links(b, "mine");
+		await b.saveNow();
+		await arrive(a, descendants(b.dbText(), unseen, "c"), "file replaced", false);
+		const { revision } = a.store.data.meta;
+		await a.store.close();
+		const read = a.fs.read.bind(a.fs);
+		const copies: string[] = [];
+		a.fs.read = async (path) => {
+			if (path.startsWith(BACKUP_ROOT) && path.endsWith(".cpbase")) copies.push(path);
+			return read(path);
+		};
+		await reopen(a);
+		expect(copies.filter((p) => !p.includes(`~${revision}.`))).toEqual([]);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
 describe("calendar links and edits that do not reach the database file", () => {
 	const LINK = makeCalendarLink("pending");
 	/** A device whose task "saved" is in the file; `change` adds a task and its link that are not. */

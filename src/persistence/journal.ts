@@ -21,6 +21,8 @@ export interface JournalEntry {
 	ops: JournalOp[];
 	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
 	own?: string | null;
+	/** `DbMeta.linksStart` of the state `rev`, null when it never had calendar links. Entries of versions without them do not say. */
+	linksStart?: string | null;
 	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
 	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */

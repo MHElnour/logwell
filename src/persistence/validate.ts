@@ -70,6 +70,7 @@ import {
 	inboxCategory,
 	isSafeId,
 	readDeviceRevisions,
+	readLinksStart,
 	recordId,
 	schemaVersionOf,
 } from "./schema";
@@ -848,6 +849,7 @@ function readMeta(raw: Obj): DbMeta {
 		baseRevision: typeof raw.baseRevision === "string" ? raw.baseRevision : null,
 		history,
 		deviceRevisions: readDeviceRevisions(raw.deviceRevisions),
+		...readLinksStart(raw),
 		writtenBy: typeof raw.writtenBy === "string" ? raw.writtenBy : "",
 		writtenAt: typeof raw.writtenAt === "string" ? raw.writtenAt : "",
 	};

@@ -69,6 +69,12 @@ export interface DbMeta {
 	 * file no version after 0.6.0 has saved.
 	 */
 	deviceRevisions: ReadonlyMap<string, string>;
+	/**
+	 * Of a database that has had calendar links, the revision the first of an unbroken run of such versions was built
+	 * on. An older version drops the links and this too, so two versions that share it differ only in links that were
+	 * made or removed. Not in a file without them.
+	 */
+	linksStart?: string;
 	writtenBy: string;
 	writtenAt: Instant;
 }
@@ -93,6 +99,16 @@ export function withDeviceRevision(prev: Pick<DbMeta, "revision" | "deviceRevisi
 	return new Map([...others, [deviceId, revision] as const].slice(-DEVICE_REVISIONS_LIMIT));
 }
 
+/** The `linksStart` of a parsed header, when it has a valid one. */
+export function readLinksStart({ schemaVersion, linksStart }: Record<string, unknown>): Pick<DbMeta, "linksStart"> {
+	return Number(schemaVersion) > UNLINKED_SCHEMA_VERSION && typeof linksStart === "string" && isSafeId(linksStart) ? { linksStart } : {};
+}
+
+/** The `linksStart` of a version of schema `version` saved on top of `prev`. */
+export function linksStartOf(prev: Pick<DbMeta, "revision" | "linksStart">, version: number): string | undefined {
+	return version > UNLINKED_SCHEMA_VERSION ? (prev.linksStart ?? prev.revision) : undefined;
+}
+
 export const HEADER_KEYS = [
 	"format",
 	"schemaVersion",
@@ -101,6 +117,7 @@ export const HEADER_KEYS = [
 	"baseRevision",
 	"history",
 	"deviceRevisions",
+	"linksStart",
 	"writtenBy",
 	"writtenAt",
 ] as const satisfies readonly (keyof DbMeta)[];
