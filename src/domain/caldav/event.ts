@@ -76,7 +76,8 @@ export interface EventPatch {
 	rewrite: boolean;
 }
 
-type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
+/** One readable event. */
+export type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
 
 const PRODID = "-//Logwell//Calendar Sync//EN";
 const DONE_PREFIX = "✓ ";
