@@ -4,7 +4,7 @@ import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
 import { chainThrough, isLogged, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
 import { CURRENT_SCHEMA_VERSION, DB_EXTENSION, isSafeId } from "./schema";
-import { type HeaderInfo, readHeader, revisionOf } from "./serializer";
+import { type HeaderInfo, parseDbText, readHeader, revisionOf } from "./serializer";
 
 // Snapshot + journal backups and conflict copies in the plugin folder, never
 // inside the vault proper. A sync tool can carry this folder too, so other
@@ -276,11 +276,11 @@ export class BackupStore {
 		return this.newestBase();
 	}
 
-	/** The header of this device's newest base that can be read. */
+	/** The header of this device's newest base that a crash did not cut short. */
 	private async newestBase(): Promise<HeaderInfo | null> {
 		for (const { path } of await this.infoOf(await this.ownBases())) {
 			const text = await this.fs.read(path);
-			const header = text === null ? null : readHeader(text);
+			const header = text === null || !parseDbText(text).ok ? null : readHeader(text);
 			if (header !== null) return header;
 		}
 		return null;

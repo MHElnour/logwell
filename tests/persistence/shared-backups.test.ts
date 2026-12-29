@@ -770,6 +770,25 @@ describe("a device killed before its local storage reached the disk", () => {
 		await expectToldOnce(a, kept, "theirs");
 	});
 
+	it("#348: the app was killed while the full copy of a replacement of all records was written: nothing is told, since nothing has them", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const write = a.fs.write.bind(a.fs);
+		await new Promise<void>((killed) => {
+			a.fs.write = async (path, data) => {
+				if (!path.startsWith(OWN_FILES)) return write(path, data);
+				a.fs.files.set(path, data.slice(0, data.indexOf("\n") + 40));
+				killed();
+				await new Promise(() => undefined);
+			};
+			void a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("last")).next), null);
+		});
+		a.fs.write = write;
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
 	it("#348: the journal is gone, and a version of another device this one had open is left out by the next, which has every edit of this one: nothing is told", async () => {
 		const a = harness();
 		await a.store.open();
