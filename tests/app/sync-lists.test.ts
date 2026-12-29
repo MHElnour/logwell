@@ -695,7 +695,7 @@ describe("deletions", () => {
 			expect(s.h.app.store.undoLabel).not.toBe(TICKTICK_SYNC_LABEL);
 		});
 
-		it("asks first for 5 or more: nothing applied, links kept; the confirmed Move to Trash is one undo step", async () => {
+		it("asks first for 5 or more: nothing applied, links kept; the confirmed Move to trash is one undo step", async () => {
 			const s = await withTasks(6);
 			for (const id of s.ids.slice(0, 5)) s.tt.remove(s.link("task", id)!.ttId);
 			const r = await syncTwice(s);
@@ -755,7 +755,7 @@ describe("deletions", () => {
 			expect(s.tt.findByTitle("New step")?.parentId ?? "").toBe("");
 		});
 
-		it("#119: the confirmed Move to Trash keeps a subtask that is not gone, as a top-level task, and Undo nests it again", async () => {
+		it("#119: the confirmed Move to trash keeps a subtask that is not gone, as a top-level task, and Undo nests it again", async () => {
 			const s = await withTasks(6);
 			for (const id of s.ids.slice(0, 5)) s.tt.remove(s.link("task", id)!.ttId);
 			const res = await syncTwice(s);

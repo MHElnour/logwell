@@ -260,7 +260,7 @@ export class DbSession {
 			stopSession();
 			stopNotes();
 		};
-		// The tasks a pull would move to Trash wait for Move to Trash or Keep.
+		// The tasks a pull would move to Trash wait for Move to trash or Keep.
 		const prompter = new ConfirmationPrompter({
 			state: () => this.app.store.state,
 			sync: this.sync,

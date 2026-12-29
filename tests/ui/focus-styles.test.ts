@@ -133,7 +133,8 @@ describe("focus stylesheet section", () => {
 
 	it("#4: a parent and a title share the row by their own widths, and a long parent gives way before the title", () => {
 		const parent = cssBlock(".checkpoint-view .cp-picker-parent {");
-		expect(cssBlock(".checkpoint-view .cp-picker-pop .cp-parent-prefix {")).toContain("display: contents");
+		// The parent and the arrow are items of the label, not wrapped in one that is taken out of the layout.
+		expect(css).not.toContain("display: contents");
 		// So much more than the title that nothing is taken from it before the parent is at its smallest.
 		expect(parent).toContain("flex: 0 999999 auto");
 		expect(parent).toMatch(/min-width: [\d.]+em/);

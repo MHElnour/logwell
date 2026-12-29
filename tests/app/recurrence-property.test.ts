@@ -298,6 +298,16 @@ async function play(kind: string, first: RepeatRule, end: RepeatEnd, steps: read
 }
 
 describe("a repeating task through random sequences", () => {
+	it("#351: a reopened date stops being current once a later date, completed on a later day, arrives", async () => {
+		await play("same", rule({}), { kind: "never" }, [
+			{ do: "complete", pick: null },
+			{ do: "wait", days: 1 },
+			{ do: "reopen", pick: 0 },
+			{ do: "wait", days: 1 },
+			{ do: "complete", pick: null },
+		]);
+	});
+
 	it("#264: the current, missed and open dates follow the rules after every complete, skip, reopen, edit, move, undo, sweep and day change", async () => {
 		await fc.assert(
 			fc.property(fc.constantFrom("same", "same", "later", "earlier"), ruleArb, endArb, fc.array(stepArb, { minLength: 1, maxLength: 16 }), play),

@@ -161,7 +161,7 @@ describe("tasks removed in TickTick (screens 8 and 9)", () => {
 		return { ...v, plugin, session };
 	}
 
-	it("a sync that finds 5 removed tasks opens the question; Move to Trash applies it with an Undo notice", async () => {
+	it("a sync that finds 5 removed tasks opens the question; Move to trash applies it with an Undo notice", async () => {
 		const { session } = await removedFive();
 		mocks.askMissing.mockResolvedValue("trash");
 		await session.tickTick.syncNow();

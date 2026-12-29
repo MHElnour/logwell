@@ -22,7 +22,7 @@ import type { WriteResult } from "./writes";
 
 /** The content command of a sync: pulled tasks, sections, completions, Trash. */
 export const TICKTICK_SYNC_LABEL = "TickTick sync";
-/** The confirmed Move to Trash of tasks missing from TickTick; the only undoable sync command. */
+/** The confirmed Move to trash of tasks missing from TickTick; the only undoable sync command. */
 export const TICKTICK_TRASH_LABEL = "Move missing TickTick tasks to Trash";
 /** The bookkeeping command: links, etags, field hashes. Never undoable. */
 export const TICKTICK_LINKS_LABEL = "TickTick sync links";
@@ -96,7 +96,7 @@ export interface SyncFailure {
 	retryAfterSec: number | null;
 }
 
-/** Tasks missing from TickTick that wait for "Move to Trash" or "Keep". Nothing was applied for them. */
+/** Tasks missing from TickTick that wait for "Move to trash" or "Keep". Nothing was applied for them. */
 export interface PendingTrash {
 	listId: ID;
 	/** `many`: 5 or more in the list; `emptied`: the project came back with no open task. */

@@ -45,9 +45,19 @@ export function judge(all, shipped, exceptions) {
 	};
 }
 
+/**
+ * How to start npm without a shell, as a program and its first arguments. On Windows `npm` is a `.cmd` file, which
+ * cannot be started that way, so Node runs npm's own script: the one `npm run` names, else the one installed with Node.
+ */
+export function npmCommand(env, platform, node) {
+	const script = env.npm_execpath ?? (platform === "win32" ? join(dirname(node), "node_modules", "npm", "bin", "npm-cli.js") : undefined);
+	return script === undefined ? ["npm"] : [node, script];
+}
+
 function audit(root, ...args) {
+	const [command, ...first] = npmCommand(process.env, process.platform, process.execPath);
 	// npm exits with 1 when it finds something, so the report decides and not the exit code.
-	const { stdout, error } = spawnSync("npm", ["audit", "--json", ...args], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+	const { stdout, error } = spawnSync(command, [...first, "audit", "--json", ...args], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 	if (error) throw error;
 	return JSON.parse(stdout);
 }

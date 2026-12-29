@@ -18,6 +18,7 @@ import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { ICON } from "./icons";
 import { LinePopover } from "./LinePopover";
+import { isFocusLost } from "./popoverKeys";
 import type { OpenProperty, PropertyId } from "./PropertyRow";
 import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence } from "./repeatActions";
 import { TagPicker } from "./TagInput";
@@ -579,10 +580,27 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 	const { tasks } = host.app;
 	const note = noteOf(task, host.app.queryContext(), day);
 	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
+	const areaRef = useRef<HTMLDivElement>(null);
+	/** Set by a button whose write changes the note: the button may go, and the one in its place takes the focus. */
+	const takesFocus = useRef(false);
+	useLayoutEffect(() => {
+		const area = areaRef.current;
+		if (takesFocus.current && area !== null && isFocusLost(area.ownerDocument)) area.querySelector("button")?.focus();
+		takesFocus.current = false;
+	}, [note?.path]);
 
+	const linkPath = (path: string) => {
+		// Compared at write time: the note may have been linked while the picker was open, and then nothing changes.
+		const current = host.app.store.state.tasks.get(task.id);
+		takesFocus.current = current !== undefined && path !== noteOf(current, host.app.queryContext(), day)?.path;
+		return tasks.linkNote(task.id, path, day).catch((err: unknown) => {
+			takesFocus.current = false;
+			host.error(err);
+		});
+	};
 	const link = async () => {
 		const path = await host.pickNote();
-		if (path !== null) await tasks.linkNote(task.id, path, day).catch((err: unknown) => host.error(err));
+		if (path !== null) await linkPath(path);
 	};
 	const create = async () => {
 		try {
@@ -592,23 +610,24 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 			host.error(err);
 		}
 	};
-	const relink = (path: string) => void tasks.linkNote(task.id, path, day).catch((err: unknown) => host.error(err));
 	const unlink = async (e: TargetedEvent<HTMLButtonElement, MouseEvent>) => {
 		// The second click of a double click can land on the button of the day the pane fell back to.
 		if (e.detail > 1) return;
 		const pane = e.currentTarget.closest(".cp-details");
+		takesFocus.current = true;
 		try {
 			await tasks.unlinkNote(task.id, day);
 			// A day that showed only for its note goes away with its buttons: focus stays in the pane.
 			if (day !== undefined && tasks.dayKind(task.id, day) === null) pane?.querySelector<HTMLElement>(".cp-due-chip")?.focus();
 		} catch (err) {
+			takesFocus.current = false;
 			host.error(err);
 		}
 	};
 
 	if (note === null) {
 		return (
-			<div class="cp-details-section cp-description is-empty">
+			<div ref={areaRef} class="cp-details-section cp-description is-empty">
 				<div class="cp-section-heading">Note</div>
 				<button type="button" class="cp-quiet-row" onClick={() => void link()}>
 					<Icon host={host} icon={ICON.linkNote} />
@@ -642,7 +661,7 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 	if (isMissing) {
 		const suggestion = tasks.relinkSuggestion(task.id, day);
 		return (
-			<div class="cp-details-section cp-description is-missing">
+			<div ref={areaRef} class="cp-details-section cp-description is-missing">
 				{heading}
 				<div class="cp-note-card" role="status">
 					<div class="cp-note-head">
@@ -651,7 +670,7 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 					</div>
 					<p>{note.path}</p>
 					{suggestion !== null && (
-						<button type="button" class="cp-tint-button" title={suggestion} onClick={() => relink(suggestion)}>
+						<button type="button" class="cp-tint-button" title={suggestion} onClick={() => void linkPath(suggestion)}>
 							<span>Relink to {suggestion}</span>
 						</button>
 					)}
@@ -662,7 +681,7 @@ function DescriptionArea({ host, task, day, onSelect }: { host: UiHost; task: Ta
 
 	const also = tasks.alsoLinkedFrom(task.id, day);
 	return (
-		<div class="cp-details-section cp-description is-linked">
+		<div ref={areaRef} class="cp-details-section cp-description is-linked">
 			{heading}
 			<div class="cp-note-card">
 				<div class="cp-note-head">

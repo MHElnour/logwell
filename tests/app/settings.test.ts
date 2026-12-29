@@ -24,6 +24,11 @@ describe("setting texts", () => {
 			expect(def?.desc).toMatch(/\bFinish\b/);
 			expect(def?.desc).not.toMatch(/\bskip\b/i);
 		});
+
+		it("#351: the Upcoming days setting says the list starts tomorrow", () => {
+			const def = definitions().find((d) => d.control?.key === "upcomingDays");
+			expect(def?.desc).toBe("How many days the Upcoming list covers, starting tomorrow.");
+		});
 	});
 });
 

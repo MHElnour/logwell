@@ -2056,7 +2056,6 @@ body.is-tablet .checkpoint-view .cp-app {
 
 /* The parent, the arrow after it and the title are the parts of the label. */
 .checkpoint-view .cp-picker-pop .cp-parent-prefix {
-	display: contents;
 	color: var(--text-faint);
 	font-weight: var(--font-normal);
 	white-space: pre;

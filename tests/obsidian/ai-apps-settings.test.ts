@@ -46,6 +46,12 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
+/** A new secret is hashed off the test's thread, so wait for the dialog that follows rather than a fixed time. */
+async function dialogTitled(title: string) {
+	await vi.waitFor(() => expect(dialogs.last?.title).toBe(title));
+	return dialogs.last!;
+}
+
 type RenderRow = { name: string; desc?: string; visible?: boolean | (() => boolean); render?: (s: never, g: never) => void };
 
 async function setup(options: {
@@ -518,8 +524,7 @@ describe("AI apps settings page (#282)", () => {
 		// Double-clicking Create makes only ONE key.
 		createBtn.click();
 		createBtn.click();
-		await settle();
-		await settle();
+		const setupModal = await dialogTitled("Set up Claude Code");
 
 		const dbId = t.h.app.store.storableDbId()!;
 		const keys = t.server.keys.list(dbId);
@@ -528,8 +533,6 @@ describe("AI apps settings page (#282)", () => {
 		expect(keys[0]!.lists).toEqual([t.home.id]);
 
 		// Setup dialog opens with the key shown once and a Copy command button.
-		const setupModal = dialogs.last!;
-		expect(setupModal.title).toBe("Set up Claude Code");
 		const pre = setupModal.contentEl.querySelector("pre")!;
 		const secretMatch = new RegExp(`${KEY_PREFIX}[0-9a-f]{64}`).exec(pre.textContent ?? "");
 		expect(secretMatch).not.toBeNull();
@@ -585,10 +588,13 @@ describe("AI apps settings page (#282)", () => {
 		const modal = dialogs.last!;
 		const createBtn = modal.contentEl.querySelector<HTMLButtonElement>("button[type='submit']")!;
 
+		const digest = vi.spyOn(crypto.subtle, "digest");
+
 		// Click Create and close the dialog (e.g. Escape) in the same tick, before async hashing completes.
 		createBtn.click();
 		modal.close();
-		await settle();
+		expect(digest).toHaveBeenCalledTimes(1);
+		await digest.mock.results[0]!.value;
 		await settle();
 
 		expect(t.server.keys.list(dbId)).toEqual([]);
@@ -604,10 +610,8 @@ describe("AI apps settings page (#282)", () => {
 		appSelect.value = "claude-desktop";
 		appSelect.dispatchEvent(new Event("change"));
 		newModal.contentEl.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
-		await settle();
-		await settle();
 
-		const setupModal = dialogs.last!;
+		const setupModal = await dialogTitled("Set up Claude Desktop");
 		const buttons = [...setupModal.contentEl.querySelectorAll("button")].map((b) => b.textContent);
 		expect(buttons).toEqual(["Download extension", "Copy key", "Done"]);
 
@@ -658,8 +662,7 @@ describe("AI apps settings page (#282)", () => {
 		const confirmReplace = dialogs.last!;
 		expect(confirmReplace.title).toBe("Make a new key for “Desktop”?");
 		[...confirmReplace.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Make a new key")!.click();
-		await settle();
-		await settle();
+		await dialogTitled("Set up Claude Desktop");
 
 		expect(await t.server.keys.verify(dbId, created.secret)).toBeNull();
 		const afterReplace = t.server.keys.list(dbId);

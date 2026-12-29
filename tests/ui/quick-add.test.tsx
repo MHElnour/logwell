@@ -747,6 +747,20 @@ describe("Focus moves of Quick Add", () => {
 			expect(document.activeElement).toBe(q(m.root, focus));
 		});
 
+		it.each([
+			["the button that takes its place", "", LINK],
+			["the title, when the note typed there takes its place", "Read [[Plan]]", ".cp-quick-add-title"],
+		])("#351: removing the note link moves the focus to %s", async (_name, typed, focus) => {
+			const m = await mountForm({ pickNote: async () => "Budget.md", resolveNote: () => ["Plan.md"] });
+			await typeInto(titleInput(m.root), typed);
+			await click(q(m.root, MORE));
+			await click(q(m.root, '.cp-pop-row[data-row="note"]'));
+			const remove = q<HTMLButtonElement>(m.root, '[aria-label="Remove note link"]');
+			remove.focus();
+			await click(remove);
+			expect(document.activeElement).toBe(q(m.root, focus));
+		});
+
 		it.each(["Budget.md", null])("#4: the focus stays where the user moved it before the picker answered (%s)", async (path) => {
 			const { m, picker } = await openPicker("menu");
 			picker.close(path);

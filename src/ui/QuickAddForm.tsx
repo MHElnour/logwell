@@ -228,7 +228,15 @@ export function QuickAddForm(props: {
 										{notePath}
 									</span>
 									{model.manual.has("note") ? (
-										<button type="button" class="cp-chip-remove" aria-label="Remove note link" onClick={() => model.setNote(null)}>
+										<button
+											type="button"
+											class="cp-chip-remove"
+											aria-label="Remove note link"
+											onClick={() => {
+												model.requestFocus({ kind: "noteLink" });
+												model.setNote(null);
+											}}
+										>
 											<QaIcon setIcon={props.setIcon} name={ICON.close} />
 										</button>
 									) : (
