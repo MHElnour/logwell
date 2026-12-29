@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
+import { type CpbaseStore, holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
 import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry, journalLine, lastStanding, parseJournal } from "../../src/persistence/journal";
@@ -1927,6 +1927,14 @@ describe("edits whose write to the database file failed until the app was killed
 				expect(announced(a)).toEqual([["saved", "theirs"]]);
 			},
 		},
+		{
+			name: "keeps theirs, and closes the database while the copy is moved",
+			act: async (a, copy) => {
+				const moved = interceptWrite(a, (p) => p.includes("/resolved/"), () => void a.store.close(), 1);
+				await a.store.resolveConflict(copy);
+				expect(moved.hits).toBe(1);
+			},
+		},
 		{ name: "keeps mine", act: async (a, copy) => (await a.store.restoreConflict(copy), a.store.resolveConflict(copy)) },
 		{
 			name: "makes another edit, and is told of that one too",
@@ -2011,6 +2019,100 @@ describe("edits whose write to the database file failed until the app was killed
 		await a.store.close();
 		await arrive(a, descendant(later, (d) => d, "r-final"), "file replaced", false);
 		await expectToldOnce(a, ["last", "saved", "theirs"], "theirs");
+	});
+
+	/** A quit tells of a conflict copy of the edits "last" and "saved" and is cancelled, and the database is closed. `came`: when the other version did. `meanwhile` runs before the database is closed. */
+	const closedAfterQuit = async (a: Harness, came: "before" | "after" = "before", meanwhile?: (a: Harness) => Promise<void>): Promise<{ closed: CpbaseStore; copy: string; other: string }> => {
+		await a.store.open();
+		await save(a, "saved");
+		const other = theirs(a.dbText());
+		a.addTask(makeTask("last"));
+		if (came === "before") a.fs.files.set(a.dbPath, other);
+		await a.store.flushBeforeQuit();
+		if (came === "after") await arrive(a, other, "file replaced", true);
+		expect(announced(a)).toEqual([["last", "saved"]]);
+		const closed = a.store;
+		await meanwhile?.(a);
+		await closed.close();
+		a.clock.advance(1000);
+		return { closed, copy: (await closed.listConflicts())[0]!.path, other };
+	};
+
+	it.each<{ name: string; came: "before" | "after"; next?: (other: string) => string }>([
+		{ name: "the quit found the other version", came: "before" },
+		{ name: "the other version came after the quit", came: "after" },
+		{ name: "the file has a newer version by then", came: "before", next: (other) => descendant(other, (d) => withTask(d, makeTask("newer")).next, "r-newer") },
+	])("#348: a quit told of a conflict copy and was cancelled, and that copy is handled in the closed store, and $name: the next open tells nothing", async ({ came, next }) => {
+		const a = harness();
+		const { closed, copy, other } = await closedAfterQuit(a, came);
+		if (next !== undefined) a.fs.files.set(a.dbPath, next(other));
+		await closed.resolveConflict(copy);
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+		expect(await a.store.listConflicts()).toEqual([]);
+		// This device goes on from the other version.
+		await a.store.close();
+		await arrive(a, descendant(other, (d) => d, "r-later"), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each<{ name: string; since: (a: Harness, copied: string, other: string) => Promise<unknown>; kept: string[] }>([
+		{
+			name: "the next session told of it again, and went on from a newer version",
+			since: (a, _copied, other) => arrive(a, descendant(other, (d) => withTask(d, makeTask("newer")).next, "r-newer"), "file replaced", false),
+			kept: ["newer", "saved", "theirs"],
+		},
+		{
+			name: "the next session opened a version that has those edits",
+			since: (a, copied) => arrive(a, descendant(copied, (d) => withTask(d, makeTask("newer")).next, "r-newer"), "file replaced", false),
+			kept: ["last", "newer", "saved"],
+		},
+	])("#348: a quit told of a conflict copy and was cancelled, $name, and that copy is handled in the closed store: a version without them is told, once", async ({ since, kept }) => {
+		const a = harness();
+		const { closed, copy, other } = await closedAfterQuit(a);
+		await since(a, a.fs.files.get(copy)!, other);
+		await closed.resolveConflict(copy);
+		expect(await a.store.listConflicts()).toEqual([]);
+		await a.store.close();
+		await arrive(a, descendant(other, (d) => d, "r-later"), "file replaced", false);
+		await expectToldOnce(a, kept, "theirs");
+	});
+
+	it.each<{ name: string; meanwhile?: (a: Harness) => Promise<void>; since: (a: Harness, other: string) => void }>([
+		{ name: "the file is gone for a moment", since: (a) => void a.fs.files.delete(a.dbPath) },
+		{ name: "the file is damaged after its header", since: (a) => void a.fs.files.set(a.dbPath, a.dbText().replace("\n", "\n<<<<<<< HEAD\n")) },
+		{
+			name: "the file is busy",
+			since: (a) => {
+				const read = a.fs.read.bind(a.fs);
+				a.fs.read = async (path) => {
+					if (path !== a.dbPath) return read(path);
+					a.fs.read = read;
+					throw new Error("The file is busy.");
+				};
+			},
+		},
+		{
+			name: "it shows another database of a newer schema, in which this device saved, and the file is back",
+			meanwhile: async (a) => {
+				a.local.setLastWritten("db-2", "r-saved-there");
+				a.fs.files.set(a.dbPath, atSchema(emptyDbText("db-2", "r-other"), 99));
+				await a.store.handleExternalChange();
+				expect(a.store.data.meta.dbId).toBe("db-2");
+			},
+			since: (a, other) => void a.fs.files.set(a.dbPath, other),
+		},
+	])("#348: a quit told of a conflict copy and was cancelled, and that copy is handled in the closed store while $name: it is moved, and the journal stays as it is, so the next open tells again, once", async ({ meanwhile, since }) => {
+		const a = harness();
+		const { closed, copy, other } = await closedAfterQuit(a, "before", meanwhile);
+		since(a, other);
+		const journal = a.fs.files.get(JOURNAL_PATH);
+		await closed.resolveConflict(copy);
+		expect(await closed.listConflicts()).toEqual([]);
+		expect(a.fs.files.get(JOURNAL_PATH)).toBe(journal);
+		a.fs.files.set(a.dbPath, other);
+		await reopen(a);
+		await expectToldOnce(a, ["last", "saved"], "theirs");
 	});
 
 	it("#348: a conflict copy is handled while the last save before a quit is written: a version without that save is told, once", async () => {

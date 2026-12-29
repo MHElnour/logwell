@@ -751,18 +751,35 @@ describe("conflict copies and 'Open conflict view'", () => {
 		expect(notices.actions.at(-1)!.message).toBe(`${A} was not found. Its backups are kept in config/plugins/logwell/backups/db-a/snapshots. They show on the Data page once the database file is back.`);
 	});
 
-	it("#348: Keep theirs in the notice of a database that was closed since: a later version without what was saved there meanwhile is told", async () => {
-		const fake = setup();
+	const elsewhere = (text: string, revision: string) => descendant(text, (d) => withTask(d, makeTask(revision)).next, revision);
+	/** A quit tells of a conflict copy and is cancelled, and its notice stays while the other database is opened. */
+	async function switchedAfterQuit(fake: FakeApp) {
 		const plugin = await loadPlugin(fake, A);
-		const elsewhere = (text: string, revision: string) => descendant(text, (d) => withTask(d, makeTask(revision)).next, revision);
 		const other = elsewhere(fake.files.get(A)!, "r-other");
 		await plugin.session!.app.tasks.create({ title: "Water the plants" });
 		fake.files.set(A, other);
-		// The quit is cancelled, and its notice stays while the database is switched.
 		await plugin.session!.store.flushBeforeQuit();
 		const notice = notices.actions.find((n) => n.labels.includes("Keep theirs"))!;
 		const [handled] = conflictCopies(fake);
 		await plugin.setActiveDatabase(B);
+		return { plugin, other, notice, handled };
+	}
+
+	it("#348: Keep theirs in the notice of a database that was closed since: nothing is told when it is opened again", async () => {
+		const fake = setup();
+		const { plugin, other, notice, handled } = await switchedAfterQuit(fake);
+		await notice.run("Keep theirs");
+		expect(conflictCopies(fake)).not.toContain(handled);
+		notices.actions.length = 0;
+		await plugin.setActiveDatabase(A);
+		expect(fake.files.get(A)).toBe(other);
+		expect(notices.actions).toEqual([]);
+		expect(notices.errors).toEqual([]);
+	});
+
+	it("#348: Keep theirs in the notice of a database that was closed since: a later version without what was saved there meanwhile is told", async () => {
+		const fake = setup();
+		const { plugin, other, notice, handled } = await switchedAfterQuit(fake);
 		const later = elsewhere(other, "r-later");
 		fake.files.set(A, later);
 		await plugin.setActiveDatabase(A);

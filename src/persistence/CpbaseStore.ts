@@ -1617,16 +1617,34 @@ export class CpbaseStore {
 
 	/**
 	 * Moves a handled conflict copy to resolved. The user is there then, so what a cancelled quit told counts as told from
-	 * now on. A notice can outlive its store: a closed one only moves the copy, since this device may have saved since.
+	 * now on. A notice can outlive its store, and this device can have moved on since: a closed store that is not
+	 * `stillAt` what the copy holds only moves the copy.
 	 */
 	resolveConflict(conflictPath: string): Promise<void> {
 		return this.enqueue(async () => {
-			await this.requireBackups().resolveConflict(conflictPath);
-			if (!this.quitting || this.closed) return;
-			this.quitting = false;
+			const backups = this.requireBackups();
+			const { closed } = this;
+			const handled = closed && this.quitting ? await backups.read(conflictPath) : null;
+			await backups.resolveConflict(conflictPath);
+			if (!this.quitting) return;
 			// Edits that are in no file yet, or a file that is not used, leave the place to what comes next.
-			if (!this.isDirty && this.readOnly === null) await this.goOnFrom(this.data.meta);
+			const settled = !this.isDirty && this.readOnly === null;
+			if (closed && !(settled && (await this.stillAt(handled).catch(() => false)))) return;
+			this.quitting = false;
+			if (settled) await this.goOnFrom(this.data.meta);
 		});
+	}
+
+	/**
+	 * Whether this device still stands on the state of this copy and the file leaves it out, as when the copy was told.
+	 * Another session can have saved or told since, or opened a version that has it, which moves this device nowhere.
+	 * While the file cannot be used, another session can be open that still has to look for that state.
+	 */
+	private async stillAt(copy: string | null): Promise<boolean> {
+		const revision = copy === null ? null : revisionOf(copy);
+		const file = this.load((await this.deps.file.read()) ?? "");
+		if (revision === null || file.kind !== "ok" || holdsRevision(file.data.meta, revision)) return false;
+		return (await this.standing(this.data.meta.dbId))?.revision === revision;
 	}
 
 	async listSnapshots(): Promise<BackupInfo[]> {
