@@ -4,7 +4,7 @@ import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KE
 import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry, journalLine, lastStanding, parseJournal } from "../../src/persistence/journal";
 import { readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
-import { FakeClock } from "../helpers";
+import { drainPromises, FakeClock } from "../helpers";
 import { asSchema8, atSchema, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
 
@@ -1966,6 +1966,30 @@ describe("edits whose write to the database file failed until the app was killed
 		await a.store.close();
 		await arrive(a, descendant(later, (d) => d, "r-final"), "file replaced", false);
 		await expectToldOnce(a, ["last", "saved", "theirs"], "theirs");
+	});
+
+	it("#348: a conflict copy is handled while the last save before a quit is written: a version without that save is told, once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const before = a.dbText();
+		const older = await a.store.backupStore!.writeConflict(emptyDbText(), "older");
+		a.addTask(makeTask("last"));
+		const write = a.fs.write.bind(a.fs);
+		let handled: Promise<void> | undefined;
+		a.fs.write = async (path, data) => {
+			if (path === a.dbPath) {
+				handled ??= a.store.resolveConflict(older);
+				await drainPromises();
+			}
+			await write(path, data);
+		};
+		await a.store.flushBeforeQuit();
+		await handled;
+		expect(await a.store.listConflicts()).toEqual([]);
+		await a.store.close();
+		await arrive(a, theirs(before), "file replaced", false);
+		await expectToldOnce(a, ["last", "saved"], "theirs");
 	});
 
 	it("#348: a copy told when another database came is not told again when the first one is back", async () => {
