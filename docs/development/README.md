@@ -1,12 +1,30 @@
 # Development
 
-These pages are for people and agents who change Logwell's code or docs. The user guide is in [`docs/`](../README.md), and release notes are in [`docs/releases/`](../releases/README.md).
+Welcome. These pages are for anyone who changes Logwell's code or docs. To use the plugin, read the [user guide](../README.md). What changed in each version is in the [release notes](../releases/README.md).
 
-Read them in this order:
+## Where to start
 
-1. [`architecture.md`](architecture.md): how the code is organized and why. It covers the layers, how a change flows from a view to the file and back, and a glossary. Read it before changing code.
-2. [`releasing.md`](releasing.md): the version scheme, the release notes rules and how a release is cut.
-3. [`performance.md`](performance.md): how limits are measured, the budgets, the procedure and the latest results.
+- To change code, read [`architecture.md`](architecture.md) first. It shows the parts of Logwell, how a change travels from a view to the file and back, and where to begin for common changes. It ends with a glossary.
+- To release a version, read [`releasing.md`](releasing.md): the version numbers, the release notes rules and the steps.
+- To work on speed, read [`performance.md`](performance.md): the budgets, how to measure and the latest results.
+
+## Set up and check
+
+CI uses Node.js 26. Clone the repository, then run `npm ci` to install the packages.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Builds `main.js` and builds it again after each change |
+| `npm run build` | Builds `main.js` for release |
+| `npm run test:changed` | A quick run of the unit tests your changes can affect, compared with `origin/main`. The tool tests run only when a file of those tools, the test settings or the packages changed |
+| `npm test` | All unit and tool tests, then the speed tests |
+| `npm run typecheck` | Checks the TypeScript types |
+| `npm run lint` | Checks the code rules, with no warnings allowed |
+| `npm run check:duplicates` | Fails when new code copies something `src/` already has |
+| `npm run check:security` | Looks for known security problems in packages |
+| `npm run e2e` | Builds, then runs the end-to-end tests in a real Obsidian window, which it downloads |
+
+Before you open a pull request, run `typecheck`, `lint`, `check:duplicates`, `build`, `test` and `e2e`.
 
 ## Tests
 
@@ -16,6 +34,7 @@ Tests are grouped by feature: one file per feature or part of one (for example `
 - A feature gets a second file only when its tests need different module mocks (`vi.mock`), which apply to a whole file (for example `tests/obsidian/view-title.test.ts`, which replaces Obsidian's `FileView`).
 - When files are merged, each keeps its hooks, helpers and state inside its own top-level `describe`, and the merged file uses `// @vitest-environment happy-dom` if any part needs a DOM.
 - A test that fakes timers runs what is still pending (`await vi.runOnlyPendingTimersAsync()`) before `vi.useRealTimers()`, and every prototype or global patch is restored in the matching after-hook, so no test depends on the order of the others.
+- The tests of the speed and duplicate-check tools are slow and have a project of their own, `tools`. `toolTests` in `vitest.config.ts` lists them, and `TOOL_PATHS` in `scripts/test-changed.mjs` names the files whose change makes `test:changed` run them: the tools' own, the test settings and the packages.
 - Unit tests never go into the timed files (`tests/perf/`, `tests/ui/performance.test.tsx`). A timed test compares times measured in the same run or logs them, never a fixed number of milliseconds (`tests/perf/measure.ts`).
 
 The unit suite runs a sample of the Quick Add repeat grammar grid (`tests/parsing/repeat-grammar-grid.ts`). The whole grid, every repeat form with every title, separator and follower in two zones (about 41,000 cases), runs on demand:

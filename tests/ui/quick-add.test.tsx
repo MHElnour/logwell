@@ -3,19 +3,20 @@ import { Modal } from "obsidian";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
-import { comingDates } from "../../src/domain/recurrence";
+import { comingDates, plainRule } from "../../src/domain/recurrence";
 import { INBOX_ID, INBOX_NAME, type RepeatEnd } from "../../src/domain/types";
 import type { Chip } from "../../src/parsing";
 import { QuickAddModal } from "../../src/obsidian/QuickAddModal";
+import type { QuickAddPreset } from "../../src/ui/host";
 import { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { manualPills } from "../../src/ui/quickadd/manualPills";
-import { type PresetId, type RepeatChoice, type RepeatDraft, choiceOfDraft, draftOf, presetChoice, presetHint, repeatLine, ruleText, shortRuleText } from "../../src/ui/repeat";
+import { NEVER_END, type PresetId, type RepeatChoice, type RepeatDraft, choiceOfDraft, draftOf, presetChoice, presetHint, repeatLine, ruleText, shortRuleText } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, dateTool, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressKey, q, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, notePicker, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -348,6 +349,23 @@ describe("Notes", () => {
 		expect(formTasks(m)[0]!.title).toBe("Draft");
 	});
 
+	it("#336: going back to the title right after a pick keeps the focus there, and Enter saves with the note linked", async () => {
+		const m = await mountForm({ resolveNote: resolve });
+		await typeInto(titleInput(m.root), "Draft [[Plan]]");
+		await click(chipMain(chips(m.root)[0]!));
+		q<HTMLButtonElement>(m.root, ".cp-qa-panel .cp-qa-apply").click();
+		// The pick is drawn, and no frame has passed yet.
+		await Promise.resolve();
+		expect(m.root.querySelector(".cp-qa-panel")).toBeNull();
+		expect(document.activeElement).toBe(chipMain(chips(m.root)[0]!));
+		titleInput(m.root).focus();
+		await settle();
+		expect(document.activeElement).toBe(titleInput(m.root));
+		await pressKey(document.activeElement!, "Enter");
+		expect(formTasks(m)).toHaveLength(1);
+		expect(formTasks(m)[0]).toMatchObject({ title: "Draft", descriptionNote: { path: "A/Plan.md" } });
+	});
+
 	it("a unique match links the note directly; a missing note stays in the title with a notice", async () => {
 		const m = await mountForm({ resolveNote: resolve });
 		await typeInto(titleInput(m.root), "See [[Solo]] and [[Ghost]]");
@@ -607,6 +625,15 @@ describe("Keyboard", () => {
 		expect(formTasks(m)).toHaveLength(0);
 	});
 
+	it("#4: Enter held since a pick gave the focus back to the title does not save the task", async () => {
+		const m = await mountForm();
+		await typeInto(titleInput(m.root), "Buy milk");
+		expect((await pressKey(titleInput(m.root), "Enter", { repeat: true })).defaultPrevented).toBe(true);
+		expect(formTasks(m)).toHaveLength(0);
+		await pressKey(titleInput(m.root), "Enter");
+		expect(formTasks(m)).toHaveLength(1);
+	});
+
 	it("Escape in a chip picker closes the picker and leaves the form open", async () => {
 		const m = await mountForm();
 		await typeInto(titleInput(m.root), "Read @Hobbies");
@@ -616,6 +643,128 @@ describe("Keyboard", () => {
 		expect(m.root.querySelector(".cp-qa-panel")).toBeNull();
 		expect(evt.defaultPrevented).toBe(true);
 		expect(formTasks(m)).toHaveLength(0);
+	});
+});
+
+describe("Focus moves of Quick Add", () => {
+	it.each([
+		["the more menu", async (_root: HTMLElement) => undefined, '[data-tool="more"]'],
+		["a submenu of the more menu", async (root: HTMLElement) => click(q(root, '[data-tool="more"]')), ".cp-more-pop .cp-pop-row"],
+		["the Time field", async (root: HTMLElement) => click(dateTool(root)), '.cp-pop-row[data-row="time"]'],
+		["the Deadline field", async (root: HTMLElement) => click(dateTool(root)), '.cp-pop-row[data-row="deadline"]'],
+	])("#336: opening %s moves the focus at once, so going back to the title right after it keeps the focus there", async (_name, before, opener) => {
+		const m = await mountForm();
+		await before(m.root);
+		q(m.root, opener).click();
+		// Drawn, and no frame has passed yet.
+		await Promise.resolve();
+		expect(q(m.root, ".cp-pop").contains(document.activeElement)).toBe(true);
+		titleInput(m.root).focus();
+		await settle();
+		expect(document.activeElement).toBe(titleInput(m.root));
+	});
+
+	const openRepeat = async (root: HTMLElement) => {
+		await click(dateTool(root));
+		await click(q(root, '.cp-pop-row[data-row="repeat"]'));
+	};
+	const openCustom = async (root: HTMLElement) => {
+		await openRepeat(root);
+		await click(q(root, '.cp-date-pop [data-option="custom"]'));
+	};
+	const endOption = (root: HTMLElement) => qa(root, ".cp-repeat-custom button").find((b) => b.textContent === "Ends on")!;
+	it.each<[string, (root: HTMLElement) => Promise<unknown>, (root: HTMLElement) => HTMLElement, string]>([
+		["the date popover opens", async () => undefined, dateTool, '.cp-cal-day[data-date="2026-10-01"]'],
+		["the repeat presets open", async (root) => click(dateTool(root)), (root) => q(root, '.cp-pop-row[data-row="repeat"]'), '[data-option="never"]'],
+		["the custom repeat opens", openRepeat, (root) => q(root, '.cp-date-pop [data-option="custom"]'), '.cp-repeat-custom input[aria-label="Interval"]'],
+		["the presets come back from the custom repeat", openCustom, (root) => q(root, ".cp-repeat-back"), '[data-option="custom"]'],
+		["the month of a repeat's end opens", openCustom, endOption, '.is-end .cp-cal-day[tabindex="0"]'],
+		[
+			"the custom repeat comes back from the month of its end",
+			async (root) => {
+				await openCustom(root);
+				await click(endOption(root));
+			},
+			(root) => q(root, ".cp-repeat-back"),
+			".cp-repeat-end",
+		],
+		[
+			"the Repeat field closes",
+			async (root) => click(q(root, ".cp-repeat-button")),
+			(root) => q(root, '.cp-repeat-field [data-option="daily"]'),
+			".cp-repeat-button",
+		],
+	])("#336: when %s the focus moves at once, so going back to the title right after it keeps the focus there", async (_name, before, action, takes) => {
+		const m = await mountForm();
+		await before(m.root);
+		action(m.root).click();
+		await drawn();
+		expect(document.activeElement).toBe(q(m.root, takes));
+		titleInput(m.root).focus();
+		await settle();
+		expect(document.activeElement).toBe(titleInput(m.root));
+	});
+
+	it("#336: a save that keeps the form open does not focus the title again when it has the focus", async () => {
+		// Focusing makes the browser lay out what the save just redrew.
+		const m = await mountForm({ keepOpen: true });
+		await typeInto(titleInput(m.root), "Call the bank");
+		titleInput(m.root).focus();
+		const focus = vi.spyOn(titleInput(m.root), "focus");
+		await pressKey(titleInput(m.root), "Enter");
+		expect(m.saved).toEqual(["Call the bank"]);
+		expect(focus).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(titleInput(m.root));
+	});
+
+	describe("after the note picker", () => {
+		const MORE = '.cp-qa-tool[data-tool="more"]';
+		const LINK = ".cp-quick-add-note .cp-field-action";
+		const NOTE = '.cp-qa-manual[data-kind="note"]';
+		/** The form with its note picker open, from the more menu or from the button of All fields. */
+		async function openPicker(from: "menu" | "field") {
+			const picker = notePicker();
+			const m = await mountForm({ pickNote: picker.pickNote });
+			if (from === "menu") await click(q(m.root, MORE));
+			const opener = q(m.root, from === "menu" ? '.cp-pop-row[data-row="note"]' : LINK);
+			opener.focus();
+			await click(opener);
+			// The picker keeps the focus it took.
+			expect([m.root.querySelector(".cp-pop"), document.activeElement!.parentElement]).toEqual([null, document.body]);
+			return { m, picker };
+		}
+
+		it.each([
+			["a pick from the more menu", "menu", "Budget.md", MORE],
+			["a cancel from the more menu", "menu", null, MORE],
+			["a pick from All fields, whose button is gone", "field", "Budget.md", MORE],
+			["a cancel from All fields, back on its button", "field", null, LINK],
+		] as const)("#4: the focus is not lost after %s", async (_name, from, path, focus) => {
+			const { m, picker } = await openPicker(from);
+			picker.close(path);
+			await settle();
+			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect(document.activeElement).toBe(q(m.root, focus));
+		});
+
+		it.each(["Budget.md", null])("#4: the focus stays where the user moved it before the picker answered (%s)", async (path) => {
+			const { m, picker } = await openPicker("menu");
+			picker.close(path);
+			titleInput(m.root).focus();
+			await settle();
+			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect(document.activeElement).toBe(titleInput(m.root));
+		});
+
+		it("#4: does nothing for a form that is gone by then", async () => {
+			const { m } = await quickModel();
+			const picker = notePicker();
+			const done = m.linkPickedNote(picker.pickNote);
+			m.dispose();
+			picker.close("Budget.md");
+			await done;
+			expect([m.focus, m.notePathValue()]).toEqual([null, null]);
+		});
 	});
 });
 
@@ -681,6 +830,57 @@ describe("Inline add bar", () => {
 
 // Priority in the Quick Add model: the typed token, the manual setter (the "more menu"), and
 // the manual-value rule: a manual value turns a typed token into a suggestion, accepting replaces it.
+
+describe("Whether the add bar holds a draft", () => {
+	const DAILY = { rule: plainRule("daily"), end: NEVER_END };
+	const PRESET = { date: "2026-10-05", tagKeys: ["home", "work"], urgent: true };
+	it.each<[what: string, preset: QuickAddPreset, change: (m: QuickAddModel) => void, isDraft: boolean]>([
+		["nothing done", {}, () => undefined, false],
+		["nothing done, with a preset", PRESET, () => undefined, false],
+		["text", {}, (m) => m.setInput("Pay rent"), true],
+		["text taken out again", {}, (m) => (m.setInput("Pay rent !1"), m.setInput("")), false],
+		["a date", {}, (m) => m.setDate("2026-10-09"), true],
+		["a date taken out again", {}, (m) => (m.setDate("2026-10-09"), m.setDate("")), false],
+		["another date than the preset's", PRESET, (m) => m.setDate("2026-10-09"), true],
+		["the preset's own date", PRESET, (m) => m.setDate("2026-10-05"), false],
+		["the preset's date cleared", PRESET, (m) => m.setDate(""), true],
+		["a time on the preset's date", PRESET, (m) => m.setTime("18:00"), true],
+		["a deadline", {}, (m) => m.setDeadline("2026-10-09"), true],
+		["a duration", {}, (m) => m.setDuration("45"), true],
+		["a repeat", {}, (m) => m.setRepeat(DAILY), true],
+		["a repeat set back to never", {}, (m) => (m.setRepeat(DAILY), m.setRepeat(null)), false],
+		["never picked over a typed repeat that is gone", {}, (m) => (m.setInput("Pay rent every day"), m.setRepeat(null), m.setInput("")), false],
+		["a priority", {}, (m) => m.setPriority(1), true],
+		["a priority set back to none", {}, (m) => (m.setPriority(1), m.setPriority(0)), false],
+		["another list", {}, (m) => m.setCategory(m.env.app.categories.list().at(-1)!.id), true],
+		["the list it starts with", {}, (m) => m.setCategory(m.categoryValue()), false],
+		["a note", {}, (m) => m.setNote("Budget.md"), true],
+		["a note taken out again", {}, (m) => (m.setNote("Budget.md"), m.setNote(null)), false],
+		["a tag", {}, (m) => m.setTags(["home"]), true],
+		["the only tag taken out again", {}, (m) => (m.setTags(["home"]), m.setTags([])), false],
+		["a tag of the preset taken out", PRESET, (m) => m.setTags(["work"]), true],
+		["a tag of the preset taken out and picked again", PRESET, (m) => (m.setTags(["work"]), m.setTags(["work", "home"])), false],
+		["a flag", {}, (m) => m.setFlag("important", true), true],
+		["a flag taken out again", {}, (m) => (m.setFlag("important", true), m.setFlag("important", false)), false],
+		["a flag of the preset taken out", PRESET, (m) => m.setFlag("urgent", false), true],
+	])("#4: %s", async (_what, preset, change, isDraft) => {
+		const h = await appHarness();
+		await h.app.categories.create("Work");
+		for (const tag of ["home", "work"]) await h.app.tags.create(tag);
+		const { m } = await quickModel({ h, preset });
+		change(m);
+		expect(m.hasDraft).toBe(isDraft);
+	});
+
+	it("#4: the list of a subtask is its parent's, not a draft", async () => {
+		const h = await appHarness();
+		const { task } = await h.app.tasks.create({ title: "Move house" });
+		const { m } = await quickModel({ h, preset: { parentId: task.id } });
+		expect(m.hasDraft).toBe(false);
+		m.setPriority(1);
+		expect(m.hasDraft).toBe(true);
+	});
+});
 
 describe("QuickAddModel priority", () => {
 	it("saves the typed priority and removes the accepted span from the title", async () => {
@@ -814,6 +1014,23 @@ describe("the Quick Add modal", () => {
 			expect(modalEl.querySelector(".cp-more-pop")).toBeNull();
 			expect(evt.defaultPrevented).toBe(true);
 			expect(superClose).not.toHaveBeenCalled();
+		});
+
+		it("#4: Escape that cancels a composition closes neither the popover nor the modal", async () => {
+			const { modal, modalEl } = await openModal();
+			const scopes: unknown[] = [];
+			(modal as unknown as { app: unknown }).app = { keymap: { pushScope: (s: unknown) => scopes.push(s), popScope: () => scopes.pop() } };
+			await click(dateTool(modalEl));
+			const title = titleInput(modalEl);
+			title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+			// Obsidian asks this scope for the key and not the modal's own, which would close it.
+			expect(scopes).toHaveLength(1);
+			expect((await pressKey(title, "Escape", { isComposing: true })).defaultPrevented).toBe(false);
+			expect(datePop(modalEl)).not.toBeNull();
+			title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+			expect(scopes).toEqual([]);
+			expect((await pressKey(title, "Escape")).defaultPrevented).toBe(true);
+			expect(datePop(modalEl)).toBeNull();
 		});
 
 		it("the Tonight quick pick uses the evening time setting", async () => {
@@ -1757,5 +1974,58 @@ describe("All fields", () => {
 		expect(duration.placeholder).toBe("min");
 		const dateInputs = [...root.querySelectorAll<HTMLInputElement>('.cp-quick-add-fields input[type="date"]')];
 		expect(dateInputs.map((i) => i.max)).toEqual(["9999-12-31", "9999-12-31"]);
+	});
+});
+
+describe("the keys of the panel that edits a chip", () => {
+	const panelOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".cp-qa-panel");
+	/** Opens the panel of the date chip in "Pay rent friday 6pm". */
+	const openPanel = async () => {
+		const m = await mountQuickForm();
+		await typeInto(titleInput(m.root), "Pay rent friday 6pm");
+		const chip = q(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main');
+		await click(chip);
+		expect(panelOf(m.root)).not.toBeNull();
+		return { ...m, chip: () => q(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main') };
+	};
+
+	it.each([
+		{ name: "its title", part: ".cp-qa-panel-title" },
+		{ name: "a gap in it", part: ".cp-qa-panel" },
+	])("#4: a press on $name gives it the focus: Enter saves nothing, Escape closes it and goes back to the chip", async ({ part }) => {
+		const m = await openPanel();
+		await pressPlain(q(m.root, part));
+		expect(document.activeElement).toBe(panelOf(m.root));
+		await pressFocused("Enter");
+		expect([panelOf(m.root) !== null, m.saved]).toEqual([true, []]);
+		await pressFocused("Escape");
+		expect([panelOf(m.root), document.activeElement, m.closed.n]).toEqual([null, m.chip(), 0]);
+	});
+
+	it("#4: Enter that ends a composition in a field of it applies nothing", async () => {
+		const m = await openPanel();
+		await pressKey(q(panelOf(m.root)!, "input"), "Enter", { isComposing: true });
+		expect(panelOf(m.root)).not.toBeNull();
+	});
+
+	it("#4: Enter still held from the chip applies nothing; the next press does", async () => {
+		const m = await openPanel();
+		for (const part of ["input", ".cp-qa-apply"]) {
+			const held = await pressKey(q(panelOf(m.root)!, part), "Enter", { repeat: true });
+			expect([held.defaultPrevented, panelOf(m.root) !== null, m.saved]).toEqual([true, true, []]);
+		}
+		await pressKey(q(panelOf(m.root)!, "input"), "Enter");
+		expect(panelOf(m.root)).toBeNull();
+	});
+
+	it.each([".cp-qa-apply", ".cp-qa-cancel"])("#4: Escape on the button %s closes the panel, and Enter there is only a click", async (button) => {
+		const m = await openPanel();
+		const seen: string[] = [];
+		m.root.addEventListener("keydown", (e) => seen.push(e.key));
+		q(m.root, button).focus();
+		const enter = await pressFocused("Enter");
+		expect([enter.defaultPrevented, panelOf(m.root) !== null, m.saved]).toEqual([false, true, []]);
+		await pressFocused("Escape");
+		expect([panelOf(m.root), document.activeElement, seen]).toEqual([null, m.chip(), []]);
 	});
 });

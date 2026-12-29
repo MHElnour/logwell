@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { escapeRegExp } from "../helpers";
 import { css, cssBlock, cssSection, selectors, uncommented } from "./styles-helpers";
 
 // The repeat stylesheet section (marked "M7 recurrence" in styles.css); the visual pass (dark and light, wide and
@@ -42,7 +43,7 @@ describe("the repeat stylesheet section", () => {
 
 	it("#221: a title leaves the icons beside it their room: a note icon alone, and a repeat and a note icon", () => {
 		const size = (cls: string) => Number(new RegExp(`\\.${cls} svg[^{]*\\{[^}]*width:\\s*(\\d+)px`).exec(bare)?.[1]);
-		const room = (selector: string) => Number(new RegExp(`${selector.replace(/[.+]/g, "\\$&")}\\s*\\{[^}]*max-width:\\s*calc\\(100% - (\\d+)px\\)`).exec(bare)?.[1]);
+		const room = (selector: string) => Number(new RegExp(`${escapeRegExp(selector)}\\s*\\{[^}]*max-width:\\s*calc\\(100% - (\\d+)px\\)`).exec(bare)?.[1]);
 		const [repeat, note] = [size("cp-cal-repeat") + 6, size("cp-cal-note") + 6];
 		expect(room(".cp-cal-entry.has-note .cp-cal-entry-text")).toBe(note);
 		expect(room(".cp-cal-entry.has-note .cp-cal-repeat + .cp-cal-entry-text")).toBe(repeat + note);

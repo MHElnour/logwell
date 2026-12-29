@@ -11,7 +11,7 @@ import { type AiAppsSettingsDeps, aiAppsSettingItems } from "../../src/obsidian/
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
 import { appHarness, makeReadOnly } from "../app/harness";
 import { emptyDbText } from "../persistence/fixtures";
-import { settle } from "../ui/app-helpers";
+import { keydown, settle } from "../ui/app-helpers";
 import { dialogs } from "./fake-dialog";
 import { FakeSetting } from "./fake-setting";
 import { fakeApp, fakeLocal, loadPlugin } from "./fake-vault";
@@ -400,6 +400,27 @@ describe("AI apps settings page (#282)", () => {
 		expect(t.server.config.load().on).toBe(true);
 		expect(t.server.state.kind).toBe("listening");
 		expect(t.renderConnection().sw.desc).toContain("On at 127.0.0.1:");
+	});
+
+	it("#4: Enter that ends a composition saves no port, and Enter held down tells about a wrong one once", async () => {
+		const t = await setup();
+		const input = t.renderConnection().port.text!.inputEl;
+		input.value = "80";
+		expect(keydown(input, "Enter", { isComposing: true }).defaultPrevented).toBe(false);
+		expect([input.value, t.notices]).toEqual(["80", []]);
+		for (const repeat of [false, true, true]) keydown(input, "Enter", { repeat });
+		expect(t.notices).toEqual(["Use a whole number from 1024 to 65535."]);
+	});
+
+	it("#4: Enter still down from a dialog presses no button of the page behind it", async () => {
+		const t = await setup();
+		await t.server.keys.create(t.h.app.store.storableDbId(), { name: "Existing", app: "claude-code" });
+		const { sw } = t.renderConnection();
+		for (const row of [sw, t.renderKeysHeading(), t.renderKeysList()[0]!]) {
+			const button = row.settingEl.appendChild(document.createElement("button"));
+			expect(keydown(button, "Enter", { repeat: true }).defaultPrevented).toBe(true);
+			expect(keydown(button, "Enter").defaultPrevented).toBe(false);
+		}
 	});
 
 	it("saves port only on Enter or blur, rejects invalid ports, ignores unchanged port, and does not start when off", async () => {

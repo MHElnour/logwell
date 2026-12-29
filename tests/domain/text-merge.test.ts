@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { MERGE_MARKER, diffLines, mergeLines, mergeText, textLines } from "../../src/domain/textMerge";
 
@@ -27,9 +27,9 @@ describe("diffLines", () => {
 		expect(diffLines(L("a|b|c"), L("a|c"))).toEqual([{ aStart: 1, aEnd: 2, bStart: 1, bEnd: 1 }]);
 	});
 
-	it("turns any text into any other (property)", () => {
+	it("turns any text into any other (property)", async () => {
 		const text = fc.array(fc.constantFrom("a", "b", "c", "", "d"), { maxLength: 12 });
-		fc.assert(fc.property(text, text, (a, b) => {
+		await fc.assert(fc.property(text, text, (a, b) => {
 			expect(apply(a, b)).toEqual(b);
 		}));
 	});
@@ -108,9 +108,9 @@ describe("mergeLines", () => {
 		}
 	});
 
-	it("never loses a line of either side (property)", () => {
+	it("never loses a line of either side (property)", async () => {
 		const text = fc.array(fc.constantFrom("a", "b", "c", "d", ""), { maxLength: 8 });
-		fc.assert(
+		await fc.assert(
 			fc.property(text, text, text, (base, ours, theirs) => {
 				const merged = mergeLines(base, ours, theirs);
 				const count = (xs: string[], x: string) => xs.filter((y) => y === x).length;

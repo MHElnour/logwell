@@ -1,0 +1,2023 @@
+import { describe, expect, it } from "vitest";
+import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
+import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
+import { collectionsOf, type DbData } from "../../src/persistence/schema";
+import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
+import { readHeader, revisionOf } from "../../src/persistence/serializer";
+import { FakeClock } from "../helpers";
+import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
+import { MemoryFileGateway } from "./memoryGateway";
+
+// The backup folder when a sync tool carries it: other devices write and delete files there, and the edits saved on
+// this device must still be recoverable here (issue 315).
+
+const ROOT = `${BACKUP_ROOT}/db-1`;
+const SNAPSHOTS = `${ROOT}/snapshots/`;
+
+/** Saves each task on its own, a minute apart. An id already there is an edit of that task. */
+async function save(h: Harness, ...ids: string[]): Promise<void> {
+	for (const id of ids) {
+		const now = h.clock.now().toISOString();
+		const known = h.store.data.tasks.get(id);
+		h.addTask(known === undefined ? makeTask(id, { createdAt: now, modifiedAt: now }) : { ...known, title: `Edited ${now}`, modifiedAt: now });
+		await h.saveNow();
+		h.clock.advance(60_000);
+	}
+}
+
+/** Saves one task an hour, so every save takes a snapshot. */
+async function saveHourly(h: Harness, prefix: string, hours: number): Promise<void> {
+	for (let i = 0; i < hours; i++) {
+		h.clock.advance(SNAPSHOT_INTERVAL_MS);
+		await save(h, `${prefix}${i}`);
+	}
+}
+
+/** Ends the session and starts a new one on what the files hold then. */
+async function reopen(h: Harness): Promise<void> {
+	h.store = h.newStore();
+	h.events.length = 0;
+	await h.store.open();
+}
+
+/** The files `h` holds under a path. */
+const filesUnder = (h: Harness, prefix: string): [string, string][] => [...h.fs.files].filter(([p]) => p.startsWith(prefix)).sort();
+const ownBases = (h: Harness): string[] => filesUnder(h, OWN_FILES).map(([p]) => p).filter((p) => p !== JOURNAL_PATH);
+const removeUnder = (h: Harness, prefix: string): void => {
+	for (const [p] of filesUnder(h, prefix)) h.fs.files.delete(p);
+};
+
+/** The tasks in each copy the user was told about. */
+const announced = (h: Harness): string[][] =>
+	h.events.flatMap((e) => ((e.type === "conflict" || e.type === "lost-revision") ? [e.path === null ? [] : [...load(h.fs.files.get(e.path)!).tasks.keys()].sort()] : []));
+
+/** The header entry of a database text, as it is in the file. */
+const revisionsIn = (text: string): Record<string, string> | undefined => (JSON.parse(text) as { deviceRevisions?: Record<string, string> }).deviceRevisions;
+/** A database text with this value for the header entry, or without one, as 0.6.0 writes it. */
+const withRevisions = (text: string, json: string | null): string => {
+	const bare = text.replace(/"deviceRevisions":\{[^}]*\},/u, "");
+	return json === null ? bare : bare.replace('"writtenBy"', `"deviceRevisions":${json},"writtenBy"`);
+};
+
+const damaged = (text: string): string => `<<<<<<< HEAD\n${text}`;
+
+/** How a version of another device reaches the database file. */
+const ARRIVALS = ["file replaced", "file damaged, then valid"] as const;
+type Arrival = (typeof ARRIVALS)[number];
+
+async function arrive(h: Harness, text: string, arrival: Arrival, open: boolean): Promise<void> {
+	h.events.length = 0;
+	if (arrival === "file damaged, then valid") {
+		h.fs.files.set(h.dbPath, damaged(text));
+		await (open ? h.store.handleExternalChange() : reopen(h));
+		expect(h.store.readOnlyState?.reason).toBe("damaged");
+		open = true;
+	}
+	h.fs.files.set(h.dbPath, text);
+	await (open ? h.store.handleExternalChange() : reopen(h));
+	expect(h.dbText()).toBe(text);
+	expect(h.store.readOnlyState).toBeNull();
+}
+
+/** The other version is loaded, one notice names the copy with this device's edits, and the next open says nothing. */
+async function expectToldOnce(h: Harness, mine: string[], theirs: string): Promise<void> {
+	expect(h.store.data.tasks.has(theirs)).toBe(true);
+	expect(announced(h)).toEqual([mine]);
+	await h.store.close();
+	await reopen(h);
+	expect(announced(h)).toEqual([]);
+}
+
+/** Two devices that both started from one database and saved different edits. */
+async function twoDevices(shares: "nothing" | "backups"): Promise<{ a: Harness; b: Harness }> {
+	const a = harness();
+	const b = a.device("d-b", shares);
+	await a.store.open();
+	b.clock.advance(30_000);
+	await b.store.open();
+	await save(a, "mine1", "mine2");
+	await save(b, "theirs1");
+	return { a, b };
+}
+
+const CARRIED: Record<string, (path: string) => boolean> = {
+	nothing: () => false,
+	"the journals": (p) => p.endsWith("journal.ndjson"),
+	"the snapshots": (p) => p.startsWith(SNAPSHOTS),
+	"the whole folder": () => true,
+};
+
+describe("a sync tool that carries the backup folder", () => {
+	it.each(
+		Object.keys(CARRIED).flatMap((carried) => ARRIVALS.flatMap((arrival) => [true, false].map((open) => ({ carried, arrival, open, state: open ? "open" : "closed" })))),
+	)("#315: carrying $carried, $arrival while Logwell is $state: the copy named in the notice holds this device's edits", async ({ carried, arrival, open }) => {
+		const { a, b } = await twoDevices("nothing");
+		// The other device takes an hourly snapshot and starts its journal again.
+		await saveHourly(b, "later", 2);
+		if (!open) await a.store.close();
+		a.clock.advance(3 * SNAPSHOT_INTERVAL_MS);
+		for (const [p, text] of b.fs.files) if (p !== b.dbPath && CARRIED[carried]!(p)) a.fs.files.set(p, text);
+		await arrive(a, b.dbText(), arrival, open);
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs1");
+	});
+
+	it.each(ARRIVALS)("#315: another device's snapshots push out all of this device's, %s: its edits are in the copy", async (arrival) => {
+		const { a, b } = await twoDevices("backups");
+		await a.store.close();
+		const before = filesUnder(a, SNAPSHOTS).map(([p]) => p);
+		for (let day = 0; day < 8; day++) {
+			b.clock.advance(24 * SNAPSHOT_INTERVAL_MS);
+			await save(b, `day${day}`);
+		}
+		await saveHourly(b, "later", 12);
+		expect(before.filter((p) => a.fs.files.has(p))).toEqual([]);
+		a.clock.set(b.clock.now().toISOString());
+		await arrive(a, b.dbText(), arrival, false);
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs1");
+	});
+
+	it.each([
+		{ name: "after this device's in its journal", path: JOURNAL_PATH, first: false },
+		{ name: "before this device's in its journal", path: JOURNAL_PATH, first: true },
+		{ name: "in the journal of a version up to 0.6.0", path: OLD_JOURNAL_PATH, first: false },
+	])("#315: with merge markers and another device's entries $name, a damaged file shows this device's edits", async ({ path, first }) => {
+		const { a, b } = await twoDevices("nothing");
+		await a.store.close();
+		if (path === OLD_JOURNAL_PATH) for (const h of [a, b]) asOlderVersion(h);
+		// Both journals go on from the same revision.
+		const both = [a.fs.files.get(path)!, b.fs.files.get(path.replace("d-test", "d-b"))!];
+		if (first) both.reverse();
+		a.fs.files.set(path, `<<<<<<< HEAD\n${both.join("=======\n")}>>>>>>> other\n`);
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine1", "mine2"]);
+	});
+
+	it.each([
+		{ name: "", clock: 0 },
+		{ name: ", on a clock that is a day behind", clock: -24 * SNAPSHOT_INTERVAL_MS },
+	])("#315: a damaged file shows what another device saved after this one's last edit$name", async ({ clock }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const b = a.device("d-b", "backups");
+		b.clock.advance(clock);
+		await b.store.open();
+		await saveHourly(b, "theirs", 5);
+		a.clock.advance(6 * SNAPSHOT_INTERVAL_MS);
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine", "theirs0", "theirs1", "theirs2", "theirs3", "theirs4"]);
+		a.fs.files.set(a.dbPath, b.dbText());
+		await a.store.handleExternalChange();
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: a damaged file shows the newest of two versions that both went on from this device's last edit", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const [b, c] = [a.device("d-b", "backups"), a.device("d-c", "backups")];
+		for (const h of [b, c]) await h.store.open();
+		await saveHourly(b, "older", 2);
+		await saveHourly(c, "newer", 3);
+		a.clock.advance(6 * SNAPSHOT_INTERVAL_MS);
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine", "newer0", "newer1", "newer2"]);
+	});
+
+	it.each([
+		{ last: "d-a", first: "d-z" },
+		{ last: "d-z", first: "d-a" },
+	])("#315: of two other devices that went on from the same version, the one that saved last ($last) is shown", async ({ last, first }) => {
+		const h = harness();
+		await h.store.open();
+		const at = (id: string, minute: number): void => {
+			const entry: JournalEntry = { rev: `r-${id}`, base: "r-000000000000", at: `2026-10-01T10:0${minute}:00.000Z`, ops: [{ c: "tasks", id, v: makeTask(id) }] };
+			h.fs.files.set(`${ROOT}/devices/${id}.journal.ndjson`, `${JSON.stringify(entry)}\n`);
+		};
+		at(first, 1);
+		at(last, 2);
+		h.fs.files.set(h.dbPath, "garbage");
+		await reopen(h);
+		expect([...h.store.data.tasks.keys()]).toEqual([last]);
+	});
+
+	it("#315: a damaged file is recovered with one read for each line of versions, however many devices share the folder", async () => {
+		const a = harness();
+		await a.store.open();
+		const others = [..."bcefghi"].map((id) => a.device(`d-${id}`, "backups"));
+		for (const h of others) await h.store.open();
+		// The others hand one file round. None of them sees what is saved here.
+		await save(a, "mine");
+		let text = others[0]!.dbText();
+		for (let turn = 0; turn < 21; turn++) {
+			const h = others[turn % others.length]!;
+			for (const device of [a, ...others]) device.clock.advance(2 * SNAPSHOT_INTERVAL_MS);
+			h.fs.files.set(h.dbPath, text);
+			await h.store.handleExternalChange();
+			await save(h, `t${turn}`);
+			text = h.dbText();
+		}
+		expect(filesUnder(a, `${ROOT}/`).filter(([p]) => p.endsWith(".cpbase")).length).toBeGreaterThan(20);
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		a.fs.files.set(a.dbPath, "garbage");
+		const read = a.fs.read.bind(a.fs);
+		const reads: string[] = [];
+		a.fs.read = async (p) => {
+			if (p.startsWith(ROOT) && p.endsWith(".cpbase")) reads.push(p);
+			return read(p);
+		};
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine"]);
+		expect(reads.length, reads.join()).toBe(2);
+	});
+
+	it("#315: journal entries written twice do not change where the device stands", () => {
+		const entry = (rev: string, after?: string, own?: string): JournalEntry => ({ rev, base: null, at: "", ops: [], ...(after === undefined ? {} : { after }), ...(own === undefined ? {} : { own }) });
+		const entries = [entry("r1"), entry("r2", "r1"), entry("other", "r2", "r1"), entry("r3", "other"), entry("r4", "r3")];
+		for (let from = 0; from < 5; from++) {
+			for (let to = from; to < 5; to++) {
+				for (const hint of [null, ...entries.map((e) => e.rev)]) {
+					expect(lastStanding([...entries.slice(0, to + 1), ...entries.slice(from)], hint)?.rev, `${from} to ${to}, ${hint}`).toBe("r4");
+					// One line on its own, as a merge can leave it.
+					expect(lastStanding([...entries.slice(0, to + 1), entries[from]!, ...entries.slice(to + 1)], hint)?.rev, `${from} after ${to}, ${hint}`).toBe("r4");
+				}
+			}
+		}
+	});
+
+	it("#315: a journal damaged into a loop leads nowhere", () => {
+		const entry = (rev: string, base: string): JournalEntry => ({ rev, base, at: "", ops: [] });
+		expect(chainTo([entry("r-1", "r-2"), entry("r-2", "r-1")], "r-0", "r-2")).toBeNull();
+	});
+
+	it("#315: three devices keep one history and two bases each", async () => {
+		const a = harness();
+		const all = [a, a.device("d-b", "backups"), a.device("d-c", "backups")];
+		for (const h of all) await h.store.open();
+		for (let day = 0; day < 10; day++) for (const h of all) await saveHourly(h, `${day}-`, 24);
+		const names = filesUnder(a, `${ROOT}/`).map(([p]) => p.slice(ROOT.length + 1));
+		expect(names.filter((n) => n.startsWith("snapshots/"))).toHaveLength(SNAPSHOT_KEEP + DAILY_KEEP);
+		for (const id of ["d-test", "d-b", "d-c"]) {
+			const own = names.filter((n) => n.startsWith(`devices/${id}.`));
+			expect(own.filter((n) => n.endsWith(".cpbase"))).toHaveLength(DEVICE_KEEP);
+			expect(own).toHaveLength(DEVICE_KEEP + 1);
+		}
+		expect(names).toHaveLength(SNAPSHOT_KEEP + DAILY_KEEP + 3 * (DEVICE_KEEP + 1));
+	});
+
+	it("#315: a revision the history already holds is not written to it again by another device", async () => {
+		const a = harness();
+		await a.store.open();
+		const history = filesUnder(a, SNAPSHOTS);
+		const b = a.device("d-b", "backups");
+		b.clock.advance(60_000);
+		await b.store.open();
+		expect(filesUnder(a, SNAPSHOTS)).toEqual(history);
+	});
+});
+
+describe("files of another device", () => {
+	// Ids that start alike, so a name matched too loosely would hit.
+	const OTHER_IDS = ["d-tes", "d-test2", "d-test-1"];
+
+	it.each<{ name: string; act: (a: Harness) => Promise<unknown> }>([
+		{ name: "hourly saves, which trim the folder and reset the journal", act: (a) => saveHourly(a, "h", 30) },
+		{
+			name: "restoring a snapshot",
+			act: async (a) => a.store.restoreSnapshot((await a.store.listSnapshots())[0]!.path),
+		},
+		{
+			name: "a save that fails 5 times",
+			act: async (a) => {
+				const failing = interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("file locked");
+				});
+				await a.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
+				for (let i = 0; i < 4; i++) await save(a, `try${i}`);
+				failing.restore();
+				await save(a, "landed");
+			},
+		},
+		{
+			name: "a damaged file and Restore backup",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, damaged(a.dbText()));
+				await reopen(a);
+				await a.store.restoreRecovered();
+				await saveHourly(a, "h", 4);
+			},
+		},
+		{
+			name: "a conflict and Keep mine",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"));
+				await a.store.handleExternalChange();
+				const [copy] = await a.store.listConflicts();
+				await a.store.restoreConflict(copy!.path);
+				await a.store.resolveConflict(copy!.path);
+				await saveHourly(a, "h", 4);
+			},
+		},
+	])("#315: stay as they are through $name", async ({ act }) => {
+		const a = harness();
+		await a.store.open();
+		for (const id of OTHER_IDS) {
+			const other = a.device(id, "backups");
+			await other.store.open();
+			await save(other, "one", "two");
+		}
+		await save(a, "mine");
+		const theirs = () => filesUnder(a, `${ROOT}/devices/`).filter(([p]) => !p.startsWith(OWN_FILES));
+		const before = theirs();
+		expect(before).toHaveLength(2 * OTHER_IDS.length);
+		await act(a);
+		expect(theirs()).toEqual(before);
+		// This device did write its own.
+		expect(ownBases(a).length).toBeGreaterThan(0);
+	});
+
+	it("#315: an id that cannot go in a file name is refused", () => {
+		for (const id of ["", "..", "a/b", "a.b"]) expect(() => new BackupStore(new MemoryFileGateway(), ROOT, new FakeClock(), id)).toThrow("not valid");
+	});
+});
+
+describe("a device killed before its local storage reached the disk", () => {
+	/** Puts the local storage back to what it is now, as a kill does that comes before it is written. */
+	function forgetful(a: Harness): () => void {
+		const before = new Map(a.local.lastWritten);
+		return () => {
+			a.local.lastWritten = new Map(before);
+		};
+	}
+	const KILLS: { save: string; before: (a: Harness) => Promise<void>; edits: string[]; kept: string[] }[] = [
+		{ save: "a save", before: async () => {}, edits: ["lost"], kept: ["lost", "one", "two"] },
+		{ save: "a save that took the hourly snapshot", before: async (a) => void a.clock.advance(SNAPSHOT_INTERVAL_MS), edits: ["lost"], kept: ["lost", "one", "two"] },
+		{
+			save: "the first saves after loading another version",
+			before: async (a) => {
+				a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
+				await a.store.handleExternalChange();
+			},
+			edits: ["lost1", "lost2"],
+			kept: ["loaded", "lost1", "lost2", "one", "two"],
+		},
+		{
+			save: "saves before and after the hourly snapshot",
+			before: async (a) => void a.clock.advance(SNAPSHOT_INTERVAL_MS - 150_000),
+			edits: ["lost1", "lost2", "lost3", "lost4", "lost5"],
+			kept: ["lost1", "lost2", "lost3", "lost4", "lost5", "one", "two"],
+		},
+	];
+
+	it.each(KILLS.flatMap((k) => [0, 1, 3].map((opens) => ({ ...k, opens }))))("#315: after $save, and $opens quiet sessions: edits missing from another version are in the copy, told once", async ({ before, edits, kept, opens }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one", "two");
+		await before(a);
+		const base = a.dbText();
+		const kill = forgetful(a);
+		await save(a, ...edits);
+		kill();
+		for (let i = 0; i < opens; i++) {
+			await reopen(a);
+			expect(announced(a)).toEqual([]);
+			await a.store.close();
+			a.clock.advance(24 * SNAPSHOT_INTERVAL_MS);
+		}
+		await arrive(a, descendant(base, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, kept, "theirs");
+	});
+
+	it("#315: the edits of many tries on a full disk are logged once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const full = failingWrites(a, (p) => p.endsWith(".cpbase"));
+		for (let i = 0; i < 10; i++) failJournalForOneSave(a);
+		await save(a, ...Array.from({ length: 11 }, (_, i) => `e${i}`));
+		full.restore();
+		expect(a.fs.files.get(JOURNAL_PATH)!.split('"id":"e0"')).toHaveLength(2 + 1);
+	});
+
+	const theirs = (text: string): string => descendant(text, (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	const failingWrites = (a: Harness, match: (path: string) => boolean) =>
+		interceptWrite(a, match, () => {
+			throw new Error("not writable");
+		});
+	const failJournalOnce = (a: Harness): void => a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+	/** Fails the entry of the next save, and the second try once the database file is written. */
+	const failJournalForOneSave = (a: Harness): void => {
+		failJournalOnce(a);
+		failJournalOnce(a);
+	};
+
+	/** `act` returns the version that another device goes on from, and calls `remember` where local storage was last written. */
+	it.each<{ name: string; act: (a: Harness, remember: () => void) => Promise<string>; shown?: string; kept: string[] }>([
+		{
+			name: "a last save whose journal entry could only be written after the database file",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				failJournalOnce(a);
+				await save(a, "two");
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "two saves of a new session",
+			act: async (a, remember) => {
+				await save(a, "one");
+				await a.store.close();
+				await reopen(a);
+				remember();
+				const text = a.dbText();
+				await save(a, "two", "three");
+				return text;
+			},
+			kept: ["one", "three", "two"],
+		},
+		{
+			name: "two saves of a session that opened before the one it replaced had written its last save",
+			act: async (a, remember) => {
+				await save(a, "one");
+				const replaced = a.store;
+				a.addTask(makeTask("two"));
+				await reopen(a);
+				await replaced.close();
+				await a.store.handleExternalChange();
+				remember();
+				const text = a.dbText();
+				await save(a, "three", "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "a save that failed once in the journal while the database file was gone",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				a.fs.files.delete(a.dbPath);
+				failJournalOnce(a);
+				await save(a, "two");
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "a last save that failed once in the journal and in the database file",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				failJournalOnce(a);
+				const locked = failingWrites(a, (p) => p === a.dbPath);
+				await save(a, "two");
+				locked.restore();
+				return a.dbText();
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "a save whose journal entry could not be written, and one more",
+			act: async (a, remember) => {
+				await save(a, "one");
+				failJournalForOneSave(a);
+				await save(a, "two");
+				remember();
+				const text = a.dbText();
+				await save(a, "three");
+				return text;
+			},
+			kept: ["one", "three", "two"],
+		},
+		{
+			name: "a save whose journal entry was damaged later, and one more",
+			act: async (a, remember) => {
+				await save(a, "one", "two");
+				remember();
+				const text = a.dbText();
+				await save(a, "three");
+				const lines = a.fs.files.get(JOURNAL_PATH)!.split("\n");
+				a.fs.files.set(JOURNAL_PATH, lines.map((line) => (line.includes(`"rev":"${revisionOf(text)}"`) ? line.slice(0, 40) : line)).join("\n"));
+				return text;
+			},
+			// No full copy leads there any more, so the copy is the other version with the edit on top.
+			kept: ["one", "theirs", "three", "two"],
+		},
+		{
+			name: "a save whose journal entry could not be written, and a session that showed it",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				failJournalForOneSave(a);
+				await save(a, "two");
+				return text;
+			},
+			shown: "two",
+			kept: ["one", "two"],
+		},
+		{
+			name: "two saves whose journal entries could only be written when the database closed",
+			act: async (a, remember) => {
+				const text = a.dbText();
+				failJournalForOneSave(a);
+				await save(a, "one");
+				remember();
+				for (let i = 0; i < 2; i++) failJournalOnce(a);
+				await save(a, "two");
+				await a.store.close();
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "the first save after the update from 0.6.0, when the journal could not be started",
+			act: async (a, remember) => {
+				await save(a, "one");
+				await a.store.close();
+				asOlderVersion(a);
+				failJournalOnce(a);
+				await reopen(a);
+				remember();
+				const text = a.dbText();
+				await save(a, "two");
+				return text;
+			},
+			kept: ["one", "two"],
+		},
+		{
+			name: "saves after a session that ended with a landed save kept in a copy",
+			act: async (a, remember) => {
+				await save(a, "one");
+				landUnseen(a);
+				await save(a, "two");
+				const locked = failingWrites(a, (p) => p === a.dbPath);
+				await a.store.close();
+				locked.restore();
+				await reopen(a);
+				remember();
+				const text = a.dbText();
+				await save(a, "three", "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "saves after a cancelled quit that kept edits in a copy",
+			act: async (a, remember) => {
+				await save(a, "one");
+				const text = a.dbText();
+				const locked = failingWrites(a, (p) => p === a.dbPath);
+				await save(a, "two");
+				await a.store.flushBeforeQuit();
+				locked.restore();
+				remember();
+				await save(a, "three", "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "a save that failed once in the journal and in the database file, and two more, with local storage at the failed one",
+			act: async (a, remember) => {
+				await save(a, "one");
+				failJournalOnce(a);
+				interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("not writable");
+				}, 1);
+				await save(a, "two");
+				remember();
+				await save(a, "three");
+				const text = a.dbText();
+				await save(a, "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "a save whose journal entry landed with an error and whose file write failed, and two more",
+			act: async (a, remember) => {
+				await save(a, "one");
+				remember();
+				const append = a.fs.append.bind(a.fs);
+				a.fs.append = async (path, line) => {
+					a.fs.append = append;
+					await append(path, line);
+					throw new Error("reported as failed");
+				};
+				interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("not writable");
+				}, 1);
+				await save(a, "two", "three");
+				const text = a.dbText();
+				await save(a, "four");
+				return text;
+			},
+			kept: ["four", "one", "three", "two"],
+		},
+		{
+			name: "a file put back to an older save and forth again, and one more save",
+			act: async (a, remember) => {
+				await save(a, "one");
+				const older = a.dbText();
+				await save(a, "two");
+				const text = a.dbText();
+				await arrive(a, older, "file replaced", true);
+				await arrive(a, text, "file replaced", true);
+				remember();
+				await save(a, "three");
+				return text;
+			},
+			kept: ["one", "three", "two"],
+		},
+		...["the journal entry", "the base"].map((failed) => ({
+			name: `a replacement of all records, when ${failed} failed once`,
+			act: async (a: Harness, remember: () => void) => {
+				await save(a, "one");
+				remember();
+				const text = a.dbText();
+				a.fs.failNextWrite((p) => p.startsWith(OWN_FILES) && (p === JOURNAL_PATH) === (failed === "the journal entry"));
+				await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+				return text;
+			},
+			kept: ["imported"],
+		})),
+		{
+			name: "two saves on a full disk, of which only the journal took the second",
+			act: async (a, remember) => {
+				await save(a, "one");
+				failJournalForOneSave(a);
+				const full = failingWrites(a, (p) => p.endsWith(".cpbase"));
+				await save(a, "two", "three");
+				full.restore();
+				remember();
+				return a.dbText();
+			},
+			kept: ["one", "three", "two"],
+		},
+	])("#315: after $name: edits missing from another version are in the copy, told once", async ({ act, shown, kept }) => {
+		const a = harness();
+		await a.store.open();
+		let kill = (): void => {};
+		const text = await act(a, () => {
+			kill = forgetful(a);
+		});
+		kill();
+		if (shown !== undefined) {
+			await reopen(a);
+			expect(a.store.data.tasks.has(shown)).toBe(true);
+			await a.store.close();
+		}
+		await arrive(a, theirs(text), "file replaced", false);
+		await expectToldOnce(a, kept, "theirs");
+	});
+
+	it("#315: what was told is not told again, although the journal could not take it", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const loaded = descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded");
+		await arrive(a, loaded, "file replaced", true);
+		await save(a, "two");
+		failJournalOnce(a);
+		await arrive(a, loaded, "file replaced", true);
+		expect(announced(a)).toEqual([["loaded", "one", "two"]]);
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: an imported database is found too", async () => {
+		const a = harness();
+		await a.store.open();
+		const base = a.dbText();
+		const kill = forgetful(a);
+		await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+		kill();
+		await arrive(a, descendant(base, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, ["imported"], "theirs");
+	});
+
+	it("#315: what was told is not told again", async () => {
+		const a = harness();
+		await a.store.open();
+		const base = a.dbText();
+		await save(a, "mine");
+		const kill = forgetful(a);
+		await arrive(a, descendant(base, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		expect(announced(a)).toEqual([["mine"]]);
+		kill();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
+/** Makes the files and the local storage what 0.6.0 leaves: the history and one journal, and no word on whose revision is whose. */
+function asOlderVersion(h: Harness): void {
+	const journal = [...h.fs.files].find(([p]) => p.endsWith("journal.ndjson"))?.[1];
+	if (journal === undefined || journal === "") throw new Error("nothing is journaled");
+	removeUnder(h, `${ROOT}/devices/`);
+	h.fs.files.set(OLD_JOURNAL_PATH, journal);
+	for (const [p, text] of h.fs.files) h.fs.files.set(p, withRevisions(text, null));
+}
+
+describe("two devices with one copied id that share the backup folder", () => {
+	it.each([
+		{ name: "in one hour", hours: 0 },
+		{ name: "with the journal trimmed on the way", hours: 2 },
+	])("#315: 60 saves of the other one, $name, without this one's last edit: that is told", async ({ hours }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const twin = a.device("d-test", "backups");
+		await twin.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		for (let i = 0; i < 60; i++) {
+			if (i === 30) twin.clock.advance(hours * SNAPSHOT_INTERVAL_MS);
+			await save(twin, `theirs${i}`);
+		}
+		a.clock.set(twin.clock.now().toISOString());
+		await arrive(a, twin.dbText(), "file replaced", false);
+		expect(announced(a)).toHaveLength(1);
+	});
+});
+
+describe("the backup folder of a version up to 0.6.0", () => {
+	it.each(ARRIVALS)("#315: %s before the first open after the update: the edits only its journal holds are in the copy, and its files stay", async (arrival) => {
+		const { a, b } = await twoDevices("nothing");
+		await a.store.close();
+		asOlderVersion(a);
+		const before = filesUnder(a, `${ROOT}/`);
+		await arrive(a, b.dbText(), arrival, false);
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs1");
+		const after = new Map(filesUnder(a, `${ROOT}/`));
+		for (const [p, text] of before) expect(after.get(p), p).toBe(text);
+	});
+
+	it("#315: the first open writes a base before the journal goes on from it", async () => {
+		const { a } = await twoDevices("nothing");
+		await a.store.close();
+		asOlderVersion(a);
+		await reopen(a);
+		expect(ownBases(a)).toHaveLength(1);
+		await save(a, "mine3");
+		// All that is shared goes.
+		removeUnder(a, SNAPSHOTS);
+		a.fs.files.delete(OLD_JOURNAL_PATH);
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine1", "mine2", "mine3"]);
+	});
+
+	it("#315: when that base cannot be written, the next save starts from one", async () => {
+		const { a } = await twoDevices("nothing");
+		await a.store.close();
+		asOlderVersion(a);
+		a.fs.failNextWrite((p) => p.startsWith(OWN_FILES) && p.endsWith(".cpbase"));
+		await reopen(a);
+		expect(a.events.map((e) => e.type)).toContain("backup-error");
+		expect(ownBases(a)).toEqual([]);
+		a.addTask(makeTask("mine3"));
+		const order: string[] = [];
+		interceptWrite(a, (p) => (p.startsWith(OWN_FILES) && p !== JOURNAL_PATH) || p === a.dbPath, (p) => order.push(p));
+		await a.saveNow();
+		expect(order[0]).toBe(ownBases(a)[0]);
+		expect(order[1]).toBe(a.dbPath);
+	});
+
+	it("#315: 0.6.0 used again for one save on a device that had this version: that edit is in the copy when 60 saves elsewhere left it out", async () => {
+		const { a, b } = await twoDevices("nothing");
+		b.fs.files.set(b.dbPath, a.dbText());
+		await b.store.handleExternalChange();
+		await a.store.close();
+		// What 0.6.0 does: it saves without naming the devices, and remembers its save in the local storage.
+		a.fs.files.set(a.dbPath, withRevisions(descendant(a.dbText(), (d) => withTask(d, makeTask("again")).next, "r-again"), null));
+		a.local.setLastWritten("db-1", "r-again");
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+		await a.store.close();
+		await save(b, ...Array.from({ length: 60 }, () => "busy"));
+		await arrive(a, b.dbText(), "file replaced", false);
+		await expectToldOnce(a, ["again", "mine1", "mine2"], "busy");
+	});
+
+	it.each(ARRIVALS)("#315: still used by another device in the same folder, %s: this device's edits are in the copy", async (arrival) => {
+		const { a, b } = await twoDevices("nothing");
+		// What the other device's 0.6.0 does to the shared files: its snapshots replace all others, its journal starts again.
+		const olderDevice = (): void => {
+			removeUnder(a, SNAPSHOTS);
+			for (const [p, text] of filesUnder(b, SNAPSHOTS)) a.fs.files.set(p, text);
+			a.fs.files.set(OLD_JOURNAL_PATH, b.fs.files.get(JOURNAL_PATH.replace("d-test", "d-b")) ?? "");
+		};
+		olderDevice();
+		await save(a, "mine3");
+		const journal = a.fs.files.get(OLD_JOURNAL_PATH);
+		await saveHourly(a, "h", 2);
+		// The other device's journal is not this device's to write.
+		expect(a.fs.files.get(OLD_JOURNAL_PATH)).toBe(journal);
+		await saveHourly(b, "later", 3);
+		olderDevice();
+		await a.store.close();
+		await arrive(a, b.dbText(), arrival, false);
+		await expectToldOnce(a, ["h0", "h1", "mine1", "mine2", "mine3"], "theirs1");
+	});
+});
+
+describe("the bases of this device", () => {
+	const fail = () => {
+		throw new Error("disk full");
+	};
+	/** What a damaged file recovers to when nothing but this device's own files is left. */
+	async function fromOwnFiles(a: Harness): Promise<string[]> {
+		removeUnder(a, SNAPSHOTS);
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect(a.store.readOnlyState).toMatchObject({ reason: "damaged" });
+		return [...a.store.data.tasks.keys()].sort();
+	}
+	async function saved(): Promise<Harness> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine1", "mine2");
+		return a;
+	}
+
+	it("#315: 12 failed full saves leave the base of the last saved state, and one copy of the tries", async () => {
+		const a = await saved();
+		const [base] = ownBases(a);
+		const lastSaved = revisionOf(a.dbText())!;
+		const failing = interceptWrite(a, (p) => p === a.dbPath, fail);
+		await a.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
+		for (let i = 0; i < 11; i++) await save(a, `try${i}`);
+		expect(failing.hits).toBe(12);
+		expect(ownBases(a)).toHaveLength(2);
+		expect(ownBases(a)).toContain(base);
+		removeUnder(a, SNAPSHOTS);
+		const text = await a.store.recoverRevision(lastSaved);
+		expect([...load(text!).tasks.keys()]).toEqual(["mine1", "mine2"]);
+	});
+
+	it("#315: full saves whose shared copy fails too leave one copy of the tries", async () => {
+		const a = await saved();
+		interceptWrite(a, (p) => p === a.dbPath || p.startsWith(SNAPSHOTS), fail);
+		a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => d, "r-outside00001"));
+		await a.store.handleExternalChange();
+		for (let i = 0; i < 6; i++) await save(a, `try${i}`);
+		expect(ownBases(a)).toHaveLength(2);
+	});
+
+	it("#315: copies a crash cut short, with complete names, are neither taken for the base nor push it out", async () => {
+		const a = await saved();
+		for (let i = 0; i < 3; i++) {
+			await a.store.close();
+			// The name of a copy of the current state, a minute later than any other, and half its text.
+			const stamp = a.clock.now().toISOString().replace(/[-:.]/g, "");
+			a.fs.files.set(`${OWN_FILES}hourly-${stamp}~${stamp}~${revisionOf(a.dbText())}.cpbase`, a.dbText().slice(0, -40));
+			a.clock.advance(60_000);
+			await reopen(a);
+			await save(a, `again${i}`);
+		}
+		expect(ownBases(a).length).toBeLessThanOrEqual(DEVICE_KEEP);
+		expect(await fromOwnFiles(a)).toEqual(["again0", "again1", "again2", "mine1", "mine2"]);
+	});
+
+	it.each<{ name: string; match: (path: string) => boolean }>([
+		{ name: "this device's", match: (p) => p.startsWith(OWN_FILES) && p.endsWith(".cpbase") },
+		{ name: "the shared", match: (p) => p.startsWith(SNAPSHOTS) },
+	])("#315: while $name copies cannot be written for hours, every saved edit stays recoverable and no copies pile up", async ({ match }) => {
+		const a = await saved();
+		interceptWrite(a, match, fail);
+		await saveHourly(a, "h", 5);
+		expect(a.events.some((e) => e.type === "backup-error")).toBe(true);
+		expect(ownBases(a).length).toBeLessThanOrEqual(DEVICE_KEEP);
+		expect(await fromOwnFiles(a)).toEqual(["h0", "h1", "h2", "h3", "h4", "mine1", "mine2"]);
+	});
+
+	it("#315: with its bases gone, the edit logged just before a crash is shown, not what another device saved after the same version", async () => {
+		const a = await saved();
+		const b = a.device("d-b", "backups");
+		b.clock.advance(5 * 60_000);
+		await b.store.open();
+		await save(b, "theirs");
+		a.fs.failNextWrite((p) => p === a.dbPath);
+		a.addTask(makeTask("logged"));
+		await a.saveNow();
+		for (const p of ownBases(a)) a.fs.files.delete(p);
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["mine1", "mine2", "logged"]);
+	});
+
+	it("#315: a replacement of all records whose copies all fail is not logged as a change of single ones", async () => {
+		const a = await saved();
+		interceptWrite(a, (p) => p.endsWith(".cpbase") && p !== a.dbPath, fail);
+		await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), null);
+		expect(a.local.getLastWritten("db-1")).toBe(revisionOf(a.dbText()));
+		// Nothing holds the replaced state, so no older one may be handed out under its revision.
+		expect(await a.store.recoverRevision(revisionOf(a.dbText())!)).toBeNull();
+	});
+
+	it("#315: a base survives a clock that was far ahead for a while", async () => {
+		const a = await saved();
+		a.clock.advance(400 * 24 * SNAPSHOT_INTERVAL_MS);
+		await saveHourly(a, "ahead", 3);
+		a.clock.set("2026-10-01T12:00:00.000Z");
+		await saveHourly(a, "after", 3);
+		expect(ownBases(a)).toHaveLength(DEVICE_KEEP);
+		await save(a, "last");
+		expect(await fromOwnFiles(a)).toEqual(["after0", "after1", "after2", "ahead0", "ahead1", "ahead2", "last", "mine1", "mine2"]);
+	});
+});
+
+describe("a device whose id was lost with its local storage", () => {
+	it.each<{ name: string; before: (a: Harness) => Promise<void>; after?: (a: Harness) => void }>([
+		{ name: "its files are the only ones", before: async () => {} },
+		{
+			name: "another device took a snapshot after its last base",
+			before: async (a) => {
+				const b = a.device("d-b", "backups");
+				b.clock.set("2026-10-01T10:00:30.000Z");
+				await b.store.open();
+				await save(b, "theirs");
+				await b.store.snapshot("pre-sync");
+				a.clock.advance(60_000);
+			},
+		},
+		{ name: "the history holds none of its snapshots", before: async () => {}, after: (a) => removeUnder(a, SNAPSHOTS) },
+	])("#315: a damaged file shows its edits when $name, and its files stay", async ({ before, after }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine1");
+		await before(a);
+		await save(a, "mine2");
+		await a.store.close();
+		after?.(a);
+		const orphans = filesUnder(a, OWN_FILES);
+		const renewed = a.device("d-new", "everything");
+		renewed.local.setKnownDbId("db-1");
+		renewed.fs.files.set(renewed.dbPath, "garbage");
+		await renewed.store.open();
+		expect([...renewed.store.data.tasks.keys()]).toEqual(["mine1", "mine2"]);
+		await renewed.store.restoreRecovered();
+		await saveHourly(renewed, "h", 4);
+		expect(filesUnder(a, OWN_FILES)).toEqual(orphans);
+	});
+});
+
+describe("edits missing from the version that ends a read-only state", () => {
+	const theirs = () => descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	async function closed(): Promise<Harness> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine1", "mine2");
+		await a.store.close();
+		return a;
+	}
+
+	it("#315: a file of an unknown database, then another version: the user is told once and gets the copy", async () => {
+		const a = await closed();
+		// The header is gone and this device does not know the file's path, so nothing could be recovered yet.
+		a.local.knownDbId = null;
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(0);
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs");
+	});
+
+	it("#315: a newer-schema file, then another version: the user is told once and gets the copy", async () => {
+		const a = await closed();
+		a.fs.files.set(a.dbPath, theirs().replace(/"schemaVersion":\d+/u, '"schemaVersion":99'));
+		await reopen(a);
+		expect(a.store.readOnlyState?.reason).toBe("newer-schema");
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		await expectToldOnce(a, ["mine1", "mine2"], "theirs");
+	});
+
+	it("#315: a damaged file, then an older version without the last edit: the user is told once and gets the copy", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "theirs");
+		const older = a.dbText();
+		await save(a, "mine");
+		await a.store.close();
+		await arrive(a, older, "file damaged, then valid", false);
+		await expectToldOnce(a, ["mine", "theirs"], "theirs");
+	});
+
+	it("#315: a damaged file shown from an older snapshot, then another version: the last edits are in the copy, not the state that was shown", async () => {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "shown", 1);
+		await save(a, "mine");
+		await a.store.close();
+		// This device's own files are out of reach while the damaged file opens.
+		const own = filesUnder(a, OWN_FILES);
+		removeUnder(a, OWN_FILES);
+		a.fs.files.set(a.dbPath, damaged(theirs()));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["shown0"]);
+		for (const [p, text] of own) a.fs.files.set(p, text);
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		expect(announced(a)).toEqual([["mine", "shown0"]]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: with all full copies gone, the edits its journal has on top of the file are in the copy", async () => {
+		const a = await closed();
+		const text = a.dbText();
+		await reopen(a);
+		interceptWrite(a, (p) => p === a.dbPath, () => {
+			throw new Error("file locked");
+		}, 1);
+		await save(a, "logged");
+		for (const p of [...a.fs.files.keys()]) if (p.startsWith(`${ROOT}/`) && p.endsWith(".cpbase")) a.fs.files.delete(p);
+		await arrive(a, text, "file replaced", false);
+		await expectToldOnce(a, ["logged", "mine1", "mine2"], "mine1");
+	});
+
+	it("#315: a newer-schema file of another database, with edits pending at the close: what was saved here before is still looked for", async () => {
+		const a = harness();
+		await a.store.open();
+		const start = a.dbText();
+		await save(a, "one", "two");
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, emptyDbText("db-2", "r-other").replace(/"schemaVersion":\d+/u, '"schemaVersion":99'));
+		await a.store.handleExternalChange();
+		await a.store.close();
+		await arrive(a, descendant(start, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, ["one", "two"], "theirs");
+	});
+
+	it("#315: when no backup is left, the notice comes once and names no copy", async () => {
+		const a = await closed();
+		removeUnder(a, `${ROOT}/`);
+		a.fs.files.set(a.dbPath, damaged(theirs()));
+		await reopen(a);
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		expect(a.events.filter((e) => e.type === "lost-revision")).toMatchObject([{ path: null }]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each([
+		{ name: "", saveAfter: false, told: [["theirs"]] },
+		{ name: ", and so is an edit saved here after it", saveAfter: true, told: [["mine3", "theirs"]] },
+	])("#315: a version of another device, taken over after a notice, is gone on the next open$name: it is in the copy", async ({ saveAfter, told }) => {
+		const a = harness();
+		await a.store.open();
+		const older = a.dbText();
+		await save(a, "mine1", "mine2");
+		a.fs.files.set(a.dbPath, theirs());
+		await a.store.handleExternalChange();
+		if (saveAfter) await save(a, "mine3");
+		await a.store.close();
+		await arrive(a, older, "file replaced", false);
+		expect(announced(a)).toEqual(told);
+	});
+
+	it("#315: a version of another device, taken over after a notice, is gone on the next open with an older edit of this device: that edit is in the copy", async () => {
+		const a = harness();
+		await a.store.open();
+		const older = a.dbText();
+		await save(a, "mine1");
+		const taken = descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+		await save(a, "mine2");
+		a.fs.files.set(a.dbPath, taken);
+		await a.store.handleExternalChange();
+		await a.store.close();
+		a.fs.files.set(a.dbPath, older);
+		await reopen(a);
+		expect(announced(a)).toEqual([["mine1", "theirs"]]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each<{ name: string; between?: (a: Harness) => Promise<void> }>([
+		{ name: "after a save" },
+		{
+			name: "when the backups hold a later one of another device",
+			between: async (a) => {
+				const b = a.device("d-b", "backups");
+				b.clock.advance(SNAPSHOT_INTERVAL_MS);
+				await b.store.open();
+				await save(b, "theirs");
+			},
+		},
+		{
+			name: "after edits that could not be written were kept as a copy",
+			between: async (a) => {
+				await reopen(a);
+				const locked = interceptWrite(a, (p) => p === a.dbPath, () => {
+					throw new Error("file locked");
+				});
+				await save(a, "e1");
+				await a.store.close();
+				locked.restore();
+			},
+		},
+	])("#315: the same version coming back $name loads without a notice", async ({ between }) => {
+		const a = await closed();
+		const text = a.dbText();
+		await between?.(a);
+		await arrive(a, text, "file damaged, then valid", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: with the local storage lost, edits shown from the backups and missing from the file that comes back are in the copy", async () => {
+		const a = harness();
+		await a.store.open();
+		const older = a.dbText();
+		await save(a, "mine");
+		await a.store.close();
+		const renewed = a.device("d-new", "everything");
+		renewed.local.setKnownDbId("db-1");
+		renewed.fs.files.set(renewed.dbPath, damaged(older));
+		await renewed.store.open();
+		renewed.fs.files.set(renewed.dbPath, older);
+		await renewed.store.handleExternalChange();
+		expect(announced(renewed)).toEqual([["mine"]]);
+	});
+});
+
+describe("another version that arrives while Logwell is open", () => {
+	it.each<{ name: string; newer: (a: Harness, b: Harness) => Promise<void>; kept: string[] }>([
+		{ name: "saved here", newer: (a) => save(a, "mine"), kept: ["mine", "old"] },
+		{
+			name: "loaded from another device",
+			newer: async (a, b) => {
+				await save(b, "theirs");
+				a.fs.files.set(a.dbPath, b.dbText());
+				await a.store.handleExternalChange();
+			},
+			kept: ["old", "theirs"],
+		},
+		{ name: "60 saves later", newer: (a) => save(a, ...Array.from({ length: 60 }, () => "mine")), kept: ["mine", "old"] },
+	])("#315: put back to an older one, the newer one, $name, is in a copy, told once", async ({ newer, kept }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "old");
+		const older = a.dbText();
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await newer(a, b);
+		expect(announced(a)).toEqual([]);
+		await arrive(a, older, "file replaced", true);
+		await expectToldOnce(a, kept, "old");
+	});
+
+	it("#315: of another database, which leaves out edits saved in it here before: they are told once, beside the copy of the one that was open", async () => {
+		const a = harness();
+		await a.store.open();
+		const theirs = descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+		await save(a, "mine1", "mine2");
+		await a.store.close();
+		a.fs.files.set(a.dbPath, emptyDbText("db-2"));
+		await reopen(a);
+		a.fs.files.set(a.dbPath, theirs);
+		await a.store.handleExternalChange();
+		expect(announced(a)).toEqual([[], ["mine1", "mine2"]]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("edits whose write to the database file failed until the app was killed", () => {
+	/** Fails every write of the database file; `restore` ends that. */
+	const lock = (a: Harness) =>
+		interceptWrite(a, (p) => p === a.dbPath, () => {
+			throw new Error("file locked");
+		});
+	const theirs = (text: string): string => descendant(text, (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+
+	const BEFORE: { name: string; before: (a: Harness) => Promise<void>; kept: string[] }[] = [
+		{ name: "after a save", before: (a) => save(a, "saved"), kept: ["e1", "e2", "saved"] },
+		{ name: "with no save of this device before", before: async () => {}, kept: ["e1", "e2"] },
+		{
+			name: "after loading a version of another device",
+			before: async (a) => {
+				await save(a, "saved");
+				a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
+				await a.store.handleExternalChange();
+			},
+			kept: ["e1", "e2", "loaded", "saved"],
+		},
+	];
+	const THEN: { then: string; file: (text: string) => string; arrival: Arrival }[] = [
+		{ then: "the file is as it was", file: (text) => text, arrival: "file replaced" },
+		{ then: "another device went on from the file", file: theirs, arrival: "file replaced" },
+		{ then: "another device went on, after a damaged file", file: theirs, arrival: "file damaged, then valid" },
+	];
+	it.each(BEFORE.flatMap((b) => THEN.map((t) => ({ ...b, ...t }))))("#315: $name, $then: they are in the copy, told once", async ({ before, kept, file, arrival }) => {
+		const a = harness();
+		await a.store.open();
+		await before(a);
+		const locked = lock(a);
+		await save(a, "e1", "e2");
+		locked.restore();
+		await arrive(a, file(a.dbText()), arrival, false);
+		expect(announced(a)).toEqual([kept]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+		await save(a, "after");
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each([
+		{ name: "the file is whole again", restore: false },
+		{ name: "Restore backup finds it whole again", restore: true },
+	])("#315: Logwell stayed open, the file was damaged, and $name with another version: they are in the copy, told once", async ({ restore }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const locked = lock(a);
+		await save(a, "e1");
+		locked.restore();
+		const text = theirs(a.dbText());
+		a.fs.files.set(a.dbPath, damaged(text));
+		await a.store.handleExternalChange();
+		a.fs.files.set(a.dbPath, text);
+		await (restore ? a.store.restoreRecovered() : a.store.handleExternalChange());
+		await expectToldOnce(a, ["e1", "saved"], "theirs");
+	});
+
+	it("#315: once they are in a copy, a damaged file shows the version without them", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const locked = lock(a);
+		await save(a, "e1");
+		locked.restore();
+		await reopen(a);
+		expect(announced(a)).toEqual([["e1", "saved"]]);
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["saved"]);
+	});
+
+	it("#315: the file was gone and is back as it was: they are in the copy, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		a.fs.files.delete(a.dbPath);
+		await save(a, "e1", "e2");
+		await arrive(a, text, "file replaced", false);
+		await expectToldOnce(a, ["e1", "e2", "saved"], "saved");
+	});
+
+	it.each([
+		{ name: "a save", file: (text: string) => text, kept: ["e1", "e2", "saved"] },
+		{ name: "a save, and the file was replaced", file: () => theirs(emptyDbText()), kept: ["e1", "e2", "saved"] },
+	])("#315: local storage that lost what it was told after $name: the copy still has the last edit", async ({ file, kept }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const { lastWritten } = a.local;
+		a.local.lastWritten = new Map(lastWritten);
+		const locked = lock(a);
+		await save(a, "e1", "e2");
+		locked.restore();
+		a.local.lastWritten = lastWritten;
+		await arrive(a, file(a.dbText()), "file replaced", false);
+		expect(announced(a)).toEqual([kept]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each<{ name: string; act: (a: Harness) => Promise<void> }>([
+		{
+			name: "a write that failed after the whole file landed",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+			},
+		},
+		{
+			name: "a write that failed after the whole file landed, and the file was damaged and came back",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+				const text = a.dbText();
+				a.fs.files.set(a.dbPath, damaged(text));
+				await a.store.handleExternalChange();
+				a.fs.files.set(a.dbPath, text);
+				await a.store.handleExternalChange();
+				expect(announced(a)).toEqual([]);
+			},
+		},
+		{
+			name: "a write that failed after the whole file landed, and another device went on from it",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath, 1_000_000);
+				await save(a, "e1");
+				a.fs.files.set(a.dbPath, theirs(a.dbText()));
+				await a.store.handleExternalChange();
+				expect(announced(a)).toEqual([]);
+			},
+		},
+		{
+			name: "a write that failed, and the one after it",
+			act: async (a) => {
+				a.fs.failNextWrite((p) => p === a.dbPath);
+				await save(a, "e1", "e2");
+			},
+		},
+		{
+			name: "a save refused because the file had changed",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, theirs(a.dbText()));
+				await save(a, "e1");
+				expect(announced(a)).toEqual([["e1", "saved"]]);
+				await save(a, "e2");
+			},
+		},
+		{
+			name: "a save refused because the file had changed, with no save after it",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, theirs(a.dbText()));
+				await save(a, "e1");
+				expect(announced(a)).toEqual([["e1", "saved"]]);
+			},
+		},
+		{
+			name: "edits kept as a copy when the database closed",
+			act: async (a) => {
+				const locked = lock(a);
+				await save(a, "e1");
+				await a.store.close();
+				locked.restore();
+				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
+			},
+		},
+		{
+			name: "edits kept as a copy when the database closed, whose write had landed after all",
+			act: async (a) => {
+				landUnseen(a);
+				await save(a, "e1");
+				const locked = lock(a);
+				await a.store.close();
+				locked.restore();
+				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
+			},
+		},
+		{
+			name: "edits kept as a copy when the file was damaged and the database closed",
+			act: async (a) => {
+				const locked = lock(a);
+				await save(a, "e1");
+				locked.restore();
+				const text = a.dbText();
+				a.fs.files.set(a.dbPath, damaged(text));
+				await a.store.handleExternalChange();
+				await a.store.close();
+				a.fs.files.set(a.dbPath, text);
+				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
+			},
+		},
+		{
+			name: "edits written by Restore backup after the file was damaged",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, damaged(a.dbText()));
+				await save(a, "e1");
+				await a.store.restoreRecovered();
+				expect(a.store.data.tasks.has("e1")).toBe(true);
+			},
+		},
+	])("#315: $name: nothing is told on the next open, nor after 60 saves elsewhere", async ({ act }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		await act(a);
+		const told = a.events.filter((e) => e.type === "lost-revision");
+		expect(told).toEqual([]);
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await save(b, ...Array.from({ length: 60 }, () => "busy"));
+		await arrive(a, b.dbText(), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("Restore backup", () => {
+	/** A damaged file of which the backups hold an older state only: this device's own files are gone. */
+	async function shownWithoutLastEdit(): Promise<{ a: Harness; saved: string }> {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "shown", 1);
+		await save(a, "mine");
+		await a.store.close();
+		const saved = a.dbText();
+		removeUnder(a, OWN_FILES);
+		a.fs.files.set(a.dbPath, damaged(saved));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["shown0"]);
+		return { a, saved };
+	}
+
+	it("#315: of a state without this device's last edit says so once", async () => {
+		const { a } = await shownWithoutLastEdit();
+		const last = a.local.getLastWritten("db-1");
+		await a.store.restoreRecovered();
+		expect(a.events.filter((e) => e.type === "lost-revision")).toEqual([{ type: "lost-revision", revision: last, path: null }]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: says nothing when the file is whole again by then", async () => {
+		const { a, saved } = await shownWithoutLastEdit();
+		a.fs.files.set(a.dbPath, saved);
+		await a.store.restoreRecovered();
+		expect([...a.store.data.tasks.keys()].sort()).toEqual(["mine", "shown0"]);
+		expect(a.events.filter((e) => e.type === "lost-revision")).toEqual([]);
+	});
+
+	it.each([
+		{ name: "found in the backups", open: false },
+		{ name: "that was open, with an edit no file has", open: true },
+	])("#315: of the last state, $name, says nothing", async ({ open }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		a.fs.files.set(a.dbPath, damaged(a.dbText()));
+		if (open) await save(a, "pending");
+		else await reopen(a);
+		await a.store.restoreRecovered();
+		expect(a.events.filter((e) => e.type === "lost-revision")).toEqual([]);
+		await a.store.close();
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(open ? 2 : 1);
+		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("edits held only by a later version", () => {
+	async function movedOn(saves: number): Promise<{ a: Harness; later: string }> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const later = descendants(a.dbText(), saves, "b");
+		a.fs.files.set(a.dbPath, later);
+		await reopen(a);
+		await a.store.close();
+		removeUnder(a, SNAPSHOTS);
+		expect(ownBases(a)).toHaveLength(2);
+		a.fs.files.delete(ownBases(a)[0]!);
+		return { a, later };
+	}
+
+	it("#315: a file that goes back to before the edit brings that later version as the copy", async () => {
+		const { a } = await movedOn(3);
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, ["mine"], "theirs");
+	});
+
+	it("#315: the edit is found when it left the history of the newest copy, which goes on from the copies that hold it", async () => {
+		const { a, later } = await movedOn(20);
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		// Versions of 0.6.0, which name no device's last revision.
+		for (const [path, text] of filesUnder(a, OWN_FILES)) if (path !== JOURNAL_PATH) a.fs.files.set(path, withRevisions(text, null));
+		const stamp = a.clock.now().toISOString().replace(/[-:.]/gu, "");
+		a.fs.files.set(`${SNAPSHOTS}hourly-${stamp}~${stamp}~r-c0035.cpbase`, withRevisions(descendants(later, 35, "c"), null));
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		await expectToldOnce(a, ["mine"], "theirs");
+	});
+
+	it("#315: many more saves elsewhere are no loss, although the edit's revision left the file's history", async () => {
+		const { a, later } = await movedOn(40);
+		await arrive(a, descendants(later, 30, "c"), "file replaced", false);
+		expect(readHeader(a.dbText())?.history).not.toContain(a.local.getLastWritten("db-1"));
+		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("more saves elsewhere than a file's history holds", () => {
+	const LONG = 60;
+	const saveMany = (h: Harness): Promise<void> => save(h, ...Array.from({ length: LONG }, (_, i) => `theirs${i}`));
+
+	/** Both start with the task "common"; A then does `edit`, and the other device saves 60 times without having seen it. */
+	async function longFork(edit: (a: Harness) => Promise<void>): Promise<{ a: Harness; text: string }> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await edit(a);
+		await saveMany(b);
+		a.clock.set(b.clock.now().toISOString());
+		return { a, text: b.dbText() };
+	}
+
+	it.each([
+		{ state: "open", open: true, arrival: "file replaced" as const },
+		{ state: "closed", open: false, arrival: "file replaced" as const },
+		{ state: "open", open: true, arrival: "file damaged, then valid" as const },
+		{ state: "closed", open: false, arrival: "file damaged, then valid" as const },
+	])("#315: $arrival while Logwell is $state: an edit the other device never saw is in the copy, told once", async ({ open, arrival }) => {
+		const { a, text } = await longFork((h) => save(h, "mine"));
+		expect(readHeader(text)?.history).not.toContain("r-000000000000");
+		if (!open) await a.store.close();
+		await arrive(a, text, arrival, open);
+		await expectToldOnce(a, ["common", "mine"], "theirs0");
+	});
+
+	it("#315: an edit of a task both have is kept too, on the first open after an update from 0.6.0", async () => {
+		const { a, text } = await longFork((h) => save(h, "common"));
+		await a.store.close();
+		asOlderVersion(a);
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		expect(announced(a)).toEqual([["common"]]);
+		const lost = a.events.find((e) => e.type === "lost-revision");
+		expect(a.fs.files.get(lost?.type === "lost-revision" ? lost.path! : "")).toContain("Edited 2026");
+	});
+
+	/** The file another device has after it went on from this one's: as it wrote it, or as 0.6.0 does. */
+	const WRITERS = [
+		{ writer: "a device with this version", as: (text: string) => text },
+		{ writer: "a device with 0.6.0", as: (text: string) => withRevisions(text, null) },
+	];
+
+	it.each(WRITERS.flatMap((w) => [true, false].map((open) => ({ ...w, open, state: open ? "open" : "closed" }))))(
+		"#315: $writer had seen every edit, Logwell $state here: nothing is told",
+		async ({ as, open }) => {
+			const a = harness();
+			await a.store.open();
+			await save(a, "common", "mine");
+			const b = a.device("d-b", "nothing");
+			await b.store.open();
+			await saveMany(b);
+			await save(b, "mine");
+			if (!open) await a.store.close();
+			await arrive(a, as(b.dbText()), "file replaced", open);
+			expect(readHeader(a.dbText())?.history).not.toContain(a.local.getLastWritten("db-1"));
+			expect(announced(a)).toEqual([]);
+			expect(await a.store.listConflicts()).toEqual([]);
+		},
+	);
+
+	it.each(WRITERS.flatMap((w) => [true, false].map((open) => ({ ...w, open, state: open ? "open" : "closed" }))))(
+		"#315: $writer never saw the last edit, Logwell $state here: it is in the copy, told once",
+		async ({ as, open }) => {
+			const { a, text } = await longFork((h) => save(h, "mine"));
+			if (!open) await a.store.close();
+			await arrive(a, as(text), "file replaced", open);
+			await expectToldOnce(a, ["common", "mine"], "theirs0");
+		},
+	);
+
+	it.each([
+		{ names: ["d-b"], older: "none of them with 0.6.0" },
+		{ names: ["d-b", "d-c"], older: "none of them with 0.6.0" },
+		{ names: ["d-b", "d-c"], older: "the last one with 0.6.0", as: (text: string) => withRevisions(text, null) },
+	])("#315: devices that take turns, $names.length besides this one, $older, never see a notice", async ({ names, as }) => {
+		const a = harness();
+		await a.store.open();
+		const all = [a, ...names.map((id) => a.device(id, "nothing"))];
+		for (const h of all.slice(1)) await h.store.open();
+		for (let turn = 0; turn < 7; turn++) {
+			const h = all[turn % all.length]!;
+			// One edits what another one made last, the way it goes with one shared list.
+			await save(h, `last${turn - 1}`, ...Array.from({ length: LONG }, () => "busy"), `last${turn}`);
+			const older = as !== undefined && h === all.at(-1);
+			const text = older ? as(h.dbText()) : h.dbText();
+			for (const [i, other] of all.entries()) {
+				if (other === h) continue;
+				other.clock.set(h.clock.now().toISOString());
+				// Every other time it was closed meanwhile.
+				const open = (turn + i) % 2 === 0;
+				if (!open) await other.store.close();
+				await arrive(other, text, "file replaced", open);
+				expect(announced(other), `turn ${turn}, ${other.dbPath} ${i}`).toEqual([]);
+			}
+		}
+	});
+
+	/** A task that carries an old date, as an import or a restored backup brings it. */
+	const addOld = async (h: Harness, id: string): Promise<void> => {
+		h.addTask(makeTask(id, { createdAt: "2020-01-01T10:00:00.000Z", modifiedAt: "2020-01-01T10:00:00.000Z" }));
+		await h.saveNow();
+		h.clock.advance(60_000);
+	};
+
+	it.each(WRITERS)("#315: $writer never saw this device's first save, of a task with an old date: it is in the copy, told once", async ({ as }) => {
+		const a = harness();
+		await a.store.open();
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await save(b, "common");
+		a.fs.files.set(a.dbPath, b.dbText());
+		await a.store.handleExternalChange();
+		await addOld(a, "old");
+		await saveMany(b);
+		await a.store.close();
+		a.clock.set(b.clock.now().toISOString());
+		await arrive(a, as(b.dbText()), "file replaced", false);
+		await expectToldOnce(a, ["common", "old"], "theirs0");
+	});
+
+	it("#315: an older edit of this device in a version of 0.6.0 it took over, missing 60 saves later: it is in the copy, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		const c = a.device("d-c", "nothing");
+		await save(a, "mine1");
+		const taken = withRevisions(descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), null);
+		await save(a, "mine2");
+		await arrive(a, taken, "file replaced", true);
+		expect(announced(a)).toEqual([["mine1", "mine2"]]);
+		await a.store.close();
+		await c.store.open();
+		await saveMany(c);
+		await arrive(a, c.dbText(), "file replaced", false);
+		await expectToldOnce(a, ["mine1", "theirs"], "theirs0");
+	});
+
+	it.each([
+		{ name: "an older task", gone: "common", told: [] },
+		// Nothing in the file of 0.6.0 tells this from a task it never saw.
+		{ name: "the task saved last here", gone: "mine", told: [["common", "mine"]] },
+	])("#315: a device with 0.6.0 had seen every edit and deleted $name for good: $told.length notices", async ({ gone, told }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common", "mine");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		await a.store.close();
+		const text = descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== gone)) }), "r-deleted");
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		expect(announced(a)).toEqual(told);
+	});
+
+	it("#315: a device with 0.6.0 had seen every edit, changed the last one and deleted an older task: nothing is told", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		// Two changes in one save, in the same moment, are the save that both have seen.
+		const now = a.clock.now().toISOString();
+		for (const title of ["first", "second"]) a.addTask(makeTask("twice", { title, createdAt: now, modifiedAt: now }));
+		await a.saveNow();
+		a.clock.advance(60_000);
+		await save(a, "last");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		await save(b, "last");
+		await a.store.close();
+		const text = descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== "common")) }), "r-deleted");
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: a record saved again as it was does not pass for an edit that a device with 0.6.0 has seen", async () => {
+		const { a, text } = await longFork(async (h) => {
+			await save(h, "mine");
+			// What an undone change of it leaves.
+			h.addTask(h.store.data.tasks.get("common")!);
+			await h.saveNow();
+		});
+		await a.store.close();
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		await expectToldOnce(a, ["common", "mine"], "theirs0");
+	});
+
+	it("#315: an undone edit that a device with 0.6.0 has seen, but not that it was undone, is in the copy as it is here", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const before = a.store.data.tasks.get("common")!;
+		await save(a, "common");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		a.addTask(before);
+		await a.saveNow();
+		await saveMany(b);
+		await a.store.close();
+		await arrive(a, withRevisions(b.dbText(), null), "file replaced", false);
+		const [told] = a.events.filter((e) => e.type === "lost-revision");
+		expect(load(a.fs.files.get(told!.path!)!).tasks.get("common")).toEqual(before);
+	});
+
+	it("#315: an edit made while such a file is compared is in a copy", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common", "mine");
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await saveMany(b);
+		const list = a.fs.list.bind(a.fs);
+		a.fs.list = async (dir) => {
+			a.fs.list = list;
+			a.addTask(makeTask("typed"));
+			return list(dir);
+		};
+		await arrive(a, withRevisions(b.dbText(), null), "file replaced", true);
+		expect(announced(a)).toEqual([["common", "mine", "typed"]]);
+	});
+
+	it.each([
+		{ name: "first save", older: false },
+		{ name: "last save with 0.6.0", older: true },
+	])("#315: this device's $name, of a task that another device changed later without having seen it, is in the copy", async ({ older }) => {
+		const b = harness();
+		await b.store.open();
+		await save(b, "common");
+		const a = b.device("d-a", "nothing");
+		if (older) {
+			// The names start on the other device, from a version that this one had with 0.6.0.
+			b.fs.files.set(b.dbPath, withRevisions(b.dbText(), null));
+			a.fs.files.set(a.dbPath, b.dbText());
+			await reopen(b);
+		}
+		await a.store.open();
+		a.clock.advance(60_000);
+		await save(a, "common");
+		if (older) {
+			await a.store.close();
+			asOlderVersion(a);
+		}
+		b.clock.advance(300_000);
+		await saveMany(b);
+		await save(b, "common");
+		await arrive(a, b.dbText(), "file replaced", false);
+		expect(announced(a)).toEqual([["common"]]);
+	});
+
+	it("#315: a deletion that a device with 0.6.0 never saw is kept too", async () => {
+		const { a, text } = await longFork(async (h) => {
+			h.store.commit({ ...h.store.data, tasks: new Map() }, [{ c: "tasks", id: "common", v: null }]);
+			await h.saveNow();
+		});
+		await a.store.close();
+		await arrive(a, withRevisions(text, null), "file replaced", false);
+		await expectToldOnce(a, [], "common");
+	});
+
+	it("#315: this device's later saves, back after it went on from an older one of them, are no loss of that one", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "old");
+		const older = a.dbText();
+		await saveMany(a);
+		const later = a.dbText();
+		await arrive(a, older, "file replaced", true);
+		expect(announced(a)).toHaveLength(1);
+		await arrive(a, later, "file replaced", true);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: this device's later saves on top of another version, back after an older save of its own, leave that one's edit in a copy", async () => {
+		const a = harness();
+		await a.store.open();
+		const start = a.dbText();
+		await save(a, "old");
+		const older = a.dbText();
+		await arrive(a, descendant(start, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		await saveMany(a);
+		const later = a.dbText();
+		await arrive(a, older, "file replaced", true);
+		await a.store.close();
+		await arrive(a, later, "file replaced", false);
+		expect(announced(a)).toEqual([["old"]]);
+	});
+
+	it("#315: after a version of 0.6.0 that had every edit, one of another device that has them too is no loss", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		const [b, c] = [a.device("d-b", "nothing"), a.device("d-c", "nothing")];
+		for (const h of [b, c]) await h.store.open();
+		await saveMany(c);
+		await save(b, ...Array.from({ length: LONG }, (_, i) => `other${i}`));
+		await a.store.close();
+		await arrive(a, withRevisions(c.dbText(), null), "file replaced", false);
+		await a.store.close();
+		await arrive(a, b.dbText(), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#315: a save kept in a copy that had landed after all counts as this device's last, 60 saves later", async () => {
+		const a = harness();
+		const b = a.device("d-b", "nothing");
+		await a.store.open();
+		await b.store.open();
+		await save(a, "mine");
+		await save(b, "theirs");
+		await arrive(a, b.dbText(), "file replaced", true);
+		landUnseen(a);
+		await save(a, "landed");
+		const locked = interceptWrite(a, (p) => p === a.dbPath, () => {
+			throw new Error("file locked");
+		});
+		await a.store.close();
+		locked.restore();
+		await reopen(a);
+		await arrive(b, a.dbText(), "file replaced", true);
+		await saveMany(b);
+		await a.store.close();
+		await arrive(a, descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== "theirs")) }), "r-deleted"), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each<{ name: string; choose: (h: Harness, path: string) => Promise<void> }>([
+		{ name: "keeping mine", choose: async (h, path) => { await h.store.restoreConflict(path); await h.store.resolveConflict(path); } },
+		{ name: "keeping theirs", choose: (h, path) => h.store.resolveConflict(path) },
+		{ name: "no choice yet", choose: async () => {} },
+	])("#315: after $name, neither the next open nor 60 more saves elsewhere tell it again", async ({ choose }) => {
+		for (const open of [true, false]) {
+			const { a, text } = await longFork((h) => save(h, "mine"));
+			await arrive(a, text, "file replaced", true);
+			await choose(a, (await a.store.listConflicts())[0]!.path);
+			const kept = (await a.store.listConflicts()).length;
+			await a.store.close();
+			await reopen(a);
+			expect(announced(a)).toEqual([]);
+			const b = a.device("d-b", "nothing");
+			await b.store.open();
+			await saveMany(b);
+			if (!open) await a.store.close();
+			await arrive(a, b.dbText(), "file replaced", open);
+			expect(announced(a)).toEqual([]);
+			expect(await a.store.listConflicts()).toHaveLength(kept);
+		}
+	});
+
+	it("#315: a damaged file shows the later version, although this device's last edit left its history", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const b = a.device("d-b", "backups");
+		await b.store.open();
+		// Hourly, so no journal leads from the edit to what is there now.
+		await saveHourly(b, "theirs", LONG);
+		a.clock.set(b.clock.now().toISOString());
+		a.fs.files.set(a.dbPath, damaged(b.dbText()));
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(LONG + 1);
+	});
+});
+
+describe("the last revision of each device in the header", () => {
+	async function opened(text = emptyDbText()): Promise<Harness> {
+		const h = harness(text);
+		await h.store.open();
+		return h;
+	}
+
+	it("#315: every save sets the entry of its own device and keeps the others", async () => {
+		const a = await opened();
+		await save(a, "one", "two");
+		const mine = revisionOf(a.dbText());
+		expect(revisionsIn(a.dbText())).toEqual({ "start:": "r-000000000000", "d-test": mine });
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		await save(b, "three");
+		expect(revisionsIn(b.dbText())).toEqual({ "start:": "r-000000000000", "d-test": mine, "d-b": revisionOf(b.dbText()) });
+	});
+
+	it("#315: a file without the entry is opened, shown and closed without a change, and read back the same", async () => {
+		const text = emptyDbText();
+		expect(revisionsIn(text)).toBeUndefined();
+		const a = await opened(text);
+		await a.store.close();
+		expect(a.dbText()).toBe(text);
+		expect(a.store.serialize()).toBe(text);
+	});
+
+	it("#315: a save after one of 0.6.0, which drops the entry, starts it again from that one", async () => {
+		const a = await opened();
+		await save(a, "one");
+		a.fs.files.set(a.dbPath, withRevisions(descendant(a.dbText(), (d) => d, "r-older"), null));
+		await a.store.handleExternalChange();
+		await save(a, "two");
+		expect(revisionsIn(a.dbText())).toEqual({ "start:": "r-older", "d-test": revisionOf(a.dbText()) });
+	});
+
+	it("#315: at most 32 entries are kept, the devices that saved last: the start goes first", async () => {
+		const others = [["start:", "r-start"], ...Array.from({ length: 31 }, (_, i) => [`d-${i}`, `r-${i}`])];
+		const a = await opened(withRevisions(emptyDbText(), JSON.stringify(Object.fromEntries(others))));
+		await save(a, "one", "two");
+		const kept = Object.keys(revisionsIn(a.dbText())!);
+		expect(kept).toEqual([...others.slice(1).map(([id]) => id), "d-test"]);
+		const b = a.device("d-20", "nothing");
+		await b.store.open();
+		await save(b, "three");
+		expect(Object.keys(revisionsIn(b.dbText())!)).toEqual([...kept.filter((id) => id !== "d-20"), "d-20"]);
+	});
+
+	it.each([
+		{ name: "a list", json: '["r-1"]', kept: { "start:": "r-000000000000" } },
+		{ name: "null", json: "null", kept: { "start:": "r-000000000000" } },
+		{ name: "a text", json: '"d-a"', kept: { "start:": "r-000000000000" } },
+		{ name: "ids and revisions that cannot go in a file name", json: '{"../x":"r-1","d-a":"../r","":"r-1","d-b":"r-b"}', kept: { "d-b": "r-b" } },
+		{ name: "revisions of another type", json: '{"d-a":5,"d-c":null,"d-d":["r-1"],"d-b":"r-b"}', kept: { "d-b": "r-b" } },
+		{ name: "names every object has", json: '{"__proto__":"r-1","constructor":"r-2"}', kept: Object.fromEntries([["__proto__", "r-1"], ["constructor", "r-2"]]) },
+	])("#315: with $name in it, the file opens, stays as it is, and a save writes what is valid", async ({ json, kept }) => {
+		const text = withRevisions(emptyDbText(), json);
+		const a = await opened(text);
+		expect(a.events.map((e) => e.type)).toEqual(["loaded"]);
+		expect(a.dbText()).toBe(text);
+		await save(a, "one");
+		expect(Object.entries(revisionsIn(a.dbText())!)).toEqual([...Object.entries(kept), ["d-test", revisionOf(a.dbText())]]);
+	});
+
+	it("#315: a snapshot and an import keep it, and the copy of pending edits names its own revision", async () => {
+		const a = await opened();
+		await save(a, "one");
+		const before = revisionsIn(a.dbText());
+		await a.store.snapshot("pre-sync");
+		const [snapshot] = await a.store.listSnapshots();
+		expect(revisionsIn(a.fs.files.get(snapshot!.path)!)).toEqual(before);
+		await a.store.replaceAll(collectionsOf(load(emptyDbText())), "pre-import");
+		expect(revisionsIn(a.dbText())).toEqual({ ...before, "d-test": revisionOf(a.dbText()) });
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, descendant(emptyDbText(), (d) => d, "r-theirs"));
+		await a.store.handleExternalChange();
+		const [copy] = await a.store.listConflicts();
+		expect(revisionsIn(a.fs.files.get(copy!.path)!)).toEqual({ ...before, "d-test": copy!.revision });
+	});
+
+	it.each([
+		{ name: "another device's journal", path: `${ROOT}/devices/d-b.journal.ndjson`, entry: { "start:": "r-000000000000", "d-b": "r-2" }, start: "r-000000000000" },
+		{ name: "the journal of a version up to 0.6.0, which names no writer", path: OLD_JOURNAL_PATH, entry: {}, start: "r-2" },
+	])("#315: a state recovered with $name has the entry that belongs to it", async ({ path, entry, start }) => {
+		const a = await opened();
+		const lines = ["r-000000000000", "r-1"].map((base, i): JournalEntry => ({ rev: `r-${i + 1}`, base, at: "2026-10-01T10:00:00.000Z", ops: [{ c: "tasks", id: `t${i}`, v: makeTask(`t${i}`) }] }));
+		a.fs.files.set(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+		a.fs.files.set(a.dbPath, "garbage");
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()]).toEqual(["t0", "t1"]);
+		expect(revisionsIn(a.store.serialize()) ?? {}).toEqual(entry);
+		await a.store.restoreRecovered();
+		expect(revisionsIn(a.dbText())).toEqual({ ...entry, "start:": start, "d-test": revisionOf(a.dbText()) });
+	});
+});
+
+describe("whether a version holds edits another one lacks", () => {
+	const at = (time: string): string => `2026-10-01T${time}:00.000Z`;
+	const task = (id: string, time: string, title = id) => makeTask(id, { title, modifiedAt: at(time) });
+	type Records = Partial<Record<Exclude<keyof DbData, "meta">, [string, unknown][]>>;
+	/** A database last written at 12:00 with these records. */
+	const db = (records: Records): DbData => {
+		const base = load(emptyDbText());
+		return { ...base, ...Object.fromEntries(Object.entries(records).map(([c, r]) => [c, new Map(r)])), meta: { ...base.meta, writtenAt: at("12:00") } };
+	};
+	const tasks = (...list: ReturnType<typeof makeTask>[]): [string, unknown][] => list.map((t) => [t.id, t]);
+	const trash = (time: string, ...list: ReturnType<typeof makeTask>[]): [string, unknown][] => [["b1", { batchId: "b1", deletedAt: at(time), tasks: list }]];
+	/** What both have seen: the newest edit is from 11:30. */
+	const seen = task("seen", "11:30");
+	const tag = { ...makeTag("home"), modifiedAt: at("11:45") };
+	const section = { ...makeSection("s1", "inbox"), modifiedAt: at("11:45") };
+	const done = { taskId: "seen", occurrenceDate: "2026-10-01", status: "done", resolvedAt: at("11:45"), auto: false, completedOn: "2026-10-01", due: day("2026-10-01") };
+
+	it.each<{ name: string; ours: Records; theirs: Records; held: boolean }>([
+		{ name: "the same records", ours: { tasks: tasks(seen) }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "a task edited later here", ours: { tasks: tasks(seen, task("t", "10:01")) }, theirs: { tasks: tasks(seen, task("t", "10:00")) }, held: true },
+		{ name: "a task edited later there", ours: { tasks: tasks(seen, task("t", "10:00")) }, theirs: { tasks: tasks(seen, task("t", "10:01")) }, held: false },
+		{ name: "a difference at the same time, such as a followed note rename", ours: { tasks: tasks(task("t", "10:00")) }, theirs: { tasks: tasks(task("t", "10:00", "other")) }, held: false },
+		{ name: "a task written after the last edit both have", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a tag written after it", ours: { tasks: tasks(seen), tags: [["home", tag]] }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a section written after it", ours: { tasks: tasks(seen), sections: [["s1", section]] }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a day done after it", ours: { tasks: tasks(seen), occurrenceRecords: [["seen:2026-10-01", done]] }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "an older task that is not there, imported here or purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: true },
+		{ name: "a link that a sync removed there", ours: { tasks: tasks(seen), syncLinks: [["task:t", { kind: "task", logwellId: "t", ttId: "tt", modifiedAt: at("11:45") }]] }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "nothing in common", ours: { tasks: tasks(task("t", "09:00")), categories: [] }, theirs: { categories: [] }, held: true },
+		{ name: "a task in the Trash there", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "11:45")) }, held: false },
+		{ name: "a task edited here and in the Trash there with the older text", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "10:00")) }, held: true },
+		{ name: "a task deleted here and still shown there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen, task("t", "09:00")) }, held: true },
+		{ name: "a deleted task purged there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "a task edited here, then deleted, and still in the Trash there with the older text", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "11:40")) }, theirs: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, held: true },
+		{ name: "a record without a time that differs", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { id: "f", name: "b" }]] }, held: true },
+		{ name: "a record without a time that is the same", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { name: "a", id: "f" }]] }, held: false },
+		{ name: "a record without a time that is not there", ours: { savedFilters: [["f", { id: "f" }]] }, theirs: {}, held: true },
+	])("#315: $name: $held", ({ ours, theirs, held }) => {
+		// The Inbox both start with is older than every edit here.
+		expect(holdsEditsMissingFrom(db(ours), db(theirs))).toBe(held);
+	});
+});

@@ -82,7 +82,7 @@ export class DbSession {
 		const adapter = new AdapterGateway(obsidian.vault.adapter);
 		this.store = new CpbaseStore({
 			file: new VaultDbFile(obsidian, pinned),
-			backupsFor: (dbId) => new BackupStore(adapter, dbBackupRoot(backupRoot, dbId), systemClock),
+			backupsFor: (dbId) => new BackupStore(adapter, dbBackupRoot(backupRoot, dbId), systemClock, plugin.deviceId),
 			clock: systemClock,
 			ids: randomId,
 			deviceId: plugin.deviceId,

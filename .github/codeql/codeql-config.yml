@@ -1,0 +1,4 @@
+# What the code scan in ci.yml looks at. A finding that is wrong for this project is left out here,
+# by its rule id under `query-filters`, with a comment that says why.
+paths-ignore:
+  - test-vault

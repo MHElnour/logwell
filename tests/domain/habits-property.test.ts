@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isScheduled, nextVersion, streaks, total } from "../../src/domain/habits";
 import type { Checkin, Habit, Weekday } from "../../src/domain/types";
@@ -31,8 +31,8 @@ function checkinsOf(h: Habit, counts: number[], keep: (date: string) => boolean)
 }
 
 describe("properties", () => {
-	it("(1) check-ins on unscheduled days never change the current streak", () => {
-		fc.assert(
+	it("(1) check-ins on unscheduled days never change the current streak", async () => {
+		await fc.assert(
 			fc.property(dayHabit, perDay, perDay, (h, counts, extra) => {
 				// Adding check-ins on unscheduled days changes neither streak.
 				const scheduled = checkinsOf(h, counts, (d) => isScheduled(h, d));
@@ -46,8 +46,8 @@ describe("properties", () => {
 		);
 	});
 
-	it("(1) turning an unscheduled weekday on in a new version from tomorrow never changes today's streak", () => {
-		fc.assert(
+	it("(1) turning an unscheduled weekday on in a new version from tomorrow never changes today's streak", async () => {
+		await fc.assert(
 			fc.property(dayHabit, perDay, fc.nat(6), (h, counts, pick) => {
 				const v = h.versions[0]!;
 				if (v.schedule.kind !== "weekdays") return;
@@ -64,13 +64,13 @@ describe("properties", () => {
 		);
 	});
 
-	it("(2) a habit's total is the sum of its non-deleted check-ins, whatever the deleted ones hold", () => {
+	it("(2) a habit's total is the sum of its non-deleted check-ins, whatever the deleted ones hold", async () => {
 		const entry = fc.record({
 			day: fc.nat(DAYS.length - 1),
 			value: fc.integer({ min: 1, max: 1_000_000 }).map((n) => n / 1000),
 			deleted: fc.boolean(),
 		});
-		fc.assert(
+		await fc.assert(
 			fc.property(fc.constantFrom("count" as const, "quantity" as const), fc.array(entry, { maxLength: 80 }), (type, entries) => {
 				const h = habit("h", [ver("2026-07-01", { type, target: 5, unit: type === "quantity" ? "km" : null })]);
 				const list = entries.map((e) => ci("h", DAYS[e.day]!, e.value, e.deleted ? { deletedAt: "2026-10-14T10:00:00.000Z" } : {}));

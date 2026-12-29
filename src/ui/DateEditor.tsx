@@ -4,7 +4,7 @@ import type { DateSpec, LocalDate } from "../domain/types";
 import { readTimeText } from "../parsing";
 import { Icon, IconButton, SrOnly } from "./common";
 import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, dateReader, problemProps, typeFromDay } from "./DateField";
-import type { PopoverLook } from "./DetailsPopover";
+import type { PopoverLook } from "./LinePopover";
 import { type DateInputs, fullDate, specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
 import { useStableCallback, useUniqueId } from "./hooks";

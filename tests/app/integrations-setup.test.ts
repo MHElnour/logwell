@@ -13,6 +13,7 @@ import {
 	formatKeySubtitle,
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
+import { stripComments } from "../../scripts/release-check.mjs";
 import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
 import {
 	DEFAULT_LIMIT,
@@ -251,7 +252,7 @@ function readRepoDoc(relPath: string): string {
 }
 
 function stripFencedCodeAndComments(markdown: string): string {
-	return markdown.replace(/<!--[\s\S]*?-->/gu, "").replace(/```[\s\S]*?```/gu, "");
+	return stripComments(markdown).replace(/```[\s\S]*?```/gu, "");
 }
 
 function extractSection(markdown: string, headingLine: string, level: 2 | 3): string {

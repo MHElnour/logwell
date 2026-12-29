@@ -164,7 +164,7 @@ function AmountField(props: { host: UiHost; habit: Habit; date: LocalDate; unit:
 				value={text}
 				onInput={(e) => setText(e.currentTarget.value)}
 				onKeyDown={(e) => {
-					if (e.key !== "Enter") return;
+					if (e.key !== "Enter" || e.isComposing) return;
 					e.preventDefault();
 					submit();
 				}}

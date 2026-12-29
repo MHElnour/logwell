@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, utcDateOf, zoneTransitions, weekStartOf } from "../../src/domain/time";
 import { FakeClock } from "../helpers";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { monthStats } from "../../src/domain/habits";
 import { occurrencesBetween } from "../../src/domain/recurrence";
 import { dayLabel, monthGrid, shiftDateByMonths } from "../../src/ui/monthDays";
@@ -201,7 +201,7 @@ describe("years 0000 to 9999", () => {
 		// 0, 4, 100 and 400, the 0099/0100 turn and the epoch.
 		const BOUNDARY_DAYS = [FIRST, FIRST + 58, FIRST + 59, FIRST + 60, dayNum("0004-02-29"), dayNum("0099-12-31"), dayNum("0100-03-01"), dayNum("0400-02-29"), -1, 0, LAST];
 
-		it("round-trips every day and agrees with the JavaScript calendar on the weekday", () => {
+		it("round-trips every day and agrees with the JavaScript calendar on the weekday", async () => {
 			const check = (n: number): void => {
 				const date = dateOf(n);
 				expect(dayNum(date)).toBe(n);
@@ -215,7 +215,7 @@ describe("years 0000 to 9999", () => {
 				expect(isoWeekdayOf(date)).toBe(isoWeekdayOfDay(n));
 			};
 			for (const n of BOUNDARY_DAYS) check(n);
-			fc.assert(
+			await fc.assert(
 				fc.property(fc.integer({ min: FIRST, max: LAST }), (n) => check(n)),
 				{ numRuns: 5000, examples: BOUNDARY_DAYS.map((n) => [n]) },
 			);
@@ -368,9 +368,9 @@ describe("fast paths and caches", () => {
 			expect(dateSpecDisplayLocal(lordHowe, "Australia/Lord_Howe")).toBe("2026-10-04T02:45");
 		});
 
-		it("random wall times in random zones, across 1990-2060", () => {
+		it("random wall times in random zones, across 1990-2060", async () => {
 			const day = fc.integer({ min: Date.UTC(1990, 0, 1) / DAY, max: Date.UTC(2060, 11, 31) / DAY }).map(dateOfDay);
-			fc.assert(
+			await fc.assert(
 				fc.property(day, fc.integer({ min: 0, max: 1439 }), fc.constantFrom(...ZONES), (date, minutes, zone) => {
 					const spec = timed(date, minutes, zone);
 					expect(dateSpecDate(spec, zone)).toBe(referenceDate(spec, zone));
@@ -381,9 +381,9 @@ describe("fast paths and caches", () => {
 			);
 		});
 
-		it("random wall times between two different zones (memoized path), asked twice", () => {
+		it("random wall times between two different zones (memoized path), asked twice", async () => {
 			const day = fc.integer({ min: Date.UTC(2000, 0, 1) / DAY, max: Date.UTC(2050, 11, 31) / DAY }).map(dateOfDay);
-			fc.assert(
+			await fc.assert(
 				fc.property(day, fc.integer({ min: 0, max: 1439 }), fc.constantFrom(...ZONES), fc.constantFrom(...ZONES), (date, minutes, tz, display) => {
 					const spec = timed(date, minutes, tz);
 					for (let pass = 0; pass < 2; pass++) {

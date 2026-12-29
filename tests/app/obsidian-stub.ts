@@ -120,6 +120,18 @@ export class SettingPage {
 	hide(): void {}
 }
 export const Setting = Stub;
+/** Obsidian's key scope: `press` asks the first handler of the key, then the parent, as the real one does. */
+export class Scope {
+	private readonly keys: { key: string | null; run: (e: KeyboardEvent) => unknown }[] = [];
+	constructor(private readonly parent?: Scope) {}
+	register(_modifiers: string[] | null, key: string | null, run: (e: KeyboardEvent) => unknown): void {
+		this.keys.push({ key, run });
+	}
+	press(e: KeyboardEvent): unknown {
+		const own = this.keys.find((k) => k.key === e.key);
+		return own === undefined ? this.parent?.press(e) : own.run(e);
+	}
+}
 /** Obsidian's secret field: remembers what the code under test sets and lets a test pick a secret. */
 export class SecretComponent {
 	value = "";

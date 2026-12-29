@@ -2,7 +2,10 @@ import { type CollectionName, type DbData, isCollectionName, schemaVersionOf } f
 import { readRecord } from "./validate";
 
 // Record-level mutation log. Each save appends one line;
-// recovery = newest valid snapshot + replay of the entries after it.
+// recovery = a valid full copy + replay of the entries after it.
+//
+// The last line also says where the device stands: `rev` is the state it must find again. An entry without ops
+// carries no edits to replay: it is a save that is in a full copy, or, with `own`, a version the device went on from.
 
 export interface JournalOp {
 	c: CollectionName;
@@ -16,10 +19,16 @@ export interface JournalEntry {
 	base: string | null;
 	at: string;
 	ops: JournalOp[];
+	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
+	own?: string | null;
+	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
+	after?: string;
+	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
+	by?: string;
 }
 
 export function journalLine(entry: JournalEntry): string {
-	return `${JSON.stringify(entry)}\n`;
+	return `${JSON.stringify({ ...entry, by: undefined })}\n`;
 }
 
 /**
@@ -39,6 +48,37 @@ export function parseJournal(text: string): JournalEntry[] {
 		}
 	}
 	return entries;
+}
+
+/**
+ * The entries of a device's own journal that are really its own. A copied device id lets two devices write the same
+ * journal, so an entry that follows one this device was past, or none, is the other's. `known`, a revision that is this
+ * device's, tells which of the two it is.
+ */
+function ownEntries(entries: readonly JournalEntry[], known: string | null): JournalEntry[] {
+	const passed = new Set<string>();
+	const own: JournalEntry[] = [];
+	for (const e of entries) {
+		const last = own.at(-1);
+		const elsewhere = last !== undefined && e.after !== last.rev && (e.after === undefined || passed.has(e.after));
+		if (!elsewhere || (e.rev === known && !passed.has(e.rev))) own.push(e);
+		passed.add(e.rev);
+		if (e.after !== undefined) passed.add(e.after);
+	}
+	return own;
+}
+
+/** The entry of a device's own journal that says where the device stands: the last one. `hint` is the revision this device remembers. */
+export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
+	return ownEntries(entries, hint).at(-1) ?? null;
+}
+
+/** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
+export function savedOnTop(entries: readonly JournalEntry[], earlier: string, later: string): boolean {
+	const own = ownEntries(entries, earlier);
+	const from = own.findIndex((e) => e.rev === earlier);
+	const to = own.findIndex((e) => e.rev === later);
+	return from !== -1 && from < to && own.slice(from, to).every((e) => e.own === undefined);
 }
 
 /**
@@ -67,9 +107,33 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 }
 
 /**
- * Replays the entries that continue the chain from `fromRevision`, stopping at
- * `untilRevision` if given. Returns the revision reached and the revisions
- * applied in order: the lineage after `fromRevision`.
+ * The saves that led to `to`, newest first, as far back as the entries go. Entries of two devices, which a sync tool
+ * can mix into one file, can share a base but never a revision. An entry without ops leads nowhere: what it stands for
+ * is in a full copy.
+ */
+export function savesUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
+	const byRevision = new Map(entries.filter((e) => e.ops.length > 0).map((e) => [e.rev, e]));
+	const saves: JournalEntry[] = [];
+	for (let revision: string | null = to; revision !== null; ) {
+		const e = byRevision.get(revision);
+		if (e === undefined) break;
+		byRevision.delete(revision); // a damaged file could hold a loop
+		saves.push(e);
+		revision = e.base;
+	}
+	return saves;
+}
+
+/** The entries that lead from one revision to another, or null when they do not. */
+export function chainTo(entries: readonly JournalEntry[], from: string, to: string): JournalEntry[] | null {
+	if (from === to) return [];
+	const saves = savesUpTo(entries, to);
+	const first = saves.findIndex((e) => e.base === from);
+	return first === -1 ? null : saves.slice(0, first + 1).reverse();
+}
+
+/**
+ * The entries that continue from `from`, as far as they lead.
  *
  * A write refused by the compare-and-swap leaves an entry whose revision never
  * reached the file, and the retry appends a second entry with the same base. The
@@ -77,26 +141,28 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
  * The last entry for a base is therefore the one that continues the chain; an
  * earlier one with the same base is a dead end. A write that threw may have
  * landed, so its retry continues from the attempted revision instead.
+ * An entry without ops ends the chain at its base, since what followed there is
+ * kept elsewhere.
  */
-export function replayJournal(
-	data: DbData,
-	entries: readonly JournalEntry[],
-	fromRevision: string,
-	untilRevision: string | null = null,
-): { data: DbData; revision: string; revisions: string[] } {
+export function chainFrom(entries: readonly JournalEntry[], from: string): JournalEntry[] {
 	const next = new Map<string, JournalEntry>();
 	for (const e of entries) if (e.base !== null) next.set(e.base, e);
-	let current = data;
-	let revision = fromRevision;
-	const revisions: string[] = [];
-	const seen = new Set<string>([revision]);
-	while (revision !== untilRevision) {
-		const e = next.get(revision);
-		if (e === undefined || seen.has(e.rev)) break;
+	const chain: JournalEntry[] = [];
+	const seen = new Set<string>([from]);
+	for (let e = next.get(from); e !== undefined && e.ops.length > 0 && !seen.has(e.rev); e = next.get(e.rev)) {
 		seen.add(e.rev);
-		current = applyOps(current, e.ops);
-		revision = e.rev;
-		revisions.push(revision);
+		chain.push(e);
 	}
-	return { data: current, revision, revisions };
+	return chain;
+}
+
+/** The entries that lead from `from` to `target` when they can, and then on from there as far as they go. */
+export function chainThrough(entries: readonly JournalEntry[], from: string, target: string | null): JournalEntry[] {
+	const chain = (target === null ? null : chainTo(entries, from, target)) ?? [];
+	return [...chain, ...chainFrom(entries, chain.at(-1)?.rev ?? from)];
+}
+
+/** The content after the entries of a chain. */
+export function replayJournal(data: DbData, chain: readonly JournalEntry[]): DbData {
+	return chain.reduce((d, e) => applyOps(d, e.ops), data);
 }

@@ -392,10 +392,11 @@ describe("The logwell dashboard block", function () {
 			return before;
 		}, scope());
 		expect(scroll.scrollHeight).toBeGreaterThan(scroll.client * 10);
-		await waitForLast("Row 1999");
+		// The first and last rows always stay drawn, so the ones next to them show where the window is.
+		await waitForLast("Row 1998");
 		const last = (await blocks())[0]!;
 		expect(last.drawn).toBeLessThan(80);
-		expect(last.titles).not.toContain("Row 0000");
+		expect(last.titles).not.toContain("Row 0001");
 		expect(Math.abs(last.height - first.height)).toBeLessThan(1);
 	});
 });

@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BackupStore, SNAPSHOT_INTERVAL_MS, type SnapshotKind } from "../../src/persistence/backups";
 import { FakeClock, taskId } from "../helpers";
-import { BACKUP_ROOT, emptyDbText, harness, makeTask } from "../persistence/fixtures";
+import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
+import { HISTORY_LIMIT } from "../../src/persistence/schema";
+import { serializeDb } from "../../src/persistence/serializer";
+import { BACKUP_ROOT, descendant, emptyDbText, harness, load, makeTask } from "../persistence/fixtures";
 import { MemoryFileGateway } from "../persistence/memoryGateway";
-import { elapsedAsync, measuredAsync, median, perfLog } from "./measure";
+import { countBigPasses, elapsedAsync, measuredAsync, median, perfLog, tally } from "./measure";
 
 // Backup retention after every save (issue 35). A save that writes no snapshot still lists the snapshots folder
 // (`prune`), and the listing grows with the retention limits. This test counts the listings and logs the time of one
@@ -31,9 +34,11 @@ describe("#35: backup retention listings", () => {
 		await h.saveNow();
 
 		let listings = 0;
+		let otherListings = 0;
 		const originalList = h.fs.list.bind(h.fs);
 		h.fs.list = async (dir: string) => {
 			if (dir.endsWith("/snapshots")) listings++;
+			else otherListings++;
 			return originalList(dir);
 		};
 
@@ -52,13 +57,14 @@ describe("#35: backup retention listings", () => {
 		perfLog(`issue-35: ${listings} snapshot listings for ${PLAIN_SAVES} plain saves (${(listings / PLAIN_SAVES).toFixed(2)} per save), ${snapshotsWritten} snapshots written`);
 		// Today: exactly 1 per save (prune). The loose bound leaves room for a fix to lower it.
 		expect(listings).toBeLessThanOrEqual(PLAIN_SAVES);
+		expect(otherListings, "a plain save lists no other folder").toBe(0);
 		await h.store.close();
 	});
 
 	it("logs one retention pass with the snapshot folder at its retention limits", async () => {
 		const gateway = new MemoryFileGateway();
 		const clock = new FakeClock("2026-10-01T10:00:00.000Z");
-		const backups = new BackupStore(gateway, `${BACKUP_ROOT}/db-1`, clock);
+		const backups = new BackupStore(gateway, `${BACKUP_ROOT}/db-1`, clock, "d-test");
 		const content = emptyDbText();
 		const now = clock.now().getTime();
 
@@ -111,5 +117,40 @@ describe("#35: backup retention listings", () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("#315: comparing the records of two versions at 50,000 tasks", () => {
+	const TASKS = 50_000;
+	/** The store itself iterates records only to compare two versions. */
+	const comparisons = (passes: string[]): string[] => passes.filter((p) => p.includes("src/persistence/CpbaseStore.ts"));
+	const bigText = (): string => serializeDb({ ...load(emptyDbText()), tasks: new Map(Array.from({ length: TASKS }, (_, i) => [taskId(i), makeTask(taskId(i))])) });
+
+	it("reads the tasks once, and only when a version up to 0.6.0 saved the file more than 50 times since; an open, a save and an ordinary reload compare nothing", async () => {
+		const h = harness(bigText());
+		const plain = await countBigPasses(async () => {
+			await h.store.open();
+			h.addTask(makeTask(taskId(1), { title: "Edited" }));
+			await h.saveNow();
+			h.fs.files.set(h.dbPath, descendant(h.dbText(), (d) => d, "r-next00000001"));
+			await h.store.handleExternalChange();
+		});
+		expect(comparisons(plain.passes), tally(plain.passes)).toEqual([]);
+
+		// Written after so many saves elsewhere that its history names none of ours. A header that names our last save is enough.
+		const arrive = (revision: string, deviceRevisions: ReadonlyMap<string, string>): Promise<{ passes: string[] }> => {
+			const { meta, ...records } = load(h.dbText());
+			const history = Array.from({ length: HISTORY_LIMIT }, (_, i) => `${revision}-${i}`);
+			h.fs.files.set(h.dbPath, serializeDb({ ...records, meta: { ...meta, revision, history, deviceRevisions } }));
+			return countBigPasses(() => h.store.handleExternalChange());
+		};
+		const named = await arrive("r-named", load(h.dbText()).meta.deviceRevisions);
+		expect(comparisons(named.passes), tally(named.passes)).toEqual([]);
+		const unnamed = await arrive("r-unnamed", new Map());
+		expect(comparisons(unnamed.passes), tally(unnamed.passes)).toHaveLength(1);
+		expect(await h.store.listConflicts()).toEqual([]);
+		const ours = load(h.dbText());
+		const theirs = load(h.dbText());
+		perfLog(`issue-315: comparing ${TASKS} tasks takes ${(await elapsedAsync(async () => holdsEditsMissingFrom(ours, theirs))).toFixed(1)} ms`);
 	});
 });

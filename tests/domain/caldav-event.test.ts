@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { DateTime, Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
 import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, syncsToCalendar, updatedEvent } from "../../src/domain/caldav/event";
@@ -198,7 +198,7 @@ describe("zones and clock changes", () => {
 		expect(lineOf(endsInIt, "DTEND")).toBe("DTEND:20271031T003000Z");
 	});
 
-	it("changes nothing when a new event is read straight back, whatever the task", () => {
+	it("changes nothing when a new event is read straight back, whatever the task", async () => {
 		const scheduled = fc.oneof(
 			fc.integer({ min: 0, max: 4000 }).map((n) => day(DateTime.utc(2024, 1, 1).plus({ days: n }).toFormat("yyyy-MM-dd"))),
 			fc
@@ -212,7 +212,7 @@ describe("zones and clock changes", () => {
 			status: fc.constantFrom("open" as const, "completed" as const),
 			deadline: fc.option(scheduled),
 		});
-		fc.assert(
+		await fc.assert(
 			fc.property(anyTask, (patch) => {
 				const t = task(patch);
 				const text = newEvent(t, "u1", NOW);
@@ -315,9 +315,9 @@ describe("reading an event", () => {
 		expect(() => updatedEvent(text, task({ scheduled: timed("2027-01-05T10:00", BERLIN) }), LATER)).not.toThrow();
 	});
 
-	it("never throws, whatever the text", () => {
+	it("never throws, whatever the text", async () => {
 		const piece = fc.constantFrom("BEGIN:VCALENDAR", "BEGIN:VEVENT", "END:VEVENT", "END:VCALENDAR", "DTSTART:", "DTSTART;TZID=:1", "DTEND;VALUE=DATE:2027", "DURATION:P", "DURATION:-PT1H", "SUMMARY", ";:", " x", "RRULE:", "UID:1");
-		fc.assert(
+		await fc.assert(
 			fc.property(fc.oneof(fc.string(), fc.array(fc.oneof(piece, fc.string())).map((l) => l.join("\r\n"))), (text) => {
 				expect(["event", "repeats", "unreadable"]).toContain(readEvent(text, BERLIN).kind);
 				updatedEvent(text, task(), LATER);
@@ -469,11 +469,11 @@ describe("changing a stored event", () => {
 		expect(updatedEvent(text, t, LATER)).toBe(text);
 	});
 
-	it("settles after one update and keeps the user's own lines, whatever the description", () => {
+	it("settles after one update and keeps the user's own lines, whatever the description", async () => {
 		const own = fc.constantFrom("Deadline: ask Lee", "Bring the form", "", "say \\\"hi\\\"", "a\\, b\\; c", "C:\\\\new", "Deadline:");
 		const ours = fc.constantFrom("Deadline: 1 May", "Deadline: 29 February 2028\\, 09:05");
 		const changed = fc.record({ deadline: fc.constantFrom(null, day("2027-01-09"), timed("2028-01-09T17:00", BERLIN)), scheduled: fc.constantFrom(day("2027-01-05"), at10), title: fc.constantFrom("Call the bank", "Call Ann") });
-		fc.assert(
+		await fc.assert(
 			fc.property(fc.array(fc.oneof(own, ours), { maxLength: 6 }), changed, (lines, patch) => {
 				const t = task(patch);
 				const once = updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", `DESCRIPTION:${lines.join("\\n")}`), t);
@@ -509,10 +509,10 @@ describe("changing a stored event", () => {
 		expect(updatedEvent(once, t, LATER)).toBe(once);
 	});
 
-	it("settles in one update, however many descriptions there are", () => {
+	it("settles in one update, however many descriptions there are", async () => {
 		const line = fc.constantFrom("Deadline: 1 May", "Deadline: 9 January", "Notes", "");
 		const description = fc.array(line, { maxLength: 3 }).map((lines) => `DESCRIPTION:${lines.join("\\n")}`);
-		fc.assert(
+		await fc.assert(
 			fc.property(fc.array(description, { maxLength: 4 }), fc.constantFrom(null, day("2027-01-09")), (lines, deadline) => {
 				const t = task({ deadline });
 				const once = updated(withDescriptions(...lines), t);

@@ -502,6 +502,22 @@ describe("#222: a completed block", () => {
 		expect(m.root.querySelectorAll("[data-occurrence]")).toHaveLength(0);
 	});
 
+	it("#335: a focused row that leaves the block gives the focus to the next row, the last one to the block's button", async () => {
+		const m = await mount();
+		const a = (await m.h.app.tasks.create({ title: "A" })).task;
+		const b = (await m.h.app.tasks.create({ title: "B" })).task;
+		await m.draw("status: open");
+		rowByTitle(m, "A").focus();
+		await m.h.app.tasks.complete(a.id);
+		await m.draw("status: open");
+		await wait();
+		expect(document.activeElement).toBe(rowByTitle(m, "B"));
+		await m.h.app.tasks.delete(b.id);
+		await m.draw("status: open");
+		expect(m.root.querySelector(".cp-block-msg")!.textContent).toBe(NO_TASKS_TEXT);
+		expect(document.activeElement).toBe(m.root.querySelector(".cp-block-open"));
+	});
+
 	it("a row completed again while it is held is shown again and not dropped", async () => {
 		const m = await mount();
 		const a = (await m.h.app.tasks.create({ title: "A" })).task;
@@ -620,7 +636,7 @@ describe("long results", () => {
 		expect(layout.contentHeight(body)).toBe(2000 * ROW);
 		await layout.scrollTo(body, 1000 * ROW);
 		expect(titles(m)).toContain("Task 1000");
-		expect(titles(m)).not.toContain("Task 0");
+		expect(titles(m)).not.toContain("Task 1");
 		// The count is the whole result, not the drawn rows.
 		expect(m.root.querySelector(".cp-block-count")!.textContent).toBe("2000 tasks");
 	});

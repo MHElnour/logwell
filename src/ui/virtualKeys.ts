@@ -127,6 +127,22 @@ export function onWindowedListKeyDown(e: KeyboardEvent, list: HTMLElement): void
 	// The first or last row of the list: focus stays where it is.
 }
 
+/** Up, Down, Home and End in a listbox of options, windowed or with every option drawn. The focus stays in it at both ends. */
+export function onOptionsKeyDown(e: KeyboardEvent, box: HTMLElement): void {
+	if (e.isComposing) return;
+	const rows = rowsOf(box, '[role="option"]');
+	const at = rows.pending >= 0 ? rows.pending : rows.indexOf(box.ownerDocument.activeElement as HTMLElement);
+	let next = -1;
+	if (e.key === "ArrowDown") next = Math.min(rows.count - 1, at + 1);
+	else if (e.key === "ArrowUp") next = Math.max(0, at - 1);
+	else if (e.key === "Home") next = 0;
+	else if (e.key === "End") next = rows.count - 1;
+	if (next < 0) return;
+	e.preventDefault();
+	e.stopPropagation();
+	rows.focus(next);
+}
+
 const itemsOf = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>(".cp-board-item")];
 const firstItem = (card: HTMLElement) => itemsOf(card)[0] ?? null;
 const lastItem = (card: HTMLElement) => itemsOf(card).at(-1) ?? null;

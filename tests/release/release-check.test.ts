@@ -18,6 +18,7 @@ import {
 	verify,
 	versionStage,
 } from "../../scripts/release-check.mjs";
+import { escapeRegExp } from "../helpers";
 import { EXTENSION_FILENAME, extensionDownloadUrl } from "../../src/app/integrations/setup";
 
 const SCRIPT = join(import.meta.dirname, "..", "..", "scripts", "release-check.mjs");
@@ -57,6 +58,7 @@ const baseFiles = (version: string, un: string, extra: Record<string, string> = 
 describe("stripComments", () => {
 	it("removes single and multi-line comments", () => {
 		expect(stripComments("a<!-- x -->b<!--\n- y\n-->c")).toBe("abc");
+		expect(stripComments("a<!<!-- x -->-- y -->b"), "a comment joined from two halves").toBe("ab");
 	});
 });
 
@@ -376,7 +378,7 @@ describe("Claude Desktop extension release packaging (#282)", () => {
 		expect(releaseIdx).toBeGreaterThan(attestIdx);
 
 		const packageSection = workflow.slice(buildIdx, attestIdx);
-		const escapedName = EXTENSION_FILENAME.replace(/\./g, "\\.");
+		const escapedName = escapeRegExp(EXTENSION_FILENAME);
 		const zipRe = new RegExp(`cd\\s+bridge\\s*&&\\s*zip\\s+(?:-[A-Za-z]+\\s+)*\\.\\.\\/${escapedName}\\s+manifest\\.json\\s+server\\/index\\.mjs\\b`);
 		expect(packageSection).toMatch(zipRe);
 		expect(packageSection).not.toMatch(/zip\s+[^#\n]*-r\b/);

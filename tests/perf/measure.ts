@@ -17,6 +17,12 @@ export function median(xs: number[]): number {
 
 export const fastest = (xs: number[]) => Math.min(...xs);
 
+/** Percentile `p` (0 to 100) by nearest rank: of 20 values, p75 is the 15th smallest. 0 for an empty list, like `median`. */
+export function percentile(xs: number[], p: number): number {
+	const s = [...xs].sort((a, b) => a - b);
+	return s[Math.max(0, Math.ceil((p * s.length) / 100) - 1)] ?? 0;
+}
+
 /** What `run` returns and the milliseconds it takes. */
 export function measured<T>(run: () => T): { result: T; ms: number } {
 	const start = performance.now();

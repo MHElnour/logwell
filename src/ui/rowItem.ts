@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { DateSpec, Task } from "../domain/types";
 import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
+import { showRowMenu } from "./overlays";
 import { reopenOccurrence } from "./repeatActions";
+import { LINGER_MS } from "./useLingering";
+
+/** The focusable items of every task list and board column. */
+export const ROW_ITEMS = ".cp-task-row, .cp-board-item";
 
 /**
  * Sent to a focused row when Cmd/Ctrl+Enter is pressed. The view's keymap
@@ -11,6 +16,41 @@ import { reopenOccurrence } from "./repeatActions";
  * keydown before it reaches the row (see CheckpointView).
  */
 export const TOGGLE_COMPLETE_EVENT = "cp-toggle-complete";
+
+/** What ends the wait of each element that `holdToggle` was called for. */
+const held = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * Called for what gets the focus because the focused row left its list: a row, or the heading or button that takes over
+ * when no row is left. The toggle key was meant for the row that left. So for as long as a completed row stays,
+ * Cmd/Ctrl+Enter does nothing here, and an Enter that is held down does nothing until it is pressed anew: on a button
+ * it would click again and again. Every other key works at once.
+ */
+export function holdToggle(el: HTMLElement): void {
+	const win = el.ownerDocument.defaultView;
+	if (win === null) return;
+	held.get(el)?.();
+	let isFresh = true;
+	const timer = win.setTimeout(() => (isFresh = false), LINGER_MS);
+	const onKey = (e: Event) => {
+		const key = e.type === TOGGLE_COMPLETE_EVENT ? null : (e as KeyboardEvent);
+		if (key !== null && key.key !== "Enter") return;
+		if (key?.repeat !== true && !(isFresh && (key === null || key.metaKey || key.ctrlKey))) {
+			end();
+			return;
+		}
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	};
+	const events = ["keydown", TOGGLE_COMPLETE_EVENT];
+	const end = () => {
+		win.clearTimeout(timer);
+		held.delete(el);
+		for (const name of events) el.removeEventListener(name, onKey, true);
+	};
+	for (const name of events) el.addEventListener(name, onKey, true);
+	held.set(el, end);
+}
 
 /**
  * The completion toggle of a task row or board item: the transient `is-completing` and
@@ -85,13 +125,14 @@ export function onItemKeyDown(
 		items[e.key === "ArrowDown" ? Math.min(i + 1, items.length - 1) : Math.max(i - 1, 0)]?.focus();
 	} else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 		e.preventDefault();
-		toggle();
+		// Held down, the key would go on to the next row once the focus is there, and complete that one too.
+		if (!e.repeat) toggle();
 	} else if (e.key === "Enter" || e.key === " ") {
 		e.preventDefault();
 		open();
 	} else if (menu !== undefined && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
 		e.preventDefault();
 		const rect = el.getBoundingClientRect();
-		host.showMenu({ x: rect.left + 24, y: rect.bottom }, menu(el));
+		showRowMenu(host, el, { x: rect.left + 24, y: rect.bottom }, menu(el));
 	}
 }

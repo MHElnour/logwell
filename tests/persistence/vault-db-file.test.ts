@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // The `obsidian` package ships types only; VaultDbFile needs none of its runtime.
 vi.mock("obsidian", () => ({ TFile: class {}, TFolder: class {}, normalizePath: (p: string) => p }));
 
-const { VaultDbFile } = await import("../../src/obsidian/gateways");
+const { deviceId, VaultDbFile } = await import("../../src/obsidian/gateways");
 
 const { fakeApp } = await import("../obsidian/fake-vault");
 
@@ -34,5 +34,20 @@ describe("VaultDbFile", () => {
 		const { fake, app } = vaultWith(null);
 		expect(await new VaultDbFile(app, () => "db.cpbase").write("x", () => true)).toEqual({ written: false, current: null });
 		expect(fake.files.has("db.cpbase")).toBe(false);
+	});
+});
+
+describe("the id of this device", () => {
+	it.each([
+		{ name: "is made once and kept", stored: null, kept: false },
+		{ name: "stays as stored", stored: "d-12345678-1234", kept: true },
+		{ name: "is replaced when it cannot go in a file name", stored: "../d", kept: false },
+	])("#315: $name", ({ stored, kept }) => {
+		const { app } = vaultWith(null);
+		if (stored !== null) (app as { saveLocalStorage(k: string, v: unknown): void }).saveLocalStorage("checkpoint-device-id", stored);
+		const id = deviceId(app);
+		expect(id).toMatch(/^d-[0-9a-f-]{13}$/);
+		expect(id === stored).toBe(kept);
+		expect(deviceId(app)).toBe(id);
 	});
 });

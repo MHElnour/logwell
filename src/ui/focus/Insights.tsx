@@ -3,13 +3,14 @@ import { ASSIGN_LABEL, DELETE_LABEL, EDIT_LABEL } from "../../app/FocusService";
 import { type FocusRound, type FocusSetNode, focusHistoryTree, type focusOverview, focusedSec } from "../../domain/focus";
 import type { QueryContext } from "../../domain/queries";
 import { plural } from "../../domain/text";
-import type { FocusGap, FocusSession } from "../../domain/types";
+import type { FocusGap, FocusSession, ID } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { DualText, Icon, IconButton } from "../common";
 import { formatDate } from "../format";
 import { toggled, useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
 import { ICON } from "../icons";
+import { TaskPicker } from "../TaskPicker";
 import { notifyWrite } from "../writeNotice";
 import { dotClass, focusedText, gapSec, roundStatusText, roundsText, setDotClasses, timeRange } from "./format";
 
@@ -238,9 +239,9 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 	const s = round.session;
 	const range = timeRange(s, ctx.zone);
 	const fail = (err: unknown) => host.error(err);
-	const change = async () => {
-		const id = await host.pickTask(s.taskId ?? "");
-		if (id === null) return;
+	const [isPicking, setPicking] = useState(false);
+	const change = async (id: ID | null) => {
+		if (id === null || id === s.taskId) return;
 		try {
 			const mark = host.app.store.undoMark();
 			const wrote = await host.app.focus.assign(s.id, id);
@@ -273,9 +274,9 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 		? []
 		: [
 				...(s.taskId === null
-					? [{ title: "Assign to task…", icon: "link", run: () => void change() }]
+					? [{ title: "Assign to task…", icon: "link", run: () => setPicking(true) }]
 					: [
-							{ title: "Change task…", icon: "link", run: () => void change() },
+							{ title: "Change task…", icon: "link", run: () => setPicking(true) },
 							{ title: "Remove task", icon: "unlink", run: () => void unassign() },
 						]),
 				"separator" as const,
@@ -305,6 +306,9 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 			{s.unobserved.map((g, i) => (
 				<Gap key={`${g.start}-${i}`} host={host} session={s} gap={g} index={i} />
 			))}
+			{writable && isPicking && (
+				<TaskPicker host={host} title="Find a task" chosen={s.taskId} fromMenu=".cp-focus-round-more" onPick={(id) => void change(id)} onClose={() => setPicking(false)} />
+			)}
 		</li>
 	);
 }

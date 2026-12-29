@@ -74,6 +74,9 @@ export function IconButton(props: {
 	);
 }
 
+/** Cmd/Ctrl+Z, also with Caps Lock on. */
+export const isUndoKey = (e: KeyboardEvent): boolean => e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey;
+
 /**
  * A checkbox for task completion, keyboard reachable with a state-specific label.
  *
@@ -104,7 +107,10 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 					if (ref.current !== null) ref.current.checked = doneRef.current;
 				}, 0);
 			}}
-			onKeyDown={(e) => e.stopPropagation()}
+			onKeyDown={(e) => {
+				// Its keys are not those of the row around it. Escape and undo are for what is around the row.
+				if (e.key !== "Escape" && !isUndoKey(e)) e.stopPropagation();
+			}}
 		/>
 	);
 }

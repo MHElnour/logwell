@@ -75,6 +75,11 @@ export function fakeApp() {
 	};
 	const app = {
 		workspace: {
+			containerEl: {
+				get doc() {
+					return document;
+				},
+			},
 			onLayoutReady: (fn: () => void) => {
 				layoutReady = fn;
 			},

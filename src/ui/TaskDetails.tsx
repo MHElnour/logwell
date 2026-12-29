@@ -17,10 +17,11 @@ import { type Select, useUniqueId } from "./hooks";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { ICON } from "./icons";
-import { DetailsPopover } from "./DetailsPopover";
+import { LinePopover } from "./LinePopover";
 import type { OpenProperty, PropertyId } from "./PropertyRow";
 import { completeOccurrence, hasRepeatEditRequest, isPaneShown, movableSpec, onRepeatEditRequest, reopenOccurrence } from "./repeatActions";
 import { TagPicker } from "./TagInput";
+import { TaskPicker } from "./TaskPicker";
 import { TaskProperties } from "./TaskProperties";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
 
@@ -52,6 +53,8 @@ export function TaskDetails(props: {
 	const [showFields, setShowFields] = useState(false);
 	/** The property being edited, of the task it was opened for: another task's rows start closed. */
 	const [opened, setOpened] = useState<{ task: ID; property: OpenProperty } | null>(null);
+	/** The task whose parent is being picked: another task starts without the picker. */
+	const [pickingParent, setPickingParent] = useState<ID | null>(null);
 	const openings = useRef(0);
 	const newOpening = (id: PropertyId) => ({ task: props.taskId, property: { id, n: ++openings.current } });
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -99,6 +102,8 @@ export function TaskDetails(props: {
 	const focusSec = focusTotalsOf(state).get(task.id) ?? 0;
 	const remove = () => void deleteTask(host, task).then((ok) => ok && props.onSelect(null));
 
+	const setParent = (id: ID | null) => void host.app.tasks.setParent(task.id, id).catch((err: unknown) => host.error(err));
+
 	const menu = (evt: MouseEvent) =>
 		host.showMenu(evt, [
 			{ title: "Duplicate", icon: "copy", run: () => void duplicateTask(host, task).then((c) => c && props.onSelect(c.id)) },
@@ -106,21 +111,13 @@ export function TaskDetails(props: {
 				title: "Make subtask of…",
 				icon: "corner-down-right",
 				disabled: task.parentId !== null || subtasksOf(state.tasks.values(), task.id).length > 0,
-				run: () =>
-					void host.pickTask(task.id).then(async (pid) => {
-						if (pid === null) return;
-						try {
-							await host.app.tasks.setParent(task.id, pid);
-						} catch (err) {
-							host.error(err);
-						}
-					}),
+				run: () => setPickingParent(task.id),
 			},
 			{
 				title: "Make top-level task",
 				icon: "corner-left-up",
 				disabled: task.parentId === null,
-				run: () => void host.app.tasks.setParent(task.id, null).catch((err: unknown) => host.error(err)),
+				run: () => setParent(null),
 			},
 			{ title: "Urgent", icon: "zap", checked: task.urgent, run: () => void updateTask(host, task, { urgent: !task.urgent }) },
 			{ title: "Important", icon: "star", checked: task.important, run: () => void updateTask(host, task, { important: !task.important }) },
@@ -167,9 +164,20 @@ export function TaskDetails(props: {
 						cls={`cp-priority-button${priorityHue === null ? "" : ` cp-hue-${priorityHue}`}`}
 						onClick={(e) => host.showMenu(e, priorityItems(host, task, priorityLabel))}
 					/>
-					<IconButton host={host} icon={ICON.more} label="More task actions" onClick={menu} />
+					<IconButton host={host} icon={ICON.more} label="More task actions" cls="cp-details-more" onClick={menu} />
 					<IconButton host={host} icon={ICON.close} label="Close details" cls="cp-details-close" onClick={props.onClose} />
 				</div>
+				{pickingParent === task.id && (
+					<TaskPicker
+						host={host}
+						title="Find the parent task"
+						offers={(t) => t.parentId === null && t.id !== task.id}
+						chosen={null}
+						fromMenu=".cp-details-more"
+						onPick={(id) => id !== null && setParent(id)}
+						onClose={() => setPickingParent(null)}
+					/>
+				)}
 			</div>
 
 			<div class="cp-details-scroll">
@@ -367,7 +375,7 @@ function DayArea({ host, task, view, ctx, onBack }: { host: UiHost; task: Task; 
 					</button>
 				)}
 				{isEditing && movable !== null && (
-					<DetailsPopover {...DATE_POPOVER} titleId={titleId} onClose={close}>
+					<LinePopover {...DATE_POPOVER} titleId={titleId} onClose={close}>
 						<DateEditor
 							host={host}
 							ctx={ctx}
@@ -380,7 +388,7 @@ function DayArea({ host, task, view, ctx, onBack }: { host: UiHost; task: Task; 
 							onClose={close}
 							isMove
 						/>
-					</DetailsPopover>
+					</LinePopover>
 				)}
 			</div>
 			{moved !== null && (
@@ -425,39 +433,47 @@ function dayCheckbox(host: UiHost, task: Task, view: DayView) {
 
 /** Clearing the title restores the previous value with a message. */
 function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
-	const [value, setValue] = useState(task.title);
-	const committed = useRef(task.title);
-	useEffect(() => {
-		if (task.title !== committed.current) {
-			committed.current = task.title;
-			setValue(task.title);
-		}
+	/** What was typed and is not stored yet. Without it (null) the field shows the stored title, so it never keeps an old one. */
+	const [draft, setDraft] = useState<string | null>(null);
+	/** How many saves of this field are running. */
+	const saving = useRef(0);
+	// A title changed elsewhere replaces what is being typed; one that this field saves does not.
+	useLayoutEffect(() => {
+		if (saving.current === 0) setDraft(null);
 	}, [task.title]);
 	const commit = async () => {
-		if (value.trim() === "") {
-			setValue(task.title);
+		if (draft === null) return;
+		if (draft.trim() === "") {
+			setDraft(null);
 			host.notify("A task needs a title. The previous title was restored.");
 			return;
 		}
-		if (value.trim() === task.title) return;
-		committed.current = value.trim();
-		const ok = await updateTask(host, task, { title: value });
-		if (!ok) setValue(task.title);
+		// While a save runs, the title shown as stored is about to change: putting it back is an edit too.
+		if (draft.trim() === task.title && saving.current === 0) {
+			setDraft(null);
+			return;
+		}
+		saving.current++;
+		await updateTask(host, task, { title: draft });
+		saving.current--;
+		// Saved or refused, only what was typed since stays.
+		setDraft((d) => (d === draft ? null : d));
 	};
 	return (
 		<textarea
 			class="cp-details-title"
 			aria-label="Task title"
 			rows={1}
-			value={value}
-			onInput={(e) => setValue(e.currentTarget.value)}
+			value={draft ?? task.title}
+			onInput={(e) => setDraft(e.currentTarget.value)}
 			onBlur={() => void commit()}
 			onKeyDown={(e) => {
+				if (e.isComposing) return;
 				if (e.key === "Enter") {
 					e.preventDefault();
 					e.currentTarget.blur();
 				} else if (e.key === "Escape") {
-					setValue(task.title);
+					setDraft(null);
 				}
 			}}
 		/>
@@ -468,7 +484,14 @@ function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
 function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task: Task }) {
 	const [isAdding, setAdding] = useState(false);
 	const titleId = useUniqueId("cp-add-tag");
+	const addRef = useRef<HTMLButtonElement>(null);
 	const save = (tagKeys: string[]) => void updateTask(host, task, { tagKeys });
+	const remove = (key: string) => {
+		setAdding(false);
+		// The remove button goes away with the tag.
+		addRef.current?.focus();
+		save(task.tagKeys.filter((k) => k !== key));
+	};
 	return (
 		<div class="cp-details-section cp-details-tags">
 			<div class="cp-section-heading">Tags</div>
@@ -478,12 +501,13 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 						<span class="cp-tag-pill-name" title={tagLabel(state.tags, k)}>
 							#{tagLabel(state.tags, k)}
 						</span>
-						<button type="button" class="cp-tag-remove" aria-label={`Remove tag ${tagLabel(state.tags, k)}`} onClick={() => save(task.tagKeys.filter((x) => x !== k))}>
+						<button type="button" class="cp-tag-remove" aria-label={`Remove tag ${tagLabel(state.tags, k)}`} onClick={() => remove(k)}>
 							<Icon host={host} icon={ICON.close} />
 						</button>
 					</span>
 				))}
 				<button
+					ref={addRef}
 					type="button"
 					class={`cp-add-tag${task.tagKeys.length === 0 ? " cp-quiet-row" : ""}`}
 					aria-label="Add tag"
@@ -495,7 +519,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 					{task.tagKeys.length === 0 && <span>Add tag</span>}
 				</button>
 				{isAdding && (
-					<DetailsPopover cls="cp-tag-pop" titleId={titleId} onClose={() => setAdding(false)}>
+					<LinePopover cls="cp-tag-pop" titleId={titleId} onClose={() => setAdding(false)}>
 						<TagPicker
 							host={host}
 							app={host.app}
@@ -507,7 +531,7 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 							}}
 							onError={(err) => host.error(err)}
 						/>
-					</DetailsPopover>
+					</LinePopover>
 				)}
 			</div>
 		</div>

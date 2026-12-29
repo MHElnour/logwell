@@ -8,6 +8,7 @@ import type { QuickAddPreset } from "../ui/host";
 import { pickNote } from "./modals";
 import { actionNotice, showError } from "./notices";
 import { resolveNoteLinks } from "./noteLinks";
+import { leaveEscapeToComposition } from "./resolvingModal";
 import type { DbSession } from "./session";
 import { attachTokenSuggest } from "./suggest";
 
@@ -37,6 +38,7 @@ export class QuickAddModal extends Modal {
 			return false;
 		});
 		this.registerPickerEscape();
+		this.cpDisposers.push(leaveEscapeToComposition(this));
 
 		render(
 			h(QuickAddForm, {
@@ -72,7 +74,7 @@ export class QuickAddModal extends Modal {
 	/** A capture-phase Escape listener on the modal: an open chip picker takes the key. */
 	private registerPickerEscape(): void {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || e.defaultPrevented) return;
+			if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
 			if (this.cpClosePicker()) {
 				e.preventDefault();
 				e.stopPropagation();

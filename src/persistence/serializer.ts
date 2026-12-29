@@ -11,6 +11,7 @@ import {
 	UNLINKED_SCHEMA_VERSION,
 	compactRecord,
 	orderKeys,
+	readDeviceRevisions,
 	schemaVersionOf,
 } from "./schema";
 
@@ -66,6 +67,8 @@ export class RecordLineCache {
 function serializeHeader(meta: DbMeta): string {
 	const ordered: Record<string, unknown> = {};
 	for (const k of HEADER_KEYS) ordered[k] = meta[k];
+	// Left out when empty, so a file without it is written as it was.
+	ordered.deviceRevisions = meta.deviceRevisions.size === 0 ? undefined : Object.fromEntries(meta.deviceRevisions);
 	const json = JSON.stringify(ordered);
 	// Drop the closing brace: the header line opens the document.
 	return `${json.slice(0, -1)},`;
@@ -131,6 +134,7 @@ export function parseDbText(text: string): RawParse {
 export interface HeaderInfo {
 	revision: string;
 	history: string[];
+	deviceRevisions: ReadonlyMap<string, string>;
 	schemaVersion: number;
 	dbId: string;
 	writtenAt: string;
@@ -151,6 +155,7 @@ export function readHeader(text: string): HeaderInfo | null {
 		return {
 			revision: h.revision,
 			history: Array.isArray(h.history) ? h.history.filter((x): x is string => typeof x === "string") : [],
+			deviceRevisions: readDeviceRevisions(h.deviceRevisions),
 			schemaVersion: typeof h.schemaVersion === "number" ? h.schemaVersion : 0,
 			dbId: typeof h.dbId === "string" ? h.dbId : "",
 			writtenAt: typeof h.writtenAt === "string" ? h.writtenAt : "",

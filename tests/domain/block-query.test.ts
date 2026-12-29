@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { type BlockQueryState, compileBlockQuery, runBlockQuery } from "../../src/domain/blockQuery";
 import { emptyFilter, filterTasks, hasPastScheduleAndDeadline, isDayMissed, isDeadlineMissed, isScheduleMissed, type ListEntry, matchesTaskDate, quadrantOf, type QueryContext, type TaskFilter } from "../../src/domain/queries";
@@ -608,8 +608,8 @@ describe("block matcher", () => {
 			return true;
 		}
 
-		it("equals filtering every task by each rule on its own", () => {
-			fc.assert(
+		it("equals filtering every task by each rule on its own", async () => {
+			await fc.assert(
 				fc.property(fc.array(taskArb, { maxLength: 40 }), filtersArb, fc.constantFrom<WeekStart>("MO", "SU", "SA"), (specs, filters, weekStart) => {
 					const tasks = specs.map((s, i) =>
 						task(`t${String(i).padStart(2, "0")}`, {

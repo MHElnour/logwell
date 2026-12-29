@@ -1,6 +1,6 @@
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useRef } from "preact/hooks";
-import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller } from "./drag";
+import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller, scrollersAround } from "./drag";
 
 /** The controller of the drag in progress, or null. Unmounting mid-drag cancels it, which removes the ghost and every listener. */
 export function useDragController(): MutableRef<DragController | null> {
@@ -24,19 +24,23 @@ interface GhostDrag<Hit> {
 	cls: string;
 	/** Takes off what is inside the copy the ids and marks that belong to the card itself. */
 	strip: (ghost: HTMLElement) => void;
-	/** What scrolls while the card is held near its edge. */
+	/** What scrolls inside `root` while the card is held near its edge; what scrolls `root` itself is found here. */
 	scrollers: () => Iterable<HTMLElement>;
 	land: (p: DragPoint) => Hit;
 	onStart: () => void;
-	onOver: (hit: Hit, p: DragPoint) => void;
+	/** The pointer moved, or something scrolled under it. */
+	onOver: (hit: Hit) => void;
 	/** The drag is over: dropped (then `onDrop` follows) or cancelled. */
 	onEnd: () => void;
 	onDrop: (hit: Hit) => void;
 }
 
-/** A copy of `source` drawn over it in `root`, without the marks of the card itself. */
+/**
+ * A copy of `source` drawn over it in `root`, without the marks of the card itself. Its class is `position: fixed` at 0, 0: it
+ * stays with the pointer while `root` scrolls, and never makes a scroller longer. What such an element is placed in
+ * depends on the elements around it, so its place is measured.
+ */
 function placeGhost({ source, root, cls, strip }: Pick<GhostDrag<unknown>, "source" | "root" | "cls" | "strip">): HTMLElement {
-	const rootRect = root.getBoundingClientRect();
 	const rect = source.getBoundingClientRect();
 	const ghost = source.cloneNode(true) as HTMLElement;
 	ghost.classList.remove("is-dragging", "is-selected");
@@ -44,10 +48,11 @@ function placeGhost({ source, root, cls, strip }: Pick<GhostDrag<unknown>, "sour
 	for (const attr of ["data-task-id", "role", "aria-selected", "tabindex", "id"]) ghost.removeAttribute(attr);
 	strip(ghost);
 	ghost.setAttribute("aria-hidden", "true");
-	ghost.style.left = `${rect.left - rootRect.left}px`;
-	ghost.style.top = `${rect.top - rootRect.top}px`;
 	ghost.style.width = `${rect.width}px`;
 	root.appendChild(ghost);
+	const origin = ghost.getBoundingClientRect();
+	ghost.style.left = `${rect.left - origin.left}px`;
+	ghost.style.top = `${rect.top - origin.top}px`;
 	return ghost;
 }
 
@@ -60,9 +65,19 @@ export function beginGhostDrag<Hit>(e: PointerEvent, item: HTMLElement, controll
 	if (controller.current?.active) return;
 	let ghost: HTMLElement | null = null;
 	let mine: DragController | null = null;
-	const scroller = createAutoScroller(drag.scrollers);
+	let around: HTMLElement[] = [];
+	let last: DragPoint | null = null;
+	const scroller = createAutoScroller(() => [...drag.scrollers(), ...around]);
+	const doc = item.ownerDocument;
+	// A scroll moves what is under a still pointer: the place it lands on follows. Scroll does not bubble, and what
+	// scrolls may be around `root`: listen in the capture phase, on the document.
+	const onScroll = (ev: Event) => {
+		const el = ev.target as Node;
+		if (last !== null && (el.contains(drag.root) || drag.root.contains(el))) drag.onOver(drag.land(last));
+	};
 	const clear = () => {
 		scroller.stop();
+		doc.removeEventListener("scroll", onScroll, true);
 		ghost?.remove();
 		ghost = null;
 		if (controller.current === mine) controller.current = null;
@@ -71,12 +86,15 @@ export function beginGhostDrag<Hit>(e: PointerEvent, item: HTMLElement, controll
 	mine = beginPointerDrag(e, item, {
 		onStart() {
 			ghost = placeGhost(drag);
+			around = scrollersAround(drag.root);
+			doc.addEventListener("scroll", onScroll, true);
 			drag.onStart();
 		},
 		onMove(p, origin) {
 			if (ghost !== null) ghost.style.transform = `translate(${p.x - origin.x}px, ${p.y - origin.y}px)`;
+			last = p;
 			scroller.update(p);
-			drag.onOver(drag.land(p), p);
+			drag.onOver(drag.land(p));
 		},
 		onDrop(p) {
 			const hit = drag.land(p);
