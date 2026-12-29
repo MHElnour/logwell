@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
 import { collectionsOf, type DbData } from "../../src/persistence/schema";
-import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
+import { chainTo, type JournalEntry, journalLine, lastStanding, parseJournal } from "../../src/persistence/journal";
 import { readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
 import { asSchema8, atSchema, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
@@ -2185,6 +2185,46 @@ describe("backups that do not lead to the last save any more", () => {
 		for (const [path] of filesUnder(a, ROOT)) if (path.endsWith(".cpbase")) a.fs.files.delete(path);
 		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("final")).next, "r-final"), "file replaced", false);
 		expect(lostIn(a)).toEqual([{ partial: true, tasks: left }]);
+	});
+
+	it.each([
+		{ name: "this version", as: (e: JournalEntry): JournalEntry => e },
+		{ name: "0.7.0", as: ({ rev, base, at, ops, own, after }: JournalEntry): JournalEntry => ({ rev, base, at, ops, own, after }) },
+	])("#348: only a full copy from before this device went on from another version is left, and $name shortened the journal since: the edits told then are not in what is left", async ({ as }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "zero");
+		await saveHourly(a, "told", 1);
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"), "file replaced", true);
+		expect(announced(a)).toEqual([["told0", "zero"]]);
+		for (const c of await a.store.listConflicts()) await a.store.resolveConflict(c.path);
+		await saveHourly(a, "last", 1);
+		await a.store.close();
+		loseCopiesWith(a, "loaded", false);
+		expect(filesUnder(a, ROOT).some(([path, text]) => path.startsWith(SNAPSHOTS) && text.includes(`"id":"told0"`))).toBe(true);
+		const entries = parseJournal(a.fs.files.get(JOURNAL_PATH)!);
+		expect(entries.every((e) => e.base === null)).toBe(true);
+		a.fs.files.set(JOURNAL_PATH, entries.map((e) => journalLine(as(e))).join(""));
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("final")).next, "r-final"), "file replaced", false);
+		expect(lostIn(a)).toEqual([{ partial: true, tasks: ["final", "last0"] }]);
+	});
+
+	it.each([
+		{ name: "without a later edit, which was told", to: (ours: string) => descendant(ours, (d) => withTask(d, makeTask("loaded")).next, "r-loaded"), told: [["later", "zero0"]] },
+		{ name: "60 saves of 0.6.0 on, with every edit", to: (_ours: string, later: string) => withRevisions(descendants(later, 60, "loaded"), null), told: [] },
+	])("#348: this device went on from a version $name, and of the full copies only one from before is left: its edits are in what is left", async ({ to, told }) => {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "zero", 1);
+		const ours = a.dbText();
+		await save(a, "later");
+		await arrive(a, to(ours, a.dbText()), "file replaced", true);
+		expect(announced(a)).toEqual(told);
+		await saveHourly(a, "last", 1);
+		await a.store.close();
+		for (const [path, text] of filesUnder(a, ROOT)) if (path.endsWith(".cpbase") && revisionOf(text) !== revisionOf(ours)) a.fs.files.delete(path);
+		await arrive(a, theirsNow, "file replaced", false);
+		expect(lostIn(a)).toEqual([{ partial: true, tasks: ["last0", "zero0"] }]);
 	});
 
 	it("#348: another version has all that is left: the notice names no copy", async () => {

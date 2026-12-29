@@ -21,6 +21,8 @@ export interface JournalEntry {
 	ops: JournalOp[];
 	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
 	own?: string | null;
+	/** The entry is of a conflict copy that was still to be written and is all there is of its edits. */
+	copy?: true;
 	/** `DbMeta.linksStart` of the state `rev`, null when it never had calendar links. Entries of versions without them do not say. */
 	linksStart?: string | null;
 	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
@@ -85,17 +87,24 @@ export function lastLinked(entries: readonly JournalEntry[], hint: string | null
 }
 
 /**
- * What a device stood on up to `to`, that one included and the newest first, back to the version it last went on from
- * after the user was told what that one lacks, with the saves of its own that led to that one. When the journal does
- * not have `to`, that came after all it has.
+ * What a device stood on up to `to`, that one included and the newest first. A version it went on from without a save of
+ * its own has this device's saves up to `own`, so the entries between them are left out: that version has them too, or
+ * the user was told of them. When the journal does not have `to`, that came after all it has.
  */
 export function standingsUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
 	const own = ownEntries(entries, to);
-	const at = own.map((e) => e.rev).lastIndexOf(to);
-	const stood = (at === -1 ? own : own.slice(0, at + 1)).reverse();
-	// Only what was told ends here. An entry can also be of a copy that was never written, or of a save that only local storage knew of.
-	const from = stood.findIndex((e) => e.base === e.rev);
-	return from === -1 ? stood : [...stood.slice(0, from + 1), ...savesUpTo(entries, stood[from]!.rev)];
+	const revisions = own.map((e) => e.rev);
+	const stood: JournalEntry[] = [];
+	const last = revisions.lastIndexOf(to);
+	for (let at = last === -1 ? own.length - 1 : last; at >= 0; ) {
+		const e = own[at]!;
+		stood.push(e);
+		// A save, a copy that was perhaps never written, or a save that only local storage knew of: it follows the entry before.
+		const follows = e.own === undefined || e.copy === true || (e.own === e.rev && e.base !== e.rev);
+		const held = e.copy === true || typeof e.own !== "string" ? -1 : revisions.slice(0, at).lastIndexOf(e.own);
+		at = follows && held === -1 ? at - 1 : held;
+	}
+	return stood;
 }
 
 /** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */

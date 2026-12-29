@@ -1481,7 +1481,7 @@ export class CpbaseStore {
 				const before = this.attempt ?? editedFrom;
 				// The ops of a full write are not all it changed, so only the copy has them. Without the copy, this device
 				// stands on what it saved before.
-				await this.logCopy({ meta, backups }, full ? { base: null, ops: [], own: this.standingIn(before).own } : { base: before.revision, ops: [...this.pendingOps] });
+				await this.logCopy({ meta, backups }, full ? { base: null, ops: [], own: this.standingIn(before).own, copy: true } : { base: before.revision, ops: [...this.pendingOps] });
 			}
 			const label = meta.schemaVersion > CURRENT_SCHEMA_VERSION ? newerCopyLabel(meta.schemaVersion) : meta.revision;
 			const path = await backups.writeConflict(serializeDb({ ...data, meta }), label);
@@ -1498,7 +1498,7 @@ export class CpbaseStore {
 	}
 
 	/** Makes a copy with unsaved edits the state this device must find again. An entry that cannot be written waits for the next one, and local storage has the revision. */
-	private async logCopy({ meta, backups }: Pick<ConflictCopy, "meta" | "backups">, entry: Pick<JournalEntry, "base" | "ops" | "own">): Promise<void> {
+	private async logCopy({ meta, backups }: Pick<ConflictCopy, "meta" | "backups">, entry: Pick<JournalEntry, "base" | "ops" | "own" | "copy">): Promise<void> {
 		await backups.appendJournal({ rev: meta.revision, at: meta.writtenAt, ...entry, ...linksEntry(meta) }).catch(() => undefined);
 	}
 
