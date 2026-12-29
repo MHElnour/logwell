@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { covers, itemOffsets, rangeIn, renderIndices, VIRTUAL_THRESHOLD, virtualHandle, windowPlan } from "../../src/ui/virtual";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
+import type { Task } from "../../src/domain/types";
 import { VirtualRows, useScrollAnchor } from "../../src/ui/VirtualRows";
 import { CalendarSection, initialCalendarState } from "../../src/ui/CalendarSection";
 import { appHarness } from "../app/harness";
@@ -130,20 +131,23 @@ describe("the Unscheduled drawer", () => {
 	});
 
 	/** The calendar with its Unscheduled drawer open over `count` undated tasks ("Task 0".."Task n-1"). */
-	async function mount(count: number) {
+	async function mount(count: number, patch?: (i: number) => Partial<Task>) {
 		const h = await appHarness();
-		seedTasks(h, count);
+		seedTasks(h, count, patch);
 		const host = new U1Host(h);
 		const root = mountNode(null);
 		layout = fakeLayout({
 			viewport: (el) => (el.classList.contains("cp-cal-unscheduled") ? VIEWPORT : undefined),
 			height: (el) => (el.classList.contains("cp-task-row") ? ROW : undefined),
 		});
-		const ui = { ...initialCalendarState(h.app.queryContext().today), unscheduledOpen: true };
-		render(<CalendarSection host={host} state={h.app.store.state} ctx={h.app.queryContext()} ui={ui} setUi={() => undefined} visible={true} />, root);
-		await settle();
+		const initial = { ...initialCalendarState(h.app.queryContext().today), unscheduledOpen: true };
+		const draw = async (ui = initial) => {
+			render(<CalendarSection host={host} state={h.app.store.state} ctx={h.app.queryContext()} ui={ui} setUi={() => undefined} visible={true} />, root);
+			await settle();
+		};
+		await draw();
 		const drawer = root.querySelector<HTMLElement>(".cp-cal-unscheduled")!;
-		return { h, root, drawer };
+		return { h, root, drawer, initial, draw };
 	}
 
 	type Mount = Awaited<ReturnType<typeof mount>>;
@@ -163,6 +167,16 @@ describe("the Unscheduled drawer", () => {
 			expect(rowOf(m, 200)).not.toBeNull();
 			expect(rowOf(m, 1)).toBeNull();
 			expect(rows(m).length).toBeLessThan(60);
+		});
+
+		it("#335: another tag in the view menu does not move the drawer to where its rows are then", async () => {
+			const m = await mount(600, (i) => ({ tagKeys: i < 300 ? [] : ["x"] }));
+			await m.draw({ ...m.initial, filter: { ...m.initial.filter, tagKeys: ["x"] } });
+			await layout!.scrollTo(m.drawer, 100 * ROW);
+			expect(rowOf(m, 400)).not.toBeNull();
+			await m.draw();
+			expect(m.drawer.scrollTop).toBe(100 * ROW);
+			expect(rowOf(m, 100)).not.toBeNull();
 		});
 
 		it(`draws every row at ${VIRTUAL_THRESHOLD} tasks, as before`, async () => {

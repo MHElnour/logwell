@@ -259,6 +259,7 @@ export function CalendarSection(props: {
 						onSelect={select}
 						// Above VIRTUAL_THRESHOLD rows the drawer, its own scroller, draws only the rows near its viewport (#66).
 						virtualize={true}
+						view={JSON.stringify(ui.filter)}
 						scroller=".cp-cal-unscheduled"
 					/>
 				</aside>

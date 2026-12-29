@@ -83,7 +83,7 @@ export function BoardView(props: {
 	addCategoryId: ID;
 	/** Changes when the view menu's "Add section" is picked: the "+ Add section" column opens its field. */
 	addSectionRequest: number;
-	/** Identifies the view and its filter; a change starts each Completed group's paging again. */
+	/** Identifies the view and its filter; a change starts each Completed group's paging again, and no column holds its cards in place over it. */
 	resetKey: string;
 	completedOpen: (columnId: string) => boolean;
 	onToggleCompleted: (columnId: string) => void;
@@ -324,7 +324,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 	// A column with more items (cards and their subtasks) than the threshold draws only the cards near its viewport.
 	const windowed = column.cards.reduce((n, c) => n + 1 + c.subtasks.length, 0) > VIRTUAL_THRESHOLD;
 	const bodyRef = useRef<HTMLDivElement>(null);
-	useScrollAnchor([column], () => (bodyRef.current === null ? [] : [bodyRef.current]));
+	useScrollAnchor([column], () => (bodyRef.current === null ? [] : [bodyRef.current]), props.resetKey);
 	const dragged = props.draggingId;
 	const pinned = [
 		dragged === null ? null : (column.cards.find((c) => c.entry.task.id === dragged || c.subtasks.some((s) => s.task.id === dragged))?.entry.task.id ?? null),

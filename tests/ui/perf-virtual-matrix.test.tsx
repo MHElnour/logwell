@@ -188,6 +188,22 @@ describe("#335: a wide pane", () => {
 		expect(cardsIn(m.root, "urgent-important").length).toBeLessThan(40);
 	});
 
+	it("more lists in the view menu do not move a scrolled quadrant to where its cards are then", async () => {
+		const h = await appHarness();
+		const work = await h.app.categories.create("Work");
+		seedTasks(h, 600, (i) => ({ ...quadrantFlags("urgent-important"), ...(i < 300 ? {} : { categoryId: work.id }) }));
+		layOut(() => false);
+		const m = await mountApp({}, { harness: h });
+		await openMatrix(m);
+		const pick = async (list: string) => pickItem(m, (await pickItem(m, await openViewMenu(m, matrix(m.root)), "Lists…"))!, list);
+		await pick("Work");
+		await layout!.scrollTo(body(m, "urgent-important"), 100 * STEP);
+		expect(cardOf(m, 400)).not.toBeNull();
+		await pick("Inbox");
+		expect(cardsIn(m.root, "urgent-important")[0]).toBe(cardOf(m, 0));
+		expect(body(m, "urgent-important").scrollTop).toBe(100 * STEP);
+	});
+
 	it("the selected card stays selected after scrolling away and back", async () => {
 		const m = await mount(600, twoGroups);
 		const scroller = body(m, "urgent-important");

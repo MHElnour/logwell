@@ -114,11 +114,10 @@ interface Landmark {
 	after: Element | null;
 }
 
-/** A scroller, what shows in it from the top, and every row drawn in it. */
+/** A scroller and what shows in it, from the top. */
 interface ScrollAnchor {
 	scroller: HTMLElement;
 	shown: Landmark[];
-	rows: Element[];
 }
 
 /** Still where it was among the others: one of its neighbours is the same. A row that was moved by itself has two new ones. */
@@ -150,7 +149,7 @@ function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 		const r = el.getBoundingClientRect();
 		if (r.bottom > view.top && r.top < view.bottom) shown.push({ el, top: r.top - zero, before: el.previousElementSibling, after: el.nextElementSibling });
 	}
-	return { scroller, shown, rows: [...scroller.querySelectorAll(ROWS)] };
+	return { scroller, shown };
 }
 
 /**
@@ -158,23 +157,23 @@ function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
  * turns on or off (a row that was never drawn counts as the average height, and takes its real one when every row is
  * drawn). Called by the component that draws every listbox of the `scrollers` (an inner one before the one around it),
  * so that the places are read while the page still shows the last render, before the first listbox changes, and put
- * back once, after the last one did. `state` changes with the rows and with what is windowed. The browser's own scroll
- * anchoring does this only where the rows that show stay in the page, and not every browser has it; after this it finds
- * nothing left to correct.
+ * back once, after the last one did. `state` changes with the rows and with what is windowed. `view` names what the
+ * user chose to see, as in `useRowFocus`: with another view, sort or search the scroll position stays instead, since a
+ * row that is in both can be anywhere in the new one. The browser's own scroll anchoring does this only where the rows
+ * that show stay in the page, and not every browser has it; after this it finds nothing left to correct.
  */
-export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iterable<HTMLElement>): void {
-	const last = useRef(state);
+export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iterable<HTMLElement>, view = ""): void {
+	const last = useRef({ state, view });
 	const anchors = useRef<ScrollAnchor[]>([]);
-	if (last.current.length !== state.length || last.current.some((s, i) => s !== state[i])) {
-		last.current = state;
+	const { state: before, view: lastView } = last.current;
+	last.current = { state, view };
+	if (lastView === view && (before.length !== state.length || before.some((s, i) => s !== state[i]))) {
 		anchors.current = [...scrollers()].map(readAnchor).filter((a) => a !== null);
 		for (const { shown } of anchors.current) for (const { el } of shown) holding.add(el);
 	}
 	useLayoutEffect(() => {
-		for (const { scroller, shown, rows } of anchors.current) {
+		for (const { scroller, shown } of anchors.current) {
 			for (const { el } of shown) holding.delete(el);
-			// No row is left: another view took the place of this one, and only its headings may have stayed.
-			if (!rows.some((el) => scroller.contains(el))) continue;
 			// The first one that is still there and in its place: the card at the top may be the one that left or was moved.
 			const anchor = shown.find((s) => scroller.contains(s.el) && keptItsPlace(s));
 			if (anchor === undefined) continue;

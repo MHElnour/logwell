@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { type AppHarness, appHarness } from "../app/harness";
-import { type AppMount, click, fakeTimers, mountApp, restoreTimers, rowOf, seedTasks, settle, sidebarItem, taskId } from "./app-helpers";
+import { type AppMount, click, fakeTimers, mountApp, restoreTimers, rowOf, seedTasks, settle, sidebarItem, tagRow, taskId, typeInto } from "./app-helpers";
+import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // The windowed-list checks that need the whole Tasks
@@ -125,5 +126,55 @@ describe("the Tasks section with 2,000 rows", () => {
 		await layout!.scrollTo(m.main, top);
 		expect(rowOf(m.main, 1204)!.classList.contains("is-selected")).toBe(true);
 		expect(m.root.querySelectorAll(".cp-task-row.is-selected")).toHaveLength(1);
+	});
+});
+
+describe("#335: what the user picks opens where the last list was scrolled, wherever its rows are now", () => {
+	const TOP = 20 * ROW;
+	const section = (m: AppMount) => m.root.querySelector<HTMLElement>(".cp-tasks")!;
+	const byPriority = async (m: AppMount) => pickItem(m, await openViewMenu(m, section(m)), "Sort: by priority");
+
+	/** 3,000 Inbox tasks, then 200 in the list Work, all tagged #x; the later a task, the higher its priority. */
+	async function mountWork(name: string): Promise<{ m: AppMount; main: HTMLElement }> {
+		const h = await appHarness();
+		const work = await h.app.categories.create("Work");
+		const x = await h.app.tags.create("x");
+		seedTasks(h, 3200, (i) => ({ tagKeys: [x.key], priority: i < 1600 ? 0 : i < 3100 ? 2 : 1, ...(i < 3000 ? {} : { categoryId: work.id }) }));
+		layout = fakeLayout({
+			viewport: (el) => (el.matches(".cp-main:not(.is-board), .cp-board-col-body") ? VIEWPORT : undefined),
+			height: (el) => (el.matches(".cp-task-row, .cp-board-item") ? ROW : undefined),
+		});
+		const m = await mountApp({}, { harness: h });
+		await click(sidebarItem(m.root, name));
+		return { m, main: section(m).querySelector<HTMLElement>(".cp-main")! };
+	}
+
+	it.each<[name: string, list: string, pick: (m: AppMount) => Promise<unknown>]>([
+		["another view that has the same rows", "Work", (m) => click(tagRow(m, "x"))],
+		["another sort", "Inbox", byPriority],
+		["a search in the list", "Inbox", (m) => typeInto(section(m).querySelector<HTMLInputElement>(".cp-view-search")!, "Task 2")],
+	])("%s", async (_, list, pick) => {
+		const { m, main } = await mountWork(list);
+		await layout!.scrollTo(main, TOP);
+		await pick(m);
+		expect(main.scrollTop).toBe(TOP);
+		// A change of the tasks still holds the view: a task that comes in above moves nothing that shows.
+		const shown = () => [...main.querySelectorAll<HTMLElement>(".cp-task-row")].filter((r) => r.getBoundingClientRect().top >= 0 && r.getBoundingClientRect().bottom <= VIEWPORT);
+		const [row] = shown();
+		const at = row!.getBoundingClientRect().top;
+		const above = main.querySelector<HTMLElement>(".cp-task-row")!;
+		await m.h.app.tasks.delete(above.dataset.taskId!);
+		await settle();
+		expect(above.isConnected).toBe(false);
+		expect([row!.getBoundingClientRect().top, main.scrollTop]).toEqual([at, TOP - ROW]);
+	});
+
+	it("a board column, with another sort", async () => {
+		const { m } = await mountWork("Inbox");
+		await click([...section(m).querySelectorAll<HTMLElement>(".cp-main-header button")].find((b) => b.textContent === "Board"));
+		const body = section(m).querySelector<HTMLElement>(".cp-board-col-body")!;
+		await layout!.scrollTo(body, TOP);
+		await byPriority(m);
+		expect(body.scrollTop).toBe(TOP);
 	});
 });

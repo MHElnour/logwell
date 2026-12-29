@@ -732,7 +732,7 @@ describe("#335: crossing the threshold while scrolled", () => {
 		const m = await mount(300);
 		const entries = buildList(m.h.app.store.state, { kind: "inbox" }, m.h.app.queryContext(), ascending, "").groups[0]!.entries;
 		const completed = { entries: entries.slice(0, 1), open: false, onToggle: () => undefined, resetKey: "" };
-		const view = (from: number, to: number) => m.draw([{ key: "all", date: null, entries: entries.slice(from, to) }], { completed });
+		const view = (from: number, to: number) => m.draw([{ key: "all", date: null, entries: entries.slice(from, to) }], { completed, view: `from ${from}` });
 		await view(1, 101);
 		await layout!.scrollTo(m.main, 1e9);
 		const top = m.main.scrollTop;

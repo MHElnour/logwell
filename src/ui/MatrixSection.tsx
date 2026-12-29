@@ -101,11 +101,12 @@ export function MatrixSection(props: {
 
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 
+	const filterKey = JSON.stringify(ui.filter);
 	// For the whole section and before the focus moves: in a narrow pane the quadrants share its scroller.
 	useScrollAnchor([quadrants], () => {
 		const main = gridRef.current?.closest<HTMLElement>(SECTION_SCROLLER) ?? null;
 		return main === null ? [] : [...main.querySelectorAll<HTMLElement>(QUADRANT_SCROLLER), main];
-	});
+	}, filterKey);
 
 	useLayoutEffect(() => {
 		const p = pending.current;
@@ -226,7 +227,7 @@ export function MatrixSection(props: {
 							onSelect={select}
 							draggingId={drag.draggingId}
 							isDropTarget={drag.overQuadrant === q}
-							completedResetKey={JSON.stringify(ui.filter)}
+							completedResetKey={filterKey}
 							completedOpen={ui.completedOpen[q] === true}
 							onToggleCompleted={() => setUi((s) => ({ ...s, completedOpen: { ...s.completedOpen, [q]: s.completedOpen[q] !== true } }))}
 						/>

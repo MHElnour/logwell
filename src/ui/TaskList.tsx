@@ -78,6 +78,8 @@ export function TaskList(props: {
 	 * task block and the calendar's Unscheduled drawer turn it on. Search leaves it off.
 	 */
 	virtualize?: boolean;
+	/** What the user chose to see (`useScrollAnchor`); a change of it is not a change of the tasks. Omit it where nothing can be chosen. */
+	view?: string;
 	/** The scrolling ancestor the windowed rows follow (`closest()` selector). Default: the Tasks section's `.cp-main`. */
 	scroller?: string;
 	/** Set in a dashboard block, whose rows have no menu and complete through this handler. */
@@ -138,7 +140,7 @@ export function TaskList(props: {
 	useScrollAnchor([windowed, ...props.groups.map((g) => g.entries), props.completed?.entries], () => {
 		const el = listRef.current?.closest<HTMLElement>(scroller) ?? null;
 		return el === null ? [] : [el];
-	});
+	}, props.view);
 	if (total === 0 && explicit === null && !sectioned && !adding) return <EmptyState host={props.host} icon={ICON.completed} text={props.emptyText} />;
 	const rows = (entries: ListEntry[], labelledBy: string, day: LocalDate | null, joined?: Joined) => (
 		<TaskRows
