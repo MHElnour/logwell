@@ -1490,6 +1490,108 @@ describe("edits whose write to the database file failed until the app was killed
 		await expectToldOnce(a, ["imported"], "saved");
 	});
 
+	const KILLED: { when: string; landed: boolean }[] = [
+		{ when: "just before the copy was written", landed: false },
+		{ when: "just after the copy was written", landed: true },
+	];
+	/** Damages the file, and kills the app while what is not saved is kept as a copy. Local storage loses what it was told since. */
+	async function killedWhileKept(a: Harness, landed: boolean): Promise<void> {
+		const lastWritten = new Map(a.local.lastWritten);
+		const write = a.fs.write.bind(a.fs);
+		const append = a.fs.append.bind(a.fs);
+		const remove = a.fs.remove.bind(a.fs);
+		a.fs.write = async (path, data) => {
+			if (!path.startsWith(`${ROOT}/conflicts/`)) return write(path, data);
+			if (landed) await write(path, data);
+			a.fs.write = a.fs.append = a.fs.remove = async () => {
+				throw new Error("The app was killed.");
+			};
+			throw new Error("The app was killed.");
+		};
+		a.fs.files.set(a.dbPath, damaged(a.dbText()));
+		await a.store.handleExternalChange();
+		expect(filesUnder(a, `${ROOT}/conflicts/`)).toHaveLength(landed ? 1 : 0);
+		Object.assign(a.fs, { write, append, remove });
+		a.local.lastWritten = lastWritten;
+	}
+
+	it.each(KILLED)("#348: not saved yet when the file was damaged, and the app was killed $when: the edits are in a copy, told once", async ({ landed }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		a.addTask(makeTask("pending"));
+		await killedWhileKept(a, landed);
+		await arrive(a, text, "file replaced", false);
+		expect(filesUnder(a, `${ROOT}/conflicts/`)).toHaveLength(1);
+		await expectToldOnce(a, ["pending", "saved"], "saved");
+	});
+
+	it.each(KILLED)("#348: a replacement of all records not saved yet when the file was damaged, and the app was killed $when: it is in a copy, told once", async ({ landed }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		const locked = lock(a);
+		await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+		locked.restore();
+		await killedWhileKept(a, landed);
+		await arrive(a, text, "file replaced", false);
+		await expectToldOnce(a, ["imported"], "saved");
+	});
+
+	it("#348: a replacement of all records that had landed after all, an edit not saved yet when the file was damaged, and the app was killed: the edit is in a copy 60 saves later, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		landUnseen(a);
+		await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+		const text = a.dbText();
+		expect(load(text).tasks.has("imported")).toBe(true);
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, damaged(text));
+		await a.store.handleExternalChange();
+		await arrive(a, descendants(text, 60, "b"), "file replaced", false);
+		await expectToldOnce(a, ["imported", "pending"], "imported");
+	});
+
+	it("#348: a repaired file not saved yet when it was damaged, and the app was killed before the copy was written: nothing is told", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved", "other");
+		await a.store.close();
+		const text = a.dbText().replace('"title":"Task other"', '"title":""');
+		a.fs.files.set(a.dbPath, text);
+		const locked = lock(a);
+		await reopen(a);
+		locked.restore();
+		expect(a.store.hasUnfinishedWork).toBe(true);
+		await killedWhileKept(a, false);
+		a.fs.files.set(a.dbPath, text);
+		await reopen(a);
+		expect(a.store.data.tasks.size).toBe(2);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#348: edits whose copy cannot be written: the tries log it once, beside the entry of each save", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		a.addTask(makeTask("pending"));
+		const full = interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), () => {
+			throw new Error("The disk is full.");
+		});
+		a.fs.files.set(a.dbPath, theirs(emptyDbText()));
+		await a.store.handleExternalChange();
+		for (let i = 0; i < 3; i++) await a.saveNow();
+		expect(full.hits).toBe(4);
+		full.restore();
+		await a.saveNow();
+		const saves = 4;
+		expect(a.fs.files.get(JOURNAL_PATH)!.split("\n").filter((line) => line.includes('"id":"pending"'))).toHaveLength(saves + 1);
+		await expectToldOnce(a, ["pending", "saved"], "theirs");
+	});
+
 	it("#348: a copy told when another database came is not told again when the first one is back", async () => {
 		const a = harness();
 		await a.store.open();

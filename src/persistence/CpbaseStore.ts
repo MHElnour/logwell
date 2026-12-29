@@ -446,6 +446,8 @@ export class CpbaseStore {
 	 * or a try to take in another version that failed after it. The next try uses it, or replaces it when edits were added.
 	 */
 	private keptPending: ConflictCopy | null = null;
+	/** The version in memory whose copy the journal announced last, so a try that failed is not logged again with every one after it. */
+	private announcedCopy: Pick<ConflictCopy, "commits" | "meta"> | null = null;
 	/** The file holds a version that could not be taken in, since what it replaces could not be kept. The next flush tries again. */
 	private externalWaits = false;
 	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
@@ -524,6 +526,7 @@ export class CpbaseStore {
 	private replaceData(data: DbData): void {
 		this.current = data;
 		this.keptPending = null;
+		this.announcedCopy = null;
 		// The line cache is keyed by record identity, so a reload starts fresh.
 		this.cache = new RecordLineCache();
 	}
@@ -1379,7 +1382,7 @@ export class CpbaseStore {
 	 * is there under a name of its own before the older one goes. A command committed while the copy is written is added.
 	 * One can still come in before the caller goes on, so a caller that is about to drop this version looks at `commits`
 	 * once more. A copy with unsaved edits is the state this device must find again, until the user is told of it or a
-	 * save has them.
+	 * save has them. The journal has it first, since nothing would lead to the copy when the app is killed right after.
 	 */
 	private async writeConflictCopy(backups = this.requireBackups()): Promise<ConflictCopy> {
 		for (;;) {
@@ -1387,18 +1390,27 @@ export class CpbaseStore {
 			// One that holds every commit stays as it is, unless it was dismissed meanwhile.
 			if (older?.commits === commits && (await backups.read(older.path).catch(() => null)) !== null) return older;
 			const editedFrom = this.isDirty ? data.meta : null;
-			// The ops of a full write are not all it changed, so only the copy has them.
-			const logged = this.needsFullWrite ? { base: null, ops: [] } : { base: (this.attempt ?? data.meta).revision, ops: [...this.pendingOps] };
+			const full = this.needsFullWrite;
+			const known = this.announcedCopy?.commits === commits ? this.announcedCopy.meta : null;
 			// The name carries the revision, and with edits that is a new one each time.
-			const meta = editedFrom === null ? data.meta : this.nextMeta(editedFrom);
+			const meta = editedFrom === null ? data.meta : (known ?? this.nextMeta(editedFrom));
+			// An entry that cannot be written waits for the next one, and local storage has the revision.
+			const log = (entry: Pick<JournalEntry, "base" | "ops" | "own">) =>
+				backups.appendJournal({ rev: meta.revision, at: meta.writtenAt, ...entry, ...linksEntry(meta) }).catch(() => undefined);
+			if (editedFrom !== null && known === null) {
+				this.announcedCopy = { commits, meta };
+				const before = this.attempt ?? editedFrom;
+				// The ops of a full write are not all it changed, so only the copy has them. Without the copy, this device
+				// stands on what it saved before.
+				await log(full ? { base: null, ops: [], own: this.standingIn(before).own } : { base: before.revision, ops: [...this.pendingOps] });
+			}
 			const label = meta.schemaVersion > CURRENT_SCHEMA_VERSION ? newerCopyLabel(meta.schemaVersion) : meta.revision;
 			const path = await backups.writeConflict(serializeDb({ ...data, meta }), label);
 			const written = { path, backups, commits, meta, editedFrom };
 			this.keptPending = written;
 			if (editedFrom !== null) {
 				this.deps.local.setLastWritten(meta.dbId, meta.revision);
-				// An entry that cannot be written waits for the next one, and local storage has the revision.
-				await backups.appendJournal({ rev: meta.revision, at: meta.writtenAt, ...logged, ...linksEntry(meta) }).catch(() => undefined);
+				if (full) await log({ base: null, ops: [] });
 			}
 			// The edits are safe, so an older copy that cannot be removed is no error.
 			if (older !== null && older.path !== path) await backups.removeCopy(older.path).catch(() => undefined);
