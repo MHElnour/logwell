@@ -1712,6 +1712,32 @@ describe("Restore backup", () => {
 		expect(filesUnder(a, `${ROOT}/conflicts/`).map(([, text]) => text)).toEqual([damaged(saved), other]);
 	});
 
+	it.each([true, false])("#348: on two devices, of one state: the version of the other one has the same records, so nothing is told, nor once an edit follows it (Logwell open: %s)", async (open) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		const b = a.device("d-b", "nothing");
+		b.local.setKnownDbId("db-1");
+		for (const [path, text] of filesUnder(a, `${ROOT}/`)) b.fs.files.set(path, text);
+		const broken = damaged(a.dbText());
+		for (const h of [a, b]) {
+			h.fs.files.set(h.dbPath, broken);
+			await reopen(h);
+			await h.store.restoreRecovered();
+		}
+		expect(revisionOf(a.dbText())).not.toBe(revisionOf(b.dbText()));
+		if (!open) await a.store.close();
+		await arrive(a, b.dbText(), "file replaced", open);
+		expect(announced(a)).toEqual([]);
+		await a.store.close();
+		await save(b, "theirs");
+		await arrive(a, b.dbText(), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+		await save(b, "mine");
+		await arrive(a, b.dbText(), "file replaced", true);
+		expect(announced(a)).toEqual([]);
+	});
+
 	it("#315: says nothing when the file is whole again by then", async () => {
 		const { a, saved } = await shownWithoutLastEdit();
 		a.fs.files.set(a.dbPath, saved);

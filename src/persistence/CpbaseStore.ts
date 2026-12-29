@@ -334,6 +334,17 @@ export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
 	return false;
 }
 
+/** Whether two states have the same records, so that neither lacks anything the other has. */
+function hasSameRecords(a: DbData, b: DbData): boolean {
+	return COLLECTIONS.every((c) => {
+		const there = b[c] as ReadonlyMap<string, object>;
+		return a[c].size === there.size && [...(a[c] as ReadonlyMap<string, object>)].every(([id, record]) => {
+			const other = there.get(id);
+			return other !== undefined && serializeRecord(c, record) === serializeRecord(c, other);
+		});
+	});
+}
+
 /**
  * True when `data` holds what a file of schema `version` cannot have kept: a section or a task (live
  * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
@@ -778,14 +789,16 @@ export class CpbaseStore {
 	 * Whether loading `incoming` drops edits: the one decision, on open and for a change while open. `state` is the
 	 * state it replaces and `ours` its content, or null when that is not known.
 	 * - The history proves that it descends from that state, or that it does not. The second also covers a state of
-	 *   another device that this one had loaded and that is taken back.
+	 *   another device that this one had loaded and that is taken back. Nothing is dropped when the records are the
+	 *   same, as when two devices each restored one backup.
 	 * - Else the header names the last revision of this device that it holds. Another one than our last: ours is missing.
 	 * - Else (0.6.0 saved one of the two, or this device has not saved since the update) the records tell: those of our
 	 *   last saves, then all.
 	 */
 	private async leavesOutEdits(incoming: DbData, ours: DbData | null, state: Standing, history: readonly string[]): Promise<boolean> {
 		const relation = lineageRelation(incoming.meta, state.revision, history);
-		if (relation !== "unknown") return relation === "fork";
+		if (relation === "descendant") return false;
+		if (relation === "fork") return ours === null || !hasSameRecords(ours, incoming);
 		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
 		// Ours can also be the older one: this device went back to it and has a later save of its own in a copy.
 		if (state.own !== null && there !== undefined) return there !== state.own && !savedOnTop(await this.requireBackups().readJournal(), state.own, there);
@@ -848,6 +861,11 @@ export class CpbaseStore {
 		return { revision: meta.revision, own: meta.deviceRevisions.get(this.deps.deviceId) ?? null, ...linksEntry(meta) };
 	}
 
+	/** Goes on from a loaded version that was found to have everything this device stood on, so that is not looked for again. */
+	private async settleOn(meta: DbMeta, before: Standing): Promise<void> {
+		await this.standOn(meta.dbId, { ...this.standingIn(meta), own: meta.deviceRevisions.get(this.deps.deviceId) ?? before.own }, false);
+	}
+
 	/** Goes on from a loaded version after the user was told of the edits it leaves out. */
 	private async goOnFrom(meta: DbMeta): Promise<void> {
 		await this.standOn(meta.dbId, this.standingIn(meta), true);
@@ -900,7 +918,7 @@ export class CpbaseStore {
 			else settled ||= found === "newer";
 		}
 		// Not sooner: when a check fails, the next open has to make all of them again.
-		if (settled && lost.length === 0) await this.standOn(meta.dbId, { ...this.standingIn(meta), own: meta.deviceRevisions.get(this.deps.deviceId) ?? state.own }, false);
+		if (settled && lost.length === 0) await this.settleOn(meta, state);
 		return lost;
 	}
 
@@ -1311,7 +1329,10 @@ export class CpbaseStore {
 		// The copy is of the state that was open. What this device stands on is another one when that state was only shown,
 		// and when this is another database, which it saved in earlier.
 		const copied = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
-		const lost = this.readOnly === null && sameDb ? [] : await this.checkLostRevision(incoming, incomingVersion, copied);
+		const wasOpen = this.readOnly === null && sameDb;
+		const lost = wasOpen ? [] : await this.checkLostRevision(incoming, incomingVersion, copied);
+		// It has everything of ours, but its header does not say so.
+		const settles = wasOpen && !holdsRevision(incoming.meta, ours.revision);
 		// No await from here to the replacement, so no command can slip in between and be lost.
 		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy(copy.backups);
 		if (copy !== null) conflicts.push(copy);
@@ -1344,7 +1365,9 @@ export class CpbaseStore {
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
 			const ownThere = this.standingIn(incoming.meta).own;
+			const before = settles ? await this.standing(ours.dbId).catch(() => null) : null;
 			if (conflicts.length > 0 || lost.length > 0) await this.goOnFrom(incoming.meta);
+			else if (before !== null) await this.settleOn(incoming.meta, before);
 			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
 			if (this.needsFullWrite) await this.saveNow();
 		}

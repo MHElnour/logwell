@@ -31,5 +31,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed moved dates of repeating tasks that could go missing without a notice when a device with an older version of Logwell saved the database while Logwell was closed here. They are now kept as a conflict copy, as they already were while Logwell was open. **Restore backup** does the same when the backup it writes is from such a device.
 - (#348) **Restore backup** now tells you before it saves when the backup lacks your last changes, so the notice also comes when Obsidian is closed by force right after. When the file was replaced by a sound one meanwhile, that one is loaded and stays as it is.
 - (#348) Fixed the message "Could not save the database" coming back every few seconds while a damaged file was open that Logwell had no backups for.
+- (#348) Fixed a conflict copy and a notice about changes when the other version had exactly the same tasks, for example after **Restore backup** on two devices.
 
 ## Security
