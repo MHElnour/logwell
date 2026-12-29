@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { DateTime, Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
-import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, syncsToCalendar, updatedEvent } from "../../src/domain/caldav/event";
+import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, type ShownAs, shownAsNow, syncsToCalendar, updatedEvent, usualShownAs } from "../../src/domain/caldav/event";
 import type { DateSpec, Task } from "../../src/domain/types";
 import { day, makeTask, timed } from "../persistence/fixtures";
 
@@ -100,6 +100,13 @@ describe("a new event", () => {
 		const text = newEvent(task({ scheduled: timed("2027-01-05T10:00", "UTC") }), "u1", NOW);
 		expect(lineOf(text, "DTSTART")).toBe("DTSTART:20270105T100000Z");
 		expect(text).not.toContain("VTIMEZONE");
+	});
+
+	it.each<[string, DateSpec, string]>([
+		["a day shows as free, so the whole day is not taken", day("2027-01-05"), "TRANSP:TRANSPARENT"],
+		["a time shows as busy", timed("2027-01-05T10:00", BERLIN), "TRANSP:OPAQUE"],
+	])("%s", (_name, scheduled, line) => {
+		expect(lineOf(newEvent(task({ scheduled }), "u1", NOW), "TRANSP")).toBe(line);
 	});
 
 	it("escapes the characters that have a meaning in the format", () => {
@@ -249,7 +256,16 @@ describe("reading an event", () => {
 		["a time in UTC in the second of the two hours, which only UTC can name", ["DTSTART:20271031T013000Z", "DTEND:20271031T020000Z"], timed("2027-10-31T01:30", "UTC"), 30, false],
 		["a time over more than a day", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270107T110000"], timed("2027-01-05T10:00", BERLIN), 2940, true],
 	])("%s", (_name, lines, start, minutes, multiDay) => {
-		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay });
+		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay, shownAs: "busy" });
+	});
+
+	it.each<[string, string[], string]>([
+		["free", ["TRANSP:TRANSPARENT"], "free"],
+		["free, in small letters", ["TRANSP:transparent"], "free"],
+		["busy", ["TRANSP:OPAQUE"], "busy"],
+		["nothing, which means busy, for a whole day too", [], "busy"],
+	])("reads how its time shows to others: %s", (_name, lines, shownAs) => {
+		expect(read(stored("DTSTART;VALUE=DATE:20270105", ...lines)).shownAs).toBe(shownAs);
 	});
 
 	it("reads the event's own lines, not those of its alarm", () => {
@@ -394,7 +410,7 @@ describe("changing a stored event", () => {
 		const out = updated(foreign, task({ title: "Call Ann", scheduled: timed("2027-02-01T08:00", "Asia/Tokyo"), plannedDurationMin: 60, deadline: day("2027-02-03") }));
 		expect(out).toContain(`${OTHER.join("\r\n")}\r\n`);
 		expect(out).toContain("PRODID:-//Other//App//EN\r\n");
-		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false });
+		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false, shownAs: "busy" });
 		expect(eventLines(out).filter((l) => /^(SUMMARY|DTSTART|DTEND|DESCRIPTION|SEQUENCE|DTSTAMP|LAST-MODIFIED)[;:]/u.test(l)).map((l) => l.split(/[;:]/u)[0]).sort()).toEqual(
 			["DESCRIPTION", "DTEND", "DTSTAMP", "DTSTART", "LAST-MODIFIED", "SEQUENCE", "SUMMARY"],
 		);
@@ -450,6 +466,33 @@ describe("changing a stored event", () => {
 		["added without touching how the rest is written", ['DESCRIPTION;ALTREP="cid:x";LANGUAGE=de:say \\"hi\\" 10\\:30\\NC:\\\\new'], { deadline: day("2027-01-09") }, 'DESCRIPTION;ALTREP="cid:x";LANGUAGE=de:Deadline: 9 January\\nsay \\"hi\\" 10\\:30\\NC:\\\\new'],
 	])("keeps the user's description: the deadline line is %s", (_name, lines, patch, expected) => {
 		expect(lineOf(updated(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", ...lines), task(patch)), "DESCRIPTION")).toBe(expected);
+	});
+
+	const DAY = "DTSTART;VALUE=DATE:20270105";
+	const TIME = "DTSTART;TZID=Europe/Berlin:20270105T100000";
+	const FREE = "TRANSP:TRANSPARENT";
+	const BUSY = "TRANSP:OPAQUE";
+	it.each<[string, string[], DateSpec, ShownAs | undefined, ShownAs, string | undefined]>([
+		["written free, still free", [DAY, FREE], at10, "free", "free", BUSY],
+		["written busy, still busy", [TIME, BUSY], day("2027-01-05"), "busy", "busy", FREE],
+		["written busy, the line dropped by a server", [TIME], day("2027-01-05"), "busy", "busy", FREE],
+		["a day the calendar gave a time and left free", [TIME, FREE], at10, "free", "free", BUSY],
+		["a time the calendar made a day and left busy", [DAY, BUSY], day("2027-01-05"), "busy", "busy", FREE],
+		["a day the calendar gave a time and made busy", [TIME, BUSY], day("2027-01-05"), "free", "busy", FREE],
+		["a day the user made busy", [DAY, BUSY], at10, "free", "chosen", BUSY],
+		["a day the user made busy, moved to another day", [DAY, BUSY], day("2027-01-07"), "free", "chosen", BUSY],
+		["a time the user made free", [TIME, FREE], timed("2027-01-05T11:00", BERLIN), "busy", "chosen", FREE],
+		["chosen before, whatever it says now", [DAY, FREE], at10, "chosen", "chosen", FREE],
+		["not known, a day that is free", [DAY, FREE], at10, undefined, "free", BUSY],
+		["not known, a time that is busy", [TIME], day("2027-01-05"), undefined, "busy", FREE],
+		["not known, a day that is busy", [DAY], at10, undefined, "chosen", undefined],
+		["not known, a time that is free", [TIME, FREE], day("2027-01-05"), undefined, "chosen", FREE],
+	])("changes free or busy only while the user has not chosen it: %s", (_name, lines, scheduled, written, now, line) => {
+		const text = stored("SUMMARY:Call the bank", ...lines);
+		expect(shownAsNow(read(text), written)).toBe(now);
+		const out = updatedEvent(text, task({ scheduled }), LATER, written)!;
+		expect(lineOf(out, "TRANSP")).toBe(line);
+		expect(updatedEvent(out, task({ scheduled }), LATER, now === "chosen" ? "chosen" : usualShownAs(scheduled))).toBe(out);
 	});
 
 	it("starts the version again at 1 when the stored one is no usable number", () => {

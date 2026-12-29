@@ -44,6 +44,9 @@ import {
 /** The task fields an event is made from. */
 export type CalendarTask = Pick<Task, "title" | "status" | "scheduled" | "deadline" | "plannedDurationMin" | "recurrence">;
 
+/** How the time of an event shows to others: as its text says, or "chosen" once the user set it, which Logwell never changes. */
+export type ShownAs = "free" | "busy" | "chosen";
+
 /** What an event says, before it is compared with a task. */
 export type ReadEvent =
 	| {
@@ -57,6 +60,7 @@ export type ReadEvent =
 			minutes: number | null;
 			/** A day-only event over more than one day, or a timed one longer than a day. */
 			multiDay: boolean;
+			shownAs: Exclude<ShownAs, "chosen">;
 	  }
 	/** The event repeats (or one date of it was changed): it is never read into a task and never rewritten. */
 	| { kind: "repeats" }
@@ -195,6 +199,24 @@ function mergeDeadlineRaw(existingRaw: string, deadline: string | null): string 
 	}
 	if (kept.length === 0) return null;
 	return kept.map((part, i) => (i === kept.length - 1 ? part.text : `${part.text}${part.sep}`)).join("");
+}
+
+/** How Logwell writes the time of an event: a day does not take the whole day, a time does. */
+export function usualShownAs(start: DateSpec): ParsedEvent["shownAs"] {
+	return start.kind === "date" ? "free" : "busy";
+}
+
+/**
+ * How the event shows now. `written` is what Logwell wrote or found last, undefined when that is not known. It is the
+ * user's choice once it is neither that nor what Logwell writes for such an event.
+ */
+export function shownAsNow(event: Pick<ParsedEvent, "start" | "shownAs">, written: ShownAs | undefined): ShownAs {
+	const isOurs = event.shownAs === usualShownAs(event.start) || event.shownAs === written;
+	return written === "chosen" || !isOurs ? "chosen" : event.shownAs;
+}
+
+function formatShownAs(shownAs: ParsedEvent["shownAs"]): string {
+	return formatIcsLine("TRANSP", shownAs === "free" ? "TRANSPARENT" : "OPAQUE");
 }
 
 interface EventSchedule {
@@ -377,10 +399,11 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 	const summaryProp = propOf(vevent, "SUMMARY");
 	const summary = summaryProp === undefined ? "" : unescapeIcsText(summaryProp.value);
 	const start: DateSpec = parsedStart.kind === "date" ? { kind: "date", date: parsedStart.date } : parsedStart.spec;
+	const shownAs = propOf(vevent, "TRANSP")?.value.toUpperCase() === "TRANSPARENT" ? "free" : "busy";
 
 	return {
 		kind: "event",
-		event: { kind: "event", uid, summary, start, minutes, multiDay },
+		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs },
 		vevent,
 		calendar: parsed.calendar,
 	};
@@ -442,6 +465,7 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 		formatIcsLine("DTSTAMP", formatUtcInstant(now)),
 		schedule.dtstartLine,
 		schedule.dtendLine,
+		formatShownAs(usualShownAs(scheduled)),
 		formatIcsLine("SUMMARY", escapeIcsText(summaryOf(task, task.status === "completed"))),
 	);
 	const deadlineLine = formatDeadlineLine(task, scheduled);
@@ -452,9 +476,9 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 
 /**
  * The stored event changed to what the task says. The same string when it already says it; null when it is not one
- * readable event, repeats, or the task does not sync.
+ * readable event, repeats, or the task does not sync. `written` is how Logwell wrote the time to show (`shownAsNow`).
  */
-export function updatedEvent(text: string, task: CalendarTask, now: Instant): string | null {
+export function updatedEvent(text: string, task: CalendarTask, now: Instant, written?: ShownAs): string | null {
 	if (!syncsToCalendar(task)) return null;
 	const scheduled = task.scheduled as DateSpec;
 	const fallbackZone = scheduled.kind === "datetime" ? scheduled.tz : "UTC";
@@ -476,6 +500,9 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 		(scheduled.kind === "datetime" && event.minutes !== desiredMinutes);
 
 	const edits = descriptionEdits(vevent, formatDeadlineLine(task, scheduled));
+
+	const shownAs = usualShownAs(scheduled);
+	if (event.shownAs !== shownAs && shownAsNow(event, written) !== "chosen") setProperty(edits, vevent, "TRANSP", formatShownAs(shownAs));
 
 	if (!summaryChanged && !scheduleChanged && edits.length === 0) return text;
 
