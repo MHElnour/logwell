@@ -70,7 +70,7 @@ One row per completed or skipped date of a repeating task, ordered by task and d
 | `status` | `done` or `skipped`. A missed date has no row. |
 | `resolvedAt` | The completion or skip time (UTC instant). |
 | `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |
-| `completedOn` | The local day it is completed, or skipped by hand. Empty when `auto` is `true`. |
+| `completedOn` | The local day it is completed, or skipped by hand. A repeat that counts from completion counts from this day, so for such a repeat whose time is from another time zone it is the day in that zone. Empty when `auto` is `true`. |
 | `note` | The vault path of the note linked to that day, else empty. A day that is not done or skipped has no row: the note of the current day is in `tasks.csv`, those of other days are in the [backup](your-data.md#export-a-backup) only. |
 | `due` | The date, or the date and wall time, it was due when it was completed or skipped. It differs from `occurrenceDate` when that date was moved. |
 | `dueTz` | The IANA zone of a timed `due`, else empty. |

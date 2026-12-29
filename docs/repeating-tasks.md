@@ -158,7 +158,7 @@ Weeks begin on the day set in **Week starts on** in [settings](settings-and-comm
 
 This is useful when the gap matters more than the day, for example when you water a plant every few days. Without it, the schedule is fixed: "every Monday" stays on Mondays however late you finish. With **Count from when I complete it**, the next date counts from the day you finish.
 
-With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip.
+With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip. For a task whose time is from another time zone, the day you finish is the day in that zone.
 
 This kind of repeat has no fixed days. The weekdays and the days of the month are faded while it is on, and picking one turns it off.
 

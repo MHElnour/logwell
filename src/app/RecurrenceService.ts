@@ -5,6 +5,7 @@ import {
 	SUBTASK_REPEAT_TEXT,
 	type ComingDates,
 	comingDates,
+	completionDay,
 	explicitRule,
 	indexOccurrenceRecords,
 	currentOccurrence,
@@ -204,7 +205,8 @@ export class RecurrenceService {
 		);
 		// The day it was resolved, for a skip too: after completion counts from it. `due` is what it was due, for good.
 		const due = occurrenceSpec(task, date, ctx, records);
-		tx.put("occurrenceRecords", { taskId, occurrenceDate: date, status, resolvedAt: tx.now, auto: false, completedOn: ctx.today, due });
+		const completedOn = completionDay(task.recurrence, date, tx.now, ctx.today);
+		tx.put("occurrenceRecords", { taskId, occurrenceDate: date, status, resolvedAt: tx.now, auto: false, completedOn, due });
 		this.reopenSubtasks(tx, checked);
 		const seriesEnded = this.endIfReached(tx, task);
 		return this.result(label, { date, seriesEnded });
@@ -317,7 +319,7 @@ export class RecurrenceService {
 			throw err;
 		}
 		const task = requireTask(tx, taskId);
-		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx));
+		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx), tx.now);
 	}
 
 	/** The body of "Edit repeat". */

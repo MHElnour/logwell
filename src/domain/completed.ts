@@ -9,7 +9,7 @@ import {
 	inViewScope,
 	scheduleOf,
 } from "./queries";
-import { recordSpec, resolvedDay } from "./recurrence";
+import { recordSpec, resolvedOn } from "./recurrence";
 import { compareTasksBySortKey, isOpen } from "./tasks";
 import { dateSpecDate, instantDay } from "./time";
 import type { ID, LocalDate, OccurrenceRecord, Task } from "./types";
@@ -55,7 +55,7 @@ export function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: C
 	const day = dateSpecDate(recordSpec(record), ctx.zone);
 	switch (scope.kind) {
 		case "today":
-			return day === ctx.today || (day < ctx.today && resolvedDay(record, ctx.zone) === ctx.today);
+			return day === ctx.today || (day < ctx.today && resolvedOn(record, ctx.today, ctx.zone));
 		case "upcoming":
 			return inUpcomingRange(day, ctx);
 		default:

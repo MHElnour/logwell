@@ -5,6 +5,7 @@ import type {
 	DateSpec,
 	DescriptionNote,
 	ID,
+	Instant,
 	LocalDate,
 	MonthlyOn,
 	OccurrenceOverride,
@@ -278,9 +279,31 @@ function baseDay(r: OccurrenceRecord): number {
 	return r.completedOn !== null ? dayNum(r.completedOn) : dayNum(r.occurrenceDate);
 }
 
-/** The day a record was resolved: `completedOn`, else the day of `resolvedAt` in the display zone. */
-export function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
-	return record.completedOn ?? instantDay(record.resolvedAt, zone);
+/**
+ * The day a date resolved at the moment `at` is stored with (`completedOn`): `today`, as the app shows it. Only for a rule
+ * that counts from completion with a time it is the day of that moment in the zone of the time, where the dates of the
+ * series are days: the next date counts from it.
+ */
+export function completionDay(rec: Recurrence, date: LocalDate, at: Instant, today: LocalDate): LocalDate {
+	const { afterCompletion, tz } = ruleAt(rec, date);
+	return (afterCompletion && tz !== null ? instantDay(at, tz) : null) ?? today;
+}
+
+/**
+ * The day a record was resolved, as the display zone shows that moment now. `completedOn` is the day the app showed then,
+ * or the day a repeat counts from (`completionDay`). It stands in for a moment that cannot be read or is not near it: a
+ * time that was unreadable in the file is the oldest there is.
+ */
+function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
+	const day = instantDay(record.resolvedAt, zone);
+	const stored = record.completedOn;
+	return day === null || (stored !== null && Math.abs(dayNum(day) - dayNum(stored)) > ZONE_SHIFT_DAYS) ? stored : day;
+}
+
+/** Whether a record was resolved on `day` of the display zone. A stored day far from it answers without reading the moment. */
+export function resolvedOn(record: OccurrenceRecord, day: LocalDate, zone: string): boolean {
+	if (record.completedOn !== null && Math.abs(dayNum(record.completedOn) - dayNum(day)) > ZONE_SHIFT_DAYS) return false;
+	return resolvedDay(record, zone) === day;
 }
 
 /** The records of a task in date order, with their day numbers. */
@@ -584,7 +607,10 @@ function standing(task: Series, records: readonly OccurrenceRecord[], ctx: Occur
 	const holds = (m: ReopenedDate) => {
 		const d = dayNum(m.date);
 		const isNew = (x: number) => follows(x, d) && arrived(x) && arrivalOf(x) > m.on;
-		if (days.some((x, i) => isNew(x) && (resolvedDay(past.records[i]!, zone) ?? "") > m.on && past.isOwn(i))) return false;
+		// The day a record stores is the day the app showed then, as `m.on` is: read in today's zone, the moment could be
+		// on another day, and a change of the zone would change the current date.
+		const resolvedThen = (r: OccurrenceRecord) => r.completedOn ?? instantDay(r.resolvedAt, zone) ?? "";
+		if (days.some((x, i) => isNew(x) && resolvedThen(past.records[i]!) > m.on && past.isOwn(i))) return false;
 		for (const x of open(dayNum(m.on) - ZONE_SHIFT_DAYS)) {
 			if (x > horizon) break;
 			if (isNew(x)) return false;
@@ -1105,8 +1131,11 @@ export interface ComingDates {
 	last: LocalDate | null;
 }
 
-/** The first `n` dates a series has ahead, and its last one. No dates when it is over. A long count or a far end costs nothing. */
-export function comingDates(task: Series, records: readonly OccurrenceRecord[], n: number, ctx: OccurrenceContext): ComingDates {
+/**
+ * The first `n` dates a series has ahead, and its last one. No dates when it is over. A long count or a far end costs nothing.
+ * `now` is the moment "if done today" supposes; without it the completion counts from today as the app shows it.
+ */
+export function comingDates(task: Series, records: readonly OccurrenceRecord[], n: number, ctx: OccurrenceContext, now?: Instant): ComingDates {
 	const own = ownRecords(task.id, records);
 	const s = standing(task, own, ctx, LAST_DAY);
 	const current = s?.current ?? null;
@@ -1114,7 +1143,8 @@ export function comingDates(task: Series, records: readonly OccurrenceRecord[], 
 	const dayOf = (d: number) => occurrenceDay(task, dateOf(d), ctx, own);
 	if (newestRule(task.recurrence).afterCompletion) {
 		// Resolved after every other record, so the next date counts from it.
-		const done: OccurrenceRecord = { taskId: task.id, occurrenceDate: dateOf(current), status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn: ctx.today };
+		const completedOn = now === undefined ? ctx.today : completionDay(task.recurrence, dateOf(current), now, ctx.today);
+		const done: OccurrenceRecord = { taskId: task.id, occurrenceDate: dateOf(current), status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn };
 		const next = standing(task, [...own, done], ctx)?.current ?? null;
 		return { dates: next === null ? [] : [dayOf(next)], last: null };
 	}
