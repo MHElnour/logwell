@@ -1592,6 +1592,38 @@ describe("edits whose write to the database file failed until the app was killed
 		await expectToldOnce(a, ["pending", "saved"], "theirs");
 	});
 
+	it.each(
+		[
+			{ state: "the file is damaged", file: damaged, locked: false, shown: "saved" },
+			{ state: "the file cannot be written", file: (text: string) => text, locked: true, shown: "saved" },
+			{ state: "another version came", file: theirs, locked: false, shown: "theirs" },
+			{ state: "another version came that has a record to repair", file: (text: string) => theirs(text).replace('"title":"Task theirs"', '"title":""'), locked: false, shown: "theirs" },
+		].flatMap((c) => [
+			{ ...c, unload: false, then: "" },
+			{ ...c, unload: true, then: " and the plugin is unloaded" },
+		]),
+	)("#348: the app quits$then with an edit not saved while $state: the next start tells of it once, with the same copy", async ({ file, locked, shown, unload }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const sound = a.dbText();
+		const writes = locked ? lock(a) : null;
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, file(sound));
+		if (file === damaged) await a.store.handleExternalChange();
+		await a.store.flushBeforeQuit();
+		a.clock.advance(1000);
+		if (unload) await a.store.close();
+		writes?.restore();
+		const copies = (await a.store.listConflicts()).map((c) => c.path).filter((p) => !a.fs.files.get(p)!.startsWith("<"));
+		expect(copies).toHaveLength(1);
+		if (file === damaged) a.fs.files.set(a.dbPath, sound);
+		await reopen(a);
+		expect(a.events.flatMap((e) => (e.type === "lost-revision" ? [e.path] : []))).toEqual(copies);
+		await expectToldOnce(a, ["pending", "saved"], shown);
+		expect((await a.store.listConflicts()).map((c) => c.path).filter((p) => !a.fs.files.get(p)!.startsWith("<"))).toEqual(copies);
+	});
+
 	it("#348: a copy told when another database came is not told again when the first one is back", async () => {
 		const a = harness();
 		await a.store.open();

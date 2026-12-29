@@ -450,6 +450,10 @@ export class CpbaseStore {
 	private announcedCopy: Pick<ConflictCopy, "commits" | "meta"> | null = null;
 	/** The file holds a version that could not be taken in, since what it replaces could not be kept. The next flush tries again. */
 	private externalWaits = false;
+	/** The app quits. A notice raised now goes away with the window, so what it tells does not count as told. */
+	private quitting = false;
+	/** The copy of pending edits that a quit told of last. The session shows no second notice of it when it is closed after that. */
+	private toldInQuit: string | null = null;
 	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
 	private original: { result: RewriteReason; text: string } | null = null;
 
@@ -560,7 +564,7 @@ export class CpbaseStore {
 				for (const event of lost) this.emit(event);
 				if (lost.length > 0) await this.goOnFrom(result.data.meta);
 				// Not sooner: a save makes the file this device's own, and the next open looks for nothing before it.
-				this.needsFullWrite = result.migratedFrom !== null || result.issues.length > 0;
+				this.needsFullWrite = this.mayRewrite(result);
 				if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
 				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
@@ -581,6 +585,11 @@ export class CpbaseStore {
 				break;
 		}
 		this.emit({ type: "loaded", cause: "open" });
+	}
+
+	/** Whether a loaded version is written as it was migrated or repaired. A quit leaves that to the next open, which has to look for what the file lacks. */
+	private mayRewrite({ migratedFrom, issues }: RewriteReason): boolean {
+		return !this.quitting && (migratedFrom !== null || issues.length > 0);
 	}
 
 	/** Keep the original text before a migrated or repaired version is written. */
@@ -847,9 +856,10 @@ export class CpbaseStore {
 
 	/**
 	 * Remembers a state this device goes on from without a save of its own. `told`: the user was told of what its journal
-	 * has after that state, so the journal ends there.
+	 * has after that state, so the journal ends there. Nothing changes when that was while the app quits.
 	 */
 	private async standOn(dbId: string, { revision, own, linksStart }: Standing, told: boolean, backups = this.requireBackups()): Promise<void> {
+		if (told && this.quitting) return;
 		this.deps.local.setLastWritten(dbId, revision);
 		try {
 			await backups.appendJournal({ rev: revision, base: told ? revision : null, at: this.now(), ops: [], own, linksStart });
@@ -1024,11 +1034,18 @@ export class CpbaseStore {
 	/**
 	 * The last save before the app quits: like close(), edits that cannot be
 	 * written are kept as a conflict copy, since no retry may run. The store stays
-	 * open (a quit can be cancelled). Never rejects.
+	 * open (a quit can be cancelled). What is told from now until it is done is told again on the next open. Never rejects.
 	 */
 	flushBeforeQuit(): Promise<void> {
 		this.clearTimers();
-		return this.enqueue(() => this.saveOrKeepPending());
+		this.quitting = true;
+		return this.enqueue(async () => {
+			try {
+				await this.saveOrKeepPending();
+			} finally {
+				this.quitting = false;
+			}
+		});
 	}
 
 	/** The header of the next write of what is in memory, on top of `prev`. A version once reached stays, whatever is removed later. */
@@ -1341,8 +1358,8 @@ export class CpbaseStore {
 		if (copy !== null) conflicts.push(copy);
 		this.clearTimers();
 		this.pendingOps = [];
-		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
-		this.original = this.needsFullWrite ? { result, text } : null;
+		this.needsFullWrite = this.mayRewrite(result);
+		this.original = result.issues.length > 0 || result.migratedFrom !== null ? { result, text } : null;
 		// The journal chain ends at our last revision, not at the loaded one.
 		this.journalStale = true;
 		this.replaceData(incoming);
@@ -1387,22 +1404,22 @@ export class CpbaseStore {
 	private async writeConflictCopy(backups = this.requireBackups()): Promise<ConflictCopy> {
 		for (;;) {
 			const { commits, data, keptPending: older } = this;
-			// One that holds every commit stays as it is, unless it was dismissed meanwhile.
-			if (older?.commits === commits && (await backups.read(older.path).catch(() => null)) !== null) return older;
+			// One that holds every commit stays as it is, unless it was dismissed meanwhile. A save can have been tried since.
+			if (older?.commits === commits && (await backups.read(older.path).catch(() => null)) !== null) {
+				if (older.editedFrom !== null) await this.logCopy(older, { base: null, ops: [] });
+				return older;
+			}
 			const editedFrom = this.isDirty ? data.meta : null;
 			const full = this.needsFullWrite;
 			const known = this.announcedCopy?.commits === commits ? this.announcedCopy.meta : null;
 			// The name carries the revision, and with edits that is a new one each time.
 			const meta = editedFrom === null ? data.meta : (known ?? this.nextMeta(editedFrom));
-			// An entry that cannot be written waits for the next one, and local storage has the revision.
-			const log = (entry: Pick<JournalEntry, "base" | "ops" | "own">) =>
-				backups.appendJournal({ rev: meta.revision, at: meta.writtenAt, ...entry, ...linksEntry(meta) }).catch(() => undefined);
 			if (editedFrom !== null && known === null) {
 				this.announcedCopy = { commits, meta };
 				const before = this.attempt ?? editedFrom;
 				// The ops of a full write are not all it changed, so only the copy has them. Without the copy, this device
 				// stands on what it saved before.
-				await log(full ? { base: null, ops: [], own: this.standingIn(before).own } : { base: before.revision, ops: [...this.pendingOps] });
+				await this.logCopy({ meta, backups }, full ? { base: null, ops: [], own: this.standingIn(before).own } : { base: before.revision, ops: [...this.pendingOps] });
 			}
 			const label = meta.schemaVersion > CURRENT_SCHEMA_VERSION ? newerCopyLabel(meta.schemaVersion) : meta.revision;
 			const path = await backups.writeConflict(serializeDb({ ...data, meta }), label);
@@ -1410,12 +1427,17 @@ export class CpbaseStore {
 			this.keptPending = written;
 			if (editedFrom !== null) {
 				this.deps.local.setLastWritten(meta.dbId, meta.revision);
-				if (full) await log({ base: null, ops: [] });
+				if (full) await this.logCopy(written, { base: null, ops: [] });
 			}
 			// The edits are safe, so an older copy that cannot be removed is no error.
 			if (older !== null && older.path !== path) await backups.removeCopy(older.path).catch(() => undefined);
 			if (this.commits === commits) return written;
 		}
+	}
+
+	/** Makes a copy with unsaved edits the state this device must find again. An entry that cannot be written waits for the next one, and local storage has the revision. */
+	private async logCopy({ meta, backups }: Pick<ConflictCopy, "meta" | "backups">, entry: Pick<JournalEntry, "base" | "ops" | "own">): Promise<void> {
+		await backups.appendJournal({ rev: meta.revision, at: meta.writtenAt, ...entry, ...linksEntry(meta) }).catch(() => undefined);
 	}
 
 	// -- explicit replacement --------------------------------------------------
@@ -1590,9 +1612,11 @@ export class CpbaseStore {
 		}
 	}
 
-	/** Says where pending edits were kept. The next open need not look for them. */
+	/** Says where pending edits were kept. The next open need not look for them, unless only a quit told of them. */
 	private async tellPendingKept(copy: ConflictCopy): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path: copy.path });
+		if (this.quitting) this.toldInQuit = copy.path;
+		if (this.toldInQuit === copy.path) return;
 		// A newer-schema file of another database can be shown by then, which has no place in the journal of this one.
 		if (this.data.meta.dbId === this.backupsDbId) await this.goOnFrom(this.data.meta);
 		else await this.goOnBefore(copy);

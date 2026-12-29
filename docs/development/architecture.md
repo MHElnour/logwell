@@ -108,7 +108,7 @@ Closing a session stops the TickTick sync, lets a focus write finish, saves the 
 
 A note rename during a switch reaches both the database being closed (`closingSession` in `src/main.ts`; once its store has closed the rename waits in its rename queue) and, once it is open, the new one.
 
-When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise.
+When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise. A notice raised meanwhile goes away with the window, so it does not count as told: the place in the journal stays, and the next open finds the same copy.
 
 A database switch first waits for a TickTick request in flight, at most `SYNC_CLOSE_WAIT_MS` (`DbSession.settleSync`); plugin unload does not wait, so closing stays synchronous there.
 
