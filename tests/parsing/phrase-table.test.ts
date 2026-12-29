@@ -1271,6 +1271,21 @@ describe("8. Dates", () => {
 			// as a whole number of quarters is
 			{ in: "Report in 2 quarters", locale: "any", title: "Report in 2 quarters", chips: ["suggestion|scheduled|in 2 quarters|d=2027-04-07|n=Use as date?"] },
 		])("#324: a fraction of a quarter is only offered: $in", (row) => checkRow(row));
+
+		it.each<Row>([
+			{ in: "Report day after tomorrow", locale: "any", title: "Report", s: "2026-10-09", brief: ["scheduled|applied|day after tomorrow"] },
+			{ in: "Report the day after tomorrow", locale: "any", title: "Report", s: "2026-10-09", brief: ["scheduled|applied|the day after tomorrow"] },
+			{ in: "Report day after tomorrow at 5pm", locale: "any", title: "Report", s: "2026-10-09T17:00", brief: ["scheduled|applied|day after tomorrow at 5pm"] },
+			{ in: "Report by day after tomorrow", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|by day after tomorrow"] },
+			// with the one day counted, as before
+			{ in: "Report a day after tomorrow", locale: "any", title: "Report", s: "2026-10-09", brief: ["scheduled|applied|a day after tomorrow"] },
+			{ in: "Report one day after tomorrow", locale: "any", title: "Report", s: "2026-10-09", brief: ["scheduled|applied|one day after tomorrow"] },
+			{ in: "Report 1 day after tomorrow", locale: "any", title: "Report", s: "2026-10-09", brief: ["scheduled|applied|1 day after tomorrow"] },
+			{ in: "Report by a day after tomorrow", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|by a day after tomorrow"] },
+			{ in: "Report 2 days after tomorrow", locale: "any", title: "Report", s: "2026-10-10", brief: ["scheduled|applied|2 days after tomorrow"] },
+			// over the end of a month
+			{ in: "Report day after tomorrow", local: "2026-10-30T10:00", title: "Report", s: "2026-11-01" },
+		])("#324: day after tomorrow is two days on: $in", (row) => checkRow(row));
 	});
 
 	describe("two dates in one sentence", () => {

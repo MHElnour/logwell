@@ -44,5 +44,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#351) The button that moves tasks to the Trash after a TickTick sync is now spelled **Move to trash**, as in the task's delete question.
 - (#351) Fixed the keyboard focus getting lost when you remove the note link under **All fields** in Quick Add. It now goes to **Link existing note**.
 - (#351) Fixed the keyboard focus getting lost in the task details after you link a note or choose **Unlink**. It now goes to **Change** or **Link existing note**.
+- (#324) Fixed Quick Add reading `day after tomorrow` as tomorrow and leaving "day after" in the title. It is the day after tomorrow, with or without `the`.
 
 ## Security

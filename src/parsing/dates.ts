@@ -310,6 +310,11 @@ const ON_THE_DAY_RE = new RegExp(`${BOUNDARY}(on\\s+(the\\s+${DAY_NUMBER_PATTERN
 const END_OF_PERIOD = "(?:eod|(?:(?:at\\s+)?the\\s+)?end\\s+of\\s+(?:day|week|month|year))";
 const END_OF_PERIOD_RE = new RegExp(`${BOUNDARY}(${END_OF_PERIOD})${WORD_END}`, "iu");
 const NEXT_WEEKDAY_RE = new RegExp(`${BOUNDARY}(next\\s+weekday)${WORD_END}`, "iu");
+/**
+ * chrono reads it only with `the` (its `the day` moved past `tomorrow`) or with the one day counted (`a day after
+ * tomorrow`); without, only the `tomorrow`.
+ */
+const DAY_AFTER_TOMORROW_RE = new RegExp(`${BOUNDARY}((?:(?:the|a|one|1)\\s+)?day\\s+after\\s+tomorrow)${WORD_END}`, "iu");
 const THIS_DAY_PART_RE = new RegExp(`${BOUNDARY}(this\\s+(morning|afternoon))${WORD_END}`, "iu");
 /** A weekday after `this`, `next` … is chrono's (`next Friday 16th` stays `next Friday`): the word right before `index`. */
 const shiftedBefore = (s: string, index: number): boolean => ["this", ...SHIFT_WORD_LIST].some((w) => wordBefore(s, index, w) !== -1);
@@ -381,6 +386,8 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		while (isoWeekdayOf(date) > 5) date = addDays(date, 1);
 		return ownResult(context, m, date);
 	}),
+	// `day after tomorrow`, `the day after tomorrow`, `a day after tomorrow`: two days after today.
+	ownParser(DAY_AFTER_TOMORROW_RE, (context, m, today) => ownResult(context, m, addDays(today, 2))),
 	// `this morning`, `this afternoon`: today, with the half of the day a time after it takes (chrono's merge reads the tag).
 	ownParser(THIS_DAY_PART_RE, (context, m, today) => {
 		const part = (m[3] ?? "").toLowerCase();
