@@ -2007,6 +2007,26 @@ describe("backups that do not lead to the last save any more", () => {
 		expect(filesUnder(a, `${ROOT}/conflicts/`)).toHaveLength(1);
 	});
 
+	it.each<{ name: string; to: (zero: string) => string; told: string[]; left: string[] }>([
+		{ name: "another device's", to: () => descendant(emptyDbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"), told: ["told", "zero"], left: ["final", "last"] },
+		{ name: "an earlier one of its own", to: (zero: string) => zero, told: ["told", "zero"], left: ["final", "last", "zero"] },
+	])("#348: every full copy is gone after this device went on from $name version: the copy has its edits up to there and since, not what was told then", async ({ to, told, left }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "zero");
+		const zero = a.dbText();
+		await save(a, "told");
+		await arrive(a, to(zero), "file replaced", true);
+		expect(announced(a)).toEqual([told]);
+		for (const c of await a.store.listConflicts()) await a.store.resolveConflict(c.path);
+		await a.store.replaceAll(collectionsOf(a.store.data), "pre-import");
+		await save(a, "last");
+		await a.store.close();
+		for (const [path] of filesUnder(a, ROOT)) if (path.endsWith(".cpbase")) a.fs.files.delete(path);
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("final")).next, "r-final"), "file replaced", false);
+		expect(lostIn(a)).toEqual([{ partial: true, tasks: left }]);
+	});
+
 	it("#348: another version has all that is left: the notice names no copy", async () => {
 		const { a } = await worn(LOST[0]!.act);
 		const { meta, ...records } = load(a.dbText());

@@ -85,8 +85,9 @@ export function lastLinked(entries: readonly JournalEntry[], hint: string | null
 }
 
 /**
- * What a device stood on up to `to`, that one included and the newest first, back to the version it last went on from:
- * what came before that one is in it, or the user was told of it. When the journal does not have `to`, that came after all it has.
+ * What a device stood on up to `to`, that one included and the newest first, back to the version it last went on from,
+ * with the saves of its own that led to that one. What else came before is in that version, or the user was told of it.
+ * When the journal does not have `to`, that came after all it has.
  */
 export function standingsUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
 	const own = ownEntries(entries, to);
@@ -94,7 +95,7 @@ export function standingsUpTo(entries: readonly JournalEntry[], to: string): Jou
 	const stood = (at === -1 ? own : own.slice(0, at + 1)).reverse();
 	// A save that only local storage knew of is logged as going on from itself. It came after the entry before it.
 	const from = stood.findIndex((e) => e.own !== undefined && (e.own !== e.rev || e.base === e.rev));
-	return from === -1 ? stood : stood.slice(0, from + 1);
+	return from === -1 ? stood : [...stood.slice(0, from + 1), ...savesUpTo(entries, stood[from]!.rev)];
 }
 
 /** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
