@@ -1,5 +1,6 @@
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { judge } from "../../scripts/security-audit.mjs";
+import { judge, npmCommand } from "../../scripts/security-audit.mjs";
 
 const advisory = (id: string, severity: string) => ({ name: `pkg-${id}`, severity, title: `Problem ${id}`, url: `https://github.com/advisories/${id}` });
 
@@ -14,6 +15,20 @@ function report(...found: ReturnType<typeof advisory>[]) {
 const ids = (list: { id: string }[]) => list.map((a) => a.id);
 
 describe("security audit", () => {
+	const node = "/opt/node/bin/node";
+	const named = "/opt/npm/bin/npm-cli.js";
+	const besideNode = join(dirname(node), "node_modules", "npm", "bin", "npm-cli.js");
+
+	// On Windows `npm` is a .cmd file, which cannot be started without a shell: Node runs npm's script there.
+	it.each([
+		["under npm run, Node runs the script npm names", { npm_execpath: named }, "linux", [node, named]],
+		["under npm run on Windows too", { npm_execpath: named }, "win32", [node, named]],
+		["by node alone on Windows, Node runs the script beside it", {}, "win32", [node, besideNode]],
+		["by node alone elsewhere, npm is started by name", {}, "linux", ["npm"]],
+	] as const)("#351: %s", (_name, env, platform, command) => {
+		expect(npmCommand(env, platform, node)).toEqual(command);
+	});
+
 	it.each([
 		["a low problem in a shipped package blocks", "low", true, [], ["A"]],
 		["an exception does not cover a shipped package", "low", true, ["A"], ["A"]],
