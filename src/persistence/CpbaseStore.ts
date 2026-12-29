@@ -971,8 +971,7 @@ export class CpbaseStore {
 		const state = await this.standing(meta.dbId);
 		if (state === null) return [];
 		const lost: StoreEvent[] = [];
-		// Looked for once, the state with links need not be again.
-		let settled = state.linked !== undefined;
+		let settled = false;
 		for (const s of [state, state.linked]) {
 			if (s === undefined || (copied !== null && holdsRevision(copied, s.revision) && (typeof s.linksStart !== "string" || s.linksStart === copied.linksStart))) continue;
 			const found = await this.checkState(incoming, version, s);
