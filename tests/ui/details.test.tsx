@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, flushEffects, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -2129,6 +2129,30 @@ describe("duration in the details line", () => {
 			m.h.clock.set("2026-10-02T08:00:00.000Z");
 			await m.rerender();
 			expect(heading(m)).toBe(expected);
+		});
+
+		it.each(["Tasks", "Calendar", "Matrix", "Search"])("#341: a chosen day that became the current one while %s was hidden is followed there from then on", async (page) => {
+			const { m } = await gym(async (h, id) => {
+				h.notes.files.set("Fri.md", "");
+				await h.app.tasks.linkNote(id, "Fri.md", "2026-10-02");
+				await h.app.tasks.linkNote([...h.app.store.state.tasks.values()].find((t) => t.title === "Dentist")!.id, "Fri.md");
+			});
+			const show = (name: string) => click(q(m.root, `.cp-mode-bar [aria-label="${name}"]`));
+			const section = () => q(m.root, ".cp-section:not([hidden])");
+			const days = () => [dayText(q(section(), ".cp-details")), dayButtons(section()).filter((b) => b.textContent.startsWith("Back to")).length];
+			await show(page);
+			if (page === "Search") await typeInto(q<HTMLInputElement>(section(), 'input[type="search"]'), "Dentist");
+			// The one way to a chosen day that every page has: the note of Friday's Gym is the dentist's too.
+			await click(qa(section(), ".cp-cal-entry, .cp-task-row").find((e) => e.textContent.includes("Dentist")));
+			await click(q(section(), ".cp-also-linked button"));
+			expect(days()).toEqual(["Fri, Oct 2 · Coming up", 1]);
+			await show("Habits");
+			m.h.clock.set("2026-10-02T08:00:00.000Z");
+			await m.rerender();
+			await flushEffects();
+			m.h.clock.set("2026-10-03T08:00:00.000Z");
+			await show(page);
+			expect(days()).toEqual(["Sat, Oct 3 · Today", 0]);
 		});
 
 		it("#221: a chosen day that became the current one is followed from then on, past a second midnight too", async () => {

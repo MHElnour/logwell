@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Quadrant } from "../../src/domain/queries";
 import type { MenuItemSpec } from "../../src/ui/host";
 import { routeMatrixMove } from "../../src/ui/matrix/keys";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, labelledBy, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, strayAriaLabels, taskOf } from "./app-helpers";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, holdQueue, labelledBy, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, strayAriaLabels, taskOf } from "./app-helpers";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
 import { card, cardsIn, completedToggle, groupLabels, matrix, openMatrix, quadrantEl, quadrantOfCard, stubQuadrantRects, titlesIn } from "./matrix-helpers";
 import { QUADRANT_ORDER, quadrantFlags } from "../../src/domain/matrix";
@@ -334,6 +334,25 @@ describe("matrix section", () => {
 				expect(document.activeElement).toBe(now);
 			}
 			expect(flags(m, "Reply")).toEqual({ urgent: false, important: false });
+		});
+
+		it("#341: a card moved just before the page was left does not take the focus when the page is shown again", async () => {
+			const m = await mountApp();
+			await seed(m);
+			await openMatrix(m);
+			const row = card(m.root, "Reply");
+			const release = holdQueue(m);
+			row.focus();
+			await pressKey(row, "2");
+			const page = (name: string) => q(m.root, `.cp-mode-bar [aria-label="${name}"]`);
+			page("Tasks").focus();
+			await click(page("Tasks"));
+			release();
+			await settle();
+			page("Matrix").focus();
+			await openMatrix(m);
+			expect(quadrantOfCard(card(m.root, "Reply"))).toBe("important");
+			expect(document.activeElement).toBe(page("Matrix"));
 		});
 
 		it("announces the move in a polite live region", async () => {

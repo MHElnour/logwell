@@ -246,7 +246,7 @@ describe("performance at target scale: 20 habits and 20,000 check-ins", () => {
 		const container = document.createElement("div");
 		document.body.appendChild(container);
 		const page = () =>
-			render(<HabitsSection host={host} state={h.app.store.state} ctx={ctx} ui={initialHabitsState(ctx.today)} setUi={() => undefined} focusRequest={null} />, container);
+			render(<HabitsSection host={host} state={h.app.store.state} ctx={ctx} ui={initialHabitsState(ctx.today)} setUi={() => undefined} focusRequest={null} visible={true} />, container);
 		const block = () => render(<TodayHabitsBlock host={host} today={ctx.today} />, container);
 		try {
 			page();

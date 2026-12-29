@@ -130,7 +130,7 @@ export function SearchSection(props: {
 	const noteMatches = ui.includeNotes && found.query === query ? found.ids : NO_IDS;
 
 	// Each title is checked once per change of the tasks, the query, the filter or the note matches, and only while
-	// shown: not on every render (a selection, a hidden section's redraw after each store change).
+	// shown: not on every render, such as after a selection.
 	const results = useActiveMemo(
 		props.visible,
 		() => globalSearch(state, ui.query, ctx, ui.filter, noteMatches),
@@ -141,7 +141,7 @@ export function SearchSection(props: {
 	// The same array until the results change: the list splits and lays out thousands of rows for a new one.
 	const groups = useMemo<ViewGroup[]>(() => [{ key: "all", date: null, entries: results.tasks }], [results.tasks]);
 	const searching = ui.query.trim() !== "";
-	// Counted only while the results are shown: the list below would otherwise scan every task on each store change of a hidden section.
+	// Counted only while the results are shown.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && searching);
 	const { select, selectedDay } = useSelection(host, ui, setUi);
 	const mainRef = useRef<HTMLElement>(null);

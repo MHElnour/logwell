@@ -1,6 +1,7 @@
 import { type SidebarCounts, type TaskView, sidebarCounts } from "../app/views";
 import { type TaskFilter, existingTagFilter } from "../domain/queries";
 import type { ID, LocalDate } from "../domain/types";
+import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isDomainError } from "../domain/errors";
 import { CalendarSection, type CalendarSectionState, initialCalendarState } from "./CalendarSection";
@@ -14,10 +15,11 @@ import { type HabitFocusRequest, HabitsSection, type HabitsSectionState, initial
 import type { SectionId, UiHost } from "./host";
 import { ICON } from "./icons";
 import { undoneText } from "./format";
-import { useActiveMemo, useAppState, useQueryContext, useUniqueId } from "./hooks";
+import { useActiveMemo, useAppState, useFollowedDay, useQueryContext, useUniqueId } from "./hooks";
 import { MatrixSection, type MatrixSectionState, initialMatrixState } from "./MatrixSection";
 import { hasOverlay } from "./overlays";
 import { limitHeldEnter } from "./popoverKeys";
+import { memoComponent } from "./rowMemo";
 import { SearchSection, type SearchSectionState, initialSearchState } from "./SearchSection";
 import { Sidebar } from "./Sidebar";
 import { TasksSection, type TasksSectionState, initialTasksState, revealInTasks } from "./TasksSection";
@@ -45,6 +47,18 @@ const MODE_SECTIONS: { id: SectionId; icon: string; label: string }[] = [
 ];
 
 const NO_COUNTS: SidebarCounts = { today: 0, upcoming: 0, categories: new Map(), tags: new Map(), completed: 0, trash: 0 };
+
+/**
+ * A page that no change of the app draws while it stays hidden: it is drawn when it is shown, with everything of that
+ * moment. What a page listens for itself still draws it (the focus timer, the clock of Habits). What must go on in a
+ * hidden page and does not listen is done by the app (`useFollowedDay`).
+ */
+const drawnWhenShown = <P extends { visible: boolean }>(Section: FunctionComponent<P>) => memoComponent<P>(Section, (prev, next) => !prev.visible && !next.visible);
+const CalendarPage = drawnWhenShown(CalendarSection);
+const FocusPage = drawnWhenShown(FocusSection);
+const HabitsPage = drawnWhenShown(HabitsSection);
+const MatrixPage = drawnWhenShown(MatrixSection);
+const SearchPage = drawnWhenShown(SearchSection);
 
 /** Matches the 800 px container query in styles.css under which the sidebar collapses behind the menu button. */
 const NARROW_SIDEBAR_PX = 800;
@@ -101,6 +115,11 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_COUNTS,
 	);
+
+	useFollowedDay(host, tasksUi, setTasksUi);
+	useFollowedDay(host, calendarUi, setCalendarUi);
+	useFollowedDay(host, matrixUi, setMatrixUi);
+	useFollowedDay(host, searchUi, setSearchUi);
 
 	// The handle reads the selection through a ref, so it always sees the latest state.
 	const live = useRef({ section, tasksUi, calendarUi, matrixUi, searchUi });
@@ -265,7 +284,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						/>
 					</div>
 					<div class="cp-section" hidden={section !== "calendar"}>
-						<CalendarSection
+						<CalendarPage
 							host={host}
 							state={state}
 							ctx={ctx}
@@ -276,13 +295,22 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						/>
 					</div>
 					<div class="cp-section" hidden={section !== "focus"}>
-						<FocusSection host={host} state={state} ctx={ctx} visible={section === "focus"} sidebarToggle={renderSidebarToggle()} />
+						<FocusPage host={host} state={state} ctx={ctx} visible={section === "focus"} sidebarToggle={renderSidebarToggle()} />
 					</div>
 					<div class="cp-section" hidden={section !== "habits"}>
-						<HabitsSection host={host} state={state} ctx={ctx} ui={habitsUi} setUi={setHabitsUi} focusRequest={habitFocus} sidebarToggle={renderSidebarToggle()} />
+						<HabitsPage
+							host={host}
+							state={state}
+							ctx={ctx}
+							ui={habitsUi}
+							setUi={setHabitsUi}
+							focusRequest={habitFocus}
+							visible={section === "habits"}
+							sidebarToggle={renderSidebarToggle()}
+						/>
 					</div>
 					<div class="cp-section" hidden={section !== "matrix"}>
-						<MatrixSection
+						<MatrixPage
 							host={host}
 							state={state}
 							ctx={ctx}
@@ -293,7 +321,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						/>
 					</div>
 					<div class="cp-section" hidden={section !== "search"}>
-						<SearchSection
+						<SearchPage
 							host={host}
 							state={state}
 							ctx={ctx}
