@@ -718,7 +718,10 @@ describe("a device killed before its local storage reached the disk", () => {
 		},
 	);
 
-	it("#348: an earlier version left an empty journal: edits missing from another version are in the copy, told once", async () => {
+	it.each<{ name: string; left: (a: Harness) => void }>([
+		{ name: "an earlier version left an empty journal", left: (a) => void a.fs.files.set(JOURNAL_PATH, "") },
+		{ name: "the journal is gone", left: (a) => void a.fs.files.delete(JOURNAL_PATH) },
+	])("#348: $name: edits missing from another version are in the copy, told once", async ({ left }) => {
 		const a = harness();
 		await a.store.open();
 		await save(a, "one");
@@ -726,10 +729,111 @@ describe("a device killed before its local storage reached the disk", () => {
 		const text = a.dbText();
 		a.clock.advance(SNAPSHOT_INTERVAL_MS);
 		await save(a, "two");
-		a.fs.files.set(JOURNAL_PATH, "");
+		left(a);
 		kill();
 		await arrive(a, theirs(text), "file replaced", false);
 		await expectToldOnce(a, ["one", "two"], "theirs");
+	});
+
+	it.each<{ name: string; act: (a: Harness) => void; kept: string[] }>([
+		{
+			name: "the first save after another version came",
+			act: (a) => {
+				a.addTask(makeTask("last"));
+				void a.store.flush();
+			},
+			kept: ["last", "loaded", "one"],
+		},
+		{ name: "a replacement of all records", act: (a) => void a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("last")).next), null), kept: ["last"] },
+	])("#348: the journal could not take $name, and the app was killed before the file was written: that is in the copy, told once", async ({ act, kept }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
+		await a.store.handleExternalChange();
+		const text = a.dbText();
+		const kill = forgetful(a);
+		a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+		const write = a.fs.write.bind(a.fs);
+		await new Promise<void>((killed) => {
+			a.fs.write = async (path, data) => {
+				if (path !== a.dbPath) return write(path, data);
+				killed();
+				await new Promise(() => undefined);
+			};
+			act(a);
+		});
+		a.fs.write = write;
+		kill();
+		expect(a.fs.files.get(JOURNAL_PATH)).not.toContain('"last"');
+		await arrive(a, theirs(text), "file replaced", false);
+		await expectToldOnce(a, kept, "theirs");
+	});
+
+	it("#348: the journal is gone, and a version of another device this one had open is left out by the next, which has every edit of this one: nothing is told", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const text = a.dbText();
+		await a.store.close();
+		await arrive(a, descendant(text, (d) => withTask(d, makeTask("loaded")).next, "r-loaded"), "file replaced", false);
+		await a.store.close();
+		a.fs.files.delete(JOURNAL_PATH);
+		await arrive(a, theirs(text), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#348: the journal could not take a save before the app was killed, and a version of another device that has it was opened since: when the next one leaves it out, it is in the copy, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
+		await a.store.handleExternalChange();
+		const before = a.dbText();
+		const kill = forgetful(a);
+		a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+		a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+		await save(a, "last");
+		kill();
+		expect(a.fs.files.get(JOURNAL_PATH)).not.toContain('"last"');
+		await arrive(a, descendant(a.dbText(), (d) => d, "r-seen"), "file replaced", false);
+		expect(announced(a)).toEqual([]);
+		kill();
+		await arrive(a, theirs(before), "file replaced", false);
+		await expectToldOnce(a, ["last", "loaded", "one"], "theirs");
+	});
+
+	it.each<{ name: string; act: (a: Harness) => Promise<void> }>([
+		{ name: "never saved", act: async () => {} },
+		{
+			name: "saved after another version came",
+			act: async (a) => {
+				a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => d, "r-loaded"));
+				await a.store.handleExternalChange();
+				a.clock.advance(60_000);
+				await save(a, "mine");
+			},
+		},
+	])("#348: a device that $name opens versions of other devices that leave each other out: nothing is told, and no full copy but that of the open version is read", async ({ act }) => {
+		const a = harness();
+		await a.store.open();
+		await act(a);
+		const text = a.dbText();
+		await a.store.close();
+		const read = a.fs.read.bind(a.fs);
+		const copies: string[] = [];
+		a.fs.read = async (path) => {
+			if (path.startsWith(BACKUP_ROOT) && path.endsWith(".cpbase")) copies.push(path);
+			return read(path);
+		};
+		for (const revision of ["r-one", "r-two", "r-three"]) {
+			for (let open = 0; open < 2; open++) {
+				await arrive(a, descendant(text, (d) => withTask(d, makeTask(revision)).next, revision), "file replaced", false);
+				await a.store.close();
+				expect(announced(a)).toEqual([]);
+				expect(copies.splice(0).filter((p) => !p.includes(`~${revision}.`))).toEqual([]);
+			}
+		}
 	});
 
 	it("#348: an earlier version left an empty journal, then 0.6.0 saved here: its last edit is in the copy too, told once", async () => {

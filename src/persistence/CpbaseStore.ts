@@ -1,9 +1,9 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
-import { type BackupStore, MERGE_COPY_LABEL, newerCopyLabel, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
+import { type BackupStore, MERGE_COPY_LABEL, newerCopyLabel, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { applyOps, chainThrough, chainTo, type JournalEntry, type JournalOp, lastLinked, lastStanding, replayJournal, savedOnTop, savesUpTo, standingsUpTo } from "./journal";
+import { applyOps, chainThrough, chainTo, isLogged, type JournalEntry, type JournalOp, lastLinked, lastStanding, replayJournal, savedOnTop, savesUpTo, standingsUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -870,9 +870,9 @@ export class CpbaseStore {
 
 	/**
 	 * Where this device stands; null when it has saved nothing. The last entry of its journal says so. Local storage
-	 * is a hint: it can lose its last changes when the app is killed, so it counts only when this device's files know
-	 * nothing of what it names. Then 0.6.0, which has no such files, saved here last, or they are gone. A journal that a
-	 * crash emptied leaves it to the newest base.
+	 * is a hint: it can lose its last changes when the app is killed, so it counts only when the journal knows nothing of
+	 * what it names. Then 0.6.0, which has no journal of its own, saved here last, or the journal is gone. A save on top of
+	 * that state which only a full copy has counts too: the journal is gone, or could not take it.
 	 */
 	private async standing(dbId: string): Promise<Standing | null> {
 		const backups = this.requireBackups();
@@ -880,18 +880,16 @@ export class CpbaseStore {
 		const hint = this.deps.local.getLastWritten(dbId);
 		const last = lastStanding(entries, hint);
 		backups.goOnAfter(last?.rev);
-		if (last === null) {
-			const base = await backups.baseOfEmptyJournal();
-			if (base !== null && (hint === null || holdsRevision(base, hint))) return this.standingIn(base);
-		}
 		const stateOf = ({ rev, own, linksStart }: JournalEntry): Standing => ({ revision: rev, own: own === undefined ? rev : own, linksStart });
 		const earlier = lastLinked(entries, hint);
 		const linked = earlier === null ? undefined : stateOf(earlier);
-		if (hint === null || entries.some((e) => e.rev === hint || e.after === hint)) {
-			return last === null ? null : { ...stateOf(last), linked: linked?.revision === last.rev ? undefined : linked };
-		}
-		const state = { revision: hint, own: hint, linked };
-		await this.standOn(dbId, state, false);
+		let state: Standing | null = null;
+		if (hint !== null && !isLogged(entries, hint)) state = { revision: hint, own: hint, linked };
+		else if (last !== null) state = { ...stateOf(last), linked: earlier === last ? undefined : linked };
+		const base = await backups.unloggedBase(entries, state !== null);
+		const saved = base === null ? null : this.standingIn(base);
+		if (base !== null && saved?.own === base.revision && (state === null || holdsRevision(base, state.revision))) state = { ...state, ...saved };
+		if (state !== null && !isLogged(entries, state.revision)) await this.standOn(dbId, state, false);
 		return state;
 	}
 
@@ -1137,7 +1135,7 @@ export class CpbaseStore {
 		const snapshotFirst = full || this.journalStale;
 		// After an external reload it is a "reload" snapshot, so the Data page can
 		// name the reason.
-		const snapshotKind: BaseKind = this.journalStale ? "reload" : "hourly";
+		const snapshotKind: SnapshotKind = this.journalStale ? "reload" : "hourly";
 		this.pendingOps = [];
 		this.needsFullWrite = false;
 
@@ -1155,7 +1153,7 @@ export class CpbaseStore {
 		const logged = full || (await done(log(prev.revision, ops)));
 		const copy = async (): Promise<void> => {
 			// This device's own copy first: recovery relies on it, and no other device can remove it.
-			await this.replaceUnsaved("base", await backups.writeBase(snapshotKind, content));
+			await this.replaceUnsaved("base", await backups.writeBase("reload", content));
 			if (full) await log(null, []);
 			await this.replaceUnsaved("snapshot", await backups.writeSnapshot(snapshotKind, content));
 			if (snapshotKind === "hourly") this.lastSnapshotAt = this.deps.clock.now().getTime();

@@ -72,6 +72,11 @@ function ownEntries(entries: readonly JournalEntry[], known: string | null): Jou
 	return own;
 }
 
+/** Whether a device's own journal knows `revision`, also when the entry of it was cut off or not written. */
+export function isLogged(entries: readonly JournalEntry[], revision: string): boolean {
+	return entries.some((e) => e.rev === revision || e.after === revision);
+}
+
 /** The entry of a device's own journal that says where the device stands: the last one. `hint` is the revision this device remembers. */
 export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
 	return ownEntries(entries, hint).at(-1) ?? null;

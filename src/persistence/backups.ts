@@ -2,7 +2,7 @@ import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
-import { chainThrough, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
+import { chainThrough, isLogged, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
 import { CURRENT_SCHEMA_VERSION, DB_EXTENSION, isSafeId } from "./schema";
 import { type HeaderInfo, readHeader, revisionOf } from "./serializer";
 
@@ -15,7 +15,7 @@ import { type HeaderInfo, readHeader, revisionOf } from "./serializer";
 // <root>/snapshots/<reason>-<stamp><meta>.cpbase   pre-migration, pre-repair, pre-import, pre-restore, pre-sync
 // <root>/snapshots/daily-<stamp><meta>.cpbase      one per (UTC) day
 // <root>/devices/<deviceId>.journal.ndjson          mutations since that device's newest base
-// <root>/devices/<deviceId>.<hourly|reload>-<stamp><meta>.cpbase   that device's bases: full copies its journal goes on from
+// <root>/devices/<deviceId>.<hourly|reload>-<stamp><meta>.cpbase   that device's bases: full copies its journal goes on from (BaseKind)
 // <root>/devices/<deviceId>.journal.trimmed         that journal while it is shortened: there only until it is written over
 // <root>/journal.ndjson                           the one journal of versions up to 0.6.0: read, never written
 // <root>/conflicts/<stamp>-<label><meta>.cpbase    forked, damaged or lost versions waiting for a choice
@@ -152,7 +152,7 @@ function splitName(path: string): { base: string; meta: { revision: string; writ
 	return { base, meta: { revision, writtenAt } };
 }
 
-/** The kinds of a full copy taken by a save. A "before" copy can hold edits that no revision has yet. */
+/** The kinds of a base: `hourly` of what the database file holds, `reload` of a save that is still to be written there. */
 export type BaseKind = "hourly" | "reload";
 
 const JOURNAL_NAME = "journal.ndjson";
@@ -263,11 +263,17 @@ export class BackupStore {
 	}
 
 	/**
-	 * The header of this device's newest base, when its journal is there and says nothing: a crash emptied it while it
-	 * was shortened, which is done once a base holds all of it. Null when the journal is not there: then nothing was saved.
+	 * The header of this device's newest base, when its journal can lack the save that made it: it could not take the
+	 * entry, a crash emptied it, or it is gone (`savedHere`: this device is known to have saved here). The names tell
+	 * whether to read one, so on most opens none is: an hourly base can also be of a version of another device, which no
+	 * entry names.
 	 */
-	async baseOfEmptyJournal(): Promise<HeaderInfo | null> {
-		return (await this.fs.exists(this.journalPath)) ? this.newestBase() : null;
+	async unloggedBase(entries: readonly JournalEntry[], savedHere: boolean): Promise<HeaderInfo | null> {
+		if (entries.length > 0) {
+			const [newest] = await this.infoOf(await this.ownBases());
+			if (newest?.kind !== "reload" || isLogged(entries, newest.revision)) return null;
+		} else if (!savedHere && !(await this.fs.exists(this.journalPath))) return null;
+		return this.newestBase();
 	}
 
 	/** The header of this device's newest base that can be read. */
