@@ -732,6 +732,87 @@ describe("a device killed before its local storage reached the disk", () => {
 		await expectToldOnce(a, ["one", "two"], "theirs");
 	});
 
+	const TRIMMED = `${OWN_FILES}journal.trimmed`;
+	/** The app is killed while the shortened journal is put in place; returns what that left beside it. */
+	async function stoppedTrim(a: Harness): Promise<string> {
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		const stopped = interceptWrite(a, (p) => p === JOURNAL_PATH, () => {
+			a.fs.files.set(JOURNAL_PATH, "");
+			throw new Error("The write stopped.");
+		}, 1);
+		await save(a, "two");
+		expect(stopped.hits).toBe(1);
+		return a.fs.files.get(TRIMMED)!;
+	}
+
+	it("#348: what shortening the journal leaves cannot be removed: nothing is raised, every save is logged and takes no copy, and the last edits are found", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const text = a.dbText();
+		const remove = a.fs.remove.bind(a.fs);
+		a.fs.remove = async (path) => {
+			if (path === TRIMMED) throw new Error("The file is locked.");
+			await remove(path);
+		};
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		await save(a, "two");
+		const kill = forgetful(a);
+		expect(a.fs.files.has(TRIMMED)).toBe(true);
+		for (const id of ["three", "four"]) {
+			await a.store.close();
+			await reopen(a);
+			const bases = ownBases(a).filter((p) => p.endsWith(".cpbase"));
+			await save(a, id, `${id}2`);
+			expect(ownBases(a).filter((p) => p.endsWith(".cpbase"))).toEqual(bases);
+			expect(a.events.map((e) => e.type)).toEqual(["loaded", "saved", "saved"]);
+		}
+		kill();
+		await arrive(a, theirs(text), "file replaced", false);
+		await expectToldOnce(a, ["four", "four2", "one", "three", "three2", "two"], "theirs");
+	});
+
+	it("#348: what shortening the journal leaves cannot be written: the journal stays as it is and nothing is raised", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const locked = failingWrites(a, (p) => p === TRIMMED);
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		await save(a, "two", "three");
+		expect(locked.hits).toBe(1);
+		expect(a.events.map((e) => e.type)).toEqual(["loaded", "saved", "saved", "saved"]);
+		expect(a.fs.files.get(JOURNAL_PATH)).toContain('"id":"one"');
+	});
+
+	it.each<{ name: string; since: (a: Harness) => Promise<void> }>([
+		{ name: "the journal went on", since: (a) => save(a, "three") },
+		{ name: "the journal was shortened again", since: (a) => saveHourly(a, "h", 2) },
+		{
+			name: "an earlier version emptied the journal while it shortened it",
+			since: async (a) => {
+				await saveHourly(a, "h", 2);
+				a.fs.files.set(JOURNAL_PATH, "");
+			},
+		},
+	])("#348: what shortening the journal left once is back after $name: the last edits are found, told once", async ({ since }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const left = await stoppedTrim(a);
+		await reopen(a);
+		await save(a, "seen");
+		const text = a.dbText();
+		await since(a);
+		const mine = [...a.store.data.tasks.keys()].sort();
+		await a.store.close();
+		a.fs.files.set(TRIMMED, left);
+		a.local.lastWritten.clear();
+		await arrive(a, theirs(text), "file replaced", false);
+		await expectToldOnce(a, mine, "theirs");
+		await save(a, "after");
+		expect(a.fs.files.has(TRIMMED)).toBe(false);
+	});
+
 	it("#315: what was told is not told again, although the journal could not take it", async () => {
 		const a = harness();
 		await a.store.open();

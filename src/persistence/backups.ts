@@ -267,7 +267,11 @@ export class BackupStore {
 	 * was shortened, which is done once a base holds all of it. Null when the journal is not there: then nothing was saved.
 	 */
 	async baseOfEmptyJournal(): Promise<HeaderInfo | null> {
-		if (!(await this.fs.exists(this.journalPath))) return null;
+		return (await this.fs.exists(this.journalPath)) ? this.newestBase() : null;
+	}
+
+	/** The header of this device's newest base that can be read. */
+	private async newestBase(): Promise<HeaderInfo | null> {
 		for (const { path } of await this.infoOf(await this.ownBases())) {
 			const text = await this.fs.read(path);
 			const header = text === null ? null : readHeader(text);
@@ -404,7 +408,11 @@ export class BackupStore {
 	/** False while a trim may be unfinished: this session's own, or one that the app was closed in. */
 	private trimEnded = false;
 
-	/** The text of a trim that stopped while the journal was written over, which left the start of it; null when none did. */
+	/**
+	 * The text of a trim that stopped while the journal was written over, which left the start of it; null when none did.
+	 * The file can also be an old one that could not be removed or that a sync tool brought back. An earlier version that
+	 * stopped while it shortened a later journal leaves the start of that, so the newest base must not know a later save.
+	 */
 	private async unfinishedTrim(): Promise<string | null> {
 		if (this.trimEnded) return null;
 		const trimmed = await this.fs.read(this.trimmedPath);
@@ -412,7 +420,16 @@ export class BackupStore {
 			this.trimEnded = true;
 			return null;
 		}
-		return trimmed.startsWith((await this.fs.read(this.journalPath)) ?? "") ? trimmed : null;
+		const journal = (await this.fs.read(this.journalPath)) ?? "";
+		if (journal === trimmed || !trimmed.startsWith(journal)) return null;
+		const last = (await this.newestBase())?.deviceRevisions.get(this.deviceId);
+		return last === undefined || parseJournal(trimmed).some((e) => e.rev === last) ? trimmed : null;
+	}
+
+	/** The journal is whole. What is left of the trim says nothing any more, so one that cannot be removed is no error. */
+	private async trimDone(): Promise<void> {
+		this.trimEnded = true;
+		await this.fs.remove(this.trimmedPath).catch(() => undefined);
 	}
 
 	/** Writes what a trim that stopped had still to write, so the journal can go on. */
@@ -420,8 +437,7 @@ export class BackupStore {
 		const text = await this.unfinishedTrim();
 		if (this.trimEnded) return;
 		if (text !== null) await this.fs.write(this.journalPath, text);
-		await this.fs.remove(this.trimmedPath);
-		this.trimEnded = true;
+		await this.trimDone();
 	}
 
 	/** Entries an append could not add. They go before the next one: a gap would hide what follows it. */
@@ -479,17 +495,21 @@ export class BackupStore {
 	/**
 	 * Drops the edits from the journal, once they are in a base. The newest entries stay without them: the last one
 	 * says where this device stands, and those before it that a revision in local storage is an old one. The last one
-	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen).
+	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen). When that cannot
+	 * be prepared, the journal stays as it is until the next time.
 	 */
 	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
 		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
 		const text = entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join("");
-		this.journalEndsLine = false;
 		this.trimEnded = false;
-		await this.fs.write(this.trimmedPath, text);
+		try {
+			await this.fs.write(this.trimmedPath, text);
+		} catch {
+			return;
+		}
+		this.journalEndsLine = false;
 		await this.fs.write(this.journalPath, text);
-		await this.fs.remove(this.trimmedPath);
-		this.trimEnded = true;
+		await this.trimDone();
 		this.journalEndsLine = true;
 	}
 
