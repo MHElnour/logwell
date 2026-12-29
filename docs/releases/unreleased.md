@@ -29,6 +29,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Fixed
 
+- (#341) Fixed the title field in the task details losing what you typed while the title before it was still being saved. Putting the old title back in that moment now works too.
 - (#336) Fixed Quick Add taking the focus out of the title when you clicked back into it right after picking a note or another value, so that Enter did not save the task. The month and the repeat options, there and in the task details, no longer take the focus back either when you click or type elsewhere right after they open.
 - (#335) Fixed Tab and Shift+Tab stopping in the middle of a long list, board column or matrix quadrant when you came from outside it. They now reach its first and its last task.
 - (#335) Fixed tasks jumping under you when you had scrolled a list or a matrix quadrant and it went from 151 tasks to 150, or back.

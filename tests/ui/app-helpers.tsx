@@ -1,7 +1,7 @@
 import { type ComponentChild, render } from "preact";
 import { afterAll, afterEach, expect, vi } from "vitest";
 import type { CheckpointApp } from "../../src/app/App";
-import { EventBus } from "../../src/app/events";
+import { type CommandQueue, EventBus } from "../../src/app/events";
 import { type CheckpointSettings, DEFAULT_SETTINGS, type WeekStart } from "../../src/app/settings";
 import type { Task } from "../../src/domain/types";
 import type { JournalOp } from "../../src/persistence/journal";
@@ -752,6 +752,14 @@ export function taskOf(m: { h: { app: CheckpointApp } }, title: string): Task {
 
 /** How many writes Undo can take back. */
 export const undoDepth = (m: { h: { app: CheckpointApp } }) => (m.h.app.store as unknown as { undoStack: unknown[] }).undoStack.length;
+
+/** Keeps the command queue busy: a write started from now on waits until the returned function is called. */
+export function holdQueue(m: { h: { app: CheckpointApp } }): () => void {
+	let release!: () => void;
+	const gate = new Promise<void>((r) => (release = r));
+	void (m.h.app.store as unknown as { queue: CommandQueue }).queue.run(() => gate);
+	return release;
+}
 
 /** The id of the n-th seeded task (1-based), and the 0-based index of a seeded task's id (-1 for none). */
 import { taskId } from "../helpers";

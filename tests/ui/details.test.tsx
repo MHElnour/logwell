@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -932,6 +932,111 @@ describe("details pane", () => {
 			await typeInto(title, "Call the bank today");
 			for (const key of ["Enter", "Escape"]) await pressFocused(key, { isComposing: true });
 			expect([document.activeElement, title.value]).toEqual([title, "Call the bank today"]);
+		});
+
+		interface TitleField {
+			m: AppMount;
+			id: string;
+			/** Types a title; `save` then leaves the field. */
+			type: (title: string) => Promise<void>;
+			save: (title: string) => Promise<void>;
+		}
+		it.each<{ name: string; go: (t: TitleField) => Promise<unknown>; shown: string; stored?: string; message?: string }>([
+			{ name: "a refused save", go: (t) => ((t.m.h.app.tasks.update = () => Promise.reject(new Error("read-only"))), t.save("B")), shown: "A", message: "read-only" },
+			{
+				name: "a title typed while the one before is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.type("C");
+					release();
+				},
+				shown: "C",
+				stored: "B",
+			},
+			{
+				name: "a title typed while the two before are being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save("C");
+					await t.type("D");
+					release();
+				},
+				shown: "D",
+				stored: "C",
+			},
+			{
+				name: "the old title put back while a new one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save("A");
+					release();
+				},
+				shown: "A",
+			},
+			{
+				name: "a title cleared while another one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					await t.save(" ");
+					release();
+				},
+				shown: "B",
+				message: "A task needs a title. The previous title was restored.",
+			},
+			{
+				name: "a title changed elsewhere while one is being saved",
+				go: async (t) => {
+					const release = holdQueue(t.m);
+					await t.save("B");
+					void t.m.h.app.tasks.update(t.id, { title: "C" });
+					release();
+				},
+				shown: "C",
+			},
+			{ name: "another change of the task while typing", go: async (t) => (await t.type("B"), t.m.h.app.tasks.update(t.id, { important: true })), shown: "B", stored: "A" },
+			{ name: "a title changed elsewhere while typing", go: async (t) => (await t.type("B"), t.m.h.app.tasks.update(t.id, { title: "C" })), shown: "C" },
+		])("#341: the title field after $name", async ({ go, shown, stored = shown, message }) => {
+			const m = await mountApp();
+			const { task } = await m.h.app.tasks.create({ title: "A" });
+			const title = q<HTMLTextAreaElement>(await openTask(m.root, "A"), ".cp-details-title");
+			const type = async (text: string) => {
+				title.focus();
+				await typeInto(title, text);
+			};
+			const save = async (text: string) => {
+				await type(text);
+				title.blur();
+				await settle();
+			};
+			const inStore = () => m.h.app.store.state.tasks.get(task.id)!.title;
+			await go({ m, id: task.id, type, save });
+			await settle();
+			expect([title.value, inStore()]).toEqual([shown, stored]);
+			expect(m.host.messages).toEqual(message === undefined ? [] : [expect.stringContaining(message)]);
+			// Leaving the field saves what was typed since, and nothing when that is what is stored.
+			const steps = undoDepth(m);
+			title.focus();
+			title.blur();
+			await settle();
+			expect([title.value, inStore(), undoDepth(m)]).toEqual([shown, shown, steps + (shown === stored ? 0 : 1)]);
+		});
+
+		it("#341: a change elsewhere leaves the text of a running composition alone", async () => {
+			const { h, root } = await mountApp();
+			const { task } = await h.app.tasks.create({ title: "Call the bank" });
+			const title = q<HTMLTextAreaElement>(await openTask(root, "Call the bank"), ".cp-details-title");
+			title.focus();
+			title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+			await typeInto(title, "Call the bank to");
+			// Setting the value, even to the same text, ends a composition.
+			const set = vi.spyOn(title, "value", "set");
+			await h.app.tasks.update(task.id, { important: true });
+			await settle();
+			expect([title.value, set.mock.calls]).toEqual(["Call the bank to", []]);
 		});
 
 		describe("Make subtask of…", () => {
