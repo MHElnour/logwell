@@ -387,7 +387,15 @@ describe("undo shortcut", () => {
 		expect(tasksOf(m)).toBe(1);
 	});
 
-	it.each(["modal-container", "menu"])("#4: leaves the key to an open dialog or menu (%s)", async (cls) => {
+	it("#335: an open popover of a page in another tab leaves the key to this one", async () => {
+		const [other, here] = [await withTasks(), await withTasks()];
+		await openDatePopover(other);
+		expect(ctrlZ(q(here.root, ".cp-tasks .cp-task-row"))).toBe(true);
+		await settle();
+		expect([tasksOf(other), tasksOf(here)]).toEqual([1, 0]);
+	});
+
+	it.each(["modal-container", "menu", "suggestion-container"])("#4: leaves the key to an open dialog, menu or suggestions (%s)", async (cls) => {
 		const m = await withTasks();
 		const over = mountNode(null, document.body);
 		over.classList.add(cls);

@@ -16,6 +16,7 @@ import { ICON } from "./icons";
 import { undoneText } from "./format";
 import { useActiveMemo, useAppState, useQueryContext, useUniqueId } from "./hooks";
 import { MatrixSection, type MatrixSectionState, initialMatrixState } from "./MatrixSection";
+import { hasOverlay } from "./overlays";
 import { limitHeldEnter } from "./popoverKeys";
 import { SearchSection, type SearchSectionState, initialSearchState } from "./SearchSection";
 import { Sidebar } from "./Sidebar";
@@ -326,8 +327,8 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 
 /**
  * Cmd/Ctrl+Z undoes the last change, from anywhere in the page but a text field, and with the focus on nothing (as after
- * a click on text) while the page is the one in front. An open dialog, menu or popover keeps the key, and so does what
- * took it before, such as a hotkey. One listener on the document, so that one press never undoes twice.
+ * a click on text) while the page is the one in front. What is open over the page (`hasOverlay`) keeps the key, and so
+ * does what took it before, such as a hotkey. One listener on the document, so that one press never undoes twice.
  */
 function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
 	useEffect(() => {
@@ -341,7 +342,7 @@ function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
 			if (target.matches('input:not([type="checkbox"]), textarea') || target.isContentEditable) return;
 			// The panel that edits a chip of the add bar is no popover, but has fields and keys of its own.
 			if (target.closest(".cp-qa-panel") !== null) return;
-			if (root.querySelector('[role="dialog"]') !== null || doc.querySelector(".modal-container, .menu") !== null) return;
+			if (hasOverlay(doc, root)) return;
 			e.preventDefault();
 			// Holding the key undoes one change only.
 			if (e.repeat) return;

@@ -5,7 +5,8 @@ import type { MenuSpec, UiHost } from "./host";
 /** A dialog, a menu, suggestions or a popover. */
 const OVERLAYS = ".modal-container, .menu, .suggestion-container, .cp-pop";
 
-export const hasOverlay = (doc: Document): boolean => doc.querySelector(OVERLAYS) !== null;
+/** Whether something is open. With `page`, a popover counts only in there: a page in another tab can have left its own open. */
+export const hasOverlay = (doc: Document, page: Node = doc): boolean => [...doc.querySelectorAll(OVERLAYS)].some((el) => page.contains(el) || !el.matches(".cp-pop"));
 
 /** Calls `done` once, as soon as nothing is open over the view any more. Returns what ends the wait before that. */
 export function whenOverlaysClose(doc: Document, done: () => void): () => void {
