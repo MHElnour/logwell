@@ -2517,6 +2517,20 @@ describe("calendar links and a version that cannot hold them", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
+	it("#348: a newer file that goes on from ours came, then an older one: ours is in a copy that can be read, beside that of the newer one, told once", async () => {
+		const { a, before } = await linked();
+		a.fs.files.set(a.dbPath, atSchema(descendant(a.dbText(), (d) => d, "r-newer"), 10));
+		await a.store.handleExternalChange();
+		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		const [view, ours, ...more] = a.events.flatMap((e) => (e.type === "conflict" || e.type === "lost-revision" ? [e] : []));
+		expect(view).toMatchObject({ type: "conflict", newer: true });
+		expect(linksIn(a.fs.files.get(ours!.path!)!)).toEqual([LINK]);
+		expect(more).toEqual([]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
 	it("edits kept when a newer file came, then a file that cannot hold the links of the newer one: both are in a copy", async () => {
 		const { a, before } = await linked();
 		const other = makeCalendarLink("other");

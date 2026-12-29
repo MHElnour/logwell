@@ -1347,8 +1347,10 @@ export class CpbaseStore {
 		}
 		this.attachBackups(incoming.meta.dbId);
 		// The copy is of the state that was open. What this device stands on is another one when that state was only shown,
-		// and when this is another database, which it saved in earlier.
-		const copied = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
+		// and when this is another database, which it saved in earlier. A copy of a newer version cannot be read here, so what
+		// this device stands on needs one of its own.
+		const kept = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
+		const copied = kept !== null && kept.schemaVersion > CURRENT_SCHEMA_VERSION ? null : kept;
 		const wasOpen = this.readOnly === null && sameDb;
 		const lost = wasOpen ? [] : await this.checkLostRevision(incoming, incomingVersion, copied);
 		// It has everything of ours, but its header does not say so.
