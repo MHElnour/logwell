@@ -362,6 +362,10 @@ Report by the end of the month
 Report end of March at 5pm
 Report end of Friday
 Report end of the day tomorrow
+Report Friday EOD
+Report by Friday, end of day
+Report tomorrow EOD
+Report EOD, Friday
 Report Friday end of month
 Report last day of March
 Report on the last day of next month
