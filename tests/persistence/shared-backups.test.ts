@@ -1609,6 +1609,28 @@ describe("Restore backup", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
+	it("#348: says so before the file is written, so an app killed right after that write has told it", async () => {
+		const { a } = await shownWithoutLastEdit();
+		let told: string[] = [];
+		const write = interceptWrite(a, (p) => p === a.dbPath, () => {
+			told = a.events.map((e) => e.type);
+		});
+		await a.store.restoreRecovered();
+		expect(write.hits).toBe(1);
+		expect(told).toContain("lost-revision");
+	});
+
+	it("#348: when the file is damaged in another way by then, the backup is restored and both damaged texts have a copy", async () => {
+		const { a, saved } = await shownWithoutLastEdit();
+		const other = damaged(damaged(saved));
+		a.fs.files.set(a.dbPath, other);
+		a.clock.advance(1000);
+		await a.store.restoreRecovered();
+		expect(a.store.readOnlyState).toBeNull();
+		expect([...load(a.dbText()).tasks.keys()]).toEqual(["shown0"]);
+		expect(filesUnder(a, `${ROOT}/conflicts/`).map(([, text]) => text)).toEqual([damaged(saved), other]);
+	});
+
 	it("#315: says nothing when the file is whole again by then", async () => {
 		const { a, saved } = await shownWithoutLastEdit();
 		a.fs.files.set(a.dbPath, saved);

@@ -1353,6 +1353,15 @@ export class CpbaseStore {
 			if (this.readOnly?.reason !== "damaged" || this.readOnly.recoveredFrom === null) {
 				throw new DomainError("InvalidValue", "No recovered backup is available.");
 			}
+			// A file that changed meanwhile is taken in first: a valid one ends this, and can hold what no backup has.
+			const text = await this.deps.file.read();
+			if (text !== null && !this.isOnDisk(text)) {
+				const taken = await this.takeExternal(text);
+				if (!taken || this.readOnlyState?.reason !== "damaged") {
+					this.emit({ type: "loaded", cause: "replace" });
+					return;
+				}
+			}
 			const last = (await this.standing(this.data.meta.dbId))?.revision ?? null;
 			const holdsLast = last === null || holdsRevision(this.unsavedCopy?.meta ?? this.data.meta, last);
 			const newer = last === null ? null : await this.stateOfNewerSchema(this.data, schemaVersionOf(this.data), last);
@@ -1362,6 +1371,9 @@ export class CpbaseStore {
 				// The database had calendar links, so it is not written as one that never did.
 				this.current = { ...this.data, meta: { ...this.data.meta, schemaVersion: schemaVersionOf(newer) } };
 			}
+			// No backup had the last edits of this device, or they would be shown. Told before the save: the file is this
+			// device's own from then on, and the next open looks for nothing before it.
+			if (last !== null && (path !== null || !holdsLast)) this.emit({ type: "lost-revision", revision: last, path });
 			this.readOnly = null;
 			this.needsFullWrite = true;
 			// The compare-and-swap base is the damaged text, so a file that changed
@@ -1372,8 +1384,6 @@ export class CpbaseStore {
 				this.unsavedCopy = null;
 				this.emit({ type: "writable" });
 			}
-			// No backup had the last edits of this device, or they would be shown. A file that changed meanwhile can hold them.
-			if (last !== null && (path !== null || (!holdsLast && !holdsRevision(this.data.meta, last)))) this.emit({ type: "lost-revision", revision: last, path });
 			this.emit({ type: "loaded", cause: "replace" });
 		});
 	}
