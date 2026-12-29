@@ -23,6 +23,8 @@ const BARE_DURATION_RE = new RegExp(`^(at\\s+)?\\d+(?:\\.\\d+)?\\s*(?:(${DURATIO
 const VAGUE_UNIT_RE = /^(?:the\s+|a\s+)?(?:day|week|month|year)$/iu;
 // A day-part word anywhere in a date: the text's own day parts plus the three dates only (noon, midnight, tonight).
 const DATE_DAY_PART_RE = new RegExp(`\\b(?:noon|midnight|tonight|${DAY_PART_PATTERN})\\b`, "iu");
+/** One or two digits alone: a day of the month, or an hour as chrono reads it. */
+const BARE_NUMBER_RE = /^\d{1,2}$/u;
 const SHIFT_WORD_LIST = ["next", "last", "past", "previous", "coming"] as const;
 const SHIFT_WORDS = `(?:${SHIFT_WORD_LIST.join("|")})`;
 const SHIFT_WORD_RE = new RegExp(`\\b${SHIFT_WORDS}\\b`, "iu");
@@ -271,6 +273,18 @@ const dateOverTime: chrono.Refiner = {
 	},
 };
 
+/**
+ * A bare number right before the end or the last day of a period is title text, never its hour (`Pay invoice 23 end of
+ * March`, `Give Tom 20 at the end of the month`): chrono reads such a number as a time and would join it to the date
+ * after it. A time typed with `at`, a colon or am or pm stays one (`5pm end of month`). Runs before chrono's refiners.
+ */
+const numberBeforePeriod: chrono.Refiner = {
+	refine(context, results) {
+		const isPeriod = (r: chrono.ParsingResult, end: number): boolean => r.index > end && PERIOD_START_RE.test(r.text) && /^,?\s+$/u.test(context.text.slice(end, r.index));
+		return results.filter((r) => !BARE_NUMBER_RE.test(r.text) || !results.some((next) => isPeriod(next, r.index + r.text.length)));
+	},
+};
+
 /** For each index of `text`, how many opening brackets before it are still open (a stray closing one counts none). */
 function openBrackets(text: string): Int32Array {
 	const open = new Int32Array(text.length + 1);
@@ -349,6 +363,8 @@ const NUMBER_AFTER_RE = new RegExp(`^[^\\p{L}\\p{N}_${MASK_CHAR}]*(?!${TIME_NUMB
  * a word on (`March-April`, `year's`) and is none.
  */
 const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}|(?![-\\u2013'\\u2019]\\p{L})\\s*[^\\p{L}\\p{N}_\\s])`, "iu");
+/** How the text of the end or the last day of a period starts (`numberBeforePeriod`). */
+const PERIOD_START_RE = new RegExp(`^(?:eod${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
 /** Whether what comes after the end or the last day of a period lets it count (`PERIOD_AFTER_RE`, `NUMBER_AFTER_RE`). */
 const endsPhrase = (after: string): boolean => !NUMBER_AFTER_RE.test(after) && PERIOD_AFTER_RE.test(after);
 /** chrono's own tag on a date it counted from today (`in 3 days`, `next week`). */
@@ -519,8 +535,8 @@ const tags = (reader: chrono.Chrono, text: string, tag: string): boolean => read
 
 /**
  * chrono's casual English and en-GB readers with `OWN_PARSERS` ahead of chrono's parsers, and the refiners
- * `dateOverTime` first, `shortYear` and `impliedYear` right before the filter of impossible dates (the one refiner with
- * a `strictMode` field) and `closingBracket` last. en-GB reads a month
+ * `dateOverTime` and `numberBeforePeriod` first, `shortYear` and `impliedYear` right before the filter of impossible
+ * dates (the one refiner with a `strictMode` field) and `closingBracket` last. en-GB reads a month
  * name before a two-digit day as that day ("Oct 15", "Feb 29"), as English does: its month-name-first reader is replaced
  * by a copy that does not skip a day that looks like a year (the one parser with a `shouldSkipYearLikeDate` field).
  * chrono's own readers of the end of a period are left out (its parser of `end of month` and its refiner of `end of`
@@ -533,7 +549,7 @@ function buildChrono(base: chrono.Chrono): chrono.Chrono {
 	reader.refiners = reader.refiners.filter((r) => !tags(new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }), "end of next month", "refiner/ENEndOfPeriodRefiner"));
 	const filter = reader.refiners.findIndex((r) => Object.hasOwn(r, "strictMode"));
 	reader.refiners.splice(filter === -1 ? reader.refiners.length : filter, 0, shortYear, impliedYear);
-	reader.refiners.unshift(dateOverTime);
+	reader.refiners.unshift(dateOverTime, numberBeforePeriod);
 	reader.refiners.push(closingBracket);
 	reader.parsers.unshift(...OWN_PARSERS);
 	reader.parsers = reader.parsers.map((p) => (Object.hasOwn(p, "shouldSkipYearLikeDate") ? Object.assign(Object.create(Object.getPrototypeOf(p) as object) as chrono.Parser, p, { shouldSkipYearLikeDate: false }) : p));
@@ -858,7 +874,7 @@ function splitRange(r: chrono.ParsedResult, parser: chrono.Chrono, clock: Clock,
 		const dash = /^[-–]$/u.test(m[0].trim());
 		const first = whole(left);
 		let to = first === null ? null : whole(right);
-		const dashDay = task && to === null && first?.start.isCertain("month") === true && dash && m[0].length === 1 && /^\d{1,2}$/u.test(right);
+		const dashDay = task && to === null && first?.start.isCertain("month") === true && dash && m[0].length === 1 && BARE_NUMBER_RE.test(right);
 		if (dashDay) {
 			// The day after the dash, in the start's month, as chrono's range read it; its text is the range's, as a bare
 			// number alone is a weak date.

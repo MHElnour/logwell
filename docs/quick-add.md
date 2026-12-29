@@ -133,6 +133,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 - After `by` or another word for a deadline they count anywhere. `Send it by end of month to Anna` is due on the month's last day, and the title is "Send it to Anna".
 - Anywhere else the words stay in the title, as in `End of month report`, and Quick Add offers them with "Use as date?". Without a word for a deadline, only `EOD` and `end of day` count anywhere.
 - A period that is over sets nothing, as in `end of last month`. A number after the words is never read as a day, a year or a time, also after a comma, a dash or a bracket: `end of March 5`, `end of March, 5` and `end of March (2028)` stay in the title and are offered.
+- A number alone right before the words is title text, never the hour: `Pay invoice 23 end of March` keeps "Pay invoice 23". A time needs `at`, a colon or am or pm, as in `Call 5pm end of month`.
 - A weekday right before the end of a week, month or year is one date with it. When that last day is another weekday, as in `Friday end of month`, Quick Add asks which of the two days you mean, as it does for `Friday 15th`.
 - On a task that does not repeat, "end of ..." after `to`, `till`, `through`, `from` or `starting` stays in the title with that word, as in `Budget to end of month`, and Quick Add offers the deadline. After a date it is the deadline: `Trip from Oct 20 to the end of the month`.
 - When you type two deadlines, the one you type last wins.

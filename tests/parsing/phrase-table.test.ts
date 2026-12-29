@@ -1496,6 +1496,27 @@ describe("8. Dates", () => {
 		])("#324: not a day next to the end of a day, read as before: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
+			["before the end of a month", { in: "Pay invoice 23 end of March", locale: "any", title: "Pay invoice 23", d: "2027-03-31", brief: ["deadline|applied|end of March"] }],
+			["before the end of the month", { in: "Pay invoice 23 end of month", locale: "any", title: "Pay invoice 23", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["before at the end of the month", { in: "Give Tom 20 at the end of the month", locale: "any", title: "Give Tom 20", d: "2026-10-31", brief: ["deadline|applied|at the end of the month"] }],
+			["the end of a range of numbers", { in: "Read pages 10-20 end of next week", locale: "any", title: "Read pages 10-20", d: "2026-10-18", brief: ["deadline|applied|end of next week"] }],
+			["a number that could be noon", { in: "Read chapter 12 end of March", locale: "any", title: "Read chapter 12", d: "2027-03-31", brief: ["deadline|applied|end of March"] }],
+			["before a comma and the end of a month", { in: "Pay invoice 23, end of March", locale: "any", title: "Pay invoice 23", d: "2027-03-31", brief: ["deadline|applied|end of March"] }],
+			["before the end of a month with its year", { in: "Pay invoice 23 end of March 2028", locale: "any", title: "Pay invoice 23", d: "2028-03-31" }],
+			["before the end of a month with a time after it", { in: "Pay invoice 23 end of March at 5pm", locale: "any", title: "Pay invoice 23", d: "2027-03-31T17:00", brief: ["deadline|applied|end of March at 5pm"] }],
+			["before the last day of a month", { in: "Pay invoice 23 last day of March", locale: "any", title: "Pay invoice 23", s: "2027-03-31", brief: ["scheduled|applied|last day of March"] }],
+			["before EOD", { in: "Pay invoice 23 EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
+			["before the end of the month in the middle of a title", { in: "Pay invoice 23 end of month report", locale: "any", title: "Pay invoice 23 end of month report", brief: ["deadline|suggestion|end of month"] }],
+			["typed on a Saturday, before the end of the week", { in: "Send box 18 end of week", locale: "any", local: "2026-10-10T10:00", title: "Send box 18", d: "2026-10-11", brief: ["deadline|applied|end of week"] }],
+			// a time with am or pm, a colon or at goes with it, as before
+			["a time with pm", { in: "Call 5 pm end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|5 pm end of month"] }],
+			["a time with a colon", { in: "Call 17:00 end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|17:00 end of month"] }],
+			["a time after at", { in: "Call at 5 end of month", locale: "any", title: "Call at 5 end of month", brief: ["scheduled|choice|at 5 end of month"] }],
+			// a number before any other date reads as before
+			["a number before a weekday", { in: "Pay invoice 23 Friday", locale: "any", title: "Pay invoice", s: "2026-10-09T23:00", brief: ["scheduled|applied|23 Friday"] }],
+		])("#324: a bare number before the end or the last day of a period is title text, never its hour: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
 			["until the end of a month", { in: "Report every day until end of March", locale: "any", title: "Report", rec: "daily", end: "2027-03-31" }],
 			["until the end of the month", { in: "Report every day until the end of the month", locale: "any", title: "Report", rec: "daily", end: "2026-10-31" }],
 			["until the last day of next month", { in: "Report every day until last day of next month", locale: "any", title: "Report", rec: "daily", end: "2026-11-30" }],
