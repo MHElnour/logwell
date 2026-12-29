@@ -2617,6 +2617,34 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		},
 	);
 
+	it.each([true, false].flatMap((open) => [0, 3].flatMap((saves) => [false, true].map((removed) => ({ open, saves, removed, state: open ? "open" : "closed", then: removed ? "one is removed there on purpose" : "nothing changes" })))))(
+		"#348: links dropped and made again on another device, with $saves saves here after them, come while Logwell is $state, and $then: nothing is told, however little the backups have by then",
+		async ({ open, saves, removed }) => {
+			const { a } = await linked();
+			await save(a, ...Array.from({ length: saves }, (_, i) => `after${i}`));
+			const older = asSchema8(descendant(a.dbText(), unlinked, "r-older"));
+			const b = a.device("d-b", "nothing");
+			b.fs.files.set(b.dbPath, older);
+			await b.store.open();
+			links(b, "mine", "first");
+			await b.saveNow();
+			if (!open) await a.store.close();
+			await arrive(a, b.dbText(), "file replaced", open);
+			expect(linksTold(a)).toEqual([]);
+			await a.store.close();
+			withoutCopies(a, false);
+			if (removed) {
+				b.setCalendarLinks([makeCalendarLink("first")]);
+				await b.saveNow();
+			}
+			for (let i = 0; i < 3; i++) {
+				await arrive(a, b.dbText(), "file replaced", false);
+				expect(linksTold(a)).toEqual([]);
+				await a.store.close();
+			}
+		},
+	);
+
 	/** Uses an older version of Logwell here, which cannot read the file and the copies with links: it goes on from `before` and saves "later". */
 	async function usedOlder(a: Harness, before: string, { logs = true } = {}): Promise<void> {
 		await a.store.close();

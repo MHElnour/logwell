@@ -742,11 +742,12 @@ export class CpbaseStore {
 
 	/**
 	 * The state of `revision` with what `incoming`, written as schema `version`, dropped of it although it goes on from
-	 * it (calendar links); null when it dropped nothing. An older Logwell makes such a version when it restores a backup
-	 * that this one wrote into the shared folder. `content` is null when nothing shows any more what it was. The journal
-	 * or the headers tell, so on most opens no copy is read.
+	 * it (calendar links). `kept` when that state was read and everything of it is there; null when it dropped nothing as
+	 * far as the journal and the headers tell, so on most opens no copy is read. An older Logwell makes such a version when
+	 * it restores a backup that this one wrote into the shared folder. `content` is null when nothing shows any more what
+	 * it was.
 	 */
-	private async droppedOf(incoming: DbData, version: number, { revision, linksStart }: Standing): Promise<{ content: string | null } | null> {
+	private async droppedOf(incoming: DbData, version: number, { revision, linksStart }: Standing): Promise<{ content: string | null } | "kept" | null> {
 		if (incoming.meta.revision === revision) return null;
 		// Without links there is nothing that schema 8 could not hold too; since the same start, no version dropped them.
 		if (version >= UNLINKED_SCHEMA_VERSION && (linksStart === null || (linksStart !== undefined && linksStart === incoming.meta.linksStart))) return null;
@@ -756,7 +757,7 @@ export class CpbaseStore {
 			if (header === null) continue;
 			if (header.schemaVersion <= common && !chain.some((e) => e.ops.some((op) => op.c === "calendarLinks"))) return null;
 			const state = this.replaySnapshot(text, chain)?.data;
-			if (state !== undefined) return wasDropped(state, incoming, version) ? { content: serializeDb(state) } : null;
+			if (state !== undefined) return wasDropped(state, incoming, version) ? { content: serializeDb(state) } : "kept";
 		}
 		// No copy of it is left. The journal can still have links, which are then kept beside what came since.
 		const saves = savesUpTo((await this.requireBackups().allSources()).journal, revision).reverse();
@@ -944,10 +945,11 @@ export class CpbaseStore {
 		const { revision, own } = state;
 		if (holdsRevision(meta, revision)) {
 			const dropped = await this.droppedOf(incoming, version, state);
-			if (dropped !== null) return this.keepLost(state, dropped.content);
+			if (dropped !== null && dropped !== "kept") return this.keepLost(state, dropped.content);
 			const there = meta.deviceRevisions.get(this.deps.deviceId);
-			// A write that was taken for failed can have landed.
-			return there !== undefined && there !== own ? "newer" : "holds";
+			// A write that was taken for failed can have landed. And links made again are only compared once: later, one of
+			// them can be removed on purpose, and the copy that was read now can be gone.
+			return dropped === "kept" || (there !== undefined && there !== own) ? "newer" : "holds";
 		}
 		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
 		const theirs = own !== revision;
@@ -1353,8 +1355,8 @@ export class CpbaseStore {
 		const copied = kept !== null && kept.schemaVersion > CURRENT_SCHEMA_VERSION ? null : kept;
 		const wasOpen = this.readOnly === null && sameDb;
 		const lost = wasOpen ? [] : await this.checkLostRevision(incoming, incomingVersion, copied);
-		// It has everything of ours, but its header does not say so.
-		const settles = wasOpen && !holdsRevision(incoming.meta, ours.revision);
+		// It has everything of ours, but its header does not say so: of the edits, or of links that were dropped and made again.
+		const settles = wasOpen && (!holdsRevision(incoming.meta, ours.revision) || (ours.linksStart !== undefined && ours.linksStart !== incoming.meta.linksStart));
 		// No await from here to the replacement, so no command can slip in between and be lost.
 		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy(copy.backups);
 		if (copy !== null) conflicts.push(copy);
