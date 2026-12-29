@@ -735,7 +735,8 @@ describe("a device killed before its local storage reached the disk", () => {
 		await expectToldOnce(a, ["one", "two"], "theirs");
 	});
 
-	it.each<{ name: string; act: (a: Harness) => void; kept: string[] }>([
+	const replaceNow = (a: Harness) => void a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("last")).next), null);
+	it.each<{ name: string; before?: (a: Harness) => Promise<void>; act: (a: Harness) => void; kept: string[] }>([
 		{
 			name: "the first save after another version came",
 			act: (a) => {
@@ -744,13 +745,15 @@ describe("a device killed before its local storage reached the disk", () => {
 			},
 			kept: ["last", "loaded", "one"],
 		},
-		{ name: "a replacement of all records", act: (a) => void a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("last")).next), null), kept: ["last"] },
-	])("#348: the journal could not take $name, and the app was killed before the file was written: that is in the copy, told once", async ({ act, kept }) => {
+		{ name: "a replacement of all records after another version came", act: replaceNow, kept: ["last"] },
+		{ name: "a replacement of all records after a save", before: (a) => save(a, "two"), act: replaceNow, kept: ["last"] },
+	])("#348: the journal could not take $name, and the app was killed before the file was written: that is in the copy, told once", async ({ before, act, kept }) => {
 		const a = harness();
 		await a.store.open();
 		await save(a, "one");
 		a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
 		await a.store.handleExternalChange();
+		await before?.(a);
 		const text = a.dbText();
 		const kill = forgetful(a);
 		a.fs.failNextWrite((p) => p === JOURNAL_PATH);
@@ -2400,7 +2403,10 @@ describe("backups that do not lead to the last save any more", () => {
 		await expectToldOnce(a, ["one", "pending"], "theirs");
 	});
 
-	it("#348: every full copy is gone, and another version has the first of the edits: the copy keeps what was made of that one there", async () => {
+	it.each([
+		{ name: "the version that came", inBackup: false },
+		{ name: "a backup of another device", inBackup: true },
+	])("#348: every full copy is gone, and $name has the first of the edits: the copy keeps what was made of that one there", async ({ inBackup }) => {
 		const a = harness();
 		await a.store.open();
 		await save(a, "one");
@@ -2408,7 +2414,8 @@ describe("backups that do not lead to the last save any more", () => {
 		await a.store.replaceAll(collectionsOf(a.store.data), "pre-import");
 		await save(a, "last");
 		loseCopiesWith(a, "one", false);
-		await arrive(a, theirs, "file replaced", false);
+		if (inBackup) a.fs.files.set(`${ROOT}/devices/d-b.hourly-20261001T110000000Z~20261001T110000000Z~r-theirs.cpbase`, theirs);
+		await arrive(a, inBackup ? descendant(emptyDbText(), (d) => d, "r-another") : theirs, "file replaced", false);
 		expect(lostIn(a)).toEqual([{ partial: true, tasks: ["last", "one"] }]);
 		const [copy] = await a.store.listConflicts();
 		expect(load(a.fs.files.get(copy!.path)!).tasks.get("one")!.title).toBe("Edited there");
