@@ -15,7 +15,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -912,6 +912,23 @@ describe("the Quick Add modal", () => {
 			expect(modalEl.querySelector(".cp-more-pop")).toBeNull();
 			expect(evt.defaultPrevented).toBe(true);
 			expect(superClose).not.toHaveBeenCalled();
+		});
+
+		it("#4: Escape that cancels a composition closes neither the popover nor the modal", async () => {
+			const { modal, modalEl } = await openModal();
+			const scopes: unknown[] = [];
+			(modal as unknown as { app: unknown }).app = { keymap: { pushScope: (s: unknown) => scopes.push(s), popScope: () => scopes.pop() } };
+			await click(dateTool(modalEl));
+			const title = titleInput(modalEl);
+			title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+			// Obsidian asks this scope for the key and not the modal's own, which would close it.
+			expect(scopes).toHaveLength(1);
+			expect((await pressKey(title, "Escape", { isComposing: true })).defaultPrevented).toBe(false);
+			expect(datePop(modalEl)).not.toBeNull();
+			title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+			expect(scopes).toEqual([]);
+			expect((await pressKey(title, "Escape")).defaultPrevented).toBe(true);
+			expect(datePop(modalEl)).toBeNull();
 		});
 
 		it("the Tonight quick pick uses the evening time setting", async () => {

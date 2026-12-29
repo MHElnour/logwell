@@ -39,5 +39,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#4) Fixed Escape and Enter doing nothing in the field for a new section after a click on the message under it, such as the one for a name that is taken.
 - (#4) Fixed Ctrl+Z (Cmd+Z on Mac) doing nothing after a click on the checkbox of a task, on text or on an empty part of the page, after a click beside an open popover of an add bar, or with Caps Lock on.
 - (#4) Fixed Enter, held a little too long, doing more than one thing: it also chose the first thing in the popover, dialog or picker it had just opened, such as the first task under **Make subtask of…**, opened the popover it had just closed again, saved a new task right after you picked its list or note, and asked for an amount above 0 after you added one to a habit.
+- (#4) Fixed Escape and Enter acting on a field while you were still composing text in it, as you do to type Japanese or Chinese: Escape closed **Quick add task**, the other dialogs with a field and the field for a new section, and put back the old title of a task, and Enter left the title.
 
 ## Security

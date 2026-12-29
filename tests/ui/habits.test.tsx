@@ -414,6 +414,14 @@ describe("Habits page", () => {
 			expect(lastNotice(m)!.label).toBe(CHECKIN_LABEL);
 		});
 
+		it("#4: Enter that ends a composition adds no amount", async () => {
+			const { m, el } = await page();
+			const field = q<HTMLInputElement>(rowOf(el, "Read"), ".cp-habit-amount input");
+			fill(field, "10");
+			expect((await pressKey(field, "Enter", { isComposing: true })).defaultPrevented).toBe(false);
+			expect([field.value, m.notices]).toEqual(["10", []]);
+		});
+
 		it("#4: holding Enter adds the amount once, without a word about the field being empty then", async () => {
 			const { m, el } = await page();
 			const field = () => q<HTMLInputElement>(rowOf(el, "Read"), ".cp-habit-amount input");

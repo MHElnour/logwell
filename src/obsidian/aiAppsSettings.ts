@@ -197,7 +197,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 					};
 
 					input.addEventListener("keydown", (evt) => {
-						if (evt.key === "Enter") {
+						if (evt.key === "Enter" && !evt.isComposing) {
 							evt.preventDefault();
 							commit();
 						}

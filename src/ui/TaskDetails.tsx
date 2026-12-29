@@ -461,6 +461,7 @@ function TitleEditor({ host, task }: { host: UiHost; task: Task }) {
 			onInput={(e) => setValue(e.currentTarget.value)}
 			onBlur={() => void commit()}
 			onKeyDown={(e) => {
+				if (e.isComposing) return;
 				if (e.key === "Enter") {
 					e.preventDefault();
 					e.currentTarget.blur();

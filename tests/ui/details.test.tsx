@@ -924,6 +924,16 @@ describe("details pane", () => {
 			expect((await pressFocused("Enter")).defaultPrevented).toBe(false);
 		});
 
+		it("#4: Enter and Escape that end a composition neither leave the title nor put the old one back", async () => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Call the bank" });
+			const title = q<HTMLTextAreaElement>(await openTask(root, "Call the bank"), ".cp-details-title");
+			title.focus();
+			await typeInto(title, "Call the bank today");
+			for (const key of ["Enter", "Escape"]) await pressFocused(key, { isComposing: true });
+			expect([document.activeElement, title.value]).toEqual([title, "Call the bank today"]);
+		});
+
 		describe("Make subtask of…", () => {
 			/** The details of "Call the bank" with the picker of a parent open from the menu, beside two more tasks and a subtask. */
 			async function openParentPicker() {

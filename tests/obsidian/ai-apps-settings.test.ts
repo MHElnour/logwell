@@ -402,10 +402,12 @@ describe("AI apps settings page (#282)", () => {
 		expect(t.renderConnection().sw.desc).toContain("On at 127.0.0.1:");
 	});
 
-	it("#4: Enter held down tells about a wrong port once", async () => {
+	it("#4: Enter that ends a composition saves no port, and Enter held down tells about a wrong one once", async () => {
 		const t = await setup();
 		const input = t.renderConnection().port.text!.inputEl;
 		input.value = "80";
+		expect(keydown(input, "Enter", { isComposing: true }).defaultPrevented).toBe(false);
+		expect([input.value, t.notices]).toEqual(["80", []]);
 		for (const repeat of [false, true, true]) keydown(input, "Enter", { repeat });
 		expect(t.notices).toEqual(["Use a whole number from 1024 to 65535."]);
 	});

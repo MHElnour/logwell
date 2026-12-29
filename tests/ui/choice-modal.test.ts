@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { App } from "obsidian";
+import { type App, Scope } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { choose, pick, prompt } from "../../src/obsidian/modals";
 import type { ButtonSpec } from "../../src/ui/host";
@@ -13,7 +13,7 @@ vi.mock("obsidian", async (importOriginal) => {
 	/** Obsidian's picker: Enter calls `selectSuggestion` with the marked item, also while the key repeats. */
 	class FakeFuzzySuggestModal extends FakeModal {
 		setPlaceholder = () => undefined;
-		onOpen = () => undefined;
+		onOpen() {}
 		onClose() {}
 		selectSuggestion(item: unknown): void {
 			this.close();
@@ -128,5 +128,44 @@ describe("Enter held since before a dialog opened", () => {
 		expect(dialog.modalEl.isConnected).toBe(true);
 		dialog.selectSuggestion("Budget.md", new KeyboardEvent("keydown", { key: "Enter" }));
 		await expect(picked).resolves.toBe("Budget.md");
+	});
+});
+
+describe("Escape while text is composed in a dialog", () => {
+	/** An open dialog in Obsidian's key scopes; `escape` presses the key and tells whether the dialog took it. */
+	async function openWith(open: (app: App) => Promise<unknown>) {
+		const scopes: Scope[] = [];
+		const app = { keymap: { pushScope: (s: Scope) => scopes.push(s), popScope: (s: Scope) => scopes.splice(0, scopes.length, ...scopes.filter((x) => x !== s)) } };
+		void open(app as unknown as App);
+		await settle();
+		const dialog = dialogs.last! as unknown as { modalEl: HTMLElement; scope: Scope; close(): void };
+		const scope = new Scope();
+		// Obsidian's own handler: it closes the dialog without asking.
+		scope.register([], "Escape", () => (dialog.close(), false));
+		dialog.scope = scope;
+		const field = dialog.modalEl.querySelector("input") ?? dialog.modalEl.appendChild(document.createElement("input"));
+		const send = (type: string) => field.dispatchEvent(new Event(type, { bubbles: true }));
+		const press = (key: string) => ((scopes.at(-1) ?? scope) as unknown as { press(e: KeyboardEvent): unknown }).press(new KeyboardEvent("keydown", { key }));
+		return { dialog, scopes, send, press };
+	}
+
+	it.each<[string, (app: App) => Promise<unknown>]>([
+		["a dialog with fields", (app) => prompt(app, "Rename", [{ key: "name", label: "Name", value: "Work" }])],
+		["a picker", (app) => pick(app, ["Budget.md"], (path) => path, "Choose a note to link")],
+	])("#4: only cancels the composition in %s; the next Escape closes it", async (_name, open) => {
+		const { dialog, scopes, send, press } = await openWith(open);
+		send("compositionstart");
+		expect([press("Escape"), dialog.modalEl.isConnected]).toEqual([undefined, true]);
+		send("compositionend");
+		expect([scopes, press("Escape"), dialog.modalEl.isConnected]).toEqual([[], false, false]);
+	});
+
+	it.each(["the focus goes elsewhere", "the dialog closes"])("#4: holds the key no longer once %s", async (end) => {
+		const { dialog, scopes, send } = await openWith((app) => prompt(app, "Rename", [{ key: "name", label: "Name", value: "Work" }]));
+		send("compositionstart");
+		expect(scopes).toHaveLength(1);
+		if (end === "the dialog closes") dialog.close();
+		else send("focusout");
+		expect(scopes).toEqual([]);
 	});
 });

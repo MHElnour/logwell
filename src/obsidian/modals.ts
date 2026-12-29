@@ -5,7 +5,7 @@ import { LIST_ICONS } from "../ui/icons";
 import { capitalize, clamp } from "../domain/text";
 import { el } from "./dom";
 import { openFormModal } from "./formModal";
-import { ResolvingModal } from "./resolvingModal";
+import { ResolvingModal, leaveEscapeToComposition } from "./resolvingModal";
 
 /** Unique element ids for the icon picker, which can be opened again before the old DOM is gone. */
 let iconGridSeq = 0;
@@ -156,6 +156,7 @@ export function prompt(
 /** A fuzzy picker over arbitrary items. Resolves null when dismissed. */
 class PickerModal<T> extends FuzzySuggestModal<T> {
 	private chosen: T | null = null;
+	private cpEndComposition: () => void = () => undefined;
 
 	constructor(
 		app: App,
@@ -185,7 +186,13 @@ class PickerModal<T> extends FuzzySuggestModal<T> {
 		this.chosen = item;
 	}
 
+	override onOpen(): void {
+		void super.onOpen();
+		this.cpEndComposition = leaveEscapeToComposition(this);
+	}
+
 	override onClose(): void {
+		this.cpEndComposition();
 		super.onClose();
 		// onChooseItem runs after onClose in some versions; defer the resolve.
 		window.setTimeout(() => this.resolve(this.chosen), 0);
@@ -397,7 +404,7 @@ export function buildNewListForm(container: HTMLElement, deps: NewListFormDeps):
 	search.addEventListener("input", renderIcons);
 	// Enter in the search box searches; it must not submit the form.
 	search.addEventListener("keydown", (e) => {
-		if (e.key === "Enter") e.preventDefault();
+		if (e.key === "Enter" && !e.isComposing) e.preventDefault();
 	});
 	renderIcons();
 

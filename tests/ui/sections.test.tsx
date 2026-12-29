@@ -250,6 +250,15 @@ describe('"Add section" in the view menu', () => {
 		expect([document.activeElement, m.root.querySelector(".cp-section-error")]).toEqual([m.root.querySelector(".cp-tasks .cp-section-name-input"), null]);
 	});
 
+	it("#4: Escape and Enter that end a composition leave the field open and create nothing", async () => {
+		const m = await mountApp();
+		const onClose = vi.fn();
+		mountNode(<AddSectionField host={m.host} categoryId={INBOX_ID} onClose={onClose} />);
+		await typeInto(document.activeElement as HTMLInputElement, "Gamma");
+		for (const key of ["Escape", "Enter"]) expect((await pressFocused(key, { isComposing: true })).defaultPrevented).toBe(false);
+		expect([sectionNames(m), onClose.mock.calls.length]).toEqual([[], 0]);
+	});
+
 	it("#4: a press on the error leaves the focus in the field, so Escape still closes it", async () => {
 		const m = await mountApp();
 		await seed(m);

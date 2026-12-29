@@ -59,12 +59,13 @@ export function AddSectionField(props: {
 				maxLength={80}
 				onInput={() => error !== "" && setError("")}
 				onKeyDown={(e) => {
+					if (e.isComposing) return;
 					if (e.key === "Escape") {
 						// Only the field closes: not the details pane, not the app.
 						e.preventDefault();
 						e.stopPropagation();
 						props.onClose();
-					} else if (e.key === "Enter" && !e.isComposing) {
+					} else if (e.key === "Enter") {
 						e.preventDefault();
 						e.stopPropagation();
 						void submit();
