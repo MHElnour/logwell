@@ -2359,6 +2359,77 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		},
 	);
 
+	/** Uses an older version of Logwell here, which cannot read the file and the copies with links: it goes on from `before` and saves "later". */
+	async function usedOlder(a: Harness, before: string, { logs = true } = {}): Promise<void> {
+		await a.store.close();
+		const older = a.device("d-test", "nothing");
+		older.fs.files.set(older.dbPath, before);
+		await older.store.open();
+		older.clock.advance(SNAPSHOT_INTERVAL_MS);
+		await save(older, "later");
+		await older.store.close();
+		a.clock.set(older.clock.now().toISOString());
+		a.fs.files.set(a.dbPath, older.dbText());
+		for (const [path, text] of filesUnder(older, SNAPSHOTS)) a.fs.files.set(path, text);
+		a.local.setLastWritten("db-1", older.local.getLastWritten("db-1")!);
+		if (!logs) return;
+		const lines = (h: Harness) => h.fs.files.get(JOURNAL_PATH)!.trimEnd().split("\n").map((line) => JSON.parse(line) as JournalEntry);
+		const [last] = lines(a).slice(-1);
+		const added = lines(older).map((e, i) => ({ ...e, linksStart: undefined, after: i === 0 ? last!.rev : e.after }));
+		a.fs.files.set(JOURNAL_PATH, a.fs.files.get(JOURNAL_PATH)! + added.map((e) => `${JSON.stringify(e)}\n`).join(""));
+	}
+
+	const OLDER = [
+		{ version: "0.7.0", logs: true },
+		{ version: "0.6.0, which logs elsewhere,", logs: false },
+	];
+	it.each(OLDER)("$version was used for a while on this device: the state with links is in a copy, told once on the next open", async ({ logs }) => {
+		const { a, before } = await linked();
+		await usedOlder(a, before, { logs });
+		await reopen(a);
+		expect(linksTold(a)).toEqual([["mine"]]);
+		await expectToldOnce(a, ["first", "h0", "mine"], "later");
+	});
+
+	it.each(OLDER)("$version was used for a while on this device, then another version came: both states are in a copy, told once", async ({ logs }) => {
+		const { a, before } = await linked();
+		await usedOlder(a, before, { logs });
+		a.fs.files.set(a.dbPath, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"));
+		await reopen(a);
+		expect(announced(a).map((ids) => ids.join())).toEqual(["first,later", "first,h0,mine"]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each([true, false])("0.7.0 was used on this device, and the file is damaged now (Restore backup: %s): the state with links is in a copy, told once", async (restore) => {
+		const { a, before } = await linked();
+		await usedOlder(a, before);
+		const sound = a.dbText();
+		a.fs.files.set(a.dbPath, damaged(sound));
+		await reopen(a);
+		expect(a.store.data.tasks.has("later")).toBe(true);
+		if (restore) await a.store.restoreRecovered();
+		else {
+			a.fs.files.set(a.dbPath, sound);
+			await a.store.handleExternalChange();
+		}
+		expect(linksTold(a)).toEqual([["mine"]]);
+		await expectToldOnce(a, ["first", "h0", "mine"], "later");
+	});
+
+	it("an older version was used, and the copy of the state with links cannot be written: the next open tells", async () => {
+		const { a, before } = await linked();
+		await usedOlder(a, before);
+		const full = interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), () => {
+			throw new Error("The disk is full.");
+		});
+		await expect(reopen(a)).rejects.toThrow("The disk is full.");
+		full.restore();
+		await reopen(a);
+		expect(linksTold(a)).toEqual([["mine"]]);
+	});
+
 	/** The backups lose what is in their full copies: the files, or all but the start of each, as a crash can leave them. */
 	const withoutCopies = (h: Harness, cutShort: boolean): void => {
 		for (const [path, text] of filesUnder(h, BACKUP_ROOT)) {

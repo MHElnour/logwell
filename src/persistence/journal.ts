@@ -75,6 +75,15 @@ export function lastStanding(entries: readonly JournalEntry[], hint: string | nu
 	return ownEntries(entries, hint).at(-1) ?? null;
 }
 
+/**
+ * The last state with calendar links in a device's own journal, when every entry after it is of a version without them.
+ * Such a version could not read that state, so it went on from another one. Null when there is none.
+ */
+export function lastLinked(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
+	const known = ownEntries(entries, hint).reverse().find((e) => e.linksStart !== undefined);
+	return typeof known?.linksStart === "string" ? known : null;
+}
+
 /** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
 export function savedOnTop(entries: readonly JournalEntry[], earlier: string, later: string): boolean {
 	const own = ownEntries(entries, earlier);

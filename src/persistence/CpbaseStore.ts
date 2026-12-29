@@ -3,7 +3,7 @@ import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { applyOps, chainThrough, chainTo, type JournalEntry, type JournalOp, lastStanding, replayJournal, savedOnTop, savesUpTo } from "./journal";
+import { applyOps, chainThrough, chainTo, type JournalEntry, type JournalOp, lastLinked, lastStanding, replayJournal, savedOnTop, savesUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -65,6 +65,8 @@ interface Standing {
 	own: string | null;
 	/** `DbMeta.linksStart` of it, null when it never had calendar links, undefined when that is not known. */
 	linksStart?: string | null;
+	/** An earlier state of this device with calendar links, which an older version of Logwell used here since then left behind without a word. */
+	linked?: Standing;
 }
 
 /** A conflict copy of the version in memory: its path, the backups of its database, and the commit count it holds. */
@@ -538,10 +540,8 @@ export class CpbaseStore {
 				this.readOnly = null;
 				await this.backupBeforeRewrite(result, text);
 				const lost = await this.checkLostRevision(result.data, writtenVersion(result));
-				if (lost !== null) {
-					this.emit(lost);
-					await this.goOnFrom(result.data.meta);
-				}
+				for (const event of lost) this.emit(event);
+				if (lost.length > 0) await this.goOnFrom(result.data.meta);
 				// Not sooner: a save makes the file this device's own, and the next open looks for nothing before it.
 				this.needsFullWrite = result.migratedFrom !== null || result.issues.length > 0;
 				if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
@@ -807,9 +807,13 @@ export class CpbaseStore {
 			const base = await backups.baseOfEmptyJournal();
 			if (base !== null && (hint === null || holdsRevision(base, hint))) return this.standingIn(base);
 		}
-		const logged = last === null ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own, linksStart: last.linksStart };
-		if (hint === null || entries.some((e) => e.rev === hint || e.after === hint)) return logged;
-		const state = { revision: hint, own: hint };
+		const stateOf = ({ rev, own, linksStart }: JournalEntry): Standing => ({ revision: rev, own: own === undefined ? rev : own, linksStart });
+		const earlier = lastLinked(entries, hint);
+		const linked = earlier === null ? undefined : stateOf(earlier);
+		if (hint === null || entries.some((e) => e.rev === hint || e.after === hint)) {
+			return last === null ? null : { ...stateOf(last), linked: linked?.revision === last.rev ? undefined : linked };
+		}
+		const state = { revision: hint, own: hint, linked };
 		await this.standOn(dbId, state, false);
 		return state;
 	}
@@ -864,23 +868,43 @@ export class CpbaseStore {
 	/**
 	 * Checks a file about to be used, written as schema `version`, for the state
 	 * this device stands on, and keeps a copy of that one when the file leaves it
-	 * out. Returns the event to emit, after which the caller goes on from the file
-	 * (goOnFrom), so it is told once: only a loss is told, since our last revision
-	 * may simply have scrolled out of the capped history after many saves on
-	 * another device.
+	 * out, and the same for the state with links before it. What a copy already told
+	 * of has (`copied`) is not looked for. Returns the events to emit, after which the
+	 * caller goes on from the file (goOnFrom), so it is told once: only a loss is told,
+	 * since our last revision may simply have scrolled out of the capped history after
+	 * many saves on another device.
 	 */
-	private async checkLostRevision(incoming: DbData, version: number): Promise<StoreEvent | null> {
+	private async checkLostRevision(incoming: DbData, version: number, copied: DbMeta | null = null): Promise<StoreEvent[]> {
 		const { meta } = incoming;
 		const state = await this.standing(meta.dbId);
-		if (state === null) return null;
+		if (state === null) return [];
+		const lost: StoreEvent[] = [];
+		// Looked for once, the state with links need not be again.
+		let settled = state.linked !== undefined;
+		for (const s of [state, state.linked]) {
+			if (s === undefined || (copied !== null && holdsRevision(copied, s.revision) && (typeof s.linksStart !== "string" || s.linksStart === copied.linksStart))) continue;
+			const found = await this.checkState(incoming, version, s);
+			if (typeof found === "object") lost.push(found);
+			else settled ||= found === "newer";
+		}
+		// Not sooner: when a check fails, the next open has to make all of them again.
+		if (settled && lost.length === 0) await this.standOn(meta.dbId, { ...this.standingIn(meta), own: meta.deviceRevisions.get(this.deps.deviceId) ?? state.own }, false);
+		return lost;
+	}
+
+	/**
+	 * Checks a file for one state of this device: the event of its loss, once a copy keeps it, or whether the file `holds`
+	 * it. A `newer` file holds it too, and this device can stand on that one, so the check need not be made again.
+	 */
+	private async checkState(incoming: DbData, version: number, state: Standing): Promise<StoreEvent | "holds" | "newer"> {
+		const { meta } = incoming;
 		const { revision, own } = state;
-		const there = meta.deviceRevisions.get(this.deps.deviceId);
 		if (holdsRevision(meta, revision)) {
 			const dropped = await this.droppedOf(incoming, version, state);
 			if (dropped !== null) return this.keepLost(revision, dropped.content);
+			const there = meta.deviceRevisions.get(this.deps.deviceId);
 			// A write that was taken for failed can have landed.
-			if (there !== undefined && there !== own) await this.standOn(meta.dbId, this.standingIn(meta), false);
-			return null;
+			return there !== undefined && there !== own ? "newer" : "holds";
 		}
 		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
 		const theirs = own !== revision;
@@ -896,17 +920,14 @@ export class CpbaseStore {
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
 		// Which edits it has says nothing about what a version between the two could not hold.
 		const dropped = ours !== null && wasDropped(ours, incoming, version);
-		if (!dropped && ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before)))) {
-			// This version holds it, so the check need not be made again.
-			await this.standOn(meta.dbId, { ...this.standingIn(meta), own: there ?? own }, false);
-			return null;
-		}
-		return this.keepLost(revision, content, waiting?.path);
+		if (!dropped && ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before)))) return "newer";
+		return this.keepLost(revision, content);
 	}
 
 	/** Keeps the state of `revision`, which a version leaves out, as a conflict copy unless one waits already; the event says so. */
-	private async keepLost(revision: string, content: string | null, waiting?: string): Promise<StoreEvent> {
-		return { type: "lost-revision", revision, path: waiting ?? (content === null ? null : await this.requireBackups().writeConflict(content, revision)) };
+	private async keepLost(revision: string, content: string | null): Promise<StoreEvent> {
+		const waiting = await this.conflictCopyOf(revision);
+		return { type: "lost-revision", revision, path: waiting?.path ?? (content === null ? null : await this.requireBackups().writeConflict(content, revision)) };
 	}
 
 	// -- writes ----------------------------------------------------------------
@@ -1276,9 +1297,8 @@ export class CpbaseStore {
 		this.attachBackups(incoming.meta.dbId);
 		// The copy is of the state that was open. What this device stands on is another one when that state was only shown,
 		// and when this is another database, which it saved in earlier.
-		const kept = this.unsavedCopy?.meta ?? ours;
-		const last = this.readOnly === null && sameDb ? null : await this.standing(incoming.meta.dbId);
-		const lost = last !== null && ((conflicts.length === 0 && copy === null) || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming, incomingVersion) : null;
+		const copied = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
+		const lost = this.readOnly === null && sameDb ? [] : await this.checkLostRevision(incoming, incomingVersion, copied);
 		// No await from here to the replacement, so no command can slip in between and be lost.
 		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy(copy.backups);
 		if (copy !== null) conflicts.push(copy);
@@ -1301,7 +1321,7 @@ export class CpbaseStore {
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
 		for (const { path } of conflicts) this.emit({ type: "conflict", path });
-		if (lost !== null) this.emit(lost);
+		for (const event of lost) this.emit(event);
 		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(incoming) });
 		this.reportRepairs(result.issues);
 		try {
@@ -1311,7 +1331,7 @@ export class CpbaseStore {
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
 			const ownThere = this.standingIn(incoming.meta).own;
-			if (conflicts.length > 0 || lost !== null) await this.goOnFrom(incoming.meta);
+			if (conflicts.length > 0 || lost.length > 0) await this.goOnFrom(incoming.meta);
 			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
 			if (this.needsFullWrite) await this.saveNow();
 		}
@@ -1407,16 +1427,19 @@ export class CpbaseStore {
 			if (last !== null) {
 				// Edits kept when the file turned unreadable are in what is shown.
 				const shown = { ...this.data, meta: this.unsavedCopy?.meta ?? this.data.meta };
+				const isShown = (s: Standing): boolean => holdsRevision(shown.meta, s.revision);
 				// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
-				if (!holdsRevision(shown.meta, last.revision)) {
-					// No backup had the last edits of this device, or they would be shown.
-					this.emit(await this.keepLost(last.revision, null));
-				} else {
-					const dropped = await this.droppedOf(shown, schemaVersionOf(shown), last);
-					if (dropped !== null) this.emit(await this.keepLost(last.revision, dropped.content));
-					// A database that had calendar links is not written as one that never did.
-					if (typeof last.linksStart === "string") this.current = { ...this.data, meta: { ...this.data.meta, schemaVersion: CURRENT_SCHEMA_VERSION } };
+				const states: Standing[] = [];
+				if (isShown(last)) states.push(last);
+				// No backup had the last edits of this device, or they would be shown.
+				else this.emit(await this.keepLost(last.revision, null));
+				if (last.linked !== undefined) states.push(last.linked);
+				for (const s of states) {
+					const found = await this.checkState(shown, schemaVersionOf(shown), s);
+					if (typeof found === "object") this.emit(found);
 				}
+				// A database that had calendar links is not written as one that never did.
+				if (states.some((s) => isShown(s) && typeof s.linksStart === "string")) this.current = { ...this.data, meta: { ...this.data.meta, schemaVersion: CURRENT_SCHEMA_VERSION } };
 			}
 			this.readOnly = null;
 			this.needsFullWrite = true;
