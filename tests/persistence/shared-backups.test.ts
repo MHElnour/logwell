@@ -1537,6 +1537,23 @@ describe("another version that arrives while Logwell is open", () => {
 		await expectToldOnce(a, kept, "old");
 	});
 
+	it("#348: that leaves out the last save here: no backup of the version before it is read", async () => {
+		const a = harness();
+		await a.store.open();
+		const before = a.dbText();
+		await save(a, "mine");
+		const read = a.fs.read.bind(a.fs);
+		const copies: string[] = [];
+		a.fs.read = async (path) => {
+			if (path.startsWith(SNAPSHOTS)) copies.push(path);
+			return read(path);
+		};
+		expect(await a.store.backupStore!.hasSnapshotOf(revisionOf(before)!)).toBe(true);
+		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		expect(copies).toEqual([]);
+		await expectToldOnce(a, ["mine"], "theirs");
+	});
+
 	it("#315: of another database, which leaves out edits saved in it here before: they are told once, beside the copy of the one that was open", async () => {
 		const a = harness();
 		await a.store.open();

@@ -843,7 +843,7 @@ export class CpbaseStore {
 	 * state it replaces and `ours` its content, or null when that is not known.
 	 * - The history proves that it descends from that state, or that it does not. The second also covers a state of
 	 *   another device that this one had loaded and that is taken back. Nothing is dropped when the records are the
-	 *   same, as when two devices each restored one backup.
+	 *   same, as when two devices each restored one backup, or when ours only upgraded a version that it goes on from.
 	 * - Else the header names the last revision of this device that it holds. Another one than our last: ours is missing.
 	 * - Else (0.6.0 saved one of the two, or this device has not saved since the update) the records tell: those of our
 	 *   last saves, then all.
@@ -851,7 +851,7 @@ export class CpbaseStore {
 	private async leavesOutEdits(incoming: DbData, ours: DbData | null, state: Standing, history: readonly string[]): Promise<boolean> {
 		const relation = lineageRelation(incoming.meta, state.revision, history);
 		if (relation === "descendant") return false;
-		if (relation === "fork") return ours === null || !hasSameRecords(ours, incoming);
+		if (relation === "fork") return ours === null || !(hasSameRecords(ours, incoming) || (await this.isUpgradeOnly(ours, incoming.meta)));
 		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
 		// Ours can also be the older one: this device went back to it and has a later save of its own in a copy.
 		if (state.own !== null && there !== undefined) return there !== state.own && !savedOnTop(await this.requireBackups().readJournal(), state.own, there);
@@ -866,6 +866,16 @@ export class CpbaseStore {
 		}
 		const seen = hasSeen(incoming, savesUpTo((await this.requireBackups().allSources()).journal, state.revision));
 		return seen === null ? ours !== null && holdsEditsMissingFrom(ours, incoming) : !seen;
+	}
+
+	/** Whether `ours` is nothing but the upgrade of a version that `theirs` goes on from. The backup taken before the upgrade tells. */
+	private async isUpgradeOnly(ours: DbData, theirs: Lineage): Promise<boolean> {
+		const { baseRevision } = ours.meta;
+		if (baseRevision === null || !holdsRevision(theirs, baseRevision)) return false;
+		const before = (await this.listSnapshots()).find((s) => s.kind === "pre-migration" && s.revision === baseRevision);
+		const text = before === undefined ? null : await this.requireBackups().read(before.path);
+		const upgraded = text === null ? null : this.load(text);
+		return upgraded?.kind === "ok" && hasSameRecords(ours, upgraded.data);
 	}
 
 	/**
