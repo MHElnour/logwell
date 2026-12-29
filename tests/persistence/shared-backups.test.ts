@@ -990,6 +990,27 @@ describe("the backup folder of a version up to 0.6.0", () => {
 		await arrive(a, b.dbText(), arrival, false);
 		await expectToldOnce(a, ["h0", "h1", "mine1", "mine2", "mine3"], "theirs1");
 	});
+
+	it.each([
+		{ name: "had only 0.6.0", before: false },
+		{ name: "had this version before 0.6.0 took another file and saved", before: true },
+	])("#348: this device $name, another one in the same folder started the journal of 0.6.0 again, and no backup has the last save: its newest backup is in the copy, told once as incomplete", async ({ before }) => {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "early", 1);
+		const own = filesUnder(a, `${ROOT}/devices/`);
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("between")).next, "r-between"), "file replaced", true);
+		await saveHourly(a, "h", 2);
+		await save(a, "last");
+		await a.store.close();
+		asOlderVersion(a);
+		a.fs.files.set(OLD_JOURNAL_PATH, "");
+		if (before) for (const [path, text] of own) a.fs.files.set(path, text);
+		a.clock.advance(1000);
+		await arrive(a, descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		expect(a.events.filter((e) => e.type === "lost-revision")).toMatchObject([{ partial: true }]);
+		await expectToldOnce(a, ["between", "h0", "h1"], "theirs");
+	});
 });
 
 describe("the bases of this device", () => {
