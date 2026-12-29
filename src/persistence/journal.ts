@@ -85,16 +85,16 @@ export function lastLinked(entries: readonly JournalEntry[], hint: string | null
 }
 
 /**
- * What a device stood on up to `to`, that one included and the newest first, back to the version it last went on from,
- * with the saves of its own that led to that one. What else came before is in that version, or the user was told of it.
- * When the journal does not have `to`, that came after all it has.
+ * What a device stood on up to `to`, that one included and the newest first, back to the version it last went on from
+ * after the user was told what that one lacks, with the saves of its own that led to that one. When the journal does
+ * not have `to`, that came after all it has.
  */
 export function standingsUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
 	const own = ownEntries(entries, to);
 	const at = own.map((e) => e.rev).lastIndexOf(to);
 	const stood = (at === -1 ? own : own.slice(0, at + 1)).reverse();
-	// A save that only local storage knew of is logged as going on from itself. It came after the entry before it.
-	const from = stood.findIndex((e) => e.own !== undefined && (e.own !== e.rev || e.base === e.rev));
+	// Only what was told ends here. An entry can also be of a copy that was never written, or of a save that only local storage knew of.
+	const from = stood.findIndex((e) => e.base === e.rev);
 	return from === -1 ? stood : [...stood.slice(0, from + 1), ...savesUpTo(entries, stood[from]!.rev)];
 }
 

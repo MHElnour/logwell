@@ -2100,6 +2100,59 @@ describe("backups that do not lead to the last save any more", () => {
 		expect(lostIn(a)).toEqual([{ partial: true, tasks: ["one", "two"] }]);
 	});
 
+	/** Damages the file while what is not saved cannot be kept as a copy (`writable`: the paths that can be written), and kills the app. */
+	async function killedWithout(a: Harness, writable: (path: string) => boolean = () => false): Promise<void> {
+		const full = interceptWrite(a, (p) => !writable(p), () => {
+			throw new Error("The disk is full.");
+		});
+		a.fs.files.set(a.dbPath, damaged(a.dbText()));
+		await a.store.handleExternalChange();
+		full.restore();
+	}
+	const imported = (a: Harness) => collectionsOf(withTask(load(emptyDbText()), makeTask("imported", { createdAt: a.clock.now().toISOString() })).next);
+	const theirsNow = descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	const isConflict = (p: string): boolean => p.startsWith(`${ROOT}/conflicts/`);
+
+	it.each([
+		{ name: "never written", copy: "none", lags: false },
+		{ name: "never written, with local storage behind", copy: "none", lags: true },
+		{ name: "cut short", copy: "cut short", lags: false },
+		{ name: "cut short, with local storage behind", copy: "cut short", lags: true },
+		{ name: "there", copy: "whole", lags: false },
+	])("#348: a replacement of all records reached neither the file nor a backup, the app was killed, and its conflict copy is $name: what is left is told, once", async ({ copy, lags }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one", "two");
+		const text = a.dbText();
+		const lastWritten = new Map(a.local.lastWritten);
+		const full = interceptWrite(a, () => true, () => {
+			throw new Error("The disk is full.");
+		});
+		await a.store.replaceAll(imported(a), null);
+		full.restore();
+		await killedWithout(a, copy === "none" ? () => false : isConflict);
+		expect(a.dbText()).toBe(damaged(text));
+		for (const [path, kept] of filesUnder(a, `${ROOT}/conflicts/`)) if (copy === "cut short") a.fs.files.set(path, kept.slice(0, kept.indexOf("\n") + 20));
+		if (lags) a.local.lastWritten = lastWritten;
+		a.clock.advance(1000);
+		await arrive(a, theirsNow, "file replaced", false);
+		expect(lostIn(a)).toEqual([copy === "whole" ? { partial: undefined, tasks: ["imported"] } : { partial: true, tasks: ["one", "two"] }]);
+		await expectToldOnce(a, copy === "whole" ? ["imported"] : ["one", "two"], "theirs");
+	});
+
+	it("#348: an edit was not saved, its conflict copy was never written, and the newest full copies are gone: it is in what is left, from the journal, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		await a.store.replaceAll(collectionsOf(a.store.data), "pre-import");
+		a.addTask(makeTask("pending"));
+		await killedWithout(a);
+		loseCopiesWith(a, "one", false);
+		await arrive(a, theirsNow, "file replaced", false);
+		expect(lostIn(a)).toEqual([{ partial: true, tasks: ["one", "pending"] }]);
+		await expectToldOnce(a, ["one", "pending"], "theirs");
+	});
+
 	it("#348: every full copy is gone, and another version has the first of the edits: the copy keeps what was made of that one there", async () => {
 		const a = harness();
 		await a.store.open();
