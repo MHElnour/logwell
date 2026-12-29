@@ -153,9 +153,8 @@ function resolveZone(raw: string): string | null {
 	return null;
 }
 
-/** The summary that says the task's title, with the ✓ when `done`. */
-function summaryOf(task: CalendarTask, done: boolean): string {
-	const title = cleanIcsText(task.title);
+/** The summary that says the title, that of the task if none is given, with the ✓ when `done`. */
+function summaryOf(task: CalendarTask, done: boolean, title = cleanIcsText(task.title)): string {
 	// A ✓ with no title after it gets no space: a server may trim one.
 	return done ? `${DONE_PREFIX}${title}`.trimEnd() : title;
 }
@@ -171,6 +170,13 @@ function titleIn(summary: string, title: string): string {
 	const marks = leadingMarks(line);
 	const added = marks.slice(0, Math.max(0, marks.length - leadingMarks(title).length));
 	return line.slice(added.join("").length);
+}
+
+/** The title to write over `summary`: the one of the task, or the event's own while the task has it cut to its limit. */
+function titleToWrite(summary: string, task: CalendarTask): string {
+	const title = summaryOf(task, false);
+	const whole = titleIn(summary, title);
+	return whole.length > title.length && requireTitle(whole) === title ? whole : title;
 }
 
 function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | null {
@@ -506,7 +512,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 	const { event, vevent, calendar } = read;
 	const schedule = buildSchedule(task, scheduled);
 
-	const summaryText = summaryOf(task, task.status === "completed");
+	const summaryText = summaryOf(task, task.status === "completed", titleToWrite(event.summary, task));
 	const summaryProp = propOf(vevent, "SUMMARY");
 	const currentSummary = summaryProp === undefined ? null : unescapeIcsText(summaryProp.value);
 	const summaryChanged = currentSummary !== summaryText;

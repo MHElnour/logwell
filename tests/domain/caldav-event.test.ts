@@ -458,6 +458,36 @@ describe("changing a stored event", () => {
 		expect(read(updated(done, task({ scheduled: at10 }))).summary).toBe("Call the bank");
 	});
 
+	describe("a title that is too long for a task", () => {
+		const long = `${"a".repeat(499)}😀 and more\\, only in the calendar`;
+		const cut = { scheduled: at10, title: "a".repeat(499) };
+		const withTitle = (title: string): string => stored(`SUMMARY:${title}`, "DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270105T103000");
+		const titleOf = (text: string): string | undefined => lineOf(text, "SUMMARY");
+
+		it("is cut in the task and stays whole in the event", () => {
+			const patch = eventPatch(task({ scheduled: at10 }), read(withTitle(long))).patch;
+			expect(patch).toEqual({ title: cut.title });
+			expect(updated(withTitle(long), task(cut))).toBe(withTitle(long));
+			expect(eventPatch(task(cut), read(withTitle(long)))).toEqual({ patch: {}, rewrite: false });
+		});
+
+		it("stays whole when the ✓ is added or removed and when the event moves", () => {
+			const done = updated(withTitle(long), task({ ...cut, status: "completed", completedAt: NOW }));
+			expect(titleOf(done)).toBe(`SUMMARY:✓ ${long}`);
+			expect(eventPatch(task({ ...cut, status: "completed", completedAt: NOW }), read(done)).patch).toEqual({});
+			expect(titleOf(updated(done, task({ ...cut, scheduled: day("2027-01-08") })))).toBe(`SUMMARY:${long}`);
+			const own = { title: `✓ ${"a".repeat(498)}`, status: "completed", completedAt: NOW } as const;
+			expect(titleOf(updated(withTitle(`✓ ${long}`), task(own)))).toBe(`SUMMARY:✓ ✓ ${long}`);
+		});
+
+		it.each<[string, string, Partial<Task>, string]>([
+			["changed in Logwell", long, { title: "Call Ann" }, "Call Ann"],
+			["shortened in Logwell", long, { title: "a".repeat(400) }, "a".repeat(400)],
+		])("follows the title of the task once that is another one: %s", (_name, before, patch, after) => {
+			expect(titleOf(updated(withTitle(before), task({ ...cut, ...patch })))).toBe(`SUMMARY:${after}`);
+		});
+	});
+
 	it("does not define a zone twice", () => {
 		const own = newEvent(task({ scheduled: at10 }), "u1", NOW);
 		const out = updated(own, task({ scheduled: timed("2027-01-07T10:00", BERLIN) }));
