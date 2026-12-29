@@ -2007,6 +2007,7 @@ describe("whether a version holds edits another one lacks", () => {
 		{ name: "a day done after it", ours: { tasks: tasks(seen), occurrenceRecords: [["seen:2026-10-01", done]] }, theirs: { tasks: tasks(seen) }, held: true },
 		{ name: "an older task that is not there, imported here or purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: true },
 		{ name: "a link that a sync removed there", ours: { tasks: tasks(seen), syncLinks: [["task:t", { kind: "task", logwellId: "t", ttId: "tt", modifiedAt: at("11:45") }]] }, theirs: { tasks: tasks(seen) }, held: false },
+		{ name: "a calendar link made here", ours: { tasks: tasks(seen), calendarLinks: [["seen", makeCalendarLink("seen", { modifiedAt: at("11:45") })]] }, theirs: { tasks: tasks(seen) }, held: false },
 		{ name: "nothing in common", ours: { tasks: tasks(task("t", "09:00")), categories: [] }, theirs: { categories: [] }, held: true },
 		{ name: "a task in the Trash there", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "11:45")) }, held: false },
 		{ name: "a task edited here and in the Trash there with the older text", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "10:00")) }, held: true },
@@ -2111,5 +2112,199 @@ describe("calendar links and a version that cannot hold them", () => {
 		await a.store.close();
 		await reopen(a);
 		expect(announced(a)).toEqual([]);
+	});
+});
+
+describe("calendar links and edits that do not reach the database file", () => {
+	const LINK = makeCalendarLink("pending");
+	/** A device whose task "saved" is in the file; `change` adds a task and its link that are not. */
+	async function opened(): Promise<{ a: Harness; change: () => void }> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		return {
+			a,
+			change: () => {
+				a.addTask(makeTask("pending"));
+				a.setCalendarLinks([LINK]);
+			},
+		};
+	}
+	/** Whether a text holds both the task and its link; such a one is schema 9. */
+	const holdsBoth = (text: string): boolean => {
+		const { tasks, calendarLinks, meta } = load(text);
+		const both = tasks.has("pending") && tasks.has("saved") && calendarLinks.has("pending");
+		if (both) expect(meta.schemaVersion).toBe(9);
+		return both;
+	};
+	const copiesWithBoth = async (a: Harness): Promise<string[]> => (await a.store.listConflicts()).filter((c) => c.kind === "conflict").map((c) => c.path).filter((p) => holdsBoth(a.fs.files.get(p)!));
+	/** A version another device saved without having seen the change. */
+	const theirs = (a: Harness): string => descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+	const isDb = (a: Harness) => (path: string) => path === a.dbPath;
+
+	it.each<{ name: string; end: (a: Harness) => Promise<unknown> }>([
+		{ name: "closing", end: (a) => a.store.close() },
+		{ name: "a quit", end: (a) => a.store.flushBeforeQuit() },
+	])("the file cannot be written until $name: both are in one copy, told once", async ({ end }) => {
+		const { a, change } = await opened();
+		const broken = interceptWrite(a, isDb(a), () => {
+			throw new Error("The file is locked.");
+		});
+		change();
+		await a.saveNow();
+		await end(a);
+		broken.restore();
+		const told = a.events.flatMap((e) => (e.type === "pending-saved-as-conflict" ? [e.path] : []));
+		expect(await copiesWithBoth(a)).toEqual(told);
+		expect(told).toHaveLength(1);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it.each(ARRIVALS)("the app is killed after the save was logged and before the file was written, then %s: both are in the copy", async (arrival) => {
+		const { a, change } = await opened();
+		const other = theirs(a);
+		interceptWrite(a, isDb(a), () => {
+			throw new Error("The app was killed.");
+		}, 1);
+		change();
+		await a.saveNow();
+		await arrive(a, other, arrival, false);
+		expect(await copiesWithBoth(a)).toHaveLength(1);
+		await expectToldOnce(a, ["pending", "saved"], "theirs");
+	});
+
+	it.each(ARRIVALS)("they were not saved yet when the file changed, %s: both are in the copy", async (arrival) => {
+		const { a, change } = await opened();
+		const other = theirs(a);
+		change();
+		await arrive(a, other, arrival, true);
+		expect(await copiesWithBoth(a)).toHaveLength(1);
+		await expectToldOnce(a, ["pending", "saved"], "theirs");
+	});
+
+	it("a link made while the copy of the open version is written is in the copy", async () => {
+		const { a, change } = await opened();
+		a.setCalendarLinks([makeCalendarLink("saved")]);
+		await a.saveNow();
+		const other = asSchema8(descendant(a.dbText(), (d) => ({ ...withTask(d, makeTask("theirs")).next, calendarLinks: new Map() }), "r-theirs"));
+		interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), change, 1);
+		await arrive(a, other, "file replaced", true);
+		expect(await copiesWithBoth(a)).toHaveLength(1);
+		await expectToldOnce(a, ["pending", "saved"], "theirs");
+	});
+
+	it("saved links whose copy cannot be written stay open and are told, and the retry takes the other version in beside their copy", async () => {
+		const { a, change } = await opened();
+		change();
+		await a.saveNow();
+		const other = asSchema8(descendant(a.dbText(), (d) => ({ ...withTask(d, makeTask("theirs")).next, calendarLinks: new Map() }), "r-theirs"));
+		a.events.length = 0;
+		const broken = interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), () => {
+			throw new Error("The disk is full.");
+		});
+		a.fs.files.set(a.dbPath, other);
+		await a.store.handleExternalChange();
+		expect(a.events).toEqual([{ type: "save-error", message: "The disk is full." }]);
+		expect(a.store.data.calendarLinks.get("pending")).toEqual(LINK);
+		expect(a.dbText()).toBe(other);
+		broken.restore();
+		await a.saveNow();
+		expect(await copiesWithBoth(a)).toHaveLength(1);
+		await expectToldOnce(a, ["pending", "saved"], "theirs");
+	});
+
+	it("a link made while the last save is written is in the file when the app may go", async () => {
+		const { a, change } = await opened();
+		interceptWrite(a, isDb(a), change, 1);
+		a.addTask(makeTask("first"));
+		await a.store.flushBeforeQuit();
+		expect(holdsBoth(a.dbText())).toBe(true);
+	});
+});
+
+describe("a device whose file has calendar links and one whose file has none, with one backup folder", () => {
+	/** A saved "mine" and its link, B saved "theirs" without having seen them, later. */
+	async function eitherWay(): Promise<{ a: Harness; b: Harness }> {
+		const a = harness();
+		const b = a.device("d-b", "backups");
+		await a.store.open();
+		await b.store.open();
+		await save(a, "mine");
+		a.setCalendarLinks([makeCalendarLink("mine")]);
+		await a.saveNow();
+		b.clock.set(a.clock.now().toISOString());
+		b.clock.advance(SNAPSHOT_INTERVAL_MS);
+		await save(b, "theirs");
+		a.clock.set(b.clock.now().toISOString());
+		return { a, b };
+	}
+	const shown = (h: Harness) => ({ tasks: [...h.store.data.tasks.keys()], links: [...h.store.data.calendarLinks.keys()], version: h.store.data.meta.schemaVersion });
+	async function damageAndReopen(h: Harness): Promise<void> {
+		await h.store.close();
+		h.fs.files.set(h.dbPath, damaged(h.dbText()));
+		await reopen(h);
+		expect(h.store.readOnlyState?.reason).toBe("damaged");
+	}
+
+	it("a damaged file shows each device its own last state, and Restore backup writes the version it had", async () => {
+		const { a, b } = await eitherWay();
+		for (const [h, state] of [
+			[a, { tasks: ["mine"], links: ["mine"], version: 9 }],
+			[b, { tasks: ["theirs"], links: [], version: 8 }],
+		] as const) {
+			await damageAndReopen(h);
+			expect(shown(h)).toEqual(state);
+			await h.store.restoreRecovered();
+			expect(readHeader(h.dbText())?.schemaVersion).toBe(state.version);
+			expect(announced(h)).toEqual([]);
+		}
+	});
+
+	it("a device that only knows the state before the link is shown the one that goes on from it, with the link", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "common");
+		const b = a.device("d-b", "backups");
+		await b.store.open();
+		await save(b, "last");
+		a.fs.files.set(a.dbPath, b.dbText());
+		await a.store.handleExternalChange();
+		a.clock.advance(120_000);
+		a.setCalendarLinks([makeCalendarLink("common")]);
+		await a.saveNow();
+		await damageAndReopen(b);
+		expect(shown(b)).toEqual({ tasks: ["common", "last"], links: ["common"], version: 9 });
+		await b.store.restoreRecovered();
+		expect(readHeader(b.dbText())?.schemaVersion).toBe(9);
+	});
+
+	it("a database whose last link was removed is recovered as schema 9", async () => {
+		const { a } = await eitherWay();
+		a.setCalendarLinks([]);
+		await a.saveNow();
+		await damageAndReopen(a);
+		expect(shown(a)).toEqual({ tasks: ["mine"], links: [], version: 9 });
+		await a.store.restoreRecovered();
+		expect(readHeader(a.dbText())?.schemaVersion).toBe(9);
+	});
+
+	it("links that changed are no lost edit: 60 saves of a device with 0.6.0 that has every task are taken with no notice", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		const link = makeCalendarLink("mine");
+		a.setCalendarLinks([link]);
+		await a.saveNow();
+		const later = withRevisions(descendants(a.dbText(), 60, "b"), null);
+		a.setCalendarLinks([{ ...link, etag: "e2", modifiedAt: a.clock.now().toISOString() }]);
+		await a.saveNow();
+		a.setCalendarLinks([]);
+		await a.saveNow();
+		await a.store.close();
+		await arrive(a, later, "file replaced", false);
+		expect(announced(a)).toEqual([]);
+		expect([...a.store.data.calendarLinks.keys()]).toEqual(["mine"]);
 	});
 });

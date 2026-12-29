@@ -985,6 +985,29 @@ describe("calendar layout", () => {
 				}
 			}
 		});
+
+		it("matches a wide-window layout for repeating tasks of other zones, at both ends of the week", () => {
+			const zones = ["Etc/GMT+12", "Pacific/Kiritimati", "UTC", "Europe/Berlin"];
+			const tasks = zones.flatMap((tz) =>
+				["00:10", "11:30", "23:50"].flatMap((time) =>
+					// Every third day from three first days: each day of the week starts one of them, and long ones reach into it.
+					["2026-08-01", "2026-08-02", "2026-08-03"].flatMap((anchor) =>
+						[null, 1500, 3 * 1440].map((plannedDurationMin) =>
+							task(`${tz} ${time} ${anchor} ${plannedDurationMin}`, { scheduled: timed(`${anchor}T${time}`, tz), plannedDurationMin, recurrence: series(anchor, rule({ interval: 3, time, tz })) }),
+						),
+					),
+				),
+			);
+			for (const zone of zones) {
+				const c = { ...ctx, zone };
+				const narrow = layoutWeek(tasks, wide, c);
+				const reference = layoutWeek(tasks, bigWindow, c);
+				for (const d of wide) {
+					expect(reference.timed.get(d)?.length).toBeGreaterThan(0);
+					expect(narrow.timed.get(d), `timed ${zone} ${d}`).toEqual(reference.timed.get(d));
+				}
+			}
+		});
 	});
 });
 
