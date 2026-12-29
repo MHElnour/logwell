@@ -22,7 +22,7 @@ import { Pusher } from "./syncPush";
 // The TickTick sync engine. One sync pulls every linked list, merges per field,
 // writes the pulled changes as one content command, pushes Logwell's changes, then writes the bookkeeping (syncLinks)
 // as its own command that is never undoable. Pulls (background, Sync now, first sync) are not undoable either;
-// only a confirmed bulk Move to Trash is, and undoing it restores unlinked tasks that the next sync creates again. No
+// only a confirmed bulk Move to trash is, and undoing it restores unlinked tasks that the next sync creates again. No
 // scheduler here: the session's `TickTickScheduler` (src/obsidian) decides when to sync.
 
 /** Every field of a TickTick answer but its id and etag, in a fixed order: what a change there can touch. */
@@ -198,7 +198,7 @@ export class SyncService {
 		});
 	}
 
-	/** "Move to Trash" after confirmation: one undoable step; their links go in the bookkeeping. */
+	/** "Move to trash" after confirmation: one undoable step; their links go in the bookkeeping. */
 	trashMissing(listId: ID, taskIds: readonly ID[]): Promise<WriteResult> {
 		return this.serial(async () => {
 			let wrote = false;

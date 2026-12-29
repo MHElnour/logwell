@@ -53,7 +53,7 @@ export interface SyncStatus {
 }
 
 interface SchedulerEvents {
-	/** Tasks missing from TickTick that wait for Move to Trash or Keep, from the latest sync. */
+	/** Tasks missing from TickTick that wait for Move to trash or Keep, from the latest sync. */
 	confirmations: readonly PendingTrash[];
 	/** A sync ended: `status()` has changed. */
 	status: SyncStatus;

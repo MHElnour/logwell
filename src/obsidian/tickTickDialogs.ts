@@ -186,7 +186,7 @@ export function buildMissingForm(container: HTMLElement, deps: MissingFormDeps):
 	}
 	const actions = el(container, "div", "cp-dialog-actions");
 	button(actions, "Keep", false, () => deps.onChoose("keep"));
-	const trash = button(actions, "Move to Trash", true, () => deps.onChoose("trash"));
+	const trash = button(actions, "Move to trash", true, () => deps.onChoose("trash"));
 	return { focus: () => trash.focus() };
 }
 

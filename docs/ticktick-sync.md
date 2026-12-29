@@ -49,7 +49,7 @@ Fewer than 5 missing tasks in one list move to the Trash without asking, unless 
 
 For 5 or more in one list, or an empty TickTick list, a window asks first. It lists only tasks Logwell checked and could not find. While a list still has tasks to check, nothing moves without asking, and an emptied list asks only once every task is checked.
 
-- **Move to Trash** moves them, with **Undo**.
+- **Move to trash** moves them, with **Undo**.
 - **Keep** keeps them in Logwell only, marked **Not synced**. For an emptied list, it unlinks the list.
 - Closing the window decides nothing.
 
@@ -116,7 +116,7 @@ You do not have to do anything to keep the two sides in step:
 - Logwell pulls when Obsidian opens and at the interval you set, 5 to 60 minutes.
 - **Sync now**, or the command **Sync with TickTick now**, syncs at once.
 
-A sync cannot be undone. Only **Move to Trash**, described under [Delete and complete tasks](#delete-and-complete-tasks), has **Undo**.
+A sync cannot be undone. Only **Move to trash**, described under [Delete and complete tasks](#delete-and-complete-tasks), has **Undo**.
 
 While the database is read-only, sync waits. If the database turns read-only or Obsidian closes right after TickTick took a new task, this device remembers the task. The next sync links it to its TickTick copy instead of sending it again.
 

@@ -340,7 +340,7 @@ describe("linking and unlinking", () => {
 			return { p, asked, undo, undoButtons, notices, errors };
 		}
 
-		it("Move to Trash moves the listed tasks, in one undo step, with an Undo notice", async () => {
+		it("Move to trash moves the listed tasks, in one undo step, with an Undo notice", async () => {
 			const { s, ids, listId } = await withTasks(6);
 			for (const id of ids.slice(0, 5)) s.tt.remove(s.link("task", id)!.ttId);
 			const r = await syncTwice(s);
@@ -356,7 +356,7 @@ describe("linking and unlinking", () => {
 			expect(s.h.app.store.state.tasks.size).toBe(6);
 		});
 
-		it("two Move to Trash writes: the first notice's Undo does not undo the second (#39)", async () => {
+		it("two Move to trash writes: the first notice's Undo does not undo the second (#39)", async () => {
 			const { s, ids } = await withTasks(6);
 			const size = () => s.h.app.store.state.tasks.size;
 			for (const id of ids.slice(0, 5)) s.tt.remove(s.link("task", id)!.ttId);
@@ -377,7 +377,7 @@ describe("linking and unlinking", () => {
 			expect(size()).toBe(1);
 		});
 
-		it("Move to Trash that waits while another change is made keeps a working Undo (#39)", async () => {
+		it("Move to trash that waits while another change is made keeps a working Undo (#39)", async () => {
 			const { s, ids } = await withTasks(6);
 			for (const id of ids.slice(0, 5)) s.tt.remove(s.link("task", id)!.ttId);
 			// The trash write waits (behind a running sync); meanwhile the user edits the remaining task.
@@ -427,7 +427,7 @@ describe("linking and unlinking", () => {
 			expect(t.notices).toEqual(["Kept 2 tasks. Work is no longer synced with TickTick."]);
 		});
 
-		it("Move to Trash on an emptied list trashes all of its tasks", async () => {
+		it("Move to trash on an emptied list trashes all of its tasks", async () => {
 			const { s, ids } = await withTasks(2);
 			for (const id of ids) s.tt.remove(s.link("task", id)!.ttId);
 			const r = await syncTwice(s);
@@ -783,9 +783,9 @@ describe("dialog forms", () => {
 			expect(t.c.textContent).toContain("Move them to Trash in Logwell too?");
 		});
 
-		it("Move to Trash and Keep report their choice", () => {
+		it("Move to trash and Keep report their choice", () => {
 			const t = form(many);
-			button(t.c, "Move to Trash").click();
+			button(t.c, "Move to trash").click();
 			button(t.c, "Keep").click();
 			expect(t.onChoose.mock.calls).toEqual([["trash"], ["keep"]]);
 		});

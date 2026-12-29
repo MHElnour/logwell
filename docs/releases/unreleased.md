@@ -41,5 +41,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed changes that could go missing without a notice after Obsidian was closed by force, when Logwell's log of saved changes was gone or could not be written at the last save. The next start now finds them in the backups and keeps them as a conflict copy.
 - (#348) Fixed a conflict copy and a notice about changes when this device had only upgraded the database file, and a device with version 0.5.0 went on from the file as it was before.
 - (#351) Fixed the text of the **Upcoming days** setting, which said that the list starts today. It starts tomorrow.
+- (#351) The button that moves tasks to the Trash after a TickTick sync is now spelled **Move to trash**, as in the task's delete question.
 
 ## Security
