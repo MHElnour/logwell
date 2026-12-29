@@ -1911,6 +1911,111 @@ describe("Restore backup", () => {
 	});
 });
 
+describe("backups that do not lead to the last save any more", () => {
+	const lostIn = (h: Harness) => h.events.flatMap((e) => (e.type === "lost-revision" ? [{ partial: e.partial, tasks: e.path === null ? null : [...load(h.fs.files.get(e.path)!).tasks.keys()].sort() }] : []));
+	/** Loses every full copy that holds this task: the file, or all but its start, as a crash can leave it. */
+	const loseCopiesWith = (h: Harness, id: string, cutShort: boolean): void => {
+		for (const [path, text] of filesUnder(h, ROOT)) {
+			if (!path.endsWith(".cpbase") || !text.includes(`"id":"${id}"`)) continue;
+			if (cutShort) h.fs.files.set(path, text.slice(0, text.indexOf("\n") + 20));
+			else h.fs.files.delete(path);
+		}
+	};
+	/** `forked` and `restored`: the tasks in the copy when another version came, and when Restore backup wrote what was shown. */
+	const LOST: { name: string; act: (a: Harness) => Promise<void>; forked: string[]; restored: string[] | null }[] = [
+		{
+			name: "no backup took the last save",
+			act: async (a) => {
+				await save(a, "one", "two");
+				const full = interceptWrite(a, (p) => p !== a.dbPath, () => {
+					throw new Error("The folder is locked.");
+				});
+				// The entry of the save, the second try after it, and the first entry of the next session.
+				for (let i = 0; i < 3; i++) a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+				await save(a, "last");
+				full.restore();
+				expect(a.dbText()).toContain('"id":"last"');
+				expect(a.fs.files.get(JOURNAL_PATH)).not.toContain('"id":"last"');
+			},
+			forked: ["one", "two"],
+			// What is shown has them.
+			restored: null,
+		},
+		...[true, false].map((cutShort) => ({
+			name: `the newest copies are ${cutShort ? "cut short" : "gone"} and only the journal has the last edits`,
+			act: async (a: Harness) => {
+				await save(a, "one");
+				a.clock.advance(SNAPSHOT_INTERVAL_MS);
+				await save(a, "two", "three");
+				loseCopiesWith(a, "two", cutShort);
+			},
+			forked: ["theirs", "three", "two"],
+			restored: ["three", "two"],
+		})),
+		{
+			name: "the newest copies are gone, an earlier one is left and the journal has the last edits",
+			act: async (a) => {
+				await save(a, "one");
+				await saveHourly(a, "h", 1);
+				await save(a, "between");
+				await saveHourly(a, "i", 1);
+				await save(a, "last");
+				loseCopiesWith(a, "i0", false);
+			},
+			forked: ["h0", "i0", "last", "one"],
+			restored: ["h0", "i0", "last", "one"],
+		},
+	];
+	async function worn(act: (a: Harness) => Promise<void>): Promise<{ a: Harness; theirs: string }> {
+		const a = harness();
+		await a.store.open();
+		const theirs = descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+		await act(a);
+		return { a, theirs };
+	}
+
+	it.each(LOST)("#348: $name, and another version came: what is left is in a copy that is told as incomplete, once", async ({ act, forked }) => {
+		const { a, theirs } = await worn(act);
+		await arrive(a, theirs, "file replaced", false);
+		expect(lostIn(a)).toEqual([{ partial: true, tasks: forked }]);
+		await expectToldOnce(a, forked, "theirs");
+	});
+
+	it.each(LOST)("#348: $name, and Restore backup writes what is left: the rest is in a copy that is told as incomplete, once", async ({ act, restored }) => {
+		const { a } = await worn(act);
+		a.fs.files.set(a.dbPath, damaged(a.dbText()));
+		await reopen(a);
+		await a.store.restoreRecovered();
+		expect(lostIn(a)).toEqual([restored === null ? { partial: undefined, tasks: null } : { partial: true, tasks: restored }]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#348: the app is killed before such a copy is told: the next open tells the same one, still as incomplete", async () => {
+		const { a, theirs } = await worn(LOST.at(-1)!.act);
+		a.fs.files.set(a.dbPath, theirs);
+		const files = new Map(a.fs.files);
+		const lastWritten = new Map(a.local.lastWritten);
+		await reopen(a);
+		const [copy] = filesUnder(a, `${ROOT}/conflicts/`);
+		a.fs.files.clear();
+		for (const [path, text] of [...files, copy!]) a.fs.files.set(path, text);
+		a.local.lastWritten = lastWritten;
+		await reopen(a);
+		expect(a.events.filter((e) => e.type === "lost-revision")).toMatchObject([{ path: copy![0], partial: true }]);
+		expect(filesUnder(a, `${ROOT}/conflicts/`)).toHaveLength(1);
+	});
+
+	it("#348: another version has all that is left: the notice names no copy", async () => {
+		const { a } = await worn(LOST[0]!.act);
+		const { meta, ...records } = load(a.dbText());
+		const tasks = new Map([...records.tasks].filter(([id]) => id !== "last"));
+		await arrive(a, serializeDb({ ...records, tasks, meta: { ...meta, revision: "r-theirs", history: [], deviceRevisions: new Map() } }), "file replaced", false);
+		expect(lostIn(a)).toEqual([{ partial: undefined, tasks: null }]);
+	});
+});
+
 describe("edits held only by a later version", () => {
 	async function movedOn(saves: number): Promise<{ a: Harness; later: string }> {
 		const a = harness();

@@ -3,7 +3,7 @@ import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, newerCopyLabel, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { applyOps, chainThrough, chainTo, type JournalEntry, type JournalOp, lastLinked, lastStanding, replayJournal, savedOnTop, savesUpTo } from "./journal";
+import { applyOps, chainThrough, chainTo, type JournalEntry, type JournalOp, lastLinked, lastStanding, replayJournal, savedOnTop, savesUpTo, standingsUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
@@ -85,6 +85,12 @@ const RECOVERED_IN_MEMORY = "in-memory";
 
 type LoadedText = Extract<LoadResult, { kind: "ok" }>;
 
+/** What is kept of a state that a version leaves out; null when nothing shows any more what it was. `partial` as in the event of its loss. */
+interface Remains {
+	content: string | null;
+	partial?: true;
+}
+
 /** What a load changed, which makes the store write the file. */
 type RewriteReason = Pick<LoadedText, "migratedFrom" | "issues">;
 
@@ -119,7 +125,8 @@ export type StoreEvent =
 	 * gone. `message` is the reason. The store is closed, so nothing is retried.
 	 */
 	| { type: "edits-lost"; message: string }
-	| { type: "lost-revision"; revision: string; path: string | null }
+	/** `partial`: the backups did not lead to that revision any more, so the copy can lack some of its changes. */
+	| { type: "lost-revision"; revision: string; path: string | null; partial?: true }
 	| { type: "repaired"; issues: string[] }
 	/** Problems found on open and left as they are (nothing is written for them). */
 	| { type: "noticed"; notes: string[] }
@@ -646,7 +653,7 @@ export class CpbaseStore {
 	async recoverLatest(): Promise<RecoveredState | null> {
 		const backups = this.requireBackups();
 		const last = this.backupsDbId === null ? null : await this.standing(this.backupsDbId);
-		const holding = last === null ? null : await this.recoverHolding(last.revision);
+		const holding = last === null ? null : await this.recoverHolding([last.revision]);
 		if (holding !== null) return holding;
 		for (const { path, chain } of backups.newestContentFirst(await backups.allSources(), null)) {
 			const text = await backups.read(path);
@@ -657,15 +664,16 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * The newest state in the backup folder that holds `revision`, whichever device wrote it. Newest by time, except
-	 * that a state which goes on from another one is newer than it whatever the clocks of the two devices say.
+	 * The newest state in the backup folder that holds the first of `revisions` that any state there holds, whichever
+	 * device wrote it. Newest by time, except that a state which goes on from another one is newer than it whatever the
+	 * clocks of the two devices say.
 	 */
-	private async recoverHolding(revision: string): Promise<RecoveredState | null> {
+	private async recoverHolding(revisions: readonly string[]): Promise<RecoveredState | null> {
 		const backups = this.requireBackups();
-		let best: RecoveredState | null = null;
+		let best: (RecoveredState & { rank: number }) | null = null;
 		/** Every revision a copy read so far holds. An older state than one of these cannot hold more, so it is not read. */
 		const seen = new Set<string>();
-		const copies = backups.newestContentFirst(await backups.allSources(), revision);
+		const copies = backups.newestContentFirst(await backups.allSources(), revisions[0] ?? null);
 		const skipped: typeof copies = [];
 		const read = async ({ path, chain }: (typeof copies)[number]): Promise<void> => {
 			const text = await backups.read(path);
@@ -673,10 +681,11 @@ export class CpbaseStore {
 			if (text === null || header === null) return;
 			// Judged from the header, so only a copy that will do is loaded.
 			const holds = new Set([...header.history, header.revision, ...header.deviceRevisions.values(), ...chain.map((e) => e.rev)]);
-			if (holds.has(revision) && (best === null || holds.has(best.data.meta.revision))) {
+			const rank = revisions.findIndex((r) => holds.has(r));
+			if (rank !== -1 && (best === null || rank < best.rank || (rank === best.rank && holds.has(best.data.meta.revision)))) {
 				const replayed = this.replaySnapshot(text, chain);
 				if (replayed === null) return;
-				best = { ...replayed, from: path };
+				best = { ...replayed, from: path, rank };
 			}
 			for (const r of holds) seen.add(r);
 		};
@@ -747,7 +756,7 @@ export class CpbaseStore {
 	 * it restores a backup that this one wrote into the shared folder. `content` is null when nothing shows any more what
 	 * it was.
 	 */
-	private async droppedOf(incoming: DbData, version: number, { revision, linksStart }: Standing): Promise<{ content: string | null } | "kept" | null> {
+	private async droppedOf(incoming: DbData, version: number, { revision, linksStart }: Standing): Promise<Remains | "kept" | null> {
 		if (incoming.meta.revision === revision) return null;
 		// Without links there is nothing that schema 8 could not hold too; since the same start, no version dropped them.
 		if (version >= UNLINKED_SCHEMA_VERSION && (linksStart === null || (linksStart !== undefined && linksStart === incoming.meta.linksStart))) return null;
@@ -786,21 +795,35 @@ export class CpbaseStore {
 			// The replayed header's revision is the revision the replay reached.
 			if (data?.meta.revision === target) return chain.length === 0 ? text : serializeDb(data);
 		}
-		const holding = await this.recoverHolding(target);
+		const holding = await this.recoverHolding([target]);
 		return holding === null ? null : serializeDb(holding.data);
 	}
 
 	/**
-	 * What this device's journal has after `incoming`, or else after the newest version it goes on from that leads to
-	 * `target`, on top of it. Null when there is nothing. It stands in for copies that are gone.
+	 * What this device's journal has up to `target` after the newest version that `incoming` holds and that leads there, on
+	 * top of `incoming`. Null when none does. It stands in for copies that are gone.
 	 */
 	private async replayOn(incoming: DbData, target: string): Promise<string | null> {
 		const entries = await this.requireBackups().readJournal();
 		const { revision, history } = incoming.meta;
-		const from = [...history, revision].reverse().find((r) => chainTo(entries, r, target) !== null) ?? revision;
-		const chain = chainThrough(entries, from, target);
-		const replayed = chain.length === 0 ? null : this.replaySnapshot(serializeDb(incoming), chain);
+		const from = [...history, revision].reverse().find((r) => chainTo(entries, r, target) !== null);
+		const replayed = from === undefined ? null : this.replaySnapshot(serializeDb(incoming), chainThrough(entries, from, target));
 		return replayed === null ? null : serializeDb(replayed.data);
+	}
+
+	/**
+	 * What is left of the state `revision` of this device when nothing leads to it any more: the newest one before it
+	 * that can be rebuilt, or else `incoming`, with the edits that the journal has since then. What `incoming` goes on
+	 * from is not missing there.
+	 */
+	private async remainsOf(incoming: DbData, revision: string): Promise<string | null> {
+		const stood = standingsUpTo(await this.requireBackups().readJournal(), revision);
+		const there = stood.findIndex((e) => holdsRevision(incoming.meta, e.rev));
+		const missing = there === -1 ? stood : stood.slice(0, there);
+		const found = missing.length === 0 ? null : await this.recoverHolding(missing.map((e) => e.rev));
+		const since = found === null ? missing : missing.slice(0, Math.max(0, missing.findIndex((e) => holdsRevision(found.data.meta, e.rev))));
+		const left = applyOps(found?.data ?? incoming, [...since].reverse().flatMap((e) => e.ops));
+		return hasSameRecords(left, incoming) ? null : serializeDb(left);
 	}
 
 	/**
@@ -903,7 +926,7 @@ export class CpbaseStore {
 	}
 
 	/** The conflict copy that waits for a choice and holds exactly this state, when there is a sound one. One of an older version of Logwell can lack its links. */
-	private async conflictCopyOf({ revision, linksStart }: Standing): Promise<{ path: string; text: string } | null> {
+	private async conflictCopyOf({ revision, linksStart }: Pick<Standing, "revision" | "linksStart">): Promise<{ path: string; text: string } | null> {
 		const backups = this.requireBackups();
 		for (const { path, revision: held } of await backups.listConflicts()) {
 			const text = held === revision ? await backups.read(path) : null;
@@ -950,7 +973,7 @@ export class CpbaseStore {
 		const { revision, own } = state;
 		if (holdsRevision(meta, revision)) {
 			const dropped = await this.droppedOf(incoming, version, state);
-			if (dropped !== null && dropped !== "kept") return this.keepLost(state, dropped.content);
+			if (dropped !== null && dropped !== "kept") return this.keepLost(state, dropped);
 			const there = meta.deviceRevisions.get(this.deps.deviceId);
 			// A write that was taken for failed can have landed. And links made again are only compared once: later, one of
 			// them can be removed on purpose, and the copy that was read now can be gone.
@@ -961,8 +984,10 @@ export class CpbaseStore {
 		const ownMissing = theirs && own !== null && !holdsRevision(meta, own);
 		// Edits that no save has are in a copy made before they were dropped, which the user may not have been told of.
 		const waiting = await this.conflictCopyOf(state);
-		const content =
+		const whole =
 			waiting?.text ?? (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null) ?? (await this.replayOn(incoming, revision));
+		if (whole === null && theirs && !ownMissing) return "newer";
+		const content = whole ?? (await this.remainsOf(incoming, own ?? revision));
 		const kept = content === null ? null : this.load(content);
 		const ours = kept?.kind === "ok" ? kept.data : null;
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
@@ -970,15 +995,20 @@ export class CpbaseStore {
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
 		// Which edits it has says nothing about what a version between the two could not hold.
 		const dropped = ours !== null && wasDropped(ours, incoming, version);
-		if (!dropped && ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before)))) return "newer";
-		return this.keepLost(state, content);
+		if (!dropped && !(await this.leavesOutEdits(incoming, ours, state, before))) return "newer";
+		return this.keepLost(state, whole === null ? { content, partial: true } : { content });
 	}
 
 	/** Keeps a state that a version leaves out as a conflict copy unless one waits already; the event says so. */
-	private async keepLost(state: Standing, content: string | null): Promise<StoreEvent> {
+	private async keepLost(state: Standing, { content, partial }: Remains): Promise<StoreEvent> {
 		const { revision } = state;
-		const waiting = await this.conflictCopyOf(state);
-		return { type: "lost-revision", revision, path: waiting?.path ?? (content === null ? null : await this.requireBackups().writeConflict(content, revision)) };
+		const whole = await this.conflictCopyOf(state);
+		if (whole !== null || content === null) return { type: "lost-revision", revision, path: whole?.path ?? null };
+		// The app can have been killed before the copy was told of.
+		const header = readHeader(content);
+		const waiting = header === null ? null : await this.conflictCopyOf(header);
+		const path = waiting?.text === content ? waiting.path : await this.requireBackups().writeConflict(content, revision);
+		return { type: "lost-revision", revision, path, ...(partial && { partial }) };
 	}
 
 	// -- writes ----------------------------------------------------------------

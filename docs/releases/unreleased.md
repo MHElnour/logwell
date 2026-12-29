@@ -34,5 +34,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed a conflict copy and a notice about changes when the other version had exactly the same tasks, for example after **Restore backup** on two devices.
 - (#348) Fixed a change that could not be saved when Obsidian quit and was never mentioned again. Its notice went away with the window, so the next start now tells you about it and leads to the same conflict copy.
 - (#348) Fixed **Restore backup** saying that changes are missing although the backup had them, after another device had saved the database more than 50 times with version 0.6.0.
+- (#348) Fixed the message that no backup of missing changes was found when the newest backups were damaged or gone but older ones still had most of the changes. They are now restored as a conflict copy, and the notice says that some may be missing from it.
 
 ## Security

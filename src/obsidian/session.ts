@@ -403,7 +403,11 @@ export class DbSession {
 				actionNotice(
 					e.path === null
 						? "Changes this device saved earlier are missing from the database file, and no backup of them was found."
-						: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.",
+						: `Changes this device saved earlier are missing from the database file. ${
+								e.partial
+									? "What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too."
+									: "They were restored as a conflict copy."
+							}`,
 					e.path === null ? [] : [{ label: "Open conflict view", run: () => this.openConflictView() }],
 					0,
 				);

@@ -822,6 +822,23 @@ describe("conflict copies and 'Open conflict view'", () => {
 		}
 	});
 
+	it.each([
+		{ name: "all of them in a copy", event: { path: "conflicts/x.cpbase" }, says: "They were restored as a conflict copy.", labels: ["Open conflict view"] },
+		{
+			name: "some of them in a copy",
+			event: { path: "conflicts/x.cpbase", partial: true as const },
+			says: "What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too.",
+			labels: ["Open conflict view"],
+		},
+	])("#348: the notice of saved changes missing from the file, with $name, says so and leads there", async ({ event, says, labels }) => {
+		const plugin = await loadPlugin(setup(), A);
+		emit(plugin.session, { type: "lost-revision", revision: "r-lost", ...event });
+		const notice = notices.actions.at(-1)!;
+		expect(notice.message).toBe(`Changes this device saved earlier are missing from the database file. ${says}`);
+		expect(notice.labels).toEqual(labels);
+		expect(notice.timeout).toBe(0);
+	});
+
 	it("#118: a change listener that throws: the write still succeeds, the other listeners run, the error is shown, and an outside change still offers Keep mine", async () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
