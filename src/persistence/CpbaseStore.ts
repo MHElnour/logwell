@@ -934,7 +934,7 @@ export class CpbaseStore {
 		try {
 			// The version may never have been here before, and the next check needs its content.
 			const text = await this.deps.file.read();
-			if (text !== null && revisionOf(text) === meta.revision) await this.requireBackups().ensureBase(text);
+			if (text !== null && revisionOf(text) === meta.revision) await this.requireBackups().ensureBase(text, !this.quitting);
 		} catch {
 			// The next save writes a base.
 		}

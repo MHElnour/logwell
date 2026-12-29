@@ -805,6 +805,44 @@ describe("a device killed before its local storage reached the disk", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
+	/** Two saves an hour apart, each in a full copy, and the file as the first of them left it. */
+	const twoCopies = async (a: Harness): Promise<string> => {
+		await a.store.open();
+		await saveHourly(a, "early", 1);
+		const early = a.dbText();
+		await saveHourly(a, "late", 1);
+		return early;
+	};
+	it.each([
+		{ state: "open", open: true },
+		{ state: "closed", open: false },
+	])("#348: the file is put back to an earlier version of this device while Logwell is $state, that is told and its copy handled, and then the journal is gone: nothing is told again", async ({ open }) => {
+		const a = harness();
+		const early = await twoCopies(a);
+		if (!open) await a.store.close();
+		await arrive(a, early, "file replaced", open);
+		expect(announced(a)).toEqual([["early0", "late0"]]);
+		for (const c of await a.store.listConflicts()) await a.store.resolveConflict(c.path);
+		await a.store.close();
+		a.fs.files.delete(JOURNAL_PATH);
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
+	it("#348: only a quit told that the file was put back to an earlier version of this device, and then the journal is gone: the next start tells", async () => {
+		const a = harness();
+		const early = await twoCopies(a);
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, early);
+		await a.store.flushBeforeQuit();
+		expect(announced(a)).toEqual([["early0", "late0", "pending"]]);
+		// Local storage is behind too, so only this device's full copies say where it stood.
+		a.local.lastWritten.set("db-1", revisionOf(early)!);
+		a.fs.files.delete(JOURNAL_PATH);
+		await reopen(a);
+		expect(announced(a)).toEqual([["early0", "late0"]]);
+	});
+
 	it("#348: the journal could not take a save before the app was killed, and a version of another device that has it was opened since: when the next one leaves it out, it is in the copy, told once", async () => {
 		const a = harness();
 		await a.store.open();
@@ -1873,7 +1911,14 @@ describe("edits whose write to the database file failed until the app was killed
 	});
 
 	it.each<{ name: string; act: (a: Harness, copy: string) => Promise<void> }>([
-		{ name: "keeps theirs", act: (a, copy) => a.store.resolveConflict(copy) },
+		{
+			name: "keeps theirs, of which there is a full copy by then",
+			act: async (a, copy) => {
+				const bases = ownBases(a);
+				await a.store.resolveConflict(copy);
+				expect(ownBases(a)).toEqual(bases);
+			},
+		},
 		{
 			name: "keeps theirs, and another version leaves out that one",
 			act: async (a, copy) => {

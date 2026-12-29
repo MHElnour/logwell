@@ -245,11 +245,15 @@ export class BackupStore {
 		return path;
 	}
 
-	/** Makes sure this device has a base with this content. */
-	async ensureBase(content: string): Promise<void> {
+	/**
+	 * Makes sure this device has a base with this content. `asNewest`: as its newest one, which says where the device
+	 * stands when the journal is gone (unloggedBase).
+	 */
+	async ensureBase(content: string, asNewest = false): Promise<void> {
 		const revision = revisionOf(content);
-		if (this.base !== null && this.base.revision === revision) return;
-		for (const path of await this.ownBases()) {
+		if (!asNewest && this.base !== null && this.base.revision === revision) return;
+		const bases = await this.ownBases();
+		for (const path of asNewest ? (await this.infoOf(bases)).slice(0, 1).map((b) => b.path) : bases) {
 			// A crash can cut a copy short, and its name still looks complete.
 			if (splitName(path)?.meta?.revision !== revision || (await this.fs.read(path)) !== content) continue;
 			this.base = { path, revision };
