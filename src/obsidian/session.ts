@@ -377,6 +377,15 @@ export class DbSession {
 					this.announceClosingCopy(e.path);
 					break;
 				}
+				if (e.newer) {
+					// It waits on the Data page for an update of Logwell, unless it is not wanted.
+					actionNotice(
+						"A version of this database from a newer Logwell was replaced outside Obsidian. It was kept as a conflict copy, which this version of Logwell cannot read.",
+						[{ label: "Dismiss", run: () => this.resolveConflict(e.path, "theirs") }],
+						0,
+					);
+					break;
+				}
 				actionNotice(
 					"The database changed outside Obsidian while this device had other changes. The other version is now loaded; yours was kept as a conflict copy.",
 					[

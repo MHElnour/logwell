@@ -806,6 +806,22 @@ describe("conflict copies and 'Open conflict view'", () => {
 		});
 	});
 
+	it.each([
+		{ name: "one this version can restore", newer: undefined, labels: ["Keep mine", "Keep theirs"] },
+		{ name: "one that needs a newer version of Logwell", newer: true, labels: ["Dismiss"] },
+	])("the notice of a conflict copy, $name, offers $labels", async ({ newer, labels }) => {
+		const plugin = await loadPlugin(setup(), A);
+		emit(plugin.session, { type: "conflict", path: "conflicts/x.cpbase", newer });
+		const notice = notices.actions.at(-1)!;
+		expect(notice.labels).toEqual(labels);
+		expect(notice.timeout).toBe(0);
+		if (newer) {
+			const dismiss = vi.spyOn(plugin.session!.app.store, "keepTheirs").mockResolvedValue(undefined);
+			await notice.run("Dismiss");
+			expect(dismiss).toHaveBeenCalledWith("conflicts/x.cpbase");
+		}
+	});
+
 	it("#118: a change listener that throws: the write still succeeds, the other listeners run, the error is shown, and an outside change still offers Keep mine", async () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);

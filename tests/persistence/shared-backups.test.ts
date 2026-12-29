@@ -2285,7 +2285,10 @@ describe("calendar links and a version that cannot hold them", () => {
 		await a.store.handleExternalChange();
 		expect(a.store.readOnlyState?.reason).toBe("newer-schema");
 		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
-		const [ours, view] = a.events.flatMap((e) => (e.type === "conflict" ? [a.fs.files.get(e.path)!] : []));
+		const told = a.events.filter((e) => e.type === "conflict");
+		expect(told.map((e) => e.newer)).toEqual([undefined, true]);
+		expect((await a.store.listConflicts()).map((c) => [c.path, c.kind]).sort()).toEqual([[told[0]!.path, "conflict"], [told[1]!.path, "newer-copy"]].sort());
+		const [ours, view] = told.map((e) => a.fs.files.get(e.path)!);
 		expect(linksIn(ours!)).toEqual([LINK]);
 		expect([...load(ours!).tasks.keys()]).toEqual(["mine", "pending"]);
 		// The copy of the newer file keeps its version, so only a build that knows it reads it.

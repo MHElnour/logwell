@@ -3,7 +3,7 @@ import { fileNameOf, joinPath } from "../domain/notes";
 import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
 import { chainThrough, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
-import { DB_EXTENSION, isSafeId } from "./schema";
+import { CURRENT_SCHEMA_VERSION, DB_EXTENSION, isSafeId } from "./schema";
 import { type HeaderInfo, readHeader, revisionOf } from "./serializer";
 
 // Snapshot + journal backups and conflict copies in the plugin folder, never
@@ -67,10 +67,14 @@ export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 /** The label a conflict copy of a file with Git merge markers is written under. */
 export const MERGE_COPY_LABEL = "merge-markers";
 
+/** The label a conflict copy is written under when it is of a schema this version of Logwell cannot read. */
+export const newerCopyLabel = (schemaVersion: number): string => `schema-${schemaVersion}`;
+const NEWER_COPY_RE = /-schema-(\d+)$/;
+
 export interface BackupInfo {
 	path: string;
-	/** `merge-copy`: a copy of a file that Git left with merge markers. */
-	kind: SnapshotKind | "conflict" | "merge-copy";
+	/** `merge-copy`: a copy of a file that Git left with merge markers. `newer-copy`: one that only a newer version of Logwell can read. */
+	kind: SnapshotKind | "conflict" | "merge-copy" | "newer-copy";
 	/** From the file header; empty when the header is unreadable. */
 	revision: string;
 	writtenAt: string;
@@ -502,9 +506,9 @@ export class BackupStore {
 		return text === null ? [] : parseJournal(text).map((e) => ({ ...e, by }));
 	}
 
-	/** Writes a conflict copy. */
-	async writeConflict(content: string, revision: string): Promise<string> {
-		const name = `${fileStamp(nowInstant(this.clock))}-${safeLabel(revision)}${metaSuffix(content)}${EXT}`;
+	/** Writes a conflict copy. Its label is the revision it is kept for, or one that says what it is a copy of. */
+	async writeConflict(content: string, label: string): Promise<string> {
+		const name = `${fileStamp(nowInstant(this.clock))}-${safeLabel(label)}${metaSuffix(content)}${EXT}`;
 		return this.writeCopy(this.conflictDir, joinPath(this.conflictDir, name), content);
 	}
 
@@ -520,7 +524,9 @@ export class BackupStore {
 			if (!path.endsWith(EXT)) continue;
 			const stamp = conflictStamp(path);
 			// The name is "<stamp>-<label>" before the header values (splitName's base).
-			const kind = splitName(path)?.base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : "conflict";
+			const base = splitName(path)?.base ?? "";
+			const isNewer = Number(NEWER_COPY_RE.exec(base)?.[1] ?? 0) > CURRENT_SCHEMA_VERSION;
+			const kind = base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : isNewer ? "newer-copy" : "conflict";
 			result.push({ path, kind, ...(await this.headerOf(path)), stamp });
 		}
 		return result.sort(this.newestFirst);

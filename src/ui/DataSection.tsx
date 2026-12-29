@@ -18,11 +18,12 @@ const KIND_LABELS: Record<BackupInfo["kind"], string> = {
 	"pre-sync": "Before first TickTick sync",
 	conflict: "Conflict copy",
 	"merge-copy": MERGE_COPY_NAME,
+	"newer-copy": "Copy from a newer version of Logwell",
 };
 
-/** A conflict copy's name: a merge copy, a copy of an unreadable file, or a copy of another computer's version. */
+/** A conflict copy's name: a merge copy, one this version cannot read, a copy of an unreadable file, or a copy of another computer's version. */
 function conflictName(c: BackupInfo): string {
-	if (c.kind === "merge-copy") return MERGE_COPY_NAME;
+	if (c.kind !== "conflict") return KIND_LABELS[c.kind];
 	return c.revision === "" ? "Damaged file copy" : `Conflict copy ${c.revision}`;
 }
 
@@ -166,6 +167,7 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 							<ul class="cp-backup-list">
 								{conflicts.map((c) => {
 									const name = conflictName(c);
+									const canKeep = c.kind === "conflict" && c.revision !== "";
 									return (
 										<li key={c.path}>
 											<div class="cp-backup-info">
@@ -173,13 +175,13 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 												<span class="cp-backup-time">{c.writtenAt === "" ? c.stamp : formatInstant(c.writtenAt, ctx.zone)}</span>
 											</div>
 											<div class="cp-backup-actions">
-												{c.revision !== "" && c.kind !== "merge-copy" && (
+												{canKeep && (
 													<button type="button" class="cp-bordered-button" disabled={readOnly} onClick={() => void keep(c, "mine")}>
 														Keep mine
 													</button>
 												)}
 												<button type="button" class="cp-bordered-button" onClick={() => void keep(c, "theirs")}>
-													{c.revision === "" || c.kind === "merge-copy" ? "Dismiss" : "Keep theirs"}
+													{canKeep ? "Keep theirs" : "Dismiss"}
 												</button>
 											</div>
 										</li>

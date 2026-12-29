@@ -1,7 +1,7 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
-import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
+import { type BackupStore, MERGE_COPY_LABEL, newerCopyLabel, SNAPSHOT_INTERVAL_MS, type BackupInfo, type BaseKind, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
 import { applyOps, chainThrough, chainTo, type JournalEntry, type JournalOp, lastLinked, lastStanding, replayJournal, savedOnTop, savesUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
@@ -108,7 +108,8 @@ export type StoreEvent =
 	| { type: "loaded"; cause: "open" | "external" | "replace" }
 	| { type: "read-only"; state: ReadOnlyState }
 	| { type: "writable" }
-	| { type: "conflict"; path: string }
+	/** `newer`: only a newer version of Logwell can read the copy. */
+	| { type: "conflict"; path: string; newer?: true }
 	/** close() could not save pending changes; they were kept as the conflict copy at `path`. */
 	| { type: "pending-saved-as-conflict"; path: string }
 	/**
@@ -1328,7 +1329,7 @@ export class CpbaseStore {
 		}
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
-		for (const { path } of conflicts) this.emit({ type: "conflict", path });
+		for (const { path, meta } of conflicts) this.emit({ type: "conflict", path, ...(meta.schemaVersion > CURRENT_SCHEMA_VERSION ? { newer: true } : {}) });
 		for (const event of lost) this.emit(event);
 		if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(incoming) });
 		this.reportRepairs(result.issues);
@@ -1363,7 +1364,8 @@ export class CpbaseStore {
 			const logged = this.needsFullWrite ? { base: null, ops: [] } : { base: (this.attempt ?? data.meta).revision, ops: [...this.pendingOps] };
 			// The name carries the revision, and with edits that is a new one each time.
 			const meta = editedFrom === null ? data.meta : this.nextMeta(editedFrom);
-			const path = await backups.writeConflict(serializeDb({ ...data, meta }), meta.revision);
+			const label = meta.schemaVersion > CURRENT_SCHEMA_VERSION ? newerCopyLabel(meta.schemaVersion) : meta.revision;
+			const path = await backups.writeConflict(serializeDb({ ...data, meta }), label);
 			const written = { path, backups, commits, meta, editedFrom };
 			this.keptPending = written;
 			if (editedFrom !== null) {
