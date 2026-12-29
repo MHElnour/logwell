@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { OccurrenceRecord, Recurrence, Section, SyncLink, Task } from "../../src/domain/types";
-import { applyOps } from "../../src/persistence/journal";
+import { SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
+import { applyOps, journalLine, parseJournal } from "../../src/persistence/journal";
 import { type DbData, HISTORY_LIMIT, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { movedDate, noted } from "../domain/recurrence-fixtures";
-import { asSchema6, asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, load, makeCalendarLink, makeTask } from "./fixtures";
+import { asSchema6, asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, JOURNAL_PATH, load, makeCalendarLink, makeTask } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. When memory
 // holds data that the older schema cannot hold, a conflict copy keeps it first: one row per such kind of data.
@@ -193,6 +194,29 @@ describe("a file from an older schema arriving externally", () => {
 		expect(load(h.fs.files.get(copies[0]!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual(own);
 		await reopen();
 		expect(h.events.some((e) => e.type === "lost-revision")).toBe(false);
+	});
+
+	it("#348: a v7 file that goes on from ours, where a moved date was moved back, and only a full copy from before that is left: nothing is told", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("t1", { recurrence: daily }));
+		const own = movedDate("2026-10-06", "2026-10-09");
+		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
+		await h.saveNow();
+		h.clock.advance(SNAPSHOT_INTERVAL_MS);
+		h.addTask(makeTask("t2"));
+		await h.saveNow();
+		const { revision } = h.store.data.meta;
+		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map() }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: null }]);
+		await h.saveNow();
+		await h.store.close();
+		h.fs.files.set(JOURNAL_PATH, parseJournal(h.fs.files.get(JOURNAL_PATH)!).map((e) => journalLine({ ...e, base: null, ops: [] })).join(""));
+		expect([...h.fs.files.keys()].some((p) => p.endsWith(`~${revision}.cpbase`))).toBe(true);
+		h.fs.files.set(DB_PATH, asOlder(7, h.dbText(), "r-old-remote"));
+		h.store = h.newStore();
+		h.events.length = 0;
+		await h.store.open();
+		expect(h.events.filter((e) => e.type === "lost-revision")).toEqual([]);
 	});
 
 	it("#348: Restore backup of a v7 copy that goes on from ours without a moved date: the date is in the copy, told once", async () => {

@@ -2414,10 +2414,17 @@ describe("backups that do not lead to the last save any more", () => {
 		expect(load(a.fs.files.get(copy!.path)!).tasks.get("one")!.title).toBe("Edited there");
 	});
 
-	it.each<{ name: string; to: (zero: string) => string; told: string[]; left: string[] }>([
-		{ name: "another device's", to: () => descendant(emptyDbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"), told: ["told", "zero"], left: ["final", "last"] },
-		{ name: "an earlier one of its own", to: (zero: string) => zero, told: ["told", "zero"], left: ["final", "last", "zero"] },
-	])("#348: every full copy is gone after this device went on from $name version: the copy has its edits up to there and since, not what was told then", async ({ to, told, left }) => {
+	const inAFullCopy = (a: Harness) => a.store.replaceAll(collectionsOf(a.store.data), "pre-import");
+	/** Shortening the journal left the start of it out, up to the save of `id`. */
+	const cutAfter = (a: Harness, id: string): void => {
+		const entries = parseJournal(a.fs.files.get(JOURNAL_PATH)!);
+		a.fs.files.set(JOURNAL_PATH, entries.slice(entries.findIndex((e) => e.ops.some((op) => op.id === id)) + 1).map(journalLine).join(""));
+	};
+	it.each<{ name: string; to: (zero: string) => string; then: (a: Harness) => Promise<void> | void; told: string[]; left: string[] }>([
+		{ name: "another device's version", to: () => descendant(emptyDbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"), then: inAFullCopy, told: ["told", "zero"], left: ["final", "last"] },
+		{ name: "an earlier version of its own", to: (zero) => zero, then: inAFullCopy, told: ["told", "zero"], left: ["final", "last", "zero"] },
+		{ name: "one of its own that the journal has no save of any more", to: (zero) => zero, then: (a) => cutAfter(a, "zero"), told: ["told", "zero"], left: ["final", "last"] },
+	])("#348: every full copy is gone after this device went on from $name: the copy has its edits up to there and since, not what was told then", async ({ to, then, told, left }) => {
 		const a = harness();
 		await a.store.open();
 		await save(a, "zero");
@@ -2426,7 +2433,7 @@ describe("backups that do not lead to the last save any more", () => {
 		await arrive(a, to(zero), "file replaced", true);
 		expect(announced(a)).toEqual([told]);
 		for (const c of await a.store.listConflicts()) await a.store.resolveConflict(c.path);
-		await a.store.replaceAll(collectionsOf(a.store.data), "pre-import");
+		await then(a);
 		await save(a, "last");
 		await a.store.close();
 		for (const [path] of filesUnder(a, ROOT)) if (path.endsWith(".cpbase")) a.fs.files.delete(path);
@@ -3321,9 +3328,9 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		expect(announced(a)).toEqual([]);
 	});
 
-	it.each([true, false])("0.7.0 was used on this device, and the file is damaged now (Restore backup: %s): the state with links is in a copy, told once", async (restore) => {
+	it.each([true, false].flatMap((restore) => [true, false].map((dropped) => ({ restore, dropped, from: dropped ? "it without the links" : "an earlier one" }))))("0.7.0 was used on this device and went on from $from, and the file is damaged now (Restore backup: $restore): the state with links is in a copy, told once", async ({ restore, dropped }) => {
 		const { a, before } = await linked();
-		await usedOlder(a, before);
+		await usedOlder(a, dropped ? asSchema8(descendant(a.dbText(), unlinked, "r-older")) : before);
 		const sound = a.dbText();
 		a.fs.files.set(a.dbPath, damaged(sound));
 		await reopen(a);
@@ -3516,6 +3523,19 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		expect(linksTold(a)).toEqual([told]);
 		// The copy has what came since too, so keeping it drops nothing.
 		await expectToldOnce(a, told === null ? [] : ["first", "h0", "mine", "theirs"], "theirs");
+	});
+
+	it("#348: only the backup of a later version without them is left, and one with the same records that does not go on from ours came: the loss of the links is told as incomplete, once", async () => {
+		const { a, before } = await linked();
+		await a.store.close();
+		withoutCopies(a, false);
+		a.fs.files.set(JOURNAL_PATH, parseJournal(a.fs.files.get(JOURNAL_PATH)!).map((e) => journalLine({ ...e, base: null, ops: [] })).join(""));
+		const later = asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-older"));
+		a.fs.files.set(`${ROOT}/devices/d-b.hourly-20261001T200000000Z~20261001T200000000Z~r-older.cpbase`, later);
+		await arrive(a, descendant(before, ({ meta }) => ({ ...load(later), meta }), "r-theirs"), "file replaced", false);
+		expect(linksTold(a)).toEqual([[]]);
+		expect(a.events.filter((e) => e.type === "lost-revision")).toMatchObject([{ partial: true }]);
+		await expectToldOnce(a, ["first", "h0", "mine", "theirs"], "theirs");
 	});
 
 	it("#348: a version without them came, and only an earlier copy and the journal are left: those they have are told as incomplete, once", async () => {
