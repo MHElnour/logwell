@@ -402,13 +402,13 @@ export class DbSession {
 				this.app.store.notifyStatus();
 				actionNotice(
 					e.path === null
-						? "Changes this device saved earlier are missing from the database file, and no backup of them was found."
+						? "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page."
 						: `Changes this device saved earlier are missing from the database file. ${
 								e.partial
 									? "What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too."
 									: "They were restored as a conflict copy."
 							}`,
-					e.path === null ? [] : [{ label: "Open conflict view", run: () => this.openConflictView() }],
+					[e.path === null ? { label: "Open Data page", run: () => this.openDataPage("backups") } : { label: "Open conflict view", run: () => this.openConflictView() }],
 					0,
 				);
 				break;
@@ -456,21 +456,27 @@ export class DbSession {
 		);
 	}
 
+	/** Shows this database's conflict copies. */
+	openConflictView(): Promise<void> {
+		return this.openDataPage("conflict copies");
+	}
+
 	/**
-	 * Shows this database's conflict copies. A closed session is no longer the
+	 * Shows the Data page of this database, for its `kept` copies. A closed session is no longer the
 	 * active one, so its database is made active again first, if the file exists.
 	 */
-	async openConflictView(): Promise<void> {
+	private async openDataPage(kept: "conflict copies" | "backups"): Promise<void> {
 		const { plugin } = this;
 		// Only a closed session can be reported as gone. The plugin's current session
 		// may have a file that is missing for a moment (a sync tool rewriting it), so it
 		// keeps the plain behavior: its own Data view.
 		if (plugin.session !== this && plugin.app.vault.getFileByPath(this.dbPath) === null) {
-			// The database is gone, so there is no conflict view to show for it, and
+			// The database is gone, so there is nothing to show for it, and
 			// opening the Data view of another database would be misleading.
-			const where = joinPath(dbBackupRoot(this.backupRoot, this.store.data.meta.dbId), "conflicts");
+			const [folder, view] = kept === "backups" ? ["snapshots", "on the Data page"] : ["conflicts", "in the conflict view"];
+			const where = joinPath(dbBackupRoot(this.backupRoot, this.store.data.meta.dbId), folder);
 			actionNotice(
-				`${this.dbPath} was not found. Its conflict copies are kept in ${where}. They show in the conflict view once the database file is back.`,
+				`${this.dbPath} was not found. Its ${kept} are kept in ${where}. They show ${view} once the database file is back.`,
 				[],
 				0,
 			);

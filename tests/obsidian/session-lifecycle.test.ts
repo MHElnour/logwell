@@ -738,6 +738,19 @@ describe("conflict copies and 'Open conflict view'", () => {
 		expect(msg).toMatch(/back/);
 	});
 
+	it("#348: the backups of a closed database whose file is gone: 'Open Data page' opens nothing, and names where they are kept", async () => {
+		const fake = setup();
+		const plugin = await loadPlugin(fake, A);
+		const old = plugin.session!;
+		await plugin.setActiveDatabase(B);
+		fake.files.delete(A);
+		emit(old, { type: "lost-revision", revision: "r-lost", path: null });
+		const openApp = vi.spyOn(plugin, "openApp").mockResolvedValue(null);
+		await notices.actions.at(-1)!.run("Open Data page");
+		expect(openApp).not.toHaveBeenCalled();
+		expect(notices.actions.at(-1)!.message).toBe(`${A} was not found. Its backups are kept in config/plugins/logwell/backups/db-a/snapshots. They show on the Data page once the database file is back.`);
+	});
+
 	it("for the current session whose file is momentarily missing (a sync tool rewriting it): still opens the Data view", async () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
@@ -823,20 +836,29 @@ describe("conflict copies and 'Open conflict view'", () => {
 	});
 
 	it.each([
-		{ name: "all of them in a copy", event: { path: "conflicts/x.cpbase" }, says: "They were restored as a conflict copy.", labels: ["Open conflict view"] },
+		{ name: "all of them in a copy", event: { path: "conflicts/x.cpbase" }, message: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.", labels: ["Open conflict view"] },
 		{
 			name: "some of them in a copy",
 			event: { path: "conflicts/x.cpbase", partial: true as const },
-			says: "What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too.",
+			message: "Changes this device saved earlier are missing from the database file. What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too.",
 			labels: ["Open conflict view"],
 		},
-	])("#348: the notice of saved changes missing from the file, with $name, says so and leads there", async ({ event, says, labels }) => {
+		{
+			name: "none of them in a copy",
+			event: { path: null },
+			message: "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page.",
+			labels: ["Open Data page"],
+		},
+	])("#348: the notice of saved changes missing from the file, with $name, says so and leads there", async ({ event, message, labels }) => {
 		const plugin = await loadPlugin(setup(), A);
 		emit(plugin.session, { type: "lost-revision", revision: "r-lost", ...event });
 		const notice = notices.actions.at(-1)!;
-		expect(notice.message).toBe(`Changes this device saved earlier are missing from the database file. ${says}`);
+		expect(notice.message).toBe(message);
 		expect(notice.labels).toEqual(labels);
 		expect(notice.timeout).toBe(0);
+		const openApp = vi.spyOn(plugin, "openApp").mockResolvedValue(null);
+		await notice.run(labels[0]);
+		expect(openApp).toHaveBeenCalledWith("data");
 	});
 
 	it("#118: a change listener that throws: the write still succeeds, the other listeners run, the error is shown, and an outside change still offers Keep mine", async () => {
