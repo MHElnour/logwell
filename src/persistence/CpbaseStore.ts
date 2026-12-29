@@ -315,6 +315,23 @@ export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
 	return false;
 }
 
+/**
+ * True when `data` holds what a file of schema `version` cannot have kept: a section or a task (live
+ * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
+ * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one before
+ * v8 (not what a done date was due: loading an older file fills that in); a calendar link before v9.
+ */
+function holdsDataNewerThan(data: DbData, version: number): boolean {
+	if (version < 3 && (data.sections.size > 0 || someTask(data, (t) => t.sectionId !== null))) return true;
+	if (version < 4 && (data.occurrenceRecords.size > 0 || someTask(data, (t) => t.recurrence !== null))) return true;
+	if (version < 5 && data.syncLinks.size > 0) return true;
+	if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
+	if (version < 7 && data.occurrenceOverrides.size > 0) return true;
+	if (version < 8 && [...data.occurrenceOverrides.values()].some((o) => o.movedTo !== undefined)) return true;
+	if (version < 9 && data.calendarLinks.size > 0) return true;
+	return false;
+}
+
 /** What the store last read from or wrote to the database file (the compare-and-swap base). */
 type DiskState = { revision: string } | { text: string };
 
@@ -640,17 +657,23 @@ export class CpbaseStore {
 		};
 	}
 
-	/** The content of a specific revision from the backups; when no copy leads to exactly that one, a later state that holds it. */
-	async recoverRevision(target: string): Promise<string | null> {
+	/** The full copies from which the journal leads to exactly `target`, newest first, with the entries that do. Each is read when it is asked for. */
+	private async *copiesLeadingTo(target: string): AsyncGenerator<{ text: string; chain: JournalEntry[] }> {
 		const backups = this.requireBackups();
 		const { copies, journal } = await backups.allSources();
 		for (const copy of copies) {
 			const chain = chainTo(journal, copy.revision, target);
-			if (chain === null) continue;
-			const text = await backups.read(copy.path);
-			const data = text === null ? undefined : this.replaySnapshot(text, chain)?.data;
+			const text = chain === null ? null : await backups.read(copy.path);
+			if (chain !== null && text !== null) yield { text, chain };
+		}
+	}
+
+	/** The content of a specific revision from the backups; when no copy leads to exactly that one, a later state that holds it. */
+	async recoverRevision(target: string): Promise<string | null> {
+		for await (const { text, chain } of this.copiesLeadingTo(target)) {
+			const data = this.replaySnapshot(text, chain)?.data;
 			// The replayed header's revision is the revision the replay reached.
-			if (data?.meta.revision === target) return copy.revision === target ? text : serializeDb(data);
+			if (data?.meta.revision === target) return chain.length === 0 ? text : serializeDb(data);
 		}
 		const holding = await this.recoverHolding(target);
 		return holding === null ? null : serializeDb(holding.data);
@@ -1138,7 +1161,7 @@ export class CpbaseStore {
 		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6), the notes of a repeating task's
 		// days (before v7), moved dates (before v8) or calendar links (before v9), so replacing newer memory with it
 		// would silently drop them. Keep them as a conflict copy first.
-		else if (this.holdsDataNewerThan(incomingVersion)) {
+		else if (holdsDataNewerThan(this.current, incomingVersion)) {
 			// The view of a newer file attached no backups: its copy belongs with those of its own database.
 			this.attachBackups(ours.dbId);
 			copy = await this.writeConflictCopy();
@@ -1187,24 +1210,6 @@ export class CpbaseStore {
 			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
 			if (this.needsFullWrite) await this.saveNow();
 		}
-	}
-
-	/**
-	 * True when memory holds data a file of schema `version` cannot have kept: a section or a task (live
-	 * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
-	 * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one before
-	 * v8 (not what a done date was due: loading an older file fills that in); a calendar link before v9.
-	 */
-	private holdsDataNewerThan(version: number): boolean {
-		const data = this.data;
-		if (version < 3 && (data.sections.size > 0 || someTask(data, (t) => t.sectionId !== null))) return true;
-		if (version < 4 && (data.occurrenceRecords.size > 0 || someTask(data, (t) => t.recurrence !== null))) return true;
-		if (version < 5 && data.syncLinks.size > 0) return true;
-		if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
-		if (version < 7 && data.occurrenceOverrides.size > 0) return true;
-		if (version < 8 && [...data.occurrenceOverrides.values()].some((o) => o.movedTo !== undefined)) return true;
-		if (version < 9 && data.calendarLinks.size > 0) return true;
-		return false;
 	}
 
 	/**
