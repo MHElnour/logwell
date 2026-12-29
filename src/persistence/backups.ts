@@ -513,10 +513,8 @@ export class BackupStore {
 		} catch {
 			return;
 		}
-		this.journalEndsLine = false;
 		await this.fs.write(this.journalPath, text);
 		await this.trimDone();
-		this.journalEndsLine = true;
 	}
 
 	/** This device's journal. */

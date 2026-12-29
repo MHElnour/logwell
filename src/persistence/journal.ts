@@ -106,7 +106,7 @@ export function standingsUpTo(entries: readonly JournalEntry[], to: string): Jou
 		stood.push(e);
 		// A save, a copy that was perhaps never written, or a save that only local storage knew of: it follows the entry before.
 		const follows = e.own === undefined || e.copy === true || (e.own === e.rev && e.base !== e.rev);
-		const held = e.copy === true || typeof e.own !== "string" ? -1 : revisions.slice(0, at).lastIndexOf(e.own);
+		const held = typeof e.own !== "string" ? -1 : revisions.slice(0, at).lastIndexOf(e.own);
 		at = follows && held === -1 ? at - 1 : held;
 	}
 	return stood;
