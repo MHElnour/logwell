@@ -28,6 +28,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed changes that could go missing without a notice when the database file was replaced by another database you had used before, an older version of it, and their conflict copy could not be written at that moment. Logwell now tries again before it loads that file.
 - (#348) Fixed changes that could go missing without a notice after Obsidian was closed by force, or the disk was full, at the moment Logwell tidied its log of saved changes.
 - (#348) Fixed a missing notice about a change that was not saved yet when the database file became damaged or was replaced by one from a newer version of Logwell. When Obsidian was closed by force after that, the conflict copy of the change was never mentioned. The next start now tells you about it.
+- (#348) Fixed moved dates of repeating tasks that could go missing without a notice when a device with an older version of Logwell saved the database while Logwell was closed here. They are now kept as a conflict copy, as they already were while Logwell was open.
 - (#348) Fixed the message "Could not save the database" coming back every few seconds while a damaged file was open that Logwell had no backups for.
 
 ## Security

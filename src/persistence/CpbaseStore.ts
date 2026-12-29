@@ -200,6 +200,11 @@ function readText(text: string, now: string, migrations: readonly Migration[] = 
 	}
 }
 
+/** The schema version a loaded text was written as. */
+function writtenVersion({ migratedFrom, data }: Extract<LoadResult, { kind: "ok" }>): number {
+	return migratedFrom ?? schemaVersionOf(data);
+}
+
 export function newRevision(ids: IdGenerator): string {
 	return `r-${ids().replace(/-/g, "").slice(0, 12)}`;
 }
@@ -509,7 +514,7 @@ export class CpbaseStore {
 				this.disk = diskStateOf(text);
 				this.readOnly = null;
 				await this.backupBeforeRewrite(result, text);
-				const lost = await this.checkLostRevision(result.data);
+				const lost = await this.checkLostRevision(result.data, writtenVersion(result));
 				if (lost !== null) {
 					this.emit(lost);
 					await this.goOnFrom(result.data.meta);
@@ -680,12 +685,12 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * The state of `revision` when it is of a newer schema than `data`, which goes on from it: what only the newer one
-	 * can hold (calendar links) is missing from `data`. An older Logwell makes such a version when it restores a backup
-	 * that this one wrote into the shared folder. The header of the first copy tells, so on most opens none is loaded.
+	 * The state of `revision` when it is of a newer schema than `data`, which goes on from it and was written as schema
+	 * `version`: what only the newer one can hold (calendar links) is missing from `data`. An older Logwell makes such a
+	 * version when it restores a backup that this one wrote into the shared folder. The header of the first copy tells,
+	 * so on most opens none is loaded.
 	 */
-	private async stateOfNewerSchema(data: DbData, revision: string): Promise<DbData | null> {
-		const version = schemaVersionOf(data);
+	private async stateOfNewerSchema(data: DbData, version: number, revision: string): Promise<DbData | null> {
 		if (data.meta.revision === revision || version === CURRENT_SCHEMA_VERSION) return null;
 		for await (const { text, chain } of this.copiesLeadingTo(revision)) {
 			const header = readHeader(text);
@@ -820,21 +825,22 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * Checks a file about to be used for the state this device stands on, and
-	 * keeps a copy of that one when the file leaves it out. Returns the event to
-	 * emit, after which the caller goes on from the file (goOnFrom), so it is told
-	 * once: only a loss is told, since our last revision may simply have scrolled
-	 * out of the capped history after many saves on another device.
+	 * Checks a file about to be used, written as schema `version`, for the state
+	 * this device stands on, and keeps a copy of that one when the file leaves it
+	 * out. Returns the event to emit, after which the caller goes on from the file
+	 * (goOnFrom), so it is told once: only a loss is told, since our last revision
+	 * may simply have scrolled out of the capped history after many saves on
+	 * another device.
 	 */
-	private async checkLostRevision(incoming: DbData): Promise<StoreEvent | null> {
+	private async checkLostRevision(incoming: DbData, version: number): Promise<StoreEvent | null> {
 		const { meta } = incoming;
 		const state = await this.standing(meta.dbId);
 		if (state === null) return null;
 		const { revision, own } = state;
 		const there = meta.deviceRevisions.get(this.deps.deviceId);
 		if (holdsRevision(meta, revision)) {
-			const newer = await this.stateOfNewerSchema(incoming, revision);
-			if (newer !== null && holdsDataNewerThan(newer, schemaVersionOf(incoming))) {
+			const newer = await this.stateOfNewerSchema(incoming, version, revision);
+			if (newer !== null && holdsDataNewerThan(newer, version)) {
 				return { type: "lost-revision", revision, path: await this.requireBackups().writeConflict(serializeDb(newer), revision) };
 			}
 			// A write that was taken for failed can have landed.
@@ -1207,9 +1213,9 @@ export class CpbaseStore {
 		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !(await this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history)));
 		// A command can have come in meanwhile, so what is pending is looked at last.
 		const replacesOurs = this.unsavedCopy !== null || !keepsOurs || !(placeholder || (sameDb && !this.isDirty));
-		// The version the arriving file was written as. A file written by an older build after ours holds no calendar links,
-		// also when it descends from our revision, and so does one rolled back to before the first link.
-		const incomingVersion = result.migratedFrom ?? schemaVersionOf(incoming);
+		// A file written by an older build after ours holds no calendar links, also when it descends from our revision, and
+		// so does one rolled back to before the first link.
+		const incomingVersion = writtenVersion(result);
 		const conflicts: ConflictCopy[] = [];
 		// Edits kept when the file turned unreadable are already in their copy (and
 		// a newer-schema memory is not ours to copy, but for what the next file cannot hold).
@@ -1231,7 +1237,7 @@ export class CpbaseStore {
 		// and when this is another database, which it saved in earlier.
 		const kept = this.unsavedCopy?.meta ?? ours;
 		const last = this.readOnly === null && sameDb ? null : await this.standing(incoming.meta.dbId);
-		const lost = last !== null && ((conflicts.length === 0 && copy === null) || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming) : null;
+		const lost = last !== null && ((conflicts.length === 0 && copy === null) || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming, incomingVersion) : null;
 		// No await from here to the replacement, so no command can slip in between and be lost.
 		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy(copy.backups);
 		if (copy !== null) conflicts.push(copy);
@@ -1349,7 +1355,7 @@ export class CpbaseStore {
 			}
 			const last = (await this.standing(this.data.meta.dbId))?.revision ?? null;
 			const holdsLast = last === null || holdsRevision(this.unsavedCopy?.meta ?? this.data.meta, last);
-			const newer = last === null ? null : await this.stateOfNewerSchema(this.data, last);
+			const newer = last === null ? null : await this.stateOfNewerSchema(this.data, schemaVersionOf(this.data), last);
 			let path: string | null = null;
 			if (newer !== null && last !== null) {
 				if (holdsDataNewerThan(newer, schemaVersionOf(this.data))) path = await this.requireBackups().writeConflict(serializeDb(newer), last);

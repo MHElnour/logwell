@@ -163,6 +163,38 @@ describe("a file from an older schema arriving externally", () => {
 		after(h);
 	});
 
+	it.each([
+		{ name: "while Logwell is closed", damagedFirst: false, open: false },
+		{ name: "after a damaged file it was opened on", damagedFirst: true, open: true },
+		{ name: "after a damaged file it was opened on, while Logwell is closed", damagedFirst: true, open: false },
+	])("#348: a v7 file that goes on from ours without a moved date, $name: the date is in the copy, told once", async ({ damagedFirst, open }) => {
+		const h = harness();
+		const reopen = async (): Promise<void> => {
+			await h.store.close();
+			h.store = h.newStore();
+			h.events.length = 0;
+			await h.store.open();
+		};
+		await h.store.open();
+		h.addTask(makeTask("t1", { recurrence: daily }));
+		const own = movedDate("2026-10-06", "2026-10-09");
+		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
+		await h.saveNow();
+		await h.store.close();
+		const older = asOlder(7, h.dbText(), "r-old-remote");
+		if (damagedFirst) {
+			h.fs.files.set(DB_PATH, older.slice(0, 200));
+			await reopen();
+		}
+		h.fs.files.set(DB_PATH, older);
+		await (open ? h.store.handleExternalChange() : reopen());
+		const copies = h.events.flatMap((e) => (e.type === "lost-revision" || e.type === "conflict" ? [e.path] : []));
+		expect(copies).toHaveLength(1);
+		expect(load(h.fs.files.get(copies[0]!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual(own);
+		await reopen();
+		expect(h.events.some((e) => e.type === "lost-revision")).toBe(false);
+	});
+
 	it("an ordinary current-schema descendant still fast-forwards with no conflict and no notice", async () => {
 		const h = harness();
 		await h.store.open();
