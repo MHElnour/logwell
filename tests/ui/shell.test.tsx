@@ -484,6 +484,33 @@ describe("undo shortcut", () => {
 		expect([tasksOf(m), m.host.messages]).toEqual([1, []]);
 	});
 
+	it.each<[string, (root: HTMLElement) => Promise<void>]>([
+		[
+			"a tag picked and removed with its ×",
+			async (root) => {
+				await click(q(root, '.cp-pop-row[data-row="tags"]'));
+				await click(q(root, ".cp-pop-choice"));
+				await click(q(root, ".cp-qa-manual-remove"));
+			},
+		],
+		[
+			"High picked, then None",
+			async (root) => {
+				await click(q(root, ".cp-pri-flag.cp-flag-1"));
+				await click(q(root, ".cp-pri-flag.cp-flag-0"));
+			},
+		],
+	])("#4: a button of an add bar that is empty again undoes the saved change (%s)", async (_name, pick) => {
+		const m = await withTasks();
+		await m.h.app.tags.create("home");
+		await settle();
+		const more = q(m.root, '.cp-qa-tool[data-tool="more"]');
+		await click(more);
+		await pick(m.root);
+		if (m.root.querySelector(".cp-pop") !== null) await pressKey(q(m.root, ".cp-pop"), "Escape");
+		expect(ctrlZ(more)).toBe(true);
+	});
+
 	it("#4: a button of the add bar undoes again once the draft is gone", async () => {
 		const m = await withTasks();
 		const input = q<HTMLInputElement>(m.root, ".cp-qa input");

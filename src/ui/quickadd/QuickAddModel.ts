@@ -128,12 +128,25 @@ export class QuickAddModel {
 		return id === undefined ? undefined : this.env.app.store.state.tasks.get(id);
 	}
 
-	/** Whether it holds something of the user's: text, or a value set by hand (not a preset one). */
+	/** Whether it holds something of the user's: text, or a value that a fresh form with this preset does not have. */
 	get hasDraft(): boolean {
-		const { preset } = this.env;
-		// The list of a subtask is its parent's.
-		const isPicked = [...this.manual].some((field) => field !== "category" || this.parent === undefined);
-		return this.input !== "" || isPicked || this.tagKeys !== null || this.urgent !== (preset.urgent ?? false) || this.important !== (preset.important ?? false);
+		return this.input !== "" || this.valuesKey() !== new QuickAddModel(this.env, () => undefined).valuesKey();
+	}
+
+	/** Every value the task would get besides its title, to compare two forms. */
+	private valuesKey(): string {
+		return JSON.stringify([
+			this.dateInputs(),
+			this.deadlineInput(),
+			this.durationInput(),
+			this.repeatValue(),
+			this.categoryValue(),
+			this.notePathValue(),
+			this.priorityValue(),
+			this.tagKeysValue().sort(),
+			this.urgent,
+			this.important,
+		]);
 	}
 
 	// -- Parsing ------------------------------------------------------------------
