@@ -21,6 +21,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#339) When more than four tasks overlap in the week view of the calendar, it now draws three of them and a "+k" button for the rest. In narrow days, as in a small window, that starts with three tasks: one is drawn, so that its title has more room. Click the button for a list of all tasks of that hour, and click one to open it. The week also opens much faster when you have thousands of tasks.
 - (#335) The Eisenhower matrix opens and scrolls much faster when you have thousands of tasks.
 - (#335) Search keeps up with your typing when thousands of tasks match.
 - (#4) On the Focus page you now search for the task to focus on: click the **Focus on** card and type part of its title. Each task shows its list, and a subtask its parent. The page also opens much faster when you have thousands of tasks.

@@ -29,7 +29,9 @@ At first the calendar shows every task and subtask that has a date or a deadline
 The week view shows when each thing happens. Each day is a column with 24 hour rows, today's header is highlighted, and a line marks the current time. The grid opens at about 07:00, or about an hour before the current time if today is in view and that is later.
 
 - **Timed tasks** are blocks at their time. A block is as tall as the task's planned duration. A task with a time but no duration gets a half-hour block with a dashed edge, marked "no duration".
-- Blocks that overlap sit side by side. A block that runs past midnight continues at the top of the next day.
+- Blocks that overlap sit side by side. In a wide day up to four fit; when more overlap, the day draws three and a "+k" button, such as "+5", at the time the others start. In a narrow day, as in a small window, up to two fit; when more overlap, the day draws one and the button. Which of the two it is follows the width of the days, for example when you open the details beside the week.
+- Click a "+k" button for a list of every task that starts within that hour, with its time, and click a task there to open it. With the keyboard, move through the list with the Up and Down arrow keys. Escape closes it.
+- A block that runs past midnight continues at the top of the next day.
 - **The all-day row** at the top lists tasks that have a date but no time, and deadlines, marked with an alarm clock. When a task's date and deadline are the same day, it shows once, at its time if it has one, with the alarm clock.
 - The all-day row shows three entries a day, then "+k more", which opens the whole row. **Show less** closes it again.
 - On the day the clocks go forward, the skipped hour is hatched. On the day they go back, the repeated hour is marked "×2".
@@ -56,6 +58,8 @@ When plans change, drag the entry with the mouse or a pen. Each drop is one chan
 - **A timed block** moves to another day or time. Times snap to 15 minutes, and the task keeps its duration. For a block that runs past midnight, you can drag either part.
 - **An all-day entry** moves to another day in the all-day row and stays without a time.
 - **In the month view**, drag an entry to another day. A timed task keeps its time.
+
+A "+k" button and the tasks in its list cannot be dragged, because the button stands for several tasks at once. To move one of them, click it in the list and change its date or time in the details. You can drop a task on a "+k" button, as on any other time of that day.
 
 A timed block cannot go onto the all-day row, and an all-day entry cannot go onto the hour grid. The calendar marks such a spot as refused, and the drop does nothing.
 

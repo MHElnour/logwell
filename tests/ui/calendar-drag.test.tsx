@@ -4,7 +4,7 @@ import { movedDate, noted, rule } from "../domain/recurrence-fixtures";
 import { escapeRegExp } from "../helpers";
 import { storeOverride } from "../app/harness";
 import { type AppMount, at, byLabel, click, day, dragTo, keydown, mountApp, pointer, recordNotices, rect, releaseAt, settle, taskOf } from "./app-helpers";
-import { cal, cell, entries, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
+import { cal, cell, crowd, dayWidth, entries, entry, foldButtons, foldList, foldRow, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
 import { recordChoices } from "./repeat-helpers";
 import { css, cssBlock, cssSection } from "./styles-helpers";
 
@@ -317,6 +317,121 @@ describe("week: resize", () => {
 		expect(h.hasAttribute("aria-label")).toBe(false);
 		// Date entries and deadline flags have none either.
 		expect(cal(m.root).querySelector(".cp-cal-allday-cell .cp-cal-resize")).toBeNull();
+	});
+});
+
+describe("#339: a crowded hour", () => {
+	/** Five tasks at 21:00 on Thursday: "Crowd 1" to "Crowd 3" are drawn, the others are in the "+2". In narrow days only "Crowd 1" is. */
+	async function crowdReady(isNarrow = false) {
+		if (isNarrow) dayWidth(100);
+		const m = await mountApp();
+		await crowd(m, 5);
+		await openCalendar(m);
+		stubWeek(m.root);
+		return m;
+	}
+	const NINE_PM = y(21 * 60);
+	const noDrag = (m: AppMount) => expect([ghost(m), cal(m.root).classList.contains("is-dragging"), cal(m.root).querySelector(".is-dragging, .is-drop-target")]).toEqual([null, false, null]);
+
+	describe.each([["wide", false], ["narrow", true]])("in %s days", (_form, isNarrow) => {
+		it.each<[string, (m: AppMount) => Promise<Element> | Element]>([
+			["the +k", (m) => foldButtons(m.root)[0]!],
+			["a row of its list, of a task that is folded", async (m) => {
+				await click(foldButtons(m.root)[0]);
+				return foldRow(m.root, "Crowd 5");
+			}],
+			["a row of its list, of a task that is drawn", async (m) => {
+				await click(foldButtons(m.root)[0]);
+				return foldRow(m.root, "Crowd 1");
+			}],
+		])("a press on %s that moves the pointer drags and changes nothing", async (_name, target) => {
+			const m = await crowdReady(isNarrow);
+			const el = await target(m);
+			const { state } = m.h.app.store;
+			await dragTo(el, { x: colX(THU) + 40, y: NINE_PM + 8 }, { x: colX(SAT), y: y(9 * 60) }, false);
+			noDrag(m);
+			expect(el.querySelector(".cp-cal-resize")).toBeNull();
+			await releaseAt(el, { x: colX(SAT), y: y(9 * 60) });
+			noDrag(m);
+			expect(m.h.app.store.state).toBe(state);
+		});
+
+		it.each(isNarrow ? ["Crowd 1"] : ["Crowd 1", "Crowd 2", "Crowd 3"])("the drawn block %s moves alone", async (name) => {
+			const m = await crowdReady(isNarrow);
+			const update = vi.spyOn(m.h.app.tasks, "update");
+			await dragTo(entry(cal(m.root), name, ".cp-cal-daycol"), { x: colX(THU), y: NINE_PM + 10 }, { x: colX(FRI), y: NINE_PM + 10 - 48 });
+			expect(update).toHaveBeenCalledTimes(1);
+			expect(taskOf(m, name).scheduled).toEqual(at("2026-10-02", "20:00"));
+			const others = ["Crowd 1", "Crowd 2", "Crowd 3", "Crowd 4", "Crowd 5"].filter((n) => n !== name);
+			expect(others.map((n) => taskOf(m, n).scheduled)).toEqual(Array(4).fill(at("2026-10-01", "21:00")));
+			// Four are left at that time: wide days draw them all again, narrow ones fold three.
+			expect([foldButtons(m.root).length, cal(m.root).querySelectorAll(".cp-cal-daycol .cp-cal-entry").length]).toEqual(isNarrow ? [1, 2] : [0, 5]);
+		});
+
+		it("a drawn block is resized as ever", async () => {
+			const m = await crowdReady(isNarrow);
+			const handle = entry(cal(m.root), "Crowd 1").querySelector(".cp-cal-resize")!;
+			await dragTo(handle, { x: colX(THU), y: y(22 * 60) - 2 }, { x: colX(THU), y: y(22 * 60 + 30) });
+			expect([taskOf(m, "Crowd 1").plannedDurationMin, taskOf(m, "Crowd 2").plannedDurationMin]).toEqual([90, 60]);
+		});
+	});
+
+	it.each<[string, (el: Element) => Promise<void>, string]>([
+		["the drop", (el) => releaseAt(el, { x: colX(FRI), y: NINE_PM + 10 - 48 }), "2026-10-02T20:00"],
+		["Escape", async (el) => {
+			keydown(document.body, "Escape");
+			await releaseAt(el, { x: colX(FRI), y: NINE_PM + 10 - 48 });
+		}, "2026-10-01T21:00"],
+	])("days that get narrow during a drag stay as they are until %s", async (_name, end, start) => {
+		const days = dayWidth(200);
+		const m = await crowdReady();
+		const update = vi.spyOn(m.h.app.tasks, "update");
+		// Narrow days fold this one: gone from the page, it would end the drag.
+		const block = entry(cal(m.root), "Crowd 3");
+		await dragTo(block, { x: colX(THU), y: NINE_PM + 10 }, { x: colX(FRI), y: NINE_PM + 10 - 48 }, false);
+		await days.to(m.root, 100);
+		expect([block.isConnected, foldButtons(m.root)[0]!.textContent, ghost(m) !== null]).toEqual([true, expect.stringContaining("+2"), true]);
+		await end(block);
+		noDrag(m);
+		expect(update).toHaveBeenCalledTimes(start.endsWith("20:00") ? 1 : 0);
+		expect(taskOf(m, "Crowd 3").scheduled).toMatchObject({ local: start });
+		expect(["Crowd 1", "Crowd 2", "Crowd 4", "Crowd 5"].map((n) => taskOf(m, n).scheduled)).toEqual(Array(4).fill(at("2026-10-01", "21:00")));
+		// Now they are narrow.
+		expect(foldButtons(m.root)[0]!.textContent).toContain(start.endsWith("20:00") ? "+3" : "+4");
+	});
+
+	it("a task dropped on the +k goes to that day and time, also into the +k, and can be undone", async () => {
+		const m = await crowdReady();
+		const notices = recordNotices(m.host);
+		await m.h.app.tasks.create({ title: "Quick call", scheduled: at("2026-10-02", "09:00"), plannedDurationMin: 30 });
+		await settle();
+		// The strip of the "+k" is the right end of the column.
+		await dragTo(entry(cal(m.root), "Quick call"), { x: colX(FRI), y: y(9 * 60) + 4 }, { x: 100 * THU + 95, y: NINE_PM + 4 });
+		expect(taskOf(m, "Quick call").scheduled).toEqual(at("2026-10-01", "21:00"));
+		expect(entries(cal(m.root), "Quick call")).toEqual([]);
+		expect(foldButtons(m.root)[0]!.textContent).toContain("+3");
+		expect(notices.map((n) => n.message)).toEqual(['Moved "Quick call".']);
+		await m.host.undoButtons.at(-1)!();
+		expect(taskOf(m, "Quick call").scheduled).toEqual(at("2026-10-02", "09:00"));
+	});
+
+	it.each(["pointermove", "pointerup", "lostpointercapture"])("a block that folds into the +k while it is dragged ends the drag and writes nothing (%s)", async (next) => {
+		const m = await crowdReady();
+		const block = entry(cal(m.root), "Crowd 3");
+		await dragTo(block, { x: colX(THU), y: NINE_PM + 10 }, { x: colX(FRI), y: NINE_PM + 10 }, false);
+		expect(ghost(m)).not.toBeNull();
+		// A sync brings a longer task at that time: it takes the first column, and the dragged block has none any more.
+		await crowd(m, 1, { plannedDurationMin: 90 }, "Longer");
+		expect([block.isConnected, entries(cal(m.root), "Crowd 3")]).toEqual([false, []]);
+		const { state } = m.h.app.store;
+		// The block is gone: what the pointer does next reaches only the page.
+		document.dispatchEvent(pointer(next, colX(FRI), NINE_PM + 60));
+		await settle();
+		noDrag(m);
+		document.dispatchEvent(pointer("pointerup", colX(FRI), NINE_PM + 60));
+		await settle();
+		expect(m.h.app.store.state).toBe(state);
+		expect([foldList(m.root), details(m)]).toEqual([null, null]);
 	});
 });
 

@@ -138,19 +138,49 @@ export interface TimedSegment {
 	 * this differs from `startMin + durationMin` as wall-clock arithmetic.
 	 */
 	endLocal: string;
+	/** Its place among the columns of its group, a run of overlapping blocks. */
 	column: number;
+	/** How many columns its group has. */
 	columns: number;
 }
+
+/** A block that the week draws. */
+export interface DrawnBlock {
+	segment: TimedSegment;
+	/** How many columns share the width: those of its group, or of a crowded group the drawn ones. */
+	columns: number;
+	/** Its group has more columns than the day draws: the drawn ones leave room for the "+k" of a FoldedWindow. */
+	isCrowded: boolean;
+}
+
+/** One "+k" of the week: the blocks of a crowded group that start less than an hour after the first of them. */
+export interface FoldedWindow {
+	date: LocalDate;
+	/** The start of its first block. */
+	startMin: number;
+	/** All of them, the drawn ones too, in the order of the day. */
+	segments: TimedSegment[];
+	/** Those of them that are not drawn; at least 1. */
+	folded: TimedSegment[];
+}
+
+export type DayItem = DrawnBlock | FoldedWindow;
 
 export interface WeekLayout {
 	days: LocalDate[];
 	allDay: Map<LocalDate, AllDayEntry[]>;
 	timed: Map<LocalDate, TimedSegment[]>;
+	/** The blocks of `timed` in their groups, for `dayItems`. */
+	groups: Map<LocalDate, TimedSegment[][]>;
 	hours: DayHours[];
 }
 
 /** How long the calendar draws a timed task with no planned duration. */
 export const DEFAULT_DURATION_MIN = 30;
+/** The most columns a group is drawn with in full, and how many are drawn of a group with more. */
+const COLUMN_LIMITS = { wide: { full: 4, crowded: 3 }, narrow: { full: 2, crowded: 1 } };
+/** How long after its first block a "+k" still takes in others. */
+const FOLD_MIN = 60;
 const NO_RECORDS: readonly OccurrenceRecord[] = [];
 
 function compareAllDay(a: AllDayEntry, b: AllDayEntry): number {
@@ -170,12 +200,14 @@ function compareSegments(a: TimedSegment, b: TimedSegment): number {
  * Greedy interval colouring over segments sorted by start. A cluster is
  * a run of segments connected by overlaps; end == start does not overlap.
  */
-function assignColumns(sorted: TimedSegment[]): void {
+function assignColumns(sorted: TimedSegment[]): TimedSegment[][] {
+	const groups: TimedSegment[][] = [];
 	let cluster: TimedSegment[] = [];
 	let columnEnds: number[] = [];
 	let clusterEnd = -1;
 	const close = (): void => {
 		for (const s of cluster) s.columns = columnEnds.length;
+		if (cluster.length > 0) groups.push(cluster);
 		cluster = [];
 		columnEnds = [];
 	};
@@ -193,6 +225,34 @@ function assignColumns(sorted: TimedSegment[]): void {
 		cluster.push(s);
 	}
 	close();
+	return groups;
+}
+
+/**
+ * What the week draws of a day, in its order: every block, and of a crowded group the first columns and a "+k" for the
+ * rest of each window, after the blocks that start with it. A narrow day folds sooner; the windows are the same.
+ */
+export function dayItems(groups: readonly TimedSegment[][], isNarrow: boolean): DayItem[] {
+	const limits = isNarrow ? COLUMN_LIMITS.narrow : COLUMN_LIMITS.wide;
+	const items: DayItem[] = [];
+	for (const group of groups) {
+		const isCrowded = group[0]!.columns > limits.full;
+		const columns = isCrowded ? limits.crowded : group[0]!.columns;
+		for (let from = 0; from < group.length; ) {
+			const { date, startMin } = group[from]!;
+			let to = from;
+			while (to < group.length && group[to]!.startMin < startMin + FOLD_MIN) to++;
+			const segments = group.slice(from, to);
+			const folded = segments.filter((s) => s.column >= columns);
+			const drawn = segments.filter((s) => s.column < columns).map((segment) => ({ segment, columns, isCrowded }));
+			const first = drawn.filter((b) => b.segment.startMin === startMin);
+			items.push(...first);
+			if (folded.length > 0) items.push({ date, startMin, segments, folded });
+			items.push(...drawn.slice(first.length));
+			from = to;
+		}
+	}
+	return items;
 }
 
 /**
@@ -210,12 +270,13 @@ function assignColumns(sorted: TimedSegment[]): void {
 export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: CalendarContext): WeekLayout {
 	const allDay = new Map<LocalDate, AllDayEntry[]>();
 	const timed = new Map<LocalDate, TimedSegment[]>();
+	const groups = new Map<LocalDate, TimedSegment[][]>();
 	for (const d of days) {
 		allDay.set(d, []);
 		timed.set(d, []);
 	}
 	const hours = days.map((d) => dayHours(d, ctx.zone));
-	if (days.length === 0) return { days, allDay, timed, hours };
+	if (days.length === 0) return { days, allDay, timed, groups, hours };
 
 	let minDay = days[0] as LocalDate;
 	let maxDay = minDay;
@@ -331,11 +392,11 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	}
 
 	for (const list of allDay.values()) list.sort(compareAllDay);
-	for (const list of timed.values()) {
+	for (const [date, list] of timed) {
 		list.sort(compareSegments);
-		assignColumns(list);
+		groups.set(date, assignColumns(list));
 	}
-	return { days, allDay, timed, hours };
+	return { days, allDay, timed, groups, hours };
 }
 
 export interface MonthCell {
