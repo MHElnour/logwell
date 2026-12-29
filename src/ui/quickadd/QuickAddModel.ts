@@ -120,6 +120,14 @@ export class QuickAddModel {
 		return id === undefined ? undefined : this.env.app.store.state.tasks.get(id);
 	}
 
+	/** Whether it holds something of the user's: text, or a value set by hand (not a preset one). */
+	get hasDraft(): boolean {
+		const { preset } = this.env;
+		// The list of a subtask is its parent's.
+		const isPicked = [...this.manual].some((field) => field !== "category" || this.parent === undefined);
+		return this.input !== "" || isPicked || this.tagKeys !== null || this.urgent !== (preset.urgent ?? false) || this.important !== (preset.important ?? false);
+	}
+
 	// -- Parsing ------------------------------------------------------------------
 
 	private zone(): string {

@@ -328,7 +328,8 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 /**
  * Cmd/Ctrl+Z undoes the last change, from anywhere in the page but a text field, and with the focus on nothing (as after
  * a click on text) while the page is the one in front. What is open over the page (`hasOverlay`) keeps the key, and so
- * does what took it before, such as a hotkey. One listener on the document, so that one press never undoes twice.
+ * do an add bar with a draft in it and what took the key before, such as a hotkey. One listener on the document, so that
+ * one press never undoes twice.
  */
 function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
 	useEffect(() => {
@@ -340,8 +341,6 @@ function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
 			if (target === doc.body ? !host.isActive() : !root.contains(target)) return;
 			// A click on a checkbox leaves the focus on it, and it has nothing of its own to undo.
 			if (target.matches('input:not([type="checkbox"]), textarea') || target.isContentEditable) return;
-			// The panel that edits a chip of the add bar is no popover, but has fields and keys of its own.
-			if (target.closest(".cp-qa-panel") !== null) return;
 			if (hasOverlay(doc, root)) return;
 			e.preventDefault();
 			// Holding the key undoes one change only.

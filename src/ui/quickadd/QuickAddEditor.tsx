@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { clamp } from "../../domain/text";
 import type { Chip } from "../../parsing";
-import { SelectOptions, SrOnly } from "../common";
+import { SelectOptions, SrOnly, isUndoKey } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
@@ -126,8 +126,13 @@ export function QuickAddEditor(props: {
 		tags: model.env.app.store.state.tags,
 	};
 
+	/** With a draft in the bar the undo key is meant for that, never for the last saved change. A field undoes its own text. */
+	const onUndoKey = (e: KeyboardEvent) => {
+		if (isUndoKey(e) && model.hasDraft) e.stopPropagation();
+	};
+
 	return (
-		<div ref={rootRef} class="cp-qa">
+		<div ref={rootRef} class="cp-qa" onKeyDown={onUndoKey}>
 			<div class="cp-qa-card">
 				<div ref={wrapRef} class="cp-qa-barwrap">
 					<div class="cp-qa-bar">

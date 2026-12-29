@@ -4,7 +4,7 @@ import { ACCENTS, DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/setti
 import { accentClass } from "../../src/ui/accent";
 import { ICON, listIcon } from "../../src/ui/icons";
 import { makeReadOnly } from "../app/harness";
-import { type AppMount, click, contextMenu, flushEffects, keydown, menuItem, mountApp, mountNode, pressPlain, q, settle, tagRow, typeInto } from "./app-helpers";
+import { type AppMount, click, contextMenu, flushEffects, keydown, menuItem, mountApp, mountNode, pressKey, pressPlain, q, settle, tagRow, typeInto } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 // Design tokens' markup hooks, page icons and sidebar, accent, empty states.
@@ -413,6 +413,50 @@ describe("undo shortcut", () => {
 		expect([".cp-qa-panel", ".cp-qa-apply"].map((part) => ctrlZ(q(m.root, part)))).toEqual([false, false]);
 		await settle();
 		expect(tasksOf(m)).toBe(1);
+	});
+
+	const draft = "Pay rent friday !1 #home";
+	it.each<[part: string, selector: string, text: string]>([
+		["a chip", '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main', draft],
+		["the remove button of a chip", ".cp-qa-chip-remove", draft],
+		["a tool button", '.cp-qa-tool[data-tool="date"]', draft],
+		["the text field", ".cp-qa input", draft],
+		["a tool button, with only a value set by hand", '.cp-qa-tool[data-tool="more"]', ""],
+		["the remove button of a value set by hand", ".cp-qa-manual-remove", ""],
+	])("#4: undoes no saved change while the add bar holds a draft, on %s", async (_part, selector, text) => {
+		const m = await withTasks();
+		if (text !== "") await typeInto(q<HTMLInputElement>(m.root, ".cp-qa input"), text);
+		else {
+			await click(q(m.root, '.cp-qa-tool[data-tool="more"]'));
+			await click(q(m.root, ".cp-pri-flag.cp-flag-1"));
+			await pressKey(q(m.root, ".cp-pop"), "Escape");
+			expect(m.root.querySelector(".cp-pop")).toBeNull();
+		}
+		expect(ctrlZ(q(m.root, selector))).toBe(false);
+		await settle();
+		expect([tasksOf(m), m.host.messages]).toEqual([1, []]);
+	});
+
+	it("#4: a chip taken out with Delete, then the undo key: the saved task stays", async () => {
+		const m = await withTasks();
+		await typeInto(q<HTMLInputElement>(m.root, ".cp-qa input"), draft);
+		const chip = q<HTMLElement>(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main');
+		chip.focus();
+		await pressKey(chip, "Delete");
+		expect(document.activeElement!.className).toBe("cp-qa-chip-main");
+		expect(ctrlZ(document.activeElement!)).toBe(false);
+		await settle();
+		expect(tasksOf(m)).toBe(1);
+	});
+
+	it("#4: a button of the add bar undoes again once the draft is gone", async () => {
+		const m = await withTasks();
+		const input = q<HTMLInputElement>(m.root, ".cp-qa input");
+		await typeInto(input, draft);
+		await typeInto(input, "");
+		expect(ctrlZ(q(m.root, '.cp-qa-tool[data-tool="date"]'))).toBe(true);
+		await settle();
+		expect(tasksOf(m)).toBe(0);
 	});
 
 	it("leaves the key to a text field", async () => {
