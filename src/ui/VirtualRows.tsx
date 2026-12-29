@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type IndexRange, OVERSCAN_PX, type VirtualHandle, covers, itemOffsets, rangeIn, registerVirtual, renderIndices, virtualHandle, windowPlan } from "./virtual";
+import { type IndexRange, OVERSCAN_PX, ROW_BOXES, type VirtualHandle, covers, itemOffsets, rangeIn, registerVirtual, renderIndices, virtualHandle, windowPlan } from "./virtual";
 
 // One listbox of task rows, or one board column's
 // cards. Disabled, it renders `items.map(renderItem)` inside the listbox element, exactly as the plain markup did.
@@ -101,9 +101,8 @@ function indexMap(layout: Layout): Map<string, number> {
 	return layout.index;
 }
 
-const BOXES = ":is(.cp-task-rows, .cp-board-cards)";
 /** The drawn rows and cards of a scroller, and with them the headings and buttons of the groups. */
-const ROWS = `${BOXES} > :not(.cp-virtual-spacer)`;
+const ROWS = `${ROW_BOXES} > :not(.cp-virtual-spacer)`;
 const HEADINGS = ".cp-task-group > :not(.cp-task-rows)";
 const LANDMARKS = `${HEADINGS}, ${ROWS}`;
 
@@ -142,7 +141,7 @@ function readAnchor(scroller: HTMLElement): ScrollAnchor | null {
 	if (scroller.scrollTop <= 0) return null;
 	const view = scroller.getBoundingClientRect();
 	// The lists start in view: what is above them (a search field, the add bar) still shows, and stays where it is.
-	const start = scroller.querySelector(`${HEADINGS}, ${BOXES} > *`);
+	const start = scroller.querySelector(`${HEADINGS}, ${ROW_BOXES} > *`);
 	if (start === null || start.getBoundingClientRect().top >= view.top) return null;
 	const debt = owed.get(scroller);
 	const zero = view.top + (debt?.at === scroller.scrollTop ? debt.px : 0);
@@ -195,7 +194,7 @@ export function useScrollAnchor(state: readonly unknown[], scrollers: () => Iter
 				return set !== from;
 			};
 			const moved = putBack();
-			for (const box of scroller.querySelectorAll(BOXES)) virtualHandle(box)?.follow(putBack, moved);
+			for (const box of scroller.querySelectorAll(ROW_BOXES)) virtualHandle(box)?.follow(putBack, moved);
 		}
 		anchors.current = [];
 	});

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { scrollersAround } from "./drag";
 import { hasOverlay, openedFrom, whenOverlaysClose } from "./overlays";
 import { ROW_ITEMS, holdToggle } from "./rowItem";
-import { virtualHandle } from "./virtual";
+import { ROW_BOXES, virtualHandle } from "./virtual";
 
 // The keyboard focus of the shared task rows and board cards. A row that is completed, deleted, edited, undone or
 // synced out of its list takes the focus with it: the browser then has it nowhere, and the next key goes nowhere. So a
@@ -10,7 +10,6 @@ import { virtualHandle } from "./virtual";
 // focus to the row that took its place. A key that moves a row (1 to 4, Alt+Arrow) keeps the focus on it: that view
 // focuses the row itself, earlier, and then nothing is lost here.
 
-const BOXES = ".cp-task-rows, .cp-board-cards";
 /** The parts of a view that are lists of their own: a matrix quadrant, a board column. Without any the view is one list. */
 const PARTS = "[data-quadrant], [data-column]";
 const COMPLETED = ".cp-completed-group";
@@ -74,11 +73,11 @@ function readHeld(root: HTMLElement | null): Held | null {
 	const active = root === null ? null : readFocus(root);
 	if (root === null || active === null) return null;
 	const row = active.closest<HTMLElement>(ROW_ITEMS);
-	const el = row?.closest<HTMLElement>(BOXES) ?? null;
+	const el = row?.closest<HTMLElement>(ROW_BOXES) ?? null;
 	if (row === null || el === null || !root.contains(el)) return null;
 	const part = row.closest<HTMLElement>(PARTS) ?? root;
 	const completed = el.closest(COMPLETED) !== null;
-	const boxes = [...part.querySelectorAll<HTMLElement>(BOXES)].filter((b) => (b.closest(COMPLETED) !== null) === completed).map(readBox);
+	const boxes = [...part.querySelectorAll<HTMLElement>(ROW_BOXES)].filter((b) => (b.closest(COMPLETED) !== null) === completed).map(readBox);
 	const box = boxes.findIndex((b) => b.el === el);
 	const key = keyOf(row);
 	const [outer, items] = [...boxes[box]!.inside].find(([, inside]) => inside.includes(key)) ?? [key, [key]];
@@ -141,7 +140,7 @@ function restore(held: Held, controls: readonly string[]): void {
 	if (doc.activeElement !== null && doc.activeElement !== doc.body) return;
 	if (root.closest("[hidden]") !== null) return;
 	// A row that is about to be drawn gets it.
-	if ([...root.querySelectorAll(BOXES)].some((box) => virtualHandle(box)?.pendingKey != null)) return;
+	if ([...root.querySelectorAll(ROW_BOXES)].some((box) => virtualHandle(box)?.pendingKey != null)) return;
 	const options: FocusOptions = { preventScroll: !held.shown };
 	const take = (el: HTMLElement | null | undefined): boolean => {
 		if (el == null) return false;

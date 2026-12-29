@@ -9,6 +9,9 @@ export const VIRTUAL_THRESHOLD = 150;
 /** How far above and below the viewport rows are drawn. A redraw happens once the viewport comes within half of it of the drawn edge. */
 export const OVERSCAN_PX = 600;
 
+/** The listboxes of rows and cards, windowed or not. */
+export const ROW_BOXES = ":is(.cp-task-rows, .cp-board-cards)";
+
 /** A half-open run of item indexes [start, end); empty when start === end. */
 export interface IndexRange {
 	start: number;
