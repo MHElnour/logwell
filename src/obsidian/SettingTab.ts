@@ -71,7 +71,7 @@ export class CheckpointSettingTab extends PluginSettingTab {
 					},
 					{
 						name: "Upcoming days",
-						desc: "How many days the Upcoming list covers, starting today.",
+						desc: "How many days the Upcoming list covers, starting tomorrow.",
 						control: { type: "number", key: "upcomingDays", min: UPCOMING_DAYS_RANGE.min, max: UPCOMING_DAYS_RANGE.max, step: 1, defaultValue: DEFAULT_SETTINGS.upcomingDays },
 					},
 					{
