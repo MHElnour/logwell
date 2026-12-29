@@ -1157,6 +1157,34 @@ describe("edits missing from the version that ends a read-only state", () => {
 	});
 });
 
+describe("a copy of missing edits that cannot be written at first", () => {
+	const theirs = () => descendant(emptyDbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs");
+
+	it.each<{ name: string; file: () => string }>([
+		{ name: "has nothing to rewrite", file: theirs },
+		{ name: "has a record to repair", file: () => theirs().replace('"title":"Task theirs"', '"title":""') },
+		{ name: "is of an older schema", file: () => atSchema(theirs(), 7) },
+	])("#348: when the file $name, the open fails and writes nothing, and the next one tells", async ({ file }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		await a.store.close();
+		const text = file();
+		a.fs.files.set(a.dbPath, text);
+		a.fs.failNextWrite((p) => p.startsWith(`${ROOT}/conflicts/`));
+		await expect(reopen(a)).rejects.toThrow();
+		// A version that arrives before the plugin closes this store is not taken in over the one not checked.
+		const later = descendant(text, (d) => d, "r-later");
+		a.fs.files.set(a.dbPath, later);
+		await a.store.handleExternalChange();
+		await a.store.close();
+		expect(a.dbText()).toBe(later);
+		a.fs.files.set(a.dbPath, text);
+		await reopen(a);
+		await expectToldOnce(a, ["mine"], "theirs");
+	});
+});
+
 describe("another version that arrives while Logwell is open", () => {
 	it.each<{ name: string; newer: (a: Harness, b: Harness) => Promise<void>; kept: string[] }>([
 		{ name: "saved here", newer: (a) => save(a, "mine"), kept: ["mine", "old"] },

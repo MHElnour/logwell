@@ -481,8 +481,16 @@ export class CpbaseStore {
 
 	// -- open ------------------------------------------------------------------
 
+	/** A store whose open failed did not finish the check of what it loaded, so it takes nothing in and writes nothing. */
 	open(): Promise<void> {
-		return this.enqueue(() => this.openNow());
+		return this.enqueue(async () => {
+			try {
+				await this.openNow();
+			} catch (err) {
+				this.closed = true;
+				throw err;
+			}
+		});
 	}
 
 	private async openNow(): Promise<void> {
@@ -496,18 +504,16 @@ export class CpbaseStore {
 				this.disk = diskStateOf(text);
 				this.readOnly = null;
 				await this.backupBeforeRewrite(result, text);
-				if (result.migratedFrom !== null) {
-					this.needsFullWrite = true;
-					this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
-				}
-				if (result.issues.length > 0) this.needsFullWrite = true;
-				this.reportRepairs(result.issues);
-				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
 				const lost = await this.checkLostRevision(result.data);
 				if (lost !== null) {
 					this.emit(lost);
 					await this.goOnFrom(result.data.meta);
 				}
+				// Not sooner: a save makes the file this device's own, and the next open looks for nothing before it.
+				this.needsFullWrite = result.migratedFrom !== null || result.issues.length > 0;
+				if (result.migratedFrom !== null) this.emit({ type: "migrated", from: result.migratedFrom, to: schemaVersionOf(result.data) });
+				this.reportRepairs(result.issues);
+				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
 				if (this.needsFullWrite) await this.saveNow();
 				// The session-start snapshot is not forced: it is skipped when unchanged.
 				else await this.snapshotIfDue(this.serialize(), false);
