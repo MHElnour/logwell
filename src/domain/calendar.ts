@@ -3,7 +3,7 @@ import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./
 import { type ProjectedKind, projectOccurrences } from "./recurrence";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
-import { addDays, clockTimeOf, DAY_MIN, monthStart, shiftMonth, yearMonthOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallTimeToDateTime, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
+import { addDays, clockTimeOf, DAY_MIN, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
 import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
@@ -252,33 +252,30 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			return entry;
 		}
 		if (inRange(scheduled.local, task.plannedDurationMin)) {
-			// One Luxon parse per task. In the display zone itself the stored wall time is the answer.
-			const sameZone = scheduled.tz === ctx.zone;
-			const startDt = wallTimeToDateTime(scheduled.local, scheduled.tz);
-			const shown = sameZone ? startDt : startDt.setZone(ctx.zone);
-			const startDate = sameZone ? wallDateOf(scheduled.local) : (shown.toISODate() ?? maxDay);
-			if (shown.isValid && startDate <= maxDay) {
+			const startMs = wallTimeMs(scheduled.local, scheduled.tz);
+			// In the display zone itself the stored wall time is the answer, also in a skipped hour.
+			const shown = scheduled.tz === ctx.zone && !Number.isNaN(startMs) ? { date: wallDateOf(scheduled.local), minute: wallMinutesOf(scheduled.local) } : wallMomentAt(startMs, ctx.zone);
+			if (shown !== null && shown.date <= maxDay) {
+				const { date: startDate, minute: startMin } = shown;
 				const noDuration = task.plannedDurationMin === null || task.plannedDurationMin <= 0;
 				const durationMin = noDuration ? DEFAULT_DURATION_MIN : (task.plannedDurationMin as number);
-				const startMin = sameZone ? wallMinutesOf(scheduled.local) : shown.hour * 60 + shown.minute;
 				// Segment i covers day startDate + i: the rest of the first day, then whole days.
 				const firstLen = Math.min(durationMin, DAY_MIN - startMin);
 				const count = 1 + Math.ceil(Math.max(0, durationMin - firstLen) / DAY_MIN);
-				const lo = startDate >= minDay ? 0 : daysBetween(startDate, minDay);
+				const lo = startDate >= minDay ? 0 : dayNum(minDay) - dayNum(startDate);
 				let hi = count - 1;
-				if (hi > 0) hi = Math.min(hi, daysBetween(startDate, maxDay));
+				if (hi > 0) hi = Math.min(hi, dayNum(maxDay) - dayNum(startDate));
 				let past = false;
 				let endLocal: string | null = null;
 				for (let i = lo; i <= hi; i++) {
-					const date = i === 0 ? startDate : addDays(startDate, i);
+					const date = i === 0 ? startDate : dateOf(dayNum(startDate) + i);
 					const list = timed.get(date);
 					if (list === undefined) continue;
 					if (endLocal === null) {
 						// Elapsed arithmetic on the instant, so DST days come out right.
-						const endMs = startDt.toMillis() + durationMin * 60_000;
+						const endMs = startMs + durationMin * 60_000;
 						past = isOpenWork(task, done) && endMs < nowMs;
-						const end = DateTime.fromMillis(endMs, { zone: ctx.zone });
-						endLocal = fmtMin(end.isValid ? end.hour * 60 + end.minute : (startMin + durationMin) % DAY_MIN);
+						endLocal = fmtMin(wallMomentAt(endMs, ctx.zone)?.minute ?? startMin + durationMin);
 					}
 					const from = i === 0 ? startMin : 0;
 					const length = i === 0 ? firstLen : Math.min(DAY_MIN, durationMin - firstLen - DAY_MIN * (i - 1));
@@ -316,8 +313,8 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			// The window is widened like the zone pre-check and a timed block that started before the first day; a
 			// skipped occurrence is not shown.
 			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
-			const from = addDays(minDay, -(ZONE_SHIFT_DAYS + extra));
-			const to = addDays(maxDay, ZONE_SHIFT_DAYS);
+			const from = dateOf(minNum - extra);
+			const to = dateOf(maxNum);
 			for (const o of projectOccurrences(task, records, from, to, ctx, overrides)) {
 				if (o.kind !== "skipped") place(task, o.spec, o.kind, o.date);
 			}

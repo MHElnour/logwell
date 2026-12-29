@@ -219,8 +219,11 @@ interface Converted {
 	local: LocalDateTime;
 }
 
-/** (zone|day) -> the zone's UTC offset is constant from 36 h before the day to 60 h after it (and the day exists). */
-const steadyDays = new Map<string, boolean>();
+/**
+ * (zone|day) -> the zone's UTC offset in minutes when it is the same from 36 h before the day to 60 h after it, else
+ * null (also for a day that does not exist and for an offset with seconds, as some zones had long ago).
+ */
+const steadyDays = new Map<string, number | null>();
 const conversions = new Map<string, Converted>();
 /** (zone|instant) -> the instant's local day in the zone, or null when it does not parse. */
 const instantDays = new Map<string, LocalDate | null>();
@@ -237,7 +240,7 @@ export function timeCacheSizes(): { zones: number; days: number; conversions: nu
 	return { zones: zoneValidity.size, days: steadyDays.size, conversions: conversions.size, instantDays: instantDays.size };
 }
 
-function isSteadyDay(date: string, tz: string): boolean {
+function steadyOffset(date: string, tz: string): number | null {
 	const key = `${tz}|${date}`;
 	const known = steadyDays.get(key);
 	if (known !== undefined) return known;
@@ -247,26 +250,47 @@ function isSteadyDay(date: string, tz: string): boolean {
 	return steady;
 }
 
-function computeSteadyDay(date: string, tz: string): boolean {
+function computeSteadyDay(date: string, tz: string): number | null {
 	const y = Number(date.slice(0, 4));
 	const m = Number(date.slice(5, 7));
 	const d = Number(date.slice(8, 10));
 	// setUTCFullYear, not Date.UTC: Date.UTC reads years 0-99 as 1900-1999.
 	const start = new Date(0);
 	start.setUTCFullYear(y, m - 1, d);
-	if (start.getUTCFullYear() !== y || start.getUTCMonth() !== m - 1 || start.getUTCDate() !== d) return false;
+	if (start.getUTCFullYear() !== y || start.getUTCMonth() !== m - 1 || start.getUTCDate() !== d) return null;
 	const zone = IANAZone.create(tz);
 	const first = zone.offset(start.getTime() - 36 * HOUR_MS);
+	if (!Number.isInteger(first)) return null;
 	// Every 12 h up to 60 h after midnight: a wall time of the day maps to an instant at most 36 h from its midnight.
-	for (let h = -24; h <= 60; h += 12) if (zone.offset(start.getTime() + h * HOUR_MS) !== first) return false;
-	return true;
+	for (let h = -24; h <= 60; h += 12) if (zone.offset(start.getTime() + h * HOUR_MS) !== first) return null;
+	return first;
 }
 
-/** True when `local` in `tz` is certainly itself in `tz` (no gap, no fold, a real calendar time). */
-function sameZoneIsExact(local: string, tz: string): boolean {
-	if (!LOCAL_DATE_TIME_RE.test(local) || !isValidZone(tz)) return false;
-	if (Number(local.slice(11, 13)) > 23 || Number(local.slice(14, 16)) > 59) return false;
-	return isSteadyDay(wallDateOf(local), tz);
+/** The UTC offset in minutes of `local` in `tz` when it is certainly itself there (no gap, no fold, a real calendar time), else null. */
+function exactOffset(local: string, tz: string): number | null {
+	if (!LOCAL_DATE_TIME_RE.test(local) || !isValidZone(tz)) return null;
+	if (Number(local.slice(11, 13)) > 23 || Number(local.slice(14, 16)) > 59) return null;
+	return steadyOffset(wallDateOf(local), tz);
+}
+
+/** `wallTimeToDateTime(local, tz).toMillis()` without Luxon on most days; NaN when the time or the zone is not valid. */
+export function wallTimeMs(local: LocalDateTime, tz: string): number {
+	const offset = exactOffset(local, tz);
+	if (offset === null) return wallTimeToDateTime(local, tz).toMillis();
+	return dayNum(local) * DAY_MS + (wallMinutesOf(local) - offset) * 60_000;
+}
+
+/** The date and the minute of the day that a time in ms shows in `zone`, without Luxon on most days; null when either is not valid. */
+export function wallMomentAt(ms: number, zone: string): { date: LocalDate; minute: number } | null {
+	if (Number.isNaN(ms)) return null;
+	const offset = isValidZone(zone) ? steadyOffset(dateOf(Math.floor(ms / DAY_MS)), zone) : null;
+	if (offset === null) {
+		const dt = DateTime.fromMillis(ms, { zone });
+		return dt.isValid ? { date: wallDateOf(wallTimeOf(dt)), minute: dt.hour * 60 + dt.minute } : null;
+	}
+	const wallMs = ms + offset * 60_000;
+	const day = Math.floor(wallMs / DAY_MS);
+	return { date: dateOf(day), minute: Math.floor((wallMs - day * DAY_MS) / 60_000) };
 }
 
 function convert(spec: Extract<DateSpec, { kind: "datetime" }>, displayZone: string): Converted {
@@ -327,14 +351,14 @@ export function dateSpecWallDate(spec: DateSpec): LocalDate {
 /** The calendar date a spec falls on, seen from the display zone. */
 export function dateSpecDate(spec: DateSpec, displayZone: string): LocalDate {
 	if (spec.kind === "date") return spec.date;
-	if (spec.tz === displayZone && sameZoneIsExact(spec.local, spec.tz)) return wallDateOf(spec.local);
+	if (spec.tz === displayZone && exactOffset(spec.local, spec.tz) !== null) return wallDateOf(spec.local);
 	return convert(spec, displayZone).date;
 }
 
 /** The wall time a timed spec shows in the display zone, or null for date-only. */
 export function dateSpecDisplayLocal(spec: DateSpec, displayZone: string): LocalDateTime | null {
 	if (spec.kind === "date") return null;
-	if (spec.tz === displayZone && sameZoneIsExact(spec.local, spec.tz)) return spec.local;
+	if (spec.tz === displayZone && exactOffset(spec.local, spec.tz) !== null) return spec.local;
 	return convert(spec, displayZone).local;
 }
 
