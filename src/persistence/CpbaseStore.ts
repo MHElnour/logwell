@@ -768,14 +768,10 @@ export class CpbaseStore {
 		if (incoming.meta.revision === revision) return null;
 		// Without links there is nothing that schema 8 could not hold too; since the same start, no version dropped them.
 		if (version >= UNLINKED_SCHEMA_VERSION && (linksStart === null || (linksStart !== undefined && linksStart === incoming.meta.linksStart))) return null;
-		const common = Math.min(version, UNLINKED_SCHEMA_VERSION);
 		// With another start the links are gone whatever is found, so an earlier state of this device can stand in for this one.
 		const stood = own === null || typeof linksStart !== "string" ? [] : standingsUpTo(await this.requireBackups().readJournal(), revision);
 		let ours: DbData | null = null;
 		for await (const { target, text, chain } of this.copiesLeadingTo(revision, ...stood.map((e) => e.rev).filter((r) => r !== revision))) {
-			const header = readHeader(text);
-			if (header === null) continue;
-			if (target === revision && header.schemaVersion <= common && !chain.some((e) => e.ops.some((op) => op.c === "calendarLinks"))) return null;
 			const state = this.replaySnapshot(text, chain)?.data;
 			if (state === undefined) continue;
 			if (target === revision) return wasDropped(state, incoming, version) ? { content: serializeDb(state) } : "kept";

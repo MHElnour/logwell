@@ -3428,6 +3428,36 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		expect(copies.filter((p) => !p.includes(`~${revision}.`))).toEqual([]);
 		expect(announced(a)).toEqual([]);
 	});
+
+	it.each([
+		{ name: "reads one full copy of it, on the first of them only", gone: false, read: [1, 0, 0] },
+		{ name: "stays on it while no full copy of it can be read", gone: true, read: [0, 0, 0] },
+	])("#348: a device whose last save is of 0.7.0, which logged nothing about links, only looks at the saves of another one: it $name", async ({ gone, read }) => {
+		const a = harness();
+		await a.store.open();
+		await saveHourly(a, "mine", 1);
+		await a.store.close();
+		a.fs.files.set(JOURNAL_PATH, parseJournal(a.fs.files.get(JOURNAL_PATH)!).map((e) => journalLine({ ...e, linksStart: undefined })).join(""));
+		const logged = a.fs.files.get(JOURNAL_PATH);
+		if (gone) removeUnder(a, SNAPSHOTS);
+		if (gone) for (const p of ownBases(a)) a.fs.files.delete(p);
+		const copies: string[] = [];
+		const readFile = a.fs.read.bind(a.fs);
+		a.fs.read = async (path) => {
+			if (path.startsWith(BACKUP_ROOT) && path.endsWith(".cpbase")) copies.push(path);
+			return readFile(path);
+		};
+		const counts: number[] = [];
+		for (let i = 0; i < read.length; i++) {
+			copies.length = 0;
+			await arrive(a, descendant(a.dbText(), (d) => withTask(d, makeTask(`theirs${i}`)).next, `r-theirs${i}`), "file replaced", false);
+			await a.store.close();
+			counts.push(copies.length);
+			expect(announced(a)).toEqual([]);
+		}
+		expect(counts).toEqual(read);
+		if (gone) expect(a.fs.files.get(JOURNAL_PATH)).toBe(logged);
+	});
 });
 
 describe("calendar links and edits that do not reach the database file", () => {
