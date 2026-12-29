@@ -5,7 +5,7 @@ import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
 import { readHeader, revisionOf } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
-import { BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
+import { asSchema8, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
 
 // The backup folder when a sync tool carries it: other devices write and delete files there, and the edits saved on
@@ -2019,5 +2019,77 @@ describe("whether a version holds edits another one lacks", () => {
 	])("#315: $name: $held", ({ ours, theirs, held }) => {
 		// The Inbox both start with is older than every edit here.
 		expect(holdsEditsMissingFrom(db(ours), db(theirs))).toBe(held);
+	});
+});
+
+describe("calendar links and a version that cannot hold them", () => {
+	const LINK = makeCalendarLink("mine");
+	const linksIn = (text: string) => [...load(text).calendarLinks.values()];
+	/** The calendar links in each copy the user was told about. */
+	const linksTold = (h: Harness) => h.events.flatMap((e) => (e.type === "conflict" || e.type === "lost-revision" ? [e.path === null ? [] : linksIn(h.fs.files.get(e.path)!)] : []));
+	const unlinked = (d: DbData): DbData => ({ ...d, calendarLinks: new Map() });
+
+	/** A device that saved the task "mine" and then its link, with the file from before the link. */
+	async function linked(): Promise<{ a: Harness; before: string }> {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		const before = a.dbText();
+		a.setCalendarLinks([LINK]);
+		await a.saveNow();
+		a.clock.advance(60_000);
+		return { a, before };
+	}
+
+	/** What another device made of the file: `ours` with the link, `before` without it. */
+	const VERSIONS: { version: string; make: (ours: string, before: string) => string }[] = [
+		{ version: "dropped them", make: (ours) => asSchema8(descendant(ours, (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-theirs")) },
+		{ version: "never saw them", make: (_ours, before) => descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs") },
+		{ version: "never saw them, 60 saves on", make: (_ours, before) => descendants(descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), 60, "b") },
+		{ version: "never saw them, 60 saves on with 0.6.0", make: (_ours, before) => withRevisions(descendants(descendant(withRevisions(before, null), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), 60, "b"), null) },
+	];
+
+	it.each(VERSIONS.flatMap((v) => ARRIVALS.flatMap((arrival) => [true, false].map((open) => ({ ...v, arrival, open, state: open ? "open" : "closed" })))))(
+		"$arrival while Logwell is $state, by one that $version: they are in the copy, told once",
+		async ({ make, arrival, open }) => {
+			const { a, before } = await linked();
+			const theirs = make(a.dbText(), before);
+			expect(readHeader(theirs)?.schemaVersion).toBe(8);
+			if (!open) await a.store.close();
+			await arrive(a, theirs, arrival, open);
+			expect(linksTold(a)).toEqual([[LINK]]);
+			await expectToldOnce(a, ["mine"], "theirs");
+		},
+	);
+
+	/** A file of another device that this one, on an older build, wrote from its backups: it goes on from our last save, without the links. */
+	async function sharedCopyWithoutLinks(links = [LINK]): Promise<Harness> {
+		const { a } = await linked();
+		a.setCalendarLinks(links);
+		await a.saveNow();
+		await a.store.close();
+		a.clock.advance(60_000);
+		const theirs = asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-theirs"));
+		const stamp = a.clock.now().toISOString().replace(/[-:.]/gu, "");
+		a.fs.files.set(`${ROOT}/devices/d-b.hourly-${stamp}~${stamp}~r-theirs.cpbase`, theirs);
+		a.fs.files.set(a.dbPath, damaged(theirs));
+		await reopen(a);
+		expect([...a.store.data.tasks.keys()].sort()).toEqual(["mine", "theirs"]);
+		return a;
+	}
+
+	it("Restore backup of a state that went on from ours without the links keeps them in a copy, told once, and the version stays 9", async () => {
+		const a = await sharedCopyWithoutLinks();
+		await a.store.restoreRecovered();
+		expect(linksTold(a)).toEqual([[LINK]]);
+		expect(readHeader(a.dbText())?.schemaVersion).toBe(9);
+		await expectToldOnce(a, ["mine"], "theirs");
+	});
+
+	it("Restore backup of such a state when the last link was removed before: the version stays 9 and nothing is told", async () => {
+		const a = await sharedCopyWithoutLinks([]);
+		await a.store.restoreRecovered();
+		expect(readHeader(a.dbText())?.schemaVersion).toBe(9);
+		expect(announced(a)).toEqual([]);
 	});
 });

@@ -668,6 +668,24 @@ export class CpbaseStore {
 		}
 	}
 
+	/**
+	 * The state of `revision` when it is of a newer schema than `data`, which goes on from it: what only the newer one
+	 * can hold (calendar links) is missing from `data`. An older Logwell makes such a version when it restores a backup
+	 * that this one wrote into the shared folder. The header of the first copy tells, so on most opens none is loaded.
+	 */
+	private async stateOfNewerSchema(data: DbData, revision: string): Promise<DbData | null> {
+		const version = schemaVersionOf(data);
+		if (data.meta.revision === revision || version === CURRENT_SCHEMA_VERSION) return null;
+		for await (const { text, chain } of this.copiesLeadingTo(revision)) {
+			const header = readHeader(text);
+			if (header === null) continue;
+			if (header.schemaVersion <= version && !chain.some((e) => e.ops.some((op) => op.c === "calendarLinks"))) return null;
+			const state = this.replaySnapshot(text, chain)?.data;
+			if (state !== undefined) return state;
+		}
+		return null;
+	}
+
 	/** The content of a specific revision from the backups; when no copy leads to exactly that one, a later state that holds it. */
 	async recoverRevision(target: string): Promise<string | null> {
 		for await (const { text, chain } of this.copiesLeadingTo(target)) {
@@ -783,6 +801,10 @@ export class CpbaseStore {
 		const { revision, own } = state;
 		const there = meta.deviceRevisions.get(this.deps.deviceId);
 		if (holdsRevision(meta, revision)) {
+			const newer = await this.stateOfNewerSchema(incoming, revision);
+			if (newer !== null && holdsDataNewerThan(newer, schemaVersionOf(incoming))) {
+				return { type: "lost-revision", revision, path: await this.requireBackups().writeConflict(serializeDb(newer), revision) };
+			}
 			// A write that was taken for failed can have landed.
 			if (there !== undefined && there !== own) await this.standOn(meta.dbId, { revision: meta.revision, own: there }, false);
 			return null;
@@ -797,7 +819,9 @@ export class CpbaseStore {
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
-		if ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before))) {
+		// Which edits it has says nothing about what a file of its schema cannot hold.
+		const cannotHold = ours !== null && holdsDataNewerThan(ours, schemaVersionOf(incoming));
+		if (!cannotHold && ((ours === null && theirs && !ownMissing) || !(await this.leavesOutEdits(incoming, ours, state, before)))) {
 			// This version holds it, so the check need not be made again.
 			await this.standOn(meta.dbId, { revision: meta.revision, own: there ?? own }, false);
 			return null;
@@ -1283,6 +1307,13 @@ export class CpbaseStore {
 			}
 			const last = (await this.standing(this.data.meta.dbId))?.revision ?? null;
 			const holdsLast = last === null || holdsRevision(this.unsavedCopy?.meta ?? this.data.meta, last);
+			const newer = last === null ? null : await this.stateOfNewerSchema(this.data, last);
+			let path: string | null = null;
+			if (newer !== null && last !== null) {
+				if (holdsDataNewerThan(newer, schemaVersionOf(this.data))) path = await this.requireBackups().writeConflict(serializeDb(newer), last);
+				// The database had calendar links, so it is not written as one that never did.
+				this.current = { ...this.data, meta: { ...this.data.meta, schemaVersion: schemaVersionOf(newer) } };
+			}
 			this.readOnly = null;
 			this.needsFullWrite = true;
 			// The compare-and-swap base is the damaged text, so a file that changed
@@ -1294,7 +1325,7 @@ export class CpbaseStore {
 				this.emit({ type: "writable" });
 			}
 			// No backup had the last edits of this device, or they would be shown. A file that changed meanwhile can hold them.
-			if (!holdsLast && !holdsRevision(this.data.meta, last)) this.emit({ type: "lost-revision", revision: last, path: null });
+			if (last !== null && (path !== null || (!holdsLast && !holdsRevision(this.data.meta, last)))) this.emit({ type: "lost-revision", revision: last, path });
 			this.emit({ type: "loaded", cause: "replace" });
 		});
 	}
