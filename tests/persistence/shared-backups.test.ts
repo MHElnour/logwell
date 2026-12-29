@@ -3423,6 +3423,13 @@ describe("calendar links that a version without them dropped, unseen at first", 
 	it.each<{ name: string; act: (a: Harness, before: string) => Promise<void> }>([
 		{ name: "another version came", act: async (a, before) => void a.fs.files.set(a.dbPath, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs")) },
 		{ name: "0.7.0 was used here", act: usedOlder },
+		{
+			name: "0.7.0 was used here, and a version that goes on from its last save came",
+			act: async (a, before) => {
+				await usedOlder(a, before);
+				a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"));
+			},
+		},
 	])("#348: $name: the loss is told before the journal says that this device goes on, so an app killed right after that has told it", async ({ act }) => {
 		const { a, before } = await linked();
 		await act(a, before);
