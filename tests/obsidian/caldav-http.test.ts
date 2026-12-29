@@ -180,6 +180,12 @@ describe("whether the calendar is still there", () => {
 		expect(calls[0]).toMatchObject({ method: "PROPFIND", url: CAL, headers: { Depth: "0" } });
 	});
 
+	it("asks for the kind of folder together with the state: asked alone, a server can still call a deleted calendar one", async () => {
+		const { api, calls } = setup([list(itself)]);
+		await api.calendarState(CAL);
+		expect(calls[0]!.body).toMatch(/<d:resourcetype\/>.*<s:getctag\/>/u);
+	});
+
 	it.each<[string, Reply | Error, CalDavErrorKind]>([
 		["a sign-in page", { status: 200, text: "<html><body>Sign in</body></html>" }, "bad-response"],
 		["an empty list", list(), "bad-response"],
