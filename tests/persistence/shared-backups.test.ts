@@ -2716,6 +2716,23 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		await expectToldOnce(a, ["first", "h0", "mine"], "later");
 	});
 
+	it("#348: dropped links that were told of and whose copy was dismissed: Restore backup later says nothing, however often", async () => {
+		const { a } = await linked();
+		await a.store.close();
+		await arrive(a, asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-theirs")), "file replaced", false);
+		expect(linksTold(a)).toEqual([["mine"]]);
+		for (const c of await a.store.listConflicts()) await a.store.resolveConflict(c.path);
+		for (const open of [true, false]) {
+			await save(a, `later${open}`);
+			a.events.length = 0;
+			a.fs.files.set(a.dbPath, damaged(a.dbText()));
+			await (open ? a.store.handleExternalChange() : reopen(a));
+			await a.store.restoreRecovered();
+			expect(linksTold(a)).toEqual([]);
+			expect(readHeader(a.dbText())?.schemaVersion).toBe(8);
+		}
+	});
+
 	it("an older version was used, and the copy of the state with links cannot be written: the next open tells", async () => {
 		const { a, before } = await linked();
 		await usedOlder(a, before);

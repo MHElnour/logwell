@@ -766,11 +766,16 @@ export class CpbaseStore {
 		return typeof linksStart === "string" ? { content: null } : null;
 	}
 
-	/** The newest version with calendar links that the one with this header goes on from, whichever device saved it. */
-	private async lastLinkedBefore({ history }: DbMeta): Promise<Standing | undefined> {
+	/**
+	 * The newest version with calendar links that the one with this header goes on from, whichever device saved it. One
+	 * before the state this device stands on (`last`) was looked for when it came to stand there, unless an older version
+	 * of Logwell brought it there.
+	 */
+	private async lastLinkedBefore({ history, revision: shown }: DbMeta, last: Standing | null): Promise<Standing | undefined> {
 		const { journal } = await this.requireBackups().allSources();
 		const linked = new Map(journal.filter((e) => typeof e.linksStart === "string").map((e) => [e.rev, e.linksStart]));
-		const revision = [...history].reverse().find((r) => linked.has(r));
+		const seen = last === null || last.linksStart === undefined ? -1 : [...history, shown].lastIndexOf(last.revision);
+		const revision = history.slice(seen + 1).reverse().find((r) => linked.has(r));
 		return revision === undefined ? undefined : { revision, own: null, linksStart: linked.get(revision) };
 	}
 
@@ -1503,7 +1508,7 @@ export class CpbaseStore {
 			const isShown = (s: Standing): boolean => holdsRevision(shown.meta, s.revision);
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const last = await this.standing(this.data.meta.dbId);
-			const states = [last ?? undefined, last?.linked, await this.lastLinkedBefore(shown.meta)].filter((s) => s !== undefined);
+			const states = [last ?? undefined, last?.linked, await this.lastLinkedBefore(shown.meta, last)].filter((s) => s !== undefined);
 			// Loading a copy of an older version upgraded it, which brings nothing back that it could not hold.
 			const { recoveredFrom } = this.readOnly;
 			const source = recoveredFrom === RECOVERED_IN_MEMORY ? null : readHeader((await this.requireBackups().read(recoveredFrom)) ?? "");
