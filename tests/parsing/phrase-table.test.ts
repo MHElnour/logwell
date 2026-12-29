@@ -255,6 +255,19 @@ describe("1. Repeat forms", () => {
 	];
 	it.each(rows)("#12: $in", (row) => checkRow(row));
 
+	it.each<Row>([
+		{ in: "Report every month on the last day of month", title: "Report", rec: "monthly:last", brief: ["recurrence|applied|every month on the last day of month"] },
+		{ in: "Report every 2 months on the last day of month", title: "Report", rec: "monthly/2:last" },
+		{ in: "Report monthly on the last day of month", title: "Report", rec: "monthly:last", brief: ["recurrence|applied|monthly on the last day of month"] },
+		{ in: "Report every month on the last day of month at 9am", title: "Report", rec: "monthly:last@09:00" },
+		// with `the`
+		{ in: "Report every month on the last day of the month", title: "Report", rec: "monthly:last", brief: ["recurrence|applied|every month on the last day of the month"] },
+		{ in: "Report every 2 months on the last day of the month", title: "Report", rec: "monthly/2:last" },
+		{ in: "Report every month on the last day of the month at 9am", title: "Report", rec: "monthly:last@09:00", brief: ["recurrence|applied|every month on the last day of the month at 9am"] },
+		// without `of month`, as before
+		{ in: "Report every month on the last day", title: "Report", rec: "monthly:last" },
+	])("#324: the last day of month as the day of a monthly repeat: $in", (row) => checkRow(row));
+
 	it("#12: the Nth weekday of each or every month, anywhere in the text; of the month alone stays text", () => {
 		const days = { monday: "MO", tuesday: "TU", friday: "FR", sunday: "SU" } as const;
 		const nth = { "1st": 1, first: 1, "2nd": 2, second: 2, "3rd": 3, third: 3, "4th": 4, fourth: 4, last: -1 } as const;

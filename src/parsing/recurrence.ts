@@ -83,7 +83,8 @@ function parseBody(body: string): Body | null {
 	if (body === "quarter") return plainRule("monthly", 3);
 	if (/^last day of (?:the |each |every )?month$/u.test(body)) return lastDay;
 
-	// "month", "other month", "3 months", each with an optional "on the 15th" or "on the last day".
+	// "month", "other month", "3 months", each with an optional "on the 15th", "on the last day" or "on the last day of
+	// (the) month".
 	const month = /^(?:(other)\s+|(\d+)\s*)?(months?)(?:\s+on\s+(.+))?$/u.exec(body);
 	if (month !== null) {
 		const prefixed = month[1] !== undefined || month[2] !== undefined;
@@ -92,7 +93,7 @@ function parseBody(body: string): Body | null {
 		if (n === null) return null;
 		let monthly: MonthlyOn | null = null;
 		if (month[4] !== undefined) {
-			if (/^(?:the )?last day$/u.test(month[4])) return { ...lastDay, interval: n };
+			if (/^(?:the )?last day(?: of (?:the )?month)?$/u.test(month[4])) return { ...lastDay, interval: n };
 			const day = dayNumber(month[4]);
 			if (day === null) return null;
 			monthly = { kind: "day", day };
