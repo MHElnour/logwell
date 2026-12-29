@@ -2,9 +2,9 @@ import * as chrono from "chrono-node";
 import { DateTime } from "luxon";
 import type { Component } from "chrono-node";
 import { monthDayText, ordinal, weekdayOf } from "../domain/recurrence";
-import { addDays, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOf, isValidDateSpec, isValidLocalDate, monthLength, pad2, resolveWallTime, shiftMonth, wallTimeOf, yearMonthOf, type WallTimeWarning } from "../domain/time";
+import { addDays, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOf, isValidDateSpec, isValidLocalDate, monthLength, pad2, resolveWallTime, shiftMonth, wallTimeOf, weekStartOf, yearMonthOf, type WallTimeWarning } from "../domain/time";
 import { WEEKDAY_LONG, WEEKDAY_SHORT, WEEKDAYS, type DateSpec, type LocalDate } from "../domain/types";
-import { DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, RANGE_JOIN_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
+import { DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, RANGE_JOIN_PATTERN, WEEKDAY_FULL_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
 import type { DateLocale, Span } from "./types";
 
 // Date and time recognition. chrono finds the spans and reports
@@ -304,12 +304,16 @@ const WORD_END = "(?![\\p{L}\\p{N}_])";
 const NO_MONTH_AFTER = `(?!\\s+(?:of\\s+)?${MONTH_PATTERN}${WORD_END})`;
 /** What a bare day number after a weekday (`Fri 16`) comes before: nothing, a token, punctuation that starts no time, or a time. */
 const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+(?:at\\s|noon${WORD_END}|midnight${WORD_END}|\\d{1,2}(?::\\d{2})?\\s*[ap]\\.?m${WORD_END}|\\d{1,2}:\\d{2}))`;
-const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(${WEEKDAY_PATTERN})\\s+((?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}${NO_MONTH_AFTER}`, "iu");
+/** The day number after a weekday (`Friday 16th`, `Fri the 16th`, `Fri 16`). */
+const WEEKDAY_DAY = `(?:(?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}`;
+const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
 const ON_THE_DAY_RE = new RegExp(`${BOUNDARY}(on\\s+(the\\s+${DAY_NUMBER_PATTERN}))${WORD_END}${NO_MONTH_AFTER}`, "iu");
 /** The end of a period, with `the` or `at the` before it (`Pay rent at the end of month`). */
 const END_OF_PERIOD = "(?:eod|(?:(?:at\\s+)?the\\s+)?end\\s+of\\s+(?:day|week|month|year))";
 const END_OF_PERIOD_RE = new RegExp(`${BOUNDARY}(${END_OF_PERIOD})${WORD_END}`, "iu");
 const NEXT_WEEKDAY_RE = new RegExp(`${BOUNDARY}(next\\s+weekday)${WORD_END}`, "iu");
+/** Not `sat` or `sun`, which are also everyday words (`next week sun cream`), and not a weekday with its day number. */
+const NEXT_WEEK_DAY_RE = new RegExp(`${BOUNDARY}(next\\s+week\\s+(${WEEKDAY_FULL_PATTERN}))${WORD_END}(?!\\s+${WEEKDAY_DAY})`, "iu");
 /**
  * chrono reads it only with `the` (its `the day` moved past `tomorrow`) or with the one day counted (`a day after
  * tomorrow`); without, only the `tomorrow`.
@@ -325,12 +329,13 @@ const END_OF_PERIOD_TEXT_RE = new RegExp(`^${END_OF_PERIOD}$`, "iu");
 
 /**
  * An own parser's result: the match without its boundary (group 1), on `date` with the day certain (and the `known`
- * components), its month and year implied; with `vague`, nothing certain.
+ * components), its month and year implied; with `certain` "known", only the `known` components are certain, and with
+ * "none", nothing is.
  */
-function ownResult(context: chrono.ParsingContext, m: RegExpMatchArray, date: LocalDate, known: Partial<Record<Component, number>> = {}, vague = false): chrono.ParsingResult {
+function ownResult(context: chrono.ParsingContext, m: RegExpMatchArray, date: LocalDate, known: Partial<Record<Component, number>> = {}, certain: "day" | "known" | "none" = "day"): chrono.ParsingResult {
 	const skip = (m[1] ?? "").length;
-	const c = context.createParsingComponents(vague ? undefined : { day: Number(date.slice(8, 10)), ...known });
-	if (vague) for (const [k, v] of Object.entries(known) as [Component, number][]) c.imply(k, v);
+	const c = context.createParsingComponents(certain === "none" ? undefined : certain === "known" ? known : { day: Number(date.slice(8, 10)), ...known });
+	if (certain === "none") for (const [k, v] of Object.entries(known) as [Component, number][]) c.imply(k, v);
 	c.imply("day", Number(date.slice(8, 10)));
 	c.imply("month", Number(date.slice(5, 7)));
 	c.imply("year", Number(date.slice(0, 4)));
@@ -345,6 +350,15 @@ const ownParser = (re: RegExp, extract: (context: chrono.ParsingContext, m: RegE
 /** chrono's numbering of a weekday: 0 = Sunday. */
 const chronoWeekday = (date: LocalDate): number => isoWeekdayOf(date) % 7;
 
+/**
+ * The weekday `word` names (not a plural) in the week after today's, a week from Monday to Sunday whatever the week
+ * start setting: the day chrono reads for a weekday before `next week` (`Friday next week`).
+ */
+function nextWeekDay(word: string, today: LocalDate): LocalDate | null {
+	const weekday = weekdayWord(word);
+	return weekday === undefined || /days$/iu.test(word) ? null : addDays(weekStartOf(today, "MO"), 7 + WEEKDAYS.indexOf(weekday));
+}
+
 const OWN_PARSERS: readonly chrono.Parser[] = [
 	// `Friday 16th`, `Fri the 16th`, `Fri 16`: that weekday and the first such day on or after today; whether they agree
 	// is `readResult`'s. A day number no month has (`Monday 32nd`) is that weekday with nothing certain, only offered.
@@ -355,7 +369,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const typed = (WEEKDAYS.indexOf(weekday) + 1) % 7;
 		const dayText = m[3] ?? "";
 		const day = dayNumber(dayText);
-		if (day === null) return /\d$/u.test(dayText) ? null : ownResult(context, m, addDays(today, (typed - chronoWeekday(today) + 7) % 7), { weekday: typed }, true);
+		if (day === null) return /\d$/u.test(dayText) ? null : ownResult(context, m, addDays(today, (typed - chronoWeekday(today) + 7) % 7), { weekday: typed }, "none");
 		const date = dayOnOrAfter(day, today);
 		return date === null ? null : ownResult(context, m, date, { weekday: typed });
 	}),
@@ -385,6 +399,12 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		let date = addDays(today, 1);
 		while (isoWeekdayOf(date) > 5) date = addDays(date, 1);
 		return ownResult(context, m, date);
+	}),
+	// `next week Friday`: that weekday of next week, as chrono reads `Friday next week`. Only its weekday is certain, as in
+	// chrono's own weekdays, so its date after it is the date (`next week Friday Oct 16`).
+	ownParser(NEXT_WEEK_DAY_RE, (context, m, today) => {
+		const date = nextWeekDay(m[3] ?? "", today);
+		return date === null ? null : ownResult(context, m, date, { weekday: chronoWeekday(date) }, "known");
 	}),
 	// `day after tomorrow`, `the day after tomorrow`, `a day after tomorrow`: two days after today.
 	ownParser(DAY_AFTER_TOMORROW_RE, (context, m, today) => ownResult(context, m, addDays(today, 2))),

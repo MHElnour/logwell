@@ -93,7 +93,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 | You want | You type | Notes |
 | --- | --- | --- |
 | A date | `today`, `tomorrow`, `in 3 days`, `next week`, `this weekend`, `the day after tomorrow` | `next week` is seven days from today. |
-| | `friday`, `next fri`, `this monday`, `on friday`, `scheduled for monday` | A weekday means its next date. `next` before it means that day in next week, which runs Monday to Sunday. `next weekday` is the next Monday to Friday. |
+| | `friday`, `next fri`, `this monday`, `on friday`, `scheduled for monday` | A weekday means its next date. `next` before it means that day in next week, which runs Monday to Sunday. So do `friday next week` and `next week friday`. `next weekday` is the next Monday to Friday. |
 | | `Friday 16th`, `Friday the 16th`, `Fri 16` | The weekday and the day together: the next 16th. |
 | | `on the 20th` | The next 20th, this month or next. |
 | | `this morning`, `this afternoon` | Today, with no time unless you type one: `this morning at 9` is today at 09:00. |

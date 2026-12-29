@@ -1286,6 +1286,40 @@ describe("8. Dates", () => {
 			// over the end of a month
 			{ in: "Report day after tomorrow", local: "2026-10-30T10:00", title: "Report", s: "2026-11-01" },
 		])("#324: day after tomorrow is two days on: $in", (row) => checkRow(row));
+
+		it.each<Row>([
+			{ in: "Report next week Friday", locale: "any", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week Friday"] },
+			{ in: "Report next week Monday", locale: "any", title: "Report", s: "2026-10-12", brief: ["scheduled|applied|next week Monday"] },
+			{ in: "Report next week Sunday", locale: "any", title: "Report", s: "2026-10-18", brief: ["scheduled|applied|next week Sunday"] },
+			{ in: "Report next week fri", locale: "any", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week fri"] },
+			{ in: "Report next week Friday at 5pm", locale: "any", title: "Report", s: "2026-10-16T17:00", brief: ["scheduled|applied|next week Friday at 5pm"] },
+			{ in: "Report by next week Friday", locale: "any", title: "Report", d: "2026-10-16", brief: ["deadline|applied|by next week Friday"] },
+			// `next week` alone is seven days from today, as before
+			{ in: "Report next week", locale: "any", title: "Report", s: "2026-10-14", brief: ["scheduled|applied|next week"] },
+			// and so it is before `sat` and `sun`, which are also everyday words
+			{ in: "Buy next week sun cream", locale: "any", title: "Buy sun cream", s: "2026-10-14" },
+			// a weekday with its day number is read as before
+			{ in: "Report next week Friday 16th", locale: "any", title: "Report next week", s: "2026-10-16", brief: ["scheduled|superseded|next week", "scheduled|applied|Friday 16th"] },
+			// its date after it is the date, as after a weekday alone
+			{ in: "Report next week Friday Oct 16", locale: "any", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week Friday Oct 16"] },
+			{ in: "Report next week Friday, October 16th", locale: "any", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week Friday, October 16th"] },
+			{ in: "Report next week Friday 16 October", locale: "any", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week Friday 16 October"] },
+			{ in: "Report next week Friday 10/16", locale: "en", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week Friday 10/16"] },
+			{ in: "Report next week Friday 16/10", locale: "en-GB", title: "Report", s: "2026-10-16", brief: ["scheduled|applied|next week Friday 16/10"] },
+		])("#324: next week and a weekday is that day of next week: $in", (row) => checkRow(row));
+
+		it("#324: next week and a weekday reads as that weekday and next week do, on every day of two weeks", () => {
+			for (let day = 5; day <= 18; day++) {
+				const local = `2026-10-${String(day).padStart(2, "0")}T10:00`;
+				for (const weekday of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]) {
+					inZones((zone) => {
+						const after = parseAt(`Call ${weekday} next week`, zone, { local });
+						const before = parseAt(`Call next week ${weekday}`, zone, { local });
+						expect([before.title, scheduledOf(before)], `${weekday} on ${local} in ${zone}`).toEqual(["Call", scheduledOf(after)]);
+					});
+				}
+			}
+		});
 	});
 
 	describe("two dates in one sentence", () => {
