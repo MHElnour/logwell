@@ -1782,6 +1782,22 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 	});
 });
 
+describe("a damaged file of a database this device never had", () => {
+	it("#348: is damaged in another way while it is shown: no save is reported as failed or tried again, and nothing is written", async () => {
+		const h = harness("garbage");
+		await h.store.open();
+		h.events.length = 0;
+		h.fs.files.set(DB_PATH, "other garbage");
+		await h.store.handleExternalChange();
+		expect(h.events.map((e) => e.type)).toEqual(["read-only"]);
+		expect(h.scheduler.pending).toBe(0);
+		expect([...h.fs.files]).toEqual([[DB_PATH, "other garbage"]]);
+		h.fs.files.set(DB_PATH, emptyDbText());
+		await h.store.handleExternalChange();
+		expect(h.store.readOnlyState).toBeNull();
+	});
+});
+
 describe("a version loaded over a fork is not reported missing later", () => {
 	it("#116: after Keep theirs, the next open reports no lost revision and writes no new copy", async () => {
 		const h = harness();
