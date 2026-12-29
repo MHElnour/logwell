@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { AppEvents } from "../app/store";
+import { isUnseenLinkChange } from "../app/syncMarks";
 import type { ActiveTimer } from "../domain/focus";
 import { nowInstant } from "../domain/ports";
 import type { QueryContext } from "../domain/queries";
@@ -9,13 +11,16 @@ import type { ID, Instant, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import type { UiHost } from "./host";
 
-/** Re-renders on every store change and status change. */
+/** Re-renders on every status change and every store change, but not when all it wrote is links no mark shows (after a sync). */
 export function useAppState(host: UiHost): DbData {
 	const store = host.app.store;
 	const [, setTick] = useState(0);
 	useEffect(() => {
 		const bump = () => setTick((n) => n + 1);
-		const offChanged = store.bus.on("changed", bump);
+		const onChanged = ({ changes }: AppEvents["changed"]) => {
+			if (changes?.every(isUnseenLinkChange) !== true) bump();
+		};
+		const offChanged = store.bus.on("changed", onChanged);
 		const offStatus = store.bus.on("status", bump);
 		return () => {
 			offChanged();

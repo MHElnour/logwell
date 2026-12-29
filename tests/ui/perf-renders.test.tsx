@@ -10,15 +10,19 @@ import { type AppMount, click, fakeTimers, flushEffects, mountApp, mountNode, se
 import * as queries from "../../src/domain/queries";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
-import { syncLinkId } from "../../src/domain/types";
+import { type SyncLink, syncLinkId } from "../../src/domain/types";
+import { type Change } from "../../src/app/tx";
+import * as sidebar from "../../src/ui/Sidebar";
 import { appHarness, storeOverride } from "../app/harness";
+import { linkedList, syncHarness } from "../app/sync-harness";
 import { movedDate } from "../domain/recurrence-fixtures";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
 // Tasks section render that rebuilds its rows), globalSearch (once per change of what Search reads, only while
 // Search is shown), the format helper TaskRow calls on every render of a dated row, and what a list does once for all
-// its rows: the split into open and completed (isOpenEntry) and the places of a windowed list (itemOffsets).
+// its rows: the split into open and completed (isOpenEntry) and the places of a windowed list (itemOffsets). The Sidebar
+// is drawn with every redraw of the app.
 
 vi.mock("../../src/app/views", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/app/views")>();
@@ -33,6 +37,10 @@ vi.mock("../../src/ui/rowMeta", async (importActual) => {
 	return { ...actual, metaLine: vi.fn(actual.metaLine) };
 });
 
+vi.mock("../../src/ui/Sidebar", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/Sidebar")>();
+	return { ...actual, Sidebar: vi.fn(actual.Sidebar) };
+});
 vi.mock("../../src/ui/virtual", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/ui/virtual")>();
 	return { ...actual, itemOffsets: vi.fn(actual.itemOffsets) };
@@ -476,6 +484,53 @@ describe("rows and sync links", () => {
 			await flushEffects();
 			expect(rowRenders() - r2).toBe(0);
 		});
+	});
+});
+
+describe("app redraws and sync links", () => {
+	// A sync writes the links in commands of their own, right after what it pulled. Most of those writes alter no mark on
+	// screen (an etag, the last pull), and then the app is not drawn again.
+
+	const redraws = () => vi.mocked(sidebar.Sidebar).mock.calls.length;
+
+	it("#341: a sync that pulls changes redraws the app once", async () => {
+		const s = await syncHarness();
+		const m = await mountApp({}, { harness: s.h });
+		const { listId } = await linkedList(s);
+		for (const title of ["Call the bank", "Buy milk", "Water the plants"]) await s.h.app.tasks.create({ title, categoryId: listId, scheduled: { kind: "date", date: "2026-10-01" } });
+		await s.sync.sync();
+		await flushEffects();
+		for (const title of ["Call the bank", "Buy milk"]) s.tt.edit(s.ttIdOf(title), { title: `${title} today` });
+		s.tick();
+		const labels: string[] = [];
+		s.h.app.store.bus.on("changed", (e) => labels.push(e.label));
+		const before = redraws();
+		expect((await s.sync.sync()).pulled).toBe(2);
+		await flushEffects();
+		// What it pulled, the links of that, the time of the pull.
+		expect(labels).toHaveLength(3);
+		expect(redraws() - before).toBe(1);
+		const titles = [...m.root.querySelectorAll(".cp-tasks .cp-task-title")].map((t) => t.textContent.trim());
+		expect(titles.sort()).toEqual(["Buy milk today", "Call the bank today", "Water the plants"]);
+	});
+
+	const link = (over: Partial<SyncLink> = {}): SyncLink => ({ kind: "task", logwellId: "t1", ttId: "tt1", ttProjectId: "p", etag: "a", base: {}, noteBySync: false, lastPulledAt: null, modifiedAt: "x", ...over });
+	const change = (before: SyncLink | undefined, after: SyncLink | undefined): Change => ({ c: "syncLinks", id: "task:t1", before, after });
+	const unseen = change(link(), link({ etag: "b", modifiedAt: "y" }));
+
+	it.each<{ name: string; emit: (store: AppMount["h"]["app"]["store"]) => void; drawn: number }>([
+		{ name: "link writes that alter no mark", emit: (s) => s.bus.emit("changed", { label: "x", changes: [unseen, unseen] }), drawn: 0 },
+		{ name: "one link among them that alters a mark", emit: (s) => s.bus.emit("changed", { label: "x", changes: [unseen, change(link(), link({ mode: "localOnly" }))] }), drawn: 1 },
+		{ name: "a link write together with another record", emit: (s) => s.bus.emit("changed", { label: "x", changes: [unseen, { c: "tasks", id: "t1", before: undefined, after: undefined }] }), drawn: 1 },
+		{ name: "a change without a list of records", emit: (s) => s.bus.emit("changed", { label: "x" }), drawn: 1 },
+		{ name: "a change of the status", emit: (s) => s.notifyStatus(), drawn: 1 },
+	])("#341: $name: $drawn redraws", async ({ emit, drawn: expected }) => {
+		const m = await mountApp();
+		await flushEffects();
+		const before = redraws();
+		emit(m.h.app.store);
+		await flushEffects();
+		expect(redraws() - before).toBe(expected);
 	});
 });
 

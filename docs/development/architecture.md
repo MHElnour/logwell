@@ -190,7 +190,7 @@ The subtask counts (`subtaskCounts()`, read by `useSubtaskCounts` in `src/ui/hoo
 
 The TickTick sync reads a linked list's tasks and the 999 open-task cap from the same index; `assertSyncedRoom` checks that cap at the end of every task command that can add open tasks to a list and of a list delete (`CategoryService.delete`, which receives the index).
 
-`useAppState` (`src/ui/hooks.ts`) ignores the list and re-renders the app on every `changed` and `status` event. `TasksSection.tsx`, `CalendarSection.tsx`, `MatrixSection.tsx` and `SearchSection.tsx` call the selectors in `src/app/views.ts` only while shown and only when the collections they read changed (Search checks every title, once per change), and `rowMemo.ts` skips every row whose inputs are the same.
+`useAppState` (`src/ui/hooks.ts`) re-renders the app on every `status` event and every `changed` event, except one whose list holds only sync links and alters no mark (`isUnseenLinkChange` in `src/app/syncMarks.ts`). A sync writes its links in commands of their own right after what it pulled, so it redraws the app once. `TasksSection.tsx`, `CalendarSection.tsx`, `MatrixSection.tsx` and `SearchSection.tsx` call the selectors in `src/app/views.ts` only while shown and only when the collections they read changed (Search checks every title, once per change), and `rowMemo.ts` skips every row whose inputs are the same.
 
 ### Undo
 
