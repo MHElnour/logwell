@@ -517,11 +517,9 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 	const currentSummary = summaryProp === undefined ? null : unescapeIcsText(summaryProp.value);
 	const summaryChanged = currentSummary !== summaryText;
 
-	const desiredMinutes = calendarDurationOf(task.plannedDurationMin);
 	const scheduleChanged =
 		!moveSameMoment(scheduled, event.start, "UTC") ||
-		event.multiDay ||
-		(scheduled.kind === "datetime" && event.minutes !== desiredMinutes);
+		(scheduled.kind === "date" ? event.multiDay : event.minutes !== calendarDurationOf(task.plannedDurationMin));
 
 	const edits = descriptionEdits(vevent, formatDeadlineLine(task, scheduled));
 
@@ -596,5 +594,6 @@ export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 		}
 	}
 
-	return { patch, rewrite: event.multiDay };
+	// A stored task can be longer than a day itself.
+	return { patch, rewrite: event.multiDay && event.minutes !== calendarDurationOf(task.plannedDurationMin) };
 }

@@ -452,6 +452,20 @@ describe("changing a stored event", () => {
 		expect(read(out)).toMatchObject({ start: day("2027-01-05"), multiDay: false });
 	});
 
+	it.each<[string, DateSpec, string[]]>([
+		["with a time", at10, ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DURATION:P2DT1H"]],
+		["on a day", day("2027-01-05"), ["DTSTART;VALUE=DATE:20270105", "DTEND;VALUE=DATE:20270108"]],
+	])("settles for a task %s that is longer than a day, and still puts back an event made longer", (_name, scheduled, lines) => {
+		const t = task({ scheduled, plannedDurationMin: 2000 });
+		const text = newEvent(t, "u1", NOW);
+		expect(eventPatch(t, read(text))).toEqual({ patch: {}, rewrite: false });
+		expect(updated(text, t)).toBe(text);
+		const longer = stored("SUMMARY:Call the bank", ...lines);
+		expect(eventPatch(t, read(longer))).toEqual({ patch: {}, rewrite: true });
+		expect(updated(updated(longer, t), t)).toBe(updated(longer, t));
+		expect(read(updated(longer, t)).minutes).toBe(read(text).minutes);
+	});
+
 	it("adds and removes the ✓", () => {
 		const done = updated(foreign, task({ scheduled: at10, status: "completed", completedAt: NOW }));
 		expect(read(done).summary).toBe("✓ Call the bank");
