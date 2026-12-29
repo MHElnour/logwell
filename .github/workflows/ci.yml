@@ -35,6 +35,7 @@ jobs:
         part:
           - code
           - unit tests
+          - tool tests
           - speed tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +71,10 @@ jobs:
 
       - if: matrix.part == 'unit tests'
         run: npx vitest run --project unit
+
+      # The tests of the speed and duplicate-check tools. A change to a page can break them.
+      - if: matrix.part == 'tool tests'
+        run: npx vitest run --project tools
 
       - if: matrix.part == 'speed tests'
         run: npx vitest run --project perf

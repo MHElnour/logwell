@@ -16,8 +16,8 @@ CI uses Node.js 26. Clone the repository, then run `npm ci` to install the packa
 |---|---|
 | `npm run dev` | Builds `main.js` and builds it again after each change |
 | `npm run build` | Builds `main.js` for release |
-| `npm run test:changed` | A quick run of the unit tests your changes can affect, compared with `origin/main` |
-| `npm test` | All unit tests, then the speed tests |
+| `npm run test:changed` | A quick run of the unit tests your changes can affect, compared with `origin/main`. The tool tests run only when a file of those tools, the test settings or the packages changed |
+| `npm test` | All unit and tool tests, then the speed tests |
 | `npm run typecheck` | Checks the TypeScript types |
 | `npm run lint` | Checks the code rules, with no warnings allowed |
 | `npm run check:duplicates` | Fails when new code copies something `src/` already has |
@@ -34,6 +34,7 @@ Tests are grouped by feature: one file per feature or part of one (for example `
 - A feature gets a second file only when its tests need different module mocks (`vi.mock`), which apply to a whole file (for example `tests/obsidian/view-title.test.ts`, which replaces Obsidian's `FileView`).
 - When files are merged, each keeps its hooks, helpers and state inside its own top-level `describe`, and the merged file uses `// @vitest-environment happy-dom` if any part needs a DOM.
 - A test that fakes timers runs what is still pending (`await vi.runOnlyPendingTimersAsync()`) before `vi.useRealTimers()`, and every prototype or global patch is restored in the matching after-hook, so no test depends on the order of the others.
+- The tests of the speed and duplicate-check tools are slow and have a project of their own, `tools`. `toolTests` in `vitest.config.ts` lists them, and `TOOL_PATHS` in `scripts/test-changed.mjs` names the files whose change makes `test:changed` run them: the tools' own, the test settings and the packages.
 - Unit tests never go into the timed files (`tests/perf/`, `tests/ui/performance.test.tsx`). A timed test compares times measured in the same run or logs them, never a fixed number of milliseconds (`tests/perf/measure.ts`).
 
 The unit suite runs a sample of the Quick Add repeat grammar grid (`tests/parsing/repeat-grammar-grid.ts`). The whole grid, every repeat form with every title, separator and follower in two zones (about 41,000 cases), runs on demand:
