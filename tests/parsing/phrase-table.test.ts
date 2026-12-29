@@ -1189,6 +1189,15 @@ describe("8. Dates", () => {
 			{ in: "Read end of story", locale: "any", title: "Read end of story", brief: [] },
 			{ in: "the end of the week is near", locale: "any", title: "the end of the week is near", brief: ["scheduled|suggestion|the week"] },
 		])("#6: $in", (row) => checkRow(row));
+
+		it.each<Row>([
+			// a period that is over is never filled in
+			{ in: "Report end of last month", locale: "any", title: "Report end of last month" },
+			{ in: "Report end of March 2026", locale: "any", title: "Report end of March 2026" },
+			// in the middle or at the start of a title the phrase is text
+			{ in: "Plan the end of March party", locale: "any", title: "Plan the end of March party" },
+			{ in: "End of March report", locale: "any", title: "End of March report" },
+		])("#324: stays in the title: $in", (row) => checkRow(row));
 	});
 
 	describe("a weekday with a day number", () => {
