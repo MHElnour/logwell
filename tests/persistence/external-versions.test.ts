@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { OccurrenceRecord, Recurrence, Section, SyncLink, Task } from "../../src/domain/types";
 import { SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
 import { applyOps, journalLine, parseJournal } from "../../src/persistence/journal";
-import { type DbData, HISTORY_LIMIT, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { CURRENT_SCHEMA_VERSION, type DbData, HISTORY_LIMIT, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { movedDate, noted } from "../domain/recurrence-fixtures";
 import { asSchema6, asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, JOURNAL_PATH, load, makeCalendarLink, makeTask } from "./fixtures";
 
@@ -89,7 +89,7 @@ describe("a file from an older schema arriving externally", () => {
 	});
 
 	const older = (base: string): string => asOlder(7, base, "r-old-remote");
-	it.each<{ name: string; load: () => Promise<Harness> }>([
+	it.each<{ name: string; load: () => Promise<Harness>; to?: number }>([
 		{
 			name: "arrives after a quit that was cancelled",
 			load: async () => {
@@ -120,7 +120,22 @@ describe("a file from an older schema arriving externally", () => {
 				return h;
 			},
 		},
-	])("#348: a v7 file $name: its upgrade is told once, when the file and the backup are written", async ({ load }) => {
+		{
+			name: "arrives while the file cannot be written, and a task is linked to a calendar before the next try",
+			load: async () => {
+				const h = harness();
+				await h.store.open();
+				h.addTask(makeTask("linked"));
+				await h.saveNow();
+				h.fs.files.set(DB_PATH, older(h.dbText()));
+				h.fs.failNextWrite((p) => p === DB_PATH);
+				await h.store.handleExternalChange();
+				h.setCalendarLinks([makeCalendarLink("linked")]);
+				return h;
+			},
+			to: CURRENT_SCHEMA_VERSION,
+		},
+	])("#348: a v7 file $name: its upgrade is told once, when the file and the backup are written", async ({ load, to = UNLINKED_SCHEMA_VERSION }) => {
 		const h = await load();
 		const upgrades = () => h.events.filter((e) => e.type === "migrated");
 		const before = h.dbText();
@@ -129,14 +144,29 @@ describe("a file from an older schema arriving externally", () => {
 		for (const id of ["next", "last"]) {
 			h.addTask(makeTask(id));
 			await h.saveNow();
-			expect(h.dbText()).toContain(`"schemaVersion":${UNLINKED_SCHEMA_VERSION},`);
+			expect(h.dbText()).toContain(`"schemaVersion":${to},`);
 			expect([...h.fs.files].filter(([p]) => p.includes("/pre-migration-")).map(([, text]) => text)).toContain(before);
-			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to: UNLINKED_SCHEMA_VERSION }]);
+			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to }]);
 		}
 		await h.store.close();
 		h.store = h.newStore();
 		await h.store.open();
 		expect(upgrades()).toHaveLength(1);
+	});
+
+	it("#348: a v7 file that arrives after a quit that was cancelled, and a v8 file after it: no upgrade is told, since the v7 file was never written over", async () => {
+		const h = harness();
+		await h.store.open();
+		await h.store.flushBeforeQuit();
+		const v7 = older(h.dbText());
+		for (const text of [v7, descendant(v7, (d) => d, "r-upgraded-there")]) {
+			h.fs.files.set(DB_PATH, text);
+			await h.store.handleExternalChange();
+		}
+		h.addTask(makeTask("next"));
+		await h.saveNow();
+		expect(load(h.dbText()).tasks.has("next")).toBe(true);
+		expect(h.events.filter((e) => e.type === "migrated")).toEqual([]);
 	});
 
 	it.each<[version: OlderVersion, held: string, seed: (h: Harness) => void, inCopy: string | null, after: (h: Harness) => void, older?: (base: string) => string]>([
