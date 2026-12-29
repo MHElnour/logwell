@@ -1002,16 +1002,24 @@ export class CpbaseStore {
 		const whole =
 			waiting?.text ?? (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null) ?? (await this.replayOn(incoming, revision));
 		if (whole === null && theirs && !ownMissing) return "newer";
-		const content = whole ?? (await this.remainsOf(incoming, own ?? revision));
-		const kept = content === null ? null : this.load(content);
-		const ours = kept?.kind === "ok" ? kept.data : null;
+		const found = whole ?? (await this.remainsOf(incoming, own ?? revision));
+		const read = (text: string | null): DbData | null => {
+			const loaded = text === null ? null : this.load(text);
+			return loaded?.kind === "ok" ? loaded.data : null;
+		};
+		const later = read(found);
+		// What was found can be a later state that an older version made, without the links of this one.
+		const lacking = later !== null && holdsRevision(later.meta, revision) ? await this.droppedOf(later, schemaVersionOf(later), state) : null;
+		const left = lacking === "kept" ? null : lacking;
+		const content = left?.content ?? found;
+		const ours = left === null ? later : read(content);
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
 		// Which edits it has says nothing about what a version between the two could not hold.
 		const dropped = ours !== null && wasDropped(ours, incoming, version);
-		if (!dropped && !(await this.leavesOutEdits(incoming, ours, state, before))) return "newer";
-		return this.keepLost(state, whole === null ? { content, partial: true } : { content });
+		if (left?.content !== null && !dropped && !(await this.leavesOutEdits(incoming, ours, state, before))) return "newer";
+		return this.keepLost(state, whole === null || left !== null ? { content, partial: true } : { content });
 	}
 
 	/** Keeps a state that a version leaves out as a conflict copy unless one waits already; the event says so. */

@@ -2997,6 +2997,23 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		expect(announced(a)).toEqual([]);
 	});
 
+	it.each([
+		{ name: "the shortened journal still has them", logged: true, told: ["mine"] },
+		{ name: "nothing has them any more", logged: false, told: [] },
+	])("#348: 0.7.0 saved here without the links, no full copy has them, and another version came: $name, and the copy is told as incomplete, once", async ({ logged, told }) => {
+		const { a, before } = await linked();
+		const lines = a.fs.files.get(JOURNAL_PATH)!.trimEnd().split("\n").map((line) => JSON.parse(line) as JournalEntry);
+		a.fs.files.set(JOURNAL_PATH, lines.map((e) => `${JSON.stringify({ ...e, base: null, ops: logged && e === lines.at(-1) ? e.ops : [] })}\n`).join(""));
+		await usedOlder(a, asSchema8(descendant(a.dbText(), unlinked, "r-older")));
+		for (const path of ownBases(a)) if (path.endsWith(".cpbase")) a.fs.files.delete(path);
+		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
+		const lost = a.events.flatMap((e) => (e.type === "lost-revision" ? [{ partial: e.partial, links: linksIn(a.fs.files.get(e.path!)!) }] : []));
+		expect(lost).toEqual([{ partial: undefined, links: [] }, { partial: true, links: told }]);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
+
 	it("#348: a state with links was found again after 0.7.0 was used here: links removed on purpose since then are not told once links are dropped and made again", async () => {
 		const a = harness();
 		await a.store.open();
