@@ -1,6 +1,6 @@
 import { calendarDurationOf, moveSameMoment } from "../calendar";
 import { isDurationMinutes, requireTitle } from "../tasks";
-import { collapseWhitespace, wholeNumber } from "../text";
+import { collapseWhitespace, normalizedText, wholeNumber } from "../text";
 import {
 	addDays,
 	compactIso,
@@ -81,6 +81,7 @@ type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
 const PRODID = "-//Logwell//Calendar Sync//EN";
 const DONE_PREFIX = "✓ ";
 const DONE_MARK = DONE_PREFIX.trim();
+const LEADING_MARKS_RE = new RegExp(`${DONE_MARK}\\uFE0F?\\s*`, "guy");
 const DEADLINE_PREFIX = "Deadline: ";
 const MAX_ZONE_LEN = 64;
 const MAX_SEQUENCE = 2_147_483_647;
@@ -157,6 +158,19 @@ function summaryOf(task: CalendarTask, done: boolean): string {
 	const title = cleanIcsText(task.title);
 	// A ✓ with no title after it gets no space: a server may trim one.
 	return done ? `${DONE_PREFIX}${title}`.trimEnd() : title;
+}
+
+/** The ✓ a title starts with, each with the space after it. */
+function leadingMarks(title: string): string[] {
+	return title.match(LEADING_MARKS_RE) ?? [];
+}
+
+/** The title an event has: its summary as one line, without any ✓ in front that `title`, the one of its task, does not have itself. */
+function titleIn(summary: string, title: string): string {
+	const line = normalizedText(collapseWhitespace(cleanIcsText(summary)));
+	const marks = leadingMarks(line);
+	const added = marks.slice(0, Math.max(0, marks.length - leadingMarks(title).length));
+	return line.slice(added.join("").length);
 }
 
 function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | null {
@@ -559,18 +573,9 @@ export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 	const cleanTitle = summaryOf(task, false);
 	const cleanSummary = cleanIcsText(event.summary);
 	if (cleanSummary !== cleanTitle && cleanSummary !== summaryOf(task, true)) {
-		const collapsed = collapseWhitespace(cleanSummary);
-		// A leading ✓ is our mark, except on an open task whose own title starts with one: there only the first of two is.
-		const marked = task.status === "completed" || !cleanTitle.startsWith(DONE_MARK) || collapsed.startsWith(DONE_PREFIX + DONE_MARK);
-		const withoutCheck = !marked
-			? collapsed
-			: collapsed.startsWith(DONE_PREFIX)
-				? collapsed.slice(DONE_PREFIX.length)
-				: collapsed === DONE_MARK
-					? ""
-					: collapsed;
-		if (withoutCheck.length > 0) {
-			const nextTitle = requireTitle(withoutCheck);
+		const title = titleIn(event.summary, cleanTitle);
+		if (title !== "") {
+			const nextTitle = requireTitle(title);
 			if (nextTitle !== cleanTitle && nextTitle !== task.title) patch.title = nextTitle;
 		}
 	}
