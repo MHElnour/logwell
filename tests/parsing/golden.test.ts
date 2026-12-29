@@ -81,7 +81,7 @@ const CASES: Golden[] = [
 	{ in: "Pay rent next year", title: "Pay rent next year", chips: [`suggestion|scheduled|next year|d=2027-10-01|n=${U}`] },
 	{ in: "Taxes in a month", title: "Taxes in a month", chips: [`suggestion|scheduled|in a month|d=2026-11-01|n=${U}`] },
 	{ in: "Sort this evening", title: "Sort this evening", chips: [`suggestion|scheduled|this evening|d=2026-10-01|n=${U}`] },
-	{ in: "Finish by the end of the day", title: "Finish by the end of the day", chips: [`suggestion|scheduled|the day|d=2026-10-02|n=${U}`] },
+	{ in: "Finish by the end of the day", title: "Finish", d: "2026-10-01", chips: ["applied|deadline|by the end of the day"] },
 	{ in: "Trip Oct 5 - Oct 9", title: "Trip", s: "2026-10-05", d: "2026-10-09", chips: ["applied|scheduled|Oct 5", "applied|deadline|- Oct 9"] },
 	{ in: "Finish by may", title: "Finish by may" },
 	{ in: "Finish by in may", title: "Finish by in may", chips: [`suggestion|scheduled|may|d=2027-05-01|n=${U}`] },

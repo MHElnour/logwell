@@ -1,5 +1,5 @@
 import type { RepeatFreq } from "../domain/types";
-import { wordBefore } from "./dates";
+import { leadBefore, wordBefore } from "./dates";
 import { findDurations } from "./duration";
 import type { Span } from "./types";
 import {
@@ -315,6 +315,8 @@ const OF_EACH_MONTH =
 	`(?:${ORDINAL_PATTERN}\\s+${WEEKDAY_PATTERN}|${DAY_NUMBER_PATTERN}|last\\s+day)\\s+of\\s+(?:each|every)\\s+month` +
 	`|last\\s+(?:${WEEKDAY_PATTERN}|day)\\s+of\\s+the\\s+month`;
 const ANYWHERE_RE = new RegExp(`(?:the\\s+)?(?:${OF_EACH_MONTH})${NOT_WORD_AFTER}`, "giu");
+// After a deadline word (`by the last day of the month`) the month's last day is a date, this month's, and no repeat.
+const LAST_DAY_OF_THE_MONTH_RE = /^(?:the\s+)?last\s+day\s+of\s+the\s+month$/iu;
 // The "every" of "the 2nd tuesday of every month" belongs to that phrase, not to an `every month` of its own.
 const ANYWHERE_TAIL_RE = new RegExp(`(?:^|[^\\p{L}\\p{N}_])(?:${ORDINAL_PATTERN}\\s+${WEEKDAY_PATTERN}|${DAY_NUMBER_PATTERN}|last\\s+day)\\s+of\\s+$`, "iu");
 // Without "every", at the end of the text (parse.ts): the bare words, each with what its `every …` form takes after it
@@ -456,6 +458,7 @@ export function findRecurrence(s: string, taken: Taken): RepeatToken[] {
 	const pushOn = (found: RegExpExecArray, bare: boolean): void => {
 		let end = found.index + found[0].length;
 		if (!wordBoundaryBefore(s, found.index)) return;
+		if (LAST_DAY_OF_THE_MONTH_RE.test(found[0]) && leadBefore(s, found.index)?.kind === "deadline") return;
 		const onDate = ON_DATE_TAIL_RE.test(found[0]);
 		const time = onDate ? null : sticky(EVERY_TIME_RE, s, end);
 		if (time !== null) end += time[0].length;

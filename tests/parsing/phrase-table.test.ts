@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
 import { occurrencesBetween, plainRule, startRecurrence } from "../../src/domain/recurrence";
-import type { RepeatRule } from "../../src/domain/types";
+import { MONTH_LONG, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import type { Chip, DateLocale, ParseResult, ParsedField } from "../../src/parsing/types";
-import { blockingKinds, briefChips, CATEGORIES, chipLines, chipOf, dateSpecOf, deadlineOf, endOf, inZones, parseAt, recOf, scheduledOf, type ParseOptions } from "./helpers";
+import { blockingKinds, briefChips, CATEGORIES, chipLines, chipOf, dateSpecOf, deadlineOf, endOf, inZones, parseAt, recOf, scheduledOf, ZONES, type ParseOptions } from "./helpers";
 
 // #12: the closed table of repeat phrases
 // Quick Add reads, and the one home for "typed text to rule, start and end". Every row runs in New York, Berlin and
@@ -12,6 +14,7 @@ import { blockingKinds, briefChips, CATEGORIES, chipLines, chipOf, dateSpecOf, d
 
 const LOCALES = ["en", "en-GB"] as const;
 const NOTICE = "Recurrence not supported yet";
+const USE = "Use as date?";
 const ENDS_BEFORE = "Ends before its first date.";
 const WEEKDAYS = "weekly:MO,TU,WE,TH,FR";
 const DAILY = plainRule("daily");
@@ -46,6 +49,8 @@ interface Row {
 	/** The local wall time of the reference instant. */
 	local?: string;
 	manual?: ParsedField[];
+	/** The **Week starts on** setting; Monday when absent. */
+	weekStart?: WeekStart;
 	/** A start date picked by hand. */
 	startDate?: string;
 	/** A repeat picked by hand. */
@@ -63,7 +68,7 @@ interface Row {
 }
 
 function check(row: Row, zone: string, locale: DateLocale = row.locale === "any" || row.locale === undefined ? "en" : row.locale): void {
-	const r = parseAt(row.in, zone, { ...row.vault, locale, local: row.local, manual: row.manual, startDate: row.startDate, pickedRule: row.pickedRule });
+	const r = parseAt(row.in, zone, { ...row.vault, locale, local: row.local, manual: row.manual, weekStart: row.weekStart, startDate: row.startDate, pickedRule: row.pickedRule });
 	const because = `${JSON.stringify(row.in)} ${locale} ${zone}: ${briefChips(r).join(" ; ")}`;
 	expect(r.title, because).toBe(row.title);
 	expect(recOf(r), because).toBe(row.rec);
@@ -1176,41 +1181,433 @@ describe("8. Dates", () => {
 		it.each<Row>([
 			{ in: "Report EOD", locale: "any", title: "Report", d: "2026-10-07", brief: ["deadline|applied|EOD"] },
 			{ in: "Report end of day", locale: "any", title: "Report", d: "2026-10-07", brief: ["deadline|applied|end of day"] },
-			{ in: "Report end of week", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|end of week"] },
-			// typed on a Friday, that Friday; on a Saturday or a Sunday, the next one
-			{ in: "Report end of week", local: "2026-10-09T10:00", title: "Report", d: "2026-10-09" },
-			{ in: "Report end of week", local: "2026-10-10T10:00", title: "Report", d: "2026-10-16" },
-			{ in: "Report end of week", local: "2026-10-11T10:00", title: "Report", d: "2026-10-16" },
+			{ in: "Report end of week", locale: "any", title: "Report", d: "2026-10-11", brief: ["deadline|applied|end of week"] },
 			{ in: "Report end of month", locale: "any", title: "Report", d: "2026-10-31", brief: ["deadline|applied|end of month"] },
 			{ in: "Report end of year", locale: "any", title: "Report", d: "2026-12-31", brief: ["deadline|applied|end of year"] },
 			{ in: "Report by EOD", locale: "any", title: "Report", d: "2026-10-07", brief: ["deadline|applied|by EOD"] },
-			{ in: "Report by end of week", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|by end of week"] },
+			{ in: "Report by end of week", locale: "any", title: "Report", d: "2026-10-11", brief: ["deadline|applied|by end of week"] },
 			{ in: "eod report", locale: "any", title: "report", d: "2026-10-07", brief: ["deadline|applied|eod"] },
 			// with `the` and `at the` or `by the` before it, those words go with it
 			{ in: "Pay rent at the end of month", locale: "any", title: "Pay rent", d: "2026-10-31", brief: ["deadline|applied|at the end of month"] },
 			{ in: "Pay rent the end of month", locale: "any", title: "Pay rent", d: "2026-10-31", brief: ["deadline|applied|the end of month"] },
-			{ in: "Pay rent by the end of week", locale: "any", title: "Pay rent", d: "2026-10-09", brief: ["deadline|applied|by the end of week"] },
+			{ in: "Pay rent by the end of week", locale: "any", title: "Pay rent", d: "2026-10-11", brief: ["deadline|applied|by the end of week"] },
 			// a date right after it is the deadline, one chip
 			{ in: "Send report EOD Friday", locale: "any", title: "Send report", d: "2026-10-09", brief: ["deadline|applied|EOD Friday"] },
 			{ in: "Send report EOD tomorrow", locale: "any", title: "Send report", d: "2026-10-08", brief: ["deadline|applied|EOD tomorrow"] },
 			{ in: "Send report end of day tomorrow", locale: "any", title: "Send report", d: "2026-10-08", brief: ["deadline|applied|end of day tomorrow"] },
 			{ in: "Report end of week Friday", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|end of week Friday"] },
 			{ in: "Report end of month Oct 20", locale: "any", title: "Report", d: "2026-10-20", brief: ["deadline|applied|end of month Oct 20"] },
-			// two ends of a period are two deadlines: the later one wins
-			{ in: "Report end of week end of month", locale: "any", title: "Report end of week", d: "2026-10-31", brief: ["deadline|superseded|end of week", "deadline|applied|end of month"] },
+			// two ends of a period: the one at the end of the title is the deadline, the other is only offered
+			{ in: "Report end of week end of month", locale: "any", title: "Report end of week", d: "2026-10-31", brief: ["deadline|suggestion|end of week", "deadline|applied|end of month"] },
 			// other words with end of are text
 			{ in: "Read end of story", locale: "any", title: "Read end of story", brief: [] },
-			{ in: "the end of the week is near", locale: "any", title: "the end of the week is near", brief: ["scheduled|suggestion|the week"] },
 		])("#6: $in", (row) => checkRow(row));
+	});
 
-		it.each<Row>([
+	describe("the end and the last day of a period", () => {
+		type Named = [name: string, row: Row];
+		const due = (name: string, phrase: string, d: string): Named => [name, { in: `Report ${phrase}`, locale: "any", title: "Report", d, brief: [`deadline|applied|${phrase}`] }];
+		const scheduled = (name: string, phrase: string, s: string): Named => [name, { in: `Report ${phrase}`, locale: "any", title: "Report", s, brief: [`scheduled|applied|${phrase}`] }];
+		/** The whole text stays the title and nothing is filled in. */
+		const text = (name: string, phrase: string, brief?: string[]): Named => [name, { in: `Report ${phrase}`, locale: "any", title: `Report ${phrase}`, ...(brief === undefined ? {} : { brief }) }];
+
+		it.each<Named>([
+			due("this week ends on its last day", "end of week", "2026-10-11"),
+			due("the week is this week", "end of the week", "2026-10-11"),
+			due("this week", "end of this week", "2026-10-11"),
+			due("next week is seven days later", "end of next week", "2026-10-18"),
+			due("this month", "end of month", "2026-10-31"),
+			due("the month is this month", "end of the month", "2026-10-31"),
+			due("this month, said so", "end of this month", "2026-10-31"),
+			due("next month", "end of next month", "2026-11-30"),
+			due("this year", "end of year", "2026-12-31"),
+			due("the year is this year", "end of the year", "2026-12-31"),
+			due("this year, said so", "end of this year", "2026-12-31"),
+			due("next year", "end of next year", "2027-12-31"),
+			due("the month typed in still counts", "end of October", "2026-10-31"),
+			due("a short month name", "end of Oct", "2026-10-31"),
+			due("a month still to come this year", "end of December", "2026-12-31"),
+			due("a short name of a month still to come", "end of Dec", "2026-12-31"),
+			due("a month that is over is next year's", "end of March", "2027-03-31"),
+			due("a short name of a month that is over", "end of Mar", "2027-03-31"),
+			due("last month is next year's", "end of September", "2027-09-30"),
+			due("Sep", "end of Sep", "2027-09-30"),
+			due("Sept", "end of Sept", "2027-09-30"),
+			due("May is a month here", "end of May", "2027-05-31"),
+			due("a month with its year", "end of March 2027", "2027-03-31"),
+			due("February of a leap year", "end of February 2028", "2028-02-29"),
+			due("the day is today", "end of day", "2026-10-07"),
+			due("the day, with the", "end of the day", "2026-10-07"),
+			due("today", "end of today", "2026-10-07"),
+			due("tomorrow", "end of tomorrow", "2026-10-08"),
+			due("a weekday is its next date", "end of Friday", "2026-10-09"),
+			due("a weekday of next week", "end of next week Friday", "2026-10-16"),
+			due("the short word", "EOD", "2026-10-07"),
+		])("#324: the end of a period is a deadline on its last day: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			scheduled("this week", "last day of week", "2026-10-11"),
+			scheduled("the week is this week", "last day of the week", "2026-10-11"),
+			scheduled("this week, said so", "last day of this week", "2026-10-11"),
+			scheduled("next week", "last day of next week", "2026-10-18"),
+			scheduled("this month", "last day of month", "2026-10-31"),
+			scheduled("this month, said so", "last day of this month", "2026-10-31"),
+			scheduled("next month", "last day of next month", "2026-11-30"),
+			scheduled("this year", "last day of year", "2026-12-31"),
+			scheduled("the year is this year", "last day of the year", "2026-12-31"),
+			scheduled("next year", "last day of next year", "2027-12-31"),
+			scheduled("the month typed in still counts", "last day of October", "2026-10-31"),
+			scheduled("a month that is over is next year's", "last day of March", "2027-03-31"),
+			scheduled("a short month name", "last day of Sept", "2027-09-30"),
+			scheduled("a month with its year", "last day of March 2027", "2027-03-31"),
+			scheduled("February of a leap year", "last day of February 2028", "2028-02-29"),
+			scheduled("the before it", "the last day of March", "2027-03-31"),
+			scheduled("on before it", "on last day of March", "2027-03-31"),
+			scheduled("on the before it", "on the last day of March", "2027-03-31"),
+			["the last day of the month stays a monthly repeat", { in: "Report last day of the month", locale: "any", title: "Report", rec: "monthly:last", brief: ["recurrence|applied|last day of the month"] }],
+			["on the last day of the month stays a monthly repeat", { in: "Report on the last day of the month", locale: "any", title: "Report", rec: "monthly:last", brief: ["recurrence|applied|on the last day of the month"] }],
+			["the last day of each month stays a monthly repeat", { in: "Report last day of each month", locale: "any", title: "Report", rec: "monthly:last" }],
+			["every last day of the month stays a monthly repeat", { in: "Report every last day of the month", locale: "any", title: "Report", rec: "monthly:last" }],
+		])("#324: the last day of a period is a scheduled date: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			due("at", "at end of month", "2026-10-31"),
+			due("the", "the end of month", "2026-10-31"),
+			due("at the", "at the end of the month", "2026-10-31"),
+			due("by the end", "by the end of the month", "2026-10-31"),
+			due("before the end", "before end of March", "2027-03-31"),
+			due("due the end", "due end of next month", "2026-11-30"),
+			due("due by the end", "due by the end of next week", "2026-10-18"),
+			due("due on the end", "due on end of year", "2026-12-31"),
+			due("deadline the end", "deadline end of October", "2026-10-31"),
+			due("deadline: the end", "deadline: the end of tomorrow", "2026-10-08"),
+			due("by the last day", "by last day of March", "2027-03-31"),
+			due("before the last day", "before the last day of next month", "2026-11-30"),
+			due("due on the last day", "due on the last day of the year", "2026-12-31"),
+			due("deadline: the last day", "deadline: last day of week", "2026-10-11"),
+			due("a deadline word before the last day of the month makes it this month's, not a repeat", "by the last day of the month", "2026-10-31"),
+			due("due before the last day of the month", "due last day of the month", "2026-10-31"),
+			due("due on before the last day of the month", "due on the last day of the month", "2026-10-31"),
+		])("#324: the words in front of the end and the last day of a period: %s", (_name, row) => checkRow(row));
+
+		it.each<[typed: string, phrase: string, monday: string, sunday: string, saturday: string]>([
+			["2026-10-07", "end of week", "2026-10-11", "2026-10-10", "2026-10-09"],
+			["2026-10-07", "end of next week", "2026-10-18", "2026-10-17", "2026-10-16"],
+			["2026-10-10", "end of week", "2026-10-11", "2026-10-10", "2026-10-16"],
+			["2026-10-11", "end of week", "2026-10-11", "2026-10-17", "2026-10-16"],
+			["2026-10-07", "last day of the week", "2026-10-11", "2026-10-10", "2026-10-09"],
+		])("#324: a week ends on the last day of the week that Week starts on sets: typed on %s, %s", (typed, phrase, monday, sunday, saturday) => {
+			const last = phrase.startsWith("last");
+			for (const [weekStart, date] of [["MO", monday], ["SU", sunday], ["SA", saturday]] as const) {
+				checkRow({ in: `Report ${phrase}`, locale: "any", local: `${typed}T10:00`, weekStart, title: "Report", ...(last ? { s: date } : { d: date }) });
+			}
+		});
+
+		it.each<[name: string, typed: string, phrase: string, date: string]>([
+			["the month's last day is today", "2026-10-31", "end of month", "2026-10-31"],
+			["a month that ended yesterday is next year's", "2026-11-01", "end of October", "2027-10-31"],
+			["next month over the end of the year", "2026-12-28", "end of next month", "2027-01-31"],
+			["the year's last day is today", "2026-12-31", "end of year", "2026-12-31"],
+			["next month is shorter", "2027-01-31", "end of next month", "2027-02-28"],
+			["a month by its name on its last day", "2026-10-31", "end of October", "2026-10-31"],
+			["next month on the year's last day", "2026-12-31", "end of next month", "2027-01-31"],
+			["the month's last day on the first day of the next month", "2026-11-01", "last day of month", "2026-11-30"],
+			["February in a leap year", "2028-02-01", "end of month", "2028-02-29"],
+			["February by its name in a leap year", "2028-01-15", "end of February", "2028-02-29"],
+			["the last day of February in a leap year", "2028-02-01", "last day of February", "2028-02-29"],
+			["February on the leap day", "2028-02-29", "end of February", "2028-02-29"],
+			["February the day after the leap day is next year's", "2028-03-01", "end of February", "2029-02-28"],
+			["February in the year after a leap year", "2029-01-15", "end of February", "2029-02-28"],
+			["the last day of February in the year after a leap year", "2029-02-01", "last day of February", "2029-02-28"],
+			["February of a leap year typed with its year the year before", "2027-06-01", "last day of Feb 2028", "2028-02-29"],
+		])("#324: on the last day of a period, over the end of a year and in a leap year: %s", (_name, typed, phrase, date) => {
+			const field = phrase.startsWith("last") ? { s: date } : { d: date };
+			for (const hour of ["00:05", "10:00", "23:55"]) checkRow({ in: `Report ${phrase}`, locale: "any", local: `${typed}T${hour}`, title: "Report", ...field });
+		});
+
+		it.each<Named>([
+			due("a time after at", "end of March at 5pm", "2027-03-31T17:00"),
+			due("a time right after", "end of March 5pm", "2027-03-31T17:00"),
+			scheduled("a time after the last day", "last day of March at 5pm", "2027-03-31T17:00"),
+			["a list, a tag and a priority after it", { in: "Report end of next month @Work #home !1", locale: "any", title: "Report", d: "2026-11-30", cat: "cat-work-0006", tags: ["home"], pri: 1 }],
+			["a duration after it", { in: "Report end of next month for 2h", locale: "any", title: "Report", d: "2026-11-30", dur: 120 }],
+			["a comma after it goes with it, as with other dates", { in: "Report end of next month, call Anna", locale: "any", title: "Report call Anna", d: "2026-11-30" }],
+			["a colon after it at the start of the title", { in: "End of month: report", locale: "any", title: "report", d: "2026-10-31" }],
+			["in brackets", { in: "Report (by the end of next month)", locale: "any", title: "Report", d: "2026-11-30" }],
+			["the whole text", { in: "end of next month", locale: "any", title: "end of next month", d: "2026-11-30" }],
+			["a date after the end of the day is the deadline", { in: "Report end of the day tomorrow", locale: "any", title: "Report", d: "2026-10-08", brief: ["deadline|applied|end of the day tomorrow"] }],
+			["a date after the end of the week is the deadline", { in: "Report end of the week Friday", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|end of the week Friday"] }],
+			["a date after the end of a month is the deadline", { in: "Report end of next month Oct 20", locale: "en", title: "Report", d: "2026-10-20", brief: ["deadline|applied|end of next month Oct 20"] }],
+			["a weekday before the end of a month that ends on another weekday is a choice of the two", { in: "Report Friday end of month", locale: "any", title: "Report Friday end of month", blocking: ["scheduled"], chips: ["choice|scheduled|Friday end of month|a=Sat, Oct 31=2026-10-31/Fri, Oct 30=2026-10-30|n=The 31st is a Saturday"] }],
+			["a weekday before the end of the week is a choice of the two", { in: "Report Monday end of week", locale: "any", title: "Report Monday end of week", blocking: ["scheduled"], chips: ["choice|scheduled|Monday end of week|a=Sun, Oct 11=2026-10-11/Mon, Oct 12=2026-10-12|n=The 11th is a Sunday"] }],
+			["a weekday before the end of this week", { in: "Report Saturday end of this week", locale: "any", title: "Report Saturday end of this week", blocking: ["scheduled"], chips: ["choice|scheduled|Saturday end of this week|a=Sun, Oct 11=2026-10-11/Sat, Oct 10=2026-10-10|n=The 11th is a Sunday"] }],
+			["a weekday and a comma before the end of a month by its name", { in: "Report Wednesday, end of July", locale: "any", title: "Report Wednesday, end of July", blocking: ["scheduled"], chips: ["choice|scheduled|Wednesday, end of July|a=Sat, Jul 31=2027-07-31/Wed, Jul 28=2027-07-28|n=The 31st is a Saturday"] }],
+			["a weekday before the end of the week, typed on a Saturday", { in: "Report Friday end of week", locale: "any", local: "2026-10-10T10:00", title: "Report Friday end of week", blocking: ["scheduled"], chips: ["choice|scheduled|Friday end of week|a=Sun, Oct 11=2026-10-11/Fri, Oct 16=2026-10-16|n=The 11th is a Sunday"] }],
+			["a weekday before the end of a month that ends on it is that day", { in: "Report Monday end of next month", locale: "any", title: "Report", s: "2026-11-30", brief: ["scheduled|applied|Monday end of next month"] }],
+			["a date before it is the scheduled date", { in: "Report tomorrow end of month", locale: "any", title: "Report", s: "2026-10-08", d: "2026-10-31" }],
+			["the end of a range of dates", { in: "Report July 10 to end of August", locale: "en", title: "Report", s: "2027-07-10", d: "2027-08-31", brief: ["scheduled|applied|July 10", "deadline|applied|to end of August"] }],
+			["a range from one end to another, as before", { in: "Report end of month - end of year", locale: "any", title: "Report", s: "2026-10-31", d: "2026-12-31", brief: ["scheduled|applied|end of month", "deadline|applied|- end of year"] }],
+			["a time before it goes with it, as before", { in: "Call 5pm end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|5pm end of month"] }],
+		])("#324: the end and the last day of a period with other words: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			due("after a comma", "end of April, 2028", "2028-04-30"),
+			due("after a dot", "end of Oct. 2027", "2027-10-31"),
+			due("after a dot and a comma", "end of Oct., 2027", "2027-10-31"),
+			due("after a comma, with a deadline word", "by end of April, 2028", "2028-04-30"),
+			scheduled("after a comma, for the last day", "last day of March, 2028", "2028-03-31"),
+			due("with a time after it", "end of March, 2028 at 5pm", "2028-03-31T17:00"),
+			["as the end of a repeat", { in: "Report every day until end of March, 2028", locale: "any", title: "Report", rec: "daily", end: "2028-03-31" }],
+			["before other words after a comma", { in: "Report end of March 2028, call Anna", locale: "any", title: "Report call Anna", d: "2028-03-31" }],
+			text("a year that is over, after a comma", "end of March, 2026"),
+			text("a year that is over, after a dot", "last day of Dec. 2025"),
+			// a year the phrase does not take is never left out: the phrase is only offered
+			text("a year in brackets", "end of March (2028)", ["deadline|suggestion|end of March"]),
+			text("a year after a dash", "end of March - 2028", ["deadline|suggestion|end of March"]),
+			text("a year right after a comma", "end of March,2028", ["deadline|suggestion|end of March"]),
+			text("a year after the end of the year", "end of year, 2027", ["deadline|suggestion|end of year"]),
+		])("#324: the year of a month after a dot or a comma: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			["a dash with a space", { in: "Finish report end of month - call Anna", locale: "any", title: "Finish report - call Anna", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["a long dash", { in: "Finish report end of month — call Anna", locale: "any", title: "Finish report — call Anna", d: "2026-10-31" }],
+			["a dash before a word", { in: "Finish report end of month -call Anna", locale: "any", title: "Finish report -call Anna", d: "2026-10-31" }],
+			["an opening bracket", { in: "Report end of month (draft)", locale: "any", title: "Report (draft)", d: "2026-10-31" }],
+			["an opening square bracket", { in: "Report last day of March [draft]", locale: "any", title: "Report [draft]", s: "2027-03-31" }],
+			["a slash", { in: "Report end of next month / Bob", locale: "any", title: "Report / Bob", d: "2026-11-30" }],
+			["a slash right after it", { in: "Report end of month/Bob", locale: "any", title: "Report /Bob", d: "2026-10-31" }],
+			["an emoji", { in: "Pay rent end of month 🎉", locale: "any", title: "Pay rent 🎉", d: "2026-10-31" }],
+			["an emoji right after it", { in: "Pay rent end of month🎉", locale: "any", title: "Pay rent 🎉", d: "2026-10-31" }],
+			["the ellipsis character", { in: "Report by the end of the month…", locale: "any", title: "Report …", d: "2026-10-31" }],
+			["three dots", { in: "Report by the end of the month...", locale: "any", title: "Report ...", d: "2026-10-31" }],
+			["a closing quote", { in: "Report by end of month”", locale: "any", title: "Report ”", d: "2026-10-31" }],
+			["a closing single quote", { in: "'Report by end of month'", locale: "any", title: "'Report '", d: "2026-10-31" }],
+			["an ampersand", { in: "Report end of month & taxes", locale: "any", title: "Report & taxes", d: "2026-10-31" }],
+			["a time after a comma", { in: "Report end of March, 5pm", locale: "any", title: "Report", d: "2027-03-31T17:00" }],
+			// a dash or an apostrophe that joins a word on, and a number after it, are no punctuation
+			text("a dash that joins a month on", "end of March-April", ["deadline|suggestion|end of March-April"]),
+			text("a number after a comma", "end of March, 5", ["deadline|suggestion|end of March"]),
+			text("a number after a dash", "end of month - 3 pages", ["deadline|suggestion|end of month"]),
+			text("a number in brackets", "end of month (2 pages)", ["deadline|suggestion|end of month"]),
+		])("#324: punctuation after the end and the last day of a period counts: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			["a deadline word before it in the middle of a title", { in: "Send it by end of month to Anna", locale: "any", title: "Send it to Anna", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
+			["by the end of next month", { in: "Send it by the end of next month to Anna", locale: "any", title: "Send it to Anna", d: "2026-11-30", brief: ["deadline|applied|by the end of next month"] }],
+			["before the end of a month", { in: "Pay before end of March please", locale: "any", title: "Pay please", d: "2027-03-31" }],
+			["by the last day of a month", { in: "Send it by last day of March to Anna", locale: "any", title: "Send it to Anna", d: "2027-03-31", brief: ["deadline|applied|by last day of March"] }],
+			["due on the last day of the month", { in: "Report due on the last day of the month to Anna", locale: "any", title: "Report to Anna", d: "2026-10-31" }],
+			["deadline: before it", { in: "Report deadline: end of week or sooner", locale: "any", title: "Report or sooner", d: "2026-10-11" }],
+			["due by at the start of a title, typed on a Saturday", { in: "Due by end of week for Anna", locale: "any", local: "2026-10-10T10:00", title: "for Anna", d: "2026-10-11" }],
+			["with the year of the month", { in: "Send it by end of March, 2028 to Anna", locale: "any", title: "Send it to Anna", d: "2028-03-31" }],
+			// a number after it is never read, also with a deadline word
+			text("a number after the month", "by end of March 5", ["deadline|suggestion|by end of March"]),
+			text("a bare amount of time after it", "by end of month 2h", ["deadline|suggestion|by end of month"]),
+			// a period that is over stays text
+			text("a period that is over", "by end of last month to Anna"),
+			// a word that is no deadline word in front
+			["at before it", { in: "Meet at the end of month party", locale: "any", title: "Meet at the end of month party", chips: [`suggestion|deadline|at the end of month|d=2026-10-31|n=${USE}`] }],
+		])("#324: after a deadline word the end and the last day of a period count anywhere: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			["to before the end of the month", { in: "Budget to end of month", locale: "any", title: "Budget to end of month", chips: [`suggestion|deadline|to end of month|d=2026-10-31|n=${USE}`] }],
+			["till before the end of a month", { in: "Budget till the end of March", locale: "any", title: "Budget till the end of March", chips: [`suggestion|deadline|till the end of March|d=2027-03-31|n=${USE}`] }],
+			["through before the end of a month", { in: "Budget through the end of March", locale: "any", title: "Budget through the end of March", chips: [`suggestion|deadline|through the end of March|d=2027-03-31|n=${USE}`] }],
+			["a range from a day that is not read", { in: "Trip from the 20th to the end of the month", locale: "any", title: "Trip from the 20th to the end of the month", chips: [`suggestion|deadline|to the end of the month|d=2026-10-31|n=${USE}`] }],
+			["starting before it", { in: "Report starting end of month", locale: "any", title: "Report starting end of month", chips: [`suggestion|deadline|starting end of month|d=2026-10-31|n=${USE}`] }],
+			["from before it", { in: "Report from end of month", locale: "any", title: "Report from end of month", chips: [`suggestion|deadline|from end of month|d=2026-10-31|n=${USE}`] }],
+			["to before EOD", { in: "Report to EOD", locale: "any", title: "Report to EOD", chips: [`suggestion|deadline|to EOD|d=2026-10-07|n=${USE}`] }],
+			// until makes a deadline, and a range from a date that is read has its end
+			["until before it", { in: "Budget until the end of March", locale: "any", title: "Budget", d: "2027-03-31", brief: ["deadline|applied|until the end of March"] }],
+			["a range from a date", { in: "Trip from Oct 20 to the end of the month", locale: "en", title: "Trip", s: "2026-10-20", d: "2026-10-31", brief: ["scheduled|applied|from Oct 20", "deadline|applied|to the end of the month"] }],
+			["a range from a date, day first", { in: "Trip from 20 Oct to the end of the month", locale: "en-GB", title: "Trip", s: "2026-10-20", d: "2026-10-31" }],
+			["through as the end of a repeat", { in: "Report every day through the end of March", locale: "any", title: "Report", rec: "daily", end: "2027-03-31" }],
+		])("#324: the end of a period after a word that leads a date only beside a repeat is only offered, as a deadline: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			["to a month and day", { in: "Trip end of October to Nov 5", locale: "en", title: "Trip end of October to Nov 5", chips: [`suggestion|deadline|end of October to Nov 5|d=2026-10-31|n=${USE}`] }],
+			["to a day and month", { in: "Trip end of October to 5 Nov", locale: "en-GB", title: "Trip end of October to 5 Nov", chips: [`suggestion|deadline|end of October to 5 Nov|d=2026-10-31|n=${USE}`] }],
+			["a dash before a month and day", { in: "Trip end of October - Nov 5", locale: "en", title: "Trip end of October - Nov 5", chips: [`suggestion|deadline|end of October - Nov 5|d=2026-10-31|n=${USE}`] }],
+			// a range to a weekday or to another end splits, as before
+			["to a weekday", { in: "Report end of month to Friday", locale: "any", title: "Report", s: "2026-10-31", d: "2026-11-06" }],
+		])("#324: a range from the end of a period to a month and day is one suggestion: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			text("of a period that is not read", "last day of the quarter", ["scheduled|suggestion|last day of the quarter"]),
+			["with a time", { in: "Bob's last day at 5pm", locale: "any", title: "Bob's last day at 5pm", brief: ["scheduled|suggestion|last day at 5pm"] }],
+			["after the, with a time", { in: "Report the last day at 5pm", locale: "any", title: "Report the last day at 5pm", brief: ["scheduled|suggestion|last day at 5pm"] }],
+			text("last days", "last days", ["scheduled|suggestion|last days"]),
+			["last days of something, with a time of its own", { in: "Report last days of summer at 9am", locale: "any", title: "Report last days of summer", s: "2026-10-08T09:00", brief: ["scheduled|suggestion|last days", "scheduled|applied|at 9am"] }],
+		])("#324: last day with anything that is not read after it never schedules yesterday: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			["until the end of a month", { in: "Report every day until end of March", locale: "any", title: "Report", rec: "daily", end: "2027-03-31" }],
+			["until the end of the month", { in: "Report every day until the end of the month", locale: "any", title: "Report", rec: "daily", end: "2026-10-31" }],
+			["until the last day of next month", { in: "Report every day until last day of next month", locale: "any", title: "Report", rec: "daily", end: "2026-11-30" }],
+			["beside a repeat it is the deadline", { in: "Report every week end of next month", locale: "any", title: "Report", rec: "weekly", d: "2026-11-30" }],
+		])("#324: the end and the last day of a period beside a repeat: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
 			// a period that is over is never filled in
-			{ in: "Report end of last month", locale: "any", title: "Report end of last month" },
-			{ in: "Report end of March 2026", locale: "any", title: "Report end of March 2026" },
-			// in the middle or at the start of a title the phrase is text
-			{ in: "Plan the end of March party", locale: "any", title: "Plan the end of March party" },
-			{ in: "End of March report", locale: "any", title: "End of March report" },
-		])("#324: stays in the title: $in", (row) => checkRow(row));
+			text("last month", "end of last month"),
+			text("last week", "last day of last week"),
+			text("a month of a year that is over", "end of March 2026"),
+			text("a month of last year", "last day of December 2025"),
+			// periods that are not read
+			text("a quarter", "end of quarter", []),
+			text("a quarter by its number", "end of Q1", []),
+			text("a year by its number", "end of 2027", []),
+			text("the weekend", "end of weekend"),
+			text("tonight", "end of tonight"),
+			text("next before a month name", "end of next March"),
+			text("the next month", "end of the next month"),
+			text("the current month", "end of the current month", []),
+			text("the middle of a month", "mid March"),
+			text("early in a month", "early March"),
+			text("month end", "month end", []),
+			text("EOM", "EOM", []),
+			text("the last day of a day", "last day of tomorrow"),
+			// the start of a period
+			text("the start of next week", "start of next week"),
+			text("the beginning of a month", "beginning of March"),
+			text("the first day of next month", "first day of next month"),
+			// not a period
+			text("the end of something else", "end of the project", []),
+			text("the last day of something else", "last day of school"),
+			text("last day alone", "last day"),
+			// other words for a period, and words after it
+			text("a year after a month", "end of October next year", ["deadline|suggestion|end of October", "scheduled|suggestion|next year"]),
+			text("the following week", "end of the following week", []),
+			text("the coming week", "end of the coming week", []),
+			text("the current week", "end of the current week", []),
+			text("the previous week", "end of the previous week", []),
+			text("the past year", "end of the past year"),
+			text("EOY", "EOY", []),
+			text("year end", "year end", []),
+			text("year-end", "year-end", []),
+			text("the last day in a month", "last day in October"),
+			text("a month to the end of another", "from July to end of August"),
+			text("a year's own letters after it", "end of year's best list", ["deadline|suggestion|end of year"]),
+			text("a bare amount of time after it", "end of month 2h", ["deadline|suggestion|end of month"]),
+			// something else after it: a loose number is never a day or a time
+			text("a number after a month", "end of March 5", [`deadline|suggestion|end of March`]),
+			text("a number after the month typed in", "end of Oct 20", [`deadline|suggestion|end of Oct`]),
+			text("a number after month", "end of month 2027", [`deadline|suggestion|end of month`]),
+			// in the middle or at the start of a title
+			["at the start of a title", { in: "End of month report", locale: "any", title: "End of month report", chips: [`suggestion|deadline|End of month|d=2026-10-31|n=${USE}`] }],
+			["in the middle of a title", { in: "Plan the end of month party", locale: "any", title: "Plan the end of month party", chips: [`suggestion|deadline|the end of month|d=2026-10-31|n=${USE}`] }],
+			["at the start of a title, with the", { in: "End of the month report", locale: "any", title: "End of the month report", chips: [`suggestion|deadline|End of the month|d=2026-10-31|n=${USE}`] }],
+			["a month in the middle of a title", { in: "Plan the end of March party", locale: "any", title: "Plan the end of March party", chips: [`suggestion|deadline|the end of March|d=2027-03-31|n=${USE}`] }],
+			["a month at the start of a title", { in: "End of March report", locale: "any", title: "End of March report", chips: [`suggestion|deadline|End of March|d=2027-03-31|n=${USE}`] }],
+			["the last day at the start of a title", { in: "Last day of March sale", locale: "any", title: "Last day of March sale", chips: [`suggestion|scheduled|Last day of March|d=2027-03-31|n=${USE}`] }],
+			["before other words", { in: "the end of the week is near", locale: "any", title: "the end of the week is near", chips: [`suggestion|deadline|the end of the week|d=2026-10-11|n=${USE}`] }],
+		])("#324: stays in the title, whole: %s", (_name, row) => checkRow(row));
+
+		it("#324: a phrase offered in the middle of a title is filled in when it is accepted", () => {
+			inZones((zone) => {
+				const input = "End of month report";
+				const r = parseAt(input, zone, { decisions: [{ span: { start: 0, end: 12 }, text: "End of month", kind: "accept" }] });
+				expect([r.title, deadlineOf(r), briefChips(r)], zone).toEqual(["report", "2026-10-31", ["deadline|applied|End of month"]]);
+			});
+		});
+
+		it.each<Named>([
+			["EOD at the start", { in: "EOD report", locale: "any", title: "report", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
+			["end of day in the middle", { in: "Read end of day report", locale: "any", title: "Read report", d: "2026-10-07", brief: ["deadline|applied|end of day"] }],
+			["at the end of day in the middle", { in: "Call at the end of day about it", locale: "any", title: "Call about it", d: "2026-10-07", brief: ["deadline|applied|at the end of day"] }],
+		])("#324: EOD and end of day are read anywhere, as before: %s", (_name, row) => checkRow(row));
+
+		it.each<Named>([
+			["the weekend after end of", { in: "Report end of weekend", locale: "any", title: "Report end of weekend", chips: [`suggestion|scheduled|weekend|d=2026-10-10|n=${USE}`] }],
+			["next week after start of", { in: "Report start of next week", locale: "any", title: "Report start of next week", chips: [`suggestion|scheduled|next week|d=2026-10-14|n=${USE}`] }],
+			["a weekday after the end of the", { in: "Report end of the Friday", locale: "any", title: "Report end of the Friday", chips: [`suggestion|scheduled|Friday|d=2026-10-09|n=${USE}`] }],
+			["a date further on is read as before", { in: "Report end of the project tomorrow", locale: "any", title: "Report end of the project", s: "2026-10-08" }],
+			["a word that only ends in end", { in: "Trip weekend of Oct 20", locale: "en", title: "Trip weekend of", s: "2026-10-20" }],
+		])("#324: a date right after the words in front of a period is only offered: %s", (_name, row) => checkRow(row));
+
+		/**
+		 * The approved table: every combination of the words in front, the periods, 16 days and the three week starts, with
+		 * its result by plain calendar arithmetic. One line per reading: typed on, week starts on, typed, title, scheduled,
+		 * due, repeat, separated by tabs.
+		 */
+		const DAYS = ["2026-10-05", "2026-10-07", "2026-10-09", "2026-10-10", "2026-10-11", "2026-10-31", "2026-11-01", "2026-12-28", "2026-12-31", "2027-01-01", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-01", "2028-02-01", "2028-02-29"];
+		function approvedTable(): string[] {
+			const utc = (date: string): DateTime => DateTime.fromISO(date, { zone: "utc" });
+			const iso = (d: DateTime | null): string => d?.toISODate() ?? "";
+			const monthEnd = (year: number, month: number): DateTime => DateTime.utc(year, month, 1).endOf("month").startOf("day");
+			const lastWeekday = { MO: 7, SU: 6, SA: 5 } as const;
+			const weekEnd = (today: DateTime, start: WeekStart, plus = 0): DateTime => today.plus({ days: ((((lastWeekday[start] - today.weekday) % 7) + 7) % 7) + 7 * plus });
+			const monthPlus = (today: DateTime, n: number): DateTime => today.startOf("month").plus({ months: n }).endOf("month").startOf("day");
+			const named = (today: DateTime, month: number, year?: number): DateTime | null => {
+				if (year !== undefined) return monthEnd(year, month) >= today ? monthEnd(year, month) : null;
+				return monthEnd(today.year, month) >= today ? monthEnd(today.year, month) : monthEnd(today.year + 1, month);
+			};
+			const short = ["Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec"];
+			const periods = (today: DateTime, start: WeekStart): [string, DateTime | null][] => [
+				...["week", "the week", "this week"].map((w): [string, DateTime] => [w, weekEnd(today, start)]),
+				["next week", weekEnd(today, start, 1)],
+				...["month", "the month", "this month"].map((w): [string, DateTime] => [w, monthPlus(today, 0)]),
+				["next month", monthPlus(today, 1)],
+				...["year", "the year", "this year"].map((w): [string, DateTime] => [w, monthEnd(today.year, 12)]),
+				["next year", monthEnd(today.year + 1, 12)],
+				...MONTH_LONG.map((name, i): [string, DateTime | null] => [name, named(today, i + 1)]),
+				...short.map((name): [string, DateTime | null] => [name, named(today, MONTH_LONG.findIndex((m) => m.startsWith(name.slice(0, 3))) + 1)]),
+				...[today.year - 1, today.year, today.year + 1, 2028].flatMap((y) => [2, 3, 12].map((m): [string, DateTime | null] => [`${MONTH_LONG[m - 1]} ${y}`, named(today, m, y)])),
+			];
+			const deadlineWords = ["by ", "due ", "due by ", "due on ", "deadline ", "deadline: ", "before "];
+			const led = (phrase: string): string[] => deadlineWords.flatMap((a) => ["", "the "].map((t) => `${a}${t}${phrase}`));
+			const end = [...["", "the ", "at ", "at the "].map((a) => `${a}end of`), ...led("end of")].map((head): [string, "due"] => [head, "due"]);
+			const repeats = ["", "the ", "on ", "on the "].map((a) => `${a}last day of`);
+			const last = [...repeats.map((head): [string, "scheduled"] => [head, "scheduled"]), ...led("last day of").map((head): [string, "due"] => [head, "due"])];
+			const lines: string[] = [];
+			for (const day of DAYS) {
+				const today = utc(day);
+				for (const start of ["MO", "SU", "SA"] as const) {
+					for (const [period, date] of periods(today, start)) {
+						// only a week depends on the setting
+						if (start !== "MO" && !period.endsWith("week")) continue;
+						for (const [head, kind] of [...end, ...last]) {
+							const typed = `Report ${head} ${period}`;
+							const result = repeats.includes(head) && period === "the month" ? ["Report", "", "", "monthly, last day"] : date === null ? [typed, "", "", ""] : ["Report", kind === "scheduled" ? iso(date) : "", kind === "due" ? iso(date) : "", ""];
+							lines.push([day, start, typed, ...result].join("\t"));
+						}
+					}
+					if (start !== "MO") continue;
+					for (const [period, date] of [["day", today], ["the day", today], ["today", today], ["tomorrow", today.plus({ days: 1 })]] as const) {
+						for (const [head] of end) lines.push([day, start, `Report ${head} ${period}`, "Report", "", iso(date), ""].join("\t"));
+					}
+				}
+			}
+			return lines;
+		}
+
+		// Built once, for the tests below.
+		let table: string[] | undefined;
+		const approved = (): string[] => (table ??= approvedTable());
+
+		it("#324: the table of every combination is the approved one, line for line", () => {
+			// Its count and the SHA-256 of its text, with its heading line.
+			const header = "typed on\tweek starts on\ttyped\ttitle\tscheduled\tdue\trepeat\n";
+			expect(approved().length).toBe(33408);
+			expect(createHash("sha256").update(header + approved().map((l) => `${l}\n`).join("")).digest("hex")).toBe("e95f1c05e0efa4b40adb3f9d9de1c5c7522e5958fecb76d9e69c98a32b8abf45");
+		});
+
+		it.each(DAYS)("#324: every combination of words in front, period and week start reads as approved, typed on %s", (typedOn) => {
+			// Each line is read in one of the zones at one of three hours of its day: neither changes a reading.
+			const hours = ["00:05", "10:00", "23:55"];
+			const lines = approved().filter((line) => line.startsWith(`${typedOn}\t`));
+			const wrong: string[] = [];
+			lines.forEach((line, i) => {
+				const [day, weekStart, typed, ...result] = line.split("\t") as [string, WeekStart, string, ...string[]];
+				const zone = ZONES[i % ZONES.length]!;
+				const r = parseAt(typed, zone, { local: `${day}T${hours[Math.floor(i / ZONES.length) % hours.length]}`, weekStart });
+				const repeat = recOf(r);
+				const read = [r.title, scheduledOf(r) ?? "", deadlineOf(r) ?? "", repeat === "monthly:last" ? "monthly, last day" : (repeat ?? "")];
+				if (read.join("\t") !== result.join("\t")) wrong.push(`${line} | read: ${read.join(" | ")} in ${zone}`);
+			});
+			expect(lines.length).toBeGreaterThan(2000);
+			expect(wrong.slice(0, 20), `${wrong.length} of ${lines.length} read differently`).toEqual([]);
+		});
 	});
 
 	describe("a weekday with a day number", () => {
@@ -1361,7 +1758,7 @@ describe("8. Dates", () => {
 			{ in: "Report due due due Friday", locale: "any", title: "Report due due", d: "2026-10-09", brief: ["deadline|applied|due Friday"] },
 			{ in: 'Report "due Friday"', locale: "any", title: 'Report "due Friday"', brief: [] },
 			{ in: "Report \\due Friday", locale: "any", title: "Report due Friday", brief: [] },
-			{ in: "Report end of week every week", locale: "any", title: "Report", rec: "weekly", d: "2026-10-09" },
+			{ in: "Report end of week every week", locale: "any", title: "Report", rec: "weekly", d: "2026-10-11" },
 			{ in: "Party Friday 16th at 8pm", locale: "any", title: "Party", s: "2026-10-16T20:00" },
 			{ in: "Party Friday 15th at 8pm", locale: "any", title: "Party Friday 15th at 8pm", blocking: ["scheduled"], chips: ["choice|scheduled|Friday 15th at 8pm|a=Thu, Oct 15=2026-10-15T20:00/Fri, Oct 16=2026-10-16T20:00|n=The 15th is a Thursday"] },
 			{ in: "Call next weekday at 9am", locale: "any", title: "Call", s: "2026-10-08T09:00" },

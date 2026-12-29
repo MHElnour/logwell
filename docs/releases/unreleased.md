@@ -19,7 +19,13 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Added
 
+- (#324) Quick Add reads the end of more periods as a deadline: `end of next week`, `end of next month`, `end of the year`, `end of March`, `end of March 2027`, `end of tomorrow`, `end of Friday`, also after `the`, `this`, `at` and the words for a deadline, as in `by the end of the month`. A month by its name is the next time that month ends.
+- (#324) Quick Add reads `last day of ...` as a date: `last day of March`, `last day of next month`, `on the last day of the week`. After `by` and the other words for a deadline it is a deadline. `last day of the month` stays a monthly repeat, and `by the last day of the month` is a deadline on this month's last day.
+
 ## Changed
+
+- (#324) `end of week` in Quick Add means the last day of your week, by the **Week starts on** setting: Sunday when your week starts on Monday. It was Friday before.
+- (#324) In Quick Add, "end of ..." in the middle or at the start of what you type stays in the title, as in `End of month report`, and is offered with "Use as date?". It counts at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. After `by` and the other words for a deadline it still counts anywhere, as in `Send it by end of month to Anna`, and so do `EOD` and `end of day`.
 
 ## Fixed
 
@@ -44,6 +50,10 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#351) The button that moves tasks to the Trash after a TickTick sync is now spelled **Move to trash**, as in the task's delete question.
 - (#351) Fixed the keyboard focus getting lost when you remove the note link under **All fields** in Quick Add. It now goes to **Link existing note**.
 - (#351) Fixed the keyboard focus getting lost in the task details after you link a note or choose **Unlink**. It now goes to **Change** or **Link existing note**.
+- (#324) Fixed Quick Add scheduling `last day of March`, `last day of school` and other texts with "last day" for yesterday. A period's last day is that day, and any other "last day" stays in the title.
+- (#324) Fixed Quick Add reading `end of March at 5pm` as March 1 at 17:00 and leaving "end of" in the title. It is a deadline on March 31 at 17:00.
+- (#324) Fixed Quick Add taking a date out of "end of ...", "start of ..." and "first day of ..." when it does not read the whole phrase, as in `end of weekend`, `end of last week` or `start of next week`. The words stay in the title, and the date is only offered.
+- (#324) Fixed Quick Add scheduling `Budget to end of month` for the month's last day and leaving "to" in the title, also after `through`, `from` and `starting`. On a task that does not repeat the words stay in the title, and the date is offered as a deadline.
 - (#324) Fixed Quick Add reading `day after tomorrow` as tomorrow and leaving "day after" in the title. It is the day after tomorrow, with or without `the`.
 - (#324) Fixed Quick Add reading `next week Friday` as this week's Friday and leaving "next week" in the title. It is the Friday of next week, as `Friday next week` is.
 - (#324) Fixed Quick Add leaving "of month" or "of the month" in the title of `every month on the last day of month` and `every month on the last day of the month`. The whole phrase is the repeat.

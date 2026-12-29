@@ -98,12 +98,14 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 | | `on the 20th` | The next 20th, this month or next. |
 | | `this morning`, `this afternoon` | Today, with no time unless you type one: `this morning at 9` is today at 09:00. |
 | | `Oct 5`, `5 Oct 2026`, `2026-10-05`, `10/5` | Without a year, the next such date. |
+| | `last day of March`, `last day of next month`, `on the last day of the week` | The last day of that week, month or year. After `by` it is a deadline. `last day of the month` is a [monthly repeat](repeating-tasks.md). |
 | A date and time | `at 7pm`, `19:00`, `at noon`, `at 0900`, `tomorrow at 7pm`, `in 2 hours` | A time without a date means the next such time. |
 | | `tonight`, `tonight at 9` | Today at the **Evening time** setting (20:00 unless you change it), or at the time you type. |
 | A deadline | `by friday`, `by Oct 9`, `by 5pm`, `until tomorrow` | `by` right before a date makes it a deadline. So does `until` when the task does not repeat, as in `Wait until tomorrow`. |
 | | `due friday`, `due by friday`, `due on friday`, `deadline friday`, `deadline: friday`, `before friday` | These work exactly like `by`. |
 | | `within 3 days`, `within a week`, `within 2 weeks` | A deadline that many days or weeks from today. |
-| | `EOD`, `end of day`, `end of week`, `end of month`, `end of year`, `at the end of month` | Today, this week's Friday (the next Friday on a weekend), the month's last day, or December 31. |
+| | `EOD`, `end of day`, `end of tomorrow`, `end of Friday` | That day. |
+| | `end of week`, `end of next month`, `end of the year`, `end of March`, `at the end of the month`, `by the end of this week` | The last day of that week, month or year. A week ends on the day before the one set in **Week starts on** in [settings](settings-and-commands.md). A month by its name is the next time that month ends. `end of March 2027` and `end of March, 2027` name the year. |
 | A date and a deadline | `Report Monday due Friday`, `Tax form, deadline Friday 16th, scheduled for Monday 12th` | Each date goes to its own field. |
 | A planned duration | `for 45m`, `for 1h30m`, `for 90 min`, `for 1.5 hours`, `for half an hour` | From 1 minute to 24 hours. |
 | A list | `@Home`, `@Work` | See [Names of lists and tags](#names-of-lists-and-tags). |
@@ -126,6 +128,12 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 
 - The words for a deadline leave the title, so `Report due friday` is "Report". Away from a date they stay text, as in `Due diligence tomorrow`.
 - A date right after `EOD` or "end of ..." is the deadline instead. `EOD Friday` is due Friday.
+- "end of ..." and "last day of ..." count at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. `Report end of March 5pm` is due on March 31 at 17:00, and `Finish report end of month - call Anna` is due on the month's last day.
+- After `by` or another word for a deadline they count anywhere. `Send it by end of month to Anna` is due on the month's last day, and the title is "Send it to Anna".
+- Anywhere else the words stay in the title, as in `End of month report`, and Quick Add offers them with "Use as date?". Without a word for a deadline, only `EOD` and `end of day` count anywhere.
+- A period that is over sets nothing, as in `end of last month`. A number after the words is never read as a day, a year or a time, also after a comma, a dash or a bracket: `end of March 5`, `end of March, 5` and `end of March (2028)` stay in the title and are offered.
+- A weekday right before the end of a week, month or year is one date with it. When that last day is another weekday, as in `Friday end of month`, Quick Add asks which of the two days you mean, as it does for `Friday 15th`.
+- On a task that does not repeat, "end of ..." after `to`, `till`, `through`, `from` or `starting` stays in the title with that word, as in `Budget to end of month`, and Quick Add offers the deadline. After a date it is the deadline: `Trip from Oct 20 to the end of the month`.
 - When you type two deadlines, the one you type last wins.
 - A duration longer than 24 hours shows an error chip. Without `for`, as in `Gym 2h`, the duration stays in the title.
 

@@ -354,6 +354,25 @@ Report within 3 days
 Report end of week
 Report end of month
 Report EOD
+Report end of next week
+Report end of next month
+Report end of the year
+Report end of March
+Report by the end of the month
+Report end of March at 5pm
+Report end of Friday
+Report end of the day tomorrow
+Report Friday end of month
+Report last day of March
+Report on the last day of next month
+Report by the last day of the month
+Report last day of school
+Report every day until end of March
+End of month report
+Plan the end of March party
+Report end of March 5
+Report end of last month
+Report start of next week
 Party Friday 16th
 Party Friday 15th
 Party Fri 16

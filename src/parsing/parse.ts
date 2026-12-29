@@ -138,7 +138,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	};
 
 	const drafts: Draft[] = [];
-	const dateEnv = { now: ctx.now, zone: ctx.zone, locale: ctx.locale, ...(ctx.eveningTime !== undefined ? { eveningTime: ctx.eveningTime } : {}) };
+	const dateEnv = { now: ctx.now, zone: ctx.zone, locale: ctx.locale, ...(ctx.eveningTime !== undefined ? { eveningTime: ctx.eveningTime } : {}), ...(ctx.weekStart !== undefined ? { weekStart: ctx.weekStart } : {}) };
 
 	// Quoted phrases and escaped words are never read; the title keeps them (an escape without its backslash). An
 	// escaped word keeps the phrase it leads with it: the longest reading that starts at the word.
@@ -396,8 +396,10 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	for (const c of readings.filter(firstTime)) {
 		if (!isPart(c)) {
 			// `ending`, `starting` … lead a date only next to a repeat; otherwise they stay title words. `until <date>`
-			// without a repeat is a deadline (decision 8).
-			if (c.repeatOnly) drafts.push(dateDraft(input, "scheduled", { start: c.textStart, end: c.span.end }, c.outcome));
+			// without a repeat is a deadline (decision 8). A date that is a deadline by its own text (`to the end of March`)
+			// is never scheduled: after such a word it is only offered, with the word.
+			if (c.repeatOnly && c.ownDeadline === true) drafts.push(offerDraft(input, c, "deadline"));
+			else if (c.repeatOnly) drafts.push(dateDraft(input, "scheduled", { start: c.textStart, end: c.span.end }, c.outcome));
 			else drafts.push(dateDraft(input, c.kind === "end" ? "deadline" : c.kind, c.span, c.outcome));
 		} else if (typed && !built && (c.kind === "end" || c.lead?.kind === "schedule" || c.lead?.kind === "end")) {
 			// A start or end part of a repeat Quick Add cannot build applies nothing.
@@ -473,8 +475,8 @@ function coveredText(input: string, spans: readonly Span[]): { atEnd: (span: Spa
 }
 
 /** A date read whole with its lead word, offered as "Use as date?" (or the choice it is), never applied as typed. */
-function offerDraft(input: string, c: DateCandidate): Draft {
-	const d = dateDraft(input, "scheduled", c.span, c.outcome);
+function offerDraft(input: string, c: DateCandidate, kind: "scheduled" | "deadline" = "scheduled"): Draft {
+	const d = dateDraft(input, kind, c.span, c.outcome);
 	if (d.chip.status === "applied") {
 		d.chip.status = "suggestion";
 		d.chip.notice = NOTICE.useAsDate;

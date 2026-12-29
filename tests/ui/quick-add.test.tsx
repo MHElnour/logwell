@@ -968,6 +968,20 @@ describe("QuickAddModel priority", () => {
 	});
 });
 
+describe("the week start setting in Quick Add", () => {
+	it.each([
+		["MO", "2026-10-11"],
+		["SU", "2026-10-10"],
+		["SA", "2026-10-09"],
+	] as const)("#324: a week that starts on %s ends on %s, in the text and in the line of a repeat's end date", async (weekStart, date) => {
+		const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
+		(h.app as unknown as { settings: { weekStart: () => string } }).settings.weekStart = () => weekStart;
+		m.setInput("Report end of week");
+		expect(m.result.fields.deadline).toEqual({ kind: "date", date });
+		expect(m.repeatEnv().readDate("last day of week")?.spec).toEqual({ kind: "date", date });
+	});
+});
+
 describe("the Quick Add modal", () => {
 	// The modal's Escape rules. Obsidian's own Escape handler runs before anything registered
 	// on the modal scope and calls close(), so close() itself must close an open popover first
