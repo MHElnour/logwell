@@ -59,7 +59,7 @@ Related notices:
   - This also covers changes that could not be written to the database file before Obsidian was closed by force.
   - When the newest backups are damaged or gone, the notice says "What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too." **Keep mine** would replace the current version with that incomplete copy. The current version is then in the **Before restore** backup.
   - When Logwell can restore none of them, the notice says "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page." **Open Data page** leads there. To go back to a backup, see [You want an earlier version back](#you-want-an-earlier-version-back).
-  - A version already kept as a conflict copy when the other version was loaded is not reported again, whether you chose **Keep theirs** or have not chosen yet.
+  - A version already kept as a conflict copy when the other version was loaded is not reported again, whether you chose **Keep theirs** or have not chosen yet. If the notice came after Obsidian had started to quit, the next start reports it once more, unless you changed something or handled a copy after that.
 - "Changes made to … just before it closed could not be saved to the file. They were kept as a conflict copy." This also covers the last save when Obsidian quits. That notice goes away with the window, so the next start leads you to the copy with the notice above.
 - "A sync conflict copy of a Logwell database appeared: …" A sync tool made its own copy of the file. Logwell does not read or merge it. The active database is the one you use.
 
