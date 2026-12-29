@@ -179,8 +179,8 @@ export const lastNotice = (m: { notices: Notice[] }): Notice | undefined => m.no
 
 /**
  * Lets pending promises and zero-delay timers run, so Preact has re-rendered; also works while timers are faked.
- * Only two rounds wait on a real zero timer: on Windows one takes about 15 ms, so ten of them made every settle over
- * 100 ms. Between them the turns go through setImmediate. That is the order Preact's passive effects need: a frame
+ * Only two rounds wait on a real zero timer, and they keep the loop turning while they do (see `zeroTimer`). Between
+ * them the turns go through setImmediate. That is the order Preact's passive effects need: a frame
  * (an immediate), then a timer that runs the effects, and an effect that sets state starts the same two steps again.
  * So a chain of up to two zero timers, or two levels of passive effects, has run when this returns; a deeper chain has not.
  */
@@ -191,7 +191,26 @@ export async function settle(): Promise<void> {
 	}
 	for (let round = 0; round < 2; round++) {
 		for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
-		await new Promise((r) => setTimeout(r, 0));
+		await zeroTimer();
+	}
+}
+
+/** How long the loop may turn without running a zero timer; less than a test's own 5 s, so this error is the one shown. */
+const ZERO_TIMER_LIMIT_MS = 3000;
+
+/**
+ * Waits for a zero timer through setImmediate turns. An idle loop on Windows sleeps about 15 ms until it looks at its
+ * timers again; a turning one runs them after about 1 ms. It fails only when a whole turn that began after the limit
+ * did not run the timer, so a machine that stalls does not fail it.
+ */
+async function zeroTimer(): Promise<void> {
+	let fired = false;
+	setTimeout(() => (fired = true), 0);
+	const deadline = performance.now() + ZERO_TIMER_LIMIT_MS;
+	while (!fired) {
+		const late = performance.now() > deadline;
+		await new Promise((r) => setImmediate(r));
+		if (late && !fired) throw new Error(`settle: a zero timer did not fire within ${ZERO_TIMER_LIMIT_MS} ms, although the event loop kept turning`);
 	}
 }
 
