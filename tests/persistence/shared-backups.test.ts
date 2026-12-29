@@ -1183,6 +1183,33 @@ describe("a copy of missing edits that cannot be written at first", () => {
 		await reopen(a);
 		await expectToldOnce(a, ["mine"], "theirs");
 	});
+
+	it("#348: a version of another database is not taken in before a copy holds what it leaves out, and an edit made during that check is in the copy of the open one", async () => {
+		const a = harness();
+		await a.store.open();
+		const other = theirs();
+		await save(a, "mine");
+		await a.store.close();
+		a.fs.files.set(a.dbPath, emptyDbText("db-2"));
+		await reopen(a);
+		await save(a, "one");
+		a.fs.files.set(a.dbPath, other);
+		const locked = interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), () => {
+			throw new Error("The file is locked.");
+		});
+		await a.store.handleExternalChange();
+		expect(a.events.filter((e) => e.type !== "saved")).toEqual([{ type: "loaded", cause: "open" }, { type: "save-error", message: "The file is locked." }]);
+		expect([...a.store.data.tasks.keys()]).toEqual(["one"]);
+		locked.restore();
+		interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), () => a.addTask(makeTask("typed")), 1);
+		await a.saveNow();
+		expect(a.dbText()).toBe(other);
+		expect(announced(a)).toEqual([["one", "typed"], ["mine"]]);
+		expect(filesUnder(a, `${BACKUP_ROOT}/db-2/conflicts/`)).toHaveLength(1);
+		await a.store.close();
+		await reopen(a);
+		expect(announced(a)).toEqual([]);
+	});
 });
 
 describe("another version that arrives while Logwell is open", () => {

@@ -63,9 +63,10 @@ interface Standing {
 	own: string | null;
 }
 
-/** A conflict copy of the version in memory: its path, and the commit count it holds. */
+/** A conflict copy of the version in memory: its path, the backups of its database, and the commit count it holds. */
 interface ConflictCopy {
 	path: string;
+	backups: BackupStore;
 	commits: number;
 }
 
@@ -1197,14 +1198,15 @@ export class CpbaseStore {
 			this.attachBackups(ours.dbId);
 			copy = await this.writeConflictCopy();
 		}
-		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy();
-		if (copy !== null) conflicts.push(copy.path);
-		// No await from the decision to the replacement, so no command can slip in
-		// between and be lost. (A read-only state, which has one more, takes no commands.)
 		this.attachBackups(incoming.meta.dbId);
+		// The copy is of the state that was open. What this device stands on is another one when that state was only shown,
+		// and when this is another database, which it saved in earlier.
 		const kept = this.unsavedCopy?.meta ?? ours;
-		const last = this.readOnly === null ? null : await this.standing(incoming.meta.dbId);
-		const lost = last !== null && (conflicts.length === 0 || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming) : null;
+		const last = this.readOnly === null && sameDb ? null : await this.standing(incoming.meta.dbId);
+		const lost = last !== null && ((conflicts.length === 0 && copy === null) || !holdsRevision(kept, last.revision)) ? await this.checkLostRevision(incoming) : null;
+		// No await from here to the replacement, so no command can slip in between and be lost.
+		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy(copy.backups);
+		if (copy !== null) conflicts.push(copy.path);
 		this.clearTimers();
 		this.pendingOps = [];
 		this.needsFullWrite = result.issues.length > 0 || result.migratedFrom !== null;
@@ -1230,10 +1232,6 @@ export class CpbaseStore {
 		try {
 			this.emit({ type: "loaded", cause: "external" });
 		} finally {
-			// The copy above is of the database that was open. When this is another one, what this device saved in it earlier
-			// has not been looked for.
-			const lostHere = sameDb || lost !== null ? null : await this.checkLostRevision(incoming);
-			if (lostHere !== null) this.emit(lostHere);
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
 			const ownThere = this.standingIn(incoming.meta).own;
@@ -1250,8 +1248,7 @@ export class CpbaseStore {
 	 * One can still come in before the caller goes on, so a caller that is about to drop this version looks at `commits`
 	 * once more.
 	 */
-	private async writeConflictCopy(): Promise<ConflictCopy> {
-		const backups = this.requireBackups();
+	private async writeConflictCopy(backups = this.requireBackups()): Promise<ConflictCopy> {
 		for (;;) {
 			const { commits, data, keptPending: older } = this;
 			// One that holds every commit stays as it is, unless it was dismissed meanwhile.
@@ -1259,7 +1256,7 @@ export class CpbaseStore {
 			// The name carries the revision, and with edits that is a new one each time.
 			const meta = this.isDirty ? this.nextMeta(data.meta) : data.meta;
 			const path = await backups.writeConflict(serializeDb({ ...data, meta }), meta.revision);
-			const written = { path, commits };
+			const written = { path, backups, commits };
 			this.keptPending = written;
 			// The edits are safe, so an older copy that cannot be removed is no error.
 			if (older !== null && older.path !== path) await backups.removeCopy(older.path).catch(() => undefined);
