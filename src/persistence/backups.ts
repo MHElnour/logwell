@@ -4,7 +4,7 @@ import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
 import { chainThrough, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
-import { readHeader, revisionOf } from "./serializer";
+import { type HeaderInfo, readHeader, revisionOf } from "./serializer";
 
 // Snapshot + journal backups and conflict copies in the plugin folder, never
 // inside the vault proper. A sync tool can carry this folder too, so other
@@ -16,6 +16,7 @@ import { readHeader, revisionOf } from "./serializer";
 // <root>/snapshots/daily-<stamp><meta>.cpbase      one per (UTC) day
 // <root>/devices/<deviceId>.journal.ndjson          mutations since that device's newest base
 // <root>/devices/<deviceId>.<hourly|reload>-<stamp><meta>.cpbase   that device's bases: full copies its journal goes on from
+// <root>/devices/<deviceId>.journal.trimmed         that journal while it is shortened: there only until it is written over
 // <root>/journal.ndjson                           the one journal of versions up to 0.6.0: read, never written
 // <root>/conflicts/<stamp>-<label><meta>.cpbase    forked, damaged or lost versions waiting for a choice
 // <root>/conflicts/resolved/<handled>-<name>       handled copies: the time of the choice, then the name above
@@ -258,6 +259,20 @@ export class BackupStore {
 	}
 
 	/**
+	 * The header of this device's newest base, when its journal is there and says nothing: a crash emptied it while it
+	 * was shortened, which is done once a base holds all of it. Null when the journal is not there: then nothing was saved.
+	 */
+	async baseOfEmptyJournal(): Promise<HeaderInfo | null> {
+		if (!(await this.fs.exists(this.journalPath))) return null;
+		for (const { path } of await this.infoOf(await this.ownBases())) {
+			const text = await this.fs.read(path);
+			const header = text === null ? null : readHeader(text);
+			if (header !== null) return header;
+		}
+		return null;
+	}
+
+	/**
 	 * Removes this device's older bases. Call it only when the newest one holds what is in the database file: until
 	 * then an older one can be all there is. The newest is known by its path, so a copy from a clock that was ahead
 	 * needs no place of its own here. A clean-up that fails is no error; the next one tries again.
@@ -378,6 +393,33 @@ export class BackupStore {
 	/** True once this store knows the journal ends with a line break, so an append starts a line of its own. */
 	private journalEndsLine = false;
 
+	/** What trimJournal leaves of the journal. It is whole before the journal is written over, which a crash can cut short. */
+	private get trimmedPath(): string {
+		return this.ownPath("journal.trimmed");
+	}
+	/** False while a trim may be unfinished: this session's own, or one that the app was closed in. */
+	private trimEnded = false;
+
+	/** The text of a trim that stopped while the journal was written over, which left the start of it; null when none did. */
+	private async unfinishedTrim(): Promise<string | null> {
+		if (this.trimEnded) return null;
+		const trimmed = await this.fs.read(this.trimmedPath);
+		if (trimmed === null) {
+			this.trimEnded = true;
+			return null;
+		}
+		return trimmed.startsWith((await this.fs.read(this.journalPath)) ?? "") ? trimmed : null;
+	}
+
+	/** Writes what a trim that stopped had still to write, so the journal can go on. */
+	private async endTrim(): Promise<void> {
+		const text = await this.unfinishedTrim();
+		if (this.trimEnded) return;
+		if (text !== null) await this.fs.write(this.journalPath, text);
+		await this.fs.remove(this.trimmedPath);
+		this.trimEnded = true;
+	}
+
 	/** Entries an append could not add. They go before the next one: a gap would hide what follows it. */
 	private waiting: JournalEntry[] = [];
 	/** This device's newest entry, waiting or not. */
@@ -417,6 +459,7 @@ export class BackupStore {
 		if (this.waiting.length === 0) return;
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.deviceDir);
+		await this.endTrim();
 		let line = this.waiting.map(journalLine).join("");
 		if (!this.journalEndsLine) {
 			// A crash during an earlier append can leave a torn line without its end.
@@ -436,18 +479,23 @@ export class BackupStore {
 	 */
 	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
 		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
+		const text = entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join("");
 		this.journalEndsLine = false;
-		await this.fs.write(this.journalPath, entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join(""));
+		this.trimEnded = false;
+		await this.fs.write(this.trimmedPath, text);
+		await this.fs.write(this.journalPath, text);
+		await this.fs.remove(this.trimmedPath);
+		this.trimEnded = true;
 		this.journalEndsLine = true;
 	}
 
 	/** This device's journal. */
 	async readJournal(): Promise<JournalEntry[]> {
-		return this.readEntries(this.journalPath);
+		return this.readEntries(this.journalPath, await this.unfinishedTrim());
 	}
 
-	private async readEntries(path: string): Promise<JournalEntry[]> {
-		const text = await this.fs.read(path);
+	private async readEntries(path: string, unfinished: string | null = null): Promise<JournalEntry[]> {
+		const text = unfinished ?? (await this.fs.read(path));
 		// The one journal of older versions says nothing about who wrote an entry.
 		const id = path.startsWith(`${this.deviceDir}/`) ? (fileNameOf(path).split(".")[0] ?? "") : "";
 		const by = isSafeId(id) ? id : undefined;

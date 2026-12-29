@@ -681,6 +681,57 @@ describe("a device killed before its local storage reached the disk", () => {
 		await expectToldOnce(a, kept, "theirs");
 	});
 
+	const CUTS: { cut: string; at: (text: string) => number }[] = [
+		{ cut: "before its first byte", at: () => 0 },
+		{ cut: "within its first line", at: () => 20 },
+		{ cut: "after its first line", at: (text) => text.indexOf("\n") + 1 },
+		{ cut: "within its last line", at: (text) => text.length - 20 },
+	];
+
+	it.each(CUTS.flatMap((c) => [{ ...c, killed: true, then: "the app is killed" }, { ...c, killed: false, then: "one more save follows" }]))(
+		"#348: the journal is shortened, that write stops $cut and $then: edits missing from another version are in the copy, told once",
+		async ({ at, killed }) => {
+			const a = harness();
+			await a.store.open();
+			await save(a, "one");
+			const kill = forgetful(a);
+			const text = a.dbText();
+			await save(a, "two");
+			a.clock.advance(SNAPSHOT_INTERVAL_MS);
+			const write = a.fs.write.bind(a.fs);
+			let stopped = 0;
+			a.fs.write = async (path, data) => {
+				if (path !== JOURNAL_PATH) return write(path, data);
+				a.fs.write = write;
+				stopped++;
+				a.fs.files.set(path, data.slice(0, at(data)));
+				throw new Error("The write stopped.");
+			};
+			await save(a, "three");
+			expect(stopped).toBe(1);
+			if (!killed) await save(a, "four");
+			kill();
+			await arrive(a, theirs(text), "file replaced", false);
+			await expectToldOnce(a, killed ? ["one", "three", "two"] : ["four", "one", "three", "two"], "theirs");
+			await saveHourly(a, "later", 2);
+			expect(filesUnder(a, OWN_FILES).filter(([p]) => !p.endsWith(".cpbase")).map(([p]) => p)).toEqual([JOURNAL_PATH]);
+		},
+	);
+
+	it("#348: an earlier version left an empty journal: edits missing from another version are in the copy, told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const kill = forgetful(a);
+		const text = a.dbText();
+		a.clock.advance(SNAPSHOT_INTERVAL_MS);
+		await save(a, "two");
+		a.fs.files.set(JOURNAL_PATH, "");
+		kill();
+		await arrive(a, theirs(text), "file replaced", false);
+		await expectToldOnce(a, ["one", "two"], "theirs");
+	});
+
 	it("#315: what was told is not told again, although the journal could not take it", async () => {
 		const a = harness();
 		await a.store.open();

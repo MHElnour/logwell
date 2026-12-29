@@ -748,7 +748,8 @@ export class CpbaseStore {
 	/**
 	 * Where this device stands; null when it has saved nothing. The last entry of its journal says so. Local storage
 	 * is a hint: it can lose its last changes when the app is killed, so it counts only when this device's files know
-	 * nothing of what it names. Then 0.6.0, which has no such files, saved here last, or they are gone.
+	 * nothing of what it names. Then 0.6.0, which has no such files, saved here last, or they are gone. A journal that a
+	 * crash emptied leaves it to the newest base.
 	 */
 	private async standing(dbId: string): Promise<Standing | null> {
 		const backups = this.requireBackups();
@@ -756,6 +757,10 @@ export class CpbaseStore {
 		const hint = this.deps.local.getLastWritten(dbId);
 		const last = lastStanding(entries, hint);
 		backups.goOnAfter(last?.rev);
+		if (last === null) {
+			const base = await backups.baseOfEmptyJournal();
+			if (base !== null && (hint === null || holdsRevision(base, hint))) return this.standingIn(base);
+		}
 		const logged = last === null ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own };
 		if (hint === null || entries.some((e) => e.rev === hint || e.after === hint)) return logged;
 		const state = { revision: hint, own: hint };
@@ -778,7 +783,7 @@ export class CpbaseStore {
 	}
 
 	/** The state with this header, as one this device stands on. */
-	private standingIn(meta: DbMeta): Standing {
+	private standingIn(meta: Pick<DbMeta, "revision" | "deviceRevisions">): Standing {
 		return { revision: meta.revision, own: meta.deviceRevisions.get(this.deps.deviceId) ?? null };
 	}
 
