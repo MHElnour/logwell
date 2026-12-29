@@ -118,6 +118,19 @@ describe("setRepeat: editing a series", () => {
 	const mwf = rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] });
 	const tuth = rule({ freq: "weekly", weekdays: ["TU", "TH"] });
 
+	it("#349: a rule that cannot be read is refused with its reason, on a task that repeats or not", async () => {
+		const h = await setup();
+		const t = await repeatingTask(h, mwf, "2026-09-28");
+		const plain = await plainTask(h, { kind: "date", date: "2026-10-05" });
+		const { state } = h.app.store;
+		for (const { id } of [t, plain]) {
+			await expectDomainError(h.app.recurrence.setRepeat(id, {} as RepeatRule), "InvalidValue", "That repeat is not available.");
+			await expectDomainError(h.app.recurrence.setRepeat(id, rule({ time: "10:00", tz: "Nowhere/Else" })), "InvalidValue", "The time zone is not valid.");
+			expect(h.app.recurrence.datesAfterEdit(id, {} as RepeatRule, { kind: "never" }, 3)).toBe("That repeat is not available.");
+		}
+		expect(h.app.store.state).toBe(state);
+	});
+
 	it("a new version from a date; dates before it follow the old rule and their records stay", async () => {
 		const h = await setup();
 		const t = await repeatingTask(h, mwf, "2026-09-28");
@@ -222,6 +235,32 @@ describe("setRepeat: editing a series", () => {
 		await labelledAndUndoable(h, () => h.app.recurrence.setRepeat(t.id, null), EDIT_REPEAT_LABEL);
 		expect(task(h, t.id)).toMatchObject({ recurrence: null, scheduled: { kind: "datetime", local: "2026-10-06T07:30", tz: "Europe/Berlin" } });
 		expect(records(h, t.id)).toEqual(kept);
+	});
+
+	// A weekly task, made on Friday Oct 2 in the zone of its time and done that day, becomes daily on Tuesday Oct 6. "From
+	// today" is from the date the new rule shows today, which from another zone is the day before or after it.
+	it.each<[string, string, string, string, string, string[]]>([
+		["shown the day before its own date", "07:00", "Europe/Berlin", "America/Los_Angeles", "2026-10-06T17:00:00.000Z", ["2026-10-07 current", "2026-10-08 future"]],
+		["shown the day after its own date", "23:00", "America/New_York", "Europe/Berlin", "2026-10-06T08:00:00.000Z", ["2026-10-05 current", "2026-10-06 future", "2026-10-07 future", "2026-10-08 future"]],
+		["in the display zone", "07:00", "Europe/Berlin", "Europe/Berlin", "2026-10-06T17:00:00.000Z", ["2026-10-06 current", "2026-10-07 future", "2026-10-08 future"]],
+	])("#349: a rule changed today starts on its first date shown today, with a time %s", async (_name, time, tz, zone, now, expected) => {
+		const h = await setup("2026-10-01T10:00:00.000Z");
+		h.app.settings.zone = () => tz;
+		const made = await h.app.tasks.create({ title: "Report", scheduled: { kind: "datetime", local: `2026-10-02T${time}`, tz }, repeat: { rule: rule({ freq: "weekly" }) } });
+		await h.app.recurrence.complete(made.task.id);
+		h.app.settings.zone = () => zone;
+		h.clock.set(now);
+		const ctx = h.app.queryContext();
+		expect(ctx.today).toBe("2026-10-06");
+		const daily = { ...task(h, made.task.id).recurrence!.versions[0]!.rule, freq: "daily" as const, weekdays: null };
+		const preview = h.app.recurrence.datesAfterEdit(made.task.id, daily, { kind: "never" }, 2);
+		await h.app.recurrence.setRepeat(made.task.id, daily);
+		const days = projectOccurrences(task(h, made.task.id), records(h, made.task.id), "2026-10-03", "2026-10-08", ctx);
+		// No date of the new rule is missed before it began, and the first one is today's.
+		expect(days.map((o) => `${o.date} ${o.kind}`)).toEqual(expected);
+		expect(dateSpecDate(days[0]!.spec, zone)).toBe("2026-10-06");
+		expect(task(h, made.task.id).recurrence?.versions.map((v) => v.effectiveFrom)).toEqual(["2026-10-02", expected[0]!.slice(0, 10)]);
+		expect(preview).toMatchObject({ dates: ["2026-10-06", "2026-10-07"] });
 	});
 });
 
