@@ -1946,6 +1946,28 @@ describe("edits whose write to the database file failed until the app was killed
 		expect(announced(a)).toEqual([told]);
 	});
 
+	it("#348: a quit told of a conflict copy and was cancelled, and that copy is handled in the closed store after the next one saved: a version without that save is told, once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const other = theirs(a.dbText());
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, other);
+		await a.store.flushBeforeQuit();
+		const [copy] = await a.store.listConflicts();
+		const closed = a.store;
+		await closed.close();
+		const later = descendant(other, (d) => d, "r-later");
+		a.fs.files.set(a.dbPath, later);
+		await reopen(a);
+		await save(a, "last");
+		await closed.resolveConflict(copy!.path);
+		expect(await a.store.listConflicts()).toEqual([]);
+		await a.store.close();
+		await arrive(a, descendant(later, (d) => d, "r-final"), "file replaced", false);
+		await expectToldOnce(a, ["last", "saved", "theirs"], "theirs");
+	});
+
 	it("#348: a copy told when another database came is not told again when the first one is back", async () => {
 		const a = harness();
 		await a.store.open();

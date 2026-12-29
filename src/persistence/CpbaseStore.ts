@@ -1609,11 +1609,14 @@ export class CpbaseStore {
 		await this.restoreText(text, "conflict copy");
 	}
 
-	/** Moves a handled conflict copy to resolved. The user is there then, so what a cancelled quit told counts as told from now on. */
+	/**
+	 * Moves a handled conflict copy to resolved. The user is there then, so what a cancelled quit told counts as told from
+	 * now on. A notice can outlive its store: a closed one only moves the copy, since this device may have saved since.
+	 */
 	resolveConflict(conflictPath: string): Promise<void> {
 		return this.enqueue(async () => {
 			await this.requireBackups().resolveConflict(conflictPath);
-			if (!this.quitting) return;
+			if (!this.quitting || this.closed) return;
 			this.quitting = false;
 			// Edits that are in no file yet, or a file that is not used, leave the place to what comes next.
 			if (!this.isDirty && this.readOnly === null) await this.goOnFrom(this.data.meta);

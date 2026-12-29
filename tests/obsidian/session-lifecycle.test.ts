@@ -751,6 +751,36 @@ describe("conflict copies and 'Open conflict view'", () => {
 		expect(notices.actions.at(-1)!.message).toBe(`${A} was not found. Its backups are kept in config/plugins/logwell/backups/db-a/snapshots. They show on the Data page once the database file is back.`);
 	});
 
+	it("#348: Keep theirs in the notice of a database that was closed since: a later version without what was saved there meanwhile is told", async () => {
+		const fake = setup();
+		const plugin = await loadPlugin(fake, A);
+		const elsewhere = (text: string, revision: string) => descendant(text, (d) => withTask(d, makeTask(revision)).next, revision);
+		const other = elsewhere(fake.files.get(A)!, "r-other");
+		await plugin.session!.app.tasks.create({ title: "Water the plants" });
+		fake.files.set(A, other);
+		// The quit is cancelled, and its notice stays while the database is switched.
+		await plugin.session!.store.flushBeforeQuit();
+		const notice = notices.actions.find((n) => n.labels.includes("Keep theirs"))!;
+		const [handled] = conflictCopies(fake);
+		await plugin.setActiveDatabase(B);
+		const later = elsewhere(other, "r-later");
+		fake.files.set(A, later);
+		await plugin.setActiveDatabase(A);
+		await plugin.session!.app.tasks.create({ title: "Call the bank" });
+		await plugin.session!.store.flush();
+		await notice.run("Keep theirs");
+		expect(conflictCopies(fake)).not.toContain(handled);
+		await plugin.setActiveDatabase(B);
+
+		notices.actions.length = 0;
+		fake.files.set(A, elsewhere(later, "r-final"));
+		await plugin.setActiveDatabase(A);
+		expect(titles(fake.files.get(A))).not.toContain("Call the bank");
+		expect(notices.actions.map((n) => n.labels)).toEqual([["Open conflict view"]]);
+		expect(conflictCopies(fake).some((p) => titles(fake.plugin.files.get(p)).includes("Call the bank"))).toBe(true);
+		expect(notices.errors).toEqual([]);
+	});
+
 	it("for the current session whose file is momentarily missing (a sync tool rewriting it): still opens the Data view", async () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
