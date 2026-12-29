@@ -1439,8 +1439,12 @@ export class CpbaseStore {
 			// No backup had the last edits of this device, or they would be shown.
 			if (last !== null && !isShown(last)) this.emit(await this.keepLost(last.revision, null));
 			const states = [last !== null && isShown(last) ? last : undefined, last?.linked, await this.lastLinkedBefore(shown.meta)].filter((s) => s !== undefined);
+			// Loading a copy of an older version upgraded it, which brings nothing back that it could not hold.
+			const { recoveredFrom } = this.readOnly;
+			const source = recoveredFrom === RECOVERED_IN_MEMORY ? null : readHeader((await this.requireBackups().read(recoveredFrom)) ?? "");
+			const version = source?.revision === shown.meta.revision ? source.schemaVersion : schemaVersionOf(shown);
 			for (const s of states.filter((s, i) => states.findIndex((other) => other.revision === s.revision) === i)) {
-				const found = await this.checkState(shown, schemaVersionOf(shown), s);
+				const found = await this.checkState(shown, version, s);
 				if (typeof found === "object") this.emit(found);
 			}
 			// A database that had calendar links is not written as one that never did.
