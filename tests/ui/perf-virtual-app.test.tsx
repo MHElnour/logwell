@@ -129,6 +129,74 @@ describe("the Tasks section with 2,000 rows", () => {
 	});
 });
 
+describe("#339: a list in a section that is not shown", () => {
+	const goTo = (m: AppMount, section: string) => click(m.root.querySelector(`.cp-mode-bar [aria-label="${section}"]`));
+	let gap = 0;
+	let hiddenReads: string[] = [];
+	afterEach(() => {
+		gap = 0;
+		vi.restoreAllMocks();
+	});
+
+	/** Gives every listbox a row gap, and notes each question for a size or a style of something in a hidden section. */
+	function watch(): void {
+		hiddenReads = [];
+		const note = (el: Element, what: string) => {
+			if (el.closest("[hidden]") !== null) hiddenReads.push(`${what} of ${el.className}`);
+		};
+		const style = window.getComputedStyle.bind(window);
+		vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+			note(el, "style");
+			const real = style(el, pseudo);
+			return el.classList.contains("cp-task-rows") ? new Proxy(real, { get: (t, k) => (k === "rowGap" ? `${gap}px` : (Reflect.get(t, k) as unknown)) }) : real;
+		});
+		const box = Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")!.value as (this: Element) => DOMRect;
+		vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+			note(this, "box");
+			return box.call(this);
+		});
+	}
+	/** The space the list keeps from its first row to its last, which counts the gap once per row. */
+	const listHeight = (m: Mount) => layout!.contentHeight(m.main.querySelector<HTMLElement>(".cp-task-rows")!);
+
+	it("asks for no size and no style when the Calendar opens, nor on a change made there", async () => {
+		const m = await mount();
+		watch();
+		await goTo(m, "Calendar");
+		expect(m.main.closest("[hidden]")).not.toBeNull();
+		await m.h.app.tasks.update(taskId(3), { title: "Renamed" });
+		await settle();
+		expect(hiddenReads).toEqual([]);
+	});
+
+	it("reads its gap when it is shown again, also one that changed in between", async () => {
+		const m = await mount();
+		watch();
+		const before = listHeight(m);
+		await goTo(m, "Calendar");
+		gap = 6;
+		await goTo(m, "Tasks");
+		expect(listHeight(m)).toBeGreaterThanOrEqual(before + (COUNT - 40) * 6);
+	});
+
+	it("reads its gap when it is shown for the first time with the rows it got while hidden", async () => {
+		const h = await appHarness();
+		seedTasks(h, COUNT);
+		layout = fakeLayout({
+			viewport: (el) => (el.classList.contains("cp-main") ? VIEWPORT : undefined),
+			height: (el) => (el.classList.contains("cp-task-row") ? ROW : undefined),
+		});
+		gap = 6;
+		watch();
+		const m = await mountApp({}, { harness: h });
+		await goTo(m, "Calendar");
+		await click(sidebarItem(m.root, "Inbox"));
+		await goTo(m, "Tasks");
+		const main = m.root.querySelector<HTMLElement>(".cp-tasks .cp-main")!;
+		expect(listHeight(Object.assign(m, { main }))).toBeGreaterThanOrEqual(COUNT * ROW + (COUNT - 40) * 6);
+	});
+});
+
 describe("#335: what the user picks opens where the last list was scrolled, wherever its rows are now", () => {
 	const TOP = 20 * ROW;
 	const section = (m: AppMount) => m.root.querySelector<HTMLElement>(".cp-tasks")!;
