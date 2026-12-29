@@ -89,6 +89,7 @@ If the pre check fails, nothing has changed yet. Fix `unreleased.md`, commit, an
 
 - **code:** typecheck, lint, `check:duplicates` (no second copy of code that `src/` already has), production build, and `release-check.mjs lint`, which checks that `unreleased.md` has only the allowed headings and that `docs/releases/README.md` lists exactly the release files. When two pieces of code are alike on purpose, add them to `scripts/duplicate-baseline.json` with an `accepted` text that says why both exist. The check prints every new one with its reason, and fails for a new entry without one.
 - **unit tests:** the Vitest `unit` project.
+- **tool tests:** the Vitest `tools` project, the tests of the speed and duplicate-check tools.
 - **speed tests:** the Vitest `perf` project, alone on its own runner because it measures time.
 - **packages:** `npm run check:security` fails for a known security problem in a package that ships inside the plugin, and for a high or critical one in a package that only builds or tests it. Update the package; when there is no fixed version, add the advisory to `scripts/security-exceptions.json` with the reason it cannot do harm here. On a pull request, a second step checks the packages it adds or updates.
 - **code scan:** CodeQL reads the plugin code and the workflows for security mistakes. Any finding fails the job. Fix it; one that is wrong for this project is left out in `.github/codeql/codeql-config.yml` with the reason.
@@ -97,7 +98,7 @@ Dependabot (`.github/dependabot.yml`) opens pull requests for newer packages and
 
 **Release workflow** (`release.yml`, on a tag like `0.2.0`) runs in two stages. The second starts only if the first passes.
 
-1. **Checks:** the CI workflow itself (typecheck, lint, production build, release notes lint, unit tests, speed tests, packages and code scan, followed by the final `check` job), run on the tagged commit.
+1. **Checks:** the CI workflow itself (typecheck, lint, production build, release notes lint, unit tests, tool tests, speed tests, packages and code scan, followed by the final `check` job), run on the tagged commit.
 2. **Release:**
    1. The tagged commit must be on `main`, so nothing is released that skipped a pull request.
    2. `release-check.mjs verify <tag>` fails unless the tag is `x.y.z` with no prefix, equals the `manifest.json` and `package.json` versions, is listed in `versions.json`, and has a `docs/releases/<tag>.md` with the right title and at least one bullet. It prints the entries of that file, which become the release notes (`notes.md`).

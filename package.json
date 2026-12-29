@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
-    "test": "vitest run --project unit && vitest run --project perf",
+    "test": "vitest run --project unit --project tools && vitest run --project perf",
     "test:changed": "node scripts/test-changed.mjs",
     "test:watch": "vitest",
     "test:parser-grid": "node scripts/parser-oracle.mjs",

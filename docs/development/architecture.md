@@ -379,6 +379,7 @@ All but e2e run in `npm test`.
 - The UI test kit (`tests/ui/app-helpers.tsx`) is the one setup every `tests/ui` suite uses: the fake host `U1Host` (subclass it for extras), `mountApp(settings?, { harness, host })` for the whole app, `mountNode()` for one component, `mountQuickForm()` and `quickModel()` for Quick Add, the event helpers (`click`, `typeInto` and `fill`, `pressKey` and `keydown`, `pointer`, `dragTo`, `contextMenu`), `settle()` (also under fake timers), the DOM readers (`q`, `text`, `sidebarItem`, `tasksEl`, the tag tree rows), the accessibility checks (`strayAriaLabels`, `expectLabelsResolve`) and the store helpers (`taskOf`, `seedTasks`, `recordNotices`, `undoDepth`). What it mounts is unmounted after each test. `tests/ui/dom-setup.ts` (a vitest setup file) adds Obsidian's element methods (`empty`, `createEl`, `createDiv`, ...) for the `tests/ui` files. Feature parts stay in `calendar-helpers.tsx`, `matrix-helpers.tsx`, `board-helpers.tsx`, `habits-helpers.tsx`, `repeat-helpers.tsx`, `view-menu-helpers.ts` and `virtual-layout.ts`. `styles-helpers.ts` reads `styles.css` as text for the stylesheet tests (`css`, `cssSection`, `cssBlock`, `selectors`); the scoping and hygiene of every section are one table in `layout-styles.test.ts`.
 - Schema fixtures: `tests/fixtures/schema-v*.cpbase` are frozen sample files that the migration tests load; a schema change adds one and never edits an old one.
 - Perf (`tests/perf`, plus `tests/ui/performance.test.tsx` and `tests/ui/perf-*.test.tsx`): pass and query counts at large counts through the real code, times compared within one run (never against a fixed number of milliseconds), and render-pass counts that guard row memoization and windowing.
+- Tools: the `tools` project holds the slow tests of the speed and duplicate-check tools, `tests/ui/limits-*.test.ts` and `tests/scripts/check-duplicates.test.ts`. The `limits` tests click through the whole app, so a change to a page can break them.
 - Limits: `e2e-tests/limits/` measures open, save and render times in real Obsidian, one size step at a time. It runs locally and outside `npm run e2e`; see [performance.md](performance.md). `tests/limits/limits.test.ts` checks its generator and CSV helpers.
 - End to end (`e2e-tests/specs/**/*.e2e.ts`): the plugin bundle in a sandboxed, pinned Obsidian against a copy of `test-vault/`. A spec here checks only what needs real Obsidian: Live Preview and the task block, vault events, Obsidian's commands, menus, modals, suggester and key scopes, notices, and real layout, pointer drags and scrolling. Anything a simulated DOM can check goes in `tests/ui` instead, so it runs in `npm test`.
   - Sharing Obsidian: `e2e-tests/spec-groups.ts` groups related specs into inner arrays in `wdio.conf.mts` so they share one Obsidian instance while `persistence.e2e.ts`, `perf-virtual.e2e.ts` and `ai-apps.e2e.ts` stay standalone; ungrouped files (including in subfolders) still run on their own, and `tests/e2e-specs.test.ts` checks that every spec on disk is listed once.
@@ -390,8 +391,9 @@ Commands:
 npm run typecheck    # the source and the e2e project
 npm run lint
 npm run check:duplicates # code in src/ that repeats what another place owns; -- --since origin/main also lists what is new
-npm run test:changed # quick check while working: affected unit tests since origin/main plus text-reading tests
-npm test             # full unit + perf run before a pull request and on GitHub
+npm run test:changed # quick check while working: affected unit tests since origin/main plus text-reading tests;
+                     # the tool tests only when a file of those tools, the test settings or the packages changed
+npm test             # full unit + tools + perf run before a pull request and on GitHub
 npm run e2e          # builds first; local only
 ```
 
