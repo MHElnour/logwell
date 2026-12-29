@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { Plugin } from "obsidian";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Platform, Plugin } from "obsidian";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { emptyDbText } from "../persistence/fixtures";
+import { keydown, obsidianElement } from "../ui/app-helpers";
 import { dialogs } from "./fake-dialog";
 import { type FakeApp, fakeApp, fileOf, loadPlugin } from "./fake-vault";
 
@@ -81,6 +82,21 @@ describe("focus commands", () => {
 		cmd("stop-focus").checkCallback!(false);
 		await vi.waitFor(() => expect(focus.timer()).toBeNull());
 		expect(cmd("stop-focus").checkCallback!(true)).toBe(false);
+	});
+});
+
+describe("the focus timer in the status bar", () => {
+	it("#4: a press of Enter opens the Focus page once, however long the key is held", async () => {
+		const bar = obsidianElement() as HTMLElement & { hide?: () => void; show?: () => void; setText?: () => void };
+		Object.assign(bar, { hide: () => undefined, show: () => undefined, setText: () => undefined });
+		vi.spyOn(Plugin.prototype, "addStatusBarItem").mockReturnValue(bar);
+		(Platform as { isDesktop: boolean }).isDesktop = true;
+		onTestFinished(() => void ((Platform as { isDesktop: boolean }).isDesktop = false));
+		vi.spyOn(Plugin.prototype, "registerDomEvent").mockImplementation(((el: HTMLElement, type: string, run: EventListener) => el.addEventListener(type, run)) as never);
+		const { plugin } = await setup();
+		const open = vi.spyOn((plugin as unknown as { focusHost: { statusClick(): Promise<void> } }).focusHost, "statusClick").mockResolvedValue(undefined);
+		for (const repeat of [true, false, true]) expect(keydown(bar, "Enter", { repeat }).defaultPrevented).toBe(true);
+		expect(open).toHaveBeenCalledTimes(1);
 	});
 });
 

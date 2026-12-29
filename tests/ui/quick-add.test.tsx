@@ -624,6 +624,15 @@ describe("Keyboard", () => {
 		expect(formTasks(m)).toHaveLength(0);
 	});
 
+	it("#4: Enter held since a pick gave the focus back to the title does not save the task", async () => {
+		const m = await mountForm();
+		await typeInto(titleInput(m.root), "Buy milk");
+		expect((await pressKey(titleInput(m.root), "Enter", { repeat: true })).defaultPrevented).toBe(true);
+		expect(formTasks(m)).toHaveLength(0);
+		await pressKey(titleInput(m.root), "Enter");
+		expect(formTasks(m)).toHaveLength(1);
+	});
+
 	it("Escape in a chip picker closes the picker and leaves the form open", async () => {
 		const m = await mountForm();
 		await typeInto(titleInput(m.root), "Read @Hobbies");
@@ -1878,6 +1887,16 @@ describe("the keys of the panel that edits a chip", () => {
 		const m = await openPanel();
 		await pressKey(q(panelOf(m.root)!, "input"), "Enter", { isComposing: true });
 		expect(panelOf(m.root)).not.toBeNull();
+	});
+
+	it("#4: Enter still held from the chip applies nothing; the next press does", async () => {
+		const m = await openPanel();
+		for (const part of ["input", ".cp-qa-apply"]) {
+			const held = await pressKey(q(panelOf(m.root)!, part), "Enter", { repeat: true });
+			expect([held.defaultPrevented, panelOf(m.root) !== null, m.saved]).toEqual([true, true, []]);
+		}
+		await pressKey(q(panelOf(m.root)!, "input"), "Enter");
+		expect(panelOf(m.root)).toBeNull();
 	});
 
 	it.each([".cp-qa-apply", ".cp-qa-cancel"])("#4: Escape on the button %s closes the panel, and Enter there is only a click", async (button) => {

@@ -1,4 +1,5 @@
 import { type App, Modal } from "obsidian";
+import { limitHeldEnter } from "../ui/popoverKeys";
 
 /**
  * A modal that answers once. A subclass draws in `onOpen` and calls `cpAnswer(value)`, which closes it;
@@ -20,6 +21,7 @@ export abstract class ResolvingModal<T> extends Modal {
 		return new Promise((resolve) => {
 			this.cpResolve = resolve;
 			this.open();
+			limitHeldEnter(this.modalEl);
 		});
 	}
 

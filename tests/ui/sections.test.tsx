@@ -239,6 +239,17 @@ describe('"Add section" in the view menu', () => {
 		expect(sectionNames(m)).toEqual(["Alpha", "Beta"]);
 	});
 
+	it("#4: Enter still held from what opened the field creates nothing and shows no error", async () => {
+		const m = await mountApp();
+		await seed(m);
+		await inboxBySection(m);
+		await openViewMenu(m, m.root.querySelector(".cp-tasks")!);
+		menuRun(m.host, "Add section");
+		await settle();
+		expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+		expect([document.activeElement, m.root.querySelector(".cp-section-error")]).toEqual([m.root.querySelector(".cp-tasks .cp-section-name-input"), null]);
+	});
+
 	it("#4: a press on the error leaves the focus in the field, so Escape still closes it", async () => {
 		const m = await mountApp();
 		await seed(m);

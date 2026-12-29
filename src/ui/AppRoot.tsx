@@ -1,7 +1,7 @@
 import { type SidebarCounts, type TaskView, sidebarCounts } from "../app/views";
 import { type TaskFilter, existingTagFilter } from "../domain/queries";
 import type { ID, LocalDate } from "../domain/types";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isDomainError } from "../domain/errors";
 import { CalendarSection, type CalendarSectionState, initialCalendarState } from "./CalendarSection";
 import { cancelMoveToSection } from "./actions";
@@ -16,6 +16,7 @@ import { ICON } from "./icons";
 import { undoneText } from "./format";
 import { useActiveMemo, useAppState, useQueryContext, useUniqueId } from "./hooks";
 import { MatrixSection, type MatrixSectionState, initialMatrixState } from "./MatrixSection";
+import { limitHeldEnter } from "./popoverKeys";
 import { SearchSection, type SearchSectionState, initialSearchState } from "./SearchSection";
 import { Sidebar } from "./Sidebar";
 import { TasksSection, type TasksSectionState, initialTasksState, revealInTasks } from "./TasksSection";
@@ -160,6 +161,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	}, [props.handle]);
 
 	useUndoKey(appRef, host);
+	useLayoutEffect(() => limitHeldEnter(appRef.current!), []);
 
 	const readOnly = host.app.store.readOnlyState;
 	const dbName = databaseFileName(host.settings().activeDatabasePath);

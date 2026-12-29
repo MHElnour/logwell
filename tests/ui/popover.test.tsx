@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "preact/hooks";
 import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
-import { popoverKeyDown } from "../../src/ui/popoverKeys";
-import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, q, settle } from "./app-helpers";
+import { limitHeldEnter, popoverKeyDown } from "../../src/ui/popoverKeys";
+import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, popDay, pressFocused, q, settle, text } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -572,6 +572,103 @@ describe("the popover layer", () => {
 
 // The date popover (about 480 px tall) must not be cut off at the bottom of short
 // views and of the Quick Add modal, or OK would hide under Obsidian's status bar.
+
+describe("Enter held down", () => {
+	/** The browser presses a button on Enter, also while it repeats, unless the key was taken. */
+	const enter = async (el: Element, repeat = false) => {
+		const e = keydown(el, "Enter", { repeat });
+		if (!e.defaultPrevented && el.tagName === "BUTTON") (el as HTMLElement).click();
+		await settle();
+		return !e.defaultPrevented;
+	};
+	const enterFocused = (repeat = false) => enter(document.activeElement!, repeat);
+
+	it("#4: since before a popover opened presses no button and picks no day in it, and saves nothing around it", async () => {
+		const m = await mountQuickForm();
+		const tool = dateTool(m.root);
+		tool.focus();
+		await enter(tool);
+		const day = () => popDay(m.root, "2026-10-08");
+		for (const el of [q(datePop(m.root)!, ".cp-quick-btn"), day()]) {
+			expect([await enter(el, true), datePop(m.root) !== null, day().className.includes("is-picked"), m.saved]).toEqual([false, true, false, []]);
+		}
+		await enter(day());
+		expect(day().className).toContain("is-picked");
+	});
+
+	it("#4: goes on pressing the month arrow it was pressed on", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const next = q(datePop(m.root)!, '[aria-label="Next month"]');
+		next.focus();
+		const title = () => text(datePop(m.root)!.querySelector(".cp-cal-title"));
+		const seen = [title()];
+		for (const repeat of [false, true, true]) {
+			expect(await enter(next, repeat)).toBe(true);
+			seen.push(title());
+		}
+		expect(new Set(seen).size).toBe(4);
+	});
+
+	it.each([["Date", dateTool, datePop], ["Priority, list, tags and note", moreTool, morePop]] as const)("#4: after a press that closed the popover does not open %s again", async (_name, tool, pop) => {
+		const m = await mountQuickForm();
+		tool(m.root).focus();
+		await enterFocused();
+		expect(pop(m.root)).not.toBeNull();
+		await pressFocused("Escape");
+		// The focus is back on the button; the key now down was pressed in the popover.
+		expect([pop(m.root), document.activeElement]).toEqual([null, tool(m.root)]);
+		expect([await enterFocused(true), pop(m.root)]).toEqual([false, null]);
+		await enterFocused();
+		expect(pop(m.root)).not.toBeNull();
+	});
+
+	describe("the control it was pressed on", () => {
+		const mount = () => {
+			const root = mountNode(
+				<div>
+					<button id="a" type="button" />
+					<button id="b" type="button" />
+					<input />
+					<textarea />
+				</div>,
+			);
+			const off = limitHeldEnter(root);
+			const press = (sel: string, repeat: boolean) => !keydown(q(root, sel), "Enter", { repeat }).defaultPrevented;
+			return { root, off, press };
+		};
+
+		it("#4: takes repeats, another one does not", () => {
+			const { press } = mount();
+			expect([press("#a", true), press("#a", false), press("#a", true), press("#b", true), press("#a", true)]).toEqual([false, true, true, false, true]);
+		});
+
+		it("#4: is forgotten when the key is let go or the focus was elsewhere meanwhile", () => {
+			const { root, press } = mount();
+			for (const end of [
+				() => q(root, "#a").dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true })),
+				() => (q(root, "#b").focus(), q(root, "#a").focus()),
+			]) {
+				q(root, "#a").focus();
+				expect(press("#a", false)).toBe(true);
+				end();
+				expect(press("#a", true)).toBe(false);
+			}
+		});
+
+		it("#4: letting go of another key does not end it", () => {
+			const { root, press } = mount();
+			press("#a", false);
+			q(root, "#a").dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
+			expect(press("#a", true)).toBe(true);
+		});
+
+		it("#4: acts once when it is a field, and goes on in a text of several lines", () => {
+			const { press } = mount();
+			expect([press("input", false), press("input", true), press("textarea", false), press("textarea", true)]).toEqual([true, false, true, true]);
+		});
+	});
+});
 
 describe("fitPopover", () => {
 	const base = { anchorTop: 100, anchorBottom: 152, limitTop: 0, limitBottom: 1000, natural: 480, gap: 8 };

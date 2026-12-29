@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_LABEL, CHECKIN_LABEL, DELETE_CHECKIN_LABEL, DELETE_HABIT_LABEL, EDIT_CHECKIN_LABEL, RESTORE_LABEL, UNCHECK_LABEL } from "../../src/app/HabitService";
 import { makeReadOnly } from "../app/harness";
-import { click, expectLabelsResolve, fill, keydown, lastNotice, menuItem, q, qa, settle, strayAriaLabels, text } from "./app-helpers";
+import { click, expectLabelsResolve, fill, keydown, lastNotice, menuItem, pressKey, q, qa, settle, strayAriaLabels, text } from "./app-helpers";
 import { type HabitMount, input, mountHabits, openHabits, rowOf, seedMockup } from "./habits-helpers";
 import { parseAmount, plusLabel } from "../../src/ui/habits/format";
 import { render } from "preact";
@@ -412,6 +412,16 @@ describe("Habits page", () => {
 			expect(m.notices.map((n) => n.message)).toEqual(["Checked in Drink water.", "Checked in Drink water."]);
 			labelIsStoreLabel(m);
 			expect(lastNotice(m)!.label).toBe(CHECKIN_LABEL);
+		});
+
+		it("#4: holding Enter adds the amount once, without a word about the field being empty then", async () => {
+			const { m, el } = await page();
+			const field = () => q<HTMLInputElement>(rowOf(el, "Read"), ".cp-habit-amount input");
+			fill(field(), "10");
+			await pressKey(field(), "Enter");
+			for (let i = 0; i < 2; i++) await pressKey(field(), "Enter", { repeat: true });
+			expect(m.notices.map((n) => n.message)).toEqual(["Checked in Read."]);
+			expect(m.host.messages).not.toContain("Enter an amount above 0.");
 		});
 
 		it("Add and Enter submit the amount; the field clears; a wrong amount is told and nothing is written; a refused one stays in the field", async () => {

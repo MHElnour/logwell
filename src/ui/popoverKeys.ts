@@ -52,6 +52,36 @@ export function onPressOutside(area: HTMLElement, onPress: (lostFrom: Element | 
 const lastPress = new WeakMap<HTMLElement, { on: Element; focused: HTMLElement | null }>();
 
 /**
+ * Keeps a held Enter to the control it was pressed on, for all of a page or a dialog (`root`), its popovers included. On a
+ * button such as − or a month arrow it goes on repeating. Where the press moved the focus, into what it opened or back
+ * to the button of what it closed, it does nothing until it is pressed anew, and in a field it picks, saves or submits
+ * once. Returns what ends it.
+ */
+export function limitHeldEnter(root: HTMLElement): () => void {
+	// Forgotten when the key is let go, and when the focus leaves: the key can be let go where this one is not told.
+	let pressedOn: EventTarget | null = null;
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (e.key !== "Enter" || e.isComposing) return;
+		if (!e.repeat) pressedOn = e.target;
+		else if (e.target !== pressedOn || isInput(e.target)) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	};
+	const onEnd = (e: Event) => {
+		if (e.type === "focusout" || (e as KeyboardEvent).key === "Enter") pressedOn = null;
+	};
+	root.addEventListener("keydown", onKeyDown, true);
+	root.addEventListener("keyup", onEnd, true);
+	root.addEventListener("focusout", onEnd);
+	return () => {
+		root.removeEventListener("keydown", onKeyDown, true);
+		root.removeEventListener("keyup", onEnd, true);
+		root.removeEventListener("focusout", onEnd);
+	};
+}
+
+/**
  * What makes an element a popover, named by the text `titleId`: spread it on the element. A press on text, a gap or a
  * disabled control in it gives it the focus itself, so that its keys go on working.
  */

@@ -5,7 +5,7 @@ import * as focusDomain from "../../src/domain/focus";
 import type { FocusSetConfig } from "../../src/domain/focus";
 import type { FocusSession } from "../../src/domain/types";
 import { useFocus } from "../../src/ui/hooks";
-import { type AppMount, U1Host, click, fakePopoverLayout, fakeResizeObserver, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressKey, pressPlain, q, settle, unmountAll } from "./app-helpers";
+import { type AppMount, U1Host, click, fakePopoverLayout, fakeResizeObserver, flushEffects, labelledBy, menuItem, mountApp, mountNode, pickerField, pickerRow, pickerTexts, pressFocused, pressKey, pressPlain, q, settle, unmountAll } from "./app-helpers";
 import type { MenuSpec } from "../../src/ui/host";
 import { type AppHarness, appHarness, makeReadOnly } from "../app/harness";
 import { SetLine, stepFor } from "../../src/ui/focus/Controls";
@@ -560,6 +560,18 @@ describe("Focus page", () => {
 				await tickFor(m, 60);
 			}
 			expect([startFocus.mock.calls, reassign.mock.calls]).toEqual([[], []]);
+		});
+
+		it("#4: Enter that picked a task and is still down does not open the picker again", async () => {
+			const m = await mountApp();
+			await m.h.app.tasks.create({ title: "Menu task" });
+			const page = await openFocus(m);
+			await click(focusOn(page));
+			await pressFocused("ArrowDown");
+			await pressFocused("Enter");
+			expect([page.querySelector(".cp-picker-pop"), document.activeElement]).toEqual([null, focusOn(page)]);
+			expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+			expect((await pressFocused("Enter")).defaultPrevented).toBe(false);
 		});
 
 		it("#4: a click on the words Focus on opens the picker, and closes it again", async () => {

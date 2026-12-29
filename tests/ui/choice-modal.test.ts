@@ -1,16 +1,26 @@
 // @vitest-environment happy-dom
 import type { App } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { choose, prompt } from "../../src/obsidian/modals";
+import { choose, pick, prompt } from "../../src/obsidian/modals";
 import type { ButtonSpec } from "../../src/ui/host";
 import { dialogs } from "../obsidian/fake-dialog";
-import { click, settle } from "./app-helpers";
+import { click, keydown, settle } from "./app-helpers";
 
 // The one question dialog (`choose`): plain buttons, or, when they say what they do, large options one above the other.
 
 vi.mock("obsidian", async (importOriginal) => {
 	const { FakeModal, FakeSetting } = await import("../obsidian/fake-dialog");
-	return { ...(await importOriginal<Record<string, unknown>>()), Modal: FakeModal, Setting: FakeSetting };
+	/** Obsidian's picker: Enter calls `selectSuggestion` with the marked item, also while the key repeats. */
+	class FakeFuzzySuggestModal extends FakeModal {
+		setPlaceholder = () => undefined;
+		onOpen = () => undefined;
+		onClose() {}
+		selectSuggestion(item: unknown): void {
+			this.close();
+			(this as unknown as { onChooseItem(item: unknown): void }).onChooseItem(item);
+		}
+	}
+	return { ...(await importOriginal<Record<string, unknown>>()), Modal: FakeModal, Setting: FakeSetting, FuzzySuggestModal: FakeFuzzySuggestModal };
 });
 
 afterEach(() => dialogs.last?.modalEl.remove());
@@ -88,5 +98,35 @@ describe("a question whose buttons say what they do", () => {
 		const submit = [...dialog.modalEl.querySelectorAll("button")].find((b) => b.textContent === "Create")!;
 		await click(submit);
 		await expect(answer).resolves.toEqual({ name: "Logwell" });
+	});
+});
+
+describe("Enter held since before a dialog opened", () => {
+	it("#4: presses none of its buttons; the next press does", async () => {
+		const { dialog, button } = await ask("", OPTIONS);
+		expect(document.activeElement).toBe(button("This and all"));
+		// Preventing the key is what stops the click a browser makes of it.
+		expect(keydown(document.activeElement!, "Enter", { repeat: true }).defaultPrevented).toBe(true);
+		expect(dialog.modalEl.isConnected).toBe(true);
+		expect(keydown(document.activeElement!, "Enter").defaultPrevented).toBe(false);
+	});
+
+	it("#4: goes on on the button it was pressed on, and submits a field once", async () => {
+		void prompt({} as App, "Rename", [{ key: "name", label: "Name", value: "Work" }]);
+		await settle();
+		const { modalEl } = dialogs.last!;
+		for (const [el, goesOn] of [[modalEl.querySelector("button")!, true], [modalEl.querySelector("input")!, false]] as const) {
+			expect(keydown(el, "Enter").defaultPrevented).toBe(false);
+			expect(keydown(el, "Enter", { repeat: true }).defaultPrevented).toBe(!goesOn);
+		}
+	});
+
+	it("#4: chooses no item of a picker; the next press does", async () => {
+		const picked = pick({} as App, ["Budget.md"], (path) => path, "Choose a note to link");
+		const dialog = dialogs.last! as unknown as { modalEl: HTMLElement; selectSuggestion(item: string, e: KeyboardEvent): void };
+		dialog.selectSuggestion("Budget.md", new KeyboardEvent("keydown", { key: "Enter", repeat: true }));
+		expect(dialog.modalEl.isConnected).toBe(true);
+		dialog.selectSuggestion("Budget.md", new KeyboardEvent("keydown", { key: "Enter" }));
+		await expect(picked).resolves.toBe("Budget.md");
 	});
 });

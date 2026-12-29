@@ -911,6 +911,19 @@ describe("details pane", () => {
 			expect(top.querySelector('[aria-label="More task actions"]')).not.toBeNull();
 		});
 
+		it("#4: Enter that saved a property and is still down does not open its popover again", async () => {
+			const { h, root } = await mountApp();
+			await h.app.tasks.create({ title: "Call the bank" });
+			const d = await openTask(root, "Call the bank");
+			const pop = await openProp(d, "scheduled");
+			await typeInto(dateLine(pop), "Oct 14");
+			dateLine(pop).focus();
+			await pressFocused("Enter");
+			expect([d.querySelector(".cp-line-pop"), document.activeElement]).toEqual([null, propButton(d, "scheduled")]);
+			expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+			expect((await pressFocused("Enter")).defaultPrevented).toBe(false);
+		});
+
 		describe("Make subtask of…", () => {
 			/** The details of "Call the bank" with the picker of a parent open from the menu, beside two more tasks and a subtask. */
 			async function openParentPicker() {
@@ -942,6 +955,16 @@ describe("details pane", () => {
 				expect([parentOf(), isOpen(), document.activeElement]).toEqual([report.id, false, more]);
 				await h.app.store.undo();
 				expect(parentOf()).toBeNull();
+			});
+
+			it("#4: Enter still held from the menu picks no task; the next press does", async () => {
+				const { d, parentOf, isOpen } = await openParentPicker();
+				expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
+				expect([parentOf(), isOpen(), document.activeElement]).toEqual([null, true, pickerField(d)]);
+				await pressFocused("Enter");
+				expect([parentOf() !== null, isOpen()]).toEqual([true, false]);
+				// The focus is back on the button of the menu, which the key still down does not press.
+				expect((await pressFocused("Enter", { repeat: true })).defaultPrevented).toBe(true);
 			});
 
 			it("#4: Escape changes nothing and gives the focus back to the button of the menu", async () => {

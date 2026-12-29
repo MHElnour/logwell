@@ -1,4 +1,4 @@
-import { type App, FuzzySuggestModal, Setting, type TFile, type TFolder, getIconIds, setIcon } from "obsidian";
+import { type App, type FuzzyMatch, FuzzySuggestModal, Setting, type TFile, type TFolder, getIconIds, setIcon } from "obsidian";
 import { TAG_COLORS, type TagColor } from "../domain/types";
 import type { ButtonSpec, NewListOptions, NewListValues } from "../ui/host";
 import { LIST_ICONS } from "../ui/icons";
@@ -174,6 +174,11 @@ class PickerModal<T> extends FuzzySuggestModal<T> {
 
 	getItemText(item: T): string {
 		return this.text(item);
+	}
+
+	/** Enter still held from what opened the picker chooses nothing. */
+	override selectSuggestion(value: FuzzyMatch<T>, evt: MouseEvent | KeyboardEvent): void {
+		if (!("repeat" in evt && evt.repeat)) super.selectSuggestion(value, evt);
 	}
 
 	onChooseItem(item: T): void {
