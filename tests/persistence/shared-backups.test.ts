@@ -2120,7 +2120,7 @@ describe("edits whose write to the database file failed until the app was killed
 
 	it.each<{ name: string; meanwhile?: (a: Harness) => Promise<void>; since: (a: Harness, other: string) => void }>([
 		{ name: "the file is gone for a moment", since: (a) => void a.fs.files.delete(a.dbPath) },
-		{ name: "the file is damaged after its header", since: (a) => void a.fs.files.set(a.dbPath, a.dbText().replace("\n", "\n<<<<<<< HEAD\n")) },
+		{ name: "the file is damaged after its header", since: (a) => void a.fs.files.set(a.dbPath, a.dbText().replaceAll("\n", "\n<<<<<<< HEAD\n")) },
 		{
 			name: "the file is busy",
 			since: (a) => {
