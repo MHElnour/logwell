@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { scrollersAround } from "./drag";
 import { hasOverlay, openedFrom, whenOverlaysClose } from "./overlays";
+import { isFocusLost } from "./popoverKeys";
 import { ROW_ITEMS, holdToggle } from "./rowItem";
 import { ROW_BOXES, virtualHandle } from "./virtual";
 
@@ -137,7 +138,7 @@ function restore(held: Held, controls: readonly string[]): void {
 	const { root, active, part } = held;
 	const doc = root.ownerDocument;
 	// Only a focus the change itself took away: not one that is already somewhere else.
-	if (doc.activeElement !== null && doc.activeElement !== doc.body) return;
+	if (!isFocusLost(doc)) return;
 	if (root.closest("[hidden]") !== null) return;
 	// A row that is about to be drawn gets it.
 	if ([...root.querySelectorAll(ROW_BOXES)].some((box) => virtualHandle(box)?.pendingKey != null)) return;

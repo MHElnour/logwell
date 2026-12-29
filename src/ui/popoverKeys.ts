@@ -22,6 +22,9 @@ export function focusWhenDrawn(el: HTMLElement | null | undefined, options?: Foc
 	queueMicrotask(() => el?.focus(options));
 }
 
+/** Whether the focus is on nothing, as after the element that had it is gone: the browser then names the body. */
+export const isFocusLost = (doc: Document): boolean => doc.activeElement === null || doc.activeElement === doc.body;
+
 /**
  * Calls `onPress` after each press that is neither on a popover nor on a control in `area`, the line of that popover (or
  * the popover alone): those act on their own. By then the browser has moved the focus, and what waited in the popover is
@@ -36,8 +39,7 @@ export function onPressOutside(area: HTMLElement, onPress: (lostFrom: Element | 
 		if (control !== null && area.contains(control)) return;
 		const before = doc.activeElement;
 		doc.defaultView?.setTimeout(() => {
-			const now = doc.activeElement;
-			const isLost = now === null || now === doc.body || (area.contains(target) && now.contains(area));
+			const isLost = isFocusLost(doc) || (area.contains(target) && doc.activeElement!.contains(area));
 			onPress(isLost ? (before ?? doc.body) : null);
 		}, 0);
 	};
