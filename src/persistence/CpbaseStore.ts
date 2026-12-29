@@ -83,8 +83,10 @@ interface ConflictCopy {
 /** `recoveredFrom` value when the damage arrived while open and the open state is the recovery. */
 const RECOVERED_IN_MEMORY = "in-memory";
 
+type LoadedText = Extract<LoadResult, { kind: "ok" }>;
+
 /** What a load changed, which makes the store write the file. */
-type RewriteReason = Pick<Extract<LoadResult, { kind: "ok" }>, "migratedFrom" | "issues">;
+type RewriteReason = Pick<LoadedText, "migratedFrom" | "issues">;
 
 /** Why database text could not be loaded. */
 type LoadFailure = ParseFailure | "invalid" | "unsupported";
@@ -208,7 +210,7 @@ function readText(text: string, now: string, migrations: readonly Migration[] = 
 }
 
 /** The schema version a loaded text was written as. */
-function writtenVersion({ migratedFrom, data }: Extract<LoadResult, { kind: "ok" }>): number {
+function writtenVersion({ migratedFrom, data }: LoadedText): number {
 	return migratedFrom ?? schemaVersionOf(data);
 }
 
