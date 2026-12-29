@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedSeries, ruleAt, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, timeOnOwnDay, versionAt, weekdayOf } from "../../src/domain/recurrence";
-import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type Weekday } from "../../src/domain/types";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, restartedRule, restartedSeries, ruleAt, ruleSpec, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, timeOnOwnDay, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type WeekStart, type Weekday } from "../../src/domain/types";
 import { dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
 import { dateRange, done, movedDate, movesOf, noted, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
@@ -1107,6 +1107,73 @@ describe("a new time for a date of a series from another zone", () => {
 	])("#349: a new time on the day a date shows, %s, may go to every later date though the date before it is done", (_name, rec, date, to, zone) => {
 		const before = dateRange("2026-10-05", date).slice(0, -1).map((d) => done(d));
 		expect(moveChoices(repeating(rec), before, date, to, on("2026-10-06", "MO", zone))).toMatchObject({ only: null, later: null });
+	});
+
+	// A move to another day starts the repeat again in the zone the new value is in. Monday Oct 5 to Sunday Oct 11, 2026.
+	const weekly = (weekdays: Weekday[], time: string, tz: string) => series("2026-10-05", rule({ freq: "weekly", weekdays, time, tz }));
+	it.each<[string, Recurrence, string, DateSpec, string, Weekday[]]>([
+		// Tuesday and Thursday 01:00 in Berlin show on Monday and Wednesday 19:00 in New York; the Wednesday one goes to Friday.
+		["shown the day before their own", weekly(["TU", "TH"], "01:00", BERLIN), "2026-10-08", at("2026-10-09T19:00", NEW_YORK), NEW_YORK, ["MO", "FR"]],
+		// Monday and Wednesday 23:00 in New York show on Tuesday and Thursday 05:00 in Berlin; the Thursday one goes to Saturday.
+		["shown the day after their own", weekly(["MO", "WE"], "23:00", NEW_YORK), "2026-10-07", at("2026-10-10T05:00", BERLIN), BERLIN, ["TU", "SA"]],
+		["shown the day before their own, round the week", weekly(["MO", "WE"], "01:00", BERLIN), "2026-10-07", at("2026-10-08T19:00", NEW_YORK), NEW_YORK, ["TH", "SU"]],
+		["shown the day before their own, and made all day", weekly(["TU", "TH"], "01:00", BERLIN), "2026-10-08", { kind: "date", date: "2026-10-09" }, NEW_YORK, ["MO", "FR"]],
+		["shown the day before their own, moved onto the other day as it shows", weekly(["TU", "TH"], "01:00", BERLIN), "2026-10-08", at("2026-10-12T19:00", NEW_YORK), NEW_YORK, ["MO", "WE"]],
+		["in the display zone", weekly(["TU", "TH"], "19:00", BERLIN), "2026-10-08", at("2026-10-09T19:00", BERLIN), BERLIN, ["TU", "FR"]],
+		["in another zone but shown on their own day", weekly(["TU", "TH"], "12:00", NEW_YORK), "2026-10-08", at("2026-10-09T18:00", BERLIN), BERLIN, ["TU", "FR"]],
+	])("#349: a moved repeat keeps its other weekdays on the days they show, %s", (_name, rec, from, to, zone, weekdays) => {
+		const moved = restartedRule(rec, from, to, on("2026-10-06", "MO", zone));
+		expect(moved).toMatchObject(to.kind === "datetime" ? { weekdays, time: to.local.slice(11), tz: to.tz } : { weekdays, time: null, tz: null });
+	});
+
+	// Every second week counts whole weeks from the week of the first date. Wednesday and Sunday 23:00 in New York show on
+	// Thursday and Monday 05:00 in Berlin. Where the week starts on Monday, that Monday is in the week after its own Sunday:
+	// named Monday, it would come a whole week away. The Thursday of Oct 8 goes to Friday.
+	const everySecond = (weekdays: Weekday[], weekStart?: WeekStart) => series("2026-10-07", rule({ freq: "weekly", interval: 2, weekdays, time: "23:00", tz: NEW_YORK, ...(weekStart === undefined ? {} : { weekStart }) }));
+	const shownDays = (rec: Recurrence, weekStart: WeekStart) => occurrencesBetween(rec, rec.anchor, "2026-11-10", weekStart).map((d) => dateSpecDate(ruleSpec(rec, d), BERLIN));
+	it.each<[string, Weekday[], WeekStart | undefined, WeekStart, string[], Weekday[], string[]]>([
+		[
+			"a weekday that stays shows in the week after its own: the weekdays stay as they are named, a day off",
+			["WE", "SU"],
+			undefined,
+			"MO",
+			["2026-10-08", "2026-10-12", "2026-10-22", "2026-10-26", "2026-11-05", "2026-11-09"],
+			["FR", "SU"],
+			["2026-10-09", "2026-10-11", "2026-10-23", "2026-10-25", "2026-11-06", "2026-11-08"],
+		],
+		[
+			"the week of the rule starts on Sunday, so none does: they are named as they show",
+			["WE", "SU"],
+			"SU",
+			"MO",
+			["2026-10-08", "2026-10-19", "2026-10-22", "2026-11-02", "2026-11-05"],
+			["MO", "FR"],
+			["2026-10-09", "2026-10-19", "2026-10-23", "2026-11-02", "2026-11-06"],
+		],
+		[
+			"the week of the app starts on Sunday, so none does: they are named as they show",
+			["WE", "SU"],
+			undefined,
+			"SU",
+			["2026-10-08", "2026-10-19", "2026-10-22", "2026-11-02", "2026-11-05"],
+			["MO", "FR"],
+			["2026-10-09", "2026-10-19", "2026-10-23", "2026-11-02", "2026-11-06"],
+		],
+		[
+			"no weekday shows in another week: they are named as they show",
+			["TU", "WE"],
+			undefined,
+			"MO",
+			["2026-10-08", "2026-10-21", "2026-10-22", "2026-11-04", "2026-11-05"],
+			["WE", "FR"],
+			["2026-10-09", "2026-10-21", "2026-10-23", "2026-11-04", "2026-11-06"],
+		],
+	])("#349: a repeat on every second week moves with the later dates, and %s", (_name, weekdays, ruleWeekStart, weekStart, before, moved, after) => {
+		const rec = everySecond(weekdays, ruleWeekStart);
+		expect(shownDays(rec, weekStart)).toEqual(before);
+		const next = restartedRule(rec, "2026-10-07", at("2026-10-09T05:00", BERLIN), on("2026-10-06", weekStart, BERLIN));
+		expect(next).toMatchObject({ weekdays: moved, time: "05:00", tz: BERLIN });
+		expect(shownDays(series("2026-10-09", next), weekStart)).toEqual(after);
 	});
 });
 

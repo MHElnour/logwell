@@ -268,7 +268,7 @@ A moved date shows an arrow on its row or card and in the calendar, and the deta
 
 ### Move this and all later dates
 
-A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are.
+A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. For a repeat whose time is from another time zone, the weekdays are the days it shows on in your time zone, and the repeat is then in your time zone. One exception: in a repeat every second week or more, when a weekday that stays shows in another week than its own, the weekdays keep their names and that weekday shows a day off.
 
 A repeat on a day of the month moves to the new day in the same way. One on the 31st, moved to the last day of a shorter month, stays on the 31st.
 

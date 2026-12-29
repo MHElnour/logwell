@@ -1023,9 +1023,33 @@ export function ruleAtTimeOf(rule: RepeatRule, spec: DateSpec): RepeatRule {
 	return spec.kind === "datetime" ? { ...rule, time: wallClockOf(spec.local), tz: spec.tz } : { ...rule, time: null, tz: null };
 }
 
-/** The rule of a repeat that starts again on `to`, where its date `from` moves: the one last chosen, on the day and at the time of `to`. */
-export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateSpec): RepeatRule {
-	return ruleAtTimeOf(movedRule(explicitRule(newestRule(rec), rec.anchor), from, dateSpecWallDate(to)), to);
+/**
+ * The rule of a repeat that starts again on `to`, where its date `from` moves: the one last chosen, on the day and at the
+ * time of `to`. It is then in the zone of `to` (the display zone for a day without a time), where the picked weekdays of
+ * a rule timed elsewhere show a day before or after their own: they are named as they show there, so the ones that stay
+ * stay on their days. One shift serves all of them: that of the date that moves.
+ *
+ * A rule for every second week or more counts whole weeks. There a weekday that stays and shows in the week before or
+ * after its own would come a whole week away under its new name, so the weekdays keep their names: a day off, as up to 0.7.0.
+ */
+export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateSpec, { zone, weekStart }: Pick<OccurrenceContext, "zone" | "weekStart">): RepeatRule {
+	const r = explicitRule(newestRule(rec), rec.anchor);
+	const own = from ?? rec.anchor;
+	const shift = dayNum(dateSpecDate(specOf(r, own), to.kind === "datetime" ? to.tz : zone)) - dayNum(own);
+	const named = ruleAtTimeOf(movedRule(r, from, dateSpecWallDate(to)), to);
+	if (shift === 0 || r.afterCompletion || r.freq !== "weekly" || r.weekdays === null) return named;
+	const k = WEEKDAYS.length;
+	const shown = (d: Weekday) => WEEKDAYS[(WEEKDAYS.indexOf(d) + shift + k) % k]!;
+	const days = r.weekdays.map(shown);
+	const there = { ...r, weekdays: WEEKDAYS.filter((d) => days.includes(d)) };
+	const moved = movedRule(there, from === null ? null : dateOf(dayNum(from) + shift), dateSpecWallDate(to));
+	const first = WEEKDAYS.indexOf(r.weekStart ?? weekStart);
+	const leavesWeek = (d: Weekday) => {
+		const place = ((WEEKDAYS.indexOf(d) - first + k) % k) + shift;
+		return place < 0 || place >= k;
+	};
+	if (intervalOf(r) > 1 && r.weekdays.some((d) => leavesWeek(d) && moved.weekdays!.includes(shown(d)))) return named;
+	return ruleAtTimeOf(moved, to);
 }
 
 /**

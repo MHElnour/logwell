@@ -281,6 +281,15 @@ describe("what the question says", () => {
 		expect(shows(m, id)).toEqual(c.kept);
 	});
 
+	it("#349: the question names the other weekday of a repeat from another zone as the day it shows", async () => {
+		// Monday and Wednesday 23:00 in New York show here on Tuesday and Thursday 05:00.
+		const { m, id } = await gym(at("2026-10-05", "23:00", "America/New_York"), rule({ freq: "weekly", weekdays: ["MO", "WE"] }));
+		m.answer.value = "later";
+		await move(m, id, at("2026-10-10", "05:00"));
+		expect(m.asked[0]).toMatchObject({ title: 'Move "Gym" to Sat, Oct 10 at 05:00?', lines: ["Not possible: the next one is on Oct 8. (off)", "Repeats every Thu, Sat at 05:00 from Sat, Oct 10."] });
+		expect(taskById(m, id).recurrence!.versions).toEqual([{ effectiveFrom: "2026-10-10", rule: expect.objectContaining({ weekdays: ["TH", "SA"], time: "05:00", tz: "Europe/Berlin" }) as unknown }]);
+	});
+
 	it("#13: the rule named is the rule the repeat then has", async () => {
 		const { m, id } = await gym(day("2026-10-14"), rule({ freq: "monthly", monthly: { kind: "nth", n: 2, weekday: "WE" } }));
 		m.answer.value = "later";

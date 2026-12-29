@@ -123,7 +123,7 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	const kept = timeOnOwnDay(rec, date, to, ctx.zone);
 	const target = dateSpecWallDate(kept);
 	const isRestart = target !== date || ruleAt(rec, date).afterCompletion;
-	const rule = isRestart ? restartedRule(rec, date, kept) : ruleAtTimeOf(ruleAt(rec, date), kept);
+	const rule = isRestart ? restartedRule(rec, date, kept, ctx) : ruleAtTimeOf(ruleAt(rec, date), kept);
 	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
 	asking.add(host);

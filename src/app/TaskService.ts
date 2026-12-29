@@ -206,7 +206,7 @@ function rescheduledSeries(
 		const later = rec.versions.filter((v) => v.effectiveFrom > eff).map((v) => ({ ...v, rule: ruleAtTimeOf(v.rule, spec) }));
 		return { ...rec, versions: [...versionsUpTo(rec, eff, ruleAtTimeOf(ruleAt(rec, eff), spec)), ...later] };
 	}
-	const versions = [{ effectiveFrom: target, rule: restartedRule(rec, due, spec) }];
+	const versions = [{ effectiveFrom: target, rule: restartedRule(rec, due, spec, ctx) }];
 	const moved = withoutStaleReopened({ ...rec, anchor: target, versions, anchoredAt: now }, ctx.weekStart);
 	if (moved.end.kind !== "never" && isSeriesEnded({ ...task, recurrence: { ...moved, endedAt: null } }, records, ctx)) return { ...moved, end: { kind: "never" } };
 	return moved;

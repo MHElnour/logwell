@@ -2111,6 +2111,30 @@ describe("moving a date", () => {
 	});
 
 	describe("this and all later dates", () => {
+		// A weekly task on two days, made in the zone of its time with its first date done; the second goes to another day
+		// with every later one. The repeat is then in the display zone, and the day that stays is the one it shows there.
+		it.each<[string, Weekday[], string, string, string, string, DateSpec, Weekday[], string[]]>([
+			// Tuesday and Thursday 01:00 in Berlin show on Monday and Wednesday 19:00 in New York.
+			["shown the day before their own", ["TU", "TH"], "2026-10-06T01:00", "Europe/Berlin", "America/New_York", "2026-10-08", timed("2026-10-09", "19:00", "America/New_York"), ["MO", "FR"], ["2026-10-09", "2026-10-12", "2026-10-16"]],
+			// Monday and Wednesday 23:00 in New York show on Tuesday and Thursday 05:00 in Berlin.
+			["shown the day after their own", ["MO", "WE"], "2026-10-05T23:00", "America/New_York", "Europe/Berlin", "2026-10-07", timed("2026-10-10", "05:00"), ["TU", "SA"], ["2026-10-10", "2026-10-13", "2026-10-17"]],
+			["in the display zone", ["TU", "TH"], "2026-10-06T19:00", "Europe/Berlin", "Europe/Berlin", "2026-10-08", timed("2026-10-09", "19:00"), ["TU", "FR"], ["2026-10-09", "2026-10-13", "2026-10-16"]],
+		])("#349: a move keeps the other weekday of a repeat on the day it shows, %s", async (_name, weekdays, local, tz, zone, date, to, moved, shown) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => tz;
+			const { id } = (await h.app.tasks.create({ title: "Gym", scheduled: { kind: "datetime", local, tz }, repeat: { rule: rule({ freq: "weekly", weekdays }) } })).task;
+			await h.app.recurrence.complete(id);
+			h.app.settings.zone = () => zone;
+			h.clock.set("2026-10-07T10:00:00.000Z");
+			expect(current(h, id)).toBe(date);
+			const before = records(h, id);
+			await move(h, id, date, to, "later");
+			expect(task(h, id).recurrence?.versions).toMatchObject([{ rule: { weekdays: moved, time: wallClockOf((to as { local: string }).local), tz: zone } }]);
+			const ctx = h.app.queryContext();
+			expect(projectOccurrences(task(h, id), records(h, id), shown[0]!, shown.at(-1)!, ctx).map((o) => dateSpecDate(o.spec, zone))).toEqual(shown);
+			expect(records(h, id)).toEqual(before);
+		});
+
 		const first = (h: AppHarness, id: string, n: number) => occurrencesBetween(task(h, id).recurrence!, "2026-09-01", "2029-01-01", "MO").slice(0, n);
 
 		it.each<[string, RepeatRule, string, string, string[]]>([
