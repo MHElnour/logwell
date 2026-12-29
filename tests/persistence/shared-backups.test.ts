@@ -2078,6 +2078,24 @@ describe("edits whose write to the database file failed until the app was killed
 		expect(announced(a)).toEqual([]);
 	});
 
+	it.each([
+		{ when: "before", first: true },
+		{ when: "after", first: false },
+	])("#348: a quit told of a conflict copy and was cancelled, then two versions of 0.6.0 came, the second one with the database closed, and that copy is handled in the closed store $when a version without the save before the quit: that save is told, once", async ({ first }) => {
+		const a = harness();
+		const next = (revision: string): void => void a.fs.files.set(a.dbPath, withRevisions(descendant(a.dbText(), (d) => d, revision), null));
+		const { closed, copy } = await closedAfterQuit(a, "before", async () => {
+			next("r-loaded");
+			await a.store.handleExternalChange();
+		});
+		next("r-next");
+		if (first) await closed.resolveConflict(copy);
+		a.fs.files.set(a.dbPath, descendant(emptyDbText(), (d) => withTask(d, makeTask("another")).next, "r-another"));
+		if (!first) await closed.resolveConflict(copy);
+		await reopen(a);
+		await expectToldOnce(a, ["saved", "theirs"], "another");
+	});
+
 	it.each<{ name: string; since: (a: Harness, copied: string, other: string) => Promise<unknown>; kept: string[] }>([
 		{
 			name: "the next session told of it again, and went on from a newer version",

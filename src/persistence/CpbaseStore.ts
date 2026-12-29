@@ -1630,6 +1630,8 @@ export class CpbaseStore {
 			// Edits that are in no file yet, or a file that is not used, leave the place to what comes next.
 			const settled = !this.isDirty && this.readOnly === null;
 			if (closed && !(settled && (await this.stillAt(handled).catch(() => false)))) return;
+			// The file can be a later version by now, and without a copy of this one nothing leads to what it has of this device.
+			if (closed) await backups.ensureBase(this.serialize());
 			this.quitting = false;
 			if (settled) await this.goOnFrom(this.data.meta);
 		});
