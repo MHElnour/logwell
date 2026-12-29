@@ -250,7 +250,7 @@ describe("what the question says", () => {
 			date: "2026-10-03",
 			to: at("2026-10-02", "20:00"),
 			kept: at("2026-10-03", "03:00", "Asia/Tokyo"),
-			line: "Repeats every day at 03:00 from Fri, Oct 2.",
+			line: "Repeats every day at 03:00 Tokyo time from Fri, Oct 2.",
 		},
 		{
 			// 23:00 in New York is 05:00 of the day after here: the date of Oct 1 shows on Friday Oct 2.
@@ -259,7 +259,7 @@ describe("what the question says", () => {
 			date: "2026-10-01",
 			to: at("2026-10-02", "03:00"),
 			kept: at("2026-10-01", "21:00", "America/New_York"),
-			line: "Repeats every day at 21:00 from Fri, Oct 2.",
+			line: "Repeats every day at 21:00 New York time from Fri, Oct 2.",
 		},
 		{
 			// 10:00 in New York is 16:00 of the same day here: the date of Oct 2 shows on Friday Oct 2.
@@ -268,9 +268,9 @@ describe("what the question says", () => {
 			date: "2026-10-02",
 			to: at("2026-10-02", "17:00"),
 			kept: at("2026-10-02", "11:00", "America/New_York"),
-			line: "Repeats every day at 11:00 from Fri, Oct 2.",
+			line: "Repeats every day at 11:00 New York time from Fri, Oct 2.",
 		},
-	])("#349: a new time on the day a date shows, $name, can go to every later date and changes only the time", async (c) => {
+	])("#349: a new time on the day a date shows, $name, can go to every later date, changes only the time and is named with its zone", async (c) => {
 		const { m, id } = await gym(c.first, rule(), (m, id) => m.h.app.recurrence.complete(id));
 		const { anchor } = taskById(m, id).recurrence!;
 		m.answer.value = "later";

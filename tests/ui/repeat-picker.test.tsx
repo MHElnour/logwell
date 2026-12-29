@@ -12,7 +12,7 @@ import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
 import { detailsDateText, fullDate } from "../../src/ui/format";
 import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
-import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom } from "../../src/ui/repeat";
+import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom, withTime } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyMoved, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
 import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
@@ -133,6 +133,26 @@ describe("the repeat picker", () => {
 			expect(repeatLine(timed(), ANCHOR, TODAY)).toBe("every Mon at 17:00");
 			expect(ruleText(timed(), ANCHOR)).toBe("every Mon at 17:00");
 			expect(ruleText({ rule: rule() }, ANCHOR)).toBe("every Fri");
+		});
+
+		// The rule's time is in its own zone. Where the app shows that time as another one, the zone is named after it.
+		it.each<[string, string, string | undefined, LocalDate, string, string, string]>([
+			["a time the app shows as another one", "America/New_York", "Europe/Berlin", "2026-10-05", "every Mon at 23:00 New York time", "Every Monday, 23:00 New York time", "Repeats every Mon at 23:00 New York time"],
+			["a zone named by several words", "America/Argentina/Buenos_Aires", "Europe/Berlin", "2026-10-05", "every Mon at 23:00 Buenos Aires time", "Every Monday, 23:00 Buenos Aires time", "Repeats every Mon at 23:00 Buenos Aires time"],
+			["a time in the zone of the app", "Europe/Berlin", "Europe/Berlin", "2026-10-05", "every Mon at 23:00", "Every Monday", "Repeats every Mon at 23:00"],
+			["another zone with the same clock", "Europe/Paris", "Europe/Berlin", "2026-10-05", "every Mon at 23:00", "Every Monday", "Repeats every Mon at 23:00"],
+			["a zone with the same clock in winter only, in winter", "Africa/Lagos", "Europe/Berlin", "2026-01-05", "every Mon at 23:00", "Every Monday", "Repeats every Mon at 23:00"],
+			["a zone with the same clock in winter only, in summer", "Africa/Lagos", "Europe/Berlin", "2026-07-06", "every Mon at 23:00 Lagos time", "Every Monday, 23:00 Lagos time", "Repeats every Mon at 23:00 Lagos time"],
+			["no zone to read it in (Quick Add)", "America/New_York", undefined, "2026-10-05", "every Mon at 23:00", "Every Monday", "Repeats every Mon at 23:00"],
+		])("#349: %s", (_name, tz, zone, on, sentence, line, label) => {
+			const choice = timed({ time: "23:00", tz });
+			expect(ruleText(choice, on, zone)).toBe(sentence);
+			expect(repeatRowText(choice, on, on, "MO", zone)).toBe(line);
+			expect(`Repeats ${withTime("every Mon", choice.rule, zone, on)}`).toBe(label);
+		});
+
+		it("#349: the end follows the zone in the Repeat row", () => {
+			expect(repeatRowText({ ...timed({ time: "23:00", tz: "America/New_York" }), end: { kind: "count", count: 10 } }, "2026-10-05", "2026-10-05", "MO", "Europe/Berlin")).toBe("Every Monday, 23:00 New York time · ends after 10 times");
 		});
 
 		it.each<[string, Partial<RepeatRule>, string, WeekStart?, LocalDate?]>([
@@ -1170,6 +1190,29 @@ describe("the picker with series, panes and the calendar", () => {
 			await create(m, "Gym", { scheduled: timedWeekly });
 			const section = await showInbox(m);
 			expect(rowFor(section, "Gym").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every Fri at 07:00");
+		});
+	});
+
+	describe("a repeat timed in another zone names that zone", () => {
+		// The app shows Europe/Berlin: Monday 23:00 in New York is Tuesday 05:00 here.
+		it.each<[string, string, string, string, string]>([
+			["a time the app shows as another one", "America/New_York", "Every Monday, 23:00 New York time", "Repeats every Mon at 23:00 New York time", '"Call" repeats monthly on the 5th at 23:00 New York time.'],
+			["a time in the zone of the app", "Europe/Berlin", "Every Monday", "Repeats every Mon at 23:00", '"Call" repeats monthly on the 5th at 23:00.'],
+		])("#349: the Repeat row, the mark of the row and the notice, for %s", async (_name, tz, line, label, notice) => {
+			const m = await mountM7();
+			await create(m, "Call", { scheduled: { kind: "datetime", local: "2026-10-05T23:00", tz }, repeat: { rule: { ...weeklyFriday.rule, weekdays: ["MO"] } } });
+			const section = await showInbox(m);
+			const pane = await openDetails(m, "Call");
+			expect(propValue(pane, "repeat")).toBe(line);
+			// The whole text is in the tooltip of the value, which a narrow pane cuts with an ellipsis.
+			expect(q(pane, '[data-prop="repeat"] .cp-prop-value').getAttribute("title")).toBe(line);
+			expect(rowFor(section, "Call").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe(label);
+			// The header and the hints of the presets say the rule as before.
+			expect(q(pane, ".cp-due-chip").getAttribute("aria-label")).toMatch(/· every Mon$/u);
+			await openProp(pane, "repeat");
+			expect(q(pane, '[data-option="weekly"]').querySelector("small")?.textContent).toBe("on Monday");
+			await click(q(pane, '[data-option="monthly"]'));
+			expect(lastNotice(m)?.message).toBe(notice);
 		});
 	});
 

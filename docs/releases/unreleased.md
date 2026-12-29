@@ -21,6 +21,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#349) A repeat whose time is from another time zone now names that zone wherever your time zone shows the time as another one: the **Repeat** line of the details says "Every Monday, 23:00 New York time", and the repeat icon, the question about a moved date and the notices say "every Mon at 23:00 New York time".
+
 ## Fixed
 
 - (#37) Fixed a task planned in the hour that happens twice when the clocks go back sometimes counting as the second of the two. It is now always the first, as the notice says.

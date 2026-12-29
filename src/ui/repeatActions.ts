@@ -124,7 +124,7 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	const target = dateSpecWallDate(kept);
 	const isRestart = target !== date || ruleAt(rec, date).afterCompletion;
 	const rule = isRestart ? restartedRule(rec, date, kept, ctx) : ruleAtTimeOf(ruleAt(rec, date), kept);
-	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
+	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
 	asking.add(host);
 	try {
@@ -199,6 +199,7 @@ export async function stopRepeating(host: UiHost, task: Task): Promise<boolean> 
  * the task will have it ("every Fri", not the weekday of today or of the date on screen).
  */
 export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null, anchor: LocalDate): Promise<boolean> {
+	const ctx = host.app.queryContext();
 	return runWrite(
 		host,
 		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
@@ -206,7 +207,7 @@ export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null,
 			const base =
 				choice === null
 					? `"${task.title}" no longer repeats.`
-					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor)}.`;
+					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor, ctx.zone, ctx.today)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);

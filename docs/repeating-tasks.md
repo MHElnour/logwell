@@ -26,6 +26,8 @@ Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly*
 
 The **Repeat** line in the details shows the repeat and its end in short, such as "Every Friday · ends Mar 31". On a row or card, a repeating task shows a repeat icon. Hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
 
+A time from another time zone is named with its place wherever your time zone shows it as another time: "Every Monday, 23:00 New York time" in the details, and "Repeats every Mon at 23:00 New York time" on the icon and in notices.
+
 A subtask cannot repeat. A repeating task can have subtasks, and they come back unchecked each time. A repeating task has no deadline, so Logwell removes the deadline and tells you.
 
 ## Type a repeat
