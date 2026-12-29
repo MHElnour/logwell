@@ -1683,7 +1683,6 @@ export class CpbaseStore {
 	/** Says where pending edits were kept. The next open need not look for them, unless only a quit told of them. */
 	private async tellPendingKept(copy: ConflictCopy): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path: copy.path });
-		if (this.quitting) return;
 		// A newer-schema file of another database can be shown by then, which has no place in the journal of this one.
 		if (this.data.meta.dbId === this.backupsDbId) await this.goOnFrom(this.data.meta);
 		else await this.goOnBefore(copy);
