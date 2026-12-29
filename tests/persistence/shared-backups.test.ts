@@ -1824,6 +1824,18 @@ describe("Restore backup", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
+	it("#348: of a state that has the last edit of this device more than 50 saves of 0.6.0 ago says nothing", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "mine");
+		const theirs = withRevisions(descendants(a.dbText(), 60, "b"), null);
+		await arrive(a, theirs, "file replaced", true);
+		a.fs.files.set(a.dbPath, damaged(theirs));
+		await a.store.handleExternalChange();
+		await a.store.restoreRecovered();
+		expect(announced(a)).toEqual([]);
+	});
+
 	it("#348: says so before the file is written, so an app killed right after that write has told it", async () => {
 		const { a } = await shownWithoutLastEdit();
 		let told: string[] = [];

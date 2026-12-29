@@ -1503,9 +1503,7 @@ export class CpbaseStore {
 			const isShown = (s: Standing): boolean => holdsRevision(shown.meta, s.revision);
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const last = await this.standing(this.data.meta.dbId);
-			// No backup had the last edits of this device, or they would be shown.
-			if (last !== null && !isShown(last)) this.emit(await this.keepLost(last, null));
-			const states = [last !== null && isShown(last) ? last : undefined, last?.linked, await this.lastLinkedBefore(shown.meta)].filter((s) => s !== undefined);
+			const states = [last ?? undefined, last?.linked, await this.lastLinkedBefore(shown.meta)].filter((s) => s !== undefined);
 			// Loading a copy of an older version upgraded it, which brings nothing back that it could not hold.
 			const { recoveredFrom } = this.readOnly;
 			const source = recoveredFrom === RECOVERED_IN_MEMORY ? null : readHeader((await this.requireBackups().read(recoveredFrom)) ?? "");
