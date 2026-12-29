@@ -13,6 +13,7 @@ import {
 	dragPointer,
 	getTask,
 	rectOf,
+	setPageSize,
 	type ViewportPoint,
 	visibleCalendar,
 	waitForStableRect,
@@ -112,6 +113,64 @@ describe("Calendar drag", function () {
 		expect(task!.scheduled).toEqual({ kind: "datetime", local: `${days[1]}T09:00`, tz: zone });
 		await expect(calendar.$(".cp-details-pane")).not.toExist();
 	});
+
+	/** Five blocks of 60 minutes at 09:00 on the second day: a wide day draws the first three and a "+2", a narrow one the first and a "+4". */
+	async function seedCrowd(): Promise<string[]> {
+		const ids: string[] = [];
+		for (let i = 1; i <= 5; i++) ids.push(await createTask(`Crowd ${i}`, { scheduled: { kind: "datetime", local: `${days[1]}T09:00`, tz: zone }, plannedDurationMin: 60 }));
+		return ids;
+	}
+	const startsOf = async (ids: string[]) => Promise.all(ids.map(async (id) => ((await getTask(id))?.scheduled as { local?: string } | null)?.local));
+
+	// At 1024 px, where every test starts, a day is about 90 px wide; at 1500 px it is well over the 140 px of a wide one.
+	for (const { form, width, drawn, count } of [
+		{ form: "wide", width: 1500, drawn: 3, count: "+2" },
+		{ form: "narrow", width: 1024, drawn: 1, count: "+4" },
+	]) {
+		it(`#339: a drawn block of a crowded hour moves alone in ${form} days`, async function () {
+			await setPageSize(width, 800);
+			const ids = await seedCrowd();
+			const calendar = await openCalendar();
+			const more = calendar.$(".cp-cal-folded-button");
+			await more.waitForExist({ timeout: 5000 });
+			expect(await more.getText()).toContain(count);
+			// The last one that is drawn.
+			const dragged = ids[drawn - 1]!;
+			const block = calendar.$(`.cp-cal-entry[data-task-id="${dragged}"]`);
+			await block.waitForExist({ timeout: 5000 });
+			await waitForStableRect(block);
+			await dragPointer(
+				async () => {
+					const r = await rectOf(block);
+					return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 10) };
+				},
+				async (from) => ({ x: (await slotPoint(calendar, days[2]!, 0)).x, y: from.y + 2 * HOUR_PX }),
+			);
+			await browser.waitUntil(async () => (await startsOf([dragged]))[0] === `${days[2]}T11:00`, { timeout: 5000, timeoutMsg: "the block did not move to the next day at 11:00" });
+			expect(await startsOf(ids.filter((id) => id !== dragged))).toEqual(Array(4).fill(`${days[1]}T09:00`));
+			// Four are left at that time: a wide day draws them all again, a narrow one folds three.
+			if (form === "wide") await expect(more).not.toExist();
+			else await browser.waitUntil(async () => (await more.getText()).includes("+3"), { timeout: 5000, timeoutMsg: "the +k does not count the three that are left" });
+			await expect(calendar.$(".cp-cal-ghost")).not.toExist();
+		});
+
+		it(`#339: the +k of a crowded hour cannot be dragged in ${form} days`, async function () {
+			await setPageSize(width, 800);
+			const ids = await seedCrowd();
+			const calendar = await openCalendar();
+			const more = calendar.$(".cp-cal-folded-button");
+			await more.waitForExist({ timeout: 5000 });
+			expect(await more.getText()).toContain(count);
+			await waitForStableRect(more);
+			await dragPointer(() => centerOf(more), () => slotPoint(calendar, days[2]!, 11 * 60));
+			// Nothing to wait for: a drop would have written by now.
+			await browser.pause(300);
+			expect(await startsOf(ids)).toEqual(Array(5).fill(`${days[1]}T09:00`));
+			await expect(calendar.$(".cp-cal-ghost")).not.toExist();
+			await expect(calendar.$(".cp-calendar.is-dragging")).not.toExist();
+			await expect(calendar.$(".cp-details-pane")).not.toExist();
+		});
+	}
 
 	it("drops an unscheduled drawer row onto a slot: a timed schedule at the snapped time", async function () {
 		const id = await createTask("From the drawer");

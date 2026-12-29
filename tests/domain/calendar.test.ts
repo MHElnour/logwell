@@ -1,11 +1,12 @@
 import * as fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import { type CalendarContext, dayHours, layoutMonth, layoutWeek, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
+import { DateTime } from "luxon";
+import { describe, expect, it, vi } from "vitest";
+import { type CalendarContext, type DayItem, dayHours, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
 import { isDeadlineMissed } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
-import { dateOf, dayNum, weekStartOf, weekStartOfDay } from "../../src/domain/time";
-import { movesOf } from "./recurrence-fixtures";
+import { dateOf, dayNum, fmtMin, weekStartOf, weekStartOfDay } from "../../src/domain/time";
+import { movesOf, rule, series } from "./recurrence-fixtures";
 
 describe("calendar layout", () => {
 	function task(id: string, patch: Partial<Task> = {}): Task {
@@ -557,6 +558,149 @@ describe("calendar layout", () => {
 		});
 	});
 
+	describe("#339: a crowded group of overlapping blocks", () => {
+		const onDay = "2026-10-02";
+		const at = (id: string, start: string, len: number, patch: Partial<Task> = {}) => task(id, { scheduled: timed(`${onDay}T${start}`), plannedDurationMin: len, ...patch });
+		const many = (prefix: string, count: number, start: string, len: number) => Array.from({ length: count }, (_, i) => at(`${prefix}${i}`, start, len));
+		const isFold = (item: DayItem): item is FoldedWindow => "folded" in item;
+		const itemsOf = (tasks: Task[], date = onDay, isNarrow = false) => dayItems(layoutWeek(tasks, WEEK, ctx).groups.get(date) ?? [], isNarrow);
+		const startOf = (item: DayItem) => (isFold(item) ? item.startMin : item.segment.startMin);
+		/** What a day draws, in order: the blocks as "id column/columns", a "+k" as "+k hh:mm: ids of its list". */
+		const drawn = (tasks: Task[], date = onDay, isNarrow = false) =>
+			itemsOf(tasks, date, isNarrow).map((item) => (isFold(item) ? `+${item.folded.length} ${fmtMin(item.startMin)}: ${item.segments.map((s) => s.task.id).join(" ")}` : `${item.segment.task.id} ${item.segment.column}/${item.columns}${item.isCrowded ? " crowded" : ""}`));
+
+		it.each<[number, string[], string[]]>([
+			[1, ["t0 0/1"], ["t0 0/1"]],
+			[2, ["t0 0/2", "t1 1/2"], ["t0 0/2", "t1 1/2"]],
+			[3, ["t0 0/3", "t1 1/3", "t2 2/3"], ["t0 0/1 crowded", "+2 09:00: t0 t1 t2"]],
+			[4, ["t0 0/4", "t1 1/4", "t2 2/4", "t3 3/4"], ["t0 0/1 crowded", "+3 09:00: t0 t1 t2 t3"]],
+			[5, ["t0 0/3 crowded", "t1 1/3 crowded", "t2 2/3 crowded", "+2 09:00: t0 t1 t2 t3 t4"], ["t0 0/1 crowded", "+4 09:00: t0 t1 t2 t3 t4"]],
+		])("%i at once: a wide day draws up to 4, else three and a +k; a narrow one up to 2, else one and a +k", (count, wide, narrow) => {
+			const tasks = many("t", count, "09:00", 60);
+			expect(drawn(tasks)).toEqual(wide);
+			expect(drawn(tasks, onDay, true)).toEqual(narrow);
+		});
+
+		it("a narrow day counts what is side by side, not what is in the group", () => {
+			// Three blocks in one group, never more than two at once.
+			const chain = [at("a", "09:00", 60), at("b", "09:30", 60), at("c", "10:00", 60)];
+			expect(drawn(chain, onDay, true)).toEqual(["a 0/2", "b 1/2", "c 0/2"]);
+		});
+
+		it("leaves the other groups of the day as they are", () => {
+			expect(drawn([at("a", "07:00", 60), ...many("t", 5, "09:00", 60), at("b", "12:00", 60), at("c", "12:30", 60)])).toEqual([
+				"a 0/1", "t0 0/3 crowded", "t1 1/3 crowded", "t2 2/3 crowded", "+2 09:00: t0 t1 t2 t3 t4", "b 0/2", "c 1/2",
+			]);
+		});
+
+		it("a block over the whole day makes one group of it, with a +k only in the hours that fold", () => {
+			expect(drawn([at("long", "00:00", 1440), ...many("a", 4, "09:00", 30), at("b", "12:00", 30), ...many("c", 5, "15:15", 30)])).toEqual([
+				"long 0/3 crowded",
+				"a0 1/3 crowded", "a1 2/3 crowded", "+2 09:00: a0 a1 a2 a3",
+				"b 1/3 crowded",
+				"c0 1/3 crowded", "c1 2/3 crowded", "+3 15:15: c0 c1 c2 c3 c4",
+			]);
+			// Narrow: the long one has the one drawn column, and the same hours fold whole.
+			expect(drawn([at("long", "00:00", 1440), ...many("a", 4, "09:00", 30), at("b", "12:00", 30)], onDay, true)).toEqual([
+				"long 0/1 crowded", "+4 09:00: a0 a1 a2 a3", "+1 12:00: b",
+			]);
+		});
+
+		it("a +k holds what starts less than an hour after its first block, and the next one begins with the first after that", () => {
+			const tasks = [...many("a", 4, "09:10", 180), at("b", "10:09", 60), at("c", "10:10", 60), at("d", "11:09", 30)];
+			expect(drawn(tasks)).toEqual([
+				"a0 0/3 crowded", "a1 1/3 crowded", "a2 2/3 crowded", "+2 09:10: a0 a1 a2 a3 b", "+2 10:10: c d",
+			]);
+		});
+
+		it("two crowded groups inside one hour get a +k each", () => {
+			expect(drawn([...many("a", 5, "09:00", 30), ...many("b", 6, "09:30", 30)]).filter((d) => d.startsWith("+"))).toEqual(["+2 09:00: a0 a1 a2 a3 a4", "+3 09:30: b0 b1 b2 b3 b4 b5"]);
+		});
+
+		it("a +k comes before everything of a later group, however soon that starts", () => {
+			expect(drawn([...many("a", 5, "09:00", 15), at("b", "09:15", 60), ...many("c", 5, "10:15", 15)])).toEqual([
+				"a0 0/3 crowded", "a1 1/3 crowded", "a2 2/3 crowded", "+2 09:00: a0 a1 a2 a3 a4",
+				"b 0/1",
+				"c0 0/3 crowded", "c1 1/3 crowded", "c2 2/3 crowded", "+2 10:15: c0 c1 c2 c3 c4",
+			]);
+		});
+
+		it("blocks over midnight fold on each day by itself, the next one from 00:00", () => {
+			const tasks = many("t", 5, "23:00", 120);
+			expect(drawn(tasks).at(-1)).toBe("+2 23:00: t0 t1 t2 t3 t4");
+			expect(drawn(tasks, "2026-10-03").at(-1)).toBe("+2 00:00: t0 t1 t2 t3 t4");
+			expect(itemsOf(tasks, "2026-10-03").filter(isFold)[0]!.segments.every((s) => s.continued)).toBe(true);
+		});
+
+		it("dates of repeating tasks fold like plain tasks, each with its own day", () => {
+			const daily = series(onDay, rule({ time: "09:00", tz: "Europe/Berlin" }));
+			const tasks = Array.from({ length: 5 }, (_, i) => task(`t${i}`, { recurrence: daily, plannedDurationMin: 60 }));
+			for (const date of ["2026-10-02", "2026-10-03"]) {
+				expect(drawn(tasks, date).at(-1)).toBe("+2 09:00: t0 t1 t2 t3 t4");
+				expect(itemsOf(tasks, date).filter(isFold)[0]!.segments.map((s) => s.day)).toEqual(Array(5).fill(date));
+			}
+		});
+
+		it("the month's cells and counts do not change", () => {
+			const [[cell]] = layoutMonth(many("t", 12, "09:00", 60), [[onDay]], "2026-10", ctx) as [[MonthCell]];
+			expect([cell.count, cell.more, cell.shown.map((e) => e.task.id)]).toEqual([12, 9, ["t0", "t1", "t10"]]);
+		});
+
+		it.each([
+			["wide", false, 4, 3],
+			["narrow", true, 2, 1],
+		])("property: in a %s day every block is drawn or in exactly one +k, which lists all of its hour; the +k of a group start an hour apart", async (_name, isNarrow, most, few) => {
+			const input = fc.array(fc.record({ start: fc.integer({ min: 0, max: 1439 }), len: fc.integer({ min: 1, max: 400 }) }), { maxLength: 60 });
+			await fc.assert(
+				fc.property(input, (blocks) => {
+					const layout = layoutWeek(blocks.map((b, i) => at(`t${i}`, fmtMin(b.start), b.len)), WEEK, ctx);
+					for (const date of WEEK) {
+						const all = layout.timed.get(date)!;
+						const items = dayItems(layout.groups.get(date)!, isNarrow);
+						const folds = items.filter(isFold);
+						const blocks = items.filter((i): i is DrawnBlock => !isFold(i));
+						const blocksDrawn = blocks.map((b) => b.segment);
+						const listed = folds.flatMap((f) => f.segments);
+						expect(new Set(listed).size).toBe(listed.length);
+						expect(new Set([...blocksDrawn, ...listed])).toEqual(new Set(all));
+						expect(new Set(blocksDrawn).size).toBe(blocksDrawn.length);
+						for (const f of folds) {
+							expect(f.folded).toEqual(f.segments.filter((s) => !blocksDrawn.includes(s)));
+							expect(f.folded.length).toBeGreaterThan(0);
+							expect(f.startMin).toBe(f.segments[0]!.startMin);
+							for (const s of f.segments) expect(s.startMin - f.startMin).toBeLessThan(60);
+						}
+						// A group is a run of blocks that overlap: the next one starts at or after the end of all before it.
+						const groupOf = new Map<TimedSegment, number>();
+						let end = -1;
+						let group = 0;
+						for (const s of all) {
+							if (s.startMin >= end) group++;
+							end = Math.max(end, s.endMin);
+							groupOf.set(s, group);
+						}
+						for (const [i, f] of folds.entries()) {
+							const before = folds[i - 1];
+							if (before === undefined || groupOf.get(before.segments[0]!) !== groupOf.get(f.segments[0]!)) continue;
+							expect(f.startMin - before.startMin).toBeGreaterThanOrEqual(60);
+						}
+						for (const b of blocks) expect([b.columns <= most, b.segment.column < b.columns, !b.isCrowded || b.columns === few]).toEqual([true, true, true]);
+						// Both forms have their +k at the same hours where both fold: an open list can stay.
+						const others = dayItems(layout.groups.get(date)!, !isNarrow).filter(isFold);
+						for (const f of folds) {
+							const same = others.find((o) => o.segments[0] === f.segments[0]);
+							if (same !== undefined) expect([same.startMin, same.segments]).toEqual([f.startMin, f.segments]);
+						}
+						// In the order of the day: a +k stands at its own start.
+						const starts = items.map(startOf);
+						expect(starts).toEqual([...starts].sort((a, b) => a - b));
+					}
+				}),
+				{ numRuns: 300 },
+			);
+		});
+	});
+
 	describe("past and missed", () => {
 		// now = 2026-10-02T10:00Z = 12:00 Berlin
 		function timedPast(patch: Partial<Task>): boolean | undefined {
@@ -841,6 +985,113 @@ describe("calendar layout", () => {
 				}
 			}
 		});
+	});
+});
+
+describe("#339: the times of a timed entry", () => {
+	const MIN = 60_000;
+	/** [display zone, the first day of its week]: around both clock changes, by 30 minutes, at midnight, over the date line, and quiet weeks. */
+	const WEEKS: [string, string][] = [
+		["Europe/Berlin", "2026-03-23"],
+		["Europe/Berlin", "2026-10-19"],
+		["Europe/Berlin", "2026-06-08"],
+		["America/New_York", "2026-03-02"],
+		["America/New_York", "2026-10-26"],
+		["Australia/Lord_Howe", "2026-03-30"],
+		["Australia/Lord_Howe", "2026-09-28"],
+		["America/Santiago", "2026-08-31"],
+		["Africa/Cairo", "2026-04-20"],
+		["Pacific/Apia", "2011-12-26"],
+		["Asia/Kathmandu", "2026-12-28"],
+		["UTC", "2026-10-19"],
+		["UTC+3", "2026-10-19"],
+	];
+	const STORED = [...new Set(WEEKS.map(([zone]) => zone)), "Pacific/Kiritimati", "Etc/GMT+12", "Not/AZone", ""];
+
+	interface Input {
+		week: number;
+		tz: number | null;
+		dayOffset: number;
+		minute: number;
+		duration: number | null;
+		nowOffset: number;
+	}
+
+	const taskAt = (local: string, tz: string, duration: number | null): Task => ({
+		id: "t", title: "T", descriptionNote: null, categoryId: "inbox", tagKeys: [], parentId: null, sectionId: null,
+		scheduled: timed(local, tz), deadline: null, plannedDurationMin: duration, urgent: false, important: false, priority: 0,
+		status: "open", completedAt: null, recurrence: null, sortKey: "a", createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: "2026-01-01T00:00:00.000Z",
+	});
+	const contextOf = (zone: string, now: string): CalendarContext => ({ zone, today: "2026-10-02", now, weekStart: "MO", records: new Map(), overrides: new Map(), movesOf: movesOf() });
+
+	/** The same parts, each made with Luxon from the stored value. */
+	function reference(local: string, tz: string, duration: number | null, days: string[], zone: string, now: string) {
+		const start = DateTime.fromISO(local, { zone: tz });
+		const shown = start.setZone(zone);
+		if (!shown.isValid) return [];
+		// A time stored in the display zone shows as it is written, inside a skipped hour too.
+		const written = DateTime.fromISO(local, { zone: "UTC" });
+		const wall = tz === zone ? written : shown.setZone("UTC", { keepLocalTime: true });
+		const length = duration ?? 30;
+		const end = start.plus({ milliseconds: length * MIN });
+		const parts = [];
+		for (const date of days) {
+			const midnight = DateTime.fromISO(date, { zone: "UTC" });
+			const from = Math.round(wall.diff(midnight, "minutes").minutes);
+			const to = from + length;
+			if (from >= 1440 || to <= 0) continue;
+			parts.push({ date, startMin: Math.max(0, from), endMin: Math.min(1440, to), continued: from < 0, past: end < DateTime.fromISO(now), endLocal: end.setZone(zone).toFormat("HH:mm") });
+		}
+		return parts;
+	}
+
+	it("are what Luxon gives, in every zone, over clock changes and midnight", async () => {
+		const input: fc.Arbitrary<Input> = fc.record({
+			week: fc.nat({ max: WEEKS.length - 1 }),
+			tz: fc.option(fc.nat({ max: STORED.length - 1 })),
+			dayOffset: fc.integer({ min: -4, max: 9 }),
+			minute: fc.oneof(fc.integer({ min: 0, max: 1439 }), fc.integer({ min: 0, max: 239 })),
+			duration: fc.option(fc.oneof(fc.integer({ min: 1, max: 600 }), fc.integer({ min: 601, max: 6000 }))),
+			nowOffset: fc.integer({ min: -4000, max: 4000 }),
+		});
+		await fc.assert(
+			fc.property(input, (i) => {
+				const [zone, first] = WEEKS[i.week]!;
+				const days = Array.from({ length: 7 }, (_, n) => dateOf(dayNum(first) + n));
+				const local = `${dateOf(dayNum(first) + i.dayOffset)}T${fmtMin(i.minute)}`;
+				const tz = i.tz === null ? zone : STORED[i.tz]!;
+				const now = new Date(Date.parse(`${local}:00.000Z`) + i.nowOffset * MIN).toISOString();
+				const { timed: placed } = layoutWeek([taskAt(local, tz, i.duration)], days, contextOf(zone, now));
+				const parts = days.flatMap((date) => placed.get(date) ?? []).map(({ date, startMin, endMin, continued, past, endLocal }) => ({ date, startMin, endMin, continued, past, endLocal }));
+				expect(parts).toEqual(reference(local, tz, i.duration, days, zone, now));
+			}),
+			{ numRuns: 4000 },
+		);
+	});
+
+	it.each<[string, string, number, string, string, Partial<TimedSegment>]>([
+		["in a skipped hour of the display zone, as written", "2026-03-29T02:30", 30, "Europe/Berlin", "2026-03-29", { startMin: 150, endLocal: "04:00" }],
+		["in a skipped hour of another zone, moved on by it", "2026-03-29T02:30", 30, "UTC", "2026-03-29", { startMin: 90, endLocal: "02:00" }],
+		["over a repeated hour, ending by elapsed time", "2026-10-25T01:45", 90, "Europe/Berlin", "2026-10-25", { startMin: 105, endMin: 195, endLocal: "02:15" }],
+	])("%s", (_name, local, duration, zone, date, expected) => {
+		const placed = layoutWeek([taskAt(local, "Europe/Berlin", duration)], [date], contextOf(zone, "2026-01-01T00:00:00.000Z"));
+		expect(placed.timed.get(date)).toEqual([expect.objectContaining(expected)]);
+	});
+
+	it.each<[string, string]>([
+		["the display zone", "Europe/Berlin"],
+		["another zone", "America/New_York"],
+	])("need no Luxon date per entry of %s", (_name, tz) => {
+		const days = weekDays("2026-06-10", "MO");
+		const made = (count: number): number => {
+			const tasks = Array.from({ length: count }, (_, i) => taskAt(`2026-06-${10 + (i % 3)}T${fmtMin((i * 7) % 1440)}`, tz, 45));
+			const spies = [vi.spyOn(DateTime, "fromISO"), vi.spyOn(DateTime, "fromMillis"), vi.spyOn(DateTime.prototype, "setZone")];
+			layoutWeek(tasks, days, contextOf("Europe/Berlin", "2026-06-10T10:00:00.000Z"));
+			const calls = spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+			for (const spy of spies) spy.mockRestore();
+			return calls;
+		};
+		expect(made(300)).toBe(made(1));
 	});
 });
 

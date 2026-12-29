@@ -1,11 +1,12 @@
 import { ICON, categoryText } from "./icons";
 import type { TargetedKeyboardEvent } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
 import type { WeekStart } from "../app/settings";
 import { MAX_DURATION_MIN } from "../domain/tasks";
 import type { DateLocale } from "../parsing";
 import type { QuickAddPreset, UiHost } from "./host";
+import { limitHeldEnter } from "./popoverKeys";
 import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 import { QuickAddEditor } from "./quickadd/QuickAddEditor";
 import { RepeatField } from "./RepeatPicker";
@@ -61,6 +62,8 @@ export function QuickAddForm(props: {
 			return true;
 		});
 	}, [model]);
+	const formRef = useRef<HTMLFormElement>(null);
+	useLayoutEffect(() => limitHeldEnter(formRef.current!), []);
 
 	const { setIcon } = props;
 	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
@@ -85,6 +88,7 @@ export function QuickAddForm(props: {
 
 	return (
 		<form
+			ref={formRef}
 			class="cp-quick-add"
 			onSubmit={(e) => {
 				e.preventDefault();
@@ -214,9 +218,7 @@ export function QuickAddForm(props: {
 								<button
 									type="button"
 									class="cp-field-action"
-									onClick={() => {
-										void props.pickNote().then((p) => p !== null && model.setNote(p));
-									}}
+									onClick={() => void model.linkPickedNote(props.pickNote)}
 								>
 									Link existing note
 								</button>

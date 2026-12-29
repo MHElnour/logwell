@@ -10,6 +10,7 @@ import { InactiveDatabase, Loading } from "../ui/Banners";
 import { routeBoardMove } from "../ui/board/keys";
 import { MOVE_ARROWS, routeMatrixMove } from "../ui/matrix/keys";
 import { TOGGLE_COMPLETE_EVENT } from "../ui/TaskList";
+import { ROW_ITEMS } from "../ui/rowItem";
 import type { TaskView } from "../app/views";
 import { DB_EXTENSION } from "../persistence/schema";
 import type { ID, LocalDate } from "../domain/types";
@@ -38,7 +39,7 @@ export class CheckpointView extends FileView {
 		// consume the key before it reaches the page, so the task row never sees
 		// Cmd/Ctrl+Enter. The view's own scope runs first while it is active.
 		this.scope = new Scope(this.app.scope);
-		this.scope.register(["Mod"], "Enter", () => this.toggleFocusedRow());
+		this.scope.register(["Mod"], "Enter", (evt) => this.toggleFocusedRow(evt));
 		// Alt+Arrow moves a matrix card. Obsidian binds Alt+Left/Right to back/forward on Windows and
 		// Linux and would take the key first; anywhere else (true) its default still runs. The same keys move a
 		// board card: a second handler per key, because the matrix one returns true when the focus is
@@ -49,12 +50,12 @@ export class CheckpointView extends FileView {
 		}
 	}
 
-	/** Cmd/Ctrl+Enter on a focused task row or board card toggles completion. */
-	private toggleFocusedRow(): boolean {
+	/** Cmd/Ctrl+Enter on a focused task row or board card toggles completion, once per press (as in `onItemKeyDown`). */
+	private toggleFocusedRow(evt: KeyboardEvent): boolean {
 		const focused = this.containerEl.doc.activeElement;
-		const row = focused?.instanceOf(HTMLElement) ? focused.closest(".cp-task-row, .cp-board-item") : null;
+		const row = focused?.instanceOf(HTMLElement) ? focused.closest(ROW_ITEMS) : null;
 		if (row === null || row === undefined || !this.containerEl.contains(row)) return true;
-		row.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT));
+		if (!evt.repeat) row.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT));
 		return false;
 	}
 

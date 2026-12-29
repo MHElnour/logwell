@@ -4,7 +4,7 @@ import { focusOverview } from "../domain/focus";
 import type { QueryContext } from "../domain/queries";
 import { isOpen } from "../domain/tasks";
 import type { DbData } from "../persistence/schema";
-import { Buttons, RecoveryBanner, type SetMinutes, SetLine, SetSettings, SetSummary, TaskPicker, toConfig, toMinutes } from "./focus/Controls";
+import { Buttons, FocusTaskCard, RecoveryBanner, type SetMinutes, SetLine, SetSettings, SetSummary, toConfig, toMinutes } from "./focus/Controls";
 import { focusedText } from "./focus/format";
 import { History, Overview } from "./focus/Insights";
 import { Ring } from "./focus/Ring";
@@ -84,7 +84,7 @@ function TimerPanel(props: { host: UiHost; state: DbData; visible: boolean }) {
 
 	return (
 		<>
-			<TaskPicker host={host} state={state} timer={timer} picked={pick} onPick={setPicked} />
+			<FocusTaskCard host={host} state={state} timer={timer} picked={pick} onPick={setPicked} />
 			{timer?.needsRecovery === true && <RecoveryBanner host={host} timer={timer} />}
 			<Ring host={host} timer={timer} now={now} idle={idle} summary={summary} />
 			{timer === null && summary !== null && <SetSummary summary={summary} />}

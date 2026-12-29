@@ -115,6 +115,32 @@ describe("focus stylesheet section", () => {
 		expect(summary).toContain("border-radius: var(--cp-card-radius)");
 	});
 
+	it("#4: the button of the task card sets all of its look, stronger than a theme's button styles, and no select is styled", () => {
+		const button = rule(".checkpoint-view .cp-focus-task .cp-focus-task-button[aria-haspopup]");
+		for (const part of ["appearance: none", "height: auto", "padding:", "border: 0", "background: transparent", "box-shadow: none", "color:", "font: inherit", "text-transform: none"]) expect(button).toContain(part);
+		expect(rule(".checkpoint-view .cp-focus-task-value")).toContain("text-overflow: ellipsis");
+		expect(selectors(section).filter((s) => /\bselect\b/.test(s))).toEqual([]);
+	});
+
+	it("#4: a hovered row of the task picker looks like any other: only the marked one stands out", () => {
+		const [hover, marked] = [".checkpoint-view .cp-pop .cp-picker-row:hover", ".checkpoint-view .cp-pop .cp-picker-row.is-marked"];
+		expect(cssBlock(`${hover} {`)).toContain("background: none");
+		expect(cssBlock(`${marked} {`)).toContain("background: var(--background-modifier-hover)");
+		// As strong as the rule for every option, so the order decides.
+		const at = [".checkpoint-view .cp-pop .cp-opt:hover", hover, marked].map((s) => css.indexOf(`${s} {`));
+		expect(at).toEqual([...at].sort((a, b) => a - b));
+	});
+
+	it("#4: a parent and a title share the row by their own widths, and a long parent gives way before the title", () => {
+		const parent = cssBlock(".checkpoint-view .cp-picker-parent {");
+		expect(cssBlock(".checkpoint-view .cp-picker-pop .cp-parent-prefix {")).toContain("display: contents");
+		// So much more than the title that nothing is taken from it before the parent is at its smallest.
+		expect(parent).toContain("flex: 0 999999 auto");
+		expect(parent).toMatch(/min-width: [\d.]+em/);
+		expect(cssBlock(".checkpoint-view .cp-picker-parent.is-short {")).toContain("flex: none");
+		expect(cssBlock(".checkpoint-view .cp-picker-text {")).toMatch(/flex: 0 1 auto;\s*min-width: 0/);
+	});
+
 	it("#247: a set card keeps a hairline border while its dot stays centered on the day line with a side-pane halo", () => {
 		const line = rule(".checkpoint-view .cp-focus-sets::before");
 		expect(line).toContain("left: calc(var(--cp-focus-axis) - var(--cp-focus-line-w) / 2)");

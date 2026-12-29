@@ -9,7 +9,7 @@ import { useAppState } from "../../src/ui/hooks";
 import type { UiHost } from "../../src/ui/host";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { type AppHarness, appHarness } from "../app/harness";
-import { focusedIndex, indexOfTaskId, fakeTimers, mountNode, pointer, pressFocused, restoreTimers, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
+import { focusedIndex, indexOfTaskId, fakeTimers, mountNode, pointer, pressFocused, pressTab, restoreTimers, seedTasks, settle, taskId, U1Host, unmountAll } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 // A board column with more than VIRTUAL_THRESHOLD
@@ -119,7 +119,11 @@ describe("board columns", () => {
 		expect(cards(m, "none").length).toBeLessThan(40);
 		expect(layout!.contentHeight(m.body("none"))).toBe(400 * CARD);
 		await layout!.scrollTo(m.body("none"), 300 * CARD);
-		expect(cardOf(m, 0)).toBeNull();
+		// The first and the last card stay, so that Tab from outside reaches them; the ones next to them do not.
+		expect(contentTop(m.body("none"), cardOf(m, 0)!)).toBe(0);
+		expect(cardOf(m, 1)).toBeNull();
+		expect(cardOf(m, 398)).toBeNull();
+		expect(contentTop(m.body("none"), cardOf(m, 399)!)).toBe(399 * CARD);
 		expect(contentTop(m.body("none"), cardOf(m, 305)!)).toBe(305 * CARD);
 	});
 
@@ -244,6 +248,25 @@ describe("board keyboard", () => {
 		expect(focusedIndex()).toBe(6);
 	});
 
+	it("Tab from a column's + button reaches its first card, and Shift+Tab from the next column its last item, wherever it is scrolled", async () => {
+		// 400 items in "No section", the last card with two subtasks; one card in "Later".
+		const m = await mount({ count: 401, sectionOf: (i) => (i < 400 ? null : "Later"), parentOf: (i) => (i === 398 || i === 399 ? 397 : null) });
+		const add = (n: number) => m.root.querySelectorAll<HTMLElement>(".cp-board-add")[n]!;
+		const body = m.body("none");
+		for (const top of [0, 200 * CARD, 400 * CARD]) {
+			await layout!.scrollTo(body, top);
+			add(0).focus();
+			while (document.activeElement!.closest(".cp-board-col-head") !== null) await pressTab();
+			expect(focusedIndex(), `Tab at ${top}`).toBe(0);
+			await layout!.scrollTo(body, top);
+			add(1).focus();
+			await pressTab(true);
+			expect(focusedIndex(), `Shift+Tab at ${top}`).toBe(399);
+			expect(contentTop(body, cardOf(m, 397)!) + CARD + 2 * SUB).toBe(layout!.contentHeight(body));
+		}
+		expect(cards(m, "none").length).toBeLessThan(40);
+	});
+
 	it("Alt+Up or Alt+Down that moves nothing keeps focus, as in a column that draws every card", async () => {
 		for (const count of [10, 400]) {
 			for (const manual of [true, false]) {
@@ -308,6 +331,19 @@ describe("board drag", () => {
 		expect(order).toHaveLength(400);
 		// Before card 305: after cards 1..304.
 		expect(order.indexOf(taskId(1))).toBe(304);
+	});
+
+	it("the drop line follows a column that scrolls under a still pointer", async () => {
+		const m = await mount({ count: 400 });
+		const zero = itemOf(m, 0)!;
+		zero.dispatchEvent(pointer("pointerdown", 100, HEAD + CARD / 2));
+		zero.dispatchEvent(pointer("pointermove", 100, HEAD + 3 * CARD + 5));
+		await settle();
+		const marked = () => indexOfTaskId(m.root.querySelector<HTMLElement>(".is-drop-before")?.dataset.taskId);
+		expect(marked()).toBe(3);
+		await layout!.scrollTo(m.body("none"), 100 * CARD);
+		expect(marked()).toBe(103);
+		await pressFocused("Escape");
 	});
 
 	it("drops a card into another long column, placed among cards that are not drawn", async () => {

@@ -137,6 +137,9 @@ export function describeAllDay(e: AllDayEntry, ctx: EntryContext): EntryView {
 	};
 }
 
+/** The key of a timed entry among the entries of its day. */
+export const timedKey = (seg: TimedSegment): string => `timed-${seg.task.id}-${seg.date}-${seg.startMin}${dayKey(seg)}`;
+
 export function describeTimed(seg: TimedSegment, ctx: EntryContext): EntryView {
 	const { task } = seg;
 	const occurrence = seg.occurrence;
@@ -150,7 +153,7 @@ export function describeTimed(seg: TimedSegment, ctx: EntryContext): EntryView {
 	if (seg.past && !done(task, occurrence) && occurrence !== "future" && occurrence !== "missed") parts.push("overdue");
 	if (seg.deadline !== null) parts.push(...deadlineWords(task, seg.deadline.missed, ctx.zone));
 	return {
-		key: `timed-${task.id}-${seg.date}-${seg.startMin}${dayKey(seg)}`,
+		key: timedKey(seg),
 		task,
 		time: start,
 		range,
@@ -163,6 +166,9 @@ export function describeTimed(seg: TimedSegment, ctx: EntryContext): EntryView {
 export function describeEntry(e: CalendarEntry, ctx: EntryContext): EntryView {
 	return isAllDay(e) ? describeAllDay(e, ctx) : describeTimed(e, ctx);
 }
+
+/** Opens the details of an entry, on its day when it is a date of a repeating task that they do not follow. */
+export const openEntry = (view: EntryView, onSelect: (id: ID, day?: LocalDate) => void): void => onSelect(view.task.id, view.day ?? undefined);
 
 type Vars = Record<`--${string}`, string>;
 
@@ -182,7 +188,7 @@ export function EntryButton(props: {
 	children: ComponentChildren;
 }) {
 	const { view } = props;
-	const open = () => props.onSelect(view.task.id, view.day ?? undefined);
+	const open = () => openEntry(view, props.onSelect);
 	return (
 		<button
 			type="button"

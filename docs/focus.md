@@ -54,11 +54,13 @@ By default, a round that you end with **Stop** or **Finish** after less than a m
 
 ## Focus on a task
 
-Choose a task if you want to know later how long it took. Pick it in the **Focus on** card above the timer, or start focus from the task itself:
+Choose a task if you want to know later how long it took. Click the **Focus on** card above the timer and type part of the title to find it, or start focus from the task itself:
 
 - the **Start focus** button at the bottom of the task's details,
 - **Start focus** in the task's row menu,
 - the command **Start focus on selected task**, which needs a selected task and otherwise says "Select a task first."
+
+The card offers every open task, subtasks too, each with its list. A subtask shows its parent in front of its title. Choose a task with the arrow keys and Enter, or click it. **No task** is at the top while the search is empty.
 
 When a task is picked or running, the card also shows its planned duration and the time focused on it so far. The card goes back to **No task** when a set ends, and when you complete or delete the task you picked before starting.
 
@@ -66,7 +68,7 @@ Each saved round counts toward its task, and the task's rows and details show th
 
 ### Change the task during a round
 
-If your work moves to something else, pick another task in the **Focus on** box, or start focus on that task. During a focus round, Logwell asks under "Change the focus task":
+If your work moves to something else, pick another task in the **Focus on** card, or start focus on that task. During a focus round, Logwell asks under "Change the focus task":
 
 - **Split** saves the time so far on the current task and continues the round on the other one, with the time that is left.
 - **Reassign** moves the whole round to the other task.

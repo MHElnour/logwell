@@ -87,7 +87,7 @@ const FENCES = [
 			// The field under another name: unpacked, or held by a constant.
 			`:function:has(:matches(ObjectPattern > Property[shorthand=false][key.name='plannedDurationMin'], VariableDeclarator[init.property.name='plannedDurationMin'])) :matches(${FALLBACK}, ReturnStatement) > ${HALF_HOUR}`,
 		],
-		allowed: { "src/domain/calendar.ts": ["layoutWeek"], "src/ui/calendar/dnd.ts": ["resolveDrop"], "src/ui/focus/Controls.tsx": ["TaskPicker"] },
+		allowed: { "src/domain/calendar.ts": ["layoutWeek"], "src/ui/calendar/dnd.ts": ["resolveDrop"], "src/ui/focus/Controls.tsx": ["FocusTaskCard"] },
 	},
 	{
 		message: "Line endings are unixLineEnds (src/domain/text.ts).",

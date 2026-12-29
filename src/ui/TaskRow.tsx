@@ -9,6 +9,7 @@ import { dueSpecOf, entryKey, formatDate } from "./format";
 import type { UiHost } from "./host";
 import { dueMark, metaLine, toneOf } from "./rowMeta";
 import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "./rowMemo";
+import { showRowMenu } from "./overlays";
 import { onItemKeyDown, useCompleteToggle } from "./rowItem";
 
 /**
@@ -135,7 +136,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 				block === undefined
 					? (e) => {
 							e.preventDefault();
-							host.showMenu(e, menuFor(e.currentTarget));
+							showRowMenu(host, e.currentTarget, e, menuFor(e.currentTarget));
 						}
 					: undefined
 			}

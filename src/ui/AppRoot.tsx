@@ -1,21 +1,25 @@
 import { type SidebarCounts, type TaskView, sidebarCounts } from "../app/views";
 import { type TaskFilter, existingTagFilter } from "../domain/queries";
 import type { ID, LocalDate } from "../domain/types";
-import { useEffect, useRef, useState } from "preact/hooks";
+import type { FunctionComponent } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isDomainError } from "../domain/errors";
 import { CalendarSection, type CalendarSectionState, initialCalendarState } from "./CalendarSection";
 import { cancelMoveToSection } from "./actions";
 import { ReadOnlyBanner } from "./Banners";
 import { accentClass } from "./accent";
-import { Icon, IconButton, SrOnly } from "./common";
+import { Icon, IconButton, SrOnly, isUndoKey } from "./common";
 import { DataSection } from "./DataSection";
 import { FocusSection } from "./FocusSection";
 import { type HabitFocusRequest, HabitsSection, type HabitsSectionState, initialHabitsState } from "./HabitsSection";
 import type { SectionId, UiHost } from "./host";
 import { ICON } from "./icons";
 import { undoneText } from "./format";
-import { useActiveMemo, useAppState, useQueryContext, useUniqueId } from "./hooks";
+import { useActiveMemo, useAppState, useFollowedDay, useQueryContext, useUniqueId } from "./hooks";
 import { MatrixSection, type MatrixSectionState, initialMatrixState } from "./MatrixSection";
+import { hasOverlay } from "./overlays";
+import { limitHeldEnter } from "./popoverKeys";
+import { memoComponent } from "./rowMemo";
 import { SearchSection, type SearchSectionState, initialSearchState } from "./SearchSection";
 import { Sidebar } from "./Sidebar";
 import { TasksSection, type TasksSectionState, initialTasksState, revealInTasks } from "./TasksSection";
@@ -43,6 +47,18 @@ const MODE_SECTIONS: { id: SectionId; icon: string; label: string }[] = [
 ];
 
 const NO_COUNTS: SidebarCounts = { today: 0, upcoming: 0, categories: new Map(), tags: new Map(), completed: 0, trash: 0 };
+
+/**
+ * A page that no change of the app draws while it stays hidden: it is drawn when it is shown, with everything of that
+ * moment. What a page listens for itself still draws it (the focus timer, the clock of Habits). What must go on in a
+ * hidden page and does not listen is done by the app (`useFollowedDay`).
+ */
+const drawnWhenShown = <P extends { visible: boolean }>(Section: FunctionComponent<P>) => memoComponent<P>(Section, (prev, next) => !prev.visible && !next.visible);
+const CalendarPage = drawnWhenShown(CalendarSection);
+const FocusPage = drawnWhenShown(FocusSection);
+const HabitsPage = drawnWhenShown(HabitsSection);
+const MatrixPage = drawnWhenShown(MatrixSection);
+const SearchPage = drawnWhenShown(SearchSection);
 
 /** Matches the 800 px container query in styles.css under which the sidebar collapses behind the menu button. */
 const NARROW_SIDEBAR_PX = 800;
@@ -99,6 +115,11 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
 		NO_COUNTS,
 	);
+
+	useFollowedDay(host, tasksUi, setTasksUi);
+	useFollowedDay(host, calendarUi, setCalendarUi);
+	useFollowedDay(host, matrixUi, setMatrixUi);
+	useFollowedDay(host, searchUi, setSearchUi);
 
 	// The handle reads the selection through a ref, so it always sees the latest state.
 	const live = useRef({ section, tasksUi, calendarUi, matrixUi, searchUi });
@@ -159,19 +180,8 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		});
 	}, [props.handle]);
 
-	// Cmd/Ctrl+Z outside text fields undoes the last task change.
-	const onKeyDown = (e: KeyboardEvent) => {
-		if (!(e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey)) return;
-		const target = e.target as HTMLElement;
-		if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
-		// Popovers, menus, dialogs and the add bar keep their own keys.
-		if (target.closest?.('.cp-qa, .cp-pop, [role="dialog"], [role="menu"]') != null) return;
-		e.preventDefault();
-		void host.app.store.undo().then(
-			(label) => host.notify(undoneText(label)),
-			(err: unknown) => (isDomainError(err) ? host.notify(err.message) : host.error(err)),
-		);
-	};
+	useUndoKey(appRef, host);
+	useLayoutEffect(() => limitHeldEnter(appRef.current!), []);
 
 	const readOnly = host.app.store.readOnlyState;
 	const dbName = databaseFileName(host.settings().activeDatabasePath);
@@ -212,7 +222,6 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 		<div
 			ref={appRef}
 			class={`cp-app cp-theme ${accentClass(host.settings())}${sidebarOpen ? " is-sidebar-open" : ""}${collapsed ? " is-sidebar-collapsed" : ""}`}
-			onKeyDown={onKeyDown}
 		>
 			<div class="cp-app-row">
 				<div class="cp-sidebar-pane">
@@ -275,7 +284,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						/>
 					</div>
 					<div class="cp-section" hidden={section !== "calendar"}>
-						<CalendarSection
+						<CalendarPage
 							host={host}
 							state={state}
 							ctx={ctx}
@@ -286,13 +295,22 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						/>
 					</div>
 					<div class="cp-section" hidden={section !== "focus"}>
-						<FocusSection host={host} state={state} ctx={ctx} visible={section === "focus"} sidebarToggle={renderSidebarToggle()} />
+						<FocusPage host={host} state={state} ctx={ctx} visible={section === "focus"} sidebarToggle={renderSidebarToggle()} />
 					</div>
 					<div class="cp-section" hidden={section !== "habits"}>
-						<HabitsSection host={host} state={state} ctx={ctx} ui={habitsUi} setUi={setHabitsUi} focusRequest={habitFocus} sidebarToggle={renderSidebarToggle()} />
+						<HabitsPage
+							host={host}
+							state={state}
+							ctx={ctx}
+							ui={habitsUi}
+							setUi={setHabitsUi}
+							focusRequest={habitFocus}
+							visible={section === "habits"}
+							sidebarToggle={renderSidebarToggle()}
+						/>
 					</div>
 					<div class="cp-section" hidden={section !== "matrix"}>
-						<MatrixSection
+						<MatrixPage
 							host={host}
 							state={state}
 							ctx={ctx}
@@ -303,7 +321,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 						/>
 					</div>
 					<div class="cp-section" hidden={section !== "search"}>
-						<SearchSection
+						<SearchPage
 							host={host}
 							state={state}
 							ctx={ctx}
@@ -333,4 +351,46 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 			</nav>
 		</div>
 	);
+}
+
+/**
+ * Cmd/Ctrl+Z undoes the last change, from anywhere in the page but a text field, and with the focus on nothing (as after
+ * a click on text) while the page is the one in front. What is open over the page (`hasOverlay`) keeps the key, and so
+ * do an add bar with a draft in it and what took the key before, such as a hotkey. One listener on the document, so that
+ * one press never undoes twice.
+ */
+function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
+	useEffect(() => {
+		const root = ref.current!;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (!isUndoKey(e) || e.defaultPrevented) return;
+			const target = e.target as HTMLElement;
+			const doc = root.ownerDocument;
+			if (target === doc.body ? !host.isActive() : !root.contains(target)) return;
+			// A click on a checkbox leaves the focus on it, and it has nothing of its own to undo.
+			if (target.matches('input:not([type="checkbox"]), textarea') || target.isContentEditable) return;
+			if (hasOverlay(doc, root)) return;
+			e.preventDefault();
+			// Holding the key undoes one change only.
+			if (e.repeat) return;
+			void host.app.store.undo().then(
+				(label) => host.notify(undoneText(label)),
+				(err: unknown) => (isDomainError(err) ? host.notify(err.message) : host.error(err)),
+			);
+		};
+		let detach = () => {};
+		const attach = () => {
+			detach();
+			const doc = root.ownerDocument;
+			doc.addEventListener("keydown", onKeyDown);
+			detach = () => doc.removeEventListener("keydown", onKeyDown);
+		};
+		attach();
+		// A tab moved to a window of its own is in another document.
+		const offMigrated = root.onWindowMigrated?.(attach);
+		return () => {
+			offMigrated?.();
+			detach();
+		};
+	}, [host]);
 }

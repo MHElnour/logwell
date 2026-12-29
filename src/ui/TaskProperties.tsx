@@ -13,7 +13,7 @@ import { DATE_POPOVER, DateEditor } from "./DateEditor";
 import { dateReader } from "./DateField";
 import { type DateInputs, SUBTASK_LIST_TEXT, dateTone, formatDateSpec, formatDuration } from "./format";
 import type { UiHost } from "./host";
-import { focusOpener } from "./DetailsPopover";
+import { focusOpener } from "./LinePopover";
 import { DurationPresets } from "./DurationPresets";
 import { useStableCallback, useUniqueId } from "./hooks";
 import { ICON, categoryText } from "./icons";

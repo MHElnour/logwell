@@ -33,6 +33,8 @@ If a round went to the wrong task, or should not be there, click its three-dot b
 - **Change task…** and **Remove task** change or clear the task of a round that has one.
 - **Delete record** removes the round.
 
+To find the task, type part of its title. Subtasks are offered too, each with its parent in front.
+
 Each change shows a notice with **Undo**, and the totals follow. The menu is not shown while the database is read-only.
 
 ## Recover the timer after a crash or sleep

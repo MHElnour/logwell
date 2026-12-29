@@ -67,6 +67,21 @@ describe("matrix", () => {
 			});
 		}
 
+		it("#335: day 6 ends Next 7 days and day 7 starts Later in every quadrant of one layout, by schedule or deadline", () => {
+			const borders = (q: string, flags: Partial<Task>) => [
+				task(`${q}-s6`, { ...flags, scheduled: day("2026-10-07") }),
+				task(`${q}-s7`, { ...flags, scheduled: day("2026-10-08") }),
+				task(`${q}-d6`, { ...flags, deadline: timed("2026-10-07T23:59") }),
+				task(`${q}-d7`, { ...flags, deadline: timed("2026-10-08T00:00") }),
+			];
+			const out = run(QUADRANT_ORDER.flatMap((q) => borders(q, quadrantFlags(q))));
+			for (const q of QUADRANT_ORDER) {
+				expect(out[q].map((g) => g.id), q).toEqual(["next7", "later"]);
+				expect(ids(out[q], "next7"), q).toEqual([`${q}-s6`, `${q}-d6`]);
+				expect(ids(out[q], "later"), q).toEqual([`${q}-s7`, `${q}-d7`]);
+			}
+		});
+
 		it("a deadline-only task is grouped by its deadline", () => {
 			const q = run([task("a", { deadline: day("2026-10-03") })]);
 			expect(ids(q.neither, "next7")).toEqual(["a"]);

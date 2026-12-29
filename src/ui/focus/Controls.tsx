@@ -1,13 +1,15 @@
-import { useMemo, useRef } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { FOCUS_RANGES } from "../../app/settings";
 import type { ActiveTimer, FocusSetConfig, RecoveryChoice } from "../../domain/focus";
 import { clamp } from "../../domain/text";
+import type { ID } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { Icon } from "../common";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
 import { StepButton } from "../NumberStepper";
+import { TaskPicker } from "../TaskPicker";
 import { PHASE_LABEL, focusedText, gapSec, roundsText, summaryText } from "./format";
 import { focusTotalsOf } from "./totals";
 import { formatDuration } from "../format";
@@ -114,62 +116,47 @@ export function SetLine(props: { minutes: SetMinutes }) {
 }
 
 /** "Focus on" card above the ring. During a focus the change goes through the host's Split or Reassign prompt. */
-export function TaskPicker(props: { host: UiHost; state: DbData; timer: ActiveTimer | null; picked: string; onPick: (id: string) => void }) {
+export function FocusTaskCard(props: { host: UiHost; state: DbData; timer: ActiveTimer | null; picked: string; onPick: (id: string) => void }) {
 	const { host, state, timer } = props;
 	const id = useUniqueId("cp-focus-task");
-	const options = useMemo(() => {
-		const open = [...state.tasks.values()].filter((t) => t.status === "open");
-		open.sort((a, b) => a.title.localeCompare(b.title));
-		return open;
-	}, [state.tasks]);
-	const running = timer?.taskId ?? "";
-	const current = timer === null ? props.picked : running;
-	const extra = current === "" || options.some((t) => t.id === current) ? undefined : state.tasks.get(current);
-	const value = current === "" || options.some((t) => t.id === current) || extra !== undefined ? current : "";
-	const task = value === "" ? undefined : state.tasks.get(value);
-	// The select always shows the running task: after a Split or Reassign prompt that was cancelled, nothing
-	// re-renders, so the control is put back by hand.
-	const shown = useRef(value);
-	shown.current = value;
-	const change = (select: HTMLSelectElement) => {
-		const next = select.value;
-		if (timer === null) {
-			props.onPick(next);
-			return;
-		}
-		const target = next === "" ? null : next;
-		const done = timer.phase === "focus" ? host.startFocus(target) : host.app.focus.reassign(target);
-		void done
-			.catch((err: unknown) => host.error(err))
-			.finally(() => {
-				select.value = shown.current;
-			});
+	const [isPicking, setPicking] = useState(false);
+	const current = timer === null ? props.picked : (timer.taskId ?? "");
+	// A running task shows also when it is completed meanwhile.
+	const task = current === "" ? undefined : state.tasks.get(current);
+	const change = (next: ID | null) => {
+		if ((next ?? "") === current) return;
+		if (timer === null) props.onPick(next ?? "");
+		else void (timer.phase === "focus" ? host.startFocus(next) : host.app.focus.reassign(next)).catch((err: unknown) => host.error(err));
 	};
 	const planned = task !== undefined && task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? formatDuration(task.plannedDurationMin) : "—";
 	const focused = task !== undefined ? focusedText(focusTotalsOf(state).get(task.id) ?? 0) : "";
 	return (
-		<div class={`cp-focus-task${value === "" ? " is-none" : ""}`}>
-			<label for={id} class="cp-focus-task-label">
+		<div class={`cp-focus-task${task === undefined ? " is-none" : ""}`}>
+			{/* A click on the words is one on the button; the press leaves the focus where it is, for the button to move. */}
+			<label id={`${id}-label`} for={`${id}-button`} class="cp-focus-task-label" onMouseDown={(e) => e.preventDefault()}>
 				Focus on
 			</label>
-			<div class="cp-focus-task-select">
-				<select id={id} value={value} onChange={(e) => change(e.currentTarget)}>
-					<option value="">No task</option>
-					{extra !== undefined && <option value={extra.id}>{extra.title}</option>}
-					{options.map((t) => (
-						<option key={t.id} value={t.id}>
-							{t.title}
-						</option>
-					))}
-				</select>
+			<button
+				id={`${id}-button`}
+				type="button"
+				class="cp-focus-task-button"
+				aria-labelledby={`${id}-label ${id}-value`}
+				aria-haspopup="dialog"
+				aria-expanded={isPicking}
+				onClick={() => setPicking(!isPicking)}
+			>
+				<span id={`${id}-value`} class="cp-focus-task-value" title={task?.title}>
+					{task?.title ?? "No task"}
+				</span>
 				<Icon host={host} icon={ICON.chevronDown} cls="cp-focus-task-chevron" />
-			</div>
+			</button>
 			{task !== undefined && (
 				<div class="cp-focus-task-meta">
 					<span class="cp-focus-task-planned">{`Planned: ${planned}`}</span>
 					<span class="cp-focus-task-focused">{`Focused: ${focused}`}</span>
 				</div>
 			)}
+			{isPicking && <TaskPicker host={host} title="Find a task" chosen={task?.id ?? null} none="No task" onPick={change} onClose={() => setPicking(false)} />}
 		</div>
 	);
 }

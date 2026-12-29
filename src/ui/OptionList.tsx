@@ -1,7 +1,9 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon, type IconHost } from "./common";
 import { ICON } from "./icons";
+import { focusWhenDrawn } from "./popoverKeys";
+import { onOptionsKeyDown } from "./virtualKeys";
 
 interface Option<T extends string> {
 	id: T;
@@ -34,27 +36,13 @@ export function OptionList<T extends string>(props: {
 	const { options, value, host } = props;
 	const listRef = useRef<HTMLDivElement>(null);
 	const items = () => [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const want = props.autoFocus;
 		if (want === undefined || want === false) return;
-		items()[options.findIndex((o) => o.id === (want === true ? value : want))]?.focus();
+		focusWhenDrawn(items()[options.findIndex((o) => o.id === (want === true ? value : want))]);
 	}, []);
-	const onKeyDown = (e: KeyboardEvent) => {
-		if (e.isComposing) return;
-		const all = items();
-		const at = all.indexOf(listRef.current?.ownerDocument.activeElement as HTMLElement);
-		let next = -1;
-		if (e.key === "ArrowDown") next = Math.min(all.length - 1, at + 1);
-		else if (e.key === "ArrowUp") next = Math.max(0, at - 1);
-		else if (e.key === "Home") next = 0;
-		else if (e.key === "End") next = all.length - 1;
-		if (next < 0) return;
-		e.preventDefault();
-		e.stopPropagation();
-		all[next]?.focus();
-	};
 	return (
-		<div ref={listRef} class="cp-opts" role="listbox" aria-labelledby={props.labelledBy} onKeyDown={onKeyDown}>
+		<div ref={listRef} class="cp-opts" role="listbox" aria-labelledby={props.labelledBy} onKeyDown={(e) => onOptionsKeyDown(e, e.currentTarget)}>
 			{options.map(({ id, label, hint, icon, tail, title }, i) => {
 				const on = id === value;
 				return (

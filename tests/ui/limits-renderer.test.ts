@@ -1,0 +1,167 @@
+// @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { csvValues } from "../../e2e-tests/limits/csv";
+import { measureRound, planFor } from "../../e2e-tests/limits/plan";
+import { LINGER_MS } from "../../src/ui/useLingering";
+import { call, expectStartingView, LIMIT_MS, mountLimits as mount, renderer, showEverything, tasksTitle } from "./limits-helpers";
+
+const [header = [], ...rows] = csvValues(readFileSync(join(__dirname, "../limits/limits-matrix.csv"), "utf8"));
+const at = (row: string[], name: string): string => row[header.indexOf(name)] ?? "";
+/** The first, and so smallest, row of each different views_to_check (a later entry of a Map wins, hence the reverse). */
+const plans = [...new Map([...rows].reverse().map((r) => [at(r, "views_to_check"), { views: at(r, "views_to_check"), dimension: at(r, "dimension"), count: Number(at(r, "count")) }])).values()];
+
+beforeEach(showEverything);
+afterEach(() => vi.restoreAllMocks());
+
+const has = (selector: string): boolean => document.querySelector(selector) !== null;
+
+describe("the limits renderer on the real app", () => {
+	it("is JavaScript that parses", () => {
+		expect(renderer).not.toThrow();
+	});
+
+	it.each(plans)("$views: two rounds in a row, and no timed step starts on its own result", async ({ views, dimension, count }) => {
+		const { h, g } = await mount(dimension, count);
+		const steps = planFor(views, g);
+		// The harness keeps a view's times by its label.
+		expect(new Set(steps.map((s) => s.label)).size).toBe(steps.length);
+		const seen: string[] = [];
+		const saved: string[] = [];
+		for (let round = 0; round < 2; round++) {
+			const id = g.markers.completeTaskIds[round]!;
+			await measureRound(call, steps, id, () => LIMIT_MS, {
+				save: () => {
+					expectStartingView();
+					saved.push(h.app.store.state.tasks.get(id)!.status);
+				},
+				step: (step) => void seen.push(step.label),
+			});
+		}
+		expect(saved).toEqual(["completed", "completed"]);
+		expect(seen).toEqual([...steps, ...steps].map((s) => s.label));
+		await call("reset", LIMIT_MS);
+		expectStartingView();
+	}, 60_000);
+
+	it("throws for a step whose result is already on screen", async () => {
+		await mount("tasks_total", 100);
+		await expect(call("step", "sidebar", "Today", LIMIT_MS)).rejects.toThrow(/already on screen/);
+		await call("step", "sidebar", "Inbox", LIMIT_MS);
+		await expect(call("step", "sidebar", "Inbox", LIMIT_MS)).rejects.toThrow(/already on screen/);
+		await expect(call("open", "Limits.cpbase", LIMIT_MS)).rejects.toThrow(/already open/);
+	});
+
+	it("waits for the just-completed row to leave before a save returns", async () => {
+		const { h, g } = await mount("tasks_total", 100);
+		// A task the harness completes that Today shows.
+		const id = g.markers.completeTaskIds.find((x) => has(`.cp-tasks .cp-task-row[data-task-id="${x}"]`))!;
+		await call("save", id, LINGER_MS, LIMIT_MS);
+		expect(h.app.store.state.tasks.get(id)!.status).toBe("completed");
+		expect(has(".is-just-completed")).toBe(false);
+		expect(has(`.cp-tasks .cp-task-row[data-task-id="${id}"]`)).toBe(false);
+	});
+});
+
+describe("the limits renderer's quiet start", () => {
+	/** Work left behind: each piece blocks the window, and starts the next with a timer. Tells how many are to come. */
+	function leaveWork(pieces: number): () => number {
+		let left = pieces;
+		const piece = (): void => {
+			const start = performance.now();
+			while (performance.now() - start < 60);
+			if (--left > 0) window.setTimeout(piece, 50);
+		};
+		window.setTimeout(piece, 50);
+		return () => left;
+	}
+
+	it("an open does not contain the work left behind", async () => {
+		const setActiveDatabase = vi.fn(() => Promise.reject(new Error(`opened with ${left()} pieces to come`)));
+		Object.assign(window, { app: { plugins: { plugins: { logwell: { setActiveDatabase } } } } });
+		renderer().runInThisContext();
+		const left = leaveWork(3);
+		await expect(call("open", "Limits.cpbase", LIMIT_MS)).rejects.toThrow("opened with 0 pieces to come");
+	});
+
+	it("a save does not contain the work left behind", async () => {
+		const { h, g } = await mount("tasks_total", 100);
+		const complete = vi.spyOn(h.app.tasks, "complete");
+		const left = leaveWork(3);
+		let atStart = -1;
+		complete.mockImplementation(() => {
+			atStart = left();
+			return Promise.reject(new Error("stop here"));
+		});
+		await expect(call("save", g.markers.completeTaskIds[0]!, 0, LIMIT_MS)).rejects.toThrow("stop here");
+		expect(atStart).toBe(0);
+	});
+
+	it("a step does not contain the work left behind", async () => {
+		await mount("tasks_total", 100);
+		const left = leaveWork(3);
+		let atClick = -1;
+		document.addEventListener("click", () => (atClick = left()), { capture: true, once: true });
+		await call("step", "sidebar", "Inbox", LIMIT_MS);
+		expect(atClick).toBe(0);
+	});
+
+	it("fails instead of measuring when the window stays busy", async () => {
+		await mount("tasks_total", 100);
+		const left = leaveWork(8);
+		await expect(call("step", "sidebar", "Inbox", 300)).rejects.toThrow(/did not become quiet/);
+		expect(tasksTitle()).toBe("Today");
+		await vi.waitFor(() => expect(left()).toBe(0), LIMIT_MS);
+	});
+});
+
+describe("the limits renderer's cleanup", () => {
+	const TIMEOUT_MS = 2000;
+
+	/** A main area with one tab left in the workspace and `closing` headers Obsidian has not removed yet. */
+	function tabBar(closing: number): HTMLElement[] {
+		const header = (parent: Element): HTMLElement => {
+			const el = parent.appendChild(document.createElement("div"));
+			el.className = "workspace-tab-header";
+			return el;
+		};
+		const split = (cls: string): HTMLElement => {
+			const el = document.body.appendChild(document.createElement("div"));
+			el.className = `limits-split ${cls}`;
+			return el;
+		};
+		const main = split("mod-root");
+		header(main);
+		// A sidebar tab is not a tab of the main area.
+		header(split("mod-left-split"));
+		Object.assign(window, {
+			app: {
+				plugins: { plugins: { logwell: { setActiveDatabase: () => Promise.resolve() } } },
+				workspace: { detachLeavesOfType: () => undefined, iterateRootLeaves: (cb: () => void) => cb() },
+			},
+		});
+		renderer().runInThisContext();
+		return Array.from({ length: closing }, () => header(main));
+	}
+
+	afterEach(() => document.querySelectorAll(".limits-split").forEach((el) => el.remove()));
+
+	it("waits until every closed tab's header is gone", async () => {
+		const closing = tabBar(2);
+		let done = false;
+		const cleanup = call("cleanup", TIMEOUT_MS).then(() => (done = true));
+		for (const header of closing) {
+			await new Promise((resolve) => setTimeout(resolve, 60));
+			expect(done).toBe(false);
+			header.remove();
+		}
+		await cleanup;
+		expect(done).toBe(true);
+	});
+
+	it("fails when a closed tab's header stays", async () => {
+		tabBar(1);
+		await expect(call("cleanup", 50)).rejects.toThrow(/waiting for the closed tabs to leave the tab bar/);
+	});
+});

@@ -96,12 +96,6 @@ export function useBoardDrag(deps: BoardDragDeps): BoardDrag {
 		// A subtask moves as itself; a parent moves with its whole card.
 		const moving = isSub ? item : (item.closest<HTMLElement>(".cp-board-card") ?? item);
 
-		let lastPoint: DragPoint | null = null;
-		// The autoscroll moves the cards under a still pointer: the drop target follows the scroll.
-		const onScroll = () => {
-			if (lastPoint !== null) setOver(landing(lastPoint)?.over ?? null);
-		};
-
 		/** The landing for a point: where, and the sibling order. Null when the point is over no column. */
 		const landing = (p: DragPoint): { over: BoardOver; drop: BoardDrop | null } | null => {
 			if (overDetailsPane(root, p)) return null;
@@ -157,16 +151,9 @@ export function useBoardDrag(deps: BoardDragDeps): BoardDrag {
 			},
 			scrollers: () => root.querySelectorAll<HTMLElement>(".cp-board-scroll, .cp-board-col-body"),
 			land: landing,
-			onStart: () => {
-				root.addEventListener("scroll", onScroll, true);
-				setDraggingId(id);
-			},
-			onOver: (hit, p) => {
-				lastPoint = p;
-				setOver(hit?.over ?? null);
-			},
+			onStart: () => setDraggingId(id),
+			onOver: (hit) => setOver(hit?.over ?? null),
 			onEnd: () => {
-				root.removeEventListener("scroll", onScroll, true);
 				setDraggingId(null);
 				setOver(null);
 			},

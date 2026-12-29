@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
-import { covers, itemOffsets, rangeIn, renderIndices, VIRTUAL_THRESHOLD, windowPlan } from "../../src/ui/virtual";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { covers, itemOffsets, rangeIn, renderIndices, VIRTUAL_THRESHOLD, virtualHandle, windowPlan } from "../../src/ui/virtual";
 import { render } from "preact";
+import { useRef } from "preact/hooks";
+import type { Task } from "../../src/domain/types";
+import { VirtualRows, useScrollAnchor } from "../../src/ui/VirtualRows";
 import { CalendarSection, initialCalendarState } from "../../src/ui/CalendarSection";
 import { appHarness } from "../app/harness";
-import { dragTo, focusedIndex, mountNode, pressFocused, pressKey, seedTasks, settle, taskId, U1Host } from "./app-helpers";
+import { dragTo, fakeResizeObserver, focusedIndex, mountNode, pressFocused, pressKey, seedTasks, settle, taskId, U1Host } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
 
 describe("windowing math", () => {
@@ -128,20 +131,23 @@ describe("the Unscheduled drawer", () => {
 	});
 
 	/** The calendar with its Unscheduled drawer open over `count` undated tasks ("Task 0".."Task n-1"). */
-	async function mount(count: number) {
+	async function mount(count: number, patch?: (i: number) => Partial<Task>) {
 		const h = await appHarness();
-		seedTasks(h, count);
+		seedTasks(h, count, patch);
 		const host = new U1Host(h);
 		const root = mountNode(null);
 		layout = fakeLayout({
 			viewport: (el) => (el.classList.contains("cp-cal-unscheduled") ? VIEWPORT : undefined),
 			height: (el) => (el.classList.contains("cp-task-row") ? ROW : undefined),
 		});
-		const ui = { ...initialCalendarState(h.app.queryContext().today), unscheduledOpen: true };
-		render(<CalendarSection host={host} state={h.app.store.state} ctx={h.app.queryContext()} ui={ui} setUi={() => undefined} visible={true} />, root);
-		await settle();
+		const initial = { ...initialCalendarState(h.app.queryContext().today), unscheduledOpen: true };
+		const draw = async (ui = initial) => {
+			render(<CalendarSection host={host} state={h.app.store.state} ctx={h.app.queryContext()} ui={ui} setUi={() => undefined} visible={true} />, root);
+			await settle();
+		};
+		await draw();
 		const drawer = root.querySelector<HTMLElement>(".cp-cal-unscheduled")!;
-		return { h, root, drawer };
+		return { h, root, drawer, initial, draw };
 	}
 
 	type Mount = Awaited<ReturnType<typeof mount>>;
@@ -159,8 +165,18 @@ describe("the Unscheduled drawer", () => {
 			await layout!.scrollTo(m.drawer, 200 * ROW);
 			await settle();
 			expect(rowOf(m, 200)).not.toBeNull();
-			expect(rowOf(m, 0)).toBeNull();
+			expect(rowOf(m, 1)).toBeNull();
 			expect(rows(m).length).toBeLessThan(60);
+		});
+
+		it("#335: another tag in the view menu does not move the drawer to where its rows are then", async () => {
+			const m = await mount(600, (i) => ({ tagKeys: i < 300 ? [] : ["x"] }));
+			await m.draw({ ...m.initial, filter: { ...m.initial.filter, tagKeys: ["x"] } });
+			await layout!.scrollTo(m.drawer, 100 * ROW);
+			expect(rowOf(m, 400)).not.toBeNull();
+			await m.draw();
+			expect(m.drawer.scrollTop).toBe(100 * ROW);
+			expect(rowOf(m, 100)).not.toBeNull();
 		});
 
 		it(`draws every row at ${VIRTUAL_THRESHOLD} tasks, as before`, async () => {
@@ -187,5 +203,214 @@ describe("the Unscheduled drawer", () => {
 			expect(m.root.querySelector(".cp-calendar")!.classList.contains("is-dragging")).toBe(true);
 			await pressKey(row, "Escape");
 		});
+	});
+});
+
+describe("#335: a windowed list inside an outer scroller", () => {
+	// Two lists of 40 px rows, 4 px apart, each in an inner scroller, one below the other in a 400 px outer scroller.
+	// `inner` is the inner scrollers' height; undefined lets them grow, so only the outer one scrolls.
+
+	const ROW = 40;
+	const STEP = ROW + 4;
+	const COUNT = 500;
+	const FULL = COUNT * STEP - 4;
+
+	let layout: FakeLayout | null = null;
+	afterEach(() => {
+		layout?.restore();
+		layout = null;
+	});
+
+	async function mount(opts: { inner?: number; outer?: string | null; enabled?: boolean; between?: number } = {}) {
+		const now = { inner: opts.inner, enabled: opts.enabled !== false, between: opts.between ?? 0 };
+		layout = fakeLayout({
+			viewport: (el) => (el.classList.contains("t-outer") ? 400 : el.classList.contains("t-inner") ? now.inner : undefined),
+			height: (el) => (el.classList.contains("t-row") ? ROW : el.classList.contains("t-between") ? now.between : undefined),
+			gap: (el) => (el.classList.contains("t-box") ? 4 : undefined),
+		});
+		const root = mountNode(null);
+		const list = (name: string) => (
+			<div class="t-inner">
+				<VirtualRows
+					enabled={now.enabled}
+					items={lists[name]!}
+					keyOf={(k) => k}
+					renderItem={(k) => (
+						<div key={k} class="t-row" data-k={k} tabIndex={0} />
+					)}
+					box={{ class: "cp-task-rows t-box", style: "row-gap: 4px" }}
+					scroller=".t-inner"
+					outerScroller={opts.outer === null ? undefined : (opts.outer ?? ".t-outer")}
+					estimate={ROW}
+				/>
+			</div>
+		);
+		/** What draws both lists holds their scrollers in place, as TaskList and the matrix do. */
+		const Lists = () => {
+			const ref = useRef<HTMLDivElement>(null);
+			useScrollAnchor([now.enabled], () => [...ref.current!.querySelectorAll<HTMLElement>(".t-inner"), ref.current!]);
+			return (
+				<div class="t-outer" ref={ref}>
+					<div class="t-column">
+						{list("a")}
+						<div class="t-between" />
+						{list("b")}
+					</div>
+				</div>
+			);
+		};
+		const draw = async () => {
+			render(<Lists />, root);
+			await settle();
+		};
+		await draw();
+		const outer = root.querySelector<HTMLElement>(".t-outer")!;
+		const [first, second] = [...root.querySelectorAll<HTMLElement>(".t-inner")] as [HTMLElement, HTMLElement];
+		return { root, outer, first, second, draw, now };
+	}
+	const lists: Record<string, string[]> = Object.fromEntries(["a", "b"].map((name) => [name, Array.from({ length: COUNT }, (_, i) => `${name}${i}`)]));
+	const drawn = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".t-row")].map((r) => Number(r.dataset.k!.slice(1)));
+	/** The two rows that are always drawn, for Tab from outside the list. */
+	const ENDS = [0, COUNT - 1];
+	const at = (root: HTMLElement, key: string) => root.querySelector<HTMLElement>(`[data-k="${key}"]`);
+
+	it("draws only what the outer scroller shows when the inner one grows to its full height", async () => {
+		const m = await mount();
+		expect(layout!.contentHeight(m.outer)).toBe(2 * FULL);
+		// 400 px of viewport and 600 px of overscan.
+		expect(drawn(m.first)).toEqual([...Array.from({ length: Math.ceil(1000 / STEP) }, (_, i) => i), COUNT - 1]);
+		// The second list is far below: only its ends are drawn until the outer scroller gets there.
+		expect(drawn(m.second)).toEqual(ENDS);
+		await layout!.scrollTo(m.outer, FULL + 100 * STEP);
+		expect(drawn(m.first)).toEqual(ENDS);
+		expect(drawn(m.second).length).toBeLessThan(45);
+		expect(at(m.root, "b100")!.getBoundingClientRect().top).toBe(0);
+		expect(at(m.root, "b109")!.getBoundingClientRect().top).toBe(9 * STEP);
+		// Back up: the end of the first list.
+		await layout!.scrollTo(m.outer, FULL - 400);
+		expect(drawn(m.first)).toContain(COUNT - 2);
+		expect(at(m.root, `a${COUNT - 1}`)!.getBoundingClientRect().bottom).toBe(400);
+	});
+
+	it("draws what shows in both when both scroll", async () => {
+		const m = await mount({ inner: 3000 });
+		expect(drawn(m.first).at(-2)).toBeLessThan(30);
+		// The inner list scrolled, the outer one not: rows from 200 on, as many as the outer viewport holds.
+		await layout!.scrollTo(m.first, 200 * STEP);
+		expect(at(m.root, "a200")!.getBoundingClientRect().top).toBe(0);
+		expect(drawn(m.first).length).toBeLessThan(45);
+		// The outer one follows by 1,000 px: the rows that far down the inner viewport.
+		await layout!.scrollTo(m.outer, 1000);
+		expect(drawn(m.first)).toContain(200 + Math.ceil(1000 / STEP));
+		expect(drawn(m.first)).toContain(200 + Math.floor(1400 / STEP));
+		expect(drawn(m.first).length).toBeLessThan(45);
+	});
+
+	it("without the option the inner scroller alone decides, whatever is around it", async () => {
+		const m = await mount({ outer: null });
+		expect(drawn(m.first)).toHaveLength(COUNT);
+		expect(drawn(m.second)).toHaveLength(COUNT);
+	});
+
+	it("keeps a focused row outside the outer viewport, and focuses a row that is not drawn", async () => {
+		const m = await mount();
+		const row = at(m.root, "a3")!;
+		row.focus();
+		await layout!.scrollTo(m.outer, FULL + 100 * STEP);
+		expect(drawn(m.first)).toEqual([0, 3, COUNT - 1]);
+		expect(document.activeElement).toBe(row);
+		virtualHandle(m.second.querySelector(".t-box"))!.focusIndex(400);
+		await settle();
+		const target = at(m.root, "b400")!;
+		expect(document.activeElement).toBe(target);
+		expect(target.getBoundingClientRect().bottom).toBeLessThanOrEqual(400);
+		expect(target.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+		// The rows around it are drawn too, as after any scroll.
+		expect(drawn(m.second)).toContain(395);
+		expect(drawn(m.second)).toContain(405);
+	});
+
+	it("follows a resize of either scroller", async () => {
+		const sizes = fakeResizeObserver();
+		const m = await mount({ inner: 300 });
+		await layout!.scrollTo(m.first, 100 * STEP);
+		expect(drawn(m.first)).toContain(100);
+		// The inner scrollers grow to their full height: only the outer one scrolls from now on.
+		m.now.inner = undefined;
+		sizes.resize(m.first);
+		await settle();
+		expect(at(m.root, "a0")!.getBoundingClientRect().top).toBe(0);
+		expect(drawn(m.first).length).toBeLessThan(45);
+		// And back.
+		await layout!.scrollTo(m.outer, 0);
+		m.now.inner = 300;
+		await layout!.scrollTo(m.first, 0);
+		for (const el of [m.outer, m.first, m.second]) sizes.resize(el);
+		await settle();
+		expect(drawn(m.first)).toContain(1);
+		expect(drawn(m.second)).toContain(1);
+		expect(at(m.root, "b0")!.getBoundingClientRect().top).toBe(300);
+		// Unmounted: nothing is watched any more.
+		render(null, m.root);
+		expect(sizes.watched()).toEqual([]);
+	});
+
+	it("draws its rows when what is above it shrinks and brings it into view without a scroll", async () => {
+		const sizes = fakeResizeObserver();
+		const m = await mount({ inner: 300, between: 3000 });
+		expect(drawn(m.second)).toEqual(ENDS);
+		m.now.between = 0;
+		sizes.resize(m.root.querySelector(".t-column")!);
+		await settle();
+		expect(drawn(m.second)).toContain(1);
+	});
+
+	it("a scroll reads the outer scroller's place once per list, before anything is redrawn", async () => {
+		const m = await mount();
+		const rects = vi.spyOn(m.outer, "getBoundingClientRect");
+		m.outer.scrollTop = 40;
+		m.outer.dispatchEvent(new Event("scroll"));
+		await settle();
+		// Two lists, 40 px: nothing goes stale, so there is no redraw and no second read.
+		expect(rects).toHaveBeenCalledTimes(2);
+	});
+
+	it("turning windowing on or off keeps the rows in view where they are", async () => {
+		for (const inner of [undefined, 400]) {
+			const m = await mount({ inner, enabled: false });
+			const scroller = inner === undefined ? m.outer : m.first;
+			await layout!.scrollTo(scroller, 300 * STEP + 10);
+			const top = () => at(m.root, "a305")!.getBoundingClientRect().top;
+			const before = top();
+			m.now.enabled = true;
+			await m.draw();
+			expect(drawn(m.first).length).toBeLessThan(45);
+			expect(top()).toBe(before);
+			m.now.enabled = false;
+			await m.draw();
+			expect(drawn(m.first)).toHaveLength(COUNT);
+			expect(top()).toBe(before);
+			layout!.restore();
+		}
+	});
+
+	it("turning windowing off puts the first visible row back when rows never drawn were taller than counted", async () => {
+		// Every row from 100 to 199 is 60 px, but only rows of 40 px were measured.
+		for (const inner of [undefined, 400]) {
+			const m = await mount({ inner });
+			layout!.restore();
+			const now = m.now;
+			layout = fakeLayout({
+				viewport: (el) => (el.classList.contains("t-outer") ? 400 : el.classList.contains("t-inner") ? now.inner : undefined),
+				height: (el) => (el.classList.contains("t-row") ? (/^a1\d\d$/.test(el.dataset.k!) ? 60 : ROW) : undefined),
+				gap: (el) => (el.classList.contains("t-box") ? 4 : undefined),
+			});
+			await layout.scrollTo(inner === undefined ? m.outer : m.first, 300 * STEP);
+			const before = at(m.root, "a302")!.getBoundingClientRect().top;
+			now.enabled = false;
+			await m.draw();
+			expect(at(m.root, "a302")!.getBoundingClientRect().top).toBe(before);
+			layout.restore();
+		}
 	});
 });

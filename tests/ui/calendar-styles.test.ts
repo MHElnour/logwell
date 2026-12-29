@@ -48,6 +48,24 @@ describe("calendar stylesheet section", () => {
 		expect(section).toMatch(/\.cp-cal-daycol > \.cp-cal-entry\.is-block\s*\{[^}]*min-height:\s*20px/);
 	});
 
+	it("#339: a +k is as high as the shortest block, and fits the strip that the blocks of its group leave", () => {
+		const px = (block: string, name: string) => Number(new RegExp(`(?:^|[\\s;{])${name}:\\s*(\\d+)px`).exec(block)?.[1]);
+		const blocks = cssBlock(".checkpoint-view .cp-cal-daycol > .cp-cal-entry.is-block {", section);
+		const more = cssBlock(".checkpoint-view .cp-cal-folded {", section);
+		expect(px(more, "height")).toBe(px(blocks, "min-height"));
+		expect(px(cssBlock(".checkpoint-view .cp-cal-daycol > .cp-cal-entry.is-crowded {", section), "--cp-cal-strip")).toBe(px(more, "width") + 2 * px(more, "right"));
+		expect(blocks).toMatch(/left:\s*calc\(\(100% - var\(--cp-cal-strip, 0px\)\)/);
+		expect(blocks).toMatch(/width:\s*calc\(\(100% - var\(--cp-cal-strip, 0px\)\)/);
+	});
+
+	it("#339: a +k lies no higher than a block, so that what comes later in the day is on top; only the keyboard focus raises it, and its list is above all", () => {
+		const z = (selector: string) => /z-index:\s*(\d+)/.exec(cssBlock(`.checkpoint-view ${selector} {`, section))?.[1];
+		expect(z(".cp-cal-folded-button")).toBe(z(".cp-cal-daycol > .cp-cal-entry.is-block"));
+		expect(z(".cp-cal-folded-button:focus-visible")).toBe(z(".cp-cal-entry:focus-visible"));
+		// The wrapper has none of its own: it would keep the list, where that is not in the top layer, down among the blocks.
+		expect(z(".cp-cal-folded")).toBeUndefined();
+	});
+
 	it("styles the states the design calls for", () => {
 		for (const sel of [".cp-cal-entry.is-noduration", ".cp-cal-entry.is-deadline", ".cp-cal-entry.is-past", ".cp-cal-entry.is-missed", ".cp-cal-entry.is-completed", ".cp-cal-skipped", ".cp-cal-repeated", ".cp-cal-now"]) {
 			expect(section, sel).toContain(sel);

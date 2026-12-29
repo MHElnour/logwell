@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
+import { focusables } from "../../src/ui/popoverKeys";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
-import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressKey, q, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressFocused, pressKey, pressPlain, q, qa, settle, titleInput, typeInto } from "./app-helpers";
 
 // The add bar (highlighting, manual pills, tools), the date popover and the more menu.
 // Real services and parser, a fake host. The harness clock is 2026-10-01T10:00Z (Thursday),
@@ -100,6 +101,148 @@ describe("add bar tools", () => {
 		m.unmount();
 		expect(spy.mock.calls.some(([type]) => type === "mousedown")).toBe(true);
 		spy.mockRestore();
+	});
+});
+
+describe("a press on a part of a popover that takes no focus", () => {
+	const openDate = (root: HTMLElement) => click(dateTool(root));
+	const openCustom = async (root: HTMLElement) => {
+		await openDate(root);
+		await click(q(root, '.cp-pop-row[data-row="repeat"]'));
+		await click(qa(root, ".cp-repeat-presets .cp-opt").at(-1));
+	};
+	const openMore = (root: HTMLElement) => click(moreTool(root));
+	const openTags = async (root: HTMLElement) => {
+		await openMore(root);
+		await click(q(root, '.cp-pop-row[data-row="tags"]'));
+	};
+	it.each<{ name: string; open: (root: HTMLElement) => Promise<void>; part: string; tool: (root: HTMLElement) => HTMLElement }>([
+		{ name: "the month name", open: openDate, part: ".cp-cal-title", tool: dateTool },
+		{ name: "the gap around the switch", open: openDate, part: ".cp-date-pop-head", tool: dateTool },
+		{ name: "the title of the custom repeat", open: openCustom, part: ".cp-repeat-head > span", tool: dateTool },
+		{ name: "the heading of the more menu", open: openMore, part: ".cp-pop-label", tool: moreTool },
+		{ name: "the text of a submenu", open: openTags, part: ".cp-pop-empty", tool: moreTool },
+	])("#4: on $name leaves the keys working: Enter saves nothing, Tab goes to a control, Escape closes and gives the focus back", async (c) => {
+		const m = await mountQuickForm();
+		await typeInto(titleInput(m.root), "Pay rent");
+		await c.open(m.root);
+		const pop = q(m.root, ".cp-pop");
+		await pressPlain(q(pop, c.part));
+		expect(document.activeElement).toBe(pop);
+		await pressFocused("Enter");
+		expect([m.saved, pop.isConnected]).toEqual([[], true]);
+		await pressFocused("Tab");
+		expect([pop.contains(document.activeElement), document.activeElement?.tagName]).toEqual([true, "BUTTON"]);
+		await pressPlain(q(pop, c.part));
+		await pressFocused("Escape");
+		expect([m.root.querySelector(".cp-pop"), document.activeElement, m.closed.n]).toEqual([null, c.tool(m.root), 0]);
+	});
+
+	it("#4: Tab goes on from where the press was, and Shift+Tab goes back from there", async () => {
+		const m = await mountQuickForm();
+		await openCustom(m.root);
+		const pop = q(m.root, ".cp-pop");
+		const controls = focusables(pop);
+		const after = controls.indexOf(q(pop, ".cp-repeat-every button"));
+		expect(after).toBeGreaterThan(1);
+		for (const [shiftKey, to] of [
+			[false, after],
+			[true, after - 1],
+		] as const) {
+			await pressPlain(q(pop, ".cp-repeat-every > span"));
+			await pressFocused("Tab", { shiftKey });
+			expect(controls.indexOf(document.activeElement as HTMLElement)).toBe(to);
+		}
+	});
+
+	it("#4: an arrow key goes back to the day that had the focus, and the next one moves on from it", async () => {
+		const m = await mountQuickForm();
+		await openDate(m.root);
+		const pop = q(m.root, ".cp-pop");
+		q(pop, '.cp-cal-day[tabindex="0"]').focus();
+		const day = document.activeElement!;
+		// A second press must not forget it.
+		for (const part of [".cp-cal-title", ".cp-date-pop-head"]) await pressPlain(q(pop, part));
+		await pressFocused("ArrowRight");
+		expect(document.activeElement).toBe(day);
+		await pressFocused("ArrowRight");
+		expect(document.activeElement).toBe(day.nextElementSibling);
+	});
+
+	it.each([
+		{ key: "ArrowDown", by: 0 },
+		{ key: "ArrowUp", by: -1 },
+	])("#4: $key goes to the control beside the press when nothing in the popover had the focus", async ({ key, by }) => {
+		const m = await mountQuickForm();
+		await openCustom(m.root);
+		const pop = q(m.root, ".cp-pop");
+		titleInput(m.root).focus();
+		await pressPlain(q(pop, ".cp-repeat-every > span"));
+		await pressFocused(key);
+		const controls = focusables(pop);
+		expect(controls.indexOf(document.activeElement as HTMLElement)).toBe(controls.indexOf(q(pop, ".cp-repeat-every button")) + by);
+	});
+
+	it.each([
+		{ key: "ArrowDown", to: "the first control", at: 0 },
+		{ key: "ArrowUp", to: "the last one", at: -1 },
+	])("#4: $key goes to $to of the more menu", async ({ key, at }) => {
+		const m = await mountQuickForm();
+		await openMore(m.root);
+		await pressPlain(q(m.root, ".cp-pop-label"));
+		await pressFocused(key);
+		expect(document.activeElement).toBe(qa(morePop(m.root)!, "button").at(at));
+	});
+});
+
+describe("a press on a part of the bar that is no control, with a popover open", () => {
+	it.each<{ name: string; part: string; tool: (root: HTMLElement) => HTMLElement }>([
+		{ name: "the plus icon", part: ".cp-qa-lead", tool: dateTool },
+		{ name: "the gap between the controls", part: ".cp-qa-bar", tool: moreTool },
+	])("#4: on $name closes it and gives the focus to its button", async ({ part, tool }) => {
+		const m = await mountQuickForm();
+		await click(tool(m.root));
+		await pressPlain(q(m.root, part));
+		await settle();
+		expect([m.root.querySelector(".cp-pop"), document.activeElement, m.closed.n]).toEqual([null, tool(m.root), 0]);
+	});
+
+	it("#4: gives the focus back to the title field when it was there", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		titleInput(m.root).focus();
+		await pressPlain(q(m.root, ".cp-qa-lead"));
+		await settle();
+		expect([datePop(m.root), document.activeElement]).toEqual([null, titleInput(m.root)]);
+	});
+
+	it("#4: does so where something around the bar takes the focus, such as the code block of a note", async () => {
+		const m = await mountQuickForm();
+		m.root.tabIndex = -1;
+		await click(dateTool(m.root));
+		await pressPlain(q(m.root, ".cp-qa-lead"));
+		await settle();
+		expect([datePop(m.root), document.activeElement]).toEqual([null, dateTool(m.root)]);
+	});
+
+	it("#4: a press in the title field leaves the popover open and the focus in the field", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const title = titleInput(m.root);
+		title.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+		title.focus();
+		await settle();
+		expect([datePop(m.root) !== null, document.activeElement]).toEqual([true, title]);
+	});
+
+	it("#4: a press on a field elsewhere closes it and leaves the focus there", async () => {
+		const m = await mountQuickForm();
+		await click(dateTool(m.root));
+		const other = q<HTMLInputElement>(m.root, '.cp-quick-add-fields input[type="date"]');
+		other.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+		other.focus();
+		await settle();
+		expect([datePop(m.root), document.activeElement]).toEqual([null, other]);
 	});
 });
 
@@ -645,6 +788,53 @@ describe("token highlighting and chips", () => {
 		expect([remove.textContent, q(remove, ".cp-icon").dataset.icon]).toEqual(["", "x"]);
 		await click(remove);
 		expect(m.root.querySelector('.cp-qa-manual[data-kind="priority"]')).toBeNull();
+	});
+
+	/** What has the focus: the title, a × by the label of its value, or a chip by its kind. */
+	const focused = (root: HTMLElement) => {
+		const el = document.activeElement!;
+		if (el === titleInput(root)) return "title";
+		if (el.matches(".cp-qa-manual-remove")) return el.getAttribute("aria-label");
+		return el.matches(".cp-qa-chip-main") ? `chip ${el.closest<HTMLElement>(".cp-qa-chip")!.dataset.kind}` : "nothing";
+	};
+	const removeButton = (m: { root: HTMLElement }, kind: string) => q(m.root, `[data-kind="${kind}"] :is(.cp-qa-manual-remove, .cp-qa-chip-remove)`);
+	const picks: Record<string, (root: HTMLElement) => Promise<void>> = {
+		scheduled: async (root) => {
+			await click(dateTool(root));
+			await click(popDay(root, "2026-10-05"));
+		},
+		duration: async (root) => {
+			await click(dateTool(root));
+			await click(byText(root, ".cp-date-pop .cp-segmented button", "Duration"));
+			await click(byText(root, ".cp-dur-presets button", "45m"));
+		},
+		priority: async (root) => {
+			await click(moreTool(root));
+			await click(q(root, '.cp-pri-flags [aria-label="High"]'));
+		},
+	};
+
+	it.each<[goesTo: string, text: string, picked: string[], removed: string, focus: string]>([
+		["the value that took its place", "Pay rent #home", ["scheduled", "duration", "priority"], "duration", "Remove High"],
+		["the previous value, after the last one", "Pay rent #home", ["scheduled", "duration", "priority"], "priority", "Remove Duration: 45m"],
+		["the nearest chip, after the only value", "Pay rent friday #home", ["priority"], "priority", "chip tag"],
+		["the title, after the only value without chips", "Pay rent", ["priority"], "priority", "title"],
+		["the title, after the only value with an empty title", "", ["priority"], "priority", "title"],
+		["the chip that took its place, after a chip", "Pay rent friday !1 #home", [], "scheduled", "chip priority"],
+		["the previous chip, after the last one", "Pay rent friday !1 #home", [], "tag", "chip priority"],
+		["the title, after the only chip", "Pay rent friday", [], "scheduled", "title"],
+	])("#4: the × of a value or chip moves the focus to %s", async (_goesTo, text, picked, removed, focus) => {
+		const m = await mountQuickForm();
+		if (text !== "") await typeInto(titleInput(m.root), text);
+		for (const kind of picked) {
+			await picks[kind]!(m.root);
+			await pressFocused("Escape");
+		}
+		const remove = removeButton(m, removed);
+		remove.focus();
+		await click(remove);
+		expect(remove.isConnected).toBe(false);
+		expect(focused(m.root)).toBe(focus);
 	});
 });
 

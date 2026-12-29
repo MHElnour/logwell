@@ -53,8 +53,7 @@ export function useMatrixDrag(deps: MatrixDragDeps): MatrixDrag {
 			strip: (ghost) => {
 				for (const el of ghost.querySelectorAll("[id]")) el.removeAttribute("id");
 			},
-			// A long quadrant scrolls its body while the card is held near its top or bottom edge.
-			// The quadrants themselves stay put, so the drop target needs no recomputing on scroll.
+			// A long quadrant scrolls its body; in a narrow pane the section around the grid scrolls instead.
 			scrollers: () => grid.querySelectorAll<HTMLElement>(".cp-matrix-q-body"),
 			land: quadrantAt,
 			onStart: () => setDraggingId(id),
