@@ -807,21 +807,43 @@ describe("a device killed before its local storage reached the disk", () => {
 
 	/** Two saves an hour apart, each in a full copy, and the file as the first of them left it. */
 	const twoCopies = async (a: Harness): Promise<string> => {
-		await a.store.open();
+		if (!a.store.isLoaded) await a.store.open();
 		await saveHourly(a, "early", 1);
 		const early = a.dbText();
 		await saveHourly(a, "late", 1);
 		return early;
 	};
-	it.each([
-		{ state: "open", open: true },
-		{ state: "closed", open: false },
-	])("#348: the file is put back to an earlier version of this device while Logwell is $state, that is told and its copy handled, and then the journal is gone: nothing is told again", async ({ open }) => {
+	it.each<{ when: string; before?: (a: Harness) => Promise<void>; putBack: (a: Harness, early: string) => Promise<void>; told?: string[] }>([
+		{ when: "while Logwell is open", putBack: (a, early) => arrive(a, early, "file replaced", true) },
+		{ when: "while Logwell is closed", putBack: async (a, early) => (await a.store.close(), arrive(a, early, "file replaced", false)) },
+		{
+			when: "while the app quits, and the quit is cancelled",
+			putBack: async (a, early) => {
+				a.addTask(makeTask("pending"));
+				a.fs.files.set(a.dbPath, early);
+				await a.store.flushBeforeQuit();
+				a.clock.advance(1000);
+			},
+			told: ["early0", "late0", "pending"],
+		},
+		{
+			// The full copy of that save is a "reload" one, so by its name it comes after the newer "hourly" one.
+			when: "that was saved after another one came",
+			before: async (a) => {
+				await a.store.open();
+				await arrive(a, descendant(a.dbText(), (d) => d, "r-loaded"), "file replaced", true);
+			},
+			putBack: async (a, early) => {
+				expect(ownBases(a).map((p) => p.slice(OWN_FILES.length).split("-")[0])).toEqual(["hourly", "reload"]);
+				await arrive(a, early, "file replaced", true);
+			},
+		},
+	])("#348: the file is put back to an earlier version of this device $when, that is told and its copy handled, and then the journal is gone: nothing is told again", async ({ before, putBack, told = ["early0", "late0"] }) => {
 		const a = harness();
+		await before?.(a);
 		const early = await twoCopies(a);
-		if (!open) await a.store.close();
-		await arrive(a, early, "file replaced", open);
-		expect(announced(a)).toEqual([["early0", "late0"]]);
+		await putBack(a, early);
+		expect(announced(a)).toEqual([told]);
 		for (const c of await a.store.listConflicts()) await a.store.resolveConflict(c.path);
 		await a.store.close();
 		a.fs.files.delete(JOURNAL_PATH);
