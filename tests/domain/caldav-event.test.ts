@@ -256,7 +256,7 @@ describe("reading an event", () => {
 		["a time in UTC in the second of the two hours, which only UTC can name", ["DTSTART:20271031T013000Z", "DTEND:20271031T020000Z"], timed("2027-10-31T01:30", "UTC"), 30, false],
 		["a time over more than a day", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270107T110000"], timed("2027-01-05T10:00", BERLIN), 2940, true],
 	])("%s", (_name, lines, start, minutes, multiDay) => {
-		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay, shownAs: "busy" });
+		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay, shownAs: "busy", cancelled: false });
 	});
 
 	it.each<[string, string[], string]>([
@@ -266,6 +266,16 @@ describe("reading an event", () => {
 		["nothing, which means busy, for a whole day too", [], "busy"],
 	])("reads how its time shows to others: %s", (_name, lines, shownAs) => {
 		expect(read(stored("DTSTART;VALUE=DATE:20270105", ...lines)).shownAs).toBe(shownAs);
+	});
+
+	it.each<[string, string[], boolean]>([
+		["cancelled", ["STATUS:CANCELLED"], true],
+		["cancelled, in small letters", ["STATUS:cancelled"], true],
+		["confirmed", ["STATUS:CONFIRMED"], false],
+		["tentative", ["STATUS:TENTATIVE"], false],
+		["no status", [], false],
+	])("reads whether an event was cancelled: %s", (_name, lines, cancelled) => {
+		expect(read(stored("DTSTART;VALUE=DATE:20270105", ...lines)).cancelled).toBe(cancelled);
 	});
 
 	it("reads the event's own lines, not those of its alarm", () => {
@@ -410,7 +420,7 @@ describe("changing a stored event", () => {
 		const out = updated(foreign, task({ title: "Call Ann", scheduled: timed("2027-02-01T08:00", "Asia/Tokyo"), plannedDurationMin: 60, deadline: day("2027-02-03") }));
 		expect(out).toContain(`${OTHER.join("\r\n")}\r\n`);
 		expect(out).toContain("PRODID:-//Other//App//EN\r\n");
-		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false, shownAs: "busy" });
+		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false, shownAs: "busy", cancelled: false });
 		expect(eventLines(out).filter((l) => /^(SUMMARY|DTSTART|DTEND|DESCRIPTION|SEQUENCE|DTSTAMP|LAST-MODIFIED)[;:]/u.test(l)).map((l) => l.split(/[;:]/u)[0]).sort()).toEqual(
 			["DESCRIPTION", "DTEND", "DTSTAMP", "DTSTART", "LAST-MODIFIED", "SEQUENCE", "SUMMARY"],
 		);
@@ -493,6 +503,17 @@ describe("changing a stored event", () => {
 		const out = updatedEvent(text, task({ scheduled }), LATER, written)!;
 		expect(lineOf(out, "TRANSP")).toBe(line);
 		expect(updatedEvent(out, task({ scheduled }), LATER, now === "chosen" ? "chosen" : usualShownAs(scheduled))).toBe(out);
+	});
+
+	it("takes the cancellation off an event of a task, as a new version, and leaves any other status alone", () => {
+		const lines = ["SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", "SEQUENCE:4"];
+		const out = updated(stored(...lines, "STATUS:CANCELLED"), task());
+		expect(read(out).cancelled).toBe(false);
+		expect([lineOf(out, "STATUS"), lineOf(out, "SEQUENCE"), lineOf(out, "DTSTAMP")]).toEqual([undefined, "SEQUENCE:5", "DTSTAMP:20261228T083015Z"]);
+		expect(updated(out, task())).toBe(out);
+		const tentative = stored(...lines, "STATUS:TENTATIVE");
+		expect(updated(tentative, task())).toBe(tentative);
+		expect(lineOf(updated(tentative, task({ title: "Call Ann" })), "STATUS")).toBe("STATUS:TENTATIVE");
 	});
 
 	it("starts the version again at 1 when the stored one is no usable number", () => {

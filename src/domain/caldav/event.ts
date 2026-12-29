@@ -61,6 +61,8 @@ export type ReadEvent =
 			/** A day-only event over more than one day, or a timed one longer than a day. */
 			multiDay: boolean;
 			shownAs: Exclude<ShownAs, "chosen">;
+			/** It still stands in the calendar, crossed out. To Logwell it is deleted. */
+			cancelled: boolean;
 	  }
 	/** The event repeats (or one date of it was changed): it is never read into a task and never rewritten. */
 	| { kind: "repeats" }
@@ -400,10 +402,11 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 	const summary = summaryProp === undefined ? "" : unescapeIcsText(summaryProp.value);
 	const start: DateSpec = parsedStart.kind === "date" ? { kind: "date", date: parsedStart.date } : parsedStart.spec;
 	const shownAs = propOf(vevent, "TRANSP")?.value.toUpperCase() === "TRANSPARENT" ? "free" : "busy";
+	const cancelled = propOf(vevent, "STATUS")?.value.toUpperCase() === "CANCELLED";
 
 	return {
 		kind: "event",
-		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs },
+		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs, cancelled },
 		vevent,
 		calendar: parsed.calendar,
 	};
@@ -475,8 +478,9 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 }
 
 /**
- * The stored event changed to what the task says. The same string when it already says it; null when it is not one
- * readable event, repeats, or the task does not sync. `written` is how Logwell wrote the time to show (`shownAsNow`).
+ * The stored event changed to what the task says, and no longer cancelled. The same string when it already says it;
+ * null when it is not one readable event, repeats, or the task does not sync. `written` is how Logwell wrote the time
+ * to show (`shownAsNow`).
  */
 export function updatedEvent(text: string, task: CalendarTask, now: Instant, written?: ShownAs): string | null {
 	if (!syncsToCalendar(task)) return null;
@@ -503,6 +507,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 
 	const shownAs = usualShownAs(scheduled);
 	if (event.shownAs !== shownAs && shownAsNow(event, written) !== "chosen") setProperty(edits, vevent, "TRANSP", formatShownAs(shownAs));
+	if (event.cancelled) setProperty(edits, vevent, "STATUS", null);
 
 	if (!summaryChanged && !scheduleChanged && edits.length === 0) return text;
 
@@ -515,11 +520,6 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 		setProperty(edits, vevent, "DTEND", schedule.dtendLine);
 		setProperty(edits, vevent, "DURATION", null);
 
-		const seqProp = propOf(vevent, "SEQUENCE");
-		const rawSeq = seqProp === undefined ? null : wholeNumber(seqProp.value);
-		const nextSeq = rawSeq !== null && rawSeq < MAX_SEQUENCE ? rawSeq + 1 : 1;
-		setProperty(edits, vevent, "SEQUENCE", formatIcsLine("SEQUENCE", String(nextSeq)));
-
 		if (schedule.vtimezone !== null) {
 			const { tz, fromYear, toYear } = schedule.vtimezone;
 			const vtzText = formatVtimezone(tz, fromYear, toYear);
@@ -530,6 +530,13 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 				edits.push({ start: existingVtz.start, end: existingVtz.end, text: vtzText });
 			}
 		}
+	}
+
+	if (scheduleChanged || event.cancelled) {
+		const seqProp = propOf(vevent, "SEQUENCE");
+		const rawSeq = seqProp === undefined ? null : wholeNumber(seqProp.value);
+		const nextSeq = rawSeq !== null && rawSeq < MAX_SEQUENCE ? rawSeq + 1 : 1;
+		setProperty(edits, vevent, "SEQUENCE", formatIcsLine("SEQUENCE", String(nextSeq)));
 	}
 
 	const stamp = formatUtcInstant(now);
