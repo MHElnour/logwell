@@ -464,6 +464,90 @@ function descriptionEdits(vevent: IcsComponent, deadline: string | null): TextEd
 	return edits;
 }
 
+/**
+ * What an event says for its task, one short text per field: the values both sides last agreed on, as a calendar link
+ * keeps them. The title is without our ✓, `deadline` is the line in the description, `minutes` counts 30 for none.
+ */
+export type SyncedValues = Record<SyncedField, string> & {
+	/** Set while the event is over several days and still has to go back to one. */
+	days?: "several";
+};
+type SyncedField = "title" | "start" | "minutes" | "status" | "deadline" | "shownAs";
+
+/** The values of an event that says what the task says. `shownAs` is how it shows when that is not as Logwell writes it. */
+export function syncedValues(task: CalendarTask, shownAs?: ShownAs): SyncedValues {
+	const scheduled = task.scheduled as DateSpec;
+	return {
+		title: summaryOf(task, false),
+		start: scheduled.kind === "date" ? scheduled.date : `${scheduled.local} ${scheduled.tz}`,
+		minutes: String(calendarDurationOf(task.plannedDurationMin)),
+		status: task.status,
+		deadline: formatDeadlineLine(task, scheduled) ?? "",
+		shownAs: shownAs ?? usualShownAs(scheduled),
+	};
+}
+
+function readStart(text: string): DateSpec | null {
+	const [when = "", tz, ...rest] = text.split(" ");
+	const spec: DateSpec = tz === undefined ? { kind: "date", date: when } : { kind: "datetime", local: when, tz };
+	return rest.length === 0 && isValidDateSpec(spec) ? spec : null;
+}
+
+const CAN_READ_VALUE: Record<SyncedField, (text: string) => boolean> = {
+	title: () => true,
+	start: (text) => readStart(text) !== null,
+	minutes: (text) => (wholeNumber(text) ?? 0) > 0,
+	status: (text) => text === "open" || text === "completed",
+	deadline: () => true,
+	shownAs: (text) => text === "free" || text === "busy" || text === "chosen",
+};
+
+/** Whether one of the values is there but cannot be read. One that is missing is no damage. */
+export function hasDamagedValue(values: Readonly<Record<string, string>>): boolean {
+	return Object.entries(CAN_READ_VALUE).some(([field, canRead]) => values[field] !== undefined && !canRead(values[field]));
+}
+
+/** Synced values as the task they say, with no deadline, and what they say of the event alone. */
+export interface KnownValues {
+	task: CalendarTask;
+	shownAs: ShownAs;
+	severalDays: boolean;
+}
+
+/** What the values say; null when not all of them are known. */
+export function readSyncedValues(values: Readonly<Record<string, string>>): KnownValues | null {
+	if (hasDamagedValue(values) || Object.keys(CAN_READ_VALUE).some((field) => values[field] === undefined)) return null;
+	const { title, start, minutes, status, shownAs, days } = values as SyncedValues;
+	return {
+		task: { title, status: status as Task["status"], scheduled: readStart(start), deadline: null, plannedDurationMin: Number(minutes), recurrence: null },
+		shownAs: shownAs as ShownAs,
+		severalDays: days === "several",
+	};
+}
+
+/** The values of an event as it is for `task`. The status and the deadline are the task's: the calendar never changes them. */
+export function valuesIn(event: ParsedEvent, task: CalendarTask, shownAs: ShownAs): SyncedValues {
+	const { patch, rewrite } = eventPatch(task, event);
+	const values = syncedValues({ ...task, ...patch }, shownAs);
+	return rewrite ? { ...values, days: "several" } : values;
+}
+
+/** What both sides agreed on when the answer to a send was lost: a field is as it was `sent` where the event says that, else as in `base`. */
+export function agreedValues(base: KnownValues, sent: KnownValues, event: ParsedEvent): KnownValues {
+	const { patch, rewrite } = eventPatch(sent.task, event);
+	const taskWith = (field: keyof EventPatch["patch"]): CalendarTask => (field in patch ? base : sent).task;
+	return {
+		task: {
+			...base.task,
+			title: taskWith("title").title,
+			scheduled: taskWith("scheduled").scheduled,
+			plannedDurationMin: (rewrite ? base.task : taskWith("plannedDurationMin")).plannedDurationMin,
+		},
+		shownAs: event.shownAs === sent.shownAs ? sent.shownAs : base.shownAs,
+		severalDays: base.severalDays,
+	};
+}
+
 /** Whether the task has an event: it has a scheduled date and does not repeat. A deadline alone never makes one. */
 export function syncsToCalendar(task: CalendarTask): boolean {
 	return task.scheduled !== null && task.recurrence === null;

@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { DateTime, Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
-import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, type ShownAs, shownAsNow, syncsToCalendar, updatedEvent, usualShownAs } from "../../src/domain/caldav/event";
+import { agreedValues, type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, readSyncedValues, type ShownAs, shownAsNow, syncedValues, syncsToCalendar, updatedEvent, usualShownAs, valuesIn } from "../../src/domain/caldav/event";
 import type { DateSpec, Task } from "../../src/domain/types";
 import { day, makeTask, timed } from "../persistence/fixtures";
 
@@ -642,5 +642,80 @@ describe("changing a stored event", () => {
 		const out = updated(text, task({ scheduled: day("2027-01-07") }));
 		expect(eventLines(out).filter((l) => /^(SEQUENCE|DTSTAMP|LAST-MODIFIED)[;:]/u.test(l)).sort()).toEqual(["DTSTAMP:20261228T083015Z", "LAST-MODIFIED:20261228T083015Z", "SEQUENCE:5"]);
 		expect(eventLines(out).filter((l) => l.startsWith("COMMENT"))).toEqual(others);
+	});
+});
+
+describe("the values both sides agreed on, as a link keeps them", () => {
+	const at10 = timed("2027-01-05T10:00", BERLIN);
+
+	it.each<[string, Partial<Task>, Record<string, string>]>([
+		["a day", {}, { title: "Call the bank", start: "2027-01-05", minutes: "30", status: "open", deadline: "", shownAs: "free" }],
+		["a time, a length and a deadline", { scheduled: at10, plannedDurationMin: 45, deadline: day("2027-01-09") }, { title: "Call the bank", start: "2027-01-05T10:00 Europe/Berlin", minutes: "45", status: "open", deadline: "Deadline: 9 January", shownAs: "busy" }],
+		["a completed task, its title without the ✓", { status: "completed", completedAt: NOW }, { title: "Call the bank", start: "2027-01-05", minutes: "30", status: "completed", deadline: "", shownAs: "free" }],
+		["a title with a character no calendar text may hold", { title: "a\u0007b" }, { title: "ab", start: "2027-01-05", minutes: "30", status: "open", deadline: "", shownAs: "free" }],
+	])("are one short text a field: %s", (_name, patch, values) => {
+		expect(syncedValues(task(patch))).toEqual(values);
+	});
+
+	it.each<[string, Partial<Task>]>([
+		["a day", { plannedDurationMin: 90 }],
+		["a time", { scheduled: at10, deadline: day("2027-01-09") }],
+		["a time in UTC, completed", { scheduled: timed("2027-01-05T10:00", "UTC"), status: "completed" }],
+	])("read back as the task they were made from: %s", (_name, patch) => {
+		const t = task(patch);
+		const read = readSyncedValues(syncedValues(t, "chosen"))!;
+		expect(read.shownAs).toBe("chosen");
+		expect(read.task).toMatchObject({ title: t.title, status: t.status, scheduled: t.scheduled });
+		expect(syncedValues({ ...read.task, deadline: t.deadline }, "chosen")).toEqual(syncedValues(t, "chosen"));
+	});
+
+	it.each<[string, Record<string, string | undefined>]>([
+		["one is missing", { deadline: undefined }],
+		["the day does not exist", { start: "2027-02-30" }],
+		["the zone is no zone", { start: "2027-01-05T10:00 Somewhere" }],
+		["the time has no zone", { start: "2027-01-05T10:00" }],
+		["the length is no number", { minutes: "soon" }],
+		["the length is nothing", { minutes: "0" }],
+		["the status is no status", { status: "maybe" }],
+		["how the time shows is not known", { shownAs: "red" }],
+	])("are not known at all when %s", (_name, damage) => {
+		const values = Object.fromEntries(Object.entries({ ...syncedValues(task()), ...damage }).filter((e): e is [string, string] => e[1] !== undefined));
+		expect(readSyncedValues(values)).toBeNull();
+	});
+
+	it("are not known in a link without any, and a value of a later version does no harm", () => {
+		expect(readSyncedValues({})).toBeNull();
+		expect(readSyncedValues({ ...syncedValues(task()), place: "Room 4" })).not.toBeNull();
+	});
+
+	describe("when the answer to a send was lost", () => {
+		const base = { scheduled: at10, plannedDurationMin: 45 };
+		const sent = { title: "Call Ann", scheduled: timed("2027-01-06T15:00", BERLIN), plannedDurationMin: 90 };
+		const known = (patch: Partial<Task>, shownAs?: ShownAs) => readSyncedValues(syncedValues(task(patch), shownAs))!;
+
+		it.each<[string, Partial<Task>, Partial<Task>]>([
+			["the event says all that was sent", sent, sent],
+			["the event says nothing of it", base, base],
+			["the calendar changed the title since", { ...sent, title: "Call Sam" }, { ...sent, title: "Call the bank" }],
+			["the calendar moved it since", { ...sent, scheduled: day("2027-01-09") }, { ...sent, scheduled: at10 }],
+			["the calendar changed the length since", { ...sent, plannedDurationMin: 20 }, { ...sent, plannedDurationMin: 45 }],
+			["the calendar made it several days long since", { ...sent, plannedDurationMin: 4000 }, { ...sent, plannedDurationMin: 45 }],
+		])("are the sent ones where the event says them, else the older ones: %s", (_name, says, agreed) => {
+			expect(agreedValues(known(base), known(sent), read(newEvent(task(says), "u1", NOW)))).toEqual(known(agreed));
+		});
+
+		it("say how the time shows as it was sent once the event shows it so", () => {
+			const wholeDay = day("2027-01-05");
+			const shown = (scheduled: DateSpec) => agreedValues(known({ scheduled: wholeDay }), known({ scheduled: at10 }), read(newEvent(task({ scheduled }), "u1", NOW))).shownAs;
+			expect([shown(at10), shown(wholeDay)]).toEqual(["busy", "free"]);
+		});
+	});
+
+	it("say what a changed event says for its task, and that it is over several days", () => {
+		const moved = stored("SUMMARY:✓ Call Ann", "DTSTART;VALUE=DATE:20270108", "DTEND;VALUE=DATE:20270111");
+		const values = valuesIn(read(moved), task({ plannedDurationMin: 45 }), "free");
+		expect(values).toEqual({ ...syncedValues(task({ title: "Call Ann", scheduled: day("2027-01-08"), plannedDurationMin: 45 })), days: "several" });
+		expect(readSyncedValues(values)!.severalDays).toBe(true);
+		expect(readSyncedValues(syncedValues(task()))!.severalDays).toBe(false);
 	});
 });
