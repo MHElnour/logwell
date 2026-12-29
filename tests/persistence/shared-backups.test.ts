@@ -2912,6 +2912,24 @@ describe("calendar links that a version without them dropped, unseen at first", 
 		await expectToldOnce(a, told === null ? [] : ["first", "h0", "mine", "theirs"], "theirs");
 	});
 
+	it("#348: a version without them came, and only an earlier copy and the journal are left: those they have are told as incomplete, once", async () => {
+		const { a } = await linked();
+		await saveHourly(a, "i", 1);
+		links(a, "first");
+		await a.saveNow();
+		await saveHourly(a, "j", 1);
+		const last = makeCalendarLink("h0");
+		a.store.commit({ ...a.store.data, calendarLinks: new Map([...a.store.data.calendarLinks, ["h0", last]]) }, [{ c: "calendarLinks", id: "h0", v: last }]);
+		await a.saveNow();
+		await a.store.close();
+		for (const [path, text] of filesUnder(a, `${ROOT}/`)) if (path.endsWith(".cpbase") && text.includes('"id":"j0"')) a.fs.files.delete(path);
+		await arrive(a, asSchema8(descendant(a.dbText(), (d) => withTask(unlinked(d), makeTask("theirs")).next, "r-theirs")), "file replaced", false);
+		expect(linksTold(a)).toEqual([["h0", "mine"]]);
+		expect(a.events.filter((e) => e.type === "lost-revision")).toMatchObject([{ partial: true }]);
+		// The copy has what came since too, so keeping it drops nothing.
+		await expectToldOnce(a, ["first", "h0", "i0", "j0", "mine", "theirs"], "theirs");
+	});
+
 	it("a device that never had links, and every full copy is gone: a version that goes on from it is taken with no notice", async () => {
 		const a = harness();
 		await a.store.open();

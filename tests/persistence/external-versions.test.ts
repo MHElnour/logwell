@@ -218,6 +218,31 @@ describe("a file from an older schema arriving externally", () => {
 		expect(load(h.fs.files.get(copies[0]!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual(own);
 	});
 
+	it("#348: a v7 file that goes on from ours without a moved date, and only the journal still has the date: it is in a copy of that file, told once", async () => {
+		const h = harness();
+		await h.store.open();
+		h.addTask(makeTask("t1", { recurrence: daily }));
+		const own = movedDate("2026-10-06", "2026-10-09");
+		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
+		await h.saveNow();
+		await h.store.close();
+		const noted = { taskId: "t1", occurrenceDate: "2026-10-06", note: { path: "Notes/Day.md", linkedAt: "2026-10-02T09:00:00.000Z" }, modifiedAt: "2026-10-02T09:00:00.000Z" };
+		const older = asOlder(7, h.dbText(), "r-old-remote").replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(noted)}]`);
+		for (const path of [...h.fs.files.keys()]) if (path.startsWith(`${BACKUP_ROOT}/`) && path.endsWith(".cpbase")) h.fs.files.delete(path);
+		h.fs.files.set(DB_PATH, older);
+		h.events.length = 0;
+		h.store = h.newStore();
+		await h.store.open();
+		const [lost, ...more] = h.events.filter((e) => e.type === "lost-revision");
+		expect(more).toEqual([]);
+		expect(lost).toMatchObject({ partial: true });
+		expect(load(h.fs.files.get(lost!.path!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual({ ...noted, movedTo: own.movedTo });
+		await h.store.close();
+		h.events.length = 0;
+		await h.newStore().open();
+		expect(h.events.map((e) => e.type)).toEqual(["loaded"]);
+	});
+
 	it("an ordinary current-schema descendant still fast-forwards with no conflict and no notice", async () => {
 		const h = harness();
 		await h.store.open();

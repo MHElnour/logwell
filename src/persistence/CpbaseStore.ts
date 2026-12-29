@@ -369,6 +369,11 @@ function holdsDataNewerThan(data: DbData, version: number): boolean {
 	return false;
 }
 
+/** `data` with the edits of these entries, the newest first, on top, whether or not they go on from it. */
+function withEdits(data: DbData, entries: readonly JournalEntry[]): DbData {
+	return applyOps(data, [...entries].reverse().flatMap((e) => e.ops));
+}
+
 /** What the journal says of the calendar links of a state with this header. */
 function linksEntry({ linksStart, schemaVersion }: Pick<DbMeta, "linksStart" | "schemaVersion">): Pick<JournalEntry, "linksStart"> {
 	return { linksStart: linksStart ?? (schemaVersion > UNLINKED_SCHEMA_VERSION ? undefined : null) };
@@ -738,41 +743,51 @@ export class CpbaseStore {
 		};
 	}
 
-	/** The full copies from which the journal leads to exactly `target`, newest first, with the entries that do. Each is read when it is asked for. */
-	private async *copiesLeadingTo(target: string): AsyncGenerator<{ text: string; chain: JournalEntry[] }> {
+	/** The full copies from which the journal leads to exactly one of `targets`, in their order and the newest first, with the entries that do. Each is read when it is asked for. */
+	private async *copiesLeadingTo(...targets: string[]): AsyncGenerator<{ target: string; text: string; chain: JournalEntry[] }> {
 		const backups = this.requireBackups();
 		const { copies, journal } = await backups.allSources();
-		for (const copy of copies) {
-			const chain = chainTo(journal, copy.revision, target);
-			const text = chain === null ? null : await backups.read(copy.path);
-			if (chain !== null && text !== null) yield { text, chain };
+		for (const target of targets) {
+			for (const copy of copies) {
+				const chain = chainTo(journal, copy.revision, target);
+				const text = chain === null ? null : await backups.read(copy.path);
+				if (chain !== null && text !== null) yield { target, text, chain };
+			}
 		}
 	}
 
 	/**
 	 * The state of `revision` with what `incoming`, written as schema `version`, dropped of it although it goes on from
-	 * it (calendar links). `kept` when that state was read and everything of it is there; null when it dropped nothing as
+	 * it (moved dates, calendar links). `kept` when that state was read and everything of it is there; null when it dropped nothing as
 	 * far as the journal and the headers tell, so on most opens no copy is read. An older Logwell makes such a version when
 	 * it restores a backup that this one wrote into the shared folder. `content` is null when nothing shows any more what
 	 * it was.
 	 */
-	private async droppedOf(incoming: DbData, version: number, { revision, linksStart }: Standing): Promise<Remains | "kept" | null> {
+	private async droppedOf(incoming: DbData, version: number, { revision, own, linksStart }: Standing): Promise<Remains | "kept" | null> {
 		if (incoming.meta.revision === revision) return null;
 		// Without links there is nothing that schema 8 could not hold too; since the same start, no version dropped them.
 		if (version >= UNLINKED_SCHEMA_VERSION && (linksStart === null || (linksStart !== undefined && linksStart === incoming.meta.linksStart))) return null;
 		const common = Math.min(version, UNLINKED_SCHEMA_VERSION);
-		for await (const { text, chain } of this.copiesLeadingTo(revision)) {
+		// With another start the links are gone whatever is found, so an earlier state of this device can stand in for this one.
+		const stood = own === null || typeof linksStart !== "string" ? [] : standingsUpTo(await this.requireBackups().readJournal(), revision);
+		let ours: DbData | null = null;
+		for await (const { target, text, chain } of this.copiesLeadingTo(revision, ...stood.map((e) => e.rev).filter((r) => r !== revision))) {
 			const header = readHeader(text);
 			if (header === null) continue;
-			if (header.schemaVersion <= common && !chain.some((e) => e.ops.some((op) => op.c === "calendarLinks"))) return null;
+			if (target === revision && header.schemaVersion <= common && !chain.some((e) => e.ops.some((op) => op.c === "calendarLinks"))) return null;
 			const state = this.replaySnapshot(text, chain)?.data;
-			if (state !== undefined) return wasDropped(state, incoming, version) ? { content: serializeDb(state) } : "kept";
+			if (state === undefined) continue;
+			if (target === revision) return wasDropped(state, incoming, version) ? { content: serializeDb(state) } : "kept";
+			ours = withEdits(state, stood.slice(0, stood.findIndex((e) => e.rev === target)));
+			break;
 		}
-		// No copy of it is left. The journal can still have links, which are then kept beside what came since.
-		const saves = savesUpTo((await this.requireBackups().allSources()).journal, revision).reverse();
-		const linked = applyOps(incoming, saves.flatMap((e) => e.ops.filter((op) => op.c === "calendarLinks")));
-		if (lacksLinks(linked, incoming)) return { content: serializeDb(linked) };
-		return typeof linksStart === "string" ? { content: null } : null;
+		// No copy of it is left. What the journal and an earlier copy still have is kept beside what came since.
+		ours ??= withEdits({ ...incoming, calendarLinks: new Map(), occurrenceOverrides: new Map() }, savesUpTo((await this.requireBackups().allSources()).journal, revision));
+		const moved = version < 8 ? [...ours.occurrenceOverrides].filter(([, o]) => o.movedTo !== undefined) : [];
+		if (moved.length === 0 && !lacksLinks(ours, incoming)) return typeof linksStart === "string" ? { content: null } : null;
+		const occurrenceOverrides = new Map([...incoming.occurrenceOverrides, ...moved.map(([id, o]) => [id, { ...o, ...incoming.occurrenceOverrides.get(id), movedTo: o.movedTo }] as const)]);
+		const left = applyOps({ ...incoming, occurrenceOverrides, calendarLinks: new Map([...incoming.calendarLinks, ...ours.calendarLinks]) }, []);
+		return { content: serializeDb(left), partial: true };
 	}
 
 	/**
@@ -822,7 +837,7 @@ export class CpbaseStore {
 		const missing = there === -1 ? stood : stood.slice(0, there);
 		const found = missing.length === 0 ? null : await this.recoverHolding(missing.map((e) => e.rev));
 		const since = found === null ? missing : missing.slice(0, Math.max(0, missing.findIndex((e) => holdsRevision(found.data.meta, e.rev))));
-		const left = applyOps(found?.data ?? incoming, [...since].reverse().flatMap((e) => e.ops));
+		const left = withEdits(found?.data ?? incoming, since);
 		return hasSameRecords(left, incoming) ? null : serializeDb(left);
 	}
 
