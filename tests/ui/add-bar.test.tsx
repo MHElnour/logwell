@@ -789,6 +789,53 @@ describe("token highlighting and chips", () => {
 		await click(remove);
 		expect(m.root.querySelector('.cp-qa-manual[data-kind="priority"]')).toBeNull();
 	});
+
+	/** What has the focus: the title, a × by the label of its value, or a chip by its kind. */
+	const focused = (root: HTMLElement) => {
+		const el = document.activeElement!;
+		if (el === titleInput(root)) return "title";
+		if (el.matches(".cp-qa-manual-remove")) return el.getAttribute("aria-label");
+		return el.matches(".cp-qa-chip-main") ? `chip ${el.closest<HTMLElement>(".cp-qa-chip")!.dataset.kind}` : "nothing";
+	};
+	const removeButton = (m: { root: HTMLElement }, kind: string) => q(m.root, `[data-kind="${kind}"] :is(.cp-qa-manual-remove, .cp-qa-chip-remove)`);
+	const picks: Record<string, (root: HTMLElement) => Promise<void>> = {
+		scheduled: async (root) => {
+			await click(dateTool(root));
+			await click(popDay(root, "2026-10-05"));
+		},
+		duration: async (root) => {
+			await click(dateTool(root));
+			await click(byText(root, ".cp-date-pop .cp-segmented button", "Duration"));
+			await click(byText(root, ".cp-dur-presets button", "45m"));
+		},
+		priority: async (root) => {
+			await click(moreTool(root));
+			await click(q(root, '.cp-pri-flags [aria-label="High"]'));
+		},
+	};
+
+	it.each<[goesTo: string, text: string, picked: string[], removed: string, focus: string]>([
+		["the value that took its place", "Pay rent #home", ["scheduled", "duration", "priority"], "duration", "Remove High"],
+		["the previous value, after the last one", "Pay rent #home", ["scheduled", "duration", "priority"], "priority", "Remove Duration: 45m"],
+		["the nearest chip, after the only value", "Pay rent friday #home", ["priority"], "priority", "chip tag"],
+		["the title, after the only value without chips", "Pay rent", ["priority"], "priority", "title"],
+		["the title, after the only value with an empty title", "", ["priority"], "priority", "title"],
+		["the chip that took its place, after a chip", "Pay rent friday !1 #home", [], "scheduled", "chip priority"],
+		["the previous chip, after the last one", "Pay rent friday !1 #home", [], "tag", "chip priority"],
+		["the title, after the only chip", "Pay rent friday", [], "scheduled", "title"],
+	])("#4: the × of a value or chip moves the focus to %s", async (_goesTo, text, picked, removed, focus) => {
+		const m = await mountQuickForm();
+		if (text !== "") await typeInto(titleInput(m.root), text);
+		for (const kind of picked) {
+			await picks[kind]!(m.root);
+			await pressFocused("Escape");
+		}
+		const remove = removeButton(m, removed);
+		remove.focus();
+		await click(remove);
+		expect(remove.isConnected).toBe(false);
+		expect(focused(m.root)).toBe(focus);
+	});
 });
 
 describe("inline add bar in the app", () => {

@@ -69,6 +69,11 @@ export function QuickAddEditor(props: {
 		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input");
 		else if (target.kind === "tool") el = root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`);
 		else if (target.kind === "chip") el = root.querySelector<HTMLElement>(`[data-chip-id="${target.id}"] .cp-qa-chip-main`) ?? el;
+		else if (target.kind === "value") {
+			// Without a value there, the one before it, else the chip next to the values.
+			const values = [...root.querySelectorAll<HTMLElement>(".cp-qa-manual-remove")];
+			el = values[target.index] ?? values.at(-1) ?? [...root.querySelectorAll<HTMLElement>(".cp-qa-chip-main")].at(-1) ?? el;
+		}
 		// Focusing forces a layout of all the commit touched, so not after a save when the title already has the focus.
 		if (el !== root.ownerDocument.activeElement) el?.focus();
 	}, [model, model.focusTick]);
@@ -244,7 +249,7 @@ export function QuickAddEditor(props: {
 									</div>
 								);
 							})}
-							{pills.map((pill) => (
+							{pills.map((pill, index) => (
 								<div
 									key={pill.key}
 									role="listitem"
@@ -254,7 +259,15 @@ export function QuickAddEditor(props: {
 								>
 									<QaIcon setIcon={props.setIcon} name={pill.icon} cls="cp-qa-chip-icon" />
 									<span class="cp-qa-manual-label">{pill.label}</span>
-									<button type="button" class="cp-qa-manual-remove" aria-label={`Remove ${pill.label}`} onClick={() => pill.remove()}>
+									<button
+										type="button"
+										class="cp-qa-manual-remove"
+										aria-label={`Remove ${pill.label}`}
+										onClick={() => {
+											model.requestFocus({ kind: "value", index });
+											pill.remove();
+										}}
+									>
 										<QaIcon setIcon={props.setIcon} name={ICON.close} />
 									</button>
 								</div>

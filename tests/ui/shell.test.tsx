@@ -416,6 +416,12 @@ describe("undo shortcut", () => {
 	});
 
 	const draft = "Pay rent friday !1 #home";
+	const pickHighPriority = async (root: HTMLElement) => {
+		await click(q(root, '.cp-qa-tool[data-tool="more"]'));
+		await click(q(root, ".cp-pri-flag.cp-flag-1"));
+		await pressKey(q(root, ".cp-pop"), "Escape");
+		expect(root.querySelector(".cp-pop")).toBeNull();
+	};
 	it.each<[part: string, selector: string, text: string]>([
 		["a chip", '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main', draft],
 		["the remove button of a chip", ".cp-qa-chip-remove", draft],
@@ -426,12 +432,7 @@ describe("undo shortcut", () => {
 	])("#4: undoes no saved change while the add bar holds a draft, on %s", async (_part, selector, text) => {
 		const m = await withTasks();
 		if (text !== "") await typeInto(q<HTMLInputElement>(m.root, ".cp-qa input"), text);
-		else {
-			await click(q(m.root, '.cp-qa-tool[data-tool="more"]'));
-			await click(q(m.root, ".cp-pri-flag.cp-flag-1"));
-			await pressKey(q(m.root, ".cp-pop"), "Escape");
-			expect(m.root.querySelector(".cp-pop")).toBeNull();
-		}
+		else await pickHighPriority(m.root);
 		expect(ctrlZ(q(m.root, selector))).toBe(false);
 		await settle();
 		expect([tasksOf(m), m.host.messages]).toEqual([1, []]);
@@ -447,6 +448,24 @@ describe("undo shortcut", () => {
 		expect(ctrlZ(document.activeElement!)).toBe(false);
 		await settle();
 		expect(tasksOf(m)).toBe(1);
+	});
+
+	it.each([
+		["with text in the bar", "Pay rent"],
+		["with an empty title", ""],
+	])("#4: a value set by hand taken out with its ×, then the undo key, %s: the saved task stays", async (_case, text) => {
+		const m = await withTasks();
+		if (text !== "") await typeInto(q<HTMLInputElement>(m.root, ".cp-qa input"), text);
+		await pickHighPriority(m.root);
+		const remove = q(m.root, ".cp-qa-manual-remove");
+		remove.focus();
+		await click(remove);
+		expect(m.root.querySelector(".cp-qa-manual")).toBeNull();
+		// The field's own undo takes the key.
+		expect(document.activeElement).toBe(q(m.root, ".cp-qa input"));
+		expect(ctrlZ(document.activeElement!)).toBe(false);
+		await settle();
+		expect([tasksOf(m), m.host.messages]).toEqual([1, []]);
 	});
 
 	it("#4: a button of the add bar undoes again once the draft is gone", async () => {

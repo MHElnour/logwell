@@ -45,8 +45,13 @@ export interface QuickAddEnv {
 
 const TITLE_FALLBACK_TEXT = "Title was empty after removing recognized items; kept the full text";
 
-/** Where focus should go after the next render. */
-export type FocusTarget = { kind: "input" } | { kind: "panel" } | { kind: "chip"; id: string } | { kind: "tool"; tool: PopoverKind };
+/** Where focus should go after the next render. A `value` is the × of the value set by hand at that place in the row. */
+export type FocusTarget =
+	| { kind: "input" }
+	| { kind: "panel" }
+	| { kind: "chip"; id: string }
+	| { kind: "value"; index: number }
+	| { kind: "tool"; tool: PopoverKind };
 
 /** The add bar's two popovers. At most one is open. */
 export type PopoverKind = "date" | "more";
@@ -223,7 +228,7 @@ export class QuickAddModel {
 		this.decisions = [...this.decisions.filter((x) => x.span.start !== d.span.start || x.span.end !== d.span.end), d];
 	}
 
-	private requestFocus(target: FocusTarget): void {
+	requestFocus(target: FocusTarget): void {
 		this.focus = target;
 		this.focusTick++;
 	}
