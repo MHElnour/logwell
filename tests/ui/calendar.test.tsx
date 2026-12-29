@@ -2,10 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABEL_PEEK_PX } from "../../src/ui/calendar/geometry";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
-import { type AppMount, at, byLabel, click, dateLine, day, dragTo, expectLabelsResolve, fakeResizeObserver, keydown, mountApp, openProp, pressFocused, pressKey, pressPlain, q, releaseAt, settle, strayAriaLabels, timeLine, typeInto } from "./app-helpers";
-import { cal, cell, entries, entry, entryName, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
-import { storeOverride } from "../app/harness";
+import { type AppHarness, appHarness, storeOverride } from "../app/harness";
+import { type AppMount, at, byLabel, click, dateLine, day, dragTo, expectLabelsResolve, fakeResizeObserver, keydown, mountApp, openProp, pressFocused, pressKey, pressPlain, q, rect, releaseAt, seedTasks, settle, strayAriaLabels, taskOf, timeLine, typeInto } from "./app-helpers";
+import { cal, cell, crowd, dayWidth, entries, entry, entryName, foldButtons, foldList, foldRow, foldRows, openCalendar, stubWeek, title, weekDates } from "./calendar-helpers";
 import { movedDate, movesOf } from "../domain/recurrence-fixtures";
+import { fakeLayout } from "./virtual-layout";
 import { describeEntry } from "../../src/ui/calendar/entries";
 import { fmtMin, monthTitle, shiftAnchor, weekTitle } from "../../src/ui/calendar/format";
 
@@ -1475,6 +1476,307 @@ describe("repeating tasks on the calendar", () => {
 			await click(cal(m.root).querySelector(".cp-cal-unscheduled-toggle, [aria-label='Unscheduled']"));
 			const rows = [...cal(m.root).querySelectorAll(".cp-cal-unscheduled .cp-task-row .cp-task-title")].map((r) => r.textContent.trim());
 			expect(rows).toEqual(["Someday"]);
+		});
+	});
+});
+
+describe("#339: the +k of a crowded hour", () => {
+	const THU = "2026-10-01";
+	const names = (els: Element[]) => els.map((el) => entryName(el).split(",")[0]);
+	const details = (m: AppMount) => cal(m.root).querySelector<HTMLTextAreaElement>(".cp-details-title")?.value ?? null;
+	const opened = async (count: number, ...rest: Parameters<typeof crowd> extends [unknown, unknown, ...infer R] ? R : never) => {
+		const m = await mountApp();
+		await crowd(m, count, ...rest);
+		await openCalendar(m);
+		return m;
+	};
+
+	it("4 at once are drawn as before; of 5 three are drawn, and a button after them stands for the rest", async () => {
+		const m = await opened(4);
+		expect(foldButtons(m.root)).toEqual([]);
+		expect(entry(cal(m.root), "Crowd 4").style.getPropertyValue("--cp-cols")).toBe("4");
+		await crowd(m, 1, {}, "Extra");
+		const col = cell(m.root, "daycol", THU);
+		expect(names([...col.querySelectorAll(".cp-cal-entry")])).toEqual(["Crowd 1", "Crowd 2", "Crowd 3"]);
+		for (const el of col.querySelectorAll<HTMLElement>(".cp-cal-entry")) {
+			expect([el.style.getPropertyValue("--cp-cols"), el.classList.contains("is-crowded")]).toEqual(["3", true]);
+		}
+		const [button] = foldButtons(m.root);
+		expect(button!.parentElement!.previousElementSibling).toBe(entry(col, "Crowd 3"));
+		expect(button!.parentElement!.style.getPropertyValue("--cp-start")).toBe(String(21 * 60));
+		expect(entryName(button!)).toBe("2 more tasks, Thu Oct 1, from 21:00");
+		expect(button!.querySelector('[aria-hidden="true"]')!.textContent).toBe("+2");
+		expect([button!.tagName, button!.getAttribute("aria-haspopup"), button!.getAttribute("aria-expanded"), foldList(m.root)]).toEqual(["BUTTON", "dialog", "false", null]);
+	});
+
+	it("opens a list of every task of the hour with its times, and closes on a second click", async () => {
+		const m = await opened(5);
+		const [button] = foldButtons(m.root);
+		await click(button);
+		expect(button!.getAttribute("aria-expanded")).toBe("true");
+		const list = foldList(m.root)!;
+		expect(document.getElementById(list.getAttribute("aria-labelledby")!)!.textContent).toBe("Thu Oct 1, from 21:00 · 5 tasks");
+		expect(names(foldRows(m.root))).toEqual(["Crowd 1", "Crowd 2", "Crowd 3", "Crowd 4", "Crowd 5"]);
+		expect(entryName(foldRow(m.root, "Crowd 4"))).toBe("Crowd 4, Thu Oct 1, 21:00–22:00");
+		expect(foldRow(m.root, "Crowd 4").querySelector(".cp-opt-hint")!.textContent).toBe("21:00–22:00");
+		expect(foldRow(m.root, "Crowd 4").querySelector(".cp-list-dot")).not.toBeNull();
+		expect(document.activeElement).toBe(foldRow(m.root, "Crowd 1"));
+		expectLabelsResolve(cal(m.root));
+		expect(strayAriaLabels(cal(m.root))).toEqual([]);
+		await click(button);
+		expect([foldList(m.root), button!.getAttribute("aria-expanded")]).toEqual([null, "false"]);
+	});
+
+	it("a pick closes the list and opens the details; the +k of a folded task then shows the selection, and the list opens on it", async () => {
+		const m = await opened(5);
+		const [button] = foldButtons(m.root);
+		await click(button);
+		await click(foldRow(m.root, "Crowd 5"));
+		expect([foldList(m.root), details(m), document.activeElement === button]).toEqual([null, "Crowd 5", true]);
+		expect(button!.classList.contains("is-selected")).toBe(true);
+		expect(cal(m.root).querySelector(".cp-cal-entry.is-selected")).toBeNull();
+		await click(button);
+		const row = foldRow(m.root, "Crowd 5");
+		expect([row.getAttribute("aria-selected"), document.activeElement === row]).toEqual(["true", true]);
+		// A task that is drawn shows the selection on its own block, as ever.
+		await click(foldRow(m.root, "Crowd 2"));
+		expect([details(m), button!.classList.contains("is-selected"), entry(cal(m.root), "Crowd 2").classList.contains("is-selected")]).toEqual(["Crowd 2", false, true]);
+	});
+
+	it("a pick of a repeating task opens the day of the list, as a click on its block does", async () => {
+		const rule = { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: "21:00", tz: "Europe/Berlin" } as const;
+		const m = await opened(5, { repeat: { rule } });
+		const buttons = foldButtons(m.root);
+		expect(buttons.map((b) => entryName(b).split(", ")[1])).toEqual(["Thu Oct 1", "Fri Oct 2", "Sat Oct 3", "Sun Oct 4"]);
+		await click(buttons[2]);
+		const row = foldRow(m.root, "Crowd 1");
+		expect([row.classList.contains("is-future"), row.querySelector(".cp-cal-repeat") !== null]).toEqual([true, true]);
+		await click(row);
+		const drawn = () => entries(cal(m.root), "Crowd 1").filter((e) => e.classList.contains("is-selected")).map((e) => entryName(e).split(", ")[1]);
+		expect(drawn()).toEqual(["Sat Oct 3"]);
+		await click(buttons[2]);
+		await click(foldRow(m.root, "Crowd 5"));
+		expect(buttons.map((b) => b.classList.contains("is-selected"))).toEqual([false, false, true, false]);
+	});
+
+	it("Up, Down, Home and End move through the list, Enter picks, and Escape gives the focus back to the +k", async () => {
+		const m = await opened(6);
+		const [button] = foldButtons(m.root);
+		const focused = () => names([document.activeElement!])[0];
+		await click(button);
+		const seen = [];
+		for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "End", "ArrowDown", "Home", "ArrowUp"]) {
+			await pressFocused(key);
+			seen.push(focused());
+		}
+		expect(seen).toEqual(["Crowd 2", "Crowd 3", "Crowd 2", "Crowd 6", "Crowd 6", "Crowd 1", "Crowd 1"]);
+		await pressFocused("Escape");
+		expect([foldList(m.root), document.activeElement === button, details(m)]).toEqual([null, true, null]);
+	});
+
+	it("a completed, a past and a deadline entry, and one without a duration, are told apart in the list as in the grid", async () => {
+		const m = await opened(4, { scheduled: at("2026-09-30", "09:00") });
+		await m.h.app.tasks.create({ title: "Ends", scheduled: at("2026-09-30", "09:00"), deadline: day("2026-09-30") });
+		await m.h.app.tasks.complete(taskOf(m, "Crowd 2").id);
+		await pickItem(m, await openViewMenu(m, cal(m.root)), "Show completed");
+		await click(foldButtons(m.root)[0]);
+		const looks = (text: string) => {
+			const { classList } = foldRow(m.root, text);
+			return ["is-completed", "is-past", "is-missed", "is-noduration"].filter((c) => classList.contains(c));
+		};
+		expect([looks("Crowd 1"), looks("Crowd 2"), looks("Ends")]).toEqual([["is-past"], ["is-completed"], ["is-past", "is-missed", "is-noduration"]]);
+		expect(entryName(foldRow(m.root, "Crowd 2"))).toContain("completed");
+		expect(foldRow(m.root, "Ends").querySelector(".cp-cal-deadline")).not.toBeNull();
+		expect(foldRow(m.root, "Ends").querySelector(".cp-opt-hint")!.textContent).toBe("09:00");
+	});
+
+	it("a change while the list is open shows in it; the list closes once nothing of its hour is folded", async () => {
+		const m = await opened(6);
+		await click(foldButtons(m.root)[0]);
+		await m.h.app.tasks.update(taskOf(m, "Crowd 6").id, { title: "Renamed" });
+		await m.h.app.tasks.complete(taskOf(m, "Crowd 1").id);
+		await settle();
+		expect(names(foldRows(m.root))).toEqual(["Crowd 2", "Crowd 3", "Crowd 4", "Crowd 5", "Renamed"]);
+		expect(foldList(m.root)!.querySelector(".cp-cal-folded-title")!.textContent).toContain("5 tasks");
+		expect(foldButtons(m.root)[0]!.textContent).toContain("+2");
+		// The first row had the focus: the keys go on from the row that is first now.
+		expect(names([document.activeElement!])).toEqual(["Crowd 2"]);
+		await m.h.app.tasks.complete(taskOf(m, "Crowd 2").id);
+		await settle();
+		expect([foldButtons(m.root), foldList(m.root), cal(m.root).querySelectorAll(".cp-cal-daycol .cp-cal-entry").length]).toEqual([[], null, 4]);
+	});
+
+	it("the list goes with its +k while the grid scrolls, and closes when that scrolls out of the grid", async () => {
+		const m = await opened(5);
+		stubWeek(m.root);
+		const [button] = foldButtons(m.root);
+		const scroller = q(cal(m.root), ".cp-cal-scroller");
+		scroller.style.overflowY = "auto";
+		scroller.getBoundingClientRect = () => rect(0, 100, 700, 600);
+		let top = 300;
+		button!.parentElement!.getBoundingClientRect = () => rect(360, top, 394, top + 20);
+		const scrollTo = async (y: number) => {
+			top = y;
+			scroller.dispatchEvent(new Event("scroll"));
+			await settle();
+		};
+		await click(button);
+		await scrollTo(200);
+		expect(foldList(m.root)).not.toBeNull();
+		await scrollTo(60);
+		expect([foldList(m.root), button!.getAttribute("aria-expanded")]).toEqual([null, "false"]);
+	});
+
+	it("a list of more than 150 tasks draws the rows in view; End reaches the last one", async () => {
+		const h: AppHarness = await appHarness();
+		seedTasks(h, 400, () => ({ scheduled: at(THU, "21:00"), plannedDurationMin: 60 }));
+		const m = await mountApp({}, { harness: h });
+		await openCalendar(m);
+		// Only now: laying out the 400 rows of the Tasks page, which opens first, takes this layout seconds.
+		const layout = fakeLayout({
+			viewport: (el) => (el.matches(".cp-cal-folded-pop .cp-pop-body") ? 300 : undefined),
+			height: (el) => (el.classList.contains("cp-cal-folded-row") ? 34 : undefined),
+		});
+		try {
+			await click(foldButtons(m.root)[0]);
+			expect(foldList(m.root)!.querySelector(".cp-cal-folded-title")!.textContent).toContain("400 tasks");
+			expect(foldRows(m.root).length).toBeLessThan(40);
+			expect(foldRows(m.root)[1]!.getAttribute("aria-posinset")).toBe("2");
+			await pressFocused("ArrowDown");
+			expect(names([document.activeElement!])).toEqual(["Task 1"]);
+			await pressFocused("End");
+			await pressFocused("ArrowUp");
+			expect(names([document.activeElement!])).toEqual(["Task 398"]);
+			expect(foldRows(m.root).length).toBeLessThan(60);
+			await pressFocused("Escape");
+			expect(document.activeElement).toBe(foldButtons(m.root)[0]);
+		} finally {
+			layout.restore();
+		}
+	});
+
+	describe("in narrow days", () => {
+		const blocks = (m: AppMount) => names([...cal(m.root).querySelectorAll(".cp-cal-daycol .cp-cal-entry")]);
+		const more = (m: AppMount) => foldButtons(m.root).map((b) => b.querySelector("[aria-hidden]")!.textContent);
+		const WIDE = 140;
+		const NARROW = 139;
+		const crowds = (n: number) => Array.from({ length: n }, (_, i) => `Crowd ${i + 1}`);
+
+		it.each<[number, number, number, string[]]>([
+			[NARROW, 2, 2, []],
+			[NARROW, 3, 1, ["+2"]],
+			[NARROW, 5, 1, ["+4"]],
+			[WIDE, 3, 3, []],
+			[WIDE, 4, 4, []],
+			[WIDE, 5, 3, ["+2"]],
+		])("a day of %i px shows %i at once as %i blocks and %j", async (width, count, drawn, folded) => {
+			dayWidth(width);
+			const m = await opened(count);
+			expect([blocks(m), more(m)]).toEqual([crowds(drawn), folded]);
+		});
+
+		it("the week opens in its form at once: before the first frame, and without a block of the other one", async () => {
+			dayWidth(NARROW);
+			const m = await mountApp();
+			await crowd(m, 5);
+			const added = new Set<string>();
+			const seen = new MutationObserver((changes) => {
+				const els = changes.flatMap((c) => [...c.addedNodes]).filter((n) => n instanceof HTMLElement);
+				for (const e of els.flatMap((el) => [el, ...el.querySelectorAll("*")])) if (e.matches(".cp-cal-entry")) added.add(entryName(e).split(",")[0]!);
+			});
+			seen.observe(m.root, { childList: true, subtree: true });
+			byLabel(m.root, "Calendar")!.click();
+			// Microtasks only: a frame would come after them.
+			for (let i = 0; i < 20; i++) await Promise.resolve();
+			expect([blocks(m), more(m)]).toEqual([["Crowd 1"], ["+4"]]);
+			await settle();
+			seen.disconnect();
+			expect([...added]).toEqual(["Crowd 1"]);
+		});
+
+		it("follows the width while the week shows; a hidden view, which has none, keeps the form", async () => {
+			const days = dayWidth(WIDE);
+			const m = await opened(5);
+			const seen = [];
+			for (const px of [NARROW, 0, WIDE, 0, 90]) {
+				await days.to(m.root, px);
+				seen.push([blocks(m).length, ...more(m)]);
+			}
+			expect(seen).toEqual([[1, "+4"], [1, "+4"], [3, "+2"], [3, "+2"], [1, "+4"]]);
+		});
+
+		it("a width that changed while another section showed counts as soon as the week is back; nothing is watched while it is gone", async () => {
+			const days = dayWidth(WIDE);
+			const m = await opened(5);
+			const scroller = q(cal(m.root), ".cp-cal-scroller");
+			expect(days.watched()).toContain(scroller);
+			await click(byLabel(m.root, "Tasks"));
+			expect(days.watched()).not.toContain(scroller);
+			await days.to(m.root, NARROW);
+			await openCalendar(m);
+			expect([blocks(m), days.watched().includes(scroller)]).toEqual([["Crowd 1"], true]);
+			await click([...cal(m.root).querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Month"));
+			expect([cal(m.root).querySelector(".cp-cal-scroller"), days.watched().includes(scroller)]).toEqual([null, false]);
+		});
+
+		it.each([3, 5])("of %i at once, the selection and the focus go with a block that folds, and come back with it", async (count) => {
+			const days = dayWidth(WIDE);
+			const m = await opened(count);
+			await click(entry(cal(m.root), "Crowd 2"));
+			entry(cal(m.root), "Crowd 2").focus();
+			await days.to(m.root, NARROW);
+			const [button] = foldButtons(m.root);
+			expect([details(m), button!.classList.contains("is-selected"), document.activeElement === button]).toEqual(["Crowd 2", true, true]);
+			await days.to(m.root, WIDE);
+			const block = entry(cal(m.root), "Crowd 2");
+			expect([block.classList.contains("is-selected"), cal(m.root).querySelectorAll(".is-selected.cp-cal-folded-button").length]).toEqual([true, 0]);
+			// The +k that is still there keeps the focus; the one that is gone gives it to the selected block.
+			expect(document.activeElement).toBe(count === 5 ? button : block);
+		});
+
+		it("a focus that the change does not take away stays: on a block drawn in both forms, in the details, or nowhere", async () => {
+			const days = dayWidth(WIDE);
+			const m = await opened(5);
+			await click(entry(cal(m.root), "Crowd 2"));
+			const block = entry(cal(m.root), "Crowd 1");
+			for (const el of [block, q(cal(m.root), ".cp-details-title")]) {
+				el.focus();
+				await days.to(m.root, NARROW);
+				expect(document.activeElement).toBe(el);
+				await days.to(m.root, WIDE);
+				expect(document.activeElement).toBe(el);
+			}
+			(document.activeElement as HTMLElement).blur();
+			await days.to(m.root, NARROW);
+			expect(document.activeElement).toBe(document.body);
+		});
+
+		it("an open list stays open with its focus when its +k stays, and closes when that goes", async () => {
+			const days = dayWidth(WIDE);
+			const m = await opened(5);
+			// Another +k of the day before it, so that several parts of the day change at once.
+			await crowd(m, 5, { scheduled: at(THU, "19:00") }, "Early");
+			await click(foldButtons(m.root)[1]);
+			await pressFocused("End");
+			const row = foldRow(m.root, "Crowd 5");
+			for (const px of [NARROW, WIDE, NARROW]) {
+				await days.to(m.root, px);
+				expect([foldList(m.root)!.contains(row), document.activeElement === row, foldButtons(m.root)[1]!.getAttribute("aria-expanded")]).toEqual([true, true, "true"]);
+			}
+			for (const n of [4, 5]) await m.h.app.tasks.complete(taskOf(m, `Crowd ${n}`).id);
+			await settle();
+			expect(names(foldRows(m.root))).toEqual(["Crowd 1", "Crowd 2", "Crowd 3"]);
+			await days.to(m.root, WIDE);
+			expect([foldList(m.root), foldButtons(m.root).length]).toEqual([null, 1]);
+			// The first task that was folded.
+			expect(document.activeElement).toBe(entry(cal(m.root), "Crowd 2"));
+		});
+
+		it("a block that folds because of a sync gives its focus to the +k too", async () => {
+			const m = await opened(5);
+			entry(cal(m.root), "Crowd 3").focus();
+			await crowd(m, 1, { plannedDurationMin: 90 }, "Longer");
+			expect(document.activeElement).toBe(foldButtons(m.root)[0]);
 		});
 	});
 });

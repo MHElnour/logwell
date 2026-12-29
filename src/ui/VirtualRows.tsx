@@ -404,6 +404,14 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		const l = layoutRef.current;
 		const scrollers = scrollersOf(box, props);
 		if (!enabled || box === null || l === null || scrollers === null) return;
+		// Nothing in a hidden section has a size, but asking for one makes the browser lay out the whole page at once. The
+		// list is drawn again, and measured here, when the section is shown.
+		if (box.closest("[hidden]") !== null) {
+			pending.current = null;
+			following.current = null;
+			settling.current = false;
+			return;
+		}
 		let changed = false;
 		const g = readGap(box);
 		if (Math.abs(g - gap.current) > 0.01) {

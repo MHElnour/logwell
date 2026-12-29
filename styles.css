@@ -4870,6 +4870,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-cal-daynum:focus-visible,
 .checkpoint-view .cp-cal-allday-more:focus-visible,
 .checkpoint-view .cp-cal-allday-less:focus-visible,
+.checkpoint-view .cp-cal-folded-button:focus-visible,
 .checkpoint-view .cp-cal-more:focus-visible {
 	outline: 2px solid var(--cp-accent);
 	outline-offset: 1px;
@@ -4969,9 +4970,129 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	height: calc(var(--cp-cal-hour) * var(--cp-len) / 60 - 2px);
 	/* A 5 to 15 minute block would be a sliver: keep it clickable with a visible focus ring. */
 	min-height: 20px;
-	left: calc(100% * var(--cp-col) / var(--cp-cols) + 1px);
-	width: calc(100% / var(--cp-cols) - 2px);
+	left: calc((100% - var(--cp-cal-strip, 0px)) * var(--cp-col) / var(--cp-cols) + 1px);
+	width: calc((100% - var(--cp-cal-strip, 0px)) / var(--cp-cols) - 2px);
 	z-index: 1;
+}
+
+/* A crowded group leaves a strip at the right of the day for its "+k": the button and 1 px on each side. */
+.checkpoint-view .cp-cal-daycol > .cp-cal-entry.is-crowded {
+	--cp-cal-strip: 36px;
+}
+
+/* The "+k" of a crowded hour: as high as the shortest block, at the start of its hour. No z-index here: the list in it,
+   where that is not in the top layer, would stay down among the blocks. */
+.checkpoint-view .cp-cal-folded {
+	position: absolute;
+	top: calc(var(--cp-cal-hour) * var(--cp-start) / 60);
+	right: 1px;
+	width: 34px;
+	height: 20px;
+}
+
+/* On the level of a block, so that what comes later in the day lies on top and keeps its presses, as between blocks. */
+.checkpoint-view .cp-cal-folded-button {
+	position: relative;
+	z-index: 1;
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	border: var(--border-width) solid var(--background-modifier-border-hover);
+	border-radius: 7px;
+	box-shadow: none;
+	background: var(--cp-surface-elevated);
+	color: var(--text-muted);
+	font-size: 11px;
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+	text-align: center;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.checkpoint-view .cp-cal-folded-button:hover,
+.checkpoint-view .cp-cal-folded-button[aria-expanded="true"] {
+	box-shadow: none;
+	background: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover)), var(--cp-surface-elevated);
+	color: var(--text-normal);
+}
+
+.checkpoint-view .cp-cal-folded-button:focus-visible {
+	z-index: 2;
+}
+
+/* A task it holds is selected: the outline of a selected block. */
+.checkpoint-view .cp-cal-folded-button.is-selected:not(:focus-visible) {
+	outline: 1px solid var(--cp-accent);
+	outline-offset: 0;
+}
+
+/* Its list: wider than the button it hangs on, and scrolling when the hour is full. */
+.checkpoint-view .cp-pop.cp-line-pop.cp-cal-folded-pop {
+	width: min(290px, calc(100vw - 16px));
+	max-width: none;
+	max-height: min(330px, var(--cp-pop-max, 330px));
+}
+
+.checkpoint-view .cp-cal-folded-title {
+	flex: none;
+	padding: 10px 14px 6px;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: 12px;
+	font-weight: var(--font-semibold);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-cal-folded-pop .cp-pop-body {
+	padding: 0 6px 6px;
+	scroll-padding-block: 0 6px;
+}
+
+.checkpoint-view .cp-cal-folded-body {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.checkpoint-view .cp-cal-folded-body .cp-opt-hint {
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The states of an entry, told apart as in the grid: the dot stands for the left edge of a block. */
+.checkpoint-view .cp-cal-folded-row.is-past .cp-cal-folded-body {
+	color: var(--text-muted);
+}
+
+.checkpoint-view .cp-cal-folded-row.is-past .cp-list-dot,
+.checkpoint-view .cp-cal-folded-row.is-missed .cp-list-dot {
+	background: var(--cp-red);
+}
+
+.checkpoint-view .cp-cal-folded-row.is-missed .cp-cal-folded-body,
+.checkpoint-view .cp-cal-folded-row.is-missed .cp-cal-deadline {
+	color: var(--cp-red-text);
+}
+
+.checkpoint-view .cp-cal-folded-row.is-completed .cp-cal-folded-body,
+.checkpoint-view .cp-cal-folded-row.is-future .cp-cal-folded-body {
+	opacity: 0.55;
+}
+
+.checkpoint-view .cp-cal-folded-row.is-completed .cp-cal-entry-text {
+	text-decoration: line-through;
+}
+
+.checkpoint-view .cp-cal-folded-row.is-noted .cp-cal-folded-body {
+	color: var(--text-muted);
 }
 
 /* A short block (under 45 visible minutes) is one line: a fixed one-line body, so a time that does
@@ -5478,6 +5599,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	.checkpoint-view .cp-cal-entry-body,
 	.checkpoint-view .cp-cal-daynum,
 	.checkpoint-view .cp-cal-more,
+	.checkpoint-view .cp-cal-folded-button,
 	.checkpoint-view .cp-cal-allday-more,
 	.checkpoint-view .cp-cal-allday-less {
 		transition:
