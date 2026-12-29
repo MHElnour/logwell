@@ -126,9 +126,11 @@ describe("a task with a link", () => {
 		["the event of a finished task was deleted: only the link goes", task(DONE), GONE, "unlink"],
 		["the event of a finished task was cancelled: only the link goes", task(DONE), there(cancelled), "unlink"],
 		["the event of a finished task was deleted and the task moved here: only the link goes", task({ ...DONE, scheduled: AT_15 }), GONE, "unlink"],
-		["the task has no date any more: its event is deleted", task(NO_DATE), there(null, "v1"), "delete"],
-		["the task repeats now: its event is deleted", task(REPEATS), there(null, "v1"), "delete"],
-		["the task is in the Trash or gone: its event is deleted", null, there(null, "v1"), "delete"],
+		["the task has no date any more: its event is read first", task(NO_DATE), there(null, "v1"), "read"],
+		["the task has no date any more and its event was read: it is deleted", task(NO_DATE), there(textOf(AGREED), "v1"), "delete"],
+		["the task repeats now: its event is deleted", task(REPEATS), there(textOf(AGREED), "v1"), "delete"],
+		["the task is in the Trash or gone: its event is read first", null, there(null, "v1"), "read"],
+		["the task is in the Trash or gone and its event was read: it is deleted", null, there(textOf(AGREED), "v1"), "delete"],
 		["the task has no date any more and the event changed: it is read first", task(NO_DATE), there(null), "read"],
 		["the task is in the Trash and the event changed: it is read first", null, there(null), "read"],
 		["the task has no date any more and the changed event was read: it is deleted", task(NO_DATE), there(textOf(AGREED)), "delete"],
@@ -171,12 +173,31 @@ describe("a task with a link", () => {
 	});
 
 	it("an event is deleted at the version it has now, and what the calendar had changed is told", () => {
-		const deletedAt = (etag: string, says: CalendarTask, lost: object) => ({ kind: "delete", etag, link: { etag: null, base: syncedValues(says), sent: {} }, lost });
-		expect(decideFor(task(NO_DATE), linkOf(), there(null, "v1"))).toEqual(deletedAt("v1", AGREED, {}));
+		const deletedAt = (etag: string, says: CalendarTask, lost: object) => ({ kind: "delete", etag, link: { etag: null, base: syncedValues(says), sent: {} }, lost, hadUserText: false });
+		expect(decideFor(task(NO_DATE), linkOf(), there(textOf(AGREED), "v1"))).toEqual(deletedAt("v1", AGREED, {}));
 		const moved = there(edited(textOf(AGREED), { start: AT_15, end: timed("2027-01-06T15:45", BERLIN) }));
 		expect(decideFor(task(NO_DATE), linkOf(), moved)).toEqual(deletedAt("v2", task({ scheduled: AT_15 }), { scheduled: AT_15 }));
 		expect(decideFor(null, linkOf(), moved)).toEqual(deletedAt("v2", task({ scheduled: AT_15 }), { scheduled: AT_15 }));
-		expect(decideFor(null, linkOf(), there(edited(textOf(AGREED), { more: ["LOCATION:Room 4"] })))).toEqual(deletedAt("v2", AGREED, {}));
+		expect(decideFor(null, linkOf(), there(edited(textOf(AGREED), { more: ["DTSTAMP:20270101T000000Z"] })))).toEqual(deletedAt("v2", AGREED, {}));
+	});
+
+	const withText = edited(textOf(AGREED), { more: ["DESCRIPTION:Ask for Lee"] });
+	const deadlineOnly = textOf(task({ deadline: day("2027-01-09") }));
+	const created = { etag: null, base: {}, sent: syncedValues(AGREED) };
+	const deleting = { etag: null, sent: {} };
+	it.each<[string, Task | null, string, string, Partial<CalendarLink>, boolean]>([
+		["our deadline line only", task(NO_DATE), deadlineOnly, "v2", {}, false],
+		["text", task(NO_DATE), withText, "v2", {}, true],
+		["text, at the version of the link", task(NO_DATE), withText, "v1", {}, true],
+		["a place", task(REPEATS), edited(textOf(AGREED), { more: ["LOCATION:Room 4"] }), "v2", {}, true],
+		["text, the task in the Trash", null, withText, "v2", {}, true],
+		["text, the agreed values not known", null, withText, "v1", { base: {} }, true],
+		["none, the agreed values not known", null, textOf(AGREED), "v1", { base: {} }, false],
+		["text, after a create without an answer", task(NO_DATE), withText, "v2", created, true],
+		["text, after a delete that failed", task(NO_DATE), withText, "v1", deleting, true],
+	])("an event is deleted whatever it holds, and says whether text of the user goes with it: %s", (_name, t, text, etag, link, hadUserText) => {
+		expect(decideFor(t, linkOf(AGREED, link), there(null, etag))).toEqual({ kind: "read" });
+		expect(decideFor(t, linkOf(AGREED, link), there(text, etag))).toMatchObject({ kind: "delete", etag, hadUserText });
 	});
 
 	it("nothing is read for a finished task whose event says so already", () => {
@@ -523,7 +544,7 @@ describe("many events gone at once", () => {
 	const finished = decided(task(DONE), linkOf(), GONE);
 	const finishedKept = decided(task(DONE), linkOf(task(DONE)), there(null, "v1"));
 	const trashed = decided(null, linkOf(), GONE);
-	const undated = decided(task(NO_DATE), linkOf(), there(null, "v1"));
+	const undated = decided(task(NO_DATE), linkOf(), there(textOf(AGREED), "v1"));
 	const unlinked = decided(task(), null, UNLISTED);
 	const unlinkedCrossedOut = decided(task(), null, there(cancelled));
 	const foreign = decided(task(), linkOf(AGREED, { calendar: "c-0" }), GONE);

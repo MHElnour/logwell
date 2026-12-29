@@ -256,7 +256,7 @@ describe("reading an event", () => {
 		["a time in UTC in the second of the two hours, which only UTC can name", ["DTSTART:20271031T013000Z", "DTEND:20271031T020000Z"], timed("2027-10-31T01:30", "UTC"), 30, false],
 		["a time over more than a day", ["DTSTART;TZID=Europe/Berlin:20270105T100000", "DTEND;TZID=Europe/Berlin:20270107T110000"], timed("2027-01-05T10:00", BERLIN), 2940, true],
 	])("%s", (_name, lines, start, minutes, multiDay) => {
-		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay, shownAs: "busy", cancelled: false });
+		expect(readEvent(stored("SUMMARY:A", ...lines), BERLIN)).toEqual({ kind: "event", uid: "u1", summary: "A", start, minutes, multiDay, shownAs: "busy", cancelled: false, hasUserText: false });
 	});
 
 	it.each<[string, string[], string]>([
@@ -276,6 +276,23 @@ describe("reading an event", () => {
 		["no status", [], false],
 	])("reads whether an event was cancelled: %s", (_name, lines, cancelled) => {
 		expect(read(stored("DTSTART;VALUE=DATE:20270105", ...lines)).cancelled).toBe(cancelled);
+	});
+
+	it.each<[string, string[], boolean]>([
+		["nothing", [], false],
+		["only our deadline line", ["DESCRIPTION:Deadline: 9 January\\, 17:00"], false],
+		["our deadline line, more than once", ["DESCRIPTION:Deadline: 9 January\\nDeadline: 1 May", "DESCRIPTION:Deadline: 9 January"], false],
+		["our deadline line and text", ["DESCRIPTION:Deadline: 9 January\\nAsk for Lee"], true],
+		["our deadline line, changed", ["DESCRIPTION:Deadline: 9 January (hard)"], true],
+		["text only", ["DESCRIPTION:Ask for Lee"], true],
+		["a blank description", ["DESCRIPTION: \\n\\n "], false],
+		["our deadline line and blank lines", ["DESCRIPTION:\\nDeadline: 9 January\\n "], false],
+		["text in the last of several descriptions", ["DESCRIPTION:Deadline: 9 January", "DESCRIPTION:", "DESCRIPTION:Ask for Lee"], true],
+		["a place", ["LOCATION:Room 4"], true],
+		["a blank place", ["LOCATION: "], false],
+		["only the text of an alarm", ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "TRIGGER:-PT15M", "END:VALARM"], false],
+	])("knows whether it holds text of the user: %s", (_name, lines, expected) => {
+		expect(read(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", ...lines)).hasUserText).toBe(expected);
 	});
 
 	it("reads the event's own lines, not those of its alarm", () => {
@@ -426,7 +443,7 @@ describe("changing a stored event", () => {
 		const out = updated(foreign, task({ title: "Call Ann", scheduled: timed("2027-02-01T08:00", "Asia/Tokyo"), plannedDurationMin: 60, deadline: day("2027-02-03") }));
 		expect(out).toContain(`${OTHER.join("\r\n")}\r\n`);
 		expect(out).toContain("PRODID:-//Other//App//EN\r\n");
-		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false, shownAs: "busy", cancelled: false });
+		expect(read(out)).toEqual({ kind: "event", uid: "u1", summary: "Call Ann", start: timed("2027-02-01T08:00", "Asia/Tokyo"), minutes: 60, multiDay: false, shownAs: "busy", cancelled: false, hasUserText: true });
 		expect(eventLines(out).filter((l) => /^(SUMMARY|DTSTART|DTEND|DESCRIPTION|SEQUENCE|DTSTAMP|LAST-MODIFIED)[;:]/u.test(l)).map((l) => l.split(/[;:]/u)[0]).sort()).toEqual(
 			["DESCRIPTION", "DTEND", "DTSTAMP", "DTSTART", "LAST-MODIFIED", "SEQUENCE", "SUMMARY"],
 		);

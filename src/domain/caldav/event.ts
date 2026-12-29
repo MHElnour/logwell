@@ -63,6 +63,8 @@ export type ReadEvent =
 			shownAs: Exclude<ShownAs, "chosen">;
 			/** It still stands in the calendar, crossed out. To Logwell it is deleted. */
 			cancelled: boolean;
+			/** Its description says more than our deadline line, or it has a place. That text is nowhere else. */
+			hasUserText: boolean;
 	  }
 	/** The event repeats (or one date of it was changed): it is never read into a task and never rewritten. */
 	| { kind: "repeats" }
@@ -222,6 +224,14 @@ function mergeDeadlineRaw(existingRaw: string, deadline: string | null): string 
 	}
 	if (kept.length === 0) return null;
 	return kept.map((part, i) => (i === kept.length - 1 ? part.text : `${part.text}${part.sep}`)).join("");
+}
+
+/** Whether the event holds text the user wrote in the calendar. */
+function holdsUserText(vevent: IcsComponent): boolean {
+	return vevent.properties.some(({ name, value }) => {
+		const text = name === "DESCRIPTION" ? mergeDeadlineRaw(value, null) : name === "LOCATION" ? value : null;
+		return text !== null && unescapeIcsText(text).trim() !== "";
+	});
 }
 
 /** How Logwell writes the time of an event: a day does not take the whole day, a time does. */
@@ -427,7 +437,7 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 
 	return {
 		kind: "event",
-		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs, cancelled },
+		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs, cancelled, hasUserText: holdsUserText(vevent) },
 		vevent,
 		calendar: parsed.calendar,
 	};

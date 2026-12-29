@@ -66,8 +66,11 @@ export type CalendarAction =
 	| { kind: "clear" }
 	/** Remove the link and change nothing else. */
 	| { kind: "unlink" }
-	/** Store `link`, then delete the event at this version, then remove the link. */
-	| { kind: "delete"; link: LinkToStore; etag: string; lost: TaskChange };
+	/**
+	 * Store `link`, then delete the event at this version, then remove the link. For the notice: `hadUserText` says that
+	 * text the user wrote in the calendar goes with it.
+	 */
+	| { kind: "delete"; link: LinkToStore; etag: string; lost: TaskChange; hadUserText: boolean };
 
 export interface CalendarDecision {
 	taskId: ID;
@@ -203,9 +206,10 @@ export function decide(input: CalendarDecision): CalendarAction {
 	}
 
 	// At the version of the link the event says what the link knows, so there is nothing to read unless the task changed.
-	if (link !== null && link.etag === event.etag) {
-		if (synced === null) return { kind: "delete", link: { etag: null, base: link.base, sent: {} }, etag: event.etag, lost: {} };
-		if (base !== null && Object.entries(syncedValues(synced, base.shownAs)).every(([field, value]) => link.base[field] === value)) return { kind: "nothing" };
+	// An event to delete is always read: the link does not know the text of the user in it.
+	if (synced !== null && link !== null && link.etag === event.etag && base !== null) {
+		const isSame = Object.entries(syncedValues(synced, base.shownAs)).every(([field, value]) => link.base[field] === value);
+		if (isSame) return { kind: "nothing" };
 	}
 	if (event.text === null) return { kind: "read" };
 
@@ -216,7 +220,7 @@ export function decide(input: CalendarDecision): CalendarAction {
 		if (read.cancelled) return { kind: "unlink" };
 		const like = known?.task ?? task;
 		const says = like === null ? {} : valuesIn(read, like, shownAsNow(read, known?.shownAs));
-		return { kind: "delete", link: { etag: null, base: says, sent: {} }, etag: event.etag, lost: changedThere(task, known, read) };
+		return { kind: "delete", link: { etag: null, base: says, sent: {} }, etag: event.etag, lost: changedThere(task, known, read), hadUserText: read.hasUserText };
 	}
 	if (read.cancelled && synced.status === "completed") return { kind: link === null ? "nothing" : "unlink" };
 	if (read.cancelled && link !== null && !isWithoutEvent(link) && !comesBack(synced, values)) return { kind: "clear" };
