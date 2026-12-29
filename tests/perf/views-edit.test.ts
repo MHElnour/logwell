@@ -11,9 +11,9 @@ import type { ID } from "../../src/domain/types";
 import type { DbData } from "../../src/persistence/schema";
 import { CalendarSection, initialCalendarState } from "../../src/ui/CalendarSection";
 import { SearchSection, initialSearchState } from "../../src/ui/SearchSection";
-import { U1Host } from "../ui/app-helpers";
+import { U1Host, click, settle } from "../ui/app-helpers";
 import { fakeLayout } from "../ui/virtual-layout";
-import { countBigPasses, fastest, measured, median, perfLog } from "./measure";
+import { countBigPasses, fastest, measured, measuredAsync, median, perfLog, tally } from "./measure";
 import { LISTS, ROW, RUNS, TASKS, VIEWPORT, bigHarness, domCleanup, taskId } from "./view-edit-fixture";
 
 // The calendar, the Eisenhower matrix and Search (issue 41). On every change the calendar places its dated tasks
@@ -170,5 +170,41 @@ describe(`#41: one edit with the calendar, the matrix or Search at ${TASKS} task
 		}
 		perfLog(`issue-41: Search at ${TASKS} tasks, passes over the tasks per redraw: ${JSON.stringify(counts)}`);
 		expect(counts).toEqual({ "shown, after an edit": 1, "shown, drawn again": 0, "hidden, after an edit": 0, "hidden, drawn again": 0 });
+	}, 120_000);
+
+	it("#335: a letter in Search reads the tasks once and draws few of its thousands of results", async () => {
+		const { h } = await bigHarness();
+		const host = new U1Host(h);
+		const container = document.body.appendChild(document.createElement("div"));
+		dom.containers.push(container);
+		dom.layout = fakeLayout({
+			viewport: (el) => (el.classList.contains("cp-main") ? VIEWPORT : undefined),
+			height: (el) => (el.classList.contains("cp-task-row") ? ROW : undefined),
+		});
+		const drawn = () => container.querySelectorAll(".cp-task-row").length;
+		const count = () => Number(container.querySelector(".cp-count-pill")?.textContent);
+		const type = async (query: string) => {
+			const { result, ms } = await measuredAsync(() =>
+				countBigPasses(async () => {
+					render(
+						createElement(SearchSection, { host, state: h.app.store.state, ctx: h.app.queryContext(), ui: { ...initialSearchState(), query }, setUi: () => undefined, onOpenCategory: () => undefined, onOpenHabit: () => undefined, visible: true }),
+						container,
+					);
+					await settle();
+				}),
+			);
+			perfLog(`issue-335: Search at ${TASKS} tasks, "${query}": ${ms.toFixed(1)} ms, ${count()} results, ${drawn()} rows drawn, passes: ${tally(result.passes) || "none"}`);
+			return result.passes.length;
+		};
+		// The first one also builds the task index, for the subtask counts.
+		await type("t");
+		for (const completedOpen of [false, true]) {
+			if (completedOpen) await click(container.querySelector(".cp-completed-toggle"));
+			for (const query of ["ta", "task", "task 1", "task", "step"]) {
+				expect(await type(query), query).toBe(1);
+				expect(count(), query).toBeGreaterThan(5_000);
+				expect(drawn(), query).toBeLessThan(100);
+			}
+		}
 	}, 120_000);
 });

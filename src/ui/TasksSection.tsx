@@ -285,7 +285,6 @@ export function TasksSection(props: {
 									host={host}
 									sort={DRAG_VIEWS.has(view.kind) ? ui.filter.sort : undefined}
 									readOnly={readOnly}
-									virtualize={true}
 									view={shownKey}
 									subtaskCounts={subtaskCounts}
 									state={state}

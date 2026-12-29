@@ -35,7 +35,7 @@ interface Mount {
 	draw: (groups?: ViewGroup[], extra?: Partial<Parameters<typeof TaskList>[0]>) => Promise<void>;
 }
 
-async function mount(count: number, opts: { virtualize?: boolean; groups?: (all: ViewGroup[]) => ViewGroup[]; layout?: boolean } = {}): Promise<Mount> {
+async function mount(count: number, opts: { groups?: (all: ViewGroup[]) => ViewGroup[]; layout?: boolean } = {}): Promise<Mount> {
 	const h = await appHarness();
 	seedTasks(h, count);
 	const host = new U1Host(h);
@@ -64,7 +64,6 @@ async function mount(count: number, opts: { virtualize?: boolean; groups?: (all:
 					emptyText=""
 					label="Inbox"
 					sort="manual"
-					virtualize={opts.virtualize !== false}
 					onSelect={(id) => (selected = id)}
 					{...extra}
 				/>
@@ -109,19 +108,14 @@ function prioritise(m: Mount, half: number, first: 0 | 1 | 2 | 3, second: 0 | 1 
 const byPriority = (m: Mount) => buildList(m.h.app.store.state, { kind: "inbox" }, m.h.app.queryContext(), ascending, "", undefined, { groupBy: "priority" }).groups;
 
 describe("at or below the threshold", () => {
-	it("renders exactly the markup it renders without windowing", async () => {
-		const plain = await mount(VIRTUAL_THRESHOLD, { virtualize: false });
-		const windowed = await mount(VIRTUAL_THRESHOLD);
-		expect(rows(windowed)).toHaveLength(VIRTUAL_THRESHOLD);
-		expect(windowed.root.querySelector(".cp-virtual-spacer")).toBeNull();
-		// The element IDs come from a page-wide counter, so they differ between two mounts.
-		const markup = (m: Mount) => m.root.innerHTML.replace(/cp-list-\d+/g, "cp-list-N");
-		expect(markup(windowed)).toBe(markup(plain));
-	});
-
-	it("Search and the Calendar do not opt in: a long list there draws every row", async () => {
-		const m = await mount(400, { virtualize: false });
-		expect(rows(m)).toHaveLength(400);
+	it("draws every row in the plain markup; one more row windows the list and changes no row but its place in the set", async () => {
+		const plain = await mount(VIRTUAL_THRESHOLD);
+		expect(rows(plain)).toHaveLength(VIRTUAL_THRESHOLD);
+		expect(plain.root.querySelector(".cp-virtual-spacer, [aria-setsize], [aria-posinset]")).toBeNull();
+		const windowed = await mount(VIRTUAL_THRESHOLD + 1);
+		expect(windowed.root.querySelector(".cp-virtual-spacer")).not.toBeNull();
+		const markup = (m: Mount) => rows(m).slice(0, 10).map((r) => r.outerHTML.replace(/ aria-(?:setsize|posinset)="\d+"/g, ""));
+		expect(markup(windowed)).toEqual(markup(plain));
 	});
 });
 

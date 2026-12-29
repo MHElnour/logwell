@@ -5,17 +5,20 @@ import * as views from "../../src/app/views";
 import * as format from "../../src/ui/format";
 import { useFocus } from "../../src/ui/hooks";
 import * as rowMeta from "../../src/ui/rowMeta";
-import { type AppMount, click, fakeTimers, flushEffects, mountApp, mountNode, settle } from "./app-helpers";
+import * as virtual from "../../src/ui/virtual";
+import { type AppMount, click, fakeTimers, flushEffects, mountApp, mountNode, seedTasks, settle, typeInto } from "./app-helpers";
+import * as queries from "../../src/domain/queries";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
 import { syncLinkId } from "../../src/domain/types";
-import { storeOverride } from "../app/harness";
+import { appHarness, storeOverride } from "../app/harness";
 import { movedDate } from "../domain/recurrence-fixtures";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
 // Tasks section render that rebuilds its rows), globalSearch (once per change of what Search reads, only while
-// Search is shown) and the format helper TaskRow calls on every render of a dated row.
+// Search is shown), the format helper TaskRow calls on every render of a dated row, and what a list does once for all
+// its rows: the split into open and completed (isOpenEntry) and the places of a windowed list (itemOffsets).
 
 vi.mock("../../src/app/views", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/app/views")>();
@@ -28,6 +31,15 @@ vi.mock("../../src/ui/format", async (importActual) => {
 vi.mock("../../src/ui/rowMeta", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/ui/rowMeta")>();
 	return { ...actual, metaLine: vi.fn(actual.metaLine) };
+});
+
+vi.mock("../../src/ui/virtual", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/ui/virtual")>();
+	return { ...actual, itemOffsets: vi.fn(actual.itemOffsets) };
+});
+vi.mock("../../src/domain/queries", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/domain/queries")>();
+	return { ...actual, isOpenEntry: vi.fn(actual.isOpenEntry) };
 });
 
 describe("render passes", () => {
@@ -87,6 +99,20 @@ describe("render passes", () => {
 			await flushEffects();
 			expect(searches() - s2).toBe(2);
 			expect(m.root.querySelector(".cp-search")?.textContent).toContain("Call list");
+		});
+
+		it("#335: selecting one of many results splits off the completed ones and places the rows no second time", async () => {
+			const h = await appHarness();
+			seedTasks(h, 400, (i) => (i < 200 ? {} : { status: "completed", completedAt: "2026-09-30T10:00:00.000Z" }));
+			const m = await mountApp({}, { harness: h });
+			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
+			await typeInto(m.root.querySelector<HTMLInputElement>('.cp-search-box input[type="search"]')!, "task");
+			const counted = [vi.mocked(queries.isOpenEntry), vi.mocked(virtual.itemOffsets)];
+			for (const f of counted) f.mockClear();
+			await click(m.root.querySelector(".cp-search .cp-task-row"));
+			expect(m.root.querySelector(".cp-search .cp-task-row.is-selected")).not.toBeNull();
+			// The selected row, drawn again, asks once for itself.
+			expect(counted.map((f) => f.mock.calls.length)).toEqual([1, 0]);
 		});
 
 		it("selecting a row re-renders only the row that was selected", async () => {

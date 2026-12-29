@@ -154,7 +154,6 @@ function TasksBody(props: BlockTasksBody) {
 				emptyText={NO_TASKS_TEXT}
 				label="Tasks"
 				onSelect={props.onOpenTask}
-				virtualize
 				scroller={BODY_SCROLLER}
 				completed={NO_COMPLETED}
 				block={props.row}

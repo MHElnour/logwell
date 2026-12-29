@@ -335,6 +335,8 @@ export function VirtualRows<T>(props: VirtualRowsProps<T>) {
 		outer?.addEventListener("scroll", check, { passive: true });
 		const ro = win !== null && typeof win.ResizeObserver === "function" ? new win.ResizeObserver(check) : null;
 		ro?.observe(inner);
+		// What is above the listbox can move it without a scroll or a render of its own, such as filters that open there.
+		for (const el of inner.children) if (!el.contains(box)) ro?.observe(el);
 		// Up to the outer scroller, also what lies in between: a list beside this one that grows moves this one there
 		// without a scroll.
 		if (outer !== null) for (let el = inner.parentElement; el !== null; el = el === outer ? null : el.parentElement) ro?.observe(el);

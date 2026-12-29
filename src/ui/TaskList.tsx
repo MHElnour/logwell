@@ -73,14 +73,12 @@ export function TaskList(props: {
 	 * `collapsed` and `onToggle` are keyed by `sectionKey`. `addRequest` opens the name field when it changes.
 	 */
 	sections?: { categoryId: ID; hasAny: boolean; collapsed: (key: string) => boolean; onToggle: (key: string) => void; addRequest: number };
-	/**
-	 * With more than VIRTUAL_THRESHOLD rows, draw only the rows near the viewport of `scroller`: the Tasks section, the
-	 * task block and the calendar's Unscheduled drawer turn it on. Search leaves it off.
-	 */
-	virtualize?: boolean;
 	/** What the user chose to see (`useScrollAnchor`); a change of it is not a change of the tasks. Omit it where nothing can be chosen. */
 	view?: string;
-	/** The scrolling ancestor the windowed rows follow (`closest()` selector). Default: the Tasks section's `.cp-main`. */
+	/**
+	 * The scrolling ancestor (`closest()` selector). With more than VIRTUAL_THRESHOLD rows, only those near its viewport
+	 * are drawn. Default: `.cp-main`, of the Tasks and Search sections.
+	 */
 	scroller?: string;
 	/** Set in a dashboard block, whose rows have no menu and complete through this handler. */
 	block?: BlockRowOps;
@@ -135,7 +133,7 @@ export function TaskList(props: {
 	const isCollapsed = (g: ViewGroup) => sectioned && g.section !== undefined && props.sections !== undefined && props.sections.collapsed(sectionKey(props.sections.categoryId, g.section.id));
 	// The rows the listboxes would draw (the paged Completed group draws at most a page at a time).
 	const drawable = shownGroups.reduce((n, g) => n + (isCollapsed(g) ? 0 : g.entries.length), 0) + (showDone ? completed.length : 0);
-	const windowed = props.virtualize === true && drawable > VIRTUAL_THRESHOLD;
+	const windowed = drawable > VIRTUAL_THRESHOLD;
 	const scroller = props.scroller ?? ".cp-main";
 	useScrollAnchor([windowed, ...props.groups.map((g) => g.entries), props.completed?.entries], () => {
 		const el = listRef.current?.closest<HTMLElement>(scroller) ?? null;

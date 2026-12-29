@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
+import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import { buildList, sidebarCounts } from "../../src/app/views";
 import { emptyFilter } from "../../src/domain/queries";
@@ -105,20 +106,32 @@ async function bigState(total = TOTAL) {
 	return { h, state, tasks, host, ctx: h.app.queryContext() };
 }
 
+/** A scroller tall enough to show every row of the Inbox, so that the list draws them all. */
+function tallScroller(): HTMLElement {
+	const el = document.createElement("div");
+	el.className = "cp-main";
+	Object.defineProperty(el, "clientHeight", { value: OPEN_ROWS * 100 });
+	return el;
+}
+
+/** Draws the Inbox as it is on screen: `act` also runs the second render, which follows the first look at the scroller. */
+function drawInbox({ state, host, ctx }: Awaited<ReturnType<typeof bigState>>, container: HTMLElement): void {
+	const groups = buildList(state, { kind: "inbox" }, ctx, emptyFilter(), "").groups;
+	void act(() =>
+		render(<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />, container),
+	);
+}
+
 describe(`performance at ${TOTAL} tasks`, () => {
 	it("rendering the Inbox scans the task map a constant number of times", async () => {
-		const { state, tasks, host, ctx } = await bigState();
-		const container = document.createElement("div");
+		const big = await bigState();
+		const container = tallScroller();
 		try {
-			tasks.scans = 0;
-			const groups = buildList(state, { kind: "inbox" }, ctx, emptyFilter(), "").groups;
-			render(
-				<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />,
-				container,
-			);
+			big.tasks.scans = 0;
+			drawInbox(big, container);
 			expect(container.querySelectorAll(".cp-task-row")).toHaveLength(OPEN_ROWS);
 			// O(n): a few passes in total, never one per row.
-			expect(tasks.scans).toBeLessThanOrEqual(3);
+			expect(big.tasks.scans).toBeLessThanOrEqual(3);
 		} finally {
 			render(null, container);
 		}
@@ -128,17 +141,16 @@ describe(`performance at ${TOTAL} tasks`, () => {
 		type Big = Awaited<ReturnType<typeof bigState>>;
 		const large = await bigState();
 		let small: Big | null = await bigState(TOTAL / 4);
-		const inbox = ({ state, host, ctx }: Big, container: HTMLElement) => {
-			sidebarCounts(state, ctx);
-			const groups = buildList(state, { kind: "inbox" }, ctx, emptyFilter(), "").groups;
-			render(<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />, container);
+		const inbox = (big: Big, container: HTMLElement) => {
+			sidebarCounts(big.state, big.ctx);
+			drawInbox(big, container);
 		};
 		/**
 		 * The rows the Inbox of `big` draws. Counted by walking the elements: happy-dom keeps what a `querySelectorAll` over
 		 * thousands of rows matched after they are unmounted, about 300 MB per query here.
 		 */
 		const rowsOf = (big: Big) => {
-			const container = document.createElement("div");
+			const container = tallScroller();
 			inbox(big, container);
 			let rows = 0;
 			const walk = (el: Element | null): void => {
@@ -151,8 +163,8 @@ describe(`performance at ${TOTAL} tasks`, () => {
 			render(null, container);
 			return rows;
 		};
-		const largeContainer = document.createElement("div");
-		const smallContainer = document.createElement("div");
+		const largeContainer = tallScroller();
+		const smallContainer = tallScroller();
 		/**
 		 * Query and render of the Inbox of `big`, as when the view opens, then its unmount, so at most one Inbox is in the
 		 * DOM at a time; both sizes pay the unmount alike.
