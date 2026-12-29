@@ -1368,6 +1368,60 @@ describe("edits whose write to the database file failed until the app was killed
 		await expectToldOnce(a, ["e1", "saved"], "theirs");
 	});
 
+	const newer = (text: string): string => atSchema(descendant(text, (d) => d, "r-newer"), 99);
+	const pendingWhen: { state: string; file: (text: string) => string }[] = [
+		{ state: "the file was damaged", file: damaged },
+		{ state: "a newer version of the file came", file: newer },
+		{ state: "a newer version of another database came", file: () => newer(emptyDbText("db-2", "r-other")) },
+	];
+
+	it.each(
+		pendingWhen.flatMap((p) => [
+			{ ...p, then: "the file is as it was", next: (text: string) => text, shown: "saved" },
+			{ ...p, then: "another device went on from the file", next: theirs, shown: "theirs" },
+		]),
+	)("#348: not saved yet when $state, the app was killed, and $then: the copy made then is told once", async ({ file, next, shown }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		a.addTask(makeTask("pending"));
+		a.fs.files.set(a.dbPath, file(text));
+		await a.store.handleExternalChange();
+		expect(a.store.readOnlyState).not.toBeNull();
+		const copies = (await a.store.listConflicts()).filter((c) => c.kind === "conflict");
+		await arrive(a, next(text), "file replaced", false);
+		expect((await a.store.listConflicts()).filter((c) => c.kind === "conflict")).toEqual(copies);
+		await expectToldOnce(a, ["pending", "saved"], shown);
+	});
+
+	it("#348: a replacement of all records not saved yet when the file was damaged, and the app was killed: the copy made then is told once", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		const locked = lock(a);
+		await a.store.replaceAll(collectionsOf(withTask(load(emptyDbText()), makeTask("imported")).next), "pre-import");
+		locked.restore();
+		a.fs.files.set(a.dbPath, damaged(text));
+		await a.store.handleExternalChange();
+		await arrive(a, text, "file replaced", false);
+		await expectToldOnce(a, ["imported"], "saved");
+	});
+
+	it("#348: a copy told when another database came is not told again when the first one is back", async () => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "saved");
+		const text = a.dbText();
+		a.addTask(makeTask("pending"));
+		await arrive(a, emptyDbText("db-2", "r-other"), "file replaced", true);
+		expect(announced(a)).toEqual([["pending", "saved"]]);
+		await a.store.close();
+		await arrive(a, text, "file replaced", false);
+		expect(announced(a)).toEqual([]);
+	});
+
 	it("#315: once they are in a copy, a damaged file shows the version without them", async () => {
 		const a = harness();
 		await a.store.open();
