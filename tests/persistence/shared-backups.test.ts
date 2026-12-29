@@ -2188,6 +2188,26 @@ describe("backups that do not lead to the last save any more", () => {
 	});
 
 	it.each([
+		{ name: "damaged", became: damaged },
+		{ name: "one of a newer version", became: (text: string) => atSchema(descendant(text, (d) => d, "r-newer"), 99) },
+	])("#348: no backup took the last save, the file is $name now, and the app was killed: the next open still finds that save", async ({ became }) => {
+		const a = harness();
+		await a.store.open();
+		await save(a, "one");
+		const full = interceptWrite(a, (p) => p !== a.dbPath, () => {
+			throw new Error("The folder is locked.");
+		});
+		for (let i = 0; i < 2; i++) a.fs.failNextWrite((p) => p === JOURNAL_PATH);
+		await save(a, "last");
+		full.restore();
+		expect(a.fs.files.get(JOURNAL_PATH)).not.toContain(`"id":"last"`);
+		a.fs.files.set(a.dbPath, became(a.dbText()));
+		await a.store.handleExternalChange();
+		await arrive(a, theirsNow, "file replaced", false);
+		await expectToldOnce(a, ["last", "one"], "theirs");
+	});
+
+	it.each([
 		{ name: "this version", as: (e: JournalEntry): JournalEntry => e },
 		{ name: "0.7.0", as: ({ rev, base, at, ops, own, after }: JournalEntry): JournalEntry => ({ rev, base, at, ops, own, after }) },
 	])("#348: only a full copy from before this device went on from another version is left, and $name shortened the journal since: the edits told then are not in what is left", async ({ as }) => {

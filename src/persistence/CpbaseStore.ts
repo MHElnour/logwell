@@ -1348,6 +1348,8 @@ export class CpbaseStore {
 			// pending edits are kept as a copy, announced when a valid file returns.
 			// They are nowhere else, so their copy comes before that of the damaged text.
 			let copy = this.isDirty ? await this.writeConflictCopy() : null;
+			// A save that no backup took was only in the file, so its entry must not wait for the next save.
+			await this.backups?.appendWaiting().catch(() => undefined);
 			// A damaged file of an unknown database has no backup folder. Its text stays where it is, since it is not written.
 			if (result.kind === "failed") await this.backups?.writeConflict(text, damagedCopyLabel(result.failure));
 			// No await from the last look at what is pending to the read-only state, so
