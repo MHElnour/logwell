@@ -256,7 +256,9 @@ A save writes a journal entry (`src/persistence/journal.ts`) to this device's jo
 
 The vault `modify` event of the database file reaches the open session, or the session still opening (`openingSession` in `src/main.ts`), whose store queues it after its open. `applyExternal` handles both a vault `modify` event and a failed compare-and-swap, and decides between ignore, reload and conflict copy by whether the incoming revision is our own, descends from ours or forks (`leavesOutEdits`, below); the session turns a conflict into the **Keep mine** and **Keep theirs** notice.
 
-Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came.
+A state this device stands on is replaced only when the new one is certain to hold its edits, or once they are in a copy: every check (`checkLostRevision`) ends before the version is taken in, before a save can make the file this device's own and before the place in the journal moves. When a check fails, nothing is written and the next open or retry makes it again. A store whose `open` failed writes nothing on `close`.
+
+Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came. Until then the copy is the state this device stands on, logged in its journal like a save, so an app killed in between finds and announces it on the next open.
 
 A copy that cannot be written stops the change: `takeExternal` leaves memory and the file as they are, raises a `save-error` and retries like a failed save. The tries leave one copy of the edits (`keptPending`): it is used again when it holds them all, else a new one is written under a name of its own before the older one is removed, never over it. A migrated or repaired version is loaded at once, but written only when a snapshot holds its text (`original`); until then the edits made in it are in the journal and this device's own copy.
 
@@ -264,7 +266,7 @@ A copy that cannot be written stops the change: `takeExternal` leaves memory and
 
 A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/backups.ts`) splits it. `snapshots/` and `conflicts/` are one history for all devices, trimmed by whichever device saves. `devices/<deviceId>.…` is written and removed only by the device with that id: its journal and its bases, the 2 newest full copies its journal goes on from. A base is written before the shared snapshot, and older bases are removed only once the newest one holds what is in the database file. The files of an id no longer in use stay. The `journal.ndjson` of versions up to 0.6.0 is read, never written.
 
-`recoverLatest` and `recoverRevision` look at everything in the folder. A state that holds the one this device stands on comes before a newer one that does not; of several that hold it the newest wins, whichever device wrote it, and one that goes on from another is newer whatever their clocks say. `checkLostRevision` looks for that state in the loaded file on open, and when a readable file ends a read-only state.
+`recoverLatest` and `recoverRevision` look at everything in the folder. A state that holds the one this device stands on comes before a newer one that does not; of several that hold it the newest wins, whichever device wrote it, and one that goes on from another is newer whatever their clocks say. `checkLostRevision` looks for that state in the loaded file on open, when a readable file ends a read-only state, and when a file of another database arrives.
 
 ### Dropped edits
 
@@ -274,17 +276,19 @@ An incoming history under 50 entries that lacks our revision, or one that holds 
 
 Version 0.6.0 drops the entry when it saves. Then the records tell: `hasSeen` looks for what this device's last saves wrote, exactly as they stamped it, and `holdsEditsMissingFrom` compares all records when that says nothing. A record that is not there counts as missing, although it can have been deleted there. After a notice the incoming version is the one this device knows, so nothing is told twice.
 
+A version can also go on from ours and still lack part of it: an older Logwell drops what its schema cannot hold (moved dates before schema 8, calendar links before 9). `droppedOf` and `wasDropped` look for that with the schema the file was written as, not the one it was upgraded to. The header of a schema 9 file names the revision its unbroken run of such versions was built on (`linksStart`), and each journal entry logs it for its state. Links missing from a version with the same start were removed on purpose; with another start, they were dropped. An older version used on this device itself logs entries without that field, and then the last state with links before them is looked for too (`lastLinked`).
+
 ### The journal
 
 The last entry of this device's journal says where it stands (`standing`): its last save, or the version it went on from after a notice (`goOnFrom`, an entry with `own`, the last revision of this device in that version). Local storage can lose its last changes when the app is killed, so it is a hint only: it counts when the journal does not know the revision it names, which is so after a save with 0.6.0. An entry that cannot be written is tried again once the database file is written, and else kept and written with the next one (`appendJournal`), so the journal has no gap.
 
-A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries, with the edits of the last one only. Each entry names the one before it of the same device (`after`): two devices with a copied id write one journal, and this tells their entries apart (`ownEntries`).
+A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries, with the edits of the last one only. It writes them to `devices/<deviceId>.journal.trimmed` before it writes over the journal, so a crash in between leaves one of the two whole, and the next session ends the trim. An empty journal of an earlier version leaves the place to this device's newest base. Each entry names the one before it of the same device (`after`): two devices with a copied id write one journal, and this tells their entries apart (`ownEntries`).
 
 The entry is written before the database file is. If that write keeps failing until the app is killed, the next open therefore finds the edits missing from the file and keeps them as a conflict copy. Every retry goes on from the attempt before it (`attempt`), which may have landed. The entry of `goOnFrom` also ends what the journal still has after the loaded version, since those edits are in a copy. When no full copy leads to them, the copy is the incoming version with the journal's entries applied to it, from the newest version in its history that they go on from (`replayOn`); when that is not possible either, the notice names no copy.
 
 ### Read-only states
 
-The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells when the state it wrote lacks the one this device stands on).
+The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells before it saves when the state shown lacks the one this device stands on, or links that any device saved before it). A conflict copy of a newer schema has that schema in its name, so the Data page offers **Dismiss** only until an update can read it.
 
 `AppStore.run` refuses commands in both states, and the UI shows `ReadOnlyBanner` (`src/ui/Banners.tsx`). What a user sees of backups, snapshots and restoring is in [Back up and restore](../your-data.md#back-up-and-restore).
 
