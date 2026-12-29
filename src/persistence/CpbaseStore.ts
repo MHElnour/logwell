@@ -462,10 +462,11 @@ export class CpbaseStore {
 	private announcedCopy: Pick<ConflictCopy, "commits" | "meta"> | null = null;
 	/** The file holds a version that could not be taken in, since what it replaces could not be kept. The next flush tries again. */
 	private externalWaits = false;
-	/** The app quits. A notice raised now goes away with the window, so what it tells does not count as told. */
+	/**
+	 * The app quits, until the user shows that it was cancelled: with an edit, or by handling a conflict copy. A notice
+	 * raised meanwhile, also when the plugin is unloaded, goes away with the window, so what it tells does not count as told.
+	 */
 	private quitting = false;
-	/** The copy of pending edits that a quit told of last. The session shows no second notice of it when it is closed after that. */
-	private toldInQuit: string | null = null;
 	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
 	private original: { result: RewriteReason; text: string } | null = null;
 
@@ -1050,6 +1051,8 @@ export class CpbaseStore {
 		this.current = next;
 		this.commits++;
 		if (ops.length === 0) return;
+		// One that comes in while the last save runs is no sign of the user.
+		if (this.ioJobs === 0) this.quitting = false;
 		this.pendingOps.push(...ops);
 		this.scheduleSave();
 	}
@@ -1094,18 +1097,12 @@ export class CpbaseStore {
 	/**
 	 * The last save before the app quits: like close(), edits that cannot be
 	 * written are kept as a conflict copy, since no retry may run. The store stays
-	 * open (a quit can be cancelled). What is told from now until it is done is told again on the next open. Never rejects.
+	 * open (a quit can be cancelled). What is told from now on is told again on the next open (`quitting`). Never rejects.
 	 */
 	flushBeforeQuit(): Promise<void> {
 		this.clearTimers();
 		this.quitting = true;
-		return this.enqueue(async () => {
-			try {
-				await this.saveOrKeepPending();
-			} finally {
-				this.quitting = false;
-			}
-		});
+		return this.enqueue(() => this.saveOrKeepPending());
 	}
 
 	/** The header of the next write of what is in memory, on top of `prev`. A version once reached stays, whatever is removed later. */
@@ -1609,9 +1606,15 @@ export class CpbaseStore {
 		await this.restoreText(text, "conflict copy");
 	}
 
-	/** Moves a handled conflict copy to resolved. */
-	async resolveConflict(conflictPath: string): Promise<void> {
-		await this.requireBackups().resolveConflict(conflictPath);
+	/** Moves a handled conflict copy to resolved. The user is there then, so what a cancelled quit told counts as told from now on. */
+	resolveConflict(conflictPath: string): Promise<void> {
+		return this.enqueue(async () => {
+			await this.requireBackups().resolveConflict(conflictPath);
+			if (!this.quitting) return;
+			this.quitting = false;
+			// Edits that are in no file yet, or a file that is not used, leave the place to what comes next.
+			if (!this.isDirty && this.readOnly === null) await this.goOnFrom(this.data.meta);
+		});
 	}
 
 	async listSnapshots(): Promise<BackupInfo[]> {
@@ -1677,8 +1680,7 @@ export class CpbaseStore {
 	/** Says where pending edits were kept. The next open need not look for them, unless only a quit told of them. */
 	private async tellPendingKept(copy: ConflictCopy): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path: copy.path });
-		if (this.quitting) this.toldInQuit = copy.path;
-		if (this.toldInQuit === copy.path) return;
+		if (this.quitting) return;
 		// A newer-schema file of another database can be shown by then, which has no place in the journal of this one.
 		if (this.data.meta.dbId === this.backupsDbId) await this.goOnFrom(this.data.meta);
 		else await this.goOnBefore(copy);
