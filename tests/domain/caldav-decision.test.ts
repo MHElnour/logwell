@@ -208,7 +208,31 @@ describe("a task with a link", () => {
 			["repeats", task({ ...DONE, ...REPEATS })],
 			["goes to the Trash", null],
 		])("is deleted when the task %s", (_name, t) => {
-			expectAction(decideFor(t, link, crossedOut), { kind: "delete", etag: "v2", lost: {}, hadUserText: true });
+			expectAction(decideFor(t, link, crossedOut), { kind: "delete", etag: "v2", lost: { title: "Call Sam" }, hadUserText: true });
+		});
+
+		it("is not told apart from an edit made here by its link: that edit stays when the cancellation is taken off", () => {
+			const movedHere = task({ ...DONE, scheduled: AT_15 });
+			const before = linkOf(task(DONE));
+			const text = textOf(task(DONE));
+			const seen = synced(decideFor(movedHere, before, there(cancelledOf(text))));
+			expectAction(seen, { patch: {}, lost: {}, send: null, link: { etag: "v2", base: syncedValues(task(DONE)) } });
+			const known = linkOf(AGREED, seen.link);
+			expect(decideFor(movedHere, known, there(cancelledOf(text)))).toEqual({ kind: "nothing" });
+			const back = synced(decideFor(movedHere, known, there(text, "v3")));
+			expectAction(back, { patch: {}, lost: {} });
+			expect(summaryAfter(back)).toMatchObject({ start: AT_15 });
+			// What the calendar changed is taken then, as if the event had not been cancelled in between.
+			expectAction(decideFor(task(DONE), link, there(edited(text, { title: "✓ Call Sam" }), "v3")), { kind: "sync", patch: { title: "Call Sam" }, lost: {} });
+		});
+
+		it("keeps the doubt whether a send had arrived: Logwell wins when the cancellation is taken off, and that is told", () => {
+			const moved = decideFor(task({ scheduled: AT_15 }), linkOf(), there(textOf(AGREED), "v1"));
+			const movedDone = task({ ...DONE, scheduled: AT_15 });
+			const text = unmarked(textOf(AGREED));
+			const seen = synced(decideFor(movedDone, linkOf(AGREED, "link" in moved ? moved.link : {}), there(cancelledOf(text))));
+			expectAction(seen, { patch: {}, lost: {}, send: null, link: { etag: "v2", base: {} } });
+			expectAction(decideFor(movedDone, linkOf(AGREED, seen.link), there(text, "v3")), { kind: "sync", patch: {}, lost: { scheduled: AT_10 } });
 		});
 
 		it("comes back without a word when the task is opened again, as after a deletion", () => {
