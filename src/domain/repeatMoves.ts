@@ -45,7 +45,7 @@ export function moveOneDate(task: RepeatingTask, to: DateSpec, now: Instant): Re
  * The date the task is on and every later one move: the repeat starts again on `to`, at its time, with the weekday or the
  * day of the month that moved. It keeps its end; an end date before `to` goes.
  */
-export function moveLaterDates(task: RepeatingTask, to: DateSpec, { now, zone }: MoveMoment): RepeatingTask {
+export function moveLaterDates(task: RepeatingTask, to: DateSpec, { now, zone }: Pick<MoveMoment, "now" | "zone">): RepeatingTask {
 	const { rule, end } = requireRepeat(task.repeat);
 	const from = dateSpecWallDate(task.repeat.start);
 	const date = dateSpecWallDate(to);

@@ -2,10 +2,11 @@ import { DomainError, invalidValue, refuseReadOnly } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
-import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
+import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, doesRepeat, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
 import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, requireRepeatEnd, requireRepeatRule, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
-import { isRepeatingTask } from "../domain/repeatMoves";
+import { requireRepeat } from "../domain/repeat";
+import { isRepeatingTask, moveLaterDates, moveOneDate, type RepeatingTask } from "../domain/repeatMoves";
 import { sameJson } from "../domain/text";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
 import {
@@ -72,7 +73,7 @@ export interface TaskPatch {
 	/**
 	 * With `scheduled`, of a repeating task: the date that moves there, alone or, the current one, with every later one.
 	 * Refused with the reason `RecurrenceService.moveChoices` gives. Without it `scheduled` moves the current date and
-	 * every later one.
+	 * every later one; of a task that keeps its own repeat, only the date it is on.
 	 */
 	occurrence?: { date: LocalDate; scope: MoveScope };
 	deadline?: DateSpec | null;
@@ -383,7 +384,10 @@ export class TaskService {
 		if (patch.scheduled !== undefined) {
 			const spec = normalizeSpec(patch.scheduled, warnings);
 			// The schedule of a repeating task is its series.
-			if (current.recurrence === null) {
+			if (isRepeatingTask(current)) {
+				if (spec === null) next.repeat = next.scheduled = null;
+				else ({ repeat: next.repeat, scheduled: next.scheduled, reanchored } = this.movedRepeat(tx, current, spec, patch.occurrence));
+			} else if (current.recurrence === null) {
 				if (patch.occurrence !== undefined) invalidValue("This task does not repeat.");
 				next.scheduled = spec;
 			} else if (spec === null) {
@@ -395,7 +399,7 @@ export class TaskService {
 		}
 		if (patch.deadline !== undefined) {
 			next.deadline = normalizeSpec(patch.deadline, warnings);
-			if (next.deadline !== null && next.recurrence !== null) throw new DomainError("InvalidValue", NO_DEADLINE);
+			if (next.deadline !== null && doesRepeat(next)) throw new DomainError("InvalidValue", NO_DEADLINE);
 		}
 		if (patch.plannedDurationMin !== undefined) next.plannedDurationMin = requireDuration(patch.plannedDurationMin);
 		if (patch.urgent !== undefined) next.urgent = patch.urgent;
@@ -425,6 +429,21 @@ export class TaskService {
 			}
 		}
 		return { current, next, moved, reanchored };
+	}
+
+	/**
+	 * Moves the date a repeating task is on to `spec`: alone, unless `occurrence` takes every later one along. The date it
+	 * names is the one of the rule the task stands for (`repeat.start`), so a stale row moves nothing.
+	 */
+	private movedRepeat(tx: Tx, task: RepeatingTask, spec: DateSpec, occurrence: TaskPatch["occurrence"]): Pick<Task, "repeat" | "scheduled"> & Pick<TaskResult, "reanchored"> {
+		const { start } = task.repeat;
+		if (occurrence !== undefined && occurrence.date !== dateSpecWallDate(start)) invalidValue("This task is not due on that date.");
+		if (occurrence?.scope !== "later") return moveOneDate(task, spec, tx.now);
+		if (sameDateSpec(spec, start) && sameDateSpec(spec, task.scheduled)) return task;
+		const zone = this.settings.zone();
+		const moved = moveLaterDates(task, spec, { now: tx.now, zone });
+		const endCleared = requireRepeat(task.repeat).end.kind !== "never" && requireRepeat(moved.repeat).end.kind === "never";
+		return { ...moved, reanchored: { date: dateSpecDate(spec, zone), endCleared } };
 	}
 
 	/**
@@ -640,7 +659,7 @@ export class TaskService {
 		} else {
 			const parent = requireTask(tx, parentId);
 			assertCanBecomeSubtask(task, parent, tx.all("tasks"));
-			if (task.recurrence !== null) throw new DomainError("InvalidValue", "A repeating task cannot be a subtask.");
+			if (doesRepeat(task)) throw new DomainError("InvalidValue", "A repeating task cannot be a subtask.");
 			next = {
 				...task,
 				parentId,

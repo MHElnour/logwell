@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskPatch } from "../../src/app/TaskService";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
 import { writeRepeat } from "../../src/domain/repeat";
 import type { DateSpec, Repeat, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
-import { at, day, load, makeTask } from "../persistence/fixtures";
+import { at, day, load, makeTask, timed } from "../persistence/fixtures";
 import { type AppHarness, appHarness, expectDomainError } from "./harness";
 
 // What the services do with a task that keeps its repeat itself (`Task.repeat`). Which date comes next, and what a move
@@ -169,6 +170,110 @@ describe("changing the repeat", () => {
 		const h = await withTasks(gym());
 		expect(await undoable(h, STOP_REPEATING_LABEL, () => h.app.recurrence.stop("gym"))).toEqual({ ...RESULT, label: STOP_REPEATING_LABEL, seriesEnded: true });
 		expect(all(h)).toEqual([gym("2026-10-05", { repeat: null, status: "completed", completedAt: NOW, modifiedAt: NOW })]);
+	});
+});
+
+describe("moving a repeating task", () => {
+	const WEDNESDAY = day("2026-10-07");
+	const other = makeTask("other", { sortKey: "V" });
+
+	it.each<[string, TaskPatch]>([
+		["without a question", { scheduled: WEDNESDAY }],
+		["alone", { scheduled: WEDNESDAY, occurrence: { date: "2026-10-05", scope: "only" } }],
+	])("moves only this date when it is moved %s", async (_name, patch) => {
+		const h = await withTasks(gym(), other);
+		const r = await undoable(h, EDIT_TASK_LABEL, () => h.app.tasks.update("gym", patch));
+		expect(r).toEqual({ task: gym("2026-10-05", { scheduled: WEDNESDAY, modifiedAt: NOW }), warnings: [], changed: true });
+		expect(all(h)).toEqual([r.task, other]);
+	});
+
+	it("dropped at another place moves only this date, in the same write", async () => {
+		const h = await withTasks(gym(), other);
+		await undoable(h, MOVE_TASK_LABEL, () => h.app.tasks.place("gym", ["other", "gym"], { scheduled: WEDNESDAY }));
+		expect(task(h)).toEqual(gym("2026-10-05", { scheduled: WEDNESDAY, sortKey: task(h).sortKey, modifiedAt: NOW }));
+		expect(task(h).sortKey > "V").toBe(true);
+	});
+
+	it("moves the repeat too when every later one goes along, and says where it is now", async () => {
+		const until = gym("2026-10-05", { repeat: weekly("2026-10-05", { kind: "date", date: "2026-10-06" }) });
+		const h = await withTasks(until);
+		const to = at("2026-10-07", "23:30", "America/New_York");
+		const r = await undoable(h, EDIT_TASK_LABEL, () => h.app.tasks.update("gym", { scheduled: to, occurrence: { date: "2026-10-05", scope: "later" } }));
+		// 23:30 in New York is on the next day here.
+		expect(r.reanchored).toEqual({ date: "2026-10-08", endCleared: true });
+		expect(all(h)).toEqual([gym("2026-10-05", { scheduled: to, repeat: { rule: "FREQ=WEEKLY;BYDAY=WE", start: to }, modifiedAt: NOW })]);
+	});
+
+	it.each<[string, Task, TaskPatch]>([
+		["the date it is on", gym("2026-10-05", { scheduled: WEDNESDAY }), { scheduled: WEDNESDAY }],
+		["the date it is on, with every later one", gym(), { scheduled: day("2026-10-05"), occurrence: { date: "2026-10-05", scope: "later" } }],
+	])("to %s writes nothing", async (_name, t, patch) => {
+		const h = await withTasks(t);
+		expect(await h.app.tasks.update("gym", patch)).toEqual({ task: t, warnings: [], changed: false });
+		expect(h.app.store.canUndo).toBe(false);
+	});
+
+	it("back to its own date and time undoes a move of only this date", async () => {
+		const h = await withTasks(gym("2026-10-05", { scheduled: WEDNESDAY }));
+		await h.app.tasks.update("gym", { scheduled: day("2026-10-05") });
+		expect(all(h)).toEqual([gym("2026-10-05", { modifiedAt: NOW })]);
+	});
+
+	it("every later one takes the day it was moved to alone, when it stays there", async () => {
+		const h = await withTasks(gym("2026-10-05", { scheduled: WEDNESDAY }));
+		await h.app.tasks.update("gym", { scheduled: WEDNESDAY, occurrence: { date: "2026-10-05", scope: "later" } });
+		expect(task(h).repeat).toEqual({ rule: "FREQ=WEEKLY;BYDAY=WE", start: WEDNESDAY });
+	});
+
+	it("to a time the clock change skips is put on the next one, and told", async () => {
+		const h = await withTasks(gym());
+		const r = await h.app.tasks.update("gym", { scheduled: timed("2027-03-28T02:30") });
+		expect(r).toMatchObject({ task: { scheduled: timed("2027-03-28T03:30") }, warnings: ["dst-gap"] });
+	});
+
+	it("without a date it no longer repeats", async () => {
+		const h = await withTasks(gym());
+		await undoable(h, EDIT_TASK_LABEL, () => h.app.tasks.update("gym", { scheduled: null }));
+		expect(all(h)).toEqual([gym("2026-10-05", { scheduled: null, repeat: null, modifiedAt: NOW })]);
+	});
+
+	it.each<[string, TaskPatch, string]>([
+		["a date it has moved on from", { scheduled: WEDNESDAY, occurrence: { date: "2026-09-28", scope: "only" } }, "This task is not due on that date."],
+		["a coming date", { scheduled: WEDNESDAY, occurrence: { date: "2026-10-12", scope: "only" } }, "This task is not due on that date."],
+		["a date to none", { scheduled: null, occurrence: { date: "2026-10-05", scope: "only" } }, "The date is not valid."],
+	])("%s is refused", async (_name, patch, message) => {
+		const h = await withTasks(gym());
+		expect(await expectDomainError(h.app.tasks.update("gym", patch), "InvalidValue")).toBe(message);
+		expect(all(h)).toEqual([gym()]);
+	});
+});
+
+describe("other edits of a repeating task", () => {
+	it("change the task and leave its repeat alone", async () => {
+		const h = await withTasks(gym(), makeTask("pack", { parentId: "gym" }));
+		const home = await h.app.categories.create("Home");
+		await h.app.tasks.update("gym", { title: "Swim", categoryId: home.id, plannedDurationMin: 30, urgent: true });
+		expect(task(h)).toEqual(gym("2026-10-05", { title: "Swim", categoryId: home.id, plannedDurationMin: 30, urgent: true, sortKey: task(h).sortKey, modifiedAt: NOW }));
+		expect(task(h, "pack").categoryId).toBe(home.id);
+	});
+
+	it.each<[string, (h: AppHarness) => Promise<unknown>, string]>([
+		["a deadline", (h) => h.app.tasks.update("gym", { deadline: day("2026-10-09") }), "A repeating task has no deadline."],
+		["a place under another task", (h) => h.app.tasks.setParent("gym", "trip"), "A repeating task cannot be a subtask."],
+	])("%s is refused", async (_name, write, message) => {
+		const h = await withTasks(gym(), makeTask("trip"));
+		expect(await expectDomainError(write(h), "InvalidValue")).toBe(message);
+		expect(task(h)).toEqual(gym());
+	});
+
+	it("deleted and restored it repeats as before, and its completed days stay", async () => {
+		const h = await withTasks(gym());
+		await h.app.tasks.complete("gym");
+		const before = all(h);
+		const { batchId } = await h.app.tasks.delete("gym");
+		expect(all(h)).toEqual(before.filter((t) => t.id !== "gym"));
+		await h.app.tasks.restore(batchId);
+		expect(new Set(all(h))).toEqual(new Set(before));
 	});
 });
 

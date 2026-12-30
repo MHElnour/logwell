@@ -121,6 +121,9 @@ export function isOpen(task: Task): boolean {
 	return task.status === "open";
 }
 
+/** Whether the task repeats, in either form it can be stored in. */
+export const doesRepeat = (task: Pick<Task, "recurrence" | "repeat">): boolean => task.recurrence !== null || task.repeat !== null;
+
 /**
  * A repeating task whose repeat still runs: a series, not ended (`endedAt`), and open. Complete, Skip, Edit repeat
  * and Stop repeating act on its occurrences. Any other task, a series that has ended included, is a plain task to
