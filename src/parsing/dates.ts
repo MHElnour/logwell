@@ -206,11 +206,18 @@ function readerToday(context: chrono.ParsingContext): LocalDate {
 	return (context.option as Partial<ReaderOption>).today ?? `${String(ref.get("year") ?? 0).padStart(4, "0")}-${pad2(ref.get("month") ?? 0)}-${pad2(ref.get("day") ?? 0)}`;
 }
 
-/** Takes the year a number was read as from a date: `impliedYear` sets the one of its month and day. */
+/** The year of a month and day typed without one: that of the first such date on or after today (`impliedYear`). */
+function implyYear(c: chrono.ParsingComponents, today: LocalDate): void {
+	const date = monthDayOnOrAfter(`${pad2(c.get("month") ?? 0)}-${pad2(c.get("day") ?? 0)}`, today);
+	if (date !== null) c.imply("year", Number(date.slice(0, 4)));
+}
+
+/** Takes the year a number was read as from a date, whose year is then that of its month and day (`implyYear`). */
 function withoutYear(r: chrono.ParsingResult, today: LocalDate): void {
 	for (const c of r.end == null ? [r.start] : [r.start, r.end]) {
 		c.delete("year");
 		c.imply("year", Number(today.slice(0, 4)));
+		implyYear(c, today);
 	}
 }
 
@@ -282,9 +289,7 @@ const impliedYear: chrono.Refiner = {
 		const today = readerToday(context);
 		for (const r of results) {
 			for (const c of r.end == null ? [r.start] : [r.start, r.end]) {
-				if (!c.isCertain("month") || !c.isCertain("day") || c.isCertain("year")) continue;
-				const date = monthDayOnOrAfter(`${pad2(c.get("month") ?? 0)}-${pad2(c.get("day") ?? 0)}`, today);
-				if (date !== null) c.imply("year", Number(date.slice(0, 4)));
+				if (c.isCertain("month") && c.isCertain("day") && !c.isCertain("year")) implyYear(c, today);
 			}
 		}
 		return results;
