@@ -382,8 +382,12 @@ function goesOn(after: string, month: boolean): boolean {
 }
 /** chrono's own tag on a date it counted from today (`in 3 days`, `next week`). */
 const RELATIVE_DATE_TAG = "result/relativeDate";
+/** Only what joins the two sides of a range. */
+const RANGE_JOIN_ONLY_RE = new RegExp(`^${RANGE_JOIN_PATTERN}$`, "iu");
 /** The tag of a date that is title text where it stands (the end of a period in the middle of a title): only offered. */
 const OFFERED_TAG = "result/offered";
+/** Whether a reading is such a date; not a range that starts with one, which a date follows. */
+const isOffered = (r: chrono.ParsingResult | chrono.ParsedResult): boolean => r.end == null && r.start.tags().has(OFFERED_TAG);
 const NEXT_WEEKDAY_RE = new RegExp(`${BOUNDARY}(next\\s+weekday)${WORD_END}`, "iu");
 /** Not `sat` or `sun`, which are also everyday words (`next week sun cream`), and not a weekday with its day number. */
 const NEXT_WEEK_DAY_RE = new RegExp(`${BOUNDARY}(next\\s+week\\s+(${WEEKDAY_FULL_PATTERN}))${WORD_END}(?!\\s+${WEEKDAY_DAY})`, "iu");
@@ -543,6 +547,29 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	}),
 ];
 
+/** chrono's refiners that join two readings side by side: whether `first` and `second` are one, with the text between them. */
+interface JoiningRefiner extends chrono.Refiner {
+	shouldMergeResults(between: string, first: chrono.ParsingResult, second: chrono.ParsingResult, context: chrono.ParsingContext): boolean;
+}
+
+/**
+ * Whether two readings side by side are never one date: beside the end or the last day of a period that is title text
+ * where it stands (`OFFERED_TAG`), a day or a time is read alone (`Call Anna Saturday, end of October report`). Only a
+ * range of two dates may still have it as a side (`Trip end of October to Nov 5`).
+ */
+function readApart(between: string, first: chrono.ParsingResult, second: chrono.ParsingResult): boolean {
+	return (isOffered(first) || isOffered(second)) && (first.start.isOnlyTime() || second.start.isOnlyTime() || !RANGE_JOIN_ONLY_RE.test(between));
+}
+
+/** One of chrono's refiners, that joins no two readings that stay apart (`readApart`); any other refiner as it is. */
+function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
+	if (!("shouldMergeResults" in refiner)) return refiner;
+	const own = refiner as JoiningRefiner;
+	return Object.assign(Object.create(own) as JoiningRefiner, {
+		shouldMergeResults: (...pair: Parameters<JoiningRefiner["shouldMergeResults"]>) => !readApart(pair[0], pair[1], pair[2]) && own.shouldMergeResults(...pair),
+	});
+}
+
 /** Whether something `reader` reads in `text` carries `tag`: how one of chrono's readers is told from the others in a minified build. */
 const tags = (reader: chrono.Chrono, text: string, tag: string): boolean => reader.parse(text).some((r) => r.tags().has(tag));
 
@@ -554,12 +581,14 @@ const tags = (reader: chrono.Chrono, text: string, tag: string): boolean => read
  * by a copy that does not skip a day that looks like a year (the one parser with a `shouldSkipYearLikeDate` field).
  * chrono's own readers of the end of a period are left out (its parser of `end of month` and its refiner of `end of`
  * before a period, each found by the tag it puts on what it reads): `OWN_PARSERS` holds the one reader of that pattern.
- * chrono's date range merge stays as it is. Clones: chrono's shared instances stay as they are.
+ * chrono's joins of two readings leave apart what is not one date (`keepingApart`); its date range merge stays as it is
+ * otherwise. Clones: chrono's shared instances stay as they are.
  */
 function buildChrono(base: chrono.Chrono): chrono.Chrono {
 	const reader = base.clone();
 	reader.parsers = reader.parsers.filter((p) => !tags(new chrono.Chrono({ parsers: [p], refiners: [] }), "end of month", "parser/ENEndOfCurrentMonthParser"));
 	reader.refiners = reader.refiners.filter((r) => !tags(new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }), "end of next month", "refiner/ENEndOfPeriodRefiner"));
+	reader.refiners = reader.refiners.map(keepingApart);
 	const filter = reader.refiners.findIndex((r) => Object.hasOwn(r, "strictMode"));
 	reader.refiners.splice(filter === -1 ? reader.refiners.length : filter, 0, shortYear, impliedYear);
 	reader.refiners.unshift(dateOverTime, titleText);
@@ -1064,9 +1093,9 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		const { dayCertain, hourCertain } = read;
 		// Where the date's own text starts: the start read alone can begin before chrono's range (`Dec 1 until 5pm`).
 		const head = fromAlone?.head ?? r;
-		// A date that is title text where it stands (`OFFERED_TAG`; not the start of a range, which a date follows), or that
-		// comes right after the words in front of a period, a part of a phrase that is not read: only offered, never split.
-		const offered = (r.end == null && r.start.tags().has(OFFERED_TAG)) || BEFORE_PERIOD_RE.test(masked.slice(0, head.index));
+		// A date that is title text where it stands (`isOffered`), or that comes right after the words in front of a
+		// period, a part of a phrase that is not read: only offered, never split.
+		const offered = isOffered(r) || BEFORE_PERIOD_RE.test(masked.slice(0, head.index));
 		// The end of a day right after this day (`Friday EOD`): one deadline over both.
 		const dayEnd = dayEnds.get(r);
 		const outcome = fromAlone === null && !offered ? (dayEnd?.today ?? read.outcome) : asSuggestion(read.outcome);

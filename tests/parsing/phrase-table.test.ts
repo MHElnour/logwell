@@ -1604,6 +1604,30 @@ describe("8. Dates", () => {
 			["before other words", { in: "the end of the week is near", locale: "any", title: "the end of the week is near", chips: [`suggestion|deadline|the end of the week|d=2026-10-11|n=${USE}`] }],
 		])("#324: stays in the title, whole: %s", (_name, row) => checkRow(row));
 
+		// each row is read with no comma after the day or time, and with one
+		it.each<[name: string, day: string, phrase: string, words: string, offer: string, read: Pick<Row, "s" | "brief">]>([
+			["a weekday, the month ends on it", "Saturday", "end of October", "report", "deadline|d=2026-10-31", { s: "2026-10-10" }],
+			["the weekday typed in, the month ends on it", "Wednesday", "end of March", "numbers", "deadline|d=2027-03-31", {}],
+			["a weekday, the month ends on another", "Friday", "end of next month", "planning", "deadline|d=2026-11-30", { s: "2026-10-09" }],
+			["a weekday before the month", "Friday", "end of the month", "planning", "deadline|d=2026-10-31", { s: "2026-10-09" }],
+			["a weekday before the week", "Friday", "end of week", "report", "deadline|d=2026-10-11", { s: "2026-10-09" }],
+			["a weekday before the last day of a month", "Saturday", "last day of October", "sale", "scheduled|d=2026-10-31", { s: "2026-10-10" }],
+			["a date", "tomorrow", "end of October", "report", "deadline|d=2026-10-31", { s: "2026-10-08" }],
+			["a time", "5pm", "end of October", "report", "deadline|d=2026-10-31", { s: "2026-10-07T17:00" }],
+		])("#324: before a phrase that stays in the title, %s is read alone", (_name, day, phrase, words, offer, read) => {
+			for (const comma of ["", ","]) {
+				const today = day === "Wednesday";
+				const own = today ? `choice|scheduled|${day}${comma}|a=Today=2026-10-07/Next week=2026-10-14` : `applied|scheduled|${day}${comma}`;
+				const [kind, date] = offer.split("|");
+				inZones((zone) => {
+					const r = parseAt(`Call Anna ${day}${comma} ${phrase} ${words}`, zone);
+					expect([r.title, scheduledOf(r), deadlineOf(r), r.blocking], zone).toEqual([today ? `Call Anna ${day}${comma} ${phrase} ${words}` : `Call Anna ${phrase} ${words}`, read.s, undefined, []]);
+					// chrono takes the comma after a weekday into its text
+					expect(chipLines(r).map((c) => c.replace(`${day},`, day)), zone).toEqual([own.replace(`${day},`, day), `suggestion|${kind}|${phrase}|${date}|n=${USE}`]);
+				});
+			}
+		});
+
 		it("#324: a phrase offered in the middle of a title is filled in when it is accepted", () => {
 			inZones((zone) => {
 				const input = "End of month report";
