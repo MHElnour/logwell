@@ -1335,6 +1335,21 @@ describe("repeating tasks on the calendar", () => {
 			expect(block.querySelector(".cp-cal-repeat")).not.toBeNull();
 			expect(block.querySelector(".cp-cal-resize")).toBeNull();
 		});
+
+		it("a filtered calendar follows a repeating task after its date is skipped", async () => {
+			const m = await mountApp();
+			const work = await m.h.app.categories.create("Work");
+			const t = (await m.h.app.tasks.create({ title: "Review", categoryId: work.id, scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { ...rule, weekdays: null, freq: "daily" } } } as never)).task;
+			await openCalendar(m);
+			const lists = (await pickItem(m, await openViewMenu(m, cal(m.root)), "Lists…"))!;
+			expect(checkedOf(lists, "Work")).toBeFalsy();
+			await pickItem(m, lists, "Work");
+			expect(entry(cal(m.root), "Review", `.cp-cal-allday-cell[data-date="2026-10-01"]`)).toBeDefined();
+			await m.h.app.recurrence.skip(t.id);
+			await settle();
+			expect(entries(cell(cal(m.root), "allday-cell", "2026-10-01"), "Review")).toEqual([]);
+			expect([...entry(cal(m.root), "Review", `.cp-cal-allday-cell[data-date="2026-10-02"]`).classList]).not.toContain("is-future");
+		});
 	});
 
 	describe("details", () => {

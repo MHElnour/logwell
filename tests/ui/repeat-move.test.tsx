@@ -1,15 +1,18 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EDIT_TASK_LABEL, MOVE_TASK_LABEL } from "../../src/app/TaskService";
 import type { MoveScope } from "../../src/domain/recurrence";
 import { writeRepeat } from "../../src/domain/repeat";
-import type { DateSpec, RepeatRule, Weekday } from "../../src/domain/types";
+import type { DateSpec, RepeatRule, Task, Weekday } from "../../src/domain/types";
 import { writeTask } from "../../src/ui/actions";
+import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
+import { groupPatch } from "../../src/ui/groupDrop";
+import { notifyMoved } from "../../src/ui/repeatActions";
 import { rule } from "../domain/recurrence-fixtures";
 import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, openProp, pressKey, settle, typeInto, undoDepth } from "./app-helpers";
 import { item, openBoard, stubBoardRects } from "./board-helpers";
 import { cal, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
-import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
+import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 
 // Moving the date of a repeating task: from every place that can, what it asks, what it says, and when it asks nothing.
 // The clock is Thursday 2026-10-01, 12:00 in Europe/Berlin. "Gym" repeats every Friday at 18:00 from tomorrow, 2026-10-02.
@@ -141,6 +144,20 @@ describe("moving from every place that can", () => {
 		m.answer.value = "only";
 		expect(await writeTask(m.host, taskById(m, id), { scheduled: day("2026-09-28") })).toBe("changed");
 		expect([shows(m, id), taskById(m, id).repeat]).toEqual([day("2026-09-28"), repeatOf(weekly, FRI)]);
+	});
+
+	it("the board's patches keep the time and zone of a timed repeating task, as of a plain one", async () => {
+		const m = await mountM7();
+		const { task: t } = await m.h.app.tasks.create({ title: "Gym", scheduled: at(FRIDAY, "07:00"), repeat: weeklyFriday });
+		expect(datePatch(t, "2026-10-12", "Europe/Berlin")).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: "Europe/Berlin" } });
+		// Its own current date is no change.
+		expect(datePatch(t, FRIDAY, "Europe/Berlin")).toEqual({});
+		const ctx = m.h.app.queryContext();
+		const column = { id: "2026-10-12", title: "", date: "2026-10-12", acceptsDrop: true, cards: [], completed: [] };
+		expect(columnPatch(t, column, ctx)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: "Europe/Berlin" } });
+		expect(groupPatch(t, { kind: "date", date: "2026-10-12" }, ctx)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: "Europe/Berlin" } });
+		const plain = (await m.h.app.tasks.create({ title: "Plain", scheduled: { kind: "datetime", local: `${FRIDAY}T19:00`, tz: "Europe/Berlin" } })).task;
+		expect(datePatch(plain, "2026-10-12", "Europe/Berlin")).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T19:00", tz: "Europe/Berlin" } });
 	});
 });
 
@@ -389,5 +406,63 @@ describe("one write", () => {
 		};
 		expect(await writeTask(m.host, taskById(m, id), { scheduled: at("2026-10-06", "18:00") }, { order: [task.id, id] })).toBe("changed");
 		expect(lastNotice(m)?.label).toBe("Move task");
+	});
+});
+
+describe("the notice of a repeat that moved as a whole", () => {
+	const weekly = (m: M7Mount) => m.h.app.tasks.create({ title: "Weekly review", scheduled: day(FRIDAY), repeat: weeklyFriday });
+
+	/** The service answers `reanchored` the way the real service does; the real write still runs. */
+	function reanchoring(m: M7Mount, reanchored: { date: string; endCleared: boolean }) {
+		const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
+		vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), reanchored }));
+	}
+
+	it("a Schedule for… item says that the task now repeats from the new date, and whether its end was removed", async () => {
+		const m = await mountM7();
+		m.answer.value = "later";
+		await weekly(m);
+		reanchoring(m, { date: "2026-10-02", endCleared: true });
+		const section = await showInbox(m);
+		menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
+		await settle();
+		expect(lastNotice(m)).toEqual({ message: '"Weekly review" now repeats from Tomorrow. Its end was removed.', label: "Edit task" });
+		expect(lastNotice(m)?.label).toBe(m.h.app.store.undoLabel);
+	});
+
+	it("without endCleared the notice has no end sentence; a plain task's date change has no notice", async () => {
+		const m = await mountM7();
+		m.answer.value = "later";
+		await weekly(m);
+		await m.h.app.tasks.create({ title: "Plain" });
+		const section = await showInbox(m);
+		reanchoring(m, { date: "2026-10-02", endCleared: false });
+		menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
+		await settle();
+		expect(lastNotice(m)?.message).toBe('"Weekly review" now repeats from Tomorrow.');
+		vi.restoreAllMocks();
+		const before = m.notices.length;
+		menuItem(await contextMenu(m, rowFor(section, "Plain")), "Schedule for tomorrow").run();
+		await settle();
+		expect(m.notices.length).toBe(before);
+	});
+
+	it("no notice when the write changed nothing", async () => {
+		const m = await mountM7();
+		m.answer.value = "later";
+		await weekly(m);
+		const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
+		vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), changed: false, reanchored: { date: FRIDAY, endCleared: false } }));
+		const section = await showInbox(m);
+		menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
+		await settle();
+		expect(m.notices).toEqual([]);
+	});
+
+	it("words its new date relative to today", async () => {
+		const m = await mountM7();
+		const result = { task: { title: "X" } as Task, warnings: [], reanchored: { date: FRIDAY, endCleared: false } };
+		notifyMoved(m.host, {}, result, "Move task", m.h.app.store.undoMark());
+		expect(lastNotice(m)).toEqual({ message: '"X" now repeats from Fri, Oct 9.', label: "Move task" });
 	});
 });

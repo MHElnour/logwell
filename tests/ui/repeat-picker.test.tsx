@@ -9,19 +9,15 @@ import { repeatRuleProblem } from "../../src/domain/recurrence";
 import { datesAhead } from "../../src/domain/repeat";
 import { newRepeat } from "../../src/domain/repeatMoves";
 import { readRepeat } from "../../src/domain/repeat";
-import type { LocalDate, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
+import type { LocalDate, RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
 import { type Chip, readDateText } from "../../src/parsing";
 import { type PickerEnv, RepeatCustom, RepeatField, RepeatPicker, RepeatPresets } from "../../src/ui/RepeatPicker";
-import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
 import { detailsDateText, fullDate } from "../../src/ui/format";
-import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom, withTime } from "../../src/ui/repeat";
-import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyMoved, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
+import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
 import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
-import { cal, cell, entries, entry, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
-import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
 
 const ZONE = "Europe/Berlin";
 
@@ -853,97 +849,12 @@ describe("the repeat picker", () => {
 });
 
 describe("the picker with repeating tasks and panes", () => {
-	// Repeating tasks: timed moves, re-anchor notices, selection beside completed days, the
-	// "Edit repeat…" request and the details picker's anchor.
+	// Repeating tasks: selection beside completed days, the "Edit repeat…" request and the details picker's anchor.
 
-	const timedWeekly = { kind: "datetime", local: `${FRIDAY}T07:00`, tz: "Europe/Berlin" } as const;
 	const create = async (m: M7Mount, title: string, extra: Record<string, unknown> = {}) =>
 		(await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: FRIDAY }, repeat: weeklyFriday, ...extra } as never)).task;
 	/** The rule and the end of the repeat the task has now. */
 	const partsOf = (m: M7Mount, id: string) => readRepeat(taskById(m, id).repeat!)!;
-
-	describe("a timed repeating task keeps its time when its date moves", () => {
-		it("the board's patches move it keeping time and zone, as they move a plain one", async () => {
-			const m = await mountM7();
-			const t = await create(m, "Gym", { scheduled: timedWeekly });
-			expect(datePatch(t, "2026-10-12", ZONE)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: ZONE } });
-			// Its own current date is no change.
-			expect(datePatch(t, FRIDAY, ZONE)).toEqual({});
-			const ctx = m.h.app.queryContext();
-			const column = { id: "2026-10-12", title: "", date: "2026-10-12", acceptsDrop: true, cards: [], completed: [] };
-			expect(columnPatch(t, column, ctx)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: ZONE } });
-			expect(groupPatch(t, { kind: "date", date: "2026-10-12" }, ctx)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: ZONE } });
-			const plain = (await m.h.app.tasks.create({ title: "Plain", scheduled: { kind: "datetime", local: `${FRIDAY}T19:00`, tz: ZONE } })).task;
-			expect(datePatch(plain, "2026-10-12", ZONE)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T19:00", tz: ZONE } });
-		});
-
-		it("'Schedule for tomorrow' with all later dates starts the repeat again there, at the same time", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			const t = await create(m, "Gym", { scheduled: timedWeekly });
-			const section = await showInbox(m);
-			menuItem(await contextMenu(m, rowFor(section, "Gym")), "Schedule for tomorrow").run();
-			await settle();
-			const tomorrow = { kind: "datetime", local: "2026-10-02T07:00", tz: ZONE };
-			expect([taskById(m, t.id).repeat?.start, taskById(m, t.id).scheduled]).toEqual([tomorrow, tomorrow]);
-		});
-	});
-
-	describe("re-anchor notices", () => {
-		/** The service answers `reanchored` the way the real service does; the real write still runs. */
-		function reanchoring(m: M7Mount, reanchored: { date: string; endCleared: boolean }) {
-			const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
-			vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), reanchored }));
-		}
-
-		it("a Schedule for… item on a series says the series now repeats from the new date, and whether its end was removed", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			await create(m, "Weekly review");
-			reanchoring(m, { date: "2026-10-02", endCleared: true });
-			const section = await showInbox(m);
-			menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
-			await settle();
-			expect(lastNotice(m)).toEqual({ message: '"Weekly review" now repeats from Tomorrow. Its end was removed.', label: "Edit task" });
-			expect(lastNotice(m)?.label).toBe(m.h.app.store.undoLabel);
-		});
-
-		it("without endCleared the notice has no end sentence; a plain task's date change has no notice", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			await create(m, "Weekly review");
-			await m.h.app.tasks.create({ title: "Plain" });
-			const section = await showInbox(m);
-			reanchoring(m, { date: "2026-10-02", endCleared: false });
-			menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
-			await settle();
-			expect(lastNotice(m)?.message).toBe('"Weekly review" now repeats from Tomorrow.');
-			vi.restoreAllMocks();
-			const before = m.notices.length;
-			menuItem(await contextMenu(m, rowFor(section, "Plain")), "Schedule for tomorrow").run();
-			await settle();
-			expect(m.notices.length).toBe(before);
-		});
-
-		it("no notice when the write changed nothing", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			await create(m, "Weekly review");
-			const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
-			vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), changed: false, reanchored: { date: FRIDAY, endCleared: false } }));
-			const section = await showInbox(m);
-			menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
-			await settle();
-			expect(m.notices).toEqual([]);
-		});
-
-		it("the notice of a repeat that moved as a whole words its new date relative to today", async () => {
-			const m = await mountM7();
-			const result = { task: { title: "X" } as Task, warnings: [], reanchored: { date: FRIDAY, endCleared: false } };
-			notifyMoved(m.host, {}, result, "Move task", m.h.app.store.undoMark());
-			expect(lastNotice(m)).toEqual({ message: '"X" now repeats from Fri, Oct 9.', label: "Move task" });
-		});
-	});
 
 	describe("selection and the Edit repeat… request", () => {
 		it("selecting a repeating task marks its row, not those of its completed days", async () => {
@@ -1161,7 +1072,7 @@ describe("the picker with repeating tasks and panes", () => {
 	describe("the row repeat mark describes the rule in force today", () => {
 		it("a timed rule's time is in the mark's label", async () => {
 			const m = await mountM7();
-			await create(m, "Gym", { scheduled: timedWeekly });
+			await create(m, "Gym", { scheduled: { kind: "datetime", local: `${FRIDAY}T07:00`, tz: ZONE } });
 			const section = await showInbox(m);
 			expect(rowFor(section, "Gym").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every Fri at 07:00");
 		});
@@ -1227,38 +1138,6 @@ describe("the picker with repeating tasks and panes", () => {
 		});
 	});
 
-});
-
-describe("the calendar and a repeating task", () => {
-	const daily = { rule: { ...weeklyFriday.rule, freq: "daily" } };
-
-	it("only the task's own entry is selected, not the previews of its coming dates", async () => {
-		const m = await mountM7();
-		await m.h.app.tasks.create({ title: "Chore", scheduled: { kind: "date", date: "2026-10-01" }, repeat: daily } as never);
-		await openCalendar(m);
-		const week = cal(m.root);
-		const chores = () => entries(week, "Chore");
-		expect(chores().length).toBeGreaterThan(2);
-		await click(entry(week, "Chore", `.cp-cal-allday-cell[data-date="2026-10-01"]`));
-		const selected = chores().filter((e) => e.classList.contains("is-selected"));
-		expect(selected).toHaveLength(1);
-		expect(selected[0]!.closest("[data-date]")!.getAttribute("data-date")).toBe("2026-10-01");
-	});
-
-	it("a filtered calendar follows a repeating task after its date is skipped", async () => {
-		const m = await mountM7();
-		const work = await m.h.app.categories.create("Work");
-		const t = (await m.h.app.tasks.create({ title: "Review", categoryId: work.id, scheduled: { kind: "date", date: "2026-10-01" }, repeat: daily } as never)).task;
-		await openCalendar(m);
-		const lists = (await pickItem(m, await openViewMenu(m, cal(m.root)), "Lists…"))!;
-		expect(checkedOf(lists, "Work")).toBeFalsy();
-		await pickItem(m, lists, "Work");
-		expect(entry(cal(m.root), "Review", `.cp-cal-allday-cell[data-date="2026-10-01"]`)).toBeDefined();
-		await m.h.app.recurrence.skip(t.id);
-		await settle();
-		expect(entries(cell(cal(m.root), "allday-cell", "2026-10-01"), "Review")).toEqual([]);
-		expect([...entry(cal(m.root), "Review", `.cp-cal-allday-cell[data-date="2026-10-02"]`).classList]).not.toContain("is-future");
-	});
 });
 
 describe("the Yearly preset and the years unit", () => {
