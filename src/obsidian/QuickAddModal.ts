@@ -28,7 +28,7 @@ export class QuickAddModal extends Modal {
 
 	override onOpen(): void {
 		this.setTitle("Quick add task");
-		this.modalEl.addClass("checkpoint-quick-add-modal", accentClass(this.plugin.settings));
+		this.modalEl.addClass("checkpoint-quick-add-modal", "cp-root", accentClass(this.plugin.settings));
 		const app = this.session.app;
 
 		// Escape closes an open popover or chip picker first, then the modal. The scope runs before the

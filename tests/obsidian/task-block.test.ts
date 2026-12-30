@@ -253,6 +253,7 @@ describe("the block processor", () => {
 			const root = el.querySelector(".cp-block")!;
 			expect(root.classList.contains("cp-theme")).toBe(true);
 			expect(root.classList.contains("checkpoint-view")).toBe(true);
+		expect(root.classList.contains("cp-root")).toBe(true);
 			expect(root.classList.contains(`cp-accent-${DEFAULT_SETTINGS.accent}`)).toBe(true);
 		});
 

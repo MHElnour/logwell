@@ -1026,6 +1026,7 @@ describe("the Quick Add modal", () => {
 		it("puts the accent class on the modal element next to its own class", async () => {
 			const { modalEl } = await openModal("purple");
 			expect(modalEl.classList.contains("checkpoint-quick-add-modal")).toBe(true);
+		expect(modalEl.classList.contains("cp-root")).toBe(true);
 			expect(modalEl.classList.contains("cp-accent-purple")).toBe(true);
 		});
 

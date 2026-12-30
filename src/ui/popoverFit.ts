@@ -3,7 +3,7 @@
 //
 // Where the Popover API exists, the popover goes to the browser's top layer without moving in the DOM
 // (`popover="manual"` + `showPopover()`), so no modal, scroller or details pane can clip it, while its
-// ancestry stays: Escape handling, the press-outside check, the `.checkpoint-view .cp-pop` selectors
+// ancestry stays: Escape handling, the press-outside check, the `.cp-root .cp-pop` selectors
 // and the `--cp-*` tokens all keep working. It is then placed with `position: fixed` from its anchor's (the
 // parent element's) box in window coordinates: under it, right-aligned to it, kept 8 px inside the window. Only the
 // window and Obsidian's status bar limit it. It gets a max height from the space below the anchor and

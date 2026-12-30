@@ -450,7 +450,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	}
 
 	private rootClass(): string {
-		return `cp-block checkpoint-view cp-theme ${accentClass(this.env.settings())}`;
+		return `cp-block checkpoint-view cp-root cp-theme ${accentClass(this.env.settings())}`;
 	}
 
 	private draw(root: HTMLElement): void {

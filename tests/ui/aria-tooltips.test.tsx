@@ -223,7 +223,7 @@ describe("aria-label tooltips", () => {
 		});
 
 		it("the stylesheet hides .cp-sr-only visually, not with display:none", () => {
-			const rule = /\.checkpoint-view \.cp-sr-only[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+			const rule = /\.cp-root \.cp-sr-only[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
 			for (const decl of [
 				"position: absolute",
 				"width: 1px",

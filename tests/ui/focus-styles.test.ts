@@ -127,7 +127,7 @@ describe("focus stylesheet section", () => {
 		expect(cssBlock(`${hover} {`)).toContain("background: none");
 		expect(cssBlock(`${marked} {`)).toContain("background: var(--background-modifier-hover)");
 		// As strong as the rule for every option, so the order decides.
-		const at = [".checkpoint-view .cp-pop .cp-opt:hover", hover, marked].map((s) => css.indexOf(`${s} {`));
+		const at = [".cp-root .cp-pop .cp-opt:hover", hover, marked].map((s) => css.indexOf(`${s} {`));
 		expect(at).toEqual([...at].sort((a, b) => a - b));
 	});
 

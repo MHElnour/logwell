@@ -81,7 +81,7 @@ export class CheckpointView extends FileView {
 
 	private rootEl(): HTMLElement {
 		if (this.root === null) {
-			this.contentEl.addClass("checkpoint-view");
+			this.contentEl.addClass("checkpoint-view", "cp-root");
 			this.root = this.contentEl.createDiv({ cls: "checkpoint-root" });
 		}
 		return this.root;
