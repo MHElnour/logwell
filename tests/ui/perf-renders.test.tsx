@@ -239,7 +239,7 @@ describe("render passes", () => {
 		it("a change of the group's day redraws the row, and the same group day does not", async () => {
 			const { m, ids } = await mountWithTasks(["A"]);
 			const task = m.h.app.store.state.tasks.get(ids[0]!)!;
-			const entry = { task, depth: 0, parentTitle: null, occurrence: null, schedule: task.scheduled } as ListEntry;
+			const entry: ListEntry = { task, depth: 0, parentTitle: null };
 			const host = mountNode(null);
 			const props = { host: m.host, state: m.h.app.store.state, entry, ctx: { today: "2026-10-01", zone: "Europe/Berlin" } as QueryContext, selected: false, showCategory: false, subtasks: undefined, onSelect: () => undefined };
 			const draw = (groupDay: string | null) => render(<TaskRow {...props} groupDay={groupDay} />, host);

@@ -170,9 +170,9 @@ describe("task row", () => {
 			const descriptionNote = { path: "Plan.md", linkedAt: task.modifiedAt };
 			const withDeadline = { ...task, deadline: { kind: "date" as const, date: "2026-10-12" }, plannedDurationMin: 30, urgent: true, descriptionNote };
 			const state = { ...m.h.app.store.state, syncLinks: new Map([[syncLinkId("list", cat.id), {} as SyncLink]]) };
-			const entry = { task: withDeadline, depth: 0, parentTitle: null, occurrence: null, schedule: null };
+			const entry: ListEntry = { task: withDeadline, depth: 0, parentTitle: null };
 			const ctx = { today: "2026-10-01", zone: "Europe/Berlin" } as Partial<QueryContext> as QueryContext;
-			const line = mountNode(metaLine("cp-task-meta", m.host, state, entry as ListEntry, ctx, { showCategory: true, showMatrix: true, subtasks: { total: 2, done: 1 } }));
+			const line = mountNode(metaLine("cp-task-meta", m.host, state, entry, ctx, { showCategory: true, showMatrix: true, subtasks: { total: 2, done: 1 } }));
 			const order = [...line.querySelector(".cp-task-meta")!.children].map((c) => c.className.split(" ").find((x) => x.startsWith("cp-meta-")));
 			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);
 		});

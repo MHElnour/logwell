@@ -533,8 +533,8 @@ describe("views, export and import", () => {
 
 // Known limitation: merge by ID compares records by their timestamp and never
 // removes what only the other side lacks, so a removal is not carried by a merge. A task purged from Trash
-// comes back from an older backup, and so does an occurrence record that Reopen removed. There are no
-// tombstones; this test pins the behavior so a later change is deliberate.
+// comes back from an older backup, a completed day of a repeat too. There are no tombstones; this test pins
+// the behavior so a later change is deliberate.
 
 describe("merge import and removed records", () => {
 	it("an older backup brings back a purged task and a purged completed day of a repeating task", async () => {
