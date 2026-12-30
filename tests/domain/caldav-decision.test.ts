@@ -55,7 +55,9 @@ const synced = (action: CalendarAction): Extract<CalendarAction, { kind: "sync" 
 const expectAction = (action: CalendarAction, expected: object, label?: string): void => {
 	expect(action, label).toMatchObject(expected);
 	for (const [part, value] of Object.entries(expected)) {
-		if (["patch", "lost", "link"].includes(part)) expect((action as unknown as Record<string, unknown>)[part], label).toEqual(value);
+		const said = (action as unknown as Record<string, unknown>)[part];
+		if (["patch", "lost", "link"].includes(part)) expect(said, label).toEqual(value);
+		if (part === "remove") expectAction(said as CalendarAction, value as object, label);
 	}
 };
 /** What the event would say after the action, or its text when nothing is sent. */
@@ -189,6 +191,23 @@ describe("a task with a link", () => {
 		const back = synced(decideFor(moved, linkOf(), there(cancelled)));
 		expect(back.putBack).toBe(true);
 		expect(summaryAfter(back)).toMatchObject({ cancelled: false, start: AT_15 });
+	});
+
+	const renamedThere = edited(textOf(AGREED), { title: "Call Sam" });
+	it.each<[string, string, CalendarTask, object, boolean]>([
+		["as it was", textOf(AGREED), AGREED, {}, false],
+		["renamed there", renamedThere, task({ title: "Call Sam" }), { title: "Call Sam" }, false],
+		["with text of the user", edited(textOf(AGREED), { more: ["LOCATION:Room 4"] }), AGREED, {}, true],
+	])("an event whose cancellation clears the date is deleted with it, so it does not stay crossed out: %s", (_name, text, says, lost, hadUserText) => {
+		const remove = { kind: "delete", etag: "v2", link: { etag: "v2", base: syncedValues(says), sent: {} }, lost, hadUserText };
+		const crossedOut = there(cancelledOf(text));
+		expect(decideFor(task(), linkOf(), crossedOut)).toEqual({ kind: "clear", remove });
+		// The link stored with the clearing: an answer that is lost, or an Undo, tells nothing again.
+		const link = linkOf(AGREED, remove.link);
+		expectAction(decideFor(task(NO_DATE), link, crossedOut), { kind: "delete", etag: "v2", lost: {}, hadUserText: false });
+		expect(decideFor(task(NO_DATE), link, GONE)).toEqual({ kind: "unlink" });
+		expectAction(decideFor(task(), link, crossedOut), { kind: "sync", patch: {}, lost: {}, putBack: false });
+		expectAction(decideFor(task(), link, GONE), { kind: "create", putBack: false });
 	});
 
 	it("an event is deleted at the version it has now, and what the calendar had changed is told", () => {
@@ -401,7 +420,7 @@ describe("a send whose answer was lost", () => {
 		["with its mark", (text) => text],
 		["without a mark: it was never there before", unmarked],
 	])("of a new event that is there and was cancelled: its date is cleared, %s", (_name, written) => {
-		expect(decideFor(task(), stored(created), there(cancelledOf(written(textOfSend(created)))))).toEqual({ kind: "clear" });
+		expectAction(decideFor(task(), stored(created), there(cancelledOf(written(textOfSend(created))))), { kind: "clear", remove: { lost: {}, hadUserText: false } });
 		expectAction(decideFor(task(), stored(created), there(edited(written(textOfSend(created)), { title: "Call Sam" }))), { kind: "sync", patch: { title: "Call Sam" }, lost: {} });
 	});
 
@@ -474,8 +493,8 @@ describe("a send whose answer was lost", () => {
 	it("leaves the deletion of an event clear the date when what was sent was not about it", () => {
 		const renamed = task({ title: "Call Ann" });
 		const link = stored(decideFor(renamed, linkOf(), there(textOf(AGREED), "v1")));
-		expect(decideFor(renamed, link, GONE)).toEqual({ kind: "clear" });
-		expect(decideFor(renamed, link, there(cancelled))).toEqual({ kind: "clear" });
+		expect(decideFor(renamed, link, GONE)).toEqual({ kind: "clear", remove: null });
+		expectAction(decideFor(renamed, link, there(cancelled)), { kind: "clear", remove: { lost: {} } });
 	});
 });
 
@@ -769,7 +788,7 @@ describe("a task whose change was stored without its link", () => {
 	});
 
 	it("loses a date set again after it was cleared", () => {
-		expect(decideFor(task(), older, GONE)).toEqual({ kind: "clear" });
+		expect(decideFor(task(), older, GONE)).toEqual({ kind: "clear", remove: null });
 		expectAction(decideFor(task(), null, GONE), { kind: "create", putBack: false });
 	});
 });

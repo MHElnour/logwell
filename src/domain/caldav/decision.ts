@@ -59,15 +59,26 @@ export type CalendarAction =
 	 * length of the task.
 	 */
 	| { kind: "sync"; patch: TaskChange; lost: TaskChange; rewrite: boolean; link: LinkToStore; send: string | null; putBack: boolean }
-	/** The event was deleted in the calendar: clear the scheduled date and remove the link, in one command. */
-	| { kind: "clear" }
+	/**
+	 * The event was deleted in the calendar: clear the scheduled date and remove the link, in one command. It was cancelled
+	 * only: store the link of `remove` in that command instead, then do what is left of `remove`.
+	 */
+	| { kind: "clear"; remove: DeleteAction | null }
 	/** Remove the link and change nothing else. */
 	| { kind: "unlink" }
-	/**
-	 * Store `link`, then delete the event at this version, then remove the link. For the notice: `hadUserText` says that
-	 * text the user wrote in the calendar goes with it. It is said once, not again while that delete has no answer.
-	 */
-	| { kind: "delete"; link: LinkToStore; etag: string; lost: TaskChange; hadUserText: boolean };
+	| DeleteAction;
+
+/**
+ * Store `link`, then delete the event at this version, then remove the link. For the notice: `hadUserText` says that text
+ * the user wrote in the calendar goes with it. It is said once, not again while that delete has no answer.
+ */
+interface DeleteAction {
+	kind: "delete";
+	link: LinkToStore;
+	etag: string;
+	lost: TaskChange;
+	hadUserText: boolean;
+}
 
 export interface CalendarDecision {
 	taskId: ID;
@@ -218,7 +229,7 @@ export function decide(input: CalendarDecision): CalendarAction {
 		if (event.state === "unlisted") return { kind: "read" };
 		if (synced === null || synced.status === "completed") return { kind: "unlink" };
 		if (isWithoutEvent(link)) return create(input, synced, false);
-		return comesBack(synced, possible) ? create(input, synced, true) : { kind: "clear" };
+		return comesBack(synced, possible) ? create(input, synced, true) : { kind: "clear", remove: null };
 	}
 
 	// At the version of the link the event says what the link knows, so there is nothing to read unless the task changed
@@ -240,13 +251,14 @@ export function decide(input: CalendarDecision): CalendarAction {
 	const isSameDelete = isDeleting && link.etag === event.etag;
 	// The user gave its task a date again, or the cancellation was told of when the send without an answer was stored.
 	const isTold = read.cancelled && (link === null || (isDeleting ? isSameDelete : isWithoutEvent(link) && arrived === false));
-	if (synced === null) {
+	const isCleared = synced?.status === "open" && read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed);
+	if (synced === null || isCleared) {
 		const like = agreed[0]?.task ?? task;
 		const says = like === null ? {} : valuesIn(read, like, shownAsIn(read, agreed));
-		return { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText && !isSameDelete };
+		const remove: DeleteAction = { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText && !isSameDelete };
+		return isCleared ? { kind: "clear", remove } : remove;
 	}
 	if (read.cancelled && synced.status === "completed") return { kind: link === null ? "nothing" : "unlink" };
-	if (read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed)) return { kind: "clear" };
 	return merge(input, synced, agreed, event.etag, event.text, read, isTold);
 }
 
