@@ -1,5 +1,6 @@
 import type { QueryContext } from "./queries";
-import { clamp, plural } from "./text";
+import { invalidValue } from "./errors";
+import { clamp, plural, sameJson } from "./text";
 import { civilOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, sameDateSpec, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS, zoneName } from "./time";
 import type {
 	DateSpec,
@@ -1627,6 +1628,38 @@ export function repeatEndProblem(end: RepeatEnd, series?: Pick<Recurrence, "anch
 	const none = pastOf(c, [], undefined, weekStart);
 	const first = openDates(c, -Infinity, none, afterDates(c, none, weekStart), weekStart).next();
 	return end.date < series.anchor || first.done === true ? "Ends before its first date." : null;
+}
+
+/**
+ * Throws InvalidValue when `end` cannot be stored (repeatEndProblem); returns its stored form. `kept`, the end already
+ * stored, passes unchanged: a count above 999 from an older file is not refused on the next edit.
+ */
+export function requireRepeatEnd(end: RepeatEnd, kept?: RepeatEnd): RepeatEnd {
+	const stored: RepeatEnd = end.kind === "date" ? { kind: "date", date: end.date } : end.kind === "count" ? { kind: "count", count: end.count } : { kind: "never" };
+	if (kept !== undefined && sameJson(stored, kept)) return stored;
+	const problem = repeatEndProblem(end);
+	if (problem !== null) invalidValue(problem);
+	return stored;
+}
+
+/**
+ * Throws InvalidValue when an end date leaves `series` no occurrence (repeatEndProblem): the sweep would end it at
+ * once. A count is checked by requireRepeatEnd.
+ */
+export function requireEndInSeries(end: RepeatEnd, series: Pick<Recurrence, "anchor" | "versions">, weekStart: WeekStart): void {
+	if (end.kind !== "date") return;
+	const problem = repeatEndProblem(end, series, weekStart);
+	if (problem !== null) invalidValue(problem);
+}
+
+/**
+ * Throws InvalidValue when the rule cannot be stored; returns its stored form. A weekly rule takes
+ * `weekStart` (the setting) unless it carries its own.
+ */
+export function requireRepeatRule(rule: RepeatRule, weekStart: WeekStart): RepeatRule {
+	const problem = repeatRuleProblem(rule);
+	if (problem !== null) invalidValue(problem);
+	return normalizeRepeatRule(rule, weekStart);
 }
 
 /**

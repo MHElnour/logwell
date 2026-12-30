@@ -1,12 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { normalizeRepeatRule, projectOccurrences } from "../../src/domain/recurrence";
+import { completionDay, currentOccurrence, normalizeRepeatRule, projectOccurrences } from "../../src/domain/recurrence";
 import { namedRule, readRepeat, repeatDates, writeRepeat } from "../../src/domain/repeat";
-import { REPEAT_FREQS } from "../../src/domain/types";
-import { addDays, dateSpecWallDate } from "../../src/domain/time";
+import { type OccurrenceRecord, REPEAT_FREQS } from "../../src/domain/types";
+import { addDays, dateSpecWallDate, instantDay, instantOf } from "../../src/domain/time";
+import { completeRepeat, type RepeatingTask } from "../../src/domain/repeatMoves";
 import { firstOf } from "../helpers";
 import { caseArb } from "./repeat-arbitraries";
-import { on, repeating, series } from "./recurrence-fixtures";
+import { done, on, repeating, series } from "./recurrence-fixtures";
 
 // Every rule written as an RRULE and read back gives the dates the engine of occurrences gives, in the same order. This
 // file goes away with that engine.
@@ -42,4 +43,46 @@ describe("the dates of a rule as an RRULE", () => {
 		expect(seen.freqs).toEqual(new Set(REPEAT_FREQS));
 		expect(seen.cases).toBeGreaterThan(2000);
 	}, SLOW_MS);
+
+	it("completed on its day, or counting from completion at any time, a task goes through the same dates", async () => {
+		const seen = { early: 0, ahead: 0 };
+		await fc.assert(
+			fc.property(caseArb, fc.boolean(), fc.array(fc.record({ late: fc.oneof(fc.integer({ min: -40, max: 0 }), fc.integer({ min: 0, max: 40 })), isAgain: fc.boolean(), hour: fc.constantFrom("01", "12", "23") }), { minLength: 1, maxLength: 12 }), fc.constantFrom("UTC", "Asia/Tokyo", "America/Los_Angeles"), ({ anchor, r, end, weekStart }, after, steps, shownIn) => {
+				const zone = after ? shownIn : (r.tz ?? "UTC");
+				const plain = after ? { ...r, weekdays: null, monthly: null, afterCompletion: true } : r;
+				const old = repeating(series(anchor, plain, end));
+				const records: OccurrenceRecord[] = [];
+				let current = currentOccurrence(old, records, on(addDays(anchor, -3), weekStart, zone));
+				fc.pre(current !== null);
+				const repeat = writeRepeat(namedRule(normalizeRepeatRule(plain, weekStart), anchor), end, current);
+				const { recurrence: _old, ...rest } = old;
+				let task: RepeatingTask = { ...rest, repeat, scheduled: repeat.start };
+				let now = "";
+				for (const { late, isAgain, hour } of steps) {
+					const before = current;
+					// Counting from completion it can be done early, late and again at the same moment; a fixed one left behind would be missed
+					// in one form and overdue in the other.
+					if (!after) now = `${before}T${r.tz === "Pacific/Kiritimati" ? "00" : "12"}:00:00.000Z`;
+					else if (now === "" || !isAgain) now = instantOf(Math.max(Date.parse(`${addDays(before, late)}T${hour}:00:00.000Z`), now === "" ? 0 : Date.parse(now)));
+					const today = after ? instantDay(now, zone)! : before;
+					const doneOn = completionDay(old.recurrence, before, now, today);
+					records.push({ ...done(before, doneOn), resolvedAt: now.replace(".000Z", `.${String(records.length).padStart(3, "0")}Z`) });
+					current = currentOccurrence(old, records, on(today, weekStart, zone));
+					const next = completeRepeat(task, "copy", { now, today, zone }).task;
+					if (after && current !== null && current < before) {
+						// Set further ahead than the interval and done early, it went back to a date before its own; now it goes on after that.
+						expect(next.repeat === null || dateSpecWallDate(next.repeat.start) > before).toBe(true);
+						seen.ahead++;
+						return;
+					}
+					expect(next.repeat === null ? null : next.scheduled).toEqual(current === null ? null : r.time === null ? { kind: "date", date: current } : { kind: "datetime", local: `${current}T${r.time}`, tz: r.tz });
+					if (current === null) return;
+					if (after && doneOn <= before) seen.early++;
+					task = next as RepeatingTask;
+				}
+			}),
+			{ numRuns: 1500, seed: 20261231 },
+		);
+		expect(Math.min(seen.early, seen.ahead)).toBeGreaterThan(100);
+	});
 });

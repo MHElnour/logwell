@@ -26,8 +26,9 @@ import {
 	reopenedSeries,
 	recordsOf,
 	recountedRecord,
-	repeatEndProblem,
 	repeatRuleProblem,
+	requireEndInSeries,
+	requireRepeatEnd,
 	ruleAt,
 	startRecurrence,
 	takenProblem,
@@ -72,38 +73,6 @@ function requireActiveSeries(tx: Tx, id: ID): Task & { recurrence: Recurrence } 
 	if (task.recurrence === null) invalidValue("This task does not repeat.");
 	if (!isActiveSeries(task)) invalidValue("This repeat has ended.");
 	return task;
-}
-
-/**
- * Throws InvalidValue when `end` cannot be stored (repeatEndProblem); returns its stored form. `kept`, the end already
- * stored, passes unchanged: a count above 999 from an older file is not refused on the next edit.
- */
-export function requireRepeatEnd(end: RepeatEnd, kept?: RepeatEnd): RepeatEnd {
-	const stored: RepeatEnd = end.kind === "date" ? { kind: "date", date: end.date } : end.kind === "count" ? { kind: "count", count: end.count } : { kind: "never" };
-	if (kept !== undefined && sameJson(stored, kept)) return stored;
-	const problem = repeatEndProblem(end);
-	if (problem !== null) invalidValue(problem);
-	return stored;
-}
-
-/**
- * Throws InvalidValue when an end date leaves `series` no occurrence (repeatEndProblem): the sweep would end it at
- * once. A count is checked by requireRepeatEnd.
- */
-function requireEndInSeries(end: RepeatEnd, series: Pick<Recurrence, "anchor" | "versions">, weekStart: WeekStart): void {
-	if (end.kind !== "date") return;
-	const problem = repeatEndProblem(end, series, weekStart);
-	if (problem !== null) invalidValue(problem);
-}
-
-/**
- * Throws InvalidValue when the rule cannot be stored; returns its stored form. A weekly rule takes
- * `weekStart` (the setting) unless it carries its own.
- */
-export function requireRepeatRule(rule: RepeatRule, weekStart: WeekStart): RepeatRule {
-	const problem = repeatRuleProblem(rule);
-	if (problem !== null) invalidValue(problem);
-	return normalizeRepeatRule(rule, weekStart);
 }
 
 /** Whether a completed subtask was completed before `day` in the display zone. */
