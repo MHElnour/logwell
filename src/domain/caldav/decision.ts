@@ -60,11 +60,12 @@ export type CalendarAction =
 	/** Store `link`, then send. `putBack`: the user deleted the event, and it comes back with a notice. */
 	| { kind: "create"; link: LinkToStore; send: EventToSend; putBack: boolean }
 	/**
-	 * Change the task by `patch`, then store `link`, then send. For the notice: `lost` is what the calendar had where
+	 * Change the task by `patch` and store `link` in one command, then send. Apart, a stop between the two would make the
+	 * next sync take the same change again, over an edit made since. For the notice: `lost` is what the calendar had where
 	 * Logwell won, `rewrite` says that the event was over several days and goes back to the length of the task.
 	 */
 	| { kind: "sync"; patch: TaskChange; lost: TaskChange; rewrite: boolean; link: LinkToStore; send: EventToSend | null; putBack: boolean }
-	/** The event was deleted in the calendar: clear the scheduled date and remove the link. */
+	/** The event was deleted in the calendar: clear the scheduled date and remove the link, in one command. */
 	| { kind: "clear" }
 	/** Remove the link and change nothing else. */
 	| { kind: "unlink" }

@@ -698,7 +698,7 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 			expect(action.link.etag, label).toBe("v2");
 			if (action.send !== null) expect(decideFor(after, linkOf(agreed, action.link), there(text)), label).toMatchObject({ kind: "sync", patch: {}, lost: {}, send: action.send });
 
-			// Stopped after the task was written and before the link was: nothing is taken twice, and the same goes out.
+			// The task written without its link does no harm only while nobody edits the task before the next sync: see below.
 			expect(decideFor(after, link, there(text)), label).toMatchObject({ kind: "sync", patch: {}, lost: expected.lost, send: action.send });
 
 			// Undo of what was taken: the older value goes back to the calendar, and is not taken again.
@@ -710,6 +710,25 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 				expect(back, label).toMatchObject({ summary: `${extra.done ? "✓ " : ""}${ours.title}`, start: ours.scheduled, minutes: start.kind === "date" ? null : ours.plannedDurationMin });
 			}
 		}
+	});
+});
+
+// The link alone tells an edit made here from a change that was taken over already, so the two are stored in one command.
+describe("a task whose change was stored without its link", () => {
+	const older = linkOf();
+	const moved = there(edited(textOf(AGREED), { start: AT_15, end: timed("2027-01-06T15:45", BERLIN) }));
+
+	it("loses an edit made since: the change of the calendar is taken once more", () => {
+		const first = synced(decideFor(task(), older, moved));
+		expect(first.patch).toEqual({ scheduled: AT_15 });
+		// The date is put back here. Without its link that looks as if nothing had happened yet.
+		expect(decideFor(task(), older, moved)).toEqual(first);
+		expect(decideFor(task(), linkOf(AGREED, first.link), moved)).toMatchObject({ kind: "sync", patch: {}, lost: {}, send: { base: syncedValues(AGREED) } });
+	});
+
+	it("loses a date set again after it was cleared", () => {
+		expect(decideFor(task(), older, GONE)).toEqual({ kind: "clear" });
+		expect(decideFor(task(), null, GONE)).toMatchObject({ kind: "create", putBack: false });
 	});
 });
 
