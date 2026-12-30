@@ -30,6 +30,9 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) Quick Add no longer sets a date before today. `Report yesterday`, `Report Oct 5 2025` and `Report by yesterday` keep their words in the title, and the date is offered with "Use as date?", as `last Friday` was before. A repeat may still start before today, and the date field of a task still takes any date.
 - (#349) A repeat from another time zone now names that zone wherever your time zone shows another time: "Every Monday, 23:00 New York time" in the details, "every Mon at 23:00 New York time" on the repeat icon, in the question about a moved date and in notices.
 - (#37) The first time you open your database with this version, Logwell upgrades it, after a **Before upgrade** backup. A device still on 0.7.0 then opens it read-only until you update Logwell there.
+- Logwell may keep a conflict copy once although nothing is missing: after two devices each upgraded or restored the same database, or after a device with version 0.6.0 saved it more than 50 times.
+- A note renamed at the very moment Logwell opens a database keeps its old link in that database. Link the note again if that happens.
+- Backups dated in the future, from a time when the clock of the computer was wrong, count toward the normal limit and are the first to go.
 
 ## Fixed
 
