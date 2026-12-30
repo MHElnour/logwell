@@ -344,9 +344,10 @@ const LAST_DAY_OF = "(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of";
 /**
  * A period, in seven groups: `next week` before a weekday, and the weekday (not `sat` or `sun`, also everyday words);
  * `today` or `tomorrow`; `the`, `this` or `next` before a day, week, month or year, and that word; a month by its name,
- * and its year, also after a dot or a comma (`Oct. 2027`, `March, 2028`).
+ * and its year (20xx: any other number is title text, `end of March 1200`), also after a dot or a comma (`Oct. 2027`,
+ * `March, 2028`).
  */
-const PERIOD = `(?:(next\\s+week\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)|(?:(the|this|next)\\s+)?(day|week|month|year)|(${MONTH_PATTERN})(?:\\.?,?\\s+(\\d{4}))?)`;
+const PERIOD = `(?:(next\\s+week\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)|(?:(the|this|next)\\s+)?(day|week|month|year)|(${MONTH_PATTERN})(?:\\.?,?\\s+(20\\d{2})(?!\\s*\\p{Sc}))?)`;
 /**
  * The end or the last day of a period, and `EOD`. Groups: 1 the boundary, 2 the phrase, 3 `end of` with its words (not
  * set for `last day of` and `EOD`), 4 to 10 the period's (`PERIOD`).
@@ -363,8 +364,16 @@ const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}
 /** How the text of the end or the last day of a period starts (`titleText`). */
 const PERIOD_START_RE = new RegExp(`^(?:eod${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
 const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after);
-/** A number after a period, over any punctuation (group 1), that starts no time: a day of the month (2) or a year of four digits. */
-const NUMBER_AFTER_RE = new RegExp(`^([^\\p{L}\\p{N}_${MASK_CHAR}]*)(?!${TIME_NUMBER})(?:(\\d{1,2}(?:st|nd|rd|th)?)|\\d{4})${WORD_END}`, "iu");
+/** A number that ends the text after a phrase: title text (`Pay rent end of month 1200`), when it does not go on the phrase (`goesOn`). */
+const numberEnds = (after: string): boolean => {
+	const m = /^\s+\d+(?![\p{L}\p{N}_])/u.exec(after);
+	return m !== null && endsPhrase(after.slice(m[0].length));
+};
+/**
+ * A number after a period, over any punctuation (group 1), that starts no time: a day of the month (2) or a year, 20xx.
+ * With a currency sign on either side it is an amount (`end of month $2027`), and so is any other of four digits.
+ */
+const NUMBER_AFTER_RE = new RegExp(`^([^\\p{L}\\p{N}\\p{Sc}_${MASK_CHAR}]*)(?!${TIME_NUMBER})(?:(\\d{1,2}(?:st|nd|rd|th)?)|20\\d{2})${WORD_END}(?!\\s*\\p{Sc})`, "iu");
 /** Another period joined on to a period with a slash (`end of March/April`, `end of month/quarter`). */
 const PERIOD_JOINED_RE = new RegExp(`^\\s*/\\s*(?:${MONTH_PATTERN}|${PERIOD_PATTERN})${WORD_END}`, "iu");
 /** Another month joined on to a month with a dash or an ampersand (`end of March & April`), not the date of a range (`end of October - Nov 5`). */
@@ -523,8 +532,9 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	}),
 	// The end of a period (a deadline, `OWN_DEADLINE_RE`) and the last day of a period: the period's last day. `EOD` and
 	// `end of day` are read anywhere in the text. Every other phrase is read where the text ends or goes on with something
-	// that is no title text (`PERIOD_AFTER_RE`), and anywhere after a deadline word (`by end of month to Anna`); else,
-	// and when the period goes on after it (`goesOn`), it is only offered (`OFFERED_TAG`), and the words stay.
+	// that is no title text (`PERIOD_AFTER_RE`) or with one last number, and anywhere after a deadline word (`by end of
+	// month to Anna`); else, and when the period goes on after it (`goesOn`), it is only offered (`OFFERED_TAG`), and the
+	// words stay.
 	// Without the week start setting a week starts on Monday.
 	ownParser(PERIOD_END_RE, (context, m, today) => {
 		const date = periodEnd(m, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
@@ -533,7 +543,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const anywhere = /^eod$/iu.test(m[2] ?? "") || (m[7] === undefined && m[8]?.toLowerCase() === "day");
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
-		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (endsPhrase(after) || leadBefore(context.text, start)?.kind === "deadline");
+		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
 		if (!anywhere && !counts) r.start.addTag(OFFERED_TAG);
 		return r;
 	}),

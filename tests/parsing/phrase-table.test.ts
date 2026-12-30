@@ -1436,6 +1436,18 @@ describe("8. Dates", () => {
 			["a number after it", { in: "Pay by end of month 200 euros", locale: "any", title: "Pay 200 euros", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
 			["a number of four digits after it", { in: "Pay by end of month 2000 euros", locale: "any", title: "Pay 2000 euros", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
 			["a number after a month that is no day of it", { in: "Pay by end of March 200 euros", locale: "any", title: "Pay 200 euros", d: "2027-03-31", brief: ["deadline|applied|by end of March"] }],
+			// four digits at the end: only 20xx with no currency sign may be the year meant
+			["an amount of four digits", { in: "Pay rent by end of month 1200", locale: "any", title: "Pay rent 1200", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
+			["an amount with a currency sign", { in: "Pay rent by end of month $1200", locale: "any", title: "Pay rent $1200", d: "2026-10-31" }],
+			["an amount after a comma", { in: "Pay rent by end of month, 1200", locale: "any", title: "Pay rent 1200", d: "2026-10-31" }],
+			["an amount in brackets", { in: "Pay rent by end of month (1200)", locale: "any", title: "Pay rent (1200)", d: "2026-10-31" }],
+			["an amount with no deadline word", { in: "Pay rent end of month 1200", locale: "any", title: "Pay rent 1200", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["an amount with a currency sign and no deadline word", { in: "Pay rent end of month $1200", locale: "any", title: "Pay rent $1200", d: "2026-10-31" }],
+			["an amount before a tag, with no deadline word", { in: "Pay rent end of month 1200 #home", locale: "any", title: "Pay rent 1200", d: "2026-10-31", tags: ["home"] }],
+			["an amount after a month by its name", { in: "Pay rent by end of March 1200", locale: "any", title: "Pay rent 1200", d: "2027-03-31", brief: ["deadline|applied|by end of March"] }],
+			["an amount that looks like a year, with a currency sign", { in: "Pay rent by end of month €2027", locale: "any", title: "Pay rent €2027", d: "2026-10-31" }],
+			["an amount that looks like a year, with a currency sign after it", { in: "Pay rent by end of month 2027 €", locale: "any", title: "Pay rent 2027 €", d: "2026-10-31" }],
+			["an amount of two digits with a currency sign after a month", { in: "Pay Tom by end of March $20", locale: "any", title: "Pay Tom $20", d: "2027-03-31" }],
 			["a bare amount of time after it", { in: "Report by end of month 2h", locale: "any", title: "Report 2h", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
 			// a number that may be the day or the year meant
 			text("a day after the month", "by end of March 5", ["deadline|suggestion|by end of March"]),
@@ -1659,7 +1671,8 @@ describe("8. Dates", () => {
 			// something else after it: a loose number is never a day or a time
 			text("a number after a month", "end of March 5", [`deadline|suggestion|end of March`]),
 			text("a number after the month typed in", "end of Oct 20", [`deadline|suggestion|end of Oct`]),
-			text("a number after month", "end of month 2027", [`deadline|suggestion|end of month`]),
+			text("a year after month", "end of month 2027", [`deadline|suggestion|end of month`]),
+			text("a year in brackets after month", "end of month (2027)", [`deadline|suggestion|end of month`]),
 			// in the middle or at the start of a title
 			["at the start of a title", { in: "End of month report", locale: "any", title: "End of month report", chips: [`suggestion|deadline|End of month|d=2026-10-31|n=${USE}`] }],
 			["in the middle of a title", { in: "Plan the end of month party", locale: "any", title: "Plan the end of month party", chips: [`suggestion|deadline|the end of month|d=2026-10-31|n=${USE}`] }],
