@@ -1487,6 +1487,21 @@ describe("details pane", () => {
 
 		const footButtons = (root: HTMLElement) => qa<HTMLButtonElement>(root, ".cp-tasks .cp-details-foot > *");
 
+		it("More task actions leaves the flags to the Matrix row and Delete to the foot, with no separator at an end or two in a row", async () => {
+			const { h, host, root } = await mountApp();
+			await h.app.tasks.create({ title: "Call the bank" });
+			const d = await openTask(root, "Call the bank");
+			const open = async () => {
+				await click(q(d, '[aria-label="More task actions"]'));
+				return host.menus.at(-1)!.map((i) => (i === "separator" ? "-" : i.title));
+			};
+			const entries = ["Duplicate", "Make subtask of…", "Make top-level task", "-"];
+			expect(await open()).toEqual([...entries, "Show ID and timestamps"]);
+			menuItem(host.menus.at(-1), "Show ID and timestamps").run();
+			await settle();
+			expect(await open()).toEqual([...entries, "Hide ID and timestamps"]);
+		});
+
 		it("#247: the foot holds Start focus, which starts focus on the task, then Delete, and nothing else", async () => {
 			const { h, host, root } = await mountApp();
 			const { task } = await h.app.tasks.create({ title: "Footed" });

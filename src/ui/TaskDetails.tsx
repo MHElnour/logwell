@@ -114,17 +114,8 @@ export function TaskDetails(props: {
 				disabled: task.parentId === null,
 				run: () => setParent(null),
 			},
-			{ title: "Urgent", icon: "zap", checked: task.urgent, run: () => void updateTask(host, task, { urgent: !task.urgent }) },
-			{ title: "Important", icon: "star", checked: task.important, run: () => void updateTask(host, task, { important: !task.important }) },
 			"separator",
 			{ title: showInfo ? "Hide ID and timestamps" : "Show ID and timestamps", icon: "info", run: () => setShowInfo(!showInfo) },
-			"separator",
-			{
-				title: "Delete",
-				icon: "trash-2",
-				warning: true,
-				run: remove,
-			},
 		]);
 
 	return (

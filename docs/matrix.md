@@ -80,4 +80,3 @@ The card keeps focus after the move, and a screen reader announces where it went
 
 - Right-click a card and choose one of the **Move to quadrant** items, such as **Move to quadrant: urgent and important**. The current quadrant is checked.
 - In the details pane, pick a quadrant in the **Matrix** field.
-- In the details pane, **More task actions** has **Urgent** and **Important**, which turn one flag on or off.

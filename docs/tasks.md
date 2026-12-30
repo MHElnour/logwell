@@ -136,7 +136,7 @@ You can do a lot with a task without opening it. Right-click its row, or press t
 - **Priority** items, **Move to list…**, **Move to section…** on top-level tasks in lists with sections, and **Move to quadrant** items.
 - On repeating tasks: **Skip this occurrence**, **Edit repeat…**, and **Stop repeating**.
 
-Click **More task actions** in the details header for **Duplicate**, **Make subtask of…**, **Make top-level task**, **Urgent**, **Important**, **Show ID and timestamps**, and **Delete**.
+Click **More task actions** in the details header for **Duplicate**, **Make subtask of…**, **Make top-level task**, and **Show ID and timestamps**. To change the matrix quadrant or delete the task, use the **Matrix** field and the **Delete** button of the pane.
 
 ## Read a task row
 
