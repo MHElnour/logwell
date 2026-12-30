@@ -3,6 +3,7 @@ import { INBOX_ID, syncLinkId } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { drainPromises } from "../helpers";
 import { appHarness, expectDomainError } from "./harness";
+import { useOldSeries } from "./old-series";
 
 describe("tasks", () => {
 	it("a title alone creates one task in Inbox and no note", async () => {
@@ -190,6 +191,8 @@ describe("subtasks", () => {
 });
 
 describe("trash and undo", () => {
+	useOldSeries();
+
 	const dailyRule = rule();
 	it("delete can be undone, then purge removes records but never notes", async () => {
 		const h = await appHarness();

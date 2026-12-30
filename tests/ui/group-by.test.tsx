@@ -12,6 +12,7 @@ import { type AppMount, click, day, dragTo, mountApp, mountNode, rect, rowTitles
 import { modeButton } from "./board-helpers";
 import { recordChoices } from "./repeat-helpers";
 import { checkedOf, menuItems, menuTitles, openViewMenu, pickItem } from "./view-menu-helpers";
+import { useOldSeries } from "../app/old-series";
 
 // The "Group by…" menu, the grouped list, and dragging a row to another group.
 // Today is 2026-10-01 (Europe/Berlin).
@@ -190,6 +191,8 @@ describe('"Add section" in the list view menu', () => {
 });
 
 describe("dragging a row to another group", () => {
+	useOldSeries();
+
 	// happy-dom has no layout: each group is a 30 px heading plus 40 px rows, one under the other.
 
 	async function mountList(view: TaskView, by: GroupBy, seed: (m: AppMount) => Promise<void>, readOnly = false, sort: TaskSort = "manual") {

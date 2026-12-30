@@ -11,6 +11,7 @@ import { collectionsOf } from "../../src/persistence/schema";
 import { type AppHarness, appHarness } from "../app/harness";
 import { Plugin } from "../app/obsidian-stub";
 import { settle, U1Host } from "../ui/app-helpers";
+import { useOldSeries } from "../app/old-series";
 
 // The `logwell` code block processor. The environment (database session, task opening) is a fake; the
 // element's `win`, `doc` and `isShown` are Obsidian's additions to HTMLElement, defined here over happy-dom.
@@ -37,6 +38,8 @@ vi.mock("../../src/parsing/blockQuery", async (importActual) => {
 });
 
 describe("the block processor", () => {
+	useOldSeries();
+
 	const runs = () => vi.mocked(matcher.runBlockQuery).mock.calls.length;
 	const parses = () => vi.mocked(parser.parseBlockQuery).mock.calls.length;
 	/** How many times a block drew a tree (not counting the unmounts, which pass null). */

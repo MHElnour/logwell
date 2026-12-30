@@ -13,6 +13,9 @@ import type { DateSpec, OccurrenceRecord, RepeatEnd, RepeatRule, Task, WeekStart
 import { dateRange, movedDate, noted, rule } from "../domain/recurrence-fixtures";
 import { sequentialIds } from "../helpers";
 import { type AppHarness, FakeNotes, appHarness, expectDomainError, makeReadOnly, storeOverride } from "./harness";
+import { useOldSeries } from "./old-series";
+
+useOldSeries();
 
 // RecurrenceService. Europe/Berlin;
 // 2026-10-05 is a Monday. Every write is one run whose label is the store's undo label.

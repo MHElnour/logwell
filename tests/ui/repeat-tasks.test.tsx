@@ -11,6 +11,7 @@ import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, op
 import { item, openBoard, stubBoardRects } from "./board-helpers";
 import { cal, entries, entry, entryName, openCalendar, stubWeek } from "./calendar-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
+import { makeOldSeries } from "../app/old-series";
 
 // What the screens do with a task that keeps its repeat itself (`Task.repeat`): it is a normal task on its date, with the
 // menu entries, the texts and the question of a repeating one. The clock is Thursday 2026-10-01, 12:00 in Europe/Berlin.
@@ -209,7 +210,7 @@ describe("moving the date of a repeating task on screen", () => {
 async function seriesGym(r: RepeatRule, input: Partial<TaskInput>, end?: RepeatEnd) {
 	const m = await mountM7();
 	const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: day(FRI), ...input });
-	await m.h.app.recurrence.setRepeat(task.id, r, undefined, end);
+	await makeOldSeries(m.h.app, task.id, r, end);
 	await settle();
 	return { m, id: task.id };
 }

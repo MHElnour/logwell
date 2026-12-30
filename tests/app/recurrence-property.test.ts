@@ -6,6 +6,9 @@ import type { OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, Task, Weekday
 import { WEEKDAYS } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { type AppHarness, appHarness } from "./harness";
+import { useOldSeries } from "./old-series";
+
+useOldSeries();
 
 // A repeating task through random sequences of everything a user does to it, against a model of the rules written the
 // slow way: every day one by one, with none of the engine's code. The week starts on Monday; the display zone is Berlin.

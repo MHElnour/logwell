@@ -18,6 +18,7 @@ import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem
 import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
+import { useOldSeries } from "../app/old-series";
 
 const ZONE = "Europe/Berlin";
 
@@ -840,6 +841,8 @@ describe("the repeat picker", () => {
 });
 
 describe("the picker with series, panes and the calendar", () => {
+	useOldSeries();
+
 	// Repeating tasks: timed series moves, re-anchor notices, selection of history rows, the
 	// "Edit repeat…" request, the calendar's missed occurrences and the details picker's anchor.
 
@@ -1335,6 +1338,8 @@ describe("the Yearly preset and the years unit", () => {
 });
 
 describe("Yearly in the details pane", () => {
+	useOldSeries();
+
 	// The details pane names a yearly rule from the series' first date (#12): a rule change
 	// keeps the anchor. A monthly series anchored Jan 15 whose current occurrence is Oct 15 (today is Oct 1) becomes
 	// yearly on Jan 15, exactly as the engine schedules it, not "on Oct 15".
@@ -1391,6 +1396,8 @@ describe("Yearly in the details pane", () => {
 });
 
 describe("the details date chip and the Repeat field", () => {
+	useOldSeries();
+
 	// The details pane's Repeat field and its date chip.
 
 

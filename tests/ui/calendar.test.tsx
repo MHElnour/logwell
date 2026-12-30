@@ -9,8 +9,11 @@ import { movedDate, movesOf } from "../domain/recurrence-fixtures";
 import { fakeLayout } from "./virtual-layout";
 import { describeEntry } from "../../src/ui/calendar/entries";
 import { fmtMin, monthTitle, shiftAnchor, weekTitle } from "../../src/ui/calendar/format";
+import { useOldSeries } from "../app/old-series";
 
 describe("calendar section", () => {
+	useOldSeries();
+
 	// The calendar section. Needs the real src/domain/calendar.ts.
 
 	afterEach(() => {
@@ -1255,6 +1258,8 @@ describe("calendar titles and navigation", () => {
 });
 
 describe("repeating tasks on the calendar", () => {
+	useOldSeries();
+
 	// Repeating tasks on the calendar. The clock is Thursday 2026-10-01,
 	// so the visible week is Mon 2026-09-28 to Sun 2026-10-04. "Weekly review" repeats every Friday from 2026-10-02.
 
@@ -1481,6 +1486,8 @@ describe("repeating tasks on the calendar", () => {
 });
 
 describe("#339: the +k of a crowded hour", () => {
+	useOldSeries();
+
 	const THU = "2026-10-01";
 	const names = (els: Element[]) => els.map((el) => entryName(el).split(",")[0]);
 	const details = (m: AppMount) => cal(m.root).querySelector<HTMLTextAreaElement>(".cp-details-title")?.value ?? null;

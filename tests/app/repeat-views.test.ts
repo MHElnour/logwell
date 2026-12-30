@@ -5,6 +5,9 @@ import { type TaskFilter, emptyFilter } from "../../src/domain/queries";
 import type { RepeatRule, Task } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { type AppHarness, appHarness } from "./harness";
+import { useOldSeries } from "./old-series";
+
+useOldSeries();
 
 // Through the app: every view reads a repeating task's current occurrence (the single
 // reader) and the Completed rows list its done occurrences. Europe/Berlin; 2026-10-05 is a Monday.

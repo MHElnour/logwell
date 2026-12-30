@@ -7,6 +7,7 @@ import { doesRepeat } from "../../src/domain/tasks";
 import { rule } from "../domain/recurrence-fixtures";
 import { day } from "../persistence/fixtures";
 import { type SyncHarness, linkedList, syncHarness } from "./sync-harness";
+import { makeOldSeries, useOldSeries } from "./old-series";
 
 // With "Create notes from TickTick descriptions" on, TickTick's text of a synced task becomes
 // a description note the sync created, and the two stay in step: up without frontmatter and with links as text,
@@ -768,9 +769,9 @@ describe("description note bookkeeping", () => {
 	});
 });
 
-describe("a task that repeats", () => {
-	const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note?.path);
+const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note?.path);
 
+describe("a task that repeats", () => {
 	it("that keeps its own repeat keeps the note the sync made, which the sync no longer writes", async () => {
 		const s = await ready();
 		s.notesOn = true;
@@ -790,7 +791,7 @@ describe("a task that repeats", () => {
 	});
 
 	it.each<[string, (s: SyncHarness, id: string) => Promise<unknown>]>([
-		["a repeat of the older form", (s, id) => s.h.app.recurrence.setRepeat(id, rule())],
+		["a repeat of the older form", (s, id) => makeOldSeries(s.h.app, id, rule())],
 		["a repeat of its own", (s, id) => s.h.app.recurrence.makeRepeating(id, rule())],
 	])("#221: a task given %s while the sync creates its note links no note", async (_name, start) => {
 		const s = await ready();
@@ -816,6 +817,23 @@ describe("a task that repeats", () => {
 		expect([...s.h.notes.files.keys()]).toEqual(files);
 		expect(s.task("Gym").descriptionNote).toBeNull();
 	});
+
+	it("#221: undoing the repeat gives the note back to the sync", async () => {
+		const s = await ready();
+		s.notesOn = true;
+		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
+		await run(s);
+		const { id } = s.task("Gym");
+		const made = noteOf(s, "Gym");
+		await s.h.app.recurrence.setRepeat(id, rule());
+		await s.h.app.store.undo();
+		expect(noteOf(s, "Gym")).toBe(made);
+		expect(s.link("task", id)).toMatchObject({ noteBySync: true, noteBase: "Squats" });
+	});
+});
+
+describe("a task that repeats in the older form", () => {
+	useOldSeries();
 
 	it("#221: linking or unlinking a day kept from an earlier repeat leaves the task's own synced note to the sync", async () => {
 		const s = await ready();
@@ -853,18 +871,5 @@ describe("a task that repeats", () => {
 		await run(s);
 		expect(s.h.notes.files.get("Mine.md")).toBe("My own words\n");
 		expect(s.tt.get(ttId)!.content).toBe("Squats and rows");
-	});
-
-	it("#221: undoing the repeat gives the note back to the sync", async () => {
-		const s = await ready();
-		s.notesOn = true;
-		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
-		await run(s);
-		const { id } = s.task("Gym");
-		const made = noteOf(s, "Gym");
-		await s.h.app.recurrence.setRepeat(id, rule());
-		await s.h.app.store.undo();
-		expect(noteOf(s, "Gym")).toBe(made);
-		expect(s.link("task", id)).toMatchObject({ noteBySync: true, noteBase: "Squats" });
 	});
 });

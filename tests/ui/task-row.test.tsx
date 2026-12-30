@@ -10,8 +10,11 @@ import { TaskCheckbox } from "../../src/ui/common";
 import { metaLine } from "../../src/ui/rowMeta";
 import { movedDate, movesOf } from "../domain/recurrence-fixtures";
 import { css } from "./styles-helpers";
+import { useOldSeries } from "../app/old-series";
 
 describe("task row", () => {
+	useOldSeries();
+
 	// The task row (priority look and menu), completion, list color.
 	const TODAY = "2026-10-01";
 

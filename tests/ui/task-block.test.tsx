@@ -13,6 +13,7 @@ import { type AppHarness, appHarness } from "../app/harness";
 import { rule } from "../domain/recurrence-fixtures";
 import { click, mountNode, recordNotices, seedTasks, settle, U1Host } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
+import { useOldSeries } from "../app/old-series";
 
 // The dashboard block component. Rows are the app's TaskRow in block mode (no selection, no menu, no
 // drag); the data comes from runBlockQuery, which the Obsidian layer runs. happy-dom has no layout, so the
@@ -318,6 +319,8 @@ describe("messages", () => {
 });
 
 describe("completing from the block", () => {
+	useOldSeries();
+
 	it("completes a task and offers Undo under the label of that write", async () => {
 		const m = await mount();
 		const a = (await m.h.app.tasks.create({ title: "A" })).task;
@@ -431,6 +434,8 @@ describe("completing from the block", () => {
 });
 
 describe("#222: a completed block", () => {
+	useOldSeries();
+
 	const checkbox = (m: Mount, title: string) => rowByTitle(m, title).querySelector<HTMLInputElement>("input.cp-task-checkbox");
 
 	it("draws completed tasks and done occurrences as completed rows, with the occurrence's date and the count", async () => {
@@ -546,6 +551,8 @@ describe("#222: a completed block", () => {
 });
 
 describe("#222: a block with status: all", () => {
+	useOldSeries();
+
 	const SOURCE = "status: all\nlist: Inbox";
 
 	it("draws the open rows, then the completed ones, with every row counted", async () => {

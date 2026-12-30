@@ -7,6 +7,7 @@ import { type AppMount, at, byLabel, click, day, dragTo, keydown, mountApp, poin
 import { cal, cell, crowd, dayWidth, entries, entry, foldButtons, foldList, foldRow, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
 import { recordChoices } from "./repeat-helpers";
 import { css, cssBlock, cssSection } from "./styles-helpers";
+import { useOldSeries } from "../app/old-series";
 
 // Calendar drag and drop. happy-dom has no layout, so the day columns,
 // all-day cells and month cells get fake rectangles: column i is x 100 i to 100 i + 100, minute m of a
@@ -48,6 +49,8 @@ const FRI = 4;
 const SAT = 5;
 
 describe("week: move a timed block", () => {
+	useOldSeries();
+
 	it("#132: a task that starts repeating during the drag is not moved", async () => {
 		const m = await mountApp();
 		await weekReady(m);
@@ -506,6 +509,8 @@ describe("week: all-day entries and refused drops", () => {
 });
 
 describe("dates of a repeating task", () => {
+	useOldSeries();
+
 	// "Gym" repeats every Monday and Friday from Monday 2026-09-28, which is done: Friday Oct 2 is current, Monday Oct 5 comes.
 	async function gym(time: string | null, mode: "Week" | "Month" = "Week") {
 		const m = await mountApp();

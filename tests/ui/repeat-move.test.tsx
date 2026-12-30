@@ -9,6 +9,9 @@ import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, op
 import { item, openBoard, stubBoardRects } from "./board-helpers";
 import { cal, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
+import { useOldSeries } from "../app/old-series";
+
+useOldSeries();
 
 // Moving one date of a repeating task: the one way every entry point takes, what it asks, and what it says.
 // The clock is Thursday 2026-10-01. "Gym" repeats every Friday at 18:00 from tomorrow, 2026-10-02.

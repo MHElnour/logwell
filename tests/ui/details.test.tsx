@@ -13,8 +13,11 @@ import { detailsDateText, fullDate } from "../../src/ui/format";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
 import { recordChoices } from "./repeat-helpers";
+import { useOldSeries } from "../app/old-series";
 
 describe("details pane", () => {
+	useOldSeries();
+
 	// The details pane, sidebar list icon and color editing.
 
 	async function openTask(root: HTMLElement, title: string) {
@@ -1611,6 +1614,8 @@ describe("details pane", () => {
 });
 
 describe("duration in the details line", () => {
+	useOldSeries();
+
 	// Issue 42: the details line writes a planned duration like a row does ("1h 30m"), not as raw minutes.
 
 	const task = (plannedDurationMin: number | null) => ({ scheduled: null, deadline: null, plannedDurationMin });

@@ -20,8 +20,11 @@ import { type AppHarness, appHarness } from "./harness";
 import { seededRandom, seededState } from "./task-index-seed";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { useOldSeries } from "./old-series";
 
 describe("the task index", () => {
+	useOldSeries();
+
 	// Issue 41: the task index (which tasks can be in each Tasks view, and the open counts) is kept up to date from the
 	// store's change events. A seeded run of service commands (every kind of task edit, completion, repeating
 	// completion, delete, restore, Undo, list, section and tag deletion, a reload, a replacement of all records, the
@@ -822,6 +825,8 @@ describe("buildList", () => {
 });
 
 describe("golden results", () => {
+	useOldSeries();
+
 	// Issue 41: the Tasks view's rows, Completed group and board, pinned to what they were before the views were
 	// rebuilt from one pass. For a seeded state, every view (Inbox, each list, Today, Upcoming, each tag, Completed,
 	// Trash) is built with every grouping, sort and a set of filters, with and without held (just completed) tasks,

@@ -16,6 +16,9 @@ import { click, contextMenu, dayText, fakeTimers, lastNotice, menuItem, mountNod
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
+import { useOldSeries } from "../app/old-series";
+
+useOldSeries();
 
 // Repeating tasks in rows, cards and menus. The clock is Thursday
 // 2026-10-01 12:00 in Europe/Berlin; 2026-10-09 is the Friday.

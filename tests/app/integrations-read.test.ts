@@ -5,6 +5,7 @@ import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/quer
 import { INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";
 import { expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
+import { makeOldSeries, useOldSeries } from "./old-series";
 
 const utf8Bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -19,6 +20,8 @@ describe("#282: shared week range", () => {
 });
 
 describe("#282: logwell_get_overview", () => {
+	useOldSeries();
+
 	it("returns date, zone, week start, counts, lists with sections in order, and tags with open counts", async () => {
 		const h = await integrationsHarness();
 		const s = await seedReadWorkspace(h);
@@ -226,6 +229,8 @@ describe("#282: logwell_get_overview", () => {
 });
 
 describe("#282: logwell_find_tasks", () => {
+	useOldSeries();
+
 	it.each<{
 		name: string;
 		input: Record<string, unknown>;
@@ -481,6 +486,8 @@ describe("#282: logwell_find_tasks", () => {
 });
 
 describe("#282: logwell_get_task", () => {
+	useOldSeries();
+
 	it("returns full metadata, subtasks, recent occurrences, repeat rule and noteExists without reading note text", async () => {
 		const h = await integrationsHarness();
 		const s = await seedReadWorkspace(h);
@@ -606,7 +613,8 @@ describe("the read tools and a task that keeps its own repeat", () => {
 
 	it.each(RULES)("says of a %s one what it says of a series, moved or not", async (_name, rule) => {
 		const h = await integrationsHarness();
-		const series = (await h.app.tasks.create({ title: "Series", scheduled: on("2026-12-24"), repeat: { rule, end: NEVER } })).task;
+		const series = (await h.app.tasks.create({ title: "Series", scheduled: on("2026-12-24") })).task;
+		await makeOldSeries(h.app, series.id, rule, NEVER);
 		const own = (await h.app.tasks.create({ title: "Own", scheduled: on("2026-12-24") })).task;
 		await h.app.recurrence.makeRepeating(own.id, rule, NEVER);
 		const key = h.key({ lists: "all" });

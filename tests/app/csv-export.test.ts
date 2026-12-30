@@ -5,6 +5,7 @@ import type { RepeatRule } from "../../src/domain/types";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { makeReadOnly, appHarness, type AppHarness, storeOverride } from "./harness";
 import { csvValues } from "../../e2e-tests/limits/csv";
+import { useOldSeries } from "./old-series";
 
 // One CSV per entity, RFC 4180, UTF-8 with a BOM.
 
@@ -60,6 +61,8 @@ async function populated(): Promise<AppHarness> {
 }
 
 describe("DataService.exportCsv", () => {
+	useOldSeries();
+
 	it("writes one file per entity, in a fixed order, each with a BOM and a header row", async () => {
 		const h = await populated();
 		const files = h.app.data.exportCsv(h.app.queryContext());

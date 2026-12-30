@@ -12,6 +12,7 @@ import { openMatrix } from "./matrix-helpers";
 import { weeklyFriday } from "./repeat-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
+import { useOldSeries } from "../app/old-series";
 
 // What stays when rows come and go. When the focused row leaves its list (completed, deleted, edited, undone, synced),
 // the row that took its place gets the focus; when rows above the view arrive or leave, what the view shows stays where
@@ -627,6 +628,8 @@ describe("#335: a held Cmd/Ctrl+Enter", () => {
 });
 
 describe("#335: a second press right after a row left", () => {
+	useOldSeries();
+
 	const presses: Record<string, () => Promise<unknown>> = {
 		"Ctrl+Enter on the row": () => pressFocused("Enter", { ctrlKey: true }),
 		"the key event the view sends": async () => (document.activeElement!.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT)), settle()),

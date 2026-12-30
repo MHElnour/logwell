@@ -15,6 +15,7 @@ import type { DateSpec } from "../../src/domain/types";
 import { dateRange, movedDate, rule } from "../domain/recurrence-fixtures";
 import { type AppHarness, appHarness, expectDomainError, makeReadOnly, makeWritable, reopen, storeOverride, waitFor } from "./harness";
 import { readHeader } from "../../src/persistence/serializer";
+import { useOldSeries } from "./old-series";
 
 describe("note renames", () => {
 	// Rename tracking: chained renames in quick succession, queued renames across reloads and the
@@ -706,6 +707,8 @@ describe("description notes", () => {
 });
 
 describe("the notes of a repeating task's days", () => {
+	useOldSeries();
+
 	// Europe/Berlin; 2026-10-05 is a Monday, and the task repeats every day from Oct 1 unless a test says otherwise.
 
 	const NOW = "2026-10-05T10:00:00.000Z";

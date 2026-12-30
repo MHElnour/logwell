@@ -25,6 +25,7 @@ import { appHarness, makeReadOnly, makeWritable, storeOverride } from "../app/ha
 import { linkedList, syncHarness } from "../app/sync-harness";
 import { movedDate } from "../domain/recurrence-fixtures";
 import { makeCalendarLink } from "../persistence/fixtures";
+import { useOldSeries } from "../app/old-series";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
@@ -80,6 +81,8 @@ vi.mock("../../src/domain/queries", async (importActual) => {
 });
 
 describe("render passes", () => {
+	useOldSeries();
+
 	const builds = () => vi.mocked(views.buildList).mock.calls.length;
 	const searches = () => vi.mocked(views.globalSearch).mock.calls.length;
 	const rowRenders = () => vi.mocked(format.rowDateText).mock.calls.length;

@@ -5,6 +5,7 @@ import { convertRepeats } from "../../src/persistence/repeatConversion";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CALENDAR, load } from "../persistence/fixtures";
 import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask, syncHarness } from "./sync-harness";
+import { makeOldSeries } from "./old-series";
 
 // Edits both ways, the per-field merge, conflicts, completion, moves, sections, subtasks and
 // what never syncs. What a delete, purge or move in Logwell does to the TickTick copy, and a value that is the same on
@@ -327,7 +328,7 @@ describe("not synced", () => {
 });
 
 describe.each<[string, (s: SyncedTask, id: string) => Promise<unknown>]>([
-	["a repeat of the older form", (s, id) => s.h.app.recurrence.setRepeat(id, WEEKLY.rule)],
+	["a repeat of the older form", (s, id) => makeOldSeries(s.h.app, id, WEEKLY.rule)],
 	["a repeat of its own", (s, id) => s.h.app.recurrence.makeRepeating(id, WEEKLY.rule)],
 ])("a synced task with %s", (_name, start) => {
 	it("excludes a synced task that becomes repeating: its TickTick copy is left and never imported", async () => {
@@ -466,7 +467,7 @@ describe("a file from before repeating tasks were normal tasks", () => {
 		const { task: pack } = await old.h.app.tasks.create({ title: "Pack", parentId: old.id });
 		await old.sync.sync();
 		old.tick();
-		await old.h.app.recurrence.setRepeat(old.id, { ...WEEKLY.rule, freq: "daily" });
+		await makeOldSeries(old.h.app, old.id, { ...WEEKLY.rule, freq: "daily" });
 		await old.h.app.tasks.complete(pack.id);
 		await old.sync.sync();
 		const packTt = old.ttIdOf("Pack");
