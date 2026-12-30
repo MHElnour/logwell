@@ -1069,7 +1069,7 @@ describe("the picker with repeating tasks and panes", () => {
 		});
 	});
 
-	describe("the row repeat mark describes the rule in force today", () => {
+	describe("the row repeat mark of a timed repeat", () => {
 		it("a timed rule's time is in the mark's label", async () => {
 			const m = await mountM7();
 			await create(m, "Gym", { scheduled: { kind: "datetime", local: `${FRIDAY}T07:00`, tz: ZONE } });
@@ -1114,7 +1114,7 @@ describe("the picker with repeating tasks and panes", () => {
 			expect(propValue(pane, "repeat")).toBe("Every day, 01:00 Tokyo time");
 			expect(rowFor(section, "Call").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every day at 01:00 Tokyo time");
 			expect(q(pane, ".cp-due-chip").getAttribute("aria-label")).toMatch(/· every day$/u);
-			// The picker opens on the rule in force, so an end is all that "Done" changes.
+			// The picker opens on the stored rule, so an end is all that "Done" changes.
 			await openProp(pane, "repeat");
 			await click(q(pane, '[data-option="custom"]'));
 			await click(seg(pane, "count"));
