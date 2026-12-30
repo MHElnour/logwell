@@ -10,7 +10,7 @@ import { serializeDb } from "../../src/persistence/serializer";
 import { atSchema, descendant, emptyDbText, frozenText, load, makeTask, withTask } from "../persistence/fixtures";
 import { type FakeApp, fakeApp, fileOf, loadPlugin } from "./fake-vault";
 
-// The plugin's database lifecycle over a fake vault: opening (migration and repair notices, ending exhausted series),
+// The plugin's database lifecycle over a fake vault: opening (migration and repair notices, repeats of older files),
 // switching databases, closing a session (and what it cannot keep), "Open conflict view", the active database deleted
 // and recreated, and unloading while a database opens.
 

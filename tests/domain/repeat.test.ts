@@ -177,10 +177,10 @@ describe("the coming dates of a repeat", () => {
 
 	it.each<[string, Repeat, string, string[], string?]>([
 		["are those after its own date", mondays, "2026-10-01", ["2026-10-12", "2026-10-19", "2026-10-26"]],
-		["leave out the missed ones", mondays, "2026-10-20", ["2026-10-26", "2026-11-02", "2026-11-09"]],
+		["leave out those before today", mondays, "2026-10-20", ["2026-10-26", "2026-11-02", "2026-11-09"]],
 		["include today", mondays, "2026-10-19", ["2026-10-19", "2026-10-26", "2026-11-02"]],
 		["begin at a later day asked for", mondays, "2026-10-01", ["2026-11-02", "2026-11-09", "2026-11-16"], "2026-10-28"],
-		["stop with the count, which the missed ones used up too", writeRepeat(rule(), times(4), "2026-10-05"), "2026-10-07", ["2026-10-07", "2026-10-08"]],
+		["stop with the count, which the dates passed over used up too", writeRepeat(rule(), times(4), "2026-10-05"), "2026-10-07", ["2026-10-07", "2026-10-08"]],
 		["stop with the end date", writeRepeat(rule(), until("2026-10-07"), "2026-10-05"), "2026-10-01", ["2026-10-06", "2026-10-07"]],
 		["are none when it counts from completion", writeRepeat(rule({ afterCompletion: true }), never, "2026-10-05"), "2026-10-01", []],
 		["include one that shows today although its own day is over", newYork, "2026-10-08", ["2026-10-07", "2026-10-08", "2026-10-09"]],
@@ -236,11 +236,11 @@ describe("the repeat on its next date", () => {
 		["is after its own date", mondays, "2026-10-05", day("2026-10-12")],
 		["is after its own date when it is done early", { ...mondays, start: day("2026-10-12") }, "2026-10-07", day("2026-10-19")],
 		["is today, when that is a date and an older one is done", mondays, "2026-10-19", day("2026-10-19")],
-		["is from today on, whatever was missed", mondays, "2026-10-20", day("2026-10-26")],
+		["is from today on, however late", mondays, "2026-10-20", day("2026-10-26")],
 		["uses up one of a count", writeRepeat(rule(), times(2), "2026-10-05"), "2026-10-01", day("2026-10-06"), "FREQ=DAILY;COUNT=1"],
-		["uses up the missed dates of a count too", writeRepeat(rule(), times(9), "2026-10-05"), "2026-10-08", day("2026-10-08"), "FREQ=DAILY;COUNT=6"],
+		["uses up the dates of a count it passes over", writeRepeat(rule(), times(9), "2026-10-05"), "2026-10-08", day("2026-10-08"), "FREQ=DAILY;COUNT=6"],
 		["is none after the end", writeRepeat(rule(), until("2026-10-06"), "2026-10-06"), "2026-10-06", null],
-		["is none when the missed dates used up the count", writeRepeat(rule(), times(5), "2026-10-05"), "2026-10-20", null],
+		["is none when the dates passed over used up the count", writeRepeat(rule(), times(5), "2026-10-05"), "2026-10-20", null],
 		["can be one that shows today, though its own day is over", newYork, "2026-10-08", inNewYork("2026-10-07")],
 		["is after its own date, though that shows a day later", { ...newYork, start: inNewYork("2026-10-07") }, "2026-10-08", inNewYork("2026-10-08")],
 	])("%s", (_name, repeat, today, start, text = repeat.rule) => {

@@ -112,7 +112,7 @@ describe("list view headings", () => {
 		expect(titleCount()).toBe("3");
 		expect(q(columnEl(m.root, alpha.id), ".cp-board-col-count").textContent).toBe("1");
 
-		// Completed keeps counting all its rows, including the finished occurrence.
+		// Completed keeps counting all its rows, including the completed date of the repeat.
 		await click(sidebarItem(m.root, "Completed"));
 		expect(titleCount()).toBe("3");
 	});

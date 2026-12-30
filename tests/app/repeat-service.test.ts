@@ -10,7 +10,7 @@ import { rule } from "../domain/recurrence-fixtures";
 import { at, day, load, makeTask, timed } from "../persistence/fixtures";
 import { type AppHarness, appHarness, expectDomainError } from "./harness";
 
-// What the services do with a task that keeps its repeat itself (`Task.repeat`). Which date comes next, and what a move
+// What the services do with a repeating task (`Task.repeat`). Which date comes next, and what a move
 // or a new rule makes of the repeat, is in tests/domain/repeat-moves.test.ts: these tests check what is written, in how
 // many writes, and what Undo brings back. Europe/Berlin; 2026-10-05 is a Monday.
 

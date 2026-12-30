@@ -80,7 +80,7 @@ describe("completing a repeating task", () => {
 	it.each<[string, RepeatingTask, MoveMoment]>([
 		["its end date is reached", task(rule(), "2026-10-05", until("2026-10-05")), NOW],
 		["its count is used up", task(rule(), "2026-10-05", times(1)), NOW],
-		["the missed dates used up its count", task(rule(), "2026-09-01", times(3)), NOW],
+		["the dates passed over used up its count", task(rule(), "2026-09-01", times(3)), NOW],
 		["its count from completion is used up", task(rule({ afterCompletion: true }), "2026-10-05", times(1)), NOW],
 		["it counts from completion and the next date is after the end", task(rule({ interval: 3, afterCompletion: true }), "2026-10-05", until("2026-10-07")), NOW],
 		["it counts from completion and the first date after its own is after the end", task(rule({ interval: 3, afterCompletion: true }), "2026-10-08", until("2026-10-10")), NOW],

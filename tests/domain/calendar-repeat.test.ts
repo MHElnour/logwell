@@ -27,7 +27,7 @@ function kinds(t: Task, days: string[], ctx: CalendarContext): Record<string, st
 
 const WEEK = weekDays("2026-10-05", "MO"); // Mon Oct 5 .. Sun Oct 11
 
-describe("a task that keeps its own repeat", () => {
+describe("a repeating task in the calendar layout", () => {
 	const kept = (repeat: Repeat, patch: Partial<Task> = {}): Task => ({ ...makeTask("t1"), repeat, scheduled: repeat.start, ...patch });
 	const threeDays = rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] });
 	const mwf = writeRepeat(threeDays, { kind: "never" }, "2026-10-05");
@@ -39,7 +39,7 @@ describe("a task that keeps its own repeat", () => {
 		["shows the coming ones in a later week", kept(mwf), NEXT_WEEK, "2026-10-05", { "2026-10-12": coming, "2026-10-14": coming, "2026-10-16": coming }],
 		["keeps the coming ones when its date moved alone", kept(mwf, { scheduled: day("2026-10-06") }), WEEK, "2026-10-05", { "2026-10-06": own, "2026-10-07": coming, "2026-10-09": coming }],
 		["shows both when its date moved onto a coming one", kept(mwf, { scheduled: day("2026-10-07") }), WEEK, "2026-10-05", { "2026-10-07": [...own, ...coming], "2026-10-09": coming }],
-		["shows no missed days", kept(mwf), WEEK, "2026-10-08", { "2026-10-05": own, "2026-10-09": coming }],
+		["shows no coming day before today", kept(mwf), WEEK, "2026-10-08", { "2026-10-05": own, "2026-10-09": coming }],
 		["is only itself when it counts from completion", kept(writeRepeat(rule({ afterCompletion: true }), { kind: "never" }, "2026-10-05")), WEEK, "2026-10-05", { "2026-10-05": own }],
 		["stops with its count", kept(writeRepeat(threeDays, { kind: "count", count: 2 }, "2026-10-05")), WEEK, "2026-10-05", { "2026-10-05": own, "2026-10-07": coming }],
 		["has its time on the coming ones", kept(writeRepeat({ ...threeDays, time: "18:00", tz: BERLIN }, { kind: "date", date: "2026-10-07" }, "2026-10-05")), WEEK, "2026-10-05", { "2026-10-05": ["own@18:00"], "2026-10-07": ["coming@18:00"] }],

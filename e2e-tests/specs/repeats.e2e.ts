@@ -1,4 +1,4 @@
-// Repeating tasks in the real app: the calendar's occurrences under the real pointer, and the CSV export written
+// Repeating tasks in the real app: the calendar's dates of them under the real pointer, and the CSV export written
 // into the vault. The tasks are seeded through the app services. Every DOM read is scoped to the visible Calendar or
 // Data section (background tabs keep hidden copies). The drag uses the real pointer: keep the mouse off the
 // Obsidian window while this runs.
@@ -56,7 +56,7 @@ describe("Recurrence", function () {
 		await freshDatabase();
 	});
 
-	it("the calendar draws the current occurrence solid and the later ones faded", async function () {
+	it("the calendar draws the task solid on its date and the coming dates faded", async function () {
 		const today = await appToday();
 		const id = await createRepeating("Calendar series", DAILY_RULE, { scheduled: { kind: "date", date: today } });
 		const calendar = await visibleCalendar();

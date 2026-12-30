@@ -867,7 +867,7 @@ describe("MCP protocol handler (#282)", () => {
 				const h = await integrationsHarness();
 				const ws = await seedReadWorkspace(h);
 
-				// Create tasks covering datetime schedule, weekly weekStart, monthly nth/lastDay, end date/count, moved occurrence.
+				// Create tasks covering datetime schedule, weekly weekStart, monthly nth/lastDay, end date/count, a moved date.
 				const weeklyMoved = (
 					await h.app.tasks.create({
 						title: "Weekly standup",

@@ -399,7 +399,7 @@ describe("a synced task that starts to repeat", () => {
 	});
 });
 
-describe("a task that keeps its own repeat", () => {
+describe("a repeating task and TickTick", () => {
 	const daily = (count: number) => [{ ...WEEKLY.rule, freq: "daily" as const }, { kind: "count" as const, count }] as const;
 	const state = (s: SyncedTask) => s.tt.live(s.projectId).map((t) => t.title);
 

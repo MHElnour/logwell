@@ -234,7 +234,7 @@ describe("#282: logwell_find_tasks", () => {
 		{ name: "view today", input: { view: "today" }, expectedTitles: ["Send Q4 report", "Dentist appointment", "Take vitamins"] },
 		{ name: "view upcoming", input: { view: "upcoming" }, expectedTitles: ["Review budget", "Pay rent"] },
 		{ name: "view inbox", input: { view: "inbox" }, expectedTitles: ["Sort mail"] },
-		{ name: "view completed includes plain tasks and done occurrences", input: { view: "completed" }, expectedTitles: ["Pick up dry cleaning", "Take vitamins"] },
+		{ name: "view completed includes plain tasks and completed dates of repeats", input: { view: "completed" }, expectedTitles: ["Pick up dry cleaning", "Take vitamins"] },
 		{ name: "title query (case-insensitive)", input: { query: "BANK" }, expectedTitles: ["Call the bank"] },
 		{ name: "list by name", input: { list: "Work" }, expectedTitles: ["Send Q4 report", "Review budget"] },
 		{ name: "list and section (disambiguates shared section name)", input: { list: "Home", section: "Calls" }, expectedTitles: ["Call the bank"] },

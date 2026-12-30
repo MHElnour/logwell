@@ -199,7 +199,7 @@ describe("DataService.exportCsv", () => {
 	});
 });
 
-describe("DataService.exportCsv of a task that keeps its own repeat", () => {
+describe("DataService.exportCsv of a repeating task", () => {
 	it.each<[string, RepeatRule, string, string]>([
 		["a weekday rule", rule({ freq: "weekly", weekdays: ["MO", "FR"] }), "2026-10-09", "every Mon, Fri"],
 		["a yearly rule on February 29", rule({ freq: "yearly" }), "2028-02-29", "yearly on Feb 29"],
