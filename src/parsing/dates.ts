@@ -1062,9 +1062,11 @@ const isWeekendWord = (text: string): boolean => STOP_LIST.has(text.toLowerCase(
  * of the two starts; null when they are not such a pair, and stay as chrono read them.
  * - The day is certain, with no time, not counted from today (`next week`, `in 3 days`) and not one that has passed
  *   (`last Friday`), after nothing, a deadline word, an end word or `on`; the end of a day may have its deadline word.
+ * - A weekday before the end of this week is in what is left of the week (`today` to its last day), unless a word says
+ *   which week is meant (`next Friday end of week`).
  * - Between the two are spaces, or a comma when the phrase ends after the end (`Friday, EOD report` are two parts).
  */
-function dayBeforeEnd(text: string, day: chrono.ParsedResult, end: chrono.ParsedResult): { day: chrono.ParsedResult; start: number } | null {
+function dayBeforeEnd(text: string, day: chrono.ParsedResult, end: chrono.ParsedResult, today: LocalDate): { day: chrono.ParsedResult; start: number } | null {
 	const ended = periodEndOf(end.text);
 	if (ended === null || !(ended.of === "day" || (ended.of === "week" && weekdayOnly(day.start))) || end.start.tags().has(OFFERED_TAG)) return null;
 	if (end.end != null || day.end != null || !dayCertainOf(day.start) || day.start.isCertain("hour") || periodEndOf(day.text) !== null) return null;
@@ -1075,6 +1077,10 @@ function dayBeforeEnd(text: string, day: chrono.ParsedResult, end: chrono.Parsed
 	while (stop > skip && (day.text.charAt(stop - 1) === "," || isSpaceChar(day.text.charAt(stop - 1)))) stop--;
 	const alone = readingWith(day, { index: day.index + skip, text: day.text.slice(skip, stop) });
 	if (PAST_WORD_RE.test(alone.text)) return null;
+	if (ended.of === "week" && !SHIFT_WORD_RE.test(alone.text)) {
+		const date = weekdayOnOrAfter(WEEKDAYS[((day.start.get("weekday") ?? 0) + 6) % 7]!, today);
+		if (date > (isoDate(componentsIn(end.start, "utc")) ?? "")) return null;
+	}
 	const lead = leadOf(text, alone);
 	if (lead !== null && lead.kind !== "deadline" && lead.kind !== "end" && lead.words !== "on") return null;
 	const endLead = ended.of === "day" ? leadBefore(text, end.index) : null;
@@ -1126,7 +1132,7 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 		const ended = end === undefined ? null : periodEndOf(end.text);
 		const next = merged === null ? rest[i + 2] : after;
 		const taken = end !== undefined && ended !== null && next !== undefined && takesPeriodEnd(masked, end.index + ended.length, next, "longer");
-		const pair = end === undefined || taken ? null : dayBeforeEnd(masked, day, end);
+		const pair = end === undefined || taken ? null : dayBeforeEnd(masked, day, end, clock.today);
 		if (end === undefined || pair === null) {
 			if (taken && merged !== null) readings.push(day, end);
 			else readings.push(r);
