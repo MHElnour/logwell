@@ -1,6 +1,6 @@
 import type { MutableRef } from "preact/hooks";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type CalendarContext, type DayHours, type DayItem, type DrawnBlock, type FoldedWindow, type TimedSegment, dayItems, layoutWeek } from "../../domain/calendar";
+import { type CalendarContext, type DayItem, type DrawnBlock, type FoldedWindow, type TimedSegment, dayItems, layoutWeek } from "../../domain/calendar";
 import { plural } from "../../domain/text";
 import { pad2 } from "../../domain/time";
 import type { ID, LocalDate, Task } from "../../domain/types";
@@ -15,36 +15,6 @@ import { FoldedTasks } from "./FoldedTasks";
 import { ALLDAY_LIMIT, NARROW_DAY_PX, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
-
-/** The overlay of a skipped or repeated hour, placed by minute like a block. */
-function HourMark({ day, hours }: { day: LocalDate; hours: DayHours | undefined }) {
-	if (hours === undefined) return null;
-	return (
-		<>
-			{hours.skipped !== null && (
-				<div
-					class="cp-cal-skipped"
-					data-date={day}
-					style={{ "--cp-start": String(hours.skipped.startMin), "--cp-len": String(hours.skipped.endMin - hours.skipped.startMin) }}
-				>
-					<span class="cp-sr-only">Skipped (daylight saving)</span>
-				</div>
-			)}
-			{hours.repeated !== null && (
-				<div
-					class="cp-cal-repeated"
-					data-date={day}
-					style={{ "--cp-start": String(hours.repeated.startMin), "--cp-len": String(hours.repeated.endMin - hours.repeated.startMin) }}
-				>
-					<span class="cp-cal-repeated-mark" aria-hidden="true">
-						×2
-					</span>
-					<span class="cp-sr-only">Repeated hour</span>
-				</div>
-			)}
-		</>
-	);
-}
 
 /** Either half of a block that runs past midnight: resizing it would cut the task at the day end, so it has no handle. */
 const crossesMidnight = (seg: TimedSegment) => seg.continued || seg.endMin - seg.startMin < seg.durationMin;
@@ -295,9 +265,8 @@ export function WeekView(props: {
 								</div>
 							))}
 						</div>
-						{days.map((date, i) => (
+						{days.map((date) => (
 							<div key={date} class={`cp-cal-daycol${date === ctx.today ? " is-today" : ""}${dropClass(ghost, date, "grid")}`} data-date={date} role="group" aria-labelledby={headId(date)}>
-								<HourMark day={date} hours={layout.hours[i]} />
 								{(items.get(date) ?? []).map((item) => ("folded" in item ? foldedTasks(item) : block(item)))}
 								{ghost?.kind === "slot" && ghost.date === date && (
 									<div

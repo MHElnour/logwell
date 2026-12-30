@@ -5055,37 +5055,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	background-size: 100% var(--cp-cal-hour);
 }
 
-/* A DST day keeps 24 rows. The skipped hour is hatched; the repeated hour is marked x2. */
-.checkpoint-view .cp-cal-skipped,
-.checkpoint-view .cp-cal-repeated {
-	position: absolute;
-	left: 0;
-	right: 0;
-	top: calc(var(--cp-cal-hour) * var(--cp-start) / 60);
-	height: calc(var(--cp-cal-hour) * var(--cp-len) / 60);
-	pointer-events: none;
-}
-
-.checkpoint-view .cp-cal-skipped {
-	background-color: var(--background-secondary);
-	background-image: repeating-linear-gradient(135deg, var(--background-modifier-border) 0, var(--background-modifier-border) 1px, transparent 1px, transparent 6px);
-}
-
-.checkpoint-view .cp-cal-repeated {
-	background: var(--background-modifier-hover);
-	border-top: 1px dashed var(--text-faint);
-	border-bottom: 1px dashed var(--text-faint);
-}
-
-.checkpoint-view .cp-cal-repeated-mark {
-	position: absolute;
-	top: 2px;
-	right: 4px;
-	color: var(--text-muted);
-	font-size: 11px;
-	font-weight: var(--font-semibold);
-}
-
 /* The current-time line in today's column: sits above blocks and selected outlines. */
 .checkpoint-view .cp-cal-now {
 	position: absolute;

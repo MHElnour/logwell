@@ -67,12 +67,11 @@ describe("calendar stylesheet section", () => {
 	});
 
 	it("styles the states the design calls for", () => {
-		for (const sel of [".cp-cal-entry.is-noduration", ".cp-cal-entry.is-deadline", ".cp-cal-entry.is-past", ".cp-cal-entry.is-missed", ".cp-cal-entry.is-completed", ".cp-cal-skipped", ".cp-cal-repeated", ".cp-cal-now"]) {
+		for (const sel of [".cp-cal-entry.is-noduration", ".cp-cal-entry.is-deadline", ".cp-cal-entry.is-past", ".cp-cal-entry.is-missed", ".cp-cal-entry.is-completed", ".cp-cal-now"]) {
 			expect(section, sel).toContain(sel);
 		}
 		expect(section).toMatch(/\.cp-cal-entry\.is-noduration\s*\{[^}]*dashed/);
 		expect(section).toMatch(/\.cp-cal-entry\.is-completed\s*\{[^}]*line-through/);
-		expect(section).toMatch(/\.cp-cal-skipped\s*\{[^}]*repeating-linear-gradient/);
 	});
 
 	it("#247: calendar header keeps non-wrapping buttons and compacts Unscheduled below 1160 px so 900 px stays on one row", () => {

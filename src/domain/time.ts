@@ -515,22 +515,19 @@ interface ZoneTransition {
 const TRANSITION_STEP_MS = 5 * DAY_MS;
 
 /**
- * First epoch timestamp (aligned to `stepMs` from `fromMs`) in `(fromMs, toMs]` where `zone`'s UTC offset differs
+ * First epoch timestamp (whole seconds from `fromMs`) in `(fromMs, toMs]` where `tz`'s UTC offset differs
  * from its offset at `fromMs`. Callers must ensure the offsets at the two ends differ.
  */
-export function findOffsetChangeMs(zone: string, fromMs: number, toMs: number, stepMs = 1000): number {
-	const offsetAt = isValidZone(zone)
-		? ((tz) => (ms: number) => tz.offset(ms))(IANAZone.create(zone))
-		: (ms: number) => DateTime.fromMillis(ms, { zone }).offset;
-	const before = offsetAt(fromMs);
+function findOffsetChangeMs(tz: IANAZone, fromMs: number, toMs: number): number {
+	const before = tz.offset(fromMs);
 	let lo = 0;
-	let hi = Math.ceil((toMs - fromMs) / stepMs);
+	let hi = Math.ceil((toMs - fromMs) / 1000);
 	while (hi - lo > 1) {
 		const mid = Math.floor((lo + hi) / 2);
-		if (offsetAt(fromMs + mid * stepMs) === before) lo = mid;
+		if (tz.offset(fromMs + mid * 1000) === before) lo = mid;
 		else hi = mid;
 	}
-	return fromMs + hi * stepMs;
+	return fromMs + hi * 1000;
 }
 
 function computeZoneTransitions(zone: string, fromYear: number, toYear: number): readonly ZoneTransition[] {
@@ -548,7 +545,7 @@ function computeZoneTransitions(zone: string, fromYear: number, toYear: number):
 	while (cursor < scanEnd) {
 		const next = Math.min(cursor + TRANSITION_STEP_MS, scanEnd);
 		if (tz.offset(next) !== offset) {
-			const atMs = findOffsetChangeMs(zone, cursor, next);
+			const atMs = findOffsetChangeMs(tz, cursor, next);
 			const after = tz.offset(atMs);
 			const local = formatLatin(DateTime.fromMillis(atMs + offset * 60_000, { zone: "UTC" }), `${LOCAL_FORMAT}:ss`);
 			if (local < startWall) initialOffset = after;

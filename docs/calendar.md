@@ -34,7 +34,6 @@ The week view shows when each thing happens. Each day is a column with 24 hour r
 - A block that runs past midnight continues at the top of the next day.
 - **The all-day row** at the top lists tasks that have a date but no time, and deadlines, marked with an alarm clock. When a task's date and deadline are the same day, it shows once, at its time if it has one, with the alarm clock.
 - The all-day row shows three entries a day, then "+k more", which opens the whole row. **Show less** closes it again.
-- On the day the clocks go forward, the skipped hour is hatched. On the day they go back, the repeated hour is marked "×2".
 
 Each entry has a colored left edge for its list, or an orange edge for a deadline. An open task whose date or time has passed is muted, with a red edge. A missed deadline has a red edge, alarm clock and text.
 
