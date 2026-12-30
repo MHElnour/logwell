@@ -258,9 +258,11 @@ const AT_TIME = `at\\s+${CLOCK_PATTERN}`;
 const LIST_ENDS_HERE = `(?=(?:${SEP}${WEEKDAY_PATTERN})*(?:\\s+${AT_TIME})?[\\s\\p{P}]*$)`;
 const WEEKDAY_LIST = `(?:${WEEKDAY_RANGE}|${DAY})(?:${LIST_SEP_PATTERN}${DAY}|\\s+${DAY_FULL}|\\s+${DAY_ABBR}${LIST_ENDS_HERE})*`;
 const OF_MONTH = "\\s+of\\s+(?:the|each|every)\\s+month";
-// "on the 15th", "on day 15", "on 15", "on the last day", "on the last day of month", "on the last day of the month":
-// the day of a monthly repeat; a bare number before a month name ("on 15 Oct") is a start date instead.
-const MONTH_ON = `(?:\\s+on\\s+(?:(?:the\\s+|day\\s+)\\d{1,2}(?:st|nd|rd|th)?|${DAY_NUMBER_PATTERN}|\\d{1,2}(?!\\s+${MONTH_PATTERN}${NOT_WORD_AFTER})|the\\s+last\\s+day(?:\\s+of\\s+(?:the\\s+)?month)?))?`;
+// "on the 15th", "on day 15", "on 15", "on the last day", "(on) (the) last day of (the) month": the day of a monthly
+// repeat; a bare number before a month name ("on 15 Oct") is a start date instead.
+const MONTH_ON =
+	`(?:\\s+(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of\\s+(?:the\\s+)?month` +
+	`|\\s+on\\s+(?:(?:the\\s+|day\\s+)\\d{1,2}(?:st|nd|rd|th)?|${DAY_NUMBER_PATTERN}|\\d{1,2}(?!\\s+${MONTH_PATTERN}${NOT_WORD_AFTER})|the\\s+last\\s+day))?`;
 // "every year on May 5", "yearly on May 5": the date after "on" is the start, read by the date reader.
 const YEAR_ON = `(?:\\s+on(?:\\s+the)?(?=\\s+(?:${MONTH_PATTERN}|\\d)))?`;
 // The day of the month, "15th of each month" or "15th"; not an ordinal before a unit or weekday ("every 2nd day" is an

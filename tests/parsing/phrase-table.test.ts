@@ -271,6 +271,15 @@ describe("1. Repeat forms", () => {
 		{ in: "Report every month on the last day of the month at 9am", title: "Report", rec: "monthly:last@09:00", brief: ["recurrence|applied|every month on the last day of the month at 9am"] },
 		// without `of month`, as before
 		{ in: "Report every month on the last day", title: "Report", rec: "monthly:last" },
+		// without `the`, and without `on`
+		{ in: "Pay rent every month on last day of month", local: "2026-11-10T10:00", title: "Pay rent", rec: "monthly:last", brief: ["recurrence|applied|every month on last day of month"] },
+		{ in: "Pay rent every month last day of month", local: "2026-11-10T10:00", title: "Pay rent", rec: "monthly:last", brief: ["recurrence|applied|every month last day of month"] },
+		{ in: "Pay rent every month on last day of the month", title: "Pay rent", rec: "monthly:last" },
+		{ in: "Pay rent every month last day of the month", title: "Pay rent", rec: "monthly:last" },
+		{ in: "Pay rent every 2 months last day of month at 9am", title: "Pay rent", rec: "monthly/2:last@09:00" },
+		{ in: "Pay rent monthly on last day of month", title: "Pay rent", rec: "monthly:last" },
+		// the last day of a month by its name is the first date, as before
+		{ in: "Pay rent every month last day of March", title: "Pay rent", rec: "monthly", s: "2027-03-31" },
 	])("#324: the last day of month as the day of a monthly repeat: $in", (row) => checkRow(row));
 
 	it("#12: the Nth weekday of each or every month, anywhere in the text; of the month alone stays text", () => {
