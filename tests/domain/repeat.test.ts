@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { datesAhead, nextRepeat, readRepeat, repeatDates, requireRepeat, ruleDate, shownRepeat, upcomingDates, writeRepeat } from "../../src/domain/repeat";
-import { dateSpecWallDate } from "../../src/domain/time";
+import { addDays, dateSpecWallDate } from "../../src/domain/time";
 import type { DateSpec, Repeat, RepeatEnd, RepeatRule } from "../../src/domain/types";
 import { firstOf } from "../helpers";
 import { at, day } from "../persistence/fixtures";
@@ -156,6 +156,17 @@ describe("the date the words of a repeat take their day from", () => {
 		["is that of the start for a monthly rule on the 29th", writeRepeat(rule(onDay(29)), never, "2027-02-28"), "2027-02-28"],
 	])("%s", (_name, repeat, date) => {
 		expect(ruleDate(repeat).endsWith(date)).toBe(true);
+	});
+});
+
+describe("a long run of dates", () => {
+	it.each<[string, Partial<RepeatRule>, number]>([
+		["every 3 days", { interval: 3 }, 3],
+		["every week", { freq: "weekly", weekdays: ["MO"] }, 7],
+		["every 5 weeks", { freq: "weekly", interval: 5, weekdays: ["MO"] }, 35],
+	])("leaves none out and gives none twice: %s", (_name, patch, gap) => {
+		const dates = first(writeRepeat(rule(patch), never, "2026-10-05"), "2026-10-05", 200);
+		expect(dates).toEqual(Array.from({ length: 200 }, (_, i) => addDays("2026-10-05", i * gap)));
 	});
 });
 

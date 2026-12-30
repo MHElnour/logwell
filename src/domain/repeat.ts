@@ -222,6 +222,8 @@ export function ruleDate(repeat: Repeat): LocalDate {
 
 const LAST_DATE: LocalDate = "9999-12-31";
 
+const MOST_PERIODS = 32;
+
 /** The first date a series on fixed days gives from `from` on; null when its end date comes before. */
 export function firstDate(series: Recurrence, from: LocalDate): LocalDate | null {
 	const first = seriesDates(series, from).next();
@@ -233,8 +235,9 @@ export function* seriesDates(series: Recurrence, from: LocalDate): Generator<Loc
 	const { freq, interval } = newestRule(series);
 	const last = series.end.kind === "date" ? series.end.date : LAST_DATE;
 	let start = from < series.anchor ? series.anchor : from;
-	while (start <= last) {
-		const next = periodsAfter(start, freq, interval);
+	// Each look takes twice the periods of the one before it: the first date stays cheap, and so do many of them.
+	for (let periods = 1; start <= last; periods = Math.min(2 * periods, MOST_PERIODS)) {
+		const next = periodsAfter(start, freq, interval * periods);
 		// A year of five digits would sort before the others.
 		const to = next.length > last.length || next > last ? last : next;
 		yield* occurrencesBetween(series, start, to, "MO");
