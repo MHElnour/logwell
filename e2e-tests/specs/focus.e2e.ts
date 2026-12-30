@@ -270,7 +270,7 @@ describe("Focus", function () {
 		const gapsBefore = await browser.executeObsidian(({ plugins }) => (plugins as any).logwell.session.app.focus.timer().unobserved.length as number);
 		expect(gapsBefore).toBe(1);
 
-		await banner.$("button=Finish and save").click();
+		await banner.$("button=Finish").click();
 		await browser.waitUntil(async () => (await records()).length === 1, { timeout: 5000, timeoutMsg: "no record after Finish" });
 		const [rec] = await records();
 		expect(rec).toMatchObject({ status: "recovered", taskId, focusedSec: 180, gaps: ["pending"] });

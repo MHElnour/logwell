@@ -379,7 +379,10 @@ describe("recovering a killed round", () => {
 		s.h.clock.advance(600_000);
 		const svc2 = s.reload();
 		await svc2.open();
+		let announced = 0;
+		svc2.bus.on("timer-discarded", () => announced++);
 		await svc2.resolveRecovery("resume");
+		expect(announced).toBe(0);
 		expect(svc2.timer()).toMatchObject({ state: "running", needsRecovery: false });
 		expect(svc2.timer()?.unobserved).toHaveLength(1);
 
@@ -387,7 +390,12 @@ describe("recovering a killed round", () => {
 		s.h.clock.advance(600_000);
 		await svc3.open();
 		const writes = s.h.fs.writes.length;
+		svc3.bus.on("timer-discarded", () => announced++);
 		await svc3.resolveRecovery("discard");
+		expect(announced).toBe(1);
+		// A second answer finds no question and announces nothing.
+		expect(await svc3.resolveRecovery("discard")).toBe(false);
+		expect(announced).toBe(1);
 		expect(svc3.timer()).toBeNull();
 		expect(s.port.timer).toBeNull();
 		expect(sessions(s)).toEqual([]);

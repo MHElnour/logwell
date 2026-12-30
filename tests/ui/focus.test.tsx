@@ -9,6 +9,7 @@ import { type AppMount, U1Host, click, fakePopoverLayout, fakeResizeObserver, fl
 import type { MenuSpec } from "../../src/ui/host";
 import { type AppHarness, appHarness, makeReadOnly } from "../app/harness";
 import { SetLine, stepFor } from "../../src/ui/focus/Controls";
+import { FocusHost, type FocusHostUi } from "../../src/obsidian/focusHost";
 
 describe("Focus page", () => {
 	// The Focus page, the focus chip, the details total and the entry points.
@@ -772,7 +773,7 @@ describe("Focus page", () => {
 			expect(banner).not.toBeNull();
 			expect(banner.textContent).toContain("10m");
 			const spy = vi.spyOn(m.h.app.focus, "resolveRecovery");
-			await pressButton(banner, "Finish and save");
+			await pressButton(banner, "Finish");
 			expect(spy).toHaveBeenCalledWith("finish");
 			await settle();
 			expect(page.querySelector(".cp-focus-banner")).toBeNull();
@@ -788,21 +789,59 @@ describe("Focus page", () => {
 			expect(page.querySelector(`[id="${banner.getAttribute("aria-labelledby")}"]`)!.textContent).toBe("The focus timer was interrupted");
 			expect([...banner.querySelectorAll(".cp-banner-actions > button")].map((b) => [b.textContent, b.className])).toEqual([
 				["Resume", "cp-bordered-button is-primary"],
-				["Finish and save", "cp-bordered-button"],
+				["Finish", "cp-bordered-button"],
 				["Discard", "cp-bordered-button mod-warning"],
 			]);
 		});
 
-		it("Discard asks first", async () => {
+		/** The window and status bar side on the same focus service, with the window left unanswered. */
+		function focusHost(m: AppMount) {
+			const ui = {
+				notify: vi.fn(),
+				actionNotice: vi.fn(),
+				notifyUndo: vi.fn<FocusHostUi["notifyUndo"]>(),
+				systemNotify: vi.fn(),
+				requestNotifyPermission: vi.fn(),
+				choose: vi.fn(async () => null),
+				openFocusPage: vi.fn(async () => undefined),
+				setStatus: vi.fn(),
+				error: vi.fn(),
+			};
+			const focusSide = new FocusHost(ui, { play: vi.fn(), unlock: vi.fn() }, () => m.h.clock.now().toISOString());
+			focusSide.attach(m.h.app.focus, "restored");
+			return { focusSide, ui };
+		}
+
+		it.each([
+			{ place: "the Focus page", windowAnswers: null },
+			{ place: "the window", windowAnswers: "discard" },
+		])("Discard in $place acts at once, with one Undo notice that brings the question back", async ({ windowAnswers }) => {
 			const m = await mountApp();
 			await interrupted(m);
 			const page = await openFocus(m);
-			const spy = vi.spyOn(m.h.app.focus, "resolveRecovery");
-			await pressButton(page.querySelector<HTMLElement>(".cp-focus-banner")!, "Discard");
-			expect(spy).not.toHaveBeenCalled(); // the fake host's choose() answers null (cancelled)
-			m.host.choose = (async () => true) as unknown as typeof m.host.choose;
-			await pressButton(page.querySelector<HTMLElement>(".cp-focus-banner")!, "Discard");
-			expect(spy).toHaveBeenCalledWith("discard");
+			const { focusSide, ui } = focusHost(m);
+			const asked = vi.spyOn(m.host, "choose");
+			const pageNotices = vi.spyOn(m.host, "notifyUndo");
+			if (windowAnswers === null) {
+				await pressButton(page.querySelector<HTMLElement>(".cp-focus-banner")!, "Discard");
+			} else {
+				ui.choose.mockResolvedValueOnce(windowAnswers as never);
+				await focusSide.statusClick();
+			}
+			await settle();
+			expect(asked).not.toHaveBeenCalled();
+			expect(m.h.app.focus.timer()).toBeNull();
+			expect(page.querySelector(".cp-focus-banner")).toBeNull();
+			expect(ui.notifyUndo.mock.calls.map(([message]) => message)).toEqual(["Focus timer discarded"]);
+			expect(pageNotices).not.toHaveBeenCalled();
+			expect(m.h.app.store.state.focusSessions.size).toBe(0);
+
+			const windows = ui.choose.mock.calls.length;
+			expect(await ui.notifyUndo.mock.calls[0]![1]()).toBe(true);
+			await settle();
+			expect(ui.choose).toHaveBeenCalledTimes(windows + 1);
+			expect(page.querySelector(".cp-focus-banner")).not.toBeNull();
+			focusSide.detach();
 		});
 	});
 

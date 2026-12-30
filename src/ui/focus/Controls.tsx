@@ -223,19 +223,13 @@ export function SetSummary(props: { summary: { rounds: number; focusedSec: numbe
 
 /**
  * Shown while the timer waits for a decision, so the choice is reachable even when the
- * prompt window was dismissed. Discard asks first, because the page cannot offer an Undo.
+ * prompt window was dismissed.
  */
 export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 	const { host, timer } = props;
 	const titleId = useUniqueId("cp-focus-banner");
 	const pendingSec = timer.unobserved.filter((g) => g.resolution === "pending").reduce((sum, g) => sum + gapSec(g), 0);
 	const resolve = (choice: RecoveryChoice) => void host.app.focus.resolveRecovery(choice).catch((err: unknown) => host.error(err));
-	const discard = async () => {
-		const ok = await host.choose("Discard this focus", "The running round and the rest of the set are dropped. Nothing is saved.", [
-			{ label: "Discard", value: true, warning: true },
-		]);
-		if (ok === true) resolve("discard");
-	};
 	return (
 		<div class="cp-banner cp-banner-warning cp-focus-banner" role="group" aria-labelledby={titleId}>
 			<div id={titleId} class="cp-focus-banner-title">
@@ -251,9 +245,9 @@ export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 					Resume
 				</button>
 				<button type="button" class="cp-bordered-button" onClick={() => resolve("finish")}>
-					Finish and save
+					Finish
 				</button>
-				<button type="button" class="cp-bordered-button mod-warning" onClick={() => void discard()}>
+				<button type="button" class="cp-bordered-button mod-warning" onClick={() => resolve("discard")}>
 					Discard
 				</button>
 			</div>

@@ -22,6 +22,8 @@ export interface FocusEvents {
 	"set-done": { rounds: number; focusedSec: number };
 	"recovery-needed": undefined;
 	"short-discarded": { sessionId: ID };
+	/** An interrupted timer was discarded; `restoreDiscardedTimer` brings it back. */
+	"timer-discarded": undefined;
 }
 
 /** The store labels of the history edits; the Undo notices of the UI carry the same ones. */
@@ -274,6 +276,7 @@ export class FocusService {
 			const step = machine.resolveRecovery(t, choice, this.now(), this.settings.deviceId());
 			if (choice === "discard") this.discardedTimer = t;
 			await this.commit(t, step, "always");
+			if (choice === "discard") this.bus.emit("timer-discarded", undefined);
 			return true;
 		});
 	}
