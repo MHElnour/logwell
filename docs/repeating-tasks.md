@@ -228,7 +228,7 @@ Each day of a repeating task can have its own linked note, such as the training 
 - A new day starts without a note, and there is no note for all days together.
 - You link a note that already exists. There is no **Create description note** for a day.
 - When you make a task repeat, its note goes to its current day.
-- The note stays on its day when you complete, skip or miss it, and when you change the repeat.
+- The note stays on its day when you complete, skip or miss it, and when you change the repeat. One exception: when **This and all later dates** changes a repeat from another time zone to yours, notes can end up a day off, and a later date you moved alone can lose its move.
 - A day the repeat no longer falls on still shows in the calendar as long as it has a note. The calendar does not show a skipped day, with or without a note.
 - Lists, search and task blocks use the note of the current day. A completed day uses its own.
 
@@ -270,7 +270,7 @@ A moved date shows an arrow on its row or card and in the calendar, and the deta
 
 ### Move this and all later dates
 
-A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. For a repeat whose time is from another time zone, the weekdays are the days it shows on in your time zone, and the repeat is then in your time zone. One exception: in a repeat every second week or more, when a weekday that stays shows in another week than its own, the weekdays keep their names and that weekday shows a day off.
+A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. A repeat from another time zone keeps the days you see and changes to your time zone. In a repeat every second week or more, a weekday can end up a day off.
 
 A repeat on a day of the month moves to the new day in the same way. One on the 31st, moved to the last day of a shorter month, stays on the 31st.
 
@@ -278,7 +278,7 @@ The repeat starts again on the new day. The dates you missed before it disappear
 
 If you change only the time, the series stays where it is. The new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date.
 
-A new time for a repeat from another time zone puts the repeat in your time zone, so it shows at that time on every later date. One exception: when the date is on another day there than in your time zone, such as Monday 23:00 in New York that shows on Tuesday in Berlin, the repeat keeps its zone while the new time is still on that day there. Otherwise it starts again on the day you see, as described above. When that day has the number of an earlier date in the repeat's own time zone, the change cannot go to every later date, and the question says why, for example "In Berlin time this is on Oct 6, which is already completed or skipped." **Only this date** still works.
+For a repeat from another time zone, a new time usually puts the repeat in your time zone. If the task shows on another day than in its own zone, the repeat keeps its zone while the new time is still on the same day there. Otherwise it starts again on the day you see. If that day is already used in the repeat's own zone, the question says so, and you can still pick **Only this date**.
 
 ### What is not possible
 
