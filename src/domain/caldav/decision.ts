@@ -194,8 +194,10 @@ function merge({ now }: CalendarDecision, task: CalendarTask, agreed: Agreed, et
 	const shownAs = shownAsIn(event, agreed);
 	const next = updatedEvent(text, merged, now, shownAs) ?? text;
 	const base = syncedValues(merged, shownAs === "chosen" ? shownAs : undefined);
-	// Until the send is there the event says what it says now, a finished task without its ✓ included.
-	const before = event.cancelled ? {} : valuesIn(event, agreed[0]?.task ?? task, shownAs);
+	// Until the send is there the event says what it says now, a finished task without its ✓ included. When it may have
+	// said that the task was finished, that is kept, or its deletion would clear the date.
+	const like = agreed.find((known) => known?.task.status === "completed") ?? agreed[0];
+	const before = event.cancelled ? {} : valuesIn(event, like?.task ?? task, shownAs);
 	return {
 		kind: "sync",
 		patch,

@@ -368,6 +368,16 @@ describe("a send whose answer was lost", () => {
 		expectAction(decideFor(t, stored(sent), there(cancelledOf(unmarked(textOfSend(sent))))), { kind: "sync", putBack: true });
 	});
 
+	it.each<[string, Task, Task]>([
+		["the ✓ was sent first, then the task was opened again", task(), task(DONE)],
+		["the ✓ was taken off first", task(DONE), task()],
+	])("keeps the doubt whether an event said that its task was finished, also once more was sent: %s", (_name, agreed, before) => {
+		const first = decideFor(before, linkOf(agreed), there(textOf(agreed), "v1"));
+		const renamed = task({ title: "Call Ann" });
+		const second = decideFor(renamed, stored(first), there(unmarked(textOfSend(first))), { now: LAST });
+		expectAction(decideFor(renamed, stored(second), GONE), { kind: "create", putBack: true });
+	});
+
 	// A cancelled event can be read, so its mark tells what it said when it was cancelled.
 	it.each<[string, Task, Task, boolean, CalendarAction["kind"]]>([
 		["the move had arrived: its date is cleared", task({ scheduled: AT_15 }), task({ scheduled: AT_15 }), true, "clear"],
