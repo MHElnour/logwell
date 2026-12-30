@@ -1114,17 +1114,17 @@ describe("a new time for a date of a series from another zone", () => {
 		// 23:00 in New York shows at 05:00 of the day after in Berlin; 03:00 there is 21:00 in New York, still Oct 6.
 		["on the day it shows, the day after its own", daily("23:00", NEW_YORK), "2026-10-06", at("2026-10-07T03:00", BERLIN), BERLIN, at("2026-10-06T21:00", NEW_YORK)],
 		["on the day it shows, in the display zone", daily("19:00", BERLIN), "2026-10-06", at("2026-10-06T20:00", BERLIN), BERLIN, null],
-		// 10:00 in New York shows at 16:00 of the same day in Berlin; 17:00 there is 11:00 in New York.
-		["on the day it shows, which has the number of its own", daily("10:00", NEW_YORK), "2026-10-06", at("2026-10-06T17:00", BERLIN), BERLIN, at("2026-10-06T11:00", NEW_YORK)],
+		// 10:00 in New York shows at 16:00 of the same day in Berlin: the date keeps its number without the zone.
+		["on the day it shows, which has the number of its own", daily("10:00", NEW_YORK), "2026-10-06", at("2026-10-06T17:00", BERLIN), BERLIN, null],
 		// 12:00 in New York shows at 18:00 in Berlin; 02:00 of the day after is 20:00 in New York, a move to another day here.
 		["on another day than it shows, inside its own day", daily("12:00", NEW_YORK), "2026-10-06", at("2026-10-07T02:00", BERLIN), BERLIN, null],
-		["at the moment it has", daily("10:00", NEW_YORK), "2026-10-06", at("2026-10-06T16:00", BERLIN), BERLIN, at("2026-10-06T10:00", NEW_YORK)],
+		["at the moment it has, which is no change", daily("10:00", NEW_YORK), "2026-10-06", at("2026-10-06T16:00", BERLIN), BERLIN, at("2026-10-06T10:00", NEW_YORK)],
 		// 10:00 in New York is 16:00 in Berlin, a day of October 7 that is no longer the date's own there.
 		["on the day with the date's own number, outside its own day", daily("01:00", BERLIN), "2026-10-07", at("2026-10-07T20:00", NEW_YORK), NEW_YORK, null],
 		["on the day it shows, but outside its own day", daily("01:00", BERLIN), "2026-10-07", at("2026-10-06T10:00", NEW_YORK), NEW_YORK, null],
 		["made all day", daily("01:00", BERLIN), "2026-10-07", { kind: "date", date: "2026-10-06" }, NEW_YORK, null],
 		["for a rule without a time", daily(null, null), "2026-10-06", at("2026-10-07T03:00", BERLIN), BERLIN, null],
-	])("#349: %s, it is kept in the zone of the rule only on the day it shows and inside its own day", (_name, rec, date, to, zone, kept) => {
+	])("#349: %s, it is kept in the zone of the rule only inside its own day, when that day has another number than the one it shows on", (_name, rec, date, to, zone, kept) => {
 		expect(laterMove(repeating(rec), [], date, to, on("2026-10-06", "MO", zone)).kept).toEqual(kept ?? to);
 	});
 

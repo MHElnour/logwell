@@ -1115,17 +1115,20 @@ export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateS
 }
 
 /**
- * A new value for the date `date` of a series, as its rule keeps it. A time is entered in the display zone. On the day
- * the date shows there, while its moment still is on the date in the zone of the rule's time, it is that moment written
- * in the rule's zone: the date stays the date it is, with its records, notes and moves, and only the time changes. Any
- * other value is returned as it is: another day than the date shows, a moment on another day in the rule's zone, a day
- * without a time, and every value for a rule without a time.
+ * A new value for the date `date` of a series, as its rule keeps it. A time is entered in the display zone and kept there,
+ * so it shows as entered on every later date, also over a clock change. Only where the date shows on a day with another
+ * number than its own, a new time on that day is that moment written in the zone of the rule's time, while it still is on
+ * the date there: the date stays the date it is, with its records, notes and moves. The moment the date has is no change,
+ * so it is the rule's own value. Any other value is returned as it is.
  */
 function timeOnOwnDay(rec: Recurrence, date: LocalDate, to: DateSpec, zone: string): DateSpec {
-	const { tz } = ruleAt(rec, date);
-	if (to.kind === "date" || tz === null || tz === to.tz || dateSpecDate(to, zone) !== ruleDay(rec, date, zone)) return to;
-	const local = dateSpecDisplayLocal(to, tz);
-	return local !== null && dateSpecWallDate({ kind: "datetime", local, tz }) === date ? { kind: "datetime", local, tz } : to;
+	const own = ruleSpec(rec, date);
+	const shown = dateSpecDate(own, zone);
+	if (to.kind === "date" || own.kind === "date" || own.tz === to.tz || dateSpecDate(to, zone) !== shown) return to;
+	const local = dateSpecDisplayLocal(to, own.tz);
+	if (local === null) return to;
+	const there: DateSpec = { kind: "datetime", local, tz: own.tz };
+	return sameDateSpec(there, own) || (shown !== date && dateSpecWallDate(there) === date) ? there : to;
 }
 
 /**

@@ -267,10 +267,10 @@ describe("what the question says", () => {
 			first: at("2026-10-01", "10:00", "America/New_York"),
 			date: "2026-10-02",
 			to: at("2026-10-02", "17:00"),
-			kept: at("2026-10-02", "11:00", "America/New_York"),
-			line: "Repeats every day at 11:00 New York time from Fri, Oct 2.",
+			kept: at("2026-10-02", "17:00"),
+			line: "Repeats every day at 17:00 from Fri, Oct 2.",
 		},
-	])("#349: a new time on the day a date shows, $name, can go to every later date, changes only the time and is named with its zone", async (c) => {
+	])("#349: a new time on the day a date shows, $name, can go to every later date, changes only the time and is named as the repeat keeps it", async (c) => {
 		const { m, id } = await gym(c.first, rule(), (m, id) => m.h.app.recurrence.complete(id));
 		const { anchor } = taskById(m, id).recurrence!;
 		m.answer.value = "later";
