@@ -5,6 +5,7 @@ import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
 import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, requireRepeatEnd, requireRepeatRule, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
+import { isRepeatingTask } from "../domain/repeatMoves";
 import { sameJson } from "../domain/text";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
 import {
@@ -172,6 +173,9 @@ function requireSectionIn(tx: Tx, sectionId: ID, categoryId: ID): void {
 	if (!isSectionOf(section, categoryId)) throw new DomainError("InvalidValue", "That section belongs to another list.");
 }
 
+/** Whether completing the task completes one date of it and the task goes on. */
+const goesOn = (task: Task): boolean => isRepeatingTask(task) || isActiveSeries(task);
+
 const NO_DEADLINE = "A repeating task has no deadline.";
 
 /**
@@ -254,7 +258,7 @@ export class TaskService {
 		private readonly settings: SettingsPort,
 		private readonly notes: NotePort,
 		/** Completing a repeating task completes its occurrence. */
-		readonly recurrence: RecurrenceService = new RecurrenceService(store, settings),
+		readonly recurrence: RecurrenceService = new RecurrenceService(store, settings, ids),
 	) {
 		this.lists = new TaskIndex(store);
 	}
@@ -556,7 +560,7 @@ export class TaskService {
 		// A repeating task completes its occurrence (one entry point for the UI); its subtasks come back
 		// unchecked, so there is nothing to confirm. Decided before the run, because the run's label is.
 		const seen = this.store.state.tasks.get(id);
-		if (seen !== undefined && isActiveSeries(seen)) {
+		if (seen !== undefined && goesOn(seen)) {
 			return this.store.run(COMPLETE_OCCURRENCE_LABEL, (tx): CompleteResult => {
 				const r = this.recurrence.completeIn(tx, id);
 				return { kind: "done", completed: 1, label: r.label, seriesEnded: r.seriesEnded };
@@ -567,7 +571,7 @@ export class TaskService {
 			// A repeat set by a write queued before this one; completing the whole task would end the
 			// series without its records. The caller completes the occurrence instead.
 			// A series already ended (`endedAt`) but left open by a hand edit or sync completes as a plain task.
-			if (isActiveSeries(task)) {
+			if (goesOn(task)) {
 				throw new DomainError("InvalidValue", "This task repeats now; complete it again.");
 			}
 			const openSubs = subtasksOf(tx.all("tasks"), id).filter(isOpen);
@@ -584,10 +588,17 @@ export class TaskService {
 		});
 	}
 
-	/** Completes one plain task, its subtasks left as they are (each synced task has its own status). */
+	/**
+	 * Completes one task, its subtasks left as they are (each synced task has its own status). A repeating one completes
+	 * the date it is on instead, whoever asks: as a plain task its repeat would end.
+	 */
 	completeOneIn(tx: Tx, id: ID): Task {
 		const task = requireTask(tx, id);
 		if (!isOpen(task)) return task;
+		if (isRepeatingTask(task)) {
+			this.recurrence.completeIn(tx, id);
+			return requireTask(tx, id);
+		}
 		const next: Task = { ...task, status: "completed", completedAt: tx.now, modifiedAt: tx.now };
 		tx.put("tasks", next);
 		return next;

@@ -11,6 +11,8 @@ import type { DateSpec, ID, Instant, LocalDate, Repeat, RepeatEnd, RepeatRule, T
 /** A task that repeats: it always has a date. */
 export type RepeatingTask = Task & { repeat: Repeat; scheduled: DateSpec };
 
+export const isRepeatingTask = (task: Task): task is RepeatingTask => task.repeat !== null;
+
 /** The task when nothing is left to repeat: done, and a plain task. */
 export const finishedTask = (task: Task, now: Instant): Task => ({ ...task, repeat: null, status: "completed", completedAt: now, modifiedAt: now });
 

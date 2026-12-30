@@ -71,7 +71,7 @@ export class CheckpointApp {
 		tickTickDevice?: TickTickDevicePort,
 	) {
 		this.store = new AppStore(host, clock);
-		this.recurrence = new RecurrenceService(this.store, settings, clock);
+		this.recurrence = new RecurrenceService(this.store, settings, ids, clock);
 		this.tasks = new TaskService(this.store, ids, settings, notes, this.recurrence);
 		this.noteRenames = new NoteRenameTracker(this.store, renames);
 		this.categories = new CategoryService(this.store, ids, this.tasks.lists);

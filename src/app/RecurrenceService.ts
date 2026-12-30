@@ -1,6 +1,6 @@
 import { checkedBefore, checkedForMissed } from "../domain/completed";
 import { DomainError, invalidValue } from "../domain/errors";
-import { type Clock, nowInstant } from "../domain/ports";
+import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import {
 	SUBTASK_REPEAT_TEXT,
 	type ComingDates,
@@ -33,9 +33,11 @@ import {
 	startRecurrence,
 	takenProblem,
 } from "../domain/recurrence";
+import type { MoveMoment } from "../domain/repeat";
+import { completeRepeat, isRepeatingTask, type RepeatingTask, skipRepeat } from "../domain/repeatMoves";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
 import { sameJson } from "../domain/text";
-import { isValidLocalDate, todayIn } from "../domain/time";
+import { dateSpecWallDate, isValidLocalDate, todayIn } from "../domain/time";
 import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
@@ -95,6 +97,8 @@ export class RecurrenceService {
 	constructor(
 		private readonly store: AppStore,
 		private readonly settings: SettingsPort,
+		/** For the completed copy a repeating task leaves behind. */
+		private readonly ids: IdGenerator,
 		private readonly clock: Clock = store.clock,
 	) {}
 
@@ -110,6 +114,11 @@ export class RecurrenceService {
 	/** What the current occurrence of a series depends on besides its records. A command passes its `tx`, to see the dates it moved itself. */
 	context(tx?: Tx): OccurrenceContext {
 		return { today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart(), movesOf: tx === undefined ? movesResolver(this.store.state) : movesIn(tx) };
+	}
+
+	/** When a command moves a repeating task on. */
+	private moment(tx: Tx): MoveMoment {
+		return { now: tx.now, today: this.today(), zone: this.settings.zone() };
 	}
 
 	private result(label: string, patch: Partial<RecurrenceResult> = {}): RecurrenceResult {
@@ -139,6 +148,22 @@ export class RecurrenceService {
 	}
 
 	/**
+	 * The date a repeating task is on is done, with a completed copy of the task, or skipped; the task goes on to the next
+	 * one with its subtasks unchecked, or is completed when there is none. `shown` is the date of the rule the row stands
+	 * for (`repeat.start`): once the task went on from it, it is refused, so a stale row never resolves the next date.
+	 */
+	private moveOnIn(tx: Tx, label: string, task: RepeatingTask, status: OccurrenceRecord["status"], shown: LocalDate | undefined): RecurrenceResult {
+		const date = dateSpecWallDate(task.repeat.start);
+		if (shown !== undefined && shown !== date) invalidValue("This task is not due on that date.");
+		const at = this.moment(tx);
+		const { task: next, copy } = status === "done" ? completeRepeat(task, this.ids(), at) : { task: skipRepeat(task, at), copy: null };
+		this.reopenSubtasks(tx, subtasksOf(tx.all("tasks"), task.id).filter((sub) => sub.status !== "open"));
+		tx.put("tasks", next);
+		if (copy !== null) tx.put("tasks", copy);
+		return this.result(label, { date, seriesEnded: next.repeat === null });
+	}
+
+	/**
 	 * Resolves one occurrence: `shown`, the date the row or menu showed, else the current one. A missed date can still
 	 * be resolved; a date that is resolved already or is not due is refused, so a stale row never resolves another day,
 	 * and a series never ends without the date the user picked.
@@ -146,6 +171,8 @@ export class RecurrenceService {
 	 * unchecks only those left from a missed day.
 	 */
 	private resolveIn(tx: Tx, label: string, taskId: ID, status: OccurrenceRecord["status"], shown: LocalDate | undefined): RecurrenceResult {
+		const repeating = requireTask(tx, taskId);
+		if (isRepeatingTask(repeating)) return this.moveOnIn(tx, label, repeating, status, shown);
 		const task = requireActiveSeries(tx, taskId);
 		const records = recordsOfTask(tx, taskId);
 		const ctx = this.context(tx);
@@ -176,7 +203,7 @@ export class RecurrenceService {
 		return this.result(label, { date, seriesEnded });
 	}
 
-	/** The body of "Complete occurrence", for TaskService.complete to share. */
+	/** The body of "Complete occurrence", for TaskService to share. */
 	completeIn(tx: Tx, taskId: ID, date?: LocalDate): RecurrenceResult {
 		return this.resolveIn(tx, COMPLETE_OCCURRENCE_LABEL, taskId, "done", date);
 	}
