@@ -96,27 +96,23 @@ describe("a file from an older schema arriving externally", () => {
 		expect(upgrades()).toHaveLength(1);
 	});
 
-	const UPGRADED: { name: string; edit?: "with the upgrade" | "after it"; from?: string; told: string[][] }[] = [
-		{ name: "nothing is told", told: [] },
-		{ name: "an edit made since then is told, once", edit: "after it", told: [["mine", "t1"]] },
-		{ name: "an edit saved with the upgrade is told, once", edit: "with the upgrade", told: [["mine", "t1"]] },
-		{ name: "when it goes on from an older one, that is told, once", from: "r-made", told: [["t1"]] },
+	const UPGRADED: { name: string; edit?: "with the upgrade" | "after it"; told: string[] }[] = [
+		{ name: "the upgraded version", told: ["t1"] },
+		{ name: "an edit made since then", edit: "after it", told: ["mine", "t1"] },
+		{ name: "an edit saved with the upgrade", edit: "with the upgrade", told: ["mine", "t1"] },
 	];
 	it.each(UPGRADED.flatMap((c) => [true, false].map((open) => ({ ...c, open, state: open ? "open" : "closed" }))))(
-		"#348: a v7 file was upgraded here, and a device with version 0.5.0 goes on from the file as it was, while Logwell is $state: $name",
-		async ({ edit, from = "r-before", told, open }) => {
+		"#348: a v7 file was upgraded here, and a device with version 0.5.0 goes on from the file as it was, while Logwell is $state: $name is in a copy, told once",
+		async ({ edit, told, open }) => {
 			const timed: Recurrence = { ...daily, versions: [{ effectiveFrom: "2026-10-01", rule: { ...daily.versions[0]!.rule, time: "09:00", tz: "Europe/Berlin" } }] };
 			const before = asOlder(7, descendant(emptyDbText(), (d) => ({ ...d, tasks: new Map([["t1", makeTask("t1", { recurrence: timed })]]), occurrenceRecords: new Map([["t1:2026-10-01", record]]) }), "r-made"), "r-before");
 			// Changed as text, since loading it would upgrade it.
-			const theirs = before.replace('"revision":"r-before"', '"revision":"r-theirs"').replace('"r-made"]', from === "r-made" ? '"r-made"]' : '"r-made","r-before"]').replace('"title":"Task t1"', '"title":"Renamed there"');
+			const theirs = before.replace('"revision":"r-before"', '"revision":"r-theirs"').replace('"r-made"]', '"r-made","r-before"]').replace('"title":"Task t1"', '"title":"Renamed there"');
 			const h = harness(before);
 			if (edit === "with the upgrade") interceptWrite(h, (p) => p.includes("/pre-migration-"), () => h.addTask(makeTask("mine")), 1);
 			await h.store.open();
 			expect(load(h.dbText()).tasks.has("mine")).toBe(edit === "with the upgrade");
 			expect(h.store.data.occurrenceRecords.get("t1:2026-10-01")?.due).toBeDefined();
-			// Another device can have upgraded another version since, and share the backup folder.
-			h.clock.advance(1000);
-			await h.store.backupStore!.writeSnapshot("pre-migration", asOlder(7, emptyDbText(), "r-elsewhere"));
 			if (edit === "after it") {
 				h.addTask(makeTask("mine"));
 				await h.saveNow();
@@ -132,7 +128,7 @@ describe("a file from an older schema arriving externally", () => {
 			h.fs.files.set(DB_PATH, theirs);
 			h.events.length = 0;
 			await (open ? h.store.handleExternalChange() : reopen());
-			expect(copies()).toEqual(told);
+			expect(copies()).toEqual([told]);
 			expect(h.store.data.tasks.get("t1")?.title).toBe("Renamed there");
 			await reopen();
 			expect(copies()).toEqual([]);

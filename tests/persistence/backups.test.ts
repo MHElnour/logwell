@@ -122,35 +122,6 @@ describe("#250: snapshot limits", () => {
 		expect((await backups.listSnapshots()).map((s) => s.revision)).toEqual(["r-new3", "r-new2", "r-new1", "r-new0", "r-old5", "r-old4", "r-old3"]);
 	});
 
-	it("#250: a copy made just before the clock went back a little stays when the pool is full", async () => {
-		const { clock, backups } = setup();
-		for (let i = 0; i < 12; i++) {
-			await backups.writeSnapshot("hourly", dbText(`r-${i}`, clock.now().toISOString()));
-			clock.advance(1000);
-		}
-		clock.advance(60_000);
-		await backups.writeSnapshot("pre-import", dbText("r-import", clock.now().toISOString()));
-		clock.advance(-30_000);
-		await backups.prune();
-		const left = await backups.listSnapshots();
-		expect(left.map((s) => s.kind)).toEqual([...Array<string>(10).fill("hourly"), "pre-import"]);
-	});
-
-	it("#250: copies from a clock far ahead do not push out one made just before the clock went back a little", async () => {
-		const { clock, backups } = setup();
-		clock.set("2027-10-01T10:00:00.000Z");
-		for (let i = 0; i < 10; i++) {
-			await backups.writeSnapshot("hourly", dbText(`r-${i}`, clock.now().toISOString()));
-			clock.advance(1000);
-		}
-		clock.set("2026-10-01T10:00:00.000Z");
-		await backups.writeSnapshot("pre-import", dbText("r-import", clock.now().toISOString()));
-		clock.advance(-2000);
-		await backups.prune();
-		const left = (await backups.listSnapshots()).map((s) => s.revision);
-		expect(left).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-${i}`).concat("r-import"));
-	});
-
 	it.each([
 		{ name: "#250: a snapshot", write: (b: BackupStore) => b.writeSnapshot("hourly", dbText("r-1", "2026-10-01T08:00:00.000Z")) },
 		{ name: "#332: a conflict copy", write: (b: BackupStore) => b.writeConflict(dbText("r-1", "2026-10-01T08:00:00.000Z"), "r-1") },

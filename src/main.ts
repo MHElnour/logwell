@@ -54,16 +54,12 @@ export default class CheckpointPlugin extends Plugin {
 	readonly aiApps: AiAppsServer = this.setupAiApps();
 	private statusBar: HTMLElement | null = null;
 	private opening: Promise<void> | null = null;
-	/** True while openActiveDatabase is closing the old session or opening the new one. */
-	private openingNow = false;
 	/** The session being opened, so a rename during open moves its pinned path. */
 	private openingSession: DbSession | null = null;
 	/** The session being closed by reopen(), so a rename while it closes still reaches it. */
 	private closingSession: DbSession | null = null;
 	/** Set by onunload: a session that finishes opening afterwards is not kept (it must not sync). */
 	private unloaded = false;
-	/** Note renames that arrived while no session could take them. */
-	private renamesDuringOpen: { oldPath: string; newPath: string; isFolder: boolean }[] = [];
 
 	override async onload(): Promise<void> {
 		await this.loadSettings();
@@ -231,13 +227,7 @@ export default class CheckpointPlugin extends Plugin {
 		const run = async () => {
 			// Nothing opens once the plugin is unloaded: no one would close it.
 			if (this.unloaded || !guard()) return;
-			this.openingNow = true;
-			try {
-				await body();
-			} finally {
-				this.openingNow = false;
-				this.renamesDuringOpen = [];
-			}
+			await body();
 		};
 		this.opening = (this.opening ?? Promise.resolve()).then(run, run);
 		return this.opening;
@@ -279,7 +269,6 @@ export default class CheckpointPlugin extends Plugin {
 		this.openingSession = session;
 		try {
 			await session.open();
-			await this.applyBufferedRenames(session);
 			// Unloaded meanwhile: onunload closed this session.
 			if (this.unloaded) return;
 			this.session = session;
@@ -310,31 +299,14 @@ export default class CheckpointPlugin extends Plugin {
 	}
 
 	/**
-	 * Sends a vault rename to the open database, or buffers it while the
-	 * database is being (re)opened so it is not lost.
+	 * Sends a vault rename to the open database, or to the one a switch is closing.
 	 */
 	forwardRename(oldPath: string, newPath: string, isFolder: boolean): void {
-		if (this.session !== null && !this.openingNow) {
-			// Exact match for files, prefix rewrite for folders. Idempotent.
-			void this.session.app.noteRenames.rewriteNotePaths(oldPath, newPath, isFolder).catch((err: unknown) => showError(err));
-			return;
-		}
 		// The database a switch is closing takes it too: once closed it never hears of it. A rename that
 		// arrives after its store closed waits in its rename queue for its next open.
-		const closing = this.closingSession;
-		if (closing !== null) void closing.app.noteRenames.rewriteNotePaths(oldPath, newPath, isFolder).catch((err: unknown) => showError(err));
-		if (this.openingNow) this.renamesDuringOpen.push({ oldPath, newPath, isFolder });
-	}
-
-	/** Applies, in order, the renames buffered while the database was opening. */
-	async applyBufferedRenames(session: DbSession): Promise<void> {
-		// Loop until empty: renames can arrive while earlier ones are applied. The
-		// caller assigns the session right after, with no await in between.
-		while (this.renamesDuringOpen.length > 0) {
-			const pending = this.renamesDuringOpen;
-			this.renamesDuringOpen = [];
-			for (const r of pending) await session.app.noteRenames.rewriteNotePaths(r.oldPath, r.newPath, r.isFolder);
-		}
+		const session = this.session ?? this.closingSession;
+		// Exact match for files, prefix rewrite for folders. Idempotent.
+		void session?.app.noteRenames.rewriteNotePaths(oldPath, newPath, isFolder).catch((err: unknown) => showError(err));
 	}
 
 	async ready(): Promise<DbSession | null> {

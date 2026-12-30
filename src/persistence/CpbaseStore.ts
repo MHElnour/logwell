@@ -3,11 +3,10 @@ import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
 import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
-import { chainTo, isLogged, type JournalEntry, type JournalOp, lastStanding, replayJournal, savesUpTo } from "./journal";
+import { chainTo, type JournalEntry, type JournalOp, replayJournal } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
 import {
 	COLLECTIONS,
-	type CollectionName,
 	CURRENT_SCHEMA_VERSION,
 	type DbCollections,
 	type DbData,
@@ -15,16 +14,13 @@ import {
 	HISTORY_LIMIT,
 	collectionsOf,
 	createEmptyDb,
-	isCollectionName,
 	isSafeId,
 	PLACEHOLDER_DB_ID,
-	recordTimestamp,
-	REVISIONS_START,
 	withDeviceRevision,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
 import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
-import { CollectionError, readRecord, validateDb } from "./validate";
+import { CollectionError, validateDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write
 // detection, external-change handling, recovery and conflict copies.
@@ -54,7 +50,7 @@ export interface StoreLocalState {
 
 /**
  * The state this device must find again: its last save, whether or not the write of the file succeeded, or the version
- * it took over after a notice. `own` is the last revision of this device that it holds, null when that is not known.
+ * it took over after a notice. `own` is the last revision of this device that it holds, null when it has none.
  */
 interface Standing {
 	revision: string;
@@ -241,88 +237,15 @@ function lineageRelation(file: Lineage, target: string, targetHistory: readonly 
 	return targetHistory.some((r) => window.has(r)) ? "fork" : "unknown";
 }
 
-/** A task of a state, live or in the Trash. */
-function taskIn({ tasks, trash }: DbData): (id: string) => object | undefined {
-	const trashed = new Map<string, object>();
-	for (const e of trash.values()) for (const t of e.tasks) trashed.set(t.id, t);
-	return (id) => tasks.get(id) ?? trashed.get(id);
-}
-
 /**
- * Whether `theirs` goes on from the newest of `saves` (newest first), judged by the records that save changed. True
- * when it holds one just as that save stamped it: no other can have made it. False when it has a record that a save
- * removed. Null when the records do not tell: one that is not there was never seen there, or was deleted since.
+ * Whether a file with this header can lack edits of the state a device stands on (`history`: its ancestors, [] if
+ * unknown). When it cannot be told, it does: a notice too many is better than a silent loss.
  */
-function hasSeen(theirs: DbData, saves: readonly JournalEntry[]): boolean | null {
-	const task = taskIn(theirs);
-	/** Records that a newer save changed, and that `theirs` has with a later time. */
-	const later = new Set<string>();
-	for (const { at, ops } of saves) {
-		let made = false;
-		// Of two changes to one record in a save, the last is what it saved.
-		for (const { c, id, v } of new Map(ops.map((op) => [`${op.c} ${op.id}`, op])).values()) {
-			// A calendar link is no edit of the user, and a file from before them says nothing by lacking one.
-			if (!isCollectionName(c) || c === "calendarLinks") continue;
-			const there = v !== null && c === "tasks" ? task(id) : (theirs[c] as ReadonlyMap<string, object>).get(id);
-			if (v === null) {
-				// Entries leave the Trash by themselves in time.
-				if (there !== undefined && c !== "trash") return false;
-				continue;
-			}
-			const here = readRecord(c, v, id) as object | null;
-			if (here === null) continue;
-			if (there === undefined) return null;
-			const stamp = recordTimestamp(here);
-			// Edited since: what this save made of it is gone either way.
-			if (recordTimestamp(there) > stamp) {
-				later.add(`${c} ${id}`);
-				continue;
-			}
-			if (serializeRecord(c, there) !== serializeRecord(c, here)) return null;
-			// The later time was this save's own: the newer one undid it, and that was not seen there.
-			if (later.has(`${c} ${id}`)) return false;
-			const age = Date.parse(at) - Date.parse(stamp);
-			if (age >= 0 && age <= SAVE_MAX_DELAY_MS) made = true;
-		}
-		if (made) return true;
-	}
-	return null;
-}
-
-/**
- * Whether `ours` holds a record that `theirs` lacks or has in an older version. This is for files saved by 0.6.0,
- * which name no device's last revision, when hasSeen cannot tell. What was deleted there counts as missing, since it
- * looks the same as what was never seen there.
- * - A record both have: ours was edited later. (Not every write stamps the record, and either side can have made such
- *   a write, so a difference at the same time says nothing.) A task is the same one in the Trash.
- * - A record without a time: any difference. No feature writes such records yet.
- * - A trash entry only ours has: it counts as long as theirs still shows one of its tasks. When they are gone there
- *   too, only something already deleted is missing.
- */
-export function holdsEditsMissingFrom(ours: DbData, theirs: DbData): boolean {
-	const taskThere = taskIn(theirs);
-	const isLater = (c: CollectionName, here: object, there: object | undefined): boolean => {
-		if (there === undefined) return true;
-		const at = recordTimestamp(here);
-		return at === "" ? serializeRecord(c, here) !== serializeRecord(c, there) : at > recordTimestamp(there);
-	};
-	for (const c of COLLECTIONS) {
-		// The Trash is read below. Links are kept by the sync, which also removes them; they are no edits of the user.
-		if (c === "trash" || c === "syncLinks" || c === "calendarLinks") continue;
-		const recordsThere = theirs[c] as ReadonlyMap<string, object>;
-		for (const [id, record] of ours[c] as ReadonlyMap<string, object>) {
-			if (isLater(c, record, c === "tasks" ? taskThere(id) : recordsThere.get(id))) return true;
-		}
-	}
-	for (const [id, entry] of ours.trash) {
-		for (const t of entry.tasks) {
-			const there = taskThere(t.id);
-			if (there !== undefined && isLater("tasks", t, there)) return true;
-		}
-		const there = theirs.trash.get(id);
-		if ((there !== undefined || entry.tasks.some((t) => theirs.tasks.has(t.id))) && isLater("trash", entry, there)) return true;
-	}
-	return false;
+function leavesOutEdits(file: Lineage, { revision, own }: Standing, history: readonly string[]): boolean {
+	const relation = lineageRelation(file, revision, history);
+	// Another device's version leaves the history in time. Then the file must name this device's own last save.
+	if (relation === "unknown" && own !== revision) return own !== null && !holdsRevision(file, own);
+	return relation !== "descendant";
 }
 
 /** Whether two states have the same records, so that neither lacks anything the other has. */
@@ -659,10 +582,7 @@ export class CpbaseStore {
 			revision,
 			baseRevision: ancestors[ancestors.length - 1] ?? null,
 			history: ancestors.slice(-HISTORY_LIMIT),
-			deviceRevisions: chain.reduce<Pick<DbMeta, "revision" | "deviceRevisions">>(
-				(before, e) => ({ revision: e.rev, deviceRevisions: e.by === undefined ? before.deviceRevisions : withDeviceRevision(before, e.by, e.rev) }),
-				base,
-			).deviceRevisions,
+			deviceRevisions: chain.reduce((before, e) => (e.by === undefined ? before : withDeviceRevision(before, e.by, e.rev)), base.deviceRevisions),
 		};
 	}
 
@@ -689,45 +609,6 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * Whether loading `incoming` drops edits: the one decision, on open and for a change while open. `state` is the
-	 * state it replaces and `ours` its content, or null when that is not known.
-	 * - The history proves that it descends from that state, or that it does not. The second also covers a state of
-	 *   another device that this one had loaded and that is taken back. Nothing is dropped when the records are the
-	 *   same, as when two devices each restored one backup, or when ours only upgraded a version that it goes on from.
-	 * - Else the header names the last revision of this device that it holds. Another one than our last: ours is missing.
-	 * - Else (0.6.0 saved one of the two, or this device has not saved since the update) the records tell: those of our
-	 *   last saves, then all.
-	 */
-	private async leavesOutEdits(incoming: DbData, ours: DbData | null, state: Standing, history: readonly string[]): Promise<boolean> {
-		const relation = lineageRelation(incoming.meta, state.revision, history);
-		if (relation === "descendant") return false;
-		if (relation === "fork") return ours === null || !(hasSameRecords(ours, incoming) || (await this.isUpgradeOnly(ours, incoming.meta)));
-		const there = incoming.meta.deviceRevisions.get(this.deps.deviceId);
-		if (state.own !== null && there !== undefined) return there !== state.own;
-		if (ours !== null && there === undefined) {
-			// The names in a header are complete from their start on. A state that holds the start of the other one's was
-			// named in from there on too, so a save it names came after it; and one that names none since its own start,
-			// which the other holds, has none that could be missing.
-			const named = state.own !== null && (state.own === state.revision || ours.meta.deviceRevisions.has(this.deps.deviceId));
-			const [older, newer] = named ? [incoming.meta, ours.meta] : [ours.meta, incoming.meta];
-			const start = older.deviceRevisions.get(REVISIONS_START);
-			if (start !== undefined && holdsRevision(newer, start)) return named;
-		}
-		const seen = hasSeen(incoming, savesUpTo((await this.requireBackups().allSources()).journal, state.revision));
-		return seen === null ? ours !== null && holdsEditsMissingFrom(ours, incoming) : !seen;
-	}
-
-	/** Whether `ours` is nothing but the upgrade of a version that `theirs` goes on from. The backup taken before the upgrade tells. */
-	private async isUpgradeOnly(ours: DbData, theirs: Lineage): Promise<boolean> {
-		const { baseRevision } = ours.meta;
-		if (baseRevision === null || !holdsRevision(theirs, baseRevision)) return false;
-		const before = (await this.listSnapshots()).find((s) => s.kind === "pre-migration" && s.revision === baseRevision);
-		const text = before === undefined ? null : await this.requireBackups().read(before.path);
-		const upgraded = text === null ? null : this.load(text);
-		return upgraded?.kind === "ok" && hasSameRecords(ours, upgraded.data);
-	}
-
-	/**
 	 * Where this device stands; null when it has saved nothing. The last entry of its journal says so. Local storage
 	 * is a hint: it can lose its last changes when the app is killed, so it counts only when the journal knows nothing of
 	 * what it names. Then 0.6.0, which has no journal of its own, saved here last, or the journal could not take the entry.
@@ -736,15 +617,14 @@ export class CpbaseStore {
 		const backups = this.requireBackups();
 		const entries = await backups.readJournal();
 		const hint = this.deps.local.getLastWritten(dbId);
-		const last = lastStanding(entries, hint);
-		backups.goOnAfter(last?.rev);
-		if (hint !== null && !isLogged(entries, hint)) {
+		if (hint !== null && !entries.some((e) => e.rev === hint)) {
 			const state = { revision: hint, own: hint };
 			// Logged, so that a later save is known to come after it although local storage may lag behind.
 			await this.standOn(dbId, state, false);
 			return state;
 		}
-		return last === null ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own };
+		const last = entries.at(-1);
+		return last === undefined ? null : { revision: last.rev, own: last.own === undefined ? last.rev : last.own };
 	}
 
 	/**
@@ -761,19 +641,11 @@ export class CpbaseStore {
 		}
 	}
 
-	/** The state with this header, as one this device stands on. */
-	private standingIn(meta: Pick<DbMeta, "revision" | "deviceRevisions">): Standing {
-		return { revision: meta.revision, own: meta.deviceRevisions.get(this.deps.deviceId) ?? null };
-	}
-
-	/** Goes on from a loaded version that was found to have everything this device stood on, so that is not looked for again. */
-	private async settleOn(meta: DbMeta, before: Standing): Promise<void> {
-		await this.standOn(meta.dbId, { ...this.standingIn(meta), own: meta.deviceRevisions.get(this.deps.deviceId) ?? before.own }, false);
-	}
-
 	/** Goes on from a loaded version after the user was told of the edits it leaves out. */
 	private async goOnFrom(meta: DbMeta): Promise<void> {
-		await this.standOn(meta.dbId, this.standingIn(meta), true);
+		// A version that names no device (0.6.0 saved it) can have any save of this one, so the last one still counts.
+		const before = meta.deviceRevisions.size === 0 ? await this.standing(meta.dbId).catch(() => null) : null;
+		await this.standOn(meta.dbId, { revision: meta.revision, own: meta.deviceRevisions.get(this.deps.deviceId) ?? before?.own ?? null }, true);
 		try {
 			// The version may never have been here before, and the next check needs its content.
 			const text = await this.deps.file.read();
@@ -794,46 +666,32 @@ export class CpbaseStore {
 		return null;
 	}
 
+	/** Whether `incoming` has every edit of the open version. */
+	private async holdsEditsOf(open: DbData, incoming: DbData): Promise<boolean> {
+		const { dbId, revision, history, deviceRevisions } = open.meta;
+		// A version loaded without a notice holds what this device stands on, also when its header does not name this device.
+		const own = deviceRevisions.get(this.deps.deviceId) ?? (await this.standing(dbId))?.own ?? null;
+		return !leavesOutEdits(incoming.meta, { revision, own }, history) || hasSameRecords(open, incoming);
+	}
+
 	/**
-	 * Checks a file about to be used for the state this device stands on, and keeps a copy of that one when the file leaves it
-	 * out. What a copy already told of has (`copied`) is not looked for. Returns the
-	 * event to emit, after which the caller goes on from the file (goOnFrom), so it is
-	 * told once: only a loss is told, since our last revision may simply have scrolled
-	 * out of the capped history after many saves on another device.
+	 * Checks a file about to be used for the state this device stands on, and keeps a copy of that one when the file
+	 * leaves it out. What a copy already told of has (`copied`) is not looked for. Returns the event to emit, after which
+	 * the caller goes on from the file (goOnFrom), so it is told once.
 	 */
 	private async checkLostRevision(incoming: DbData, copied: DbMeta | null = null): Promise<StoreEvent | null> {
 		const { meta } = incoming;
 		const state = await this.standing(meta.dbId);
 		if (state === null || (copied !== null && holdsRevision(copied, state.revision))) return null;
-		const found = await this.checkState(incoming, state);
-		if (typeof found === "object") return found;
-		if (found === "newer") await this.settleOn(meta, state);
-		return null;
-	}
-
-	/**
-	 * Checks a file for one state of this device: the event of its loss, once a copy keeps it, or whether the file `holds`
-	 * it. A `newer` file holds it too, and this device can stand on that one, so the check need not be made again.
-	 */
-	private async checkState(incoming: DbData, state: Standing): Promise<StoreEvent | "holds" | "newer"> {
-		const { meta } = incoming;
 		const { revision, own } = state;
-		if (holdsRevision(meta, revision)) {
-			const there = meta.deviceRevisions.get(this.deps.deviceId);
-			// A write that was taken for failed can have landed.
-			return there !== undefined && there !== own ? "newer" : "holds";
-		}
-		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
-		const theirs = own !== revision;
-		const ownMissing = theirs && own !== null && !holdsRevision(meta, own);
-		const content = (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null);
-		if (content === null && theirs && !ownMissing) return "newer";
+		if (holdsRevision(meta, revision)) return null;
+		const content = (await this.recoverRevision(revision)) ?? (own === null || own === revision ? null : await this.recoverRevision(own));
 		const loaded = content === null ? null : this.load(content);
 		const ours = loaded?.kind === "ok" ? loaded.data : null;
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
-		if (!(await this.leavesOutEdits(incoming, ours, state, before))) return "newer";
+		if (!leavesOutEdits(meta, state, before) || (ours !== null && hasSameRecords(ours, incoming))) return null;
 		return { type: "lost-revision", revision, path: content === null ? null : await this.keepLost(revision, content) };
 	}
 
@@ -919,7 +777,7 @@ export class CpbaseStore {
 			revision,
 			baseRevision: prev.revision,
 			history: [...prev.history, prev.revision].slice(-HISTORY_LIMIT),
-			deviceRevisions: withDeviceRevision(prev, this.deps.deviceId, revision),
+			deviceRevisions: withDeviceRevision(prev.deviceRevisions, this.deps.deviceId, revision),
 			writtenBy: this.deps.deviceId,
 			writtenAt: this.now(),
 		};
@@ -1185,7 +1043,7 @@ export class CpbaseStore {
 			damaged.recoveredFrom !== RECOVERED_IN_MEMORY &&
 			(await this.standing(ours.dbId)) !== null;
 		const sameDb = incoming.meta.dbId === ours.dbId;
-		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !(await this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history)));
+		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && (await this.holdsEditsOf(this.current, incoming)));
 		// A command can have come in meanwhile, so what is pending is looked at last.
 		const replacesOurs = this.unsavedCopy !== null || !keepsOurs || !(placeholder || (sameDb && !this.isDirty));
 		const conflicts: ConflictCopy[] = [];
@@ -1198,10 +1056,7 @@ export class CpbaseStore {
 		// The copy is of the state that was open. What this device stands on is another one when that state was only shown,
 		// and when this is another database, which it saved in earlier.
 		const copied = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
-		const wasOpen = this.readOnly === null && sameDb;
-		const lost = wasOpen ? null : await this.checkLostRevision(incoming, copied);
-		// It has everything of ours, but its header does not say so.
-		const settles = wasOpen && !holdsRevision(incoming.meta, ours.revision);
+		const lost = this.readOnly === null && sameDb ? null : await this.checkLostRevision(incoming, copied);
 		// No await from here to the replacement, so no command can slip in between and be lost.
 		while (copy !== null && copy.commits !== this.commits) copy = await this.writeConflictCopy(copy.backups);
 		if (copy !== null) conflicts.push(copy);
@@ -1232,11 +1087,7 @@ export class CpbaseStore {
 		} finally {
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
-			const ownThere = this.standingIn(incoming.meta).own;
-			const before = settles ? await this.standing(ours.dbId).catch(() => null) : null;
 			if (conflicts.length > 0 || lost !== null) await this.goOnFrom(incoming.meta);
-			else if (before !== null) await this.settleOn(incoming.meta, before);
-			else if (ownThere !== null) await this.requireBackups().catchUp(ownThere).catch(() => undefined);
 			if (this.needsFullWrite) await this.saveNow();
 		}
 	}
@@ -1322,9 +1173,8 @@ export class CpbaseStore {
 			// Edits kept when the file turned unreadable are in what is shown.
 			const shown = { ...this.data, meta: this.unsavedCopy?.meta ?? this.data.meta };
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
-			const last = await this.standing(this.data.meta.dbId);
-			const found = last === null ? null : await this.checkState(shown, last);
-			if (found !== null && typeof found === "object") this.emit(found);
+			const lost = await this.checkLostRevision(shown);
+			if (lost !== null) this.emit(lost);
 			this.readOnly = null;
 			this.needsFullWrite = true;
 			// The compare-and-swap base is the damaged text, so a file that changed

@@ -106,7 +106,7 @@ flowchart TD
 
 Closing a session stops the TickTick sync, lets a focus write finish, saves the note renames still queued (`NoteRenameTracker` in `src/app/noteRenames.ts`, reached as `app.noteRenames`, follows each note rename into the tasks' note paths) and closes the store, which saves what is pending.
 
-A note rename during a switch reaches both the database being closed (`closingSession` in `src/main.ts`; once its store has closed the rename waits in its rename queue) and, once it is open, the new one.
+A note rename during a switch reaches the database being closed (`closingSession` in `src/main.ts`); once its store has closed, the rename waits in its rename queue.
 
 When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise.
 
@@ -270,17 +270,17 @@ A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/back
 
 ### Dropped edits
 
-`leavesOutEdits` decides whether a version that arrives drops edits, on open and in `applyExternal`. The header names the last 50 revisions (`history`) and, per device id, the last revision that device wrote that the state holds (`deviceRevisions`, the 32 devices that saved last; only a save writes it). Its first entry, `REVISIONS_START`, is the revision the names start from, so a device that has saved since then and is not named was not seen.
+`leavesOutEdits` decides whether a version that arrives drops edits, on open and in `applyExternal`. The header names the last 50 revisions (`history`) and, per device id, the last revision that device wrote that the state holds (`deviceRevisions`, the 32 devices that saved last; only a save writes it).
 
-An incoming history under 50 entries that lacks our revision, or one that holds an ancestor of it, is a fork. A fork with the same records drops nothing (`hasSameRecords`), for example when two devices each restored one backup. Neither does one that goes on from the file as it was before our version upgraded it, when that upgrade is all ours has (`isUpgradeOnly`, which loads the **Before upgrade** copy again). After more saves than that, `deviceRevisions` decides: it names this device's last own revision, or edits are missing.
+An incoming history under 50 entries that lacks our revision, or one that holds an ancestor of it, is a fork. A fork with the same records drops nothing (`hasSameRecords`), for example when two devices each restored one backup. After more saves than that, `deviceRevisions` decides: a version that names this device's last own revision has every edit. When nothing tells, the version counts as one that drops edits: a notice too many is better than a silent loss.
 
-Version 0.6.0 drops the entry when it saves. Then the records tell: `hasSeen` looks for what this device's last saves wrote, exactly as they stamped it, and `holdsEditsMissingFrom` compares all records when that says nothing. A record that is not there counts as missing, although it can have been deleted there. After a notice the incoming version is the one this device knows, so nothing is told twice. The same goes for one that was found to have everything although its header does not say so (`settleOn`): what the check read may be gone the next time.
+After a notice the incoming version is the one this device knows (`goOnFrom`), so nothing is told twice. Version 0.6.0 drops the names when it saves, so after more than 50 of its saves a version can be told although nothing is missing.
 
 ### The journal
 
 The last entry of this device's journal says where it stands (`standing`): its last save, or the version it went on from after a notice (`goOnFrom`, an entry with `own`, the last revision of this device in that version). Local storage can lose its last changes when the app is killed, so it is a hint only: it counts when the journal does not know the revision it names, which is so after a save with 0.6.0. An entry that cannot be written is tried again once the database file is written or when the file turns unreadable, and else kept and written with the next one (`appendJournal`), so the journal has no gap.
 
-A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries, with the edits of the last one only. It does so only when a base holds everything in the journal, so a crash in between loses no edit. Each entry names the one before it of the same device (`after`): two devices with a copied id write one journal, and this tells their entries apart (`ownEntries`).
+A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries without their edits. It does so only when a base holds everything in the journal, so a crash in between loses no edit.
 
 The entry is written before the database file is. If that write keeps failing until the app is killed, the next open therefore finds the edits missing from the file and keeps them as a conflict copy. Every retry goes on from the attempt before it (`attempt`), which may have landed. The entry of `goOnFrom` also ends what the journal still has after the loaded version, since those edits are in a copy. When no full copy leads to the state that is missing, the notice names no copy.
 

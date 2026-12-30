@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BackupStore, SNAPSHOT_INTERVAL_MS, type SnapshotKind } from "../../src/persistence/backups";
 import { FakeClock, taskId } from "../helpers";
-import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { HISTORY_LIMIT } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { BACKUP_ROOT, descendant, emptyDbText, harness, load, makeTask } from "../persistence/fixtures";
@@ -126,7 +125,7 @@ describe("#315: comparing the records of two versions at 50,000 tasks", () => {
 	const comparisons = (passes: string[]): string[] => passes.filter((p) => p.includes("src/persistence/CpbaseStore.ts"));
 	const bigText = (): string => serializeDb({ ...load(emptyDbText()), tasks: new Map(Array.from({ length: TASKS }, (_, i) => [taskId(i), makeTask(taskId(i))])) });
 
-	it("reads the tasks once, and only when a version up to 0.6.0 saved the file more than 50 times since; an open, a save and an ordinary reload compare nothing", async () => {
+	it("reads the tasks once, and only when a file does not name our last save; an open, a save and an ordinary reload compare nothing", async () => {
 		const h = harness(bigText());
 		const plain = await countBigPasses(async () => {
 			await h.store.open();
@@ -149,8 +148,5 @@ describe("#315: comparing the records of two versions at 50,000 tasks", () => {
 		const unnamed = await arrive("r-unnamed", new Map());
 		expect(comparisons(unnamed.passes), tally(unnamed.passes)).toHaveLength(1);
 		expect(await h.store.listConflicts()).toEqual([]);
-		const ours = load(h.dbText());
-		const theirs = load(h.dbText());
-		perfLog(`issue-315: comparing ${TASKS} tasks takes ${(await elapsedAsync(async () => holdsEditsMissingFrom(ours, theirs))).toFixed(1)} ms`);
 	});
 });

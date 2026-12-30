@@ -2,7 +2,7 @@ import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
-import { chainThrough, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
+import { chainThrough, type JournalEntry, journalLine, parseJournal } from "./journal";
 import { DB_EXTENSION, isSafeId } from "./schema";
 import { readHeader, revisionOf } from "./serializer";
 
@@ -42,7 +42,7 @@ import { readHeader, revisionOf } from "./serializer";
 // A stamp later than the current time means the clock was corrected backwards
 // after the snapshot was written. Such a snapshot ranks below every other
 // one, in listings and recovery, so it cannot stay "newest" for as long as the
-// wrong date lasts. The limits count such copies apart from the others.
+// wrong date lasts, and it is the first to go when there are too many.
 //
 // Header values come from a synced file, so none reaches a path unchecked:
 // the dbId folder must be a safe id, labels are sanitized, and reads, moves and
@@ -380,27 +380,10 @@ export class BackupStore {
 
 	/** Entries an append could not add. They go before the next one: a gap would hide what follows it. */
 	private waiting: JournalEntry[] = [];
-	/** This device's newest entry, waiting or not. */
-	private newest: string | undefined;
-
-	/** Says which entry of the journal is this device's newest, before it adds the first one of a session. */
-	goOnAfter(revision: string | undefined): void {
-		this.newest ??= revision;
-	}
-
-	/**
-	 * Goes on after `revision` when that is what the journal ends with: the session this one replaced, after a reload of
-	 * the plugin, can still have written its last save.
-	 */
-	async catchUp(revision: string): Promise<void> {
-		if (revision === this.newest || this.waiting.length > 0) return;
-		if (lastStanding(await this.readJournal(), revision)?.rev === revision) this.newest = revision;
-	}
 
 	/** Adds an entry to the journal. When that fails, the entry waits for the next append. */
 	async appendJournal(added: JournalEntry): Promise<void> {
-		const entry = { ...added, after: this.newest };
-		this.newest = entry.rev;
+		const entry = { ...added };
 		const last = this.waiting.at(-1);
 		// The retry of a save that reached neither the journal nor the file holds its edits too and goes on from the same
 		// version: however many tries a full disk refuses, the edits wait once.
@@ -431,12 +414,11 @@ export class BackupStore {
 
 	/**
 	 * Drops the edits from the journal, once they are in a base. The newest entries stay without them: the last one
-	 * says where this device stands, and those before it that a revision in local storage is an old one. The last one
-	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen).
+	 * says where this device stands, and those before it that a revision in local storage is an old one.
 	 */
 	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
 		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
-		const text = entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join("");
+		const text = entries.slice(-JOURNAL_KEEP).map(({ rev, at, own }) => journalLine({ rev, base: null, at, ops: [], own })).join("");
 		// A write that stops halfway can leave a line without its end.
 		this.journalEndsLine = false;
 		await this.fs.write(this.journalPath, text);
@@ -519,15 +501,8 @@ export class BackupStore {
 		await this.trim(others, SNAPSHOT_KEEP);
 	}
 
-	/**
-	 * Removes all but the newest `keep` copies. Copies stamped in the future are counted apart, so they never push
-	 * out real ones. Of those the ones nearest to now are kept: a copy made just before the clock went back a little
-	 * outlasts copies from a clock that was far ahead.
-	 */
+	/** Removes all but the newest `keep` copies. */
 	private async trim(copies: readonly BackupCopy[], keep: number): Promise<void> {
-		const sorted = [...copies].sort(this.newestFirst);
-		const real = sorted.filter((c) => !this.isFutureStamp(c.stamp));
-		const future = sorted.filter((c) => this.isFutureStamp(c.stamp));
-		for (const c of [...real.slice(keep), ...future.slice(0, -keep)]) await this.fs.remove(c.path);
+		for (const c of [...copies].sort(this.newestFirst).slice(keep)) await this.fs.remove(c.path);
 	}
 }

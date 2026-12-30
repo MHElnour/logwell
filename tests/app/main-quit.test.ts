@@ -149,32 +149,13 @@ describe("plugin lifecycle", () => {
 		expect(log).toEqual(["renames of open", "save of open"]);
 	});
 
-	it("renames that arrive while the database is opening are applied once it is open", async () => {
+	it.each(["session", "closingSession"] as const)("a renamed note reaches the open database, or the one a switch is closing (%s)", async (place) => {
 		const { plugin } = await loadPlugin();
-		plugin.settings.activeDatabasePath = "Checkpoint.cpbase";
-		plugin.session = null;
-		(plugin as unknown as { openingNow: boolean }).openingNow = true;
-		plugin.forwardRename("A.md", "B.md", false);
-		plugin.forwardRename("B.md", "Folder/B.md", false);
-
 		const calls: unknown[][] = [];
-		const session = {
-			app: {
-				noteRenames: {
-					rewriteNotePaths: (...args: unknown[]) => {
-						calls.push(args);
-						return Promise.resolve(1);
-					},
-				},
-			},
-		} as unknown as NonNullable<typeof plugin.session>;
-		await plugin.applyBufferedRenames(session);
-		expect(calls).toEqual([
-			["A.md", "B.md", false],
-			["B.md", "Folder/B.md", false],
-		]);
-		await plugin.applyBufferedRenames(session);
-		expect(calls).toHaveLength(2);
+		const rewriteNotePaths = (...args: unknown[]) => Promise.resolve(calls.push(args));
+		Object.assign(plugin, { session: null, [place]: { app: { noteRenames: { rewriteNotePaths } } } });
+		plugin.forwardRename("A.md", "B.md", false);
+		expect(calls).toEqual([["A.md", "B.md", false]]);
 	});
 
 	it("openHabits opens the Habits page, then selects the habit in the view openApp showed, not the active one", async () => {

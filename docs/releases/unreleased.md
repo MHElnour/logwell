@@ -43,7 +43,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#348) Fixed **Restore backup** saying that changes are missing although the backup had them, after another device had saved the database more than 50 times with version 0.6.0.
 - (#348) Fixed the notice about missing changes saying that no backup was found although earlier ones were there. It now says that no complete copy was found, and **Open Data page** leads to the earlier backups.
 - (#348) Fixed the last saved change missing from what Logwell restores when the backups could not be written at that save, the database file became damaged after it, and Obsidian was then closed by force.
-- (#348) Fixed a conflict copy and a notice about changes when this device had only upgraded the database file, and a device with version 0.5.0 went on from the file as it was before.
 - (#351) Fixed the text of the **Upcoming days** setting, which said that the list starts today. It starts tomorrow.
 - (#351) The button that moves tasks to the Trash after a TickTick sync is now spelled **Move to trash**, as in the task's delete question.
 - (#351) Fixed the keyboard focus getting lost when you remove the note link under **All fields** in Quick Add. It now goes to **Link existing note**.

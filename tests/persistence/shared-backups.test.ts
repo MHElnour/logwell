@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
-import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
-import { chainTo, type JournalEntry, lastStanding } from "../../src/persistence/journal";
+import { collectionsOf, CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { chainTo, type JournalEntry } from "../../src/persistence/journal";
 import { readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
-import { asSchema8, atSchema, BACKUP_ROOT, day, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeSection, makeTag, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
+import { asSchema8, atSchema, BACKUP_ROOT, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeCalendarLink, makeTask, OLD_JOURNAL_PATH, OWN_FILES, withTask } from "./fixtures";
 import { MemoryFileGateway } from "./memoryGateway";
 
 // The backup folder when a sync tool carries it: other devices write and delete files there, and the edits saved on
@@ -139,7 +138,6 @@ describe("a sync tool that carries the backup folder", () => {
 	});
 
 	it.each([
-		{ name: "after this device's in its journal", path: JOURNAL_PATH, first: false },
 		{ name: "before this device's in its journal", path: JOURNAL_PATH, first: true },
 		{ name: "in the journal of a version up to 0.6.0", path: OLD_JOURNAL_PATH, first: false },
 	])("#315: with merge markers and another device's entries $name, a damaged file shows this device's edits", async ({ path, first }) => {
@@ -236,20 +234,6 @@ describe("a sync tool that carries the backup folder", () => {
 		await reopen(a);
 		expect([...a.store.data.tasks.keys()]).toEqual(["mine"]);
 		expect(reads.length, reads.join()).toBe(2);
-	});
-
-	it("#315: journal entries written twice do not change where the device stands", () => {
-		const entry = (rev: string, after?: string, own?: string): JournalEntry => ({ rev, base: null, at: "", ops: [], ...(after === undefined ? {} : { after }), ...(own === undefined ? {} : { own }) });
-		const entries = [entry("r1"), entry("r2", "r1"), entry("other", "r2", "r1"), entry("r3", "other"), entry("r4", "r3")];
-		for (let from = 0; from < 5; from++) {
-			for (let to = from; to < 5; to++) {
-				for (const hint of [null, ...entries.map((e) => e.rev)]) {
-					expect(lastStanding([...entries.slice(0, to + 1), ...entries.slice(from)], hint)?.rev, `${from} to ${to}, ${hint}`).toBe("r4");
-					// One line on its own, as a merge can leave it.
-					expect(lastStanding([...entries.slice(0, to + 1), entries[from]!, ...entries.slice(to + 1)], hint)?.rev, `${from} after ${to}, ${hint}`).toBe("r4");
-				}
-			}
-		}
 	});
 
 	it("#315: a journal damaged into a loop leads nowhere", () => {
@@ -501,19 +485,6 @@ describe("a device killed before its local storage reached the disk", () => {
 			kept: ["one", "three", "two"],
 		},
 		{
-			name: "a save whose journal entry could not be written, and a session that showed it",
-			act: async (a, remember) => {
-				await save(a, "one");
-				remember();
-				const text = a.dbText();
-				failJournalForOneSave(a);
-				await save(a, "two");
-				return text;
-			},
-			shown: "two",
-			kept: ["one", "two"],
-		},
-		{
 			name: "two saves whose journal entries could only be written when the database closed",
 			act: async (a, remember) => {
 				const text = a.dbText();
@@ -747,26 +718,6 @@ describe("a device killed before its local storage reached the disk", () => {
 		expect(announced(a)).toEqual([]);
 	});
 
-	it("#348: the journal could not take a save before the app was killed, and a version of another device that has it was opened since: when the next one leaves it out, it is in the copy, told once", async () => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "one");
-		a.fs.files.set(a.dbPath, descendant(a.dbText(), (d) => withTask(d, makeTask("loaded")).next, "r-loaded"));
-		await a.store.handleExternalChange();
-		const before = a.dbText();
-		const kill = forgetful(a);
-		a.fs.failNextWrite((p) => p === JOURNAL_PATH);
-		a.fs.failNextWrite((p) => p === JOURNAL_PATH);
-		await save(a, "last");
-		kill();
-		expect(a.fs.files.get(JOURNAL_PATH)).not.toContain('"last"');
-		await arrive(a, descendant(a.dbText(), (d) => d, "r-seen"), "file replaced", false);
-		expect(announced(a)).toEqual([]);
-		kill();
-		await arrive(a, theirs(before), "file replaced", false);
-		await expectToldOnce(a, ["last", "loaded", "one"], "theirs");
-	});
-
 	it.each<{ name: string; act: (a: Harness) => Promise<void> }>([
 		{ name: "never saved", act: async () => {} },
 		{
@@ -862,28 +813,6 @@ function asOlderVersion(h: Harness): void {
 	h.fs.files.set(OLD_JOURNAL_PATH, journal);
 	for (const [p, text] of h.fs.files) h.fs.files.set(p, withRevisions(text, null));
 }
-
-describe("two devices with one copied id that share the backup folder", () => {
-	it.each([
-		{ name: "in one hour", hours: 0 },
-		{ name: "with the journal trimmed on the way", hours: 2 },
-	])("#315: 60 saves of the other one, $name, without this one's last edit: that is told", async ({ hours }) => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "common");
-		const twin = a.device("d-test", "backups");
-		await twin.store.open();
-		await save(a, "mine");
-		await a.store.close();
-		for (let i = 0; i < 60; i++) {
-			if (i === 30) twin.clock.advance(hours * SNAPSHOT_INTERVAL_MS);
-			await save(twin, `theirs${i}`);
-		}
-		a.clock.set(twin.clock.now().toISOString());
-		await arrive(a, twin.dbText(), "file replaced", false);
-		expect(announced(a)).toHaveLength(1);
-	});
-});
 
 describe("the backup folder of a version up to 0.6.0", () => {
 	it.each(ARRIVALS)("#315: %s before the first open after the update: the edits only its journal holds are in the copy, and its files stay", async (arrival) => {
@@ -1698,17 +1627,6 @@ describe("edits whose write to the database file failed until the app was killed
 			},
 		},
 		{
-			name: "edits kept as a copy when the database closed, whose write had landed after all",
-			act: async (a) => {
-				landUnseen(a);
-				await save(a, "e1");
-				const locked = lock(a);
-				await a.store.close();
-				locked.restore();
-				expect(a.events.filter((e) => e.type === "pending-saved-as-conflict")).toHaveLength(1);
-			},
-		},
-		{
 			name: "edits kept as a copy when the file was damaged and the database closed",
 			act: async (a) => {
 				const locked = lock(a);
@@ -1806,32 +1724,6 @@ describe("Restore backup", () => {
 		expect(a.store.readOnlyState).toBeNull();
 		expect([...load(a.dbText()).tasks.keys()]).toEqual(["shown0"]);
 		expect(filesUnder(a, `${ROOT}/conflicts/`).map(([, text]) => text)).toEqual([damaged(saved), other]);
-	});
-
-	it.each([true, false])("#348: on two devices, of one state: the version of the other one has the same records, so nothing is told, nor once an edit follows it (Logwell open: %s)", async (open) => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "mine");
-		const b = a.device("d-b", "nothing");
-		b.local.setKnownDbId("db-1");
-		for (const [path, text] of filesUnder(a, `${ROOT}/`)) b.fs.files.set(path, text);
-		const broken = damaged(a.dbText());
-		for (const h of [a, b]) {
-			h.fs.files.set(h.dbPath, broken);
-			await reopen(h);
-			await h.store.restoreRecovered();
-		}
-		expect(revisionOf(a.dbText())).not.toBe(revisionOf(b.dbText()));
-		if (!open) await a.store.close();
-		await arrive(a, b.dbText(), "file replaced", open);
-		expect(announced(a)).toEqual([]);
-		await a.store.close();
-		await save(b, "theirs");
-		await arrive(a, b.dbText(), "file replaced", false);
-		expect(announced(a)).toEqual([]);
-		await save(b, "mine");
-		await arrive(a, b.dbText(), "file replaced", true);
-		expect(announced(a)).toEqual([]);
 	});
 
 	it("#315: says nothing when the file is whole again by then", async () => {
@@ -1995,7 +1887,7 @@ describe("more saves elsewhere than a file's history holds", () => {
 		{ writer: "a device with 0.6.0", as: (text: string) => withRevisions(text, null) },
 	];
 
-	it.each(WRITERS.flatMap((w) => [true, false].map((open) => ({ ...w, open, state: open ? "open" : "closed" }))))(
+	it.each(WRITERS.slice(0, 1).flatMap((w) => [true, false].map((open) => ({ ...w, open, state: open ? "open" : "closed" }))))(
 		"#315: $writer had seen every edit, Logwell $state here: nothing is told",
 		async ({ as, open }) => {
 			const a = harness();
@@ -2026,8 +1918,7 @@ describe("more saves elsewhere than a file's history holds", () => {
 	it.each([
 		{ names: ["d-b"], older: "none of them with 0.6.0" },
 		{ names: ["d-b", "d-c"], older: "none of them with 0.6.0" },
-		{ names: ["d-b", "d-c"], older: "the last one with 0.6.0", as: (text: string) => withRevisions(text, null) },
-	])("#315: devices that take turns, $names.length besides this one, $older, never see a notice", async ({ names, as }) => {
+	])("#315: devices that take turns, $names.length besides this one, $older, never see a notice", async ({ names }) => {
 		const a = harness();
 		await a.store.open();
 		const all = [a, ...names.map((id) => a.device(id, "nothing"))];
@@ -2036,8 +1927,7 @@ describe("more saves elsewhere than a file's history holds", () => {
 			const h = all[turn % all.length]!;
 			// One edits what another one made last, the way it goes with one shared list.
 			await save(h, `last${turn - 1}`, ...Array.from({ length: LONG }, () => "busy"), `last${turn}`);
-			const older = as !== undefined && h === all.at(-1);
-			const text = older ? as(h.dbText()) : h.dbText();
+			const text = h.dbText();
 			for (const [i, other] of all.entries()) {
 				if (other === h) continue;
 				other.clock.set(h.clock.now().toISOString());
@@ -2089,43 +1979,6 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await expectToldOnce(a, ["mine1", "theirs"], "theirs0");
 	});
 
-	it.each([
-		{ name: "an older task", gone: "common", told: [] },
-		// Nothing in the file of 0.6.0 tells this from a task it never saw.
-		{ name: "the task saved last here", gone: "mine", told: [["common", "mine"]] },
-	])("#315: a device with 0.6.0 had seen every edit and deleted $name for good: $told.length notices", async ({ gone, told }) => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "common", "mine");
-		const b = a.device("d-b", "nothing");
-		await b.store.open();
-		await saveMany(b);
-		await a.store.close();
-		const text = descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== gone)) }), "r-deleted");
-		await arrive(a, withRevisions(text, null), "file replaced", false);
-		expect(announced(a)).toEqual(told);
-	});
-
-	it("#315: a device with 0.6.0 had seen every edit, changed the last one and deleted an older task: nothing is told", async () => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "common");
-		// Two changes in one save, in the same moment, are the save that both have seen.
-		const now = a.clock.now().toISOString();
-		for (const title of ["first", "second"]) a.addTask(makeTask("twice", { title, createdAt: now, modifiedAt: now }));
-		await a.saveNow();
-		a.clock.advance(60_000);
-		await save(a, "last");
-		const b = a.device("d-b", "nothing");
-		await b.store.open();
-		await saveMany(b);
-		await save(b, "last");
-		await a.store.close();
-		const text = descendant(b.dbText(), (d) => ({ ...d, tasks: new Map([...d.tasks].filter(([id]) => id !== "common")) }), "r-deleted");
-		await arrive(a, withRevisions(text, null), "file replaced", false);
-		expect(announced(a)).toEqual([]);
-	});
-
 	it("#315: a record saved again as it was does not pass for an edit that a device with 0.6.0 has seen", async () => {
 		const { a, text } = await longFork(async (h) => {
 			await save(h, "mine");
@@ -2153,23 +2006,6 @@ describe("more saves elsewhere than a file's history holds", () => {
 		await arrive(a, withRevisions(b.dbText(), null), "file replaced", false);
 		const [told] = a.events.filter((e) => e.type === "lost-revision");
 		expect(load(a.fs.files.get(told!.path!)!).tasks.get("common")).toEqual(before);
-	});
-
-	it("#315: an edit made while such a file is compared is in a copy", async () => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "common", "mine");
-		const b = a.device("d-b", "nothing");
-		await b.store.open();
-		await saveMany(b);
-		const list = a.fs.list.bind(a.fs);
-		a.fs.list = async (dir) => {
-			a.fs.list = list;
-			a.addTask(makeTask("typed"));
-			return list(dir);
-		};
-		await arrive(a, withRevisions(b.dbText(), null), "file replaced", true);
-		expect(announced(a)).toEqual([["common", "mine", "typed"]]);
 	});
 
 	it.each([
@@ -2313,11 +2149,11 @@ describe("the last revision of each device in the header", () => {
 		const a = await opened();
 		await save(a, "one", "two");
 		const mine = revisionOf(a.dbText());
-		expect(revisionsIn(a.dbText())).toEqual({ "start:": "r-000000000000", "d-test": mine });
+		expect(revisionsIn(a.dbText())).toEqual({ "d-test": mine });
 		const b = a.device("d-b", "nothing");
 		await b.store.open();
 		await save(b, "three");
-		expect(revisionsIn(b.dbText())).toEqual({ "start:": "r-000000000000", "d-test": mine, "d-b": revisionOf(b.dbText()) });
+		expect(revisionsIn(b.dbText())).toEqual({ "d-test": mine, "d-b": revisionOf(b.dbText()) });
 	});
 
 	it("#315: a file without the entry is opened, shown and closed without a change, and read back the same", async () => {
@@ -2329,16 +2165,16 @@ describe("the last revision of each device in the header", () => {
 		expect(a.store.serialize()).toBe(text);
 	});
 
-	it("#315: a save after one of 0.6.0, which drops the entry, starts it again from that one", async () => {
+	it("#315: a save after one of 0.6.0, which drops the entry, starts it again", async () => {
 		const a = await opened();
 		await save(a, "one");
 		a.fs.files.set(a.dbPath, withRevisions(descendant(a.dbText(), (d) => d, "r-older"), null));
 		await a.store.handleExternalChange();
 		await save(a, "two");
-		expect(revisionsIn(a.dbText())).toEqual({ "start:": "r-older", "d-test": revisionOf(a.dbText()) });
+		expect(revisionsIn(a.dbText())).toEqual({ "d-test": revisionOf(a.dbText()) });
 	});
 
-	it("#315: at most 32 entries are kept, the devices that saved last: the start goes first", async () => {
+	it("#315: at most 32 entries are kept, the devices that saved last, and not the start one of 0.7.0", async () => {
 		const others = [["start:", "r-start"], ...Array.from({ length: 31 }, (_, i) => [`d-${i}`, `r-${i}`])];
 		const a = await opened(withRevisions(emptyDbText(), JSON.stringify(Object.fromEntries(others))));
 		await save(a, "one", "two");
@@ -2351,9 +2187,9 @@ describe("the last revision of each device in the header", () => {
 	});
 
 	it.each([
-		{ name: "a list", json: '["r-1"]', kept: { "start:": "r-000000000000" } },
-		{ name: "null", json: "null", kept: { "start:": "r-000000000000" } },
-		{ name: "a text", json: '"d-a"', kept: { "start:": "r-000000000000" } },
+		{ name: "a list", json: '["r-1"]', kept: {} },
+		{ name: "null", json: "null", kept: {} },
+		{ name: "a text", json: '"d-a"', kept: {} },
 		{ name: "ids and revisions that cannot go in a file name", json: '{"../x":"r-1","d-a":"../r","":"r-1","d-b":"r-b"}', kept: { "d-b": "r-b" } },
 		{ name: "revisions of another type", json: '{"d-a":5,"d-c":null,"d-d":["r-1"],"d-b":"r-b"}', kept: { "d-b": "r-b" } },
 		{ name: "names every object has", json: '{"__proto__":"r-1","constructor":"r-2"}', kept: Object.fromEntries([["__proto__", "r-1"], ["constructor", "r-2"]]) },
@@ -2383,9 +2219,9 @@ describe("the last revision of each device in the header", () => {
 	});
 
 	it.each([
-		{ name: "another device's journal", path: `${ROOT}/devices/d-b.journal.ndjson`, entry: { "start:": "r-000000000000", "d-b": "r-2" }, start: "r-000000000000" },
-		{ name: "the journal of a version up to 0.6.0, which names no writer", path: OLD_JOURNAL_PATH, entry: {}, start: "r-2" },
-	])("#315: a state recovered with $name has the entry that belongs to it", async ({ path, entry, start }) => {
+		{ name: "another device's journal", path: `${ROOT}/devices/d-b.journal.ndjson`, entry: { "d-b": "r-2" } },
+		{ name: "the journal of a version up to 0.6.0, which names no writer", path: OLD_JOURNAL_PATH, entry: {} },
+	])("#315: a state recovered with $name has the entry that belongs to it", async ({ path, entry }) => {
 		const a = await opened();
 		const lines = ["r-000000000000", "r-1"].map((base, i): JournalEntry => ({ rev: `r-${i + 1}`, base, at: "2026-10-01T10:00:00.000Z", ops: [{ c: "tasks", id: `t${i}`, v: makeTask(`t${i}`) }] }));
 		a.fs.files.set(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
@@ -2394,51 +2230,7 @@ describe("the last revision of each device in the header", () => {
 		expect([...a.store.data.tasks.keys()]).toEqual(["t0", "t1"]);
 		expect(revisionsIn(a.store.serialize()) ?? {}).toEqual(entry);
 		await a.store.restoreRecovered();
-		expect(revisionsIn(a.dbText())).toEqual({ ...entry, "start:": start, "d-test": revisionOf(a.dbText()) });
-	});
-});
-
-describe("whether a version holds edits another one lacks", () => {
-	const at = (time: string): string => `2026-10-01T${time}:00.000Z`;
-	const task = (id: string, time: string, title = id) => makeTask(id, { title, modifiedAt: at(time) });
-	type Records = Partial<Record<Exclude<keyof DbData, "meta">, [string, unknown][]>>;
-	/** A database last written at 12:00 with these records. */
-	const db = (records: Records): DbData => {
-		const base = load(emptyDbText());
-		return { ...base, ...Object.fromEntries(Object.entries(records).map(([c, r]) => [c, new Map(r)])), meta: { ...base.meta, writtenAt: at("12:00") } };
-	};
-	const tasks = (...list: ReturnType<typeof makeTask>[]): [string, unknown][] => list.map((t) => [t.id, t]);
-	const trash = (time: string, ...list: ReturnType<typeof makeTask>[]): [string, unknown][] => [["b1", { batchId: "b1", deletedAt: at(time), tasks: list }]];
-	/** What both have seen: the newest edit is from 11:30. */
-	const seen = task("seen", "11:30");
-	const tag = { ...makeTag("home"), modifiedAt: at("11:45") };
-	const section = { ...makeSection("s1", "inbox"), modifiedAt: at("11:45") };
-	const done = { taskId: "seen", occurrenceDate: "2026-10-01", status: "done", resolvedAt: at("11:45"), auto: false, completedOn: "2026-10-01", due: day("2026-10-01") };
-
-	it.each<{ name: string; ours: Records; theirs: Records; held: boolean }>([
-		{ name: "the same records", ours: { tasks: tasks(seen) }, theirs: { tasks: tasks(seen) }, held: false },
-		{ name: "a task edited later here", ours: { tasks: tasks(seen, task("t", "10:01")) }, theirs: { tasks: tasks(seen, task("t", "10:00")) }, held: true },
-		{ name: "a task edited later there", ours: { tasks: tasks(seen, task("t", "10:00")) }, theirs: { tasks: tasks(seen, task("t", "10:01")) }, held: false },
-		{ name: "a difference at the same time, such as a followed note rename", ours: { tasks: tasks(task("t", "10:00")) }, theirs: { tasks: tasks(task("t", "10:00", "other")) }, held: false },
-		{ name: "a task written after the last edit both have", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "a tag written after it", ours: { tasks: tasks(seen), tags: [["home", tag]] }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "a section written after it", ours: { tasks: tasks(seen), sections: [["s1", section]] }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "a day done after it", ours: { tasks: tasks(seen), occurrenceRecords: [["seen:2026-10-01", done]] }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "an older task that is not there, imported here or purged there", ours: { tasks: tasks(seen, task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: true },
-		{ name: "a link that a sync removed there", ours: { tasks: tasks(seen), syncLinks: [["task:t", { kind: "task", logwellId: "t", ttId: "tt", modifiedAt: at("11:45") }]] }, theirs: { tasks: tasks(seen) }, held: false },
-		{ name: "a calendar link made here", ours: { tasks: tasks(seen), calendarLinks: [["seen", makeCalendarLink("seen", { modifiedAt: at("11:45") })]] }, theirs: { tasks: tasks(seen) }, held: false },
-		{ name: "nothing in common", ours: { tasks: tasks(task("t", "09:00")), categories: [] }, theirs: { categories: [] }, held: true },
-		{ name: "a task in the Trash there", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "11:45")) }, held: false },
-		{ name: "a task edited here and in the Trash there with the older text", ours: { tasks: tasks(seen, task("t", "11:45")) }, theirs: { tasks: tasks(seen), trash: trash("11:50", task("t", "10:00")) }, held: true },
-		{ name: "a task deleted here and still shown there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen, task("t", "09:00")) }, held: true },
-		{ name: "a deleted task purged there", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, theirs: { tasks: tasks(seen) }, held: false },
-		{ name: "a task edited here, then deleted, and still in the Trash there with the older text", ours: { tasks: tasks(seen), trash: trash("11:45", task("t", "11:40")) }, theirs: { tasks: tasks(seen), trash: trash("11:45", task("t", "09:00")) }, held: true },
-		{ name: "a record without a time that differs", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { id: "f", name: "b" }]] }, held: true },
-		{ name: "a record without a time that is the same", ours: { savedFilters: [["f", { id: "f", name: "a" }]] }, theirs: { savedFilters: [["f", { name: "a", id: "f" }]] }, held: false },
-		{ name: "a record without a time that is not there", ours: { savedFilters: [["f", { id: "f" }]] }, theirs: {}, held: true },
-	])("#315: $name: $held", ({ ours, theirs, held }) => {
-		// The Inbox both start with is older than every edit here.
-		expect(holdsEditsMissingFrom(db(ours), db(theirs))).toBe(held);
+		expect(revisionsIn(a.dbText())).toEqual({ ...entry, "d-test": revisionOf(a.dbText()) });
 	});
 });
 
@@ -2682,23 +2474,5 @@ describe("a device whose file has calendar links and one whose file has none, wi
 		expect(shown(b)).toEqual({ tasks: ["common", "last"], links: ["common"], version: 9 });
 		await b.store.restoreRecovered();
 		expect(readHeader(b.dbText())?.schemaVersion).toBe(9);
-	});
-
-	it("links that changed are no lost edit: 60 saves of a device with 0.6.0 that has every task are taken with no notice", async () => {
-		const a = harness();
-		await a.store.open();
-		await save(a, "mine");
-		const link = makeCalendarLink("mine");
-		a.setCalendarLinks([link]);
-		await a.saveNow();
-		const later = withRevisions(descendants(a.dbText(), 60, "b"), null);
-		a.setCalendarLinks([{ ...link, etag: "e2", modifiedAt: a.clock.now().toISOString() }]);
-		await a.saveNow();
-		a.setCalendarLinks([]);
-		await a.saveNow();
-		await a.store.close();
-		await arrive(a, later, "file replaced", false);
-		expect(announced(a)).toEqual([]);
-		expect([...a.store.data.calendarLinks.keys()]).toEqual(["mine"]);
 	});
 });

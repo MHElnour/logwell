@@ -97,10 +97,7 @@ If another version of the database replaces changes you saved on this device, Lo
 
 #### A device with version 0.6.0 or older
 
-With such a device, Logwell cannot always tell whether something is missing. Update Logwell on all devices.
-
-- It may keep a conflict copy although nothing is missing, for example when a task was deleted for good on the other device.
-- It may miss a change to a task that was changed again there.
+Update Logwell on all devices. After such a device saved the database many times, Logwell cannot always tell whether something is missing. It then keeps a conflict copy although nothing may be missing.
 
 #### Space
 

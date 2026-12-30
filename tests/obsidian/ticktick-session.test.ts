@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TickTickApi, TickTickError } from "../../src/app/ports";
+import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { SyncService } from "../../src/app/SyncService";
 import type { Category, SyncLink, Task } from "../../src/domain/types";
 import { createEmptyDb } from "../../src/persistence/schema";
@@ -193,7 +194,7 @@ describe("the session and the sync", () => {
 			const sync = vi.spyOn(SyncService.prototype, "sync");
 			const p = await plugin(fake);
 			cleanup = () => p.onunload();
-			vi.spyOn(p, "applyBufferedRenames").mockRejectedValue(new Error("renames failed"));
+			vi.spyOn(NoteRenameTracker.prototype, "resumeRenames").mockRejectedValue(new Error("renames failed"));
 			fake.layoutReady();
 			await p.ready();
 			await new Promise((r) => setTimeout(r, 20));

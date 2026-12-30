@@ -19,10 +19,8 @@ export interface JournalEntry {
 	base: string | null;
 	at: string;
 	ops: JournalOp[];
-	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
+	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when it has none. */
 	own?: string | null;
-	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
-	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
 	by?: string;
 }
@@ -50,34 +48,6 @@ export function parseJournal(text: string): JournalEntry[] {
 	return entries;
 }
 
-/**
- * The entries of a device's own journal that are really its own. A copied device id lets two devices write the same
- * journal, so an entry that follows one this device was past, or none, is the other's. `known`, a revision that is this
- * device's, tells which of the two it is.
- */
-function ownEntries(entries: readonly JournalEntry[], known: string | null): JournalEntry[] {
-	const passed = new Set<string>();
-	const own: JournalEntry[] = [];
-	for (const e of entries) {
-		const last = own.at(-1);
-		const elsewhere = last !== undefined && e.after !== last.rev && (e.after === undefined || passed.has(e.after));
-		if (!elsewhere || (e.rev === known && !passed.has(e.rev))) own.push(e);
-		passed.add(e.rev);
-		if (e.after !== undefined) passed.add(e.after);
-	}
-	return own;
-}
-
-/** Whether a device's own journal knows `revision`, also when the entry of it was cut off or not written. */
-export function isLogged(entries: readonly JournalEntry[], revision: string): boolean {
-	return entries.some((e) => e.rev === revision || e.after === revision);
-}
-
-/** The entry of a device's own journal that says where the device stands: the last one. `hint` is the revision this device remembers. */
-export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
-	return ownEntries(entries, hint).at(-1) ?? null;
-}
-
 /** Applies ops to a copy of the data. Records are validated like file records. */
 export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 	const next: Record<string, unknown> = { ...data };
@@ -100,29 +70,20 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 }
 
 /**
- * The saves that led to `to`, newest first, as far back as the entries go. Entries of two devices, which a sync tool
- * can mix into one file, can share a base but never a revision. An entry without ops leads nowhere: what it stands for
- * is in a full copy.
+ * The entries that lead from one revision to another, or null when they do not. An entry without ops leads nowhere:
+ * what it stands for is in a full copy.
  */
-export function savesUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
+export function chainTo(entries: readonly JournalEntry[], from: string, to: string): JournalEntry[] | null {
 	const byRevision = new Map(entries.filter((e) => e.ops.length > 0).map((e) => [e.rev, e]));
-	const saves: JournalEntry[] = [];
-	for (let revision: string | null = to; revision !== null; ) {
-		const e = byRevision.get(revision);
-		if (e === undefined) break;
-		byRevision.delete(revision); // a damaged file could hold a loop
-		saves.push(e);
+	const chain: JournalEntry[] = [];
+	for (let revision: string | null = to; revision !== from; ) {
+		const e: JournalEntry | undefined = revision === null ? undefined : byRevision.get(revision);
+		if (e === undefined) return null;
+		byRevision.delete(e.rev); // a damaged file could hold a loop
+		chain.unshift(e);
 		revision = e.base;
 	}
-	return saves;
-}
-
-/** The entries that lead from one revision to another, or null when they do not. */
-export function chainTo(entries: readonly JournalEntry[], from: string, to: string): JournalEntry[] | null {
-	if (from === to) return [];
-	const saves = savesUpTo(entries, to);
-	const first = saves.findIndex((e) => e.base === from);
-	return first === -1 ? null : saves.slice(0, first + 1).reverse();
+	return chain;
 }
 
 /**

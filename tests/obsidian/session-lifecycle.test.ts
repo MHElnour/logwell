@@ -354,11 +354,10 @@ describe("switching databases: a session keeps writing to the file it opened", (
 		expect(conflictCopies(fake)).toEqual([]);
 	});
 
-	it("#113: a note renamed during a switch is followed by the database being closed, as well as by the one opening", async () => {
+	it("#113: a note renamed while a switch closes a database is followed there", async () => {
 		const fake = setup();
 		const note = { path: "Notes/X.md", linkedAt: "2026-10-01T09:00:00.000Z" };
 		fake.files.set(A, descendant(fake.files.get(A)!, (d) => withTask(d, makeTask("a1", { descriptionNote: note })).next, "r-a00000000001"));
-		fake.files.set(B, descendant(fake.files.get(B)!, (d) => withTask(d, makeTask("b1", { descriptionNote: note })).next, "r-b00000000001"));
 		const plugin = await loadPlugin(fake, A);
 		// The note's folder is renamed while the switch waits for A's sync request (the test stub's
 		// files all count as folders, so a folder rename is the one these tests can send).
@@ -370,7 +369,6 @@ describe("switching databases: a session keeps writing to the file it opened", (
 		expect(settle).toHaveBeenCalled();
 		const notePaths = (text: string | undefined) => [...load(text ?? "").tasks.values()].map((t) => t.descriptionNote?.path);
 		expect(notePaths(fake.files.get(A))).toEqual(["Archive/X.md"]);
-		expect([...plugin.session!.app.store.state.tasks.values()].map((t) => t.descriptionNote?.path)).toEqual(["Archive/X.md"]);
 		expect(notices.errors).toEqual([]);
 	});
 
