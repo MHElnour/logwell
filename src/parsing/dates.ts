@@ -66,6 +66,8 @@ export interface DateCandidate {
 	startsRepeat?: true;
 	/** How the date moves past a start it falls before as a repeat's end (`rollEnd`); null when it keeps its reading. */
 	rolls: RollKind | null;
+	/** A number inside the span that is title text (`Oct 31 1200 at 5pm`): the title keeps it. */
+	number?: Span;
 	outcome: DateOutcome;
 	/** A certain hour: "alone" for one time with no day of its own ("at 5pm"), "dated" for any other; absent without one. */
 	time?: "alone" | "dated";
@@ -718,6 +720,8 @@ export interface DateEnv {
 	eveningTime?: string;
 	/** The input types a repeat: a date range may be its start and end (`DateCandidate.range`). */
 	repeatRange?: boolean;
+	/** The text is a task's with no typed repeat (one that is title text is none): title text beside its dates is kept apart from them. */
+	noRepeat?: boolean;
 	/** The week start setting: the day before it ends a week (`end of week`); default Monday. */
 	weekStart?: WeekStart;
 	/** The text is a date field's, a date and nothing else: any date counts, one that is over or with any year included. */
@@ -1179,15 +1183,39 @@ function weekdayAndEnd(r: chrono.ParsedResult, parser: chrono.Chrono, clock: Clo
 	return { day: readingWith(day, { index: stop - m[1]!.length - m[2]!.length - m[3]!.length }), end: readingWith(end, { index: stop - m[3]!.length }) };
 }
 
+/** A number of four digits after a date, before more text: no year (`typedYear`), so title text. */
+const NUMBER_AFTER_DATE_RE = /^,?\s+(\d{4}),?\s/u;
+
+/**
+ * A month and day with no year, a number that is title text and `next`, right after it: a time (`Oct 31 1200 at 5pm`), which is then
+ * the date's, or the end of a day (`Oct 31 1200 EOD`), which `dayBeforeEnd` joins. Gives the reading over the number, with
+ * the time, if any, and where the number is; null when the three are not such a phrase.
+ */
+function overNumber(masked: string, day: chrono.ParsedResult, next: chrono.ParsedResult, today: LocalDate): { reading: chrono.ParsedResult; timed: boolean; number: Span } | null {
+	if (day.end != null || !day.start.isCertain("month") || !day.start.isCertain("day") || hasTypedYear(day.start) || day.start.isCertain("hour")) return null;
+	const stop = day.index + day.text.trimEnd().length;
+	const m = NUMBER_AFTER_DATE_RE.exec(masked.slice(stop));
+	if (m === null) return null;
+	const start = stop + m[0].indexOf(m[1]!);
+	const number = { start, end: start + 4 };
+	const reading = readingWith(day, { text: masked.slice(day.index, number.end) });
+	if (dayBeforeEnd(masked, reading, next, today) !== null) return { reading, timed: false, number };
+	if (!timeOnly(next) || !meridiemKnownOf(next) || !/^,?\s+(?:at\s+)?$/iu.test(masked.slice(number.end, next.index))) return null;
+	const text = masked.slice(day.index, next.index + next.text.trimEnd().length);
+	return { reading: readingWith(timeToStart(day, next)[0], { text }), timed: true, number };
+}
+
 /**
  * The readings with each day right before the end of a day or a week (`dayBeforeEnd`) as one date over both, with the
  * time after the end, if any (`Friday EOD 5pm`). The pair is two readings in a row, or chrono's join of a weekday with
  * the end, which reads the end's day with that weekday and so asks which one is meant. `days` holds the day of a joined
  * weekday typed on that weekday: today. A date right after the end takes the end instead (`takesPeriodEnd`: `Monday,
  * EOD Friday`), with the time beside the end (`timeIsNexts`: `5pm EOD Friday`), and the day stays a date of its own.
+ * `numbers` holds the title text inside a reading (`overNumber`).
  */
-function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, parser: chrono.Chrono, clock: Clock): { readings: chrono.ParsedResult[]; days: Map<chrono.ParsedResult, LocalDate> } {
+function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, parser: chrono.Chrono, clock: Clock): { readings: chrono.ParsedResult[]; days: Map<chrono.ParsedResult, LocalDate>; numbers: Span[] } {
 	const readings: chrono.ParsedResult[] = [];
+	const numbers: Span[] = [];
 	const days = new Map<chrono.ParsedResult, LocalDate>();
 	const setDay = (joined: chrono.ParsedResult, day: chrono.ParsedResult): void => {
 		const alone = readResult(day, clock)?.outcome;
@@ -1195,8 +1223,15 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 	};
 	const rest = [...results];
 	for (let i = 0; i < rest.length; i++) {
-		const r = rest[i]!;
 		const after = rest[i + 1];
+		const over = after === undefined || clock.env.dateField === true || clock.env.noRepeat !== true ? null : overNumber(masked, rest[i]!, after, clock.today);
+		if (over !== null) numbers.push(over.number);
+		if (over?.timed === true) {
+			readings.push(over.reading);
+			i++;
+			continue;
+		}
+		const r = over?.reading ?? rest[i]!;
 		if (after !== undefined && timeIsNexts(masked, r, after)) {
 			const [timed, bare] = timeToStart(after, r);
 			setDay(timed, after);
@@ -1225,7 +1260,7 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 		setDay(joined, pair.day);
 		readings.push(joined);
 	}
-	return { readings, days };
+	return { readings, days, numbers };
 }
 
 export function findDates(masked: string, env: DateEnv): DateCandidate[] {
@@ -1235,7 +1270,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 	// relative word, weekday and month and day then counts from the task's own clock, whatever the computer's zone (#88).
 	const ref = zoneNow.setZone("system", { keepLocalTime: true }).toJSDate();
 	const clock: Clock = { env, ref, refWall: wallOf(DateTime.fromJSDate(ref)), zoneNowWall: wallOf(zoneNow), today: todayOf(zoneNow), nowLocal: wallTimeOf(zoneNow), todayWeekday: zoneNow.weekday % 7 };
-	const { readings, days } = joinDayEnds(parser.parse(masked, ref, optionOf(clock)), masked, parser, clock);
+	const { readings, days, numbers } = joinDayEnds(parser.parse(masked, ref, optionOf(clock)), masked, parser, clock);
 
 	const out: DateCandidate[] = [];
 	for (const r of readings) {
@@ -1292,6 +1327,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		}
 		// chrono's text can end in spaces ("April 15, " before "for 3 times"); the span stops at the date.
 		const rolls = rollKindOf(r.start, r.text);
+		const number = numbers.find((n) => n.start > head.index && n.end < r.index + r.text.length);
 		const candidate: DateCandidate = {
 			kind,
 			span: { start: spanStart, end: r.index + r.text.trimEnd().length },
@@ -1301,6 +1337,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 			...(ownDeadline ? { ownDeadline: true as const } : {}),
 			...(joinedEnd && kind === "deadline" && lead?.kind !== "deadline" && !OWN_DEADLINE_RE.test(head.text) ? { startsRepeat: true as const } : {}),
 			rolls,
+			...(number === undefined ? {} : { number }),
 			outcome,
 			...(hourCertain ? { time: timeOnly(r) ? ("alone" as const) : ("dated" as const) } : {}),
 		};

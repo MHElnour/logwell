@@ -307,8 +307,8 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	}
 
 	// chrono reads the text with every taken span masked out.
-	const env = { ...dateEnv, repeatRange: repeatTokens.length > 0 };
-	const toInputCandidate = (c: DateCandidate): DateCandidate => ({ ...c, span: toInputSpan(c.span), textStart: reading.toInput(c.textStart) });
+	const env = { ...dateEnv, repeatRange: repeatTokens.length > 0, noRepeat: repeatTokens.length === 0 };
+	const toInputCandidate = (c: DateCandidate): DateCandidate => ({ ...c, span: toInputSpan(c.span), textStart: reading.toInput(c.textStart), ...(c.number === undefined ? {} : { number: toInputSpan(c.number) }) });
 	const datesNow = (): DateCandidate[] =>
 		findDates(maskSpans(reading.text, taken.map(toReadingSpan)), env)
 			.map((c) => {
@@ -334,6 +334,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 			let kept = 0;
 			for (const t of taken) if (!freed.has(`${t.start}:${t.end}`)) taken[kept++] = t;
 			taken.length = kept;
+			env.noRepeat = !drafts.some((d) => d.chip.kind === "recurrence" && !dropped.has(d));
 			dates = datesNow();
 		}
 	}
@@ -404,6 +405,8 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	for (const reading of readings.filter(firstTime)) {
 		// A repeat has no deadline: a day or a time joined to the end of a period is its start.
 		const c = reading.startsRepeat === true && (built || picked) ? { ...reading, kind: "scheduled" as const } : reading;
+		// A number inside a date's span that is title text (`Oct 31 1200 at 5pm`) stays when the date leaves the title.
+		if (c.number !== undefined) keptText.push(c.number);
 		if (!isPart(c)) {
 			// `ending`, `starting` … lead a date only next to a repeat; otherwise they stay title words. `until <date>`
 			// without a repeat is a deadline: the day the task must be done by. A date that is a deadline by its own text
@@ -579,13 +582,15 @@ function supersede(drafts: Draft[]): void {
  * and so is one between title words ("Call Ann tomorrow - about"). Parentheses with only removed text between them go ("Pay rent (@Work)", "Fix (@Work,
  * #home)", "((@Work))"), and so does a sentence's last punctuation after a repeat that leaves the title ("Plan meals
  * every sunday."). An escaped phrase loses its backslash (`escapes`, their indexes). Text the user kept as it is
- * (`literal`: a dismissed chip, a quoted or an escaped phrase) is never touched.
+ * (`literal`: a dismissed chip, a quoted or an escaped phrase) and a number inside a removed span that is title text are
+ * never touched.
  */
 function titleOf(input: string, chips: readonly Chip[], literal: readonly Span[], escapes: readonly number[], leaving: ReadonlySet<string>): string {
 	const n = input.length;
 	const applied = chips.filter((c) => c.status === "applied" || leaving.has(c.id));
 	const gone = new Uint8Array(n);
 	for (const c of applied) gone.fill(1, c.span.start, c.span.end);
+	for (const l of literal) gone.fill(0, l.start, l.end);
 	const kept = (i: number): boolean => literal.some((l) => l.start <= i && i < l.end);
 	const space = (i: number): boolean => i < 0 || i >= n || isSpaceChar(input.charAt(i));
 	// The first and the last word character of the title.
