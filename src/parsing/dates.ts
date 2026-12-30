@@ -666,7 +666,6 @@ function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
 	});
 }
 
-
 /**
  * chrono's casual English and en-GB readers with `OWN_PARSERS` ahead of chrono's parsers, and the refiners
  * `dateOverTime`, `typedYear` and `titleText` first, `typedYear` again after chrono's reader of a year right after a
