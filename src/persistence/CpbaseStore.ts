@@ -20,9 +20,9 @@ import {
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
 import { convertRepeats, leftOutTexts } from "./repeatConversion";
-import type { LoadCalendar } from "./oldRepeats";
+import { type LoadCalendar, OLD_FORMAT, type OldDbData } from "./oldRepeats";
 import { fillDueDates, moveSeriesNotes } from "./seriesNotes";
-import { CollectionError, validateDb } from "./validate";
+import { CollectionError, CURRENT_FORMAT, validateDb, type ValidatedDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write
 // detection, external-change handling, recovery and conflict copies.
@@ -162,6 +162,9 @@ export type LoadResult =
 	| { kind: "newer"; version: number; data: DbData | null }
 	| { kind: "failed"; failure: LoadFailure; detail: string };
 
+/** What a text holds, in the form its schema version has it. */
+type ReadText = (ValidatedDb<DbData> & { kind: "ok"; migratedFrom: null }) | (ValidatedDb<OldDbData> & { kind: "ok"; migratedFrom: number });
+
 export interface LoadOptions {
 	migrations?: readonly Migration[];
 	/** A backup to import: a repeating task is on the day that was current when the text was written, not on today's. */
@@ -176,23 +179,23 @@ export function loadText(text: string, now: string, calendar: LoadCalendar, { mi
 	const result = readText(text, now, migrations);
 	if (result.kind !== "ok") return result;
 	const { writtenAt } = result.data.meta;
-	const { data, dropped, leftOut } = withCurrentRepeats(result.data, result.migratedFrom, asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
+	const { data, dropped, leftOut } = withCurrentRepeats(result, [], asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
 	return { ...result, data, issues: [...result.issues, ...dropped], leftOut };
 }
 
 /**
- * What the repeating tasks of an older file still need once its records are read, and once its log is replayed: a log goes
- * on from the file as the older version wrote it.
+ * The records of a text that was read, with the entries of `chain` replayed on them, as the current schema has them. The
+ * repeating tasks of an older file are converted last: its log goes on from the file as the older version wrote it.
  */
-function withCurrentRepeats(data: DbData, migratedFrom: number | null, now: string, calendar: LoadCalendar): CurrentRepeats {
-	if (migratedFrom === null) return { data, dropped: [], leftOut: [] };
-	const moved = moveSeriesNotes(fillDueDates(data, migratedFrom), now, calendar);
-	const converted = convertRepeats(moved.data, now, calendar);
-	return { data: { ...converted.data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() }, dropped: moved.dropped, leftOut: leftOutTexts(converted.dropped) };
+function withCurrentRepeats(read: ReadText, chain: readonly JournalEntry[], now: string, calendar: LoadCalendar): CurrentRepeats {
+	if (read.migratedFrom === null) return { data: replayJournal(read.data, chain, CURRENT_FORMAT), dropped: [], leftOut: [] };
+	const moved = moveSeriesNotes(fillDueDates(replayJournal(read.data, chain, OLD_FORMAT), read.migratedFrom), now, calendar);
+	const { data, dropped } = convertRepeats(moved.data, now, calendar);
+	return { data, dropped: moved.dropped, leftOut: leftOutTexts(dropped) };
 }
 
-/** `loadText` before `withCurrentRepeats`: what a journal of the same file is replayed on. */
-function readText(text: string, now: string, migrations: readonly Migration[] = MIGRATIONS): LoadResult {
+/** `loadText` before `withCurrentRepeats`. */
+function readText(text: string, now: string, migrations: readonly Migration[] = MIGRATIONS): ReadText | Exclude<LoadResult, { kind: "ok" }> {
 	const parsed = parseDbText(text);
 	if (!parsed.ok) return { kind: "failed", failure: parsed.reason, detail: parsed.detail };
 	const version = parsed.raw.schemaVersion as number;
@@ -205,21 +208,17 @@ function readText(text: string, now: string, migrations: readonly Migration[] = 
 				// Show what can be read, never write.
 				let data: DbData | null = null;
 				try {
-					const v = validateDb({ ...parsed.raw, schemaVersion: CURRENT_SCHEMA_VERSION }, now).data;
+					const v = validateDb({ ...parsed.raw, schemaVersion: CURRENT_SCHEMA_VERSION }, now, CURRENT_FORMAT).data;
 					data = { ...v, meta: { ...v.meta, schemaVersion: version } };
 				} catch {
 					data = null;
 				}
 				return { kind: "newer", version, data };
 			}
-			case "current": {
-				const v = validateDb(parsed.raw, now);
-				return { kind: "ok", data: v.data, issues: v.issues, notes: v.notes, migratedFrom: null, leftOut: [] };
-			}
-			case "migrate": {
-				const v = validateDb(runMigrations(parsed.raw, plan.steps), now);
-				return { kind: "ok", data: v.data, issues: v.issues, notes: v.notes, migratedFrom: plan.from, leftOut: [] };
-			}
+			case "current":
+				return { kind: "ok", ...validateDb(parsed.raw, now, CURRENT_FORMAT), migratedFrom: null };
+			case "migrate":
+				return { kind: "ok", ...validateDb(runMigrations(parsed.raw, plan.steps), now, OLD_FORMAT), migratedFrom: plan.from };
 		}
 	} catch (err) {
 		if (err instanceof CollectionError) return { kind: "failed", failure: "invalid", detail: err.message };
@@ -591,9 +590,8 @@ export class CpbaseStore {
 	private replaySnapshot(text: string, chain: readonly JournalEntry[]): ReplayedSnapshot | null {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
-		const data = replayJournal(loaded.data, chain);
-		const current = withCurrentRepeats({ ...data, meta: this.replayedMeta(data.meta, chain) }, loaded.migratedFrom, this.now(), this.deps.calendar());
-		return { data: current.data, dropped: [...current.dropped, ...current.leftOut] };
+		const { data, dropped, leftOut } = withCurrentRepeats(loaded, chain, this.now(), this.deps.calendar());
+		return { data: { ...data, meta: this.replayedMeta(data.meta, chain) }, dropped: [...dropped, ...leftOut] };
 	}
 
 	/**

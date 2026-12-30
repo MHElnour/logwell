@@ -286,7 +286,6 @@ export class TaskService {
 			priority: requirePriority(input.priority ?? 0),
 			status: "open",
 			completedAt: null,
-			recurrence: null,
 			repeat: null,
 			sortKey: sortKey ?? this.nextSortKey(tx, categoryId, parentId),
 			createdAt: tx.now,

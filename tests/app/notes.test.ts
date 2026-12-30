@@ -1,12 +1,11 @@
 import type { App } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import { LocalStorageRenameQueue } from "../../src/obsidian/renameQueue";
-import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
+import { collectionsOf, CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTimers } from "../../src/app/ports";
 import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { drainPromises } from "../helpers";
-import { atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, oldText, withTask } from "../persistence/fixtures";
-import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
+import { asOld, atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, type OldRows, oldText, withTask } from "../persistence/fixtures";
 import type { Task } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { noted, series } from "../persistence/old-repeats-fixtures";
@@ -726,12 +725,9 @@ describe("a backup from before repeating tasks were normal tasks", () => {
 	async function gym(note: Task["descriptionNote"] = null) {
 		const h = await appHarness({ now: NOW });
 		const { task } = await h.app.tasks.create({ title: "Gym" });
-		/** The stored data, as it is when this is called. */
-		const old = (): DbData => {
-			const data = h.store.data;
-			const stored = { ...data.tasks.get(task.id)!, recurrence: series("2026-10-01", rule()), descriptionNote: note };
-			return { ...data, tasks: new Map(data.tasks).set(task.id, stored) };
-		};
+		/** The stored data, as it is when this is called, with these days of its own. */
+		const old = (overrides: OldRows["overrides"] = []) =>
+			asOld(h.store.data, { tasks: [{ ...h.store.data.tasks.get(task.id)!, recurrence: series("2026-10-01", rule()), descriptionNote: note }], overrides });
 		return { h, id: task.id, old };
 	}
 	const task = (h: AppHarness, id: string) => h.app.store.state.tasks.get(id)!;
@@ -755,11 +751,10 @@ describe("a backup from before repeating tasks were normal tasks", () => {
 	});
 
 	it("#221: the preview of a backup with two notes on one day says which link stays and which goes", async () => {
-		const dayNote = (id: string) => new Map([[occurrenceRecordId(id, "2026-10-05"), noted("2026-10-05", "Day.md", id)]]);
 		const preview = async (note: Task["descriptionNote"]) => {
 			const { h, id, old } = await gym(note);
 			await h.saveNow();
-			const r = h.app.data.previewImport(oldText({ ...old(), occurrenceOverrides: dayNote(id) }));
+			const r = h.app.data.previewImport(oldText(old([noted("2026-10-05", "Day.md", id)])));
 			if (!r.ok) throw new Error(r.message);
 			return r.preview.issues;
 		};

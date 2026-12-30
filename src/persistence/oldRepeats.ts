@@ -1,10 +1,13 @@
 import { completedDate } from "../domain/completed";
+import { isClockTime } from "../domain/habits";
 import type { QueryContext } from "../domain/queries";
-import { nextFromCompletion, periodsAfter, type RepeatSeries, ruleSpec, seriesDates } from "../domain/recurrence";
+import { MAX_INTERVAL, nextFromCompletion, periodsAfter, type RepeatSeries, ruleSpec, seriesDates } from "../domain/recurrence";
 import { compareSortKeys } from "../domain/sortKey";
-import { addDays, dateSpecDate, instantDay, ZONE_SHIFT_DAYS } from "../domain/time";
-import type { DateSpec, ID, Instant, LocalDate, OccurrenceOverride, OccurrenceRecord, Recurrence, ReopenedDate, RepeatRule, Task } from "../domain/types";
-import type { DbData } from "./schema";
+import { clamp, isFiniteNumber } from "../domain/text";
+import { addDays, dateSpecDate, instantDay, isValidDateSpec, isValidLocalDate, isValidZone, ZONE_SHIFT_DAYS } from "../domain/time";
+import { type DateSpec, type DescriptionNote, type ID, type Instant, isRecord, type LocalDate, type MonthlyOn, REPEAT_FREQS, type RepeatEnd, type RepeatFreq, type RepeatRule, type Task, type TrashEntry, WEEK_STARTS, type Weekday, WEEKDAYS } from "../domain/types";
+import { COLLECTIONS, type CollectionName, type DbData, expandRecord, recordId } from "./schema";
+import { asObject, CURRENT_FORMAT, type FileFormat, isNonEmptyString, readSectionId, readTask, readTime, readTrash } from "./validate";
 
 // Repeating tasks as files up to schema 8 store them, and where one stands: which of its dates is current. Only what the
 // conversion to normal tasks (`repeatConversion.ts`, `seriesNotes.ts`) asks. The dates of a rule are those of
@@ -31,6 +34,329 @@ import type { DbData } from "./schema";
 // - Ends: `endedAt`, a completed task, a count reached or no date left before the end date. A missed date uses one of the
 //   count's times.
 
+// -- the records ----------------------------------------------------------------------
+
+/** A task of an old file. A repeating one keeps its rule here and `scheduled` null; its days are in the two collections. */
+export interface OldTask extends Task {
+	recurrence: Recurrence | null;
+}
+
+export interface OldDbData extends DbData {
+	tasks: ReadonlyMap<ID, OldTask>;
+	trash: ReadonlyMap<ID, TrashEntry & { tasks: OldTask[] }>;
+	/** Typed in v4; v8 adds `due`. */
+	occurrenceRecords: ReadonlyMap<string, OccurrenceRecord>;
+	/** Added in v7; v8 adds `movedTo`. */
+	occurrenceOverrides: ReadonlyMap<string, OccurrenceOverride>;
+}
+
+/** One rule of a series, in force from `effectiveFrom` until the next version. */
+interface RepeatVersion {
+	effectiveFrom: LocalDate;
+	rule: RepeatRule;
+}
+
+export interface Recurrence {
+	/** The first occurrence date; no occurrence is ever generated before it. */
+	anchor: LocalDate;
+	/** Sorted by effectiveFrom, at least one. */
+	versions: RepeatVersion[];
+	/** A count counts every record (done and skipped). */
+	end: RepeatEnd;
+	/** Set by "Stop repeating" or when `end` is reached; the task is then completed. */
+	endedAt: Instant | null;
+	/**
+	 * When the anchor was last set by a move of the series (a schedule edit). After completion then
+	 * counts only from records resolved after it. Absent: the anchor dates from the series' creation.
+	 */
+	anchoredAt?: Instant;
+	/**
+	 * When a task with records from an earlier repeat was made to repeat again. A count end then counts
+	 * only records resolved after it. Moves never set it, so a move keeps the count.
+	 */
+	countFrom?: Instant;
+	/**
+	 * Dates the user reopened that a later date would leave missed: `date` can be current again, until another date
+	 * arrives after the day `on` it was reopened, except one that was already resolved then. Expired ones can
+	 * still be here.
+	 */
+	reopened?: ReopenedDate[];
+}
+
+interface ReopenedDate {
+	date: LocalDate;
+	/** The day it was reopened, as the app showed it then. */
+	on: LocalDate;
+}
+
+/** One resolved occurrence. Stored id: `${taskId}:${occurrenceDate}`. */
+export interface OccurrenceRecord {
+	taskId: ID;
+	occurrenceDate: LocalDate;
+	status: "done" | "skipped";
+	resolvedAt: Instant;
+	/**
+	 * The day the record was resolved, completed (done) or skipped by hand: the day the app showed then. After completion
+	 * counts from it (a skip counts from the skip day), so for a rule that counts from completion with a time it is the
+	 * day in the zone of that time, where the dates of the series are days (not in records written up to 0.7.0). It is
+	 * not the day the app shows for `resolvedAt` now. Null for automatic skips (and for some older records); those count
+	 * from their date.
+	 */
+	completedOn: LocalDate | null;
+	/**
+	 * What the date was due when it was resolved: its day, or its day and time, moved or not. No later change of the
+	 * repeat alters it. Absent (a file from before schema 8): all day on its own date.
+	 */
+	due?: DateSpec;
+}
+
+/**
+ * What one date of a repeating task has of its own, whatever its state: the note linked to it, and when it is due
+ * instead if it was moved. Stored id, as an occurrence record's: `${taskId}:${occurrenceDate}`, always the date the repeat
+ * gives, never the day it was moved to. A date with nothing of its own has no record.
+ */
+export interface OccurrenceOverride {
+	taskId: ID;
+	occurrenceDate: LocalDate;
+	note: DescriptionNote | null;
+	/** When the date was moved: the day, or the day and time, it is due instead. */
+	movedTo?: DateSpec;
+}
+
+/** The stored id of a record, and of what a day has of its own: one of each per task and date. */
+export function occurrenceRecordId(taskId: ID, date: LocalDate): string {
+	return `${taskId}:${date}`;
+}
+
+// -- reading them ---------------------------------------------------------------------
+//
+// The readers repair instead of failing the load, like readHabit. Each repair records an issue that names the task.
+// Only what the conversion asks is kept.
+
+type Obj = Record<string, unknown>;
+
+const NTH_VALUES: readonly unknown[] = [1, 2, 3, 4, -1];
+
+function isWeekday(value: unknown): value is Weekday {
+	return (WEEKDAYS as readonly unknown[]).includes(value);
+}
+
+function readMonthly(raw: unknown, fix: (what: string) => void): MonthlyOn | null {
+	if (raw === null) return null;
+	if (!isRecord(raw)) {
+		fix("an unreadable day of the month, which now follows the start date");
+		return null;
+	}
+	if (raw.kind === "lastDay") return { kind: "lastDay" };
+	if (raw.kind === "day" && isFiniteNumber(raw.day)) {
+		const day = clamp(Math.round(raw.day), 1, 31);
+		if (day !== raw.day) fix(`day of the month ${raw.day}, which was set to ${day}`);
+		return { kind: "day", day };
+	}
+	if (raw.kind === "nth" && NTH_VALUES.includes(raw.n) && isWeekday(raw.weekday)) {
+		return { kind: "nth", n: raw.n as 1 | 2 | 3 | 4 | -1, weekday: raw.weekday };
+	}
+	fix("an unreadable day of the month, which now follows the start date");
+	return null;
+}
+
+/** A rule, repaired field by field; null when its frequency is unreadable (the version is dropped). */
+function readRepeatRule(raw: unknown, fix: (what: string) => void): RepeatRule | null {
+	if (!isRecord(raw) || !(REPEAT_FREQS as readonly unknown[]).includes(raw.freq)) return null;
+	const freq = raw.freq as RepeatFreq;
+	let interval = 1;
+	if (typeof raw.interval === "number" && (raw.interval > MAX_INTERVAL || raw.interval === Infinity)) {
+		// A huge interval would make the engine work for nothing; 999 is the largest one.
+		interval = MAX_INTERVAL;
+		fix(`an interval above ${MAX_INTERVAL}, which was set to ${MAX_INTERVAL}`);
+	} else if (typeof raw.interval === "number" && Number.isInteger(raw.interval) && raw.interval >= 1) interval = raw.interval;
+	else fix(`an unreadable interval, which was set to 1`);
+
+	let weekdays: Weekday[] | null = null;
+	const rawDays = raw.weekdays ?? null;
+	if (rawDays !== null) {
+		if (freq !== "weekly") fix("weekdays on a rule that is not weekly, which were cleared");
+		else if (!Array.isArray(rawDays)) fix("unreadable weekdays, which now follow the start date");
+		else {
+			const known = (rawDays as unknown[]).filter(isWeekday);
+			const unique = known.filter((d, i) => known.indexOf(d) === i);
+			if (unique.length === 0) fix("no readable weekday, so it now follows the start date");
+			else if (unique.length !== rawDays.length) fix("unknown or repeated weekdays, which were removed");
+			weekdays = unique.length > 0 ? unique : null;
+		}
+	}
+
+	let monthly: MonthlyOn | null = null;
+	const rawMonthly = raw.monthly ?? null;
+	if (rawMonthly !== null) {
+		if (freq !== "monthly") fix("a day of the month on a rule that is not monthly, which was cleared");
+		else monthly = readMonthly(rawMonthly, fix);
+	}
+
+	let afterCompletion = false;
+	if (typeof raw.afterCompletion === "boolean") afterCompletion = raw.afterCompletion;
+	else if (raw.afterCompletion !== undefined) fix(`an unreadable "count from completion" switch, which was turned off`);
+	if (afterCompletion && (weekdays !== null || (monthly !== null && monthly.kind !== "day"))) {
+		afterCompletion = false;
+		fix(`"count from completion" with fixed days, which was turned off`);
+	}
+
+	let time: string | null = null;
+	let tz: string | null = null;
+	const rawTime = raw.time ?? null;
+	const rawTz = raw.tz ?? null;
+	if (rawTime !== null || rawTz !== null) {
+		if (isClockTime(rawTime) && typeof rawTz === "string" && isValidZone(rawTz)) {
+			time = rawTime;
+			tz = rawTz;
+		} else fix("an unreadable time, which was cleared");
+	}
+	// Without one the setting applies.
+	const weekStart = WEEK_STARTS.find((day) => day === raw.weekStart);
+	if (raw.weekStart !== undefined && weekStart === undefined) fix("an unknown week start, which was removed");
+	return { freq, interval, weekdays, monthly, afterCompletion, time, tz, ...(weekStart === undefined ? {} : { weekStart }) };
+}
+
+function readRepeatEnd(raw: unknown, fix: (what: string) => void): RepeatEnd {
+	if (raw === undefined) return { kind: "never" };
+	if (isRecord(raw)) {
+		if (raw.kind === "never") return { kind: "never" };
+		if (raw.kind === "date" && isValidLocalDate(raw.date)) return { kind: "date", date: raw.date };
+		if (raw.kind === "count" && typeof raw.count === "number" && Number.isInteger(raw.count) && raw.count >= 1) {
+			return { kind: "count", count: raw.count };
+		}
+	}
+	fix("an unreadable end, which was set to never");
+	return { kind: "never" };
+}
+
+/** Null (not repeating) with an issue when the anchor or every version is unreadable. */
+function readRecurrence(raw: unknown, title: string, issues: string[]): Recurrence | null {
+	if (raw === null) return null;
+	const fixed: string[] = [];
+	const fix = (what: string): void => {
+		fixed.push(what);
+	};
+	if (!isRecord(raw) || !isValidLocalDate(raw.anchor)) {
+		issues.push(`Repeating task "${title}" had an unreadable repeat, which was removed; the task no longer repeats.`);
+		return null;
+	}
+	const byDate = new Map<string, RepeatVersion>();
+	let unreadable = 0;
+	let duplicates = 0;
+	for (const v of Array.isArray(raw.versions) ? (raw.versions as unknown[]) : []) {
+		const rule = isRecord(v) ? readRepeatRule(v.rule, fix) : null;
+		if (!isRecord(v) || !isValidLocalDate(v.effectiveFrom) || rule === null) {
+			unreadable++;
+			continue;
+		}
+		if (byDate.has(v.effectiveFrom)) duplicates++;
+		byDate.set(v.effectiveFrom, { effectiveFrom: v.effectiveFrom, rule });
+	}
+	if (byDate.size === 0) {
+		issues.push(`Repeating task "${title}" had no readable repeat rule; the task no longer repeats.`);
+		return null;
+	}
+	if (unreadable > 0) fix(unreadable === 1 ? "an unreadable rule change, which was removed" : `${unreadable} unreadable rule changes, which were removed`);
+	if (duplicates > 0) fix("two rule changes on the same day; the later one was kept");
+	const versions = [...byDate.values()].sort((a, b) => compareSortKeys(a.effectiveFrom, b.effectiveFrom));
+	const end = readRepeatEnd(raw.end, fix);
+	let endedAt: string | null = null;
+	if (typeof raw.endedAt === "string") endedAt = raw.endedAt;
+	else if (raw.endedAt !== null && raw.endedAt !== undefined) fix("an unreadable end time, which was cleared");
+	const out: Recurrence = { anchor: raw.anchor, versions, end, endedAt };
+	if (isNonEmptyString(raw.countFrom)) out.countFrom = raw.countFrom;
+	else if (raw.countFrom !== undefined) fix("an unreadable count start, which was removed");
+	if (isNonEmptyString(raw.anchoredAt)) out.anchoredAt = raw.anchoredAt;
+	else if (raw.anchoredAt !== undefined) fix("an unreadable move time, which was removed");
+	if (raw.reopened !== undefined) {
+		const all: unknown[] = Array.isArray(raw.reopened) ? raw.reopened : [];
+		const readable = all.filter((m): m is ReopenedDate => isRecord(m) && isValidLocalDate(m.date) && isValidLocalDate(m.on));
+		if (readable.length > 0) out.reopened = readable;
+		if (!Array.isArray(raw.reopened) || readable.length < all.length) fix("an unreadable reopened date, which was removed");
+	}
+	for (const what of fixed) issues.push(`Repeating task "${title}" had ${what}.`);
+	return out;
+}
+
+/**
+ * A record without a readable task id, date or status is dropped with an issue. One whose task is
+ * missing is kept silently (git sync can deliver it before its task), and one whose task no
+ * longer repeats is kept as history.
+ */
+function readOccurrenceRecord(o: Obj, issues: string[]): OccurrenceRecord | null {
+	const taskId = isNonEmptyString(o.taskId) ? o.taskId : null;
+	if (taskId === null || !isValidLocalDate(o.occurrenceDate) || (o.status !== "done" && o.status !== "skipped")) {
+		const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
+		issues.push(`An occurrence record${date} was damaged and has been removed.`);
+		return null;
+	}
+	const label = `Occurrence record (${taskId}:${o.occurrenceDate})`;
+	const resolvedAt = readTime(o.resolvedAt, label, issues);
+	// The conversion does not ask for it; an unreadable one is told all the same.
+	if (o.auto !== undefined && typeof o.auto !== "boolean") issues.push(`${label} had an unreadable automatic flag; it was set to false.`);
+	let completedOn: string | null = null;
+	if (isValidLocalDate(o.completedOn)) completedOn = o.completedOn;
+	else if (o.completedOn !== null && o.completedOn !== undefined) issues.push(`${label} had an unreadable completion day, which was cleared.`);
+	const { due } = o;
+	const isDue = isValidDateSpec(due);
+	if (due !== undefined && !isDue) issues.push(`${label} had an unreadable due date, which was removed; it shows all day on its own date.`);
+	return { taskId, occurrenceDate: o.occurrenceDate, status: o.status, resolvedAt, completedOn, ...(isDue ? { due } : {}) };
+}
+
+/**
+ * What one date of a repeating task has of its own: its note, the day it was moved to, or both. An unreadable one is
+ * dropped with an issue and the other stays. Without a readable task id or date, or with neither of the two, there is
+ * nothing to keep, so the record is dropped with an issue. One whose task is missing or no longer repeats is kept
+ * silently, as an occurrence record is.
+ */
+function readOccurrenceOverride(o: Obj, issues: string[]): OccurrenceOverride | null {
+	const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
+	const { movedTo } = o;
+	const rawNote = o.note ?? null;
+	const note = isRecord(rawNote) && isNonEmptyString(rawNote.path) ? { path: rawNote.path, linkedAt: rawNote.linkedAt } : null;
+	const isMoved = isValidDateSpec(movedTo);
+	if (!isNonEmptyString(o.taskId) || !isValidLocalDate(o.occurrenceDate) || (note === null && !isMoved)) {
+		issues.push(`${movedTo === undefined ? "The note link" : "The moved date"} of a repeating task's day${date} was damaged and has been removed.`);
+		return null;
+	}
+	if (note === null && rawNote !== null) issues.push(`The note link of a repeating task's day${date} was damaged and has been removed.`);
+	if (!isMoved && movedTo !== undefined) issues.push(`The moved date of a repeating task's day${date} was damaged and has been removed; the day is back on its own date.`);
+	const label = `${note === null ? "The moved date" : "The note link"} of a repeating task's day (${o.taskId}:${o.occurrenceDate})`;
+	const link = note === null ? null : { path: note.path, linkedAt: readTime(note.linkedAt, label, issues) };
+	// The conversion does not ask for the time of change; an unreadable one is told all the same.
+	readTime(o.modifiedAt, label, issues);
+	return { taskId: o.taskId, occurrenceDate: o.occurrenceDate, note: link, ...(isMoved ? { movedTo } : {}) };
+}
+
+/** A task with the repeat of its version. Its section is read last, so what was repaired is told in the order of the fields. */
+function readOldTask(collection: CollectionName, o: Obj, key: string, issues: string[]): OldTask {
+	const task = readTask(collection, { ...o, sectionId: null }, key, issues);
+	const recurrence = readRecurrence(o.recurrence ?? null, task.title, issues);
+	// A repeating task has no deadline.
+	if (recurrence !== null && task.deadline !== null) issues.push(`Repeating task "${task.title}" had a deadline, which was removed.`);
+	return { ...task, deadline: recurrence === null ? task.deadline : null, sectionId: readSectionId(o, issues), recurrence };
+}
+
+/** The format of a file up to schema 8 once its migrations ran, and of the log of its edits. Every other record is read as today. */
+export const OLD_FORMAT: FileFormat<OldDbData> = {
+	collections: [...COLLECTIONS, "occurrenceRecords", "occurrenceOverrides"],
+	readRecord(collection, value, key, issues) {
+		if (collection === "occurrenceRecords") return readOccurrenceRecord(asObject(collection, value), issues);
+		if (collection === "occurrenceOverrides") return readOccurrenceOverride(asObject(collection, value), issues);
+		if (collection === "tasks") return readOldTask(collection, expandRecord(collection, asObject(collection, value)), key, issues);
+		if (collection === "trash") return readTrash(expandRecord(collection, asObject(collection, value)), key, issues, readOldTask);
+		return CURRENT_FORMAT.readRecord(collection, value, key, issues);
+	},
+	idOf(collection, record) {
+		if (collection !== "occurrenceRecords" && collection !== "occurrenceOverrides") return recordId(collection, record);
+		const { taskId, occurrenceDate } = record as Obj;
+		return occurrenceRecordId(String(taskId), String(occurrenceDate));
+	},
+};
+
+// -- the days of a task ---------------------------------------------------------------
+
 /** What the dates of an old file depend on besides the clock: the display zone and the "Week starts on" setting. */
 export type LoadCalendar = Pick<QueryContext, "zone" | "weekStart">;
 
@@ -45,15 +371,10 @@ export interface TaskDays {
 
 export const NO_DAYS: TaskDays = { records: [], overrides: [] };
 
-/** The stored id of a record, and of what a day has of its own: one of each per task and date. */
-export function occurrenceRecordId(taskId: ID, date: LocalDate): string {
-	return `${taskId}:${date}`;
-}
-
 const byDate = (a: { occurrenceDate: LocalDate }, b: { occurrenceDate: LocalDate }): number => compareSortKeys(a.occurrenceDate, b.occurrenceDate);
 
 /** The days of every task that has any. */
-export function daysByTask({ occurrenceRecords, occurrenceOverrides }: Pick<DbData, "occurrenceRecords" | "occurrenceOverrides">): ReadonlyMap<ID, TaskDays> {
+export function daysByTask({ occurrenceRecords, occurrenceOverrides }: Pick<OldDbData, "occurrenceRecords" | "occurrenceOverrides">): ReadonlyMap<ID, TaskDays> {
 	const byTask = new Map<ID, { records: OccurrenceRecord[]; overrides: OccurrenceOverride[] }>();
 	const daysOf = (taskId: ID) => {
 		let days = byTask.get(taskId);
@@ -315,7 +636,7 @@ function standing(rec: Recurrence, days: TaskDays, ctx: OldContext): Standing | 
 }
 
 /** Where a task's series stands; null when it does not repeat, ended or is completed. */
-export function standingOf(task: Task, days: TaskDays, ctx: OldContext): Standing | null {
+export function standingOf(task: OldTask, days: TaskDays, ctx: OldContext): Standing | null {
 	return task.recurrence === null || task.status === "completed" ? null : standing(task.recurrence, days, ctx);
 }
 
@@ -327,7 +648,7 @@ export function dueOn(rec: Recurrence, day: LocalDate, { overrides }: TaskDays):
 /** The date after the current one, `day`, once that is done now: what the series goes to, but for other dates that were moved alone or reopened. */
 export function dateAfter(taskId: ID, rec: Recurrence, day: LocalDate, { records, overrides }: TaskDays, ctx: OldContext): LocalDate | null {
 	// Resolved after every other record.
-	const done: OccurrenceRecord = { taskId, occurrenceDate: day, status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn: ctx.today };
+	const done: OccurrenceRecord = { taskId, occurrenceDate: day, status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", completedOn: ctx.today };
 	const { reopened: _reopened, ...rest } = rec;
 	return standing(rest, { records: [...records, done].sort(byDate), overrides: overrides.filter((o) => o.occurrenceDate === day) }, ctx)?.current ?? null;
 }
@@ -336,7 +657,7 @@ export function dateAfter(taskId: ID, rec: Recurrence, day: LocalDate, { records
  * The day a repeating task stands on, whose note it shows: its current date. A series that ended stays on the last day it
  * had: the date that was current then if it had arrived, else the last one resolved since it started (again) or moved.
  */
-export function noteDayOf(task: Task, rec: Recurrence, days: TaskDays, ctx: OldContext): LocalDate {
+export function noteDayOf(task: OldTask, rec: Recurrence, days: TaskDays, ctx: OldContext): LocalDate {
 	const current = standingOf(task, days, ctx)?.current ?? null;
 	if (current !== null) return current;
 	const endedAt = rec.endedAt ?? task.completedAt;
@@ -348,7 +669,7 @@ export function noteDayOf(task: Task, rec: Recurrence, days: TaskDays, ctx: OldC
 }
 
 /** The day the current date took over from a missed one; null when it has not arrived, or was already current the day before. */
-function missedBefore(task: Task, days: TaskDays, ctx: OldContext): LocalDate | null {
+function missedBefore(task: OldTask, days: TaskDays, ctx: OldContext): LocalDate | null {
 	const now = standingOf(task, days, ctx);
 	if (task.recurrence === null || now === null || now.arrivedOn === null) return null;
 	const { reopened = [], ...rec } = task.recurrence;
@@ -358,9 +679,9 @@ function missedBefore(task: Task, days: TaskDays, ctx: OldContext): LocalDate | 
 }
 
 /** The checked subtasks among `tasks` that are left from a missed date of their parent: checked before the day the current one took over. */
-export function checkedForMissed(tasks: ReadonlyMap<ID, Task>, daysOf: ReadonlyMap<ID, TaskDays>, ctx: OldContext): Set<Task> {
+export function checkedForMissed(tasks: ReadonlyMap<ID, OldTask>, daysOf: ReadonlyMap<ID, TaskDays>, ctx: OldContext): Set<OldTask> {
 	const missed = new Map<ID, LocalDate | null>();
-	const out = new Set<Task>();
+	const out = new Set<OldTask>();
 	for (const sub of tasks.values()) {
 		const parent = sub.parentId === null || sub.status === "open" ? undefined : tasks.get(sub.parentId);
 		if (parent === undefined) continue;

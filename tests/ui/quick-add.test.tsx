@@ -1714,7 +1714,7 @@ describe("a repeat's end", () => {
 			expect(m.repeatValue()).toBeNull();
 			expect(await m.submit()).toBe("saved");
 			const task = [...h.app.store.state.tasks.values()][0]!;
-			expect(task).toMatchObject({ title: "Water plants every day", recurrence: null, repeat: null, deadline: { kind: "date", date: "2026-12-01" } });
+			expect(task).toMatchObject({ title: "Water plants every day", repeat: null, deadline: { kind: "date", date: "2026-12-01" } });
 		});
 
 		it("#12: a typed end over a repeat picked by hand with its own end is a suggestion; using it replaces the end", async () => {

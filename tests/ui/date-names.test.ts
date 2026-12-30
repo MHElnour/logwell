@@ -1,7 +1,6 @@
 import { Settings } from "luxon";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describeEnd, monthDayText } from "../../src/domain/recurrence";
-import type { Recurrence } from "../../src/domain/types";
 import { fmtDay, fmtDow, monthTitle, weekTitle } from "../../src/ui/calendar/format";
 import { formatDate, formatInstant } from "../../src/ui/format";
 import { cellLabel, checkinWhen, monthOf, notScheduledText, stripDays, subText } from "../../src/ui/habits/format";
@@ -49,8 +48,7 @@ describe("month and weekday names on a French device", () => {
 
 	it("the next dates of a repeat and its end", () => {
 		expect(nextDatesText({ dates: ["2026-10-05", "2026-10-08"], last: "2026-10-08" }, "2026-10-05", false)).toBe("Next Oct 5, 8");
-		const rec = { end: { kind: "date", date: "2026-12-31" } } as unknown as Recurrence;
-		expect(describeEnd(rec)).toBe("ends Dec 31");
+		expect(describeEnd({ end: { kind: "date", date: "2026-12-31" } })).toBe("ends Dec 31");
 	});
 
 	it("the Quick Add date popover", () => {

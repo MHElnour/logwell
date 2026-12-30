@@ -9,8 +9,8 @@ import { MemoryFileGateway, bindFile } from "./memoryGateway";
 import { type JournalOp, journalLine } from "../../src/persistence/journal";
 import { type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
 import { type DbData, HISTORY_LIMIT, createEmptyDb } from "../../src/persistence/schema";
-import { parseDbText, serializeDb, serializeRecord } from "../../src/persistence/serializer";
-import type { LoadCalendar } from "../../src/persistence/oldRepeats";
+import { parseDbText, serializeDb } from "../../src/persistence/serializer";
+import { type LoadCalendar, type OccurrenceOverride, occurrenceRecordId, type OccurrenceRecord, OLD_FORMAT, type OldDbData, type OldTask } from "../../src/persistence/oldRepeats";
 import { fillDueDates, moveSeriesNotes } from "../../src/persistence/seriesNotes";
 import { validateDb } from "../../src/persistence/validate";
 import { FakeClock, ManualScheduler, MemoryLocalState, sequentialIds, drainPromises } from "../helpers";
@@ -40,12 +40,37 @@ export function makeTask(id: string, patch: Partial<Task> = {}): Task {
 		priority: 0,
 		status: "open",
 		completedAt: null,
-		recurrence: null,
 		repeat: null,
 		sortKey: "V",
 		createdAt: "2026-10-01T09:00:00.000Z",
 		modifiedAt: "2026-10-01T09:00:00.000Z",
 		...patch,
+	};
+}
+
+/** A task of a file from before schema 9; it repeats only with a `recurrence` in `patch`. */
+export function makeOldTask(id: string, patch: Partial<OldTask> = {}): OldTask {
+	return { ...makeTask(id), recurrence: null, ...patch };
+}
+
+/** What an old file has besides its other records: tasks, the tasks of one entry of the Trash ("b1"), and the days of repeating ones. */
+export interface OldRows {
+	tasks?: readonly OldTask[];
+	trashed?: readonly OldTask[];
+	records?: readonly OccurrenceRecord[];
+	overrides?: readonly OccurrenceOverride[];
+}
+
+/** `data` as a file from before schema 9 holds it, with these rows added. */
+export function asOld(data: DbData, { tasks = [], trashed = [], records = [], overrides = [] }: OldRows = {}): OldDbData {
+	const old = (task: Task): OldTask => ({ ...task, recurrence: null });
+	const byDay = <T extends OccurrenceRecord | OccurrenceOverride>(rows: readonly T[]) => new Map(rows.map((r) => [occurrenceRecordId(r.taskId, r.occurrenceDate), r]));
+	return {
+		...data,
+		tasks: new Map([...[...data.tasks.values()].map(old), ...tasks].map((t) => [t.id, t])),
+		trash: new Map([...[...data.trash.values()].map((e) => ({ ...e, tasks: e.tasks.map(old) })), ...(trashed.length === 0 ? [] : [{ batchId: "b1", deletedAt: "2026-10-04T08:00:00.000Z", tasks: [...trashed] }])].map((e) => [e.batchId, e])),
+		occurrenceRecords: byDay(records),
+		occurrenceOverrides: byDay(overrides),
 	};
 }
 
@@ -101,22 +126,26 @@ export function asSchema8(text: string): string {
 }
 
 /** The text of `data` in a file from before schema 9, which holds the single days of its repeating tasks. */
-export function oldText(data: DbData, version = 8): string {
+export function oldText(data: OldDbData, version = 8): string {
 	if (version < 7 && data.occurrenceOverrides.size > 0) throw new Error(`schema ${version} has no notes or moves of days`);
 	const collection = (name: "occurrenceRecords" | "occurrenceOverrides"): string => {
-		const rows = [...data[name].values()].map((row) => `\n${serializeRecord(name, row)}`);
+		// Default values were left out, and a note or a move had a time of change.
+		const rows = [...data[name].values()].map((row) => `\n${JSON.stringify(name === "occurrenceRecords" ? row : { ...row, modifiedAt: "2026-10-01T08:00:00.000Z" }, (_key, v: unknown) => (v === null || v === false ? undefined : v))}`);
 		return `"${name}":[${rows.join(",")}${rows.length === 0 ? "" : "\n"}],\n`;
 	};
 	const days = `${collection("occurrenceRecords")}${version < 7 ? "" : collection("occurrenceOverrides")}`;
-	return atSchema(asSchema8(serializeDb(data)), version).replace('\n"habits":[', () => `\n${days}"habits":[`);
+	const written = ({ recurrence, ...task }: OldTask): Task => (recurrence === null ? task : { ...task, ...{ recurrence } });
+	const tasks = new Map([...data.tasks].map(([id, t]) => [id, written(t)]));
+	const trash = new Map([...data.trash].map(([id, e]) => [id, { ...e, tasks: e.tasks.map(written) }]));
+	return atSchema(asSchema8(serializeDb({ ...data, tasks, trash })), version).replace('\n"habits":[', () => `\n${days}"habits":[`);
 }
 
 /** What an older file holds before its repeating tasks become normal ones, and what the read repaired. */
-export function readOld(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: DbData; issues: string[]; migratedFrom: number } {
+export function readOld(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: OldDbData; issues: string[]; migratedFrom: number } {
 	const parsed = parseDbText(text);
 	const plan = parsed.ok ? planMigration(parsed.raw.schemaVersion as number) : null;
 	if (!parsed.ok || plan?.kind !== "migrate") throw new Error("not a file of an older schema");
-	const { data, issues } = validateDb(runMigrations(parsed.raw, plan.steps), now);
+	const { data, issues } = validateDb(runMigrations(parsed.raw, plan.steps), now, OLD_FORMAT);
 	const moved = moveSeriesNotes(fillDueDates(data, plan.from), now, calendar);
 	return { data: moved.data, issues: [...issues, ...moved.dropped], migratedFrom: plan.from };
 }
@@ -281,13 +310,16 @@ function deviceHarness(fs: MemoryFileGateway, dbPath: string, deviceId: string, 
 	return h;
 }
 
+/** An edit in a log: that of an older version can hold a day of a repeating task. */
+export type LoggedOp = Omit<JournalOp, "c"> & { c: JournalOp["c"] | "occurrenceRecords" | "occurrenceOverrides" };
+
 /** A store opened at `now` on a damaged file: it recovered `snapshot` and the saves journaled after it, one per list of ops. */
-export async function recoveredFrom(snapshot: string, saves: readonly JournalOp[][], now: string): Promise<Harness> {
+export async function recoveredFrom(snapshot: string, saves: readonly LoggedOp[][], now: string): Promise<Harness> {
 	const h = harness(snapshot.slice(0, 200));
 	h.clock.set(now);
 	const { dbId, revision } = load(snapshot).meta;
 	h.fs.files.set(`${BACKUP_ROOT}/${dbId}/snapshots/hourly-20261001T080000000-${revision}.cpbase`, snapshot);
-	h.fs.files.set(`${BACKUP_ROOT}/${dbId}/journal.ndjson`, saves.map((ops, i) => journalLine({ rev: `r-${i + 1}`, base: i === 0 ? revision : `r-${i}`, at: now, ops })).join(""));
+	h.fs.files.set(`${BACKUP_ROOT}/${dbId}/journal.ndjson`, saves.map((ops, i) => journalLine({ rev: `r-${i + 1}`, base: i === 0 ? revision : `r-${i}`, at: now, ops: ops as JournalOp[] })).join(""));
 	await h.store.open();
 	if (h.store.readOnlyState?.reason !== "damaged" || h.store.data.meta.revision !== `r-${saves.length}`) throw new Error("the journal was not replayed");
 	return h;

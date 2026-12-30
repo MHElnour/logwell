@@ -46,7 +46,6 @@ function task(id: string, patch: Partial<Task> = {}): Task {
 		priority: 0,
 		status: "open",
 		completedAt: null,
-		recurrence: null,
 		repeat: null,
 		sortKey: id,
 		createdAt: TS,

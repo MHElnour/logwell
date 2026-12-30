@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { occurrencesBetween, ruleSpec } from "../../src/domain/recurrence";
-import type { OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
-import { datesBefore, type LoadCalendar, ruleAt } from "../../src/persistence/oldRepeats";
+import type { RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
+import { datesBefore, type LoadCalendar, type OccurrenceRecord, type Recurrence, ruleAt } from "../../src/persistence/oldRepeats";
 import { dateArb, dateOf, dayNum, daysInMonth, fixedRuleArb, plusDays, weekStartArb } from "../domain/recurrence-arbitraries";
 import { rule } from "../domain/recurrence-fixtures";
 import { currentOf, done, isComing, movedDate, noteDayIn, on, repeating, series, shownOf, skipped, tookOverOn } from "./old-repeats-fixtures";

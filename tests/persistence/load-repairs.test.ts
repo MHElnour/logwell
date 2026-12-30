@@ -5,14 +5,15 @@ import { loadText } from "../../src/persistence/CpbaseStore";
 import { applyOps } from "../../src/persistence/journal";
 import { createEmptyDb, CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
-import { type Checkin, type Habit, INBOX_ID, type OccurrenceRecord, type Section, type Tag, type Task, type TrashEntry } from "../../src/domain/types";
-import { LINK_REPAIR_ORDER, readRecord } from "../../src/persistence/validate";
+import { type Checkin, type Habit, INBOX_ID, type Section, type Tag, type Task, type TrashEntry } from "../../src/domain/types";
+import { CURRENT_FORMAT, LINK_REPAIR_ORDER } from "../../src/persistence/validate";
+import { OLD_FORMAT, type OldTask } from "../../src/persistence/oldRepeats";
 import { REFERENCES } from "../../src/persistence/references";
 import { rule } from "../domain/recurrence-fixtures";
 import { done, repeating, series } from "./old-repeats-fixtures";
 import { TAG_LENGTH_MESSAGE } from "../../src/domain/tags";
 import { appHarness } from "../app/harness";
-import { CALENDAR, frozenText, load, loadWithIssues, makeSection, makeTag, makeTask, oldText, readOld } from "./fixtures";
+import { asOld, CALENDAR, frozenText, load, loadWithIssues, makeSection, makeTag, makeTask, oldText, readOld } from "./fixtures";
 
 describe("sections", () => {
 	// Repairs on load for sections and Task.sectionId. Each one records an issue.
@@ -220,10 +221,10 @@ describe("sections", () => {
 				createdAt: NOW,
 				modifiedAt: NOW,
 			};
-			const added = applyOps(data, [{ c: "sections", id: "new-sec", v: section }]);
+			const added = applyOps(data, [{ c: "sections", id: "new-sec", v: section }], CURRENT_FORMAT);
 			expect(added.sections.get("new-sec")).toEqual(section);
 			expect(data.sections.has("new-sec")).toBe(false);
-			const removed = applyOps(added, [{ c: "sections", id: "new-sec", v: null }]);
+			const removed = applyOps(added, [{ c: "sections", id: "new-sec", v: null }], CURRENT_FORMAT);
 			expect(removed.sections.has("new-sec")).toBe(false);
 		});
 
@@ -249,15 +250,15 @@ describe("years 0000 to 0099", () => {
 		it("keeps a repeat anchored on 0050-01-01 with an end date and a version", () => {
 			const task = repeating(series("0050-01-01", [["0050-01-01", rule()], ["0050-03-01", rule({ interval: 2 })]], { kind: "date", date: "0050-12-31" }));
 			const issues: string[] = [];
-			const read = readRecord("tasks", JSON.parse(JSON.stringify(task)), task.id, issues) as Task;
+			const read = OLD_FORMAT.readRecord("tasks", JSON.parse(JSON.stringify(task)), task.id, issues) as OldTask;
 			expect(issues).toEqual([]);
 			expect(read.recurrence).toEqual(task.recurrence);
 		});
 
 		it("keeps an occurrence record dated 0050-01-02", () => {
-			const record: OccurrenceRecord = done("0050-01-02");
+			const record = done("0050-01-02");
 			const issues: string[] = [];
-			expect(readRecord("occurrenceRecords", { ...record }, "t1:0050-01-02", issues)).toEqual(record);
+			expect(OLD_FORMAT.readRecord("occurrenceRecords", { ...record }, "t1:0050-01-02", issues)).toEqual(record);
 			expect(issues).toEqual([]);
 		});
 
@@ -277,8 +278,8 @@ describe("years 0000 to 0099", () => {
 			};
 			const checkin: Checkin = { id: "c-1", habitId: "h-1", date: "0050-01-01", value: 1, note: null, createdAt: AT, modifiedAt: AT, deletedAt: null };
 			const issues: string[] = [];
-			expect(readRecord("habits", JSON.parse(JSON.stringify(habit)), "h-1", issues)).toEqual(habit);
-			expect(readRecord("checkins", { ...checkin }, "c-1", issues)).toEqual(checkin);
+			expect(CURRENT_FORMAT.readRecord("habits", JSON.parse(JSON.stringify(habit)), "h-1", issues)).toEqual(habit);
+			expect(CURRENT_FORMAT.readRecord("checkins", { ...checkin }, "c-1", issues)).toEqual(checkin);
 			expect(issues).toEqual([]);
 		});
 	});
@@ -551,15 +552,15 @@ describe("links a file left broken", () => {
 describe("the notes of a repeating task's days", () => {
 	const text = (row: object): string => {
 		const base = createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d", now: "2026-10-01T08:00:00.000Z" });
-		return oldText(base).replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(row)}]`);
+		return oldText(asOld(base)).replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(row)}]`);
 	};
-	const good = { taskId: "gone", occurrenceDate: "2026-10-05", note: { path: "A.md", linkedAt: "2026-10-05T08:00:00.000Z" }, modifiedAt: "2026-10-05T08:00:00.000Z" };
+	const kept = { taskId: "gone", occurrenceDate: "2026-10-05", note: { path: "A.md", linkedAt: "2026-10-05T08:00:00.000Z" } };
+	const good = { ...kept, modifiedAt: "2026-10-05T08:00:00.000Z" };
 
-	it("#221: one whose task is missing, and its unknown fields, are kept with no issue", () => {
-		const row = { ...good, later: 1, note: { ...good.note, heading: "x" } };
-		const r = readOld(text(row));
+	it("#221: one whose task is missing is kept with no issue", () => {
+		const r = readOld(text(good));
 		expect(r.issues).toEqual([]);
-		expect([...r.data.occurrenceOverrides]).toEqual([["gone:2026-10-05", row]]);
+		expect([...r.data.occurrenceOverrides]).toEqual([["gone:2026-10-05", kept]]);
 	});
 
 	it.each([
@@ -581,32 +582,30 @@ describe("the notes of a repeating task's days", () => {
 	it.each([
 		["a day", movedTo],
 		["a day and time in a zone", timed],
-		["a day with a field this version does not know", { ...movedTo, later: 1 }],
 	])("#13: a date moved to %s, without a note, is kept with no issue", (_name, to) => {
-		const row = { taskId: "gone", occurrenceDate: "2026-10-05", movedTo: to, modifiedAt: good.modifiedAt, later: 1 };
-		const r = readOld(text(row));
+		const r = readOld(text({ ...bare, movedTo: to }));
 		expect(r.issues).toEqual([]);
-		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...row, note: null });
+		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...kept, note: null, movedTo: to });
 	});
 
 	it.each<[string, object, object | null, string]>([
-		["an unreadable moved date keeps the note", { ...good, movedTo: { kind: "date", date: "2026-02-30" } }, good, "The moved date of a repeating task's day (2026-10-05)"],
-		["a moved date in an unknown zone keeps the note", { ...good, movedTo: { ...timed, tz: "Nowhere/Land" } }, good, "The moved date of a repeating task's day (2026-10-05)"],
-		["a moved date that is no value keeps the note", { ...good, movedTo: null }, good, "The moved date of a repeating task's day (2026-10-05)"],
-		["an unreadable note keeps the moved date", { ...good, note: { path: "" }, movedTo }, { ...good, note: null, movedTo }, "The note link of a repeating task's day (2026-10-05)"],
+		["an unreadable moved date keeps the note", { ...good, movedTo: { kind: "date", date: "2026-02-30" } }, kept, "The moved date of a repeating task's day (2026-10-05)"],
+		["a moved date in an unknown zone keeps the note", { ...good, movedTo: { ...timed, tz: "Nowhere/Land" } }, kept, "The moved date of a repeating task's day (2026-10-05)"],
+		["a moved date that is no value keeps the note", { ...good, movedTo: null }, kept, "The moved date of a repeating task's day (2026-10-05)"],
+		["an unreadable note keeps the moved date", { ...good, note: { path: "" }, movedTo }, { ...kept, note: null, movedTo }, "The note link of a repeating task's day (2026-10-05)"],
 		["an unreadable moved date without a note is removed", { ...bare, movedTo: "2026-10-07" }, null, "The moved date of a repeating task's day (2026-10-05)"],
 		["an unreadable moved date with an unreadable note is removed", { ...good, note: 5, movedTo: 5 }, null, "The moved date of a repeating task's day (2026-10-05)"],
 		["a record with neither is removed", bare, null, "The note link of a repeating task's day (2026-10-05)"],
-	])("#13: %s, with one issue", (_name, row, kept, issue) => {
+	])("#13: %s, with one issue", (_name, row, stays, issue) => {
 		const r = readOld(text(row));
-		expect([...r.data.occurrenceOverrides.values()]).toEqual(kept === null ? [] : [kept]);
+		expect([...r.data.occurrenceOverrides.values()]).toEqual(stays === null ? [] : [stays]);
 		expect(r.issues).toHaveLength(1);
 		expect(r.issues[0]).toContain(`${issue} was damaged and has been removed`);
 	});
 
-	it("#221: an unreadable time is set to the oldest possible, and the link is kept", () => {
+	it("#221: an unreadable time of change is told, and the link is kept", () => {
 		const r = readOld(text({ ...good, modifiedAt: 5 }));
 		expect(r.issues).toHaveLength(1);
-		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...good, modifiedAt: "1970-01-01T00:00:00.000Z" });
+		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual(kept);
 	});
 });

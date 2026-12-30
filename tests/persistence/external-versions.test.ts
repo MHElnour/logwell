@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { OccurrenceRecord, Recurrence, Section } from "../../src/domain/types";
-import { applyOps } from "../../src/persistence/journal";
+import type { Section } from "../../src/domain/types";
+import type { OccurrenceRecord, Recurrence } from "../../src/persistence/oldRepeats";
 import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData, HISTORY_LIMIT } from "../../src/persistence/schema";
-import { asSchema8, at, atSchema, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, makeCalendarLink, makeTask, oldText } from "./fixtures";
+import { asOld, asSchema8, at, atSchema, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, makeCalendarLink, makeOldTask, makeTask, type OldRows, oldText } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. One that names
 // this device's last save is taken as it is; any other leaves this device's version in a conflict copy.
 
 type OlderVersion = 2 | 7;
 
-/** A descendant of `base` with `records` as a device of `version` writes it: without what that schema cannot hold. */
-function asOlder(version: OlderVersion, base: string, revision: string, records: Partial<DbData> = {}): string {
+/** A descendant of `base` with `rows` as a device of `version` writes it: without what that schema cannot hold. */
+function asOlder(version: OlderVersion, base: string, revision: string, rows: OldRows = {}): string {
 	const data = load(descendant(base, (d) => d, revision));
-	return oldText({ ...data, calendarLinks: new Map(), ...(version === 2 ? { sections: new Map() } : {}), ...records }, version);
+	return oldText(asOld({ ...data, calendarLinks: new Map(), ...(version === 2 ? { sections: new Map() } : {}) }, rows), version);
 }
 
 const NOW = "2026-10-05T10:00:00.000Z";
@@ -23,7 +23,7 @@ const daily: Recurrence = {
 	end: { kind: "never" },
 	endedAt: null,
 };
-const record: OccurrenceRecord = { taskId: "t1", occurrenceDate: "2026-10-01", status: "done", resolvedAt: NOW, auto: false, completedOn: "2026-10-01" };
+const record: OccurrenceRecord = { taskId: "t1", occurrenceDate: "2026-10-01", status: "done", resolvedAt: NOW, completedOn: "2026-10-01" };
 
 function addSection(h: Harness): void {
 	h.store.commit({ ...h.store.data, sections: new Map([[section.id, section]]) }, [{ c: "sections", id: section.id, v: section }]);
@@ -105,7 +105,7 @@ describe("a file from an older schema arriving externally", () => {
 		"#348: a v7 file was upgraded here, and a device with version 0.5.0 goes on from the file as it was, while Logwell is $state: $name is in a copy, told once",
 		async ({ edit, told, open }) => {
 			const timed: Recurrence = { ...daily, versions: [{ effectiveFrom: "2026-10-01", rule: { ...daily.versions[0]!.rule, time: "09:00", tz: "Europe/Berlin" } }] };
-			const before = asOlder(7, descendant(emptyDbText(), (d) => d, "r-made"), "r-before", { tasks: new Map([["t1", makeTask("t1", { recurrence: timed })]]), occurrenceRecords: new Map([["t1:2026-10-01", record]]) });
+			const before = asOlder(7, descendant(emptyDbText(), (d) => d, "r-made"), "r-before", { tasks: [makeOldTask("t1", { recurrence: timed })], records: [record] });
 			// Changed as text, since loading it would upgrade it.
 			const theirs = before.replace('"revision":"r-before"', '"revision":"r-theirs"').replace('"r-made"]', '"r-made","r-before"]').replace('"title":"Task t1"', '"title":"Renamed there"');
 			const h = harness(before);
@@ -159,7 +159,7 @@ describe("a file from an older schema arriving externally", () => {
 		await h.store.open();
 		addSection(h);
 		await h.saveNow();
-		h.fs.files.set(DB_PATH, descendant(h.dbText(), (d) => applyOps(d, []), "r-cur-remote"));
+		h.fs.files.set(DB_PATH, descendant(h.dbText(), (d) => d, "r-cur-remote"));
 		h.events.length = 0;
 		await h.store.handleExternalChange();
 		expect(h.events.some((e) => e.type === "conflict" || e.type === "migrated")).toBe(false);

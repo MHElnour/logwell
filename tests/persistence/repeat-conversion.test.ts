@@ -1,43 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
+import type { OccurrenceOverride, OccurrenceRecord, OldDbData, OldTask, Recurrence } from "../../src/persistence/oldRepeats";
 import { readRepeat } from "../../src/domain/repeat";
-import type { DateSpec, OccurrenceOverride, OccurrenceRecord, Recurrence, RepeatRule, SyncLink, Task } from "../../src/domain/types";
-import { type ConvertedData, convertRepeats } from "../../src/persistence/repeatConversion";
+import type { DateSpec, RepeatRule, SyncLink, Task } from "../../src/domain/types";
+import { convertRepeats } from "../../src/persistence/repeatConversion";
 import { createEmptyDb, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
-import { validateDb } from "../../src/persistence/validate";
+import { CURRENT_FORMAT, validateDb } from "../../src/persistence/validate";
 import { rule } from "../domain/recurrence-fixtures";
 import { done, movedDate, noted, repeating, series, skipped } from "./old-repeats-fixtures";
-import { at, CALENDAR, day, frozenText, makeTask, oldText, readOld, recoveredFrom } from "./fixtures";
+import { at, asOld, CALENDAR, day, frozenText, makeOldTask, type OldRows, oldText, readOld, recoveredFrom } from "./fixtures";
 
 // A repeating task of an older file becomes a normal task, and each day it was done on a completed one.
 
 const TODAY = "2026-10-05"; // a Monday
 const NOW = `${TODAY}T10:00:00.000Z`;
 
-interface Rows {
-	tasks: readonly Task[];
-	records?: readonly OccurrenceRecord[];
-	overrides?: readonly OccurrenceOverride[];
-	/** The tasks of one entry of the Trash. */
-	trashed?: readonly Task[];
-}
+const db = (rows: OldRows): OldDbData => asOld(createEmptyDb({ dbId: "db-1", revision: "r-000000000000", deviceId: "d-1", now: "2026-09-01T08:00:00.000Z" }), rows);
 
-function db({ tasks, records = [], overrides = [], trashed = [] }: Rows): DbData {
-	return {
-		...createEmptyDb({ dbId: "db-1", revision: "r-000000000000", deviceId: "d-1", now: "2026-09-01T08:00:00.000Z" }),
-		tasks: new Map(tasks.map((t) => [t.id, t])),
-		occurrenceRecords: new Map(records.map((r) => [occurrenceRecordId(r.taskId, r.occurrenceDate), r])),
-		occurrenceOverrides: new Map(overrides.map((o) => [occurrenceRecordId(o.taskId, o.occurrenceDate), o])),
-		trash: new Map(trashed.length === 0 ? [] : [["b-1", { batchId: "b-1", deletedAt: "2026-10-04T08:00:00.000Z", tasks: [...trashed] }]]),
-	};
-}
-
-const convert = (rows: Rows, now = NOW) => convertRepeats(db(rows), now, CALENDAR);
-const one = (t: Task, records: readonly OccurrenceRecord[] = [], overrides: readonly OccurrenceOverride[] = [], now = NOW): Task => convert({ tasks: [t], records, overrides }, now).data.tasks.get(t.id)!;
-/** The converted data as a file: the old collections are empty. */
-const textOf = (data: ConvertedData): string => serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() });
-const allTasks = (data: ConvertedData): Task[] => [...data.tasks.values(), ...[...data.trash.values()].flatMap((e) => e.tasks)];
+const convert = (rows: OldRows, now = NOW) => convertRepeats(db(rows), now, CALENDAR);
+const one = (t: OldTask, records: readonly OccurrenceRecord[] = [], overrides: readonly OccurrenceOverride[] = [], now = NOW): Task => convert({ tasks: [t], records, overrides }, now).data.tasks.get(t.id)!;
+const allTasks = (data: DbData): Task[] => [...data.tasks.values(), ...[...data.trash.values()].flatMap((e) => e.tasks)];
 
 const ZONE = "Europe/Berlin";
 const weekly = (weekdays: RepeatRule["weekdays"], patch: Partial<RepeatRule> = {}): RepeatRule => rule({ freq: "weekly", weekdays, ...patch });
@@ -72,7 +54,7 @@ describe("an open repeating task", () => {
 	])("%s", (_name, { rec, records, overrides, today = TODAY }, { on, rule: text, from = on, fromDone }) => {
 		const task = repeating(rec, { tagKeys: ["sport"] });
 		const after = one(task, records, overrides, `${today}T10:00:00.000Z`);
-		expect(after).toEqual({ ...task, recurrence: null, scheduled: on, repeat: { rule: text, start: from, ...(fromDone === undefined ? {} : { fromDone }) } });
+		expect(after).toEqual({ ...task, recurrence: undefined, scheduled: on, repeat: { rule: text, start: from, ...(fromDone === undefined ? {} : { fromDone }) } });
 		expect(readRepeat(after.repeat!)).not.toBeNull();
 	});
 
@@ -83,13 +65,13 @@ describe("an open repeating task", () => {
 });
 
 describe("a repeating task that is over", () => {
-	it.each<[string, Task, OccurrenceRecord[], string | null]>([
+	it.each<[string, OldTask, OccurrenceRecord[], string | null]>([
 		["stopped", repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-03T07:00:00.000Z")), [done("2026-10-01")], "2026-10-03T07:00:00.000Z"],
 		["ended by its count", repeating(series("2026-10-01", rule(), { kind: "count", count: 1 }, "2026-10-01T09:00:00.000Z")), [done("2026-10-01")], "2026-10-01T09:00:00.000Z"],
 		["at its end, but not completed yet: when its last day was", repeating(series("2026-10-01", rule(), { kind: "count", count: 2 })), [done("2026-10-02", "2026-10-03"), done("2026-10-01")], "2026-10-03T09:00:00.000Z"],
 	])("%s is a completed plain task", (_name, task, records, completedAt) => {
 		const { data } = convert({ tasks: [task], records });
-		expect(data.tasks.get("t1")).toEqual({ ...task, recurrence: null, status: "completed", completedAt });
+		expect(data.tasks.get("t1")).toEqual({ ...task, recurrence: undefined, status: "completed", completedAt });
 		expect(data.tasks.size).toBe(1 + records.length);
 	});
 });
@@ -97,17 +79,17 @@ describe("a repeating task that is over", () => {
 describe("a subtask of a repeating task", () => {
 	const daily = repeating(series("2026-10-01", rule()));
 	const over = repeating(series("2026-10-01", rule(), { kind: "count", count: 2 }));
-	const checked = (on: string): Task => makeTask("sub", { parentId: "t1", status: "completed", completedAt: `${on}T10:00:00.000Z`, modifiedAt: `${on}T10:00:00.000Z` });
+	const checked = (on: string): OldTask => makeOldTask("sub", { parentId: "t1", status: "completed", completedAt: `${on}T10:00:00.000Z`, modifiedAt: `${on}T10:00:00.000Z` });
 
-	it.each<[string, Rows, boolean]>([
+	it.each<[string, OldRows, boolean]>([
 		["checked for a missed date is unchecked", { tasks: [daily, checked("2026-10-04")] }, true],
 		["checked for the current date stays checked", { tasks: [daily, checked(TODAY)] }, false],
 		["checked early, after the day before was done, stays checked", { tasks: [daily, checked("2026-10-04")], records: [done("2026-10-04")] }, false],
 		["checked stays checked when the repeat is over", { tasks: [over, checked("2026-10-01")], records: [done("2026-10-01"), done("2026-10-02")] }, false],
 		["checked for a missed date is unchecked in the Trash too", { tasks: [], trashed: [daily, checked("2026-10-04")] }, true],
 	])("%s", (_name, rows, isUnchecked) => {
-		const before = [...rows.tasks, ...(rows.trashed ?? [])].find((t) => t.id === "sub")!;
-		expect(allTasks(convert(rows).data).find((t) => t.id === "sub")).toEqual({ ...before, recurrence: null, ...(isUnchecked ? { status: "open", completedAt: null } : {}) });
+		const before = [...(rows.tasks ?? []), ...(rows.trashed ?? [])].find((t) => t.id === "sub")!;
+		expect(allTasks(convert(rows).data).find((t) => t.id === "sub")).toEqual({ ...before, recurrence: undefined, ...(isUnchecked ? { status: "open", completedAt: null } : {}) });
 	});
 });
 
@@ -118,7 +100,7 @@ describe("a done day", () => {
 		const { data, dropped } = convert({ tasks: [task], records: [{ ...done("2026-10-02", "2026-10-03"), due: at("2026-10-02", "06:15") }], overrides: [noted("2026-10-02", "Gym.md")] });
 		expect(data.tasks.get("t1-2026-10-02")).toEqual({
 			...task,
-			recurrence: null,
+			recurrence: undefined,
 			id: "t1-2026-10-02",
 			scheduled: at("2026-10-02", "06:15"),
 			descriptionNote: { path: "Gym.md", linkedAt: "2026-10-02T08:00:00.000Z" },
@@ -131,8 +113,9 @@ describe("a done day", () => {
 	});
 
 	it("of a task that no longer repeats is one too, without its deadline", () => {
-		const plain = makeTask("t1", { scheduled: day("2026-10-20"), deadline: day("2026-10-30"), descriptionNote: { path: "Plan.md", linkedAt: NOW } });
-		const { data } = convert({ tasks: [plain], records: [done("2026-10-02"), skipped("2026-10-03")] });
+		const old = makeOldTask("t1", { scheduled: day("2026-10-20"), deadline: day("2026-10-30"), descriptionNote: { path: "Plan.md", linkedAt: NOW } });
+		const { data } = convert({ tasks: [old], records: [done("2026-10-02"), skipped("2026-10-03")] });
+		const { recurrence: _recurrence, ...plain } = old;
 		expect([...data.tasks.values()]).toEqual([
 			plain,
 			{ ...plain, id: "t1-2026-10-02", scheduled: day("2026-10-02"), deadline: null, descriptionNote: null, status: "completed", completedAt: "2026-10-02T09:00:00.000Z", modifiedAt: "2026-10-02T09:00:00.000Z", repeatOf: { taskId: "t1", date: "2026-10-02" } },
@@ -140,19 +123,19 @@ describe("a done day", () => {
 	});
 
 	it("of a task in the Trash is in the same entry of the Trash", () => {
-		const { data } = convert({ tasks: [], records: [done("2026-10-02")], trashed: [task, makeTask("sub", { parentId: "t1" })] });
+		const { data } = convert({ tasks: [], records: [done("2026-10-02")], trashed: [task, makeOldTask("sub", { parentId: "t1" })] });
 		expect(data.tasks.size).toBe(0);
-		expect(data.trash.get("b-1")?.tasks.map((t) => [t.id, t.status, t.repeatOf])).toEqual([["t1", "open", undefined], ["sub", "open", undefined], ["t1-2026-10-02", "completed", { taskId: "t1", date: "2026-10-02" }]]);
+		expect(data.trash.get("b1")?.tasks.map((t) => [t.id, t.status, t.repeatOf])).toEqual([["t1", "open", undefined], ["sub", "open", undefined], ["t1-2026-10-02", "completed", { taskId: "t1", date: "2026-10-02" }]]);
 	});
 
 	it("goes with the open task when the Trash holds the same one", () => {
 		const { data } = convert({ tasks: [task], records: [done("2026-10-02")], trashed: [task] });
 		expect([...data.tasks.keys()]).toEqual(["t1", "t1-2026-10-02"]);
-		expect(data.trash.get("b-1")?.tasks.map((t) => t.id)).toEqual(["t1"]);
+		expect(data.trash.get("b1")?.tasks.map((t) => t.id)).toEqual(["t1"]);
 	});
 
 	it("that is a task already stays as it is", () => {
-		const edited = makeTask("t1-2026-10-02", { title: "Gym with Tom" });
+		const edited = makeOldTask("t1-2026-10-02", { title: "Gym with Tom" });
 		expect(convert({ tasks: [task, edited], records: [done("2026-10-02")] }).data.tasks.get(edited.id)?.title).toBe("Gym with Tom");
 	});
 });
@@ -160,7 +143,7 @@ describe("a done day", () => {
 describe("what has no place in the new form", () => {
 	const rec = series("2026-10-01", rule());
 
-	it.each<[string, Rows, { notes: number; moves: number; days: number }]>([
+	it.each<[string, OldRows, { notes: number; moves: number; days: number }]>([
 		["a note on a missed, a skipped and a coming day", { tasks: [repeating(rec)], records: [skipped("2026-10-02")], overrides: [noted("2026-10-01"), noted("2026-10-02"), noted("2026-10-09")] }, { notes: 3, moves: 0, days: 0 }],
 		["coming days that were moved, one with a note", { tasks: [repeating(rec)], overrides: [movedDate("2026-10-08", "2026-10-20"), { ...movedDate("2026-10-09", "2026-10-21"), note: noted("2026-10-09").note }] }, { notes: 1, moves: 2, days: 0 }],
 		["a note of a task in the Trash", { tasks: [], trashed: [repeating(rec)], overrides: [noted("2026-10-09")] }, { notes: 1, moves: 0, days: 0 }],
@@ -170,7 +153,7 @@ describe("what has no place in the new form", () => {
 		expect(convert(rows).dropped).toEqual(dropped);
 	});
 
-	it.each<[string, Task, OccurrenceRecord[]]>([
+	it.each<[string, OldTask, OccurrenceRecord[]]>([
 		["the task is on", repeating(rec), []],
 		["a stopped task was on", repeating(series("2026-10-01", rule(), { kind: "never" }, NOW)), []],
 	])("the note of the day %s stays on the task", (_name, task, records) => {
@@ -201,12 +184,12 @@ function richText(version: number): string {
 			repeating(series("2026-09-01", rule(), { kind: "never" }, "2026-09-04T09:00:00.000Z"), { id: STOPPED, title: "News" }),
 			repeating({ ...series("2026-09-28", rule()), reopened: [{ date: "2026-10-02", on: TODAY }] }, { id: REOPENED, title: "Read" }),
 			...(version >= 6 ? [repeating(series("2024-02-29", rule({ freq: "yearly" })), { id: BIRTHDAY, title: "Birthday" })] : []),
-			makeTask(SUBTASK, { parentId: GYM, status: "completed", completedAt: "2026-09-16T10:00:00.000Z" }),
+			makeOldTask(SUBTASK, { parentId: GYM, status: "completed", completedAt: "2026-09-16T10:00:00.000Z" }),
 		],
 		trashed: [repeating(series("2026-09-01", rule()), { id: TRASHED, title: "Water plants" })],
 		records: [
 			...["2026-09-07", "2026-09-09", "2026-09-14"].map((d) => ({ ...done(d, d, GYM), ...(version >= 8 ? { due: at(d, "07:00") } : {}) })),
-			skipped("2026-09-11", false, GYM),
+			skipped("2026-09-11", GYM),
 			done("2026-06-30", "2026-07-02", RENT),
 			done("2026-07-31", "2026-07-31", RENT),
 			done("2026-09-01", "2026-09-01", STOPPED),
@@ -248,16 +231,12 @@ describe("a whole file", () => {
 		expect(tasks.flatMap((t) => (t.repeatOf === undefined ? [] : [`${t.repeatOf.taskId}-${t.repeatOf.date}`]))).toEqual(days.map((t) => t.id));
 		expect(tasks).toHaveLength(loaded.tasks.size + [...loaded.trash.values()].flatMap((e) => e.tasks).length + doneBefore.length);
 		// Later the same day, on another computer: the same text.
-		const written = textOf(first.data);
-		expect(textOf(convertRepeats(readOld(text, `${TODAY}T20:59:00.000Z`).data, `${TODAY}T20:59:00.000Z`, CALENDAR).data)).toBe(written);
+		const written = serializeDb(first.data);
+		expect(serializeDb(convertRepeats(readOld(text, `${TODAY}T20:59:00.000Z`).data, `${TODAY}T20:59:00.000Z`, CALENDAR).data)).toBe(written);
 		// Every record passes the checks of a load and every link holds: nothing is repaired.
-		const { data: read, issues } = validateDb(JSON.parse(written) as Json, NOW);
+		const { data: read, issues } = validateDb(JSON.parse(written) as Json, NOW, CURRENT_FORMAT);
 		expect(issues).toEqual([]);
-		expect(textOf(read)).toBe(written);
-		// A second conversion finds nothing to do.
-		const again = convertRepeats(read, "2027-01-01T10:00:00.000Z", CALENDAR);
-		expect(textOf(again.data)).toBe(written);
-		expect(again.dropped).toEqual({ notes: 0, moves: 0, days: 0 });
+		expect(serializeDb(read)).toBe(written);
 	});
 
 	it("keeps the tasks as they stood, their subtasks and their links", () => {
@@ -279,6 +258,5 @@ describe("a whole file", () => {
 		const record = done("2026-10-02");
 		const h = await recoveredFrom(oldText(db({ tasks: [task] })), [[{ c: "occurrenceRecords", id: "t1:2026-10-02", v: record }]], NOW);
 		expect([...h.store.data.tasks.keys()]).toEqual(["t1", "t1-2026-10-02"]);
-		expect(h.store.data.occurrenceRecords.size).toBe(0);
 	});
 });

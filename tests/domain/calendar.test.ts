@@ -27,7 +27,6 @@ describe("calendar layout", () => {
 			priority: 0,
 			status: "open",
 			completedAt: null,
-			recurrence: null,
 			repeat: null,
 			sortKey: id,
 			createdAt: "2026-10-01T09:00:00.000Z",
@@ -1059,7 +1058,7 @@ describe("#339: the times of a timed entry", () => {
 	const taskAt = (local: string, tz: string, duration: number | null): Task => ({
 		id: "t", title: "T", descriptionNote: null, categoryId: "inbox", tagKeys: [], parentId: null, sectionId: null,
 		scheduled: timed(local, tz), deadline: null, plannedDurationMin: duration, urgent: false, important: false, priority: 0,
-		status: "open", completedAt: null, recurrence: null, repeat: null, sortKey: "a", createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: "2026-01-01T00:00:00.000Z",
+		status: "open", completedAt: null, repeat: null, sortKey: "a", createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: "2026-01-01T00:00:00.000Z",
 	});
 	const contextOf = (zone: string, now: string): CalendarContext => ({ zone, today: "2026-10-02", now, weekStart: "MO" });
 

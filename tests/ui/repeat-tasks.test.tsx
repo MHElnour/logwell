@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { COMPLETE_OCCURRENCE_LABEL, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
 import { EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskInput } from "../../src/app/TaskService";
@@ -417,11 +416,6 @@ async function quickAdd(m: M7Mount, text: string, pick: (model: QuickAddModel) =
 	return [...m.h.app.store.state.tasks.values()].at(-1)!;
 }
 
-const pickOption = async (m: M7Mount, label: string) => {
-	await click(option(await openProp(await openDetails(m, "Gym"), "repeat"), label));
-	await settle();
-};
-
 describe("a repeat that starts in the past", () => {
 	const START = "2026-09-28";
 	const everyThreeDays = { rule: rule({ interval: 3 }), end: { kind: "never" } } as const;
@@ -450,66 +444,3 @@ describe("a repeat that starts in the past", () => {
 	});
 });
 
-// Versions before schema 9 kept a repeat as a series, with a record per day. Files hold neither any more.
-describe("no way to make or change a repeat stores the older form", () => {
-	const older = readFileSync("tests/fixtures/schema-v8.cpbase", "utf8");
-	const preview = (m: M7Mount) => {
-		const result = m.h.app.data.previewImport(older);
-		if (!result.ok) throw new Error(result.message);
-		return result.preview;
-	};
-	const plain = async () => {
-		const m = await mountM7();
-		await m.h.app.tasks.create({ title: "Gym", scheduled: day(FRI), notePath: "Gym.md" });
-		await settle();
-		return m;
-	};
-	const repeating = async () => (await gym(fridays, { notePath: "Gym.md" }, undefined, (m, id) => m.h.app.tasks.create({ title: "Shoes", parentId: id }))).m;
-	const gymId = (m: M7Mount) => [...m.h.app.store.state.tasks.values()].find((t) => t.title === "Gym")!.id;
-
-	it.each<[string, () => Promise<M7Mount>, (m: M7Mount) => Promise<unknown>]>([
-		["a phrase in Quick Add", mountM7, (m) => quickAdd(m, "Gym every tue at 6pm starting oct 12 until dec 1")],
-		["a repeat picked in Quick Add", mountM7, (m) => quickAdd(m, "Gym", (model) => model.setRepeat({ rule: rule({ afterCompletion: true }), end: { kind: "count", count: 3 } }))],
-		["the picker, on a task without a repeat", plain, (m) => pickOption(m, "Daily")],
-		["the picker, on a repeating task", repeating, (m) => pickOption(m, "Yearly")],
-		["the picker, to Never", repeating, (m) => pickOption(m, "Never")],
-		[
-			"the custom editor",
-			plain,
-			async (m) => {
-				const field = await customEditor(m);
-				await click(button(field, "Ends after"));
-				await click(button(field, "Done"));
-			},
-		],
-		...ENTRIES.flatMap(({ name, move }) =>
-			(["only", "later"] as const).map((answer): [string, () => Promise<M7Mount>, (m: M7Mount) => Promise<unknown>] => [
-				`${name}, moving ${answer === "only" ? "only this date" : "every later date too"}`,
-				async () => (await evening()).m,
-				(m) => ((m.answer.value = answer), move(m)),
-			]),
-		),
-		["Complete in the menu", repeating, (m) => run(m, "Complete")],
-		["Skip this occurrence in the menu", repeating, (m) => run(m, "Skip this occurrence")],
-		["Stop repeating in the menu", repeating, (m) => ((m.answer.value = true), run(m, "Stop repeating"))],
-		["Duplicate", repeating, (m) => m.h.app.tasks.duplicate(gymId(m))],
-		["another note", repeating, (m) => m.h.app.tasks.linkNote(gymId(m), "Plan.md")],
-		["a completed day opened again and made to repeat", repeating, async (m) => (await run(m, "Complete"), m.h.app.recurrence.setRepeat(copies(m, gymId(m))[0]!.id, fridays))],
-		["deleted and restored", repeating, async (m) => m.h.app.tasks.restore((await m.h.app.tasks.delete(gymId(m))).batchId)],
-		["an older backup imported in place of everything", repeating, (m) => m.h.app.data.importReplace(preview(m))],
-		["an older backup merged in", repeating, (m) => m.h.app.data.importMerge(preview(m))],
-	])("%s", async (_name, setUp, write) => {
-		const m = await setUp();
-		const before = m.h.app.store.state;
-		await write(m);
-		await settle();
-		const { state } = m.h.app.store;
-		expect(state).not.toBe(before);
-		const trashed = [...state.trash.values()].flatMap((entry) => entry.tasks);
-		expect([...state.tasks.values(), ...trashed].filter((t) => t.recurrence !== null)).toEqual([]);
-		expect([state.occurrenceRecords.size, state.occurrenceOverrides.size]).toEqual([0, 0]);
-		await m.h.store.flush();
-		expect(m.h.dbText()).toContain('"tasks":[');
-		expect(m.h.dbText()).not.toMatch(/"(recurrence|occurrenceRecords|occurrenceOverrides|occurrenceDate)"/u);
-	});
-});

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
+import { CURRENT_FORMAT } from "../../src/persistence/validate";
 import { FakeClock, drainPromises } from "../helpers";
 import { asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, HISTORY_LIMIT } from "../../src/persistence/schema";
@@ -483,7 +484,7 @@ describe("write, reload and recovery", () => {
 			];
 			const chain = chainFrom(entries, "r-000000000000");
 			expect(chain.map((e) => e.rev)).toEqual(["r-y", "r-z"]);
-			expect([...replayJournal(base, chain).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
+			expect([...replayJournal(base, chain, CURRENT_FORMAT).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
 		});
 
 		it("recovery keeps every edit made after a failed write", async () => {

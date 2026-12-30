@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { OccurrenceOverride, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule } from "../../src/domain/types";
-import { datesBefore, daysByTask, occurrenceRecordId, ruleAt, timesLeft } from "../../src/persistence/oldRepeats";
+import type { RepeatEnd, RepeatRule } from "../../src/domain/types";
+import { datesBefore, daysByTask, type OccurrenceOverride, occurrenceRecordId, type OccurrenceRecord, type Recurrence, ruleAt, timesLeft } from "../../src/persistence/oldRepeats";
 import { dateRange, rule } from "../domain/recurrence-fixtures";
 import { elapsed, measured } from "../perf/measure";
-import { CALENDAR, makeTask } from "./fixtures";
-import { currentOf, done, isComing, movedDate, noted, noteDayIn, type OldDay, type OldTask, on, repeating, series, shownOf, skipped, tookOverOn } from "./old-repeats-fixtures";
+import { CALENDAR, makeOldTask } from "./fixtures";
+import { currentOf, done, isComing, movedDate, noted, noteDayIn, type OldDay, type OldRepeating, on, repeating, series, shownOf, skipped, tookOverOn } from "./old-repeats-fixtures";
 
 // Where the repeating tasks of a file up to schema 8 stand: which date is current, and what the conversion asks besides.
 
@@ -60,7 +60,7 @@ describe("the current date (fixed mode)", () => {
 	});
 
 	it("null when the task does not repeat, the series ended or the task is completed", () => {
-		expect(currentOf(makeTask("t1"), [], on("2026-10-05"))).toBeNull();
+		expect(currentOf(makeOldTask("t1"), [], on("2026-10-05"))).toBeNull();
 		expect(currentOf(repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-03T09:00:00.000Z")), [], on("2026-10-05"))).toBeNull();
 		expect(currentOf(repeating(daily, { status: "completed", completedAt: "2026-10-03T09:00:00.000Z" }), [], on("2026-10-05"))).toBeNull();
 	});
@@ -121,7 +121,7 @@ describe("the current date (after completion)", () => {
 	it("a manual skip counts from the day it was skipped (completedOn), an automatic one from its date", () => {
 		const manual = { ...skipped("2026-10-01"), completedOn: "2026-10-05" };
 		expect(currentOf(repeating(every3), [manual], on("2026-10-05"))).toBe("2026-10-08");
-		expect(currentOf(repeating(every3), [skipped("2026-10-01", true)], on("2026-10-05"))).toBe("2026-10-04");
+		expect(currentOf(repeating(every3), [skipped("2026-10-01")], on("2026-10-05"))).toBe("2026-10-04");
 	});
 
 	it("a taken version floor 8,000 years past the base is passed arithmetically, not day by day", () => {
@@ -487,7 +487,7 @@ describe("a reopened date and the day a later date was resolved", () => {
 describe("the notes of a series' days", () => {
 	const daily = repeating(series("2026-10-01", rule()));
 
-	it.each<[string, OldTask, OccurrenceRecord[], string]>([
+	it.each<[string, OldRepeating, OccurrenceRecord[], string]>([
 		["the current day of a running series", daily, [], "2026-10-05"],
 		["the next day once today is done", daily, [done("2026-10-05")], "2026-10-06"],
 		["the day it was stopped on", repeating(series("2026-10-01", rule(), { kind: "never" }, "2026-10-04T10:00:00.000Z")), [], "2026-10-04"],
@@ -514,7 +514,7 @@ describe("moved dates", () => {
 	const dec3 = movedDate("2026-12-28", "2026-12-03");
 
 	describe("which date is current", () => {
-		it.each<[string, OldTask, OccurrenceRecord[], OldDay, string | null, string | null, string[]]>([
+		it.each<[string, OldRepeating, OccurrenceRecord[], OldDay, string | null, string | null, string[]]>([
 			["moved later, before its own day: the next one, shown on the new day", fridays, settled, at("2026-12-12", to21), "2026-12-18", "2026-12-21", []],
 			["moved later, on its own day", fridays, settled, at("2026-12-18", to21), "2026-12-18", "2026-12-21", []],
 			["moved later, the day after its own", fridays, settled, at("2026-12-19", to21), "2026-12-18", "2026-12-21", []],
@@ -588,7 +588,7 @@ describe("moved dates", () => {
 		const lastEarly = movedDate("2026-12-18", "2026-12-14");
 		const toDaily = (end: RepeatEnd) => repeating(series("2026-12-04", [["2026-12-04", rule({ freq: "weekly" })], ["2026-12-12", rule()]], end));
 		const untilThe17th = [...settled, ...dateRange("2026-12-12", "2026-12-17").map((d) => done(d))];
-		it.each<[string, OldTask, OccurrenceRecord[], OccurrenceOverride, string]>([
+		it.each<[string, OldRepeating, OccurrenceRecord[], OccurrenceOverride, string]>([
 			["moved earlier, before an end date", toDaily({ kind: "date", date: "2026-12-18" }), untilThe17th, lastEarly, "2026-12-18"],
 			["moved earlier, the last of a count", toDaily({ kind: "count", count: 9 }), untilThe17th, lastEarly, "2026-12-18"],
 			["not moved, with the one before it moved past it and done", toDaily({ kind: "date", date: "2026-12-18" }), [...untilThe17th.slice(0, -1), done("2026-12-17", "2026-12-21")], movedDate("2026-12-17", "2026-12-21"), "2026-12-18"],

@@ -4,7 +4,6 @@ import type { Repeat, Task } from "../../src/domain/types";
 import { serializeDb } from "../../src/persistence/serializer";
 import { appHarness } from "../app/harness";
 import { rule } from "../domain/recurrence-fixtures";
-import { series } from "./old-repeats-fixtures";
 import { day, emptyDbText, load, loadWithIssues, makeTask, recoveredFrom, timed } from "./fixtures";
 
 // The repeat of a task (`repeat`) and the day of a repeat a completed task was (`repeatOf`) in the file: written, read
@@ -59,15 +58,6 @@ describe("the repeat of a task in the file", () => {
 		["a task that is completed", { ...GYM, status: "completed", completedAt: NOW }, { status: "completed", completedAt: NOW }, `Repeating task "Gym" was completed, so its repeat was removed.`],
 	])("with %s it goes, the task keeps its date, and it is told", (_name, task, rest, issue) => {
 		for (const text of [fileWith([task]), fileWith([], [task])]) expect(tasksOf(text)).toEqual({ tasks: [{ ...GYM, repeat: null, ...rest }], issues: [issue] });
-	});
-
-	it("stays when the task has one of the older form too, which goes", () => {
-		expect(tasksOf(fileWith([{ ...GYM, recurrence: series("2026-10-05", rule()) }]))).toEqual({ tasks: [GYM], issues: [`Repeating task "Gym" had two repeats; the older one was removed.`] });
-	});
-
-	it("of the older form stays when the other one is not readable", () => {
-		const older = series("2026-10-05", rule());
-		expect(tasksOf(fileWith([{ ...GYM, scheduled: null, recurrence: older }])).tasks).toEqual([{ ...GYM, scheduled: null, repeat: null, recurrence: older }]);
 	});
 
 	it("goes with no deadline, as a repeating task has none", () => {

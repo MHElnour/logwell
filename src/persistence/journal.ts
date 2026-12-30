@@ -1,5 +1,5 @@
-import { type CollectionName, type DbData, isCollectionName } from "./schema";
-import { readRecord } from "./validate";
+import type { CollectionName, DbData } from "./schema";
+import type { FileFormat } from "./validate";
 
 // Record-level mutation log. Each save appends one line;
 // recovery = a valid full copy + replay of the entries after it.
@@ -48,25 +48,22 @@ export function parseJournal(text: string): JournalEntry[] {
 	return entries;
 }
 
-/** Applies ops to a copy of the data. Records are validated like file records. */
-export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
-	const next: Record<string, unknown> = { ...data };
-	const copied = new Set<CollectionName>();
+/** Applies ops to a copy of the data. Records are validated like file records; a collection `format` does not have is passed over. */
+export function applyOps<D extends DbData>(data: D, ops: readonly JournalOp[], format: FileFormat<D>): D {
+	const copies = new Map<string, Map<string, unknown>>();
 	for (const op of ops) {
-		if (!isCollectionName(op.c)) continue;
-		if (!copied.has(op.c)) {
-			next[op.c] = new Map(data[op.c] as ReadonlyMap<string, unknown>);
-			copied.add(op.c);
-		}
-		const map = next[op.c] as Map<string, unknown>;
+		const name = format.collections.find((c) => c === op.c);
+		if (name === undefined) continue;
+		const map = copies.get(name) ?? new Map(data[name] as ReadonlyMap<string, unknown>);
+		copies.set(name, map);
 		if (op.v === null) map.delete(op.id);
 		else {
-			const record = readRecord(op.c, op.v, op.id);
+			const record = format.readRecord(name, op.v, op.id, []);
 			if (record === null) map.delete(op.id); // a damaged section record is dropped
 			else map.set(op.id, record);
 		}
 	}
-	return next as unknown as DbData;
+	return { ...data, ...Object.fromEntries(copies) };
 }
 
 /**
@@ -117,6 +114,6 @@ export function chainThrough(entries: readonly JournalEntry[], from: string, tar
 }
 
 /** The content after the entries of a chain. */
-export function replayJournal(data: DbData, chain: readonly JournalEntry[]): DbData {
-	return chain.reduce((d, e) => applyOps(d, e.ops), data);
+export function replayJournal<D extends DbData>(data: D, chain: readonly JournalEntry[], format: FileFormat<D>): D {
+	return chain.reduce((d, e) => applyOps(d, e.ops, format), data);
 }

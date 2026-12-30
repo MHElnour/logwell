@@ -4,10 +4,9 @@ import { buildBoard, buildList, globalSearch, linkedNotes, searchNoteContent, si
 import { RELOAD_LABEL } from "../../src/app/store";
 import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
-import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
+import { asOld, atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
@@ -318,8 +317,7 @@ describe("views, export and import", () => {
 			// As a version before schema 8 stored it: a series, and a record of its done day without the day's time.
 			const data = source.store.data;
 			const gym = { ...data.tasks.get(task.id)!, recurrence: series(TODAY, nine) };
-			const occurrenceRecords = new Map([[occurrenceRecordId(task.id, TODAY), done(TODAY, TODAY, task.id)]]);
-			const backup = oldText({ ...data, tasks: new Map(data.tasks).set(task.id, gym), occurrenceRecords }, 7);
+			const backup = oldText(asOld(data, { tasks: [gym], records: [done(TODAY, TODAY, task.id)] }), 7);
 			expect(backup).not.toContain('"due"');
 			const h = await appHarness();
 			const r = h.app.data.previewImport(backup);

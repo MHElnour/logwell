@@ -3,13 +3,13 @@ import { loadText } from "../../src/persistence/CpbaseStore";
 import { MIGRATIONS, type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
 import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData, inboxCategory } from "../../src/persistence/schema";
 import { parseDbText, serializeDb } from "../../src/persistence/serializer";
+import { type OccurrenceRecord, OLD_FORMAT, type OldDbData, type OldTask, type Recurrence } from "../../src/persistence/oldRepeats";
 import { validateDb } from "../../src/persistence/validate";
-import type { JournalOp } from "../../src/persistence/journal";
 import { dateSpecWallDate } from "../../src/domain/time";
-import type { OccurrenceRecord, Task } from "../../src/domain/types";
+import type { Task } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { done, movedDate, noted, series, skipped } from "./old-repeats-fixtures";
-import { atSchema, BACKUP_ROOT, CALENDAR, day, DB_PATH, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, loadWithIssues, makeTask, oldText, readOld, recoveredFrom, timed } from "./fixtures";
+import { asOld, atSchema, BACKUP_ROOT, CALENDAR, day, DB_PATH, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, type LoggedOp, loadWithIssues, makeOldTask, makeTask, oldText, readOld, recoveredFrom, timed } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema
 // arriving while Logwell is open is in external-versions.test.ts.
@@ -499,27 +499,22 @@ describe("the migration steps", () => {
 		const GYM_NOTE = { path: "Gym.md", linkedAt: "2026-10-02T06:30:00.000Z" };
 		const daily = { recurrence: series("2026-10-01", rule()), descriptionNote: GYM_NOTE };
 		/** A schema 6 file with these tasks, trashed tasks and records. */
-		const v6 = (tasks: Task[], trashed: Task[] = [], records: OccurrenceRecord[] = []): string => {
-			const base = load(emptyDbText());
-			const trash = trashed.length === 0 ? base.trash : new Map([["b1", { batchId: "b1", deletedAt: NOW, tasks: trashed }]]);
-			const occurrenceRecords = new Map(records.map((r) => [`${r.taskId}:${r.occurrenceDate}`, r]));
-			return oldText({ ...base, tasks: new Map(tasks.map((t) => [t.id, t])), trash, occurrenceRecords }, 6);
-		};
+		const v6 = (tasks: OldTask[], trashed: OldTask[] = [], records: OccurrenceRecord[] = []): string => oldText(asOld(load(emptyDbText()), { tasks, trashed, records }), 6);
 		/** The tasks of a file as they are after the upgrade: their day and note. */
 		const shown = (d: DbData): string[] => [...d.tasks.values()].map((t) => `${t.id} ${t.scheduled === null ? "no date" : dateSpecWallDate(t.scheduled)} ${t.descriptionNote?.path ?? "no note"}`);
-		const days = (d: DbData): string[] => [...d.occurrenceOverrides].map(([id, o]) => `${id} ${o.note?.path ?? "no note"}`);
+		const days = (d: OldDbData): string[] => [...d.occurrenceOverrides].map(([id, o]) => `${id} ${o.note?.path ?? "no note"}`);
 
 		it("#221: the note of a repeating task moves to its current day; a plain task keeps its own", () => {
-			const r = readOld(v6([makeTask("t1", daily), makeTask("p", { descriptionNote: GYM_NOTE }), makeTask("t2", { recurrence: daily.recurrence })]), NOW);
+			const r = readOld(v6([makeOldTask("t1", daily), makeOldTask("p", { descriptionNote: GYM_NOTE }), makeOldTask("t2", { recurrence: daily.recurrence })]), NOW);
 			expect(r.issues).toEqual([]);
 			expect(r.migratedFrom).toBe(6);
-			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-05", { taskId: "t1", occurrenceDate: "2026-10-05", note: GYM_NOTE, modifiedAt: GYM_NOTE.linkedAt }]]);
-			expect(r.data.tasks.get("t1")).toEqual(makeTask("t1", { recurrence: daily.recurrence }));
+			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-05", { taskId: "t1", occurrenceDate: "2026-10-05", note: GYM_NOTE }]]);
+			expect(r.data.tasks.get("t1")).toEqual(makeOldTask("t1", { recurrence: daily.recurrence }));
 			expect(r.data.tasks.get("p")?.descriptionNote).toEqual(GYM_NOTE);
 		});
 
 		it("#221: a trashed repeating task's note moves too", () => {
-			const r = readOld(v6([], [makeTask("t1", daily)], [done("2026-10-05")]), NOW);
+			const r = readOld(v6([], [makeOldTask("t1", daily)], [done("2026-10-05")]), NOW);
 			expect(days(r.data)).toEqual(["t1:2026-10-06 Gym.md"]);
 			expect(r.data.trash.get("b1")?.tasks[0]?.descriptionNote).toBeNull();
 		});
@@ -532,17 +527,17 @@ describe("the migration steps", () => {
 			["an unknown zone, read as UTC", "2026-10-05T22:01:00.000Z", "Nowhere/Land", "2026-10-05"],
 			["an unreadable clock, the first date of the series", "", "Europe/Berlin", "2026-10-01"],
 		])("#221: the day is the current one %s", (_name, now, zone, day) => {
-			expect(days(readOld(v6([makeTask("t1", daily)]), now, { ...CALENDAR, zone }).data)).toEqual([`t1:${day} Gym.md`]);
+			expect(days(readOld(v6([makeOldTask("t1", daily)]), now, { ...CALENDAR, zone }).data)).toEqual([`t1:${day} Gym.md`]);
 		});
 
 		it("#221: the note of an ended series stays on the last day it had", () => {
 			const recurrence = series("2026-10-01", rule(), { kind: "never" }, "2026-10-03T10:00:00.000Z");
-			const ended = makeTask("t1", { recurrence, descriptionNote: GYM_NOTE, status: "completed", completedAt: "2026-10-03T10:00:00.000Z" });
+			const ended = makeOldTask("t1", { recurrence, descriptionNote: GYM_NOTE, status: "completed", completedAt: "2026-10-03T10:00:00.000Z" });
 			expect(days(readOld(v6([ended]), NOW).data)).toEqual(["t1:2026-10-03 Gym.md"]);
 		});
 
 		it("#221: a second load, on another day, changes nothing", () => {
-			const first = loadWithIssues(v6([makeTask("t1", daily)], [makeTask("t2", daily)]), NOW).data;
+			const first = loadWithIssues(v6([makeOldTask("t1", daily)], [makeOldTask("t2", daily)]), NOW).data;
 			const again = loadWithIssues(serializeDb(first), "2026-12-24T10:00:00.000Z");
 			expect(again.migratedFrom).toBeNull();
 			expect(again.issues).toEqual([]);
@@ -555,26 +550,22 @@ describe("the migration steps", () => {
 			["the day's note linked later", "Day.md", "2026-10-04T06:00:00.000Z", "Day.md", ['The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']],
 			["the day already has the same note", "Gym.md", "2026-10-01T06:00:00.000Z", "Gym.md", []],
 		])("#221: a day that already has a note keeps the one linked last and the issue names the link that went: %s", (_name, path, linkedAt, stays, issues) => {
-			const base = load(emptyDbText());
-			const own = { taskId: "t1", occurrenceDate: "2026-10-05", note: { path, linkedAt }, modifiedAt: linkedAt };
-			const r = readOld(oldText({ ...base, tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-05", own]]) }), NOW);
+			const own = { taskId: "t1", occurrenceDate: "2026-10-05", note: { path, linkedAt } };
+			const r = readOld(oldText(asOld(load(emptyDbText()), { tasks: [makeOldTask("t1", daily)], overrides: [own] })), NOW);
 			expect(days(r.data)).toEqual([`t1:2026-10-05 ${stays}`]);
 			expect(r.issues).toEqual(issues);
 		});
 
-		it.each([
-			["later than the link", "2026-10-06T08:00:00.000Z", "2026-10-06T08:00:00.000Z"],
-			["earlier than the link", "2026-09-30T08:00:00.000Z", GYM_NOTE.linkedAt],
-		])("#13: a note left on a repeating task joins the move of its current day, on the date it was moved from, with the later time of the two: moved %s", (_name, movedAt, modifiedAt) => {
+		it("#13: a note left on a repeating task joins the move of its current day, on the date it was moved from", () => {
 			// Oct 6 was moved back to Oct 5, so on Oct 5 it is the current one.
-			const own = { ...movedDate("2026-10-06", { kind: "date" as const, date: "2026-10-05" }), modifiedAt: movedAt };
-			const r = readOld(oldText({ ...load(emptyDbText()), tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }), NOW);
-			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-06", { ...own, note: GYM_NOTE, modifiedAt }]]);
+			const own = movedDate("2026-10-06", "2026-10-05");
+			const r = readOld(oldText(asOld(load(emptyDbText()), { tasks: [makeOldTask("t1", daily)], overrides: [own] })), NOW);
+			expect([...r.data.occurrenceOverrides]).toEqual([["t1:2026-10-06", { ...own, note: GYM_NOTE }]]);
 			expect(r.issues).toEqual([]);
 		});
 
 		it("#221: opening writes a pre-migration copy first and the task with its note on its current day after, in the file's own zone", async () => {
-			const text = v6([makeTask("t1", daily)]);
+			const text = v6([makeOldTask("t1", daily)]);
 			const h = harness(text);
 			h.clock.set("2026-10-05T10:00:00.000Z");
 			await h.store.open();
@@ -585,23 +576,23 @@ describe("the migration steps", () => {
 
 		describe("a journal of the older version", () => {
 			/** What a damaged file recovers to from a schema 6 snapshot and the changes journaled after it. */
-			const recovered = async (task: Task, ops: JournalOp[][]): Promise<DbData> => (await recoveredFrom(v6([task]), ops, NOW)).store.data;
-			const put = (t: Task): JournalOp => ({ c: "tasks", id: t.id, v: t });
+			const recovered = async (task: OldTask, ops: LoggedOp[][]): Promise<DbData> => (await recoveredFrom(v6([task]), ops, NOW)).store.data;
+			const put = (t: OldTask): LoggedOp => ({ c: "tasks", id: t.id, v: t });
 
 			it("#221: a note linked after the snapshot moves to the current day", async () => {
-				const data = await recovered(makeTask("t1", { recurrence: daily.recurrence }), [[put(makeTask("t1", daily))]]);
+				const data = await recovered(makeOldTask("t1", { recurrence: daily.recurrence }), [[put(makeOldTask("t1", daily))]]);
 				expect(shown(data)).toEqual(["t1 2026-10-05 Gym.md"]);
 			});
 
 			it("#221: a note unlinked or changed after the snapshot does not come back", async () => {
-				expect(shown(await recovered(makeTask("t1", daily), [[put(makeTask("t1", { recurrence: daily.recurrence }))]]))).toEqual(["t1 2026-10-05 no note"]);
+				expect(shown(await recovered(makeOldTask("t1", daily), [[put(makeOldTask("t1", { recurrence: daily.recurrence }))]]))).toEqual(["t1 2026-10-05 no note"]);
 				const other = { ...daily, descriptionNote: { path: "Other.md", linkedAt: "2026-10-01T06:00:00.000Z" } };
-				expect(shown(await recovered(makeTask("t1", daily), [[put(makeTask("t1", other))]]))).toEqual(["t1 2026-10-05 Other.md"]);
+				expect(shown(await recovered(makeOldTask("t1", daily), [[put(makeOldTask("t1", other))]]))).toEqual(["t1 2026-10-05 Other.md"]);
 			});
 
 			it("#221: a completion journaled after the snapshot decides the current day", async () => {
 				const record = done("2026-10-05");
-				expect(shown(await recovered(makeTask("t1", daily), [[{ c: "occurrenceRecords", id: "t1:2026-10-05", v: record }]]))).toEqual(["t1 2026-10-06 Gym.md", "t1-2026-10-05 2026-10-05 no note"]);
+				expect(shown(await recovered(makeOldTask("t1", daily), [[{ c: "occurrenceRecords", id: "t1:2026-10-05", v: record }]]))).toEqual(["t1 2026-10-06 Gym.md", "t1-2026-10-05 2026-10-05 no note"]);
 			});
 		});
 
@@ -609,7 +600,7 @@ describe("the migration steps", () => {
 			const own = noted("2026-10-05", "Day.md");
 			const TOLD = 'The repeating task "Task t1" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.';
 			/** A text whose repeating task has a note of its own and another on its current day. */
-			const twoNotes = () => oldText({ ...load(emptyDbText()), tasks: new Map([["t1", makeTask("t1", daily)]]), occurrenceOverrides: new Map([["t1:2026-10-05", own]]) });
+			const twoNotes = () => oldText(asOld(load(emptyDbText()), { tasks: [makeOldTask("t1", daily)], overrides: [own] }));
 			const told = (h: Harness) => h.events.flatMap((e) => (e.type === "repaired" ? e.issues : []));
 
 			it.each([
@@ -641,7 +632,7 @@ describe("the migration steps", () => {
 		});
 
 		it("#221: changes made after the migration are replayed on the migrated file", async () => {
-			const h = harness(v6([makeTask("t1", daily)]));
+			const h = harness(v6([makeOldTask("t1", daily)]));
 			h.clock.set("2026-10-05T10:00:00.000Z");
 			await h.store.open();
 			h.addTask(makeTask("new"));
@@ -666,16 +657,11 @@ describe("the migration steps", () => {
 		const timedRule = rule({ time: "07:00", tz: "Europe/Berlin" });
 		const later = rule({ time: "18:00", tz: "Europe/Berlin" });
 		const at = (local: string) => ({ kind: "datetime" as const, local, tz: "Europe/Berlin" });
-		const data = (): DbData => {
-			const of = (id: string, recurrence: Task["recurrence"]) => makeTask(id, { recurrence });
+		const data = (): OldDbData => {
+			const of = (id: string, recurrence: Recurrence | null) => makeOldTask(id, { recurrence });
 			const records = [done("2026-10-01"), done("2026-10-03"), skipped("2026-10-04"), done("2026-10-01", "2026-10-01", "plain"), done("2026-10-01", "2026-10-01", "allday"), done("2026-10-01", "2026-10-01", "trashed"), done("2026-10-01", "2026-10-01", "gone")];
-			const live = [of("t1", series("2026-10-01", [["2026-10-01", timedRule], ["2026-10-03", later]])), of("plain", null), of("allday", series("2026-10-01", rule()))];
-			return {
-				...load(emptyDbText()),
-				tasks: new Map(live.map((t) => [t.id, t])),
-				trash: new Map([["b1", { batchId: "b1", deletedAt: NOW, tasks: [of("trashed", series("2026-10-01", timedRule))] }]]),
-				occurrenceRecords: new Map(records.map((x) => [`${x.taskId}:${x.occurrenceDate}`, x])),
-			};
+			const tasks = [of("t1", series("2026-10-01", [["2026-10-01", timedRule], ["2026-10-03", later]])), of("plain", null), of("allday", series("2026-10-01", rule()))];
+			return asOld(load(emptyDbText()), { tasks, trashed: [of("trashed", series("2026-10-01", timedRule))], records });
 		};
 		const v7 = () => oldText(data(), 7);
 		const FILLED = {
@@ -684,7 +670,7 @@ describe("the migration steps", () => {
 			"t1:2026-10-04": at("2026-10-04T18:00"),
 			"trashed:2026-10-01": at("2026-10-01T07:00"),
 		};
-		const filled = (d: DbData) => Object.fromEntries([...d.occurrenceRecords].flatMap(([id, x]) => (x.due === undefined ? [] : [[id, x.due]])));
+		const filled = (d: OldDbData) => Object.fromEntries([...d.occurrenceRecords].flatMap(([id, x]) => (x.due === undefined ? [] : [[id, x.due]])));
 
 		it("#13: a done or skipped day keeps the time its rule gave it then, in the Trash too; an all-day one, one of a task that no longer repeats and one without a task need none", () => {
 			const r = readOld(v7(), NOW);
@@ -766,11 +752,11 @@ describe("migration runner", () => {
 	});
 });
 
-describe("a yearly rule in the file", () => {
+describe("a yearly rule in an old file", () => {
 	it("#12: clears weekdays and a day of the month on a yearly rule, with an issue", () => {
 		const raw = {
 			format: "checkpoint-db",
-			schemaVersion: CURRENT_SCHEMA_VERSION,
+			schemaVersion: 8,
 			dbId: "db-1",
 			revision: "r-000000000001",
 			categories: [inboxCategory(NOW)],
@@ -797,7 +783,7 @@ describe("a yearly rule in the file", () => {
 				},
 			],
 		};
-		const { data, issues } = validateDb(raw, NOW);
+		const { data, issues } = validateDb(raw, NOW, OLD_FORMAT);
 		const rule = data.tasks.get("t1")?.recurrence?.versions[0]?.rule;
 		expect(rule?.freq).toBe("yearly");
 		expect(rule?.weekdays).toBeNull();

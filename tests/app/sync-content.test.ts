@@ -3,7 +3,7 @@ import { nowInstant } from "../../src/domain/ports";
 import { syncLinkId } from "../../src/domain/types";
 import { convertRepeats } from "../../src/persistence/repeatConversion";
 import { serializeDb } from "../../src/persistence/serializer";
-import { CALENDAR, load } from "../persistence/fixtures";
+import { asOld, CALENDAR, load } from "../persistence/fixtures";
 import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask, syncHarness } from "./sync-harness";
 import { rule } from "../domain/recurrence-fixtures";
 import { series } from "../persistence/old-repeats-fixtures";
@@ -478,10 +478,10 @@ describe("a file from before repeating tasks were normal tasks", () => {
 		const stored = load(old.h.dbText());
 		// Gym as versions before schema 9 stored a repeating task: a series from the first day, no date of its own.
 		const gym = { ...stored.tasks.get(old.id)!, scheduled: null, recurrence: series(firstDay, rule()) };
-		const { data } = convertRepeats({ ...stored, tasks: new Map(stored.tasks).set(old.id, gym) }, nowInstant(old.h.clock), CALENDAR);
+		const { data } = convertRepeats(asOld(stored, { tasks: [gym] }), nowInstant(old.h.clock), CALENDAR);
 		const before = old.h.app.store.state.tasks.get(pack.id)!;
 		expect(data.tasks.get(pack.id)).toEqual({ ...before, status: "open", completedAt: null });
-		const s = await syncHarness(serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() }), old.tt);
+		const s = await syncHarness(serializeDb(data), old.tt);
 		s.h.clock.set(nowInstant(old.h.clock));
 		expect(s.h.app.store.state.tasks.get(old.id)?.repeat).not.toBeNull();
 		for (let sync = 0; sync < 2; sync++) {

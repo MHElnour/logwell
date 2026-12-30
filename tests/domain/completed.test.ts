@@ -26,7 +26,6 @@ function task(id: string, patch: Partial<Task> = {}): Task {
 		priority: 0,
 		status: "completed",
 		completedAt: "2026-10-01T08:00:00.000Z",
-		recurrence: null,
 		repeat: null,
 		sortKey: id,
 		createdAt: "2026-09-01T09:00:00.000Z",

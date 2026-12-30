@@ -2,13 +2,14 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { normalizeRepeatRule } from "../../src/domain/recurrence";
 import { namedRule, writeRepeat } from "../../src/domain/repeat";
-import type { OccurrenceRecord, RepeatRule } from "../../src/domain/types";
+import type { RepeatRule } from "../../src/domain/types";
 import { addDays, dateSpecWallDate, instantDay, instantOf, pad2 } from "../../src/domain/time";
 import { completeRepeat, type RepeatingTask } from "../../src/domain/repeatMoves";
-import { datesBefore, occurrenceRecordId } from "../../src/persistence/oldRepeats";
+import { datesBefore, type OccurrenceRecord } from "../../src/persistence/oldRepeats";
 import { convertRepeats } from "../../src/persistence/repeatConversion";
 import { createEmptyDb } from "../../src/persistence/schema";
 import { caseArb, ruleArb } from "../domain/repeat-arbitraries";
+import { asOld } from "./fixtures";
 import { currentOf, done, movedDate, on, repeating, series, shownOf, skipped } from "./old-repeats-fixtures";
 
 // A repeating task of an old file goes through the same dates as the normal task it becomes.
@@ -24,11 +25,12 @@ describe("a repeat in the old form and in the new one", () => {
 				const zone = after ? shownIn : (r.tz ?? "UTC");
 				const plain = after ? { ...r, weekdays: null, monthly: null, afterCompletion: true } : r;
 				const old = repeating(series(anchor, plain, end));
+				const { recurrence: _recurrence, ...same } = old;
 				const records: OccurrenceRecord[] = [];
 				let current = currentOf(old, records, on(addDays(anchor, -3), weekStart, zone));
 				fc.pre(current !== null);
 				const repeat = writeRepeat(namedRule(normalizeRepeatRule(plain, weekStart), anchor), end, current);
-				let task: RepeatingTask = { ...old, recurrence: null, repeat, scheduled: repeat.start };
+				let task: RepeatingTask = { ...same, repeat, scheduled: repeat.start };
 				let now = "";
 				for (const { late, isAgain, hour } of steps) {
 					const before = current;
@@ -94,12 +96,7 @@ describe("a converted task", () => {
 					fc.pre(currentOf(old, records, ctx) === current);
 					if (moves.length > 0) seen[to! < current ? "earlier" : "later"]++;
 					const now = `${today}T${r.tz === "Pacific/Kiritimati" ? "00" : "12"}:00:00.000Z`;
-					const data = {
-						...createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d-1", now }),
-						tasks: new Map([[old.id, old]]),
-						occurrenceRecords: new Map(records.map((x) => [occurrenceRecordId(x.taskId, x.occurrenceDate), x])),
-						occurrenceOverrides: new Map(moves.map((x) => [occurrenceRecordId(x.taskId, x.occurrenceDate), x])),
-					};
+					const data = asOld(createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d-1", now }), { tasks: [old], records, overrides: moves });
 					let task = convertRepeats(data, now, { zone, weekStart }).data.tasks.get(old.id)!;
 					expect(task.scheduled).toEqual(shownOf(old, records, ctx));
 					if (current !== past.at(-1)) seen.gaps++;
