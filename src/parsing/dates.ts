@@ -1235,7 +1235,9 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 		if (after !== undefined && timeIsNexts(masked, r, after)) {
 			const [timed, bare] = timeToStart(after, r);
 			setDay(timed, after);
-			readings.push(bare);
+			// The `at` of `at noon EOD Friday` is the time's, which the end no longer has.
+			const lead = leadBefore(masked, bare.index);
+			readings.push(lead?.kind === "time" ? readingWith(bare, { index: lead.start, text: masked.slice(lead.start, bare.index + bare.text.length) }) : bare);
 			rest[i + 1] = timed;
 			continue;
 		}
