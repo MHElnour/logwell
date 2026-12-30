@@ -1,6 +1,6 @@
-import { explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, periodsAfter, repeatRuleProblem, ruleSpec, singleVersionRecurrence } from "./recurrence";
-import { addDays, compactIso, DAY_MS, dayNum, dayNumOf, dateSpecWallDate, instantDay, instantOf, isValidLocalDate, wallClockOf, wallMinutesOf, wallMomentAt, wallTimeMs, yearMonthOf, monthLength } from "./time";
-import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
+import { type ComingDates, explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, ownToday, periodsAfter, repeatRuleProblem, ruleAt, ruleSpec, singleVersionRecurrence } from "./recurrence";
+import { addDays, compactIso, DAY_MS, dayNum, dayNumOf, dateSpecDate, dateSpecWallDate, instantDay, instantOf, isValidLocalDate, wallClockOf, wallMinutesOf, wallMomentAt, wallTimeMs, yearMonthOf, monthLength } from "./time";
+import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
 
 // The repeat of a task as the calendar standard writes it (RRULE, RFC 5545), and the dates it gives. Pure: no clock.
 //
@@ -308,4 +308,48 @@ export function nextRepeat(repeat: Repeat, { now, today, zone }: MoveMoment): Re
 	}
 	if (end.kind !== "count") return writeRepeat(rule, end, next);
 	return end.count > passed ? writeRepeat(rule, { kind: "count", count: end.count - passed }, next) : null;
+}
+
+/**
+ * The dates a repeating task has ahead (`ComingDates`): the day it is on, `shown`, then up to `n` in all of the coming
+ * ones, and the last one before the end. Counting from completion only the one that follows if it is done at `at`.
+ */
+export function datesAhead(repeat: Repeat, shown: DateSpec, n: number, at: MoveMoment): ComingDates {
+	const { rule, end } = requireRepeat(repeat);
+	if (rule.afterCompletion) {
+		const next = nextRepeat(repeat, at);
+		return { dates: next === null ? [] : [dateSpecDate(next.start, at.zone)], last: null };
+	}
+	const on = dateSpecDate(shown, at.zone);
+	const dates = [on];
+	for (const spec of upcomingDates(repeat, at)) {
+		if (dates.length >= n) break;
+		const day = dateSpecDate(spec, at.zone);
+		if (day !== on) dates.push(day);
+	}
+	if (end.kind === "never") return { dates, last: null };
+	// The rule has a date in every stretch of its interval, so the last one is near an end date, however far that is.
+	const near = end.kind === "date" ? periodsAfter(end.date, rule.freq, -(rule.interval + 1)) : undefined;
+	let last = dates[dates.length - 1]!;
+	for (const spec of upcomingDates(repeat, at, near)) last = dateSpecDate(spec, at.zone);
+	return { dates, last };
+}
+
+// -- as the screens word it --------------------------------------------------------
+
+export interface ShownRepeat extends RepeatParts {
+	/** The date a rule that names no day takes it from. */
+	anchor: LocalDate;
+}
+
+/** The repeat a task has today as its words and the picker read it, in either form of a repeat; null when it has none. */
+export function shownRepeat({ repeat, recurrence }: Pick<Task, "repeat" | "recurrence">, { today, zone }: ShownDay): ShownRepeat | null {
+	if (repeat !== null) {
+		const { rule, end } = requireRepeat(repeat);
+		// A yearly rule takes its month and day from its date, February 29 included.
+		return { rule: rule.freq === "yearly" ? { ...rule, monthly: null } : rule, end, anchor: ruleDate(repeat) };
+	}
+	if (recurrence === null) return null;
+	// The rule in force today, not a later version that has not started.
+	return { rule: ruleAt(recurrence, ownToday(recurrence, today, zone)), end: recurrence.end, anchor: recurrence.anchor };
 }

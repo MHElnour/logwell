@@ -2,9 +2,10 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type QueryContext, quadrantOf } from "../domain/queries";
 import { quadrantFlags } from "../domain/matrix";
-import { explicitRule, ownToday, ruleAt } from "../domain/recurrence";
-import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../domain/tasks";
-import { dateSpecWallDate } from "../domain/time";
+import { explicitRule } from "../domain/recurrence";
+import { shownRepeat } from "../domain/repeat";
+import { DURATION_RANGE_MESSAGE, doesRepeat, durationMinutesOf } from "../domain/tasks";
+import { dateSpecDate, dateSpecWallDate } from "../domain/time";
 import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { updateTask } from "./actions";
@@ -44,6 +45,8 @@ export function TaskProperties(props: {
 }) {
 	const { host, state, ctx, task, schedule, open, onOpen, onClose } = props;
 	const rec = task.recurrence;
+	const repeat = shownRepeat(task, ctx);
+	const repeats = doesRepeat(task);
 	const { weekStart } = host.settings();
 	const listRef = useRef<HTMLDivElement>(null);
 	/** The minutes typed in the Duration row and not saved yet. */
@@ -54,11 +57,13 @@ export function TaskProperties(props: {
 	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
 	// The rule in force today, which a change made now replaces. Spelled out from the rule's own anchor (not from the date
 	// on screen), so the line and a Custom → Done agree with the row's repeat mark.
-	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(ruleAt(rec, ownToday(rec, ctx.today, ctx.zone)), rec.anchor), end: rec.end };
+	const repeatChoice: RepeatChoice | null = repeat === null ? null : { rule: explicitRule(repeat.rule, repeat.anchor), end: repeat.end };
 	// The picker names weekdays and days from the current occurrence (the series' first date may be long past), and
 	// its Weekly and Monthly presets store them, so the hint and the stored rule agree. A moved date counts as the rule gives it.
 	// They are days of the zone the time is in, as the rule stores them: from another zone the row can show the day before or after.
-	const repeatAnchor = current ?? rec?.anchor ?? (schedule === null ? ctx.today : dateSpecWallDate(schedule));
+	// A task that keeps its own repeat starts a new rule on the date it shows.
+	const repeatAnchor =
+		task.repeat !== null && schedule !== null ? dateSpecDate(schedule, task.repeat.start.kind === "datetime" ? task.repeat.start.tz : ctx.zone) : (current ?? rec?.anchor ?? (schedule === null ? ctx.today : dateSpecWallDate(schedule)));
 	const category = state.categories.get(task.categoryId);
 	const quadrant = quadrantOf(task);
 
@@ -115,10 +120,10 @@ export function TaskProperties(props: {
 
 	return (
 		<div class="cp-details-fields" ref={listRef}>
-			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, rec !== null)}
+			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, repeats)}
 			{/* A subtask does not repeat. */}
 			{task.parentId === null && (
-				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, rec?.anchor ?? repeatAnchor, ctx.today, weekStart, ctx.zone)} isNone={rec === null}>
+				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, repeat?.anchor ?? repeatAnchor, ctx.today, weekStart, ctx.zone)} isNone={repeat === null}>
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}
@@ -127,7 +132,8 @@ export function TaskProperties(props: {
 							anchor={repeatAnchor}
 							today={ctx.today}
 							weekStart={weekStart}
-							seriesAnchor={rec?.anchor}
+							// "Yearly" keeps the date of a yearly repeat; a series keeps its first date whatever its rule.
+							seriesAnchor={rec?.anchor ?? (repeat?.rule.freq === "yearly" ? repeat.anchor : undefined)}
 							explicitFor={repeatAnchor}
 							datesOf={(choice, n) => host.app.recurrence.datesAfterEdit(task.id, choice.rule, choice.end, n)}
 							readDate={dateReader(host, ctx.zone)}
@@ -141,7 +147,7 @@ export function TaskProperties(props: {
 				</PropertyRow>
 			)}
 			{/* A repeating task has no deadline, so the row is not offered (a deadline is cleared when it starts repeating). */}
-			{rec === null && dateRow("deadline", "Deadline", <Icon host={host} icon={ICON.deadline} />, task.deadline, false)}
+			{!repeats && dateRow("deadline", "Deadline", <Icon host={host} icon={ICON.deadline} />, task.deadline, false)}
 			<PropertyRow
 				{...row("duration")}
 				pop={{ focus: "input" }}

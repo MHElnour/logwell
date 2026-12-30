@@ -248,10 +248,10 @@ export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null,
 		host,
 		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
 		(r) => {
-			const base =
-				choice === null
-					? `"${task.title}" no longer repeats.`
-					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor, ctx.zone, ctx.today)}.`;
+			// A rule that names no day takes it from the repeat the task has now.
+			const kept = host.app.store.state.tasks.get(task.id)?.repeat;
+			const from = task.recurrence?.anchor ?? (kept == null ? anchor : ruleDate(kept));
+			const base = choice === null ? `"${task.title}" no longer repeats.` : `"${task.title}" repeats ${ruleText(choice, from, ctx.zone, ctx.today)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);

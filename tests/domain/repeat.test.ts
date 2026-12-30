@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextRepeat, readRepeat, repeatDates, requireRepeat, ruleDate, upcomingDates, writeRepeat } from "../../src/domain/repeat";
+import { datesAhead, nextRepeat, readRepeat, repeatDates, requireRepeat, ruleDate, shownRepeat, upcomingDates, writeRepeat } from "../../src/domain/repeat";
 import { dateSpecWallDate } from "../../src/domain/time";
 import type { DateSpec, Repeat, RepeatEnd, RepeatRule } from "../../src/domain/types";
 import { firstOf } from "../helpers";
@@ -175,6 +175,45 @@ describe("the coming dates of a repeat", () => {
 		["include one that shows today although its own day is over", newYork, "2026-10-08", ["2026-10-07", "2026-10-08", "2026-10-09"]],
 	])("%s", (_name, repeat, today, dates, from) => {
 		expect(firstOf(upcomingDates(repeat, { today, zone: "Europe/Berlin" }, from), 3).map(dateSpecWallDate)).toEqual(dates);
+	});
+});
+
+describe("the dates a repeating task has ahead", () => {
+	const daily = (end: RepeatEnd = never) => writeRepeat(rule(), end, "2026-10-05");
+	const fromDone = (end: RepeatEnd = never) => writeRepeat(rule({ interval: 3, afterCompletion: true }), end, "2026-10-05");
+	const every2ndMonday = writeRepeat(rule({ freq: "weekly", interval: 2, weekdays: ["MO"] }), until("2027-03-31"), "2026-10-05");
+
+	it.each<[string, Repeat, string, string[], string | null]>([
+		["are the one it is on and those after its own date", daily(), "2026-10-05", ["2026-10-05", "2026-10-06", "2026-10-07"], null],
+		["are the one it is on first, also when it moved later", daily(), "2026-10-20", ["2026-10-20", "2026-10-06", "2026-10-07"], null],
+		["name a day once, when it moved onto the next date", daily(), "2026-10-06", ["2026-10-06", "2026-10-07", "2026-10-08"], null],
+		["end with the count", daily(times(2)), "2026-10-05", ["2026-10-05", "2026-10-06"], "2026-10-06"],
+		["name the last of a count beyond those shown", daily(times(30)), "2026-10-05", ["2026-10-05", "2026-10-06", "2026-10-07"], "2026-11-03"],
+		["name the last day before an end date", every2ndMonday, "2026-10-05", ["2026-10-05", "2026-10-19", "2026-11-02"], "2027-03-22"],
+		["name the last day before an end date far away", daily(until("9999-12-31")), "2026-10-05", ["2026-10-05", "2026-10-06", "2026-10-07"], "9999-12-31"],
+		["are only the one it is on when no date comes after it", daily(times(1)), "2026-10-05", ["2026-10-05"], "2026-10-05"],
+		["are the one after done today, past its own date, when it counts from completion", fromDone(), "2026-10-05", ["2026-10-07"], null],
+		["are none when done today would be the last", fromDone(times(1)), "2026-10-05", [], null],
+	])("%s", (_name, repeat, shown, dates, last) => {
+		const at = { now: "2026-10-01T10:00:00.000Z", today: "2026-10-01", zone: "Europe/Berlin" };
+		expect(datesAhead(repeat, day(shown), 3, at)).toEqual({ dates, last });
+	});
+});
+
+describe("the repeat of a task as the screens word it", () => {
+	const yearly = writeRepeat(rule({ freq: "yearly" }), never, "2028-02-29");
+	const at = { today: "2026-10-01", zone: "Europe/Berlin" };
+
+	it.each<[string, Repeat, Partial<RepeatRule>, string]>([
+		["takes the weekday from the date of the rule", writeRepeat(rule({ freq: "weekly", weekdays: ["MO"] }), never, "2026-10-05"), { weekdays: ["MO"], monthly: null }, "2026-10-05"],
+		["names no day of the month for a yearly rule, which has its date", yearly, { monthly: null }, "2000-02-29"],
+		["keeps February 29 on its February 28", { ...yearly, start: day("2029-02-28") }, { monthly: null }, "2000-02-29"],
+	])("%s", (_name, repeat, patch, anchor) => {
+		expect(shownRepeat({ repeat, recurrence: null }, at)).toMatchObject({ rule: patch, end: never, anchor });
+	});
+
+	it("is null for a task that does not repeat", () => {
+		expect(shownRepeat({ repeat: null, recurrence: null }, at)).toBeNull();
 	});
 });
 

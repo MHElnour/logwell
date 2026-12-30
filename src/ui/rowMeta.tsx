@@ -3,7 +3,7 @@ import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
 import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf, specDate } from "../domain/queries";
 import { occurrenceDateOf, recordsOf } from "../domain/recurrence";
 import { tagLabel } from "../domain/tags";
-import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
+import { type SubtaskCount, goesOn } from "../domain/tasks";
 import { pluralWord } from "../domain/text";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -185,7 +185,7 @@ export function metaMarks(host: UiHost, state: DbData, entry: ListEntry, ctx: Qu
 	const category = o.showCategory ? state.categories.get(task.categoryId) : undefined;
 	const list = category === undefined ? null : listMark(category);
 	const tags = tagMarks(state, task.tagKeys);
-	const repeats = entry.occurrence === null && isActiveSeries(task);
+	const repeats = entry.occurrence === null && goesOn(task);
 	const rest = [
 		deadlineMark(host, entry, ctx),
 		repeats ? movedMark(host, state, entry, ctx) : null,

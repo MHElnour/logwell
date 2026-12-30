@@ -33,7 +33,7 @@ import {
 	startRecurrence,
 	takenProblem,
 } from "../domain/recurrence";
-import type { MoveMoment } from "../domain/repeat";
+import { datesAhead, type MoveMoment } from "../domain/repeat";
 import { changeRepeat, completeRepeat, isRepeatingTask, neverRepeat, type RepeatingTask, skipRepeat, startRepeat, stopRepeat } from "../domain/repeatMoves";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
 import { sameJson } from "../domain/text";
@@ -313,6 +313,7 @@ export class RecurrenceService {
 			throw err;
 		}
 		const task = requireTask(tx, taskId);
+		if (isRepeatingTask(task)) return datesAhead(task.repeat, task.scheduled, n, { ...this.context(tx), now: tx.now });
 		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx), tx.now);
 	}
 

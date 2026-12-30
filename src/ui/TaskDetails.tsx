@@ -1,7 +1,8 @@
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, ownToday, projectedSpec, recordsOf, ruleSpec } from "../domain/recurrence";
+import { type ProjectedKind, describeRule, projectedSpec, recordsOf, ruleSpec, singleVersionRecurrence } from "../domain/recurrence";
+import { shownRepeat } from "../domain/repeat";
 import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
@@ -92,11 +93,11 @@ export function TaskDetails(props: {
 	}
 	const parent = task.parentId === null ? undefined : state.tasks.get(task.parentId);
 	// A repeating task has no schedule of its own; its current occurrence is what the pane shows and edits.
-	const rec = task.recurrence;
 	const schedule = host.app.effectiveSchedule(task);
 	const dueSpec = dueSpecOf(task, schedule);
-	// The rule in force today (a later version that has not started yet is not the repeat the task has now).
-	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: rec === null ? null : describeRule(rec, ownToday(rec, ctx.today, ctx.zone)) });
+	const repeat = shownRepeat(task, ctx);
+	// The rule without its time, which the date says.
+	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: repeat === null ? null : describeRule(singleVersionRecurrence(repeat.anchor, repeat.rule)) });
 	const isDueToday = task.status !== "completed" && dateTone(dueSpec, ctx.zone, ctx.today) === "today";
 	const priorityHue = PRIORITY_HUE[task.priority];
 	const day = dayView(host, task, ctx, selectedDay);
