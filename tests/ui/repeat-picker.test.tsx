@@ -1216,6 +1216,32 @@ describe("the picker with series, panes and the calendar", () => {
 		});
 	});
 
+	describe("the repeat in force today, for a time the app shows on another day", () => {
+		// The app shows Europe/Berlin on Thursday Oct 1. 01:00 in Tokyo is 18:00 of the day before here, so the date shown
+		// today is Friday Oct 2 in the zone of the repeat, and a change made today starts on that date.
+		it("#349: a repeat changed today shows the new rule at once, and a new end alone keeps it", async () => {
+			const m = await mountM7();
+			const t = await create(m, "Call", { scheduled: { kind: "datetime", local: "2026-09-25T01:00", tz: "Asia/Tokyo" }, repeat: weeklyFriday });
+			const versions = () => taskById(m, t.id).recurrence!.versions.map((v) => [v.effectiveFrom, v.rule.freq]);
+			const section = await showInbox(m);
+			const pane = await openDetails(m, "Call");
+			await openProp(pane, "repeat");
+			await click(q(pane, '[data-option="daily"]'));
+			expect(versions()).toEqual([["2026-09-25", "weekly"], ["2026-10-02", "daily"]]);
+			expect(propValue(pane, "repeat")).toBe("Every day, 01:00 Tokyo time");
+			expect(rowFor(section, "Call").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every day at 01:00 Tokyo time");
+			expect(q(pane, ".cp-due-chip").getAttribute("aria-label")).toMatch(/· every day$/u);
+			// The picker opens on the rule in force, so an end is all that "Done" changes.
+			await openProp(pane, "repeat");
+			await click(q(pane, '[data-option="custom"]'));
+			await click(seg(pane, "count"));
+			await click(done(pane));
+			expect(taskById(m, t.id).recurrence!.end.kind).toBe("count");
+			expect(versions()).toEqual([["2026-09-25", "weekly"], ["2026-10-02", "daily"]]);
+			expect(propValue(pane, "repeat")).toMatch(/^Every day, 01:00 Tokyo time/u);
+		});
+	});
+
 	describe("a typed timed repeat shows its time", () => {
 		it("the chip label says 'every Mon at 17:00'", () => {
 			const chip = {

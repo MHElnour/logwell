@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, resolvedOn, restartedRule, restartedSeries, ruleAt, ruleSpec, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, timeOnOwnDay, versionAt, weekdayOf } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, ownToday, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, resolvedOn, restartedRule, restartedSeries, ruleAt, ruleSpec, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, timeOnOwnDay, versionAt, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type WeekStart, type Weekday } from "../../src/domain/types";
 import { dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
@@ -1054,6 +1054,34 @@ describe("a series seen from another zone starts from today", () => {
 		const r = rule(timed);
 		expect(ownDayShownFrom(r, "2026-10-06", zone)).toBe(expected);
 		expect(shownDay(r, expected, zone)).toBe("2026-10-06");
+	});
+
+	// Tuesday 2026-10-06 is today. A change of the repeat made today starts on the date the app shows today, so that date
+	// is "today" for the question which rule is in force.
+	const weekly = (timed: Partial<RepeatRule>) => rule({ freq: "weekly", weekdays: ["FR"], ...timed });
+	const changedOn = (from: string, timed: Partial<RepeatRule>, later: Partial<RepeatRule> = timed): Recurrence => ({ ...series("2026-10-02", weekly(timed)), versions: [{ effectiveFrom: "2026-10-02", rule: weekly(timed) }, { effectiveFrom: from, rule: rule(later) }] });
+	it.each<[string, Recurrence, string, string, RepeatRule["freq"]]>([
+		["a time shown the day before its own date, changed today", changedOn("2026-10-07", { time: "07:00", tz: BERLIN }), LOS_ANGELES, "2026-10-07", "daily"],
+		["a time shown the day before its own date, to change tomorrow", changedOn("2026-10-08", { time: "07:00", tz: BERLIN }), LOS_ANGELES, "2026-10-07", "weekly"],
+		["a time shown the day after its own date, changed today", changedOn("2026-10-05", { time: "23:00", tz: NEW_YORK }), BERLIN, "2026-10-05", "daily"],
+		["a time shown the day after its own date, changed on the day with today's number", changedOn("2026-10-06", { time: "23:00", tz: NEW_YORK }), BERLIN, "2026-10-05", "weekly"],
+		["a time that only the new rule shows the day before its own date", changedOn("2026-10-07", { time: "12:00", tz: BERLIN }, { time: "07:00", tz: BERLIN }), LOS_ANGELES, "2026-10-07", "daily"],
+		["a time in the display zone, changed today", changedOn("2026-10-06", { time: "07:00", tz: BERLIN }), BERLIN, "2026-10-06", "daily"],
+		["a time in the display zone, to change tomorrow", changedOn("2026-10-07", { time: "07:00", tz: BERLIN }), BERLIN, "2026-10-06", "weekly"],
+		["no time", changedOn("2026-10-06", {}), LOS_ANGELES, "2026-10-06", "daily"],
+		["a repeat that was never changed", series("2026-10-02", weekly({ time: "07:00", tz: BERLIN })), LOS_ANGELES, "2026-10-07", "weekly"],
+	])("#349: today as a date of the series, for %s", (_name, rec, zone, day, freq) => {
+		expect(ownToday(rec, "2026-10-06", zone)).toBe(day);
+		expect(ruleAt(rec, day).freq).toBe(freq);
+	});
+
+	// Counted from completion until today, and from today every second Monday: the copy starts on the first of those.
+	it("#349: a copy takes the rule in force on the date shown today", () => {
+		const timed = { time: "07:00", tz: BERLIN };
+		const mondays = rule({ freq: "weekly", interval: 2, weekdays: ["MO"], ...timed });
+		const rec: Recurrence = { ...series("2026-10-02", rule({ afterCompletion: true, ...timed })), versions: [{ effectiveFrom: "2026-10-02", rule: rule({ afterCompletion: true, ...timed }) }, { effectiveFrom: "2026-10-07", rule: mondays }] };
+		const copy = restartedSeries(repeating(rec), [], on("2026-10-06", "MO", LOS_ANGELES));
+		expect([copy.anchor, copy.versions.map((v) => v.rule.weekdays)]).toEqual(["2026-10-12", [["MO"]]]);
 	});
 
 	// Tuesday 2026-10-06 is today. The source started on Friday Oct 2 and nothing was completed, so it is overdue.

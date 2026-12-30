@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type QueryContext, quadrantOf } from "../domain/queries";
 import { quadrantFlags } from "../domain/matrix";
-import { explicitRule, ruleAt } from "../domain/recurrence";
+import { explicitRule, ownToday, ruleAt } from "../domain/recurrence";
 import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../domain/tasks";
 import { dateSpecWallDate } from "../domain/time";
 import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
@@ -52,8 +52,9 @@ export function TaskProperties(props: {
 	const dates = { scheduled: useRef<DateInputs | null>(null), deadline: useRef<DateInputs | null>(null) };
 	// The day the date row shows, which names what an entry moves.
 	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
-	// Spelled out from the rule's own anchor (not from the date on screen), so the line and a Custom → Done agree with the row's repeat mark.
-	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(ruleAt(rec, ctx.today), rec.anchor), end: rec.end };
+	// The rule in force today, which a change made now replaces. Spelled out from the rule's own anchor (not from the date
+	// on screen), so the line and a Custom → Done agree with the row's repeat mark.
+	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(ruleAt(rec, ownToday(rec, ctx.today, ctx.zone)), rec.anchor), end: rec.end };
 	// The picker names weekdays and days from the current occurrence (the series' first date may be long past), and
 	// its Weekly and Monthly presets store them, so the hint and the stored rule agree. A moved date counts as the rule gives it.
 	// They are days of the zone the time is in, as the rule stores them: from another zone the row can show the day before or after.

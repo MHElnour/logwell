@@ -1,4 +1,4 @@
-import { describeEnd, describeRule, versionAt } from "../domain/recurrence";
+import { describeEnd, describeRule, ownToday, ruleAt } from "../domain/recurrence";
 import { isActiveSeries } from "../domain/tasks";
 import type { LocalDate, Task } from "../domain/types";
 import { Icon } from "./common";
@@ -16,7 +16,8 @@ export function RepeatChip({ host, task, today, zone }: { host: UiHost; task: Ta
 	if (!isActiveSeries(task)) return null;
 	const rec = task.recurrence;
 	// The rule in force today, not a later version that has not started.
-	const full = withTime(describeRule(rec, today), versionAt(rec, today).rule, zone, today);
+	const own = ownToday(rec, today, zone);
+	const full = withTime(describeRule(rec, own), ruleAt(rec, own), zone, today);
 	const end = describeEnd(rec, today);
 	return (
 		<span class="cp-meta-repeat" role="img" aria-label={end === null ? `Repeats ${full}` : `Repeats ${full} · ${end}`}>

@@ -806,6 +806,21 @@ export function ownDayShownFrom(r: RepeatRule, day: LocalDate, zone: string): Lo
 	return dateOf(last);
 }
 
+/**
+ * Today as a day of the series, to read the version in force today with (`versionAt`, `ruleAt`, `describeRule`). A
+ * version is in force from the day the app shows its first date, which for a time in another zone is the day before or
+ * after `effectiveFrom`: so it is the day the newest version that has begun gives for today, the day a change of the
+ * repeat made today starts on. `today` itself for every rule in the zone of the app or without a time.
+ */
+export function ownToday(rec: Recurrence, today: LocalDate, zone: string): LocalDate {
+	for (let i = rec.versions.length - 1; i > 0; i--) {
+		const v = rec.versions[i]!;
+		const day = ownDayShownFrom(v.rule, today, zone);
+		if (v.effectiveFrom <= day) return day;
+	}
+	return ownDayShownFrom(rec.versions[0]!.rule, today, zone);
+}
+
 /** What a done or skipped date was due then: the day, or the day and time, its record keeps. No rule changes it afterwards. */
 export function recordSpec(record: OccurrenceRecord): DateSpec {
 	return record.due ?? { kind: "date", date: record.occurrenceDate };
@@ -1347,10 +1362,10 @@ export function restartedSeries(task: Task & { recurrence: Recurrence }, records
 	const { today, weekStart } = ctx;
 	const cur = currentOccurrence(task, records, ctx);
 	// Today as a date of the rule: the anchor is a day of the rule's own zone.
-	const from = ownDayShownFrom(ruleAt(rec, today), today, ctx.zone);
+	const from = ownToday(rec, today, ctx.zone);
 	let anchor = from;
 	if (cur !== null && ruleDay(rec, cur, ctx.zone) >= today) anchor = cur;
-	else if (!ruleAt(rec, today).afterCompletion) {
+	else if (!ruleAt(rec, from).afterCompletion) {
 		const next = generate(compile(rec), dayNum(from), Infinity, weekStart).next();
 		if (next.done !== true) anchor = dateOf(next.value);
 	}
