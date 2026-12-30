@@ -839,12 +839,17 @@ export function takenProblem(taskId: ID, date: LocalDate, records: readonly Occu
 }
 
 /**
- * The display-zone day a done or skipped date had, whatever day it was moved to: its own date, which a time from another
- * zone shows the day before or after. For one that was moved the rule says it, since the record keeps the day it went to.
+ * The day and time a done or skipped date had, whatever day it was moved to. For one that was moved the rule says it, since
+ * the record keeps the day it went to.
  */
-function recordDay(rec: Recurrence, record: OccurrenceRecord, zone: string): LocalDate {
+function unmovedSpec(rec: Recurrence, record: OccurrenceRecord): DateSpec {
 	const due = recordSpec(record);
-	return dateSpecWallDate(due) === record.occurrenceDate ? dateSpecDate(due, zone) : ruleDay(rec, record.occurrenceDate, zone);
+	return dateSpecWallDate(due) === record.occurrenceDate ? due : ruleSpec(rec, record.occurrenceDate);
+}
+
+/** The display-zone day of that date: a time from another zone shows it the day before or after its own. */
+function recordDay(rec: Recurrence, record: OccurrenceRecord, zone: string): LocalDate {
+	return dateSpecDate(unmovedSpec(rec, record), zone);
 }
 
 /** Why no date can be moved to `day` of the display zone: one there is done or skipped already. Null when none is. */
@@ -854,7 +859,12 @@ function takenDayProblem(task: Series, day: LocalDate, records: readonly Occurre
 
 /** Why a repeat cannot start again on `to`: that day, or the date it would have there, is done or skipped already. Null when neither is. */
 export function restartProblem(task: Series, to: DateSpec, records: readonly OccurrenceRecord[], zone: string): string | null {
-	return takenDayProblem(task, dateSpecDate(to, zone), records, zone) ?? takenProblem(task.id, dateSpecWallDate(to), records);
+	const taken = takenDayProblem(task, dateSpecDate(to, zone), records, zone);
+	const own = recordOf(task.id, dateSpecWallDate(to), records);
+	if (taken !== null || own === undefined) return taken;
+	// It shows on another day than `to`, so the reason names it as the date it is.
+	const spec = unmovedSpec(task.recurrence, own);
+	return spec.kind === "datetime" ? `In ${zoneName(spec.tz)} time ${monthDayText(own.occurrenceDate)} is already completed or skipped.` : TAKEN_TEXT;
 }
 
 /** Tells whether a task has a date (`hasDate`); one that no longer repeats has only those done or skipped. */
@@ -1250,16 +1260,19 @@ const UNMOVABLE: Readonly<Record<Exclude<ProjectedKind, "current" | "future">, s
 };
 
 /**
- * Why a new time on the day a date shows cannot go to every later date, where the days the app shows give no reason: in
- * `tz`, the zone of the rule's time, it is on the day of the date before it, `previous`, or earlier. The repeat cannot keep
- * its date then (`timeOnOwnDay`), and that day is not free for it to start again on. Null when the time is on a later day there.
+ * Why a new time, or none, on the day a date shows cannot go to every later date, where the days the app shows give no
+ * reason: in `tz`, the zone of the rule's time, it is on the day of the date before it, `previous`, or earlier. The repeat
+ * cannot keep its date then (`timeOnOwnDay`), and that day is not free for it to start again on. Null when it is on a later
+ * day there.
  */
 function elsewhereProblem(taskId: ID, tz: string | null, to: DateSpec, previous: LocalDate | null, records: readonly OccurrenceRecord[]): string | null {
-	if (tz === null || previous === null || to.kind === "date") return null;
-	const there = dateSpecDate(to, tz);
+	if (tz === null || previous === null) return null;
+	const there = to.kind === "date" ? to.date : dateSpecDate(to, tz);
 	if (there > previous) return null;
-	const reason = recordOf(taskId, there, records) === undefined ? "and it has to stay after the date before it" : "which is already completed or skipped";
-	return `In ${zoneName(tz)} time this is on ${monthDayText(there)}, ${reason}.`;
+	// A day without a time is the same day in every zone: there the reason is where the date before it is.
+	const [what, date, after] = to.kind === "date" ? ["the date before it", previous, "that"] : ["this", there, "the date before it"];
+	const reason = recordOf(taskId, date, records) === undefined ? `and it has to stay after ${after}` : "which is already completed or skipped";
+	return `In ${zoneName(tz)} time ${what} is on ${monthDayText(date)}, ${reason}.`;
 }
 
 /**

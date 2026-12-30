@@ -964,11 +964,15 @@ describe("a missed date", () => {
 
 		// Daily 01:00 in Berlin from Oct 5 shows at 19:00 of the day before in New York. The date of Oct 7 shows on Tuesday
 		// Oct 6; 17:30 that day is 23:30 on Oct 6 in Berlin, the day of the date before it. The repeat cannot keep its date
-		// there, and cannot start again on a day that is done or missed.
-		it.each<[string, boolean, string]>([
-			["done", true, "In Berlin time this is on Oct 6, which is already completed or skipped."],
-			["missed", false, "In Berlin time this is on Oct 6, and it has to stay after the date before it."],
-		])("#349: a new time that the zone of the repeat has on the day of the %s date before it is refused with that reason, and can go to this date alone", async (_name, isDone, reason) => {
+		// there, and cannot start again on a day that is done or missed. Without a time that Tuesday is Oct 6 too.
+		const at1730 = timedIn("2026-10-06T17:30", "America/New_York");
+		const allDay: DateSpec = { kind: "date", date: "2026-10-06" };
+		it.each<[string, string, boolean, DateSpec, string]>([
+			["a new time that", "done", true, at1730, "In Berlin time this is on Oct 6, which is already completed or skipped."],
+			["a new time that", "missed", false, at1730, "In Berlin time this is on Oct 6, and it has to stay after the date before it."],
+			["a day without a time that", "done", true, allDay, "In Berlin time the date before it is on Oct 6, which is already completed or skipped."],
+			["a day without a time that", "missed", false, allDay, "In Berlin time the date before it is on Oct 6, and it has to stay after that."],
+		])("#349: %s the zone of the repeat has on the day of the %s date before it is refused with that reason, and can go to this date alone", async (_what, _name, isDone, to, reason) => {
 			const h = await setup("2026-10-04T10:00:00.000Z");
 			h.app.settings.zone = () => "Europe/Berlin";
 			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn("2026-10-05T01:00", "Europe/Berlin"), repeat: { rule: rule() } })).task;
@@ -980,7 +984,6 @@ describe("a missed date", () => {
 			}
 			at(h, "2026-10-06T15:00:00.000Z");
 			expect([h.app.queryContext().today, current(h, id)]).toEqual(["2026-10-06", "2026-10-07"]);
-			const to = timedIn("2026-10-06T17:30", "America/New_York");
 			expect(h.app.recurrence.moveChoices(id, "2026-10-07", to)).toMatchObject({ only: null, later: reason });
 			const { state } = h.app.store;
 			await expectDomainError(h.app.tasks.update(id, { scheduled: to, occurrence: { date: "2026-10-07", scope: "later" } }), "InvalidValue", reason);
@@ -2725,7 +2728,7 @@ describe("moving a date", () => {
 								await write1();
 								expect(task(h, id).recurrence).toEqual(recurrence);
 								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
-							} else if (!isOwnDay && settled.has(target)) expect(await write1(/^That date is already completed or skipped\.$/u)).toBe(false);
+							} else if (!isOwnDay && settled.has(target)) expect(await write1(/^That date is already completed or skipped\.$|^In New York time \w+ \d+ is already completed or skipped\.$/u)).toBe(false);
 							else if (step.what === "later" && !isOwnDay && earlier !== undefined && target <= dayOf(earlier)) expect(await write1(tooEarly)).toBe(false);
 							else if (await write1(isTaken || step.what === "later" ? tooEarly : undefined)) {
 								expect(task(h, id)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
@@ -2864,6 +2867,24 @@ describe("moving a date", () => {
 			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "only"), "It has to stay after the date before it, Oct 6.");
 			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-07"), "only"));
 			expect(seen("2026-10-13")).toEqual(["2026-10-05 done", "2026-10-07 current", "2026-10-13"]);
+		});
+
+		// The Thursday goes back to the Tuesday between them with every later date. That Tuesday is free, but the repeat would
+		// start on it as Oct 6, the date in Berlin that shows on the Monday and is done.
+		it("#349: a free day whose number is that of a done date in the zone of the repeat is refused with that reason", async () => {
+			const { h, id, to } = await started(before("2026-10-05T19:00", ["MO", "TH"], "2026-10-06", ["TU", "FR"]), "from another zone", "done", "2026-10-08");
+			const reason = "In Berlin time Oct 6 is already completed or skipped.";
+			expect(h.app.recurrence.moveChoices(id, current(h, id)!, to("2026-10-06"))).toMatchObject({ only: null, later: reason });
+			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "later"), reason);
+			await refused(h, h.app.tasks.update(id, { scheduled: to("2026-10-06") }), reason);
+		});
+
+		// That date was moved to the Wednesday alone and done there: the reason still names the zone of the repeat.
+		it("#349: the reason names the zone of the repeat, also when the done date was moved", async () => {
+			const { h, id, to } = await started(before("2026-10-05T19:00", ["MO", "TH"], "2026-10-06", ["TU", "FR"]), "from another zone", "missed", "2026-10-05");
+			await move(h, id, current(h, id)!, to("2026-10-07"), "only");
+			await h.app.recurrence.complete(id);
+			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "later"), "In Berlin time Oct 6 is already completed or skipped.");
 		});
 
 		// Every Tuesday and Friday 01:00 in Berlin shows on Monday and Thursday in New York. The Thursday goes back to the
