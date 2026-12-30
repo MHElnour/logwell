@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { DateTime, Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
-import { agreedValues, type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, readSyncedValues, type ShownAs, shownAsNow, syncedValues, syncsToCalendar, updatedEvent, usualShownAs, valuesIn } from "../../src/domain/caldav/event";
+import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, readSyncedValues, type ShownAs, shownAsNow, syncedValues, syncsToCalendar, updatedEvent, usualShownAs, valuesIn } from "../../src/domain/caldav/event";
 import type { DateSpec, Task } from "../../src/domain/types";
 import { day, makeTask, timed } from "../persistence/fixtures";
 
@@ -739,29 +739,6 @@ describe("the values both sides agreed on, as a link keeps them", () => {
 	it("are not known in a link without any, and a value of a later version does no harm", () => {
 		expect(readSyncedValues({})).toBeNull();
 		expect(readSyncedValues({ ...syncedValues(task()), place: "Room 4" })).not.toBeNull();
-	});
-
-	describe("when the answer to a send was lost", () => {
-		const base = { scheduled: at10, plannedDurationMin: 45 };
-		const sent = { title: "Call Ann", scheduled: timed("2027-01-06T15:00", BERLIN), plannedDurationMin: 90 };
-		const known = (patch: Partial<Task>, shownAs?: ShownAs) => readSyncedValues(syncedValues(task(patch), shownAs))!;
-
-		it.each<[string, Partial<Task>, Partial<Task>]>([
-			["the event says all that was sent", sent, sent],
-			["the event says nothing of it", base, base],
-			["the calendar changed the title since", { ...sent, title: "Call Sam" }, { ...sent, title: "Call the bank" }],
-			["the calendar moved it since", { ...sent, scheduled: day("2027-01-09") }, { ...sent, scheduled: at10 }],
-			["the calendar changed the length since", { ...sent, plannedDurationMin: 20 }, { ...sent, plannedDurationMin: 45 }],
-			["the calendar made it several days long since", { ...sent, plannedDurationMin: 4000 }, { ...sent, plannedDurationMin: 45 }],
-		])("are the sent ones where the event says them, else the older ones: %s", (_name, says, agreed) => {
-			expect(agreedValues(known(base), known(sent), read(newEvent(task(says), "u1", NOW)))).toEqual(known(agreed));
-		});
-
-		it("say how the time shows as it was sent once the event shows it so", () => {
-			const wholeDay = day("2027-01-05");
-			const shown = (scheduled: DateSpec) => agreedValues(known({ scheduled: wholeDay }), known({ scheduled: at10 }), read(newEvent(task({ scheduled }), "u1", NOW))).shownAs;
-			expect([shown(at10), shown(wholeDay)]).toEqual(["busy", "free"]);
-		});
 	});
 
 	it("say what a changed event says for its task, and that it is over several days", () => {

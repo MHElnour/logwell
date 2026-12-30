@@ -496,6 +496,8 @@ function descriptionEdits(vevent: IcsComponent, deadline: string | null): TextEd
 export type SyncedValues = Record<SyncedField, string> & {
 	/** Set while the event is over several days and still has to go back to one. */
 	days?: "several";
+	/** Set only while the values are on their way: the mark in the text that was sent. */
+	mark?: Instant;
 };
 type SyncedField = "title" | "start" | "minutes" | "status" | "deadline" | "shownAs";
 
@@ -532,6 +534,11 @@ export function hasDamagedValue(values: Readonly<Record<string, string>>): boole
 	return Object.entries(CAN_READ_VALUE).some(([field, canRead]) => values[field] !== undefined && !canRead(values[field]));
 }
 
+/** Whether the values of a send can be read: all of them with the mark of the send, or none for a delete. */
+export function isReadableSend(sent: Readonly<Record<string, string>>): boolean {
+	return Object.keys(sent).length === 0 || (readSyncedValues(sent) !== null && isMark(sent.mark));
+}
+
 /** Synced values as the task they say, with no deadline, and what they say of the event alone. */
 export interface KnownValues {
 	task: CalendarTask;
@@ -555,22 +562,6 @@ export function valuesIn(event: ParsedEvent, task: CalendarTask, shownAs: ShownA
 	const { patch, rewrite } = eventPatch(task, event);
 	const values = syncedValues({ ...task, ...patch }, shownAs);
 	return rewrite ? { ...values, days: "several" } : values;
-}
-
-/** What both sides agreed on when the answer to a send was lost: a field is as it was `sent` where the event says that, else as in `base`. */
-export function agreedValues(base: KnownValues, sent: KnownValues, event: ParsedEvent): KnownValues {
-	const { patch, rewrite } = eventPatch(sent.task, event);
-	const taskWith = (field: keyof EventPatch["patch"]): CalendarTask => (field in patch ? base : sent).task;
-	return {
-		task: {
-			...base.task,
-			title: taskWith("title").title,
-			scheduled: taskWith("scheduled").scheduled,
-			plannedDurationMin: (rewrite ? base.task : taskWith("plannedDurationMin")).plannedDurationMin,
-		},
-		shownAs: event.shownAs === sent.shownAs ? sent.shownAs : base.shownAs,
-		severalDays: base.severalDays,
-	};
 }
 
 /** Whether the task has an event: it has a scheduled date and does not repeat. A deadline alone never makes one. */

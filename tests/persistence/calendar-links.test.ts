@@ -11,6 +11,8 @@ import { asSchema8, atSchema, BACKUP_ROOT, day, DB_PATH, descendant, emptyDbText
 
 const NOW = "2026-10-05T10:00:00.000Z";
 const VALUES = syncedValues(makeTask("t1", { scheduled: day("2026-10-12"), deadline: day("2026-10-15") }));
+/** The same values as a send without an answer keeps them. */
+const SENT = { ...VALUES, start: "2026-10-13", mark: "2026-10-07T07:58:00.123Z" };
 const LINK = makeCalendarLink("t1", { etag: "e1", base: VALUES });
 
 const linked = (data: DbData, links = [LINK]): DbData => ({ ...data, calendarLinks: new Map(links.map((l) => [l.taskId, l])) });
@@ -136,10 +138,28 @@ describe("damaged calendar links", () => {
 			[{ ...LINK, base: {} }],
 			["The calendar link of a task (t1) had unreadable synced values, which were cleared."],
 		]),
-		["sent values that are no list of texts", [{ ...LINK, sent: "soon" }], [LINK], ["The calendar link of a task (t1) had unreadable sent values, which were cleared."]],
-		["a sent day that cannot be read", [{ ...LINK, base: {}, sent: { ...VALUES, start: "2026-02-30" } }], [{ ...LINK, base: {} }], ["The calendar link of a task (t1) had unreadable sent values, which were cleared."]],
-		// Without the synced values the sent ones would say that the event was never there.
-		["a synced day that cannot be read, with it the sent values", [{ ...LINK, base: { ...VALUES, start: "2026-02-30" }, sent: VALUES }], [{ ...LINK, base: {} }], ["The calendar link of a task (t1) had unreadable synced values, which were cleared."]],
+		// Which of the two the event says is then not known, so the synced values would call Logwell's own write a change made in the calendar.
+		...(
+			[
+				["that are no list of texts", "soon"],
+				["with a day that cannot be read", { ...SENT, start: "2026-02-30" }],
+				["with one missing", { ...SENT, title: undefined }],
+				["without the mark of the send", VALUES],
+				["with a damaged mark", { ...SENT, mark: "2026" }],
+			] as const
+		).map(([name, sent]): [string, unknown, unknown[], string[]] => [
+			`sent values ${name}, with them the synced ones`,
+			[{ ...LINK, sent }],
+			[{ ...LINK, base: {} }],
+			["The calendar link of a task (t1) had unreadable synced values, which were cleared."],
+		]),
+		["a synced day that cannot be read, with it the sent values", [{ ...LINK, base: { ...VALUES, start: "2026-02-30" }, sent: SENT }], [{ ...LINK, base: {} }], ["The calendar link of a task (t1) had unreadable synced values, which were cleared."]],
+		[
+			"a version that is no text while a send has no answer, with it the values",
+			[{ ...LINK, etag: 5, sent: SENT }],
+			[{ ...LINK, etag: null, base: {} }],
+			["The calendar link of a task (t1) had an unreadable event version, which was cleared.", "The calendar link of a task (t1) had unreadable synced values, which were cleared."],
+		],
 		["a time that is none", [{ ...LINK, modifiedAt: "zzz" }], [{ ...LINK, modifiedAt: "1970-01-01T00:00:00.000Z" }], ["The calendar link of a task (t1) had an unreadable time; it was set to the oldest possible."]],
 		["two links of one task, the newer one last", [older, LINK], [LINK], [TWICE]],
 		["two links of one task, the newer one first", [LINK, older], [LINK], [TWICE]],
@@ -172,9 +192,9 @@ describe("damaged calendar links", () => {
 	});
 
 	it("the values of a send without an answer are kept, beside the synced ones, alone, and when nothing was to be left", async () => {
-		const links = [{ ...LINK, etag: null, sent: { ...VALUES, start: "2026-10-13" } }, makeCalendarLink("t2", { sent: VALUES }), makeCalendarLink("t3", { base: VALUES, sent: {} })];
+		const links = [{ ...LINK, sent: SENT }, makeCalendarLink("t2", { sent: SENT }), makeCalendarLink("t3", { etag: "e3", base: VALUES, sent: {} })];
 		const text = linkedText(links);
-		expect(text).toContain('"title":"Task t1"},"sent":{"deadline":"Deadline: 15 October","minutes":"30","shownAs":"free","start":"2026-10-13"');
+		expect(text).toContain('"title":"Task t1"},"sent":{"deadline":"Deadline: 15 October","mark":"2026-10-07T07:58:00.123Z","minutes":"30","shownAs":"free","start":"2026-10-13"');
 		const h = harness(text);
 		await h.store.open();
 		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);

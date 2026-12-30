@@ -1,7 +1,6 @@
 import { calendarDurationOf, moveSameMoment } from "../calendar";
 import type { CalendarLink, DateSpec, ID, Instant } from "../types";
 import {
-	agreedValues,
 	type CalendarTask,
 	type EventPatch,
 	eventPatch,
@@ -11,6 +10,7 @@ import {
 	type ReadEvent,
 	readEvent,
 	readSyncedValues,
+	type ShownAs,
 	shownAsNow,
 	syncedValues,
 	type SyncedValues,
@@ -44,6 +44,8 @@ export interface EventToSend {
 /**
  * What the link holds from now on, all three together: without `sent` an older one goes. It is stored before the event
  * is sent or deleted, so a request that failed or whose answer was lost is decided anew and nothing is told of twice.
+ * Until the answer it keeps the version the request replaces (none for a new event), and `sent` has the mark that the
+ * sent text has.
  */
 export type LinkToStore = Pick<CalendarLink, "etag" | "base" | "sent">;
 
@@ -83,6 +85,7 @@ export interface CalendarDecision {
 	connection: ID;
 	/** The zone a time in UTC is read in when neither the task nor its link has one. */
 	zone: string;
+	/** To the millisecond: it is the mark of what is sent, by which two sends of one task are told apart. */
 	now: Instant;
 }
 
@@ -104,8 +107,15 @@ function pick(change: TaskChange, keep: (field: keyof TaskChange) => boolean): T
 	return Object.fromEntries(Object.entries(change).filter(([field]) => keep(field as keyof TaskChange)));
 }
 
+/**
+ * What both sides last said together: one entry when that is known, two when it cannot be told whether a send arrived.
+ * An entry is null when its values are not known. Whatever one entry calls a change is taken for one.
+ */
+type Agreed = readonly (KnownValues | null)[];
+
 /** Whether the task, which syncs, says something else than the values its link knows. */
-function changedHere(task: CalendarTask, known: KnownValues, field: keyof TaskChange): boolean {
+function changedHere(task: CalendarTask, known: KnownValues | null, field: keyof TaskChange): boolean {
+	if (known === null) return true;
 	switch (field) {
 		case "title":
 			return syncedValues(task).title !== known.task.title;
@@ -116,11 +126,13 @@ function changedHere(task: CalendarTask, known: KnownValues, field: keyof TaskCh
 	}
 }
 
-/** What the calendar changed and the task does not say. Without known values that is all the two differ in. */
-function changedThere(task: CalendarTask | null, known: KnownValues | null, event: ParsedEvent): TaskChange {
-	const apart = task === null ? null : eventPatch(task, event).patch;
-	const theirs = known === null ? (apart ?? {}) : eventPatch(known.task, event).patch;
-	return apart === null ? theirs : pick(theirs, (field) => field in apart);
+/** What the calendar changed and the task does not say. For a task that is gone it is what Logwell said last that counts. */
+function changedThere(task: CalendarTask | null, agreed: Agreed, event: ParsedEvent): TaskChange {
+	const ours = task ?? agreed.at(-1)?.task;
+	if (ours === undefined) return {};
+	const apart = eventPatch(ours, event).patch;
+	const theirs: TaskChange[] = agreed.map((known) => (known === null ? apart : eventPatch(known.task, event).patch));
+	return pick(Object.assign({}, ...theirs) as TaskChange, (field) => field in apart);
 }
 
 function isEmpty(values: LinkToStore["base"]): boolean {
@@ -132,57 +144,64 @@ function isWithoutEvent({ base, sent }: LinkToStore): boolean {
 	return sent !== undefined && (isEmpty(base) || isEmpty(sent));
 }
 
-/** The values both sides agreed on before a send without an answer, and after it, the same without one. Null where they are not known. */
-interface ReadLink {
-	base: KnownValues | null;
-	sent: KnownValues | null;
+/**
+ * Whether the last send arrived, told by the event that is there; null when it cannot be told. A request arrives whole
+ * or not at all, so its mark speaks for every field, whatever the calendar changed since.
+ */
+function hasArrived({ etag, sent }: LinkToStore, version: string, mark: string | null): boolean | null {
+	// No send is open, or a delete, which leaves no event once it arrived.
+	if (sent === undefined || isEmpty(sent)) return false;
+	if (mark !== null) return mark === sent.mark;
+	// A calendar app dropped the mark. The version that was to be replaced is still there, or there was none before.
+	if (version === etag) return false;
+	return etag === null ? true : null;
 }
 
-function readLink(link: LinkToStore): ReadLink {
+/** What the link knows, given whether its last send arrived; null when that cannot be told. */
+function agreedOn(link: LinkToStore, arrived: boolean | null): Agreed {
 	const base = readSyncedValues(link.base);
-	return { base, sent: link.sent === undefined ? base : readSyncedValues(link.sent) };
-}
-
-/** The values both sides agreed on, told by an event that is there. */
-function agreedOn(link: LinkToStore, { base, sent }: ReadLink, event: ParsedEvent): KnownValues | null {
-	if (isEmpty(link.base)) return sent;
-	return base === null || sent === null ? base : agreedValues(base, sent, event);
+	if (link.sent === undefined || arrived === false) return [base];
+	const sent = readSyncedValues(link.sent);
+	return arrived ? [sent] : [base, sent];
 }
 
 /**
  * Whether the event of an open task comes back after it was deleted: its scheduled date is a newer wish than the
- * deletion, or it was finished when the event was deleted. In doubt, after a send without an answer too, it comes back:
- * a date that is cleared may be the only copy.
+ * deletion, or it was finished when the event was deleted. In doubt it comes back: a date that is cleared may be the
+ * only copy.
  */
-function comesBack(task: CalendarTask, { base, sent }: ReadLink): boolean {
-	return [base, sent].some((known) => known === null || known.task.status === "completed" || changedHere(task, known, "scheduled"));
+function comesBack(task: CalendarTask, agreed: Agreed): boolean {
+	return agreed.some((known) => known?.task.status === "completed" || changedHere(task, known, "scheduled"));
+}
+
+/** How the event shows now. In doubt it is the user's choice, which is never changed. */
+function shownAsIn(event: ParsedEvent, agreed: Agreed): ShownAs {
+	return agreed.some((known) => shownAsNow(event, known?.shownAs) === "chosen") ? "chosen" : event.shownAs;
 }
 
 function create({ taskId, now }: CalendarDecision, task: CalendarTask, putBack: boolean): CalendarAction {
 	const base = syncedValues(task);
-	return { kind: "create", link: { etag: null, base: {}, sent: base }, send: { text: newEvent(task, eventUid(taskId), now), base }, putBack };
+	return { kind: "create", link: { etag: null, base: {}, sent: { ...base, mark: now } }, send: { text: newEvent(task, eventUid(taskId), now), base }, putBack };
 }
 
-/** Brings the task and its event, both there, to say the same. */
-function merge(input: CalendarDecision, task: CalendarTask, known: KnownValues | null, etag: string, text: string, event: ParsedEvent): CalendarAction {
-	// What a cancelled event says is told once, and never when the user gave its task a date again.
-	const isTold = event.cancelled && (input.link === null || isWithoutEvent(input.link));
-	const theirs = isTold ? {} : changedThere(task, known, event);
-	const takes = (field: keyof TaskChange): boolean => known !== null && !changedHere(task, known, field);
+/** Brings the task and its event, both there, to say the same. `isTold`: the event is cancelled and comes back without a word. */
+function merge({ now }: CalendarDecision, task: CalendarTask, agreed: Agreed, etag: string, text: string, event: ParsedEvent, isTold: boolean): CalendarAction {
+	const theirs = isTold ? {} : changedThere(task, agreed, event);
+	const takes = (field: keyof TaskChange): boolean => !agreed.some((known) => changedHere(task, known, field));
 	const patch = pick(theirs, takes);
 	const merged = { ...task, ...patch };
-	const shownAs = shownAsNow(event, known?.shownAs);
-	const next = updatedEvent(text, merged, input.now, shownAs) ?? text;
-	const agreed = syncedValues(merged, shownAs === "chosen" ? shownAs : undefined);
+	const shownAs = shownAsIn(event, agreed);
+	const next = updatedEvent(text, merged, now, shownAs) ?? text;
+	const base = syncedValues(merged, shownAs === "chosen" ? shownAs : undefined);
 	// Until the send is there the event says what it says now, a finished task without its ✓ included.
-	const before = valuesIn(event, known?.task ?? task, shownAs);
+	const before = event.cancelled ? {} : valuesIn(event, agreed[0]?.task ?? task, shownAs);
 	return {
 		kind: "sync",
 		patch,
 		lost: pick(theirs, (field) => !takes(field)),
-		rewrite: !isTold && known?.severalDays !== true && eventPatch(known?.task ?? task, event).rewrite,
-		link: next === text ? { etag, base: syncedValues(merged, shownAs) } : { etag: null, base: event.cancelled ? {} : before, sent: agreed },
-		send: next === text ? null : { text: next, base: agreed },
+		rewrite: !isTold && agreed.some((known) => known?.severalDays !== true && eventPatch(known?.task ?? task, event).rewrite),
+		link: next === text ? { etag, base: syncedValues(merged, shownAs) } : { etag, base: before, sent: { ...base, mark: now } },
+		send: next === text ? null : { text: next, base },
 		putBack: event.cancelled && !isTold,
 	};
 }
@@ -193,8 +212,8 @@ export function decide(input: CalendarDecision): CalendarAction {
 	if (link !== null && link.calendar !== input.connection) return { kind: "skip" };
 	const synced = task !== null && syncsToCalendar(task) ? task : null;
 	if (link === null && synced === null) return { kind: "nothing" };
-	const values = link === null ? { base: null, sent: null } : readLink(link);
-	const { base, sent } = values;
+	// Before the event is read, and when it is gone, nothing tells whether a send arrived.
+	const possible = link === null ? [null] : agreedOn(link, null);
 
 	if (event.state !== "there") {
 		// Finished tasks from before the first sync are not sent.
@@ -202,29 +221,35 @@ export function decide(input: CalendarDecision): CalendarAction {
 		if (event.state === "unlisted") return { kind: "read" };
 		if (synced === null || synced.status === "completed") return { kind: "unlink" };
 		if (isWithoutEvent(link)) return create(input, synced, false);
-		return comesBack(synced, values) ? create(input, synced, true) : { kind: "clear" };
+		return comesBack(synced, possible) ? create(input, synced, true) : { kind: "clear" };
 	}
 
-	// At the version of the link the event says what the link knows, so there is nothing to read unless the task changed.
-	// An event to delete is always read: the link does not know the text of the user in it.
-	if (synced !== null && link !== null && link.etag === event.etag && base !== null) {
+	// At the version of the link the event says what the link knows, so there is nothing to read unless the task changed
+	// or a send is open. An event to delete is always read: the link does not know the text of the user in it.
+	const [base] = possible;
+	if (synced !== null && link !== null && link.sent === undefined && link.etag === event.etag && base) {
 		const isSame = Object.entries(syncedValues(synced, base.shownAs)).every(([field, value]) => link.base[field] === value);
 		if (isSame) return { kind: "nothing" };
 	}
 	if (event.text === null) return { kind: "read" };
 
-	const read = readEvent(event.text, zoneOf(task?.scheduled) ?? zoneOf((base ?? sent)?.task.scheduled) ?? input.zone);
+	const zones = [task?.scheduled, ...possible.map((known) => known?.task.scheduled)].map(zoneOf);
+	const read = readEvent(event.text, zones.find((zone) => zone !== null) ?? input.zone);
 	if (read.kind !== "event") return { kind: "leave", reason: read.kind };
-	const known = link === null ? null : agreedOn(link, values, read);
+	const arrived = link !== null && hasArrived(link, event.etag, read.mark);
+	const agreed = link === null ? possible : agreedOn(link, arrived);
+	const isDeleting = link?.sent !== undefined && isEmpty(link.sent);
+	// The user gave its task a date again, or the cancellation was told of when the send without an answer was stored.
+	const isTold = read.cancelled && (link === null || (isDeleting ? link.etag === event.etag : isWithoutEvent(link) && arrived === false));
 	if (synced === null) {
 		if (read.cancelled) return { kind: "unlink" };
-		const like = known?.task ?? task;
-		const says = like === null ? {} : valuesIn(read, like, shownAsNow(read, known?.shownAs));
-		return { kind: "delete", link: { etag: null, base: says, sent: {} }, etag: event.etag, lost: changedThere(task, known, read), hadUserText: read.hasUserText };
+		const like = agreed[0]?.task ?? task;
+		const says = like === null ? {} : valuesIn(read, like, shownAsIn(read, agreed));
+		return { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText };
 	}
 	if (read.cancelled && synced.status === "completed") return { kind: link === null ? "nothing" : "unlink" };
-	if (read.cancelled && link !== null && !isWithoutEvent(link) && !comesBack(synced, values)) return { kind: "clear" };
-	return merge(input, synced, known, event.etag, event.text, read);
+	if (read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed)) return { kind: "clear" };
+	return merge(input, synced, agreed, event.etag, event.text, read, isTold);
 }
 
 /** So many events gone at once look like a mistake or a broken calendar, not like a user who deleted them. */

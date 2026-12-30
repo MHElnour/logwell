@@ -1,4 +1,4 @@
-import { hasDamagedValue } from "../domain/caldav/event";
+import { hasDamagedValue, isReadableSend } from "../domain/caldav/event";
 import { isValidTagKey } from "../domain/tags";
 import { sectionNameKey } from "../domain/sections";
 import { clamp, isFiniteNumber } from "../domain/text";
@@ -381,15 +381,15 @@ function readCalendarLink(o: Obj, issues: string[]): CalendarLink | null {
 	}
 	const isEtag = etag === null || typeof etag === "string";
 	if (!isEtag) issues.push(`${label} had an unreadable event version, which was cleared.`);
-	// With one value damaged the others are not trusted either: the next sync then compares both sides anew.
+	// With one value damaged the others are not trusted either: the next sync then compares both sides anew. The same for
+	// a send without an answer, which only its values, its mark and the version it replaces together tell apart.
 	const isBase = isTextMap(base) && !hasDamagedValue(base);
-	if (!isBase) issues.push(`${label} had unreadable synced values, which were cleared.`);
-	// Next to a cleared `base` the sent values would say that the event was not there before.
-	const isSent = isBase && isTextMap(sent) && !hasDamagedValue(sent);
-	if (isBase && sent !== undefined && !isSent) issues.push(`${label} had unreadable sent values, which were cleared.`);
+	const isSent = isTextMap(sent) && isReadableSend(sent) && isEtag;
+	const isKnown = isBase && (sent === undefined || isSent);
+	if (!isKnown) issues.push(`${label} had unreadable synced values, which were cleared.`);
 	// The time decides which of two links wins, so a text that is no time must not.
 	const modifiedAt = readTime(isInstant(o.modifiedAt) ? o.modifiedAt : null, label, issues);
-	return { ...rest, taskId, calendar, event, etag: isEtag ? etag : null, base: isBase ? { ...base } : {}, ...(isSent ? { sent: { ...sent } } : {}), modifiedAt };
+	return { ...rest, taskId, calendar, event, etag: isEtag ? etag : null, base: isKnown ? { ...base } : {}, ...(isKnown && isSent ? { sent: { ...sent } } : {}), modifiedAt };
 }
 
 function readOpaque(collection: CollectionName, o: Obj, key: string): OpaqueRecord {
