@@ -36,7 +36,7 @@ export type EventState =
 
 /**
  * What the link holds from now on, all three together: without `sent` an older one goes. It is stored before the event
- * is sent or deleted, so a request that failed or whose answer was lost is decided anew and nothing is told of twice.
+ * is sent or deleted, so a request that failed, was refused or got no answer is decided anew and nothing is told of twice.
  * Until the answer it keeps the version the request replaces (none for a new event), and `sent` has the mark that the
  * sent text has. Once the server took the text, `base` is what `sent` was, without the mark.
  */
@@ -54,9 +54,9 @@ export type CalendarAction =
 	| { kind: "create"; link: LinkToStore; send: string; putBack: boolean }
 	/**
 	 * Change the task by `patch` and store `link` in one command, then send the text, if any. Apart, a stop between the
-	 * two would make the next sync take the same change again, over an edit made since. For the notice: `lost` is
-	 * what the calendar had where Logwell won, `rewrite` says that the event was over several days and goes back to the
-	 * length of the task.
+	 * two would make the next sync take the same change again, over an edit made since. For the notice: `lost` is what
+	 * the calendar had where Logwell won, `rewrite` says that the event was over several days and goes back to the length of
+	 * the task.
 	 */
 	| { kind: "sync"; patch: TaskChange; lost: TaskChange; rewrite: boolean; link: LinkToStore; send: string | null; putBack: boolean }
 	/**
@@ -134,7 +134,7 @@ function changedHere(task: CalendarTask, known: KnownValues | null, field: keyof
 	}
 }
 
-/** What the calendar changed and `ours` does not say, the task or what Logwell said last of one that is gone; null when that is not known. */
+/** What the calendar changed and `ours` does not say: the task, or what Logwell said last of one that is gone, if known. */
 function changedThere(ours: CalendarTask | null, agreed: Agreed, event: ParsedEvent): TaskChange {
 	if (ours === null) return {};
 	const apart = eventPatch(ours, event).patch;
@@ -283,6 +283,7 @@ export function decide(input: CalendarDecision): CalendarAction {
 	const isSeen = read.cancelled && link?.sent === undefined && link?.etag === event.etag;
 	const isCleared = synced?.status === "open" && read.cancelled && !isTold && !isSeen && !isDeleting && !comesBack(synced, agreed);
 	if (synced === null || isCleared) {
+		// Of a task that is gone only its link tells what Logwell said.
 		const last = [agreed.at(-1), readSyncedValues(link?.sent ?? {}), readSyncedValues(link?.base ?? {})].find((known) => known);
 		const ours = task ?? last?.task ?? null;
 		const like = agreed[0]?.task ?? ours;

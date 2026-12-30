@@ -211,7 +211,7 @@ describe("a task with a link", () => {
 			expectAction(decideFor(t, link, crossedOut), { kind: "delete", etag: "v2", lost: { title: "Call Sam" }, hadUserText: true });
 		});
 
-		it("is not told apart from an edit made here by its link: that edit stays when the cancellation is taken off", () => {
+		it("leaves an edit made here in place when the cancellation is taken off", () => {
 			const movedHere = task({ ...DONE, scheduled: AT_15 });
 			const before = linkOf(task(DONE));
 			const text = textOf(task(DONE));

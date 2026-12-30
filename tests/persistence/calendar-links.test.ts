@@ -192,7 +192,7 @@ describe("damaged calendar links", () => {
 	});
 
 	it("the values of a send without an answer are kept, beside the synced ones, alone, and when nothing was to be left", async () => {
-		const links = [{ ...LINK, sent: SENT }, makeCalendarLink("t2", { sent: SENT }), makeCalendarLink("t3", { etag: "e3", base: VALUES, sent: {} })];
+		const links = [{ ...LINK, sent: SENT }, makeCalendarLink("t2", { sent: SENT }), makeCalendarLink("t3", { etag: "e3", base: VALUES, sent: {} }), makeCalendarLink("t4", { etag: "e4", base: { ...VALUES, mark: "" }, sent: SENT })];
 		const text = linkedText(links);
 		expect(text).toContain('"title":"Task t1"},"sent":{"deadline":"Deadline: 15 October","mark":"2026-10-07T07:58:00.123Z","minutes":"30","shownAs":"free","start":"2026-10-13"');
 		const h = harness(text);
