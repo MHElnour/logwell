@@ -1553,6 +1553,11 @@ describe("8. Dates", () => {
 			["until the end of a month", { in: "Report every day until end of March", locale: "any", title: "Report", rec: "daily", end: "2027-03-31" }],
 			["until the end of the month", { in: "Report every day until the end of the month", locale: "any", title: "Report", rec: "daily", end: "2026-10-31" }],
 			["until the last day of next month", { in: "Report every day until last day of next month", locale: "any", title: "Report", rec: "daily", end: "2026-11-30" }],
+			["a day next to the end of a day after a repeat is its start", { in: "Report every day Oct 12 EOD", locale: "en", title: "Report", rec: "daily", s: "2026-10-12", brief: ["recurrence|applied|every day", "scheduled|applied|Oct 12 EOD"] }],
+			["a day next to the end of a day before a repeat is its start", { in: "Report tomorrow EOD every day", locale: "any", title: "Report", rec: "daily", s: "2026-10-08", brief: ["scheduled|applied|tomorrow EOD", "recurrence|applied|every day"] }],
+			["a day next to the end of a day with a deadline word stays a deadline", { in: "Report every day by Friday EOD", locale: "any", title: "Report", rec: "daily", d: "2026-10-09" }],
+			["a day next to the end of a day beside a word that only looks like a repeat", { in: "Weekly report Friday EOD", locale: "any", title: "Weekly report", d: "2026-10-09" }],
+			["a day next to the end of a day beside a repeat that is not supported", { in: "Report every 3 hours, tomorrow EOD", locale: "any", title: "Report every 3 hours", d: "2026-10-08" }],
 			["beside a repeat it is the deadline", { in: "Report every week end of next month", locale: "any", title: "Report", rec: "weekly", d: "2026-11-30" }],
 		])("#324: the end and the last day of a period beside a repeat: %s", (_name, row) => checkRow(row));
 

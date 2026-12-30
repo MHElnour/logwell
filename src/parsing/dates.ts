@@ -62,7 +62,7 @@ export interface DateCandidate {
 	lead: { words: string; kind: LeadKind } | null;
 	/** The date's own text makes a deadline (`end of March`, `within 3 days`), whatever leads it. */
 	ownDeadline?: true;
-	/** A deadline whose text starts with the day or the time (`5pm end of month`): a repeat, which has no deadline, starts then. */
+	/** A deadline whose text starts with the day or the time (`Oct 12 EOD`, `5pm end of month`): a repeat, which has no deadline, starts then. */
 	startsRepeat?: true;
 	/** How the date moves past a start it falls before as a repeat's end (`rollEnd`); null when it keeps its reading. */
 	rolls: RollKind | null;
@@ -1145,7 +1145,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 			repeatOnly,
 			lead: period !== null ? period.lead : widened === null ? null : { words: widened.words, kind: widened.kind },
 			...(ownDeadline ? { ownDeadline: true as const } : {}),
-			...(joinedEnd && dayEnd === undefined && kind === "deadline" && lead?.kind !== "deadline" && !OWN_DEADLINE_RE.test(head.text) ? { startsRepeat: true as const } : {}),
+			...(joinedEnd && kind === "deadline" && lead?.kind !== "deadline" && !OWN_DEADLINE_RE.test(head.text) ? { startsRepeat: true as const } : {}),
 			rolls,
 			outcome,
 			...(hourCertain ? { time: timeOnly(r) ? ("alone" as const) : ("dated" as const) } : {}),

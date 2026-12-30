@@ -128,6 +128,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 
 - The words for a deadline leave the title, so `Report due friday` is "Report". Away from a date they stay text, as in `Due diligence tomorrow`.
 - A day next to `EOD` or `end of day` is the deadline on that day, before or after it and with or without a comma. `Friday EOD`, `by Friday, end of day` and `EOD, Friday` are due Friday, and nothing is scheduled. A date with its own time, a range and `next week` stay dates of their own, as in `Friday 5pm EOD`.
+- A repeating task has no deadline, so in a repeat that day is the first date: `Report every day Oct 12 EOD` starts on October 12.
 - A date right after any other "end of ..." is the deadline instead. `end of week Friday` is due Friday.
 - "end of ..." and "last day of ..." count at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. `Report end of March 5pm` is due on March 31 at 17:00, and `Finish report end of month - call Anna` is due on the month's last day.
 - After `by` or another word for a deadline they count anywhere. `Send it by end of month to Anna` is due on the month's last day, and the title is "Send it to Anna".

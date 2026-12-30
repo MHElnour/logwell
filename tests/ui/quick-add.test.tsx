@@ -1668,6 +1668,18 @@ describe("a repeat's end", () => {
 			expect([...h.app.store.state.tasks.values()][0]!.recurrence).toMatchObject({ anchor: "2026-10-20", end: { kind: "date", date: "2026-11-02" } });
 		});
 
+		it.each<[name: string, input: string, pick: boolean]>([
+			["typed", "Report every day Oct 12 EOD", false],
+			["picked by hand", "Report Oct 12 EOD", true],
+		])("#324: a repeat %s starts on the day next to EOD, with no deadline to drop", async (_name, input, pick) => {
+			const { h, m, warnings } = await quickModel({ at: WEDNESDAY_CLOCK });
+			if (pick) m.setRepeat({ rule: { ...weekly, freq: "daily" }, end: { kind: "never" } });
+			m.setInput(input);
+			expect(await m.submit()).toBe("saved");
+			expect([...h.app.store.state.tasks.values()][0]).toMatchObject({ title: "Report", deadline: null, recurrence: { anchor: "2026-10-12", end: { kind: "never" } } });
+			expect(warnings).toEqual([[]]);
+		});
+
 		it("#12: a typed end applies to a repeat picked by hand that has none", async () => {
 			const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
 			m.setRepeat({ rule: { ...weekly, freq: "daily" }, end: { kind: "never" } });
