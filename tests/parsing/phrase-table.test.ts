@@ -1433,12 +1433,18 @@ describe("8. Dates", () => {
 		])("#324: a range from the end of a period to a month and day is one suggestion: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
-			text("of a period that is not read", "last day of the quarter", ["scheduled|suggestion|last day of the quarter"]),
-			["with a time", { in: "Bob's last day at 5pm", locale: "any", title: "Bob's last day at 5pm", brief: ["scheduled|suggestion|last day at 5pm"] }],
-			["after the, with a time", { in: "Report the last day at 5pm", locale: "any", title: "Report the last day at 5pm", brief: ["scheduled|suggestion|last day at 5pm"] }],
-			text("last days", "last days", ["scheduled|suggestion|last days"]),
-			["last days of something, with a time of its own", { in: "Report last days of summer at 9am", locale: "any", title: "Report last days of summer", s: "2026-10-08T09:00", brief: ["scheduled|suggestion|last days", "scheduled|applied|at 9am"] }],
-		])("#324: last day with anything that is not read after it never schedules yesterday: %s", (_name, row) => checkRow(row));
+			text("alone", "last day", []),
+			text("of a period that is not read", "last day of the quarter", ["scheduled|suggestion|the quarter"]),
+			text("of something else", "last day of school", []),
+			text("last days", "last days", []),
+			["with a time after it", { in: "Bob's last day at 5pm", locale: "any", title: "Bob's last day", s: "2026-10-07T17:00", brief: ["scheduled|applied|at 5pm"] }],
+			["after the, with a time after it", { in: "Report the last day at 5pm", locale: "any", title: "Report the last day", s: "2026-10-07T17:00", brief: ["scheduled|applied|at 5pm"] }],
+			["last days of something, with a time after it", { in: "Report last days of summer at 9am", locale: "any", title: "Report last days of summer", s: "2026-10-08T09:00", brief: ["scheduled|applied|at 9am"] }],
+			["with a time before it", { in: "Party 5pm last day of school", locale: "any", title: "Party last day of school", s: "2026-10-07T17:00", brief: ["scheduled|applied|5pm"] }],
+			["with a number before it", { in: "Pay invoice 23 last day", locale: "any", title: "Pay invoice 23 last day", brief: [] }],
+			["with a weekday before it", { in: "Party Friday last day of school", locale: "any", title: "Party last day of school", s: "2026-10-09", brief: ["scheduled|applied|Friday"] }],
+			["with a weekday after it", { in: "Party last day of school Friday", locale: "any", title: "Party last day of school", s: "2026-10-09", brief: ["scheduled|applied|Friday"] }],
+		])("#324: last day with anything that is not read after it is title text, wherever it stands, and never yesterday: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
 			due("a weekday before it", "Friday EOD", "2026-10-09"),

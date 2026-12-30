@@ -274,14 +274,17 @@ const dateOverTime: chrono.Refiner = {
 };
 
 /**
- * A bare number right before the end or the last day of a period is title text, never its hour (`Pay invoice 23 end of
- * March`, `Give Tom 20 at the end of the month`): chrono reads such a number as a time and would join it to the date
- * after it. A time typed with `at`, a colon or am or pm stays one (`5pm end of month`). Runs before chrono's refiners.
+ * What chrono reads in title text, left out before its refiners can join it to a date or a time beside it:
+ * - `last day` or `last days` that is not the last day of a period (`last day of school`): it names no day, and chrono's
+ *   is yesterday;
+ * - a bare number right before the end or the last day of a period (`Pay invoice 23 end of March`, `Give Tom 20 at the
+ *   end of the month`): chrono's is an hour. A time typed with `at`, a colon or am or pm stays one (`5pm end of month`).
  */
-const numberBeforePeriod: chrono.Refiner = {
+const titleText: chrono.Refiner = {
 	refine(context, results) {
 		const isPeriod = (r: chrono.ParsingResult, end: number): boolean => r.index > end && PERIOD_START_RE.test(r.text) && /^,?\s+$/u.test(context.text.slice(end, r.index));
-		return results.filter((r) => !BARE_NUMBER_RE.test(r.text) || !results.some((next) => isPeriod(next, r.index + r.text.length)));
+		const beforePeriod = (r: chrono.ParsingResult): boolean => BARE_NUMBER_RE.test(r.text) && results.some((next) => isPeriod(next, r.index + r.text.length));
+		return results.filter((r) => !LAST_DAY_ALONE_RE.test(r.text) && !beforePeriod(r));
 	},
 };
 
@@ -347,11 +350,8 @@ const PERIOD = `(?:(next\\s+week\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)
  * set for `last day of` and `EOD`), 4 to 10 the period's (`PERIOD`).
  */
 const PERIOD_END_RE = new RegExp(`${BOUNDARY}(eod|(?:(${END_OF})|${LAST_DAY_OF})\\s+${PERIOD})${WORD_END}`, "iu");
-/**
- * `last day` or `last days` that is not the last day of a period, with whatever chrono read after it (`last day at 5pm`,
- * `last day of the quarter`): it names no day, chrono's yesterday is at most offered.
- */
-const LAST_DAY_ALONE_RE = new RegExp(`^last\\s+days?${WORD_END}(?!\\s+of\\s+${PERIOD}${WORD_END})`, "iu");
+/** chrono's own reading of `last day` (`titleText`); the last day of a period is a longer one, of `OWN_PARSERS`. */
+const LAST_DAY_ALONE_RE = /^last\s+days?$/iu;
 /**
  * A number after the end or the last day of a period, also over punctuation, that starts no time (`end of March 5`,
  * `end of March, 5`, `end of March - 2028`): it may be the day or the year meant, so the phrase is only offered.
@@ -363,7 +363,7 @@ const NUMBER_AFTER_RE = new RegExp(`^[^\\p{L}\\p{N}_${MASK_CHAR}]*(?!${TIME_NUMB
  * a word on (`March-April`, `year's`) and is none.
  */
 const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}|(?![-\\u2013'\\u2019]\\p{L})\\s*[^\\p{L}\\p{N}_\\s])`, "iu");
-/** How the text of the end or the last day of a period starts (`numberBeforePeriod`). */
+/** How the text of the end or the last day of a period starts (`titleText`). */
 const PERIOD_START_RE = new RegExp(`^(?:eod${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
 /** Whether what comes after the end or the last day of a period lets it count (`PERIOD_AFTER_RE`, `NUMBER_AFTER_RE`). */
 const endsPhrase = (after: string): boolean => !NUMBER_AFTER_RE.test(after) && PERIOD_AFTER_RE.test(after);
@@ -535,7 +535,7 @@ const tags = (reader: chrono.Chrono, text: string, tag: string): boolean => read
 
 /**
  * chrono's casual English and en-GB readers with `OWN_PARSERS` ahead of chrono's parsers, and the refiners
- * `dateOverTime` and `numberBeforePeriod` first, `shortYear` and `impliedYear` right before the filter of impossible
+ * `dateOverTime` and `titleText` first, `shortYear` and `impliedYear` right before the filter of impossible
  * dates (the one refiner with a `strictMode` field) and `closingBracket` last. en-GB reads a month
  * name before a two-digit day as that day ("Oct 15", "Feb 29"), as English does: its month-name-first reader is replaced
  * by a copy that does not skip a day that looks like a year (the one parser with a `shouldSkipYearLikeDate` field).
@@ -549,7 +549,7 @@ function buildChrono(base: chrono.Chrono): chrono.Chrono {
 	reader.refiners = reader.refiners.filter((r) => !tags(new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }), "end of next month", "refiner/ENEndOfPeriodRefiner"));
 	const filter = reader.refiners.findIndex((r) => Object.hasOwn(r, "strictMode"));
 	reader.refiners.splice(filter === -1 ? reader.refiners.length : filter, 0, shortYear, impliedYear);
-	reader.refiners.unshift(dateOverTime, numberBeforePeriod);
+	reader.refiners.unshift(dateOverTime, titleText);
 	reader.refiners.push(closingBracket);
 	reader.parsers.unshift(...OWN_PARSERS);
 	reader.parsers = reader.parsers.map((p) => (Object.hasOwn(p, "shouldSkipYearLikeDate") ? Object.assign(Object.create(Object.getPrototypeOf(p) as object) as chrono.Parser, p, { shouldSkipYearLikeDate: false }) : p));
@@ -620,7 +620,7 @@ function bareDuration(text: string): "planned" | "other" | null {
 
 function isWeakText(text: string): boolean {
 	const t = text.trim();
-	return STOP_LIST.has(t.toLowerCase()) || /^\d+$/u.test(t) || bareDuration(t) !== null || VAGUE_UNIT_RE.test(t) || LAST_DAY_ALONE_RE.test(t);
+	return STOP_LIST.has(t.toLowerCase()) || /^\d+$/u.test(t) || bareDuration(t) !== null || VAGUE_UNIT_RE.test(t);
 }
 
 /**
