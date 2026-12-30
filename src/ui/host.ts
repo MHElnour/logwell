@@ -142,20 +142,16 @@ export interface UiHost {
 	pickCategory(): Promise<ID | null>;
 	/**
 	 * A grid picker for a list icon. Resolves to a Lucide name, `null` for "None",
-	 * or `undefined` when dismissed. Optional so lightweight test hosts need not stub it.
+	 * or `undefined` when dismissed.
 	 */
-	pickIcon?(current: string | null): Promise<string | null | undefined>;
+	pickIcon(current: string | null): Promise<string | null | undefined>;
 	/**
 	 * The one-step "New list" dialog: a name, an icon and a color. It calls `options.create` on
 	 * Create and closes only when that succeeds; resolves when the dialog is gone (also when dismissed).
-	 * Optional so lightweight test hosts need not stub it; the sidebar then falls back to a name prompt.
 	 */
-	newList?(options: NewListOptions): Promise<void>;
-	/**
-	 * The New tag / Edit tag dialog; resolves when it is gone (saved or dismissed). Optional so lightweight test hosts
-	 * need not stub it; without it the sidebar shows no New tag button and no Edit item.
-	 */
-	tagDialog?(options: TagDialogOptions): Promise<void>;
+	newList(options: NewListOptions): Promise<void>;
+	/** The New tag / Edit tag dialog; resolves when it is gone (saved or dismissed). */
+	tagDialog(options: TagDialogOptions): Promise<void>;
 	quickAdd(preset?: QuickAddPreset): void;
 	/** @category, #tag and [[note]] suggestions on a Quick Add input. Disposed with the view. */
 	attachTokenSuggest(input: HTMLInputElement, onBind: (decision: SpanDecision) => void): { isOpen(): boolean; dispose(): void };

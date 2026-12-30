@@ -6,7 +6,7 @@ import { type CheckpointSettings, DEFAULT_SETTINGS, type WeekStart } from "../..
 import type { Task } from "../../src/domain/types";
 import type { JournalOp } from "../../src/persistence/journal";
 import { AppRoot, type AppRootHandle } from "../../src/ui/AppRoot";
-import type { ButtonSpec, MenuSpec, QuickAddPreset, UiHost } from "../../src/ui/host";
+import type { ButtonSpec, MenuSpec, NewListOptions, QuickAddPreset, TagDialogOptions, UiHost } from "../../src/ui/host";
 import type { PropertyId } from "../../src/ui/PropertyRow";
 import { QuickAddForm } from "../../src/ui/QuickAddForm";
 import { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
@@ -137,6 +137,9 @@ export class U1Host implements UiHost {
 	async pickIcon() {
 		return this.nextIcon;
 	}
+	/** The New list and New tag / Edit tag dialogs are dismissed; a test that submits one replaces the method. */
+	async newList(_options: NewListOptions) {}
+	async tagDialog(_options: TagDialogOptions) {}
 	quickAdd(_preset?: QuickAddPreset) {}
 	openNote(p: string) {
 		this.opened.push(p);

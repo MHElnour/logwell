@@ -246,12 +246,6 @@ describe("New tag", () => {
 			expect(sidebar(m).querySelector(".cp-tag-tree")).toBeNull();
 		});
 
-		it("without the dialog in the host there is no + (the heading still shows)", async () => {
-			const m = await mountApp();
-			expect(plus(m)).toBeNull();
-			expect([...sidebar(m).querySelectorAll(".cp-sidebar-heading")].some((h) => h.textContent.includes("Tags"))).toBe(true);
-		});
-
 		it("opens New tag with the next palette color and the top-level tags as parents", async () => {
 			const { m, opened } = await scripted(async (m) => {
 				await m.h.app.tags.create("Errands");
