@@ -135,8 +135,11 @@ export interface StoreDeps {
 	calendar(): LoadCalendar;
 }
 
+/** The records of a file with its repeating tasks up to date, and what that did to their notes. */
+type CurrentRepeats = ReturnType<typeof moveSeriesNotes>;
+
 /** A full copy with the journal replayed on it, and the note links that the move to the days dropped. */
-type ReplayedSnapshot = Pick<ReturnType<typeof moveSeriesNotes>, "data" | "dropped">;
+type ReplayedSnapshot = Pick<CurrentRepeats, "data" | "dropped">;
 
 /** What the backups hold, and the full copy it starts from. */
 type RecoveredState = ReplayedSnapshot & { from: string };
@@ -160,12 +163,20 @@ export function loadText(text: string, now: string, calendar: LoadCalendar, { mi
 	const result = readText(text, now, migrations);
 	if (result.kind !== "ok") return result;
 	const { writtenAt } = result.data.meta;
-	const { data, moved, dropped } = moveSeriesNotes(fillDueDates(result.data, result.migratedFrom), asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
+	const { data, moved, dropped } = withCurrentRepeats(result.data, result.migratedFrom, asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
 	// A move is part of the migration, but a repair in a file that should not hold such a note any more; a lost link is always told.
 	return { ...result, data, issues: [...result.issues, ...(result.migratedFrom === null ? moved : []), ...dropped] };
 }
 
-/** `loadText` before `fillDueDates` and `moveSeriesNotes`: what a journal of the same file is replayed on. */
+/**
+ * What the repeating tasks of an older file still need once its records are read, and once its log is replayed: a log goes
+ * on from the file as the older version wrote it.
+ */
+function withCurrentRepeats(data: DbData, migratedFrom: number | null, now: string, calendar: LoadCalendar): CurrentRepeats {
+	return moveSeriesNotes(fillDueDates(data, migratedFrom), now, calendar);
+}
+
+/** `loadText` before `withCurrentRepeats`: what a journal of the same file is replayed on. */
 function readText(text: string, now: string, migrations: readonly Migration[] = MIGRATIONS): LoadResult {
 	const parsed = parseDbText(text);
 	if (!parsed.ok) return { kind: "failed", failure: parsed.reason, detail: parsed.detail };
@@ -565,8 +576,8 @@ export class CpbaseStore {
 	private replaySnapshot(text: string, chain: readonly JournalEntry[]): ReplayedSnapshot | null {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
-		const data = fillDueDates(replayJournal(loaded.data, chain), loaded.migratedFrom);
-		return moveSeriesNotes({ ...data, meta: this.replayedMeta(data.meta, chain) }, this.now(), this.deps.calendar());
+		const data = replayJournal(loaded.data, chain);
+		return withCurrentRepeats({ ...data, meta: this.replayedMeta(data.meta, chain) }, loaded.migratedFrom, this.now(), this.deps.calendar());
 	}
 
 	/**
