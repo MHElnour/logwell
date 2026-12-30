@@ -2,7 +2,7 @@ import type { RecurrenceResult } from "../app/RecurrenceService";
 import type { TaskPatch, TaskResult } from "../app/TaskService";
 import { moveSameMoment } from "../domain/calendar";
 import type { QueryContext } from "../domain/queries";
-import { type MoveChoices, type MoveScope, currentOccurrence, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
+import { type MoveChoices, type MoveScope, currentOccurrence, laterMove, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
 import { dateSpecDate, dateSpecWallDate } from "../domain/time";
 import type { DateSpec, ID, LocalDate, Recurrence, Task } from "../domain/types";
 import { absoluteDate, absoluteDateSpec, formatDate } from "./format";
@@ -120,10 +120,10 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	while (next !== null && settled.has(next)) next = nextDateOf(task, records, next, ctx);
 	const stays = next === null ? "The repeat stays as it is." : `The next one stays on ${dateAtTime(occurrenceSpec(task, next, ctx, records), ctx)}.`;
 	// The rule the repeat will have: on its own day it goes on at the new time, else it starts again there.
-	const target = dateSpecWallDate(to);
-	const isRestart = target !== date || ruleAt(rec, date).afterCompletion;
-	const rule = isRestart ? restartedRule(rec, date, to) : ruleAtTimeOf(ruleAt(rec, date), to);
-	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
+	const { kept, isRestart } = laterMove(task, records, date, to, ctx);
+	const target = dateSpecWallDate(kept);
+	const rule = isRestart ? restartedRule(rec, date, kept, ctx) : ruleAtTimeOf(ruleAt(rec, date), kept);
+	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
 	asking.add(host);
 	try {
@@ -198,6 +198,7 @@ export async function stopRepeating(host: UiHost, task: Task): Promise<boolean> 
  * the task will have it ("every Fri", not the weekday of today or of the date on screen).
  */
 export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null, anchor: LocalDate): Promise<boolean> {
+	const ctx = host.app.queryContext();
 	return runWrite(
 		host,
 		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
@@ -205,7 +206,7 @@ export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null,
 			const base =
 				choice === null
 					? `"${task.title}" no longer repeats.`
-					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor)}.`;
+					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor, ctx.zone, ctx.today)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);

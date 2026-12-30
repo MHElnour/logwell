@@ -22,8 +22,11 @@ Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly*
 - A yearly repeat on Feb 29 falls on Feb 28 in other years.
 - When you change an existing repeat to **Yearly**, it keeps the month and day of the series' first date. The picker shows them.
 - A task's time applies to every date.
+- A time from another time zone keeps the weekday and the day of the month it has there. A task at Monday 23:00 in New York shows on Tuesday when your time zone is Berlin, and **Weekly** still says "on Monday".
 
 The **Repeat** line in the details shows the repeat and its end in short, such as "Every Friday · ends Mar 31". On a row or card, a repeating task shows a repeat icon. Hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
+
+A time from another time zone is named with its place wherever your time zone shows it as another time: "Every Monday, 23:00 New York time" in the details, and "Repeats every Mon at 23:00 New York time" on the icon and in notices.
 
 A subtask cannot repeat. A repeating task can have subtasks, and they come back unchecked each time. A repeating task has no deadline, so Logwell removes the deadline and tells you.
 
@@ -157,13 +160,13 @@ Weeks begin on the day set in **Week starts on** in [settings](settings-and-comm
 
 This is useful when the gap matters more than the day, for example when you water a plant every few days. Without it, the schedule is fixed: "every Monday" stays on Mondays however late you finish. With **Count from when I complete it**, the next date counts from the day you finish.
 
-With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip.
+With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip. For a task whose time is from another time zone, the day you finish is the day in that zone.
 
 This kind of repeat has no fixed days. The weekdays and the days of the month are faded while it is on, and picking one turns it off.
 
 ## End a repeat
 
-**Ends on** allows dates up to and including the date you choose. **Ends after** counts completed, skipped and missed dates: with 3 times, the third date is the last one, even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count.
+**Ends on** allows dates up to and including the date you choose. For a repeat whose time is from another time zone, that date is a day in that zone, so its last date can show a day earlier or later. **Ends after** counts completed, skipped and missed dates: with 3 times, the third date is the last one, even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count.
 
 When a repeat reaches its end, Logwell completes the task and the notice says "The series has ended." Logwell also checks when the database opens and once an hour, and completes a repeating task that has no dates left. The last date has no next one, so it stays overdue until you complete or skip it.
 
@@ -225,7 +228,7 @@ Each day of a repeating task can have its own linked note, such as the training 
 - A new day starts without a note, and there is no note for all days together.
 - You link a note that already exists. There is no **Create description note** for a day.
 - When you make a task repeat, its note goes to its current day.
-- The note stays on its day when you complete, skip or miss it, and when you change the repeat.
+- The note stays on its day when you complete, skip or miss it, and when you change the repeat. One exception: when **This and all later dates** changes a repeat from another time zone to yours, notes can end up a day off, and a later date you moved alone can lose its move.
 - A day the repeat no longer falls on still shows in the calendar as long as it has a note. The calendar does not show a skipped day, with or without a note.
 - Lists, search and task blocks use the note of the current day. A completed day uses its own.
 
@@ -267,13 +270,15 @@ A moved date shows an arrow on its row or card and in the calendar, and the deta
 
 ### Move this and all later dates
 
-A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are.
+A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. A repeat from another time zone keeps the days you see and changes to your time zone. In a repeat every second week or more, a weekday can end up a day off.
 
 A repeat on a day of the month moves to the new day in the same way. One on the 31st, moved to the last day of a shorter month, stays on the 31st.
 
 The repeat starts again on the new day. The dates you missed before it disappear from the calendar and no longer count toward an end after a number of times. The days you completed keep the day and time they had, but you can no longer reopen them. An end date that leaves no date for the repeat is removed.
 
 If you change only the time, the series stays where it is. The new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date.
+
+For a repeat from another time zone, a new time usually puts the repeat in your time zone. If the task shows on another day than in its own zone, the repeat keeps its zone while the new time is still on the same day there. Otherwise it starts again on the day you see. If that day is already used in the repeat's own zone, the question says so, and you can still pick **Only this date**.
 
 ### What is not possible
 

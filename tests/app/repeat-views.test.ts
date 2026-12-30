@@ -219,6 +219,40 @@ describe("done occurrences in the Completed history", () => {
 		expect(col!.completed.map((e) => [e.task.title, e.occurrence?.date])).toEqual([["Early", "2026-10-09"]]);
 	});
 
+	// A weekly task was due last week and is completed now. The day it is completed on is read in the display zone, whatever
+	// zone its time is in: it is in today's Completed group, and no longer in tomorrow's.
+	it.each<[string, string, string, string, string]>([
+		// Tuesday 04:00 in Berlin is still Monday in New York.
+		["a time shown the day after its own", "2026-10-01T23:00", "America/New_York", "Europe/Berlin", "2026-10-06T02:00:00.000Z"],
+		// Monday 19:30 in New York is already Tuesday in Berlin.
+		["a time shown the day before its own", "2026-10-02T01:00", "Europe/Berlin", "America/New_York", "2026-10-05T23:30:00.000Z"],
+		["a time in the display zone", "2026-10-01T23:00", "Europe/Berlin", "Europe/Berlin", "2026-10-06T02:00:00.000Z"],
+	])("#349: an overdue date completed now is in today's Completed group, for %s", async (_name, local, tz, zone, now) => {
+		const h = await setup();
+		h.app.settings.zone = () => zone;
+		const { task } = await h.app.tasks.create({ title: "Report", scheduled: { kind: "datetime", local, tz }, repeat: { rule: rule({ freq: "weekly" }) } });
+		h.clock.set(now);
+		await h.app.tasks.complete(task.id);
+		const group = () => buildList(h.app.store.state, { kind: "today" }, h.app.queryContext(), emptyFilter(), "").completed.map((e) => [e.task.title, e.occurrence?.date ?? null]);
+		expect(group()).toEqual([["Report", local.slice(0, 10)]]);
+		h.clock.set(new Date(Date.parse(now) + 86_400_000).toISOString());
+		expect(group()).toEqual([]);
+	});
+
+	it("#349: a date whose record lost its time in the file stays in today's Completed group by the day it stores", async () => {
+		const h = await setup();
+		const a = await series(h, "Overdue one", rule({ freq: "weekly" }), "2026-10-03");
+		await h.app.tasks.complete(a.id);
+		const group = () => buildList(h.app.store.state, { kind: "today" }, h.app.queryContext(), emptyFilter(), "").completed.map((e) => [e.task.title, e.occurrence?.date ?? null]);
+		expect(group()).toEqual([["Overdue one", "2026-10-03"]]);
+		// What a load makes of a time it cannot read: the oldest there is.
+		const [record] = [...h.app.store.state.occurrenceRecords.values()];
+		await h.app.store.run("Edit task", (tx) => tx.put("occurrenceRecords", { ...record!, resolvedAt: "1970-01-01T00:00:00.000Z" }));
+		expect(group()).toEqual([["Overdue one", "2026-10-03"]]);
+		h.clock.set("2026-10-06T10:00:00.000Z");
+		expect(group()).toEqual([]);
+	});
+
 	it("Reopen removes the row", async () => {
 		const h = await setup();
 		const a = await series(h, "Stretch", rule(), "2026-10-05");

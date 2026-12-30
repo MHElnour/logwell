@@ -189,7 +189,7 @@ export function metaMarks(host: UiHost, state: DbData, entry: ListEntry, ctx: Qu
 	const rest = [
 		deadlineMark(host, entry, ctx),
 		repeats ? movedMark(host, state, entry, ctx) : null,
-		repeats ? <RepeatChip host={host} task={task} today={ctx.today} /> : null,
+		repeats ? <RepeatChip host={host} task={task} today={ctx.today} zone={ctx.zone} /> : null,
 		subtaskMark(task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks),
 		noteOf(task, ctx, entry.occurrence?.date) === null ? null : noteMark(host, entry, ctx),
 		timeMark(host, state, task),

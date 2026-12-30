@@ -28,6 +28,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) In Quick Add, "end of ..." in the middle or at the start of what you type stays in the title, as in `End of month report`, and is offered with "Use as date?". It counts at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. After `by` and the other words for a deadline it still counts anywhere, as in `Send it by end of month to Anna`, and so do `EOD` and `end of day`.
 - (#324) A day with `'s` stays in the title in Quick Add, and the date is offered with "Use as date?": `Send Friday's report`, `Read today's news`. Before, `Send Friday's report` was scheduled for Friday with the title "Send 's report". A repeat reads such a day as before.
 - (#324) Quick Add no longer sets a date before today. `Report yesterday`, `Report Oct 5 2025` and `Report by yesterday` keep their words in the title, and the date is offered with "Use as date?", as `last Friday` was before. A repeat may still start before today, and the date field of a task still takes any date.
+- (#349) A repeat from another time zone now names that zone wherever your time zone shows another time: "Every Monday, 23:00 New York time" in the details, "every Mon at 23:00 New York time" on the repeat icon, in the question about a moved date and in notices.
 
 ## Fixed
 
@@ -63,5 +64,10 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) Fixed Quick Add reading `day after tomorrow` as tomorrow and leaving "day after" in the title. It is the day after tomorrow, with or without `the`.
 - (#324) Fixed Quick Add reading `next week Friday` as this week's Friday and leaving "next week" in the title. It is the Friday of next week, as `Friday next week` is.
 - (#324) Fixed Quick Add leaving "of month" or "of the month" in the title of `every month on the last day of month` and `every month on the last day of the month`, and not reading `every month last day of the month`. The whole phrase is the repeat.
+- (#349) Fixed the repeat picker in the task details naming the wrong day for a task from another time zone, so that every pick moved the task a day. A repeat already on the wrong day is not corrected: move the task to the right day and pick the repeat again.
+- (#349) Fixed **Duplicate** of an overdue repeating task from another time zone. The copy could be overdue from the start, or start a day late.
+- (#349) Fixed a change of the repeat of a task from another time zone applying a day off. It could add a missed date for yesterday, or leave out the date of today.
+- (#349) Fixed moving a repeating task from another time zone, or giving it a new time, with **This and all later dates**. It could land a day off, move other weekdays, or be refused with a wrong reason.
+- (#349) Fixed the next date of a repeat that counts from completion coming a day late or early for a task from another time zone. It now counts from the day in the task's own zone.
 
 ## Security

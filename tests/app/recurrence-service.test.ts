@@ -5,12 +5,12 @@ import { buildList, sidebarCounts } from "../../src/app/views";
 import type { TaskResult } from "../../src/app/TaskService";
 import { emptyFilter, isOverdue, matchesOccurrenceDate } from "../../src/domain/queries";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, END_REPEAT_LABEL, REOPEN_OCCURRENCE_LABEL, REOPEN_SUBTASKS_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
-import { comingDates, currentOccurrence, effectiveSchedule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, versionAt } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, effectiveSchedule, explicitRule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, ruleAt } from "../../src/domain/recurrence";
 import type { MoveScope } from "../../src/domain/recurrence";
 import { DomainError } from "../../src/domain/errors";
-import { addDays, dateSpecDate, wallClockOf } from "../../src/domain/time";
+import { addDays, dateSpecDate, dateSpecDisplayLocal, wallClockOf } from "../../src/domain/time";
 import type { DateSpec, OccurrenceRecord, RepeatEnd, RepeatRule, Task, WeekStart, Weekday } from "../../src/domain/types";
-import { movedDate, rule } from "../domain/recurrence-fixtures";
+import { dateRange, movedDate, noted, rule } from "../domain/recurrence-fixtures";
 import { sequentialIds } from "../helpers";
 import { type AppHarness, FakeNotes, appHarness, expectDomainError, makeReadOnly, storeOverride } from "./harness";
 
@@ -33,6 +33,7 @@ async function repeatingTask(h: AppHarness, r: RepeatRule, anchor: string, end?:
 	return h.app.store.state.tasks.get(t.id)!;
 }
 
+const timedIn = (local: string, tz: string): DateSpec => ({ kind: "datetime", local, tz });
 const task = (h: AppHarness, id: string): Task => h.app.store.state.tasks.get(id)!;
 const records = (h: AppHarness, id: string): OccurrenceRecord[] => [...(indexOccurrenceRecords(h.app.store.state.occurrenceRecords).get(id) ?? [])];
 const current = (h: AppHarness, id: string): string | null => currentOccurrence(task(h, id), records(h, id), h.app.queryContext());
@@ -117,6 +118,19 @@ describe("setRepeat: making a task repeat", () => {
 describe("setRepeat: editing a series", () => {
 	const mwf = rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] });
 	const tuth = rule({ freq: "weekly", weekdays: ["TU", "TH"] });
+
+	it("#349: a rule that cannot be read is refused with its reason, on a task that repeats or not", async () => {
+		const h = await setup();
+		const t = await repeatingTask(h, mwf, "2026-09-28");
+		const plain = await plainTask(h, { kind: "date", date: "2026-10-05" });
+		const { state } = h.app.store;
+		for (const { id } of [t, plain]) {
+			await expectDomainError(h.app.recurrence.setRepeat(id, {} as RepeatRule), "InvalidValue", "That repeat is not available.");
+			await expectDomainError(h.app.recurrence.setRepeat(id, rule({ time: "10:00", tz: "Nowhere/Else" })), "InvalidValue", "The time zone is not valid.");
+			expect(h.app.recurrence.datesAfterEdit(id, {} as RepeatRule, { kind: "never" }, 3)).toBe("That repeat is not available.");
+		}
+		expect(h.app.store.state).toBe(state);
+	});
 
 	it("a new version from a date; dates before it follow the old rule and their records stay", async () => {
 		const h = await setup();
@@ -222,6 +236,32 @@ describe("setRepeat: editing a series", () => {
 		await labelledAndUndoable(h, () => h.app.recurrence.setRepeat(t.id, null), EDIT_REPEAT_LABEL);
 		expect(task(h, t.id)).toMatchObject({ recurrence: null, scheduled: { kind: "datetime", local: "2026-10-06T07:30", tz: "Europe/Berlin" } });
 		expect(records(h, t.id)).toEqual(kept);
+	});
+
+	// A weekly task, made on Friday Oct 2 in the zone of its time and done that day, becomes daily on Tuesday Oct 6. "From
+	// today" is from the date the new rule shows today, which from another zone is the day before or after it.
+	it.each<[string, string, string, string, string, string[]]>([
+		["shown the day before its own date", "07:00", "Europe/Berlin", "America/Los_Angeles", "2026-10-06T17:00:00.000Z", ["2026-10-07 current", "2026-10-08 future"]],
+		["shown the day after its own date", "23:00", "America/New_York", "Europe/Berlin", "2026-10-06T08:00:00.000Z", ["2026-10-05 current", "2026-10-06 future", "2026-10-07 future", "2026-10-08 future"]],
+		["in the display zone", "07:00", "Europe/Berlin", "Europe/Berlin", "2026-10-06T17:00:00.000Z", ["2026-10-06 current", "2026-10-07 future", "2026-10-08 future"]],
+	])("#349: a rule changed today starts on its first date shown today, with a time %s", async (_name, time, tz, zone, now, expected) => {
+		const h = await setup("2026-10-01T10:00:00.000Z");
+		h.app.settings.zone = () => tz;
+		const made = await h.app.tasks.create({ title: "Report", scheduled: { kind: "datetime", local: `2026-10-02T${time}`, tz }, repeat: { rule: rule({ freq: "weekly" }) } });
+		await h.app.recurrence.complete(made.task.id);
+		h.app.settings.zone = () => zone;
+		h.clock.set(now);
+		const ctx = h.app.queryContext();
+		expect(ctx.today).toBe("2026-10-06");
+		const daily = { ...task(h, made.task.id).recurrence!.versions[0]!.rule, freq: "daily" as const, weekdays: null };
+		const preview = h.app.recurrence.datesAfterEdit(made.task.id, daily, { kind: "never" }, 2);
+		await h.app.recurrence.setRepeat(made.task.id, daily);
+		const days = projectOccurrences(task(h, made.task.id), records(h, made.task.id), "2026-10-03", "2026-10-08", ctx);
+		// No date of the new rule is missed before it began, and the first one is today's.
+		expect(days.map((o) => `${o.date} ${o.kind}`)).toEqual(expected);
+		expect(dateSpecDate(days[0]!.spec, zone)).toBe("2026-10-06");
+		expect(task(h, made.task.id).recurrence?.versions.map((v) => v.effectiveFrom)).toEqual(["2026-10-02", expected[0]!.slice(0, 10)]);
+		expect(preview).toMatchObject({ dates: ["2026-10-06", "2026-10-07"] });
 	});
 });
 
@@ -775,6 +815,184 @@ describe("a missed date", () => {
 			expect((await h.app.recurrence.complete(t.id)).seriesEnded).toBe(true);
 		});
 
+		// Daily from Monday Oct 5 in the zone of its time, with the first date done; on Tuesday Oct 6 the next one gets a new
+		// time on the day it shows. Dates are days in the rule's zone and records, notes and moves are kept under them: where
+		// the day shown has another number, the repeat goes on in its own zone at that moment's time. Where it has the same
+		// one, the time and the zone are those entered. Nothing is kept under another date.
+		it.each<[string, string, string, string, string, DateSpec, DateSpec]>([
+			["shown the day before its own", "01:00", "Europe/Berlin", "America/New_York", "2026-10-07", { kind: "datetime", local: "2026-10-06T20:00", tz: "America/New_York" }, { kind: "datetime", local: "2026-10-07T02:00", tz: "Europe/Berlin" }],
+			["shown the day after its own", "23:00", "America/New_York", "Europe/Berlin", "2026-10-06", { kind: "datetime", local: "2026-10-07T03:00", tz: "Europe/Berlin" }, { kind: "datetime", local: "2026-10-06T21:00", tz: "America/New_York" }],
+			// 10:00 in New York shows at 16:00 of the same day in Berlin.
+			["shown on the day with the number of its own", "10:00", "America/New_York", "Europe/Berlin", "2026-10-06", { kind: "datetime", local: "2026-10-06T17:00", tz: "Europe/Berlin" }, { kind: "datetime", local: "2026-10-06T17:00", tz: "Europe/Berlin" }],
+			["in the display zone", "19:00", "Europe/Berlin", "Europe/Berlin", "2026-10-06", { kind: "datetime", local: "2026-10-06T20:00", tz: "Europe/Berlin" }, { kind: "datetime", local: "2026-10-06T20:00", tz: "Europe/Berlin" }],
+		])("#349: a new time on the day a date shows, %s, changes only the time", async (_name, time, tz, zone, date, to, kept) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => tz;
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: { kind: "datetime", local: `2026-10-05T${time}`, tz }, repeat: { rule: rule() } })).task;
+			await h.app.recurrence.complete(id);
+			h.app.settings.zone = () => zone;
+			h.clock.set("2026-10-06T15:00:00.000Z");
+			expect([h.app.queryContext().today, current(h, id)]).toEqual(["2026-10-06", date]);
+			await storeOverride(h, noted(date, "Notes/Pills.md", id));
+			const stored = () => JSON.stringify([h.app.store.state.occurrenceRecords, h.app.store.state.occurrenceOverrides].map((m) => [...m].sort()));
+			const before = stored();
+			expect(h.app.recurrence.moveChoices(id, date, to).later).toBeNull();
+			await h.app.tasks.update(id, { scheduled: to, occurrence: { date, scope: "later" } });
+			expect(task(h, id).recurrence?.anchor).toBe("2026-10-05");
+			expect(task(h, id).recurrence).not.toHaveProperty("anchoredAt");
+			expect(ruleAt(task(h, id).recurrence!, date)).toMatchObject({ freq: "daily", tz: kept.kind === "datetime" ? kept.tz : null });
+			expect([current(h, id), h.app.effectiveSchedule(task(h, id))]).toEqual([date, kept]);
+			expect(stored()).toBe(before);
+			// The same moment again is no change.
+			const mark = h.app.store.undoMark();
+			await h.app.tasks.update(id, { scheduled: to, occurrence: { date, scope: "later" } });
+			expect(h.app.store.undoMark()).toBe(mark);
+		});
+
+		// Every day at 10:00 in New York shows at 16:00 of the same day in Berlin. Berlin sets its clocks back on Oct 25, New
+		// York on Nov 1: a time kept in New York's zone would show an hour earlier in between. The mirror is every day at 16:00
+		// in Berlin, which shows at 10:00 in New York.
+		it.each<[string, string, string, string, string]>([
+			["New York seen in Berlin", "10:00", "America/New_York", "Europe/Berlin", "17:00"],
+			["Berlin seen in New York", "16:00", "Europe/Berlin", "America/New_York", "11:00"],
+			["the zone of the app", "16:00", "Europe/Berlin", "Europe/Berlin", "17:00"],
+		])("#349: a new time for every later date shows as entered on all of them, over a clock change: %s", async (_name, time, tz, zone, entered) => {
+			const h = await setup("2026-10-19T10:00:00.000Z");
+			h.app.settings.zone = () => zone;
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn(`2026-10-19T${time}`, tz), repeat: { rule: rule() } })).task;
+			await h.app.recurrence.complete(id);
+			at(h, "2026-10-20T08:00:00.000Z");
+			const before = JSON.stringify([...h.app.store.state.tasks]);
+			await h.app.tasks.update(id, { scheduled: timedIn(`2026-10-20T${entered}`, zone), occurrence: { date: "2026-10-20", scope: "later" } });
+			const dates = projectOccurrences(task(h, id), records(h, id), "2026-10-20", "2026-11-05", h.app.queryContext());
+			expect(dates.map((o) => dateSpecDisplayLocal(o.spec, zone))).toEqual(dateRange("2026-10-20", "2026-11-05").map((d) => `${d}T${entered}`));
+			// The date done before keeps its record and its time.
+			expect(records(h, id)).toMatchObject([{ occurrenceDate: "2026-10-19", due: timedIn(`2026-10-19T${time}`, tz) }]);
+			await h.app.store.undo();
+			expect(JSON.stringify([...h.app.store.state.tasks])).toBe(before);
+		});
+
+		// Weekly on Monday 23:00 in New York from Sep 28, which Berlin shows on Tuesday 05:00; the date of Oct 5 is done on
+		// Tuesday Oct 6. The date of Oct 19 is moved alone and has a note. Then the current date, Oct 12, gets a new time with
+		// every later one, and later that day only the end of the repeat is changed. The new time starts on the date the
+		// repeat shows today, the date a change of the repeat starts on too: the second edit changes the end and nothing else.
+		it("#349: a new time for every later date and then a new end keep a date that was moved alone, with its note", async () => {
+			const h = await setup("2026-09-27T10:00:00.000Z");
+			const { id } = (await h.app.tasks.create({ title: "Gym", scheduled: timedIn("2026-09-28T23:00", "America/New_York"), repeat: { rule: rule({ freq: "weekly" }) } })).task;
+			at(h, "2026-10-06T08:00:00.000Z");
+			await h.app.recurrence.complete(id);
+			expect([h.app.queryContext().today, current(h, id)]).toEqual(["2026-10-06", "2026-10-12"]);
+			const moved = timedIn("2026-10-22T05:00", "Europe/Berlin");
+			await h.app.tasks.update(id, { scheduled: moved, occurrence: { date: "2026-10-19", scope: "only" } });
+			await h.app.tasks.linkNote(id, "Notes/Gym.md", "2026-10-19");
+			const own = () => [...h.app.store.state.occurrenceOverrides.values()].map((o) => [o.occurrenceDate, o.movedTo, o.note?.path]);
+			expect(own()).toEqual([["2026-10-19", moved, "Notes/Gym.md"]]);
+			const stored = () => JSON.stringify([h.app.store.state.tasks, h.app.store.state.occurrenceRecords, h.app.store.state.occurrenceOverrides].map((m) => [...m].sort()));
+			const versions = () => task(h, id).recurrence!.versions.map((v) => [v.effectiveFrom, v.rule.weekdays, v.rule.time, v.rule.tz]);
+			const before = stored();
+
+			// 04:00 on Tuesday Oct 13 in Berlin is 22:00 on Monday Oct 12 in New York.
+			await h.app.tasks.update(id, { scheduled: timedIn("2026-10-13T04:00", "Europe/Berlin"), occurrence: { date: "2026-10-12", scope: "later" } });
+			const timed = [
+				["2026-09-28", null, "23:00", "America/New_York"],
+				["2026-10-05", null, "22:00", "America/New_York"],
+			];
+			expect(versions()).toEqual(timed);
+			expect(own()).toEqual([["2026-10-19", moved, "Notes/Gym.md"]]);
+			const afterTime = stored();
+
+			// The repeat picker hands back the rule it shows, with the new end.
+			const { recurrence } = task(h, id);
+			const { weekStart: _kept, ...shown } = explicitRule(ruleAt(recurrence!, current(h, id)!), recurrence!.anchor);
+			const edit = await h.app.recurrence.setRepeat(id, shown, undefined, { kind: "count", count: 9 });
+			expect(edit.wrote).toBe(true);
+			expect(task(h, id).recurrence?.end).toEqual({ kind: "count", count: 9 });
+			expect(versions()).toEqual(timed);
+			expect(own()).toEqual([["2026-10-19", moved, "Notes/Gym.md"]]);
+			expect(projectOccurrences(task(h, id), records(h, id), "2026-10-12", "2026-10-26", h.app.queryContext()).map((o) => [o.date, o.spec])).toEqual([
+				["2026-10-12", timedIn("2026-10-12T22:00", "America/New_York")],
+				["2026-10-19", moved],
+				["2026-10-26", timedIn("2026-10-26T22:00", "America/New_York")],
+			]);
+
+			await h.app.store.undo();
+			expect(stored()).toBe(afterTime);
+			await h.app.store.undo();
+			expect(stored()).toBe(before);
+		});
+
+		// Daily from Sunday Oct 4, never completed; on Tuesday Oct 6 the date that shows today gets a new time with every
+		// later one. It starts on the first date the new time shows today. A date that shows yesterday keeps its time, and
+		// an edit of the end alone, with the rule of the current date, leaves the new time where it is.
+		it.each<[string, string, string, string, string, DateSpec, [string, string][]]>([
+			// 01:00 in Berlin shows at 19:00 of the day before in New York: the missed date of Oct 6 shows on Monday.
+			["shown the day before its own", "01:00", "Europe/Berlin", "America/New_York", "2026-10-07", timedIn("2026-10-06T20:00", "America/New_York"), [["2026-10-04", "01:00"], ["2026-10-07", "02:00"]]],
+			// 23:00 in New York shows at 05:00 of the day after in Berlin: the date of Oct 5 shows today.
+			["shown the day after its own", "23:00", "America/New_York", "Europe/Berlin", "2026-10-05", timedIn("2026-10-06T04:00", "Europe/Berlin"), [["2026-10-04", "23:00"], ["2026-10-05", "22:00"]]],
+			["in the display zone", "19:00", "Europe/Berlin", "Europe/Berlin", "2026-10-06", timedIn("2026-10-06T20:00", "Europe/Berlin"), [["2026-10-04", "19:00"], ["2026-10-06", "20:00"]]],
+		])("#349: a new time starts on the first date it shows today, for a time %s", async (_name, time, tz, zone, date, to, versions) => {
+			const h = await setup("2026-10-03T10:00:00.000Z");
+			h.app.settings.zone = () => tz;
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn(`2026-10-04T${time}`, tz), repeat: { rule: rule() } })).task;
+			h.app.settings.zone = () => zone;
+			at(h, "2026-10-06T15:00:00.000Z");
+			expect([h.app.queryContext().today, current(h, id)]).toEqual(["2026-10-06", date]);
+			await h.app.tasks.update(id, { scheduled: to, occurrence: { date, scope: "later" } });
+			expect(times(h, id)).toEqual(versions);
+			// The current date is where it was put, and the date before the first one at the new time shows before today.
+			expect([current(h, id), dateSpecDisplayLocal(h.app.effectiveSchedule(task(h, id))!, zone)]).toEqual([date, to.kind === "datetime" ? to.local : null]);
+			const shows = (d: string) => dateSpecDate(occurrenceSpec(task(h, id), d, h.app.queryContext(), records(h, id)), zone);
+			expect([shows(versions[1]![0]), shows(addDays(versions[1]![0], -1)) < "2026-10-06"]).toEqual(["2026-10-06", true]);
+			const rec = task(h, id).recurrence!;
+			await h.app.recurrence.setRepeat(id, explicitRule(ruleAt(rec, date), rec.anchor), undefined, { kind: "count", count: 30 });
+			expect([times(h, id), task(h, id).recurrence!.end]).toEqual([versions, { kind: "count", count: 30 }]);
+		});
+
+		// 12:00 in New York shows at 18:00 in Berlin. Moved to 02:00 of the day after there, which is still Oct 6 in New
+		// York, the repeat starts again on that day as for any other day: the date goes where it was put, and no date
+		// before it comes back.
+		it("#349: a date moved to another day than it shows, with every later one, starts the repeat again there", async () => {
+			const h = await setup("2026-10-03T10:00:00.000Z");
+			h.app.settings.zone = () => "America/New_York";
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn("2026-10-04T12:00", "America/New_York"), repeat: { rule: rule() } })).task;
+			h.app.settings.zone = () => "Europe/Berlin";
+			at(h, "2026-10-06T15:00:00.000Z");
+			const to = timedIn("2026-10-07T02:00", "Europe/Berlin");
+			await h.app.tasks.update(id, { scheduled: to, occurrence: { date: "2026-10-06", scope: "later" } });
+			expect([task(h, id).recurrence!.anchor, times(h, id), h.app.effectiveSchedule(task(h, id))]).toEqual(["2026-10-07", [["2026-10-07", "02:00"]], to]);
+		});
+
+		// Daily 01:00 in Berlin from Oct 5 shows at 19:00 of the day before in New York. The date of Oct 7 shows on Tuesday
+		// Oct 6; 17:30 that day is 23:30 on Oct 6 in Berlin, the day of the date before it. The repeat cannot keep its date
+		// there, and cannot start again on a day that is done or missed. Without a time that Tuesday is Oct 6 too.
+		const at1730 = timedIn("2026-10-06T17:30", "America/New_York");
+		const allDay: DateSpec = { kind: "date", date: "2026-10-06" };
+		it.each<[string, string, boolean, DateSpec, string]>([
+			["a new time that", "done", true, at1730, "In Berlin time this is on Oct 6, which is already completed or skipped."],
+			["a new time that", "missed", false, at1730, "In Berlin time this is on Oct 6, and it has to stay after the date before it."],
+			["a day without a time that", "done", true, allDay, "In Berlin time the date before it is on Oct 6, which is already completed or skipped."],
+			["a day without a time that", "missed", false, allDay, "In Berlin time the date before it is on Oct 6, and it has to stay after that."],
+		])("#349: %s the zone of the repeat has on the day of the %s date before it is refused with that reason, and can go to this date alone", async (_what, _name, isDone, to, reason) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => "Europe/Berlin";
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn("2026-10-05T01:00", "Europe/Berlin"), repeat: { rule: rule() } })).task;
+			await h.app.recurrence.complete(id);
+			h.app.settings.zone = () => "America/New_York";
+			if (isDone) {
+				at(h, "2026-10-05T20:00:00.000Z");
+				await h.app.recurrence.complete(id);
+			}
+			at(h, "2026-10-06T15:00:00.000Z");
+			expect([h.app.queryContext().today, current(h, id)]).toEqual(["2026-10-06", "2026-10-07"]);
+			expect(h.app.recurrence.moveChoices(id, "2026-10-07", to)).toMatchObject({ only: null, later: reason });
+			const { state } = h.app.store;
+			await expectDomainError(h.app.tasks.update(id, { scheduled: to, occurrence: { date: "2026-10-07", scope: "later" } }), "InvalidValue", reason);
+			expect(h.app.store.state).toBe(state);
+			await h.app.tasks.update(id, { scheduled: to, occurrence: { date: "2026-10-07", scope: "only" } });
+			expect([current(h, id), h.app.effectiveSchedule(task(h, id))]).toEqual(["2026-10-07", to]);
+			expect(task(h, id).recurrence).toEqual(state.tasks.get(id)!.recurrence);
+		});
+
 		it("#264: a second change of the time replaces the first, and the old time again removes it", async () => {
 			const h = await setup("2026-10-03T08:00:00.000Z");
 			const t = await repeatingTask(h, rule(), "2026-10-01");
@@ -824,7 +1042,7 @@ describe("a missed date", () => {
 			expect(current(h, t.id)).toBe(due);
 			await reschedule(h, t.id, at9(due));
 			// What the repeat picker and the repeat icon read, and what the picker hands back with a new end.
-			const inForce = versionAt(task(h, t.id).recurrence!, "2026-10-05").rule;
+			const inForce = ruleAt(task(h, t.id).recurrence!, "2026-10-05");
 			expect(inForce.time).toBe("09:00");
 			const { weekStart: _none, ...shown } = inForce;
 			await h.app.recurrence.setRepeat(t.id, shown, undefined, { kind: "count", count: 10 });
@@ -937,6 +1155,163 @@ describe("a missed date", () => {
 			expect(current(h, t.id)).toBe("2026-10-04");
 			await h.app.recurrence.complete(t.id);
 			expect(current(h, t.id)).toBe("2026-10-21");
+		});
+
+		// A date is a day in the zone of the task's time, and so is the day the next one counts from: the same moment gives
+		// the same next date whatever zone the app shows.
+		it.each<[string, DateSpec, string, string, string, DateSpec]>([
+			// Tuesday 04:00 in Berlin is Monday 22:00 in New York.
+			["a time shown the day after its own", timedIn("2026-10-05T23:00", "America/New_York"), "Europe/Berlin", "2026-10-06T02:00:00.000Z", "2026-10-05", timedIn("2026-10-07T23:00", "America/New_York")],
+			// Monday 19:30 in New York is Tuesday 01:30 in Berlin.
+			["a time shown the day before its own", timedIn("2026-10-06T01:00", "Europe/Berlin"), "America/New_York", "2026-10-05T23:30:00.000Z", "2026-10-06", timedIn("2026-10-08T01:00", "Europe/Berlin")],
+			["a time in the display zone", timedIn("2026-10-05T23:00", "Europe/Berlin"), "Europe/Berlin", "2026-10-05T20:00:00.000Z", "2026-10-05", timedIn("2026-10-07T23:00", "Europe/Berlin")],
+			// A day without a time has no zone of its own: it counts from today as the app shows it (Oct 6, 01:00 on Kiritimati).
+			["no time", { kind: "date", date: "2026-10-05" }, "Pacific/Kiritimati", "2026-10-05T11:00:00.000Z", "2026-10-06", { kind: "date", date: "2026-10-08" }],
+		])("#349: the next date counts from the completion day in the zone of the task's time, for %s", async (_name, first, zone, now, completedOn, next) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => zone;
+			const { id } = (await h.app.tasks.create({ title: "Water", scheduled: first, repeat: { rule: rule({ interval: 2, afterCompletion: true }) } })).task;
+			at(h, now);
+			await h.app.recurrence.complete(id);
+			expect(records(h, id)).toMatchObject([{ occurrenceDate: (first.kind === "date" ? first.date : first.local).slice(0, 10), completedOn, resolvedAt: now }]);
+			expect(h.app.effectiveSchedule(task(h, id))).toEqual(next);
+		});
+
+		// A repeat on fixed days is changed to count from completion after a date was done. The next date is that of a repeat
+		// which counted from completion all along; the record of the date done is written in the same step as the change.
+		it.each<[string, DateSpec, string, string, string, DateSpec]>([
+			// Tuesday 04:00 in Berlin is Monday 22:00 in New York: three days after Monday.
+			["a time shown the day after its own", timedIn("2026-10-05T22:00", "America/New_York"), "Europe/Berlin", "2026-10-06T02:00:00.000Z", "2026-10-05", timedIn("2026-10-08T22:00", "America/New_York")],
+			// Monday 19:30 in New York is Tuesday 01:30 in Berlin: three days after Tuesday.
+			["a time shown the day before its own", timedIn("2026-10-06T01:00", "Europe/Berlin"), "America/New_York", "2026-10-05T23:30:00.000Z", "2026-10-06", timedIn("2026-10-09T01:00", "Europe/Berlin")],
+			["a time shown the day after its own, on the same day in both zones", timedIn("2026-10-05T22:00", "America/New_York"), "Europe/Berlin", "2026-10-06T10:00:00.000Z", "2026-10-06", timedIn("2026-10-09T22:00", "America/New_York")],
+			["a time in the display zone", timedIn("2026-10-05T22:00", "Europe/Berlin"), "Europe/Berlin", "2026-10-05T20:30:00.000Z", "2026-10-05", timedIn("2026-10-08T22:00", "Europe/Berlin")],
+			["no time", { kind: "date", date: "2026-10-05" }, "Pacific/Kiritimati", "2026-10-05T11:00:00.000Z", "2026-10-06", { kind: "date", date: "2026-10-09" }],
+		])("#349: changed to count from completion, the next date counts from the completion day in the zone of the task's time, for %s", async (_name, first, zone, now, completedOn, next) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => zone;
+			const timed = first.kind === "date" ? {} : { time: wallClockOf(first.local), tz: first.tz };
+			const create = async (r: RepeatRule) => (await h.app.tasks.create({ title: "Water", scheduled: first, repeat: { rule: r } })).task.id;
+			const [id, other, always] = [await create(rule({ freq: "weekly" })), await create(rule({ freq: "weekly" })), await create(every3)];
+			at(h, now);
+			for (const t of [id, other, always]) await h.app.recurrence.complete(t);
+			const stored = () => JSON.stringify([h.app.store.state.tasks, h.app.store.state.occurrenceRecords].map((m) => [...m].sort()));
+			const [before, others] = [stored(), records(h, other)];
+
+			const preview = h.app.recurrence.datesAfterEdit(id, { ...every3, ...timed }, { kind: "never" }, 1);
+			await h.app.recurrence.setRepeat(id, { ...every3, ...timed });
+			for (const t of [id, always]) expect(h.app.effectiveSchedule(task(h, t))).toEqual(next);
+			expect(preview).toEqual(h.app.recurrence.datesAfterEdit(always, { ...every3, ...timed }, { kind: "never" }, 1));
+			// Nothing else of the record changes, and no other task does.
+			expect(records(h, id)).toEqual([{ ...records(h, always)[0]!, taskId: id }]);
+			expect(records(h, id)).toMatchObject([{ completedOn, resolvedAt: now }]);
+			expect(records(h, other)).toEqual(others);
+
+			await h.app.store.undo();
+			expect(stored()).toBe(before);
+		});
+
+		// Daily at 22:00 in New York, seen in Berlin; the first two dates are missed when the task is changed to count from
+		// completion. A missed one completed afterwards is what the next date counts from, like any date done then.
+		it.each<[string, DateSpec, string, string, string]>([
+			["another zone", timedIn("2026-10-05T22:00", "America/New_York"), "2026-10-05", "2026-10-07", "2026-10-11T04:00"],
+			["the display zone", timedIn("2026-10-06T04:00", "Europe/Berlin"), "2026-10-06", "2026-10-08", "2026-10-11T04:00"],
+		])("#349: a missed date completed after the change counts from the completion day in the zone of the task's time, for %s", async (_name, first, missed, completedOn, next) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			const { id } = (await h.app.tasks.create({ title: "Water", scheduled: first, repeat: { rule: rule() } })).task;
+			at(h, "2026-10-07T10:00:00.000Z");
+			const timed = first.kind === "date" ? {} : { time: wallClockOf(first.local), tz: first.tz };
+			await h.app.recurrence.setRepeat(id, { ...every3, ...timed });
+			// Thursday 04:30 in Berlin is Wednesday 22:30 in New York.
+			at(h, "2026-10-08T02:30:00.000Z");
+			await h.app.recurrence.complete(id, missed);
+			expect(records(h, id)).toMatchObject([{ occurrenceDate: missed, completedOn }]);
+			expect(dateSpecDisplayLocal(h.app.effectiveSchedule(task(h, id))!, "Europe/Berlin")).toBe(next);
+		});
+
+		it("#349: an edit of a repeat that already counts from completion keeps the day its record stores, so no date moves", async () => {
+			// Done on Tuesday 04:00 in Berlin with 0.7.0, which stored that Tuesday; it was Monday in New York.
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			const r = rule({ interval: 3, afterCompletion: true, time: "22:00", tz: "America/New_York" });
+			const { id } = (await h.app.tasks.create({ title: "Water", scheduled: timedIn("2026-10-05T22:00", "America/New_York"), repeat: { rule: rule({ interval: 3, afterCompletion: true }) } })).task;
+			at(h, "2026-10-06T02:00:00.000Z");
+			await h.app.recurrence.complete(id);
+			await h.app.store.run("Test setup", (tx) => tx.put("occurrenceRecords", { ...records(h, id)[0]!, completedOn: "2026-10-06" }));
+			expect(current(h, id)).toBe("2026-10-09");
+			await h.app.recurrence.setRepeat(id, r, undefined, { kind: "count", count: 9 });
+			expect([current(h, id), records(h, id)[0]!.completedOn]).toEqual(["2026-10-09", "2026-10-06"]);
+			await h.app.recurrence.setRepeat(id, { ...r, interval: 4 });
+			expect([current(h, id), records(h, id)[0]!.completedOn]).toEqual(["2026-10-10", "2026-10-06"]);
+		});
+
+		// Only a repeat that counts from completion counts from the stored day. For every other one it is the day the app
+		// shows, as up to 0.7.0, which the day a date was reopened on is compared with.
+		it.each<[string, DateSpec, string, string, string]>([
+			// Tuesday 02:00 in Berlin is Monday 20:00 in New York.
+			["a time shown the day after its own", timedIn("2026-10-05T23:00", "America/New_York"), "Europe/Berlin", "2026-10-06T00:00:00.000Z", "2026-10-06"],
+			// Monday 19:30 in New York is Tuesday 01:30 in Berlin.
+			["a time shown the day before its own", timedIn("2026-10-06T01:00", "Europe/Berlin"), "America/New_York", "2026-10-05T23:30:00.000Z", "2026-10-05"],
+			["a time in the display zone", timedIn("2026-10-05T23:00", "Europe/Berlin"), "Europe/Berlin", "2026-10-05T20:00:00.000Z", "2026-10-05"],
+			["no time", { kind: "date", date: "2026-10-05" }, "Pacific/Kiritimati", "2026-10-05T11:00:00.000Z", "2026-10-06"],
+		])("#349: a date of a repeat on fixed days stores the day the app shows when it is completed, for %s", async (_name, first, zone, now, completedOn) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => zone;
+			const { id } = (await h.app.tasks.create({ title: "Water", scheduled: first, repeat: { rule: rule() } })).task;
+			at(h, now);
+			await h.app.recurrence.complete(id);
+			expect(records(h, id)).toMatchObject([{ completedOn, resolvedAt: now }]);
+		});
+
+		// Daily at 23:00 in New York, which Berlin shows at 05:00 of the day after. On Monday Oct 5 the date of that day is
+		// done, and the missed one of Oct 3 is done and reopened, so it is current again. On Tuesday at 02:00 the date that
+		// arrives that day is done: a later date resolved after the reopening, though in New York that moment is still Monday.
+		it("#349: a reopened date of a repeat from another zone gives way to a later date completed on a later day here", async () => {
+			const h = await setup("2026-09-30T10:00:00.000Z");
+			h.app.settings.zone = () => "America/New_York";
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn("2026-10-01T23:00", "America/New_York"), repeat: { rule: rule() } })).task;
+			h.app.settings.zone = () => "Europe/Berlin";
+			at(h, "2026-10-05T08:00:00.000Z");
+			await h.app.recurrence.complete(id);
+			await h.app.recurrence.complete(id, "2026-10-03");
+			await h.app.recurrence.reopen(id, "2026-10-03");
+			expect([task(h, id).recurrence?.reopened, current(h, id)]).toEqual([[{ date: "2026-10-03", on: "2026-10-05" }], "2026-10-03"]);
+			at(h, "2026-10-06T00:00:00.000Z");
+			await h.app.recurrence.complete(id, "2026-10-05");
+			expect(records(h, id)).toMatchObject([
+				{ occurrenceDate: "2026-10-04", completedOn: "2026-10-05" },
+				{ occurrenceDate: "2026-10-05", completedOn: "2026-10-06" },
+			]);
+			expect(current(h, id)).toBe("2026-10-06");
+		});
+
+		it.each<[string, string, Partial<RepeatRule>, string, boolean]>(
+			(
+				[
+					["far east of UTC", "Pacific/Kiritimati", {}, "2026-10-06T10:00:00.000Z"],
+					["far west of UTC", "Pacific/Pago_Pago", {}, "2026-10-06T10:00:00.000Z"],
+					["a time shown the day after its own, in the hours the days differ", "Europe/Berlin", { time: "23:00", tz: "America/New_York" }, "2026-10-06T02:00:00.000Z"],
+					["a time shown the day before its own, in the hours the days differ", "America/New_York", { time: "01:00", tz: "Europe/Berlin" }, "2026-10-05T23:30:00.000Z"],
+				] as const
+			).flatMap(([name, zone, timed, now]) => [[name, zone, timed, now, false] as [string, string, Partial<RepeatRule>, string, boolean], [`${name}, with a date reopened`, zone, timed, now, true] as [string, string, Partial<RepeatRule>, string, boolean]]),
+		)("#349: \"If done today\" names the date a completion now gives, %s", async (_name, zone, timed, now, reopened) => {
+			const h = await setup("2026-09-28T10:00:00.000Z");
+			h.app.settings.zone = () => zone;
+			// A day reopened while the task was daily keeps its mark when the task then counts from completion.
+			const t = await repeatingTask(h, rule(timed), "2026-09-28");
+			if (reopened) {
+				at(h, "2026-10-02T10:00:00.000Z");
+				await h.app.recurrence.complete(t.id);
+				await h.app.recurrence.complete(t.id, "2026-09-30");
+				await h.app.recurrence.reopen(t.id, "2026-09-30");
+				expect(task(h, t.id).recurrence?.reopened).toHaveLength(1);
+			}
+			await h.app.recurrence.setRepeat(t.id, rule({ interval: 3, afterCompletion: true, ...timed }));
+			at(h, now);
+			const { recurrence } = task(h, t.id);
+			const preview = h.app.recurrence.datesAfterEdit(t.id, ruleAt(recurrence!, current(h, t.id)!), recurrence!.end, 1);
+			await h.app.recurrence.complete(t.id);
+			const next = h.app.effectiveSchedule(task(h, t.id))!;
+			expect(preview).toEqual({ dates: [dateSpecDate(next, zone)], last: null });
 		});
 
 		it("#264: changed to a fixed rule: it is missed when a fixed date arrives, and can still be completed", async () => {
@@ -1948,6 +2323,30 @@ describe("moving a date", () => {
 	});
 
 	describe("this and all later dates", () => {
+		// A weekly task on two days, made in the zone of its time with its first date done; the second goes to another day
+		// with every later one. The repeat is then in the display zone, and the day that stays is the one it shows there.
+		it.each<[string, Weekday[], string, string, string, string, DateSpec, Weekday[], string[]]>([
+			// Tuesday and Thursday 01:00 in Berlin show on Monday and Wednesday 19:00 in New York.
+			["shown the day before their own", ["TU", "TH"], "2026-10-06T01:00", "Europe/Berlin", "America/New_York", "2026-10-08", timed("2026-10-09", "19:00", "America/New_York"), ["MO", "FR"], ["2026-10-09", "2026-10-12", "2026-10-16"]],
+			// Monday and Wednesday 23:00 in New York show on Tuesday and Thursday 05:00 in Berlin.
+			["shown the day after their own", ["MO", "WE"], "2026-10-05T23:00", "America/New_York", "Europe/Berlin", "2026-10-07", timed("2026-10-10", "05:00"), ["TU", "SA"], ["2026-10-10", "2026-10-13", "2026-10-17"]],
+			["in the display zone", ["TU", "TH"], "2026-10-06T19:00", "Europe/Berlin", "Europe/Berlin", "2026-10-08", timed("2026-10-09", "19:00"), ["TU", "FR"], ["2026-10-09", "2026-10-13", "2026-10-16"]],
+		])("#349: a move keeps the other weekday of a repeat on the day it shows, %s", async (_name, weekdays, local, tz, zone, date, to, moved, shown) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => tz;
+			const { id } = (await h.app.tasks.create({ title: "Gym", scheduled: { kind: "datetime", local, tz }, repeat: { rule: rule({ freq: "weekly", weekdays }) } })).task;
+			await h.app.recurrence.complete(id);
+			h.app.settings.zone = () => zone;
+			h.clock.set("2026-10-07T10:00:00.000Z");
+			expect(current(h, id)).toBe(date);
+			const before = records(h, id);
+			await move(h, id, date, to, "later");
+			expect(task(h, id).recurrence?.versions).toMatchObject([{ rule: { weekdays: moved, time: wallClockOf((to as { local: string }).local), tz: zone } }]);
+			const ctx = h.app.queryContext();
+			expect(projectOccurrences(task(h, id), records(h, id), shown[0]!, shown.at(-1)!, ctx).map((o) => dateSpecDate(o.spec, zone))).toEqual(shown);
+			expect(records(h, id)).toEqual(before);
+		});
+
 		const first = (h: AppHarness, id: string, n: number) => occurrencesBetween(task(h, id).recurrence!, "2026-09-01", "2029-01-01", "MO").slice(0, n);
 
 		it.each<[string, RepeatRule, string, string, string[]]>([
@@ -2375,14 +2774,20 @@ describe("moving a date", () => {
 							const before = missedDays();
 							const isMoved = own(h, id, date)?.movedTo !== undefined;
 							// A date that counts from completion starts the repeat again, even at a new time alone.
-							const isFromCompletion = versionAt(task(h, id).recurrence!, date).rule.afterCompletion;
-							const isAway = versionAt(task(h, id).recurrence!, date).rule.tz === "America/New_York";
+							const isFromCompletion = ruleAt(task(h, id).recurrence!, date).afterCompletion;
+							// 23:00 in New York shows on the day after its own, so there the day with the date's number is another day.
+							const showsLater = (d: string) => ruleAt(task(h, id).recurrence!, d).tz === "America/New_York";
+							const isAway = showsLater(date);
+							const isOwnDay = target === date && !isAway;
 							const dayOf = (d: string) => dateSpecDate(specOf(d), "Europe/Berlin");
+							// A done day is taken as its own, as the day it was due and as the one it had before it was moved.
+							const isTaken = settled.has(target) || [...settled.keys()].some((d) => dayOf(d) === target || (showsLater(d) && addDays(d, 1) === target));
+							const tooEarly = isTaken ? /^It has to stay after|^That date is already completed or skipped\.$/u : /^It has to stay after/u;
 							const earlier = [...settled.keys(), ...missed()].filter((d) => d < date).sort().at(-1);
 							const write1 = (reasons?: RegExp) => write(() => (step.what === "schedule" ? h.app.tasks.update(id, { scheduled: to }) : move(h, id, date, to, step.what === "only" ? "only" : "later")), reasons);
 							if (step.what === "only") {
 								// Onto a day done or skipped before is refused as well, and only then for that reason.
-								const refusals = settled.has(target) ? /^It has to stay after|^Not possible: the next one|^That date is already completed or skipped\.$/u : /^It has to stay after|^Not possible: the next one/u;
+								const refusals = isTaken ? /^It has to stay after|^Not possible: the next one|^That date is already completed or skipped\.$/u : /^It has to stay after|^Not possible: the next one/u;
 								if (await write1(refusals)) expect(specOf(date)).toEqual(to);
 							} else if (step.what === "schedule" && isMoved && dayOf(date) === target) {
 								// Moved alone before: a new time changes that date alone.
@@ -2390,14 +2795,13 @@ describe("moving a date", () => {
 								await write1();
 								expect(task(h, id).recurrence).toEqual(recurrence);
 								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
-							} else if (target !== date && settled.has(target)) expect(await write1(/^That date is already completed or skipped\.$/u)).toBe(false);
-							else if (step.what === "later" && target !== date && earlier !== undefined && target <= dayOf(earlier)) expect(await write1(/^It has to stay after/u)).toBe(false);
-							else if (await write1(step.what === "later" ? /^It has to stay after/u : undefined)) {
+							} else if (!isOwnDay && settled.has(target)) expect(await write1(/^That date is already completed or skipped\.$|^In New York time \w+ \d+ is already completed or skipped\.$/u)).toBe(false);
+							else if (step.what === "later" && !isOwnDay && earlier !== undefined && target <= dayOf(earlier)) expect(await write1(tooEarly)).toBe(false);
+							else if (await write1(isTaken || step.what === "later" ? tooEarly : undefined)) {
 								expect(task(h, id)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
 								// A new time alone: nothing before it changes.
-								if (target === date && !isMoved && !isFromCompletion) expect(missedDays().filter(([d]) => d < date)).toEqual(before.filter(([d]) => d < date));
-								// In a repeat set in another time zone, a new time can make an older date arrive that was moved ahead.
-								if (target < today || (target === date && isAway)) continue;
+								if (isOwnDay && !isMoved && !isFromCompletion) expect(missedDays().filter(([d]) => d < date)).toEqual(before.filter(([d]) => d < date));
+								if (target < today) continue;
 								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
 								expect(missed().filter((d) => !before.some(([b]) => b === d))).toEqual([]);
 								// The next date has the picked time too. A reopened day from before comes back as it was.
@@ -2419,6 +2823,144 @@ describe("moving a date", () => {
 				{ numRuns: 200 },
 			);
 		}, 60_000);
+	});
+
+	// Dates of a series are days in the zone of its time, which the app can show a day before or after. A move by one day
+	// can then put a date on the day that has its own number. It is a move like any other: the user sees what a repeat in
+	// the zone of the app, or without a time, shows for the same move.
+	describe("a repeat from another zone, moved by one day", () => {
+		const [NEW_YORK, BERLIN] = ["America/New_York", "Europe/Berlin"];
+		interface Shape {
+			/** The zone of the app, and the first date as it shows there. */
+			zone: string;
+			first: string;
+			weekdays: Weekday[] | null;
+			/** The same first date and weekdays in the zone of the time. */
+			away: { first: DateSpec; weekdays: Weekday[] | null };
+		}
+		// 01:00 in Berlin shows at 19:00 of the day before in New York, 23:00 in New York at 05:00 of the day after in Berlin.
+		const before = (first: string, weekdays: Weekday[] | null, own: string, days: Weekday[] | null): Shape => ({ zone: NEW_YORK, first, weekdays, away: { first: timedIn(`${own}T01:00`, BERLIN), weekdays: days } });
+		const after = (first: string, weekdays: Weekday[] | null, own: string, days: Weekday[] | null): Shape => ({ zone: BERLIN, first, weekdays, away: { first: timedIn(`${own}T23:00`, NEW_YORK), weekdays: days } });
+		const REPEATS = ["from another zone", "in the zone of the app", "all day"] as const;
+		const PREVIOUS = ["missed", "done", "skipped"] as const;
+
+		/** The repeat with its first date missed, done or skipped, on the day (15:00 UTC) its second date shows; `to` is what a day is entered as. */
+		async function started({ zone, first, weekdays, away }: Shape, repeats: (typeof REPEATS)[number], previous: (typeof PREVIOUS)[number], today: string) {
+			const h = await setup(`${addDays(first.slice(0, 10), -1)}T15:00:00.000Z`);
+			h.app.settings.zone = () => zone;
+			const isAway = repeats === "from another zone";
+			const scheduled = isAway ? away.first : repeats === "all day" ? day(first.slice(0, 10)) : timedIn(first, zone);
+			const days = isAway ? away.weekdays : weekdays;
+			const { id } = (await h.app.tasks.create({ title: "Gym", scheduled, repeat: { rule: days === null ? rule() : weekly(days) } })).task;
+			if (previous !== "missed") await h.app.recurrence[previous === "done" ? "complete" : "skip"](id);
+			h.clock.set(`${today}T15:00:00.000Z`);
+			const to = (date: string) => (repeats === "all day" ? day(date) : timedIn(`${date}T${wallClockOf(first)}`, zone));
+			/** What the app shows from the first date to `last`, by day. */
+			const seen = (last: string) =>
+				projectOccurrences(task(h, id), records(h, id), addDays(first.slice(0, 10), -2), addDays(last, 2), h.app.queryContext())
+					.filter((o) => dateSpecDate(o.spec, zone) <= last)
+					.map((o) => {
+						if (o.spec.kind === "datetime") expect(dateSpecDisplayLocal(o.spec, zone)!.slice(10)).toBe(first.slice(10));
+						return `${dateSpecDate(o.spec, zone)}${o.kind === "future" ? "" : ` ${o.kind}`}`;
+					})
+					.sort();
+			return { h, id, to, seen };
+		}
+
+		const MOVES: [string, Shape, string, string, string[]][] = [
+			["every day, on to the next day", before("2026-10-05T19:00", null, "2026-10-06", null), "2026-10-06", "2026-10-07", ["2026-10-07 current", "2026-10-08", "2026-10-09"]],
+			["two weekdays, on to the next day", before("2026-10-05T19:00", ["MO", "WE"], "2026-10-06", ["TU", "TH"]), "2026-10-07", "2026-10-08", ["2026-10-08 current", "2026-10-12", "2026-10-15", "2026-10-19"]],
+			["three weekdays, on to the next day", before("2026-10-05T19:00", ["MO", "WE", "FR"], "2026-10-06", ["TU", "TH", "SA"]), "2026-10-07", "2026-10-08", ["2026-10-08 current", "2026-10-09", "2026-10-12", "2026-10-15", "2026-10-16"]],
+			["two weekdays, back to the day before", after("2026-10-06T05:00", ["TU", "TH"], "2026-10-05", ["MO", "WE"]), "2026-10-08", "2026-10-07", ["2026-10-07 current", "2026-10-13", "2026-10-14", "2026-10-20"]],
+			["three weekdays, back to the day before", after("2026-10-06T05:00", ["TU", "TH", "SA"], "2026-10-05", ["MO", "WE", "FR"]), "2026-10-08", "2026-10-07", ["2026-10-07 current", "2026-10-10", "2026-10-13", "2026-10-14", "2026-10-17"]],
+			// The clocks change on Oct 25 in Berlin and on Nov 1 in New York: between them the two are an hour closer.
+			["two weekdays, on to the next day, in the week between two clock changes", before("2026-10-26T20:00", ["MO", "WE"], "2026-10-27", ["TU", "TH"]), "2026-10-28", "2026-10-29", ["2026-10-29 current", "2026-11-02", "2026-11-05", "2026-11-09"]],
+			["two weekdays, back to the day before, in the week between two clock changes", after("2026-10-27T04:00", ["TU", "TH"], "2026-10-26", ["MO", "WE"]), "2026-10-29", "2026-10-28", ["2026-10-28 current", "2026-11-03", "2026-11-04", "2026-11-10"]],
+		];
+		it.each(MOVES.flatMap(([name, ...rest]) => REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [name, repeats, previous, ...rest] as const))))(
+			"#349: %s, with every later date: a repeat %s, the date before it %s",
+			async (_name, repeats, previous, shape, today, target, expected) => {
+				const { h, id, to, seen } = await started(shape, repeats, previous, today);
+				const date = current(h, id)!;
+				await undoable(h, () => move(h, id, date, to(target), "later"));
+				// The dates missed before the new day are gone; those done or skipped stay.
+				const past = previous === "missed" ? [] : [`${shape.first.slice(0, 10)} ${previous}`];
+				expect(seen(expected.at(-1)!.slice(0, 10))).toEqual([...past, ...expected]);
+			},
+		);
+
+		// Every day, the first two dates missed and today's done: tomorrow's goes on to the day after. No date before it is left.
+		it.each(REPEATS)("#349: tomorrow's date of a daily repeat goes to the day after with every later one, today's stays done: a repeat %s", async (repeats) => {
+			const { h, id, to, seen } = await started(before("2026-10-04T19:00", null, "2026-10-05", null), repeats, "missed", "2026-10-06");
+			await h.app.recurrence.complete(id);
+			expect(seen("2026-10-07")).toEqual(["2026-10-04 missed", "2026-10-05 missed", "2026-10-06 done", "2026-10-07 current"]);
+			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-08"), "later"));
+			expect(seen("2026-10-09")).toEqual(["2026-10-06 done", "2026-10-08 current", "2026-10-09"]);
+		});
+
+		// Alone, the date goes there and the repeat stays as it is, the date before it included.
+		const ALONE: [string, Shape, string, string, string[]][] = [
+			["on to the next day", before("2026-10-05T19:00", ["MO", "WE"], "2026-10-06", ["TU", "TH"]), "2026-10-07", "2026-10-08", ["2026-10-08 current", "2026-10-12", "2026-10-14"]],
+			["back to the day before", after("2026-10-06T05:00", ["TU", "TH"], "2026-10-05", ["MO", "WE"]), "2026-10-08", "2026-10-07", ["2026-10-07 current", "2026-10-13", "2026-10-15"]],
+		];
+		it.each(ALONE.flatMap(([name, ...rest]) => REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [name, repeats, previous, ...rest] as const))))(
+			"#349: one date alone, %s: a repeat %s, the date before it %s",
+			async (_name, repeats, previous, shape, today, target, expected) => {
+				const { h, id, to, seen } = await started(shape, repeats, previous, today);
+				const date = current(h, id)!;
+				const { recurrence } = task(h, id);
+				await undoable(h, () => move(h, id, date, to(target), "only"));
+				expect(task(h, id).recurrence).toEqual(recurrence);
+				expect(seen(expected.at(-1)!.slice(0, 10))).toEqual([`${shape.first.slice(0, 10)} ${previous}`, ...expected]);
+			},
+		);
+
+		it.each(REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [repeats, previous] as const)))("#349: a date cannot move back onto the day of the one before it: a repeat %s, the date before it %s", async (repeats, previous) => {
+			const { h, id, to } = await started(after("2026-10-06T05:00", null, "2026-10-05", null), repeats, previous, "2026-10-07");
+			const date = current(h, id)!;
+			const past = "It has to stay after the date before it, Oct 6.";
+			const reasons = { only: past, later: previous === "missed" ? past : "That date is already completed or skipped." };
+			expect(h.app.recurrence.moveChoices(id, date, to("2026-10-06"))).toMatchObject(reasons);
+			for (const scope of ["only", "later"] as const) await refused(h, move(h, id, date, to("2026-10-06"), scope), reasons[scope]);
+		});
+
+		// The same after the Monday date was moved to Tuesday 19:00 alone and done: it still counts as the Monday too, and its
+		// own number in Berlin, Oct 6, is no day it was on. The Thursday can go to the Wednesday, not to the Tuesday.
+		it.each(REPEATS)("#349: a date can move alone to the day after the one before it, which was moved and done: a repeat %s", async (repeats) => {
+			const { h, id, to, seen } = await started(before("2026-10-06T19:00", ["TU", "FR"], "2026-10-07", ["WE", "SA"]), repeats, "missed", "2026-10-06");
+			await move(h, id, current(h, id)!, to("2026-10-05"), "only");
+			await h.app.recurrence.complete(id);
+			h.clock.set("2026-10-09T15:00:00.000Z");
+			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "only"), "It has to stay after the date before it, Oct 6.");
+			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-07"), "only"));
+			expect(seen("2026-10-13")).toEqual(["2026-10-05 done", "2026-10-07 current", "2026-10-13"]);
+		});
+
+		// The Thursday goes back to the Tuesday between them with every later date. That Tuesday is free, but the repeat would
+		// start on it as Oct 6, the date in Berlin that shows on the Monday and is done.
+		it("#349: a free day whose number is that of a done date in the zone of the repeat is refused with that reason", async () => {
+			const { h, id, to } = await started(before("2026-10-05T19:00", ["MO", "TH"], "2026-10-06", ["TU", "FR"]), "from another zone", "done", "2026-10-08");
+			const reason = "In Berlin time Oct 6 is already completed or skipped.";
+			expect(h.app.recurrence.moveChoices(id, current(h, id)!, to("2026-10-06"))).toMatchObject({ only: null, later: reason });
+			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "later"), reason);
+			await refused(h, h.app.tasks.update(id, { scheduled: to("2026-10-06") }), reason);
+		});
+
+		// That date was moved to the Wednesday alone and done there: the reason still names the zone of the repeat.
+		it("#349: the reason names the zone of the repeat, also when the done date was moved", async () => {
+			const { h, id, to } = await started(before("2026-10-05T19:00", ["MO", "TH"], "2026-10-06", ["TU", "FR"]), "from another zone", "missed", "2026-10-05");
+			await move(h, id, current(h, id)!, to("2026-10-07"), "only");
+			await h.app.recurrence.complete(id);
+			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "later"), "In Berlin time Oct 6 is already completed or skipped.");
+		});
+
+		// Every Tuesday and Friday 01:00 in Berlin shows on Monday and Thursday in New York. The Thursday goes back to the
+		// Tuesday between them, which has the number of the Berlin day of the Monday date: it is free, that date shows on Monday.
+		it.each(REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [repeats, previous] as const)))("#349: a date can move alone to the day after the one before it: a repeat %s, the date before it %s", async (repeats, previous) => {
+			const { h, id, to, seen } = await started(before("2026-10-05T19:00", ["MO", "TH"], "2026-10-06", ["TU", "FR"]), repeats, previous, "2026-10-08");
+			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-06"), "only"));
+			expect(seen("2026-10-12")).toEqual([`2026-10-05 ${previous}`, "2026-10-06 current", "2026-10-12"]);
+		});
 	});
 
 	describe("what a move may do", () => {

@@ -119,6 +119,8 @@ The start of each file name is the device's id. The files of a device you still 
 
 The database is one file, so any tool that syncs your vault syncs it. Use one device at a time, and let the sync finish before you switch devices.
 
+Devices that share one database should have the same **Time zone** setting. Then every task is on the same day on all of them. See [Settings and commands](settings-and-commands.md#time).
+
 - **Obsidian Sync.** `.cpbase` is not one of the file types it syncs by default. Turn on "Sync all other types". Logwell reminds you once, when you create your first database.
 - **Other file-sync tools.** No change is needed.
 - **Git.** See [Git](#git) below: one line in `.gitattributes` is needed.

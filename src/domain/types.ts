@@ -437,7 +437,7 @@ export interface Recurrence {
 
 export interface ReopenedDate {
 	date: LocalDate;
-	/** The day it was reopened, in the display zone. */
+	/** The day it was reopened, as the app showed it then. */
 	on: LocalDate;
 }
 
@@ -452,9 +452,11 @@ export interface OccurrenceRecord {
 	/** True only on records of earlier versions, which skipped the missed dates automatically; new ones are false. */
 	auto: boolean;
 	/**
-	 * The local day the record was resolved: completed (done) or skipped by hand. After completion counts
-	 * from it (a skip counts from the skip day). Null for automatic skips (and for some older records);
-	 * those count from their date.
+	 * The day the record was resolved, completed (done) or skipped by hand: the day the app showed then. After completion
+	 * counts from it (a skip counts from the skip day), so for a rule that counts from completion with a time it is the
+	 * day in the zone of that time, where the dates of the series are days (not in records written up to 0.7.0). It is
+	 * not the day the app shows for `resolvedAt` now. Null for automatic skips (and for some older records); those count
+	 * from their date.
 	 */
 	completedOn: LocalDate | null;
 	/**
