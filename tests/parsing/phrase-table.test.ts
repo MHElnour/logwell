@@ -1474,6 +1474,13 @@ describe("8. Dates", () => {
 			["a weekday after the end of the week that is in the next year, typed on December 31", { in: "Report end of week Friday", locale: "any", local: "2026-12-31T10:00", title: "Report", d: "2027-01-01" }],
 			["a weekday after the end of the week that is no longer in it, typed on January 1", { in: "Report end of week Thursday", locale: "any", local: "2027-01-01T10:00", title: "Report end of week Thursday", blocking: ["deadline"], brief: ["deadline|choice|end of week Thursday"] }],
 			["a weekday after the end of the week that is no longer in it, beside a repeat, is that day", { in: "Report every day end of week Tuesday", locale: "any", title: "Report", rec: "daily", d: "2026-10-13" }],
+			["a weekday and a comma after the end of next week", { in: "Report end of next week, Friday", locale: "any", title: "Report", d: "2026-10-16", brief: ["deadline|applied|end of next week, Friday"] }],
+			["a weekday, a time and a comma after the end of next week, with a deadline word", { in: "Report by the end of next week, Friday 5pm", locale: "any", title: "Report", d: "2026-10-16T17:00" }],
+			["a time before the end of next week, a comma and a weekday", { in: "Report 5pm end of next week, Friday", locale: "any", title: "Report", d: "2026-10-16T17:00" }],
+			["the weekday typed in and a comma after the end of next week", { in: "Report end of next week, Wednesday", locale: "any", title: "Report", d: "2026-10-14" }],
+			["a weekday and a comma after the end of next week, typed on December 31", { in: "Report end of next week, Friday", locale: "any", local: "2026-12-31T10:00", title: "Report", d: "2027-01-08" }],
+			["a weekday and a comma after the end of next week, typed on January 1", { in: "Report end of next week, Friday", locale: "any", local: "2027-01-01T10:00", title: "Report", d: "2027-01-08" }],
+			["a weekday and a comma after the end of next week, with a deadline word, before other words", { in: "Report by end of next week, Friday to Anna", locale: "any", title: "Report to Anna", d: "2026-10-16" }],
 			// after a deadline word it is so before other words too
 			["a weekday and a comma after the end of the week, with a deadline word, before other words", { in: "Send draft by end of week, Friday to Anna", locale: "any", title: "Send draft to Anna", d: "2026-10-09", brief: ["deadline|applied|by end of week, Friday"] }],
 			["a weekday, a time and a comma after the end of the week, with a deadline word, before other words", { in: "Send draft due end of week, Friday 5pm to Anna", locale: "any", title: "Send draft to Anna", d: "2026-10-09T17:00" }],
