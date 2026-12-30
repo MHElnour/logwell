@@ -5,7 +5,7 @@ import type { QueryContext } from "../domain/queries";
 import { isRepeatingTask } from "../domain/repeatMoves";
 import { type MoveChoices, type MoveScope, currentOccurrence, laterMove, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
 import { dateSpecDate, dateSpecWallDate } from "../domain/time";
-import type { DateSpec, ID, LocalDate, Recurrence, Task } from "../domain/types";
+import type { DateSpec, ID, LocalDate, Recurrence, RepeatRule, Task } from "../domain/types";
 import { absoluteDate, absoluteDateSpec, formatDate } from "./format";
 import type { UiHost } from "./host";
 import { type RepeatChoice, ruleText } from "./repeat";
@@ -107,11 +107,29 @@ export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch, da
 const asking = new WeakSet<UiHost>();
 
 /**
- * Asks whether the current `date` moves to `to` alone or with every later one; null when it stays. One question at a time:
- * a drag that began by leaving a date field, whose entry asks, does not ask a second one on top.
+ * The question of a move: whether the date of `task` moves to `to` alone or with every later one; null when it stays. Each
+ * choice says what it does (`lines`), or why it cannot be picked (`refused`). One question at a time: a drag that began by
+ * leaving a date field, whose entry asks, does not ask a second one on top.
  */
-async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: LocalDate, to: DateSpec, choices: MoveChoices): Promise<MoveScope | null> {
+async function chooseScope(host: UiHost, task: Pick<Task, "title">, to: DateSpec, lines: Record<MoveScope, string>, refused: Partial<Record<MoveScope, string | null>> = {}): Promise<MoveScope | null> {
 	if (asking.has(host)) return null;
+	const ctx = host.app.queryContext();
+	const option = (label: string, value: MoveScope) => ({ label, value, description: refused[value] ?? lines[value], disabled: (refused[value] ?? null) !== null });
+	asking.add(host);
+	try {
+		return await host.choose<MoveScope>(`Move "${task.title}" to ${dateAtTime(to, ctx)}?`, "", [option("Only this date", "only"), option("This and all later dates", "later")]);
+	} finally {
+		asking.delete(host);
+	}
+}
+
+/** What the question says of a rule that starts again on `to`: "Repeats every Tue from Tue, Oct 6.". */
+function repeatsFrom(rule: RepeatRule, anchor: LocalDate, target: LocalDate, to: DateSpec, ctx: Pick<QueryContext, "zone" | "today">): string {
+	return `Repeats ${ruleText({ rule }, anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
+}
+
+/** Asks whether the current `date` of a series moves to `to` alone or with every later one (`chooseScope`). */
+async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: LocalDate, to: DateSpec, choices: MoveChoices): Promise<MoveScope | null> {
 	const ctx = host.app.queryContext();
 	const records = recordsIn(host, task);
 	const rec = task.recurrence;
@@ -124,14 +142,7 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	const { kept, isRestart } = laterMove(task, records, date, to, ctx);
 	const target = dateSpecWallDate(kept);
 	const rule = isRestart ? restartedRule(rec, date, kept, ctx) : ruleAtTimeOf(ruleAt(rec, date), kept);
-	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
-	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
-	asking.add(host);
-	try {
-		return await host.choose<MoveScope>(`Move "${task.title}" to ${dateAtTime(to, ctx)}?`, "", [option("Only this date", "only", stays), option("This and all later dates", "later", repeats)]);
-	} finally {
-		asking.delete(host);
-	}
+	return chooseScope(host, task, to, { only: stays, later: repeatsFrom(rule, isRestart ? target : rec.anchor, target, to, ctx) }, choices);
 }
 
 /** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */

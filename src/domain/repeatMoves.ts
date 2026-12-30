@@ -42,15 +42,20 @@ export function moveOneDate(task: RepeatingTask, to: DateSpec, now: Instant): Re
 }
 
 /**
- * The date the task is on and every later one move: the repeat starts again on `to`, at its time, with the weekday or the
- * day of the month that moved. It keeps its end; an end date before `to` goes.
+ * The repeat started again on `to`, at its time, with the weekday or the day of the month that moved. It keeps its end; an
+ * end date before `to` goes.
  */
-export function moveLaterDates(task: RepeatingTask, to: DateSpec, { now, zone }: Pick<MoveMoment, "now" | "zone">): RepeatingTask {
-	const { rule, end } = requireRepeat(task.repeat);
-	const from = dateSpecWallDate(task.repeat.start);
+export function restartedRepeat(repeat: Repeat, to: DateSpec, zone: string): Repeat {
+	const { rule, end } = requireRepeat(repeat);
+	const from = dateSpecWallDate(repeat.start);
 	const date = dateSpecWallDate(to);
 	const moved = restartedRule(singleVersionRecurrence(from, rule), from, to, { zone, weekStart: "MO" });
-	return { ...task, repeat: writeRepeat(moved, end.kind === "date" && end.date < date ? { kind: "never" } : end, date), scheduled: to, modifiedAt: now };
+	return writeRepeat(moved, end.kind === "date" && end.date < date ? { kind: "never" } : end, date);
+}
+
+/** The date the task is on and every later one move: the repeat starts again on `to` (`restartedRepeat`). */
+export function moveLaterDates(task: RepeatingTask, to: DateSpec, { now, zone }: Pick<MoveMoment, "now" | "zone">): RepeatingTask {
+	return { ...task, repeat: restartedRepeat(task.repeat, to, zone), scheduled: to, modifiedAt: now };
 }
 
 /** The repeat of `rule` from `from` on: its first date there is its start. Refused when the end leaves it none. */
