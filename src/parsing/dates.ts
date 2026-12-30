@@ -337,7 +337,7 @@ const END_OF = "(?:at\\s+)?(?:the\\s+)?end\\s+of";
 const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+(?:${TIME_AFTER}|(?:by\\s+)?(?:eod|${END_OF}\\s+(?:the\\s+)?day)${WORD_END}))`;
 /** The day number after a weekday (`Friday 16th`, `Fri the 16th`, `Fri 16`). */
 const WEEKDAY_DAY = `(?:(?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}`;
-const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
+const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(?:on\\s+)?(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
 const ON_THE_DAY_RE = new RegExp(`${BOUNDARY}(on\\s+(the\\s+${DAY_NUMBER_PATTERN}))${WORD_END}${NO_MONTH_AFTER}`, "iu");
 /** The words in front of a period that make its last day a scheduled date; `on` is the date's own word, as in `on the 20th`. */
 const LAST_DAY_OF = "(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of";
@@ -511,8 +511,9 @@ function periodEnd(m: RegExpMatchArray, today: LocalDate, weekStart: WeekStart):
 }
 
 const OWN_PARSERS: readonly chrono.Parser[] = [
-	// `Friday 16th`, `Fri the 16th`, `Fri 16`: that weekday and the first such day on or after today; whether they agree
-	// is `readResult`'s. A day number no month has (`Monday 32nd`) is that weekday with nothing certain, only offered.
+	// `Friday 16th`, `Fri the 16th`, `Fri 16`, with its `on`, as chrono's weekday has: that weekday and the first such day on
+	// or after today; whether they agree is `readResult`'s. A day number no month has (`Monday 32nd`) is that weekday with
+	// nothing certain, only offered.
 	ownParser(WEEKDAY_DAY_RE, (context, m, today) => {
 		const weekday = oneWeekday(m[2] ?? "");
 		if (weekday === undefined || shiftedBefore(context.text, (m.index ?? 0) + (m[1] ?? "").length)) return null;
