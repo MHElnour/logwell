@@ -116,7 +116,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 
 ### Dates and times
 
-- A number with no `th` counts as the day only at the end, before punctuation or before a time. `Read Friday 2 chapters` keeps "2 chapters" in the title.
+- A number with no `th` counts as the day only at the end, before punctuation, before a time or before `EOD` or `end of day`. `Read Friday 2 chapters` keeps "2 chapters" in the title.
 - A day alone needs `on`. `the 20th` stays in the title.
 - If you type today's date without a year, it means today. `Feb 29` without a year is the next leap day.
 - A two-digit number after a comma is not a year. `Party May 5, 20 guests` is May 5, with "20 guests" in the title.

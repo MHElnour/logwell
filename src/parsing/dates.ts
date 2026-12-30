@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 import type { Component } from "chrono-node";
 import { monthDayText, ordinal, weekdayOf } from "../domain/recurrence";
 import { addDays, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOf, isValidDateSpec, isValidLocalDate, monthLength, pad2, resolveWallTime, shiftMonth, wallTimeOf, weekStartOf, yearMonthOf, type WallTimeWarning, type YearMonth } from "../domain/time";
-import { WEEKDAY_LONG, WEEKDAY_SHORT, WEEKDAYS, type DateSpec, type LocalDate, type WeekStart } from "../domain/types";
+import { WEEKDAY_LONG, WEEKDAY_SHORT, WEEKDAYS, type DateSpec, type LocalDate, type Weekday, type WeekStart } from "../domain/types";
 import { DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, monthWord, PERIOD_PATTERN, RANGE_JOIN_PATTERN, WEEKDAY_FULL_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
 import type { DateLocale, Span } from "./types";
 
@@ -331,14 +331,14 @@ const NO_MONTH_AFTER = `(?!\\s+(?:of\\s+)?${MONTH_PATTERN}${WORD_END})`;
 const TIME_NUMBER = `(?:\\d{1,2}(?::\\d{2})?\\s*[ap]\\.?m${WORD_END}|\\d{1,2}:\\d{2})`;
 /** A time right after a date: `at …`, `noon`, `midnight`, or its digits. */
 const TIME_AFTER = `(?:at\\s|noon${WORD_END}|midnight${WORD_END}|${TIME_NUMBER})`;
-/** What a bare day number after a weekday (`Fri 16`) comes before: nothing, a token, punctuation that starts no time, or a time. */
-const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+${TIME_AFTER})`;
+/** The words in front of a period that make its last day a deadline (`Pay rent at the end of the month`). */
+const END_OF = "(?:at\\s+)?(?:the\\s+)?end\\s+of";
+/** What a bare day number after a weekday (`Fri 16`) comes before: nothing, a token, punctuation that starts no time, a time, or the end of a day. */
+const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+(?:${TIME_AFTER}|(?:by\\s+)?(?:eod|${END_OF}\\s+(?:the\\s+)?day)${WORD_END}))`;
 /** The day number after a weekday (`Friday 16th`, `Fri the 16th`, `Fri 16`). */
 const WEEKDAY_DAY = `(?:(?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}`;
 const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
 const ON_THE_DAY_RE = new RegExp(`${BOUNDARY}(on\\s+(the\\s+${DAY_NUMBER_PATTERN}))${WORD_END}${NO_MONTH_AFTER}`, "iu");
-/** The words in front of a period that make its last day a deadline (`Pay rent at the end of the month`). */
-const END_OF = "(?:at\\s+)?(?:the\\s+)?end\\s+of";
 /** The words in front of a period that make its last day a scheduled date; `on` is the date's own word, as in `on the 20th`. */
 const LAST_DAY_OF = "(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of";
 /**
@@ -409,15 +409,17 @@ const JOINED_END_RE = new RegExp(`[\\s,](?:eod|${END_OF}\\s+${PERIOD})${WORD_END
 const END_OF_PERIOD_TEXT_RE = new RegExp(`^(?:eod|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
 /**
  * Which end of a period a date's text starts with: of a day with no name (`EOD`, `end of the day`), of a named day (`end
- * of tomorrow`, `end of Friday`), or of a week, month or year; and how long that phrase is, without a time after it
- * (`EOD 5pm`). Null when it starts with none.
+ * of tomorrow`, `end of Friday`, with that weekday), or of a week, month or year; and how long that phrase is, without a
+ * time after it (`EOD 5pm`). Null when it starts with none.
  */
-function periodEndOf(text: string): { of: "day" | "named day" | "longer"; length: number } | null {
+function periodEndOf(text: string): { of: "day" | "named day" | "longer"; weekday?: Weekday; length: number } | null {
 	const m = END_OF_PERIOD_TEXT_RE.exec(text);
 	if (m === null) return null;
 	const length = m[0].length;
 	if (m[6] !== undefined || (m[5] !== undefined && m[5].toLowerCase() !== "day")) return { of: "longer", length };
-	return { of: m[2] === undefined && m[3] === undefined ? "day" : "named day", length };
+	const weekday = m[2] === undefined ? undefined : weekdayWord(m[2]);
+	if (weekday !== undefined) return { of: "named day", weekday, length };
+	return { of: m[3] === undefined ? "day" : "named day", length };
 }
 /** chrono's join of a weekday with the end of a period after it (`Friday EOD`, `(Friday, at the end of the day 5pm`), without an opening bracket: 1 the weekday's text, 2 what is between, 3 the end's. */
 const WEEKDAY_BEFORE_END_RE = new RegExp(`^[(（\\s,]*(.*?[^\\s,)）])(,?\\s*)((?:eod|${END_OF}\\s).*)$`, "iu");
@@ -1003,12 +1005,12 @@ function startAlone(r: chrono.ParsedResult, masked: string, parser: chrono.Chron
 /**
  * Whether the date `r` is the one the end of a period that stops at `end` gives way to: a date with its day right after
  * it, over spaces (`EOD Friday`, `end of month Oct 20`), and never another end of a period. After the end of a day
- * (`ofDay`) also with `on` before the date, and over a comma when the phrase ends after the date (`end of day on
- * Friday`, `EOD, Friday`, `end of Friday, October 16`).
+ * (`ofDay`) also with `on` before the date (`end of day on Friday`), and over a comma when the phrase ends after the
+ * date (`EOD, Friday`) or when it is the date of the day the end names (`sameDay`: `end of Friday, October 16 to Anna`).
  */
-function takesPeriodEnd(masked: string, end: number, r: chrono.ParsedResult, ofDay: boolean): boolean {
+function takesPeriodEnd(masked: string, end: number, r: chrono.ParsedResult, ofDay: boolean, sameDay = false): boolean {
 	const between = masked.slice(end, r.index);
-	const joined = ofDay ? /^\s+(?:on\s+)?$/iu.test(between) || (/^,\s*(?:on\s+)?$/iu.test(between) && endsPhrase(masked.slice(r.index + r.text.length))) : /^\s+$/u.test(between);
+	const joined = ofDay ? /^\s+(?:on\s+)?$/iu.test(between) || (/^,\s*(?:on\s+)?$/iu.test(between) && (sameDay || endsPhrase(masked.slice(r.index + r.text.length)))) : /^\s+$/u.test(between);
 	const own = OWN_LEAD_RE.exec(r.text);
 	return joined && dayCertainOf(r.start) && periodEndOf(r.text) === null && (own === null || (ofDay && /^on\s/iu.test(own[0])));
 }
@@ -1139,7 +1141,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		const prev = out.at(-1);
 		const ended = prev === undefined || prev.range !== undefined ? null : periodEndOf(masked.slice(prev.textStart, prev.span.end));
 		const whole = prev !== undefined && ended !== null && prev.textStart + ended.length === prev.span.end;
-		const period = whole && dayCertain && takesPeriodEnd(masked, prev.span.end, head, ended.of !== "longer") ? prev : null;
+		const period = whole && dayCertain && takesPeriodEnd(masked, prev.span.end, head, ended.of !== "longer", ended.weekday === weekdayOf(read.date)) ? prev : null;
 		if (period !== null) {
 			// `EOD sat`: the weekday, not a word, as in `sat EOD`.
 			if (isWeekendWord(head.text) && ended!.of === "day" && endsPhrase(masked.slice(head.index + head.text.length))) outcome = readResult(readingWith(head, { text: masked.slice(period.textStart, head.index + head.text.length) }), clock)?.outcome ?? outcome;
