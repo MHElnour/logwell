@@ -280,8 +280,9 @@ const dateOverTime: chrono.Refiner = {
  * - `last day` or `last days` that is not the last day of a period (`last day of school`): it names no day, and chrono's
  *   is yesterday;
  * - a bare number right before the end or the last day of a period (`Pay invoice 23 end of March`, `Give Tom 20 at the
- *   end of the month`), or before a day that is one date with that end (`dayBeforeEnd`: `Pay invoice 23 tomorrow EOD`):
- *   chrono's is an hour. A time typed with `at`, a colon or am or pm stays one (`5pm end of month`).
+ *   end of the month`) or right after it (`Pay by end of month 20 euros`), or before a day that is one date with that
+ *   end (`dayBeforeEnd`: `Pay invoice 23 tomorrow EOD`): chrono's is an hour. A time typed with `at`, a colon or am or
+ *   pm stays one (`5pm end of month`).
  */
 const titleText: chrono.Refiner = {
 	refine(context, results) {
@@ -292,8 +293,13 @@ const titleText: chrono.Refiner = {
 			const between = r.index > end ? text.slice(end, r.index) : "";
 			return (PERIOD_START_RE.test(r.text) && /^,?\s+$/u.test(between)) || (/^,?\s+(?:on\s+)?$/iu.test(between) && isDay(r));
 		};
-		const beforePeriod = (r: chrono.ParsingResult): boolean => BARE_NUMBER_RE.test(r.text) && results.some((next) => isPeriod(next, r.index + r.text.length));
-		return results.filter((r) => !LAST_DAY_ALONE_RE.test(r.text) && !beforePeriod(r));
+		const afterPeriod = (r: chrono.ParsingResult, prev: chrono.ParsingResult): boolean => {
+			const end = prev.index + prev.text.length;
+			return end < r.index && /^(?:,|\s*[-\u2013])?\s+$/u.test(text.slice(end, r.index)) && PERIOD_START_RE.test(prev.text);
+		};
+		const besidePeriod = (r: chrono.ParsingResult): boolean =>
+			BARE_NUMBER_RE.test(r.text) && results.some((other) => isPeriod(other, r.index + r.text.length) || afterPeriod(r, other));
+		return results.filter((r) => !LAST_DAY_ALONE_RE.test(r.text) && !besidePeriod(r));
 	},
 };
 

@@ -1672,13 +1672,23 @@ describe("8. Dates", () => {
 			["before a weekday, EOD and a time", { in: "Pay invoice 23 Friday EOD 5pm", locale: "any", title: "Pay invoice 23", d: "2026-10-09T17:00" }],
 			["before a weekday and the end of the week", { in: "Pay invoice 23 Friday end of week", locale: "any", title: "Pay invoice 23", d: "2026-10-09" }],
 			["before a day with no end of a day after it, as before", { in: "Pay invoice 23 tomorrow", locale: "any", title: "Pay invoice", s: "2026-10-08T23:00" }],
+			// and right after it
+			["after the end of the month", { in: "Pay rent end of month 23", locale: "any", title: "Pay rent 23", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["after by and the end of the month, and a word", { in: "Pay by end of month 20 euros", locale: "any", title: "Pay 20 euros", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
+			["after the end of the month and a dash", { in: "Read end of month - 20 pages", locale: "any", title: "Read - 20 pages", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["after the end of the week and a comma, a number that could be noon", { in: "Read by end of week, 12 chapters", locale: "any", title: "Read 12 chapters", d: "2026-10-11", brief: ["deadline|applied|by end of week"] }],
+			["after the last day of the month", { in: "Read last day of month 23", locale: "any", title: "Read 23", s: "2026-10-31", brief: ["scheduled|applied|last day of month"] }],
+			["after EOD, and a word", { in: "Read EOD 20 pages", locale: "any", title: "Read 20 pages", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
+			["after a weekday and EOD", { in: "Read Friday EOD 23", locale: "any", title: "Read 23", d: "2026-10-09", brief: ["deadline|applied|Friday EOD"] }],
+			["a time with at after EOD", { in: "Read EOD at 23", locale: "any", title: "Read", d: "2026-10-07T23:00" }],
+			["a time with a colon after EOD", { in: "Read EOD 17:00", locale: "any", title: "Read", d: "2026-10-07T17:00" }],
 			// a time with am or pm, a colon or at goes with it
 			["a time with pm", { in: "Call 5 pm end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|5 pm end of month"] }],
 			["a time with a colon", { in: "Call 17:00 end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|17:00 end of month"] }],
 			["a time after at", { in: "Call at 5 end of month", locale: "any", title: "Call at 5 end of month", brief: ["deadline|choice|at 5 end of month"] }],
 			// a number before any other date reads as before
 			["a number before a weekday", { in: "Pay invoice 23 Friday", locale: "any", title: "Pay invoice", s: "2026-10-09T23:00", brief: ["scheduled|applied|23 Friday"] }],
-		])("#324: a bare number before the end or the last day of a period is title text, never its hour: %s", (_name, row) => checkRow(row));
+		])("#324: a bare number beside the end or the last day of a period is title text, never its hour: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
 			["until the end of a month", { in: "Report every day until end of March", locale: "any", title: "Report", rec: "daily", end: "2027-03-31" }],
