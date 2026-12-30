@@ -1029,8 +1029,8 @@ const isWeekendWord = (text: string): boolean => STOP_LIST.has(text.toLowerCase(
 /**
  * The one rule for a day right before the end of a day with no name (`Friday EOD`, `tomorrow, end of the day`, `on Oct 20
  * EOD`, `Friday by EOD`), and for a weekday right before the end of this week (`Friday end of week`): the day says which
- * day of the period is meant, and the two are one date on that day. Gives the day as it
- * reads alone and where the text of the two starts; null when they are not such a pair, and stay as chrono read them.
+ * day of the period is meant, and the two are one date on that day. Gives the day as it reads alone and where the text
+ * of the two starts; null when they are not such a pair, and stay as chrono read them.
  * - The day is certain, with no time, not counted from today (`next week`, `in 3 days`) and not one that has passed
  *   (`last Friday`), after nothing, a deadline word, an end word or `on`; the end of a day may have its deadline word.
  * - Between the two are spaces, or a comma when the phrase ends after the end (`Friday, EOD report` are two parts).
@@ -1039,8 +1039,7 @@ function dayBeforeEnd(text: string, day: chrono.ParsedResult, end: chrono.Parsed
 	const ended = periodEndOf(end.text);
 	if (ended === null || !(ended.of === "day" || (ended.of === "week" && weekdayOnly(day.start))) || end.start.tags().has(OFFERED_TAG)) return null;
 	if (end.end != null || day.end != null || !dayCertainOf(day.start) || day.start.isCertain("hour") || periodEndOf(day.text) !== null) return null;
-	const tags = day.start.tags();
-	if (tags.has(RELATIVE_DATE_TAG) || tags.has(OFFERED_TAG)) return null;
+	if (day.start.tags().has(RELATIVE_DATE_TAG) || day.start.tags().has(OFFERED_TAG)) return null;
 	// chrono's weekday can hold an opening bracket and the commas around it: they are not the day's.
 	const skip = /[)）]/u.test(day.text) ? 0 : /^[\s,(（]*/u.exec(day.text)![0].length;
 	let stop = day.text.length;
@@ -1068,11 +1067,11 @@ function weekdayAndEnd(r: chrono.ParsedResult, parser: chrono.Chrono, clock: Clo
 }
 
 /**
- * The readings with each day right before the end of a day or a week (`dayBeforeEnd`) as one date over both, with the time after
- * the end, if any (`Friday EOD 5pm`). The pair is two readings in a row, or chrono's join of a weekday with the end,
- * which reads the end's day with that weekday and so asks which one is meant. `days` holds the day of a joined weekday
- * typed on that weekday: today. A date right after the end takes the end instead
- * (`takesPeriodEnd`: `Monday, EOD Friday`), and the day stays a date of its own.
+ * The readings with each day right before the end of a day or a week (`dayBeforeEnd`) as one date over both, with the
+ * time after the end, if any (`Friday EOD 5pm`). The pair is two readings in a row, or chrono's join of a weekday with
+ * the end, which reads the end's day with that weekday and so asks which one is meant. `days` holds the day of a joined
+ * weekday typed on that weekday: today. A date right after the end takes the end instead (`takesPeriodEnd`: `Monday,
+ * EOD Friday`), and the day stays a date of its own.
  */
 function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, parser: chrono.Chrono, clock: Clock): { readings: chrono.ParsedResult[]; days: Map<chrono.ParsedResult, LocalDate> } {
 	const readings: chrono.ParsedResult[] = [];
