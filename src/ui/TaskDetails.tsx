@@ -133,7 +133,7 @@ export function TaskDetails(props: {
 					title={task.title}
 					priority={task.priority}
 					done={task.status === "completed"}
-					onToggle={() => void toggleComplete(host, task, task.scheduled)}
+					onToggle={() => void toggleComplete(host, task)}
 				/>
 				<button
 					type="button"

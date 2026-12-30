@@ -12,7 +12,6 @@ import { openMatrix } from "./matrix-helpers";
 import { weeklyFriday } from "./repeat-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
-import { useOldSeries } from "../app/old-series";
 
 // What stays when rows come and go. When the focused row leaves its list (completed, deleted, edited, undone, synced),
 // the row that took its place gets the focus; when rows above the view arrive or leave, what the view shows stays where
@@ -628,13 +627,12 @@ describe("#335: a held Cmd/Ctrl+Enter", () => {
 });
 
 describe("#335: a second press right after a row left", () => {
-	useOldSeries();
-
 	const presses: Record<string, () => Promise<unknown>> = {
 		"Ctrl+Enter on the row": () => pressFocused("Enter", { ctrlKey: true }),
 		"the key event the view sends": async () => (document.activeElement!.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT)), settle()),
 	};
-	const completed = (m: AppMount) => [...m.h.app.store.state.tasks.values()].filter((t) => t.status === "completed").map((t) => t.title);
+	// Not the completed day a repeating task leaves behind.
+	const completed = (m: AppMount) => [...m.h.app.store.state.tasks.values()].filter((t) => t.status === "completed" && t.repeatOf === undefined).map((t) => t.title);
 	const wait = async (ms: number) => {
 		await vi.advanceTimersByTimeAsync(ms);
 		await settle();
@@ -648,7 +646,7 @@ describe("#335: a second press right after a row left", () => {
 		await settle();
 		q(m.root, `${today.list} [data-task-id="${task.id}"]`).focus();
 		await press();
-		expect(m.h.app.store.state.occurrenceRecords.size).toBe(1);
+		expect([...m.h.app.store.state.tasks.values()].filter((t) => t.repeatOf?.taskId === task.id)).toHaveLength(1);
 		const next = focusedIndex();
 		expect(m.root.querySelector(`${today.list} [data-task-id="${task.id}"]`)).toBeNull();
 		for (const ms of [80, LINGER_MS - 100]) {

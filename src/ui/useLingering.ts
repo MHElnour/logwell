@@ -115,8 +115,7 @@ export function useLingering(store: ChangeFeed, tasks: ReadonlyMap<ID, Task>, ac
  * does not keep a status for every task: a task is held when its row was in the entries drawn last time and its status
  * has changed since, which takes it out of the block: completed now (an open block) or open again (a `status:
  * completed` block). A block that lists both statuses keeps the task's row, in the other part, so it holds nothing.
- * A row of a done occurrence is never held: reopening it has its own notice and the row leaves at
- * once. A task whose row is drawn now is released at once, with its timer, so the held set never holds a task that
+ * A task whose row is drawn now is released at once, with its timer, so the held set never holds a task that
  * `entries` lists. The held set holds task IDs. The look is made once per new `entries` array (the block draws a new
  * one after each query), while rendering, so the held row is already in place in the pass that changed it. Timers run
  * on `win`, the window of the block's element, since a block may sit in a pop-out window.
@@ -133,7 +132,7 @@ export function useLingeringShown(entries: readonly ListEntry[], tasks: Readonly
 		if (last !== null) {
 			for (const entry of last) {
 				// A task that is gone (deleted) leaves with no hold.
-				const now = entry.occurrence === null ? tasks.get(entry.task.id) : undefined;
+				const now = tasks.get(entry.task.id);
 				if (now !== undefined && now.status !== entry.task.status) changed.add(entry.task.id);
 			}
 		}
@@ -141,7 +140,6 @@ export function useLingeringShown(entries: readonly ListEntry[], tasks: Readonly
 		// moves to the other part, holds nothing; one that was held before is released here, with its timer.
 		if (changed.size > 0 || held.current.size > 0 || timers.current.size > 0) {
 			for (const entry of entries) {
-				if (entry.occurrence !== null) continue;
 				const id = entry.task.id;
 				changed.delete(id);
 				if (timers.current.has(id) || held.current.has(id)) release(id, false);

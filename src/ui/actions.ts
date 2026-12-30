@@ -1,9 +1,9 @@
-import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, REOPEN_TASK_LABEL, type TaskPatch } from "../app/TaskService";
+import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskPatch } from "../app/TaskService";
 import { addDays } from "../domain/time";
 import { plural } from "../domain/text";
 import { quadrantOf } from "../domain/queries";
-import { doesRepeat, goesOn } from "../domain/tasks";
-import { type DateSpec, type ID, type LocalDate, PRIORITIES, type Priority, type Task } from "../domain/types";
+import { isRepeatingTask } from "../domain/repeatMoves";
+import { type ID, PRIORITIES, type Priority, type Task } from "../domain/types";
 import { PRIORITY_NAME } from "./format";
 import { ICON } from "./icons";
 import { QUADRANT_LIST } from "./matrix/quadrants";
@@ -11,7 +11,6 @@ import type { MenuItemSpec, MenuSpec, UiHost } from "./host";
 import {
 	completeOccurrence,
 	notifyMoved,
-	reopenOccurrence,
 	requestRepeatEdit,
 	resolveMove,
 	skipOccurrence,
@@ -40,39 +39,29 @@ async function completeAsking(host: UiHost, task: Task): Promise<{ result: Compl
 	return { result, mark };
 }
 
-/** Reopens a completed task. It shows as open, so only a repeat that lost its used-up end for it gets a notice. */
-async function reopenTask(host: UiHost, task: Task): Promise<void> {
-	const mark = host.app.store.undoMark();
-	const next = await host.app.tasks.reopen(task.id);
-	if (next.recurrence?.end.kind === "never" && task.recurrence !== null && task.recurrence.end.kind !== "never") {
-		host.notifyUndo(`"${task.title}" repeats again. Its end was removed.`, REOPEN_TASK_LABEL, mark);
-	}
-}
-
 /**
- * Complete or reopen, with the prompt for open subtasks: "Complete all (N)" or Cancel. `shown` is the schedule the row
- * shows, which says which occurrence of a repeating task is meant. What completing a task gave (`completeAsking`); null
- * when it was reopened, completed an occurrence or was cancelled. Errors are the caller's.
+ * Complete or reopen, with the prompt for open subtasks: "Complete all (N)" or Cancel. `task` is the record the row drew,
+ * which says which date of a repeating task is meant. What completing a task gave (`completeAsking`); null when it was
+ * reopened, completed a date of its repeat or was cancelled. Errors are the caller's.
  */
-export async function completeOrReopen(host: UiHost, task: Task, shown: DateSpec | null): ReturnType<typeof completeAsking> {
+export async function completeOrReopen(host: UiHost, task: Task): ReturnType<typeof completeAsking> {
 	if (task.status === "completed") {
-		await reopenTask(host, task);
+		await host.app.tasks.reopen(task.id);
 		return null;
 	}
-	// An open repeating task completes its occurrence and stays; its subtasks come back unchecked, so
-	// there is nothing to confirm. The notice (Undo, "Complete occurrence") says what was done. A series that
-	// has ended completes as a plain task.
-	if (goesOn(task)) {
-		await completeOccurrence(host, task, shown);
+	// A repeating task completes the date it is on and stays; its subtasks come back unchecked, so there is nothing to
+	// confirm. The notice (Undo, "Complete occurrence") says what was done.
+	if (isRepeatingTask(task)) {
+		await completeOccurrence(host, task);
 		return null;
 	}
 	return completeAsking(host, task);
 }
 
 /** `completeOrReopen` with no notice of its own; errors go to the host. */
-export async function toggleComplete(host: UiHost, task: Task, shown: DateSpec | null = null): Promise<void> {
+export async function toggleComplete(host: UiHost, task: Task): Promise<void> {
 	try {
-		await completeOrReopen(host, task, shown);
+		await completeOrReopen(host, task);
 	} catch (err) {
 		host.error(err);
 	}
@@ -111,21 +100,21 @@ type WriteOutcome = "changed" | "same" | "cancelled" | "failed";
 /**
  * The one write of a task's fields: one TaskService.update, or with `order` (its siblings after a drop) one `place`. A new
  * date for a repeating task is settled first (`resolveMove`), which can ask, and stops the whole write when it is not
- * taken; `day` is the date meant, else the current one. A change shows one Undo notice, bound to the write's own label:
+ * taken. A change shows one Undo notice, bound to the write's own label:
  * that of a moved date, else `message`, else none.
  */
 export async function writeTask(
 	host: UiHost,
 	task: Pick<Task, "id" | "title">,
 	patch: TaskPatch,
-	o: { day?: LocalDate; order?: ID[]; message?: string } = {},
+	o: { order?: ID[]; message?: string } = {},
 ): Promise<WriteOutcome> {
 	const { store, tasks } = host.app;
 	try {
 		let change: TaskPatch | null = patch;
 		let order = o.order;
 		if ((patch.scheduled ?? null) !== null) {
-			change = await resolveMove(host, task.id, patch, o.day);
+			change = await resolveMove(host, task.id, patch);
 			if (change === null) return "cancelled";
 			// A sibling can be gone by the time a question is answered.
 			order = order?.filter((id) => id === task.id || store.state.tasks.has(id));
@@ -145,8 +134,8 @@ export async function writeTask(
 }
 
 /** `writeTask`, resolving whether the task now has the values of `patch`: a field that hears false shows the stored ones again. */
-export async function updateTask(host: UiHost, task: Task, patch: TaskPatch, day?: LocalDate): Promise<boolean> {
-	const outcome = await writeTask(host, task, patch, { day });
+export async function updateTask(host: UiHost, task: Task, patch: TaskPatch): Promise<boolean> {
+	const outcome = await writeTask(host, task, patch);
 	return outcome === "changed" || outcome === "same";
 }
 
@@ -223,37 +212,27 @@ export function priorityItems(host: UiHost, task: Task, title: (p: Priority) => 
 	}));
 }
 
-/** The menu of a Completed history row: one done occurrence of a repeating task. A day the repeat has left behind cannot be reopened. */
-export function occurrenceMenu(host: UiHost, task: Task, date: LocalDate, onOpen: () => void): MenuSpec {
-	return [
-		{ title: "Open details", icon: "panel-right", run: onOpen },
-		{ title: "Reopen", icon: "rotate-ccw", disabled: !host.app.recurrence.canReopen(task.id, date), run: () => void reopenOccurrence(host, task, date) },
-	];
-}
-
-/** The row context menu. `shown` is the schedule the row shows: a repeating task's actions are about that occurrence. */
-export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today: string, onOpen: () => void, anchor: HTMLElement): MenuSpec {
+/** The row context menu. */
+export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => void, anchor: HTMLElement): MenuSpec {
+	const repeating = isRepeatingTask(task);
 	// "Schedule for …" moves the date a repeating task is on, keeping its time and zone.
-	const current = doesRepeat(task) ? shown : null;
 	const date = (d: string | null) => () =>
 		void updateTask(host, task, {
-			scheduled: d === null ? null : current === null ? { kind: "date", date: d } : moveToDate(current, d, host.app.queryContext().zone),
+			scheduled: d === null ? null : isRepeatingTask(task) ? moveToDate(task.scheduled, d, host.app.queryContext().zone) : { kind: "date", date: d },
 		});
 	const quadrant = quadrantOf(task);
-	const repeating = doesRepeat(task);
-	const activeSeries = goesOn(task);
 	return [
 		{ title: "Open details", icon: "panel-right", run: onOpen },
 		{
 			title: task.status === "open" ? "Complete" : "Reopen",
 			icon: task.status === "open" ? "check" : "rotate-ccw",
-			run: () => void toggleComplete(host, task, shown),
+			run: () => void toggleComplete(host, task),
 		},
 		// The three repeat actions follow Complete. Edit repeat… opens the details pane on the
 		// task and its picker, so the editor is the one that holds the rule, the end and the Undo notice.
-		...(activeSeries
+		...(isRepeatingTask(task)
 			? [
-					{ title: "Skip this occurrence", icon: "skip-forward", run: () => void skipOccurrence(host, task, shown) },
+					{ title: "Skip this occurrence", icon: "skip-forward", run: () => void skipOccurrence(host, task) },
 					{
 						title: "Edit repeat…",
 						icon: ICON.repeat,
@@ -270,7 +249,7 @@ export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today
 		{ title: "Schedule for today", icon: "calendar-check", run: date(today) },
 		{ title: "Schedule for tomorrow", icon: "calendar-plus", run: date(addDays(today, 1)) },
 		{ title: "Schedule for next week", icon: "calendar-range", run: date(addDays(today, 7)) },
-		// A repeating task has no schedule of its own to clear: clearing it would end the series.
+		// A repeating task keeps a date: the repeat is changed in the Repeat row.
 		{
 			title: repeating ? "Clear schedule (change the repeat instead)" : "Clear schedule",
 			icon: "calendar-x",

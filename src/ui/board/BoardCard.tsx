@@ -12,7 +12,7 @@ import type { UiHost } from "../host";
 import { showRowMenu } from "../overlays";
 import { onItemKeyDown, useCompleteToggle } from "../rowItem";
 import { dueMark, metaLine, metaMarks, toneOf } from "../rowMeta";
-import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameMoves, sameSubtasks, sameSyncMark } from "../rowMemo";
+import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameSubtasks, sameSyncMark } from "../rowMemo";
 
 // A board card: the checkbox and title on one line; under them the tags, the other marks and a foot with the list and
 // the date; and the parent's subtasks nested inside the same box, each with one meta line. It reuses the row's checkbox,
@@ -50,9 +50,8 @@ function BoardMeta({ host, state, ctx, entry, isSub, showCategory, subtasks, gro
 }) {
 	const { task } = entry;
 	const done = !isOpenEntry(entry);
-	// The effective schedule, so a repeating card shows its current occurrence.
-	const due = dueSpecOf(task, entry.schedule);
-	const date = due === null ? null : dueMark(host, entry, due, toneOf(done, due, ctx), ctx, groupDay);
+	const due = dueSpecOf(task);
+	const date = due === null ? null : dueMark(host, task, due, toneOf(done, due, ctx), ctx, groupDay);
 	const options = { showCategory, showMatrix: true, subtasks };
 	if (isSub) return metaLine("cp-task-meta cp-board-meta", host, state, entry, ctx, { ...options, lead: date });
 	const { list, tags, rest } = metaMarks(host, state, entry, ctx, options);
@@ -82,11 +81,11 @@ function BoardItem(props: CommonProps & {
 	const { task } = entry;
 	const done = !isOpenEntry(entry);
 	const itemRef = useRef<HTMLDivElement>(null);
-	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, entry.schedule, itemRef);
+	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, itemRef);
 
 	const selected = task.id === props.selectedId;
 	const open = () => props.onSelect(task.id);
-	const menuFor = (el: HTMLElement) => taskMenu(host, task, entry.schedule, ctx.today, open, el);
+	const menuFor = (el: HTMLElement) => taskMenu(host, task, ctx.today, open, el);
 	const onKeyDown = (e: TargetedKeyboardEvent<HTMLDivElement>) => {
 		if (e.altKey) return;
 		onItemKeyDown(e, host, { listSelector: ".cp-board-col-body", itemSelector: ".cp-board-item", toggle: () => toggle(task), open, menu: menuFor });
@@ -169,8 +168,7 @@ function sameCard(a: BoardCardProps, b: BoardCardProps): boolean {
 			sameSubtasks(a.counts.get(id), b.counts.get(id)) &&
 			sameLookups(a.state, b.state, entry.task) &&
 			sameFocusTotal(a.state, b.state, entry.task) &&
-			sameSyncMark(a.state, b.state, entry.task) &&
-			sameMoves(a.state, b.state, entry.task)
+			sameSyncMark(a.state, b.state, entry.task)
 		);
 	});
 }

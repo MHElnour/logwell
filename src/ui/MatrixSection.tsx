@@ -9,7 +9,6 @@ import type { ID } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { writeTask } from "./actions";
 import { IconButton } from "./common";
-import { entryKey } from "./format";
 import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
@@ -94,7 +93,7 @@ export function MatrixSection(props: {
 	const quadrants = useActiveMemo(
 		props.visible,
 		() => matrixQuadrants(menuTasks(state, ctx, ui.filter, { index }), state.tasks, ctx, held),
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, held],
+		[index, state.tasks, ui.filter, ctx.today, ctx.zone, held],
 		NO_GROUPS,
 	);
 	const counts = useSubtaskCounts(host, state.tasks, props.visible);
@@ -122,10 +121,9 @@ export function MatrixSection(props: {
 			return;
 		}
 		// In a long quadrant the card may be there but not drawn: its listbox draws it, then focuses it.
-		const key = entryKey({ task: { id: p.id }, occurrence: null });
 		for (const box of quadrant.querySelectorAll(".cp-task-rows")) {
 			const handle = virtualHandle(box);
-			const index = handle?.indexOfKey(key) ?? -1;
+			const index = handle?.indexOfKey(p.id) ?? -1;
 			if (handle === undefined || index < 0) continue;
 			pending.current = null;
 			handle.focusIndex(index);

@@ -13,7 +13,6 @@ import { type AppHarness, appHarness } from "../app/harness";
 import { rule } from "../domain/recurrence-fixtures";
 import { click, mountNode, recordNotices, seedTasks, settle, U1Host } from "./app-helpers";
 import { type FakeLayout, fakeLayout } from "./virtual-layout";
-import { useOldSeries } from "../app/old-series";
 
 // The dashboard block component. Rows are the app's TaskRow in block mode (no selection, no menu, no
 // drag); the data comes from runBlockQuery, which the Obsidian layer runs. happy-dom has no layout, so the
@@ -319,8 +318,6 @@ describe("messages", () => {
 });
 
 describe("completing from the block", () => {
-	useOldSeries();
-
 	it("completes a task and offers Undo under the label of that write", async () => {
 		const m = await mount();
 		const a = (await m.h.app.tasks.create({ title: "A" })).task;
@@ -338,24 +335,6 @@ describe("completing from the block", () => {
 		expect(m.host.undos).toHaveLength(1);
 		expect(m.host.undos[0]!.label).toBe("Complete occurrence");
 		expect(m.h.app.store.state.tasks.get(a.id)!.status).toBe("open");
-	});
-
-	it("#131: completes a task whose repeat has ended but which is still open as a plain task", async () => {
-		const m = await mount();
-		const a = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule() } })).task;
-		// A hand-edited file or a sync can leave a series ended and open.
-		await m.h.app.store.run(
-			"Test setup",
-			(tx) => {
-				const cur = tx.get("tasks", a.id)!;
-				tx.put("tasks", { ...cur, recurrence: { ...cur.recurrence!, endedAt: "2026-09-30T10:00:00.000Z" } });
-			},
-			{ undoable: false },
-		);
-		await completeBlockTask(m.host, m.h.app.store.state.tasks.get(a.id)!);
-		expect(m.host.messages).toEqual([]);
-		expect(m.h.app.store.state.tasks.get(a.id)!.status).toBe("completed");
-		expect(m.host.undos).toEqual([{ message: 'Completed "Water".', label: "Complete task" }]);
 	});
 
 	it("asks before completing a task with open subtasks; Complete all completes both under one label", async () => {
@@ -434,11 +413,9 @@ describe("completing from the block", () => {
 });
 
 describe("#222: a completed block", () => {
-	useOldSeries();
-
 	const checkbox = (m: Mount, title: string) => rowByTitle(m, title).querySelector<HTMLInputElement>("input.cp-task-checkbox");
 
-	it("draws completed tasks and done occurrences as completed rows, with the occurrence's date and the count", async () => {
+	it("draws completed tasks and completed days as completed rows, with the count", async () => {
 		const m = await mount();
 		const a = (await m.h.app.tasks.create({ title: "A" })).task;
 		const water = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule() } })).task;
@@ -446,9 +423,8 @@ describe("#222: a completed block", () => {
 		await m.h.app.tasks.complete(a.id);
 		await m.h.app.recurrence.complete(water.id);
 		await m.draw("status: completed");
-		expect(titles(m)).toEqual(["A", "Water \u00b7 Today"]);
+		expect(titles(m)).toEqual(["A", "Water"]);
 		expect(rows(m).every((r) => r.classList.contains("is-completed"))).toBe(true);
-		expect(rows(m)[1]!.dataset.occurrence).toBe(today);
 		expect(m.root.querySelector(".cp-block-count")!.textContent).toBe("2 tasks");
 	});
 
@@ -476,35 +452,6 @@ describe("#222: a completed block", () => {
 		expect(rows(m).find((r) => r.querySelector(".cp-task-title")!.textContent.trim() === "A")!.classList.contains("is-completed")).toBe(false);
 		await wait();
 		expect(titles(m)).toEqual(["B"]);
-	});
-
-	it("unticking a done occurrence row reopens that occurrence with its own notice, and the row leaves at once", async () => {
-		const m = await mount();
-		const water = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule() } })).task;
-		await m.h.app.recurrence.complete(water.id);
-		await m.draw("status: completed");
-		expect(m.h.app.store.state.occurrenceRecords.size).toBe(1);
-		await click(checkbox(m, "Water"));
-		expect(m.h.app.store.state.occurrenceRecords.size).toBe(0);
-		expect(m.complete).not.toHaveBeenCalled();
-		expect(m.host.undos).toHaveLength(1);
-		expect(m.host.undos[0]!.message).toContain("Reopened");
-		await m.draw("status: completed");
-		expect(titles(m)).toEqual([]);
-		expect(m.root.querySelector(".cp-block-msg")!.textContent).toBe("No tasks found.");
-	});
-
-	it("a done occurrence row of a series that reached its end leaves at once and is not held, beside the series' own completed row", async () => {
-		const m = await mount();
-		const water = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule(), end: { kind: "count", count: 1 } } })).task;
-		await m.h.app.recurrence.complete(water.id);
-		await m.draw("status: completed");
-		expect(titles(m)).toHaveLength(2);
-		await m.h.app.recurrence.reopen(water.id, today);
-		await m.draw("status: completed");
-		expect(m.root.querySelectorAll("[data-occurrence]")).toHaveLength(0);
-		await wait();
-		expect(m.root.querySelectorAll("[data-occurrence]")).toHaveLength(0);
 	});
 
 	it("#335: a focused row that leaves the block gives the focus to the next row, the last one to the block's button", async () => {
@@ -551,8 +498,6 @@ describe("#222: a completed block", () => {
 });
 
 describe("#222: a block with status: all", () => {
-	useOldSeries();
-
 	const SOURCE = "status: all\nlist: Inbox";
 
 	it("draws the open rows, then the completed ones, with every row counted", async () => {
@@ -600,18 +545,14 @@ describe("#222: a block with status: all", () => {
 		expect(titles(m)).toEqual(["A", "B"]);
 	});
 
-	it("a done day of a repeating task is a row of the completed part and unticking it removes the day", async () => {
+	it("a completed day of a repeating task is a row of the completed part, beside the task's open row", async () => {
 		const m = await mount();
 		await m.h.app.tasks.create({ title: "Open" });
 		const water = (await m.h.app.tasks.create({ title: "Water", scheduled: scheduledToday, repeat: { rule: rule() } })).task;
 		await m.h.app.recurrence.complete(water.id);
 		await m.draw(SOURCE);
-		expect(titles(m).map((t) => t.replace(/ \u00b7.*/, ""))).toEqual(["Open", "Water", "Water"]);
-		expect(rows(m).map((r) => r.dataset.occurrence ?? null)).toEqual([null, null, today]);
-		await click(rowByTitle(m, "Water \u00b7").querySelector("input.cp-task-checkbox"));
-		expect(m.h.app.store.state.occurrenceRecords.size).toBe(0);
-		await m.draw(SOURCE);
-		expect(rows(m).some((r) => r.dataset.occurrence !== undefined)).toBe(false);
+		expect(titles(m)).toEqual(["Open", "Water", "Water"]);
+		expect(rows(m).map((r) => r.classList.contains("is-completed"))).toEqual([false, false, true]);
 	});
 });
 

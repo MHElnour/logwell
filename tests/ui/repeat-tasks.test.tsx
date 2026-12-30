@@ -64,6 +64,17 @@ describe("completing a repeating task on screen", () => {
 		expect(scheduled(m, id)).toEqual(day("2026-10-09"));
 	});
 
+	it.each(["Complete", "Skip this occurrence"])("%s from a menu opened before the task went on is refused, and resolves no later date", async (item) => {
+		const { m, id } = await gym();
+		const menu = await contextMenu(m, await row(m));
+		await m.h.app.recurrence.complete(id, FRI);
+		await settle();
+		menuItem(menu, item).run();
+		await settle();
+		expect(m.host.messages).toEqual(["This task is not due on that date."]);
+		expect([scheduled(m, id), copies(m, id).length]).toEqual([day("2026-10-09"), 1]);
+	});
+
 	it("says that the series has ended with the last date, and offers no repeat actions afterwards", async () => {
 		const { m, id } = await gym(fridays, {}, { kind: "count", count: 1 });
 		await run(m, "Skip this occurrence");

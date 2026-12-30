@@ -27,7 +27,6 @@ export const ICON = {
 	/** A repeating task (clockwise arrow). */
 	repeat: "rotate-cw",
 	/** One date of a repeating task that was moved to another day or time. */
-	moved: "arrow-right",
 	/** A list synced with TickTick. */
 	sync: "refresh-cw",
 	// Calendar header.

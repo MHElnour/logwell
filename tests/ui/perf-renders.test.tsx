@@ -20,11 +20,9 @@ import * as matrixPage from "../../src/ui/MatrixSection";
 import * as searchPage from "../../src/ui/SearchSection";
 import * as sidebar from "../../src/ui/Sidebar";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
-import { appHarness, makeReadOnly, makeWritable, storeOverride } from "../app/harness";
+import { appHarness, makeReadOnly, makeWritable } from "../app/harness";
 import { linkedList, syncHarness } from "../app/sync-harness";
-import { movedDate } from "../domain/recurrence-fixtures";
 import { makeCalendarLink } from "../persistence/fixtures";
-import { useOldSeries } from "../app/old-series";
 
 // One change re-renders the Tasks section once, and a row whose own inputs did not
 // change is not re-rendered. The counters wrap the pure functions the renders call: buildList (once per
@@ -76,8 +74,6 @@ vi.mock("../../src/domain/queries", async (importActual) => {
 });
 
 describe("render passes", () => {
-	useOldSeries();
-
 	const builds = () => vi.mocked(views.buildList).mock.calls.length;
 	const searches = () => vi.mocked(views.globalSearch).mock.calls.length;
 	const rowRenders = () => vi.mocked(format.rowDateText).mock.calls.length;
@@ -210,34 +206,6 @@ describe("render passes", () => {
 			expect(pill().className).not.toBe(before);
 		});
 
-		it("the sidebar counts and the Upcoming list follow a change of the week start", async () => {
-			const m = await mountApp();
-			let weekStart = "MO";
-			(m.h.app as unknown as { settings: { weekStart: () => string } }).settings.weekStart = () => weekStart;
-			// Every second week on Sunday and Monday, anchored on Sunday 2026-10-04 (a picked weekday, so the anchor stays) and
-			// without a week start of its own.
-			const rule = { freq: "weekly", interval: 2, weekdays: ["MO", "SU"], monthly: null, afterCompletion: false, time: null, tz: null };
-			const t = (await m.h.app.tasks.create({ title: "Biweekly", scheduled: { kind: "date", date: "2026-10-04" }, repeat: { rule } } as never)).task;
-			// The service stamps the setting on a new rule; drop it, so the setting decides the weeks (an older rule has none).
-			for (const v of m.h.app.store.state.tasks.get(t.id)!.recurrence!.versions) delete (v.rule as { weekStart?: string }).weekStart;
-			// Sunday Oct 4 and, in Monday weeks, Monday Oct 12 done.
-			await m.h.app.tasks.complete(t.id);
-			await m.h.app.tasks.complete(t.id);
-			await m.rerender();
-			await flushEffects();
-			const upcoming = () => {
-				const item = [...m.root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((i) => i.textContent.includes("Upcoming"))!;
-				return item.querySelector(".cp-count")?.textContent ?? "0";
-			};
-			// Monday weeks: the next one is Sunday 2026-10-18, beyond the upcoming range.
-			expect(upcoming()).toBe("0");
-			weekStart = "SU";
-			await m.rerender();
-			await flushEffects();
-			// Sunday weeks: Monday 2026-10-05 is in the week of the anchor and still open.
-			expect(upcoming()).toBe("1");
-		});
-
 		it("a task's focused time reaches its row without the task record changing", async () => {
 			const { m, ids } = await mountWithTasks(["A", "B"]);
 			const session = (minutes: number) => ({
@@ -266,30 +234,6 @@ describe("render passes", () => {
 			expect(focus()).toContain("50");
 			expect(focus()).not.toBe(first);
 			expect(m.h.app.store.state.tasks.get(ids[0]!)).toBe(task);
-		});
-
-		it("a repeating task's occurrence date follows the week start without the task record changing", async () => {
-			const m = await mountApp();
-			let weekStart = "MO";
-			(m.h.app as unknown as { settings: { weekStart: () => string } }).settings.weekStart = () => weekStart;
-			// Every second week on Sunday and Monday from Sunday 2026-10-04: once Sunday is done, the week start decides whether
-			// Monday Oct 5 or Oct 12 is next.
-			const rule = { freq: "weekly", interval: 2, weekdays: ["MO", "SU"], monthly: null, afterCompletion: false, time: null, tz: null };
-			const t = (await m.h.app.tasks.create({ title: "Biweekly", scheduled: { kind: "date", date: "2026-10-04" }, repeat: { rule } } as never)).task;
-			for (const v of m.h.app.store.state.tasks.get(t.id)!.recurrence!.versions) delete (v.rule as { weekStart?: string }).weekStart;
-			await m.h.app.tasks.complete(t.id);
-			await m.rerender();
-			await flushEffects();
-			await click([...m.root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((i) => i.textContent.includes("Inbox")));
-			await flushEffects();
-			const task = m.h.app.store.state.tasks.get(t.id);
-			const dateText = () => rows(m).find((r) => r.querySelector(".cp-task-title")!.textContent.includes("Biweekly"))!.querySelector(".cp-meta-date")!.textContent;
-			const before = dateText();
-			weekStart = "SU";
-			await m.rerender();
-			await flushEffects();
-			expect(dateText()).not.toBe(before);
-			expect(m.h.app.store.state.tasks.get(t.id)).toBe(task);
 		});
 
 		it("a change of the group's day redraws the row, and the same group day does not", async () => {
@@ -322,35 +266,6 @@ describe("render passes", () => {
 			await m.rerender();
 			await flushEffects();
 			expect(date()).not.toBe(before);
-		});
-	});
-
-	describe("a moved date of a repeating task", () => {
-		it.each(["List", "Board"] as const)("#13: %s: a move redraws the row of its task alone, also when the task record does not change", async (mode) => {
-			const { m } = await mountWithTasks(["Plain"]);
-			const rule = { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null };
-			const repeating = async (title: string) => (await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule } } as never)).task;
-			const [gym] = [await repeating("Gym"), await repeating("Piano")];
-			await flushEffects();
-			if (mode === "Board") await click([...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-segmented button")].find((b) => b.textContent.includes("Board")));
-			await flushEffects();
-			const marks = () => [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-meta-moved")].map((e) => e.textContent.trim());
-			expect(marks()).toEqual([]);
-
-			const r0 = rowRenders();
-			await m.h.app.tasks.update(gym.id, { scheduled: { kind: "datetime", local: "2026-10-01T18:00", tz: "Europe/Berlin" }, occurrence: { date: "2026-10-01", scope: "only" } });
-			await flushEffects();
-			expect(marks()).toEqual(["Moved from Thu, Oct 1"]);
-			expect(rowRenders() - r0).toBe(1);
-
-			// The same move arriving with the database file: only the override changes.
-			const task = m.h.app.store.state.tasks.get(gym.id);
-			const r1 = rowRenders();
-			await storeOverride(m.h, movedDate("2026-10-01", "2026-10-01", gym.id));
-			await flushEffects();
-			expect(m.h.app.store.state.tasks.get(gym.id)).toBe(task);
-			expect(marks()).toEqual([]);
-			expect(rowRenders() - r1).toBe(1);
 		});
 	});
 

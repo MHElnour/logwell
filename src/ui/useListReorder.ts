@@ -82,8 +82,7 @@ export function useListReorder(deps: {
 		const listEl = list();
 		if (!enabled || row === null || listEl === null) return;
 		const id = row.dataset.taskId;
-		// A Completed history row shares its series task's id: it is not the task's own row, so it never drags.
-		if (id === undefined || row.dataset.occurrence !== undefined || controller.current?.active) return;
+		if (id === undefined || controller.current?.active) return;
 		const found = siblingBlocks(groups(), id);
 		if (found === null || !isOpenEntry(found.entry)) return;
 		// A top-level row can also go to another group that takes drops (a section, list, priority or
@@ -106,11 +105,10 @@ export function useListReorder(deps: {
 		const extents = (g: ViewGroup, bs: readonly Block[]): Map<ID, Box | null> => {
 			const groupEl = [...listEl.querySelectorAll<HTMLElement>("[data-group-key]")].find((el) => el.dataset.groupKey === g.key);
 			const drawn = new Map<ID, DOMRect>();
-			// Only the group's own rows. A Completed history row shares its series task's id; in a windowed
-			// list the open row may not be drawn, and the history row's box must not stand in for it.
+			// Only the group's own rows.
 			for (const r of (groupEl ?? listEl).querySelectorAll<HTMLElement>(".cp-task-row")) {
 				const rid = r.dataset.taskId;
-				if (rid !== undefined && r.dataset.occurrence === undefined && !drawn.has(rid)) drawn.set(rid, r.getBoundingClientRect());
+				if (rid !== undefined && !drawn.has(rid)) drawn.set(rid, r.getBoundingClientRect());
 			}
 			const geometry = virtualHandle(groupEl?.querySelector(":scope > .cp-task-rows"))?.geometry();
 			const rowBox = (rid: ID): Box | null => drawn.get(rid) ?? geometry?.rectOf(rid) ?? null;
@@ -222,11 +220,9 @@ export function useListReorder(deps: {
 				const task = host.app.store.state.tasks.get(id);
 				if (task === undefined) return;
 				const ctx = host.app.queryContext();
-				// A series moves by its current occurrence (it has no `scheduled`), keeping the time.
-				const schedule = task.recurrence === null ? undefined : host.app.effectiveSchedule(task);
 				// A move between groups is one write: the group's change (section, list, priority or date) and, in the
 				// Default sort, the position together. A drop that changes nothing is left alone.
-				const patch = target?.drop === undefined ? {} : groupPatch(task, target.drop, ctx, schedule);
+				const patch = target?.drop === undefined ? {} : groupPatch(task, target.drop, ctx);
 				const message = target === undefined ? `Moved "${title}".` : `Moved "${title}" to ${groupTitle(target, ctx)}.`;
 				void writeTask(host, task, patch, { order: manual ? drop.order : undefined, message });
 			},

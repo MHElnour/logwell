@@ -8,13 +8,9 @@ import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
 import { TaskCheckbox } from "../../src/ui/common";
 import { metaLine } from "../../src/ui/rowMeta";
-import { movedDate, movesOf } from "../domain/recurrence-fixtures";
 import { css } from "./styles-helpers";
-import { useOldSeries } from "../app/old-series";
 
 describe("task row", () => {
-	useOldSeries();
-
 	// The task row (priority look and menu), completion, list color.
 	const TODAY = "2026-10-01";
 
@@ -166,19 +162,19 @@ describe("task row", () => {
 			expect(meta.querySelector(".cp-meta-list")?.textContent).toContain("Work");
 		});
 
-		it("the moved, repeat and Not synced marks sit between the deadline and the time and last of all", async () => {
-			// A repeating task has no deadline, so this order is read from `metaLine` on a record that has both. Its date was moved.
+		it("the repeat and Not synced marks sit between the deadline and the time and last of all", async () => {
+			// A repeating task has no deadline, so this order is read from `metaLine` on a record that has both.
 			const m = await mountApp();
 			const cat = await m.h.app.categories.create("Work", "briefcase");
 			const { task } = await m.h.app.tasks.create({ title: "Review", categoryId: cat.id, scheduled: { kind: "date", date: "2026-10-09" }, repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } });
-			const withDeadline = { ...task, deadline: { kind: "date" as const, date: "2026-10-12" }, plannedDurationMin: 30, urgent: true };
+			const descriptionNote = { path: "Plan.md", linkedAt: task.modifiedAt };
+			const withDeadline = { ...task, deadline: { kind: "date" as const, date: "2026-10-12" }, plannedDurationMin: 30, urgent: true, descriptionNote };
 			const state = { ...m.h.app.store.state, syncLinks: new Map([[syncLinkId("list", cat.id), {} as SyncLink]]) };
-			const entry = { task: withDeadline, depth: 0, parentTitle: null, occurrence: null, schedule: { kind: "date" as const, date: "2026-10-10" } };
-			const note = { path: "Plan.md", linkedAt: task.modifiedAt };
-			const ctx = { today: "2026-10-01", zone: "Europe/Berlin", note: () => note, movesOf: movesOf(movedDate("2026-10-09", "2026-10-10", task.id)) } as Partial<QueryContext> as QueryContext;
+			const entry = { task: withDeadline, depth: 0, parentTitle: null, occurrence: null, schedule: null };
+			const ctx = { today: "2026-10-01", zone: "Europe/Berlin" } as Partial<QueryContext> as QueryContext;
 			const line = mountNode(metaLine("cp-task-meta", m.host, state, entry as ListEntry, ctx, { showCategory: true, showMatrix: true, subtasks: { total: 2, done: 1 } }));
 			const order = [...line.querySelector(".cp-task-meta")!.children].map((c) => c.className.split(" ").find((x) => x.startsWith("cp-meta-")));
-			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-moved", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);
+			expect(order).toEqual(["cp-meta-list", "cp-meta-deadline", "cp-meta-repeat", "cp-meta-subtasks", "cp-meta-note", "cp-meta-duration", "cp-meta-matrix", "cp-meta-notsynced"]);
 		});
 
 		it("a deadline-only task shows its deadline at the right edge with an alarm clock; a missed one is red", async () => {
@@ -222,7 +218,7 @@ describe("task row", () => {
 			{ name: "a deadline-only task on the group's day: the alarm clock alone", view: "Today", input: { deadline: { kind: "date", date: "2026-10-01" } }, shown: "" },
 			{ name: "a deadline-only task on an Upcoming day: the alarm clock alone", view: "Upcoming", input: { deadline: { kind: "date", date: "2026-10-05" } }, shown: "" },
 			{ name: "a deadline-only task under the Overdue group: the alarm clock and the date", view: "Today", input: { deadline: { kind: "date", date: "2026-09-30" } }, shown: "date" },
-			{ name: "a repeating task, by its current occurrence", view: "Today", input: { scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } }, shown: null },
+			{ name: "an all-day repeating task under Today", view: "Today", input: { scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } }, shown: null },
 			{ name: "a task under the Overdue group keeps its date", view: "Today", input: { scheduled: { kind: "date", date: "2026-09-30" } }, shown: "date" },
 			{ name: "a task in the Inbox keeps its date", view: "Inbox", input: { scheduled: { kind: "date", date: "2026-10-01" } }, shown: "Today" },
 			{ name: "a task in the search results keeps its date", view: "Search", input: { scheduled: { kind: "date", date: "2026-10-01" } }, shown: "Today" },

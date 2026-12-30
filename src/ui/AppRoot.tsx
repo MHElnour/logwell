@@ -110,8 +110,8 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	const counts = useActiveMemo(
 		sidebarShown,
 		() => sidebarCounts(state, ctx, index),
-		// `sidebarCounts` reads `tasks`, `trash` and, for a repeating task, `occurrenceRecords` and `occurrenceOverrides` (its moved dates); `ctx` only its day, zone and upcoming range (the week start moves a series' occurrence).
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		// `sidebarCounts` reads `tasks` and `trash`; `ctx` only its day, zone and upcoming range.
+		[index, state.tasks, state.trash, ctx.today, ctx.zone, ctx.upcomingDays],
 		NO_COUNTS,
 	);
 

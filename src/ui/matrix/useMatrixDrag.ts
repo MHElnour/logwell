@@ -36,8 +36,7 @@ export function useMatrixDrag(deps: MatrixDragDeps): MatrixDrag {
 		if (row === null) return;
 		const id = row.dataset.taskId;
 		const grid = depsRef.current.grid();
-		// A Completed history row shares its series task's id and never drags.
-		if (id === undefined || row.dataset.occurrence !== undefined || grid === null) return;
+		if (id === undefined || grid === null) return;
 
 		const sections = () => [...grid.querySelectorAll<HTMLElement>(".cp-matrix-q")];
 		const quadrantAt = (p: DragPoint): Quadrant | null => {

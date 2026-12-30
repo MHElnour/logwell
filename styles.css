@@ -9838,8 +9838,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* == M7 recurrence == */
 
-/* Repeating tasks: the repeat picker, the Repeat field, the purple repeat chip of a row or card, the history rows of
-   Completed and the calendar's occurrences. Theme variables only. The picker lives inside a `.cp-pop` (the date popover, a
+/* Repeating tasks: the repeat picker, the Repeat field, the purple repeat chip of a row or card and the calendar's
+   coming dates. Theme variables only. The picker lives inside a `.cp-pop` (the date popover, a
    popover of the details or its own panel in Quick Add's "All fields"), so the popover's button reset applies and these
    rules are one class stronger where they restyle a button. Its fields, switches, options and last line have the look of
    every popover, further up. The Repeat field is in "All fields" only; the picker is in the view too. */
@@ -10225,24 +10225,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* The repeat mark of a row or a card is the icon alone, laid out like every mark of the meta line; its label (a hover)
    says the rule. */
-
-.checkpoint-view .cp-occurrence-date {
-	color: var(--text-muted);
-}
-
-/* The note button of a done day's row: as tall as the line, with a touch target that stays inside the row. */
-.checkpoint-view .cp-task-meta > .cp-meta-note {
-	overflow: visible;
-}
-
-.checkpoint-view .cp-task-meta .cp-meta-note .cp-icon-button {
-	--cp-hit: 24px;
-	width: 24px;
-	height: 1.5em;
-	/* The 12 px icon lines up with the other marks. */
-	margin: 0 0 0 -6px;
-	padding: 0;
-}
 
 /* -- Calendar repeats -------------------------------------------------------------------------------- */
 

@@ -208,7 +208,7 @@ export const PRESET_LABEL: Readonly<Record<PresetId, string>> = {
  * The value of a preset (null = Never). It keeps the time and zone of `current`, and its end. Weekly and Monthly
  * follow the anchor ("the anchor's weekday or day") unless `explicitFor` is given: then they name that date's
  * weekday and day, so the hint the picker shows and the rule it stores agree (the details pane, whose anchor is
- * the current occurrence and not the series' own first date).
+ * the task's date in the zone its time is in).
  */
 export function presetChoice(id: Exclude<PresetId, "custom">, current: RepeatChoice | null, explicitFor?: LocalDate): RepeatChoice | null {
 	if (id === "never") return null;

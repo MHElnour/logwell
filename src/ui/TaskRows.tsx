@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { ListEntry } from "../domain/queries";
 import type { ID } from "../domain/types";
-import { entryKey } from "./format";
 import { type Joined, VirtualRows } from "./VirtualRows";
 
 /** A typical row's height, before any row was measured; real heights are measured (a row is one or two lines). */
@@ -40,7 +39,7 @@ export function TaskRows(props: {
 		<VirtualRows
 			enabled={windowed}
 			items={entries}
-			keyOf={entryKey}
+			keyOf={(entry) => entry.task.id}
 			renderItem={(entry: ListEntry, i: number) => renderRow(entry, windowed ? { setSize: entries.length, posInSet: i + 1 } : undefined)}
 			box={{ class: "cp-task-rows", role: "listbox", "aria-labelledby": props.labelledBy }}
 			scroller={props.scroller}

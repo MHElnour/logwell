@@ -513,37 +513,6 @@ describe("drag and drop", () => {
 		expect(order[999]).toBe(taskId(1001));
 	});
 
-	it("a Completed history row of an open repeating task (same task id) does not stand in for its open row", async () => {
-		const m = await mount(400);
-		// Task 1 stands for a daily repeating task near the top; its done date shows in the open Completed group at
-		// the end, as a history row with the same data-task-id (and a data-occurrence).
-		const state = m.h.app.store.state;
-		const repeating = state.tasks.get(taskId(2))!;
-		const history = { task: repeating, depth: 0 as const, parentTitle: null, schedule: null, occurrence: { date: "2026-10-05", status: "done" as const } };
-		await m.draw(undefined, { completed: { entries: [history], open: true, onToggle: () => undefined, resetKey: "" } });
-		await layout!.scrollTo(m.main, 400 * ROW);
-		// The open row is not drawn; the history row is.
-		expect(rowOf(m.root, 1)).not.toBeNull();
-		expect(rowOf(m.root, 1)!.dataset.occurrence).toBe("2026-10-05");
-		const place = vi.spyOn(m.h.app.tasks, "place");
-		const dragged = rowOf(m.root, 395)!;
-		const from = dragged.getBoundingClientRect().top + ROW / 2;
-		await dragTo(dragged, { x: 100, y: from }, { x: 100, y: from - 20 }, false);
-		// A few rows up: the top quarter of row 391, so the row lands right before it.
-		const y = rowOf(m.root, 391)!.getBoundingClientRect().top + ROW * 0.25;
-		dragged.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 100, clientY: y, pointerId: 1, pointerType: "mouse", button: 0 }));
-		const line = m.root.querySelector<HTMLElement>(".cp-reorder-line")!;
-		const list = m.root.querySelector<HTMLElement>(".cp-task-list")!;
-		expect(parseFloat(line.style.top)).toBe(rowOf(m.root, 391)!.getBoundingClientRect().top - list.getBoundingClientRect().top);
-		await releaseAt(dragged, { x: 100, y });
-		expect(place).toHaveBeenCalledTimes(1);
-		const order = place.mock.calls[0]![1];
-		expect(order).toHaveLength(400);
-		expect(order.indexOf(taskId(396))).toBe(391);
-		expect(order[390]).toBe(taskId(391));
-		expect(order[392]).toBe(taskId(392));
-	});
-
 	it("draws the drop line at the target row while the list is windowed", async () => {
 		const m = await mount(2000);
 		const zero = rowOf(m.root, 0)!;

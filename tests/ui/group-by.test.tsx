@@ -12,7 +12,6 @@ import { type AppMount, click, day, dragTo, mountApp, mountNode, rect, rowTitles
 import { modeButton } from "./board-helpers";
 import { recordChoices } from "./repeat-helpers";
 import { checkedOf, menuItems, menuTitles, openViewMenu, pickItem } from "./view-menu-helpers";
-import { useOldSeries } from "../app/old-series";
 
 // The "Group by…" menu, the grouped list, and dragging a row to another group.
 // Today is 2026-10-01 (Europe/Berlin).
@@ -191,8 +190,6 @@ describe('"Add section" in the list view menu', () => {
 });
 
 describe("dragging a row to another group", () => {
-	useOldSeries();
-
 	// happy-dom has no layout: each group is a 30 px heading plus 40 px rows, one under the other.
 
 	async function mountList(view: TaskView, by: GroupBy, seed: (m: AppMount) => Promise<void>, readOnly = false, sort: TaskSort = "manual") {
@@ -276,7 +273,7 @@ describe("dragging a row to another group", () => {
 		expect(undo).toHaveBeenCalledWith('Moved "Timed" to Mon, Oct 5.', "Move task", expect.any(Number));
 	});
 
-	it("date: a timed series dropped on another day keeps its time and the notice says it re-anchored", async () => {
+	it("date: a timed repeating task dropped on another day with every later date keeps its time, and the notice says where it repeats from", async () => {
 		const weekly = { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } as const;
 		const { m, root, host, undo, tops } = await mountList({ kind: "inbox" }, "date", async (m) => {
 			await m.h.app.tasks.create({ title: "Mon", scheduled: day("2026-10-05") });
@@ -287,8 +284,8 @@ describe("dragging a row to another group", () => {
 		await dragTo(rowEl(root, "Gym"), { x: 100, y: tops.get("Gym")! }, { x: 100, y: tops.get("Mon")! + 15 });
 		expect(place.mock.calls[0]![2]).toEqual({ scheduled: { kind: "datetime", local: "2026-10-05T07:00", tz: "Europe/Berlin" }, occurrence: { date: "2026-10-07", scope: "later" } });
 		const gym = taskOf(m, "Gym");
-		expect(gym.scheduled).toBeNull();
-		expect(m.h.app.effectiveSchedule(gym)).toEqual({ kind: "datetime", local: "2026-10-05T07:00", tz: "Europe/Berlin" });
+		const to = { kind: "datetime", local: "2026-10-05T07:00", tz: "Europe/Berlin" };
+		expect([gym.scheduled, gym.repeat!.start]).toEqual([to, to]);
 		expect(undo).toHaveBeenCalledTimes(1);
 		expect(undo).toHaveBeenCalledWith('"Gym" now repeats from Mon, Oct 5.', "Move task", expect.any(Number));
 		expect(m.h.app.store.undoLabel).toBe("Move task");
@@ -324,7 +321,7 @@ describe("dragging a row to another group", () => {
 		expect(spy.mock.calls[0]!.at(-1)).toEqual({ scheduled: day("2026-10-05"), occurrence: { date: "2026-10-07", scope: "only" } });
 		expect(undo.mock.calls).toEqual([['Moved "Gym" to Mon, Oct 5.', label, expect.any(Number)]]);
 		expect(await host.undoButtons.at(-1)!()).toBe(true);
-		expect(m.h.app.effectiveSchedule(taskOf(m, "Gym"))).toEqual(day("2026-10-07"));
+		expect(taskOf(m, "Gym").scheduled).toEqual(day("2026-10-07"));
 	});
 
 	it("date: a deadline-only task moves its deadline, as on the board", async () => {
