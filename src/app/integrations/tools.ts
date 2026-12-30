@@ -33,12 +33,13 @@ import {
 	recordSpec,
 	ruleAt,
 } from "../../domain/recurrence";
+import { describeRepeat, shownRepeat } from "../../domain/repeat";
 import { sectionsOfList } from "../../domain/sections";
 import { compareSortKeys } from "../../domain/sortKey";
 import { type TagNode, resolveTagName, tagLabel, tagNamesOf, tagTree, tagsByLabel } from "../../domain/tags";
-import { categoryNameKey, isActiveSeries, isOpen, resolveListName, subtaskCounts, subtasksOf } from "../../domain/tasks";
+import { categoryNameKey, doesRepeat, isActiveSeries, isOpen, resolveListName, subtaskCounts, subtasksOf } from "../../domain/tasks";
 import { normalizedText, utf8Base64 } from "../../domain/text";
-import { isValidLocalDate } from "../../domain/time";
+import { dateSpecWallDate, isValidLocalDate, sameDateSpec } from "../../domain/time";
 import {
 	type Category,
 	type DateSpec,
@@ -719,7 +720,7 @@ function formatSummaryItem(
 		schedule,
 		deadline: isOccurrence ? null : task.deadline,
 		isOverdue: isOccurrence ? false : isOverdue(task, ctx),
-		isRepeating: task.recurrence !== null,
+		isRepeating: doesRepeat(task),
 		tags: task.tagKeys.filter((k) => visibleTags.has(k)).map((k) => ({ key: k, label: tagLabel(visibleTags, k) })),
 	};
 }
@@ -735,12 +736,16 @@ function formatDetailedItem(
 	recordsByTask: () => ReadonlyMap<ID, readonly OccurrenceRecord[]>,
 ): TaskDetailedItem {
 	const summary = formatSummaryItem(task, record, schedule, state, ctx, visibleTags);
+	const own = task.repeat === null ? null : shownRepeat(task, ctx);
+	// A task that keeps its own repeat stands for the date its repeat starts on, wherever it is now.
 	const occDate =
 		record !== null
 			? record.occurrenceDate
-			: task.recurrence === null
-				? null
-				: currentOccurrence(task, recordsByTask().get(task.id) ?? [], ctx);
+			: task.repeat !== null
+				? dateSpecWallDate(task.repeat.start)
+				: task.recurrence === null
+					? null
+					: currentOccurrence(task, recordsByTask().get(task.id) ?? [], ctx);
 	const note = noteOf(task, ctx, record?.occurrenceDate);
 	return {
 		...summary,
@@ -750,7 +755,7 @@ function formatDetailedItem(
 		quadrant: quadrantOf(task),
 		subtaskCount: getSubtaskCount(task.id),
 		notePath: note?.path ?? null,
-		repeatSummary: task.recurrence === null ? null : describeRule(task.recurrence, occDate ?? undefined),
+		repeatSummary: own !== null ? describeRepeat(own) : task.recurrence === null ? null : describeRule(task.recurrence, occDate ?? undefined),
 		currentOccurrence: occDate,
 		createdAt: task.createdAt,
 		modifiedAt: task.modifiedAt,
@@ -1196,7 +1201,19 @@ export function getTaskTool(
 		}));
 
 	let repeat: TaskRepeatDetail | null = null;
-	if (task.recurrence !== null) {
+	if (task.repeat !== null) {
+		// Always open. It moved when it is not where its repeat starts.
+		const own = shownRepeat(task, ctx)!;
+		const { start } = task.repeat;
+		repeat = {
+			active: true,
+			summary: describeRepeat(own),
+			currentOccurrence: dateSpecWallDate(start),
+			movedFrom: sameDateSpec(task.scheduled, start) ? null : start,
+			rule: own.rule,
+			end: own.end,
+		};
+	} else if (task.recurrence !== null) {
 		const rec = task.recurrence;
 		const occ = currentOccurrence(task, records, ctx);
 		const active = isActiveSeries(task) && !isSeriesEnded(task, records, ctx);

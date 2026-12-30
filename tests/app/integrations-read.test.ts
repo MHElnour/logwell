@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pruneKeyLists } from "../../src/app/integrations/keys";
 import type { TaskDetailedItem } from "../../src/app/integrations/tools";
 import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/queries";
-import { INBOX_ID, type WeekStart } from "../../src/domain/types";
+import { INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";
 import { expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
 
@@ -593,5 +593,43 @@ describe("#282: TaskIndex section and child-tag candidates", () => {
 		// Without includeChildTags, exact-only behavior for existing callers is preserved.
 		const exactOnly = index.filterCandidates(state, { ...emptyFilter("all"), tagKeys: ["work"] });
 		expect(exactOnly?.map((t) => t.id)).toEqual([s.ids.upcomingWork]);
+	});
+});
+
+describe("the read tools and a task that keeps its own repeat", () => {
+	const NEVER = { kind: "never" } as const;
+	const RULES: [string, RepeatRule][] = [
+		["weekly", { freq: "weekly", interval: 1, weekdays: ["MO", "TH"], monthly: null, afterCompletion: false, time: null, tz: null }],
+		["yearly", { freq: "yearly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null }],
+	];
+	const on = (date: string) => ({ kind: "date", date }) as const;
+
+	it.each(RULES)("says of a %s one what it says of a series, moved or not", async (_name, rule) => {
+		const h = await integrationsHarness();
+		const series = (await h.app.tasks.create({ title: "Series", scheduled: on("2026-12-24"), repeat: { rule, end: NEVER } })).task;
+		const own = (await h.app.tasks.create({ title: "Own", scheduled: on("2026-12-24") })).task;
+		await h.app.recurrence.makeRepeating(own.id, rule, NEVER);
+		const key = h.key({ lists: "all" });
+		const read = () => {
+			const items = expectOk(h.findTasks(key, { detail: "detailed", limit: 10 })).items as TaskDetailedItem[];
+			return [series.id, own.id].map((id) => {
+				const item = items.find((i) => i.id === id)!;
+				const { repeat: detail, recentOccurrences } = expectOk(h.getTask(key, { task_id: id })).task;
+				// The day a week starts on says something only when weeks are left out: a series stores it anyway.
+				const { weekStart: _says, ...plain } = detail!.rule;
+				const repeat = { ...detail!, rule: plain };
+				return { isRepeating: item.isRepeating, repeatSummary: item.repeatSummary, currentOccurrence: item.currentOccurrence, schedule: item.schedule, repeat, recentOccurrences };
+			});
+		};
+
+		let [asSeries, asOwn] = read();
+		expect(asOwn).toEqual(asSeries);
+		expect(asOwn).toMatchObject({ isRepeating: true, currentOccurrence: "2026-12-24", repeat: { active: true, movedFrom: null } });
+
+		await h.app.tasks.update(series.id, { scheduled: on("2026-12-26"), occurrence: { date: "2026-12-24", scope: "only" } });
+		await h.app.tasks.update(own.id, { scheduled: on("2026-12-26") });
+		[asSeries, asOwn] = read();
+		expect(asOwn).toEqual(asSeries);
+		expect(asOwn).toMatchObject({ currentOccurrence: "2026-12-24", schedule: on("2026-12-26"), repeat: { movedFrom: on("2026-12-24") } });
 	});
 });

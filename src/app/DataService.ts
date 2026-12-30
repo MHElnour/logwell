@@ -2,9 +2,11 @@ import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
 import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId, recordSpec } from "../domain/recurrence";
+import { describeRepeat, shownRepeat } from "../domain/repeat";
 import { sectionNameKey } from "../domain/sections";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
+import { doesRepeat } from "../domain/tasks";
 import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
 import type { Task } from "../domain/types";
 import { type LoadResult, loadText } from "../persistence/CpbaseStore";
@@ -132,7 +134,7 @@ export class DataService {
 	/**
 	 * One CSV file per entity, content only (the host writes them). Columns are documented in
 	 * docs/export.md. Refused while read-only, like the JSON export. `ctx` is today, the display
-	 * zone and the week start: the current occurrence (the nextOccurrence column) depends on them.
+	 * zone and the week start: the current occurrence (the nextOccurrence column) and the rule in force depend on them.
 	 */
 	exportCsv(ctx: OccurrenceContext): CsvFile[] {
 		if (this.store.readOnlyState !== null) {
@@ -148,10 +150,11 @@ export class DataService {
 		const tasks = [...state.tasks.values()]
 			.sort(compareByCreation)
 			.map((t) => {
-				// Raw on purpose: the file shows what is stored (null for a repeating task; see nextOccurrence).
+				// Raw on purpose: the file shows what is stored (null for a series; see nextOccurrence).
 				const [scheduled, scheduledTz] = specParts(t.scheduled);
 				const [deadline, deadlineTz] = specParts(t.deadline);
-				const next = t.recurrence === null ? null : effectiveSchedule(t, records.get(t.id) ?? [], ctx);
+				const next = doesRepeat(t) ? effectiveSchedule(t, records.get(t.id) ?? [], ctx) : null;
+				const own = t.repeat === null ? null : shownRepeat(t, ctx);
 				return [
 					t.id,
 					t.title,
@@ -169,8 +172,8 @@ export class DataService {
 					String(t.priority),
 					t.status,
 					cell(t.completedAt),
-					t.recurrence === null ? "" : describeRule(t.recurrence),
-					json(t.recurrence),
+					own !== null ? describeRepeat(own) : t.recurrence === null ? "" : describeRule(t.recurrence),
+					json(t.repeat ?? t.recurrence),
 					next === null ? "" : dateSpecWallDate(next),
 					t.sortKey,
 					t.createdAt,

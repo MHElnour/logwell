@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { csvField, exportFolderName, toCsv } from "../../src/app/DataService";
 import { isDomainError } from "../../src/domain/errors";
+import type { RepeatRule } from "../../src/domain/types";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { makeReadOnly, appHarness, type AppHarness, storeOverride } from "./harness";
 import { csvValues } from "../../e2e-tests/limits/csv";
@@ -259,5 +260,22 @@ describe("DataService.exportCsv", () => {
 		} catch (err) {
 			expect(isDomainError(err, "ReadOnly")).toBe(true);
 		}
+	});
+});
+
+describe("DataService.exportCsv of a task that keeps its own repeat", () => {
+	it.each<[string, RepeatRule, string, string]>([
+		["a weekday rule", rule({ freq: "weekly", weekdays: ["MO", "FR"] }), "2026-10-09", "every Mon, Fri"],
+		["a yearly rule on February 29", rule({ freq: "yearly" }), "2028-02-29", "yearly on Feb 29"],
+	])("%s: the rule is described and kept as JSON, scheduled and nextOccurrence are the date it is on", async (_name, r, from, words) => {
+		const h = await appHarness({ now: "2026-10-05T10:00:00.000Z" });
+		const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: from } });
+		await h.app.recurrence.makeRepeating(task.id, r);
+		// Moved alone: the file shows where it is, the repeat keeps its own date.
+		await h.app.tasks.update(task.id, { scheduled: { kind: "date", date: "2028-03-04" } });
+		const rows = csvValues(h.app.data.exportCsv(h.app.queryContext()).find((f) => f.name === "tasks.csv")!.content.slice(1));
+		const col = (name: string) => rows[1]![rows[0]!.indexOf(name)]!;
+		expect([col("scheduled"), col("repeat"), col("nextOccurrence")]).toEqual(["2028-03-04", words, "2028-03-04"]);
+		expect(JSON.parse(col("repeatJson"))).toEqual(h.app.store.state.tasks.get(task.id)!.repeat);
 	});
 });

@@ -1,8 +1,8 @@
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
-import { type ProjectedKind, describeRule, projectedSpec, recordsOf, ruleSpec, singleVersionRecurrence } from "../domain/recurrence";
-import { shownRepeat } from "../domain/repeat";
+import { type ProjectedKind, projectedSpec, recordsOf, ruleSpec } from "../domain/recurrence";
+import { describeRepeat, shownRepeat } from "../domain/repeat";
 import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
@@ -96,8 +96,7 @@ export function TaskDetails(props: {
 	const schedule = host.app.effectiveSchedule(task);
 	const dueSpec = dueSpecOf(task, schedule);
 	const repeat = shownRepeat(task, ctx);
-	// The rule without its time, which the date says.
-	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: repeat === null ? null : describeRule(singleVersionRecurrence(repeat.anchor, repeat.rule)) });
+	const dateText = detailsDateText(task, ctx.zone, ctx.today, { schedule, repeat: repeat === null ? null : describeRepeat(repeat) });
 	const isDueToday = task.status !== "completed" && dateTone(dueSpec, ctx.zone, ctx.today) === "today";
 	const priorityHue = PRIORITY_HUE[task.priority];
 	const day = dayView(host, task, ctx, selectedDay);
