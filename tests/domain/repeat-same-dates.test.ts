@@ -1,13 +1,15 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { completionDay, currentOccurrence, normalizeRepeatRule, projectOccurrences } from "../../src/domain/recurrence";
+import { completionDay, currentOccurrence, effectiveSchedule, normalizeRepeatRule, occurrenceRecordId, occurrencesBetween, projectOccurrences } from "../../src/domain/recurrence";
 import { namedRule, readRepeat, repeatDates, writeRepeat } from "../../src/domain/repeat";
-import { type OccurrenceRecord, REPEAT_FREQS } from "../../src/domain/types";
-import { addDays, dateSpecWallDate, instantDay, instantOf } from "../../src/domain/time";
+import { type OccurrenceRecord, REPEAT_FREQS, type RepeatRule } from "../../src/domain/types";
+import { addDays, dateSpecWallDate, instantDay, instantOf, pad2 } from "../../src/domain/time";
 import { completeRepeat, type RepeatingTask } from "../../src/domain/repeatMoves";
+import { convertRepeats } from "../../src/persistence/repeatConversion";
+import { createEmptyDb } from "../../src/persistence/schema";
 import { firstOf } from "../helpers";
-import { caseArb } from "./repeat-arbitraries";
-import { done, on, repeating, series } from "./recurrence-fixtures";
+import { caseArb, ruleArb } from "./repeat-arbitraries";
+import { done, movedDate, on, repeating, series, skipped } from "./recurrence-fixtures";
 
 // Every rule written as an RRULE and read back gives the dates the engine of occurrences gives, in the same order. This
 // file goes away with that engine.
@@ -85,4 +87,72 @@ describe("the dates of a rule as an RRULE", () => {
 		);
 		expect(Math.min(seen.early, seen.ahead)).toBeGreaterThan(100);
 	});
+});
+
+describe("a converted task", () => {
+	it("is on the date it was on, and goes through the same dates as before", async () => {
+		const seen = { compared: 0, gaps: 0, counts: 0, earlier: 0, later: 0 };
+		await fc.assert(
+			fc.property(
+				caseArb,
+				fc.option(ruleArb, { nil: null }),
+				fc.integer({ min: -5, max: 200 }),
+				fc.array(fc.constantFrom("done", "skipped", "open", "open"), { minLength: 1, maxLength: 12 }),
+				fc.integer({ min: 0, max: 4 }),
+				fc.option(fc.integer({ min: 0, max: 60 }), { nil: null }),
+				({ anchor, r, end, weekStart }, second, age, days, back, place) => {
+					const today = addDays(anchor, age);
+					const zone = r.tz ?? "UTC";
+					const newer = second === null || age < 1 ? [] : [[addDays(anchor, Math.ceil(age / 2)), { ...second, time: r.time, tz: r.tz }] as [string, RepeatRule]];
+					const rec = series(anchor, [[anchor, r], ...newer], end);
+					// The newest dates of the last weeks, each done, skipped or neither: also gaps, as a reopened day leaves them.
+					const past = occurrencesBetween(rec, anchor, today, weekStart).slice(-days.length);
+					const records: OccurrenceRecord[] = past.flatMap((date, i) => (days[i] === "open" ? [] : [days[i] === "done" ? done(date) : skipped(date)]));
+					const reopened = past.at(-1 - back);
+					const isReopened = back > 0 && reopened !== undefined && !records.some((x) => x.occurrenceDate === reopened);
+					const old = repeating(isReopened ? { ...rec, reopened: [{ date: reopened, on: today }] } : rec);
+					let current = currentOccurrence(old, records, on(today, weekStart, zone));
+					fc.pre(current !== null);
+					// Only the current date moved, somewhere between the dates next to it, as the app allows.
+					const others = [...occurrencesBetween(rec, addDays(current, -60), addDays(current, -1), weekStart).slice(-1), ...occurrencesBetween(rec, addDays(current, 1), addDays(current, 60), weekStart).slice(0, 1)];
+					const to = place === null ? null : addDays(current, place - 30);
+					const isBetween = to !== null && others.every((d) => (d < current! ? to > d : to < d));
+					const moves = isBetween ? [movedDate(current, to)] : [];
+					const ctx = on(today, weekStart, zone, moves);
+					fc.pre(currentOccurrence(old, records, ctx) === current);
+					if (moves.length > 0) seen[to! < current ? "earlier" : "later"]++;
+					const now = `${today}T${r.tz === "Pacific/Kiritimati" ? "00" : "12"}:00:00.000Z`;
+					const data = {
+						...createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d-1", now }),
+						tasks: new Map([[old.id, old]]),
+						occurrenceRecords: new Map(records.map((x) => [occurrenceRecordId(x.taskId, x.occurrenceDate), x])),
+						occurrenceOverrides: new Map(moves.map((x) => [occurrenceRecordId(x.taskId, x.occurrenceDate), x])),
+					};
+					let task = convertRepeats(data, now, { zone, weekStart }).data.tasks.get(old.id)!;
+					expect(task.scheduled).toEqual(effectiveSchedule(old, records, ctx));
+					if (current !== past.at(-1)) seen.gaps++;
+					if (end.kind === "count") seen.counts++;
+					let day = today;
+					// A count is followed to its end, so the number of dates left is the same too.
+					for (let i = 0; i < (end.kind === "count" ? 60 : 6); i++) {
+						records.push({ ...done(current, day), resolvedAt: `${day}T23:00:${pad2(i)}.000Z` });
+						// An earlier day that was reopened and is not the current one is a missed one now.
+						current = currentOccurrence(repeating(rec), records, on(day, weekStart, zone, moves));
+						if (task.repeat === null) {
+							expect(current).toBeNull();
+							return;
+						}
+						task = completeRepeat(task as RepeatingTask, "copy", { now, today: day, zone }).task;
+						expect(task.repeat === null ? null : dateSpecWallDate(task.scheduled!)).toBe(current);
+						if (current === null) return;
+						seen.compared++;
+						if (current > day) day = current;
+					}
+				},
+			),
+			{ numRuns: 3000, seed: 20261232 },
+		);
+		expect(Math.min(seen.gaps, seen.counts, seen.earlier, seen.later)).toBeGreaterThan(100);
+		expect(seen.compared).toBeGreaterThan(5000);
+	}, SLOW_MS);
 });

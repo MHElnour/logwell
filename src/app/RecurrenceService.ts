@@ -1,4 +1,4 @@
-import { completedDate } from "../domain/completed";
+import { checkedBefore, checkedForMissed } from "../domain/completed";
 import { DomainError, invalidValue } from "../domain/errors";
 import { type Clock, nowInstant } from "../domain/ports";
 import {
@@ -73,12 +73,6 @@ function requireActiveSeries(tx: Tx, id: ID): Task & { recurrence: Recurrence } 
 	if (task.recurrence === null) invalidValue("This task does not repeat.");
 	if (!isActiveSeries(task)) invalidValue("This repeat has ended.");
 	return task;
-}
-
-/** Whether a completed subtask was completed before `day` in the display zone. */
-function checkedBefore(sub: Task, day: LocalDate, zone: string): boolean {
-	const checkedOn = completedDate(sub, zone);
-	return checkedOn !== null && checkedOn < day;
 }
 
 /**
@@ -387,24 +381,9 @@ export class RecurrenceService {
 		);
 	}
 
-	/** Checked subtasks left from a missed occurrence: checked before the day the current one took over. */
+	/** Checked subtasks left from a missed occurrence (`checkedForMissed`). */
 	private checkedForMissed(tasks: ReadonlyMap<ID, Task>, records: ReadonlyMap<string, OccurrenceRecord>): Task[] {
-		const index = indexOccurrenceRecords(records);
-		const ctx = this.context();
-		const days = new Map<ID, LocalDate | null>();
-		const out: Task[] = [];
-		for (const sub of tasks.values()) {
-			if (sub.parentId === null || sub.status === "open") continue;
-			const parent = tasks.get(sub.parentId);
-			if (parent === undefined || !isActiveSeries(parent)) continue;
-			let day = days.get(parent.id);
-			if (day === undefined) {
-				day = missedBeforeCurrent(parent, index.get(parent.id) ?? [], ctx);
-				days.set(parent.id, day);
-			}
-			if (day !== null && checkedBefore(sub, day, ctx.zone)) out.push(sub);
-		}
-		return out;
+		return checkedForMissed(tasks, indexOccurrenceRecords(records), this.context());
 	}
 
 	/**

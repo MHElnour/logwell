@@ -9,8 +9,8 @@ import {
 	inViewScope,
 	scheduleOf,
 } from "./queries";
-import { recordSpec, resolvedOn } from "./recurrence";
-import { compareTasksBySortKey, isOpen } from "./tasks";
+import { missedBeforeCurrent, type OccurrenceContext, recordSpec, resolvedOn } from "./recurrence";
+import { compareTasksBySortKey, isActiveSeries, isOpen } from "./tasks";
 import { dateSpecDate, instantDay } from "./time";
 import type { ID, LocalDate, OccurrenceRecord, Task } from "./types";
 
@@ -106,4 +106,31 @@ export function compareNewestFirst(a: Task, b: Task): number {
 	const cb = b.completedAt ?? "";
 	if (ca !== cb) return ca < cb ? 1 : -1;
 	return compareTasksBySortKey(a, b);
+}
+
+/** Whether a completed subtask was completed before `day` in the display zone. */
+export function checkedBefore(sub: Task, day: LocalDate, zone: string): boolean {
+	const checkedOn = completedDate(sub, zone);
+	return checkedOn !== null && checkedOn < day;
+}
+
+/**
+ * The checked subtasks among `tasks` that are left from a missed occurrence of their parent: checked before the day the
+ * current one took over. `records` are those of each task.
+ */
+export function checkedForMissed(tasks: ReadonlyMap<ID, Task>, records: ReadonlyMap<ID, readonly OccurrenceRecord[]>, ctx: OccurrenceContext): Task[] {
+	const days = new Map<ID, LocalDate | null>();
+	const out: Task[] = [];
+	for (const sub of tasks.values()) {
+		if (sub.parentId === null || sub.status === "open") continue;
+		const parent = tasks.get(sub.parentId);
+		if (parent === undefined || !isActiveSeries(parent)) continue;
+		let day = days.get(parent.id);
+		if (day === undefined) {
+			day = missedBeforeCurrent(parent, records.get(parent.id) ?? [], ctx);
+			days.set(parent.id, day);
+		}
+		if (day !== null && checkedBefore(sub, day, ctx.zone)) out.push(sub);
+	}
+	return out;
 }
