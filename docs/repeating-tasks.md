@@ -166,7 +166,7 @@ This kind of repeat has no fixed days. The weekdays and the days of the month ar
 
 ## End a repeat
 
-**Ends on** allows dates up to and including the date you choose. **Ends after** counts completed, skipped and missed dates: with 3 times, the third date is the last one, even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count.
+**Ends on** allows dates up to and including the date you choose. For a repeat whose time is from another time zone, that date is a day in that zone, so its last date can show a day earlier or later. **Ends after** counts completed, skipped and missed dates: with 3 times, the third date is the last one, even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count.
 
 When a repeat reaches its end, Logwell completes the task and the notice says "The series has ended." Logwell also checks when the database opens and once an hour, and completes a repeating task that has no dates left. The last date has no next one, so it stays overdue until you complete or skip it.
 
