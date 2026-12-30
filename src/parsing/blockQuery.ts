@@ -1,7 +1,7 @@
 import { normalizeTagKey, withoutTagSign } from "../domain/tags";
 import { collapseWhitespace } from "../domain/text";
 import { isValidLocalDate } from "../domain/time";
-import { PRIORITY_NAME, type LocalDate, type Priority } from "../domain/types";
+import { isOneOf, PRIORITY_NAME, type LocalDate, type Priority } from "../domain/types";
 import type { Quadrant, StatusFilter } from "../domain/queries";
 
 // The source text of a `logwell` code block. One filter per line, `key: value`. Pure: it only
@@ -110,10 +110,6 @@ function splitList(value: string): string[] {
 	return value.split(",").map(keyword);
 }
 
-function isKey(key: string): key is Key {
-	return (KEYS as readonly string[]).includes(key);
-}
-
 /**
  * Reads a comma list through `table`. Returns the mapped values (duplicates dropped, typed order kept) or
  * the messages for the values the table does not know.
@@ -169,7 +165,7 @@ export function parseBlockQuery(source: string): BlockParse {
 		const typedKey = line.slice(0, colon).trim();
 		const key = typedKey.toLowerCase();
 		const value = line.slice(colon + 1).trim();
-		if (!isKey(key)) {
+		if (!isOneOf(KEYS, key)) {
 			errors.push(`Unknown filter \u201c${typedKey}\u201d.`);
 			continue;
 		}

@@ -12,7 +12,6 @@ import type {
 	FocusSession,
 	FocusStatus,
 	GapResolution,
-	GoalType,
 	Habit,
 	HabitGoal,
 	HabitSchedule,
@@ -22,15 +21,12 @@ import type {
 	RepeatDay,
 	Section,
 	SyncLink,
-	SyncLinkKind,
-	SyncLinkMode,
 	Tag,
 	TagColor,
 	Task,
 	TimeOfDay,
 	TrashEntry,
 	WeekStart,
-	Weekday,
 } from "../domain/types";
 import {
 	FOCUS_STATUSES,
@@ -43,6 +39,7 @@ import {
 	TIMES_OF_DAY,
 	WEEKDAYS,
 	WEEK_STARTS,
+	isOneOf,
 	isPriority,
 	isRecord,
 	isTextMap,
@@ -137,7 +134,7 @@ export function asObject(collection: string, value: unknown): Obj {
 function readTagColor(r: RecordReader, owner: string, issues: string[]): TagColor | null {
 	const raw = r.optString("color");
 	if (raw === null) return null;
-	if ((TAG_COLORS as readonly string[]).includes(raw)) return raw as TagColor;
+	if (isOneOf(TAG_COLORS, raw)) return raw;
 	issues.push(`${owner}: unknown color "${raw}" was cleared.`);
 	return null;
 }
@@ -319,7 +316,7 @@ export function readTrash(o: Obj, key: string, issues: string[], read: typeof re
 function readSyncLink(o: Obj, key: string): SyncLink {
 	const r: RecordReader = new RecordReader("syncLinks", key, o);
 	const kind = o.kind;
-	if (typeof kind !== "string" || !(SYNC_LINK_KINDS as readonly string[]).includes(kind)) {
+	if (!isOneOf(SYNC_LINK_KINDS, kind)) {
 		r.fail(`"kind" must be "task", "list" or "section"`);
 	}
 	const strictOptString = (field: string): string | null => {
@@ -334,7 +331,7 @@ function readSyncLink(o: Obj, key: string): SyncLink {
 	// The flag and the mode are kept in memory only when not the default, so a link reads back exactly as written.
 	const pendingDelete = r.boolean("pendingDelete");
 	const mode = o.mode;
-	if (typeof mode !== "string" || !(SYNC_LINK_MODES as readonly string[]).includes(mode)) {
+	if (!isOneOf(SYNC_LINK_MODES, mode)) {
 		r.fail(`"mode" must be "sync", "excluded" or "localOnly"`);
 	}
 	// Optional, so absent stays absent; a wrong type fails the load.
@@ -348,10 +345,10 @@ function readSyncLink(o: Obj, key: string): SyncLink {
 	return {
 		...rest,
 		...(pendingDelete ? { pendingDelete } : {}),
-		...(mode !== "sync" ? { mode: mode as SyncLinkMode } : {}),
+		...(mode !== "sync" ? { mode } : {}),
 		...(typeof noteBase === "string" ? { noteBase } : {}),
 		...(Array.isArray(noteItems) ? { noteItems: [...noteItems] } : {}),
-		kind: kind as SyncLinkKind,
+		kind,
 		logwellId: r.nonEmptyString("logwellId"),
 		ttId: r.nonEmptyString("ttId"),
 		ttProjectId: strictOptString("ttProjectId"),
@@ -463,7 +460,7 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 		return null;
 	}
 	let status: FocusStatus = "stopped";
-	if ((FOCUS_STATUSES as readonly unknown[]).includes(o.status)) status = o.status as FocusStatus;
+	if (isOneOf(FOCUS_STATUSES, o.status)) status = o.status;
 	else issues.push(`Focus record (${id}) had an unknown status and was set to stopped.`);
 	const unobserved: FocusGap[] = [];
 	for (const g of Array.isArray(o.unobserved) ? (o.unobserved as unknown[]) : []) {
@@ -473,7 +470,7 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 			continue;
 		}
 		let resolution: GapResolution = "pending";
-		if ((GAP_RESOLUTIONS as readonly unknown[]).includes(gap.resolution)) resolution = gap.resolution as GapResolution;
+		if (isOneOf(GAP_RESOLUTIONS, gap.resolution)) resolution = gap.resolution;
 		else issues.push(`Focus record (${id}) had a gap with an unknown resolution; it was set to pending.`);
 		unobserved.push({ ...gap, start: gap.start, end: gap.end, resolution });
 	}
@@ -525,12 +522,12 @@ export function isNonEmptyString(value: unknown): value is string {
 
 function readGoal(raw: unknown): HabitGoal | null {
 	if (!isRecord(raw)) return null;
-	if (!(GOAL_TYPES as readonly unknown[]).includes(raw.type)) return null;
+	if (!isOneOf(GOAL_TYPES, raw.type)) return null;
 	if (!isFiniteNumber(raw.target) || raw.target <= 0) return null;
 	if (raw.period !== "day" && raw.period !== "week") return null;
 	const unit = raw.unit ?? null;
 	if (unit !== null && typeof unit !== "string") return null;
-	return { ...raw, type: raw.type as GoalType, target: raw.target, unit, period: raw.period };
+	return { ...raw, type: raw.type, target: raw.target, unit, period: raw.period };
 }
 
 function readSchedule(raw: unknown): HabitSchedule | null {
@@ -538,8 +535,8 @@ function readSchedule(raw: unknown): HabitSchedule | null {
 	if (raw.kind === "daily" || raw.kind === "weekly") return { ...raw, kind: raw.kind };
 	if (raw.kind !== "weekdays") return null;
 	const days = raw.days;
-	if (!Array.isArray(days) || days.length === 0 || !days.every((d) => (WEEKDAYS as readonly unknown[]).includes(d))) return null;
-	return { ...raw, kind: "weekdays", days: [...(days as Weekday[])] };
+	if (!Array.isArray(days) || days.length === 0 || !days.every((d) => isOneOf(WEEKDAYS, d))) return null;
+	return { ...raw, kind: "weekdays", days: [...days] };
 }
 
 /**
@@ -570,7 +567,7 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 			continue;
 		}
 		let weekStart: WeekStart = "MO";
-		if ((WEEK_STARTS as readonly unknown[]).includes(raw.weekStart)) weekStart = raw.weekStart as WeekStart;
+		if (isOneOf(WEEK_STARTS, raw.weekStart)) weekStart = raw.weekStart;
 		else issues.push(`Habit "${name}" had a goal with an unknown week start; it was set to Monday.`);
 		versions.push({ ...raw, effectiveFrom: raw.effectiveFrom, goal, schedule, weekStart });
 	}
@@ -582,7 +579,7 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 	versions.sort((a, b) => compareSortKeys(a.effectiveFrom, b.effectiveFrom));
 
 	let timeOfDay: TimeOfDay = "anytime";
-	if ((TIMES_OF_DAY as readonly unknown[]).includes(o.timeOfDay)) timeOfDay = o.timeOfDay as TimeOfDay;
+	if (isOneOf(TIMES_OF_DAY, o.timeOfDay)) timeOfDay = o.timeOfDay;
 	else issues.push(`Habit "${name}" had an unknown time of day; it was set to Anytime.`);
 	let reminder: Habit["reminder"] = null;
 	if (isRecord(o.reminder) && isClockTime(o.reminder.time)) reminder = { ...o.reminder, time: o.reminder.time };
@@ -591,7 +588,7 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 	if (isNonEmptyString(o.icon)) icon = o.icon;
 	else if (o.icon !== null) issues.push(`Habit "${name}" had an unreadable icon, which was cleared.`);
 	let color: TagColor | null = null;
-	if ((TAG_COLORS as readonly unknown[]).includes(o.color)) color = o.color as TagColor;
+	if (isOneOf(TAG_COLORS, o.color)) color = o.color;
 	else if (o.color !== null) issues.push(`Habit "${name}": ${typeof o.color === "string" ? `unknown color "${o.color}"` : "an unreadable color"} was cleared.`);
 	let archivedAt: string | null = null;
 	if (typeof o.archivedAt === "string") archivedAt = o.archivedAt;

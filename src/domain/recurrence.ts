@@ -2,7 +2,7 @@ import { invalidValue } from "./errors";
 import { clamp, plural, sameJson } from "./text";
 import { civilOf, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
 import type { DateSpec, LocalDate, MonthlyOn, RepeatEnd, RepeatFreq, RepeatRule, WeekStart, Weekday } from "./types";
-import { MONTH_LONG, MONTH_SHORT, REPEAT_FREQS, WEEKDAYS, WEEKDAY_LONG, WEEKDAY_SHORT, WEEK_STARTS } from "./types";
+import { isOneOf, MONTH_LONG, MONTH_SHORT, REPEAT_FREQS, WEEKDAYS, WEEKDAY_LONG, WEEKDAY_SHORT, WEEK_STARTS } from "./types";
 import { isClockTime } from "./habits";
 
 // The dates of one rule, its words and its checks. Pure: no Obsidian, no clock. Dates are day numbers internally (days
@@ -337,21 +337,21 @@ export function explicitRule(r: RepeatRule, anchor: LocalDate): RepeatRule {
 
 /** Why a rule cannot be stored, or null when it can (the services refuse with this message). */
 export function repeatRuleProblem(rule: RepeatRule): string | null {
-	if (!(REPEAT_FREQS as readonly unknown[]).includes(rule.freq)) return "That repeat is not available.";
+	if (!isOneOf(REPEAT_FREQS, rule.freq)) return "That repeat is not available.";
 	if (typeof rule.interval !== "number" || !Number.isInteger(rule.interval) || rule.interval < 1 || rule.interval > MAX_INTERVAL) {
 		return `Repeat every 1 to ${MAX_INTERVAL}.`;
 	}
-	if (rule.weekStart !== undefined && !(WEEK_STARTS as readonly unknown[]).includes(rule.weekStart)) return "That week start is not available.";
+	if (rule.weekStart !== undefined && !isOneOf(WEEK_STARTS, rule.weekStart)) return "That week start is not available.";
 	if (rule.freq === "weekly" && rule.weekdays !== null) {
 		if (rule.weekdays.length === 0) return "Pick at least one weekday.";
-		if (!rule.weekdays.every((d) => (WEEKDAYS as readonly unknown[]).includes(d))) return "That weekday is not available.";
+		if (!rule.weekdays.every((d) => isOneOf(WEEKDAYS, d))) return "That weekday is not available.";
 	}
 	const m = rule.freq === "monthly" ? rule.monthly : null;
 	if (m !== null) {
 		if (m.kind === "day") {
 			if (!Number.isInteger(m.day) || m.day < 1 || m.day > 31) return "Pick a day of the month from 1 to 31.";
 		} else if (m.kind === "nth") {
-			if (![1, 2, 3, 4, -1].includes(m.n) || !(WEEKDAYS as readonly unknown[]).includes(m.weekday)) return "That day of the month is not available.";
+			if (![1, 2, 3, 4, -1].includes(m.n) || !isOneOf(WEEKDAYS, m.weekday)) return "That day of the month is not available.";
 		} else if (m.kind !== "lastDay") return "That day of the month is not available.";
 	}
 	if (rule.afterCompletion) {

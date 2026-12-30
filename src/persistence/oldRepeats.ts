@@ -5,7 +5,7 @@ import { MAX_INTERVAL, nextFromCompletion, periodsAfter, type RepeatSeries, rule
 import { compareSortKeys } from "../domain/sortKey";
 import { clamp, isFiniteNumber } from "../domain/text";
 import { addDays, dateSpecDate, instantDay, isValidDateSpec, isValidLocalDate, isValidZone, ZONE_SHIFT_DAYS } from "../domain/time";
-import { type DateSpec, type DescriptionNote, type ID, type Instant, isRecord, type LocalDate, type MonthlyOn, REPEAT_FREQS, type RepeatEnd, type RepeatFreq, type RepeatRule, type Task, type TrashEntry, WEEK_STARTS, type Weekday, WEEKDAYS } from "../domain/types";
+import { type DateSpec, type DescriptionNote, type ID, type Instant, isOneOf, isRecord, type LocalDate, type MonthlyOn, REPEAT_FREQS, type RepeatEnd, type RepeatRule, type Task, type TrashEntry, WEEK_STARTS, type Weekday, WEEKDAYS } from "../domain/types";
 import { COLLECTIONS, type CollectionName, type DbData, expandRecord, recordId } from "./schema";
 import { asObject, CURRENT_FORMAT, type FileFormat, isNonEmptyString, readSectionId, readTask, readTime, readTrash } from "./validate";
 
@@ -137,10 +137,6 @@ type Obj = Record<string, unknown>;
 
 const NTH_VALUES: readonly unknown[] = [1, 2, 3, 4, -1];
 
-function isWeekday(value: unknown): value is Weekday {
-	return (WEEKDAYS as readonly unknown[]).includes(value);
-}
-
 function readMonthly(raw: unknown, fix: (what: string) => void): MonthlyOn | null {
 	if (raw === null) return null;
 	if (!isRecord(raw)) {
@@ -153,7 +149,7 @@ function readMonthly(raw: unknown, fix: (what: string) => void): MonthlyOn | nul
 		if (day !== raw.day) fix(`day of the month ${raw.day}, which was set to ${day}`);
 		return { kind: "day", day };
 	}
-	if (raw.kind === "nth" && NTH_VALUES.includes(raw.n) && isWeekday(raw.weekday)) {
+	if (raw.kind === "nth" && NTH_VALUES.includes(raw.n) && isOneOf(WEEKDAYS, raw.weekday)) {
 		return { kind: "nth", n: raw.n as 1 | 2 | 3 | 4 | -1, weekday: raw.weekday };
 	}
 	fix("an unreadable day of the month, which now follows the start date");
@@ -162,8 +158,8 @@ function readMonthly(raw: unknown, fix: (what: string) => void): MonthlyOn | nul
 
 /** A rule, repaired field by field; null when its frequency is unreadable (the version is dropped). */
 function readRepeatRule(raw: unknown, fix: (what: string) => void): RepeatRule | null {
-	if (!isRecord(raw) || !(REPEAT_FREQS as readonly unknown[]).includes(raw.freq)) return null;
-	const freq = raw.freq as RepeatFreq;
+	if (!isRecord(raw) || !isOneOf(REPEAT_FREQS, raw.freq)) return null;
+	const freq = raw.freq;
 	let interval = 1;
 	if (typeof raw.interval === "number" && (raw.interval > MAX_INTERVAL || raw.interval === Infinity)) {
 		// A huge interval would make the engine work for nothing; 999 is the largest one.
@@ -178,7 +174,7 @@ function readRepeatRule(raw: unknown, fix: (what: string) => void): RepeatRule |
 		if (freq !== "weekly") fix("weekdays on a rule that is not weekly, which were cleared");
 		else if (!Array.isArray(rawDays)) fix("unreadable weekdays, which now follow the start date");
 		else {
-			const known = (rawDays as unknown[]).filter(isWeekday);
+			const known = (rawDays as unknown[]).filter((d) => isOneOf(WEEKDAYS, d));
 			const unique = known.filter((d, i) => known.indexOf(d) === i);
 			if (unique.length === 0) fix("no readable weekday, so it now follows the start date");
 			else if (unique.length !== rawDays.length) fix("unknown or repeated weekdays, which were removed");

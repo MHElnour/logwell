@@ -1,7 +1,7 @@
 import { DomainError } from "./errors";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "./sortKey";
 import { normalizedText, wholeNumber } from "./text";
-import { type Category, type ID, INBOX_ID, type Section, TAG_COLORS, type Task } from "./types";
+import { type Category, type ID, INBOX_ID, isOneOf, type Section, TAG_COLORS, type Task } from "./types";
 
 // Pure task and category rules.
 
@@ -49,7 +49,7 @@ export function requireIconName(icon: string | null, current: string | null | un
 
 /** A list or habit color is one of the palette, or null for the default. Returns the color it was given. */
 export function requireColor<T extends string | null>(color: T): T {
-	if (color !== null && !(TAG_COLORS as readonly string[]).includes(color)) {
+	if (color !== null && !isOneOf(TAG_COLORS, color)) {
 		throw new DomainError("InvalidValue", "That color is not available.");
 	}
 	return color;

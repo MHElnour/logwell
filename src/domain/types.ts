@@ -16,6 +16,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Whether a value of unknown shape is one of the allowed `values`. */
+export function isOneOf<T>(values: readonly T[], value: unknown): value is T {
+	return (values as readonly unknown[]).includes(value);
+}
+
 /** A plain object whose values are all strings (the field hashes of a sync link). */
 export function isTextMap(value: unknown): value is Record<string, string> {
 	return isRecord(value) && Object.values(value).every((v) => typeof v === "string");

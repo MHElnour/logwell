@@ -5,7 +5,7 @@ import { basenameOf, fileNameOf, joinPath, noteDisplayName, noteLinkPath, noteNa
 import { compareSortKeys, keyAfter, keyBetween, rekeyOrder } from "../../src/domain/sortKey";
 import { isValidTagKey, normalizeTagKey, requireTagKey, tagDisplayName } from "../../src/domain/tags";
 import { assertCanBecomeSubtask, assertUniqueCategoryName, canBeParentOf, durationMinutesOf, isSectionOf, requireTitle } from "../../src/domain/tasks";
-import type { Category, Task } from "../../src/domain/types";
+import { type Category, isOneOf, type Task, WEEKDAYS } from "../../src/domain/types";
 import { noteInsertName } from "../../src/obsidian/tokenChoice";
 
 describe("rules", () => {
@@ -289,5 +289,19 @@ describe("noteDisplayName", () => {
 	it("is the name a link inserts for a unique note", () => {
 		expect(noteInsertName("Files/report.pdf", ["Files/report.pdf"])).toBe("report.pdf");
 		expect(noteInsertName("Notes/Budget.md", ["Notes/Budget.md"])).toBe("Budget");
+	});
+});
+
+describe("isOneOf", () => {
+	it.each<[value: string, given: unknown, isAllowed: boolean]>([
+		["an allowed value", "MO", true],
+		["another word", "monday", false],
+		["another case", "mo", false],
+		["nothing", undefined, false],
+		["null", null, false],
+		["a number", 0, false],
+		["a list that holds an allowed value", ["MO"], false],
+	])("%s", (_value, given, isAllowed) => {
+		expect(isOneOf(WEEKDAYS, given)).toBe(isAllowed);
 	});
 });

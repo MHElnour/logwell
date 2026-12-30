@@ -17,7 +17,7 @@ import { requireColor, requireIconName } from "../domain/tasks";
 import { isFiniteNumber, normalizedText } from "../domain/text";
 import { isValidLocalDate, todayIn } from "../domain/time";
 import type { Checkin, Habit, HabitGoal, HabitSchedule, ID, LocalDate } from "../domain/types";
-import { GOAL_TYPES, TIMES_OF_DAY, WEEKDAYS } from "../domain/types";
+import { GOAL_TYPES, isOneOf, TIMES_OF_DAY, WEEKDAYS } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
 import type { Tx } from "./tx";
@@ -42,7 +42,7 @@ export const DELETE_HABIT_LABEL = "Delete habit";
 /** Trims and fills the dialog's values the way they are stored. */
 function normalize(input: HabitInput): HabitInput {
 	const g = input.goal;
-	if (!(GOAL_TYPES as readonly unknown[]).includes(g.type) || (g.period !== "day" && g.period !== "week")) invalidValue("That goal is not available.");
+	if (!isOneOf(GOAL_TYPES, g.type) || (g.period !== "day" && g.period !== "week")) invalidValue("That goal is not available.");
 	const goal: HabitGoal = {
 		type: g.type,
 		// A daily "Done or not" goal is once a day; the dialog hides its target.
@@ -70,7 +70,7 @@ function requireValid(input: HabitInput, current: Habit | null): void {
 	const message = validateHabitInput(input);
 	if (message !== null) invalidValue(message);
 	requireColor(input.color);
-	if (!(TIMES_OF_DAY as readonly string[]).includes(input.timeOfDay)) invalidValue("That time of day is not available.");
+	if (!isOneOf(TIMES_OF_DAY, input.timeOfDay)) invalidValue("That time of day is not available.");
 	requireIconName(input.icon, current?.icon);
 }
 
