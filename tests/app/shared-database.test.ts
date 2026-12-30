@@ -103,7 +103,7 @@ const ABSENCES: Absence[] = [
 			await a.app.recurrence.setRepeat(old, { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null });
 			await a.app.recurrence.complete(old);
 		},
-		act: async (b, { old }) => b.app.recurrence.reopen(old, "2026-10-04"),
+		act: async (b, { old }) => b.app.tasks.reopen([...b.store.data.tasks.values()].find((t) => t.repeatOf?.taskId === old)!.id),
 	},
 	{
 		name: "deletes for good a task of the first one's last hour",

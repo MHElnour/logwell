@@ -126,10 +126,10 @@ export function groupOf(action: Action): "pages" | "controls" | "changes" {
 
 /** What an action has to leave as it was. */
 const dataOf = ({ app }: AppHarness): unknown => {
-	const { tasks, checkins, occurrenceRecords, trash } = app.store.state;
+	const { tasks, checkins, trash } = app.store.state;
 	// By id: a deleted task that comes back is the last one of the map.
 	const shownOf = [...tasks.values()].sort((a, b) => a.id.localeCompare(b.id)).map((t) => [t.id, t.title, t.status, t.scheduled, t.priority, t.sortKey]);
-	return [shownOf, checkins.size, occurrenceRecords.size, trash.size];
+	return [shownOf, checkins.size, trash.size];
 };
 
 /** Every action of a group one after the other, two rounds, as in the overview: each has to leave the app as the next one needs it. */

@@ -329,7 +329,7 @@ describe("not synced", () => {
 
 describe.each<[string, (s: SyncedTask, id: string) => Promise<unknown>]>([
 	["a repeat of the older form", (s, id) => makeOldSeries(s.h.app, id, WEEKLY.rule)],
-	["a repeat of its own", (s, id) => s.h.app.recurrence.makeRepeating(id, WEEKLY.rule)],
+	["a repeat of its own", (s, id) => s.h.app.recurrence.setRepeat(id, WEEKLY.rule)],
 ])("a synced task with %s", (_name, start) => {
 	it("excludes a synced task that becomes repeating: its TickTick copy is left and never imported", async () => {
 		const s = await oneSyncedTask();
@@ -400,12 +400,12 @@ describe.each<[string, (s: SyncedTask, id: string) => Promise<unknown>]>([
 });
 
 describe("a task that keeps its own repeat", () => {
-	const daily = (count: number) => [{ ...WEEKLY.rule, freq: "daily" as const }, { kind: "count" as const, count }] as const;
+	const daily = (count: number) => [{ ...WEEKLY.rule, freq: "daily" as const }, undefined, { kind: "count" as const, count }] as const;
 	const state = (s: SyncedTask) => s.tt.live(s.projectId).map((t) => t.title);
 
 	it("synced before it repeated, it ends completed in TickTick, and none of its completed days is sent", async () => {
 		const s = await oneSyncedTask();
-		await s.h.app.recurrence.makeRepeating(s.id, ...daily(3));
+		await s.h.app.recurrence.setRepeat(s.id, ...daily(3));
 		await s.sync.sync();
 		s.tick();
 		for (let left = 2; left > 0; left--) {
@@ -428,7 +428,7 @@ describe("a task that keeps its own repeat", () => {
 	it("never synced, neither it nor its completed days are sent; a day opened again is a normal task and is", async () => {
 		const s = await oneSyncedTask();
 		const { task } = await s.h.app.tasks.create({ title: "Gym", categoryId: s.listId });
-		await s.h.app.recurrence.makeRepeating(task.id, WEEKLY.rule);
+		await s.h.app.recurrence.setRepeat(task.id, WEEKLY.rule);
 		await s.h.app.tasks.complete(task.id);
 		await s.sync.sync();
 		expect(state(s)).toEqual(["Call the bank"]);
@@ -443,7 +443,7 @@ describe("a task that keeps its own repeat", () => {
 
 	it("completed in TickTick meanwhile, it stays open and keeps its repeat", async () => {
 		const s = await oneSyncedTask();
-		await s.h.app.recurrence.makeRepeating(s.id, WEEKLY.rule);
+		await s.h.app.recurrence.setRepeat(s.id, WEEKLY.rule);
 		s.tt.edit(s.ttId, { status: 2 });
 		const before = s.h.app.store.state.tasks;
 		await s.sync.sync();
@@ -454,7 +454,7 @@ describe("a task that keeps its own repeat", () => {
 
 	it("takes no subtask that TickTick puts under it: it comes in as a task of the list", async () => {
 		const s = await oneSyncedTask();
-		await s.h.app.recurrence.makeRepeating(s.id, WEEKLY.rule);
+		await s.h.app.recurrence.setRepeat(s.id, WEEKLY.rule);
 		s.tt.add(s.projectId, { title: "Find the number", parentId: s.ttId });
 		await s.sync.sync();
 		expect(s.task("Find the number").parentId).toBeNull();

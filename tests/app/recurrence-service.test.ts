@@ -57,67 +57,6 @@ async function labelledAndUndoable(h: AppHarness, write: () => Promise<Recurrenc
 	return write();
 }
 
-describe("setRepeat: making a task repeat", () => {
-	it("its scheduled date becomes the anchor and scheduled becomes null, in one undoable write", async () => {
-		const h = await setup();
-		const t = await plainTask(h, { kind: "date", date: "2026-10-09" });
-		const r = await labelledAndUndoable(h, () => h.app.recurrence.setRepeat(t.id, rule({ freq: "weekly" })), EDIT_REPEAT_LABEL);
-		expect(r).toMatchObject({ wrote: true, deadlineCleared: false, seriesEnded: false });
-		expect(task(h, t.id)).toMatchObject({
-			scheduled: null,
-			recurrence: { anchor: "2026-10-09", versions: [{ effectiveFrom: "2026-10-09", rule: rule({ freq: "weekly" }) }], end: { kind: "never" }, endedAt: null },
-		});
-		expect(current(h, t.id)).toBe("2026-10-09");
-	});
-
-	it("a timed date gives the rule its time and zone; a deadline is cleared and reported", async () => {
-		const h = await setup();
-		const t = await plainTask(h, { kind: "datetime", local: "2026-10-06T07:00", tz: "Europe/Berlin" }, { deadline: { kind: "date", date: "2026-10-20" } });
-		const r = await h.app.recurrence.setRepeat(t.id, rule());
-		expect(r.deadlineCleared).toBe(true);
-		expect(task(h, t.id).deadline).toBeNull();
-		expect(task(h, t.id).recurrence?.versions[0]?.rule).toMatchObject({ time: "07:00", tz: "Europe/Berlin" });
-		expect(task(h, t.id).recurrence?.anchor).toBe("2026-10-06");
-	});
-
-	it("without a date the anchor is `from`, else today", async () => {
-		const h = await setup();
-		const a = await plainTask(h);
-		await h.app.recurrence.setRepeat(a.id, rule(), "2026-10-12");
-		expect(task(h, a.id).recurrence?.anchor).toBe("2026-10-12");
-		const b = await plainTask(h);
-		await h.app.recurrence.setRepeat(b.id, rule(), undefined, { kind: "count", count: 3 });
-		expect(task(h, b.id).recurrence).toMatchObject({ anchor: "2026-10-05", end: { kind: "count", count: 3 } });
-	});
-
-	it("weekdays are stored Monday first without repeats", async () => {
-		const h = await setup();
-		const t = await plainTask(h);
-		await h.app.recurrence.setRepeat(t.id, rule({ freq: "weekly", weekdays: ["FR", "MO", "FR"] }));
-		expect(task(h, t.id).recurrence?.versions[0]?.rule.weekdays).toEqual(["MO", "FR"]);
-	});
-
-	it("a subtask cannot repeat; an invalid rule, end or start date is refused", async () => {
-		const h = await setup();
-		const parent = await plainTask(h);
-		const sub = (await h.app.tasks.create({ title: "Pack", parentId: parent.id })).task;
-		expect(await expectDomainError(h.app.recurrence.setRepeat(sub.id, rule()), "InvalidValue")).toBe("A subtask cannot repeat.");
-		await expectDomainError(h.app.recurrence.setRepeat(parent.id, rule({ interval: 0 })), "InvalidValue");
-		await expectDomainError(h.app.recurrence.setRepeat(parent.id, rule({ freq: "weekly", weekdays: ["MO"], afterCompletion: true })), "InvalidValue");
-		await expectDomainError(h.app.recurrence.setRepeat(parent.id, rule(), undefined, { kind: "count", count: 0 }), "InvalidValue");
-		await expectDomainError(h.app.recurrence.setRepeat(parent.id, rule(), "2026-02-30"), "InvalidValue");
-		await expectDomainError(h.app.recurrence.setRepeat("missing", rule()), "NotFound");
-		expect(task(h, parent.id).recurrence).toBeNull();
-	});
-
-	it("null on a task that does not repeat writes nothing", async () => {
-		const h = await setup();
-		const t = await plainTask(h);
-		expect(await h.app.recurrence.setRepeat(t.id, null)).toMatchObject({ wrote: false, label: EDIT_REPEAT_LABEL });
-		expect(h.app.store.undoLabel).toBe("Create task");
-	});
-});
-
 describe("setRepeat: editing a series", () => {
 	const mwf = rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] });
 	const tuth = rule({ freq: "weekly", weekdays: ["TU", "TH"] });
@@ -1965,13 +1904,6 @@ describe("an end before the start is refused", () => {
 			expect(h.app.store.state.tasks.get(task.id)).toMatchObject({ recurrence: null, status: "open", scheduled: { kind: "date", date: "2026-10-20" } });
 			await h.app.recurrence.endExhaustedSeries();
 			expect(h.app.store.state.tasks.get(task.id)?.status).toBe("open");
-		});
-
-		it("#12: making a task repeat every Friday until Wednesday is refused", async () => {
-			const h = await setup();
-			const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-05" } });
-			await expectDomainError(h.app.recurrence.setRepeat(task.id, friday, undefined, { kind: "date", date: "2026-10-07" }), "InvalidValue", ENDS_BEFORE);
-			expect(h.app.store.state.tasks.get(task.id)?.recurrence).toBeNull();
 		});
 
 		it("#12: a new end before an existing series' first occurrence is refused; one after it is kept", async () => {

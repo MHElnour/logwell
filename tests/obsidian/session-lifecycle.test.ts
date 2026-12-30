@@ -205,9 +205,20 @@ describe("opening a database", () => {
 		expect(fake.files.get(PATH)).toBe(text);
 	});
 
-	// A series whose end was reached outside a write (here a count already used up by its records) is ended when the
-	// database opens, like the Trash purge.
-	it("ends a series whose count its records reached; a live series is not", async () => {
+	it("an upgrade names what only the backup still has, and says nothing about it when there is none", async () => {
+		vi.setSystemTime(FIXTURE_WRITTEN_AT);
+		for (const version of [7, 8]) {
+			const fake = fakeApp();
+			fake.files.set(PATH, frozenText(version));
+			await loadPlugin(fake, PATH);
+		}
+		expect(upgrades()).toEqual([
+			"The database was upgraded from schema 7 to 9. A backup was taken first.",
+			"The database was upgraded from schema 8 to 9. A backup was taken first. Only the backup still has: 1 link to a note of a day that was not completed. 2 coming dates of repeating tasks that were moved on their own.",
+		]);
+	});
+
+	it("completes a repeating task of an older file whose count its done days reached; a live one goes on", async () => {
 		const RENT = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 		const GYM = "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8";
 		const fake = fakeApp();
@@ -216,9 +227,8 @@ describe("opening a database", () => {
 		fake.files.set(PATH, text);
 		const plugin = await loadPlugin(fake, PATH);
 		const tasks = plugin.session!.store.data.tasks;
-		expect(tasks.get(RENT)?.status).toBe("completed");
-		expect(typeof tasks.get(RENT)?.recurrence?.endedAt).toBe("string");
-		expect(tasks.get(GYM)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
+		expect(tasks.get(RENT)).toMatchObject({ status: "completed", completedAt: "2026-09-01T18:00:00.000Z", repeat: null });
+		expect(tasks.get(GYM)).toMatchObject({ status: "open", repeat: { rule: "FREQ=WEEKLY;BYDAY=TU,TH" } });
 		await plugin.session!.store.flush();
 		expect(fake.files.get(PATH)).toContain(`"id":"${RENT}"`);
 		expect(fake.files.get(PATH)).not.toContain('"title":"Pay rent","categoryId":"inbox","status":"open"');

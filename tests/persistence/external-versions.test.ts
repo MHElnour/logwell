@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { OccurrenceRecord, Recurrence, Section } from "../../src/domain/types";
 import { applyOps } from "../../src/persistence/journal";
-import { CURRENT_SCHEMA_VERSION, type DbData, HISTORY_LIMIT } from "../../src/persistence/schema";
-import { asSchema8, atSchema, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, makeCalendarLink, makeTask } from "./fixtures";
+import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData, HISTORY_LIMIT } from "../../src/persistence/schema";
+import { asSchema8, at, atSchema, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, makeCalendarLink, makeTask, oldText } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. One that names
 // this device's last save is taken as it is; any other leaves this device's version in a conflict copy.
 
 type OlderVersion = 2 | 7;
 
-/** A descendant of `base` as a device of `version` writes it: without what that schema cannot hold. */
-function asOlder(version: OlderVersion, base: string, revision: string): string {
-	const strip = (d: DbData): DbData => ({ ...d, calendarLinks: new Map(), ...(version === 2 ? { sections: new Map() } : { occurrenceOverrides: new Map() }) });
-	return atSchema(asSchema8(descendant(base, strip, revision)), version);
+/** A descendant of `base` with `records` as a device of `version` writes it: without what that schema cannot hold. */
+function asOlder(version: OlderVersion, base: string, revision: string, records: Partial<DbData> = {}): string {
+	const data = load(descendant(base, (d) => d, revision));
+	return oldText({ ...data, calendarLinks: new Map(), ...(version === 2 ? { sections: new Map() } : {}), ...records }, version);
 }
 
 const NOW = "2026-10-05T10:00:00.000Z";
@@ -44,7 +44,7 @@ async function arriving(version: OlderVersion, seed: (h: Harness) => void): Prom
 describe("a file from an older schema arriving externally", () => {
 	it("is migrated and announced, with no conflict, when memory holds nothing that schema cannot hold", async () => {
 		const h = await arriving(2, (h) => h.addTask(makeTask("t0")));
-		expect(h.events).toContainEqual({ type: "migrated", from: 2, to: CURRENT_SCHEMA_VERSION });
+		expect(h.events).toContainEqual({ type: "migrated", from: 2, to: CURRENT_SCHEMA_VERSION, leftOut: [] });
 		expect(h.events.some((e) => e.type === "conflict")).toBe(false);
 		expect(h.store.data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 		expect(h.store.readOnlyState).toBeNull();
@@ -88,7 +88,7 @@ describe("a file from an older schema arriving externally", () => {
 			await h.saveNow();
 			expect(h.dbText()).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION},`);
 			expect([...h.fs.files].filter(([p]) => p.includes("/pre-migration-")).map(([, text]) => text)).toContain(before);
-			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to: CURRENT_SCHEMA_VERSION }]);
+			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to: CURRENT_SCHEMA_VERSION, leftOut: [] }]);
 		}
 		await h.store.close();
 		h.store = h.newStore();
@@ -97,22 +97,22 @@ describe("a file from an older schema arriving externally", () => {
 	});
 
 	const UPGRADED: { name: string; edit?: "with the upgrade" | "after it"; told: string[] }[] = [
-		{ name: "the upgraded version", told: ["t1"] },
-		{ name: "an edit made since then", edit: "after it", told: ["mine", "t1"] },
-		{ name: "an edit saved with the upgrade", edit: "with the upgrade", told: ["mine", "t1"] },
+		{ name: "the upgraded version", told: ["t1", "t1-2026-10-01"] },
+		{ name: "an edit made since then", edit: "after it", told: ["mine", "t1", "t1-2026-10-01"] },
+		{ name: "an edit saved with the upgrade", edit: "with the upgrade", told: ["mine", "t1", "t1-2026-10-01"] },
 	];
 	it.each(UPGRADED.flatMap((c) => [true, false].map((open) => ({ ...c, open, state: open ? "open" : "closed" }))))(
 		"#348: a v7 file was upgraded here, and a device with version 0.5.0 goes on from the file as it was, while Logwell is $state: $name is in a copy, told once",
 		async ({ edit, told, open }) => {
 			const timed: Recurrence = { ...daily, versions: [{ effectiveFrom: "2026-10-01", rule: { ...daily.versions[0]!.rule, time: "09:00", tz: "Europe/Berlin" } }] };
-			const before = asOlder(7, descendant(emptyDbText(), (d) => ({ ...d, tasks: new Map([["t1", makeTask("t1", { recurrence: timed })]]), occurrenceRecords: new Map([["t1:2026-10-01", record]]) }), "r-made"), "r-before");
+			const before = asOlder(7, descendant(emptyDbText(), (d) => d, "r-made"), "r-before", { tasks: new Map([["t1", makeTask("t1", { recurrence: timed })]]), occurrenceRecords: new Map([["t1:2026-10-01", record]]) });
 			// Changed as text, since loading it would upgrade it.
 			const theirs = before.replace('"revision":"r-before"', '"revision":"r-theirs"').replace('"r-made"]', '"r-made","r-before"]').replace('"title":"Task t1"', '"title":"Renamed there"');
 			const h = harness(before);
 			if (edit === "with the upgrade") interceptWrite(h, (p) => p.includes("/pre-migration-"), () => h.addTask(makeTask("mine")), 1);
 			await h.store.open();
 			expect(load(h.dbText()).tasks.has("mine")).toBe(edit === "with the upgrade");
-			expect(h.store.data.occurrenceRecords.get("t1:2026-10-01")?.due).toBeDefined();
+			expect(h.store.data.tasks.get("t1-2026-10-01")?.scheduled).toEqual(at("2026-10-01", "09:00"));
 			if (edit === "after it") {
 				h.addTask(makeTask("mine"));
 				await h.saveNow();
@@ -134,6 +134,25 @@ describe("a file from an older schema arriving externally", () => {
 			expect(copies()).toEqual([]);
 		},
 	);
+
+	it("two computers that upgrade the same file on the same day write the same, and what one saves is no conflict on the other", async () => {
+		const a = harness(frozenText(8));
+		a.clock.set(NOW);
+		const b = a.device("d-b", "nothing");
+		b.clock.set("2026-10-05T20:00:00.000Z");
+		await a.store.open();
+		await b.store.open();
+		expect(collectionsOf(load(b.dbText()))).toEqual(collectionsOf(load(a.dbText())));
+		for (const change of [() => undefined, () => a.addTask(makeTask("new"))]) {
+			change();
+			await a.saveNow();
+			b.fs.files.set(DB_PATH, a.dbText());
+			b.events.length = 0;
+			await b.store.handleExternalChange();
+			expect(b.events.filter((e) => e.type === "conflict" || e.type === "lost-revision" || e.type === "migrated")).toEqual([]);
+			expect(collectionsOf(b.store.data)).toEqual(collectionsOf(a.store.data));
+		}
+	});
 
 	it("an ordinary current-schema descendant still fast-forwards with no conflict and no notice", async () => {
 		const h = harness();
@@ -194,7 +213,7 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 		expect(h.store.data.meta.baseRevision).toBe(load(text).meta.revision);
 		expect(h.store.data.calendarLinks.size).toBe(0);
 		expect(h.store.readOnlyState).toBeNull();
-		expect(h.events.filter((e) => e.type === "migrated" || e.type === "repaired")).toEqual([{ type: "migrated", from: 8, to: 9 }]);
+		expect(h.events.filter((e) => e.type === "migrated" || e.type === "repaired")).toEqual([{ type: "migrated", from: 8, to: 9, leftOut: [] }]);
 		expect(load(h.dbText())).toEqual(h.store.data);
 		// The copy was announced: the next open does not report the same version as lost.
 		await h.newStore().open();

@@ -780,7 +780,7 @@ describe("a task that repeats", () => {
 		await run(s);
 		const { id, descriptionNote } = s.task("Gym");
 		expect(s.link("task", id)!.noteBySync).toBe(true);
-		await s.h.app.recurrence.makeRepeating(id, rule());
+		await s.h.app.recurrence.setRepeat(id, rule());
 		expect(s.task("Gym").descriptionNote).toEqual(descriptionNote);
 		expect(s.link("task", id)!.noteBySync).toBe(false);
 		const files = JSON.stringify([...s.h.notes.files]);
@@ -792,7 +792,7 @@ describe("a task that repeats", () => {
 
 	it.each<[string, (s: SyncHarness, id: string) => Promise<unknown>]>([
 		["a repeat of the older form", (s, id) => makeOldSeries(s.h.app, id, rule())],
-		["a repeat of its own", (s, id) => s.h.app.recurrence.makeRepeating(id, rule())],
+		["a repeat of its own", (s, id) => s.h.app.recurrence.setRepeat(id, rule())],
 	])("#221: a task given %s while the sync creates its note links no note", async (_name, start) => {
 		const s = await ready();
 		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });

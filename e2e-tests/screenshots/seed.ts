@@ -194,7 +194,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 	const bills = await createTag("Home/Bills", "red");
 	const reading = await createTag("Reading", "purple");
 
-	// Repeating task anchored on Tuesday Sep 29 with two completed occurrences so Oct 6 is current.
+	// Repeating task from Tuesday Sep 29 with two completed days, so it is on Oct 6.
 	await setFixedClock("2026-09-29T08:00:00.000Z");
 	const waterPlants = await createRepeating(
 		"Water plants",
@@ -645,7 +645,7 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 
 /**
  * Keeps only the specified top-level tasks directly via the store (and removes
- * completed tasks/occurrence records) so Trash stays empty and all four Matrix
+ * completed tasks) so Trash stays empty and all four Matrix
  * quadrants show whole rows with no overflow or collapsed Completed toggles.
  */
 export async function trimTasksForMatrix(keepIds: string[]): Promise<void> {
@@ -658,14 +658,12 @@ export async function trimTasksForMatrix(keepIds: string[]): Promise<void> {
 		for (const t of store.state.tasks.values() as Iterable<any>) {
 			if (!keep.has(t.id)) toRemove.push(t.id as string);
 		}
-		const occIds = [...(store.state.occurrenceRecords?.keys?.() ?? [])] as string[];
-		if (toRemove.length === 0 && occIds.length === 0) return;
+		if (toRemove.length === 0) return;
 		await store.run(
 			"Trim matrix screenshot",
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			(tx: any) => {
 				for (const id of toRemove) tx.remove("tasks", id);
-				for (const id of occIds) tx.remove("occurrenceRecords", id);
 			},
 			{ undoable: false },
 		);

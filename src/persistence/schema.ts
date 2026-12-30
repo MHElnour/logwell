@@ -19,8 +19,9 @@ export const DB_EXTENSION = "cpbase";
  * device opens it read-only instead of writing the file back without the notes of the days.
  * v8 allows a moved date (`OccurrenceOverride.movedTo`, with or without a note) and keeps what a done or skipped date was
  * due (`OccurrenceRecord.due`), so a schema 7 device opens it read-only instead of dropping the moved dates.
- * v9 adds `calendarLinks`, and `Task.repeat` and `Task.repeatOf`, so a schema 8 device opens it read-only instead of
- * writing the file back without them.
+ * v9 adds `calendarLinks`, and a repeating task is a normal task with a `Task.repeat`, its completed days tasks of their own
+ * (`Task.repeatOf`): `Task.recurrence`, `occurrenceRecords` and `occurrenceOverrides` are read from older files only. A
+ * schema 8 device opens it read-only instead of writing the file back without them.
  */
 export const CURRENT_SCHEMA_VERSION = 9;
 export const HISTORY_LIMIT = 50;
@@ -120,14 +121,16 @@ export interface DbData extends DbCollections {
 	meta: DbMeta;
 }
 
-/** File order of the collections. */
-export const COLLECTIONS: readonly CollectionName[] = [
+/** The single days of repeating tasks, which files before v9 hold: read from those and their logs, and never written. */
+type OldCollection = "occurrenceRecords" | "occurrenceOverrides";
+export const OLD_COLLECTIONS: readonly OldCollection[] = ["occurrenceRecords", "occurrenceOverrides"];
+
+/** The collections of a file, in their order. */
+export const COLLECTIONS: readonly Exclude<CollectionName, OldCollection>[] = [
 	"categories",
 	"sections",
 	"tags",
 	"tasks",
-	"occurrenceRecords",
-	"occurrenceOverrides",
 	"habits",
 	"checkins",
 	"focusSessions",
@@ -138,7 +141,7 @@ export const COLLECTIONS: readonly CollectionName[] = [
 ];
 
 export function isCollectionName(value: unknown): value is CollectionName {
-	return typeof value === "string" && (COLLECTIONS as readonly string[]).includes(value);
+	return typeof value === "string" && ([...COLLECTIONS, ...OLD_COLLECTIONS] as readonly string[]).includes(value);
 }
 
 interface CollectionSpec {

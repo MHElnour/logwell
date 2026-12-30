@@ -63,6 +63,7 @@ import { readRepeat } from "../domain/repeat";
 import { compareSortKeys } from "../domain/sortKey";
 import {
 	COLLECTIONS,
+	OLD_COLLECTIONS,
 	type CollectionName,
 	CURRENT_SCHEMA_VERSION,
 	DB_FORMAT,
@@ -952,7 +953,7 @@ export function validateDb(raw: Obj, now: string): ValidatedDb {
 	}
 	const issues: string[] = [];
 	const cols = emptyCollections();
-	for (const name of COLLECTIONS) {
+	for (const name of [...COLLECTIONS, ...OLD_COLLECTIONS]) {
 		const list = raw[name] ?? [];
 		if (!Array.isArray(list)) {
 			if (name !== "calendarLinks") throw new CollectionError(name, null, "collection is not a list");

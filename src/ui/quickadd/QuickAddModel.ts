@@ -1,9 +1,11 @@
 import type { CheckpointApp } from "../../app/App";
 import { DST_WARNING_TEXT } from "../../app/TaskService";
-import { SUBTASK_REPEAT_TEXT, comingDates, plainRule } from "../../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, plainRule } from "../../domain/recurrence";
+import { datesAhead } from "../../domain/repeat";
 import { tagLabel, tagLeaf } from "../../domain/tags";
 import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../../domain/tasks";
-import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type Recurrence, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
+import { dateSpecWallDate } from "../../domain/time";
+import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type Repeat, type RepeatRule, type Tag, type Task, isPriority } from "../../domain/types";
 import {
 	type Chip,
 	type DateLocale,
@@ -520,20 +522,20 @@ export class QuickAddModel {
 	}
 
 	/**
-	 * The series the task would be saved with, or null when it would not repeat: as the form stands, or with `choice` picked
+	 * The repeat the task would be saved with, or null when it would not repeat: as the form stands, or with `choice` picked
 	 * by hand. This is the one answer to when a repeat starts and ends here. Picking a repeat makes Quick Add read the text
 	 * again, and a typed date or end may then mean something else ("oct 20 until dec 1" is only offered), so `choice` is
-	 * read on a copy of the form with that pick, and the service that saves it makes the series. `problem`: why it would not
+	 * read on a copy of the form with that pick, and the service that saves it makes the repeat. `problem`: why it would not
 	 * be saved.
 	 */
-	private repeatSeries(choice?: RepeatChoice): { recurrence: Recurrence; problem: string | null } | null {
+	private savedRepeat(choice?: RepeatChoice): { repeat: Repeat; problem: string | null } | null {
 		const form = choice === undefined ? this : this.withRepeat(choice);
-		const repeat = form.repeatValue();
-		if (repeat === null) return null;
+		const value = form.repeatValue();
+		if (value === null) return null;
 		// A typed date whose hour is still asked for has its day.
 		const day = choiceDay(form.result.chips, this.zone());
-		const { recurrence, problem } = this.env.app.tasks.startSeries(day === undefined ? form.scheduledValue() : { kind: "date", date: day }, repeat);
-		return { recurrence, problem: form.refusedEnd()?.notice ?? problem };
+		const { repeat, problem } = this.env.app.tasks.previewRepeat(day === undefined ? form.scheduledValue() : { kind: "date", date: day }, value);
+		return { repeat, problem: form.refusedEnd()?.notice ?? problem };
 	}
 
 	/** The form as it would be with `choice` picked by hand, or with `chip` used. */
@@ -557,12 +559,18 @@ export class QuickAddModel {
 	/** The Repeat row, field and pill: "every Fri · ends Dec 1", or "Never". */
 	repeatText(): string {
 		const today = this.today();
-		return repeatLine(this.repeatValue(), this.repeatSeries()?.recurrence.anchor ?? today, today);
+		return repeatLine(this.repeatValue(), this.repeatStart() ?? today, today);
+	}
+
+	/** The first date of the repeat as the form stands. */
+	private repeatStart(): LocalDate | undefined {
+		const saved = this.savedRepeat();
+		return saved === null ? undefined : dateSpecWallDate(saved.repeat.start);
 	}
 
 	/** The first date of the repeat a chip stands for: the one that is saved, or would be once the chip is used. */
 	chipRepeatStart(chip: Chip): LocalDate | undefined {
-		return (chip.status === "applied" ? this : this.withRepeat(chip)).repeatSeries()?.recurrence.anchor;
+		return (chip.status === "applied" ? this : this.withRepeat(chip)).repeatStart();
 	}
 
 	/**
@@ -571,14 +579,13 @@ export class QuickAddModel {
 	 */
 	repeatEnv(): Pick<PickerEnv, "anchor" | "today" | "end" | "datesOf" | "readDate"> {
 		const picked = this.withRepeat({ rule: plainRule("weekly"), end: NEVER_END });
-		const { recurrence } = picked.repeatSeries()!;
 		return {
-			anchor: recurrence.anchor,
+			anchor: picked.repeatStart()!,
 			today: this.today(),
-			end: picked.refusedEnd()?.end ?? recurrence.end,
+			end: picked.refusedEnd()?.end ?? picked.repeatValue()!.end,
 			datesOf: (choice, n) => {
-				const { recurrence, problem } = this.repeatSeries(choice)!;
-				return problem ?? comingDates({ id: "", recurrence }, [], n, this.env.app.queryContext());
+				const { repeat, problem } = this.savedRepeat(choice)!;
+				return problem ?? datesAhead(repeat, repeat.start, n, this.env.app.recurrence.moment());
 			},
 			readDate: (text) => readDateText(text, this.dateEnv()),
 		};

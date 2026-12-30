@@ -7,10 +7,11 @@ import { CpbaseStore, type StoreDeps, type StoreEvent, loadText } from "../../sr
 import type { DbFile } from "../../src/persistence/gateway";
 import { MemoryFileGateway, bindFile } from "./memoryGateway";
 import { type JournalOp, journalLine } from "../../src/persistence/journal";
-import type { Migration } from "../../src/persistence/migrations";
+import { type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
 import { type DbData, HISTORY_LIMIT, createEmptyDb } from "../../src/persistence/schema";
-import { serializeDb } from "../../src/persistence/serializer";
-import type { LoadCalendar } from "../../src/persistence/seriesNotes";
+import { parseDbText, serializeDb, serializeRecord } from "../../src/persistence/serializer";
+import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "../../src/persistence/seriesNotes";
+import { validateDb } from "../../src/persistence/validate";
 import { FakeClock, ManualScheduler, MemoryLocalState, sequentialIds, drainPromises } from "../helpers";
 
 export const DB_PATH = "Checkpoint.cpbase";
@@ -73,10 +74,10 @@ export function emptyDbText(dbId = "db-1", revision = "r-000000000000"): string 
 export const CALENDAR: LoadCalendar = { zone: "Europe/Berlin", weekStart: "MO" };
 
 /** Loads a database text at `now`, or throws; with the issues the load repaired and the version it came from. */
-export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: DbData; issues: string[]; migratedFrom: number | null } {
+export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: DbData; issues: string[]; migratedFrom: number | null; leftOut: string[] } {
 	const r = loadText(text, now, calendar);
 	if (r.kind !== "ok") throw new Error(`load failed: ${JSON.stringify(r)}`);
-	return { data: r.data, issues: r.issues, migratedFrom: r.migratedFrom };
+	return { data: r.data, issues: r.issues, migratedFrom: r.migratedFrom, leftOut: r.leftOut };
 }
 
 /** A frozen database file as the version that ended at schema `version` wrote it (tests/fixtures). */
@@ -91,18 +92,32 @@ export function atSchema(text: string, version: number): string {
 	return out;
 }
 
-/** A text without day notes as schema 6, which cannot hold them, writes it. */
-export function asSchema6(text: string): string {
-	const older = atSchema(text, 6).replace('"occurrenceOverrides":[],\n', "");
-	if (older.includes('"occurrenceOverrides"')) throw new Error("schema 6 has no notes of days");
-	return older;
-}
-
 /** A text without calendar links as schema 8, which has no such collection, writes it. */
 export function asSchema8(text: string): string {
 	const older = atSchema(text, 8).replace(',\n"calendarLinks":[]\n}\n', "\n}\n");
 	if (older.includes('"calendarLinks"')) throw new Error("schema 8 has no calendar links");
 	return older;
+}
+
+/** The text of `data` in a file from before schema 9, which holds the single days of its repeating tasks. */
+export function oldText(data: DbData, version = 8): string {
+	if (version < 7 && data.occurrenceOverrides.size > 0) throw new Error(`schema ${version} has no notes or moves of days`);
+	const collection = (name: "occurrenceRecords" | "occurrenceOverrides"): string => {
+		const rows = [...data[name].values()].map((row) => `\n${serializeRecord(name, row)}`);
+		return `"${name}":[${rows.join(",")}${rows.length === 0 ? "" : "\n"}],\n`;
+	};
+	const days = `${collection("occurrenceRecords")}${version < 7 ? "" : collection("occurrenceOverrides")}`;
+	return atSchema(asSchema8(serializeDb(data)), version).replace('\n"habits":[', () => `\n${days}"habits":[`);
+}
+
+/** What an older file holds before its repeating tasks become normal ones, and what the read repaired. */
+export function readOld(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: DbData; issues: string[]; migratedFrom: number } {
+	const parsed = parseDbText(text);
+	const plan = parsed.ok ? planMigration(parsed.raw.schemaVersion as number) : null;
+	if (!parsed.ok || plan?.kind !== "migrate") throw new Error("not a file of an older schema");
+	const { data, issues } = validateDb(runMigrations(parsed.raw, plan.steps), now);
+	const moved = moveSeriesNotes(fillDueDates(data, plan.from), now, calendar);
+	return { data: moved.data, issues: [...issues, ...moved.dropped], migratedFrom: plan.from };
 }
 
 export function load(text: string): DbData {

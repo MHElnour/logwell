@@ -2,7 +2,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../src/app/events";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
-import { rule } from "../domain/recurrence-fixtures";
 import { formatAgo } from "../../src/ui/format";
 import type { MenuSpec, TickTickUi } from "../../src/ui/host";
 import { linkedList, type SyncHarness, syncHarness } from "../app/sync-harness";
@@ -474,8 +473,6 @@ describe("sync screen logic", () => {
 				categoryId: work.id,
 				repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } },
 			});
-			const daily = await s.h.app.tasks.create({ title: "Daily", categoryId: work.id });
-			await s.h.app.recurrence.makeRepeating(daily.task.id, rule());
 			expect(countPushable(s.h.app.store.state, s.h.app.tasks.lists, work.id)).toBe(2);
 		});
 	});

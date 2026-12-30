@@ -616,7 +616,7 @@ describe("the read tools and a task that keeps its own repeat", () => {
 		const series = (await h.app.tasks.create({ title: "Series", scheduled: on("2026-12-24") })).task;
 		await makeOldSeries(h.app, series.id, rule, NEVER);
 		const own = (await h.app.tasks.create({ title: "Own", scheduled: on("2026-12-24") })).task;
-		await h.app.recurrence.makeRepeating(own.id, rule, NEVER);
+		await h.app.recurrence.setRepeat(own.id, rule, undefined, NEVER);
 		const key = h.key({ lists: "all" });
 		const read = () => {
 			const items = expectOk(h.findTasks(key, { detail: "detailed", limit: 10 })).items as TaskDetailedItem[];

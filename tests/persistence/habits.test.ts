@@ -65,7 +65,7 @@ describe("habits and check-ins in the file", () => {
 		expect(emptyDbText()).toBe(
 			'{"format":"checkpoint-db","schemaVersion":9,"dbId":"db-1","revision":"r-000000000000","baseRevision":null,"history":[],"writtenBy":"d-other","writtenAt":"2026-10-01T08:00:00.000Z",\n' +
 				'"categories":[\n{"id":"inbox","name":"Inbox","icon":"📥","nameKey":"inbox","isInbox":true,"sortKey":"0V","createdAt":"2026-10-01T08:00:00.000Z","modifiedAt":"2026-10-01T08:00:00.000Z"}\n],\n' +
-				'"sections":[],\n"tags":[],\n"tasks":[],\n"occurrenceRecords":[],\n"occurrenceOverrides":[],\n"habits":[],\n"checkins":[],\n"focusSessions":[],\n"savedFilters":[],\n"trash":[],\n"syncLinks":[],\n"calendarLinks":[]\n}\n',
+				'"sections":[],\n"tags":[],\n"tasks":[],\n"habits":[],\n"checkins":[],\n"focusSessions":[],\n"savedFilters":[],\n"trash":[],\n"syncLinks":[],\n"calendarLinks":[]\n}\n',
 		);
 	});
 

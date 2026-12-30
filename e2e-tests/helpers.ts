@@ -331,7 +331,7 @@ export async function orderTasks(ids: string[]): Promise<void> {
 	}, ids);
 }
 
-/** Completes one occurrence of a repeating task through the recurrence service. */
+/** Completes the date a repeating task is on, through the recurrence service. */
 export async function completeOccurrence(id: string, date: string): Promise<void> {
 	await browser.executeObsidian(
 		async ({ plugins }, taskId, d) => {
@@ -1056,7 +1056,7 @@ export async function clickUndoNotice(): Promise<void> {
 /** The rule of the examples: every day. */
 export const DAILY_RULE = { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } as const;
 
-/** Creates a repeating task through the app service (the anchor is its `scheduled` date, else today) and returns its ID. */
+/** Creates a repeating task through the app service (it starts on its `scheduled` date, else today) and returns its ID. */
 export async function createRepeating(
 	title: string,
 	rule: Record<string, unknown>,

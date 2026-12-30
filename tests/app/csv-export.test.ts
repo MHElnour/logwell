@@ -273,7 +273,7 @@ describe("DataService.exportCsv of a task that keeps its own repeat", () => {
 	])("%s: the rule is described and kept as JSON, scheduled and nextOccurrence are the date it is on", async (_name, r, from, words) => {
 		const h = await appHarness({ now: "2026-10-05T10:00:00.000Z" });
 		const { task } = await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: from } });
-		await h.app.recurrence.makeRepeating(task.id, r);
+		await h.app.recurrence.setRepeat(task.id, r);
 		// Moved alone: the file shows where it is, the repeat keeps its own date.
 		await h.app.tasks.update(task.id, { scheduled: { kind: "date", date: "2028-03-04" } });
 		const rows = csvValues(h.app.data.exportCsv(h.app.queryContext()).find((f) => f.name === "tasks.csv")!.content.slice(1));

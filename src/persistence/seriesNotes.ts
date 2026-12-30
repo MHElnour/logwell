@@ -31,17 +31,15 @@ export type LoadCalendar = Pick<QueryContext, "zone" | "weekStart">;
 /**
  * `data` with the note of every repeating task on its day, or `data` itself when no repeating task has one (so a second
  * run changes nothing). A note is never lost to an unreadable clock or zone: the series' first date takes it then. A day
- * that has another note already keeps the one linked last. `moved` says, per task, where its note went; `dropped`, for a
- * day that had another note, which link stayed and which went.
+ * that has another note already keeps the one linked last; `dropped` says for each which link stayed and which went.
  */
-export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }: LoadCalendar): { data: DbData; moved: string[]; dropped: string[] } {
+export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }: LoadCalendar): { data: DbData; dropped: string[] } {
 	const hasNote = (t: Task): boolean => t.recurrence !== null && t.descriptionNote !== null;
-	if (!someTask(data, hasNote)) return { data, moved: [], dropped: [] };
+	if (!someTask(data, hasNote)) return { data, dropped: [] };
 	const records = indexOccurrenceRecords(data.occurrenceRecords);
 	const movesOf = movesResolver(data);
 	const today = instantDay(now, zone) ?? utcDateOf(now);
 	const overrides = new Map(data.occurrenceOverrides);
-	const moved: string[] = [];
 	const dropped: string[] = [];
 	const withoutNote = (task: Task): Task => {
 		const note = task.descriptionNote;
@@ -54,11 +52,9 @@ export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }:
 		// `linkedAt`, not `now`: two devices that move the same note write the same record. A day changed later keeps its time.
 		const modifiedAt = own !== undefined && own.modifiedAt > note.linkedAt ? own.modifiedAt : note.linkedAt;
 		if (keep) overrides.set(id, { ...own, taskId: task.id, occurrenceDate: day, note, modifiedAt });
-		const date = monthDayText(day, true);
-		if (there === null || there.path === note.path) moved.push(`The note of the repeating task "${task.title}" now belongs to ${date}.`);
-		else {
+		if (there !== null && there.path !== note.path) {
 			const [stays, goes] = keep ? [note.path, there.path] : [there.path, note.path];
-			dropped.push(`The repeating task "${task.title}" had two notes on ${date}: "${stays}" stays linked, the link to "${goes}" was removed.`);
+			dropped.push(`The repeating task "${task.title}" had two notes on ${monthDayText(day, true)}: "${stays}" stays linked, the link to "${goes}" was removed.`);
 		}
 		return { ...task, descriptionNote: null };
 	};
@@ -71,5 +67,5 @@ export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }:
 	for (const [id, e] of data.trash) {
 		if (e.tasks.some(hasNote)) trash.set(id, { ...e, tasks: e.tasks.map(withoutNote) });
 	}
-	return { data: { ...data, tasks, trash, occurrenceOverrides: overrides }, moved, dropped };
+	return { data: { ...data, tasks, trash, occurrenceOverrides: overrides }, dropped };
 }

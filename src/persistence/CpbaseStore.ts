@@ -19,6 +19,7 @@ import {
 	withDeviceRevision,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
+import { convertRepeats, leftOutTexts } from "./repeatConversion";
 import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
 import { CollectionError, validateDb } from "./validate";
 
@@ -74,6 +75,13 @@ type LoadedText = Extract<LoadResult, { kind: "ok" }>;
 /** What a load changed, which makes the store write the file. */
 type RewriteReason = Pick<LoadedText, "migratedFrom" | "issues">;
 
+/** An upgrade in memory that the file does not have yet. */
+type PendingUpgrade = Pick<Extract<StoreEvent, { type: "migrated" }>, "from" | "leftOut">;
+
+function upgradeOf({ migratedFrom: from, leftOut }: LoadedText): PendingUpgrade | null {
+	return from === null ? null : { from, leftOut };
+}
+
 /** Whether a loaded version is written as it was migrated or repaired. */
 function isRewritten({ migratedFrom, issues }: RewriteReason): boolean {
 	return migratedFrom !== null || issues.length > 0;
@@ -114,8 +122,8 @@ export type StoreEvent =
 	| { type: "repaired"; issues: string[] }
 	/** Problems found on open and left as they are (nothing is written for them). */
 	| { type: "noticed"; notes: string[] }
-	/** The file was written in the newer schema, after a backup of it as it was. */
-	| { type: "migrated"; from: number; to: number }
+	/** The file was written in the newer schema, after a backup of it as it was. `leftOut`: what only that backup still has. */
+	| { type: "migrated"; from: number; to: number; leftOut: string[] }
 	| { type: "saved"; revision: string }
 	| { type: "save-error"; message: string }
 	/** A snapshot could not be written (after a save, or on open); the file is not affected and the next save tries again. */
@@ -135,37 +143,40 @@ export interface StoreDeps {
 	calendar(): LoadCalendar;
 }
 
-/** The records of a file with its repeating tasks up to date, and what that did to their notes. */
-type CurrentRepeats = ReturnType<typeof moveSeriesNotes>;
+/** The records of a file with its repeating tasks up to date; per line, a note link that went (`dropped`), and what the current schema has no place for (`leftOut`). */
+interface CurrentRepeats {
+	data: DbData;
+	dropped: string[];
+	leftOut: string[];
+}
 
-/** A full copy with the journal replayed on it, and the note links that the move to the days dropped. */
+/** A full copy with the journal replayed on it, and what of it went. */
 type ReplayedSnapshot = Pick<CurrentRepeats, "data" | "dropped">;
 
 /** What the backups hold, and the full copy it starts from. */
 type RecoveredState = ReplayedSnapshot & { from: string };
 
 export type LoadResult =
-	| { kind: "ok"; data: DbData; issues: string[]; notes: string[]; migratedFrom: number | null }
+	| { kind: "ok"; data: DbData; issues: string[]; notes: string[]; migratedFrom: number | null; leftOut: string[] }
 	| { kind: "newer"; version: number; data: DbData | null }
 	| { kind: "failed"; failure: LoadFailure; detail: string };
 
 export interface LoadOptions {
 	migrations?: readonly Migration[];
-	/** A backup to import: the note of a repeating task goes to the day that was current when the text was written, not today. */
+	/** A backup to import: a repeating task is on the day that was current when the text was written, not on today's. */
 	asWritten?: boolean;
 }
 
 /**
  * Parses, migrates and validates database text. Pure apart from the clock value and the calendar settings, which only
- * say on which day the note of a repeating task goes (moveSeriesNotes).
+ * say which day a repeating task of an older file is on (withCurrentRepeats).
  */
 export function loadText(text: string, now: string, calendar: LoadCalendar, { migrations, asWritten = false }: LoadOptions = {}): LoadResult {
 	const result = readText(text, now, migrations);
 	if (result.kind !== "ok") return result;
 	const { writtenAt } = result.data.meta;
-	const { data, moved, dropped } = withCurrentRepeats(result.data, result.migratedFrom, asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
-	// A move is part of the migration, but a repair in a file that should not hold such a note any more; a lost link is always told.
-	return { ...result, data, issues: [...result.issues, ...(result.migratedFrom === null ? moved : []), ...dropped] };
+	const { data, dropped, leftOut } = withCurrentRepeats(result.data, result.migratedFrom, asWritten && utcDateOf(writtenAt) !== null ? writtenAt : now, calendar);
+	return { ...result, data, issues: [...result.issues, ...dropped], leftOut };
 }
 
 /**
@@ -173,7 +184,10 @@ export function loadText(text: string, now: string, calendar: LoadCalendar, { mi
  * on from the file as the older version wrote it.
  */
 function withCurrentRepeats(data: DbData, migratedFrom: number | null, now: string, calendar: LoadCalendar): CurrentRepeats {
-	return moveSeriesNotes(fillDueDates(data, migratedFrom), now, calendar);
+	if (migratedFrom === null) return { data, dropped: [], leftOut: [] };
+	const moved = moveSeriesNotes(fillDueDates(data, migratedFrom), now, calendar);
+	const converted = convertRepeats(moved.data, now, calendar);
+	return { data: { ...converted.data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() }, dropped: moved.dropped, leftOut: leftOutTexts(converted.dropped) };
 }
 
 /** `loadText` before `withCurrentRepeats`: what a journal of the same file is replayed on. */
@@ -199,11 +213,11 @@ function readText(text: string, now: string, migrations: readonly Migration[] = 
 			}
 			case "current": {
 				const v = validateDb(parsed.raw, now);
-				return { kind: "ok", data: v.data, issues: v.issues, notes: v.notes, migratedFrom: null };
+				return { kind: "ok", data: v.data, issues: v.issues, notes: v.notes, migratedFrom: null, leftOut: [] };
 			}
 			case "migrate": {
 				const v = validateDb(runMigrations(parsed.raw, plan.steps), now);
-				return { kind: "ok", data: v.data, issues: v.issues, notes: v.notes, migratedFrom: plan.from };
+				return { kind: "ok", data: v.data, issues: v.issues, notes: v.notes, migratedFrom: plan.from, leftOut: [] };
 			}
 		}
 	} catch (err) {
@@ -337,8 +351,8 @@ export class CpbaseStore {
 	private keptPending: ConflictCopy | null = null;
 	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
 	private original: { result: RewriteReason; text: string } | null = null;
-	/** The schema version the file still has while memory holds its migration; the save that writes it says so. */
-	private upgradesFrom: number | null = null;
+	/** What the file is upgraded from while only memory holds its migration; the save that writes it says so. */
+	private upgrade: PendingUpgrade | null = null;
 
 	constructor(private readonly deps: StoreDeps) {}
 
@@ -449,7 +463,7 @@ export class CpbaseStore {
 				}
 				// Not sooner: a save makes the file this device's own, and the next open looks for nothing before it.
 				this.needsFullWrite = isRewritten(result);
-				this.upgradesFrom = result.migratedFrom;
+				this.upgrade = upgradeOf(result);
 				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
 				if (this.needsFullWrite) await this.saveNow();
@@ -577,7 +591,8 @@ export class CpbaseStore {
 		const loaded = readText(text, this.now(), this.deps.migrations);
 		if (loaded.kind !== "ok") return null;
 		const data = replayJournal(loaded.data, chain);
-		return withCurrentRepeats({ ...data, meta: this.replayedMeta(data.meta, chain) }, loaded.migratedFrom, this.now(), this.deps.calendar());
+		const current = withCurrentRepeats({ ...data, meta: this.replayedMeta(data.meta, chain) }, loaded.migratedFrom, this.now(), this.deps.calendar());
+		return { data: current.data, dropped: [...current.dropped, ...current.leftOut] };
 	}
 
 	/**
@@ -901,9 +916,9 @@ export class CpbaseStore {
 		if (snapshotFirst && journalOk) this.journalStale = false;
 		if (!journalOk) this.journalStale = true;
 		this.emit({ type: "saved", revision: meta.revision });
-		const { upgradesFrom } = this;
-		this.upgradesFrom = null;
-		if (upgradesFrom !== null) this.emit({ type: "migrated", from: upgradesFrom, to: meta.schemaVersion });
+		const { upgrade } = this;
+		this.upgrade = null;
+		if (upgrade !== null) this.emit({ type: "migrated", ...upgrade, to: meta.schemaVersion });
 		await this.snapshotIfDue(content, !journalOk);
 	}
 
@@ -1075,7 +1090,7 @@ export class CpbaseStore {
 		this.pendingOps = [];
 		this.needsFullWrite = isRewritten(result);
 		this.original = this.needsFullWrite ? { result, text } : null;
-		this.upgradesFrom = result.migratedFrom;
+		this.upgrade = upgradeOf(result);
 		// The journal chain ends at our last revision, not at the loaded one.
 		this.journalStale = true;
 		this.replaceData(incoming);
@@ -1206,7 +1221,7 @@ export class CpbaseStore {
 		const loaded = this.load(text);
 		if (loaded.kind !== "ok") throw new DomainError("InvalidValue", `The ${what} cannot be read.`);
 		await this.replaceAll(collectionsOf(loaded.data), "pre-restore");
-		this.reportRepairs(loaded.issues);
+		this.reportRepairs([...loaded.issues, ...loaded.leftOut]);
 	}
 
 	/** Restores a snapshot file (Data section). The current state is backed up first. */

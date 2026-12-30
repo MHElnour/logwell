@@ -7,7 +7,7 @@ import { createEmptyDb, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
 import { done, movedDate, noted, repeating, rule, series, skipped } from "../domain/recurrence-fixtures";
-import { asSchema8, at, CALENDAR, day, frozenText, loadWithIssues, makeTask, recoveredFrom } from "./fixtures";
+import { at, CALENDAR, day, frozenText, makeTask, oldText, readOld, recoveredFrom } from "./fixtures";
 
 // A repeating task of an older file becomes a normal task, and each day it was done on a completed one.
 
@@ -216,9 +216,8 @@ function richText(version: number): string {
 		],
 		overrides: version < 7 ? [] : [noted("2026-09-07", "Gym/1.md", GYM), noted("2026-09-16", "Gym/2.md", GYM), ...(version < 8 ? [] : [movedDate("2026-10-14", at("2026-10-15", "18:00"), GYM), movedDate(TODAY, at("2026-10-05", "19:00"), GYM)])],
 	});
-	const raw = JSON.parse(serializeDb({ ...data, tags: new Map([["sport", { key: "sport", displayName: "Sport", color: null, createdAt: NOW, modifiedAt: NOW }]]), syncLinks: new Map([[`task:${GYM}`, link]]) })) as Json;
+	const raw = JSON.parse(oldText({ ...data, tags: new Map([["sport", { key: "sport", displayName: "Sport", color: null, createdAt: NOW, modifiedAt: NOW }]]), syncLinks: new Map([[`task:${GYM}`, link]]) })) as Json;
 	raw.schemaVersion = version;
-	delete raw.calendarLinks;
 	if (version < 7) {
 		delete raw.occurrenceOverrides;
 		for (const t of raw.tasks as Json[]) if (t.id === GYM) t.descriptionNote = { path: "Gym.md", linkedAt: "2026-09-07T08:00:00.000Z" };
@@ -235,7 +234,7 @@ describe("a whole file", () => {
 		...[4, 5].map((v): [string, string, number] => [`a file of schema ${v} with days of every kind`, richText(v), 12]),
 		...[6, 7, 8].map((v): [string, string, number] => [`a file of schema ${v} with days of every kind`, richText(v), 14]),
 	])("%s: every done day becomes one completed task, the same on two computers", (_name, text, expected) => {
-		const loaded = loadWithIssues(text, NOW).data;
+		const loaded = readOld(text, NOW).data;
 		const first = convertRepeats(loaded, NOW, CALENDAR);
 		const doneBefore = [...loaded.occurrenceRecords.values()].filter((r) => r.status === "done");
 		const tasks = allTasks(first.data);
@@ -249,7 +248,7 @@ describe("a whole file", () => {
 		expect(tasks).toHaveLength(loaded.tasks.size + [...loaded.trash.values()].flatMap((e) => e.tasks).length + doneBefore.length);
 		// Later the same day, on another computer: the same text.
 		const written = textOf(first.data);
-		expect(textOf(convertRepeats(loadWithIssues(text, `${TODAY}T20:59:00.000Z`).data, `${TODAY}T20:59:00.000Z`, CALENDAR).data)).toBe(written);
+		expect(textOf(convertRepeats(readOld(text, `${TODAY}T20:59:00.000Z`).data, `${TODAY}T20:59:00.000Z`, CALENDAR).data)).toBe(written);
 		// Every record passes the checks of a load and every link holds: nothing is repaired.
 		const { data: read, issues } = validateDb(JSON.parse(written) as Json, NOW);
 		expect(issues).toEqual([]);
@@ -261,7 +260,7 @@ describe("a whole file", () => {
 	});
 
 	it("keeps the tasks as they stood, their subtasks and their links", () => {
-		const { data, dropped } = convertRepeats(loadWithIssues(richText(8), NOW).data, NOW, CALENDAR);
+		const { data, dropped } = convertRepeats(readOld(richText(8), NOW).data, NOW, CALENDAR);
 		const task = (id: string) => ({ on: data.tasks.get(id)?.scheduled, repeat: data.tasks.get(id)?.repeat, status: data.tasks.get(id)?.status });
 		expect(task(GYM)).toEqual({ on: at(TODAY, "19:00"), repeat: { rule: "FREQ=WEEKLY;BYDAY=MO,WE,FR", start: at(TODAY, "07:00") }, status: "open" });
 		// 12 times, 2 done, August missed.
@@ -277,7 +276,8 @@ describe("a whole file", () => {
 	it("whose log was replayed on an older copy is converted after it", async () => {
 		const task = repeating(series("2026-10-01", rule()));
 		const record = done("2026-10-02");
-		const h = await recoveredFrom(asSchema8(serializeDb(db({ tasks: [task] }))), [[{ c: "occurrenceRecords", id: "t1:2026-10-02", v: record }]], NOW);
-		expect([...convertRepeats(h.store.data, NOW, CALENDAR).data.tasks.keys()]).toEqual(["t1", "t1-2026-10-02"]);
+		const h = await recoveredFrom(oldText(db({ tasks: [task] })), [[{ c: "occurrenceRecords", id: "t1:2026-10-02", v: record }]], NOW);
+		expect([...h.store.data.tasks.keys()]).toEqual(["t1", "t1-2026-10-02"]);
+		expect(h.store.data.occurrenceRecords.size).toBe(0);
 	});
 });

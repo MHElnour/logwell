@@ -1,19 +1,20 @@
 // Repeating tasks in the real app: the calendar's occurrences under the real pointer, and the CSV export written
-// into the vault. Series are seeded through the app services. Every DOM read is scoped to the visible Calendar or
+// into the vault. The tasks are seeded through the app services. Every DOM read is scoped to the visible Calendar or
 // Data section (background tabs keep hidden copies). The drag uses the real pointer: keep the mouse off the
 // Obsidian window while this runs.
 import { browser, expect } from "@wdio/globals";
 import {
+	allTasks,
 	appToday,
 	centerOf,
 	clickUndoNotice,
+	completeOccurrence,
 	createRepeating,
 	DAILY_RULE,
 	domClick,
 	dragPointer,
 	freshDatabase,
 	getTask,
-	pickDate,
 	plusDays,
 	railButton,
 	showInbox,
@@ -25,20 +26,14 @@ import {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-interface Rule {
-	freq: string;
-	interval: number;
-	weekdays: string[] | null;
-	monthly: unknown;
-	afterCompletion: boolean;
-}
-interface Recurrence {
-	anchor: string;
-	versions: { effectiveFrom: string; rule: Rule }[];
-	end: { kind: string };
-	endedAt: string | null;
-}
-const recurrenceOf = async (id: string): Promise<Recurrence | null> => ((await getTask(id))?.recurrence ?? null) as Recurrence | null;
+/** The date a repeating task is on. */
+const dateOf = async (id: string) => ((await getTask(id))?.scheduled as { date: string } | null | undefined)?.date ?? null;
+
+/** The completed days a repeating task has left behind. */
+const completedDays = async (id: string) =>
+	(await allTasks())
+		.filter((t) => (t.repeatOf as { taskId: string } | undefined)?.taskId === id)
+		.map((t) => ({ id: t.id as string, date: (t.scheduled as { date: string }).date, status: t.status as string }));
 
 /** The entries of a task in the visible calendar, in the order of their days. */
 const entriesOf = (id: string) =>
@@ -79,215 +74,91 @@ describe("Recurrence", function () {
 		for (const e of await entries()) expect(e.classes).toContain("is-future");
 	});
 
-	it("#13: a coming date dragged to a free day moves alone and Undo puts it back, and one dragged onto the next date's day does not move", async function () {
-		const today = await appToday();
-		const id = await createRepeating("Gym", { ...DAILY_RULE, freq: "weekly", weekdays: ["MO", "TH"] }, { scheduled: { kind: "date", date: today } });
+	it("#13: the date a task is on can be dragged to another day alone and Undo puts it back, and a coming date cannot be dragged", async function () {
+		const date = plusDays(await appToday(), 14);
+		const id = await createRepeating("Gym", { ...DAILY_RULE, freq: "weekly" }, { scheduled: { kind: "date", date } });
 		const calendar = await visibleCalendar();
-		const dates = async () => (await entriesOf(id)).map((e) => e.date);
-		// In two weeks every date is a coming one, whatever day it is today.
-		await domClick(calendar.$('[aria-label="Next week"]'));
-		await domClick(calendar.$('[aria-label="Next week"]'));
-		await browser.waitUntil(async () => (await dates()).length === 2 && (await dates()).every((date) => date > plusDays(today, 7)), { timeout: 6000, timeoutMsg: "the week after the next did not render" });
-		const [monday, thursday] = (await dates()) as [string, string];
-		const tuesday = plusDays(monday, 1);
-		const before = await recurrenceOf(id);
-		const cell = (date: string) => calendar.$(`.cp-cal-allday-cell[data-date="${date}"]`);
-		const drag = async (from: string, to: string, opts: { release?: boolean } = {}) => {
+		const dates = async () => (await entriesOf(id)).map((e) => e.date).join();
+		const nextWeek = () => domClick(calendar.$('[aria-label="Next week"]'));
+		await nextWeek();
+		await nextWeek();
+		await browser.waitUntil(async () => (await dates()) === date, { timeout: 6000, timeoutMsg: "the week of the task did not render" });
+		const before = (await getTask(id))!.repeat;
+		const cell = (day: string) => calendar.$(`.cp-cal-allday-cell[data-date="${day}"]`);
+		const drag = async (from: string, to: string) => {
 			const entry = cell(from).$(`.cp-cal-entry[data-task-id="${id}"]`);
 			await waitForStableRect(entry);
 			await dragPointer(
 				() => centerOf(entry),
 				() => centerOf(cell(to)),
-				opts,
 			);
 		};
+		/** Another day of the week that shows `day`. */
+		const besides = async (day: string) => ((await cell(plusDays(day, 1)).isExisting()) ? plusDays(day, 1) : plusDays(day, -1));
 
-		await drag(monday, tuesday);
-		await waitForNotice('Moved "Gym" to');
-		await browser.waitUntil(async () => (await dates()).join() === [tuesday, thursday].join(), { timeout: 5000, timeoutMsg: "the date did not move alone" });
-		expect((await entriesOf(id))[0]!.name).toContain("moved from");
-		expect(await recurrenceOf(id)).toEqual(before);
-		await clickUndoNotice();
-		await browser.waitUntil(async () => (await dates()).join() === [monday, thursday].join(), { timeout: 5000, timeoutMsg: "Undo did not put the date back" });
-
-		// Held over the day of the next date, the day is marked as refused.
-		await drag(monday, thursday, { release: false });
-		await browser.waitUntil(async () => ((await cell(thursday).getAttribute("class")) ?? "").includes("is-drop-refused"), { timeout: 5000, timeoutMsg: "the day is not marked as refused" });
-		await browser.keys("Escape");
-		await browser.releaseActions();
-		await drag(monday, thursday);
-		await waitForNotice("Not possible: the next one is on");
-		expect(await dates()).toEqual([monday, thursday]);
-		expect(await recurrenceOf(id)).toEqual(before);
-	});
-
-	it("#13: Move… in the details moves only this date, and Move back returns it", async function () {
-		const today = await appToday();
-		const tomorrow = plusDays(today, 1);
-		const id = await createRepeating("Gym", { ...DAILY_RULE, freq: "weekly" }, { scheduled: { kind: "date", date: today } });
-		const before = await recurrenceOf(id);
-		const current = () =>
-			browser.executeObsidian(({ plugins }, taskId) => {
-				const app = (plugins as any).logwell.session.app;
-				return app.effectiveSchedule(app.store.state.tasks.get(taskId))?.date ?? null;
-			}, id) as Promise<string | null>;
-		const calendar = await visibleCalendar();
-		const entry = calendar.$(`[data-date="${today}"] .cp-cal-entry[data-task-id="${id}"]`);
-		await entry.waitForExist({ timeout: 6000, timeoutMsg: "no entry for today" });
-		await domClick(entry);
-		const day = calendar.$(".cp-day");
-		await day.waitForExist({ timeout: 5000, timeoutMsg: "the details do not show the day" });
-
-		await domClick(day.$("button=Move…"));
-		const popover = day.$(".cp-date-editor");
-		await popover.waitForDisplayed({ timeout: 5000, timeoutMsg: "the date popover did not open" });
-		await pickDate(popover, tomorrow);
-		// Nothing moves without Move.
-		await browser.keys("Escape");
-		await popover.waitForExist({ reverse: true, timeout: 5000, timeoutMsg: "the date popover stayed open" });
-		expect(await current()).toBe(today);
-		await domClick(day.$("button=Move…"));
-		await popover.waitForDisplayed({ timeout: 5000, timeoutMsg: "the date popover did not open again" });
-		await pickDate(popover, tomorrow);
-		await domClick(popover.$("button=Move"));
+		const other = await besides(date);
+		await drag(date, other);
 		const option = browser.$$(".checkpoint-choice .cp-choice-option")[0]!;
 		await option.waitForDisplayed({ timeout: 5000, timeoutMsg: "the question did not open" });
 		expect(await option.getText()).toContain("Only this date");
 		await domClick(option);
 		await waitForNotice('Moved "Gym" to');
-		await browser.waitUntil(async () => (await current()) === tomorrow, { timeout: 5000, timeoutMsg: "the date did not move" });
-		expect(await recurrenceOf(id)).toEqual(before);
-		await browser.waitUntil(async () => (await day.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details do not say where the date came from" });
+		await browser.waitUntil(async () => (await dates()) === other, { timeout: 5000, timeoutMsg: "the date did not move" });
+		expect((await getTask(id))!.repeat).toEqual(before);
+		await clickUndoNotice();
+		await browser.waitUntil(async () => (await dates()) === date, { timeout: 5000, timeoutMsg: "Undo did not put the date back" });
 
-		await domClick(day.$("button=Move back"));
-		await waitForNotice('Moved "Gym" back to');
-		await browser.waitUntil(async () => (await current()) === today, { timeout: 5000, timeoutMsg: "the date did not move back" });
-		await browser.waitUntil(async () => !(await day.getText()).includes("Moved from"), { timeout: 5000, timeoutMsg: "the details still show the move" });
+		const coming = plusDays(date, 7);
+		await nextWeek();
+		await browser.waitUntil(async () => (await dates()) === coming, { timeout: 6000, timeoutMsg: "the coming date did not render" });
+		await drag(coming, await besides(coming));
+		expect(await dates()).toBe(coming);
+		expect(await dateOf(id)).toBe(date);
 	});
 
-	it("#264: a daily task left alone for three days shows today, and a reopened yesterday comes back after it", async function () {
+	it("a daily task left alone for three days waits on its day, and once done goes on to today and leaves that day completed", async function () {
 		const today = await appToday();
-		const yesterday = plusDays(today, -1);
-		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date: plusDays(today, -3) } });
-		const current = () =>
-			browser.executeObsidian(({ plugins }, taskId) => {
-				const app = (plugins as any).logwell.session.app;
-				return app.effectiveSchedule(app.store.state.tasks.get(taskId))?.date ?? null;
-			}, id) as Promise<string | null>;
-		const records = () =>
-			browser.executeObsidian(({ plugins }) => [...(plugins as any).logwell.session.app.store.state.occurrenceRecords.values()].map((r: any) => `${r.occurrenceDate} ${r.status}`).sort()) as Promise<string[]>;
-		expect(await current()).toBe(today);
-		expect(await records()).toEqual([]);
+		const date = plusDays(today, -3);
+		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date } });
+		expect(await dateOf(id)).toBe(date);
 
-		// The calendar shows the days left open as missed, and today as the current one.
-		await visibleCalendar();
-		const classesOn = (date: string) =>
-			browser.execute(
-				(taskId, day) => {
-					const root = Array.from(document.querySelectorAll<HTMLElement>(".cp-calendar")).find((e) => e.offsetParent !== null);
-					return root?.querySelector(`[data-date="${day}"] .cp-cal-entry[data-task-id="${taskId}"]`)?.className ?? "";
-				},
-				id,
-				date,
-			);
-		await browser.waitUntil(async () => (await classesOn(today)) !== "", { timeout: 6000, timeoutMsg: "no entry for today" });
-		expect(await classesOn(today)).not.toContain("is-past");
-		// Yesterday is in last week's grid on the first day of a week.
-		const missed = await classesOn(yesterday);
-		if (missed !== "") expect(missed).toContain("is-past");
-
-		// Its row completes today, and Undo brings today back.
 		const tasks = await visibleTasksSection();
 		await showInbox(tasks);
-		const box = () => tasks.$(`.cp-task-row[data-task-id="${id}"]:not([data-occurrence]) .cp-task-checkbox`);
-		await box().waitForExist({ timeout: 6000, timeoutMsg: "no row for the repeating task" });
-		await domClick(box());
+		const box = tasks.$(`.cp-task-row[data-task-id="${id}"] .cp-task-checkbox`);
+		await box.waitForExist({ timeout: 6000, timeoutMsg: "no row for the repeating task" });
+		await domClick(box);
 		await waitForNotice('Completed "Gym"');
-		expect(await records()).toEqual([`${today} done`]);
-		expect(await current()).toBe(plusDays(today, 1));
-		await clickUndoNotice();
-		await browser.waitUntil(async () => (await records()).length === 0, { timeout: 5000, timeoutMsg: "Undo did not remove the record" });
-		expect(await current()).toBe(today);
+		expect(await dateOf(id)).toBe(today);
+		expect((await completedDays(id)).map((day) => [day.date, day.status])).toEqual([[date, "completed"]]);
 
-		// Yesterday done and reopened: today first, then yesterday, then tomorrow.
-		await browser.executeObsidian(
-			async ({ plugins }, taskId, day) => {
-				const { recurrence } = (plugins as any).logwell.session.app;
-				await recurrence.complete(taskId, day);
-				await recurrence.reopen(taskId, day);
-			},
-			id,
-			yesterday,
-		);
-		for (const next of [today, yesterday, plusDays(today, 1)]) {
-			await browser.waitUntil(async () => (await current()) === next, { timeout: 5000, timeoutMsg: `the task did not move to ${next}` });
-			if (next <= today) await browser.executeObsidian(({ plugins }, taskId) => (plugins as any).logwell.session.app.recurrence.complete(taskId), id);
-		}
+		await clickUndoNotice();
+		await browser.waitUntil(async () => (await completedDays(id)).length === 0, { timeout: 5000, timeoutMsg: "Undo did not remove the completed day" });
+		expect(await dateOf(id)).toBe(date);
 	});
 
-	it("#221: a missed day gets a note from the calendar, is completed from its details, and keeps both after the repeat is set to Never", async function () {
+	it("a completed day keeps its note, and stays in the calendar after the repeat is set to Never", async function () {
 		const today = await appToday();
-		const yesterday = plusDays(today, -1);
-		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date: yesterday } });
-		const stored = () =>
-			browser.executeObsidian(({ plugins }) => {
-				const { occurrenceRecords, occurrenceOverrides } = (plugins as any).logwell.session.app.store.state;
-				return {
-					records: [...occurrenceRecords.values()].map((r: any) => `${r.occurrenceDate} ${r.status}`),
-					notes: [...occurrenceOverrides.values()].map((o: any) => `${o.occurrenceDate} ${o.note.path}`),
-				};
-			}) as Promise<{ records: string[]; notes: string[] }>;
-		/** The entry of yesterday, in this week's grid or, on the first day of a week, in the last one's. */
-		const openYesterday = async () => {
-			const calendar = await visibleCalendar();
-			const entry = () => calendar.$(`[data-date="${yesterday}"] .cp-cal-entry[data-task-id="${id}"]`);
-			if (!(await calendar.$(`.cp-cal-dayhead[data-date="${yesterday}"]`).isExisting())) await domClick(calendar.$('[aria-label="Previous week"]'));
-			await entry().waitForExist({ timeout: 6000, timeoutMsg: "no calendar entry for yesterday" });
-			return { calendar, entry };
-		};
+		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date: today }, notePath: "Plan.md" });
+		await completeOccurrence(id, today);
+		const done = (await completedDays(id))[0]!.id;
 
-		const { calendar, entry } = await openYesterday();
-		await domClick(entry());
-		const heading = calendar.$(".cp-day-line > span");
-		await browser.waitUntil(async () => (await heading.getText()).endsWith("Missed"), { timeout: 5000, timeoutMsg: "the details do not show the missed day" });
-
-		await domClick(calendar.$(".cp-description").$("span=Link existing note"));
-		const input = browser.$(".prompt input.prompt-input");
-		await input.waitForDisplayed({ timeout: 5000, timeoutMsg: "no note picker" });
-		await input.setValue("Plan");
-		// The list before the typed text was applied has a selected item too.
-		await browser.waitUntil(async () => (await browser.$(".prompt .suggestion-item.is-selected").getText()) === "Plan.md", { timeout: 5000, timeoutMsg: "Plan.md is not the note to pick" });
-		await browser.keys("Enter");
-		await calendar.$(".cp-description.is-linked .cp-note-name").waitForExist({ timeout: 5000, timeoutMsg: "the note was not linked" });
-		expect((await stored()).notes).toEqual([`${yesterday} Plan.md`]);
-		await entry().$(".cp-cal-note").waitForExist({ timeout: 5000, timeoutMsg: "no note icon on the entry" });
-
-		// The checkbox at the top of the details completes that day, and the details stay on it.
-		await domClick(calendar.$(".cp-details-top .cp-task-checkbox"));
-		await waitForNotice('Completed "Gym" for Yesterday');
-		await browser.waitUntil(async () => (await heading.getText()).endsWith("Done"), { timeout: 5000, timeoutMsg: "the details left the completed day" });
-		expect(await stored()).toEqual({ records: [`${yesterday} done`], notes: [`${yesterday} Plan.md`] });
-
-		// Its Completed row opens the note without selecting the row.
 		const tasks = await visibleTasksSection();
 		await showInbox(tasks);
 		const toggle = tasks.$(".cp-completed-toggle");
 		await toggle.waitForExist({ timeout: 5000, timeoutMsg: "no Completed group" });
 		if ((await toggle.getAttribute("aria-expanded")) !== "true") await domClick(toggle);
-		const row = tasks.$(`.cp-task-row[data-task-id="${id}"][data-occurrence="${yesterday}"]`);
-		await row.waitForExist({ timeout: 5000, timeoutMsg: "no Completed row for yesterday" });
+		const row = tasks.$(`.cp-task-row[data-task-id="${done}"]`);
+		await row.waitForExist({ timeout: 5000, timeoutMsg: "no Completed row for the day" });
 		await domClick(row.$(".cp-meta-note button"));
 		await browser.waitUntil(async () => (await browser.executeObsidian(({ app }) => app.workspace.getActiveFile()?.path ?? null)) === "Plan.md", { timeout: 5000, timeoutMsg: "the note did not open" });
 
-		// Never: the day stays in the calendar, done, with its note and without the repeat icon.
 		await browser.executeObsidian(async ({ plugins }, taskId) => (plugins as any).logwell.session.app.recurrence.setRepeat(taskId, null), id);
-		const kept = await openYesterday();
-		await browser.waitUntil(async () => !(await kept.entry().$(".cp-cal-repeat").isExisting()), { timeout: 5000, timeoutMsg: "the kept day still has the repeat icon" });
-		expect(await kept.entry().getAttribute("class")).toContain("is-completed");
-		await domClick(kept.entry());
-		await browser.waitUntil(async () => (await kept.calendar.$(".cp-day-line > span").getText()).endsWith("Done"), { timeout: 5000, timeoutMsg: "the details do not show the kept day" });
-		expect(await kept.calendar.$(".cp-description .cp-note-name").getText()).toBe("Plan");
-		expect(await kept.calendar.$(".cp-details-top .cp-task-checkbox").isEnabled()).toBe(false);
+		await visibleCalendar();
+		await browser.waitUntil(async () => (await entriesOf(done)).length === 1, { timeout: 6000, timeoutMsg: "no calendar entry for the completed day" });
+		const entry = (await entriesOf(done))[0]!;
+		expect(entry.date).toBe(today);
+		expect(entry.classes).toContain("is-completed");
+		expect(entry.icon).toBe(false);
 	});
 
 	it("Data > Export CSV writes eight files into a new vault folder", async function () {

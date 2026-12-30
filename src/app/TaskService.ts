@@ -3,12 +3,12 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, doesRepeat, goesOn, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, requireRepeatEnd, requireRepeatRule, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
 import { requireRepeat } from "../domain/repeat";
-import { isRepeatingTask, moveLaterDates, moveOneDate, type RepeatingTask } from "../domain/repeatMoves";
+import { isRepeatingTask, moveLaterDates, moveOneDate, newRepeat, type RepeatingTask, startRepeat } from "../domain/repeatMoves";
 import { sameJson } from "../domain/text";
-import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
+import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec } from "../domain/time";
 import {
 	type DateSpec,
 	type DescriptionNote,
@@ -18,6 +18,7 @@ import {
 	type OccurrenceRecord,
 	type Priority,
 	type Recurrence,
+	type Repeat,
 	type RepeatEnd,
 	type RepeatRule,
 	type Task,
@@ -56,9 +57,8 @@ export interface TaskInput {
 	priority?: Priority;
 	notePath?: string | null;
 	/**
-	 * Create the task repeating, in one write (Quick Add). The anchor is the date of `scheduled`, else
-	 * today (a weekly rule with picked weekdays: the first of them on or after it, `seriesAnchor`); `scheduled` is then
-	 * stored as null. Not with `deadline` or `parentId` (InvalidValue).
+	 * Create the task repeating, in one write (Quick Add): it is on the first date the rule gives from `scheduled`, else
+	 * from today (`startRepeat`). Not with `deadline` or `parentId` (InvalidValue).
 	 */
 	repeat?: { rule: RepeatRule; end?: RepeatEnd } | null;
 }
@@ -296,18 +296,21 @@ export class TaskService {
 	}
 
 	/**
-	 * The series `create` stores for a repeat on `scheduled`, and why it would refuse the date or the end: an end before the
-	 * first date would let the hourly sweep end the task just created. Quick Add asks here what a repeat will be before it
-	 * is saved, also while a date is half typed.
+	 * The repeat `create` gives a task on `scheduled`, or why it would refuse the date or the end (`problem`): then the repeat
+	 * is what it would be without that one. Quick Add asks here what a repeat will be before it is saved, also while a date
+	 * is half typed.
 	 */
-	startSeries(scheduled: DateSpec | null, repeat: { rule: RepeatRule; end?: RepeatEnd }): { recurrence: Recurrence; problem: string | null } {
-		const weekStart = this.settings.weekStart();
-		const rule = requireRepeatRule(repeat.rule, weekStart);
-		const end = repeat.end === undefined ? undefined : requireRepeatEnd(repeat.end);
-		const zone = this.settings.zone();
+	previewRepeat(scheduled: DateSpec | null, { rule, end }: { rule: RepeatRule; end?: RepeatEnd }): { repeat: Repeat; problem: string | null } {
 		const isDateValid = scheduled === null || isValidDateSpec(scheduled);
-		const { recurrence } = startRecurrence(isDateValid ? normalizeSpec(scheduled, []) : null, rule, end, todayIn(zone, this.store.clock), zone, weekStart);
-		return { recurrence, problem: isDateValid ? repeatEndProblem(recurrence.end, recurrence, weekStart) : INVALID_DATE };
+		const problem = isDateValid ? null : INVALID_DATE;
+		const from = isDateValid ? normalizeSpec(scheduled, []) : null;
+		const at = this.recurrence.moment();
+		try {
+			return { repeat: newRepeat(from, rule, end, at), problem };
+		} catch (err) {
+			if (end === undefined || !(err instanceof DomainError)) throw err;
+			return { repeat: newRepeat(from, rule, undefined, at), problem: problem ?? err.message };
+		}
 	}
 
 	/**
@@ -332,17 +335,11 @@ export class TaskService {
 		if (sectionId !== null) requireSectionIn(tx, sectionId, categoryId);
 		const tagKeys = [...(input.tagKeys ?? [])];
 		for (const raw of input.newTags ?? []) tagKeys.push(TagService.createIn(tx, raw).key);
-		let scheduled = normalizeSpec(input.scheduled ?? null, warnings);
+		const scheduled = normalizeSpec(input.scheduled ?? null, warnings);
 		const deadline = normalizeSpec(input.deadline ?? null, warnings);
-		let recurrence: Recurrence | null = null;
 		if (input.repeat !== undefined && input.repeat !== null) {
-			// Quick Add creates a repeating task in one write; its date becomes the anchor.
 			if (parentId !== null) invalidValue(SUBTASK_REPEAT_TEXT);
 			if (deadline !== null) throw new DomainError("InvalidValue", NO_DEADLINE);
-			const started = this.startSeries(scheduled, input.repeat);
-			if (started.problem !== null) invalidValue(started.problem);
-			recurrence = started.recurrence;
-			scheduled = null;
 		}
 		const created: Task = {
 			id: this.ids(),
@@ -360,13 +357,14 @@ export class TaskService {
 			priority: requirePriority(input.priority ?? 0),
 			status: "open",
 			completedAt: null,
-			recurrence,
+			recurrence: null,
 			repeat: null,
 			sortKey: sortKey ?? this.nextSortKey(tx, categoryId, parentId),
 			createdAt: tx.now,
 			modifiedAt: tx.now,
 		};
-		const task = recurrence === null ? created : noteToShownDay(tx, created, this.recurrence.context(tx));
+		// One write for the task and its repeat.
+		const task = input.repeat === undefined || input.repeat === null ? created : startRepeat(created, input.repeat.rule, input.repeat.end, this.recurrence.moment(tx.now));
 		tx.put("tasks", task);
 		return { task, warnings };
 	}

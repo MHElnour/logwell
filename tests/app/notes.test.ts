@@ -5,7 +5,7 @@ import { collectionsOf, CURRENT_SCHEMA_VERSION } from "../../src/persistence/sch
 import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTimers } from "../../src/app/ports";
 import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { drainPromises } from "../helpers";
-import { asSchema6, atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, withTask } from "../persistence/fixtures";
+import { atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { LINK_NOTE_LABEL, UNLINK_NOTE_LABEL } from "../../src/app/TaskService";
 import { buildList, calendarTasks, linkedNotes } from "../../src/app/views";
 import { layoutWeek } from "../../src/domain/calendar";
@@ -1235,20 +1235,6 @@ describe("the notes of a repeating task's days", () => {
 		expect(h.app.store.undoLabel).toBe(undoLabel);
 	});
 
-	it("#221: two devices that each link another day keep both when their backups are merged", async () => {
-		const { h, id } = await gym({ "2026-10-03": "Saturday.md" });
-		await h.saveNow();
-		const there = await appHarness({ initial: h.dbText(), now: NOW });
-		there.clock.advance(60_000);
-		await there.app.tasks.linkNote(id, "Tuesday.md", "2026-10-06");
-		await there.app.tasks.linkNote(id, "Saturday 2.md", "2026-10-03");
-		await h.app.tasks.linkNote(id, "Monday.md", "2026-10-05");
-		const r = h.app.data.previewImport(there.app.data.exportJson());
-		if (!r.ok) throw new Error(r.message);
-		await h.app.data.importMerge(r.preview);
-		expect(days(h, id)).toEqual(["2026-10-03 Saturday 2.md", "2026-10-05 Monday.md", "2026-10-06 Tuesday.md"]);
-	});
-
 	it.each<[string, (backup: string) => string, string]>([
 		["on the day that was current when it was written, seen from the display zone", (b) => b, "2026-10-06"],
 		["also when another tool rewrote the file", (b) => JSON.stringify(JSON.parse(b), null, 2), "2026-10-06"],
@@ -1259,21 +1245,21 @@ describe("the notes of a repeating task's days", () => {
 		h.clock.set("2026-10-05T22:30:00.000Z");
 		await h.app.tasks.create({ title: "Written now" });
 		await h.saveNow();
-		const backup = asSchema6(h.dbText()).replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2026-10-02T08:00:00.000Z"}');
+		const backup = oldText(h.store.data, 6).replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2026-10-02T08:00:00.000Z"}');
 		h.clock.set("2026-10-20T10:00:00.000Z");
 		const r = h.app.data.previewImport(as(backup));
 		if (!r.ok) throw new Error(r.message);
 		await h.app.data.importReplace(r.preview);
-		expect(days(h, id)).toEqual([`${date} Gym.md`]);
+		expect([task(h, id).scheduled, task(h, id).descriptionNote?.path]).toEqual([day(date), "Gym.md"]);
 	});
 
 	it("#221: the preview of a backup with two notes on one day says which link stays and which goes", async () => {
 		const { h } = await gym({ "2026-10-05": "Day.md" });
 		await h.saveNow();
-		const clean = h.app.data.previewImport(h.dbText());
+		const clean = h.app.data.previewImport(oldText(h.store.data));
 		if (!clean.ok) throw new Error(clean.message);
 		expect(clean.preview.issues).toEqual([]);
-		const r = h.app.data.previewImport(h.dbText().replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2020-01-01T08:00:00.000Z"}'));
+		const r = h.app.data.previewImport(oldText(h.store.data).replace('"title":"Gym"', '"title":"Gym","descriptionNote":{"path":"Gym.md","linkedAt":"2020-01-01T08:00:00.000Z"}'));
 		if (!r.ok) throw new Error(r.message);
 		expect(r.preview.issues).toEqual(['The repeating task "Gym" had two notes on October 5: "Day.md" stays linked, the link to "Gym.md" was removed.']);
 	});

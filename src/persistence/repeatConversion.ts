@@ -25,6 +25,16 @@ export interface DroppedDays {
 	days: number;
 }
 
+/** `dropped` in words, a line per kind that is there. */
+export function leftOutTexts({ notes, moves, days }: DroppedDays): string[] {
+	const lines: [number, string, string][] = [
+		[notes, "link to a note of a day that was not completed", "links to notes of days that were not completed"],
+		[moves, "coming date of a repeating task that was moved on its own", "coming dates of repeating tasks that were moved on their own"],
+		[days, "completed day of a repeating task that was deleted", "completed days of repeating tasks that were deleted"],
+	];
+	return lines.flatMap(([n, one, many]) => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}.`]));
+}
+
 /** The id of the task a done day becomes: the same on every computer, and no other task can have it. */
 const doneDayId = (taskId: ID, date: LocalDate): ID => `${taskId}-${date}`;
 

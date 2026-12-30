@@ -11,7 +11,7 @@ import { REFERENCES } from "../../src/persistence/references";
 import { done, repeating, rule, series } from "../domain/recurrence-fixtures";
 import { TAG_LENGTH_MESSAGE } from "../../src/domain/tags";
 import { appHarness } from "../app/harness";
-import { CALENDAR, frozenText, load, loadWithIssues, makeSection, makeTag, makeTask } from "./fixtures";
+import { CALENDAR, frozenText, load, loadWithIssues, makeSection, makeTag, makeTask, oldText, readOld } from "./fixtures";
 
 describe("sections", () => {
 	// Repairs on load for sections and Task.sectionId. Each one records an issue.
@@ -549,14 +549,14 @@ describe("links a file left broken", () => {
 
 describe("the notes of a repeating task's days", () => {
 	const text = (row: object): string => {
-		const base = load(serializeDb(createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d", now: "2026-10-01T08:00:00.000Z" })));
-		return serializeDb(base).replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(row)}]`);
+		const base = createEmptyDb({ dbId: "db-1", revision: "r-1", deviceId: "d", now: "2026-10-01T08:00:00.000Z" });
+		return oldText(base).replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(row)}]`);
 	};
 	const good = { taskId: "gone", occurrenceDate: "2026-10-05", note: { path: "A.md", linkedAt: "2026-10-05T08:00:00.000Z" }, modifiedAt: "2026-10-05T08:00:00.000Z" };
 
 	it("#221: one whose task is missing, and its unknown fields, are kept with no issue", () => {
 		const row = { ...good, later: 1, note: { ...good.note, heading: "x" } };
-		const r = loadWithIssues(text(row));
+		const r = readOld(text(row));
 		expect(r.issues).toEqual([]);
 		expect([...r.data.occurrenceOverrides]).toEqual([["gone:2026-10-05", row]]);
 	});
@@ -567,7 +567,7 @@ describe("the notes of a repeating task's days", () => {
 		["no note", { ...good, note: null }],
 		["a note without a path", { ...good, note: { linkedAt: good.modifiedAt } }],
 	])("#221: one with %s is removed with an issue, and the file still opens", (_name, row) => {
-		const r = loadWithIssues(text(row));
+		const r = readOld(text(row));
 		expect(r.data.occurrenceOverrides.size).toBe(0);
 		expect(r.issues).toHaveLength(1);
 		expect(r.issues[0]).toContain("damaged");
@@ -581,15 +581,11 @@ describe("the notes of a repeating task's days", () => {
 		["a day", movedTo],
 		["a day and time in a zone", timed],
 		["a day with a field this version does not know", { ...movedTo, later: 1 }],
-	])("#13: a date moved to %s, without a note, is kept with no issue and written back as it was", (_name, to) => {
+	])("#13: a date moved to %s, without a note, is kept with no issue", (_name, to) => {
 		const row = { taskId: "gone", occurrenceDate: "2026-10-05", movedTo: to, modifiedAt: good.modifiedAt, later: 1 };
-		const r = loadWithIssues(text(row));
+		const r = readOld(text(row));
 		expect(r.issues).toEqual([]);
 		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...row, note: null });
-		const again = loadWithIssues(serializeDb(r.data));
-		expect(again.issues).toEqual([]);
-		expect(serializeDb(again.data)).toBe(serializeDb(r.data));
-		expect(serializeDb(r.data)).not.toContain('"note":null');
 	});
 
 	it.each<[string, object, object | null, string]>([
@@ -601,14 +597,14 @@ describe("the notes of a repeating task's days", () => {
 		["an unreadable moved date with an unreadable note is removed", { ...good, note: 5, movedTo: 5 }, null, "The moved date of a repeating task's day (2026-10-05)"],
 		["a record with neither is removed", bare, null, "The note link of a repeating task's day (2026-10-05)"],
 	])("#13: %s, with one issue", (_name, row, kept, issue) => {
-		const r = loadWithIssues(text(row));
+		const r = readOld(text(row));
 		expect([...r.data.occurrenceOverrides.values()]).toEqual(kept === null ? [] : [kept]);
 		expect(r.issues).toHaveLength(1);
 		expect(r.issues[0]).toContain(`${issue} was damaged and has been removed`);
 	});
 
 	it("#221: an unreadable time is set to the oldest possible, and the link is kept", () => {
-		const r = loadWithIssues(text({ ...good, modifiedAt: 5 }));
+		const r = readOld(text({ ...good, modifiedAt: 5 }));
 		expect(r.issues).toHaveLength(1);
 		expect(r.data.occurrenceOverrides.get("gone:2026-10-05")).toEqual({ ...good, modifiedAt: "1970-01-01T00:00:00.000Z" });
 	});

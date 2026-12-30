@@ -302,7 +302,7 @@ export class DataService {
 		const changes = diffCollections(basis, merged);
 		return {
 			ok: true,
-			preview: { schemaVersion: data.meta.schemaVersion, migratedFrom: result.migratedFrom, counts, changes, issues: result.issues, data, basis, merged },
+			preview: { schemaVersion: data.meta.schemaVersion, migratedFrom: result.migratedFrom, counts, changes, issues: [...result.issues, ...result.leftOut], data, basis, merged },
 		};
 	}
 

@@ -7,7 +7,7 @@ import { createEmptyDb, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { done, rule, series } from "../domain/recurrence-fixtures";
 import { taskId } from "../helpers";
-import { CALENDAR, loadWithIssues, makeTask } from "../persistence/fixtures";
+import { CALENDAR, loadWithIssues, makeTask, oldText } from "../persistence/fixtures";
 import { measured, perfLog, timeBoth } from "./measure";
 
 // The upgrade of a large database to repeating tasks that are normal tasks: 50,000 tasks, 500 of them done every day for
@@ -50,7 +50,7 @@ describe("converting repeating tasks at 50,000 tasks", () => {
 
 		const { data } = convert(full);
 		expect(data.tasks.size).toBe(50_000 + 500 * DAYS);
-		const before = serializeDb(full);
+		const before = oldText(full);
 		const after = measured(() => asFile(data));
 		perfLog(`repeat conversion, 12,500 -> 50,000 tasks: ${small.toFixed(0)} ms -> ${large.toFixed(0)} ms`);
 		perfLog(`repeat conversion, file: ${megabytes(before)} MB -> ${megabytes(after.result)} MB, written in ${after.ms.toFixed(0)} ms`);

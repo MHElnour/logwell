@@ -406,7 +406,7 @@ export class DbSession {
 				actionNotice(`Some database records need your attention: ${e.notes.slice(0, 3).join(" ")}${e.notes.length > 3 ? " …" : ""}`, []);
 				break;
 			case "migrated":
-				actionNotice(`The database was upgraded from schema ${e.from} to ${e.to}. A backup was taken first.`, []);
+				actionNotice(`The database was upgraded from schema ${e.from} to ${e.to}. A backup was taken first.${e.leftOut.length === 0 ? "" : ` Only the backup still has: ${e.leftOut.join(" ")}`}`, []);
 				break;
 			case "backup-error":
 				// Only the backup failed: the database file is as saved, so no save is retried.
