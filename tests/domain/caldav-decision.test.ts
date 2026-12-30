@@ -143,7 +143,7 @@ describe("a task with a link", () => {
 		["the event was deleted and the task moved here: it comes back", task({ scheduled: AT_15 }), GONE, "create"],
 		["the event was cancelled and the task moved here: it comes back", task({ scheduled: AT_15 }), there(cancelled), "sync"],
 		["the event of a finished task was deleted: only the link goes", task(DONE), GONE, "unlink"],
-		["the event of a finished task was cancelled: only the link goes", task(DONE), there(cancelled), "unlink"],
+		["the event of a finished task was cancelled: the link learns it", task(DONE), there(cancelled), "sync"],
 		["the event of a finished task was deleted and the task moved here: only the link goes", task({ ...DONE, scheduled: AT_15 }), GONE, "unlink"],
 		["the task has no date any more: its event is read first", task(NO_DATE), there(null, "v1"), "read"],
 		["the task has no date any more and its event was read: it is deleted", task(NO_DATE), there(textOf(AGREED), "v1"), "delete"],
@@ -191,6 +191,32 @@ describe("a task with a link", () => {
 		const back = synced(decideFor(moved, linkOf(), there(cancelled)));
 		expect(back.putBack).toBe(true);
 		expect(summaryAfter(back)).toMatchObject({ cancelled: false, start: AT_15 });
+	});
+
+	describe("the cancelled event of a finished task", () => {
+		const crossedOut = there(cancelledOf(edited(textOf(task(DONE)), { title: "✓ Call Sam", more: ["LOCATION:Room 4"] })));
+		const first = decideFor(task(DONE), linkOf(task(DONE)), crossedOut);
+		const link = linkOf(AGREED, "link" in first ? first.link : {});
+
+		it("stays as the user left it, with its link, and is not read again", () => {
+			expect(first).toEqual({ kind: "sync", patch: {}, lost: {}, rewrite: false, link: { etag: "v2", base: syncedValues(task(DONE)) }, send: null, putBack: false });
+			expect(decideFor(task(DONE), link, there(null))).toEqual({ kind: "nothing" });
+		});
+
+		it.each<[string, Task | null]>([
+			["has no date any more", task({ ...DONE, ...NO_DATE })],
+			["repeats", task({ ...DONE, ...REPEATS })],
+			["goes to the Trash", null],
+		])("is deleted when the task %s", (_name, t) => {
+			expectAction(decideFor(t, link, crossedOut), { kind: "delete", etag: "v2", lost: {}, hadUserText: true });
+		});
+
+		it("comes back without a word when the task is opened again, as after a deletion", () => {
+			const back = synced(decideFor(task(), link, crossedOut));
+			expectAction(back, { patch: {}, lost: {}, rewrite: false, putBack: false, link: { etag: "v2", base: {}, sent: sentOf(AGREED) } });
+			expect(summaryAfter(back)).toMatchObject({ cancelled: false, summary: "Call the bank", start: AT_10 });
+			expectAction(decideFor(task(), null, GONE), { kind: "create", putBack: false });
+		});
 	});
 
 	const renamedThere = edited(textOf(AGREED), { title: "Call Sam" });
@@ -814,6 +840,7 @@ describe("many events gone at once", () => {
 	const unlinkedCrossedOut = decided(task(), null, there(cancelled));
 	const foreign = decided(task(), linkOf(AGREED, { calendar: "c-0" }), GONE);
 	const onItsWay = decided(task(), linkOf(AGREED, { etag: null, base: {}, sent: sentOf(AGREED) }), GONE);
+	const reopened = decided(task(), linkOf(task(DONE)), there(cancelledOf(textOf(task(DONE))), "v1"));
 	const crossedOutOnItsWay = decided(task(), linkOf(AGREED, { etag: null, base: {}, sent: sentOf(AGREED) }), there(cancelled));
 	const times = (n: number, d: Decided): Decided[] => Array.from({ length: n }, () => ({ ...d }));
 	const NONE: ReadonlySet<string> = new Set();
@@ -834,6 +861,7 @@ describe("many events gone at once", () => {
 		["events on their way after a send that failed", [...times(9, onItsWay), ...times(9, crossedOutOnItsWay), kept], 0],
 		["all, beside a link of another connection", [...times(2, deleted), ...times(3, foreign)], 2],
 		["all, beside tasks without a date", [...times(2, deleted), ...times(3, undated)], 2],
+		["cancelled ones of finished tasks opened again", [...times(9, reopened), kept], 0],
 		["cancelled ones that had no link", [...times(9, unlinkedCrossedOut), kept], 0],
 		["many of finished tasks", [...times(9, finished), kept], 0],
 		["many of tasks in the Trash", [...times(9, trashed), kept], 0],

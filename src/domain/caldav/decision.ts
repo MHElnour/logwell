@@ -249,8 +249,9 @@ export function decide(input: CalendarDecision): CalendarAction {
 	const isDeleting = link?.sent !== undefined && isEmpty(link.sent);
 	// The event as it was when its delete was stored, and with it everything there is to tell.
 	const isSameDelete = isDeleting && link.etag === event.etag;
-	// The user gave its task a date again, or the cancellation was told of when the send without an answer was stored.
-	const isTold = read.cancelled && (link === null || (isDeleting ? isSameDelete : isWithoutEvent(link) && arrived === false));
+	// The user gave its task a date again, the link knew of the cancellation (its task was finished), or it was told of when
+	// the send without an answer was stored.
+	const isTold = read.cancelled && (link === null || link.etag === event.etag || (!isDeleting && isWithoutEvent(link) && arrived === false));
 	const isCleared = synced?.status === "open" && read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed);
 	if (synced === null || isCleared) {
 		const like = agreed[0]?.task ?? task;
@@ -258,7 +259,11 @@ export function decide(input: CalendarDecision): CalendarAction {
 		const remove: DeleteAction = { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText && !isSameDelete };
 		return isCleared ? { kind: "clear", remove } : remove;
 	}
-	if (read.cancelled && synced.status === "completed") return { kind: link === null ? "nothing" : "unlink" };
+	if (read.cancelled && synced.status === "completed") {
+		// It stays as the user left it. The link stays too, or nobody would delete the event once the task needs none.
+		const base = syncedValues(synced, shownAsIn(read, agreed));
+		return link === null ? { kind: "nothing" } : { kind: "sync", patch: {}, lost: {}, rewrite: false, link: { etag: event.etag, base }, send: null, putBack: false };
+	}
 	return merge(input, synced, agreed, event.etag, event.text, read, isTold);
 }
 
