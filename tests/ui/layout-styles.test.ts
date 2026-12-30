@@ -168,7 +168,7 @@ describe("list column", () => {
 		const btn = cssBlock(".cp-root .cp-segmented > button {");
 		expect(btn).toMatch(/white-space:\s*nowrap/);
 		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
-		expect(cssBlock(".cp-root .cp-segmented > button::after {")).toMatch(/var\(--cp-hit\)/);
+		expect(cssBlock(".cp-root .cp-segmented > button::after,")).toMatch(/var\(--cp-hit\)/);
 		expect(cssBlock('.cp-root .cp-segmented > button[aria-pressed="true"],')).toMatch(/background:\s*var\(--cp-seg-active\)/);
 		for (const old of [".cp-mode-switch", ".cp-mode-button", ".cp-cal-mode", ".cp-cal-mode-btn"]) {
 			expect(bare, old).not.toContain(old);
@@ -909,7 +909,7 @@ describe("shared bordered button and dialog form styles", () => {
 		expect(btn).toMatch(/background:\s*var\(--cp-surface\)/);
 		expect(btn).toMatch(/height:\s*var\(--cp-control-h\)/);
 		expect(btn).toMatch(/white-space:\s*nowrap/);
-		const after = cssBlock(".checkpoint-view .cp-bordered-button::after {");
+		const after = cssBlock(".checkpoint-view .cp-bordered-button::after,");
 		expect(after).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
 		expect(after).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
 		const primary = cssBlock(".checkpoint-view .cp-bordered-button.is-primary {");
@@ -940,7 +940,7 @@ describe("shared bordered button and dialog form styles", () => {
 		expect(cssBlock(".checkpoint-icon-picker .cp-color-choice.is-default {")).toMatch(/linear-gradient/);
 		expect(cssBlock('.checkpoint-icon-picker .cp-color-choice[aria-pressed="true"] {')).toMatch(/border-color:\s*var\(--text-normal\)/);
 		// Touch swatches get a full 44 px target centered outside the 2 px border without overlapping neighbours.
-		const mobileSwatch = cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-choice::after,\nbody.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after {");
+		const mobileSwatch = cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-choice::after,\nbody.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,");
 		expect(mobileSwatch).toMatch(/width:\s*max\(100%, var\(--cp-hit\)\)/);
 		expect(mobileSwatch).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
 		expect(cssBlock("body.is-mobile .checkpoint-icon-picker .cp-color-row {")).toMatch(/gap:\s*max\(var\(--size-4-2\),\s*10px\)/);
@@ -962,7 +962,7 @@ describe("shared bordered button and dialog form styles", () => {
 		expect(bare.indexOf(destSel)).toBeGreaterThan(bare.indexOf(ctaSel));
 		expect(bare).not.toMatch(/\.checkpoint-icon-picker[^}]*\.mod-warning/);
 		// Dialog button touch target is declared once unconditionally.
-		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions button::after,\n.checkpoint-icon-picker .setting-item-control button::after {")).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
+		expect(cssBlock(".checkpoint-icon-picker .cp-dialog-actions button::after,\n.checkpoint-icon-picker .setting-item-control button::after,")).toMatch(/height:\s*max\(100%, var\(--cp-hit\)\)/);
 		expect(bare).not.toContain("body.is-mobile .checkpoint-icon-picker .cp-dialog-actions button::after");
 		// Icon picker None button keeps hover and 44 px touch height.
 		expect(cssBlock(".checkpoint-icon-picker .cp-icon-none:hover {")).toMatch(/background:\s*var\(--background-modifier-hover\)/);
@@ -1049,6 +1049,10 @@ describe("Data and Trash styles", () => {
 });
 
 describe("dialog styles", () => {
+	it("writes the larger touch area once, plus the rule for a coarse pointer", () => {
+		expect(uncommented(css).match(/width:\s*max\(100%, var\(--cp-hit\)\)/g)).toHaveLength(2);
+	});
+
 	it("#247: shared .cp-segmented reaches dialogs, icon grid uses 36px/44px cells, and choice cards use the Logwell accent", () => {
 		const bare = uncommented(css);
 		expect(bare).toContain(".checkpoint-icon-picker .cp-segmented");
