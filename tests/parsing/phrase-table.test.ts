@@ -953,10 +953,13 @@ describe("6. Rules that always hold", () => {
 		["before the end of the day", { in: "Pay rent May 5 1200 EOD", title: "Pay rent 1200", d: "2027-05-05" }],
 		["beside a repeat word that is title text", { in: "Pay weekly rent Oct 31 1200 at 5pm", title: "Pay weekly rent 1200", s: "2026-10-31T17:00" }],
 		["with other words before a time, which is then on its own", { in: "Pay Oct 31 1200 euros at 5pm", title: "Pay Oct 31 1200 euros", s: "2026-10-07T17:00" }],
+		["2000 before the date, with a currency sign", { in: "Pay $2000 Oct 31", locale: "any", title: "Pay $2000", s: "2026-10-31", brief: ["scheduled|applied|Oct 31"] }],
+		["after a date, joined to another number", { in: "Call Oct 20 1200-1300", locale: "any", title: "Call 1200-1300", s: "2026-10-20", brief: ["scheduled|applied|Oct 20"] }],
+		["in a date with a month by its name", { in: "Order Oct-31-1200", locale: "any", title: "Order Oct-31-1200", brief: [] }],
 		["in a date of numbers", { in: "Order 10/31/1200", title: "Order 10/31/1200", brief: [] }],
 		["in a date of numbers, the year first", { in: "Order 2500-10-31", locale: "any", title: "Order 2500-10-31", brief: [] }],
 	])("#324: a number of four digits that is not 2000 to 2099 is title text beside any date: %s", (_name, row) => {
-		for (const zone of ZONES) check(row, zone);
+		for (const zone of ZONES) for (const locale of row.locale === "any" ? LOCALES : [row.locale ?? "en"]) check(row, zone, locale);
 	});
 
 	it.each<[name: string, row: Row]>([
