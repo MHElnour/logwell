@@ -1,6 +1,6 @@
 import { useRef } from "preact/hooks";
-import { type ListEntry, type QueryContext, isOpenEntry } from "../domain/queries";
-import type { SubtaskCount } from "../domain/tasks";
+import type { ListEntry, QueryContext } from "../domain/queries";
+import { isOpen, type SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { taskMenu } from "./actions";
@@ -101,7 +101,7 @@ function sameRow(a: RowProps, b: RowProps): boolean {
 
 function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks, onSelect, dragging, showMatrix = true, setSize, posInSet, block, groupDay }: RowProps) {
 	const { task } = entry;
-	const done = !isOpenEntry(entry);
+	const done = !isOpen(entry.task);
 	const due = dueSpecOf(task);
 	const tone = toneOf(done, due, ctx);
 	const open = () => onSelect(task.id);

@@ -1,6 +1,6 @@
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type QueryContext, isDeadlineMissed, isOverdue, noteOf } from "../domain/queries";
+import { type QueryContext, isDeadlineMissed, isOverdue } from "../domain/queries";
 import { describeRepeat, shownRepeat } from "../domain/repeat";
 import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
@@ -398,7 +398,7 @@ function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData
 function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; onSelect: Select }) {
 	const [, setTick] = useState(0);
 	const { tasks } = host.app;
-	const note = noteOf(task, host.app.queryContext());
+	const note = task.descriptionNote;
 	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
 	const areaRef = useRef<HTMLDivElement>(null);
 	/** Set by a button whose write changes the note: the button may go, and the one in its place takes the focus. */
@@ -412,7 +412,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 	const linkPath = (path: string) => {
 		// Compared at write time: the note may have been linked while the picker was open, and then nothing changes.
 		const current = host.app.store.state.tasks.get(task.id);
-		takesFocus.current = current !== undefined && path !== noteOf(current, host.app.queryContext())?.path;
+		takesFocus.current = current !== undefined && path !== current.descriptionNote?.path;
 		return tasks.linkNote(task.id, path).catch((err: unknown) => {
 			takesFocus.current = false;
 			host.error(err);
@@ -516,7 +516,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 					<div class="cp-also-linked">
 						<span class="cp-also-linked-label">Also linked from</span>
 						<ul>
-							{also.map(({ task: t }) => (
+							{also.map((t) => (
 								<li key={t.id}>
 									<TaskLink task={t} onSelect={onSelect} />
 								</li>

@@ -80,7 +80,7 @@ describe("the hold in a task block", () => {
 	// tasks it showed last time (not a status map of every task), and uses the timers of its own window.
 
 	const task = (status: Task["status"], id = "a"): Task => ({ id, title: id.toUpperCase(), status }) as Task;
-	const entry = (t: Task): ListEntry => ({ task: t, depth: 0, parentTitle: null, schedule: null, occurrence: null });
+	const entry = (t: Task): ListEntry => ({ task: t, depth: 0, parentTitle: null });
 
 	/** A task map that only answers `get`: iterating it fails the test. */
 	class GetOnly extends Map<ID, Task> {

@@ -2,9 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settle } from "../ui/app-helpers";
 import { FocusService } from "../../src/app/FocusService";
-import { RecurrenceService } from "../../src/app/RecurrenceService";
+import { TaskService } from "../../src/app/TaskService";
 import { DbSession } from "../../src/obsidian/session";
-import { plainRule } from "../../src/domain/recurrence";
 import { SAVE_DEBOUNCE_MS } from "../../src/persistence/CpbaseStore";
 import { CURRENT_SCHEMA_VERSION, createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
@@ -633,39 +632,14 @@ describe("#134: failures that used to show nothing", () => {
 		const session = plugin.session!;
 		const failure = new Error("disk error");
 		vi.spyOn(session.app.tasks, "purgeExpired").mockRejectedValueOnce(failure);
-		const endSeries = vi.spyOn(session.app.recurrence, "endExhaustedSeries");
 		await expect(session.hourlyCleanup()).resolves.toBeUndefined();
 		expect(notices.errors).toEqual([failure]);
 		expect(notices.contexts[0]).toMatch(/Trash/);
-		expect(endSeries).not.toHaveBeenCalled();
 
 		const { DomainError } = await import("../../src/domain/errors");
 		vi.spyOn(session.app.tasks, "purgeExpired").mockRejectedValueOnce(new DomainError("ReadOnly", "read-only"));
 		await expect(session.hourlyCleanup()).resolves.toBeUndefined();
 		expect(notices.errors).toEqual([failure]);
-	});
-
-	it("#264: a subtask checked for a missed day is unchecked on open and by the hourly cleanup", async () => {
-		const on = (day: string) => vi.setSystemTime(new Date(`2026-10-${day}T10:00:00.000Z`));
-		on("04");
-		const fake = setup();
-		const recurrence = { anchor: "2026-10-04", versions: [{ effectiveFrom: "2026-10-04", rule: plainRule("daily") }], end: { kind: "never" as const }, endedAt: null };
-		fake.files.set(A, descendant(fake.files.get(A)!, (d) => {
-			const parent = withTask(d, makeTask("series", { recurrence })).next;
-			return withTask(parent, makeTask("sub", { parentId: "series", status: "completed", completedAt: "2026-10-04T09:00:00.000Z" })).next;
-		}, "r-subtask00001"));
-		on("05");
-		const plugin = await loadPlugin(fake, A);
-		const session = plugin.session!;
-		const status = () => session.app.store.state.tasks.get("sub")!.status;
-		expect(status()).toBe("open");
-		await session.app.tasks.complete("sub");
-		await session.hourlyCleanup();
-		expect(status()).toBe("completed");
-		on("06");
-		await session.hourlyCleanup();
-		expect(status()).toBe("open");
-		expect(notices.errors).toEqual([]);
 	});
 
 	it("#134: a settings save that fails after following a moved database is shown", async () => {
@@ -1106,7 +1080,7 @@ describe("unloading while a database opens or a switch runs", () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
 		const sessions = trackSessions();
-		vi.spyOn(RecurrenceService.prototype, "endExhaustedSeries").mockRejectedValue(new Error("Could not end the series."));
+		vi.spyOn(TaskService.prototype, "purgeExpired").mockRejectedValue(new Error("Could not purge the Trash."));
 		await plugin.setActiveDatabase(B);
 		expect(plugin.session).toBeNull();
 		expect(sessions.opened.map((s) => s.path)).toEqual([B]);

@@ -46,7 +46,6 @@ const updated = (text: string, t: CalendarTask): string => {
 };
 
 describe("which tasks have an event", () => {
-	const weekly = { recurrence: {} as Task["recurrence"], scheduled: null };
 	it.each<[string, Partial<Task>, boolean]>([
 		["a scheduled day", {}, true],
 		["a scheduled time", { scheduled: timed("2027-01-05T10:00", BERLIN) }, true],
@@ -54,8 +53,7 @@ describe("which tasks have an event", () => {
 		["a completed scheduled task", { status: "completed", completedAt: NOW }, true],
 		["a deadline alone", { scheduled: null, deadline: day("2027-01-09") }, false],
 		["no date", { scheduled: null }, false],
-		["a repeating task", weekly, false],
-		["a repeating task on a date of its own", { repeat: { rule: "FREQ=DAILY", start: day("2027-01-05") } }, false],
+		["a repeating task", { repeat: { rule: "FREQ=DAILY", start: day("2027-01-05") } }, false],
 	])("%s", (_name, patch, expected) => {
 		const t = task(patch);
 		expect(syncsToCalendar(t)).toBe(expected);

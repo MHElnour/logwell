@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, laterMove, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, ownToday, projectOccurrences, recountedRecord, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, resolvedOn, restartedRule, restartedSeries, ruleAt, ruleSpec, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, weekdayOf } from "../../src/domain/recurrence";
+import { type OccurrenceContext, comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, laterMove, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, ownToday, projectOccurrences, recountedRecord, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, resolvedOn, restartedRule, restartedSeries, ruleAt, ruleSpec, seriesAnchor, staleMoves, startRecurrence, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type WeekStart, type Weekday } from "../../src/domain/types";
 import { dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
 import { dateRange, done, movedDate, movesOf, noted, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
-const ctx: QueryContext = { today: "2026-10-05", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO", movesOf: movesOf() };
+const ctx: OccurrenceContext = { today: "2026-10-05", zone: "Europe/Berlin", weekStart: "MO", movesOf: movesOf() };
 
 describe("occurrencesBetween", () => {
 	it("daily: every day from the anchor, never before it", () => {
@@ -600,7 +599,7 @@ describe("projectOccurrences", () => {
 	});
 });
 
-describe("indexOccurrenceRecords and scheduleResolver", () => {
+describe("indexOccurrenceRecords", () => {
 	it("groups records by task, sorted by date, and caches per map", () => {
 		const map = new Map<string, OccurrenceRecord>(
 			[done("2026-10-03"), done("2026-10-01"), done("2026-10-02", "2026-10-02", "t2")].map((r) => [`${r.taskId}:${r.occurrenceDate}`, r]),
@@ -609,16 +608,6 @@ describe("indexOccurrenceRecords and scheduleResolver", () => {
 		expect(index.get("t1")?.map((r) => r.occurrenceDate)).toEqual(["2026-10-01", "2026-10-03"]);
 		expect(index.get("t2")).toHaveLength(1);
 		expect(indexOccurrenceRecords(map)).toBe(index);
-	});
-
-	it("resolves like effectiveSchedule, once per task", () => {
-		const t = repeating(series("2026-10-01", rule()));
-		const plain = repeating(null, { id: "t2", scheduled: { kind: "date", date: "2026-10-09" } });
-		const map = new Map([["t1:2026-10-01", done("2026-10-01")]]);
-		const resolve = scheduleResolver({ occurrenceRecords: map }, { ...ctx, today: "2026-10-01" });
-		expect(resolve(t)).toEqual({ kind: "date", date: "2026-10-02" });
-		expect(resolve(t)).toBe(resolve(t));
-		expect(resolve(plain)).toEqual({ kind: "date", date: "2026-10-09" });
 	});
 });
 
@@ -878,7 +867,7 @@ describe("yearly repeats", () => {
 	// A yearly repeat (#12): every N years on the anchor's month and day.
 
 	const yearly = (patch: Parameters<typeof rule>[0] = {}) => rule({ freq: "yearly", ...patch });
-	const ctx: QueryContext = { today: "2026-10-05", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO", movesOf: movesOf() };
+	const ctx: OccurrenceContext = { today: "2026-10-05", zone: "Europe/Berlin", weekStart: "MO", movesOf: movesOf() };
 
 	describe("yearly occurrences (#12)", () => {
 		it("#12: is a stored frequency", () => {

@@ -1,8 +1,8 @@
 import type { TargetedKeyboardEvent } from "preact";
 import { useRef } from "preact/hooks";
 import type { BoardCard as BoardCardData } from "../../domain/board";
-import { type ListEntry, type QueryContext, isOpenEntry } from "../../domain/queries";
-import type { SubtaskCount } from "../../domain/tasks";
+import type { ListEntry, QueryContext } from "../../domain/queries";
+import { isOpen, type SubtaskCount } from "../../domain/tasks";
 import type { ID, LocalDate } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import { taskMenu } from "../actions";
@@ -49,7 +49,7 @@ function BoardMeta({ host, state, ctx, entry, isSub, showCategory, subtasks, gro
 	groupDay: LocalDate | null;
 }) {
 	const { task } = entry;
-	const done = !isOpenEntry(entry);
+	const done = !isOpen(entry.task);
 	const due = dueSpecOf(task);
 	const date = due === null ? null : dueMark(host, task, due, toneOf(done, due, ctx), ctx, groupDay);
 	const options = { showCategory, showMatrix: true, subtasks };
@@ -79,7 +79,7 @@ function BoardItem(props: CommonProps & {
 }) {
 	const { host, state, ctx, entry, isSub } = props;
 	const { task } = entry;
-	const done = !isOpenEntry(entry);
+	const done = !isOpen(entry.task);
 	const itemRef = useRef<HTMLDivElement>(null);
 	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, itemRef);
 

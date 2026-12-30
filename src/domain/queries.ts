@@ -1,9 +1,7 @@
-import { indexOccurrenceRecords, type OccurrenceMoves, recordSpec } from "./recurrence";
 import { addDays, dateOf, dateSpecDate, dateSpecSortValue, dayNum, weekStartOfDay } from "./time";
-import { compareSortKeys } from "./sortKey";
 import { isUnderTag } from "./tags";
-import { compareTasksBySortKey, isOpen } from "./tasks";
-import { type DateSpec, type DescriptionNote, type ID, INBOX_ID, type LocalDate, type OccurrenceRecord, type Priority, type Task, type TaskStatus, type WeekStart } from "./types";
+import { compareNewestFirst, compareTasksBySortKey, isOpen } from "./tasks";
+import { type DateSpec, type ID, INBOX_ID, type LocalDate, type Priority, type Task, type TaskStatus, type WeekStart } from "./types";
 
 // List and filter queries. Pure functions
 // over task records; the app layer feeds them the current state.
@@ -15,16 +13,6 @@ export interface QueryContext {
 	upcomingDays: number;
 	/** The "Week starts on" setting; weekly repeats with an interval count weeks from it. */
 	weekStart: WeekStart;
-	/** The one reader of the moved dates of a repeating task (the engine's movesResolver). */
-	movesOf: (taskId: ID) => OccurrenceMoves;
-	/**
-	 * The one reader of "when is it due" (the engine's effectiveSchedule): the current occurrence of
-	 * a repeating task, `task.scheduled` otherwise. CheckpointApp.queryContext() supplies it; a context
-	 * without it (domain tests, plain data) reads `task.scheduled`.
-	 */
-	schedule?: (task: Task) => DateSpec | null;
-	/** The reader behind `noteOf` for a day of a repeating task (the engine's noteResolver). Supplied like `schedule`. */
-	note?: (task: Task, day?: LocalDate) => DescriptionNote | null;
 }
 
 export interface ListEntry {
@@ -33,13 +21,6 @@ export interface ListEntry {
 	depth: 0 | 1;
 	/** Set when a subtask is shown without its parent ("Parent ›"). */
 	parentTitle: string | null;
-	/**
-	 * The effective schedule of the row: `task.scheduled` for a plain task, the current occurrence
-	 * for a repeating one, null when the series ended (or the task has no date).
-	 */
-	schedule: DateSpec | null;
-	/** Set only on a Completed-history row that stands for one done occurrence record. */
-	occurrence: { date: LocalDate; status: "done" } | null;
 }
 
 /** Heading color of a day or group: overdue red, today blue, tomorrow orange. */
@@ -53,7 +34,7 @@ export interface DateGroup {
 export type DateFilter = "any" | "overdue" | "today" | "next7" | "none" | "range";
 export type StatusFilter = "open" | "completed" | "all";
 
-/** Whether a status filter accepts a task, or a done occurrence (which counts as "completed"). The one status rule of the filter, the block and the Completed view. */
+/** Whether a status filter accepts a task of this status. The one status rule of the filter, the block and the Completed view. */
 export function statusAccepts(filter: StatusFilter, status: TaskStatus): boolean {
 	return filter === "all" || filter === status;
 }
@@ -129,24 +110,9 @@ export function specDate(spec: DateSpec | null, zone: string): LocalDate | null 
 	return spec === null ? null : dateSpecDate(spec, zone);
 }
 
-/** When the task is due: its current occurrence if it repeats, else its schedule. The single reader of "scheduled". */
-export function scheduleOf(task: Task, ctx: QueryContext): DateSpec | null {
-	// A raw read on purpose: the fallback of a context without a resolver (a plain task has no other source).
-	return ctx.schedule === undefined ? task.scheduled : ctx.schedule(task);
-}
-
-/**
- * The note a task shows: its own, or for a repeating task that of the day it stands on. With `day` (a Completed row, a
- * day in the calendar) the note of that day, also when the task no longer repeats. The single reader of "which note".
- */
-export function noteOf(task: Task, ctx: Pick<QueryContext, "note">, day?: LocalDate): DescriptionNote | null {
-	// A plain task has no other source.
-	return task.recurrence === null && day === undefined ? task.descriptionNote : (ctx.note?.(task, day) ?? null);
-}
-
 /** Overdue or due today: scheduled on or before today, or deadline on or before today. */
 export function isDueByToday(task: Task, ctx: QueryContext): boolean {
-	const s = specDate(scheduleOf(task, ctx), ctx.zone);
+	const s = specDate(task.scheduled, ctx.zone);
 	const d = specDate(task.deadline, ctx.zone);
 	return (s !== null && s <= ctx.today) || (d !== null && d <= ctx.today);
 }
@@ -157,9 +123,9 @@ export function hasPastDate(task: Task, ctx: QueryContext): boolean {
 	return hasPastSchedule(task, ctx) || (d !== null && d < ctx.today);
 }
 
-/** The effective schedule day is before today, whatever the status. */
+/** The schedule day is before today, whatever the status. */
 function hasPastSchedule(task: Task, ctx: QueryContext): boolean {
-	const s = specDate(scheduleOf(task, ctx), ctx.zone);
+	const s = specDate(task.scheduled, ctx.zone);
 	return s !== null && s < ctx.today;
 }
 
@@ -168,13 +134,13 @@ export function isDayMissed(task: Task, date: LocalDate, ctx: Pick<QueryContext,
 	return date < ctx.today && isOpen(task);
 }
 
-/** The schedule (a repeating task's current occurrence) has passed and the task is still open. */
+/** The schedule has passed and the task is still open. */
 export function isScheduleMissed(task: Task, ctx: QueryContext): boolean {
-	const s = specDate(scheduleOf(task, ctx), ctx.zone);
+	const s = specDate(task.scheduled, ctx.zone);
 	return s !== null && isDayMissed(task, s, ctx);
 }
 
-/** The effective schedule and the deadline are both before today, whatever the status. */
+/** The schedule and the deadline are both before today, whatever the status. */
 export function hasPastScheduleAndDeadline(task: Task, ctx: QueryContext): boolean {
 	const d = specDate(task.deadline, ctx.zone);
 	return d !== null && d < ctx.today && hasPastSchedule(task, ctx);
@@ -192,39 +158,32 @@ export function isDeadlineMissed(task: Task, ctx: Pick<QueryContext, "today" | "
 
 /** The date a task is listed under: its schedule, else its deadline. */
 export function keyDate(task: Task, ctx: QueryContext): LocalDate | null {
-	return specDate(scheduleOf(task, ctx), ctx.zone) ?? specDate(task.deadline, ctx.zone);
+	return specDate(task.scheduled, ctx.zone) ?? specDate(task.deadline, ctx.zone);
 }
 
-/** The sort value of a row: its effective schedule, else its deadline, else last. */
-export function dateSortValue(entry: Pick<ListEntry, "task" | "schedule">, zone: string): string {
-	const spec = entry.schedule ?? entry.task.deadline;
+/** The sort value of a task: its schedule, else its deadline, else last. */
+export function dateSortValue(task: Task, zone: string): string {
+	const spec = task.scheduled ?? task.deadline;
 	return spec === null ? "9999" : dateSpecSortValue(spec, zone);
 }
 
-/** A row for `task`: nested or not, with its effective schedule and no occurrence. */
-export function entryOf(task: Task, byId: ReadonlyMap<ID, Task>, ctx: QueryContext, depth: 0 | 1 = 0): ListEntry {
+/** A row for `task`: nested or not. */
+export function entryOf(task: Task, byId: ReadonlyMap<ID, Task>, depth: 0 | 1 = 0): ListEntry {
 	return {
 		task,
 		depth,
 		parentTitle: depth === 1 || task.parentId === null ? null : (byId.get(task.parentId)?.title ?? null),
-		schedule: scheduleOf(task, ctx),
-		occurrence: null,
 	};
 }
 
-export function flatEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: QueryContext): ListEntry[] {
-	return tasks.map((task) => entryOf(task, byId, ctx));
-}
-
-/** Whether a row stands for an open task: a finished day of a repeating task is not open, although its task is. */
-export function isOpenEntry(entry: ListEntry): boolean {
-	return entry.occurrence === null && isOpen(entry.task);
+export function flatEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>): ListEntry[] {
+	return tasks.map((task) => entryOf(task, byId));
 }
 
 /** How many rows in `entries` are open tasks (excludes completed subtasks kept under an open parent and rows lingering after completion). */
 export function countOpenEntries(entries: readonly ListEntry[]): number {
 	let n = 0;
-	for (const e of entries) if (isOpenEntry(e)) n++;
+	for (const e of entries) if (isOpen(e.task)) n++;
 	return n;
 }
 
@@ -234,7 +193,7 @@ export function countOpenEntries(entries: readonly ListEntry[]): number {
  * order (`compareTasksBySortKey`), so the roots and each parent's subtasks, taken from them in turn, are in it too
  * and nothing is sorted. Wrong for tasks in any other order.
  */
-export function arrangeHierarchy(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: QueryContext, presorted = false): ListEntry[] {
+export function arrangeHierarchy(tasks: Task[], byId: ReadonlyMap<ID, Task>, presorted = false): ListEntry[] {
 	const included = new Set(tasks.map((t) => t.id));
 	const children = new Map<ID, Task[]>();
 	const roots: Task[] = [];
@@ -250,10 +209,10 @@ export function arrangeHierarchy(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx
 	if (!presorted) roots.sort(compareTasksBySortKey);
 	const result: ListEntry[] = [];
 	for (const root of roots) {
-		result.push(entryOf(root, byId, ctx));
+		result.push(entryOf(root, byId));
 		const subtasks = children.get(root.id) ?? [];
 		for (const child of presorted ? subtasks : subtasks.sort(compareTasksBySortKey)) {
-			result.push(entryOf(child, byId, ctx, 1));
+			result.push(entryOf(child, byId, 1));
 		}
 	}
 	return result;
@@ -297,7 +256,7 @@ export function inViewScope(task: Task, scope: ViewScope, ctx: QueryContext): bo
 /** Today = overdue + today, open tasks and the completed ones `keep` holds, in sort-key order. Subtasks are prefixed. */
 export function todayEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: QueryContext, keep?: KeepPredicate): ListEntry[] {
 	const due = tasks.filter((t) => (isOpen(t) || keep?.(t) === true) && inViewScope(t, TODAY_SCOPE, ctx)).sort(compareTasksBySortKey);
-	return flatEntries(due, byId, ctx);
+	return flatEntries(due, byId);
 }
 
 let rangeCache: { today: LocalDate; days: number; range: { start: LocalDate; end: LocalDate } } | null = null;
@@ -341,7 +300,7 @@ export function upcomingGroups(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: 
 	}
 	return [...groups.entries()]
 		.sort(([a], [b]) => (a < b ? -1 : 1))
-		.map(([date, list]) => ({ date, entries: flatEntries(list.sort(compareTasksBySortKey), byId, ctx) }));
+		.map(([date, list]) => ({ date, entries: flatEntries(list.sort(compareTasksBySortKey), byId) }));
 }
 
 export function categoryEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: QueryContext, categoryId: ID, keep?: KeepPredicate, presorted = false): ListEntry[] {
@@ -349,71 +308,20 @@ export function categoryEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx:
 	return arrangeHierarchy(
 		tasks.filter((t) => (isOpen(t) || keep?.(t) === true) && inViewScope(t, scope, ctx)),
 		byId,
-		ctx,
 		presorted,
 	);
 }
 
-/** One done occurrence of a task that repeats, or did, before it becomes a Completed-history row. */
-export interface DoneOccurrence {
-	task: Task;
-	record: OccurrenceRecord;
+/** Completed rows, newest first and flat. */
+export function completedRows(done: readonly Task[], byId: ReadonlyMap<ID, Task>): ListEntry[] {
+	return flatEntries([...done].sort(compareNewestFirst), byId);
 }
 
-/**
- * Completed rows, newest first: completed tasks by `completedAt` and done occurrences by `resolvedAt`,
- * in one order. Ties: tasks before occurrences, tasks by sort key, occurrences by date (latest first) then
- * task id. An occurrence row's `schedule` is that occurrence's own date (and time), not the series' next one.
- */
-export function completedRows(done: readonly Task[], occurrences: readonly DoneOccurrence[], byId: ReadonlyMap<ID, Task>, ctx: QueryContext): ListEntry[] {
-	interface Item {
-		time: string;
-		task: Task;
-		record: OccurrenceRecord | null;
-	}
-	const items: Item[] = [
-		...done.map((task) => ({ time: task.completedAt ?? "", task, record: null })),
-		...occurrences.map(({ task, record }) => ({ time: record.resolvedAt, task, record })),
-	];
-	items.sort((a, b) => {
-		if (a.time !== b.time) return a.time < b.time ? 1 : -1;
-		if (a.record === null || b.record === null) return a.record === b.record ? compareTasksBySortKey(a.task, b.task) : a.record === null ? -1 : 1;
-		if (a.record.occurrenceDate !== b.record.occurrenceDate) return a.record.occurrenceDate < b.record.occurrenceDate ? 1 : -1;
-		return compareSortKeys(a.task.id, b.task.id);
-	});
-	return items.map(({ task, record }) => {
-		const entry = entryOf(task, byId, ctx);
-		if (record === null) return entry;
-		return { ...entry, schedule: recordSpec(record), occurrence: { date: record.occurrenceDate, status: "done" } };
-	});
-}
-
-/**
- * The done occurrences that pass the caller's tests, for Completed rows, also those of a task that no longer repeats:
- * `inTask` is asked once per task that has records, `inRecord` once per done record of a task that passed. The series task itself stays open,
- * so a task filter (status included) cannot find them. Shared by the Completed view and a task block.
- */
-export function collectDoneOccurrences(
-	state: { readonly tasks: ReadonlyMap<ID, Task>; readonly occurrenceRecords: ReadonlyMap<string, OccurrenceRecord> },
-	inTask: (task: Task) => boolean,
-	inRecord: (task: Task, record: OccurrenceRecord) => boolean,
-): DoneOccurrence[] {
-	const out: DoneOccurrence[] = [];
-	for (const [taskId, records] of indexOccurrenceRecords(state.occurrenceRecords)) {
-		const task = state.tasks.get(taskId);
-		if (task === undefined || !inTask(task)) continue;
-		for (const record of records) if (record.status === "done" && inRecord(task, record)) out.push({ task, record });
-	}
-	return out;
-}
-
-/** Completed, newest first; `occurrences` are the done occurrences of repeating tasks. */
-export function completedEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>, ctx: QueryContext, occurrences: readonly DoneOccurrence[] = []): ListEntry[] {
+/** The Completed view's rows: the completed tasks among `tasks`. */
+export function completedEntries(tasks: Task[], byId: ReadonlyMap<ID, Task>): ListEntry[] {
 	return completedRows(
 		tasks.filter((t) => t.status === "completed"),
-		occurrences,
 		byId,
-		ctx,
 	);
 }
 
@@ -430,7 +338,7 @@ function parentBlocks(entries: ListEntry[]): ListEntry[][] {
 
 /** Date sort: earliest key date first, undated last; ties keep the view's order. Subtasks move with their parent. */
 export function sortEntriesByDate(entries: ListEntry[], zone: string): ListEntry[] {
-	const ranked = parentBlocks(entries).map((b, i) => ({ b, i, v: dateSortValue(b[0]!, zone) }));
+	const ranked = parentBlocks(entries).map((b, i) => ({ b, i, v: dateSortValue(b[0]!.task, zone) }));
 	ranked.sort((x, y) => (x.v === y.v ? x.i - y.i : x.v < y.v ? -1 : 1));
 	return ranked.flatMap((x) => x.b);
 }
@@ -474,14 +382,14 @@ function matchesDate(f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryCont
 	}
 }
 
-/** Every criterion except the status and the dates; `day` is the one of a done occurrence, whose note counts. */
-function matchesFields(task: Task, f: TaskFilter, ctx: QueryContext, day?: LocalDate): boolean {
+/** Every criterion except the status and the dates. */
+function matchesFields(task: Task, f: TaskFilter): boolean {
 	if (f.categoryIds.length > 0 && !f.categoryIds.includes(task.categoryId)) return false;
 	if (f.tagKeys.length > 0) {
 		const has = (k: string) => task.tagKeys.includes(k);
 		if (f.tagMode === "all" ? !f.tagKeys.every(has) : !f.tagKeys.some(has)) return false;
 	}
-	if (f.hasNote !== "any" && (noteOf(task, ctx, day) !== null) !== (f.hasNote === "yes")) return false;
+	if (f.hasNote !== "any" && (task.descriptionNote !== null) !== (f.hasNote === "yes")) return false;
 	if (f.quadrants.length > 0 && !f.quadrants.includes(quadrantOf(task))) return false;
 	if (f.priorities.length > 0 && !f.priorities.includes(task.priority)) return false;
 	return true;
@@ -490,7 +398,7 @@ function matchesFields(task: Task, f: TaskFilter, ctx: QueryContext, day?: Local
 /** All fields combine with AND. Empty fields do not constrain. */
 function matchesFilter(task: Task, f: TaskFilter, ctx: QueryContext): boolean {
 	if (!statusAccepts(f.status, task.status)) return false;
-	if (!matchesFields(task, f, ctx)) return false;
+	if (!matchesFields(task, f)) return false;
 	return matchesTaskDate(task, f, ctx);
 }
 
@@ -498,13 +406,13 @@ function matchesFilter(task: Task, f: TaskFilter, ctx: QueryContext): boolean {
 export type DateField = "either" | "schedule" | "deadline";
 
 /**
- * The date criterion of a filter on one task: by default the effective schedule day and the deadline day, either one
+ * The date criterion of a filter on one task: by default the schedule day and the deadline day, either one
  * (`overdue` is `isOverdue`). `field` narrows it to the schedule day (`overdue` is `isScheduleMissed`) or the
  * deadline day (`overdue` is `isDeadlineMissed`). Only `date`, `from` and `to` are read. Shared with the dashboard block.
  */
 export function matchesTaskDate(task: Task, f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryContext, field: DateField = "either"): boolean {
 	if (f.date === "any") return true;
-	const s = field === "deadline" ? null : specDate(scheduleOf(task, ctx), ctx.zone);
+	const s = field === "deadline" ? null : specDate(task.scheduled, ctx.zone);
 	const d = field === "schedule" ? null : specDate(task.deadline, ctx.zone);
 	const overdue = (): boolean => {
 		if (field === "deadline") return isDeadlineMissed(task, ctx);
@@ -512,24 +420,6 @@ export function matchesTaskDate(task: Task, f: Pick<TaskFilter, "date" | "from" 
 		return isOverdue(task, ctx);
 	};
 	return matchesDate(f, ctx, s, d, overdue);
-}
-
-/**
- * The date criterion of a filter on one done occurrence: its own day, read as a schedule day (a deadline is
- * never one). It is never overdue. Only `date`, `from` and `to` are read. Shared with the dashboard block.
- */
-export function matchesOccurrenceDate(record: OccurrenceRecord, f: Pick<TaskFilter, "date" | "from" | "to">, ctx: QueryContext): boolean {
-	return f.date === "any" || matchesDate(f, ctx, dateSpecDate(recordSpec(record), ctx.zone), null, () => false);
-}
-
-/**
- * Whether a done occurrence of `task` passes the filter (text is the caller's). The status
- * criterion is about the occurrence, not the series: "open" excludes it, "all" and "completed" keep it.
- * The date criteria test the occurrence's own day; it is never overdue.
- */
-export function matchesOccurrence(task: Task, record: OccurrenceRecord, f: TaskFilter, ctx: QueryContext): boolean {
-	if (!statusAccepts(f.status, "completed") || !matchesFields(task, f, ctx, record.occurrenceDate)) return false;
-	return matchesOccurrenceDate(record, f, ctx);
 }
 
 /** Sort rank: high (1), medium (2), low (3), then none (0). */

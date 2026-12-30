@@ -155,7 +155,7 @@ export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null,
 	const ctx = host.app.queryContext();
 	return runWrite(
 		host,
-		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
+		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, choice === null ? undefined : choice.end),
 		(r) => {
 			// A rule that names no day takes it from the repeat the task has now.
 			const kept = host.app.store.state.tasks.get(task.id)?.repeat;

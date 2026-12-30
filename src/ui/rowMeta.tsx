@@ -1,6 +1,6 @@
 import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
-import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf } from "../domain/queries";
+import { type ListEntry, type QueryContext, isDeadlineMissed } from "../domain/queries";
 import { isRepeatingTask } from "../domain/repeatMoves";
 import { tagLabel } from "../domain/tags";
 import type { SubtaskCount } from "../domain/tasks";
@@ -155,7 +155,7 @@ export function metaMarks(host: UiHost, state: DbData, entry: ListEntry, ctx: Qu
 		deadlineMark(host, task, ctx),
 		isRepeatingTask(task) ? <RepeatChip host={host} task={task} today={ctx.today} zone={ctx.zone} /> : null,
 		subtaskMark(task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks),
-		noteOf(task, ctx) === null ? null : noteMark(host),
+		task.descriptionNote === null ? null : noteMark(host),
 		timeMark(host, state, task),
 		o.showMatrix ? matrixMark(task) : null,
 		notSyncedMark(state, task),

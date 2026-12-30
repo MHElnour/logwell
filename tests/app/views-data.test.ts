@@ -4,14 +4,14 @@ import { buildBoard, buildList, globalSearch, linkedNotes, searchNoteContent, si
 import { RELOAD_LABEL } from "../../src/app/store";
 import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
+import { occurrenceRecordId } from "../../src/domain/recurrence";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
 import { atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
-import { makeOldSeries } from "./old-series";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
-import { rule } from "../domain/recurrence-fixtures";
+import { done, rule, series } from "../domain/recurrence-fixtures";
 import { drainPromises } from "../helpers";
 
 describe("views, export and import", () => {
@@ -168,7 +168,7 @@ describe("views, export and import", () => {
 			const h = await appHarness();
 			h.notes.files.set("n.md", "Contains the Needle somewhere");
 			const { task } = await h.app.tasks.create({ title: "Hay", notePath: "n.md" });
-			const links = linkedNotes(h.app.store.state.tasks, h.app.queryContext());
+			const links = linkedNotes(h.app.store.state.tasks);
 			expect([...links]).toEqual([["n.md", [task.id]]]);
 			const ids = await searchNoteContent(links, "needle", h.notes);
 			expect([...ids]).toEqual([task.id]);
@@ -184,11 +184,11 @@ describe("views, export and import", () => {
 			h.notes.files.set("m.md", "needle");
 			const a = (await h.app.tasks.create({ title: "A", notePath: "n.md" })).task;
 			await h.app.tasks.create({ title: "B", notePath: "m.md" });
-			const first = linkedNotes(h.app.store.state.tasks, h.app.queryContext());
+			const first = linkedNotes(h.app.store.state.tasks);
 			await h.app.tasks.update(a.id, { title: "A2" });
-			expect(linkedNotes(h.app.store.state.tasks, h.app.queryContext(), first)).toBe(first);
+			expect(linkedNotes(h.app.store.state.tasks, first)).toBe(first);
 			await h.app.tasks.unlinkNote(a.id);
-			const second = linkedNotes(h.app.store.state.tasks, h.app.queryContext(), first);
+			const second = linkedNotes(h.app.store.state.tasks, first);
 			expect(second).not.toBe(first);
 			expect([...second.keys()]).toEqual(["m.md"]);
 			h.notes.reads.length = 0;
@@ -312,11 +312,13 @@ describe("views, export and import", () => {
 
 		it.each(["importReplace", "importMerge"] as const)("#13: a backup from before done days kept their time brings it along (%s), and a later rule change leaves it", async (how) => {
 			const source = await appHarness();
-			const nine = rule({ freq: "weekly", time: "09:00", tz: "Europe/Berlin" });
-			const { task } = await source.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: TODAY } });
-			await makeOldSeries(source.app, task.id, nine);
-			await source.app.recurrence.complete(task.id);
-			const backup = oldText(source.store.data, 7).replace(/,"due":\{[^}]*\}/u, "");
+			const nine = rule({ freq: "weekly", weekdays: ["TH"], time: "09:00", tz: "Europe/Berlin" });
+			const { task } = await source.app.tasks.create({ title: "Gym" });
+			// As a version before schema 8 stored it: a series, and a record of its done day without the day's time.
+			const data = source.store.data;
+			const gym = { ...data.tasks.get(task.id)!, recurrence: series(TODAY, nine) };
+			const occurrenceRecords = new Map([[occurrenceRecordId(task.id, TODAY), done(TODAY, TODAY, task.id)]]);
+			const backup = oldText({ ...data, tasks: new Map(data.tasks).set(task.id, gym), occurrenceRecords }, 7);
 			expect(backup).not.toContain('"due"');
 			const h = await appHarness();
 			const r = h.app.data.previewImport(backup);

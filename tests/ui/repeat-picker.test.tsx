@@ -4,7 +4,10 @@ import type { ComponentProps } from "preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
-import { comingDates, repeatEndProblem, repeatRuleProblem, startRecurrence } from "../../src/domain/recurrence";
+import { DomainError } from "../../src/domain/errors";
+import { repeatRuleProblem } from "../../src/domain/recurrence";
+import { datesAhead } from "../../src/domain/repeat";
+import { newRepeat } from "../../src/domain/repeatMoves";
 import { readRepeat } from "../../src/domain/repeat";
 import type { LocalDate, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
 import { type Chip, readDateText } from "../../src/parsing";
@@ -24,15 +27,20 @@ const ZONE = "Europe/Berlin";
 
 /** What Quick Add gives the picker for a new series from `anchor`; the clock stands at noon of `today`. */
 function envOf(anchor: LocalDate, today: LocalDate, weekStart: WeekStart = "MO"): PickerEnv {
-	const ctx = { today, zone: ZONE, weekStart, movesOf: () => new Map() };
+	const at = { now: `${today}T10:00:00.000Z`, today, zone: ZONE, weekStart };
 	return {
 		host: { setIcon: (el, icon) => el.setAttribute("data-icon", icon) },
 		anchor,
 		today,
 		weekStart,
 		datesOf: (choice, n) => {
-			const { recurrence } = startRecurrence({ kind: "date", date: anchor }, choice.rule, choice.end, today, ZONE, weekStart);
-			return repeatEndProblem(recurrence.end, recurrence, weekStart) ?? comingDates({ id: "t", recurrence }, [], n, ctx);
+			try {
+				const repeat = newRepeat({ kind: "date", date: anchor }, choice.rule, choice.end, at);
+				return datesAhead(repeat, repeat.start, n, at);
+			} catch (err) {
+				if (err instanceof DomainError) return err.message;
+				throw err;
+			}
 		},
 		readDate: (text) => readDateText(text, { now: new Date(`${today}T10:00:00.000Z`), zone: ZONE, locale: "en" }),
 	};
@@ -1025,7 +1033,7 @@ describe("the picker with repeating tasks and panes", () => {
 	describe("the details picker names the date the task is on", () => {
 		it("a task started on a Monday and due on a Friday hints from the Friday, and Weekly and Monthly store that weekday and day", async () => {
 			const m = await mountM7();
-			// Every Monday and Friday from Monday Oct 5; completing the Monday leaves Friday Oct 9 as the current occurrence.
+			// Every Monday and Friday from Monday Oct 5; completing the Monday leaves the task on Friday Oct 9.
 			const t = (
 				await m.h.app.tasks.create({
 					title: "Review",
@@ -1034,7 +1042,7 @@ describe("the picker with repeating tasks and panes", () => {
 				} as never)
 			).task;
 			await m.h.app.recurrence.complete(t.id);
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: FRIDAY });
+			expect(taskById(m, t.id).scheduled).toEqual({ kind: "date", date: FRIDAY });
 			const section = await showInbox(m);
 			await click(rowFor(section, "Review"));
 			await openProp(q(section, ".cp-details"), "repeat");
@@ -1054,7 +1062,7 @@ describe("the picker with repeating tasks and panes", () => {
 			const monthly = { ...weeklyFriday.rule, freq: "monthly" } as const;
 			const t = (await m.h.app.tasks.create({ title: "Rent", scheduled: { kind: "date", date: "2026-10-31" }, repeat: { rule: monthly } } as never)).task;
 			await m.h.app.recurrence.complete(t.id);
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: "2026-11-30" });
+			expect(taskById(m, t.id).scheduled).toEqual({ kind: "date", date: "2026-11-30" });
 			const section = await showInbox(m);
 			await click(rowFor(section, "Rent"));
 			await click(q(section, ".cp-details .cp-due-chip"));
@@ -1078,7 +1086,7 @@ describe("the picker with repeating tasks and panes", () => {
 			expect(end).toEqual({ kind: "count", count: 10 });
 			// The rule still means the 31st, never the 30th.
 			expect(kept.monthly).toEqual({ kind: "day", day: 31 });
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: "2026-11-30" });
+			expect(taskById(m, t.id).scheduled).toEqual({ kind: "date", date: "2026-11-30" });
 		});
 
 		// The app shows Europe/Berlin. A weekday and a day of the month belong to the zone the time is in: named from the
@@ -1101,12 +1109,12 @@ describe("the picker with repeating tasks and panes", () => {
 				expect([opt("weekly").querySelector("small")?.textContent, opt("monthly").querySelector("small")?.textContent]).toEqual([weekdayHint, dayHint]);
 				await click(opt("weekly"));
 				expect(partsOf(m, t.id).rule).toMatchObject({ freq: "weekly", weekdays: [weekday] });
-				expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual(scheduled);
+				expect(taskById(m, t.id).scheduled).toEqual(scheduled);
 				await openProp(q(section, ".cp-details"), "repeat");
 				expect([opt("weekly").querySelector("small")?.textContent, opt("monthly").querySelector("small")?.textContent]).toEqual([weekdayHint, dayHint]);
 				await click(opt("monthly"));
 				expect(partsOf(m, t.id).rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day } });
-				expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual(scheduled);
+				expect(taskById(m, t.id).scheduled).toEqual(scheduled);
 			},
 		);
 	});

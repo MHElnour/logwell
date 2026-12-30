@@ -3,11 +3,10 @@ import { type CompletedScope, completedGroup, inCompletedScope, isKeptUnderParen
 import { type QueryContext, inViewScope } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day } from "../persistence/fixtures";
-import { movesOf } from "./recurrence-fixtures";
 
 // Which completed tasks a view's Completed group holds.
 
-const ctx: QueryContext = { today: "2026-10-01", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO", movesOf: movesOf() };
+const ctx: QueryContext = { today: "2026-10-01", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" };
 const TODAY: CompletedScope = { kind: "today" };
 
 function task(id: string, patch: Partial<Task> = {}): Task {

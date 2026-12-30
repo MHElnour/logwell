@@ -1,5 +1,5 @@
 import { calendarDurationOf, moveSameMoment } from "../calendar";
-import { doesRepeat, isDurationMinutes, requireTitle } from "../tasks";
+import { isDurationMinutes, requireTitle } from "../tasks";
 import { collapseWhitespace, normalizedText, wholeNumber } from "../text";
 import {
 	addDays,
@@ -44,7 +44,7 @@ import {
 // leaves every other line exactly as it was.
 
 /** The task fields an event is made from. */
-export type CalendarTask = Pick<Task, "title" | "status" | "scheduled" | "deadline" | "plannedDurationMin" | "recurrence" | "repeat">;
+export type CalendarTask = Pick<Task, "title" | "status" | "scheduled" | "deadline" | "plannedDurationMin" | "repeat">;
 
 /** How the time of an event shows to others: as its text says, or "chosen" once the user set it, which Logwell never changes. */
 export type ShownAs = "free" | "busy" | "chosen";
@@ -554,7 +554,7 @@ export function readSyncedValues(values: Readonly<Record<string, string>>): Know
 	if (hasDamagedValue(values) || Object.keys(CAN_READ_VALUE).some((field) => values[field] === undefined)) return null;
 	const { title, start, minutes, status, shownAs, days } = values as SyncedValues;
 	return {
-		task: { title, status: status as Task["status"], scheduled: readStart(start), deadline: null, plannedDurationMin: Number(minutes), recurrence: null, repeat: null },
+		task: { title, status: status as Task["status"], scheduled: readStart(start), deadline: null, plannedDurationMin: Number(minutes), repeat: null },
 		shownAs: shownAs as ShownAs,
 		severalDays: days === "several",
 	};
@@ -569,7 +569,7 @@ export function valuesIn(event: ParsedEvent, task: CalendarTask, shownAs: ShownA
 
 /** Whether the task has an event: it has a scheduled date and does not repeat. A deadline alone never makes one. */
 export function syncsToCalendar(task: CalendarTask): boolean {
-	return task.scheduled !== null && !doesRepeat(task);
+	return task.scheduled !== null && task.repeat === null;
 }
 
 /** The text of a new event, marked with `now`. Throws a RangeError for a task that does not sync. */

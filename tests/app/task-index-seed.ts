@@ -8,7 +8,7 @@ import { type AppHarness, appHarness } from "./harness";
 // A seeded, realistic task state for the Tasks view tests of issue 41: lists with and without sections,
 // nested tags (one parent without a record), subtasks (completed ones under open and completed parents,
 // some in another list or section than their parent), dates around today (overdue, today, the Upcoming
-// range, beyond it), deadlines, priorities, repeating tasks with done and skipped occurrence records.
+// range, beyond it), deadlines, priorities, repeating tasks with completed and skipped dates.
 // The same seed always gives the same state.
 
 /** A small deterministic PRNG (mulberry32). */
@@ -55,7 +55,7 @@ export async function seededState(seed = 41, count = 240): Promise<SeededState> 
 	const tagKeys = ["work", "work/meetings", "home", "errands", "garden/roses"];
 	const today = app.queryContext().today;
 
-	// Repeating tasks, then some of their occurrences done or skipped at different times of the day.
+	// Repeating tasks, then some of their dates completed or skipped at different times of the day.
 	const repeating: Task[] = [];
 	const repeat = async (title: string, scheduled: LocalDate, r: Partial<RepeatRule>, extra: { categoryId?: ID; newTags?: string[] } = {}) =>
 		repeating.push((await app.tasks.create({ title, scheduled: { kind: "date", date: scheduled }, repeat: { rule: rule(r) }, ...extra })).task);

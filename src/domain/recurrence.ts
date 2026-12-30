@@ -744,7 +744,7 @@ export function occurrencesBetween(rec: Recurrence, from: LocalDate, to: LocalDa
 export type OccurrenceMoves = ReadonlyMap<LocalDate, DateSpec>;
 
 /** What a reading of a series depends on besides its records: today, the display zone, the week start and the moved dates. */
-export type OccurrenceContext = Pick<QueryContext, "today" | "zone" | "weekStart" | "movesOf">;
+export type OccurrenceContext = Pick<QueryContext, "today" | "zone" | "weekStart"> & { movesOf: (taskId: ID) => OccurrenceMoves };
 
 /**
  * The current occurrence of a repeating task, or null when it does not repeat or the series ended
@@ -862,11 +862,6 @@ function recordOf(taskId: ID, date: LocalDate, records: readonly OccurrenceRecor
 }
 
 const TAKEN_TEXT = "That date is already completed or skipped.";
-
-/** Why `date` cannot be resolved once more: it is done or skipped already. Null when it is not. */
-export function takenProblem(taskId: ID, date: LocalDate, records: readonly OccurrenceRecord[]): string | null {
-	return recordOf(taskId, date, records) === undefined ? null : TAKEN_TEXT;
-}
 
 /**
  * The day and time a done or skipped date had, whatever day it was moved to. For one that was moved the rule says it, since
@@ -1081,15 +1076,6 @@ export function reopenedSeries(task: Series, records: readonly OccurrenceRecord[
 	if (s === null || !s.isOpen(d) || !(s.isPassed(d) || (s.arrived(d) && s.current !== d))) return rec;
 	const kept = (rec.reopened ?? []).filter((m) => m.date !== date && s.isOpen(dayNum(m.date)) && s.holds(m));
 	return { ...rec, reopened: [...kept, { date, on: ctx.today }] };
-}
-
-/** A changed series without the reopened dates its rules no longer give. */
-export function withoutStaleReopened(rec: Recurrence, weekStart: WeekStart): Recurrence {
-	if (rec.reopened === undefined) return rec;
-	const { reopened, ...rest } = rec;
-	const kept = reopened.filter((m) => isGiven(compile(rec), dayNum(m.date), weekStart));
-	if (kept.length === reopened.length) return rec;
-	return kept.length === 0 ? rest : { ...rest, reopened: kept };
 }
 
 /** Which one of its weekday `date` is in its month; the 5th is the last. */
@@ -1513,11 +1499,6 @@ export function indexOccurrenceRecords<R extends DayRecord>(map: ReadonlyMap<str
 	return byTask;
 }
 
-/** The records (or overrides) of one task, as the index has them. */
-export function recordsOf<R extends DayRecord>(map: ReadonlyMap<string, R>, taskId: ID): readonly R[] {
-	return indexOccurrenceRecords(map).get(taskId) ?? [];
-}
-
 const NO_MOVES: OccurrenceMoves = new Map();
 const movesCache = new WeakMap<readonly OccurrenceOverride[], OccurrenceMoves>();
 
@@ -1533,24 +1514,6 @@ export function movesResolver(state: { readonly occurrenceOverrides: ReadonlyMap
 			movesCache.set(own, moves);
 		}
 		return moves;
-	};
-}
-
-/** A per-call resolver of effectiveSchedule: a view resolves thousands of tasks against one index. */
-export function scheduleResolver(
-	state: { readonly occurrenceRecords: ReadonlyMap<string, OccurrenceRecord> },
-	ctx: QueryContext,
-): (task: Task) => DateSpec | null {
-	const index = indexOccurrenceRecords(state.occurrenceRecords);
-	const cache = new Map<Task, DateSpec | null>();
-	return (task) => {
-		if (task.recurrence === null) return task.scheduled;
-		let spec = cache.get(task);
-		if (spec === undefined) {
-			spec = effectiveSchedule(task, index.get(task.id) ?? NO_RECORDS, ctx);
-			cache.set(task, spec);
-		}
-		return spec;
 	};
 }
 

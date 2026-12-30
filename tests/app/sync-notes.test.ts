@@ -3,11 +3,9 @@ import { TICKTICK_LINKS_LABEL } from "../../src/app/syncModel";
 import { readNote } from "../../src/domain/ticktick/noteText";
 import { MERGE_MARKER } from "../../src/domain/textMerge";
 import { syncLinkId } from "../../src/domain/types";
-import { doesRepeat } from "../../src/domain/tasks";
+import { isRepeatingTask } from "../../src/domain/repeatMoves";
 import { rule } from "../domain/recurrence-fixtures";
-import { day } from "../persistence/fixtures";
 import { type SyncHarness, linkedList, syncHarness } from "./sync-harness";
-import { makeOldSeries, useOldSeries } from "./old-series";
 
 // With "Create notes from TickTick descriptions" on, TickTick's text of a synced task becomes
 // a description note the sync created, and the two stay in step: up without frontmatter and with links as text,
@@ -769,10 +767,8 @@ describe("description note bookkeeping", () => {
 	});
 });
 
-const days = (s: SyncHarness) => [...s.h.app.store.state.occurrenceOverrides.values()].map((o) => o.note?.path);
-
 describe("a task that repeats", () => {
-	it("that keeps its own repeat keeps the note the sync made, which the sync no longer writes", async () => {
+	it("keeps the note the sync made, which the sync no longer writes", async () => {
 		const s = await ready();
 		s.notesOn = true;
 		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
@@ -790,10 +786,7 @@ describe("a task that repeats", () => {
 		expect(JSON.stringify([...s.h.notes.files])).toBe(files);
 	});
 
-	it.each<[string, (s: SyncHarness, id: string) => Promise<unknown>]>([
-		["a repeat of the older form", (s, id) => makeOldSeries(s.h.app, id, rule())],
-		["a repeat of its own", (s, id) => s.h.app.recurrence.setRepeat(id, rule())],
-	])("#221: a task given %s while the sync creates its note links no note", async (_name, start) => {
+	it("#221: a task given a repeat while the sync creates its note links no note", async () => {
 		const s = await ready();
 		s.tt.add(s.projectId, { title: "Gym", content: "Squats" });
 		await run(s);
@@ -801,13 +794,12 @@ describe("a task that repeats", () => {
 		const { id } = s.task("Gym");
 		const create = s.h.notes.createNote.bind(s.h.notes);
 		s.h.notes.createNote = async (...args) => {
-			await start(s, id);
+			await s.h.app.recurrence.setRepeat(id, rule());
 			return create(...args);
 		};
 		await run(s);
-		expect(doesRepeat(s.task("Gym"))).toBe(true);
+		expect(isRepeatingTask(s.task("Gym"))).toBe(true);
 		expect(s.task("Gym").descriptionNote).toBeNull();
-		expect(days(s)).toEqual([]);
 		expect(s.link("task", id)!.noteBySync).toBe(false);
 		// Back to a task that does not repeat: the note made meanwhile is not made a second time.
 		const files = [...s.h.notes.files.keys()];
@@ -830,38 +822,15 @@ describe("a task that repeats", () => {
 		expect(noteOf(s, "Gym")).toBe(made);
 		expect(s.link("task", id)).toMatchObject({ noteBySync: true, noteBase: "Squats" });
 	});
-});
 
-describe("a task that repeats in the older form", () => {
-	useOldSeries();
-
-	it("#221: linking or unlinking a day kept from an earlier repeat leaves the task's own synced note to the sync", async () => {
-		const s = await ready();
-		s.notesOn = true;
-		const { task } = await s.h.app.tasks.create({ title: "Gym", categoryId: s.listId, scheduled: day("2026-10-05"), repeat: { rule: rule() } });
-		await s.h.app.recurrence.complete(task.id, "2026-10-05");
-		await s.h.app.recurrence.setRepeat(task.id, null);
-		await run(s);
-		s.tt.edit(s.link("task", task.id)!.ttId, { content: "Squats" });
-		await run(s);
-		const made = noteOf(s, "Gym");
-		expect(made).not.toBeNull();
-		await s.h.app.tasks.linkNote(task.id, "Monday.md", "2026-10-05");
-		await s.h.app.tasks.unlinkNote(task.id, "2026-10-05");
-		expect(noteOf(s, "Gym")).toBe(made);
-		expect(s.link("task", task.id)!.noteBySync).toBe(true);
-	});
-
-	it("#221: the sync never writes a note the user linked to a day, once the task no longer repeats", async () => {
+	it("#221: the sync never writes a note the user linked to a repeating task, once it no longer repeats", async () => {
 		const s = await ready();
 		s.notesOn = true;
 		const ttId = s.tt.add(s.projectId, { title: "Gym", content: "Squats" }).id;
 		await run(s);
 		const { id } = s.task("Gym");
-		const made = noteOf(s, "Gym");
 		await s.h.app.recurrence.setRepeat(id, rule());
 		expect(s.link("task", id)!.noteBySync).toBe(false);
-		expect(days(s)).toEqual([made]);
 		s.h.notes.files.set("Mine.md", "My own words\n");
 		await s.h.app.tasks.linkNote(id, "Mine.md");
 		await s.h.app.recurrence.setRepeat(id, null);

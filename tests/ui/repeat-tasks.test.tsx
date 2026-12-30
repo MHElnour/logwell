@@ -24,7 +24,7 @@ const fridays = rule({ freq: "weekly", weekdays: ["FR"] });
 async function gym(r: RepeatRule = fridays, input: Partial<TaskInput> = {}, end?: RepeatEnd, setUp: (m: M7Mount, id: string) => Promise<unknown> = async () => undefined) {
 	const m = await mountM7();
 	const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: day(FRI), ...input });
-	await m.h.app.recurrence.setRepeat(task.id, r, undefined, end);
+	await m.h.app.recurrence.setRepeat(task.id, r, end);
 	await setUp(m, task.id);
 	await settle();
 	return { m, id: task.id };

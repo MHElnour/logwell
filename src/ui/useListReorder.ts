@@ -1,6 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import type { ViewGroup } from "../app/views";
-import { type ListEntry, isOpenEntry } from "../domain/queries";
+import type { ListEntry } from "../domain/queries";
+import { isOpen } from "../domain/tasks";
 import type { ID } from "../domain/types";
 import { writeTask } from "./actions";
 import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller } from "./drag";
@@ -84,7 +85,7 @@ export function useListReorder(deps: {
 		const id = row.dataset.taskId;
 		if (id === undefined || controller.current?.active) return;
 		const found = siblingBlocks(groups(), id);
-		if (found === null || !isOpenEntry(found.entry)) return;
+		if (found === null || !isOpen(found.entry.task)) return;
 		// A top-level row can also go to another group that takes drops (a section, list, priority or
 		// date); a subtask stays in its parent's group, so it only reorders.
 		const snapshot = groups();

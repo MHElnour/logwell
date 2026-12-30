@@ -1,7 +1,7 @@
 import type { ID, LocalDate, Task } from "./types";
-import { compareNewestFirst } from "./completed";
 import { compareByCreation } from "./sortKey";
-import { type ListEntry, type Quadrant, type QueryContext, entryOf, hasPastDate, isDueByToday, keyDate, nextSevenDaysEnd, quadrantOf, scheduleOf } from "./queries";
+import { type ListEntry, type Quadrant, type QueryContext, entryOf, hasPastDate, isDueByToday, keyDate, nextSevenDaysEnd, quadrantOf } from "./queries";
+import { compareNewestFirst } from "./tasks";
 import { dateSpecSortValue } from "./time";
 
 // The Eisenhower matrix layout. Pure: it takes the tasks the view menu let
@@ -47,10 +47,9 @@ function groupOf(task: Task, ctx: QueryContext, held: ReadonlySet<ID>, next7End:
 
 /** Scheduled tasks first by time, then the rest; ties by creation time, then id. */
 function compareInGroup(ctx: QueryContext): (a: Task, b: Task) => number {
-	// A repeating task is placed by its current occurrence.
 	return (a, b) => {
-		const schedA = scheduleOf(a, ctx);
-		const schedB = scheduleOf(b, ctx);
+		const schedA = a.scheduled;
+		const schedB = b.scheduled;
 		if ((schedA === null) !== (schedB === null)) return schedA === null ? 1 : -1;
 		if (schedA !== null && schedB !== null) {
 			const sa = dateSpecSortValue(schedA, ctx.zone);
@@ -83,7 +82,7 @@ export function matrixQuadrants(
 		out[q] = GROUPS.flatMap((def) => {
 			const list = buckets[q].get(def.id);
 			if (list === undefined) return [];
-			const entries = list.sort(def.id === "completed" ? compareNewestFirst : cmp).map<ListEntry>((task) => entryOf(task, byId, ctx));
+			const entries = list.sort(def.id === "completed" ? compareNewestFirst : cmp).map<ListEntry>((task) => entryOf(task, byId));
 			return [{ ...def, entries }];
 		});
 	}

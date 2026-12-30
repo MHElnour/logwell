@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, REOPEN_TASK_LABEL, type TaskPatch } from "../../src/app/TaskService";
+import { DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, REOPEN_TASK_LABEL, type TaskInput, type TaskPatch } from "../../src/app/TaskService";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
 import { writeRepeat } from "../../src/domain/repeat";
+import type { ComingDates } from "../../src/domain/recurrence";
 import { compareTasksBySortKey } from "../../src/domain/tasks";
 import type { DateSpec, Repeat, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
@@ -138,7 +139,7 @@ describe("changing the repeat", () => {
 	it("starts the new rule on the date the task shows, in one write", async () => {
 		const h = await withTasks(gym("2026-10-05", { scheduled: day("2026-10-07") }));
 		const fridays = rule({ freq: "weekly", weekdays: ["FR"] });
-		expect(await undoable(h, EDIT_REPEAT_LABEL, () => h.app.recurrence.setRepeat("gym", fridays, undefined, { kind: "count", count: 4 }))).toEqual(RESULT);
+		expect(await undoable(h, EDIT_REPEAT_LABEL, () => h.app.recurrence.setRepeat("gym", fridays, { kind: "count", count: 4 }))).toEqual(RESULT);
 		expect(all(h)).toEqual([gym("2026-10-09", { repeat: writeRepeat(fridays, { kind: "count", count: 4 }, "2026-10-09"), modifiedAt: NOW })]);
 	});
 
@@ -151,13 +152,13 @@ describe("changing the repeat", () => {
 
 	it("to the same rule and end writes nothing", async () => {
 		const h = await withTasks(gym());
-		expect(await h.app.recurrence.setRepeat("gym", mondays, undefined, never)).toEqual({ ...RESULT, wrote: false });
+		expect(await h.app.recurrence.setRepeat("gym", mondays, never)).toEqual({ ...RESULT, wrote: false });
 		expect(h.app.store.canUndo).toBe(false);
 	});
 
 	it("to an end that leaves it no date is refused", async () => {
 		const h = await withTasks(gym());
-		expect(await expectDomainError(h.app.recurrence.setRepeat("gym", mondays, undefined, { kind: "date", date: "2026-10-01" }), "InvalidValue")).toBe("Ends before its first date.");
+		expect(await expectDomainError(h.app.recurrence.setRepeat("gym", mondays, { kind: "date", date: "2026-10-01" }), "InvalidValue")).toBe("Ends before its first date.");
 		expect(all(h)).toEqual([gym()]);
 	});
 
@@ -346,7 +347,7 @@ describe("making a task repeat", () => {
 
 	it("clears its deadline and says so", async () => {
 		const h = await withTasks(plain({ deadline: day("2026-10-20") }));
-		expect(await undoable(h, EDIT_REPEAT_LABEL, () => h.app.recurrence.setRepeat("gym", rule(), undefined, { kind: "count", count: 3 }))).toMatchObject({ deadlineCleared: true });
+		expect(await undoable(h, EDIT_REPEAT_LABEL, () => h.app.recurrence.setRepeat("gym", rule(), { kind: "count", count: 3 }))).toMatchObject({ deadlineCleared: true });
 		expect(all(h)).toEqual([plain({ scheduled: day("2026-10-05"), repeat: { rule: "FREQ=DAILY;COUNT=3", start: day("2026-10-05") }, modifiedAt: NOW })]);
 	});
 
@@ -373,8 +374,80 @@ describe("making a task repeat", () => {
 		["a count of none", plain(), rule(), { kind: "count", count: 0 }, "End after 1 to 999 times."],
 	])("is refused for %s", async (_name, t, r, end, message) => {
 		const h = await withTasks(makeTask("trip"), t);
-		expect(await expectDomainError(h.app.recurrence.setRepeat("gym", r, undefined, end), "InvalidValue")).toBe(message);
+		expect(await expectDomainError(h.app.recurrence.setRepeat("gym", r, end), "InvalidValue")).toBe(message);
 		expect(task(h)).toEqual(t);
+	});
+});
+
+describe("creating a repeating task", () => {
+	const fridays: RepeatRule = rule({ freq: "weekly", weekdays: ["FR"] });
+	const create = (h: AppHarness, input: Partial<TaskInput>, r: RepeatRule, end?: RepeatEnd) => h.app.tasks.create({ title: "Gym", ...input, repeat: { rule: r, end } });
+
+	it.each<[string, Partial<TaskInput>, RepeatRule, RepeatEnd | undefined, DateSpec, string]>([
+		["on the typed date", { scheduled: day("2026-10-08") }, rule(), undefined, day("2026-10-08"), "FREQ=DAILY"],
+		["at the typed time", { scheduled: at("2026-10-08", "09:00") }, rule(), undefined, at("2026-10-08", "09:00"), "FREQ=DAILY"],
+		["at the time and zone of the rule", {}, rule({ time: "09:00", tz: "Europe/Berlin" }), undefined, at("2026-10-05", "09:00"), "FREQ=DAILY"],
+		["on today without a date", {}, rule(), undefined, day("2026-10-05"), "FREQ=DAILY"],
+		["on today, which may also be where it ends", {}, rule(), { kind: "date", date: "2026-10-05" }, day("2026-10-05"), "FREQ=DAILY;UNTIL=20261005"],
+		["with a linked note", { notePath: "Gym.md" }, fridays, undefined, day("2026-10-09"), "FREQ=WEEKLY;BYDAY=FR"],
+	])("puts it %s, in one write", async (_name, input, r, end, start, text) => {
+		const h = await withTasks();
+		await h.app.tasks.create({ title: "Read" });
+		const known = all(h).map((t) => t.id);
+		const result = await create(h, input, r, end);
+		expect(h.app.store.undoLabel).toBe("Create task");
+		expect(added(h, ...known)).toEqual([result.task]);
+		expect(result.task).toMatchObject({ scheduled: start, repeat: { rule: text, start }, deadline: null, descriptionNote: input.notePath === undefined ? null : { path: input.notePath } });
+		await h.app.store.undo();
+		expect(all(h).map((t) => t.id)).toEqual(known);
+	});
+
+	it("takes the week start of the setting for a rule every 2 weeks", async () => {
+		const h = await withTasks();
+		h.app.settings.weekStart = () => "SU";
+		const { task: made } = await create(h, {}, { ...mondays, interval: 2 });
+		expect(made.repeat?.rule).toBe("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=MO");
+	});
+
+	it.each<[string, Partial<TaskInput>, RepeatRule, RepeatEnd | undefined, string]>([
+		["a deadline", { deadline: day("2026-10-09") }, rule(), undefined, "A repeating task has no deadline."],
+		["a subtask", { parentId: "trip" }, rule(), undefined, "A subtask cannot repeat."],
+		["a rule that cannot be", {}, rule({ interval: 0 }), undefined, "Repeat every 1 to 999."],
+		["an end before the typed date", { scheduled: day("2026-10-08") }, rule(), { kind: "date", date: "2026-10-07" }, "Ends before its first date."],
+		["an end yesterday, without a date", {}, rule(), { kind: "date", date: "2026-10-04" }, "Ends before its first date."],
+		["an end before the first weekday of the rule", {}, fridays, { kind: "date", date: "2026-10-07" }, "Ends before its first date."],
+		["an end before the day of a typed time", { scheduled: at("2026-10-08", "09:00", "America/New_York") }, rule(), { kind: "date", date: "2026-10-07" }, "Ends before its first date."],
+	])("is refused for %s, and writes nothing", async (_name, input, r, end, message) => {
+		const h = await withTasks(makeTask("trip"));
+		expect(await expectDomainError(create(h, input, r, end), "InvalidValue")).toBe(message);
+		expect(all(h)).toEqual([makeTask("trip")]);
+		expect(h.app.store.canUndo).toBe(false);
+	});
+});
+
+describe("a task that does not repeat", () => {
+	it.each<[string, (h: AppHarness) => Promise<unknown>]>([
+		["be completed on a date of a repeat", (h) => h.app.recurrence.complete("trip", "2026-10-05")],
+		["be skipped", (h) => h.app.recurrence.skip("trip")],
+		["stop repeating", (h) => h.app.recurrence.stop("trip")],
+	])("cannot %s", async (_name, write) => {
+		const h = await withTasks(makeTask("trip"));
+		expect(await expectDomainError(write(h), "InvalidValue")).toBe("This task does not repeat.");
+		expect(all(h)).toEqual([makeTask("trip")]);
+	});
+});
+
+describe("the dates a change of the repeat would lead to", () => {
+	it.each<[string, Task, RepeatRule, RepeatEnd, ComingDates | string]>([
+		["of a repeating task, with its last one", gym(), mondays, { kind: "count", count: 4 }, { dates: ["2026-10-05", "2026-10-12", "2026-10-19"], last: "2026-10-26" }],
+		["of a task that would start to repeat", makeTask("gym"), rule(), never, { dates: ["2026-10-05", "2026-10-06", "2026-10-07"], last: null }],
+		["or why it is refused", gym(), mondays, { kind: "date", date: "2026-10-01" }, "Ends before its first date."],
+		["or why a subtask is refused", makeTask("gym", { parentId: "trip" }), rule(), never, "A subtask cannot repeat."],
+	])("#247: are given %s, and nothing is written", async (_name, t, r, end, expected) => {
+		const h = await withTasks(makeTask("trip"), t);
+		const before = h.app.store.state;
+		expect(h.app.recurrence.datesAfterEdit("gym", r, end, 3)).toEqual(expected);
+		expect(h.app.store.state).toBe(before);
 	});
 });
 

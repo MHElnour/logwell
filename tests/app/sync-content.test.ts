@@ -5,7 +5,7 @@ import { convertRepeats } from "../../src/persistence/repeatConversion";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CALENDAR, load } from "../persistence/fixtures";
 import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask, syncHarness } from "./sync-harness";
-import { makeOldSeries } from "./old-series";
+import { rule, series } from "../domain/recurrence-fixtures";
 
 // Edits both ways, the per-field merge, conflicts, completion, moves, sections, subtasks and
 // what never syncs. What a delete, purge or move in Logwell does to the TickTick copy, and a value that is the same on
@@ -327,10 +327,9 @@ describe("not synced", () => {
 	});
 });
 
-describe.each<[string, (s: SyncedTask, id: string) => Promise<unknown>]>([
-	["a repeat of the older form", (s, id) => makeOldSeries(s.h.app, id, WEEKLY.rule)],
-	["a repeat of its own", (s, id) => s.h.app.recurrence.setRepeat(id, WEEKLY.rule)],
-])("a synced task with %s", (_name, start) => {
+describe("a synced task that starts to repeat", () => {
+	const start = (s: SyncedTask, id: string) => s.h.app.recurrence.setRepeat(id, WEEKLY.rule);
+
 	it("excludes a synced task that becomes repeating: its TickTick copy is left and never imported", async () => {
 		const s = await oneSyncedTask();
 		await start(s, s.id);
@@ -400,7 +399,7 @@ describe.each<[string, (s: SyncedTask, id: string) => Promise<unknown>]>([
 });
 
 describe("a task that keeps its own repeat", () => {
-	const daily = (count: number) => [{ ...WEEKLY.rule, freq: "daily" as const }, undefined, { kind: "count" as const, count }] as const;
+	const daily = (count: number) => [{ ...WEEKLY.rule, freq: "daily" as const }, { kind: "count" as const, count }] as const;
 	const state = (s: SyncedTask) => s.tt.live(s.projectId).map((t) => t.title);
 
 	it("synced before it repeated, it ends completed in TickTick, and none of its completed days is sent", async () => {
@@ -467,7 +466,7 @@ describe("a file from before repeating tasks were normal tasks", () => {
 		const { task: pack } = await old.h.app.tasks.create({ title: "Pack", parentId: old.id });
 		await old.sync.sync();
 		old.tick();
-		await makeOldSeries(old.h.app, old.id, { ...WEEKLY.rule, freq: "daily" });
+		const firstDay = nowInstant(old.h.clock).slice(0, 10);
 		await old.h.app.tasks.complete(pack.id);
 		await old.sync.sync();
 		const packTt = old.ttIdOf("Pack");
@@ -475,7 +474,10 @@ describe("a file from before repeating tasks were normal tasks", () => {
 		// Three days later its date was missed: the upgrade unchecks the subtask and leaves its time of change.
 		old.tick(3 * 24 * 60 * 60_000);
 		await old.h.store.flush();
-		const { data } = convertRepeats(load(old.h.dbText()), nowInstant(old.h.clock), CALENDAR);
+		const stored = load(old.h.dbText());
+		// Gym as versions before schema 9 stored a repeating task: a series from the first day, no date of its own.
+		const gym = { ...stored.tasks.get(old.id)!, scheduled: null, recurrence: series(firstDay, rule()) };
+		const { data } = convertRepeats({ ...stored, tasks: new Map(stored.tasks).set(old.id, gym) }, nowInstant(old.h.clock), CALENDAR);
 		const before = old.h.app.store.state.tasks.get(pack.id)!;
 		expect(data.tasks.get(pack.id)).toEqual({ ...before, status: "open", completedAt: null });
 		const s = await syncHarness(serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() }), old.tt);

@@ -50,7 +50,7 @@ describe(`#41: one edit with the calendar, the matrix or Search at ${TASKS} task
 		const calendarBefore = (state: DbData) => {
 			const tasks = filterTasks(state.tasks.values(), open, "", ctx);
 			const placed = layoutWeek(tasks, week, calCtx());
-			const rows = tasks.filter((t) => t.scheduled === null && t.recurrence === null && t.status === "open").sort(compareTasksBySortKey).map((t) => entryOf(t, state.tasks, ctx));
+			const rows = tasks.filter((t) => t.scheduled === null && t.status === "open").sort(compareTasksBySortKey).map((t) => entryOf(t, state.tasks));
 			return { placed, unscheduled: rows.length };
 		};
 		const cases: { name: string; build: (state: DbData, withIndex: boolean) => unknown }[] = [

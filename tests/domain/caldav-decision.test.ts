@@ -71,7 +71,7 @@ const baseAfter = ({ link }: Extract<CalendarAction, { kind: "create" | "sync" }
 	Object.fromEntries(Object.entries(link.sent ?? link.base).filter(([field]) => field !== "mark"));
 
 const NO_DATE = { scheduled: null };
-const REPEATS = { recurrence: {} as Task["recurrence"] };
+const REPEATS = { repeat: { rule: "FREQ=DAILY", start: day("2027-01-05") } };
 const cancelled = edited(textOf(AGREED), { more: ["STATUS:CANCELLED"] });
 const cancelledOf = (text: string): string => edited(text, { more: ["STATUS:CANCELLED"] });
 const repeating = edited(textOf(AGREED), { more: ["RRULE:FREQ=DAILY"] });

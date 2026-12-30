@@ -222,11 +222,9 @@ export class DbSession {
 		await this.cleanup();
 	}
 
-	/** Expired Trash is purged, finished repeats end and subtasks checked for a missed occurrence are unchecked. */
+	/** Expired Trash is purged. */
 	private async cleanup(): Promise<void> {
 		await this.app.tasks.purgeExpired();
-		await this.app.recurrence.endExhaustedSeries();
-		await this.app.recurrence.reopenMissedSubtasks();
 	}
 
 	/**

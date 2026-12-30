@@ -121,38 +121,24 @@ export function isOpen(task: Task): boolean {
 	return task.status === "open";
 }
 
-/** Whether the task repeats, in either form it can be stored in. */
-export const doesRepeat = (task: Pick<Task, "recurrence" | "repeat">): boolean => task.recurrence !== null || task.repeat !== null;
-
 /**
- * A repeating task whose repeat still runs: a series, not ended (`endedAt`), and open. Complete, Skip, Edit repeat
- * and Stop repeating act on its occurrences. Any other task, a series that has ended included, is a plain task to
- * them: a stopped series is completed, and one a hand edit or a sync left ended but open completes as a plain task.
+ * A repeating task in the stored form of a series whose repeat still runs: not ended (`endedAt`), and open. Used to
+ * convert an older file.
  */
 export function isActiveSeries(task: Task): task is Task & { recurrence: Recurrence } {
 	return task.recurrence !== null && task.recurrence.endedAt === null && task.status === "open";
 }
 
 /**
- * Whether completing the task completes one date of it and the task goes on, in either form of a repeat. A task that
- * keeps its repeat itself (`Task.repeat`) is always open: a completed one has none.
- */
-export const goesOn = (task: Task): boolean => task.repeat !== null || isActiveSeries(task);
-
-/**
- * Has a date a view can place: a schedule, a deadline, or a repeat rule (its occurrences). Only these tasks can be in
- * Today, Upcoming or on the calendar.
+ * Has a date a view can place: a schedule or a deadline. Only these tasks can be in Today, Upcoming or on the calendar.
  */
 export function isDated(task: Task): boolean {
-	return task.scheduled !== null || task.deadline !== null || task.recurrence !== null;
+	return task.scheduled !== null || task.deadline !== null;
 }
 
-/**
- * An open task the calendar's Unscheduled drawer lists: no schedule and no repeat rule; a deadline is allowed (a
- * deadline-only task is in the drawer). A repeating task has no schedule of its own (its dates are the series), so it is never unscheduled.
- */
+/** An open task the calendar's Unscheduled drawer lists: no schedule; a deadline is allowed. */
 export function isUnscheduled(task: Task): boolean {
-	return isOpen(task) && task.scheduled === null && task.recurrence === null;
+	return isOpen(task) && task.scheduled === null;
 }
 
 export function subtasksOf(tasks: Iterable<Task>, parentId: ID): Task[] {
@@ -184,6 +170,14 @@ export function subtaskCounts(tasks: Iterable<Task>): Map<ID, SubtaskCount> {
 
 export function compareTasksBySortKey(a: Task, b: Task): number {
 	return compareSortKeys(a.sortKey, b.sortKey) || compareByCreation(a, b);
+}
+
+/** Newest `completedAt` first; ties by sort key. */
+export function compareNewestFirst(a: Task, b: Task): number {
+	const ca = a.completedAt ?? "";
+	const cb = b.completedAt ?? "";
+	if (ca !== cb) return ca < cb ? 1 : -1;
+	return compareTasksBySortKey(a, b);
 }
 
 /** Whether a task in the list `categoryId` may be in `section`: the section exists and is in that list. */

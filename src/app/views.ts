@@ -1,6 +1,5 @@
 import { type CompletedScope, completedGroup, inCompletedScope, isKeptUnderParent } from "../domain/completed";
 import {
-	type DoneOccurrence,
 	type GroupTone,
 	type ListEntry,
 	type QueryContext,
@@ -8,7 +7,6 @@ import {
 	type ViewScope,
 	arrangeHierarchy,
 	categoryEntries,
-	collectDoneOccurrences,
 	completedEntries,
 	entryOf,
 	filterTasks,
@@ -19,14 +17,11 @@ import {
 	isFilterActive,
 	isOverdue,
 	keyDate,
-	matchesOccurrence,
-	noteOf,
 	matchesText,
 	passesFilter,
 	priorityRank,
 	sortEntriesByDate,
 	sortEntriesByPriority,
-	specDate,
 	statusAccepts,
 	todayEntries,
 	upcomingGroups,
@@ -34,7 +29,6 @@ import {
 } from "../domain/queries";
 import { type BoardColumn, toCards } from "../domain/board";
 import { type GroupBy, effectiveGroupBy } from "../domain/groupBy";
-import { indexOccurrenceRecords } from "../domain/recurrence";
 import { sectionsOfList } from "../domain/sections";
 import { expandedTagKeys, tagLabel } from "../domain/tags";
 import { addDays } from "../domain/time";
@@ -186,8 +180,8 @@ export function buildList(
 ): ViewList {
 	const p = prepare(state, view, ctx, filter, text, held, options.index);
 	return {
-		groups: openGroups(state, view, ctx, filter, text, options.groupBy, p),
-		completed: options.completed === false ? [] : completedOf(state, view, ctx, filter, text, held, p),
+		groups: openGroups(state, view, ctx, filter, options.groupBy, p),
+		completed: options.completed === false ? [] : completedOf(state, view, ctx, held, p),
 	};
 }
 
@@ -239,23 +233,10 @@ function openGroups(
 	view: TaskView,
 	ctx: QueryContext,
 	filter: TaskFilter,
-	text: string,
 	groupBy: GroupBy | undefined,
 	{ tasks, keep, held, sorted }: Prepared,
 ): ViewGroup[] {
-	return viewGroups(state, view, ctx, filter, tasks, keep, groupBy, text, sorted, held);
-}
-
-/**
- * The done occurrences that pass the view's filter and text, for its Completed rows, also those of a task that no longer
- * repeats. The task itself stays open, so the task filters (status included) cannot find them.
- */
-function doneOccurrences(state: DbData, ctx: QueryContext, filter: TaskFilter, text: string): DoneOccurrence[] {
-	return collectDoneOccurrences(
-		state,
-		(task) => matchesText(task.title, text),
-		(task, record) => matchesOccurrence(task, record, filter, ctx),
-	);
+	return viewGroups(state, view, ctx, filter, tasks, keep, groupBy, sorted, held);
 }
 
 /**
@@ -287,8 +268,6 @@ function viewGroups(
 	tasks: Task[],
 	keepTask: (t: Task) => boolean,
 	groupBy?: GroupBy,
-	/** The view's search text; only the Completed view needs it (done occurrences). */
-	text = "",
 	/** `tasks` are in sort order: Inbox and list rows then skip their sort (`arrangeHierarchy` `presorted`). */
 	sorted = false,
 	/** The tasks completed a moment ago; Today keeps them in their group. */
@@ -331,9 +310,9 @@ function viewGroups(
 			case "category":
 				return categoryEntries(tasks, byId, ctx, view.id, keep, sorted);
 			case "tag":
-				return arrangeHierarchy(tasks.filter((t) => (isOpen(t) || keep(t)) && inViewScope(t, view, ctx)), byId, ctx);
+				return arrangeHierarchy(tasks.filter((t) => (isOpen(t) || keep(t)) && inViewScope(t, view, ctx)), byId);
 			case "completed":
-				return completedEntries(tasks, byId, ctx, doneOccurrences(state, ctx, filter, text));
+				return completedEntries(tasks, byId);
 			case "trash":
 				return [];
 		}
@@ -416,14 +395,12 @@ function completedOf(
 	state: DbData,
 	view: TaskView,
 	ctx: QueryContext,
-	filter: TaskFilter,
-	text: string,
 	held: ReadonlySet<ID>,
 	{ tasks, shown }: Prepared,
 ): ListEntry[] {
 	const scope = completedScope(view);
 	if (scope === null || shown === null) return [];
-	return completedGroup(tasks, state.tasks, scope, ctx, held, shown, doneOccurrences(state, ctx, filter, text));
+	return completedGroup(tasks, state.tasks, scope, ctx, held, shown);
 }
 
 /**
@@ -444,8 +421,8 @@ export function buildBoard(
 	index?: TaskIndex,
 ): BoardColumn[] {
 	// A column's open rows and Completed group start from the same filtered tasks and shown rows: made once.
-	const openOf = (p: Prepared, groupBy?: GroupBy): ViewGroup[] => openGroups(state, view, ctx, filter, text, groupBy, p);
-	const doneOf = (p: Prepared): ListEntry[] => completedOf(state, view, ctx, filter, text, held, p);
+	const openOf = (p: Prepared, groupBy?: GroupBy): ViewGroup[] => openGroups(state, view, ctx, filter, groupBy, p);
+	const doneOf = (p: Prepared): ListEntry[] => completedOf(state, view, ctx, held, p);
 	switch (view.kind) {
 		case "today": {
 			const p = prepare(state, view, ctx, filter, text, held, index);
@@ -473,8 +450,7 @@ export function buildBoard(
 			for (const g of openOf(p)) if (g.date !== null) byDate.set(g.date, g.entries);
 			const done = new Map<LocalDate, ListEntry[]>();
 			for (const e of doneOf(p)) {
-				// A done occurrence is listed under its own day, not the series' next one.
-				const d = e.occurrence === null ? keyDate(e.task, ctx) : specDate(e.schedule, ctx.zone);
+				const d = keyDate(e.task, ctx);
 				if (d !== null) done.set(d, [...(done.get(d) ?? []), e]);
 			}
 			const { start, end } = upcomingRange(ctx);
@@ -638,40 +614,28 @@ export function menuTasks(state: DbData, ctx: QueryContext, filter: TaskFilter, 
 }
 
 export interface CalendarTasks {
-	/** The tasks the week and month place, through the view menu: dated ones, and those that keep days from a repeat they had. */
+	/** The tasks the week and month place, through the view menu: the dated ones. */
 	dated: Task[];
 	/** How many tasks the Unscheduled drawer lists (`unscheduledTasks`); undefined when not asked for. */
 	unscheduledCount: number | undefined;
 }
 
 /**
- * The tasks without a date (`isDated`) that keep days from a repeat they had, done or with a note: the calendar shows those
- * days. Only tasks with such days are read, not every task.
- */
-function undatedWithKeptDays(state: DbData): Task[] {
-	const ids = new Set([...indexOccurrenceRecords(state.occurrenceRecords).keys(), ...indexOccurrenceRecords(state.occurrenceOverrides).keys()]);
-	return [...ids].flatMap((id) => {
-		const task = state.tasks.get(id);
-		return task === undefined || isDated(task) ? [] : [task];
-	});
-}
-
-/**
  * What the calendar shows on every change: the tasks it places and the Unscheduled count. With `index`, the dated
  * tasks are the index's; a view menu that asks for nothing but a status other than "completed" lets every open task
- * through, so the count is then the index's open tasks less the open ones with a schedule or a repeat rule (all of
+ * through, so the count is then the index's open tasks less the open ones with a schedule (all of
  * them dated) and no task is read for it. Otherwise the count reads the drawer's tasks. `count: false` leaves the
  * count out (an open drawer counts its rows).
  */
 export function calendarTasks(state: DbData, ctx: QueryContext, filter: TaskFilter, index?: TaskIndex, options: { count?: boolean } = {}): CalendarTasks {
-	const dated = menuTasks(state, ctx, filter, { within: "dated", index }).concat(filterTasks(undatedWithKeptDays(state), filter, "", ctx));
+	const dated = menuTasks(state, ctx, filter, { within: "dated", index });
 	if (options.count === false) return { dated, unscheduledCount: undefined };
 	const open = statusAccepts(filter.status, "open") && !isFilterActive(filter, filter.status) ? index?.openTotal(state) : undefined;
 	const unscheduledCount = open === undefined ? unscheduledTasks(state, ctx, filter, index).length : open - dated.filter((t) => isOpen(t) && !isUnscheduled(t)).length;
 	return { dated, unscheduledCount };
 }
 
-/** The calendar's Unscheduled drawer: the open tasks through the view menu with no schedule and no repeat rule (`isUnscheduled`), unsorted. */
+/** The calendar's Unscheduled drawer: the open tasks through the view menu with no schedule (`isUnscheduled`), unsorted. */
 export function unscheduledTasks(state: DbData, ctx: QueryContext, filter: TaskFilter, index?: TaskIndex): Task[] {
 	return menuTasks(state, ctx, filter, { within: "open", index }).filter(isUnscheduled);
 }
@@ -680,7 +644,7 @@ export function unscheduledTasks(state: DbData, ctx: QueryContext, filter: TaskF
 export function unscheduledRows(state: DbData, ctx: QueryContext, filter: TaskFilter, index?: TaskIndex): ListEntry[] {
 	return unscheduledTasks(state, ctx, filter, index)
 		.sort(compareTasksBySortKey)
-		.map((t) => entryOf(t, state.tasks, ctx));
+		.map((t) => entryOf(t, state.tasks));
 }
 
 export interface SearchResults {
@@ -708,7 +672,7 @@ export function globalSearch(
 		return a.title.localeCompare(b.title);
 	});
 	return {
-		tasks: tasks.map((task) => entryOf(task, state.tasks, ctx)),
+		tasks: tasks.map((task) => entryOf(task, state.tasks)),
 		categories: [...state.categories.values()].filter((c) => matchesText(c.name, q)),
 		habits: [...state.habits.values()]
 			.filter((h) => matchesText(h.name, q))
@@ -716,17 +680,17 @@ export function globalSearch(
 	};
 }
 
-/** The notes tasks show: note path to the IDs of the tasks whose note it is (noteOf). Note text is not part of it. */
+/** The notes tasks show: note path to the IDs of the tasks whose note it is. Note text is not part of it. */
 export type LinkedNotes = ReadonlyMap<string, readonly ID[]>;
 
 /**
  * One pass over the tasks, grouping them by the path of the note each shows. When `previous` holds the same paths with
  * the same task IDs, it is returned as is, so a caller can tell by identity that the links did not change.
  */
-export function linkedNotes(tasks: DbData["tasks"], ctx: QueryContext, previous?: LinkedNotes): LinkedNotes {
+export function linkedNotes(tasks: DbData["tasks"], previous?: LinkedNotes): LinkedNotes {
 	const byPath = new Map<string, ID[]>();
 	for (const t of tasks.values()) {
-		const note = noteOf(t, ctx);
+		const note = t.descriptionNote;
 		if (note === null) continue;
 		const list = byPath.get(note.path);
 		if (list === undefined) byPath.set(note.path, [t.id]);

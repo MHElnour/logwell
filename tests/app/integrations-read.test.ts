@@ -5,7 +5,6 @@ import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/quer
 import { INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";
 import { expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
-import { makeOldSeries, useOldSeries } from "./old-series";
 
 const utf8Bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -20,8 +19,6 @@ describe("#282: shared week range", () => {
 });
 
 describe("#282: logwell_get_overview", () => {
-	useOldSeries();
-
 	it("returns date, zone, week start, counts, lists with sections in order, and tags with open counts", async () => {
 		const h = await integrationsHarness();
 		const s = await seedReadWorkspace(h);
@@ -37,7 +34,7 @@ describe("#282: logwell_get_overview", () => {
 			today: 4,
 			overdue: 1,
 			upcoming: 2, // upcomingWork (12-26), repeatingMonthly (12-28)
-			completed: 1, // completedHome
+			completed: 2, // completedHome, and the completed date of repeatingDaily
 		});
 		expect(data.lists.map((l) => l.name)).toEqual(["Inbox", "Work", "Home", "Private"]);
 		const work = data.lists.find((l) => l.id === s.workId)!;
@@ -76,7 +73,7 @@ describe("#282: logwell_get_overview", () => {
 			today: 3,
 			overdue: 1,
 			upcoming: 2,
-			completed: 1,
+			completed: 2,
 		});
 		const tagKeys = data.tags.map((t) => t.key);
 		expect(tagKeys).toContain("work");
@@ -229,8 +226,6 @@ describe("#282: logwell_get_overview", () => {
 });
 
 describe("#282: logwell_find_tasks", () => {
-	useOldSeries();
-
 	it.each<{
 		name: string;
 		input: Record<string, unknown>;
@@ -431,46 +426,34 @@ describe("#282: logwell_find_tasks", () => {
 		}
 	});
 
-	it("orders done occurrences completed at the same instant like completedRows (latest occurrence date first, then task ID) and pages identically", async () => {
+	it("orders completed dates of the same instant like the app's Completed list and pages identically", async () => {
 		const h = await integrationsHarness();
-		const a = (
-			await h.app.tasks.create({
-				title: "Series A",
-				scheduled: { kind: "date", date: "2026-12-23" },
-				repeat: {
-					rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null },
-					end: { kind: "never" },
-				},
-			})
-		).task;
-		const b = (
-			await h.app.tasks.create({
-				title: "Series B",
-				scheduled: { kind: "date", date: "2026-12-24" },
-				repeat: {
-					rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null },
-					end: { kind: "never" },
-				},
-			})
-		).task;
-		// Complete both at the exact same clock timestamp: Series A has an earlier sortKey, but Series B's occurrenceDate is later.
+		const daily = async (title: string, date: string) =>
+			(
+				await h.app.tasks.create({
+					title,
+					scheduled: { kind: "date", date },
+					repeat: {
+						rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null },
+						end: { kind: "never" },
+					},
+				})
+			).task;
+		const a = await daily("Series A", "2026-12-23");
+		const b = await daily("Series B", "2026-12-24");
+		// Both at the exact same clock timestamp.
 		await h.app.recurrence.complete(a.id, "2026-12-23");
 		await h.app.recurrence.complete(b.id, "2026-12-24");
 
 		const key = h.key({ lists: "all" });
 		const state = h.app.store.state;
-		const ctx = h.app.queryContext();
-		const expectedOrder = completedRows(
-			[],
-			[...state.occurrenceRecords.values()].map((record) => ({ task: state.tasks.get(record.taskId)!, record })),
-			state.tasks,
-			ctx,
-		).map((e) => `${e.task.id}:${e.occurrence!.date}`);
+		const done = [...state.tasks.values()].filter((t) => t.status === "completed");
+		const expectedOrder = completedRows(done, state.tasks).map((e) => `${e.task.id}:${e.task.scheduled?.kind === "date" ? e.task.scheduled.date : ""}`);
+		expect(expectedOrder).toHaveLength(2);
 
 		const full = expectOk(h.findTasks(key, { view: "completed", limit: 100 }));
 		const actualOrder = full.items.map((i) => `${i.id}:${i.schedule?.kind === "date" ? i.schedule.date : ""}`);
 		expect(actualOrder).toEqual(expectedOrder);
-		expect(actualOrder[0]).toBe(`${b.id}:2026-12-24`);
 
 		// Page one item at a time and confirm identical order.
 		const paged: string[] = [];
@@ -486,9 +469,7 @@ describe("#282: logwell_find_tasks", () => {
 });
 
 describe("#282: logwell_get_task", () => {
-	useOldSeries();
-
-	it("returns full metadata, subtasks, recent occurrences, repeat rule and noteExists without reading note text", async () => {
+	it("returns full metadata, subtasks, repeat rule and noteExists without reading note text", async () => {
 		const h = await integrationsHarness();
 		const s = await seedReadWorkspace(h);
 
@@ -507,18 +488,13 @@ describe("#282: logwell_get_task", () => {
 		const parent = expectOk(h.getTask(s.limitedKey, { task_id: s.ids.parentTask }));
 		expect(parent.task.subtasks.map((st) => st.title)).toEqual(["Collect receipts", "Download forms"]);
 
-		// Repeating task with occurrence history
+		// Repeating task with a completed date
 		const vitamins = expectOk(h.getTask(s.limitedKey, { task_id: s.ids.repeatingDaily }));
 		expect(vitamins.task.repeat).toMatchObject({
 			active: true,
 			currentOccurrence: "2026-12-24",
 			movedFrom: null,
 			end: { kind: "never" },
-		});
-		expect(vitamins.task.recentOccurrences).toHaveLength(1);
-		expect(vitamins.task.recentOccurrences[0]).toMatchObject({
-			occurrenceDate: "2026-12-23",
-			status: "done",
 		});
 
 		const rent = expectOk(h.getTask(s.limitedKey, { task_id: s.ids.repeatingMonthly }));
@@ -536,7 +512,7 @@ describe("#282: logwell_get_task", () => {
 		expectToolError(h.getTask(s.allKey, { task_id: s.ids.callBank, extra: 1 }), "invalid_input");
 	});
 
-	it("reports movedFrom for a moved occurrence and noteExists: false when a linked note is missing", async () => {
+	it("reports movedFrom for a moved date and noteExists: false when a linked note is missing", async () => {
 		const h = await integrationsHarness();
 		const s = await seedReadWorkspace(h);
 		h.notes.delete("Home/Bank.md");
@@ -603,41 +579,27 @@ describe("#282: TaskIndex section and child-tag candidates", () => {
 	});
 });
 
-describe("the read tools and a task that keeps its own repeat", () => {
+describe("the read tools and a repeating task", () => {
 	const NEVER = { kind: "never" } as const;
-	const RULES: [string, RepeatRule][] = [
-		["weekly", { freq: "weekly", interval: 1, weekdays: ["MO", "TH"], monthly: null, afterCompletion: false, time: null, tz: null }],
-		["yearly", { freq: "yearly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null }],
-	];
 	const on = (date: string) => ({ kind: "date", date }) as const;
 
-	it.each(RULES)("says of a %s one what it says of a series, moved or not", async (_name, rule) => {
+	it.each<[string, RepeatRule, string]>([
+		["weekly", { freq: "weekly", interval: 1, weekdays: ["MO", "TH"], monthly: null, afterCompletion: false, time: null, tz: null }, "every Mon, Thu"],
+		["yearly", { freq: "yearly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null }, "yearly on Dec 24"],
+	])("says of a %s one its repeat, moved or not", async (_name, rule, summary) => {
 		const h = await integrationsHarness();
-		const series = (await h.app.tasks.create({ title: "Series", scheduled: on("2026-12-24") })).task;
-		await makeOldSeries(h.app, series.id, rule, NEVER);
-		const own = (await h.app.tasks.create({ title: "Own", scheduled: on("2026-12-24") })).task;
-		await h.app.recurrence.setRepeat(own.id, rule, undefined, NEVER);
+		const { task } = await h.app.tasks.create({ title: "Gym", scheduled: on("2026-12-24") });
+		await h.app.recurrence.setRepeat(task.id, rule, NEVER);
 		const key = h.key({ lists: "all" });
 		const read = () => {
-			const items = expectOk(h.findTasks(key, { detail: "detailed", limit: 10 })).items as TaskDetailedItem[];
-			return [series.id, own.id].map((id) => {
-				const item = items.find((i) => i.id === id)!;
-				const { repeat: detail, recentOccurrences } = expectOk(h.getTask(key, { task_id: id })).task;
-				// The day a week starts on says something only when weeks are left out: a series stores it anyway.
-				const { weekStart: _says, ...plain } = detail!.rule;
-				const repeat = { ...detail!, rule: plain };
-				return { isRepeating: item.isRepeating, repeatSummary: item.repeatSummary, currentOccurrence: item.currentOccurrence, schedule: item.schedule, repeat, recentOccurrences };
-			});
+			const [item] = expectOk(h.findTasks(key, { detail: "detailed", limit: 10 })).items as TaskDetailedItem[];
+			const { repeat } = expectOk(h.getTask(key, { task_id: task.id })).task;
+			return { isRepeating: item!.isRepeating, repeatSummary: item!.repeatSummary, currentOccurrence: item!.currentOccurrence, schedule: item!.schedule, repeat };
 		};
 
-		let [asSeries, asOwn] = read();
-		expect(asOwn).toEqual(asSeries);
-		expect(asOwn).toMatchObject({ isRepeating: true, currentOccurrence: "2026-12-24", repeat: { active: true, movedFrom: null } });
+		expect(read()).toMatchObject({ isRepeating: true, repeatSummary: summary, currentOccurrence: "2026-12-24", schedule: on("2026-12-24"), repeat: { active: true, summary, currentOccurrence: "2026-12-24", movedFrom: null, end: NEVER } });
 
-		await h.app.tasks.update(series.id, { scheduled: on("2026-12-26"), occurrence: { date: "2026-12-24", scope: "only" } });
-		await h.app.tasks.update(own.id, { scheduled: on("2026-12-26") });
-		[asSeries, asOwn] = read();
-		expect(asOwn).toEqual(asSeries);
-		expect(asOwn).toMatchObject({ currentOccurrence: "2026-12-24", schedule: on("2026-12-26"), repeat: { movedFrom: on("2026-12-24") } });
+		await h.app.tasks.update(task.id, { scheduled: on("2026-12-26") });
+		expect(read()).toMatchObject({ currentOccurrence: "2026-12-24", schedule: on("2026-12-26"), repeat: { movedFrom: on("2026-12-24") } });
 	});
 });

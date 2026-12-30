@@ -1,16 +1,6 @@
-import {
-	type DoneOccurrence,
-	type ListEntry,
-	type QueryContext,
-	type ViewScope,
-	completedRows,
-	hasPastDate,
-	inUpcomingRange,
-	inViewScope,
-	scheduleOf,
-} from "./queries";
-import { missedBeforeCurrent, type OccurrenceContext, recordSpec, resolvedOn } from "./recurrence";
-import { compareTasksBySortKey, isActiveSeries, isOpen } from "./tasks";
+import { type ListEntry, type QueryContext, type ViewScope, completedRows, hasPastDate, inViewScope } from "./queries";
+import { missedBeforeCurrent, type OccurrenceContext } from "./recurrence";
+import { isActiveSeries, isOpen } from "./tasks";
 import { dateSpecDate, instantDay } from "./time";
 import type { ID, LocalDate, OccurrenceRecord, Task } from "./types";
 
@@ -41,26 +31,7 @@ export function inCompletedScope(task: Task, scope: CompletedScope, ctx: QueryCo
 }
 
 function datesInclude(task: Task, date: LocalDate, ctx: QueryContext): boolean {
-	return [scheduleOf(task, ctx), task.deadline].some((spec) => spec !== null && dateSpecDate(spec, ctx.zone) === date);
-}
-
-/**
- * True when a view's Completed group shows this done occurrence (the series itself stays open):
- * - Today: its day is today, or it was due earlier and was completed today (as a task would);
- * - Upcoming: its day is in the range (done ahead of time);
- * - Inbox, a list or a tag: its task belongs there.
- */
-export function occurrenceInScope(task: Task, record: OccurrenceRecord, scope: CompletedScope, ctx: QueryContext): boolean {
-	if (record.status !== "done") return false;
-	const day = dateSpecDate(recordSpec(record), ctx.zone);
-	switch (scope.kind) {
-		case "today":
-			return day === ctx.today || (day < ctx.today && resolvedOn(record, ctx.today, ctx.zone));
-		case "upcoming":
-			return inUpcomingRange(day, ctx);
-		default:
-			return inViewScope(task, scope, ctx);
-	}
+	return [task.scheduled, task.deadline].some((spec) => spec !== null && dateSpecDate(spec, ctx.zone) === date);
 }
 
 /** The open rows a view shows: their IDs, or a test of an open task. */
@@ -78,7 +49,7 @@ export function isKeptUnderParent(task: Task, byId: ReadonlyMap<ID, Task>, shown
 }
 
 /**
- * The Completed group of a view: newest `completedAt` first (done occurrences of repeating tasks by `resolvedAt`). `held` are tasks completed a moment ago
+ * The Completed group of a view: newest `completedAt` first. `held` are tasks completed a moment ago
  * that still show among the open rows until their check animation ends. `shown` are the view's open
  * rows: a completed subtask leaves for the group unless its parent is one of them.
  */
@@ -89,23 +60,12 @@ export function completedGroup(
 	ctx: QueryContext,
 	held: ReadonlySet<ID> = new Set(),
 	shown?: ShownRows,
-	occurrences: readonly DoneOccurrence[] = [],
 ): ListEntry[] {
 	const done: Task[] = [];
 	for (const t of tasks) {
 		if (inCompletedScope(t, scope, ctx) && !held.has(t.id) && !isKeptUnderParent(t, byId, shown)) done.push(t);
 	}
-	// The caller (views) passes the done occurrences that passed the view's filter; the scope is applied here.
-	const rows = occurrences.filter((o) => occurrenceInScope(o.task, o.record, scope, ctx));
-	return completedRows(done, rows, byId, ctx);
-}
-
-/** Newest `completedAt` first; ties by sort key. */
-export function compareNewestFirst(a: Task, b: Task): number {
-	const ca = a.completedAt ?? "";
-	const cb = b.completedAt ?? "";
-	if (ca !== cb) return ca < cb ? 1 : -1;
-	return compareTasksBySortKey(a, b);
+	return completedRows(done, byId);
 }
 
 /** Whether a completed subtask was completed before `day` in the display zone. */

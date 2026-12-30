@@ -61,7 +61,7 @@ describe("what the question says", () => {
 		},
 	])("#13: $name", async (c) => {
 		const { m, id } = await gym(c.start, c.rule, async (m, id) => {
-			if (c.end !== undefined) await m.h.app.recurrence.setRepeat(id, weekly, undefined, { kind: "date", date: c.end });
+			if (c.end !== undefined) await m.h.app.recurrence.setRepeat(id, weekly, { kind: "date", date: c.end });
 			await c.setUp?.(m, id);
 		});
 		expect(await move(m, id, c.to)).toBe("cancelled");

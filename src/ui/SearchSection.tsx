@@ -62,7 +62,7 @@ export function SearchSection(props: {
 	const query = ui.query.trim();
 	const active = props.visible && ui.includeNotes && query !== "";
 	const previousLinks = useRef<LinkedNotes>(NO_LINKS);
-	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, ctx, previousLinks.current)), [state.tasks, ctx.today, ctx.zone], NO_LINKS);
+	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, previousLinks.current)), [state.tasks], NO_LINKS);
 
 	useEffect(() => {
 		if (!active) {

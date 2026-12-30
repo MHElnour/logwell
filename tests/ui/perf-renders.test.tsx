@@ -8,7 +8,7 @@ import * as virtual from "../../src/ui/virtual";
 import { type AppMount, byLabel, click, drawn, fakeTimers, flushEffects, holdQueue, mountApp, mountNode, q, seedTasks, settle, typeInto, undoDepth } from "./app-helpers";
 import { cal, weekDates } from "./calendar-helpers";
 import { input as habitInput } from "./habits-helpers";
-import * as queries from "../../src/domain/queries";
+import * as taskRules from "../../src/domain/tasks";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { TaskRow } from "../../src/ui/TaskRow";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
@@ -68,9 +68,9 @@ vi.mock("../../src/ui/virtual", async (importActual) => {
 	const actual = await importActual<typeof import("../../src/ui/virtual")>();
 	return { ...actual, itemOffsets: vi.fn(actual.itemOffsets) };
 });
-vi.mock("../../src/domain/queries", async (importActual) => {
-	const actual = await importActual<typeof import("../../src/domain/queries")>();
-	return { ...actual, isOpenEntry: vi.fn(actual.isOpenEntry) };
+vi.mock("../../src/domain/tasks", async (importActual) => {
+	const actual = await importActual<typeof import("../../src/domain/tasks")>();
+	return { ...actual, isOpen: vi.fn(actual.isOpen) };
 });
 
 describe("render passes", () => {
@@ -138,12 +138,12 @@ describe("render passes", () => {
 			const m = await mountApp({}, { harness: h });
 			await click(m.root.querySelector('.cp-mode-bar [aria-label="Search"]'));
 			await typeInto(m.root.querySelector<HTMLInputElement>('.cp-search-box input[type="search"]')!, "task");
-			const counted = [vi.mocked(queries.isOpenEntry), vi.mocked(virtual.itemOffsets)];
+			const counted = [vi.mocked(taskRules.isOpen), vi.mocked(virtual.itemOffsets)];
 			for (const f of counted) f.mockClear();
 			await click(m.root.querySelector(".cp-search .cp-task-row"));
 			expect(m.root.querySelector(".cp-search .cp-task-row.is-selected")).not.toBeNull();
-			// The selected row, drawn again, asks once for itself.
-			expect(counted.map((f) => f.mock.calls.length)).toEqual([1, 0]);
+			// Only the selected row, drawn again, asks whether it is open (three times); splitting the 400 results would ask for each.
+			expect(counted.map((f) => f.mock.calls.length)).toEqual([3, 0]);
 		});
 
 		it("selecting a row re-renders only the row that was selected", async () => {
