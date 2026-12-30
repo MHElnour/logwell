@@ -25,6 +25,7 @@ import {
 	ownDayShownFrom,
 	reopenedSeries,
 	recordsOf,
+	recountedRecord,
 	repeatEndProblem,
 	repeatRuleProblem,
 	ruleAt,
@@ -298,7 +299,8 @@ export class RecurrenceService {
 	 * same write. On a repeating task, `rule` adds a version from `from` (default the date it shows today, never before
 	 * the anchor): a version on the same date is replaced and later ones are dropped, past records stay.
 	 * With a new rule the coming dates from then on lose their moves; the current one, a missed one the rule still gives and
-	 * a done or skipped one keep theirs.
+	 * a done or skipped one keep theirs. Changed to count from completion it counts from the day in the zone of its time
+	 * (`recountedRecord`).
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
 	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task (a done or
@@ -374,6 +376,8 @@ export class RecurrenceService {
 			completedAt: ended ? (task.completedAt ?? tx.now) : null,
 			modifiedAt: tx.now,
 		});
+		const recounted = recountedRecord(rec, next, records);
+		if (recounted !== null) tx.put("occurrenceRecords", recounted);
 		// Only a changed rule puts moved dates back. The old series is read as open: a stopped one still has its current date.
 		if (!sameJson(versions, rec.versions)) {
 			const before: Task = { ...task, status: "open", recurrence: { ...rec, endedAt: null } };

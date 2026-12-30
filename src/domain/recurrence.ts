@@ -282,11 +282,32 @@ function baseDay(r: OccurrenceRecord): number {
 /**
  * The day a date resolved at the moment `at` is stored with (`completedOn`): `today`, as the app shows it. Only for a rule
  * that counts from completion with a time it is the day of that moment in the zone of the time, where the dates of the
- * series are days: the next date counts from it.
+ * series are days: the next date counts from it. That is the rule last chosen, also for an older date of a repeat on fixed
+ * days, else the one of the date.
  */
 export function completionDay(rec: Recurrence, date: LocalDate, at: Instant, today: LocalDate): LocalDate {
-	const { afterCompletion, tz } = ruleAt(rec, date);
+	const newest = newestRule(rec);
+	const { afterCompletion, tz } = newest.afterCompletion ? newest : ruleAt(rec, date);
 	return (afterCompletion && tz !== null ? instantDay(at, tz) : null) ?? today;
+}
+
+/**
+ * The record that a repeat on fixed days counts its next date from once it is changed to count from completion (`before` to
+ * `after`), with the completion day such a repeat stores (`completionDay`): it was the day the app showed. Null when that is
+ * the day it has. Stored with the change, so every device reads the same next date; no other change of a repeat does it.
+ */
+export function recountedRecord(before: Recurrence, after: Recurrence, records: readonly OccurrenceRecord[]): OccurrenceRecord | null {
+	const { afterCompletion, tz } = newestRule(after);
+	if (!afterCompletion || tz === null || newestRule(before).afterCompletion) return null;
+	const base = baseRecordOf(records, after.anchoredAt);
+	const day = base === null ? null : instantDay(base.resolvedAt, tz);
+	if (base === null || base.completedOn === null || day === null || day === base.completedOn) return null;
+	return isNearDay(day, base.completedOn) ? { ...base, completedOn: day } : null;
+}
+
+/** Whether two days can be the same moment in two zones. */
+function isNearDay(a: LocalDate, b: LocalDate): boolean {
+	return Math.abs(dayNum(a) - dayNum(b)) <= ZONE_SHIFT_DAYS;
 }
 
 /**
@@ -297,12 +318,12 @@ export function completionDay(rec: Recurrence, date: LocalDate, at: Instant, tod
 function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
 	const day = instantDay(record.resolvedAt, zone);
 	const stored = record.completedOn;
-	return day === null || (stored !== null && Math.abs(dayNum(day) - dayNum(stored)) > ZONE_SHIFT_DAYS) ? stored : day;
+	return day === null || (stored !== null && !isNearDay(day, stored)) ? stored : day;
 }
 
 /** Whether a record was resolved on `day` of the display zone. A stored day far from it answers without reading the moment. */
 export function resolvedOn(record: OccurrenceRecord, day: LocalDate, zone: string): boolean {
-	if (record.completedOn !== null && Math.abs(dayNum(record.completedOn) - dayNum(day)) > ZONE_SHIFT_DAYS) return false;
+	if (record.completedOn !== null && !isNearDay(record.completedOn, day)) return false;
 	return resolvedDay(record, zone) === day;
 }
 

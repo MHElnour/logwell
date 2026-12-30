@@ -1177,6 +1177,73 @@ describe("a missed date", () => {
 			expect(h.app.effectiveSchedule(task(h, id))).toEqual(next);
 		});
 
+		// A repeat on fixed days is changed to count from completion after a date was done. The next date is that of a repeat
+		// which counted from completion all along; the record of the date done is written in the same step as the change.
+		it.each<[string, DateSpec, string, string, string, DateSpec]>([
+			// Tuesday 04:00 in Berlin is Monday 22:00 in New York: three days after Monday.
+			["a time shown the day after its own", timedIn("2026-10-05T22:00", "America/New_York"), "Europe/Berlin", "2026-10-06T02:00:00.000Z", "2026-10-05", timedIn("2026-10-08T22:00", "America/New_York")],
+			// Monday 19:30 in New York is Tuesday 01:30 in Berlin: three days after Tuesday.
+			["a time shown the day before its own", timedIn("2026-10-06T01:00", "Europe/Berlin"), "America/New_York", "2026-10-05T23:30:00.000Z", "2026-10-06", timedIn("2026-10-09T01:00", "Europe/Berlin")],
+			["a time shown the day after its own, on the same day in both zones", timedIn("2026-10-05T22:00", "America/New_York"), "Europe/Berlin", "2026-10-06T10:00:00.000Z", "2026-10-06", timedIn("2026-10-09T22:00", "America/New_York")],
+			["a time in the display zone", timedIn("2026-10-05T22:00", "Europe/Berlin"), "Europe/Berlin", "2026-10-05T20:30:00.000Z", "2026-10-05", timedIn("2026-10-08T22:00", "Europe/Berlin")],
+			["no time", { kind: "date", date: "2026-10-05" }, "Pacific/Kiritimati", "2026-10-05T11:00:00.000Z", "2026-10-06", { kind: "date", date: "2026-10-09" }],
+		])("#349: changed to count from completion, the next date counts from the completion day in the zone of the task's time, for %s", async (_name, first, zone, now, completedOn, next) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => zone;
+			const timed = first.kind === "date" ? {} : { time: wallClockOf(first.local), tz: first.tz };
+			const create = async (r: RepeatRule) => (await h.app.tasks.create({ title: "Water", scheduled: first, repeat: { rule: r } })).task.id;
+			const [id, other, always] = [await create(rule({ freq: "weekly" })), await create(rule({ freq: "weekly" })), await create(every3)];
+			at(h, now);
+			for (const t of [id, other, always]) await h.app.recurrence.complete(t);
+			const stored = () => JSON.stringify([h.app.store.state.tasks, h.app.store.state.occurrenceRecords].map((m) => [...m].sort()));
+			const [before, others] = [stored(), records(h, other)];
+
+			const preview = h.app.recurrence.datesAfterEdit(id, { ...every3, ...timed }, { kind: "never" }, 1);
+			await h.app.recurrence.setRepeat(id, { ...every3, ...timed });
+			for (const t of [id, always]) expect(h.app.effectiveSchedule(task(h, t))).toEqual(next);
+			expect(preview).toEqual(h.app.recurrence.datesAfterEdit(always, { ...every3, ...timed }, { kind: "never" }, 1));
+			// Nothing else of the record changes, and no other task does.
+			expect(records(h, id)).toEqual([{ ...records(h, always)[0]!, taskId: id }]);
+			expect(records(h, id)).toMatchObject([{ completedOn, resolvedAt: now }]);
+			expect(records(h, other)).toEqual(others);
+
+			await h.app.store.undo();
+			expect(stored()).toBe(before);
+		});
+
+		// Daily at 22:00 in New York, seen in Berlin; the first two dates are missed when the task is changed to count from
+		// completion. A missed one completed afterwards is what the next date counts from, like any date done then.
+		it.each<[string, DateSpec, string, string, string]>([
+			["another zone", timedIn("2026-10-05T22:00", "America/New_York"), "2026-10-05", "2026-10-07", "2026-10-11T04:00"],
+			["the display zone", timedIn("2026-10-06T04:00", "Europe/Berlin"), "2026-10-06", "2026-10-08", "2026-10-11T04:00"],
+		])("#349: a missed date completed after the change counts from the completion day in the zone of the task's time, for %s", async (_name, first, missed, completedOn, next) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			const { id } = (await h.app.tasks.create({ title: "Water", scheduled: first, repeat: { rule: rule() } })).task;
+			at(h, "2026-10-07T10:00:00.000Z");
+			const timed = first.kind === "date" ? {} : { time: wallClockOf(first.local), tz: first.tz };
+			await h.app.recurrence.setRepeat(id, { ...every3, ...timed });
+			// Thursday 04:30 in Berlin is Wednesday 22:30 in New York.
+			at(h, "2026-10-08T02:30:00.000Z");
+			await h.app.recurrence.complete(id, missed);
+			expect(records(h, id)).toMatchObject([{ occurrenceDate: missed, completedOn }]);
+			expect(dateSpecDisplayLocal(h.app.effectiveSchedule(task(h, id))!, "Europe/Berlin")).toBe(next);
+		});
+
+		it("#349: an edit of a repeat that already counts from completion keeps the day its record stores, so no date moves", async () => {
+			// Done on Tuesday 04:00 in Berlin with 0.7.0, which stored that Tuesday; it was Monday in New York.
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			const r = rule({ interval: 3, afterCompletion: true, time: "22:00", tz: "America/New_York" });
+			const { id } = (await h.app.tasks.create({ title: "Water", scheduled: timedIn("2026-10-05T22:00", "America/New_York"), repeat: { rule: rule({ interval: 3, afterCompletion: true }) } })).task;
+			at(h, "2026-10-06T02:00:00.000Z");
+			await h.app.recurrence.complete(id);
+			await h.app.store.run("Test setup", (tx) => tx.put("occurrenceRecords", { ...records(h, id)[0]!, completedOn: "2026-10-06" }));
+			expect(current(h, id)).toBe("2026-10-09");
+			await h.app.recurrence.setRepeat(id, r, undefined, { kind: "count", count: 9 });
+			expect([current(h, id), records(h, id)[0]!.completedOn]).toEqual(["2026-10-09", "2026-10-06"]);
+			await h.app.recurrence.setRepeat(id, { ...r, interval: 4 });
+			expect([current(h, id), records(h, id)[0]!.completedOn]).toEqual(["2026-10-10", "2026-10-06"]);
+		});
+
 		// Only a repeat that counts from completion counts from the stored day. For every other one it is the day the app
 		// shows, as up to 0.7.0, which the day a date was reopened on is compared with.
 		it.each<[string, DateSpec, string, string, string]>([
