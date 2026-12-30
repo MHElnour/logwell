@@ -1,4 +1,5 @@
 import { tagNamesOf } from "../domain/tags";
+import { doesRepeat } from "../domain/tasks";
 import { clamp } from "../domain/text";
 import { isSyncable, statusFromTt } from "../domain/ticktick/mapping";
 import { pullableTagName } from "../domain/ticktick/tags";
@@ -502,7 +503,7 @@ export class SyncService {
 				const pull = listOfProject.get(link.ttProjectId);
 				if (pull === undefined) continue;
 				const t = state.tasks.get(link.logwellId);
-				if (t === undefined || t.recurrence !== null) continue;
+				if (t === undefined || doesRepeat(t)) continue;
 				// An excluded link whose task no longer repeats resumes: it needs TickTick's current state.
 				const expectedOpen = link.base.status === OPEN_HASH;
 				if (link.mode !== "excluded" && !expectedOpen && sameBase(lwHashes(t, names), link.base)) continue;

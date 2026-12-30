@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../src/app/events";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
+import { rule } from "../domain/recurrence-fixtures";
 import { formatAgo } from "../../src/ui/format";
 import type { MenuSpec, TickTickUi } from "../../src/ui/host";
 import { linkedList, type SyncHarness, syncHarness } from "../app/sync-harness";
@@ -315,8 +316,8 @@ describe("sync screen logic", () => {
 	}
 
 	describe("sync marks", () => {
-		const task = (over: Partial<{ id: string; categoryId: string; status: "open" | "completed"; recurrence: object | null }> = {}) =>
-			({ id: "t1", categoryId: "L", status: "open", recurrence: null, ...over }) as never;
+		const task = (over: Partial<{ id: string; categoryId: string; status: "open" | "completed"; recurrence: object | null; repeat: object | null }> = {}) =>
+			({ id: "t1", categoryId: "L", status: "open", recurrence: null, repeat: null, ...over }) as never;
 
 		it("a list is synced when it has a list link", () => {
 			expect(isListSynced(new Map([link("list", "L")]), "L")).toBe(true);
@@ -327,6 +328,7 @@ describe("sync screen logic", () => {
 		it("an open repeating task of a synced list is Not synced; a plain one is not", () => {
 			const links = new Map([link("list", "L")]);
 			expect(notSyncedReason(links, task({ recurrence: {} }))).toBe("repeats");
+			expect(notSyncedReason(links, task({ repeat: {} }))).toBe("repeats");
 			expect(notSyncedReason(links, task())).toBeNull();
 		});
 
@@ -472,6 +474,8 @@ describe("sync screen logic", () => {
 				categoryId: work.id,
 				repeat: { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } },
 			});
+			const daily = await s.h.app.tasks.create({ title: "Daily", categoryId: work.id });
+			await s.h.app.recurrence.makeRepeating(daily.task.id, rule());
 			expect(countPushable(s.h.app.store.state, s.h.app.tasks.lists, work.id)).toBe(2);
 		});
 	});

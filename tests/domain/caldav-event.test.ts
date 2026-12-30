@@ -55,6 +55,7 @@ describe("which tasks have an event", () => {
 		["a deadline alone", { scheduled: null, deadline: day("2027-01-09") }, false],
 		["no date", { scheduled: null }, false],
 		["a repeating task", weekly, false],
+		["a repeating task on a date of its own", { repeat: { rule: "FREQ=DAILY", start: day("2027-01-05") } }, false],
 	])("%s", (_name, patch, expected) => {
 		const t = task(patch);
 		expect(syncsToCalendar(t)).toBe(expected);

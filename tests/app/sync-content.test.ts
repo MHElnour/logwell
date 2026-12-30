@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { syncLinkId } from "../../src/domain/types";
-import { linkedList, oneSyncedTask, pushes, quiet } from "./sync-harness";
+import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask } from "./sync-harness";
 
 // Edits both ways, the per-field merge, conflicts, completion, moves, sections, subtasks and
 // what never syncs. What a delete, purge or move in Logwell does to the TickTick copy, and a value that is the same on
@@ -297,73 +297,6 @@ describe("not synced", () => {
 		expect(s.tasks("Shopping notes")).toHaveLength(0);
 	});
 
-	it("excludes a synced task that becomes repeating: its TickTick copy is left and never imported", async () => {
-		const s = await oneSyncedTask();
-		await s.h.app.recurrence.setRepeat(s.id, WEEKLY.rule);
-		await s.sync.sync();
-		expect(s.link("task", s.id)).toMatchObject({ ttId: s.ttId, mode: "excluded" });
-		expect(s.tt.get(s.ttId)).toMatchObject({ title: "Call the bank", status: 0 });
-		s.tick();
-		s.tt.edit(s.ttId, { title: "Edited in TickTick" });
-		await s.h.app.tasks.update(s.id, { title: "Edited in Logwell" });
-		await s.sync.sync();
-		expect(s.tt.count("deleteTask") + s.tt.count("batchTasks") + s.tt.count("createTask")).toBe(1);
-		expect(s.tasks("Edited in TickTick")).toHaveLength(0);
-		expect(s.tt.get(s.ttId)?.title).toBe("Edited in TickTick");
-		expect(s.tt.live(s.projectId)).toHaveLength(1);
-	});
-
-	it("never deletes the TickTick copy of an excluded task while it is trashed or moved out", async () => {
-		const s = await oneSyncedTask();
-		const home = await s.h.app.categories.create("Home");
-		const other = await s.h.app.tasks.create({ title: "Pay rent", categoryId: s.listId });
-		await s.sync.sync();
-		s.tick();
-		const otherTt = s.ttIdOf("Pay rent");
-		await s.h.app.recurrence.setRepeat(s.id, WEEKLY.rule);
-		await s.h.app.recurrence.setRepeat(other.task.id, WEEKLY.rule);
-		await s.sync.sync();
-		s.tick();
-		const entry = await s.h.app.tasks.delete(s.id);
-		await s.h.app.tasks.update(other.task.id, { categoryId: home.id });
-		await s.sync.sync();
-		s.tick();
-		await s.sync.sync();
-		expect(s.link("task", s.id)?.mode).toBe("excluded");
-		expect(entry.tasks[0]?.id).toBe(s.id);
-		expect(s.tt.count("deleteTask")).toBe(0);
-		expect(s.tt.get(s.ttId)?.title).toBe("Call the bank");
-		expect(s.tt.get(otherTt)?.title).toBe("Pay rent");
-		expect(s.tt.live(s.projectId)).toHaveLength(2);
-		// Neither TickTick copy comes back into Logwell.
-		expect(s.tasks("Call the bank")).toHaveLength(0);
-		expect(s.tasks("Pay rent")).toHaveLength(1);
-	});
-
-	it("resumes an excluded task that stops repeating with Logwell's values as the new base", async () => {
-		const s = await oneSyncedTask();
-		await s.h.app.recurrence.setRepeat(s.id, WEEKLY.rule);
-		await s.sync.sync();
-		s.tick();
-		s.tt.edit(s.ttId, { title: "Edited in TickTick", priority: 5 });
-		await s.h.app.recurrence.setRepeat(s.id, null);
-		await s.h.app.tasks.update(s.id, { title: "Edited in Logwell" });
-		const before = s.h.app.store.state.tasks.get(s.id);
-		await s.sync.sync();
-		// Pushed, never pulled, no conflict copy.
-		expect(s.h.app.store.state.tasks.get(s.id)).toBe(before);
-		expect(s.tt.get(s.ttId)).toMatchObject({ title: "Edited in Logwell", priority: 0 });
-		expect(s.tasks("Edited in TickTick (TickTick)")).toHaveLength(0);
-		const link = s.link("task", s.id);
-		expect(link?.mode).toBeUndefined();
-		expect(link?.etag).toBe(s.tt.get(s.ttId)?.etag);
-		// Syncs both ways again.
-		s.tick();
-		s.tt.edit(s.ttId, { priority: 3 });
-		await s.sync.sync();
-		expect(s.h.app.store.state.tasks.get(s.id)?.priority).toBe(2);
-	});
-
 	it("excludes a synced task made repeating in TickTick: neither copy changes or comes in twice", async () => {
 		const s = await oneSyncedTask();
 		s.tt.edit(s.ttId, { repeatFlag: "RRULE:FREQ=DAILY;INTERVAL=1", title: "Daily call" });
@@ -386,5 +319,139 @@ describe("not synced", () => {
 		expect(r.ok).toBe(true);
 		expect(s.h.app.store.state.syncLinks.get(syncLinkId("task", "missing-task"))).toBe(orphan);
 		expect(s.tt.count("deleteTask") + s.tt.count("getTask")).toBe(0);
+	});
+});
+
+describe.each<[string, (s: SyncedTask, id: string) => Promise<unknown>]>([
+	["a repeat of the older form", (s, id) => s.h.app.recurrence.setRepeat(id, WEEKLY.rule)],
+	["a repeat of its own", (s, id) => s.h.app.recurrence.makeRepeating(id, WEEKLY.rule)],
+])("a synced task with %s", (_name, start) => {
+	it("excludes a synced task that becomes repeating: its TickTick copy is left and never imported", async () => {
+		const s = await oneSyncedTask();
+		await start(s, s.id);
+		await s.sync.sync();
+		expect(s.link("task", s.id)).toMatchObject({ ttId: s.ttId, mode: "excluded" });
+		expect(s.tt.get(s.ttId)).toMatchObject({ title: "Call the bank", status: 0 });
+		s.tick();
+		s.tt.edit(s.ttId, { title: "Edited in TickTick" });
+		await s.h.app.tasks.update(s.id, { title: "Edited in Logwell" });
+		await s.sync.sync();
+		expect(s.tt.count("deleteTask") + s.tt.count("batchTasks") + s.tt.count("createTask")).toBe(1);
+		expect(s.tasks("Edited in TickTick")).toHaveLength(0);
+		expect(s.tt.get(s.ttId)?.title).toBe("Edited in TickTick");
+		expect(s.tt.live(s.projectId)).toHaveLength(1);
+	});
+
+	it("never deletes the TickTick copy of an excluded task while it is trashed or moved out", async () => {
+		const s = await oneSyncedTask();
+		const home = await s.h.app.categories.create("Home");
+		const other = await s.h.app.tasks.create({ title: "Pay rent", categoryId: s.listId });
+		await s.sync.sync();
+		s.tick();
+		const otherTt = s.ttIdOf("Pay rent");
+		await start(s, s.id);
+		await start(s, other.task.id);
+		await s.sync.sync();
+		s.tick();
+		const entry = await s.h.app.tasks.delete(s.id);
+		await s.h.app.tasks.update(other.task.id, { categoryId: home.id });
+		await s.sync.sync();
+		s.tick();
+		await s.sync.sync();
+		expect(s.link("task", s.id)?.mode).toBe("excluded");
+		expect(entry.tasks[0]?.id).toBe(s.id);
+		expect(s.tt.count("deleteTask")).toBe(0);
+		expect(s.tt.get(s.ttId)?.title).toBe("Call the bank");
+		expect(s.tt.get(otherTt)?.title).toBe("Pay rent");
+		expect(s.tt.live(s.projectId)).toHaveLength(2);
+		// Neither TickTick copy comes back into Logwell.
+		expect(s.tasks("Call the bank")).toHaveLength(0);
+		expect(s.tasks("Pay rent")).toHaveLength(1);
+	});
+
+	it("resumes an excluded task that stops repeating with Logwell's values as the new base", async () => {
+		const s = await oneSyncedTask();
+		await start(s, s.id);
+		await s.sync.sync();
+		s.tick();
+		s.tt.edit(s.ttId, { title: "Edited in TickTick", priority: 5 });
+		await s.h.app.recurrence.setRepeat(s.id, null);
+		await s.h.app.tasks.update(s.id, { title: "Edited in Logwell" });
+		const before = s.h.app.store.state.tasks.get(s.id);
+		await s.sync.sync();
+		// Pushed, never pulled, no conflict copy.
+		expect(s.h.app.store.state.tasks.get(s.id)).toBe(before);
+		expect(s.tt.get(s.ttId)).toMatchObject({ title: "Edited in Logwell", priority: 0 });
+		expect(s.tasks("Edited in TickTick (TickTick)")).toHaveLength(0);
+		const link = s.link("task", s.id);
+		expect(link?.mode).toBeUndefined();
+		expect(link?.etag).toBe(s.tt.get(s.ttId)?.etag);
+		// Syncs both ways again.
+		s.tick();
+		s.tt.edit(s.ttId, { priority: 3 });
+		await s.sync.sync();
+		expect(s.h.app.store.state.tasks.get(s.id)?.priority).toBe(2);
+	});
+});
+
+describe("a task that keeps its own repeat", () => {
+	const daily = (count: number) => [{ ...WEEKLY.rule, freq: "daily" as const }, { kind: "count" as const, count }] as const;
+	const state = (s: SyncedTask) => s.tt.live(s.projectId).map((t) => t.title);
+
+	it("synced before it repeated, it ends completed in TickTick, and none of its completed days is sent", async () => {
+		const s = await oneSyncedTask();
+		await s.h.app.recurrence.makeRepeating(s.id, ...daily(3));
+		await s.sync.sync();
+		s.tick();
+		for (let left = 2; left > 0; left--) {
+			await s.h.app.tasks.complete(s.id);
+			await s.sync.sync();
+			s.tick();
+			expect(s.link("task", s.id)?.mode).toBe("excluded");
+			expect(s.tt.get(s.ttId)?.status).toBe(0);
+		}
+		await s.h.app.tasks.complete(s.id);
+		await s.sync.sync();
+		expect(s.h.app.store.state.tasks.get(s.id)).toMatchObject({ repeat: null, status: "completed" });
+		expect(s.tt.get(s.ttId)?.status).toBe(2);
+		expect(s.tasks("Call the bank")).toHaveLength(3);
+		expect(s.tt.count("createTask")).toBe(1);
+		s.tick();
+		await quiet(s);
+	});
+
+	it("never synced, neither it nor its completed days are sent; a day opened again is a normal task and is", async () => {
+		const s = await oneSyncedTask();
+		const { task } = await s.h.app.tasks.create({ title: "Gym", categoryId: s.listId });
+		await s.h.app.recurrence.makeRepeating(task.id, WEEKLY.rule);
+		await s.h.app.tasks.complete(task.id);
+		await s.sync.sync();
+		expect(state(s)).toEqual(["Call the bank"]);
+		s.tick();
+		const day = s.tasks("Gym").find((t) => t.id !== task.id)!;
+		await s.h.app.tasks.reopen(day.id);
+		await s.sync.sync();
+		expect(state(s).sort()).toEqual(["Call the bank", "Gym"]);
+		expect(s.link("task", day.id)).toBeDefined();
+		expect(s.link("task", task.id)).toBeUndefined();
+	});
+
+	it("completed in TickTick meanwhile, it stays open and keeps its repeat", async () => {
+		const s = await oneSyncedTask();
+		await s.h.app.recurrence.makeRepeating(s.id, WEEKLY.rule);
+		s.tt.edit(s.ttId, { status: 2 });
+		const before = s.h.app.store.state.tasks;
+		await s.sync.sync();
+		s.tick();
+		await s.sync.sync();
+		expect(s.h.app.store.state.tasks).toBe(before);
+	});
+
+	it("takes no subtask that TickTick puts under it: it comes in as a task of the list", async () => {
+		const s = await oneSyncedTask();
+		await s.h.app.recurrence.makeRepeating(s.id, WEEKLY.rule);
+		s.tt.add(s.projectId, { title: "Find the number", parentId: s.ttId });
+		await s.sync.sync();
+		expect(s.task("Find the number").parentId).toBeNull();
 	});
 });

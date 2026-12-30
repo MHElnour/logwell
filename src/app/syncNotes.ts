@@ -1,4 +1,5 @@
 import { sanitizeNoteName } from "../domain/notes";
+import { doesRepeat } from "../domain/tasks";
 import { type NoteDoc, type StoredNoteBase, baseDoc, docFromTickTick, isChecklist, isEmptyDoc, mergeDocs, readNote, sameDoc, storedBase, writeNote } from "../domain/ticktick/noteText";
 import type { TtTask } from "../domain/ticktick/types";
 import { type ID, type SyncLink, syncLinkId } from "../domain/types";
@@ -176,7 +177,7 @@ export class SyncNotes {
 		const detach: { id: ID; path: string | null }[] = [];
 		for (const pair of pairs) {
 			const t = state.tasks.get(pair.logwellId);
-			if (t === undefined || t.recurrence !== null || !lists.has(t.categoryId)) continue;
+			if (t === undefined || doesRepeat(t) || !lists.has(t.categoryId)) continue;
 			const link = state.syncLinks.get(syncLinkId("task", t.id));
 			if (link === undefined || link.ttId !== pair.ttId || link.pendingDelete === true || (link.mode ?? "sync") !== "sync") continue;
 			const tt = seen.get(pair.ttId);
@@ -304,7 +305,7 @@ export class SyncNotes {
 							// The user linked a note or made the task repeat meanwhile, or the task is gone: the made note stays
 							// as it is, unlinked.
 							if (t === undefined || t.descriptionNote !== null || link === undefined || link.noteBySync || link.noteBase !== undefined) continue;
-							if (t.recurrence !== null) {
+							if (doesRepeat(t)) {
 								// Marked, so the sync makes no second note once the task no longer repeats.
 								tx.put("syncLinks", { ...withoutSyncNote(link), modifiedAt: tx.now });
 								continue;

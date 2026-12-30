@@ -1,5 +1,5 @@
 import { isDomainError } from "../domain/errors";
-import { canBeParentOf, categoryNameKey, subtasksOf } from "../domain/tasks";
+import { canBeParentOf, categoryNameKey, doesRepeat, subtasksOf } from "../domain/tasks";
 import { dateFromTt, isSyncable, priorityFromTt, pulledDatePatch, statusFromTt } from "../domain/ticktick/mapping";
 import { isSyncedTag } from "../domain/ticktick/tags";
 import type { TtTag, TtTask } from "../domain/ticktick/types";
@@ -120,7 +120,7 @@ export class PullApplier {
 				// Never imported again, whatever happened to the Logwell task.
 				answered.add(ttId);
 				const t = tx.get("tasks", logwellId);
-				if (t === undefined || t.recurrence !== null) {
+				if (t === undefined || doesRepeat(t)) {
 					// In Trash, gone or now repeating: linked as it was sent, so the usual rules apply from the next sync
 					// (in Trash or gone: deleted through the delete guard; repeating: excluded).
 					plan.newLinks.push({ kind: "task", logwellId, ttId, ttProjectId: tt.projectId, etag: tt.etag ?? null, base: answer.base });
@@ -155,7 +155,7 @@ export class PullApplier {
 			}
 			let parentId = parentOf(tt) ?? null;
 			const parent = parentId === null ? undefined : tx.get("tasks", parentId);
-			if (!canBeParentOf(parent) || parent.recurrence !== null) parentId = null;
+			if (!canBeParentOf(parent) || doesRepeat(parent)) parentId = null;
 			const sectionId = parentId === null ? (sectionOf(tt) ?? null) : null;
 			const categoryId = parentId === null ? pull.listId : parent!.categoryId;
 			const { task } = this.tasks.createIn(
@@ -210,7 +210,7 @@ export class PullApplier {
 					}
 					continue;
 				}
-				if (t.recurrence !== null || !listOfProject.has(this.projectOfList(tx, t.categoryId) ?? "")) continue;
+				if (doesRepeat(t) || !listOfProject.has(this.projectOfList(tx, t.categoryId) ?? "")) continue;
 				// The Logwell task no longer repeats. While TickTick's copy repeats it stays excluded; once both are
 				// plain the sync resumes with Logwell's values as the new base (pushed, never pulled). A copy that is
 				// gone in TickTick only loses its link: the Logwell task then goes up as new.
@@ -234,7 +234,7 @@ export class PullApplier {
 				if (trashed.has(link.logwellId)) leave(link, id);
 				continue;
 			}
-			if (t.recurrence !== null) {
+			if (doesRepeat(t)) {
 				// A synced task that became repeating is excluded; its TickTick copy stays as it is and is
 				// never imported again.
 				plan.exclude.add(id);

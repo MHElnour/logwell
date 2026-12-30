@@ -1,5 +1,5 @@
 import { DomainError } from "../domain/errors";
-import { resolveListName } from "../domain/tasks";
+import { doesRepeat, resolveListName } from "../domain/tasks";
 import { isInboxProjectId } from "../domain/ticktick/inbox";
 import { type ID, syncLinkId } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -109,6 +109,6 @@ export function markGoneTaskLink(tx: Tx, taskId: ID): void {
 /** The open tasks of the list that a first sync sends (repeating tasks do not sync). */
 export function countPushable(state: DbData, index: Pick<TaskIndex, "tasksOf">, listId: ID): number {
 	let n = 0;
-	for (const t of index.tasksOf((id) => state.tasks.get(id), listId)) if (t.status === "open" && t.recurrence === null) n++;
+	for (const t of index.tasksOf((id) => state.tasks.get(id), listId)) if (t.status === "open" && !doesRepeat(t)) n++;
 	return n;
 }
