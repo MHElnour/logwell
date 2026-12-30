@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { nowInstant } from "../../src/domain/ports";
 import { syncLinkId } from "../../src/domain/types";
-import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask } from "./sync-harness";
+import { convertRepeats } from "../../src/persistence/repeatConversion";
+import { serializeDb } from "../../src/persistence/serializer";
+import { CALENDAR, load } from "../persistence/fixtures";
+import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask, syncHarness } from "./sync-harness";
 
 // Edits both ways, the per-field merge, conflicts, completion, moves, sections, subtasks and
 // what never syncs. What a delete, purge or move in Logwell does to the TickTick copy, and a value that is the same on
@@ -453,5 +457,38 @@ describe("a task that keeps its own repeat", () => {
 		s.tt.add(s.projectId, { title: "Find the number", parentId: s.ttId });
 		await s.sync.sync();
 		expect(s.task("Find the number").parentId).toBeNull();
+	});
+});
+
+describe("a file from before repeating tasks were normal tasks", () => {
+	it("a subtask unchecked for a missed date is opened in TickTick too, and does not come back checked", async () => {
+		const old = await oneSyncedTask("Gym");
+		const { task: pack } = await old.h.app.tasks.create({ title: "Pack", parentId: old.id });
+		await old.sync.sync();
+		old.tick();
+		await old.h.app.recurrence.setRepeat(old.id, { ...WEEKLY.rule, freq: "daily" });
+		await old.h.app.tasks.complete(pack.id);
+		await old.sync.sync();
+		const packTt = old.ttIdOf("Pack");
+		expect(old.tt.get(packTt)?.status).toBe(2);
+		// Three days later its date was missed: the upgrade unchecks the subtask and leaves its time of change.
+		old.tick(3 * 24 * 60 * 60_000);
+		await old.h.store.flush();
+		const { data } = convertRepeats(load(old.h.dbText()), nowInstant(old.h.clock), CALENDAR);
+		const before = old.h.app.store.state.tasks.get(pack.id)!;
+		expect(data.tasks.get(pack.id)).toEqual({ ...before, status: "open", completedAt: null });
+		const s = await syncHarness(serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() }), old.tt);
+		s.h.clock.set(nowInstant(old.h.clock));
+		expect(s.h.app.store.state.tasks.get(old.id)?.repeat).not.toBeNull();
+		for (let sync = 0; sync < 2; sync++) {
+			await s.sync.sync();
+			s.tick();
+			expect(s.h.app.store.state.tasks.get(pack.id)).toEqual(data.tasks.get(pack.id));
+			expect(s.tt.get(packTt)?.status).toBe(0);
+		}
+		// Checked there now, it is checked here: the two still sync.
+		s.tt.edit(packTt, { status: 2 });
+		await s.sync.sync();
+		expect(s.h.app.store.state.tasks.get(pack.id)?.status).toBe("completed");
 	});
 });
