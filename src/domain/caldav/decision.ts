@@ -1,4 +1,4 @@
-import { calendarDurationOf, moveSameMoment } from "../calendar";
+import { calendarDurationOf, moveSameMoment, plannedDurationOf } from "../calendar";
 import type { CalendarLink, DateSpec, ID, Instant } from "../types";
 import {
 	type CalendarTask,
@@ -53,9 +53,10 @@ export type CalendarAction =
 	/** Store `link`, then send the text `send`. `putBack`: the user deleted the event, and it comes back with a notice. */
 	| { kind: "create"; link: LinkToStore; send: string; putBack: boolean }
 	/**
-	 * Change the task by `patch` and store `link` in one command, then send the text, if any. Apart, a stop between the two would make the
-	 * next sync take the same change again, over an edit made since. For the notice: `lost` is what the calendar had where
-	 * Logwell won, `rewrite` says that the event was over several days and goes back to the length of the task.
+	 * Change the task by `patch` and store `link` in one command, then send the text, if any. Apart, a stop between the
+	 * two would make the next sync take the same change again, over an edit made since. For the notice: `lost` is
+	 * what the calendar had where Logwell won, `rewrite` says that the event was over several days and goes back to the
+	 * length of the task.
 	 */
 	| { kind: "sync"; patch: TaskChange; lost: TaskChange; rewrite: boolean; link: LinkToStore; send: string | null; putBack: boolean }
 	/** The event was deleted in the calendar: clear the scheduled date and remove the link, in one command. */
@@ -116,6 +117,8 @@ function changedHere(task: CalendarTask, known: KnownValues | null, field: keyof
 		case "scheduled":
 			return !moveSameMoment(known.task.scheduled, task.scheduled as DateSpec, "UTC");
 		case "plannedDurationMin":
+			// The event of a day never said how long the task takes.
+			if (known.task.scheduled?.kind === "date") return plannedDurationOf(task.plannedDurationMin) !== null;
 			return calendarDurationOf(task.plannedDurationMin) !== calendarDurationOf(known.task.plannedDurationMin);
 	}
 }

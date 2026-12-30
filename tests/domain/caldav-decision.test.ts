@@ -586,6 +586,20 @@ describe("an event a task cannot follow", () => {
 	});
 });
 
+// The event of a day has no length, so the calendar app gives one of its own when it gets a time.
+describe("a day that gets a time in the calendar", () => {
+	it.each<[string, number | null, number, object]>([
+		["the estimate stays and goes out, and the length of the calendar is told", 120, 120, { patch: { scheduled: AT_10 }, lost: { plannedDurationMin: 60 } }],
+		["an estimate as long as an event without one stays too", 30, 30, { patch: { scheduled: AT_10 }, lost: { plannedDurationMin: 60 } }],
+		["without an estimate the length of the calendar is taken", null, 60, { patch: { scheduled: AT_10, plannedDurationMin: 60 }, lost: {} }],
+	])("%s", (_name, plannedDurationMin, minutes, expected) => {
+		const t = task({ scheduled: day("2027-01-05"), plannedDurationMin });
+		const action = synced(decideFor(t, linkOf(t), there(edited(textOf(t), { start: AT_10, end: timed("2027-01-05T11:00", BERLIN) }))));
+		expectAction(action, expected);
+		expect(summaryAfter(action)).toMatchObject({ start: AT_10, minutes });
+	});
+});
+
 describe("the zone a changed event is read in", () => {
 	const inUtc = edited(textOf(AGREED), { more: ["DTSTART:20270106T140000Z", "DTEND:20270106T144500Z"] });
 	it.each<[string, DateSpec, DateSpec, string, DateSpec]>([
