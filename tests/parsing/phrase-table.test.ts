@@ -1732,6 +1732,8 @@ describe("8. Dates", () => {
 			text("year-end", "year-end", []),
 			text("the last day in a month", "last day in October"),
 			text("a month to the end of another", "from July to end of August"),
+			text("the start of a month to its end", "start of November to end of November", []),
+			text("the first day of next week to its last", "first day of next week to last day of next week", []),
 			text("a year's own letters after it", "end of year's best list", ["deadline|suggestion|end of year"]),
 			// an apostrophe or a dash that joins a word on, also after a deadline word and for the end of a day
 			text("a day's own letters after it", "by end of today's meeting", ["deadline|suggestion|by end of today"]),
