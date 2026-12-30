@@ -81,5 +81,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#349) Fixed a change of the repeat of a task from another time zone applying a day off. It could add a missed date for yesterday, or leave out the date of today.
 - (#349) Fixed moving a repeating task from another time zone, or giving it a new time, with **This and all later dates**. It could land a day off, move other weekdays, or be refused with a wrong reason.
 - (#349) Fixed the next date of a repeat that counts from completion coming a day late or early for a task from another time zone. It now counts from the day in the task's own zone.
+- Fixed completing or skipping the last date of a repeating task unchecking its subtasks. They now stay as they are.
 
 ## Security

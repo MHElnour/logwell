@@ -7,7 +7,7 @@ import { type DateSpec, type ID, type Instant, type LocalDate, type Repeat, type
 
 // What happens to a repeating task: done, skipped, moved, changed, no longer repeating. Each move returns the new task and
 // writes nothing. A repeating task is a normal task that goes on to its next date: a completed one leaves a completed
-// copy behind, a skipped or missed one nothing. Its subtasks are other tasks: whoever writes the move unchecks them.
+// copy behind, a skipped or missed one nothing. Its subtasks are other tasks: whoever writes a move to a next date unchecks them.
 
 /** A task that repeats: it always has a date. */
 export type RepeatingTask = Task & { repeat: Repeat; scheduled: DateSpec };

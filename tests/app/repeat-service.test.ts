@@ -85,14 +85,12 @@ describe("completing a repeating task", () => {
 		expect(task(h).scheduled).toEqual(day("2026-10-19"));
 	});
 
-	it("on its last date is completed itself, with its note and the subtasks unchecked", async () => {
+	it("on its last date is completed itself, with its note and the subtasks left as they are", async () => {
 		const last = gym("2026-10-05", { repeat: weekly("2026-10-05", { kind: "count", count: 1 }) });
-		const h = await withTasks(last, pack);
+		const h = await withTasks(last, pack, shoes);
 		const r = await undoable(h, COMPLETE_OCCURRENCE_LABEL, () => h.app.tasks.complete("gym"));
 		expect(r).toMatchObject({ seriesEnded: true });
-		expect(all(h).map((t) => t.id)).toEqual(["gym", "pack"]);
-		expect(task(h)).toEqual({ ...last, repeat: null, status: "completed", completedAt: NOW, modifiedAt: NOW, repeatOf: { taskId: "gym", date: "2026-10-05" } });
-		expect(task(h, "pack").status).toBe("open");
+		expect(all(h)).toEqual([{ ...last, repeat: null, status: "completed", completedAt: NOW, modifiedAt: NOW, repeatOf: { taskId: "gym", date: "2026-10-05" } }, pack, shoes]);
 	});
 
 	it("a task that started to repeat after the click is not completed as a plain one", async () => {
@@ -114,10 +112,11 @@ describe("skipping a date of a repeating task", () => {
 		expect(task(h, "pack").status).toBe("open");
 	});
 
-	it("on its last date completes it, as no completed day of the repeat", async () => {
-		const h = await withTasks(gym("2026-10-05", { repeat: weekly("2026-10-05", { kind: "date", date: "2026-10-11" }) }));
+	it("on its last date completes it, as no completed day of the repeat, and leaves the subtasks as they are", async () => {
+		const pack = makeTask("pack", { parentId: "gym", status: "completed", completedAt: "2026-10-05T08:00:00.000Z" });
+		const h = await withTasks(gym("2026-10-05", { repeat: weekly("2026-10-05", { kind: "date", date: "2026-10-11" }) }), pack);
 		expect(await undoable(h, SKIP_OCCURRENCE_LABEL, () => h.app.recurrence.skip("gym"))).toMatchObject({ seriesEnded: true });
-		expect(all(h)).toEqual([gym("2026-10-05", { repeat: null, status: "completed", completedAt: NOW, modifiedAt: NOW })]);
+		expect(all(h)).toEqual([gym("2026-10-05", { repeat: null, status: "completed", completedAt: NOW, modifiedAt: NOW }), pack]);
 	});
 });
 

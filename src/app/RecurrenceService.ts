@@ -59,7 +59,7 @@ export class RecurrenceService {
 
 	/**
 	 * The date a repeating task is on is done, with a completed copy of the task, or skipped; the task goes on to the next
-	 * one with its subtasks unchecked, or is completed when there is none. `shown` is the date of the rule the row stands
+	 * one with its subtasks unchecked, or is completed when there is none, its subtasks left as they are. `shown` is the date of the rule the row stands
 	 * for (`repeat.start`): once the task went on from it, it is refused, so a stale row never resolves the next date.
 	 */
 	private moveOnIn(tx: Tx, label: string, taskId: ID, how: "done" | "skipped", shown: LocalDate | undefined): RecurrenceResult {
@@ -68,8 +68,10 @@ export class RecurrenceService {
 		if (shown !== undefined && shown !== date) invalidValue("This task is not due on that date.");
 		const at = this.moment(tx.now);
 		const { task: next, copy } = how === "done" ? completeRepeat(task, this.ids(), at) : { task: skipRepeat(task, at), copy: null };
-		for (const sub of subtasksOf(tx.all("tasks"), task.id)) {
-			if (sub.status !== "open") tx.put("tasks", { ...sub, status: "open", completedAt: null, modifiedAt: tx.now });
+		if (next.repeat !== null) {
+			for (const sub of subtasksOf(tx.all("tasks"), task.id)) {
+				if (sub.status !== "open") tx.put("tasks", { ...sub, status: "open", completedAt: null, modifiedAt: tx.now });
+			}
 		}
 		tx.put("tasks", next);
 		if (copy !== null) tx.put("tasks", copy);

@@ -37,7 +37,7 @@ When you have done the task, tick its checkbox. You can also press Ctrl+Enter (C
 
 If you are not going to do it this time, choose **Skip this occurrence** in the row menu. The task moves on in the same way, but no completed task is left. Skipping also removes the task's link to a note. The note stays in your vault.
 
-The notice after completing or skipping has an **Undo** button. When there is no next date, completing or skipping completes the task itself, and the notice says "The series has ended."
+The notice after completing or skipping has an **Undo** button. When there is no next date, completing or skipping completes the task itself, its subtasks stay as they are, and the notice says "The series has ended."
 
 ## When you are late
 

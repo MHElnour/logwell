@@ -453,8 +453,8 @@ export class TaskService {
 	 * completing a subtask never completes the parent.
 	 */
 	complete(id: ID, options: { includeSubtasks?: boolean } = {}): Promise<CompleteResult> {
-		// A repeating task completes the date it is on (one entry point for the UI); its subtasks come back
-		// unchecked, so there is nothing to confirm. Decided before the run, because the run's label is.
+		// A repeating task completes the date it is on (one entry point for the UI); completing its subtasks is no part of
+		// that, so there is nothing to confirm. Decided before the run, because the run's label is.
 		const seen = this.store.state.tasks.get(id);
 		if (seen !== undefined && isRepeatingTask(seen)) {
 			return this.store.run(COMPLETE_OCCURRENCE_LABEL, (tx): CompleteResult => {
