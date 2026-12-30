@@ -1130,7 +1130,7 @@ export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateS
 	const own = from ?? rec.anchor;
 	const shift = dayNum(dateSpecDate(specOf(r, own), to.kind === "datetime" ? to.tz : zone)) - dayNum(own);
 	const named = ruleAtTimeOf(movedRule(r, from, dateSpecWallDate(to)), to);
-	if (shift === 0 || r.afterCompletion || r.freq !== "weekly" || r.weekdays === null) return named;
+	if (shift === 0 || r.freq !== "weekly" || r.weekdays === null) return named;
 	const k = WEEKDAYS.length;
 	const shown = (d: Weekday) => WEEKDAYS[(WEEKDAYS.indexOf(d) + shift + k) % k]!;
 	const days = r.weekdays.map(shown);
