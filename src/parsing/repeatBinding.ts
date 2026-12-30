@@ -1,5 +1,5 @@
-import { periodsAfter, plainRule, repeatEndProblem, seriesAnchor, singleVersionRecurrence } from "../domain/recurrence";
-import type { LocalDate, RepeatFreq, RepeatRule, WeekStart } from "../domain/types";
+import { periodsAfter, plainRule, repeatEndProblem, seriesAnchor } from "../domain/recurrence";
+import type { LocalDate, RepeatFreq, RepeatRule } from "../domain/types";
 import { addDays, dateSpecDate } from "../domain/time";
 import { NOTICE, type Draft, draft, refuseRepeat } from "./chipDraft";
 import { rollEnd, rollsPastYear, type DateCandidate, type RollKind } from "./dates";
@@ -95,7 +95,7 @@ export function bindEnds(
 	chips: Chip[],
 	periods: ReadonlyMap<string, { n: number; freq: RepeatFreq }>,
 	rolling: ReadonlyMap<string, RollKind>,
-	env: { zone: string; start: LocalDate; weekStart: WeekStart; pickedRule?: RepeatRule },
+	env: { zone: string; start: LocalDate; pickedRule?: RepeatRule },
 ): void {
 	if (!chips.some((c) => c.kind === "repeatEnd")) return;
 	const repeats = chips.filter((c) => c.kind === "recurrence");
@@ -106,7 +106,7 @@ export function bindEnds(
 	const anchor = date === undefined ? (rule === undefined ? undefined : choiceDay(chips, env.zone)) ?? env.start : dateSpecDate(date, env.zone);
 	// Without a known rule (none typed, none picked), only the anchor is checked, and the service checks the rest.
 	const effective = rule ?? env.pickedRule ?? FROM_ANCHOR;
-	const series = singleVersionRecurrence(seriesAnchor(anchor, effective), effective);
+	const series = { rule: effective, anchor: seriesAnchor(anchor, effective) };
 	for (const c of chips) {
 		if (c.kind !== "repeatEnd") continue;
 		const p = periods.get(c.id);
@@ -132,7 +132,7 @@ export function bindEnds(
 			c.status = "suggestion";
 			c.notice = NOTICE.endWaits;
 		} else if (c.status === "applied" && c.end !== undefined) {
-			const problem = repeatEndProblem(c.end, series, env.weekStart);
+			const problem = repeatEndProblem(c.end, series);
 			if (problem !== null) {
 				c.status = "invalid";
 				c.notice = problem;

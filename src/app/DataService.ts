@@ -1,7 +1,8 @@
 import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
-import { describeRepeat, shownRepeat } from "../domain/repeat";
+import { describeRule } from "../domain/recurrence";
+import { shownRepeat } from "../domain/repeat";
 import { sectionNameKey } from "../domain/sections";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
@@ -165,7 +166,7 @@ export class DataService {
 					String(t.priority),
 					t.status,
 					cell(t.completedAt),
-					repeat === null ? "" : describeRepeat(repeat),
+					repeat === null ? "" : describeRule(repeat),
 					json(t.repeat),
 					// A repeating task stands on its next date.
 					t.repeat === null || t.scheduled === null ? "" : dateSpecWallDate(t.scheduled),

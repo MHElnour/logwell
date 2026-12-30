@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { occurrenceRecordId } from "../../src/domain/recurrence";
+import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
 import { addDays } from "../../src/domain/time";
 import type { OccurrenceRecord, Task } from "../../src/domain/types";
 import { type ConvertedData, convertRepeats } from "../../src/persistence/repeatConversion";
 import { createEmptyDb, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
-import { done, rule, series } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { done, series } from "../persistence/old-repeats-fixtures";
 import { taskId } from "../helpers";
 import { CALENDAR, loadWithIssues, makeTask, oldText } from "../persistence/fixtures";
 import { measured, perfLog, timeBoth } from "./measure";

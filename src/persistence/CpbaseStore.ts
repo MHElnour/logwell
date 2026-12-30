@@ -20,7 +20,8 @@ import {
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
 import { convertRepeats, leftOutTexts } from "./repeatConversion";
-import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "./seriesNotes";
+import type { LoadCalendar } from "./oldRepeats";
+import { fillDueDates, moveSeriesNotes } from "./seriesNotes";
 import { CollectionError, validateDb } from "./validate";
 
 // The single-file store (architecture.md, Saving, backups and recovery): load, debounced saves, self-write

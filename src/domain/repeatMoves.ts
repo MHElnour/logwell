@@ -1,9 +1,9 @@
 import { invalidValue } from "./errors";
-import { newestRule, requireEndInSeries, requireRepeatEnd, requireRepeatRule, restartedRule, seriesAnchor, singleVersionRecurrence, startRecurrence, SUBTASK_REPEAT_TEXT } from "./recurrence";
-import { firstDate, type MoveMoment, namedRule, nextRepeat, requireRepeat, type ShownDay, writeRepeat } from "./repeat";
+import { firstDate, movedRule, repeatEndProblem, requireRepeatEnd, requireRepeatRule, ruleSpec, seriesAnchor, SUBTASK_REPEAT_TEXT } from "./recurrence";
+import { type MoveMoment, namedRule, nextRepeat, requireRepeat, type ShownDay, writeRepeat } from "./repeat";
 import { sameJson } from "./text";
-import { dateSpecDate, dateSpecWallDate } from "./time";
-import type { DateSpec, ID, Instant, LocalDate, Repeat, RepeatEnd, RepeatRule, Task, WeekStart } from "./types";
+import { dateSpecDate, dateSpecWallDate, daysBetween, wallClockOf } from "./time";
+import { type DateSpec, type ID, type Instant, type LocalDate, type Repeat, type RepeatEnd, type RepeatRule, type Task, type Weekday, WEEKDAYS, type WeekStart } from "./types";
 
 // What happens to a repeating task: done, skipped, moved, changed, no longer repeating. Each move returns the new task and
 // writes nothing. A repeating task is a normal task that goes on to its next date: a completed one leaves a completed
@@ -41,16 +41,47 @@ export function moveOneDate(task: RepeatingTask, to: DateSpec, now: Instant): Re
 	return { ...task, scheduled: to, modifiedAt: now };
 }
 
+/** `rule` at the time and zone of `spec`; all day when it has none. */
+function ruleAtTimeOf(rule: RepeatRule, spec: DateSpec): RepeatRule {
+	return spec.kind === "datetime" ? { ...rule, time: wallClockOf(spec.local), tz: spec.tz } : { ...rule, time: null, tz: null };
+}
+
+/**
+ * The rule of a repeat that starts again on `to`, where its date `from` moves: on the day and at the time of `to`. It is
+ * then in the zone of `to` (the display zone for a day without a time), where the picked weekdays of a rule timed elsewhere
+ * show a day before or after their own: they are named as they show there, so the ones that stay stay on their days. One
+ * shift serves all of them: that of the date that moves.
+ *
+ * A rule for every second week or more counts whole weeks. There a weekday that stays and shows in the week before or
+ * after its own would come a whole week away under its new name, so the weekdays keep their names: a day off, as up to 0.7.0.
+ */
+function restartedRule(rule: RepeatRule, from: LocalDate, to: DateSpec, zone: string): RepeatRule {
+	const date = dateSpecWallDate(to);
+	const shownFrom = dateSpecDate(ruleSpec(rule, from), to.kind === "datetime" ? to.tz : zone);
+	const shift = daysBetween(from, shownFrom);
+	const named = ruleAtTimeOf(movedRule(rule, from, date), to);
+	if (shift === 0 || rule.freq !== "weekly" || rule.weekdays === null) return named;
+	const k = WEEKDAYS.length;
+	const shown = (d: Weekday) => WEEKDAYS[(WEEKDAYS.indexOf(d) + shift + k) % k]!;
+	const days = rule.weekdays.map(shown);
+	const moved = movedRule({ ...rule, weekdays: WEEKDAYS.filter((d) => days.includes(d)) }, shownFrom, date);
+	const first = WEEKDAYS.indexOf(rule.weekStart ?? "MO");
+	const leavesWeek = (d: Weekday) => {
+		const place = ((WEEKDAYS.indexOf(d) - first + k) % k) + shift;
+		return place < 0 || place >= k;
+	};
+	if (rule.interval > 1 && rule.weekdays.some((d) => leavesWeek(d) && moved.weekdays!.includes(shown(d)))) return named;
+	return ruleAtTimeOf(moved, to);
+}
+
 /**
  * The repeat started again on `to`, at its time, with the weekday or the day of the month that moved. It keeps its end; an
  * end date before `to` goes.
  */
 export function restartedRepeat(repeat: Repeat, to: DateSpec, zone: string): Repeat {
-	const { rule, end } = requireRepeat(repeat);
-	const from = dateSpecWallDate(repeat.start);
+	const { rule, anchor, end } = requireRepeat(repeat);
 	const date = dateSpecWallDate(to);
-	const moved = restartedRule(singleVersionRecurrence(from, rule), from, to, { zone, weekStart: "MO" });
-	return writeRepeat(moved, end.kind === "date" && end.date < date ? { kind: "never" } : end, date);
+	return writeRepeat(restartedRule(rule, anchor, to, zone), end.kind === "date" && end.date < date ? { kind: "never" } : end, date);
 }
 
 /** The date the task is on and every later one move: the repeat starts again on `to` (`restartedRepeat`). */
@@ -61,9 +92,10 @@ export function moveLaterDates(task: RepeatingTask, to: DateSpec, { now, zone }:
 /** The repeat of `rule` from `from` on: its first date there is its start. Refused when the end leaves it none. */
 function repeatFrom(rule: RepeatRule, end: RepeatEnd, from: LocalDate): Repeat {
 	const anchor = seriesAnchor(from, rule);
-	const series = singleVersionRecurrence(anchor, { ...namedRule(rule, anchor), afterCompletion: false }, end);
-	requireEndInSeries(end, series, "MO");
-	return writeRepeat(namedRule(rule, anchor), end, firstDate(series, anchor)!);
+	const series = { rule: namedRule(rule, anchor), anchor, end };
+	const first = firstDate(series, anchor);
+	if (first === null) invalidValue(repeatEndProblem(end, series)!);
+	return writeRepeat(series.rule, end, first);
 }
 
 /**
@@ -91,8 +123,11 @@ export function changeRepeat(task: RepeatingTask, rule: RepeatRule, end: RepeatE
  * on, at the time of the rule, else that of `scheduled`. Refused when the end leaves it none.
  */
 export function newRepeat(scheduled: DateSpec | null, rule: RepeatRule, end: RepeatEnd | undefined, { today, zone, weekStart }: ShownDay & { weekStart: WeekStart }): Repeat {
-	const { recurrence: series } = startRecurrence(scheduled, requireRepeatRule(rule, weekStart), end === undefined ? undefined : requireRepeatEnd(end), today, zone);
-	return repeatFrom(newestRule(series), series.end, series.anchor);
+	const own = requireRepeatRule(rule, weekStart);
+	const isTimed = scheduled?.kind === "datetime" && own.time === null;
+	// At the time of `scheduled` its own wall date is the first one, so that it is that moment.
+	const from = scheduled === null ? today : isTimed ? dateSpecWallDate(scheduled) : dateSpecDate(scheduled, zone);
+	return repeatFrom(isTimed ? ruleAtTimeOf(own, scheduled) : own, end === undefined ? { kind: "never" } : requireRepeatEnd(end), from);
 }
 
 /**

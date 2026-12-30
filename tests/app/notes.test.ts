@@ -6,9 +6,10 @@ import { MemoryRenameQueue, type NoteRename, type RenameQueuePort, type RenameTi
 import { NoteRenameTracker } from "../../src/app/noteRenames";
 import { drainPromises } from "../helpers";
 import { atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, oldText, withTask } from "../persistence/fixtures";
-import { occurrenceRecordId } from "../../src/domain/recurrence";
+import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
 import type { Task } from "../../src/domain/types";
-import { noted, rule, series } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { noted, series } from "../persistence/old-repeats-fixtures";
 import { type AppHarness, appHarness, makeReadOnly, makeWritable, reopen, waitFor } from "./harness";
 import { readHeader } from "../../src/persistence/serializer";
 

@@ -7,7 +7,8 @@ import { validateDb } from "../../src/persistence/validate";
 import type { JournalOp } from "../../src/persistence/journal";
 import { dateSpecWallDate } from "../../src/domain/time";
 import type { OccurrenceRecord, Task } from "../../src/domain/types";
-import { done, movedDate, noted, rule, series, skipped } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { done, movedDate, noted, series, skipped } from "./old-repeats-fixtures";
 import { atSchema, BACKUP_ROOT, CALENDAR, day, DB_PATH, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, loadWithIssues, makeTask, oldText, readOld, recoveredFrom, timed } from "./fixtures";
 
 // The frozen schema fixtures (tests/fixtures/schema-v*.cpbase) and the migration steps. A file from an older schema

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { occurrenceRecordId } from "../../src/domain/recurrence";
+import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
 import { readRepeat } from "../../src/domain/repeat";
-import type { DateSpec, OccurrenceOverride, OccurrenceRecord, RepeatRule, SyncLink, Task } from "../../src/domain/types";
+import type { DateSpec, OccurrenceOverride, OccurrenceRecord, Recurrence, RepeatRule, SyncLink, Task } from "../../src/domain/types";
 import { type ConvertedData, convertRepeats } from "../../src/persistence/repeatConversion";
 import { createEmptyDb, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
-import { done, movedDate, noted, repeating, rule, series, skipped } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { done, movedDate, noted, repeating, series, skipped } from "./old-repeats-fixtures";
 import { at, CALENDAR, day, frozenText, makeTask, oldText, readOld, recoveredFrom } from "./fixtures";
 
 // A repeating task of an older file becomes a normal task, and each day it was done on a completed one.
@@ -43,7 +44,7 @@ const weekly = (weekdays: RepeatRule["weekdays"], patch: Partial<RepeatRule> = {
 const monthly = (n: number): RepeatRule => rule({ freq: "monthly", monthly: { kind: "day", day: n } });
 
 describe("an open repeating task", () => {
-	it.each<[string, { rec: Task["recurrence"]; records?: OccurrenceRecord[]; overrides?: OccurrenceOverride[]; today?: string }, { on: DateSpec; rule: string; from?: DateSpec; fromDone?: true }]>([
+	it.each<[string, { rec: Recurrence; records?: OccurrenceRecord[]; overrides?: OccurrenceOverride[]; today?: string }, { on: DateSpec; rule: string; from?: DateSpec; fromDone?: true }]>([
 		["is on the newest date that arrived; the missed ones leave nothing", { rec: series("2026-10-01", rule()) }, { on: day(TODAY), rule: "FREQ=DAILY" }],
 		["whose date is done is on the next one", { rec: series("2026-09-28", weekly(["MO"])), records: [done(TODAY)] }, { on: day("2026-10-12"), rule: "FREQ=WEEKLY;BYDAY=MO" }],
 		["with a rule that names no day repeats on the day it started", { rec: series("2026-09-28", weekly(null)) }, { on: day(TODAY), rule: "FREQ=WEEKLY;BYDAY=MO" }],

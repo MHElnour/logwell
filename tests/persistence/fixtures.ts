@@ -10,7 +10,8 @@ import { type JournalOp, journalLine } from "../../src/persistence/journal";
 import { type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
 import { type DbData, HISTORY_LIMIT, createEmptyDb } from "../../src/persistence/schema";
 import { parseDbText, serializeDb, serializeRecord } from "../../src/persistence/serializer";
-import { fillDueDates, type LoadCalendar, moveSeriesNotes } from "../../src/persistence/seriesNotes";
+import type { LoadCalendar } from "../../src/persistence/oldRepeats";
+import { fillDueDates, moveSeriesNotes } from "../../src/persistence/seriesNotes";
 import { validateDb } from "../../src/persistence/validate";
 import { FakeClock, ManualScheduler, MemoryLocalState, sequentialIds, drainPromises } from "../helpers";
 

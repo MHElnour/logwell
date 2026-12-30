@@ -1,7 +1,8 @@
 import type { TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type QueryContext, isDeadlineMissed, isOverdue } from "../domain/queries";
-import { describeRepeat, shownRepeat } from "../domain/repeat";
+import { describeRule } from "../domain/recurrence";
+import { shownRepeat } from "../domain/repeat";
 import { tagLabel } from "../domain/tags";
 import { noteDisplayName } from "../domain/notes";
 import { subtasksOf } from "../domain/tasks";
@@ -89,7 +90,7 @@ export function TaskDetails(props: {
 	const parent = task.parentId === null ? undefined : state.tasks.get(task.parentId);
 	const dueSpec = dueSpecOf(task);
 	const repeat = shownRepeat(task);
-	const dateText = detailsDateText(task, ctx.zone, ctx.today, { repeat: repeat === null ? null : describeRepeat(repeat) });
+	const dateText = detailsDateText(task, ctx.zone, ctx.today, { repeat: repeat === null ? null : describeRule(repeat) });
 	const isDueToday = task.status !== "completed" && dateTone(dueSpec, ctx.zone, ctx.today) === "today";
 	const priorityHue = PRIORITY_HUE[task.priority];
 	const focusSec = focusTotalsOf(state).get(task.id) ?? 0;

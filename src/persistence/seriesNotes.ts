@@ -1,7 +1,7 @@
-import type { QueryContext } from "../domain/queries";
-import { indexOccurrenceRecords, monthDayText, movesResolver, noteDayOf, occurrenceRecordId, ruleSpec } from "../domain/recurrence";
+import { monthDayText, ruleSpec } from "../domain/recurrence";
 import { instantDay, utcDateOf } from "../domain/time";
 import type { ID, Instant, Recurrence, Task } from "../domain/types";
+import { daysByTask, type LoadCalendar, NO_DAYS, noteDayOf, occurrenceRecordId, ruleAt } from "./oldRepeats";
 import { type DbData, someTask } from "./schema";
 
 // What an older file's repeating tasks still need once their records are read, in the Trash too. Files before schema 8 read
@@ -19,14 +19,13 @@ export function fillDueDates(data: DbData, migratedFrom: number | null): DbData 
 	for (const t of [...[...data.trash.values()].flatMap((e) => e.tasks), ...data.tasks.values()]) series.set(t.id, t.recurrence);
 	const occurrenceRecords = new Map(data.occurrenceRecords);
 	for (const [id, r] of data.occurrenceRecords) {
-		const due = ruleSpec(series.get(r.taskId) ?? null, r.occurrenceDate);
-		if (r.due === undefined && due.kind === "datetime") occurrenceRecords.set(id, { ...r, due });
+		const rec = series.get(r.taskId) ?? null;
+		if (rec === null || r.due !== undefined) continue;
+		const due = ruleSpec(ruleAt(rec, r.occurrenceDate), r.occurrenceDate);
+		if (due.kind === "datetime") occurrenceRecords.set(id, { ...r, due });
 	}
 	return { ...data, occurrenceRecords };
 }
-
-/** What "today" and the dates of a repeat depend on besides the clock. */
-export type LoadCalendar = Pick<QueryContext, "zone" | "weekStart">;
 
 /**
  * `data` with the note of every repeating task on its day, or `data` itself when no repeating task has one (so a second
@@ -36,15 +35,14 @@ export type LoadCalendar = Pick<QueryContext, "zone" | "weekStart">;
 export function moveSeriesNotes(data: DbData, now: Instant, { zone, weekStart }: LoadCalendar): { data: DbData; dropped: string[] } {
 	const hasNote = (t: Task): boolean => t.recurrence !== null && t.descriptionNote !== null;
 	if (!someTask(data, hasNote)) return { data, dropped: [] };
-	const records = indexOccurrenceRecords(data.occurrenceRecords);
-	const movesOf = movesResolver(data);
+	const daysOf = daysByTask(data);
 	const today = instantDay(now, zone) ?? utcDateOf(now);
 	const overrides = new Map(data.occurrenceOverrides);
 	const dropped: string[] = [];
 	const withoutNote = (task: Task): Task => {
 		const note = task.descriptionNote;
 		if (task.recurrence === null || note === null) return task;
-		const day = noteDayOf(task, records.get(task.id) ?? [], { today: today ?? task.recurrence.anchor, zone, weekStart, movesOf }) ?? task.recurrence.anchor;
+		const day = noteDayOf(task, task.recurrence, daysOf.get(task.id) ?? NO_DAYS, { today: today ?? task.recurrence.anchor, zone, weekStart });
 		const id = occurrenceRecordId(task.id, day);
 		const own = overrides.get(id);
 		const there = own?.note ?? null;

@@ -1,11 +1,10 @@
-import { checkedForMissed } from "../domain/completed";
-import { currentOccurrence, dayKindOf, effectiveSchedule, indexOccurrenceRecords, movesResolver, newestRule, normalizeRepeatRule, noteDayOf, type OccurrenceContext, occurrencesBetween, periodsAfter, recordSpec, remainingCount, singleVersionRecurrence } from "../domain/recurrence";
-import { namedRule, seriesDates, writeRepeat } from "../domain/repeat";
+import { firstDate, normalizeRepeatRule, occurrencesBetween, periodsAfter, type RepeatSeries, seriesDates } from "../domain/recurrence";
+import { namedRule, writeRepeat } from "../domain/repeat";
 import { finishedTask } from "../domain/repeatMoves";
 import { instantDay, utcDateOf } from "../domain/time";
-import type { ID, Instant, LocalDate, OccurrenceOverride, OccurrenceRecord, Recurrence, Repeat, Task, TrashEntry } from "../domain/types";
+import type { ID, Instant, LocalDate, OccurrenceRecord, Recurrence, Repeat, Task, TrashEntry } from "../domain/types";
+import { checkedForMissed, dateAfter, datesBefore, daysByTask, dueOn, type LoadCalendar, NO_DAYS, noteDayOf, type OldContext, standingOf, type TaskDays, timesLeft } from "./oldRepeats";
 import type { DbData } from "./schema";
-import type { LoadCalendar } from "./seriesNotes";
 
 // Repeating tasks of an older file as normal tasks: the open one keeps its identity and its newest rule, and each day it
 // was done on becomes a completed task of its own. Two computers can upgrade the same file on the same day, so every
@@ -38,58 +37,43 @@ export function leftOutTexts({ notes, moves, days }: DroppedDays): string[] {
 /** The id of the task a done day becomes: the same on every computer, and no other task can have it. */
 const doneDayId = (taskId: ID, date: LocalDate): ID => `${taskId}-${date}`;
 
-/** What one task has in the old collections. */
-interface TaskDays {
-	records: readonly OccurrenceRecord[];
-	overrides: readonly OccurrenceOverride[];
-}
-
-/** The date after the current one, `day`, once that is done now: what the old form goes to, but for other dates that were moved alone or reopened. */
-function dateAfter(task: Task & { recurrence: Recurrence }, day: LocalDate, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): LocalDate | null {
-	const move = ctx.movesOf(task.id).get(day);
-	const moves = new Map(move === undefined ? [] : [[day, move]]);
-	// Resolved after every other record.
-	const done: OccurrenceRecord = { taskId: task.id, occurrenceDate: day, status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn: ctx.today };
-	const { reopened: _reopened, ...recurrence } = task.recurrence;
-	return currentOccurrence({ ...task, recurrence }, [...records, done], { ...ctx, movesOf: () => moves });
-}
-
 /**
  * The repeat of an open task whose date is `day`: its newest rule, so that the task goes on to the date it would have gone
  * on to. It starts on `day`. When the rule does not give that date (it is from an older rule), or a later one is done
  * already (`day` was reopened), it starts on the date of the rule just before the next one. Null when no date is left and
  * the rule does not give `day`.
  */
-function convertedRepeat(task: Task & { recurrence: Recurrence }, day: LocalDate, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): Repeat | null {
-	const rec = task.recurrence;
-	const rule = namedRule(normalizeRepeatRule(newestRule(rec), ctx.weekStart), rec.anchor);
-	const taken = new Set(records.map((r) => r.occurrenceDate));
-	const following = dateAfter(task, day, records, ctx);
+function convertedRepeat(taskId: ID, rec: Recurrence, day: LocalDate, days: TaskDays, ctx: OldContext): Repeat | null {
+	const { anchor, versions, end } = rec;
+	const newest = versions[versions.length - 1]!;
+	const rule = namedRule(normalizeRepeatRule(newest.rule, ctx.weekStart), anchor);
+	const taken = new Set(days.records.map((r) => r.occurrenceDate));
+	const following = dateAfter(taskId, rec, day, days, ctx);
 	// How many times are left of a count, this one included. The missed dates leave nothing behind, so they are used up.
-	const countLeft = (to: LocalDate): number => {
-		const missed = occurrencesBetween(rec, rec.anchor, to, ctx.weekStart).filter((date) => date < to && date !== day && !taken.has(date));
-		return Math.max(1, remainingCount(rec, records)! - missed.length);
+	const countLeft = (count: number, to: LocalDate): number => {
+		const missed = datesBefore(rec, to, ctx).filter((date) => date !== day && !taken.has(date));
+		return Math.max(1, timesLeft(count, rec, days.records) - missed.length);
 	};
-	const left = rec.end.kind !== "count" || following === null ? 1 : countLeft(following);
-	const startingOn = (date: LocalDate): Repeat => writeRepeat(rule, rec.end.kind === "count" ? { kind: "count", count: left } : rec.end, date);
+	const left = end.kind !== "count" || following === null ? 1 : countLeft(end.count, following);
+	const startingOn = (date: LocalDate): Repeat => writeRepeat(rule, end.kind === "count" ? { kind: "count", count: left } : end, date);
 	if (rule.afterCompletion) return startingOn(day);
 
-	const from = rec.versions[rec.versions.length - 1]!.effectiveFrom;
-	const series = singleVersionRecurrence(rec.anchor, rule, rec.end);
-	const isGiven = (rec.versions.length === 1 || day >= from) && occurrencesBetween(series, day, day, ctx.weekStart).length === 1;
-	const next = following === null || (rec.end.kind === "count" && left === 1) ? null : firstFree(series, following < from ? from : following, taken);
+	const from = newest.effectiveFrom;
+	const series: RepeatSeries = { rule, anchor, end };
+	const isGiven = (versions.length === 1 || day >= from) && firstDate(series, day) === day;
+	const next = following === null || (end.kind === "count" && left === 1) ? null : firstFree(series, following < from ? from : following, taken);
 	if (next === null) {
 		if (!isGiven) return null;
-		return startingOn(rec.end.kind === "date" ? occurrencesBetween(series, day, rec.end.date, ctx.weekStart).at(-1)! : day);
+		return startingOn(end.kind === "date" ? occurrencesBetween(series, day, end.date).at(-1)! : day);
 	}
 	// The same rule from two periods back, where it has a date before `next` also when that is its first one.
 	const back = periodsAfter(next, rule.freq, -2 * rule.interval);
-	const before = occurrencesBetween(singleVersionRecurrence(back, rule), back, next, ctx.weekStart).at(-2)!;
+	const before = occurrencesBetween({ rule, anchor: back, end: { kind: "never" } }, back, next).at(-2)!;
 	return startingOn(isGiven && day > before ? day : before);
 }
 
 /** The first date of `series` from `from` on without a record. */
-function firstFree(series: Recurrence, from: LocalDate, taken: ReadonlySet<LocalDate>): LocalDate | null {
+function firstFree(series: RepeatSeries, from: LocalDate, taken: ReadonlySet<LocalDate>): LocalDate | null {
 	for (const date of seriesDates(series, from)) if (!taken.has(date)) return date;
 	return null;
 }
@@ -100,7 +84,8 @@ function lastResolved(records: readonly OccurrenceRecord[]): Instant | null {
 }
 
 /** One task as a normal task, and the completed tasks its done days become. Counts what goes in `dropped`. */
-function convertTask(task: Task, { records, overrides }: TaskDays, ctx: OccurrenceContext, dropped: DroppedDays): { task: Task; done: Task[] } {
+function convertTask(task: Task, days: TaskDays, ctx: OldContext, dropped: DroppedDays): { task: Task; done: Task[] } {
+	const { records, overrides } = days;
 	// What every task that comes from it starts from. A task that was converted already keeps its repeat.
 	const plain: Task = { ...task, recurrence: null };
 	if (task.recurrence === null && records.length === 0 && overrides.length === 0) return { task: plain, done: [] };
@@ -116,25 +101,27 @@ function convertTask(task: Task, { records, overrides }: TaskDays, ctx: Occurren
 			...finishedTask(plain, r.resolvedAt),
 			id: doneDayId(task.id, r.occurrenceDate),
 			parentId: null,
-			scheduled: recordSpec(r),
+			// All day on its own date when the record says nothing else.
+			scheduled: r.due ?? { kind: "date", date: r.occurrenceDate },
 			deadline: null,
 			descriptionNote: takeNote(r.occurrenceDate),
 			repeatOf: { taskId: task.id, date: r.occurrenceDate },
 		}));
 	let converted = plain;
-	const day = currentOccurrence(task, records, ctx);
-	const shown = effectiveSchedule(task, records, ctx);
-	if (task.recurrence !== null) {
-		const descriptionNote = takeNote(noteDayOf(task, records, ctx)) ?? plain.descriptionNote;
-		if (day !== null && shown !== null) converted = { ...plain, descriptionNote, scheduled: shown, repeat: convertedRepeat({ ...task, recurrence: task.recurrence }, day, records, ctx) };
+	const rec = task.recurrence;
+	const stands = standingOf(task, days, ctx);
+	if (rec !== null) {
+		const day = stands?.current ?? null;
+		const descriptionNote = takeNote(noteDayOf(task, rec, days, ctx)) ?? plain.descriptionNote;
+		if (day !== null) converted = { ...plain, descriptionNote, scheduled: dueOn(rec, day, days), repeat: convertedRepeat(task.id, rec, day, days, ctx) };
 		else {
 			// Its end was reached and the task was not completed yet: it is now, when its last day was.
-			const isOver = task.status === "open" && task.recurrence.endedAt === null;
+			const isOver = task.status === "open" && rec.endedAt === null;
 			converted = { ...plain, descriptionNote, ...(isOver ? { status: "completed", completedAt: lastResolved(records) ?? task.modifiedAt } : {}) };
 		}
 	}
 	dropped.notes += notes.size;
-	for (const { occurrenceDate: date, movedTo } of overrides) if (movedTo !== undefined && date !== day && dayKindOf(task, records, date, ctx, undefined) === "future") dropped.moves++;
+	dropped.moves += overrides.filter((o) => o.movedTo !== undefined && stands?.isComing(o.occurrenceDate)).length;
 	return { task: converted, done };
 }
 
@@ -144,20 +131,21 @@ function convertTask(task: Task, { records, overrides }: TaskDays, ctx: Occurren
  * nothing else reads the old collections afterwards.
  */
 export function convertRepeats(data: DbData, now: Instant, { zone, weekStart }: LoadCalendar): { data: ConvertedData; dropped: DroppedDays } {
-	const { occurrenceRecords, occurrenceOverrides, ...rest } = data;
-	const records = indexOccurrenceRecords(occurrenceRecords);
-	const overrides = indexOccurrenceRecords(occurrenceOverrides);
-	const ctx: OccurrenceContext = { today: instantDay(now, zone) ?? utcDateOf(now) ?? "1970-01-01", zone, weekStart, movesOf: movesResolver(data) };
+	const { occurrenceRecords: _records, occurrenceOverrides: _overrides, ...rest } = data;
+	const daysOf = daysByTask(data);
+	const ctx: OldContext = { today: instantDay(now, zone) ?? utcDateOf(now) ?? "1970-01-01", zone, weekStart };
 	const dropped: DroppedDays = { notes: 0, moves: 0, days: 0 };
 	// The app unchecked them when it opened a file. Their time of change stays, so two computers write the same.
 	const allTasks = new Map([...[...data.trash.values()].flatMap((e) => e.tasks), ...data.tasks.values()].map((t) => [t.id, t]));
-	const unchecked = new Set(checkedForMissed(allTasks, records, ctx));
+	const unchecked = checkedForMissed(allTasks, daysOf, ctx);
 	const seen = new Set<ID>();
 	const convert = (task: Task): { task: Task; done: Task[] } => {
-		// A damaged file can hold a task twice, also in the Trash: its days go with the first one.
-		const days = seen.has(task.id) ? { records: [], overrides: [] } : { records: records.get(task.id) ?? [], overrides: overrides.get(task.id) ?? [] };
+		const days = daysOf.get(task.id) ?? NO_DAYS;
+		const own: Task = unchecked.has(task) ? { ...task, status: "open", completedAt: null } : task;
+		// A damaged file can hold a task twice, also in the Trash: its days go with the first one. The other keeps only the dates that were moved.
+		if (seen.has(task.id)) return convertTask(own, { records: [], overrides: days.overrides.map((o) => ({ ...o, note: null })) }, ctx, { ...dropped });
 		seen.add(task.id);
-		return convertTask(unchecked.has(task) ? { ...task, status: "open", completedAt: null } : task, days, ctx, dropped);
+		return convertTask(own, days, ctx, dropped);
 	};
 	const tasks = new Map<ID, Task>();
 	const doneDays: Task[] = [];
@@ -173,7 +161,10 @@ export function convertRepeats(data: DbData, now: Instant, { zone, weekStart }: 
 		const converted = entry.tasks.map(convert);
 		trash.set(id, { ...entry, tasks: [...converted.map((c) => c.task), ...converted.flatMap((c) => c.done)] });
 	}
-	for (const [id, list] of records) if (!seen.has(id)) dropped.days += list.filter((r) => r.status === "done").length;
-	for (const [id, list] of overrides) if (!seen.has(id)) dropped.notes += list.filter((o) => o.note !== null).length;
+	for (const [id, { records, overrides }] of daysOf) {
+		if (seen.has(id)) continue;
+		dropped.days += records.filter((r) => r.status === "done").length;
+		dropped.notes += overrides.filter((o) => o.note !== null).length;
+	}
 	return { data: { ...rest, tasks, trash }, dropped };
 }

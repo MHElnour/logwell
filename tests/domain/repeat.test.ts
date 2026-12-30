@@ -53,7 +53,7 @@ describe("a rule and its text", () => {
 		expect(repeat.start).toEqual(r.time === null ? day(date) : at(date, r.time, r.tz!));
 		expect(repeat.fromDone).toBe(r.afterCompletion ? true : undefined);
 		const known = readRepeat({ ...repeat })!;
-		expect(known).toEqual({ rule: r, end });
+		expect(known).toEqual({ rule: r, anchor: date, end });
 		expect(writeRepeat(known.rule, known.end, date)).toEqual(repeat);
 	});
 

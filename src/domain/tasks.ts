@@ -1,7 +1,7 @@
 import { DomainError } from "./errors";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "./sortKey";
 import { normalizedText, wholeNumber } from "./text";
-import { type Category, type ID, INBOX_ID, type Recurrence, type Section, TAG_COLORS, type Task } from "./types";
+import { type Category, type ID, INBOX_ID, type Section, TAG_COLORS, type Task } from "./types";
 
 // Pure task and category rules.
 
@@ -119,14 +119,6 @@ export function assertUniqueCategoryName(
 
 export function isOpen(task: Task): boolean {
 	return task.status === "open";
-}
-
-/**
- * A repeating task in the stored form of a series whose repeat still runs: not ended (`endedAt`), and open. Used to
- * convert an older file.
- */
-export function isActiveSeries(task: Task): task is Task & { recurrence: Recurrence } {
-	return task.recurrence !== null && task.recurrence.endedAt === null && task.status === "open";
 }
 
 /**

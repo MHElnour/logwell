@@ -3,7 +3,8 @@ import { writeRepeat } from "../../src/domain/repeat";
 import type { Repeat, Task } from "../../src/domain/types";
 import { serializeDb } from "../../src/persistence/serializer";
 import { appHarness } from "../app/harness";
-import { rule, series } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { series } from "./old-repeats-fixtures";
 import { day, emptyDbText, load, loadWithIssues, makeTask, recoveredFrom, timed } from "./fixtures";
 
 // The repeat of a task (`repeat`) and the day of a repeat a completed task was (`repeatOf`) in the file: written, read

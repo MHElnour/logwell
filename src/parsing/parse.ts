@@ -466,7 +466,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	}
 	// A typed repeat whose hour is a choice blocks saving until it is chosen, unless a repeat picked by hand wins.
 	if (!ctx.manual.has("recurrence")) for (const c of chips) if (c.kind === "recurrence" && c.status === "choice") open.push(c.id);
-	bindEnds(chips, periods, rolling, { zone: ctx.zone, start: ctx.startDate ?? today, weekStart: ctx.weekStart ?? "MO", ...(ctx.pickedRule === undefined ? {} : { pickedRule: ctx.pickedRule }) });
+	bindEnds(chips, periods, rolling, { zone: ctx.zone, start: ctx.startDate ?? today, ...(ctx.pickedRule === undefined ? {} : { pickedRule: ctx.pickedRule }) });
 	return finish(input, chips, open, keptText, escapes, leaving);
 }
 

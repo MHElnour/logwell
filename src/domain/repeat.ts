@@ -1,6 +1,6 @@
-import { type ComingDates, describeRule, explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, periodsAfter, repeatRuleProblem, ruleSpec, singleVersionRecurrence } from "./recurrence";
+import { type ComingDates, explicitRule, firstDate, nextFromCompletion, occurrencesBetween, ownDayShownFrom, periodsAfter, type RepeatSeries, repeatRuleProblem, ruleSpec, seriesDates } from "./recurrence";
 import { addDays, compactIso, DAY_MS, dayNum, dayNumOf, dateSpecDate, dateSpecWallDate, instantDay, instantOf, isValidLocalDate, wallClockOf, wallMinutesOf, wallMomentAt, wallTimeMs, yearMonthOf, monthLength } from "./time";
-import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
+import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Repeat, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
 
 // The repeat of a task as the calendar standard writes it (RRULE, RFC 5545), and the dates it gives. Pure: no clock.
 //
@@ -16,13 +16,6 @@ import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recur
 //
 // `start` is the date of the rule the task stands for now, wherever the task is shown. The next date, the count and the
 // coming dates come from it alone, so moving one date never changes the later ones.
-
-/** A repeat as the picker and the texts use it. */
-export interface RepeatParts {
-	/** With the time and zone of the repeat. A yearly rule on February 29 has that day of the month. */
-	rule: RepeatRule;
-	end: RepeatEnd;
-}
 
 // -- the days of a rule ------------------------------------------------------------
 
@@ -116,7 +109,7 @@ export function writeRepeat(rule: RepeatRule, end: RepeatEnd, date: LocalDate): 
 	const named = namedRule(rule, date);
 	const interval = rule.interval > 1 ? [`INTERVAL=${rule.interval}`] : [];
 	const text = [`FREQ=${rule.freq.toUpperCase()}`, ...interval, ...daysText(named), ...endText(end, rule.tz)].join(";");
-	const start = ruleSpec(singleVersionRecurrence(date, rule), date);
+	const start = ruleSpec(rule, date);
 	return rule.afterCompletion ? { rule: text, start, fromDone: true } : { rule: text, start };
 }
 
@@ -138,7 +131,8 @@ function readWeekdays(text: string): Weekday[] | null {
 	return known.length === days.length ? known : null;
 }
 
-function parse({ rule: text, start, fromDone }: Repeat): RepeatParts | null {
+/** The rule, with the time and zone of the repeat, from `start` on; null when Logwell does not know it. */
+function parse({ rule: text, start, fromDone }: Repeat): RepeatSeries | null {
 	const parts = partsOf(text);
 	if (parts === null) return null;
 	const take = (name: string): string | undefined => {
@@ -168,43 +162,33 @@ function parse({ rule: text, start, fromDone }: Repeat): RepeatParts | null {
 			parts.clear();
 		}
 	}
-	return parts.size > 0 || repeatRuleProblem(rule) !== null ? null : { rule, end };
+	return parts.size > 0 || repeatRuleProblem(rule) !== null ? null : { rule, anchor: dateSpecWallDate(start), end };
 }
 
-interface ReadRepeat extends RepeatParts {
-	/** The rule on fixed days, ended by date only. */
-	series: Recurrence;
-}
+const readCache = new WeakMap<Repeat, RepeatSeries | null>();
 
-const readCache = new WeakMap<Repeat, ReadRepeat | null>();
-
-function read(repeat: Repeat): ReadRepeat | null {
+/**
+ * The rule and the end of a repeat from the date of `start` on, or null when Logwell does not know the rule or `start` is
+ * none of its dates. A yearly rule on February 29 has that day of the month.
+ */
+export function readRepeat(repeat: Repeat): RepeatSeries | null {
 	let out = readCache.get(repeat);
 	if (out === undefined) {
-		const parts = parse(repeat);
-		out = null;
-		if (parts !== null) {
-			const date = dateSpecWallDate(repeat.start);
-			const rule = { ...parts.rule, afterCompletion: false };
+		out = parse(repeat);
+		if (out !== null) {
+			const { rule, anchor } = out;
 			// The rule names February 29 itself, so a repeat from that day that does not is another rule.
-			const isOtherDay = rule.freq === "yearly" && !repeat.fromDone && isLeapDayRule(rule, date) !== (rule.monthly !== null);
-			const series = singleVersionRecurrence(date, rule, parts.end.kind === "date" ? parts.end : undefined);
-			if (!isOtherDay && occurrencesBetween(series, date, date, "MO").length === 1) out = { ...parts, series };
+			const isOtherDay = rule.freq === "yearly" && !rule.afterCompletion && isLeapDayRule(rule, anchor) !== (rule.monthly !== null);
+			if (isOtherDay || firstDate(out, anchor) !== anchor) out = null;
 		}
 		readCache.set(repeat, out);
 	}
 	return out;
 }
 
-/** The rule and the end of a repeat, or null when Logwell does not know the rule or `start` is none of its dates. */
-export function readRepeat(repeat: Repeat): RepeatParts | null {
-	const known = read(repeat);
-	return known === null ? null : { rule: known.rule, end: known.end };
-}
-
 /** `readRepeat` of a stored repeat, which was checked when it was read from the file. */
-export function requireRepeat(repeat: Repeat): ReadRepeat {
-	const known = read(repeat);
+export function requireRepeat(repeat: Repeat): RepeatSeries {
+	const known = readRepeat(repeat);
 	if (known === null) throw new RangeError(`Unknown repeat ${repeat.rule}`);
 	return known;
 }
@@ -220,42 +204,17 @@ export function ruleDate(repeat: Repeat): LocalDate {
 
 // -- dates -------------------------------------------------------------------------
 
-const LAST_DATE: LocalDate = "9999-12-31";
-
-const MOST_PERIODS = 32;
-
-/** The first date a series on fixed days gives from `from` on; null when its end date comes before. */
-export function firstDate(series: Recurrence, from: LocalDate): LocalDate | null {
-	const first = seriesDates(series, from).next();
-	return first.done === true ? null : first.value;
-}
-
-/** The dates a series on fixed days gives from `from` on, up to its end date; one without an end date never stops. */
-export function* seriesDates(series: Recurrence, from: LocalDate): Generator<LocalDate> {
-	const { freq, interval } = newestRule(series);
-	const last = series.end.kind === "date" ? series.end.date : LAST_DATE;
-	let start = from < series.anchor ? series.anchor : from;
-	// Each look takes twice the periods of the one before it: the first date stays cheap, and so do many of them.
-	for (let periods = 1; start <= last; periods = Math.min(2 * periods, MOST_PERIODS)) {
-		const next = periodsAfter(start, freq, interval * periods);
-		// A year of five digits would sort before the others.
-		const to = next.length > last.length || next > last ? last : next;
-		yield* occurrencesBetween(series, start, to, "MO");
-		if (to === last) return;
-		start = addDays(to, 1);
-	}
-}
-
 /**
  * The dates of a repeat from `from` on, up to its end, with its time and zone. That of `start` is one of them: a preview
  * of the coming dates leaves it out, since the task itself shows it, on the day it is on.
  */
 export function* repeatDates(repeat: Repeat, from: LocalDate): Generator<DateSpec> {
-	const { series, end } = requireRepeat(repeat);
-	let left = end.kind === "count" ? end.count - occurrencesBetween(series, series.anchor, addDays(from, -1), "MO").length : Infinity;
+	const series = requireRepeat(repeat);
+	const { rule, anchor, end } = series;
+	let left = end.kind === "count" ? end.count - occurrencesBetween(series, anchor, addDays(from, -1)).length : Infinity;
 	if (left <= 0) return;
 	for (const date of seriesDates(series, from)) {
-		yield ruleSpec(series, date);
+		yield ruleSpec(rule, date);
 		if (--left <= 0) return;
 	}
 }
@@ -267,8 +226,8 @@ export interface ShownDay {
 }
 
 /** The first day of the rule that a coming date can have: one after `start`, and not before it shows today. */
-function comingFrom({ rule, series }: ReadRepeat, { today, zone }: ShownDay): LocalDate {
-	const following = addDays(series.anchor, 1);
+function comingFrom({ rule, anchor }: RepeatSeries, { today, zone }: ShownDay): LocalDate {
+	const following = addDays(anchor, 1);
 	const upcoming = ownDayShownFrom(rule, today, zone);
 	return following > upcoming ? following : upcoming;
 }
@@ -296,18 +255,18 @@ export interface MoveMoment extends ShownDay {
  * the missed ones too. Null when no date is left.
  */
 export function nextRepeat(repeat: Repeat, { now, today, zone }: MoveMoment): Repeat | null {
-	const known = requireRepeat(repeat);
-	const { rule, end, series } = known;
+	const series = requireRepeat(repeat);
+	const { rule, anchor, end } = series;
 	let next: LocalDate | null;
 	let passed = 1;
 	if (rule.afterCompletion) {
 		const doneOn = (rule.tz === null ? null : instantDay(now, rule.tz)) ?? today;
-		next = nextFromCompletion(rule, doneOn, series.anchor);
+		next = nextFromCompletion(rule, doneOn, anchor);
 		if (end.kind === "date" && next > end.date) return null;
 	} else {
-		next = firstDate(series, comingFrom(known, { today, zone }));
+		next = firstDate(series, comingFrom(series, { today, zone }));
 		if (next === null) return null;
-		if (end.kind === "count") passed = occurrencesBetween(series, series.anchor, next, "MO").length - 1;
+		if (end.kind === "count") passed = occurrencesBetween(series, anchor, next).length - 1;
 	}
 	if (end.kind !== "count") return writeRepeat(rule, end, next);
 	return end.count > passed ? writeRepeat(rule, { kind: "count", count: end.count - passed }, next) : null;
@@ -340,16 +299,8 @@ export function datesAhead(repeat: Repeat, shown: DateSpec, n: number, at: MoveM
 
 // -- as the screens word it --------------------------------------------------------
 
-export interface ShownRepeat extends RepeatParts {
-	/** The date a rule that names no day takes it from. */
-	anchor: LocalDate;
-}
-
-/** "every Mon, Fri": the rule of a repeat without its time and end, which the texts about the task give apart. */
-export const describeRepeat = ({ rule, anchor }: ShownRepeat): string => describeRule(singleVersionRecurrence(anchor, rule));
-
 /** The repeat of a task as its words and the picker read it; null when it has none. */
-export function shownRepeat({ repeat }: Pick<Task, "repeat">): ShownRepeat | null {
+export function shownRepeat({ repeat }: Pick<Task, "repeat">): RepeatSeries | null {
 	if (repeat === null) return null;
 	const { rule, end } = requireRepeat(repeat);
 	// A yearly rule takes its month and day from its date, February 29 included.

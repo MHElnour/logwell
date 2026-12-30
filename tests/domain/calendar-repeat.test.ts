@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } from "../../src/domain/calendar";
 import { writeRepeat } from "../../src/domain/repeat";
 import type { Repeat, Task } from "../../src/domain/types";
-import { at, day } from "../persistence/fixtures";
-import { dateRange, repeating, rule } from "./recurrence-fixtures";
+import { at, day, makeTask } from "../persistence/fixtures";
+import { dateRange, rule } from "./recurrence-fixtures";
 
 // A repeating task shows its own entry on its date and the coming dates of its rule as previews; one that counts from
 // completion shows its own entry only.
@@ -28,7 +28,7 @@ function kinds(t: Task, days: string[], ctx: CalendarContext): Record<string, st
 const WEEK = weekDays("2026-10-05", "MO"); // Mon Oct 5 .. Sun Oct 11
 
 describe("a task that keeps its own repeat", () => {
-	const kept = (repeat: Repeat, patch: Partial<Task> = {}): Task => ({ ...repeating(null), repeat, scheduled: repeat.start, ...patch });
+	const kept = (repeat: Repeat, patch: Partial<Task> = {}): Task => ({ ...makeTask("t1"), repeat, scheduled: repeat.start, ...patch });
 	const threeDays = rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] });
 	const mwf = writeRepeat(threeDays, { kind: "never" }, "2026-10-05");
 	const NEXT_WEEK = weekDays("2026-10-12", "MO");
@@ -77,7 +77,7 @@ describe("a task that keeps its own repeat", () => {
 describe("timed repeats and DST", () => {
 	const kept = (start: string, patch: Partial<Task> = {}, time = "09:00", tz = BERLIN): Task => {
 		const repeat = writeRepeat(rule({ time, tz }), { kind: "never" }, start);
-		return { ...repeating(null), repeat, scheduled: repeat.start, ...patch };
+		return { ...makeTask("t1"), repeat, scheduled: repeat.start, ...patch };
 	};
 
 	it.each<[string, string, string]>([
@@ -99,7 +99,7 @@ describe("timed repeats and DST", () => {
 	it("a preview carries its date of the rule, also when the display zone or midnight puts it on another day", () => {
 		// Monday 20:00 in New York is 02:00 the next day in Berlin; the block runs past the following midnight.
 		const repeat = writeRepeat(rule({ freq: "weekly", weekdays: ["MO"], time: "20:00", tz: "America/New_York" }), { kind: "never" }, "2026-10-05");
-		const t: Task = { ...repeating(null), repeat, scheduled: repeat.start, plannedDurationMin: 23 * 60 };
+		const t: Task = { ...makeTask("t1"), repeat, scheduled: repeat.start, plannedDurationMin: 23 * 60 };
 		const { timed } = layoutWeek([t], [...WEEK, ...weekDays("2026-10-12", "MO")], ctxFor());
 		expect([...timed.values()].flat().map((s) => [s.date, s.coming])).toEqual([["2026-10-06", null], ["2026-10-07", null], ["2026-10-13", "2026-10-12"], ["2026-10-14", "2026-10-12"]]);
 	});
@@ -108,7 +108,7 @@ describe("timed repeats and DST", () => {
 describe("month grids", () => {
 	function monthCounts(start: string, anchor: string): Record<string, number> {
 		const repeat = writeRepeat(rule({ freq: "monthly" }), { kind: "never" }, start);
-		const t: Task = { ...repeating(null), repeat, scheduled: repeat.start };
+		const t: Task = { ...makeTask("t1"), repeat, scheduled: repeat.start };
 		const cells = layoutMonth([t], monthGrid(anchor, "MO"), anchor.slice(0, 7), ctxFor("2026-01-01")).flat();
 		return Object.fromEntries(cells.filter((c) => c.count > 0 && c.inMonth).map((c) => [c.date, c.count]));
 	}

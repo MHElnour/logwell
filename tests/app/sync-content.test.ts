@@ -5,7 +5,8 @@ import { convertRepeats } from "../../src/persistence/repeatConversion";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CALENDAR, load } from "../persistence/fixtures";
 import { linkedList, oneSyncedTask, pushes, quiet, type SyncedTask, syncHarness } from "./sync-harness";
-import { rule, series } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { series } from "../persistence/old-repeats-fixtures";
 
 // Edits both ways, the per-field merge, conflicts, completion, moves, sections, subtasks and
 // what never syncs. What a delete, purge or move in Logwell does to the TickTick copy, and a value that is the same on

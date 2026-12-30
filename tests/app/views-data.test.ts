@@ -4,14 +4,15 @@ import { buildBoard, buildList, globalSearch, linkedNotes, searchNoteContent, si
 import { RELOAD_LABEL } from "../../src/app/store";
 import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
-import { occurrenceRecordId } from "../../src/domain/recurrence";
+import { occurrenceRecordId } from "../../src/persistence/oldRepeats";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
 import { atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
-import { done, rule, series } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { done, series } from "../persistence/old-repeats-fixtures";
 import { drainPromises } from "../helpers";
 
 describe("views, export and import", () => {

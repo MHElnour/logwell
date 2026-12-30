@@ -1,4 +1,4 @@
-import { type ComingDates, EVERY_WEEKDAY, FREQ_UNIT, describeEnd, describeRule, explicitRule, isEveryWeekday, monthDayText, monthDayYearText, normalizeRepeatRule, nthOfMonth, ordinal, plainRule, repeatEndProblem, repeatRuleProblem, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
+import { type ComingDates, EVERY_WEEKDAY, FREQ_UNIT, describeEnd, describeRule, explicitRule, isEveryWeekday, monthDayText, monthDayYearText, normalizeRepeatRule, nthOfMonth, ordinal, plainRule, repeatEndProblem, repeatRuleProblem, weekdayOf } from "../domain/recurrence";
 import { dateSpecDisplayLocal, isValidLocalDate, zoneName } from "../domain/time";
 import { canonical, plural, wholeNumber } from "../domain/text";
 import {
@@ -60,7 +60,7 @@ export function withTime(text: string, rule: Pick<RepeatRule, "time" | "tz">, zo
  * withTime.
  */
 export function ruleText({ rule }: Pick<RepeatChoice, "rule">, anchor: LocalDate, zone?: string, on: LocalDate = anchor): string {
-	return withTime(describeRule(singleVersionRecurrence(anchor, rule)), rule, zone, on);
+	return withTime(describeRule({ rule, anchor }), rule, zone, on);
 }
 
 /** The text of a rule and, when it has one, its end: "every Fri · ends after 10 times". */
@@ -99,7 +99,7 @@ const nthText = (n: NthValue): string => (n === -1 ? "last" : ordinal(n));
 export function shortRuleText(choice: Pick<RepeatChoice, "rule">, anchor: LocalDate, weekStart: WeekStart): string {
 	const rule = explicitRule(choice.rule, anchor);
 	const { freq, interval, weekdays, monthly } = rule;
-	if (rule.afterCompletion) return describeRule(singleVersionRecurrence(anchor, rule));
+	if (rule.afterCompletion) return describeRule({ rule, anchor });
 	const every = `Every ${interval === 1 ? FREQ_UNIT[freq] : plural(interval, FREQ_UNIT[freq])}`;
 	if (freq === "daily") return every;
 	if (freq === "weekly") {

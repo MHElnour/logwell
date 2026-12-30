@@ -15,7 +15,8 @@ import {
 	thisWeekRange,
 } from "../../domain/queries";
 import { QUADRANT_ORDER } from "../../domain/matrix";
-import { describeRepeat, shownRepeat } from "../../domain/repeat";
+import { describeRule } from "../../domain/recurrence";
+import { shownRepeat } from "../../domain/repeat";
 import { sectionsOfList } from "../../domain/sections";
 import { compareSortKeys } from "../../domain/sortKey";
 import { type TagNode, resolveTagName, tagLabel, tagNamesOf, tagTree, tagsByLabel } from "../../domain/tags";
@@ -651,7 +652,7 @@ function formatDetailedItem(
 		quadrant: quadrantOf(task),
 		subtaskCount: getSubtaskCount(task.id),
 		notePath: task.descriptionNote?.path ?? null,
-		repeatSummary: own === null ? null : describeRepeat(own),
+		repeatSummary: own === null ? null : describeRule(own),
 		// A repeating task stands for the date its repeat starts on, wherever it is now.
 		currentOccurrence: task.repeat === null ? null : dateSpecWallDate(task.repeat.start),
 		createdAt: task.createdAt,
@@ -1049,7 +1050,7 @@ export function getTaskTool(
 		const { start } = task.repeat;
 		repeat = {
 			active: true,
-			summary: describeRepeat(own),
+			summary: describeRule(own),
 			currentOccurrence: dateSpecWallDate(start),
 			movedFrom: sameDateSpec(task.scheduled, start) ? null : start,
 			rule: own.rule,

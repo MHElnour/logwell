@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type CalendarContext, layoutMonth, monthGrid } from "../../src/domain/calendar";
 import { writeRepeat } from "../../src/domain/repeat";
 import type { RepeatRule, Task } from "../../src/domain/types";
-import { repeating, rule } from "../domain/recurrence-fixtures";
+import { rule } from "../domain/recurrence-fixtures";
+import { makeTask } from "../persistence/fixtures";
 import { perfLog, timeBoth } from "./measure";
 import { taskId } from "./view-edit-fixture";
 
@@ -25,7 +26,7 @@ function daily(start: string, count = COUNT): Task[] {
 	return Array.from({ length: count }, (_, i) => {
 		const r: RepeatRule = i % 2 === 0 ? rule() : rule({ time: "09:00", tz: ZONE });
 		const repeat = writeRepeat(r, { kind: "never" }, start);
-		return { ...repeating(null, { id: taskId(i), plannedDurationMin: i % 2 === 0 ? null : 30 }), repeat, scheduled: repeat.start };
+		return { ...makeTask(taskId(i), { plannedDurationMin: i % 2 === 0 ? null : 30 }), repeat, scheduled: repeat.start };
 	});
 }
 

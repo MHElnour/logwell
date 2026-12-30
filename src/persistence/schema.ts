@@ -1,6 +1,6 @@
 import type { CalendarLink, Category, Checkin, FocusSession, Habit, Instant, OccurrenceOverride, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
 import { INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
-import { occurrenceRecordId } from "../domain/recurrence";
+import { occurrenceRecordId } from "./oldRepeats";
 
 // The `.cpbase` data model. One JSON document with a header
 // and one array per collection. In memory each collection is a Map by ID.

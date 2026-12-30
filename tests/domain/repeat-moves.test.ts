@@ -1,14 +1,14 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { normalizeRepeatRule, seriesAnchor, singleVersionRecurrence } from "../../src/domain/recurrence";
-import { firstDate, type MoveMoment, namedRule, readRepeat, repeatDates, writeRepeat } from "../../src/domain/repeat";
-import { changeRepeat, completeRepeat, moveLaterDates, moveOneDate, neverRepeat, type RepeatingTask, skipRepeat, stopRepeat } from "../../src/domain/repeatMoves";
-import type { DateSpec, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
-import { addDays, dateSpecWallDate } from "../../src/domain/time";
+import { firstDate, normalizeRepeatRule, seriesAnchor } from "../../src/domain/recurrence";
+import { type MoveMoment, namedRule, readRepeat, repeatDates, writeRepeat } from "../../src/domain/repeat";
+import { changeRepeat, completeRepeat, moveLaterDates, moveOneDate, neverRepeat, newRepeat, type RepeatingTask, restartedRepeat, skipRepeat, stopRepeat } from "../../src/domain/repeatMoves";
+import type { DateSpec, Repeat, RepeatEnd, RepeatRule, Task, WeekStart, Weekday } from "../../src/domain/types";
+import { addDays, dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { firstOf } from "../helpers";
-import { at, day } from "../persistence/fixtures";
+import { at, day, makeTask } from "../persistence/fixtures";
 import { caseArb } from "./repeat-arbitraries";
-import { repeating, rule } from "./recurrence-fixtures";
+import { rule } from "./recurrence-fixtures";
 
 // What happens to a repeating task that is a normal task: done, skipped, moved, changed, no longer repeating.
 
@@ -22,7 +22,7 @@ const NOTE = { path: "Gym.md", linkedAt: "2026-10-01T08:00:00.000Z" };
 
 /** A task that repeats by `r` and stands for the date `start`; it shows that date unless `scheduled` says another one. */
 function task(r: RepeatRule, start: string, end: RepeatEnd = never, scheduled?: DateSpec): RepeatingTask {
-	const plain = repeating(null, { descriptionNote: NOTE, tagKeys: ["sport"], categoryId: "home", sectionId: "s-1", priority: 2, plannedDurationMin: 45 });
+	const plain = makeTask("t1", { descriptionNote: NOTE, tagKeys: ["sport"], categoryId: "home", sectionId: "s-1", priority: 2, plannedDurationMin: 45 });
 	const repeat = writeRepeat(r, end, start);
 	return { ...plain, repeat, scheduled: scheduled ?? repeat.start };
 }
@@ -140,6 +140,68 @@ describe("moving a repeating task", () => {
 	});
 });
 
+// A moved date starts the repeat again, in the zone the new value is in.
+describe("the weekdays of a repeat moved from another zone", () => {
+	const NEW_YORK = "America/New_York";
+	const restarted = (repeat: Repeat, to: DateSpec, zone: string) => {
+		const after = restartedRepeat(repeat, to, zone);
+		return { after, weekdays: readRepeat(after)!.rule.weekdays };
+	};
+
+	// Monday Oct 5 to Sunday Oct 11, 2026.
+	const timed = (weekdays: Weekday[], time: string, tz: string, start: string) => writeRepeat(weekly(weekdays, { time, tz }), never, start);
+	it.each<[string, Repeat, DateSpec, string, Weekday[]]>([
+		// Tuesday and Thursday 01:00 in Berlin show on Monday and Wednesday 19:00 in New York; the Wednesday one goes to Friday.
+		["shown the day before their own", timed(["TU", "TH"], "01:00", ZONE, "2026-10-08"), at("2026-10-09", "19:00", NEW_YORK), NEW_YORK, ["MO", "FR"]],
+		// Monday and Wednesday 23:00 in New York show on Tuesday and Thursday 05:00 in Berlin; the Thursday one goes to Saturday.
+		["shown the day after their own", timed(["MO", "WE"], "23:00", NEW_YORK, "2026-10-07"), at("2026-10-10", "05:00"), ZONE, ["TU", "SA"]],
+		["shown the day before their own, round the week", timed(["MO", "WE"], "01:00", ZONE, "2026-10-07"), at("2026-10-08", "19:00", NEW_YORK), NEW_YORK, ["TH", "SU"]],
+		["shown the day before their own, and made all day", timed(["TU", "TH"], "01:00", ZONE, "2026-10-08"), day("2026-10-09"), NEW_YORK, ["MO", "FR"]],
+		["shown the day before their own, moved onto the other day as it shows", timed(["TU", "TH"], "01:00", ZONE, "2026-10-08"), at("2026-10-12", "19:00", NEW_YORK), NEW_YORK, ["MO", "WE"]],
+		["in the display zone", timed(["TU", "TH"], "19:00", ZONE, "2026-10-08"), at("2026-10-09", "19:00"), ZONE, ["TU", "FR"]],
+		["in another zone but shown on their own day", timed(["TU", "TH"], "12:00", NEW_YORK, "2026-10-08"), at("2026-10-09", "18:00"), ZONE, ["TU", "FR"]],
+	])("#349: a moved repeat keeps its other weekdays on the days they show, %s", (_name, before, to, zone, weekdays) => {
+		expect(restarted(before, to, zone)).toEqual({ after: { rule: `FREQ=WEEKLY;BYDAY=${weekdays.join(",")}`, start: to }, weekdays });
+	});
+
+	// Every second week counts whole weeks from the week of the first date. Wednesday and Sunday 23:00 in New York show on
+	// Thursday and Monday 05:00 in Berlin. Where the week starts on Monday, that Monday is in the week after its own Sunday:
+	// named Monday, it would come a whole week away. The Thursday of Oct 8 goes to Friday.
+	const shownDays = (repeat: Repeat, n: number) => firstOf(repeatDates(repeat, "2026-10-01"), n).map((spec) => dateSpecDate(spec, ZONE));
+	it.each<[string, Weekday[], WeekStart, string[], Weekday[], string[]]>([
+		[
+			"a weekday that stays shows in the week after its own: the weekdays stay as they are named, a day off",
+			["WE", "SU"],
+			"MO",
+			["2026-10-08", "2026-10-12", "2026-10-22", "2026-10-26", "2026-11-05", "2026-11-09"],
+			["FR", "SU"],
+			["2026-10-09", "2026-10-11", "2026-10-23", "2026-10-25", "2026-11-06", "2026-11-08"],
+		],
+		[
+			"the week of the rule starts on Sunday, so none does: they are named as they show",
+			["WE", "SU"],
+			"SU",
+			["2026-10-08", "2026-10-19", "2026-10-22", "2026-11-02", "2026-11-05"],
+			["MO", "FR"],
+			["2026-10-09", "2026-10-19", "2026-10-23", "2026-11-02", "2026-11-06"],
+		],
+		[
+			"no weekday shows in another week: they are named as they show",
+			["TU", "WE"],
+			"MO",
+			["2026-10-08", "2026-10-21", "2026-10-22", "2026-11-04", "2026-11-05"],
+			["WE", "FR"],
+			["2026-10-09", "2026-10-21", "2026-10-23", "2026-11-04", "2026-11-06"],
+		],
+	])("#349: a repeat on every second week moves with the later dates, and %s", (_name, weekdays, weekStart, before, moved, after) => {
+		const repeat = writeRepeat(weekly(weekdays, { interval: 2, time: "23:00", tz: NEW_YORK, weekStart }), never, "2026-10-07");
+		expect(shownDays(repeat, before.length)).toEqual(before);
+		const next = restarted(repeat, at("2026-10-09", "05:00"), ZONE);
+		expect(next.weekdays).toEqual(moved);
+		expect(shownDays(next.after, after.length)).toEqual(after);
+	});
+});
+
 describe("only this date, however often and wherever to", () => {
 	const moveArb = fc.record({ days: fc.oneof(fc.integer({ min: -40, max: 40 }), fc.integer({ min: -400, max: 400 }), fc.constant(0)), at: fc.constantFrom(null, ["00:30", "Pacific/Kiritimati"], ["23:30", "America/Los_Angeles"]) });
 	const stepArb = fc.record({ moves: fc.array(moveArb, { maxLength: 4 }), late: fc.oneof(fc.constant(0), fc.integer({ min: -20, max: 60 })), isSkipped: fc.boolean() });
@@ -150,7 +212,7 @@ describe("only this date, however often and wherever to", () => {
 			fc.property(caseArb, fc.boolean(), fc.array(stepArb, { minLength: 3, maxLength: 8 }), fc.constantFrom("Europe/Berlin", "Pacific/Kiritimati", "America/Los_Angeles"), ({ anchor, r, end, weekStart }, fromDone, steps, zone) => {
 				const stored = normalizeRepeatRule(fromDone ? { ...r, weekdays: null, monthly: null, afterCompletion: true } : r, weekStart);
 				const start = seriesAnchor(anchor, stored);
-				const first = firstDate(singleVersionRecurrence(start, { ...namedRule(stored, start), afterCompletion: false }, end), start);
+				const first = firstDate({ rule: namedRule(stored, start), anchor: start, end }, start);
 				fc.pre(first !== null);
 				let still = task(namedRule(stored, start), first, end);
 				let moved = still;
@@ -238,6 +300,23 @@ describe("changing the repeat", () => {
 		["a new count above 999", rule(), times(1000), "End after 1 to 999 times."],
 	])("refuses %s", (_name, next, end, message) => {
 		expect(() => changeRepeat(task(rule(), "2026-10-05", until("2026-10-20")), next, end, NOW)).toThrow(message);
+	});
+});
+
+describe("a new repeat", () => {
+	const NEW_YORK = "America/New_York";
+	it.each<[string, DateSpec | null, RepeatRule, RepeatEnd | undefined, Repeat]>([
+		["without a date starts today", null, rule(), undefined, { rule: "FREQ=DAILY", start: day("2026-10-05") }],
+		["starts on the date of the task", day("2026-10-09"), weekly(null), times(5), { rule: "FREQ=WEEKLY;BYDAY=FR;COUNT=5", start: day("2026-10-09") }],
+		["takes the time and zone of the task, on the day it has there", at("2026-10-09", "23:30", NEW_YORK), rule(), undefined, { rule: "FREQ=DAILY", start: at("2026-10-09", "23:30", NEW_YORK) }],
+		["with its own time keeps it, from the day the task shows here", at("2026-10-09", "23:30", NEW_YORK), rule({ time: "07:00", tz: ZONE }), undefined, { rule: "FREQ=DAILY", start: at("2026-10-10", "07:00") }],
+		["yearly takes the time of the task too", at("2026-10-09", "08:30"), rule({ freq: "yearly" }), undefined, { rule: "FREQ=YEARLY", start: at("2026-10-09", "08:30") }],
+		["#12: every 2 weeks on Monday from a Wednesday starts on the coming Monday", day("2026-10-07"), weekly(["MO"], { interval: 2 }), undefined, { rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", start: day("2026-10-12") }],
+		["#12: with a time it starts there too", at("2026-10-07", "09:00"), weekly(["MO"], { interval: 2 }), undefined, { rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", start: at("2026-10-12", "09:00") }],
+		["#12: on several weekdays starts on the first of them", day("2026-10-07"), weekly(["TU", "TH"], { interval: 3 }), undefined, { rule: "FREQ=WEEKLY;INTERVAL=3;BYDAY=TU,TH", start: day("2026-10-08") }],
+		["#12: from a later day starts on the first weekday from there", day("2026-10-20"), weekly(["MO"], { interval: 2 }), undefined, { rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", start: day("2026-10-26") }],
+	])("%s", (_name, scheduled, r, end, expected) => {
+		expect(newRepeat(scheduled, r, end, NOW)).toEqual(expected);
 	});
 });
 
