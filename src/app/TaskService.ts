@@ -3,7 +3,7 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, withoutStaleReopened } from "../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
 import { sameJson } from "../domain/text";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
@@ -178,8 +178,10 @@ const NO_DEADLINE = "A repeating task has no deadline.";
  * The series of a repeating task whose current date `due` moves to `spec` with every later one; `scheduled` stays null.
  * The time and zone follow the spec (a date-only spec makes it all-day).
  *
- * - Without `isRestart`, its own day of a fixed rule at another time: from that date on, or from today when it is still to
- *   come (so the repeat shows the new time at once), in the later versions too. The anchor and the dates before it stay.
+ * - Without `isRestart`, its own day of a fixed rule at another time: from that date on, or when it is still to come from
+ *   the first date the new time shows today or later (so the repeat shows the new time at once), in the later versions
+ *   too. That is where a change of the repeat starts (`setRepeat`), so one after the other leaves this one in place. The
+ *   anchor and the dates before it stay.
  * - With it, another day or a rule that counts from completion: the repeat starts again on the new day with the rule last
  *   chosen (`restartedRule`), and gives no date before it. The move is stamped (`anchoredAt`), so after completion counts from
  *   the picked day, not from records resolved before it. A count end goes on counting (only `countFrom` starts it again).
@@ -198,12 +200,13 @@ function rescheduledSeries(
 	const rec = task.recurrence;
 	const target = dateSpecWallDate(spec);
 	if (!isRestart) {
-		const from = target < ctx.today ? target : ctx.today;
+		const start = ownDayShownFrom(ruleAtTimeOf(ruleAt(rec, target), spec), ctx.today, ctx.zone);
+		const from = target < start ? target : start;
 		const eff = from > rec.anchor ? from : rec.anchor;
 		const later = rec.versions.filter((v) => v.effectiveFrom > eff).map((v) => ({ ...v, rule: ruleAtTimeOf(v.rule, spec) }));
 		return { ...rec, versions: [...versionsUpTo(rec, eff, ruleAtTimeOf(ruleAt(rec, eff), spec)), ...later] };
 	}
-	const versions = [{ effectiveFrom: target, rule: restartedRule(rec, due, spec) }];
+	const versions = [{ effectiveFrom: target, rule: restartedRule(rec, due, spec, ctx) }];
 	const moved = withoutStaleReopened({ ...rec, anchor: target, versions, anchoredAt: now }, ctx.weekStart);
 	if (moved.end.kind !== "never" && isSeriesEnded({ ...task, recurrence: { ...moved, endedAt: null } }, records, ctx)) return { ...moved, end: { kind: "never" } };
 	return moved;
@@ -430,14 +433,16 @@ export class TaskService {
 		const rec = task.recurrence;
 		const records = recordsOfTask(tx, task.id);
 		const ctx = this.recurrence.context(tx);
-		const target = dateSpecWallDate(spec);
 		const day = dateSpecDate(spec, ctx.zone);
 		const ended = isActiveSeries(task) ? null : REPEAT_ENDED_TEXT;
 		const problem = occurrence === undefined ? ended : moveChoices(task, records, occurrence.date, spec, ctx)[occurrence.scope];
 		if (problem !== null) return invalidValue(problem);
 		const date = occurrence?.date ?? currentOccurrence(task, records, ctx);
+		// With no date left to move the repeat starts on the new one.
+		const { kept, stays, isRestart } = date === null ? { kept: spec, stays: false, isRestart: true } : laterMove(task, records, date, spec, ctx);
+		const target = dateSpecWallDate(kept);
 		// As typed too: a time the clock skips that day was adjusted, but is still the date's own.
-		const isAt = (own: DateSpec): boolean => sameDateSpec(own, spec) || sameDateSpec(own, scheduled ?? null);
+		const isAt = (own: DateSpec): boolean => sameDateSpec(own, spec) || sameDateSpec(own, kept) || sameDateSpec(own, scheduled ?? null);
 		const own = ruleSpec(rec, date ?? target);
 		if (date !== null) {
 			const shown = occurrenceSpec(task, date, ctx, records);
@@ -445,19 +450,16 @@ export class TaskService {
 			const isAlone = occurrence === undefined ? ctx.movesOf(task.id).has(date) && dateSpecDate(shown, ctx.zone) === day : occurrence.scope === "only";
 			if (isAlone) return { recurrence: rec, moved: putMove(tx, task.id, date, isAt(own) || moveSameMoment(own, spec, ctx.zone) ? null : spec) };
 		}
-		const taken = takenProblem(task.id, target, records);
+		const taken = stays ? null : restartProblem(task, kept, records, ctx.zone);
 		if (taken !== null) return invalidValue(taken);
 		const moved = date !== null && putMove(tx, task.id, date, null);
-		// Back on its own day it may be ahead again, with an older open date current: then the repeat starts there.
-		const staysThere = date === target && currentOccurrence(task, records, ctx) === date;
-		if (staysThere && isAt(own)) return { recurrence: rec, moved };
-		const isRestart = !staysThere || ruleAt(rec, target).afterCompletion;
+		if (stays && isAt(own)) return { recurrence: rec, moved };
 		if (isRestart) {
 			// A day already done or skipped keeps its move: reopened, it goes back there.
 			const resolved = new Set(records.map((r) => r.occurrenceDate));
 			for (const [d, to] of ctx.movesOf(task.id)) if (!resolved.has(d) && (d === target || dateSpecDate(to, ctx.zone) <= day)) putMove(tx, task.id, d, null);
 		}
-		const next = { ...task, recurrence: rescheduledSeries(task, spec, tx.now, date, isRestart, records, ctx) };
+		const next = { ...task, recurrence: rescheduledSeries(task, kept, tx.now, date, isRestart, records, ctx) };
 		dropStaleMoves(tx, next, ctx);
 		const reanchored = {
 			date: occurrenceDay(next, currentOccurrence(next, records, ctx) ?? next.recurrence.anchor, ctx, records),

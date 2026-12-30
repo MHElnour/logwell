@@ -1,5 +1,5 @@
 import type { RepeatFreq } from "../domain/types";
-import { wordBefore } from "./dates";
+import { leadBefore, wordBefore } from "./dates";
 import { findDurations } from "./duration";
 import type { Span } from "./types";
 import {
@@ -258,9 +258,11 @@ const AT_TIME = `at\\s+${CLOCK_PATTERN}`;
 const LIST_ENDS_HERE = `(?=(?:${SEP}${WEEKDAY_PATTERN})*(?:\\s+${AT_TIME})?[\\s\\p{P}]*$)`;
 const WEEKDAY_LIST = `(?:${WEEKDAY_RANGE}|${DAY})(?:${LIST_SEP_PATTERN}${DAY}|\\s+${DAY_FULL}|\\s+${DAY_ABBR}${LIST_ENDS_HERE})*`;
 const OF_MONTH = "\\s+of\\s+(?:the|each|every)\\s+month";
-// "on the 15th", "on day 15", "on 15", "on the last day": the day of a monthly repeat; a bare number before a month
-// name ("on 15 Oct") is a start date instead.
-const MONTH_ON = `(?:\\s+on\\s+(?:(?:the\\s+|day\\s+)\\d{1,2}(?:st|nd|rd|th)?|${DAY_NUMBER_PATTERN}|\\d{1,2}(?!\\s+${MONTH_PATTERN}${NOT_WORD_AFTER})|the\\s+last\\s+day))?`;
+// "on the 15th", "on day 15", "on 15", "on the last day", "(on) (the) last day of (the) month": the day of a monthly
+// repeat; a bare number before a month name ("on 15 Oct") is a start date instead.
+const MONTH_ON =
+	`(?:\\s+(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of\\s+(?:the\\s+)?month` +
+	`|\\s+on\\s+(?:(?:the\\s+|day\\s+)\\d{1,2}(?:st|nd|rd|th)?|${DAY_NUMBER_PATTERN}|\\d{1,2}(?!\\s+${MONTH_PATTERN}${NOT_WORD_AFTER})|the\\s+last\\s+day))?`;
 // "every year on May 5", "yearly on May 5": the date after "on" is the start, read by the date reader.
 const YEAR_ON = `(?:\\s+on(?:\\s+the)?(?=\\s+(?:${MONTH_PATTERN}|\\d)))?`;
 // The day of the month, "15th of each month" or "15th"; not an ordinal before a unit or weekday ("every 2nd day" is an
@@ -315,6 +317,8 @@ const OF_EACH_MONTH =
 	`(?:${ORDINAL_PATTERN}\\s+${WEEKDAY_PATTERN}|${DAY_NUMBER_PATTERN}|last\\s+day)\\s+of\\s+(?:each|every)\\s+month` +
 	`|last\\s+(?:${WEEKDAY_PATTERN}|day)\\s+of\\s+the\\s+month`;
 const ANYWHERE_RE = new RegExp(`(?:the\\s+)?(?:${OF_EACH_MONTH})${NOT_WORD_AFTER}`, "giu");
+// After a deadline word (`by the last day of the month`) the month's last day is a date, this month's, and no repeat.
+const LAST_DAY_OF_THE_MONTH_RE = /^(?:the\s+)?last\s+day\s+of\s+the\s+month$/iu;
 // The "every" of "the 2nd tuesday of every month" belongs to that phrase, not to an `every month` of its own.
 const ANYWHERE_TAIL_RE = new RegExp(`(?:^|[^\\p{L}\\p{N}_])(?:${ORDINAL_PATTERN}\\s+${WEEKDAY_PATTERN}|${DAY_NUMBER_PATTERN}|last\\s+day)\\s+of\\s+$`, "iu");
 // Without "every", at the end of the text (parse.ts): the bare words, each with what its `every …` form takes after it
@@ -456,6 +460,7 @@ export function findRecurrence(s: string, taken: Taken): RepeatToken[] {
 	const pushOn = (found: RegExpExecArray, bare: boolean): void => {
 		let end = found.index + found[0].length;
 		if (!wordBoundaryBefore(s, found.index)) return;
+		if (LAST_DAY_OF_THE_MONTH_RE.test(found[0]) && leadBefore(s, found.index)?.kind === "deadline") return;
 		const onDate = ON_DATE_TAIL_RE.test(found[0]);
 		const time = onDate ? null : sticky(EVERY_TIME_RE, s, end);
 		if (time !== null) end += time[0].length;

@@ -1,3 +1,4 @@
+import { hasDamagedValue, isReadableSend } from "../domain/caldav/event";
 import { isValidTagKey } from "../domain/tags";
 import { sectionNameKey } from "../domain/sections";
 import { clamp, isFiniteNumber } from "../domain/text";
@@ -372,7 +373,7 @@ function readSyncLink(o: Obj, key: string): SyncLink {
  * each with an issue. Unknown fields are kept, and a link whose task is missing is kept silently.
  */
 function readCalendarLink(o: Obj, issues: string[]): CalendarLink | null {
-	const { taskId, calendar, event, etag, base } = o;
+	const { taskId, calendar, event, etag, base, sent, ...rest } = o;
 	const label = isNonEmptyString(taskId) ? `The calendar link of a task (${taskId})` : "A calendar link";
 	if (!isNonEmptyString(taskId) || !isNonEmptyString(calendar) || !isNonEmptyString(event)) {
 		issues.push(`${label} was damaged and has been removed.`);
@@ -380,11 +381,15 @@ function readCalendarLink(o: Obj, issues: string[]): CalendarLink | null {
 	}
 	const isEtag = etag === null || typeof etag === "string";
 	if (!isEtag) issues.push(`${label} had an unreadable event version, which was cleared.`);
-	const isBase = isTextMap(base);
-	if (!isBase) issues.push(`${label} had unreadable synced values, which were cleared.`);
+	// With one value damaged the others are not trusted either: the next sync then compares both sides anew. The same for
+	// a send without an answer, which only its values, its mark and the version it replaces together tell apart.
+	const isBase = isTextMap(base) && !hasDamagedValue(base);
+	const isSent = isTextMap(sent) && isReadableSend(sent) && isEtag;
+	const isKnown = isBase && (sent === undefined || isSent);
+	if (!isKnown) issues.push(`${label} had unreadable synced values, which were cleared.`);
 	// The time decides which of two links wins, so a text that is no time must not.
 	const modifiedAt = readTime(isInstant(o.modifiedAt) ? o.modifiedAt : null, label, issues);
-	return { ...o, taskId, calendar, event, etag: isEtag ? etag : null, base: isBase ? { ...base } : {}, modifiedAt };
+	return { ...rest, taskId, calendar, event, etag: isEtag ? etag : null, base: isKnown ? { ...base } : {}, ...(isKnown && isSent ? { sent: { ...sent } } : {}), modifiedAt };
 }
 
 function readOpaque(collection: CollectionName, o: Obj, key: string): OpaqueRecord {

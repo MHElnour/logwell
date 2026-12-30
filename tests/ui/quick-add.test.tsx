@@ -968,6 +968,20 @@ describe("QuickAddModel priority", () => {
 	});
 });
 
+describe("the week start setting in Quick Add", () => {
+	it.each([
+		["MO", "2026-10-11"],
+		["SU", "2026-10-10"],
+		["SA", "2026-10-09"],
+	] as const)("#324: a week that starts on %s ends on %s, in the text and in the line of a repeat's end date", async (weekStart, date) => {
+		const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
+		(h.app as unknown as { settings: { weekStart: () => string } }).settings.weekStart = () => weekStart;
+		m.setInput("Report end of week");
+		expect(m.result.fields.deadline).toEqual({ kind: "date", date });
+		expect(m.repeatEnv().readDate("last day of week")?.spec).toEqual({ kind: "date", date });
+	});
+});
+
 describe("the Quick Add modal", () => {
 	// The modal's Escape rules. Obsidian's own Escape handler runs before anything registered
 	// on the modal scope and calls close(), so close() itself must close an open popover first
@@ -1652,6 +1666,18 @@ describe("a repeat's end", () => {
 			expect(m.repeatValue()?.end).toEqual({ kind: "date", date: "2026-11-02" });
 			expect(await m.submit()).toBe("saved");
 			expect([...h.app.store.state.tasks.values()][0]!.recurrence).toMatchObject({ anchor: "2026-10-20", end: { kind: "date", date: "2026-11-02" } });
+		});
+
+		it.each<[name: string, input: string, pick: boolean]>([
+			["typed", "Report every day Oct 12 EOD", false],
+			["picked by hand", "Report Oct 12 EOD", true],
+		])("#324: a repeat %s starts on the day next to EOD, with no deadline to drop", async (_name, input, pick) => {
+			const { h, m, warnings } = await quickModel({ at: WEDNESDAY_CLOCK });
+			if (pick) m.setRepeat({ rule: { ...weekly, freq: "daily" }, end: { kind: "never" } });
+			m.setInput(input);
+			expect(await m.submit()).toBe("saved");
+			expect([...h.app.store.state.tasks.values()][0]).toMatchObject({ title: "Report", deadline: null, recurrence: { anchor: "2026-10-12", end: { kind: "never" } } });
+			expect(warnings).toEqual([[]]);
 		});
 
 		it("#12: a typed end applies to a repeat picked by hand that has none", async () => {

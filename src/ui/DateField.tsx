@@ -10,8 +10,8 @@ export type ReadDate = (text: string) => ReturnType<typeof readDateText>;
 
 /** Reads date texts with the settings and the clock of the view. */
 export function dateReader(host: UiHost, zone: string): ReadDate {
-	const { dateLocale, eveningTime } = host.settings();
-	return (text) => readDateText(text, { now: host.app.clock.now(), zone, locale: dateLocale, eveningTime });
+	const { dateLocale, eveningTime, weekStart } = host.settings();
+	return (text) => readDateText(text, { now: host.app.clock.now(), zone, locale: dateLocale, eveningTime, weekStart });
 }
 
 export const NOT_A_DATE_TEXT = "This is not a date.";

@@ -300,7 +300,7 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 	},
 	// Added in v9.
 	calendarLinks: {
-		keyOrder: ["taskId", "calendar", "event", "etag", "base", "modifiedAt"],
+		keyOrder: ["taskId", "calendar", "event", "etag", "base", "sent", "modifiedAt"],
 		defaults: { etag: null, base: {} },
 		idOf: byField("taskId"),
 	},

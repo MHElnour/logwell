@@ -5,6 +5,7 @@ import {
 	SUBTASK_REPEAT_TEXT,
 	type ComingDates,
 	comingDates,
+	completionDay,
 	explicitRule,
 	indexOccurrenceRecords,
 	currentOccurrence,
@@ -21,8 +22,10 @@ import {
 	occurrenceRecordId,
 	occurrenceSpec,
 	occurrencesBetween,
+	ownDayShownFrom,
 	reopenedSeries,
 	recordsOf,
+	recountedRecord,
 	repeatEndProblem,
 	repeatRuleProblem,
 	ruleAt,
@@ -203,7 +206,8 @@ export class RecurrenceService {
 		);
 		// The day it was resolved, for a skip too: after completion counts from it. `due` is what it was due, for good.
 		const due = occurrenceSpec(task, date, ctx, records);
-		tx.put("occurrenceRecords", { taskId, occurrenceDate: date, status, resolvedAt: tx.now, auto: false, completedOn: ctx.today, due });
+		const completedOn = completionDay(task.recurrence, date, tx.now, ctx.today);
+		tx.put("occurrenceRecords", { taskId, occurrenceDate: date, status, resolvedAt: tx.now, auto: false, completedOn, due });
 		this.reopenSubtasks(tx, checked);
 		const seriesEnded = this.endIfReached(tx, task);
 		return this.result(label, { date, seriesEnded });
@@ -292,10 +296,11 @@ export class RecurrenceService {
 	/**
 	 * On a task that does not repeat, `rule` makes it repeat: the anchor is its
 	 * scheduled date, else `from`, else today; `scheduled` becomes null and a deadline is cleared in the
-	 * same write. On a repeating task, `rule` adds a version from `from` (default today, never before the
-	 * anchor): a version on the same date is replaced and later ones are dropped, past records stay.
+	 * same write. On a repeating task, `rule` adds a version from `from` (default the date it shows today, never before
+	 * the anchor): a version on the same date is replaced and later ones are dropped, past records stay.
 	 * With a new rule the coming dates from then on lose their moves; the current one, a missed one the rule still gives and
-	 * a done or skipped one keep theirs.
+	 * a done or skipped one keep theirs. Changed to count from completion it counts from the day in the zone of its time
+	 * (`recountedRecord`).
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
 	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task (a done or
@@ -316,7 +321,7 @@ export class RecurrenceService {
 			throw err;
 		}
 		const task = requireTask(tx, taskId);
-		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx));
+		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx), tx.now);
 	}
 
 	/** The body of "Edit repeat". */
@@ -325,13 +330,16 @@ export class RecurrenceService {
 		if (from !== undefined && !isValidLocalDate(from)) invalidValue("The start date is not valid.");
 		const rec = task.recurrence;
 		const today = this.today();
-		const requested = from ?? today;
+		const problem = rule === null ? null : repeatRuleProblem(rule);
+		if (problem !== null) invalidValue(problem);
+		// "From today" is from the date the new rule shows today: its time may be in another zone.
+		const requested = from ?? (rule === null ? today : ownDayShownFrom(rule, today, this.settings.zone()));
 		const eff = rec === null || requested > rec.anchor ? requested : rec.anchor;
 		// An edited weekly rule keeps the week start of the rule it replaces (the editor does not
 		// carry it), so "Done" with no change after a settings change moves nothing; a new series takes
 		// the setting.
 		const weekStart = rule?.weekStart ?? (rec === null ? undefined : ruleAt(rec, eff).weekStart) ?? this.weekStart();
-		const stored = rule === null ? null : requireRepeatRule(rule, weekStart);
+		const stored = rule === null ? null : normalizeRepeatRule(rule, weekStart);
 		const storedEnd = end === undefined ? undefined : requireRepeatEnd(end, rec?.end);
 		if (stored !== null && task.parentId !== null) invalidValue(SUBTASK_REPEAT_TEXT);
 		if (rec === null) {
@@ -368,6 +376,8 @@ export class RecurrenceService {
 			completedAt: ended ? (task.completedAt ?? tx.now) : null,
 			modifiedAt: tx.now,
 		});
+		const recounted = recountedRecord(rec, next, records);
+		if (recounted !== null) tx.put("occurrenceRecords", recounted);
 		// Only a changed rule puts moved dates back. The old series is read as open: a stopped one still has its current date.
 		if (!sameJson(versions, rec.versions)) {
 			const before: Task = { ...task, status: "open", recurrence: { ...rec, endedAt: null } };

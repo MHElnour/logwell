@@ -305,6 +305,13 @@ describe("details pane", () => {
 				expect(document.activeElement).toBe(popDay(pop(d)!, "2026-12-01"));
 			});
 
+			it("#324: the date line reads the last day of the week by the week start setting", async () => {
+				const { d, m } = await dates();
+				m.host.settings = () => ({ ...DEFAULT_SETTINGS, weekStart: "SU" });
+				await typeInto(dateLine(d), "last day of week");
+				expect(picked(d)).toEqual(["2026-10-03"]);
+			});
+
 			it.each<{ name: string; line: (d: HTMLElement) => HTMLInputElement; typed: string; says: string }>([
 				{ name: "more than a date", line: dateLine, typed: "Friday buy milk", says: "This is not a date." },
 				{ name: "a day that does not exist", line: dateLine, typed: "Feb 30", says: "This is not a date." },

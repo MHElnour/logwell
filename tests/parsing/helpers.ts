@@ -1,7 +1,7 @@
 import { DateTime } from "luxon";
 import { parseQuickAdd } from "../../src/parsing";
 import type { Chip, DateLocale, ParseContext, ParseResult, ParsedField, SpanDecision } from "../../src/parsing/types";
-import type { DateSpec, RepeatRule } from "../../src/domain/types";
+import type { DateSpec, RepeatRule, WeekStart } from "../../src/domain/types";
 
 export const NY = "America/New_York";
 export const BERLIN = "Europe/Berlin";
@@ -53,6 +53,8 @@ export interface CtxOptions {
 	now?: Date;
 	locale?: DateLocale;
 	eveningTime?: string;
+	/** The **Week starts on** setting; Monday when absent. */
+	weekStart?: WeekStart;
 	decisions?: SpanDecision[];
 	manual?: ParsedField[];
 	/** The vault's lists, sections and tags, in place of the test vault's. */
@@ -68,6 +70,7 @@ export function makeCtx(opts: CtxOptions = {}): ParseContext {
 		zone,
 		locale: opts.locale ?? "en",
 		...(opts.eveningTime !== undefined ? { eveningTime: opts.eveningTime } : {}),
+		...(opts.weekStart !== undefined ? { weekStart: opts.weekStart } : {}),
 		categories: opts.categories ?? CATEGORIES,
 		sections: opts.sections ?? SECTIONS,
 		tags: opts.tags ?? TAGS,

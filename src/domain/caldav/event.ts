@@ -1,6 +1,6 @@
 import { calendarDurationOf, moveSameMoment } from "../calendar";
 import { isDurationMinutes, requireTitle } from "../tasks";
-import { collapseWhitespace, wholeNumber } from "../text";
+import { collapseWhitespace, normalizedText, wholeNumber } from "../text";
 import {
 	addDays,
 	compactIso,
@@ -10,6 +10,8 @@ import {
 	daysBetween,
 	formatLatin,
 	instantInZone,
+	instantOf,
+	isInstant,
 	isValidDateSpec,
 	isValidLocalDate,
 	isValidZone,
@@ -44,6 +46,9 @@ import {
 /** The task fields an event is made from. */
 export type CalendarTask = Pick<Task, "title" | "status" | "scheduled" | "deadline" | "plannedDurationMin" | "recurrence">;
 
+/** How the time of an event shows to others: as its text says, or "chosen" once the user set it, which Logwell never changes. */
+export type ShownAs = "free" | "busy" | "chosen";
+
 /** What an event says, before it is compared with a task. */
 export type ReadEvent =
 	| {
@@ -57,6 +62,13 @@ export type ReadEvent =
 			minutes: number | null;
 			/** A day-only event over more than one day, or a timed one longer than a day. */
 			multiDay: boolean;
+			shownAs: Exclude<ShownAs, "chosen">;
+			/** It still stands in the calendar, crossed out. To Logwell it is deleted. */
+			cancelled: boolean;
+			/** Its description says more than our deadline line, or it has a place or a link. That text is nowhere else. */
+			hasUserText: boolean;
+			/** The mark of the last send of Logwell that is in it; null when it has none or a damaged one. */
+			mark: string | null;
 	  }
 	/** The event repeats (or one date of it was changed): it is never read into a task and never rewritten. */
 	| { kind: "repeats" }
@@ -70,11 +82,15 @@ export interface EventPatch {
 	rewrite: boolean;
 }
 
-type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
+/** One readable event. */
+export type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
 
 const PRODID = "-//Logwell//Calendar Sync//EN";
+/** Every text that is sent has the time of its send in it, so an event tells which send it comes from. */
+const MARK_PROP = "X-LOGWELL-SENT";
 const DONE_PREFIX = "✓ ";
 const DONE_MARK = DONE_PREFIX.trim();
+const LEADING_MARKS_RE = new RegExp(`${DONE_MARK}\\uFE0F?\\s*`, "guy");
 const DEADLINE_PREFIX = "Deadline: ";
 const MAX_ZONE_LEN = 64;
 const MAX_SEQUENCE = 2_147_483_647;
@@ -82,6 +98,8 @@ const UTC_ZONES: ReadonlySet<string> = new Set(["UTC", "Etc/UTC"]);
 const REPEAT_PROPS: ReadonlySet<string> = new Set(["RRULE", "RDATE", "EXRULE", "RECURRENCE-ID"]);
 const UNIQUE_EVENT_PROPS: ReadonlySet<string> = new Set(["UID", "DTSTART", "DTEND", "DURATION", "SUMMARY"]);
 const DISALLOWED_EVENT_CHILDREN: ReadonlySet<string> = new Set(["VEVENT", "VCALENDAR", "VTIMEZONE"]);
+/** The properties that hold only what the user typed: Logwell never writes them. */
+const USER_TEXT_PROPS: ReadonlySet<string> = new Set(["LOCATION", "URL"]);
 const ICS_LOCAL_FORMAT = "yyyyMMdd'T'HHmmss";
 const ICS_UTC_FORMAT = `${ICS_LOCAL_FORMAT}'Z'`;
 
@@ -146,11 +164,30 @@ function resolveZone(raw: string): string | null {
 	return null;
 }
 
-/** The summary that says the task's title, with the ✓ when `done`. */
-function summaryOf(task: CalendarTask, done: boolean): string {
-	const title = cleanIcsText(task.title);
+/** The summary that says the title, that of the task if none is given, with the ✓ when `done`. */
+function summaryOf(task: CalendarTask, done: boolean, title = cleanIcsText(task.title)): string {
 	// A ✓ with no title after it gets no space: a server may trim one.
 	return done ? `${DONE_PREFIX}${title}`.trimEnd() : title;
+}
+
+/** The ✓ a title starts with, each with the space after it. */
+function leadingMarks(title: string): string[] {
+	return title.match(LEADING_MARKS_RE) ?? [];
+}
+
+/** The title an event has: its summary as one line, without any ✓ in front that `title`, the one of its task, does not have itself. */
+function titleIn(summary: string, title: string): string {
+	const line = normalizedText(collapseWhitespace(cleanIcsText(summary)));
+	const marks = leadingMarks(line);
+	const added = marks.slice(0, Math.max(0, marks.length - leadingMarks(title).length));
+	return line.slice(added.join("").length);
+}
+
+/** The title to write over `summary`: the one of the task, or the event's own while the task has it cut to its limit. */
+function titleToWrite(summary: string, task: CalendarTask): string {
+	const title = summaryOf(task, false);
+	const whole = titleIn(summary, title);
+	return whole.length > title.length && requireTitle(whole) === title ? whole : title;
 }
 
 function formatDeadlineLine(task: CalendarTask, scheduled: DateSpec): string | null {
@@ -195,6 +232,37 @@ function mergeDeadlineRaw(existingRaw: string, deadline: string | null): string 
 	}
 	if (kept.length === 0) return null;
 	return kept.map((part, i) => (i === kept.length - 1 ? part.text : `${part.text}${part.sep}`)).join("");
+}
+
+/** Whether the event holds text the user wrote in the calendar. */
+function holdsUserText(vevent: IcsComponent): boolean {
+	return vevent.properties.some(({ name, value }) => {
+		const text = name === "DESCRIPTION" ? mergeDeadlineRaw(value, null) : USER_TEXT_PROPS.has(name) ? value : null;
+		return text !== null && unescapeIcsText(text).trim() !== "";
+	});
+}
+
+/** How Logwell writes the time of an event: a day does not take the whole day, a time does. */
+function usualShownAs(start: DateSpec): ParsedEvent["shownAs"] {
+	return start.kind === "date" ? "free" : "busy";
+}
+
+/**
+ * How the event shows now. `written` is what Logwell wrote or found last, undefined when that is not known. It is the
+ * user's choice once it is neither that nor what Logwell writes for such an event.
+ */
+export function shownAsNow(event: Pick<ParsedEvent, "start" | "shownAs">, written: ShownAs | undefined): ShownAs {
+	const isOurs = event.shownAs === usualShownAs(event.start) || event.shownAs === written;
+	return written === "chosen" || !isOurs ? "chosen" : event.shownAs;
+}
+
+function formatShownAs(shownAs: ParsedEvent["shownAs"]): string {
+	return formatIcsLine("TRANSP", shownAs === "free" ? "TRANSPARENT" : "OPAQUE");
+}
+
+/** Whether the text is a mark as Logwell writes it. One a calendar app has changed must not pass for the mark of another send. */
+function isMark(text: string | undefined): text is Instant {
+	return isInstant(text) && instantOf(Date.parse(text)) === text;
 }
 
 interface EventSchedule {
@@ -377,10 +445,13 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 	const summaryProp = propOf(vevent, "SUMMARY");
 	const summary = summaryProp === undefined ? "" : unescapeIcsText(summaryProp.value);
 	const start: DateSpec = parsedStart.kind === "date" ? { kind: "date", date: parsedStart.date } : parsedStart.spec;
+	const shownAs = propOf(vevent, "TRANSP")?.value.toUpperCase() === "TRANSPARENT" ? "free" : "busy";
+	const cancelled = propOf(vevent, "STATUS")?.value.toUpperCase() === "CANCELLED";
+	const mark = propOf(vevent, MARK_PROP)?.value;
 
 	return {
 		kind: "event",
-		event: { kind: "event", uid, summary, start, minutes, multiDay },
+		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs, cancelled, hasUserText: holdsUserText(vevent), mark: isMark(mark) ? mark : null },
 		vevent,
 		calendar: parsed.calendar,
 	};
@@ -418,12 +489,90 @@ function descriptionEdits(vevent: IcsComponent, deadline: string | null): TextEd
 	return edits;
 }
 
+/**
+ * What an event says for its task, one short text per field: the values both sides last agreed on, as a calendar link
+ * keeps them. The title is without our ✓, `deadline` is the line in the description, `minutes` counts 30 for none.
+ */
+export type SyncedValues = Record<SyncedField, string> & {
+	/** Set while the event is over several days and still has to go back to one. */
+	days?: "several";
+	/**
+	 * In the `sent` of a link the mark in the text that was sent. In its `base` only while an older request over the same
+	 * version is open too: the mark the event had then, "" for none, so an event with another one can come from that request.
+	 */
+	mark?: Instant;
+};
+type SyncedField = "title" | "start" | "minutes" | "status" | "deadline" | "shownAs";
+
+/** The values of an event that says what the task says. `shownAs` is how it shows when that is not as Logwell writes it. */
+export function syncedValues(task: CalendarTask, shownAs?: ShownAs): SyncedValues {
+	const scheduled = task.scheduled as DateSpec;
+	return {
+		title: summaryOf(task, false),
+		start: scheduled.kind === "date" ? scheduled.date : `${scheduled.local} ${scheduled.tz}`,
+		minutes: String(calendarDurationOf(task.plannedDurationMin)),
+		status: task.status,
+		deadline: formatDeadlineLine(task, scheduled) ?? "",
+		shownAs: shownAs ?? usualShownAs(scheduled),
+	};
+}
+
+function readStart(text: string): DateSpec | null {
+	const [when = "", tz, ...rest] = text.split(" ");
+	const spec: DateSpec = tz === undefined ? { kind: "date", date: when } : { kind: "datetime", local: when, tz };
+	return rest.length === 0 && isValidDateSpec(spec) ? spec : null;
+}
+
+const CAN_READ_VALUE: Record<SyncedField, (text: string) => boolean> = {
+	title: () => true,
+	start: (text) => readStart(text) !== null,
+	minutes: (text) => (wholeNumber(text) ?? 0) > 0,
+	status: (text) => text === "open" || text === "completed",
+	deadline: () => true,
+	shownAs: (text) => text === "free" || text === "busy" || text === "chosen",
+};
+
+/** Whether one of the values is there but cannot be read. One that is missing is no damage. */
+export function hasDamagedValue(values: Readonly<Record<string, string>>): boolean {
+	return Object.entries(CAN_READ_VALUE).some(([field, canRead]) => values[field] !== undefined && !canRead(values[field]));
+}
+
+/** Whether the values of a send can be read: all of them with the mark of the send, or none for a delete. */
+export function isReadableSend(sent: Readonly<Record<string, string>>): boolean {
+	return Object.keys(sent).length === 0 || (readSyncedValues(sent) !== null && isMark(sent.mark));
+}
+
+/** Synced values as the task they say, with no deadline, and what they say of the event alone. */
+export interface KnownValues {
+	task: CalendarTask;
+	shownAs: ShownAs;
+	severalDays: boolean;
+}
+
+/** What the values say; null when not all of them are known. */
+export function readSyncedValues(values: Readonly<Record<string, string>>): KnownValues | null {
+	if (hasDamagedValue(values) || Object.keys(CAN_READ_VALUE).some((field) => values[field] === undefined)) return null;
+	const { title, start, minutes, status, shownAs, days } = values as SyncedValues;
+	return {
+		task: { title, status: status as Task["status"], scheduled: readStart(start), deadline: null, plannedDurationMin: Number(minutes), recurrence: null },
+		shownAs: shownAs as ShownAs,
+		severalDays: days === "several",
+	};
+}
+
+/** The values of an event as it is for `task`. The status and the deadline are the task's: the calendar never changes them. */
+export function valuesIn(event: ParsedEvent, task: CalendarTask, shownAs: ShownAs): SyncedValues {
+	const { patch, rewrite } = eventPatch(task, event);
+	const values = syncedValues({ ...task, ...patch }, shownAs);
+	return rewrite ? { ...values, days: "several" } : values;
+}
+
 /** Whether the task has an event: it has a scheduled date and does not repeat. A deadline alone never makes one. */
 export function syncsToCalendar(task: CalendarTask): boolean {
 	return task.scheduled !== null && task.recurrence === null;
 }
 
-/** The text of a new event. Throws a RangeError for a task that does not sync. */
+/** The text of a new event, marked with `now`. Throws a RangeError for a task that does not sync. */
 export function newEvent(task: CalendarTask, uid: string, now: Instant): string {
 	if (!syncsToCalendar(task)) throw new RangeError("Task does not sync to calendar.");
 	const scheduled = task.scheduled as DateSpec;
@@ -440,8 +589,10 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 		formatIcsLine("BEGIN", "VEVENT"),
 		formatIcsLine("UID", uid),
 		formatIcsLine("DTSTAMP", formatUtcInstant(now)),
+		formatIcsLine(MARK_PROP, now),
 		schedule.dtstartLine,
 		schedule.dtendLine,
+		formatShownAs(usualShownAs(scheduled)),
 		formatIcsLine("SUMMARY", escapeIcsText(summaryOf(task, task.status === "completed"))),
 	);
 	const deadlineLine = formatDeadlineLine(task, scheduled);
@@ -451,10 +602,11 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 }
 
 /**
- * The stored event changed to what the task says. The same string when it already says it; null when it is not one
- * readable event, repeats, or the task does not sync.
+ * The stored event changed to what the task says, marked with `now`, and no longer cancelled. The same string when it
+ * already says it, unless it `isNewVersion`; null when it is not one readable event, repeats, or the task does not sync.
+ * `written` is how Logwell wrote the time to show (`shownAsNow`).
  */
-export function updatedEvent(text: string, task: CalendarTask, now: Instant): string | null {
+export function updatedEvent(text: string, task: CalendarTask, now: Instant, written?: ShownAs, isNewVersion = false): string | null {
 	if (!syncsToCalendar(task)) return null;
 	const scheduled = task.scheduled as DateSpec;
 	const fallbackZone = scheduled.kind === "datetime" ? scheduled.tz : "UTC";
@@ -464,20 +616,22 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 	const { event, vevent, calendar } = read;
 	const schedule = buildSchedule(task, scheduled);
 
-	const summaryText = summaryOf(task, task.status === "completed");
+	const summaryText = summaryOf(task, task.status === "completed", titleToWrite(event.summary, task));
 	const summaryProp = propOf(vevent, "SUMMARY");
 	const currentSummary = summaryProp === undefined ? null : unescapeIcsText(summaryProp.value);
 	const summaryChanged = currentSummary !== summaryText;
 
-	const desiredMinutes = calendarDurationOf(task.plannedDurationMin);
 	const scheduleChanged =
 		!moveSameMoment(scheduled, event.start, "UTC") ||
-		event.multiDay ||
-		(scheduled.kind === "datetime" && event.minutes !== desiredMinutes);
+		(scheduled.kind === "date" ? event.multiDay : event.minutes !== calendarDurationOf(task.plannedDurationMin));
 
 	const edits = descriptionEdits(vevent, formatDeadlineLine(task, scheduled));
 
-	if (!summaryChanged && !scheduleChanged && edits.length === 0) return text;
+	const shownAs = usualShownAs(scheduled);
+	if (event.shownAs !== shownAs && shownAsNow(event, written) !== "chosen") setProperty(edits, vevent, "TRANSP", formatShownAs(shownAs));
+	if (event.cancelled) setProperty(edits, vevent, "STATUS", null);
+
+	if (!isNewVersion && !summaryChanged && !scheduleChanged && edits.length === 0) return text;
 
 	if (summaryChanged) {
 		setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText), summaryProp?.paramText));
@@ -487,11 +641,6 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 		setProperty(edits, vevent, "DTSTART", schedule.dtstartLine);
 		setProperty(edits, vevent, "DTEND", schedule.dtendLine);
 		setProperty(edits, vevent, "DURATION", null);
-
-		const seqProp = propOf(vevent, "SEQUENCE");
-		const rawSeq = seqProp === undefined ? null : wholeNumber(seqProp.value);
-		const nextSeq = rawSeq !== null && rawSeq < MAX_SEQUENCE ? rawSeq + 1 : 1;
-		setProperty(edits, vevent, "SEQUENCE", formatIcsLine("SEQUENCE", String(nextSeq)));
 
 		if (schedule.vtimezone !== null) {
 			const { tz, fromYear, toYear } = schedule.vtimezone;
@@ -505,8 +654,16 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant): st
 		}
 	}
 
+	if (scheduleChanged || event.cancelled) {
+		const seqProp = propOf(vevent, "SEQUENCE");
+		const rawSeq = seqProp === undefined ? null : wholeNumber(seqProp.value);
+		const nextSeq = rawSeq !== null && rawSeq < MAX_SEQUENCE ? rawSeq + 1 : 1;
+		setProperty(edits, vevent, "SEQUENCE", formatIcsLine("SEQUENCE", String(nextSeq)));
+	}
+
 	const stamp = formatUtcInstant(now);
 	setProperty(edits, vevent, "DTSTAMP", formatIcsLine("DTSTAMP", stamp));
+	setProperty(edits, vevent, MARK_PROP, formatIcsLine(MARK_PROP, now));
 	setProperty(edits, vevent, "LAST-MODIFIED", formatIcsLine("LAST-MODIFIED", stamp));
 
 	return applyTextEdits(text, edits);
@@ -525,18 +682,9 @@ export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 	const cleanTitle = summaryOf(task, false);
 	const cleanSummary = cleanIcsText(event.summary);
 	if (cleanSummary !== cleanTitle && cleanSummary !== summaryOf(task, true)) {
-		const collapsed = collapseWhitespace(cleanSummary);
-		// A leading ✓ is our mark, except on an open task whose own title starts with one: there only the first of two is.
-		const marked = task.status === "completed" || !cleanTitle.startsWith(DONE_MARK) || collapsed.startsWith(DONE_PREFIX + DONE_MARK);
-		const withoutCheck = !marked
-			? collapsed
-			: collapsed.startsWith(DONE_PREFIX)
-				? collapsed.slice(DONE_PREFIX.length)
-				: collapsed === DONE_MARK
-					? ""
-					: collapsed;
-		if (withoutCheck.length > 0) {
-			const nextTitle = requireTitle(withoutCheck);
+		const title = titleIn(event.summary, cleanTitle);
+		if (title !== "") {
+			const nextTitle = requireTitle(title);
 			if (nextTitle !== cleanTitle && nextTitle !== task.title) patch.title = nextTitle;
 		}
 	}
@@ -551,5 +699,6 @@ export function eventPatch(task: CalendarTask, event: ParsedEvent): EventPatch {
 		}
 	}
 
-	return { patch, rewrite: event.multiDay };
+	// A stored task can be longer than a day itself.
+	return { patch, rewrite: event.multiDay && event.minutes !== calendarDurationOf(task.plannedDurationMin) };
 }

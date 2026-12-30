@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { syncedValues } from "../../src/domain/caldav/event";
 import { applyOps, type JournalOp } from "../../src/persistence/journal";
 import { type DbData, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { readHeader, serializeDb } from "../../src/persistence/serializer";
-import { asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, emptyDbText, frozenText, harness, load, loadWithIssues, makeCalendarLink, makeTask, recoveredFrom, withTask } from "./fixtures";
+import { asSchema8, atSchema, BACKUP_ROOT, day, DB_PATH, descendant, emptyDbText, frozenText, harness, load, loadWithIssues, makeCalendarLink, makeTask, recoveredFrom, withTask } from "./fixtures";
 
 // Which calendar event belongs to which task. A database is schema 8, as a build without calendar links writes it,
 // until it holds its first link, and schema 9 from then on. A file of an older schema that arrives while Logwell is open
 // is in external-versions.test.ts.
 
 const NOW = "2026-10-05T10:00:00.000Z";
-const LINK = makeCalendarLink("t1", { etag: "e1", base: { title: "5d41c0" } });
+const VALUES = syncedValues(makeTask("t1", { scheduled: day("2026-10-12"), deadline: day("2026-10-15") }));
+/** The same values as a send without an answer keeps them. */
+const SENT = { ...VALUES, start: "2026-10-13", mark: "2026-10-07T07:58:00.123Z" };
+const LINK = makeCalendarLink("t1", { etag: "e1", base: VALUES });
 
 const linked = (data: DbData, links = [LINK]): DbData => ({ ...data, calendarLinks: new Map(links.map((l) => [l.taskId, l])) });
 /** A database of schema 9 that holds the task of `LINK` and `links`. */
@@ -128,6 +132,34 @@ describe("damaged calendar links", () => {
 		["no object", ["t1", null, []], [], Array.from({ length: 3 }, () => "A calendar link was damaged and has been removed.")],
 		["a version that is no text", [{ ...LINK, etag: 5 }], [{ ...LINK, etag: null }], ["The calendar link of a task (t1) had an unreadable event version, which was cleared."]],
 		["synced values that are no list of texts", [{ ...LINK, base: { title: 5 } }], [{ ...LINK, base: {} }], ["The calendar link of a task (t1) had unreadable synced values, which were cleared."]],
+		...[["day", { start: "2026-02-30" }], ["length", { minutes: "long" }], ["status", { status: "maybe" }], ["free or busy", { shownAs: "red" }]].map(([name, damage]): [string, unknown, unknown[], string[]] => [
+			`a synced ${name as string} that cannot be read, with it the other synced values`,
+			[{ ...LINK, base: { ...VALUES, ...(damage as object) } }],
+			[{ ...LINK, base: {} }],
+			["The calendar link of a task (t1) had unreadable synced values, which were cleared."],
+		]),
+		// Which of the two the event says is then not known, so the synced values would call Logwell's own write a change made in the calendar.
+		...(
+			[
+				["that are no list of texts", "soon"],
+				["with a day that cannot be read", { ...SENT, start: "2026-02-30" }],
+				["with one missing", { ...SENT, title: undefined }],
+				["without the mark of the send", VALUES],
+				["with a damaged mark", { ...SENT, mark: "2026" }],
+			] as const
+		).map(([name, sent]): [string, unknown, unknown[], string[]] => [
+			`sent values ${name}, with them the synced ones`,
+			[{ ...LINK, sent }],
+			[{ ...LINK, base: {} }],
+			["The calendar link of a task (t1) had unreadable synced values, which were cleared."],
+		]),
+		["a synced day that cannot be read, with it the sent values", [{ ...LINK, base: { ...VALUES, start: "2026-02-30" }, sent: SENT }], [{ ...LINK, base: {} }], ["The calendar link of a task (t1) had unreadable synced values, which were cleared."]],
+		[
+			"a version that is no text while a send has no answer, with it the values",
+			[{ ...LINK, etag: 5, sent: SENT }],
+			[{ ...LINK, etag: null, base: {} }],
+			["The calendar link of a task (t1) had an unreadable event version, which was cleared.", "The calendar link of a task (t1) had unreadable synced values, which were cleared."],
+		],
 		["a time that is none", [{ ...LINK, modifiedAt: "zzz" }], [{ ...LINK, modifiedAt: "1970-01-01T00:00:00.000Z" }], ["The calendar link of a task (t1) had an unreadable time; it was set to the oldest possible."]],
 		["two links of one task, the newer one last", [older, LINK], [LINK], [TWICE]],
 		["two links of one task, the newer one first", [LINK, older], [LINK], [TWICE]],
@@ -146,6 +178,30 @@ describe("damaged calendar links", () => {
 		const again = loadWithIssues(h.dbText());
 		expect(again.issues).toEqual([]);
 		expect([...again.data.calendarLinks.values()]).toEqual(rest);
+	});
+
+	it("synced values are written in one order, and one of a later version, or one that is missing, is no damage", async () => {
+		const { status: _status, ...fewer } = VALUES;
+		const text = linkedText([{ ...LINK, base: { ...VALUES, place: "Room 4" } }, makeCalendarLink("t2", { base: fewer })]);
+		expect(text).toContain('"base":{"deadline":"Deadline: 15 October","minutes":"30","place":"Room 4","shownAs":"free","start":"2026-10-12","status":"open","title":"Task t1"}');
+		const h = harness(text);
+		await h.store.open();
+		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
+		expect(h.dbText()).toBe(text);
+		expect(h.store.data.calendarLinks.get("t1")!.base).toEqual({ ...VALUES, place: "Room 4" });
+	});
+
+	it("the values of a send without an answer are kept, beside the synced ones, alone, and when nothing was to be left", async () => {
+		const links = [{ ...LINK, sent: SENT }, makeCalendarLink("t2", { sent: SENT }), makeCalendarLink("t3", { etag: "e3", base: VALUES, sent: {} }), makeCalendarLink("t4", { etag: "e4", base: { ...VALUES, mark: "" }, sent: SENT })];
+		const text = linkedText(links);
+		expect(text).toContain('"title":"Task t1"},"sent":{"deadline":"Deadline: 15 October","mark":"2026-10-07T07:58:00.123Z","minutes":"30","shownAs":"free","start":"2026-10-13"');
+		const h = harness(text);
+		await h.store.open();
+		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
+		expect([...h.store.data.calendarLinks.values()]).toEqual(links);
+		h.setCalendarLinks(links.map(({ sent: _sent, ...link }) => link));
+		await h.saveNow();
+		expect(h.dbText()).not.toContain('"sent"');
 	});
 
 	it("a damaged link in the journal does not stop the recovery", async () => {

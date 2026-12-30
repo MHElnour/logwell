@@ -77,6 +77,19 @@ export function latinDigits(text: string): string {
 const ZONE_CACHE_MAX = 2048;
 const zoneValidity = new Map<string, boolean>();
 
+/**
+ * A zone said as its place, the last part of its name: "America/New_York" is "New York". A zone that is only a number
+ * of hours from UTC is said as that: "Etc/UTC" is "UTC", and "Etc/GMT+3" is "UTC-3", since those names count the hours
+ * west of UTC.
+ */
+export function zoneName(zone: string): string {
+	const place = zone.split("/").pop() ?? zone;
+	const hours = /^(?:UTC|GMT)(?:([+-])(\d+))?$/.exec(place);
+	if (hours === null) return place.replace(/_/g, " ");
+	const n = Number(hours[2] ?? 0);
+	return n === 0 ? "UTC" : `UTC${hours[1] === "+" ? "-" : "+"}${n}`;
+}
+
 export function isValidZone(zone: string): boolean {
 	if (zone.length === 0) return false;
 	const known = zoneValidity.get(zone);

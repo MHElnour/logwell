@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, utcDateOf, zoneTransitions, weekStartOf } from "../../src/domain/time";
+import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, zoneName, utcDateOf, zoneTransitions, weekStartOf } from "../../src/domain/time";
 import { FakeClock } from "../helpers";
 import * as fc from "fast-check";
 import { monthStats } from "../../src/domain/habits";
@@ -547,6 +547,24 @@ describe("the clock changes of a zone", () => {
 		expect(timeCacheSizes().transitions).toBeGreaterThan(0);
 		expect(timeCacheSizes().transitions).toBeLessThanOrEqual(2048);
 		expect(zoneTransitions("Europe/Berlin", 2027, 2027)).toEqual(first);
+	});
+});
+
+describe("the name of a zone", () => {
+	it.each<[string, string]>([
+		["America/New_York", "New York"],
+		["Europe/Berlin", "Berlin"],
+		["America/Argentina/Buenos_Aires", "Buenos Aires"],
+		["America/Port-au-Prince", "Port-au-Prince"],
+		["Etc/UTC", "UTC"],
+		["UTC", "UTC"],
+		["Etc/GMT", "UTC"],
+		// The names of these zones count the hours the other way round: "Etc/GMT+3" is three hours behind UTC.
+		["Etc/GMT+3", "UTC-3"],
+		["Etc/GMT-14", "UTC+14"],
+		["Etc/GMT+0", "UTC"],
+	])("#349: %s is %s", (tz, name) => {
+		expect(zoneName(tz)).toBe(name);
 	});
 });
 

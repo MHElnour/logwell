@@ -207,16 +207,16 @@ const FROZEN: Frozen[] = [
 					{
 						taskId: "0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11",
 						calendar: "c-4d1f9a2b7c60",
-						event: "0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11.ics",
+						event: "logwell-0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11.ics",
 						etag: '"5f2a-61c0"',
-						base: { date: "2026-10-02T19:00", title: "5d41c0" },
+						base: { title: "Study Spanish", start: "2026-10-02T19:00 Europe/Berlin", minutes: "45", status: "open", deadline: "Deadline: 9 October", shownAs: "busy" },
 						modifiedAt: "2026-10-07T07:58:00.000Z",
 						laterField: "kept",
 					},
 				],
 				[
 					"3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44",
-					{ taskId: "3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44", calendar: "c-4d1f9a2b7c60", event: "3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44.ics", etag: null, base: {}, modifiedAt: "2026-10-07T07:58:00.000Z" },
+					{ taskId: "3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44", calendar: "c-4d1f9a2b7c60", event: "logwell-3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44.ics", etag: null, base: {}, modifiedAt: "2026-10-07T07:58:00.000Z" },
 				],
 			]);
 		},

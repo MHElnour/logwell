@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import type { MoveScope } from "../../src/domain/recurrence";
-import type { DateSpec, RepeatRule } from "../../src/domain/types";
+import type { DateSpec, RepeatRule, Weekday } from "../../src/domain/types";
 import { writeTask } from "../../src/ui/actions";
 import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
@@ -239,6 +239,113 @@ describe("what the question says", () => {
 		});
 		expect(await move(m, id, c.to)).toBe("cancelled");
 		expect(m.asked).toEqual([{ title: c.title, message: "", buttons: ["Only this date", "This and all later dates"], lines: c.lines }]);
+	});
+
+	// The app shows Europe/Berlin and today is Thursday Oct 1. "Gym" is daily in another zone and its first date is done.
+	it.each<{ name: string; first: DateSpec; date: string; to: DateSpec; kept: DateSpec; line: string }>([
+		{
+			// 01:00 in Tokyo is 18:00 of the day before here: the date of Oct 3 shows on Friday Oct 2.
+			name: "shown the day before its own",
+			first: at("2026-10-02", "01:00", "Asia/Tokyo"),
+			date: "2026-10-03",
+			to: at("2026-10-02", "20:00"),
+			kept: at("2026-10-03", "03:00", "Asia/Tokyo"),
+			line: "Repeats every day at 03:00 Tokyo time from Fri, Oct 2.",
+		},
+		{
+			// 23:00 in New York is 05:00 of the day after here: the date of Oct 1 shows on Friday Oct 2.
+			name: "shown the day after its own",
+			first: at("2026-09-30", "23:00", "America/New_York"),
+			date: "2026-10-01",
+			to: at("2026-10-02", "03:00"),
+			kept: at("2026-10-01", "21:00", "America/New_York"),
+			line: "Repeats every day at 21:00 New York time from Fri, Oct 2.",
+		},
+		{
+			// 10:00 in New York is 16:00 of the same day here: the date of Oct 2 shows on Friday Oct 2.
+			name: "shown on the day with the number of its own",
+			first: at("2026-10-01", "10:00", "America/New_York"),
+			date: "2026-10-02",
+			to: at("2026-10-02", "17:00"),
+			kept: at("2026-10-02", "17:00"),
+			line: "Repeats every day at 17:00 from Fri, Oct 2.",
+		},
+	])("#349: a new time on the day a date shows, $name, can go to every later date, changes only the time and is named as the repeat keeps it", async (c) => {
+		const { m, id } = await gym(c.first, rule(), (m, id) => m.h.app.recurrence.complete(id));
+		const { anchor } = taskById(m, id).recurrence!;
+		m.answer.value = "later";
+		await move(m, id, c.to);
+		expect(m.asked[0]!.lines![1]).toBe(c.line);
+		expect(taskById(m, id).recurrence?.anchor).toBe(anchor);
+		expect(taskById(m, id).recurrence).not.toHaveProperty("anchoredAt");
+		expect(shows(m, id)).toEqual(c.kept);
+	});
+
+	// 01:00 in Tokyo is 18:00 of the day before here: the date of Oct 3 shows on Friday Oct 2. 10:00 that day is 17:00 on
+	// Oct 2 in Tokyo, the day of the date before it, which is done. So is that day without a time.
+	it.each<[string, DateSpec, string]>([
+		["a new time that", at("2026-10-02", "10:00"), "In Tokyo time this is on Oct 2, which is already completed or skipped. (off)"],
+		["a cleared time, when", day("2026-10-02"), "In Tokyo time the date before it is on Oct 2, which is already completed or skipped. (off)"],
+	])("#349: %s the zone of the repeat has on the day of the date before it can only go to this date, and the question says why", async (_name, to, reason) => {
+		const { m, id } = await gym(at("2026-10-02", "01:00", "Asia/Tokyo"), rule(), (m, id) => m.h.app.recurrence.complete(id));
+		const before = taskById(m, id).recurrence;
+		m.answer.value = "only";
+		await move(m, id, to);
+		expect(m.asked[0]!.lines![1]).toBe(reason);
+		expect(shows(m, id)).toEqual(to);
+		expect(taskById(m, id).recurrence).toEqual(before);
+	});
+
+	it("#349: the question names the other weekday of a repeat from another zone as the day it shows", async () => {
+		// Monday and Wednesday 23:00 in New York show here on Tuesday and Thursday 05:00.
+		const { m, id } = await gym(at("2026-10-05", "23:00", "America/New_York"), rule({ freq: "weekly", weekdays: ["MO", "WE"] }));
+		m.answer.value = "later";
+		await move(m, id, at("2026-10-10", "05:00"));
+		expect(m.asked[0]).toMatchObject({ title: 'Move "Gym" to Sat, Oct 10 at 05:00?', lines: ["Not possible: the next one is on Oct 8. (off)", "Repeats every Thu, Sat at 05:00 from Sat, Oct 10."] });
+		expect(taskById(m, id).recurrence!.versions).toEqual([{ effectiveFrom: "2026-10-10", rule: expect.objectContaining({ weekdays: ["TH", "SA"], time: "05:00", tz: "Europe/Berlin" }) as unknown }]);
+	});
+
+	// The app shows Europe/Berlin. The day the date moves to is the one with its own number in the zone of the repeat.
+	it.each<{ name: string; first: DateSpec; weekdays: Weekday[] | null; done: number; to: DateSpec; line: string; after: Partial<RepeatRule> }>([
+		{
+			// 01:00 in Tokyo is 18:00 of the day before here: Monday and Wednesday. The date of Oct 8 shows on Wednesday Oct 7.
+			name: "on to the next day, two weekdays",
+			first: at("2026-10-06", "01:00", "Asia/Tokyo"),
+			weekdays: ["TU", "TH"],
+			done: 1,
+			to: at("2026-10-08", "18:00"),
+			line: "Repeats every Mon, Thu at 18:00 from Thu, Oct 8.",
+			after: { weekdays: ["MO", "TH"], time: "18:00", tz: "Europe/Berlin" },
+		},
+		{
+			// 23:00 in New York is 05:00 of the day after here: Tuesday and Thursday. The date of Oct 7 shows on Thursday Oct 8.
+			name: "back to the day before, two weekdays",
+			first: at("2026-10-05", "23:00", "America/New_York"),
+			weekdays: ["MO", "WE"],
+			done: 1,
+			to: at("2026-10-07", "05:00"),
+			line: "Repeats every Tue, Wed at 05:00 from Wed, Oct 7.",
+			after: { weekdays: ["TU", "WE"], time: "05:00", tz: "Europe/Berlin" },
+		},
+		{
+			// The dates that show on Tuesday and Wednesday were missed.
+			name: "on to the next day, every day",
+			first: at("2026-09-30", "01:00", "Asia/Tokyo"),
+			weekdays: null,
+			done: 0,
+			to: at("2026-10-02", "18:00"),
+			line: "Repeats every day at 18:00 from Fri, Oct 2.",
+			after: { weekdays: null, time: "18:00", tz: "Europe/Berlin" },
+		},
+	])("#349: a date moved by one day, $name: the question names the rule the repeat then has and the day it then starts on", async (c) => {
+		const { m, id } = await gym(c.first, c.weekdays === null ? rule() : rule({ freq: "weekly", weekdays: c.weekdays }), async (m, id) => {
+			for (let i = 0; i < c.done; i++) await m.h.app.recurrence.complete(id);
+		});
+		m.answer.value = "later";
+		await move(m, id, c.to);
+		expect(m.asked[0]!.lines![1]).toBe(c.line);
+		expect(shows(m, id)).toEqual(c.to);
+		expect(taskById(m, id).recurrence!.versions).toEqual([{ effectiveFrom: c.to.kind === "datetime" ? c.to.local.slice(0, 10) : c.to.date, rule: expect.objectContaining(c.after) as unknown }]);
 	});
 
 	it("#13: the rule named is the rule the repeat then has", async () => {

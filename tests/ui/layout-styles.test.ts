@@ -306,6 +306,13 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-view .cp-note-card {\n\tpadding")).not.toMatch(/border|background/);
 	});
 
+	it("#349: a long value of a property, such as a repeat with the zone of its time, stays on one line and is cut with an ellipsis", () => {
+		expect(cssBlock(".checkpoint-view .cp-details .cp-prop-hit,")).toMatch(/white-space:\s*nowrap/);
+		const value = cssBlock(".checkpoint-view .cp-prop-value {");
+		for (const cut of [/flex:\s*1 1 0/, /min-width:\s*0/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/]) expect(value).toMatch(cut);
+		expect(value).not.toMatch(/white-space/);
+	});
+
 	it("#247: a property is one line of a card: one height for all, one column for the values, a hairline between lines", () => {
 		expect(cssBlock(".checkpoint-view .cp-prop {")).toMatch(/[\s;]height:\s*var\(--cp-details-row\)/);
 		// The hairline is inside the line's height, and the button gives way to it.

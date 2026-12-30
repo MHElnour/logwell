@@ -72,7 +72,7 @@ describe("the row", () => {
 		const first = rec.versions[0]!;
 		// A daily rule from November on: the app's day (October 1) still has the weekly one.
 		const task = { ...t, recurrence: { ...rec, versions: [first, { ...first, effectiveFrom: "2026-11-06", rule: { ...first.rule, freq: "daily" as const } }] } };
-		const root = mountNode(<RepeatChip host={m.host} task={task} today="2026-11-10" />);
+		const root = mountNode(<RepeatChip host={m.host} task={task} today="2026-11-10" zone="Europe/Berlin" />);
 		const label = root.querySelector(".cp-meta-repeat")!.getAttribute("aria-label")!;
 		expect(label).toBe(`Repeats ${describeRule(task.recurrence, "2026-11-10")}`);
 		expect(label).not.toBe("Repeats every Fri");
