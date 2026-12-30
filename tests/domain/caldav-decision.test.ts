@@ -60,9 +60,13 @@ const expectAction = (action: CalendarAction, expected: object, label?: string):
 };
 /** What the event would say after the action, or its text when nothing is sent. */
 const summaryAfter = (action: CalendarAction, zone = BERLIN) => {
-	const text = "send" in action ? action.send?.text : undefined;
-	return text === undefined ? null : readEvent(text, zone);
+	const text = "send" in action ? action.send : null;
+	return text === null ? null : readEvent(text, zone);
 };
+
+/** What the link holds once the server took what was sent, or at once when nothing is sent. */
+const baseAfter = ({ link }: Extract<CalendarAction, { kind: "create" | "sync" }>): Record<string, string> =>
+	Object.fromEntries(Object.entries(link.sent ?? link.base).filter(([field]) => field !== "mark"));
 
 const NO_DATE = { scheduled: null };
 const REPEATS = { recurrence: {} as Task["recurrence"] };
@@ -98,8 +102,7 @@ describe("a task without a link", () => {
 	});
 
 	it("a new event says what the task says, is no return of a deleted one, and is in the link before it is sent", () => {
-		const base = syncedValues(AGREED);
-		expect(decideFor(task(), null, UNLISTED)).toEqual({ kind: "create", link: { etag: null, base: {}, sent: sentOf(AGREED) }, send: { text: newEvent(AGREED, "logwell-t1", LATER), base }, putBack: false });
+		expect(decideFor(task(), null, UNLISTED)).toEqual({ kind: "create", link: { etag: null, base: {}, sent: sentOf(AGREED) }, send: newEvent(AGREED, "logwell-t1", LATER), putBack: false });
 	});
 
 	it("an event that says the same is linked without a word, and nothing is sent", () => {
@@ -109,7 +112,7 @@ describe("a task without a link", () => {
 	it("Logwell wins where the event says something else, and what the calendar had is told", () => {
 		const action = synced(decideFor(task(), null, there(edited(textOf(AGREED), { title: "Call Ann", start: AT_15, end: timed("2027-01-06T16:00", BERLIN) }))));
 		expectAction(action, { patch: {}, lost: { title: "Call Ann", scheduled: AT_15, plannedDurationMin: 60 }, putBack: false });
-		expect(action.send).toEqual({ text: action.send!.text, base: syncedValues(AGREED) });
+		expect(baseAfter(action)).toEqual(syncedValues(AGREED));
 		expect(summaryAfter(action)).toMatchObject({ summary: "Call the bank", start: AT_10, minutes: 45 });
 	});
 
@@ -182,8 +185,7 @@ describe("a task with a link", () => {
 
 	it("an event that comes back says what the task says, and the user is told", () => {
 		const moved = task({ scheduled: AT_15 });
-		const base = syncedValues(moved);
-		expect(decideFor(moved, linkOf(), GONE)).toEqual({ kind: "create", link: { etag: null, base: {}, sent: sentOf(moved) }, send: { text: newEvent(moved, "logwell-t1", LATER), base }, putBack: true });
+		expect(decideFor(moved, linkOf(), GONE)).toEqual({ kind: "create", link: { etag: null, base: {}, sent: sentOf(moved) }, send: newEvent(moved, "logwell-t1", LATER), putBack: true });
 		const back = synced(decideFor(moved, linkOf(), there(cancelled)));
 		expect(back.putBack).toBe(true);
 		expect(summaryAfter(back)).toMatchObject({ cancelled: false, start: AT_15 });
@@ -262,7 +264,7 @@ describe("a send whose answer was lost", () => {
 	};
 	/** The link as it is stored before the request. */
 	const stored = (action: CalendarAction): CalendarLink => linkOf(AGREED, sending(action).link);
-	const textOfSend = (action: CalendarAction): string => (sending(action) as { send: { text: string } }).send.text;
+	const textOfSend = (action: CalendarAction): string => (sending(action) as { send: string }).send;
 	const quiet = { patch: {}, lost: {}, rewrite: false, putBack: false };
 	const DAY_LATER = timed("2027-01-06T10:45", BERLIN);
 
@@ -319,7 +321,7 @@ describe("a send whose answer was lost", () => {
 		["the task got another date and the event is gone: it is made again", cleared, task({ scheduled: AT_15 }), GONE, { kind: "create", putBack: false }],
 		["the date was put back and the event is there: nothing is left to do", cleared, task(), there(textOf(AGREED)), { kind: "sync", ...quiet, send: null }],
 		["the date was put back and the event was cancelled before: it comes back without a word", decideFor(task(NO_DATE), linkOf(), there(cancelled)), task(), there(cancelled), { kind: "sync", ...quiet, putBack: false }],
-		["the date was put back and the event was cancelled since: it comes back, and the user is told", cleared, task(), there(cancelled, "v3"), { kind: "sync", ...quiet, putBack: true, send: { base: syncedValues(AGREED) } }],
+		["the date was put back and the event was cancelled since: it comes back, and the user is told", cleared, task(), there(cancelled, "v3"), { kind: "sync", ...quiet, putBack: true, link: { etag: "v3", base: {}, sent: sentOf(AGREED) } }],
 		["the date was put back and the event was moved and cancelled since: it comes back at its new date", cleared, task(), there(cancelledOf(movedThere), "v3"), { kind: "sync", patch: { scheduled: AT_15 }, lost: {}, putBack: true }],
 		["the task has no date still and the event is gone: the link goes", cleared, task(NO_DATE), GONE, { kind: "unlink" }],
 		["the task has no date still and the event is there: it is deleted, and no change is told of twice", clearedAfterMove, task(NO_DATE), there(movedThere), { kind: "delete", lost: {} }],
@@ -438,7 +440,7 @@ describe("a send whose answer was lost", () => {
 		const draggedTo = (text: string, day: string): EventState => there(edited(text, { start: timed(`2027-01-${day}T09:00`, BERLIN), end: timed(`2027-01-${day}T09:45`, BERLIN) }), "v3");
 		const dragged = timed("2027-01-11T09:00", BERLIN);
 		// The mark of the first send says that the second did not arrive.
-		expectAction(decideFor(t, link, there(textOfSend(moved), "v2")), { ...quiet, send: { base: syncedValues(t) } });
+		expectAction(decideFor(t, link, there(textOfSend(moved), "v2")), { ...quiet, link: { etag: "v2", base: syncedValues(task({ scheduled: AT_15 })), sent: sentOf(t) } });
 		expectAction(decideFor(t, link, draggedTo(textOfSend(moved), "11")), { patch: {}, lost: { scheduled: dragged } });
 		expectAction(decideFor(t, link, draggedTo(textOfSend(second), "11")), { patch: { scheduled: dragged }, lost: {} });
 		expectAction(decideFor(t, link, draggedTo(unmarked(textOfSend(second)), "11")), { patch: {}, lost: { scheduled: dragged } });
@@ -464,7 +466,7 @@ describe("a send whose answer was lost", () => {
 		const wholeDay = task({ scheduled: day("2027-01-05") });
 		const sent = decideFor(wholeDay, linkOf(), there(textOf(AGREED), "v1"));
 		const action = synced(decideFor(wholeDay, stored(sent), there(change(textOfSend(sent)))));
-		expect((action.send?.base ?? action.link.base).shownAs).toBe(shownAs);
+		expect(baseAfter(action).shownAs).toBe(shownAs);
 	});
 
 	it("leaves the deletion of an event clear the date when what was sent was not about it", () => {
@@ -526,8 +528,8 @@ describe.each(LOST_ANSWERS)("no edit is lost without a word after a lost answer:
 					const now = { ...moved, ...only(ours, field) };
 					const isEdited = event[field] !== truth[field];
 					const text = isEdited
-						? edited(arrived ? send.send!.text : textOf(before), { title: event.title, start: event.scheduled!, end: addMinutes(event.scheduled!, event.plannedDurationMin!) })
-						: arrived ? send.send!.text : textOf(before);
+						? edited(arrived ? send.send! : textOf(before), { title: event.title, start: event.scheduled!, end: addMinutes(event.scheduled!, event.plannedDurationMin!) })
+						: arrived ? send.send! : textOf(before);
 					const action = decideFor(now, link, there(marked ? text : unmarked(text), isEdited ? "v3" : arrived ? "v2" : "v1"), { now: LAST });
 					const { patch, lost } = synced(action);
 
@@ -543,7 +545,7 @@ describe.each(LOST_ANSWERS)("no edit is lost without a word after a lost answer:
 					}
 					// Afterwards both sides say the same, and an open send is either replaced or closed.
 					const after = { ...now, ...patch };
-					const final = synced(action).send?.text ?? text;
+					const final = synced(action).send ?? text;
 					expect(updatedEvent(final, after, LAST), label).toBe(final);
 					expect(synced(action).link.sent?.mark, label).toBe(synced(action).send === null ? undefined : LAST);
 				}
@@ -611,7 +613,7 @@ describe("free or busy", () => {
 		expectAction(first, { patch: {}, lost: {}, send: null, link: { etag: "v2", base: syncedValues(wholeDay, "chosen") } });
 		const next = synced(decideFor(task({ scheduled: day("2027-01-07") }), linkOf(wholeDay, { ...first.link }), there(madeBusy)));
 		expect(summaryAfter(next)).toMatchObject({ start: day("2027-01-07"), shownAs: "busy" });
-		expect(next.send!.base.shownAs).toBe("chosen");
+		expect(baseAfter(next).shownAs).toBe("chosen");
 	});
 
 	it("chosen once stays chosen, also when it later says what Logwell writes", () => {
@@ -630,7 +632,7 @@ describe("free or busy", () => {
 	it("written by Logwell follows a day that becomes a time", () => {
 		const action = synced(decideFor(task(), linkOf(wholeDay), there(textOf(wholeDay), "v1")));
 		expect(summaryAfter(action)).toMatchObject({ start: AT_10, shownAs: "busy" });
-		expect(action.send!.base.shownAs).toBe("busy");
+		expect(baseAfter(action).shownAs).toBe("busy");
 	});
 });
 
@@ -708,7 +710,7 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 			// Both sides then say the same: each field as Logwell has it, or as the calendar has it when only that changed.
 			const after: Task = { ...ours, ...action.patch };
 			for (const field of FIELDS) expect(after[field], label).toEqual(where[field] === "there" || where[field] === "same" ? calendar[field] : ours[field]);
-			const final = action.send?.text ?? text;
+			const final = action.send ?? text;
 			expect(updatedEvent(final, after, LATER, "chosen"), label).toBe(final);
 			expect(readEvent(final, BERLIN), label).toMatchObject({ start: after.scheduled, shownAs: (start.kind === "date") === extra.chosen ? "busy" : "free" });
 			expect(final, label).toContain("LOCATION:Room 4\r\n");
@@ -716,7 +718,7 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 			expect(final.includes("DESCRIPTION:Deadline: 9 January"), label).toBe(extra.deadline);
 
 			// Sent: nothing is left to do. Not sent: the same text goes out next time, and no value is told of twice.
-			const base = action.send?.base ?? action.link.base;
+			const base = baseAfter(action);
 			expect(decideFor(after, linkOf(agreed, { etag: "v3", base }), there(null, "v3")), label).toEqual({ kind: "nothing" });
 			expectAction(decideFor(after, linkOf(agreed, { etag: null, base }), there(final, "v3")), { kind: "sync", patch: {}, lost: {}, send: null }, label);
 			expect(action.link.etag, label).toBe("v2");
@@ -730,7 +732,7 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 			if (undone.kind === "nothing") expect(action.patch, label).toEqual({});
 			else {
 				expectAction(undone, { kind: "sync", patch: {}, lost: {} }, label);
-				const back = readEvent(synced(undone).send?.text ?? text, BERLIN);
+				const back = readEvent(synced(undone).send ?? text, BERLIN);
 				expect(back, label).toMatchObject({ summary: `${extra.done ? "✓ " : ""}${ours.title}`, start: ours.scheduled, minutes: start.kind === "date" ? null : ours.plannedDurationMin });
 			}
 		}
@@ -747,7 +749,7 @@ describe("a task whose change was stored without its link", () => {
 		expect(first.patch).toEqual({ scheduled: AT_15 });
 		// The date is put back here. Without its link that looks as if nothing had happened yet.
 		expect(decideFor(task(), older, moved)).toEqual(first);
-		expectAction(decideFor(task(), linkOf(AGREED, first.link), moved), { kind: "sync", patch: {}, lost: {}, send: { base: syncedValues(AGREED) } });
+		expectAction(decideFor(task(), linkOf(AGREED, first.link), moved), { kind: "sync", patch: {}, lost: {}, link: { etag: "v2", base: syncedValues(task({ scheduled: AT_15 })), sent: sentOf(AGREED) } });
 	});
 
 	it("loses a date set again after it was cleared", () => {

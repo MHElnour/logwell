@@ -13,7 +13,6 @@ import {
 	type ShownAs,
 	shownAsNow,
 	syncedValues,
-	type SyncedValues,
 	syncsToCalendar,
 	updatedEvent,
 	valuesIn,
@@ -35,17 +34,11 @@ export type EventState =
 	/** It is there at this version; its text is null until it was read. */
 	| { state: "there"; etag: string; text: string | null };
 
-/** A text to send, and the `base` of the link once the server took it, without `sent`. */
-export interface EventToSend {
-	text: string;
-	base: SyncedValues;
-}
-
 /**
  * What the link holds from now on, all three together: without `sent` an older one goes. It is stored before the event
  * is sent or deleted, so a request that failed or whose answer was lost is decided anew and nothing is told of twice.
  * Until the answer it keeps the version the request replaces (none for a new event), and `sent` has the mark that the
- * sent text has.
+ * sent text has. Once the server took the text, `base` is what `sent` was, without the mark.
  */
 export type LinkToStore = Pick<CalendarLink, "etag" | "base" | "sent">;
 
@@ -57,14 +50,14 @@ export type CalendarAction =
 	| { kind: "read" }
 	/** The event repeats or cannot be read: change neither side, keep the link and say so once. */
 	| { kind: "leave"; reason: Exclude<ReadEvent["kind"], "event"> }
-	/** Store `link`, then send. `putBack`: the user deleted the event, and it comes back with a notice. */
-	| { kind: "create"; link: LinkToStore; send: EventToSend; putBack: boolean }
+	/** Store `link`, then send the text `send`. `putBack`: the user deleted the event, and it comes back with a notice. */
+	| { kind: "create"; link: LinkToStore; send: string; putBack: boolean }
 	/**
-	 * Change the task by `patch` and store `link` in one command, then send. Apart, a stop between the two would make the
+	 * Change the task by `patch` and store `link` in one command, then send the text, if any. Apart, a stop between the two would make the
 	 * next sync take the same change again, over an edit made since. For the notice: `lost` is what the calendar had where
 	 * Logwell won, `rewrite` says that the event was over several days and goes back to the length of the task.
 	 */
-	| { kind: "sync"; patch: TaskChange; lost: TaskChange; rewrite: boolean; link: LinkToStore; send: EventToSend | null; putBack: boolean }
+	| { kind: "sync"; patch: TaskChange; lost: TaskChange; rewrite: boolean; link: LinkToStore; send: string | null; putBack: boolean }
 	/** The event was deleted in the calendar: clear the scheduled date and remove the link, in one command. */
 	| { kind: "clear" }
 	/** Remove the link and change nothing else. */
@@ -181,8 +174,7 @@ function shownAsIn(event: ParsedEvent, agreed: Agreed): ShownAs {
 }
 
 function create({ taskId, now }: CalendarDecision, task: CalendarTask, putBack: boolean): CalendarAction {
-	const base = syncedValues(task);
-	return { kind: "create", link: { etag: null, base: {}, sent: { ...base, mark: now } }, send: { text: newEvent(task, eventUid(taskId), now), base }, putBack };
+	return { kind: "create", link: { etag: null, base: {}, sent: { ...syncedValues(task), mark: now } }, send: newEvent(task, eventUid(taskId), now), putBack };
 }
 
 /** Brings the task and its event, both there, to say the same. `isTold`: the event is cancelled and comes back without a word. */
@@ -193,7 +185,6 @@ function merge({ now }: CalendarDecision, task: CalendarTask, agreed: Agreed, et
 	const merged = { ...task, ...patch };
 	const shownAs = shownAsIn(event, agreed);
 	const next = updatedEvent(text, merged, now, shownAs) ?? text;
-	const base = syncedValues(merged, shownAs === "chosen" ? shownAs : undefined);
 	// Until the send is there the event says what it says now, a finished task without its ✓ included. When it may have
 	// said that the task was finished, that is kept, or its deletion would clear the date.
 	const like = agreed.find((known) => known?.task.status === "completed") ?? agreed[0];
@@ -203,8 +194,8 @@ function merge({ now }: CalendarDecision, task: CalendarTask, agreed: Agreed, et
 		patch,
 		lost: pick(theirs, (field) => !takes(field)),
 		rewrite: !isTold && agreed.some((known) => known?.severalDays !== true && eventPatch(known?.task ?? task, event).rewrite),
-		link: next === text ? { etag, base: syncedValues(merged, shownAs) } : { etag, base: before, sent: { ...base, mark: now } },
-		send: next === text ? null : { text: next, base },
+		link: next === text ? { etag, base: syncedValues(merged, shownAs) } : { etag, base: before, sent: { ...syncedValues(merged, shownAs === "chosen" ? shownAs : undefined), mark: now } },
+		send: next === text ? null : next,
 		putBack: event.cancelled && !isTold,
 	};
 }
