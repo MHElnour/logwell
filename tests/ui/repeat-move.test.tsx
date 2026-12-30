@@ -1,15 +1,18 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
+import { EDIT_TASK_LABEL, MOVE_TASK_LABEL } from "../../src/app/TaskService";
 import type { MoveScope } from "../../src/domain/recurrence";
 import { writeRepeat } from "../../src/domain/repeat";
 import type { DateSpec, RepeatRule, Weekday } from "../../src/domain/types";
 import { writeTask } from "../../src/ui/actions";
 import { rule } from "../domain/recurrence-fixtures";
-import { at, day, lastNotice, settle } from "./app-helpers";
-import { type M7Mount, mountM7, taskById } from "./repeat-helpers";
+import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, openProp, pressKey, settle, typeInto, undoDepth } from "./app-helpers";
+import { item, openBoard, stubBoardRects } from "./board-helpers";
+import { cal, entry, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
+import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
 
-// Moving the date of a repeating task: what it asks, what it says, and when it asks nothing.
-// The clock is Thursday 2026-10-01. "Gym" repeats every Friday at 18:00 from tomorrow, 2026-10-02.
+// Moving the date of a repeating task: from every place that can, what it asks, what it says, and when it asks nothing.
+// The clock is Thursday 2026-10-01, 12:00 in Europe/Berlin. "Gym" repeats every Friday at 18:00 from tomorrow, 2026-10-02.
 
 const FRI = "2026-10-02";
 const weekly = rule({ freq: "weekly" });
@@ -24,6 +27,122 @@ async function gym(scheduled: DateSpec = at(FRI, "18:00"), r: RepeatRule = weekl
 const shows = (m: M7Mount, id: string) => taskById(m, id).scheduled;
 /** What the task stores of a repeat by `r` that starts on `date`. */
 const repeatOf = (r: RepeatRule, date: string) => writeRepeat(r, { kind: "never" }, date);
+
+const run = async (m: M7Mount, label: string) => {
+	menuItem(await contextMenu(m, rowFor(await showInbox(m), "Gym")), label).run();
+	await settle();
+};
+
+/** How a view is told to move the date a repeating task is on; each says where it goes, and the label its write runs under. */
+const ENTRIES: { name: string; to: DateSpec; label: string; move: (m: M7Mount) => Promise<unknown> }[] = [
+	{
+		name: "the Scheduled field",
+		to: at("2026-10-05", "18:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			const field = await openProp(await openDetails(m, "Gym"), "scheduled");
+			await typeInto(dateLine(field), "2026-10-05");
+			await pressKey(dateLine(field), "Enter");
+		},
+	},
+	{ name: "a Schedule for… menu item", to: at("2026-10-08", "18:00"), label: EDIT_TASK_LABEL, move: (m) => run(m, "Schedule for next week") },
+	{
+		name: "a board drag",
+		to: at("2026-10-05", "18:00"),
+		label: MOVE_TASK_LABEL,
+		move: async (m) => {
+			await openBoard(m, "Upcoming");
+			const rects = stubBoardRects(m.root);
+			await dragTo(item(m.root, "Gym"), rects.card("Gym"), rects.columns["2026-10-05"]!);
+		},
+	},
+	{
+		name: "a drag in the week",
+		to: at("2026-10-03", "19:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			await openCalendar(m);
+			stubWeek(m.root);
+			// 18:00 is y 864; 48 px is one hour.
+			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-daycol"), { x: 450, y: 870 }, { x: 550, y: 918 });
+		},
+	},
+	{
+		name: "a drag in the month",
+		to: at("2026-10-06", "18:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			await openCalendar(m);
+			await click([...cal(m.root).querySelectorAll("button")].find((b) => b.textContent === "Month"));
+			stubMonth(m.root);
+			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-cell"), { x: 450, y: 50 }, { x: 150, y: 150 });
+		},
+	},
+	{
+		name: "a board drag under another sort",
+		to: at("2026-10-05", "18:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			await openBoard(m, "Upcoming");
+			await click(m.root.querySelector('.cp-tasks [aria-label="View options"]'));
+			menuItem(m.host.menus.at(-1), "Sort: by priority").run();
+			await settle();
+			const rects = stubBoardRects(m.root);
+			await dragTo(item(m.root, "Gym"), rects.card("Gym"), rects.columns["2026-10-05"]!);
+		},
+	},
+	{
+		name: "a card moved with the keyboard",
+		to: at("2026-10-03", "18:00"),
+		label: MOVE_TASK_LABEL,
+		move: async (m) => {
+			await openBoard(m, "Upcoming");
+			item(m.root, "Gym").focus();
+			await pressKey(item(m.root, "Gym"), "ArrowRight", { altKey: true });
+		},
+	},
+];
+
+describe("moving from every place that can", () => {
+	it.each(ENTRIES)("$name asks, and can move only this date", async ({ to, label, move }) => {
+		const { m, id } = await gym();
+		const before = [taskById(m, id).repeat, undoDepth(m)] as const;
+		m.answer.value = "only";
+		await move(m);
+		expect(m.asked).toHaveLength(1);
+		expect([shows(m, id), taskById(m, id).repeat]).toEqual([to, before[0]]);
+		expect(m.notices).toEqual([{ message: expect.stringMatching(/^Moved "Gym" to (Mon|Tue|Thu|Sat), Oct \d at \d\d:00\.$/u) as string, label }]);
+		expect(undoDepth(m)).toBe(before[1] + 1);
+		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
+		expect(shows(m, id)).toEqual(at(FRI, "18:00"));
+	});
+
+	it.each(ENTRIES)("$name asks, and can move this and all later dates", async ({ to, label, move }) => {
+		const { m, id } = await gym();
+		m.answer.value = "later";
+		await move(m);
+		expect([shows(m, id), taskById(m, id).repeat!.start]).toEqual([to, to]);
+		expect(m.notices).toEqual([{ message: expect.stringMatching(/^"Gym" now repeats from (Mon|Tue|Thu|Sat), Oct \d\.$/u) as string, label }]);
+		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
+		expect(taskById(m, id).repeat!.start).toEqual(at(FRI, "18:00"));
+	});
+
+	it.each(ENTRIES)("$name writes nothing when the question is cancelled", async ({ move }) => {
+		const { m } = await gym();
+		const { state } = m.h.app.store;
+		await move(m);
+		expect(m.asked).toHaveLength(1);
+		expect(m.h.app.store.state).toBe(state);
+		expect(m.notices).toEqual([]);
+	});
+
+	it("takes a date before the one it stands for, which moves nothing else", async () => {
+		const { m, id } = await gym(day(FRI));
+		m.answer.value = "only";
+		expect(await writeTask(m.host, taskById(m, id), { scheduled: day("2026-09-28") })).toBe("changed");
+		expect([shows(m, id), taskById(m, id).repeat]).toEqual([day("2026-09-28"), repeatOf(weekly, FRI)]);
+	});
+});
 
 describe("what the question says", () => {
 	const move = (m: M7Mount, id: string, to: DateSpec, o?: Parameters<typeof writeTask>[3]) => writeTask(m.host, taskById(m, id), { scheduled: to }, o);
@@ -58,6 +177,23 @@ describe("what the question says", () => {
 			to: day("2026-10-09"),
 			title: 'Move "Gym" to Fri, Oct 9?',
 			lines: ["The next one stays on Fri, Oct 9.", "Repeats every Fri from Fri, Oct 9."],
+		},
+		{ name: "another time on its own day", to: at(FRI, "20:00"), title: 'Move "Gym" to Fri, Oct 2 at 20:00?', lines: ["The next one stays on Fri, Oct 9 at 18:00.", "Repeats every Fri at 20:00 from Fri, Oct 2."] },
+		{
+			name: "a yearly date, named by its new day",
+			start: day(FRI),
+			rule: rule({ freq: "yearly" }),
+			to: day("2026-10-06"),
+			title: 'Move "Gym" to Tue, Oct 6?',
+			lines: ["The next one stays on Oct 2, 2027.", "Repeats yearly on Oct 6 from Tue, Oct 6."],
+		},
+		{
+			name: "a repeat counted from completion",
+			start: day(FRI),
+			rule: rule({ interval: 3, afterCompletion: true }),
+			to: day("2026-10-06"),
+			title: 'Move "Gym" to Tue, Oct 6?',
+			lines: ["The repeat stays as it is.", "Repeats 3 days after done from Tue, Oct 6."],
 		},
 	])("#13: $name", async (c) => {
 		const { m, id } = await gym(c.start, c.rule, async (m, id) => {
@@ -162,15 +298,27 @@ describe("what the question says", () => {
 });
 
 describe("when nothing is asked", () => {
-	it.each<{ name: string; to: DateSpec }>([
+	it.each<{ name: string; to: DateSpec; alone?: DateSpec }>([
 		{ name: "the date it shows", to: at(FRI, "18:00") },
 		{ name: "the date it shows, seen from another zone", to: { kind: "datetime", local: "2026-10-02T09:00", tz: "America/Los_Angeles" } },
-	])("#13: $name", async ({ to }) => {
-		const { m, id } = await gym();
+		{ name: "the date it shows, moved there alone", alone: at("2026-10-06", "18:00"), to: at("2026-10-06", "18:00") },
+	])("#13: $name", async ({ to, alone }) => {
+		const { m, id } = await gym(undefined, undefined, async (m, id) => {
+			if (alone !== undefined) await m.h.app.tasks.update(id, { scheduled: alone });
+		});
 		const { state } = m.h.app.store;
 		expect(await writeTask(m.host, taskById(m, id), { scheduled: to })).toBe("same");
 		expect([m.asked, m.notices, m.host.messages]).toEqual([[], [], []]);
 		expect(m.h.app.store.state).toBe(state);
+	});
+
+	it("does not ask when a date moved alone goes back to its own day, which both choices would do", async () => {
+		const { m, id } = await gym(day(FRI), undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
+		const { repeat } = taskById(m, id);
+		expect(await writeTask(m.host, taskById(m, id), { scheduled: day(FRI) })).toBe("changed");
+		expect(m.asked).toEqual([]);
+		expect([shows(m, id), taskById(m, id).repeat]).toEqual([day(FRI), repeat]);
+		expect(lastNotice(m)!.message).toBe('Moved "Gym" back to Fri, Oct 2.');
 	});
 
 	it("#13: a plain task is asked nothing and gets no notice of its own", async () => {

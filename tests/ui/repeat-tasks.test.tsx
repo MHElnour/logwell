@@ -1,20 +1,16 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { COMPLETE_OCCURRENCE_LABEL, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
-import { EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskInput } from "../../src/app/TaskService";
-import { writeRepeat } from "../../src/domain/repeat";
-import type { DateSpec, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
-import { writeTask } from "../../src/ui/actions";
+import { COMPLETE_OCCURRENCE_LABEL, SKIP_OCCURRENCE_LABEL } from "../../src/app/RecurrenceService";
+import type { TaskInput } from "../../src/app/TaskService";
+import type { RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import type { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
 import { setRepeat } from "../../src/ui/repeatActions";
 import { rule } from "../domain/recurrence-fixtures";
-import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, openProp, pressKey, propRow, propValue, q, quickModel, settle, typeInto, undoDepth } from "./app-helpers";
-import { item, openBoard, stubBoardRects } from "./board-helpers";
-import { cal, entries, entry, entryName, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
+import { at, click, contextMenu, day, lastNotice, menuItem, openProp, propRow, propValue, q, quickModel, settle, typeInto } from "./app-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
 
-// What the screens do with a task that keeps its repeat itself (`Task.repeat`): it is a normal task on its date, with the
-// menu entries, the texts and the question of a repeating one. The clock is Thursday 2026-10-01, 12:00 in Europe/Berlin.
+// What the screens do when a repeating task is completed or skipped, what they say about its repeat, and a repeat that
+// starts in the past. The clock is Thursday 2026-10-01, 12:00 in Europe/Berlin.
 
 const FRI = "2026-10-02";
 const fridays = rule({ freq: "weekly", weekdays: ["FR"] });
@@ -47,6 +43,8 @@ describe("completing a repeating task on screen", () => {
 		await complete(m);
 		expect(m.asked).toEqual([]);
 		expect(scheduled(m, id)).toEqual(day("2026-10-09"));
+		const shown = await row(m);
+		expect([q(shown, ".cp-meta-date").textContent, q<HTMLInputElement>(shown, ".cp-task-checkbox").checked]).toEqual(["Fri, Oct 9", false]);
 		expect(copies(m, id).map((t) => [t.status, t.scheduled])).toEqual([["completed", day(FRI)]]);
 		expect(lastNotice(m)).toEqual({ message: 'Completed "Gym" for Tomorrow.', label: COMPLETE_OCCURRENCE_LABEL });
 		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
@@ -74,180 +72,23 @@ describe("completing a repeating task on screen", () => {
 		expect([scheduled(m, id), copies(m, id).length]).toEqual([day("2026-10-09"), 1]);
 	});
 
-	it("says that the series has ended with the last date, and offers no repeat actions afterwards", async () => {
+	it.each<[string, (m: M7Mount) => Promise<unknown>, string]>([
+		["skipping", (m) => run(m, "Skip this occurrence"), "Skipped"],
+		["completing", async (m) => click(q(await row(m), ".cp-task-checkbox")), "Completed"],
+	])("%s the last date says that the series has ended", async (_name, resolve, said) => {
 		const { m, id } = await gym(fridays, {}, { kind: "count", count: 1 });
-		await run(m, "Skip this occurrence");
-		expect(lastNotice(m)!.message).toBe('Skipped "Gym" for Tomorrow. The series has ended.');
+		await resolve(m);
+		expect(lastNotice(m)!.message).toBe(`${said} "Gym" for Tomorrow. The series has ended.`);
 		expect([taskById(m, id).status, taskById(m, id).repeat]).toEqual(["completed", null]);
 	});
-});
 
-describe("the menu of a repeating task", () => {
-	it("offers the repeat actions and no clearing of its schedule, as for any repeating task", async () => {
-		const { m } = await gym(fridays, { scheduled: at(FRI, "18:00") });
-		const menu = await contextMenu(m, await row(m));
-		const titles = menu.flatMap((i) => (i === "separator" ? [] : [i.title]));
-		expect(titles.slice(titles.indexOf("Complete"), titles.indexOf("Complete") + 4)).toEqual(["Complete", "Skip this occurrence", "Edit repeat…", "Stop repeating"]);
-		expect(menuItem(menu, "Clear schedule (change the repeat instead)").disabled).toBe(true);
-	});
-
-	it("Stop repeating asks, then completes the task", async () => {
-		const { m, id } = await gym();
-		m.answer.value = true;
-		await run(m, "Stop repeating");
-		expect(m.asked.map((a) => a.title)).toEqual(["Stop repeating"]);
-		expect([taskById(m, id).status, taskById(m, id).repeat, copies(m, id)]).toEqual(["completed", null, []]);
-		expect(lastNotice(m)).toEqual({ message: 'Stopped repeating "Gym".', label: STOP_REPEATING_LABEL });
-	});
-});
-
-/** How a view is told to move the date a repeating task is on; each says where it goes, and the label its write runs under. */
-const ENTRIES: { name: string; to: DateSpec; label: string; move: (m: M7Mount) => Promise<unknown> }[] = [
-	{
-		name: "the Scheduled field",
-		to: at("2026-10-05", "18:00"),
-		label: EDIT_TASK_LABEL,
-		move: async (m) => {
-			const field = await openProp(await openDetails(m, "Gym"), "scheduled");
-			await typeInto(dateLine(field), "2026-10-05");
-			await pressKey(dateLine(field), "Enter");
-		},
-	},
-	{ name: "a Schedule for… menu item", to: at("2026-10-08", "18:00"), label: EDIT_TASK_LABEL, move: (m) => run(m, "Schedule for next week") },
-	{
-		name: "a board drag",
-		to: at("2026-10-05", "18:00"),
-		label: MOVE_TASK_LABEL,
-		move: async (m) => {
-			await openBoard(m, "Upcoming");
-			const rects = stubBoardRects(m.root);
-			await dragTo(item(m.root, "Gym"), rects.card("Gym"), rects.columns["2026-10-05"]!);
-		},
-	},
-	{
-		name: "a drag in the week",
-		to: at("2026-10-03", "19:00"),
-		label: EDIT_TASK_LABEL,
-		move: async (m) => {
-			await openCalendar(m);
-			stubWeek(m.root);
-			// 18:00 is y 864; 48 px is one hour.
-			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-daycol"), { x: 450, y: 870 }, { x: 550, y: 918 });
-		},
-	},
-	{
-		name: "a drag in the month",
-		to: at("2026-10-06", "18:00"),
-		label: EDIT_TASK_LABEL,
-		move: async (m) => {
-			await openCalendar(m);
-			await click([...cal(m.root).querySelectorAll("button")].find((b) => b.textContent === "Month"));
-			stubMonth(m.root);
-			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-cell"), { x: 450, y: 50 }, { x: 150, y: 150 });
-		},
-	},
-	{
-		name: "a board drag under another sort",
-		to: at("2026-10-05", "18:00"),
-		label: EDIT_TASK_LABEL,
-		move: async (m) => {
-			await openBoard(m, "Upcoming");
-			await click(m.root.querySelector('.cp-tasks [aria-label="View options"]'));
-			menuItem(m.host.menus.at(-1), "Sort: by priority").run();
-			await settle();
-			const rects = stubBoardRects(m.root);
-			await dragTo(item(m.root, "Gym"), rects.card("Gym"), rects.columns["2026-10-05"]!);
-		},
-	},
-	{
-		name: "a card moved with the keyboard",
-		to: at("2026-10-03", "18:00"),
-		label: MOVE_TASK_LABEL,
-		move: async (m) => {
-			await openBoard(m, "Upcoming");
-			item(m.root, "Gym").focus();
-			await pressKey(item(m.root, "Gym"), "ArrowRight", { altKey: true });
-		},
-	},
-];
-
-const evening = () => gym(fridays, { scheduled: at(FRI, "18:00") });
-
-describe("moving the date of a repeating task on screen", () => {
-	it.each(ENTRIES)("$name asks, and can move only this date", async ({ to, label, move }) => {
-		const { m, id } = await evening();
-		const before = [taskById(m, id).repeat, undoDepth(m)] as const;
-		m.answer.value = "only";
-		await move(m);
-		expect(m.asked).toHaveLength(1);
-		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([to, before[0]]);
-		expect(m.notices).toEqual([{ message: expect.stringMatching(/^Moved "Gym" to (Mon|Tue|Thu|Sat), Oct \d at \d\d:00\.$/u) as string, label }]);
-		expect(undoDepth(m)).toBe(before[1] + 1);
-		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
-		expect(scheduled(m, id)).toEqual(at(FRI, "18:00"));
-	});
-
-	it.each(ENTRIES)("$name asks, and can move this and all later dates", async ({ to, label, move }) => {
-		const { m, id } = await evening();
-		m.answer.value = "later";
-		await move(m);
-		expect([scheduled(m, id), taskById(m, id).repeat!.start]).toEqual([to, to]);
-		expect(m.notices).toEqual([{ message: expect.stringMatching(/^"Gym" now repeats from (Mon|Tue|Thu|Sat), Oct \d\.$/u) as string, label }]);
-		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
-		expect(taskById(m, id).repeat!.start).toEqual(at(FRI, "18:00"));
-	});
-
-	it.each(ENTRIES)("$name writes nothing when the question is cancelled", async ({ move }) => {
-		const { m } = await evening();
-		const { state } = m.h.app.store;
-		await move(m);
-		expect(m.asked).toHaveLength(1);
-		expect(m.h.app.store.state).toBe(state);
+	it("a plain task completes as before: no notice", async () => {
+		const m = await mountM7();
+		await m.h.app.tasks.create({ title: "Plain" });
+		const section = await showInbox(m);
+		await click(q(rowFor(section, "Plain"), ".cp-task-checkbox"));
 		expect(m.notices).toEqual([]);
-	});
-
-	const move = (m: M7Mount, id: string, to: DateSpec) => writeTask(m.host, taskById(m, id), { scheduled: to });
-
-	it.each<{ name: string; rule?: RepeatRule; end?: RepeatEnd; to: DateSpec; title: string; lines: string[] }>([
-		{ name: "another day", to: at("2026-10-06", "18:00"), title: 'Move "Gym" to Tue, Oct 6 at 18:00?', lines: ["The next one stays on Fri, Oct 9 at 18:00.", "Repeats every Tue at 18:00 from Tue, Oct 6."] },
-		{ name: "another time on its own day", to: at(FRI, "20:00"), title: 'Move "Gym" to Fri, Oct 2 at 20:00?', lines: ["The next one stays on Fri, Oct 9 at 18:00.", "Repeats every Fri at 20:00 from Fri, Oct 2."] },
-		{ name: "a yearly date, named by its new day", rule: rule({ freq: "yearly" }), to: day("2026-10-06"), title: 'Move "Gym" to Tue, Oct 6?', lines: ["The next one stays on Oct 2, 2027.", "Repeats yearly on Oct 6 from Tue, Oct 6."] },
-		{ name: "the last date of a repeat", end: { kind: "count", count: 1 }, to: day("2026-10-06"), title: 'Move "Gym" to Tue, Oct 6?', lines: ["The repeat stays as it is.", "Repeats every Tue from Tue, Oct 6."] },
-		{
-			name: "a repeat counted from completion",
-			rule: rule({ interval: 3, afterCompletion: true }),
-			to: day("2026-10-06"),
-			title: 'Move "Gym" to Tue, Oct 6?',
-			lines: ["The repeat stays as it is.", "Repeats 3 days after done from Tue, Oct 6."],
-		},
-	])("says what each choice does: $name", async ({ rule: r = fridays, end, to, title, lines }) => {
-		const { m, id } = await gym(r, to.kind === "date" ? {} : { scheduled: at(FRI, "18:00") }, end);
-		await move(m, id, to);
-		expect(m.asked).toEqual([{ title, message: "", buttons: ["Only this date", "This and all later dates"], lines }]);
-	});
-
-	it("does not ask when a moved date goes back to its own day, which both choices would do", async () => {
-		const { m, id } = await gym(fridays, {}, undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
-		const { repeat } = taskById(m, id);
-		expect(await move(m, id, day(FRI))).toBe("changed");
 		expect(m.asked).toEqual([]);
-		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([day(FRI), repeat]);
-		expect(lastNotice(m)!.message).toBe('Moved "Gym" back to Fri, Oct 2.');
-	});
-
-	it("neither asks nor writes for the date the task shows", async () => {
-		const { m, id } = await gym(fridays, {}, undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
-		const { state } = m.h.app.store;
-		expect(await move(m, id, day("2026-10-06"))).toBe("same");
-		expect(m.asked).toEqual([]);
-		expect(m.h.app.store.state).toBe(state);
-	});
-
-	it("takes a date before the one it stands for, which moves nothing else", async () => {
-		const { m, id } = await gym();
-		m.answer.value = "only";
-		expect(await move(m, id, day("2026-09-28"))).toBe("changed");
-		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([day("2026-09-28"), writeRepeat(fridays, { kind: "never" }, FRI)]);
 	});
 });
 
@@ -370,39 +211,6 @@ describe("what a repeating task says about its repeat", () => {
 		await setRepeat(m.host, taskById(m, id), { rule: next, end: end ?? { kind: "never" } }, isLeap ? "2029-02-28" : FRI);
 		await settle();
 		expect(lastNotice(m)!.message).toBe(message);
-	});
-});
-
-describe("a repeating task in the calendar", () => {
-	const month = async (m: M7Mount) => {
-		const root = await openCalendar(m);
-		await click([...root.querySelectorAll("button")].find((b) => b.textContent === "Month"));
-		return cal(m.root);
-	};
-
-	it("is one entry on its date, which can be moved, and a preview on each coming date, which cannot", async () => {
-		const { m } = await gym();
-		const [own, preview, ...more] = entries(await month(m), "Gym");
-		expect(entryName(own!)).toBe("Gym, Fri Oct 2, all day, repeats");
-		expect(entryName(preview!)).toBe("Gym, Fri Oct 9, all day, repeats, future occurrence");
-		expect([own, preview].map((e) => ["is-repeat", "is-future", "is-fixed"].filter((c) => e!.classList.contains(c)))).toEqual([["is-repeat"], ["is-repeat", "is-future", "is-fixed"]]);
-		expect([own, preview].map((e) => e!.querySelector(".cp-cal-repeat") !== null)).toEqual([true, true]);
-		// The month grid goes on to Sunday Nov 1.
-		expect(more).toHaveLength(3);
-	});
-
-	it("opens the task from a preview, as it is today", async () => {
-		const { m } = await gym();
-		await click(entries(await month(m), "Gym")[1]);
-		const pane = q(m.root, ".cp-details");
-		expect(q(pane, ".cp-due-chip").getAttribute("aria-label")).toBe("Date and details: Tomorrow · every Fri");
-		expect(pane.querySelector(".cp-day")).toBeNull();
-	});
-
-	it("has no resize handle, as any repeating task", async () => {
-		const { m } = await gym(fridays, { scheduled: at(FRI, "18:00"), plannedDurationMin: 60 });
-		await openCalendar(m);
-		expect(entry(cal(m.root), "Gym", ".cp-cal-daycol").querySelector(".cp-cal-resize")).toBeNull();
 	});
 });
 

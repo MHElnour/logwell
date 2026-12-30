@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import {
-	COMPLETE_OCCURRENCE_LABEL,
 	SKIP_OCCURRENCE_LABEL,
 	STOP_REPEATING_LABEL,
 } from "../../src/app/RecurrenceService";
@@ -11,7 +10,7 @@ import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
 
-// Repeating tasks in rows, cards and menus. The clock is Thursday
+// Repeating tasks in rows, cards and menus, and their completed days in lists. The clock is Thursday
 // 2026-10-01 12:00 in Europe/Berlin; 2026-10-09 is the Friday.
 
 const create = async (m: M7Mount, title: string, extra: Record<string, unknown> = {}) =>
@@ -143,42 +142,6 @@ describe("the row menu", () => {
 		await settle();
 		await click(completedToggle(section));
 		expect(rowFor(section, "Weekly review").querySelector(".cp-meta-repeat")).toBeNull();
-	});
-});
-
-describe("completing a date", () => {
-	it("the checkbox completes the date, keeps the row with its next date and says so with Undo; nothing to confirm for the subtasks", async () => {
-		const m = await mountM7();
-		const t = await create(m, "Weekly review");
-		const sub = (await m.h.app.tasks.create({ title: "Inbox zero", parentId: t.id })).task;
-		const section = await showInbox(m);
-		await click(checkbox(rowFor(section, "Weekly review")));
-		expect(m.asked).toEqual([]);
-		expect(lastNotice(m)).toEqual({ message: 'Completed "Weekly review" for Fri, Oct 9.', label: COMPLETE_OCCURRENCE_LABEL });
-		expect(m.h.app.store.undoLabel).toBe(COMPLETE_OCCURRENCE_LABEL);
-		const row = rowFor(section, "Weekly review");
-		expect(dateOf(row)).toBe("Fri, Oct 16");
-		expect(checkbox(row).checked).toBe(false);
-		expect(taskById(m, t.id).status).toBe("open");
-		expect(taskById(m, sub.id).status).toBe("open");
-	});
-
-	it("the last allowed date ends the series, and the notice says so", async () => {
-		const m = await mountM7();
-		const t = await create(m, "Once", { repeat: { rule: weeklyFriday.rule, end: { kind: "count", count: 1 } } });
-		const section = await showInbox(m);
-		await click(checkbox(rowFor(section, "Once")));
-		expect(lastNotice(m)?.message).toBe('Completed "Once" for Fri, Oct 9. The series has ended.');
-		expect(taskById(m, t.id).status).toBe("completed");
-	});
-
-	it("a plain task completes as before: no notice", async () => {
-		const m = await mountM7();
-		await m.h.app.tasks.create({ title: "Plain" });
-		const section = await showInbox(m);
-		await click(checkbox(rowFor(section, "Plain")));
-		expect(m.notices).toEqual([]);
-		expect(m.asked).toEqual([]);
 	});
 });
 

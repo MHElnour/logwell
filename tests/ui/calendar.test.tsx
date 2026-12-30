@@ -1338,10 +1338,14 @@ describe("repeating tasks on the calendar", () => {
 	});
 
 	describe("details", () => {
-		it("opens the details pane on a click, as for any task", async () => {
+		it.each([
+			["its own entry", false],
+			["the preview of a coming date", true],
+		])("opens the details pane on a click on %s, as for any task", async (_name, isPreview) => {
 			const m = await mountApp();
 			await seed(m);
 			await openCalendar(m);
+			if (isPreview) await click(byLabel(cal(m.root), "Next week"));
 			await click(entry(cal(m.root), "Weekly review"));
 			const pane = q(cal(m.root), ".cp-details");
 			expect(pane.querySelector(".cp-due-chip")?.textContent).toContain("Tomorrow · every Fri");
