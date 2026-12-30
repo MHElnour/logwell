@@ -909,6 +909,37 @@ describe("6. Rules that always hold", () => {
 		});
 	});
 
+	it.each<[name: string, row: Row]>([
+		["after a month and day", { in: "Pay rent Oct 31 1200", title: "Pay rent 1200", s: "2026-10-31", brief: ["scheduled|applied|Oct 31"] }],
+		["after a day and month", { in: "Pay rent 31 Oct 1200", locale: "any", title: "Pay rent 1200", s: "2026-10-31", brief: ["scheduled|applied|31 Oct"] }],
+		["after a comma", { in: "Pay rent Oct 31, 1200", title: "Pay rent 1200", s: "2026-10-31", brief: ["scheduled|applied|Oct 31"] }],
+		["after a deadline", { in: "Pay rent by Oct 31 1200", title: "Pay rent 1200", d: "2026-10-31", brief: ["deadline|applied|by Oct 31"] }],
+		["after a date in the middle of a title", { in: "Pay Oct 31 1200 euros", title: "Pay 1200 euros", s: "2026-10-31" }],
+		["after a weekday, a month and a day", { in: "Pay rent Sat, Oct 31, 1200", title: "Pay rent 1200", s: "2026-10-31" }],
+		["before a month and day", { in: "Pay 1200 Oct 31", title: "Pay 1200", s: "2026-10-31", brief: ["scheduled|applied|Oct 31"] }],
+		["before a month and day, with a currency sign", { in: "Pay $1200 Oct 31", title: "Pay $1200", s: "2026-10-31" }],
+		["after a date and before EOD", { in: "Pay rent Oct 31 EOD 1200", title: "Pay rent 1200", d: "2026-10-31" }],
+		["after both days of a range", { in: "Trip Oct 20 to Oct 25 1200", title: "Trip 1200", s: "2026-10-20", d: "2026-10-25" }],
+		["the last number that is none", { in: "Pay rent Oct 31 1999", title: "Pay rent 1999", s: "2026-10-31" }],
+		["the first number after the years", { in: "Pay rent Oct 31 2100", title: "Pay rent 2100", s: "2026-10-31" }],
+		["a later number", { in: "Pay rent Oct 31 2500", title: "Pay rent 2500", s: "2026-10-31" }],
+		["an amount that could be a year", { in: "Pay Oct 31 2027€", title: "Pay 2027€", s: "2026-10-31" }],
+		["after a month with no day", { in: "Pay rent Oct 1200", title: "Pay rent Oct 1200", brief: [] }],
+		["in a date of numbers", { in: "Order 10/31/1200", title: "Order 10/31/1200", brief: [] }],
+		["in a date of numbers, the year first", { in: "Order 2500-10-31", locale: "any", title: "Order 2500-10-31", brief: [] }],
+	])("#324: a number of four digits that is not 2000 to 2099 is title text beside any date: %s", (_name, row) => {
+		for (const zone of ZONES) check(row, zone);
+	});
+
+	it.each<[name: string, row: Row]>([
+		["this year", { in: "Pay rent Oct 31 2026", title: "Pay rent", s: "2026-10-31" }],
+		["next year", { in: "Pay rent Oct 31 2027", title: "Pay rent", s: "2027-10-31" }],
+		["next year, before an amount", { in: "Pay Oct 31 2027 $50", title: "Pay $50", s: "2027-10-31" }],
+		["the last year", { in: "Pay rent Oct 31, 2099", title: "Pay rent", s: "2099-10-31" }],
+	])("#324: a number from 2000 to 2099 after a date is its year: %s", (_name, row) => {
+		for (const zone of ZONES) check(row, zone);
+	});
+
 	it("#12: a two-digit number after a comma is never a year, with or without a repeat; four digits are a year", () => {
 		inZones((zone) => {
 			check({ in: "Birthday every year on 3 Jun, 25 people", locale: "en-GB", title: "Birthday 25 people", rec: "yearly", s: "2027-06-03" }, zone);

@@ -138,7 +138,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	};
 
 	const drafts: Draft[] = [];
-	const dateEnv = { now: ctx.now, zone: ctx.zone, locale: ctx.locale, ...(ctx.eveningTime !== undefined ? { eveningTime: ctx.eveningTime } : {}), ...(ctx.weekStart !== undefined ? { weekStart: ctx.weekStart } : {}) };
+	const dateEnv = { now: ctx.now, zone: ctx.zone, locale: ctx.locale, ...(ctx.eveningTime !== undefined ? { eveningTime: ctx.eveningTime } : {}), ...(ctx.weekStart !== undefined ? { weekStart: ctx.weekStart } : {}), dateField: ctx.dateField === true };
 
 	// Quoted phrases and escaped words are never read; the title keeps them (an escape without its backslash). An
 	// escaped word keeps the phrase it leads with it: the longest reading that starts at the word.

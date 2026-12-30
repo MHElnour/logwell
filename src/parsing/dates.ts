@@ -190,31 +190,14 @@ export function rollEnd(end: LocalDate, from: LocalDate, by: RollKind): LocalDat
 	return monthDayOnOrAfter(end.slice(5), from);
 }
 
-// A two-digit number after a comma is never a year ("Jun 3, 25 people" is June 3 and "25 people"): the date ends
-// before the comma and its year is implied again, for `impliedYear` to set.
-const SHORT_YEAR_RE = /,\s*(\d{1,2})$/u;
-const KEPT_COMPONENTS: readonly Component[] = ["month", "day", "weekday", "hour", "minute", "second", "millisecond", "meridiem", "timezoneOffset"];
-const shortYear: chrono.Refiner = {
-	refine(context, results) {
-		for (const r of results) {
-			const m = SHORT_YEAR_RE.exec(r.text);
-			if (m === null || r.end != null || !r.start.isCertain("year") || (r.start.get("year") ?? 0) % 100 !== Number(m[1])) continue;
-			const known: Partial<Record<Component, number>> = {};
-			for (const k of KEPT_COMPONENTS) if (r.start.isCertain(k)) known[k] = r.start.get(k) ?? 0;
-			r.start = context.createParsingComponents(known);
-			r.text = r.text.slice(0, m.index);
-		}
-		return results;
-	},
-};
-
 /**
  * The options the date readers get: chrono's, plus today's date on the parse clock, for `impliedYear` and `OWN_PARSERS`,
- * and the week start setting, for the end of a week.
+ * the week start setting, for the end of a week, and `DateEnv.dateField`, for `typedYear`.
  */
 interface ReaderOption extends chrono.ParsingOption {
 	today: LocalDate;
 	weekStart: WeekStart | undefined;
+	dateField: boolean;
 }
 
 /** Today on the parse clock (`ReaderOption.today`); called with chrono's plain options (tests), chrono's own reference day. */
@@ -222,6 +205,68 @@ function readerToday(context: chrono.ParsingContext): LocalDate {
 	const ref = context.createParsingComponents();
 	return (context.option as Partial<ReaderOption>).today ?? `${String(ref.get("year") ?? 0).padStart(4, "0")}-${pad2(ref.get("month") ?? 0)}-${pad2(ref.get("day") ?? 0)}`;
 }
+
+/** Takes the year a number was read as from a date: `impliedYear` sets the one of its month and day. */
+function withoutYear(r: chrono.ParsingResult, today: LocalDate): void {
+	for (const c of r.end == null ? [r.start] : [r.start, r.end]) {
+		c.delete("year");
+		c.imply("year", Number(today.slice(0, 4)));
+	}
+}
+
+// A two-digit number after a comma is never a year ("Jun 3, 25 people" is June 3 and "25 people"): the date ends
+// before the comma.
+const SHORT_YEAR_RE = /,\s*(\d{1,2})$/u;
+const shortYear: chrono.Refiner = {
+	refine(context, results) {
+		for (const r of results) {
+			const m = SHORT_YEAR_RE.exec(r.text);
+			if (m === null || r.end != null || !r.start.isCertain("year") || (r.start.get("year") ?? 0) % 100 !== Number(m[1])) continue;
+			withoutYear(r, readerToday(context));
+			r.text = r.text.slice(0, m.index);
+		}
+		return results;
+	},
+};
+
+/** An amount, not a day or a year: a currency sign after the number that is not the next number's (`2027€`, not `2027 $50`). */
+const NO_AMOUNT = "(?!\\s*\\p{Sc}(?!\\d))";
+/** The one rule for a number of four digits that is a year, beside any date: 2000 to 2099, and no amount. */
+const YEAR = `20\\d{2}${NO_AMOUNT}`;
+const YEAR_RE = new RegExp(`^${YEAR}`, "u");
+
+/**
+ * A date chrono read with four digits that are no year (`YEAR`) is read without them, and they are title text (`Pay rent
+ * Oct 31 1200`, `Pay $1200 Oct 31`). When the number is part of the date's own word (`10/31/1200`), or only a month is
+ * left (`Oct 1200`), there is no date. Not in a date field, which has no title: any year counts.
+ */
+const typedYear: chrono.Refiner = {
+	refine(context, results) {
+		if ((context.option as Partial<ReaderOption>).dateField === true) return results;
+		const { text } = context;
+		const none: chrono.ParsingResult[] = [];
+		for (const r of results) {
+			const m = [r.start, r.end].some((c) => c?.isCertain("year") === true) ? /(?:^|\D)(\d{4})(?!\d)/u.exec(r.text) : null;
+			if (m === null || Number(m[1]) !== (r.end ?? r.start).get("year")) continue;
+			const at = m.index + m[0].length - 4;
+			if (YEAR_RE.test(text.slice(r.index + at)) && !/\p{Sc}$/u.test(text.slice(0, r.index + at))) continue;
+			const before = r.text.slice(0, at);
+			const after = r.text.slice(at + 4);
+			if (!r.start.isCertain("day") || !(at === 0 ? /^\s+/u.test(after) : /[\s,]$/u.test(before) && !/\d/u.test(after))) {
+				none.push(r);
+				continue;
+			}
+			withoutYear(r, readerToday(context));
+			if (at === 0) {
+				r.index += 4 + (after.length - after.trimStart().length);
+				r.text = after.trimStart();
+			} else r.text = before.replace(/[\s,]+$/u, "");
+		}
+		if (none.length === 0) return results;
+		// a shorter reading in the same word is none either (`31-Oct`), one that starts before it is its own (`end of March`)
+		return results.filter((r) => !none.some((n) => r.index >= n.index && r.index < n.index + n.text.length));
+	},
+};
 
 /**
  * The year of a month and day typed without one (#88, #12): the first year, from today's on, in which that date exists
@@ -361,10 +406,10 @@ const LAST_DAY_OF = "(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of";
 /**
  * A period, in seven groups: `next week` or `this` before a weekday, and the weekday (not `sat` or `sun`, everyday words);
  * `today` or `tomorrow`; `the`, `this` or `next` before a day, week, month or year, and that word; a month by its name,
- * and its year (20xx: any other number is title text, `end of March 1200`), also after a dot or a comma (`Oct. 2027`,
+ * and its year (`YEAR`: any other number is title text, `end of March 1200`), also after a dot or a comma (`Oct. 2027`,
  * `March, 2028`).
  */
-const PERIOD = `(?:(next\\s+week\\s+|this\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)|(?:(the|this|next)\\s+)?(day|week|month|year)|(${MONTH_PATTERN})(?:\\.?,?\\s+(20\\d{2})(?!\\s*\\p{Sc}))?)`;
+const PERIOD = `(?:(next\\s+week\\s+|this\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)|(?:(the|this|next)\\s+)?(day|week|month|year)|(${MONTH_PATTERN})(?:\\.?,?\\s+(${YEAR}))?)`;
 /**
  * The end or the last day of a period, and `EOD`. Groups: 1 the boundary, 2 the phrase, 3 `end of` with its words (not
  * set for `last day of` and `EOD`), 4 to 10 the period's (`PERIOD`).
@@ -390,10 +435,10 @@ const numberEnds = (after: string): boolean => {
 	return m !== null && endsPhrase(after.slice(m[0].length));
 };
 /**
- * A number after a period, over any punctuation (group 1), that starts no time: a day of the month (2) or a year, 20xx.
- * With a currency sign on either side it is an amount (`end of month $2027`), and so is any other of four digits.
+ * A number after a period, over any punctuation (group 1), that starts no time: a day of the month (2) or a year
+ * (`YEAR`). With a currency sign on either side it is an amount (`end of month $2027`), and so is any other of four digits.
  */
-const NUMBER_AFTER_RE = new RegExp(`^([^\\p{L}\\p{N}\\p{Sc}_${MASK_CHAR}]*)(?!${TIME_NUMBER})(?:(\\d{1,2}(?:st|nd|rd|th)?)|20\\d{2})${WORD_END}(?!\\s*\\p{Sc})`, "iu");
+const NUMBER_AFTER_RE = new RegExp(`^([^\\p{L}\\p{N}\\p{Sc}_${MASK_CHAR}]*)(?!${TIME_NUMBER})(?:(\\d{1,2}(?:st|nd|rd|th)?)${WORD_END}${NO_AMOUNT}|${YEAR}${WORD_END})`, "iu");
 /** Another period joined on to a period with a slash (`end of March/April`, `end of month/quarter`). */
 const PERIOD_JOINED_RE = new RegExp(`^\\s*/\\s*(?:${MONTH_PATTERN}|${PERIOD_PATTERN})${WORD_END}`, "iu");
 /** Another month joined on to a month with a dash or an ampersand (`end of March & April`), not the date of a range (`end of October - Nov 5`). */
@@ -624,7 +669,8 @@ function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
 
 /**
  * chrono's casual English and en-GB readers with `OWN_PARSERS` ahead of chrono's parsers, and the refiners
- * `dateOverTime` and `titleText` first, `shortYear` and `impliedYear` right before the filter of impossible
+ * `dateOverTime`, `typedYear` and `titleText` first, `typedYear` again after chrono's reader of a year right after a
+ * date (`10/5 2027`, found by what it reads), `shortYear` and `impliedYear` right before the filter of impossible
  * dates (the one refiner with a `strictMode` field) and `closingBracket` last. en-GB reads a month
  * name before a two-digit day as that day ("Oct 15", "Feb 29"), as English does: its month-name-first reader is replaced
  * by a copy that does not skip a day that looks like a year (the one parser with a `shouldSkipYearLikeDate` field).
@@ -636,11 +682,14 @@ function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
  */
 function buildChrono(base: chrono.Chrono): chrono.Chrono {
 	const reader = base.clone();
-	reader.refiners = reader.refiners.filter((r) => !new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }).parse("end of next month").some((found) => found.tags().has("refiner/ENEndOfPeriodRefiner")));
+	const readBy = (r: chrono.Refiner, text: string): chrono.ParsedResult[] => new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }).parse(text);
+	reader.refiners = reader.refiners.filter((r) => !readBy(r, "end of next month").some((found) => found.tags().has("refiner/ENEndOfPeriodRefiner")));
+	const yearAfter = reader.refiners.findIndex((r) => readBy(r, "10/5 2027").some((found) => found.start.isCertain("year")));
+	if (yearAfter !== -1) reader.refiners.splice(yearAfter + 1, 0, typedYear);
 	reader.refiners = reader.refiners.map(keepingApart);
 	const filter = reader.refiners.findIndex((r) => Object.hasOwn(r, "strictMode"));
 	reader.refiners.splice(filter === -1 ? reader.refiners.length : filter, 0, shortYear, impliedYear);
-	reader.refiners.unshift(dateOverTime, titleText);
+	reader.refiners.unshift(dateOverTime, typedYear, titleText);
 	reader.refiners.push(closingBracket);
 	reader.parsers.unshift(...OWN_PARSERS);
 	reader.parsers = reader.parsers.map((p) => (Object.hasOwn(p, "shouldSkipYearLikeDate") ? Object.assign(Object.create(Object.getPrototypeOf(p) as object) as chrono.Parser, p, { shouldSkipYearLikeDate: false }) : p));
@@ -660,6 +709,8 @@ export interface DateEnv {
 	repeatRange?: boolean;
 	/** The week start setting: the day before it ends a week (`end of week`); default Monday. */
 	weekStart?: WeekStart;
+	/** The text is a date field's, a date and nothing else: any date counts, one with any year included. */
+	dateField?: boolean;
 }
 
 export interface Resolved {
@@ -742,7 +793,7 @@ interface Clock {
 }
 
 /** What every parse call hands the reader: a forward reading, today for `impliedYear`, and the week start for the end of a week. */
-const optionOf = (clock: Clock): ReaderOption => ({ forwardDate: true, today: clock.today, weekStart: clock.env.weekStart });
+const optionOf = (clock: Clock): ReaderOption => ({ forwardDate: true, today: clock.today, weekStart: clock.env.weekStart, dateField: clock.env.dateField === true });
 
 /** chrono's own tag on a result it counted from the reference instant with a time ("in 1 hour", "30 minutes ago"). */
 const RELATIVE_TIME_TAG = "result/relativeDateAndTime";

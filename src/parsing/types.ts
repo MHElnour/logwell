@@ -116,6 +116,8 @@ export interface ParseContext {
 	startDate?: LocalDate;
 	/** The week start setting, for the end of a week (`end of week`) and for checking an end against a weekly repeat of several weeks; default Monday. */
 	weekStart?: WeekStart;
+	/** The input is a date field's text, a date and nothing else (`DateEnv.dateField`). */
+	dateField?: boolean;
 	/** The repeat picked by hand has an end of its own: a typed end replaces it only when accepted. */
 	pickedEnd?: boolean;
 	/** The rule of the repeat picked by hand: a typed end with no typed repeat is checked against it. */

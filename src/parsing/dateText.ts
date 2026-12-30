@@ -8,15 +8,15 @@ import { readClock, readingOf } from "./text";
 /**
  * The date, with a time or without, that `text` is, and whether it is a time alone ("6pm"), whose day is only implied;
  * null unless the whole text is that date: no title, no other field, no repeat, and nothing Quick Add would ask about or
- * only offer.
+ * only offer. There is no title a number could belong to, so any year counts.
  */
 export function readDateText(text: string, env: DateEnv): { spec: DateSpec; isTimeAlone: boolean } | null {
 	const input = text.trim();
-	const { chips } = parseQuickAdd(input, { ...env, categories: [], tags: [], resolveNote: () => [], decisions: [], manual: new Set() });
+	const { chips } = parseQuickAdd(input, { ...env, dateField: true, categories: [], tags: [], resolveNote: () => [], decisions: [], manual: new Set() });
 	const chip = chips[0];
 	if (chip === undefined || chips.length > 1 || chip.kind !== "scheduled" || chip.status !== "applied" || chip.date === undefined) return null;
 	if (chip.span.start !== 0 || chip.span.end !== input.length) return null;
-	return { spec: chip.date, isTimeAlone: findDates(readingOf(input, () => true).text, env)[0]?.time === "alone" };
+	return { spec: chip.date, isTimeAlone: findDates(readingOf(input, () => true).text, { ...env, dateField: true })[0]?.time === "alone" };
 }
 
 /** The "HH:mm" of what Quick Add reads after `at` ("6pm", "18:00", "0900", "noon"), a bare hour on the 24-hour clock; null for any other text. */
