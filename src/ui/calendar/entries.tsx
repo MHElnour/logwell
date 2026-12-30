@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { AllDayEntry, CalendarContext, TimedSegment } from "../../domain/calendar";
 import { noteOf } from "../../domain/queries";
+import { doesRepeat } from "../../domain/tasks";
 import { dateSpecDisplayLocal, wallClockOf } from "../../domain/time";
 import type { ID, LocalDate, TagColor, Task } from "../../domain/types";
 import { Icon, hueClass } from "../common";
@@ -62,6 +63,9 @@ type Occurrence = AllDayEntry["occurrence"];
 
 const done = (task: Task, occurrence: Occurrence) => (occurrence === null ? task.status === "completed" : occurrence === "done");
 
+/** A date of a repeating task: an occurrence of a series, or the task or a coming date of one that keeps its own repeat. */
+const isRepeatDate = (task: Task, occurrence: Occurrence) => occurrence !== null || task.repeat !== null;
+
 function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed: boolean): string[] {
 	const out: string[] = [];
 	// Current solid, future faded with a dashed edge, done struck through like a completed task.
@@ -70,7 +74,7 @@ function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed:
 	if (occurrence === "missed") out.push("is-past");
 	if (occurrence === "skipped") out.push("is-skipped");
 	if (occurrence === "noted") out.push("is-noted");
-	if (occurrence !== null) out.push("is-repeat");
+	if (isRepeatDate(task, occurrence)) out.push("is-repeat");
 	if (done(task, occurrence)) out.push("is-completed");
 	else if (occurrence !== "future" && occurrence !== "skipped" && occurrence !== "missed") {
 		if (past) out.push("is-past");
@@ -81,20 +85,21 @@ function stateClasses(task: Task, occurrence: Occurrence, past: boolean, missed:
 
 /** The words an occurrence adds to an entry's accessible name. */
 function occurrenceWords(task: Task, occurrence: Occurrence): string[] {
-	if (occurrence === null) return [];
-	return [...(task.recurrence === null ? [] : ["repeats"]), ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due"] : [])];
+	if (!isRepeatDate(task, occurrence)) return [];
+	return [...(doesRepeat(task) ? ["repeats"] : []), ...(occurrence === "future" ? ["future occurrence"] : occurrence === "missed" ? ["missed occurrence"] : occurrence === "skipped" ? ["skipped"] : occurrence === "noted" ? ["not due"] : [])];
 }
 
 /** What an occurrence adds to the view of its entry; `parts` is the accessible name so far. */
 function occurrenceView(e: CalendarEntry, ctx: EntryContext, parts: string[], classes: string[]): Pick<EntryView, "name" | "classes" | "repeat" | "movable" | "moved" | "day" | "hasNote"> {
 	const { task, occurrence, day } = e;
 	const hasNote = day !== null && noteOf(task, ctx, day) !== null;
-	const movable = occurrence === null ? !(isAllDay(e) && e.kind === "deadline") : occurrence === "current" || occurrence === "future";
+	// A coming date of a task that keeps its own repeat is a preview: only the task itself has a date to move.
+	const movable = occurrence === null ? !(isAllDay(e) && e.kind === "deadline") : task.repeat === null && (occurrence === "current" || occurrence === "future");
 	const moved = day === null ? null : movedText(task, day, ctx, ctx.records.get(task.id) ?? []);
 	return {
 		name: [...parts, ...occurrenceWords(task, occurrence), ...(moved === null ? [] : [moved.replace("Moved", "moved")]), ...(done(task, occurrence) ? ["completed"] : []), ...(hasNote ? ["has a note"] : [])].join(", "),
 		classes: [...classes, ...(hasNote ? ["has-note"] : []), ...(occurrence !== null && !movable ? ["is-fixed"] : [])],
-		repeat: occurrence !== null,
+		repeat: isRepeatDate(task, occurrence),
 		movable,
 		moved,
 		day: occurrence === "current" ? null : day,
@@ -243,7 +248,7 @@ export function isSelectedEntry(view: EntryView, selectedId: ID | null, selected
  */
 export function EntryMark({ host, view }: { host: UiHost; view: EntryView }) {
 	if (view.deadline) return <Icon host={host} icon={ICON.deadline} cls="cp-cal-deadline" />;
-	return view.repeat && view.task.recurrence !== null ? <Icon host={host} icon={view.moved === null ? ICON.repeat : ICON.moved} cls="cp-cal-repeat" /> : null;
+	return view.repeat && doesRepeat(view.task) ? <Icon host={host} icon={view.moved === null ? ICON.repeat : ICON.moved} cls="cp-cal-repeat" /> : null;
 }
 
 /** The title, and after it the note icon of an occurrence whose day has a note. */

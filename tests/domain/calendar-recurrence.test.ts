@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } from "../../src/domain/calendar";
 import { completedRows } from "../../src/domain/queries";
 import { indexOccurrenceRecords, occurrenceRecordId } from "../../src/domain/recurrence";
-import type { OccurrenceOverride, OccurrenceRecord, Task } from "../../src/domain/types";
+import { writeRepeat } from "../../src/domain/repeat";
+import type { OccurrenceOverride, OccurrenceRecord, Repeat, Task } from "../../src/domain/types";
+import { at, day } from "../persistence/fixtures";
 import { dateRange, done, movedDate, movesOf, noted, repeating, rule, series, skipped } from "./recurrence-fixtures";
 
 // A repeating task shows every occurrence in the visible range (fixed mode), the current one first
@@ -242,5 +244,51 @@ describe("a moved date in the calendar", () => {
 		const tuesdays = repeating(series("2026-10-06", rule({ freq: "weekly" })));
 		const own = { ...noted("2026-10-07"), movedTo: { kind: "date" as const, date: "2026-10-09" } };
 		expect(kinds(tuesdays, WEEK, ctxFor([], "2026-10-05", [own]))).toEqual({ "2026-10-06": ["current"], "2026-10-07": ["noted"] });
+	});
+});
+
+describe("a task that keeps its own repeat", () => {
+	const kept = (repeat: Repeat, patch: Partial<Task> = {}): Task => ({ ...repeating(null), repeat, scheduled: repeat.start, ...patch });
+	const threeDays = rule({ freq: "weekly", weekdays: ["MO", "WE", "FR"] });
+	const mwf = writeRepeat(threeDays, { kind: "never" }, "2026-10-05");
+	const NEXT_WEEK = weekDays("2026-10-12", "MO");
+	const [own, future] = [["null"], ["future"]];
+
+	it.each<[string, Task, string[], string, Record<string, string[]>]>([
+		["is on its date, with the coming ones of the rule as future ones", kept(mwf), WEEK, "2026-10-05", { "2026-10-05": own, "2026-10-07": future, "2026-10-09": future }],
+		["shows the coming ones in a later week", kept(mwf), NEXT_WEEK, "2026-10-05", { "2026-10-12": future, "2026-10-14": future, "2026-10-16": future }],
+		["keeps the coming ones when its date moved alone", kept(mwf, { scheduled: day("2026-10-06") }), WEEK, "2026-10-05", { "2026-10-06": own, "2026-10-07": future, "2026-10-09": future }],
+		["shows both when its date moved onto a coming one", kept(mwf, { scheduled: day("2026-10-07") }), WEEK, "2026-10-05", { "2026-10-07": [...own, ...future], "2026-10-09": future }],
+		["shows no missed days", kept(mwf), WEEK, "2026-10-08", { "2026-10-05": own, "2026-10-09": future }],
+		["is only itself when it counts from completion", kept(writeRepeat(rule({ afterCompletion: true }), { kind: "never" }, "2026-10-05")), WEEK, "2026-10-05", { "2026-10-05": own }],
+		["stops with its count", kept(writeRepeat(threeDays, { kind: "count", count: 2 }, "2026-10-05")), WEEK, "2026-10-05", { "2026-10-05": own, "2026-10-07": future }],
+		["has its time on the coming ones", kept(writeRepeat({ ...threeDays, time: "18:00", tz: BERLIN }, { kind: "date", date: "2026-10-07" }, "2026-10-05")), WEEK, "2026-10-05", { "2026-10-05": ["null@18:00"], "2026-10-07": ["future@18:00"] }],
+		[
+			"shows a time of another zone on the day and time it has here",
+			// 23:00 in New York is 05:00 of the next day in Berlin.
+			kept(writeRepeat({ ...rule({ freq: "weekly", weekdays: ["MO"] }), time: "23:00", tz: "America/New_York" }, { kind: "never" }, "2026-10-05")),
+			[...WEEK, ...NEXT_WEEK],
+			"2026-10-05",
+			{ "2026-10-06": ["null@5:00"], "2026-10-13": ["future@5:00"] },
+		],
+	])("%s", (_name, t, days, today, shown) => {
+		expect(kinds(t, days, ctxFor([], today))).toEqual(shown);
+	});
+
+	it("names each coming one by its date of the rule, and itself by none", () => {
+		const layout = layoutWeek([kept(mwf)], WEEK, ctxFor());
+		expect(WEEK.flatMap((d) => layout.allDay.get(d)!.map((e) => e.day))).toEqual([null, "2026-10-07", "2026-10-09"]);
+	});
+
+	it("does not call a coming one past, also when its time today is over", () => {
+		const t = kept(writeRepeat({ ...rule(), time: "08:00", tz: BERLIN }, { kind: "never" }, "2026-10-04"));
+		const layout = layoutWeek([t], ["2026-10-04", "2026-10-05"], ctxFor());
+		expect(["2026-10-04", "2026-10-05"].map((d) => layout.timed.get(d)!.map((s) => [s.occurrence, s.past]))).toEqual([[[null, true]], [["future", true]]]);
+	});
+
+	it("shows a date moved before the rule's own, and the coming ones after that", () => {
+		const t = kept(mwf, { scheduled: at("2026-10-05", "09:00"), repeat: writeRepeat(threeDays, { kind: "never" }, "2026-10-09") });
+		expect(kinds(t, WEEK, ctxFor())).toEqual({ "2026-10-05": ["null@9:00"] });
+		expect(Object.keys(kinds(t, NEXT_WEEK, ctxFor()))).toEqual(["2026-10-12", "2026-10-14", "2026-10-16"]);
 	});
 });

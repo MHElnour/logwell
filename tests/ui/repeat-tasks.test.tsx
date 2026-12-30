@@ -9,7 +9,7 @@ import { setRepeat } from "../../src/ui/repeatActions";
 import { rule } from "../domain/recurrence-fixtures";
 import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, openProp, pressKey, propRow, propValue, q, settle, typeInto, undoDepth } from "./app-helpers";
 import { item, openBoard, stubBoardRects } from "./board-helpers";
-import { cal, entry, openCalendar, stubWeek } from "./calendar-helpers";
+import { cal, entries, entry, entryName, openCalendar, stubWeek } from "./calendar-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
 
 // What the screens do with a task that keeps its repeat itself (`Task.repeat`): it is a normal task on its date, with the
@@ -299,5 +299,38 @@ describe("what a repeating task says about its repeat", () => {
 		await setRepeat(m.host, taskById(m, id), { rule: next, end: end ?? { kind: "never" } }, isLeap ? "2029-02-28" : FRI);
 		await settle();
 		expect(lastNotice(m)!.message).toBe(message);
+	});
+});
+
+describe("a repeating task in the calendar", () => {
+	const month = async (m: M7Mount) => {
+		const root = await openCalendar(m);
+		await click([...root.querySelectorAll("button")].find((b) => b.textContent === "Month"));
+		return cal(m.root);
+	};
+
+	it("is one entry on its date, which can be moved, and a preview on each coming date, which cannot", async () => {
+		const { m } = await gym();
+		const [own, preview, ...more] = entries(await month(m), "Gym");
+		expect(entryName(own!)).toBe("Gym, Fri Oct 2, all day, repeats");
+		expect(entryName(preview!)).toBe("Gym, Fri Oct 9, all day, repeats, future occurrence");
+		expect([own, preview].map((e) => ["is-repeat", "is-future", "is-fixed"].filter((c) => e!.classList.contains(c)))).toEqual([["is-repeat"], ["is-repeat", "is-future", "is-fixed"]]);
+		expect([own, preview].map((e) => e!.querySelector(".cp-cal-repeat") !== null)).toEqual([true, true]);
+		// The month grid goes on to Sunday Nov 1.
+		expect(more).toHaveLength(3);
+	});
+
+	it("opens the task from a preview, as it is today", async () => {
+		const { m } = await gym();
+		await click(entries(await month(m), "Gym")[1]);
+		const pane = q(m.root, ".cp-details");
+		expect(q(pane, ".cp-due-chip").getAttribute("aria-label")).toBe("Date and details: Tomorrow · every Fri");
+		expect(pane.querySelector(".cp-day")).toBeNull();
+	});
+
+	it("has no resize handle, as any repeating task", async () => {
+		const { m } = await gym(fridays, { scheduled: at(FRI, "18:00"), plannedDurationMin: 60 });
+		await openCalendar(m);
+		expect(entry(cal(m.root), "Gym", ".cp-cal-daycol").querySelector(".cp-cal-resize")).toBeNull();
 	});
 });

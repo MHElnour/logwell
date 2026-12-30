@@ -1,9 +1,11 @@
 import { DateTime } from "luxon";
 import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
 import { type ProjectedKind, projectOccurrences } from "./recurrence";
+import { upcomingDates } from "./repeat";
+import { isRepeatingTask } from "./repeatMoves";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
-import { addDays, clockTimeOf, DAY_MIN, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
+import { addDays, clockTimeOf, DAY_MIN, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
 import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
@@ -371,8 +373,17 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	};
 
 	for (const task of tasks) {
-		// A plain task: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
+		// A plain task, or one that keeps its own repeat: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
 		const own = task.recurrence === null && task.scheduled !== null ? place(task, task.scheduled, null, null) : null;
+		if (isRepeatingTask(task)) {
+			// The coming dates of its rule, as a preview: each is named by its date there, wherever the task is now.
+			const last = dateOf(maxNum);
+			for (const spec of upcomingDates(task.repeat, ctx, dateOf(minNum - extraDaysOf(task.plannedDurationMin)))) {
+				const date = dateSpecWallDate(spec);
+				if (date > last) break;
+				place(task, spec, "future", date);
+			}
+		}
 		const records = ctx.records.get(task.id) ?? NO_RECORDS;
 		const overrides = ctx.overrides.get(task.id);
 		if (task.recurrence !== null || records.length > 0 || overrides !== undefined) {
