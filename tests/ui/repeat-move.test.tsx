@@ -281,6 +281,18 @@ describe("what the question says", () => {
 		expect(shows(m, id)).toEqual(c.kept);
 	});
 
+	it("#349: a new time that the zone of the repeat has on the day of the date before it can only go to this date, and the question says why", async () => {
+		// 01:00 in Tokyo is 18:00 of the day before here: the date of Oct 3 shows on Friday Oct 2. 10:00 that day is 17:00
+		// on Oct 2 in Tokyo, the day of the date before it, which is done.
+		const { m, id } = await gym(at("2026-10-02", "01:00", "Asia/Tokyo"), rule(), (m, id) => m.h.app.recurrence.complete(id));
+		const before = taskById(m, id).recurrence;
+		m.answer.value = "only";
+		await move(m, id, at("2026-10-02", "10:00"));
+		expect(m.asked[0]!.lines![1]).toBe("In Tokyo time this is on Oct 2, which is already completed or skipped. (off)");
+		expect(shows(m, id)).toEqual(at("2026-10-02", "10:00"));
+		expect(taskById(m, id).recurrence).toEqual(before);
+	});
+
 	it("#349: the question names the other weekday of a repeat from another zone as the day it shows", async () => {
 		// Monday and Wednesday 23:00 in New York show here on Tuesday and Thursday 05:00.
 		const { m, id } = await gym(at("2026-10-05", "23:00", "America/New_York"), rule({ freq: "weekly", weekdays: ["MO", "WE"] }));

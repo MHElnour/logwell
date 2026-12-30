@@ -938,6 +938,34 @@ describe("a missed date", () => {
 			expect([task(h, id).recurrence!.anchor, times(h, id), h.app.effectiveSchedule(task(h, id))]).toEqual(["2026-10-07", [["2026-10-07", "02:00"]], to]);
 		});
 
+		// Daily 01:00 in Berlin from Oct 5 shows at 19:00 of the day before in New York. The date of Oct 7 shows on Tuesday
+		// Oct 6; 17:30 that day is 23:30 on Oct 6 in Berlin, the day of the date before it. The repeat cannot keep its date
+		// there, and cannot start again on a day that is done or missed.
+		it.each<[string, boolean, string]>([
+			["done", true, "In Berlin time this is on Oct 6, which is already completed or skipped."],
+			["missed", false, "In Berlin time this is on Oct 6, and it has to stay after the date before it."],
+		])("#349: a new time that the zone of the repeat has on the day of the %s date before it is refused with that reason, and can go to this date alone", async (_name, isDone, reason) => {
+			const h = await setup("2026-10-04T10:00:00.000Z");
+			h.app.settings.zone = () => "Europe/Berlin";
+			const { id } = (await h.app.tasks.create({ title: "Pills", scheduled: timedIn("2026-10-05T01:00", "Europe/Berlin"), repeat: { rule: rule() } })).task;
+			await h.app.recurrence.complete(id);
+			h.app.settings.zone = () => "America/New_York";
+			if (isDone) {
+				at(h, "2026-10-05T20:00:00.000Z");
+				await h.app.recurrence.complete(id);
+			}
+			at(h, "2026-10-06T15:00:00.000Z");
+			expect([h.app.queryContext().today, current(h, id)]).toEqual(["2026-10-06", "2026-10-07"]);
+			const to = timedIn("2026-10-06T17:30", "America/New_York");
+			expect(h.app.recurrence.moveChoices(id, "2026-10-07", to)).toMatchObject({ only: null, later: reason });
+			const { state } = h.app.store;
+			await expectDomainError(h.app.tasks.update(id, { scheduled: to, occurrence: { date: "2026-10-07", scope: "later" } }), "InvalidValue", reason);
+			expect(h.app.store.state).toBe(state);
+			await h.app.tasks.update(id, { scheduled: to, occurrence: { date: "2026-10-07", scope: "only" } });
+			expect([current(h, id), h.app.effectiveSchedule(task(h, id))]).toEqual(["2026-10-07", to]);
+			expect(task(h, id).recurrence).toEqual(state.tasks.get(id)!.recurrence);
+		});
+
 		it("#264: a second change of the time replaces the first, and the old time again removes it", async () => {
 			const h = await setup("2026-10-03T08:00:00.000Z");
 			const t = await repeatingTask(h, rule(), "2026-10-01");

@@ -1109,6 +1109,25 @@ describe("a new time for a date of a series from another zone", () => {
 		expect(moveChoices(repeating(rec), before, date, to, on("2026-10-06", "MO", zone))).toMatchObject({ only: null, later: null });
 	});
 
+	// 01:00 in Berlin shows at 19:00 of the day before in New York. A time before 18:00 there is on the day before in Berlin,
+	// the day of the date before it: the repeat cannot keep its date, and that day is not free to start again on.
+	it.each<[string, OccurrenceRecord[], string]>([
+		["done", [done("2026-10-05"), done("2026-10-06")], "In Berlin time this is on Oct 6, which is already completed or skipped."],
+		["skipped", [done("2026-10-05"), skipped("2026-10-06")], "In Berlin time this is on Oct 6, which is already completed or skipped."],
+		["missed", [done("2026-10-05")], "In Berlin time this is on Oct 6, and it has to stay after the date before it."],
+	])("#349: a new time on the day a date shows, which in the zone of the rule is the day of the %s date before it, is refused with that reason", (_name, records, reason) => {
+		const choices = moveChoices(repeating(daily("01:00", BERLIN)), records, "2026-10-07", at("2026-10-06T17:30", NEW_YORK), on("2026-10-06", "MO", NEW_YORK));
+		expect(choices).toMatchObject({ only: null, later: reason });
+	});
+
+	it.each<[string, Recurrence, OccurrenceRecord[], string, DateSpec, string, string]>([
+		// A day between the two dates, as the app shows them, starts the repeat again there: the reason is that day's.
+		["in the display zone", daily("19:00", BERLIN), [done("2026-10-05"), done("2026-10-06")], "2026-10-07", at("2026-10-06T17:30", BERLIN), BERLIN, "That date is already completed or skipped."],
+		["on a day before the one the date before it shows", daily("01:00", BERLIN), [done("2026-10-05")], "2026-10-07", at("2026-10-04T17:30", NEW_YORK), NEW_YORK, "It has to stay after the date before it, Oct 5."],
+	])("#349: a move that is refused by the days the app shows keeps its reason, %s", (_name, rec, records, date, to, zone, reason) => {
+		expect(moveChoices(repeating(rec), records, date, to, on("2026-10-06", "MO", zone)).later).toBe(reason);
+	});
+
 	// A move to another day starts the repeat again in the zone the new value is in. Monday Oct 5 to Sunday Oct 11, 2026.
 	const weekly = (weekdays: Weekday[], time: string, tz: string) => series("2026-10-05", rule({ freq: "weekly", weekdays, time, tz }));
 	it.each<[string, Recurrence, string, DateSpec, string, Weekday[]]>([

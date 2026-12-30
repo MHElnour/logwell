@@ -1,6 +1,6 @@
 import type { QueryContext } from "./queries";
 import { clamp, plural } from "./text";
-import { civilOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, sameDateSpec, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
+import { civilOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, sameDateSpec, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS, zoneName } from "./time";
 import type {
 	DateSpec,
 	DescriptionNote,
@@ -1180,6 +1180,19 @@ const UNMOVABLE: Readonly<Record<Exclude<ProjectedKind, "current" | "future">, s
 };
 
 /**
+ * Why a new time on the day a date shows cannot go to every later date, where the days the app shows give no reason: in
+ * `tz`, the zone of the rule's time, it is on the day of the date before it, `previous`, or earlier. The repeat cannot keep
+ * its date then (`timeOnOwnDay`), and that day is not free for it to start again on. Null when the time is on a later day there.
+ */
+function elsewhereProblem(taskId: ID, tz: string | null, to: DateSpec, previous: LocalDate | null, records: readonly OccurrenceRecord[]): string | null {
+	if (tz === null || previous === null || to.kind === "date") return null;
+	const there = dateSpecDate(to, tz);
+	if (there > previous) return null;
+	const reason = recordOf(taskId, there, records) === undefined ? "and it has to stay after the date before it" : "which is already completed or skipped";
+	return `In ${zoneName(tz)} time this is on ${monthDayText(there)}, ${reason}.`;
+}
+
+/**
  * The one rule of where one `date` of a repeating task can move: the current date or a coming one, to a day after the
  * date before it and, for that date alone, before the next one. Only the current date takes the later ones along. A
  * neighbour that was moved counts with both its days, so it can always go back. The same day at another time is always
@@ -1206,9 +1219,11 @@ export function moveChoices(task: Task | undefined, records: readonly Occurrence
 	const early = floor !== null && (day <= floor || target <= previous!) ? `It has to stay after the date before it, ${monthDayText(floor)}.` : null;
 	const late = ceiling !== null && day >= ceiling ? `Not possible: the next one is on ${monthDayText(ceiling)}.` : null;
 	const rule = newestRule(rec);
+	const isSameDay = daysOf(date).includes(day);
+	const restart = takenProblem(task.id, target, records) ?? early;
 	return {
-		only: daysOf(date).includes(day) ? null : (early ?? late ?? takenProblem(task.id, target, records)),
-		later: kind === "future" ? "Only the current date can move with every later one." : target === date ? null : (takenProblem(task.id, target, records) ?? early),
+		only: isSameDay ? null : (early ?? late ?? takenProblem(task.id, target, records)),
+		later: kind === "future" ? "Only the current date can move with every later one." : target === date || restart === null ? null : ((isSameDay ? elsewhereProblem(task.id, ruleAt(rec, date).tz, to, previous, records) : null) ?? restart),
 		isSame: kind === "current" && rule.afterCompletion && ruleAt(rec, date) === rule && sameDateSpec(specOf(rule, target), to),
 	};
 }
