@@ -106,9 +106,9 @@ flowchart TD
 
 Closing a session stops the TickTick sync, lets a focus write finish, saves the note renames still queued (`NoteRenameTracker` in `src/app/noteRenames.ts`, reached as `app.noteRenames`, follows each note rename into the tasks' note paths) and closes the store, which saves what is pending.
 
-A note rename during a switch reaches both the database being closed (`closingSession` in `src/main.ts`; once its store has closed the rename waits in its rename queue) and, once it is open, the new one.
+A note rename during a switch reaches the database being closed (`closingSession` in `src/main.ts`); once its store has closed, the rename waits in its rename queue.
 
-When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise. A notice raised meanwhile goes away with the window, so it does not count as told: the place in the journal stays, and the next open finds the same copy. That holds until an edit, or a conflict copy the user handles, shows that the quit was cancelled (`quitting`), so also for what the unload after the quit task tells.
+When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise.
 
 A database switch first waits for a TickTick request in flight, at most `SYNC_CLOSE_WAIT_MS` (`DbSession.settleSync`); plugin unload does not wait, so closing stays synchronous there.
 
@@ -250,7 +250,7 @@ A migrated or repaired file gets a snapshot first and a notice, and only a repai
 
 ### Writing the file
 
-A save writes a journal entry (`src/persistence/journal.ts`) to this device's journal in the plugin's backup folder, then writes the database text through `VaultDbFile` in `src/obsidian/gateways.ts`. A snapshot that fails after the file was written (or on open) is a `backup-error` event, not a `save-error`: the file is fine, and the next save tries the snapshot again. Its `vault.process` callback checks that the file still holds a revision this device read or wrote. If not, the store treats the text as an outside change.
+A save writes a journal entry (`src/persistence/journal.ts`) to this device's journal in the plugin's backup folder, then writes the database text through `VaultDbFile` in `src/obsidian/gateways.ts`. A replacement of all records, and the first save on top of a loaded version, write this device's own full copy before the entry, so the entry always leads to a copy. A snapshot that fails after the file was written (or on open) is a `backup-error` event, not a `save-error`: the file is fine, and the next save tries the snapshot again. Its `vault.process` callback checks that the file still holds a revision this device read or wrote. If not, the store treats the text as an outside change.
 
 ### Changes from outside
 
@@ -258,7 +258,7 @@ The vault `modify` event of the database file reaches the open session, or the s
 
 A state this device stands on is replaced only when the new one is certain to hold its edits, or once they are in a copy: every check (`checkLostRevision`) ends before the version is taken in, before a save can make the file this device's own and before the place in the journal moves. When a check fails, nothing is written and the next open or retry makes it again. A store whose `open` failed writes nothing on `close`.
 
-Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came. Until then the copy is the state this device stands on, logged in its journal like a save, before the copy is written. An app killed in between therefore finds and announces it on the next open, or keeps the logged edits in a copy then.
+Edits pending when the file turns damaged or newer-schema are written to a conflict copy at once (`unsavedCopy`); the next valid file is then a fork that announces that copy, and `close` points at it if no valid file came.
 
 A copy that cannot be written stops the change: `takeExternal` leaves memory and the file as they are, raises a `save-error` and retries like a failed save. The tries leave one copy of the edits (`keptPending`): it is used again when it holds them all, else a new one is written under a name of its own before the older one is removed, never over it. A migrated or repaired version is loaded at once, but written only when a snapshot holds its text (`original`); until then the edits made in it are in the journal and this device's own copy.
 
@@ -270,25 +270,23 @@ A sync tool can carry the backup folder, so `BackupStore` (`src/persistence/back
 
 ### Dropped edits
 
-`leavesOutEdits` decides whether a version that arrives drops edits, on open and in `applyExternal`. The header names the last 50 revisions (`history`) and, per device id, the last revision that device wrote that the state holds (`deviceRevisions`, the 32 devices that saved last; only a save writes it). Its first entry, `REVISIONS_START`, is the revision the names start from, so a device that has saved since then and is not named was not seen.
+`leavesOutEdits` decides whether a version that arrives drops edits, on open and in `applyExternal`. The header names the last 50 revisions (`history`) and, per device id, the last revision that device wrote that the state holds (`deviceRevisions`, the 32 devices that saved last; only a save writes it).
 
-An incoming history under 50 entries that lacks our revision, or one that holds an ancestor of it, is a fork. A fork with the same records drops nothing (`hasSameRecords`), for example when two devices each restored one backup. Neither does one that goes on from the file as it was before our version upgraded it, when that upgrade is all ours has (`isUpgradeOnly`, which loads the **Before upgrade** copy again). After more saves than that, `deviceRevisions` decides: it names this device's last own revision, or a later one that the journal shows was saved on top of it (`savedOnTop`), or edits are missing.
+An incoming history under 50 entries that lacks our revision, or one that holds an ancestor of it, is a fork. A fork with the same records drops nothing (`hasSameRecords`), for example when two devices each restored one backup. After more saves than that, `deviceRevisions` decides: a version that names this device's last own revision has every edit. When nothing tells, the version counts as one that drops edits: a notice too many is better than a silent loss.
 
-Version 0.6.0 drops the entry when it saves. Then the records tell: `hasSeen` looks for what this device's last saves wrote, exactly as they stamped it, and `holdsEditsMissingFrom` compares all records when that says nothing. A record that is not there counts as missing, although it can have been deleted there. After a notice the incoming version is the one this device knows, so nothing is told twice. The same goes for one that was found to have everything although its header does not say so (`settleOn`): what the check read may be gone the next time.
-
-An older version of Logwell drops what its schema cannot hold. When a file of one replaces newer data in memory, `holdsDataNewerThan` has that data kept as a conflict copy first, judged by the schema the file was written as, not the one it was upgraded to. The same rule is part of `checkState`, for a version that does not go on from ours.
+After a notice the incoming version is the one this device knows (`goOnFrom`), so nothing is told twice. Version 0.6.0 drops the names when it saves, so after more than 50 of its saves a version can be told although nothing is missing.
 
 ### The journal
 
 The last entry of this device's journal says where it stands (`standing`): its last save, or the version it went on from after a notice (`goOnFrom`, an entry with `own`, the last revision of this device in that version). Local storage can lose its last changes when the app is killed, so it is a hint only: it counts when the journal does not know the revision it names, which is so after a save with 0.6.0. An entry that cannot be written is tried again once the database file is written or when the file turns unreadable, and else kept and written with the next one (`appendJournal`), so the journal has no gap.
 
-A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries, with the edits of the last one only. It writes them to `devices/<deviceId>.journal.trimmed` before it writes over the journal, so a crash in between leaves one of the two whole, and the next session ends the trim. That file can also stay behind (a locked file) or come back (a sync tool), so it counts only while the journal is the start of it and this device's newest base knows no save after it (`unfinishedTrim`). When the journal is empty or gone, or could not take the entry of a save, this device stands on its newest base if that is a save of its own on top of what is known otherwise (`unloggedBase`). The names of the bases tell when to look: one of a save that is still to be written to the file is a `reload` one, and no other is. Each entry names the one before it of the same device (`after`): two devices with a copied id write one journal, and this tells their entries apart (`ownEntries`).
+A save that also writes a full copy is logged too, and `trimJournal` keeps the last 200 entries without their edits. It does so only when a base holds everything in the journal, so a crash in between loses no edit.
 
-The entry is written before the database file is. If that write keeps failing until the app is killed, the next open therefore finds the edits missing from the file and keeps them as a conflict copy. Every retry goes on from the attempt before it (`attempt`), which may have landed. The entry of `goOnFrom` also ends what the journal still has after the loaded version, since those edits are in a copy. When no full copy leads to them, the copy is the incoming version with the journal's entries applied to it, from the newest version in its history that they go on from (`replayOn`). When neither leads to the state that is missing, the copy is what is left (`remainsOf`): the newest state of this device before it that can be rebuilt, or else the incoming version, with the edits the journal has after that. Edits told of before are not among them: from a version this device went on from, the search goes on at the last own save that version holds (`standingsUpTo`). An entry marked `copy` is of a conflict copy still to be written, so it ends nothing. The event then says so (`partial`), and the notice names no copy when nothing is left.
+The entry is written before the database file is. If that write keeps failing until the app is killed, the next open therefore finds the edits missing from the file and keeps them as a conflict copy. Every retry goes on from the attempt before it (`attempt`), which may have landed. The entry of `goOnFrom` also ends what the journal still has after the loaded version, since those edits are in a copy. When no full copy leads to the state that is missing, the notice names no copy.
 
 ### Read-only states
 
-The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells before it saves when the state shown lacks the one this device stands on). A conflict copy of a newer schema has that schema in its name, so the Data page offers **Dismiss** only until an update can read it.
+The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells before it saves when the state shown lacks the one this device stands on).
 
 `AppStore.run` refuses commands in both states, and the UI shows `ReadOnlyBanner` (`src/ui/Banners.tsx`). What a user sees of backups, snapshots and restoring is in [Back up and restore](../your-data.md#back-up-and-restore).
 
@@ -406,7 +404,7 @@ npm run e2e          # builds first; local only
 | Change | Files to open |
 | --- | --- |
 | A task field | `src/domain/types.ts`, `src/persistence/schema.ts` (key order, default), `src/persistence/validate.ts`, `src/app/TaskService.ts` (`TaskInput`, `TaskPatch`), `src/ui/TaskDetails.tsx`, `src/ui/TaskProperties.tsx` (the property lines) |
-| The file format | `src/persistence/schema.ts` (`CURRENT_SCHEMA_VERSION`), `migrations.ts`, `validate.ts`, `holdsDataNewerThan` in `CpbaseStore.ts`, a frozen fixture in `tests/fixtures/` |
+| The file format | `src/persistence/schema.ts` (`CURRENT_SCHEMA_VERSION`), `migrations.ts`, `validate.ts`, a frozen fixture in `tests/fixtures/` |
 | A service command | the matching `src/app/*Service.ts`: `store.run` with an exported label, returning `WriteResult` when the UI offers Undo |
 | A setting | `src/app/settings.ts` (`DEFAULT_SETTINGS`, `sanitizeSettings`), `getSettingDefinitions()` in `src/obsidian/SettingTab.ts`, `SettingsPort` in `src/app/ports.ts` if a service reads it |
 | A command | `registerCommands()` in `src/main.ts` |

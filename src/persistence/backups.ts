@@ -2,9 +2,9 @@ import { type Clock, nowInstant } from "../domain/ports";
 import { fileNameOf, joinPath } from "../domain/notes";
 import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
-import { chainThrough, isLogged, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
-import { CURRENT_SCHEMA_VERSION, DB_EXTENSION, isSafeId } from "./schema";
-import { type HeaderInfo, parseDbText, readHeader, revisionOf } from "./serializer";
+import { chainThrough, type JournalEntry, journalLine, parseJournal } from "./journal";
+import { DB_EXTENSION, isSafeId } from "./schema";
+import { readHeader, revisionOf } from "./serializer";
 
 // Snapshot + journal backups and conflict copies in the plugin folder, never
 // inside the vault proper. A sync tool can carry this folder too, so other
@@ -16,7 +16,6 @@ import { type HeaderInfo, parseDbText, readHeader, revisionOf } from "./serializ
 // <root>/snapshots/daily-<stamp><meta>.cpbase      one per (UTC) day
 // <root>/devices/<deviceId>.journal.ndjson          mutations since that device's newest base
 // <root>/devices/<deviceId>.<hourly|reload>-<stamp><meta>.cpbase   that device's bases: full copies its journal goes on from (BaseKind)
-// <root>/devices/<deviceId>.journal.trimmed         that journal while it is shortened: there only until it is written over
 // <root>/journal.ndjson                           the one journal of versions up to 0.6.0: read, never written
 // <root>/conflicts/<stamp>-<label><meta>.cpbase    forked, damaged or lost versions waiting for a choice
 // <root>/conflicts/resolved/<handled>-<name>       handled copies: the time of the choice, then the name above
@@ -43,7 +42,7 @@ import { type HeaderInfo, parseDbText, readHeader, revisionOf } from "./serializ
 // A stamp later than the current time means the clock was corrected backwards
 // after the snapshot was written. Such a snapshot ranks below every other
 // one, in listings and recovery, so it cannot stay "newest" for as long as the
-// wrong date lasts. The limits count such copies apart from the others.
+// wrong date lasts, and it is the first to go when there are too many.
 //
 // Header values come from a synced file, so none reaches a path unchecked:
 // the dbId folder must be a safe id, labels are sanitized, and reads, moves and
@@ -67,14 +66,10 @@ export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 /** The label a conflict copy of a file with Git merge markers is written under. */
 export const MERGE_COPY_LABEL = "merge-markers";
 
-/** The label a conflict copy is written under when it is of a schema this version of Logwell cannot read. */
-export const newerCopyLabel = (schemaVersion: number): string => `schema-${schemaVersion}`;
-const NEWER_COPY_RE = /-schema-(\d+)$/;
-
 export interface BackupInfo {
 	path: string;
-	/** `merge-copy`: a copy of a file that Git left with merge markers. `newer-copy`: one that only a newer version of Logwell can read. */
-	kind: SnapshotKind | "conflict" | "merge-copy" | "newer-copy";
+	/** `merge-copy`: a copy of a file that Git left with merge markers. */
+	kind: SnapshotKind | "conflict" | "merge-copy";
 	/** From the file header; empty when the header is unreadable. */
 	revision: string;
 	writtenAt: string;
@@ -152,7 +147,7 @@ function splitName(path: string): { base: string; meta: { revision: string; writ
 	return { base, meta: { revision, writtenAt } };
 }
 
-/** The kinds of a base: `hourly` of what the database file holds, `reload` of a save that is still to be written there. */
+/** The kinds of a base: `hourly` of what the database file holds, `reload` of a save made before it is written there. */
 export type BaseKind = "hourly" | "reload";
 
 const JOURNAL_NAME = "journal.ndjson";
@@ -245,15 +240,11 @@ export class BackupStore {
 		return path;
 	}
 
-	/**
-	 * Makes sure this device has a base with this content. `asNewest`: as its newest one, which says where the device
-	 * stands when the journal is gone (unloggedBase).
-	 */
-	async ensureBase(content: string, asNewest = false): Promise<void> {
+	/** Makes sure this device has a base with this content. */
+	async ensureBase(content: string): Promise<void> {
 		const revision = revisionOf(content);
-		if (!asNewest && this.base !== null && this.base.revision === revision) return;
-		const bases = await this.ownBases();
-		for (const path of asNewest ? (await this.infoOf(bases)).slice(0, 1).map((b) => b.path) : bases) {
+		if (this.base !== null && this.base.revision === revision) return;
+		for (const path of await this.ownBases()) {
 			// A crash can cut a copy short, and its name still looks complete.
 			if (splitName(path)?.meta?.revision !== revision || (await this.fs.read(path)) !== content) continue;
 			this.base = { path, revision };
@@ -264,30 +255,6 @@ export class BackupStore {
 
 	private async ownBases(): Promise<string[]> {
 		return (await this.fs.list(this.deviceDir)).filter((p) => p.startsWith(this.ownPath("")) && parseSnapshotName(p) !== null);
-	}
-
-	/**
-	 * The header of this device's newest base, when its journal can lack the save that made it: it could not take the
-	 * entry, a crash emptied it, or it is gone (`savedHere`: this device is known to have saved here). The names tell
-	 * whether to read one, so on most opens none is: an hourly base can also be of a version of another device, which no
-	 * entry names.
-	 */
-	async unloggedBase(entries: readonly JournalEntry[], savedHere: boolean): Promise<HeaderInfo | null> {
-		if (entries.length > 0) {
-			const [newest] = await this.infoOf(await this.ownBases());
-			if (newest?.kind !== "reload" || isLogged(entries, newest.revision)) return null;
-		} else if (!savedHere && !(await this.fs.exists(this.journalPath))) return null;
-		return this.newestBase();
-	}
-
-	/** The header of this device's newest base that a crash did not cut short. */
-	private async newestBase(): Promise<HeaderInfo | null> {
-		for (const { path } of await this.infoOf(await this.ownBases())) {
-			const text = await this.fs.read(path);
-			const header = text === null || !parseDbText(text).ok ? null : readHeader(text);
-			if (header !== null) return header;
-		}
-		return null;
 	}
 
 	/**
@@ -411,68 +378,12 @@ export class BackupStore {
 	/** True once this store knows the journal ends with a line break, so an append starts a line of its own. */
 	private journalEndsLine = false;
 
-	/** What trimJournal leaves of the journal. It is whole before the journal is written over, which a crash can cut short. */
-	private get trimmedPath(): string {
-		return this.ownPath("journal.trimmed");
-	}
-	/** False while a trim may be unfinished: this session's own, or one that the app was closed in. */
-	private trimEnded = false;
-
-	/**
-	 * The text of a trim that stopped while the journal was written over, which left the start of it; null when none did.
-	 * The file can also be an old one that could not be removed or that a sync tool brought back. An earlier version that
-	 * stopped while it shortened a later journal leaves the start of that, so the newest base must not know a later save.
-	 */
-	private async unfinishedTrim(): Promise<string | null> {
-		if (this.trimEnded) return null;
-		const trimmed = await this.fs.read(this.trimmedPath);
-		if (trimmed === null) {
-			this.trimEnded = true;
-			return null;
-		}
-		const journal = (await this.fs.read(this.journalPath)) ?? "";
-		if (journal === trimmed || !trimmed.startsWith(journal)) return null;
-		const last = (await this.newestBase())?.deviceRevisions.get(this.deviceId);
-		return last === undefined || parseJournal(trimmed).some((e) => e.rev === last) ? trimmed : null;
-	}
-
-	/** The journal is whole. What is left of the trim says nothing any more, so one that cannot be removed is no error. */
-	private async trimDone(): Promise<void> {
-		this.trimEnded = true;
-		await this.fs.remove(this.trimmedPath).catch(() => undefined);
-	}
-
-	/** Writes what a trim that stopped had still to write, so the journal can go on. */
-	private async endTrim(): Promise<void> {
-		const text = await this.unfinishedTrim();
-		if (this.trimEnded) return;
-		if (text !== null) await this.fs.write(this.journalPath, text);
-		await this.trimDone();
-	}
-
 	/** Entries an append could not add. They go before the next one: a gap would hide what follows it. */
 	private waiting: JournalEntry[] = [];
-	/** This device's newest entry, waiting or not. */
-	private newest: string | undefined;
-
-	/** Says which entry of the journal is this device's newest, before it adds the first one of a session. */
-	goOnAfter(revision: string | undefined): void {
-		this.newest ??= revision;
-	}
-
-	/**
-	 * Goes on after `revision` when that is what the journal ends with: the session this one replaced, after a reload of
-	 * the plugin, can still have written its last save.
-	 */
-	async catchUp(revision: string): Promise<void> {
-		if (revision === this.newest || this.waiting.length > 0) return;
-		if (lastStanding(await this.readJournal(), revision)?.rev === revision) this.newest = revision;
-	}
 
 	/** Adds an entry to the journal. When that fails, the entry waits for the next append. */
 	async appendJournal(added: JournalEntry): Promise<void> {
-		const entry = { ...added, after: this.newest };
-		this.newest = entry.rev;
+		const entry = { ...added };
 		const last = this.waiting.at(-1);
 		// The retry of a save that reached neither the journal nor the file holds its edits too and goes on from the same
 		// version: however many tries a full disk refuses, the edits wait once.
@@ -489,7 +400,6 @@ export class BackupStore {
 		if (this.waiting.length === 0) return;
 		await this.fs.mkdir(this.root);
 		await this.fs.mkdir(this.deviceDir);
-		await this.endTrim();
 		let line = this.waiting.map(journalLine).join("");
 		if (!this.journalEndsLine) {
 			// A crash during an earlier append can leave a torn line without its end.
@@ -504,30 +414,24 @@ export class BackupStore {
 
 	/**
 	 * Drops the edits from the journal, once they are in a base. The newest entries stay without them: the last one
-	 * says where this device stands, and those before it that a revision in local storage is an old one. The last one
-	 * keeps its edits, by which a version of another device can show that it has seen them (hasSeen). When that cannot
-	 * be prepared, the journal stays as it is until the next time.
+	 * says where this device stands, and those before it that a revision in local storage is an old one.
 	 */
 	async trimJournal(entries: readonly JournalEntry[]): Promise<void> {
 		if (entries.length <= JOURNAL_KEEP && entries.every((e) => e.base === null)) return;
-		const text = entries.slice(-JOURNAL_KEEP).map((e) => journalLine({ ...e, base: null, ops: e === entries.at(-1) ? e.ops : [] })).join("");
-		this.trimEnded = false;
-		try {
-			await this.fs.write(this.trimmedPath, text);
-		} catch {
-			return;
-		}
+		const text = entries.slice(-JOURNAL_KEEP).map(({ rev, at, own }) => journalLine({ rev, base: null, at, ops: [], own })).join("");
+		// A write that stops halfway can leave a line without its end.
+		this.journalEndsLine = false;
 		await this.fs.write(this.journalPath, text);
-		await this.trimDone();
+		this.journalEndsLine = true;
 	}
 
 	/** This device's journal. */
 	async readJournal(): Promise<JournalEntry[]> {
-		return this.readEntries(this.journalPath, await this.unfinishedTrim());
+		return this.readEntries(this.journalPath);
 	}
 
-	private async readEntries(path: string, unfinished: string | null = null): Promise<JournalEntry[]> {
-		const text = unfinished ?? (await this.fs.read(path));
+	private async readEntries(path: string): Promise<JournalEntry[]> {
+		const text = await this.fs.read(path);
 		// The one journal of older versions says nothing about who wrote an entry.
 		const id = path.startsWith(`${this.deviceDir}/`) ? (fileNameOf(path).split(".")[0] ?? "") : "";
 		const by = isSafeId(id) ? id : undefined;
@@ -553,8 +457,7 @@ export class BackupStore {
 			const stamp = conflictStamp(path);
 			// The name is "<stamp>-<label>" before the header values (splitName's base).
 			const base = splitName(path)?.base ?? "";
-			const isNewer = Number(NEWER_COPY_RE.exec(base)?.[1] ?? 0) > CURRENT_SCHEMA_VERSION;
-			const kind = base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : isNewer ? "newer-copy" : "conflict";
+			const kind = base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : "conflict";
 			result.push({ path, kind, ...(await this.headerOf(path)), stamp });
 		}
 		return result.sort(this.newestFirst);
@@ -598,15 +501,8 @@ export class BackupStore {
 		await this.trim(others, SNAPSHOT_KEEP);
 	}
 
-	/**
-	 * Removes all but the newest `keep` copies. Copies stamped in the future are counted apart, so they never push
-	 * out real ones. Of those the ones nearest to now are kept: a copy made just before the clock went back a little
-	 * outlasts copies from a clock that was far ahead.
-	 */
+	/** Removes all but the newest `keep` copies. */
 	private async trim(copies: readonly BackupCopy[], keep: number): Promise<void> {
-		const sorted = [...copies].sort(this.newestFirst);
-		const real = sorted.filter((c) => !this.isFutureStamp(c.stamp));
-		const future = sorted.filter((c) => this.isFutureStamp(c.stamp));
-		for (const c of [...real.slice(keep), ...future.slice(0, -keep)]) await this.fs.remove(c.path);
+		for (const c of [...copies].sort(this.newestFirst).slice(keep)) await this.fs.remove(c.path);
 	}
 }

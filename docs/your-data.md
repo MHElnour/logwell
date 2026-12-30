@@ -97,10 +97,7 @@ If another version of the database replaces changes you saved on this device, Lo
 
 #### A device with version 0.6.0 or older
 
-With such a device, Logwell cannot always tell whether something is missing. Update Logwell on all devices.
-
-- It may keep a conflict copy although nothing is missing, for example when a task was deleted for good on the other device.
-- It may miss a change to a task that was changed again there.
+Update Logwell on all devices. After such a device saved the database many times, Logwell cannot always tell whether something is missing. It then keeps a conflict copy although nothing may be missing.
 
 #### Space
 
@@ -145,7 +142,7 @@ A notice tells you about a conflict copy. You choose between **Keep mine** and *
 - **Keep mine** replaces every record with those in your copy. What only the current version had leaves the database, but it is in the **Before restore** backup taken first. **Undo** cannot take this back, and it clears the Undo history.
 - **Keep theirs** keeps the current version and moves your copy to a "resolved" folder. The app does not list that folder, so you cannot choose that copy again from Logwell.
 
-The same buttons are on the Data page under **Conflicts**. A version-control merge copy, a copy that only a newer version of Logwell can read, or a copy whose header cannot be read, shows only **Dismiss**.
+The same buttons are on the Data page under **Conflicts**. A version-control merge copy, or a copy whose header cannot be read, shows only **Dismiss**.
 
 A copy that waits for your choice is never deleted. Of the copies you handled, Logwell keeps the last 10.
 

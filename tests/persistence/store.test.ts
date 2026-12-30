@@ -1077,7 +1077,7 @@ describe("a snapshot stamped in the future (clock jumped back) never outranks la
 		expect([...s2.data.tasks.keys()].sort()).toEqual(["a1", "a2"]);
 	});
 
-	it("future-stamped snapshots have a limit of their own and never push out real ones", async () => {
+	it("future-stamped snapshots never push out real ones: they are the first to go", async () => {
 		const fs = new MemoryFileGateway();
 		const clock = new FakeClock("2027-10-01T10:00:00.000Z");
 		const backups = new BackupStore(fs, "root", clock, "d-test");
@@ -1093,10 +1093,7 @@ describe("a snapshot stamped in the future (clock jumped back) never outranks la
 		}
 		await backups.prune();
 		const left = (await backups.listSnapshots()).map((s) => s.revision);
-		// The newest real ones, and of the others the ones nearest to now.
-		const real = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `r-real${i}`);
-		const future = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((i) => `r-future${i}`);
-		expect(left).toEqual([...real, ...future]);
+		expect(left).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `r-real${i}`));
 	});
 });
 
@@ -1442,11 +1439,11 @@ describe("a torn journal line", () => {
 		const ids = (await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id));
 		expect(ids).toEqual(["t2", "t3"]);
 
-		// The hourly snapshot covers every entry, so the journal keeps the edits of the last one only.
+		// The hourly snapshot covers every entry, so the journal keeps no edits.
 		h.clock.advance(SNAPSHOT_INTERVAL_MS);
 		h.addTask(makeTask("t4"), s);
 		await h.saveNow(s);
-		expect((await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id))).toEqual(["t4"]);
+		expect((await backups.readJournal()).flatMap((e) => e.ops.map((op) => op.id))).toEqual([]);
 
 		// Damage after one more save recovers it from the snapshot and the journal.
 		h.addTask(makeTask("t5"), s);
