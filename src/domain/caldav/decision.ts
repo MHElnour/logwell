@@ -65,7 +65,7 @@ export type CalendarAction =
 	| { kind: "unlink" }
 	/**
 	 * Store `link`, then delete the event at this version, then remove the link. For the notice: `hadUserText` says that
-	 * text the user wrote in the calendar goes with it.
+	 * text the user wrote in the calendar goes with it. It is said once, not again while that delete has no answer.
 	 */
 	| { kind: "delete"; link: LinkToStore; etag: string; lost: TaskChange; hadUserText: boolean };
 
@@ -236,12 +236,14 @@ export function decide(input: CalendarDecision): CalendarAction {
 	const arrived = link !== null && hasArrived(link, event.etag, read.mark);
 	const agreed = link === null ? possible : agreedOn(link, arrived);
 	const isDeleting = link?.sent !== undefined && isEmpty(link.sent);
+	// The event as it was when its delete was stored, and with it everything there is to tell.
+	const isSameDelete = isDeleting && link.etag === event.etag;
 	// The user gave its task a date again, or the cancellation was told of when the send without an answer was stored.
-	const isTold = read.cancelled && (link === null || (isDeleting ? link.etag === event.etag : isWithoutEvent(link) && arrived === false));
+	const isTold = read.cancelled && (link === null || (isDeleting ? isSameDelete : isWithoutEvent(link) && arrived === false));
 	if (synced === null) {
 		const like = agreed[0]?.task ?? task;
 		const says = like === null ? {} : valuesIn(read, like, shownAsIn(read, agreed));
-		return { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText };
+		return { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText && !isSameDelete };
 	}
 	if (read.cancelled && synced.status === "completed") return { kind: link === null ? "nothing" : "unlink" };
 	if (read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed)) return { kind: "clear" };

@@ -213,7 +213,9 @@ describe("a task with a link", () => {
 		["text, the agreed values not known", null, withText, "v1", { base: {} }, true],
 		["none, the agreed values not known", null, textOf(AGREED), "v1", { base: {} }, false],
 		["text, after a create without an answer", task(NO_DATE), withText, "v2", created, true],
-		["text, after a delete that failed", task(NO_DATE), withText, "v1", deleting, true],
+		["text, told of already when a delete without an answer was stored", task(NO_DATE), withText, "v1", deleting, false],
+		["text, the event changed since a delete without an answer", task(NO_DATE), withText, "v2", deleting, true],
+		["text, after another send without an answer", task(NO_DATE), withText, "v1", { sent: sentOf(AGREED) }, true],
 		["text, the event cancelled", null, cancelledOf(withText), "v2", {}, true],
 	])("an event is deleted whatever it holds, and says whether text of the user goes with it: %s", (_name, t, text, etag, link, hadUserText) => {
 		expect(decideFor(t, linkOf(AGREED, link), there(null, etag))).toEqual({ kind: "read" });
