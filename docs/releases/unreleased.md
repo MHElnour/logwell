@@ -33,6 +33,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 ## Fixed
 
 - (#37) Fixed a task planned in the hour that happens twice when the clocks go back sometimes counting as the second of the two. It is now always the first, as the notice says.
+- (#37) Fixed a title of more than 500 characters sometimes ending in half an emoji. It is now cut before that emoji.
 - (#348) Fixed changes that could go missing without a notice when another version of the database arrived, that version had to be upgraded or repaired, and the conflict copy of your changes could not be written at that moment. Logwell now leaves the file as it is and looks for your changes again at the next start.
 - (#348) Fixed changes that could go missing without a notice when the database file was replaced by another database you had used before, an older version of it, and their conflict copy could not be written at that moment. Logwell now tries again before it loads that file.
 - (#348) Fixed changes that could go missing without a notice after Obsidian was closed by force, or the disk was full, at the moment Logwell tidied its log of saved changes.

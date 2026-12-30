@@ -198,6 +198,7 @@ export class CalDavHttp implements CalDavApi {
 
 	async calendarState(calendar: string): Promise<CalDavState> {
 		const calUrl = collectionUrl(calendar);
+		// `getctag` has to be in it: without it a server can still call a calendar in its trash a calendar.
 		const items = await orNotFound(this.multistatus("PROPFIND", calUrl, "0", propfindBody(["d:resourcetype", "s:getctag", "d:sync-token"])));
 		if (items === null) return { exists: false };
 

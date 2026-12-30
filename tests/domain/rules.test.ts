@@ -82,6 +82,18 @@ describe("rules", () => {
 			}
 		});
 
+		it.each<[string, string, string]>([
+			["words", "a".repeat(600), "a".repeat(500)],
+			["an emoji", `${"a".repeat(499)}😀 and more`, "a".repeat(499)],
+			["an emoji made of several", `${"a".repeat(495)}👩‍👩‍👧 and more`, "a".repeat(495)],
+			["an emoji that just fits", `${"a".repeat(498)}😀 and more`, `${"a".repeat(498)}😀`],
+			["a space", `${"a".repeat(499)} and more`, "a".repeat(499)],
+			["one sign longer than a title", `e${"\u0301".repeat(600)}`.normalize("NFD"), `é${"\u0301".repeat(499)}`],
+		])("a title that is too long is cut once, never within an emoji and never after a space: %s", (_name, raw, title) => {
+			expect(requireTitle(raw)).toBe(title);
+			expect(requireTitle(title)).toBe(title);
+		});
+
 		it("category names are unique case-insensitively", () => {
 			const cats: Category[] = [
 				{ id: "a", name: "Study", icon: null, color: null, nameKey: "study", isInbox: false, sortKey: "V", createdAt: "", modifiedAt: "" },
