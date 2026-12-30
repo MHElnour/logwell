@@ -720,7 +720,7 @@ export interface DateEnv {
 	eveningTime?: string;
 	/** The input types a repeat: a date range may be its start and end (`DateCandidate.range`). */
 	repeatRange?: boolean;
-	/** The text is a task's with no typed repeat (one that is title text is none): title text beside its dates is kept apart from them. */
+	/** The text is a task's, no date field's, with no typed repeat (one that is title text is none): the rules for a task alone count. */
 	noRepeat?: boolean;
 	/** The week start setting: the day before it ends a week (`end of week`); default Monday. */
 	weekStart?: WeekStart;
@@ -981,6 +981,13 @@ function withTime(r: chrono.ParsedResult, certain: (k: Component) => boolean, ge
 	return readingWith(r, { start });
 }
 
+/** A weekday's reading with the day of `date`, another weekday: a choice of the two (`readResult`). */
+function weekdayOn(r: chrono.ParsedResult, date: LocalDate): chrono.ParsedResult {
+	const own = r.start;
+	const on: Partial<Record<Component, number>> = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)), day: Number(date.slice(8, 10)) };
+	return readingWith(r, { start: readingWith(own, { isCertain: (k: Component) => k === "day" || own.isCertain(k), get: (k: Component) => on[k] ?? own.get(k) }) });
+}
+
 /** A range's start with the time typed after its end (`Oct 20 to Oct 25 at 9am`), and the end with no time. */
 function timeToStart(first: chrono.ParsedResult, to: chrono.ParsedResult): [chrono.ParsedResult, chrono.ParsedResult] {
 	const meridiem = meridiemKnownOf(to);
@@ -1138,14 +1145,20 @@ function timeIsNexts(masked: string, r: chrono.ParsedResult, next: chrono.Parsed
 const isWeekendWord = (text: string): boolean => STOP_LIST.has(text.toLowerCase()) && weekdayWord(text) !== undefined;
 
 /**
+ * Whether a weekday beside the end of this week, on `end`, is no longer in what is left of the week (`today` to `end`):
+ * the user is then asked which of the two days is meant, unless a word says which week it is (`next Friday end of week`).
+ */
+const isPastWeek = (day: chrono.ParsedResult, end: LocalDate, today: LocalDate): boolean =>
+	!SHIFT_WORD_RE.test(day.text) && weekdayOnOrAfter(WEEKDAYS[((day.start.get("weekday") ?? 0) + 6) % 7]!, today) > end;
+
+/**
  * The one rule for a day right before the end of a day with no name (`Friday EOD`, `tomorrow, end of the day`, `on Oct 20
  * EOD`, `Friday by EOD`), and for a weekday right before the end of this week (`Friday end of week`): the day says which
  * day of the period is meant, and the two are one date on that day. Gives the day as it reads alone and where the text
  * of the two starts; null when they are not such a pair, and stay as chrono read them.
  * - The day is certain, with no time, not counted from today (`next week`, `in 3 days`) and not one that has passed
  *   (`last Friday`), after nothing, a deadline word, an end word or `on`; the end of a day may have its deadline word.
- * - A weekday before the end of this week is in what is left of the week (`today` to its last day), unless a word says
- *   which week is meant (`next Friday end of week`).
+ * - A weekday before the end of this week is in what is left of the week (`isPastWeek`).
  * - Between the two are spaces, or a comma when the phrase ends after the end (`Friday, EOD report` are two parts).
  */
 function dayBeforeEnd(text: string, day: chrono.ParsedResult, end: chrono.ParsedResult, today: LocalDate): { day: chrono.ParsedResult; start: number } | null {
@@ -1159,10 +1172,7 @@ function dayBeforeEnd(text: string, day: chrono.ParsedResult, end: chrono.Parsed
 	while (stop > skip && (day.text.charAt(stop - 1) === "," || isSpaceChar(day.text.charAt(stop - 1)))) stop--;
 	const alone = readingWith(day, { index: day.index + skip, text: day.text.slice(skip, stop) });
 	if (PAST_WORD_RE.test(alone.text)) return null;
-	if (ended.of === "week" && !SHIFT_WORD_RE.test(alone.text)) {
-		const date = weekdayOnOrAfter(WEEKDAYS[((day.start.get("weekday") ?? 0) + 6) % 7]!, today);
-		if (date > (isoDate(componentsIn(end.start, "utc")) ?? "")) return null;
-	}
+	if (ended.of === "week" && isPastWeek(alone, isoDate(componentsIn(end.start, "utc")) ?? "", today)) return null;
 	const lead = leadOf(text, alone);
 	if (lead !== null && lead.kind !== "deadline" && lead.kind !== "end" && lead.words !== "on") return null;
 	const endLead = ended.of === "day" ? leadBefore(text, end.index) : null;
@@ -1224,7 +1234,7 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 	const rest = [...results];
 	for (let i = 0; i < rest.length; i++) {
 		const after = rest[i + 1];
-		const over = after === undefined || clock.env.dateField === true || clock.env.noRepeat !== true ? null : overNumber(masked, rest[i]!, after, clock.today);
+		const over = after === undefined || clock.env.noRepeat !== true ? null : overNumber(masked, rest[i]!, after, clock.today);
 		if (over !== null) numbers.push(over.number);
 		if (over?.timed === true) {
 			readings.push(over.reading);
@@ -1315,6 +1325,9 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		if (period !== null) {
 			// `EOD sat`: the weekday, not a word, as in `sat EOD`.
 			if (isWeekendWord(head.text) && ended!.of === "day" && endsPhrase(masked.slice(head.index + head.text.length))) outcome = readResult(readingWith(head, { text: masked.slice(period.textStart, head.index + head.text.length) }), clock, days.get(r))?.outcome ?? outcome;
+			// `end of week Tuesday` typed on a Wednesday: a choice, as `Tuesday end of week` is.
+			const last = env.noRepeat === true && ended!.of === "week" && weekdayOnly(head.start) && period.outcome.status !== "choice" ? dateSpecDate(period.outcome.date, env.zone) : null;
+			if (last !== null && isPastWeek(head, last, clock.today)) outcome = readResult(weekdayOn(head, last), clock)?.outcome ?? outcome;
 			out.pop();
 			spanStart = period.span.start;
 			kind = "deadline";

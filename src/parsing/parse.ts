@@ -307,7 +307,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	}
 
 	// chrono reads the text with every taken span masked out.
-	const env = { ...dateEnv, repeatRange: repeatTokens.length > 0, noRepeat: repeatTokens.length === 0 };
+	const env = { ...dateEnv, repeatRange: repeatTokens.length > 0, noRepeat: ctx.dateField !== true && repeatTokens.length === 0 };
 	const toInputCandidate = (c: DateCandidate): DateCandidate => ({ ...c, span: toInputSpan(c.span), textStart: reading.toInput(c.textStart), ...(c.number === undefined ? {} : { number: toInputSpan(c.number) }) });
 	const datesNow = (): DateCandidate[] =>
 		findDates(maskSpans(reading.text, taken.map(toReadingSpan)), env)
@@ -334,7 +334,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 			let kept = 0;
 			for (const t of taken) if (!freed.has(`${t.start}:${t.end}`)) taken[kept++] = t;
 			taken.length = kept;
-			env.noRepeat = !drafts.some((d) => d.chip.kind === "recurrence" && !dropped.has(d));
+			env.noRepeat = ctx.dateField !== true && !drafts.some((d) => d.chip.kind === "recurrence" && !dropped.has(d));
 			dates = datesNow();
 		}
 	}
