@@ -1380,8 +1380,8 @@ describe("8. Dates", () => {
 			due("with a time after it", "end of March, 2028 at 5pm", "2028-03-31T17:00"),
 			["as the end of a repeat", { in: "Report every day until end of March, 2028", locale: "any", title: "Report", rec: "daily", end: "2028-03-31" }],
 			["before other words after a comma", { in: "Report end of March 2028, call Anna", locale: "any", title: "Report call Anna", d: "2028-03-31" }],
-			text("a year that is over, after a comma", "end of March, 2026"),
-			text("a year that is over, after a dot", "last day of Dec. 2025"),
+			text("a year that is over, after a comma", "end of March, 2026", []),
+			text("a year that is over, after a dot", "last day of Dec. 2025", []),
 			// a year the phrase does not take is never left out: the phrase is only offered
 			text("a year in brackets", "end of March (2028)", ["deadline|suggestion|end of March"]),
 			text("a year after a dash", "end of March - 2028", ["deadline|suggestion|end of March"]),
@@ -1556,7 +1556,7 @@ describe("8. Dates", () => {
 		it.each<Named>([
 			["a day that starts a repeat", { in: "Report every day starting Friday EOD", locale: "any", title: "Report starting Friday EOD", rec: "daily", blocking: ["scheduled"], brief: ["recurrence|applied|every day", "scheduled|choice|starting Friday EOD"] }],
 			["a day after scheduled for", { in: "Report scheduled for Friday EOD", locale: "any", title: "Report scheduled for Friday EOD", blocking: ["scheduled"], brief: ["scheduled|choice|scheduled for Friday EOD"] }],
-			["a range of weekdays", { in: "Report Monday to Friday EOD", locale: "any", title: "Report Monday to Friday EOD", brief: ["scheduled|suggestion|Monday to Friday EOD"] }],
+			["a range of weekdays", { in: "Report Monday to Friday EOD", locale: "any", title: "Report Monday to Friday EOD", brief: [] }],
 			["a range of dates", { in: "Trip Oct 12 to Oct 16 EOD", locale: "en", title: "Trip to Oct 16", s: "2026-10-12", d: "2026-10-07", brief: ["scheduled|applied|Oct 12", "deadline|superseded|to Oct 16", "deadline|applied|EOD"] }],
 			["a date with its own time", { in: "Meet Bob tomorrow at 3pm, EOD report", locale: "any", title: "Meet Bob report", s: "2026-10-08T15:00", d: "2026-10-07", brief: ["scheduled|applied|tomorrow at 3pm", "deadline|applied|EOD"] }],
 			["a weekday with its own time", { in: "Report Friday 5pm EOD", locale: "any", title: "Report", s: "2026-10-09T17:00", d: "2026-10-07" }],
@@ -1610,10 +1610,13 @@ describe("8. Dates", () => {
 
 		it.each<Named>([
 			// a period that is over is never filled in
-			text("last month", "end of last month"),
-			text("last week", "last day of last week"),
-			text("a month of a year that is over", "end of March 2026"),
-			text("a month of last year", "last day of December 2025"),
+			text("last month", "end of last month", []),
+			text("last week", "last day of last week", []),
+			text("a day that is over to the end of the month", "Sep 10 to end of the month", []),
+			text("a weekday that is over after the end of the day", "EOD last Friday", []),
+			text("a day that is over to the last day of this month", "Sep 10 - last day of this month", []),
+			text("a month of a year that is over", "end of March 2026", []),
+			text("a month of last year", "last day of December 2025", []),
 			// periods that are not read
 			text("a quarter", "end of quarter", []),
 			text("a quarter by its number", "end of Q1", []),

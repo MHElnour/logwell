@@ -1186,6 +1186,9 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		const task = env.repeatRange !== true;
 		const pairs = fromAlone === null && period === null && !offered && (lead === null || (lead.kind === "schedule" && (!task || lead.words === "from" || !lead.repeatOnly)));
 		const split = pairs ? splitRange(r, parser, clock, !task && lead !== null && PAIRS_WEEKDAYS.has(lead.words), task) : null;
+		// Text beside or inside a phrase that is not read whole names no day that is over (`end of last month`, `Sep 10 to end
+		// of the month`): it is title text, with nothing to offer.
+		if (split === null && outcome.status === "suggestion" && read.date < clock.today && (offered || period !== null || PERIOD_END_RE.test(r.text))) continue;
 		if (split !== null) {
 			candidate.range = {
 				led: lead !== null,
