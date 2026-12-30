@@ -43,7 +43,7 @@ export function TaskProperties(props: {
 	onClose: (n: number) => void;
 }) {
 	const { host, state, ctx, task, open, onOpen, onClose } = props;
-	const repeat = shownRepeat(task, ctx);
+	const repeat = shownRepeat(task);
 	const repeats = isRepeatingTask(task);
 	const { weekStart } = host.settings();
 	const listRef = useRef<HTMLDivElement>(null);
@@ -51,7 +51,7 @@ export function TaskProperties(props: {
 	const minutes = useRef<string | null>(null);
 	/** The dates entered in the Scheduled and Deadline rows and not saved yet. */
 	const dates = { scheduled: useRef<DateInputs | null>(null), deadline: useRef<DateInputs | null>(null) };
-	// The rule in force today, which a change made now replaces. Spelled out from the rule's own anchor (not from the date
+	// The task's rule, which a change made now replaces. Spelled out from the rule's own anchor (not from the date
 	// on screen), so the line and a Custom → Done agree with the row's repeat mark.
 	const repeatChoice: RepeatChoice | null = repeat === null ? null : { rule: explicitRule(repeat.rule, repeat.anchor), end: repeat.end };
 	// The picker names weekdays and days from the date on the task, and its Weekly and Monthly presets store them, so the hint

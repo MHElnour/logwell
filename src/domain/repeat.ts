@@ -1,4 +1,4 @@
-import { type ComingDates, describeRule, explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, ownToday, periodsAfter, repeatRuleProblem, ruleAt, ruleSpec, singleVersionRecurrence } from "./recurrence";
+import { type ComingDates, describeRule, explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, periodsAfter, repeatRuleProblem, ruleSpec, singleVersionRecurrence } from "./recurrence";
 import { addDays, compactIso, DAY_MS, dayNum, dayNumOf, dateSpecDate, dateSpecWallDate, instantDay, instantOf, isValidLocalDate, wallClockOf, wallMinutesOf, wallMomentAt, wallTimeMs, yearMonthOf, monthLength } from "./time";
 import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
 
@@ -348,14 +348,10 @@ export interface ShownRepeat extends RepeatParts {
 /** "every Mon, Fri": the rule of a repeat without its time and end, which the texts about the task give apart. */
 export const describeRepeat = ({ rule, anchor }: ShownRepeat): string => describeRule(singleVersionRecurrence(anchor, rule));
 
-/** The repeat a task has today as its words and the picker read it, in either form of a repeat; null when it has none. */
-export function shownRepeat({ repeat, recurrence }: Pick<Task, "repeat" | "recurrence">, { today, zone }: ShownDay): ShownRepeat | null {
-	if (repeat !== null) {
-		const { rule, end } = requireRepeat(repeat);
-		// A yearly rule takes its month and day from its date, February 29 included.
-		return { rule: rule.freq === "yearly" ? { ...rule, monthly: null } : rule, end, anchor: ruleDate(repeat) };
-	}
-	if (recurrence === null) return null;
-	// The rule in force today, not a later version that has not started.
-	return { rule: ruleAt(recurrence, ownToday(recurrence, today, zone)), end: recurrence.end, anchor: recurrence.anchor };
+/** The repeat of a task as its words and the picker read it; null when it has none. */
+export function shownRepeat({ repeat }: Pick<Task, "repeat">): ShownRepeat | null {
+	if (repeat === null) return null;
+	const { rule, end } = requireRepeat(repeat);
+	// A yearly rule takes its month and day from its date, February 29 included.
+	return { rule: rule.freq === "yearly" ? { ...rule, monthly: null } : rule, end, anchor: ruleDate(repeat) };
 }

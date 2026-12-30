@@ -736,7 +736,7 @@ function formatDetailedItem(
 	recordsByTask: () => ReadonlyMap<ID, readonly OccurrenceRecord[]>,
 ): TaskDetailedItem {
 	const summary = formatSummaryItem(task, record, schedule, state, ctx, visibleTags);
-	const own = task.repeat === null ? null : shownRepeat(task, ctx);
+	const own = shownRepeat(task);
 	// A task that keeps its own repeat stands for the date its repeat starts on, wherever it is now.
 	const occDate =
 		record !== null
@@ -1203,7 +1203,7 @@ export function getTaskTool(
 	let repeat: TaskRepeatDetail | null = null;
 	if (task.repeat !== null) {
 		// Always open. It moved when it is not where its repeat starts.
-		const own = shownRepeat(task, ctx)!;
+		const own = shownRepeat(task)!;
 		const { start } = task.repeat;
 		repeat = {
 			active: true,

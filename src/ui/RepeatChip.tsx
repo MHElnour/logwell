@@ -13,7 +13,7 @@ import { ruleText } from "./repeat";
  * repeating task has one. `today` and `zone` are the row's or card's own (its `ctx`, which its memo compares).
  */
 export function RepeatChip({ host, task, today, zone }: { host: UiHost; task: Task; today: LocalDate; zone: string }) {
-	const repeat = isRepeatingTask(task) ? shownRepeat(task, { today, zone }) : null;
+	const repeat = isRepeatingTask(task) ? shownRepeat(task) : null;
 	if (repeat === null) return null;
 	const full = ruleText(repeat, repeat.anchor, zone, today);
 	const end = describeEnd(repeat, today);

@@ -213,18 +213,17 @@ describe("the dates a repeating task has ahead", () => {
 
 describe("the repeat of a task as the screens word it", () => {
 	const yearly = writeRepeat(rule({ freq: "yearly" }), never, "2028-02-29");
-	const at = { today: "2026-10-01", zone: "Europe/Berlin" };
 
 	it.each<[string, Repeat, Partial<RepeatRule>, string]>([
 		["takes the weekday from the date of the rule", writeRepeat(rule({ freq: "weekly", weekdays: ["MO"] }), never, "2026-10-05"), { weekdays: ["MO"], monthly: null }, "2026-10-05"],
 		["names no day of the month for a yearly rule, which has its date", yearly, { monthly: null }, "2000-02-29"],
 		["keeps February 29 on its February 28", { ...yearly, start: day("2029-02-28") }, { monthly: null }, "2000-02-29"],
 	])("%s", (_name, repeat, patch, anchor) => {
-		expect(shownRepeat({ repeat, recurrence: null }, at)).toMatchObject({ rule: patch, end: never, anchor });
+		expect(shownRepeat({ repeat })).toMatchObject({ rule: patch, end: never, anchor });
 	});
 
 	it("is null for a task that does not repeat", () => {
-		expect(shownRepeat({ repeat: null, recurrence: null }, at)).toBeNull();
+		expect(shownRepeat({ repeat: null })).toBeNull();
 	});
 });
 

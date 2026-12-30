@@ -173,7 +173,7 @@ describe("Recurrence", function () {
 		expect(entry.icon).toBe(false);
 	});
 
-	it("Data > Export CSV writes eight files into a new vault folder", async function () {
+	it("Data > Export CSV writes seven files into a new vault folder", async function () {
 		await createRepeating("Export me", DAILY_RULE);
 		await visibleTasksSection();
 		await railButton("Data").then((b) => domClick(b));
@@ -181,13 +181,13 @@ describe("Recurrence", function () {
 		const button = data[0]!.$("button=Export CSV");
 		await button.waitForExist({ timeout: 5000, timeoutMsg: "no Export CSV button" });
 		await domClick(button);
-		const notice = await waitForNotice("Exported 8 files to Logwell export");
+		const notice = await waitForNotice("Exported 7 files to Logwell export");
 		const folder = notice.slice(notice.indexOf("to ") + 3).trim();
 		const files = await browser.executeObsidian(({ app }, path) => {
 			const f = app.vault.getFolderByPath(path);
 			return f === null ? [] : f.children.map((c) => c.name).sort();
 		}, folder);
-		expect(files).toEqual(["check-ins.csv", "focus-sessions.csv", "habits.csv", "lists.csv", "occurrences.csv", "sections.csv", "tags.csv", "tasks.csv"]);
+		expect(files).toEqual(["check-ins.csv", "focus-sessions.csv", "habits.csv", "lists.csv", "sections.csv", "tags.csv", "tasks.csv"]);
 		const tasksCsv = await browser.executeObsidian(async ({ app }, path) => app.vault.adapter.read(`${path}/tasks.csv`), folder);
 		expect(tasksCsv.startsWith("\uFEFF")).toBe(true);
 		expect(tasksCsv).toContain("Export me");

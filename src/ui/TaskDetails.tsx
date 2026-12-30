@@ -88,7 +88,7 @@ export function TaskDetails(props: {
 	}
 	const parent = task.parentId === null ? undefined : state.tasks.get(task.parentId);
 	const dueSpec = dueSpecOf(task);
-	const repeat = shownRepeat(task, ctx);
+	const repeat = shownRepeat(task);
 	const dateText = detailsDateText(task, ctx.zone, ctx.today, { repeat: repeat === null ? null : describeRepeat(repeat) });
 	const isDueToday = task.status !== "completed" && dateTone(dueSpec, ctx.zone, ctx.today) === "today";
 	const priorityHue = PRIORITY_HUE[task.priority];

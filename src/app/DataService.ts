@@ -1,12 +1,10 @@
 import { DateTime } from "luxon";
 import { DomainError } from "../domain/errors";
 import { focusedSec } from "../domain/focus";
-import { describeRule, effectiveSchedule, indexOccurrenceRecords, noteResolver, type OccurrenceContext, occurrenceRecordId, recordSpec } from "../domain/recurrence";
 import { describeRepeat, shownRepeat } from "../domain/repeat";
 import { sectionNameKey } from "../domain/sections";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "../domain/sortKey";
 import { tagDisplayPath } from "../domain/tags";
-import { doesRepeat } from "../domain/tasks";
 import { dateSpecWallDate, formatLatin, utcDateOf } from "../domain/time";
 import type { Task } from "../domain/types";
 import { type LoadResult, loadText } from "../persistence/CpbaseStore";
@@ -133,10 +131,9 @@ export class DataService {
 
 	/**
 	 * One CSV file per entity, content only (the host writes them). Columns are documented in
-	 * docs/export.md. Refused while read-only, like the JSON export. `ctx` is today, the display
-	 * zone and the week start: the current occurrence (the nextOccurrence column) and the rule in force depend on them.
+	 * docs/export.md. Refused while read-only, like the JSON export.
 	 */
-	exportCsv(ctx: OccurrenceContext): CsvFile[] {
+	exportCsv(): CsvFile[] {
 		if (this.store.readOnlyState !== null) {
 			throw new DomainError("ReadOnly", "Export is unavailable while the database is read-only.");
 		}
@@ -144,17 +141,13 @@ export class DataService {
 		const listName = (id: string): string => state.categories.get(id)?.name ?? id;
 		const habitName = (id: string): string => state.habits.get(id)?.name ?? "";
 		const tagName = (key: string): string => tagDisplayPath(state.tags, key);
-		const records = indexOccurrenceRecords(state.occurrenceRecords);
-		const noteOn = noteResolver(state, ctx);
 
 		const tasks = [...state.tasks.values()]
 			.sort(compareByCreation)
 			.map((t) => {
-				// Raw on purpose: the file shows what is stored (null for a series; see nextOccurrence).
 				const [scheduled, scheduledTz] = specParts(t.scheduled);
 				const [deadline, deadlineTz] = specParts(t.deadline);
-				const next = doesRepeat(t) ? effectiveSchedule(t, records.get(t.id) ?? [], ctx) : null;
-				const own = t.repeat === null ? null : shownRepeat(t, ctx);
+				const repeat = shownRepeat(t);
 				return [
 					t.id,
 					t.title,
@@ -172,13 +165,14 @@ export class DataService {
 					String(t.priority),
 					t.status,
 					cell(t.completedAt),
-					own !== null ? describeRepeat(own) : t.recurrence === null ? "" : describeRule(t.recurrence),
-					json(t.repeat ?? t.recurrence),
-					next === null ? "" : dateSpecWallDate(next),
+					repeat === null ? "" : describeRepeat(repeat),
+					json(t.repeat),
+					// A repeating task stands on its next date.
+					t.repeat === null || t.scheduled === null ? "" : dateSpecWallDate(t.scheduled),
 					t.sortKey,
 					t.createdAt,
 					t.modifiedAt,
-					cell(noteOn(t)?.path),
+					cell(t.descriptionNote?.path),
 				];
 			});
 
@@ -193,18 +187,6 @@ export class DataService {
 		const tags = [...state.tags.values()]
 			.sort((a, b) => compareSortKeys(a.key, b.key))
 			.map((t) => [t.key, t.displayName, cell(t.color), t.createdAt, t.modifiedAt]);
-
-		// The records of a series in the Trash keep their rows: the title comes from the trash entry (`trashed` true).
-		const trashedTitles = new Map<string, string>();
-		for (const e of state.trash.values()) for (const t of e.tasks) trashedTitles.set(t.id, t.title);
-		const occurrences = [...state.occurrenceRecords.values()]
-			.sort((a, b) => compareSortKeys(a.taskId, b.taskId) || compareSortKeys(a.occurrenceDate, b.occurrenceDate))
-			.map((r) => {
-				const live = state.tasks.get(r.taskId);
-				const title = live?.title ?? trashedTitles.get(r.taskId) ?? "";
-				const own = state.occurrenceOverrides.get(occurrenceRecordId(r.taskId, r.occurrenceDate));
-				return [r.taskId, title, bool(live === undefined && trashedTitles.has(r.taskId)), r.occurrenceDate, r.status, r.resolvedAt, bool(r.auto), cell(r.completedOn), cell(own?.note?.path), ...specParts(recordSpec(r))];
-			});
 
 		const sessions = [...state.focusSessions.values()]
 			.sort((a, b) => compareSortKeys(a.startedAt, b.startedAt) || compareSortKeys(a.id, b.id))
@@ -267,7 +249,6 @@ export class DataService {
 			{ name: "lists.csv", content: toCsv(["id", "name", "icon", "color", "isInbox", "sortKey", "createdAt", "modifiedAt"], lists) },
 			{ name: "sections.csv", content: toCsv(["id", "list", "listId", "name", "sortKey", "createdAt", "modifiedAt"], sections) },
 			{ name: "tags.csv", content: toCsv(["key", "displayName", "color", "createdAt", "modifiedAt"], tags) },
-			{ name: "occurrences.csv", content: toCsv(["taskId", "task", "trashed", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "note", "due", "dueTz"], occurrences) },
 			{
 				name: "focus-sessions.csv",
 				content: toCsv(

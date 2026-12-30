@@ -27,7 +27,7 @@ describe("Export CSV", () => {
 		const names = [...csv.parentElement!.querySelectorAll("button")].map((b) => b.textContent?.trim());
 		expect(names.indexOf("Export CSV")).toBe(names.indexOf("Export backup") + 1);
 		expect(q(m.root, ".cp-data").textContent).toContain(
-			"One CSV file per entity (tasks, lists, sections, tags, occurrences, focus sessions, habits, check-ins) in a new folder in your vault.",
+			"One CSV file per entity (tasks, lists, sections, tags, focus sessions, habits, check-ins) in a new folder in your vault.",
 		);
 		await click(csv);
 		expect(calls).toEqual(["csv"]);
