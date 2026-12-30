@@ -132,8 +132,8 @@ export function TaskProperties(props: {
 							anchor={repeatAnchor}
 							today={ctx.today}
 							weekStart={weekStart}
-							// "Yearly" keeps the date of a yearly repeat; a series keeps its first date whatever its rule.
-							seriesAnchor={rec?.anchor ?? (repeat?.rule.freq === "yearly" ? repeat.anchor : undefined)}
+							seriesAnchor={rec?.anchor}
+							keptAnchor={task.repeat === null ? undefined : repeat?.anchor}
 							explicitFor={repeatAnchor}
 							datesOf={(choice, n) => host.app.recurrence.datesAfterEdit(task.id, choice.rule, choice.end, n)}
 							readDate={dateReader(host, ctx.zone)}

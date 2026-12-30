@@ -229,13 +229,19 @@ async function faces(m: M7Mount) {
 	};
 }
 
-/** What the custom editor of the picker names as the coming dates, without a change. */
-async function comingText(m: M7Mount): Promise<string> {
+const option = (field: HTMLElement, label: string) => [...field.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith(label));
+const button = (field: HTMLElement, label: string) => [...field.querySelectorAll("button")].find((b) => b.textContent === label);
+
+/** The custom editor of the picker, opened on the repeat as it is. */
+async function customEditor(m: M7Mount): Promise<HTMLElement> {
 	const field = await openProp(await openDetails(m, "Gym"), "repeat");
-	const custom = [...field.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith("Custom"));
+	const custom = option(field, "Custom");
 	if (custom !== undefined) await click(custom);
-	return q(field, ".cp-repeat-sum small").textContent;
+	return field;
 }
+
+/** What the custom editor names as the coming dates, without a change. */
+const comingText = async (m: M7Mount): Promise<string> => q(await customEditor(m), ".cp-repeat-sum small").textContent;
 
 interface Said {
 	name: string;
@@ -284,9 +290,38 @@ describe("what a repeating task says about its repeat", () => {
 		const { mark, line } = await faces(m);
 		expect([mark, line]).toEqual(["Repeats every Fri", "Every Friday"]);
 		const field = await openProp(await openDetails(m, "Gym"), "repeat");
-		const weekly = [...field.querySelectorAll('[role="option"]')].find((o) => o.textContent?.startsWith("Weekly"));
-		expect(weekly?.textContent).toBe("Weeklyon Tuesday");
+		expect(option(field, "Weekly")?.textContent).toBe("Weeklyon Tuesday");
 		expect(await comingText(m)).toBe("Next Oct 6, 9, 16 …");
+	});
+
+	// A yearly repeat on Friday Oct 2 whose date moved alone to Tuesday Oct 6: the rule it has keeps its day, and a
+	// new one starts on the day shown.
+	const movedYearly = () => gym(rule({ freq: "yearly" }), {}, undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
+
+	it.each<[string, (field: HTMLElement) => Promise<unknown>, string]>([
+		["nothing changed", async () => undefined, "Yearly · Oct 2"],
+		["only the end changed", async (field) => click(button(field, "Ends after")), "Yearly · Oct 2"],
+		["another interval", async (field) => typeInto(q<HTMLInputElement>(field, '[aria-label="Interval"]'), "2"), "Every 2 years · Oct 6"],
+		["weeks instead", async (field) => click(button(field, "Week")), "Every Tuesday"],
+	])("words the custom editor of a moved yearly date as it would be saved: %s", async (_name, change, text) => {
+		const { m, id } = await movedYearly();
+		const field = await customEditor(m);
+		await change(field);
+		expect(q(field, ".cp-repeat-sum div").textContent).toBe(text);
+		await click(button(field, "Done"));
+		await settle();
+		const line = propValue(await openDetails(m, "Gym"), "repeat");
+		expect(line.startsWith(text)).toBe(true);
+		expect(taskById(m, id).status).toBe("open");
+	});
+
+	it.each<[string, RepeatRule, string]>([
+		["a yearly repeat keeps its day", rule({ freq: "yearly" }), "Yearlyon Oct 2"],
+		["another one would start on the day shown", fridays, "Yearlyon Oct 6"],
+	])("hints the yearly preset on a moved date: %s", async (_name, r, hint) => {
+		const { m } = await gym(r, {}, undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
+		const field = await openProp(await openDetails(m, "Gym"), "repeat");
+		expect(option(field, "Yearly")?.textContent).toBe(hint);
 	});
 
 	it.each<[string, Partial<TaskInput>, RepeatRule, RepeatEnd | undefined, string]>([

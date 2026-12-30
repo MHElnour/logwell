@@ -54,6 +54,11 @@ export interface PickerEnv {
 	 * day: they name it instead of `anchor`. Absent for a task that does not repeat yet.
 	 */
 	seriesAnchor?: LocalDate;
+	/**
+	 * For a task that keeps its own repeat: the date the words of its rule take their day from, while only the end changes.
+	 * Any other rule starts on `anchor`, and takes its day from there.
+	 */
+	keptAnchor?: LocalDate;
 	/** The end a repeat without one of its own gets: an end typed in Quick Add. The editor opens with it. */
 	end?: RepeatEnd;
 	/** The next `n` dates the task will have with this repeat, and its last one, or why it cannot have it: the only check of an end against its series. */
@@ -64,7 +69,7 @@ export interface PickerEnv {
 // -- Presets ----------------------------------------------------------------------------
 
 /** The preset listbox. A pick other than "Custom…" applies at once (`onPick`, null = Never); "Custom…" opens the editor (`onCustom`). */
-export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "seriesAnchor"> & {
+export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "seriesAnchor" | "keptAnchor"> & {
 	value: RepeatChoice | null;
 	/** Names the listbox (an element id). */
 	labelledBy: string;
@@ -77,6 +82,8 @@ export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "series
 }) {
 	const { value, anchor } = props;
 	const current = presetOf(value, anchor);
+	// Picking "Yearly" on a yearly repeat keeps it as it is.
+	const yearlyAnchor = props.seriesAnchor ?? (current === "yearly" ? props.keptAnchor : undefined);
 	const choose = (id: PresetId) => {
 		if (id === "custom") props.onCustom();
 		// The preset the value already is stays as stored (a series made "every Friday" with no explicit weekday is not rewritten).
@@ -89,7 +96,7 @@ export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "series
 				options={PRESET_IDS.map((id) => ({
 					id,
 					label: PRESET_LABEL[id],
-					hint: presetHint(id, anchor, props.seriesAnchor),
+					hint: presetHint(id, anchor, yearlyAnchor),
 					tail: id === "custom" ? <Icon host={props.host} icon={ICON.chevronRight} /> : undefined,
 				}))}
 				value={current}
@@ -127,10 +134,11 @@ type CustomProps = PickerEnv & { titleId: string; value: RepeatChoice | null; on
 /** The custom editor and, over it, the month its end date is picked in. Only Done changes the repeat. */
 export function RepeatCustom(props: CustomProps) {
 	const { host, titleId, value, weekStart } = props;
-	/** The first date of the series, which a rule that names no day follows. */
-	const start = props.seriesAnchor ?? props.anchor;
 	const [opened] = useState(() => draftOf(value, props.anchor, props.end));
 	const [draft, setDraft] = useState<RepeatDraft>(opened);
+	const isSameRule = value !== null && sameDraft({ ...draft, endKind: opened.endKind, endDate: opened.endDate, endCount: opened.endCount }, opened);
+	/** The date a rule that names no day follows: the first of the series, or what the rule keeps. */
+	const start = props.seriesAnchor ?? (isSameRule ? props.keptAnchor : undefined) ?? props.anchor;
 	const set = (patch: Partial<RepeatDraft>) => setDraft((d) => ({ ...d, ...patch }));
 	const [isPickingEnd, setPickingEnd] = useState(false);
 	// What has the focus when the editor appears: the interval first, and the date button on the way back from the month.
