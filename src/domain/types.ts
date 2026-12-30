@@ -54,7 +54,10 @@ export function isPriority(value: unknown): value is Priority {
 export interface Task {
 	id: ID;
 	title: string;
-	/** Always null on a repeating task: each of its days links its own note (`OccurrenceOverride`). */
+	/**
+	 * Always null on a task with a `recurrence`: each of its days links its own note (`OccurrenceOverride`). One with a
+	 * `repeat` links the note of the date it is on, which stays with the completed copy of that date.
+	 */
 	descriptionNote: DescriptionNote | null;
 	categoryId: ID;
 	tagKeys: string[];

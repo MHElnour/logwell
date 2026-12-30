@@ -47,7 +47,8 @@ import { movesIn, recordsOfTask, requireTask } from "./txReads";
 import type { WriteResult } from "./writes";
 
 // Repeating tasks. The only writer of occurrence records and,
-// with TaskService's create, schedule edit, reopen and duplicate, of `Task.recurrence`. Every method is
+// with TaskService's create, schedule edit, reopen and duplicate, of `Task.recurrence`; with its schedule edit, of
+// `Task.repeat`, through the moves of domain/repeatMoves.ts. Every method is
 // one store.run under the label it returns, so the Undo notice carries the exact store label.
 
 export const COMPLETE_OCCURRENCE_LABEL = "Complete occurrence";
