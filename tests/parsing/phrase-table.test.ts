@@ -1251,6 +1251,7 @@ describe("8. Dates", () => {
 			due("tomorrow", "end of tomorrow", "2026-10-08"),
 			due("a weekday is its next date", "end of Friday", "2026-10-09"),
 			due("a weekday of next week", "end of next week Friday", "2026-10-16"),
+			due("this and a weekday is its next date", "end of this Friday", "2026-10-09"),
 			due("the short word", "EOD", "2026-10-07"),
 		])("#324: the end of a period is a deadline on its last day: %s", (_name, row) => checkRow(row));
 
@@ -1286,6 +1287,7 @@ describe("8. Dates", () => {
 			due("by the end", "by the end of the month", "2026-10-31"),
 			due("before the end", "before end of March", "2027-03-31"),
 			due("due the end", "due end of next month", "2026-11-30"),
+			due("by the end of a weekday with this", "by end of this Friday", "2026-10-09"),
 			due("due by the end", "due by the end of next week", "2026-10-18"),
 			due("due on the end", "due on end of year", "2026-12-31"),
 			due("deadline the end", "deadline end of October", "2026-10-31"),

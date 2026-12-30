@@ -351,12 +351,12 @@ const ON_THE_DAY_RE = new RegExp(`${BOUNDARY}(on\\s+(the\\s+${DAY_NUMBER_PATTERN
 /** The words in front of a period that make its last day a scheduled date; `on` is the date's own word, as in `on the 20th`. */
 const LAST_DAY_OF = "(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of";
 /**
- * A period, in seven groups: `next week` before a weekday, and the weekday (not `sat` or `sun`, also everyday words);
+ * A period, in seven groups: `next week` or `this` before a weekday, and the weekday (not `sat` or `sun`, everyday words);
  * `today` or `tomorrow`; `the`, `this` or `next` before a day, week, month or year, and that word; a month by its name,
  * and its year (20xx: any other number is title text, `end of March 1200`), also after a dot or a comma (`Oct. 2027`,
  * `March, 2028`).
  */
-const PERIOD = `(?:(next\\s+week\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)|(?:(the|this|next)\\s+)?(day|week|month|year)|(${MONTH_PATTERN})(?:\\.?,?\\s+(20\\d{2})(?!\\s*\\p{Sc}))?)`;
+const PERIOD = `(?:(next\\s+week\\s+|this\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)|(?:(the|this|next)\\s+)?(day|week|month|year)|(${MONTH_PATTERN})(?:\\.?,?\\s+(20\\d{2})(?!\\s*\\p{Sc}))?)`;
 /**
  * The end or the last day of a period, and `EOD`. Groups: 1 the boundary, 2 the phrase, 3 `end of` with its words (not
  * set for `last day of` and `EOD`), 4 to 10 the period's (`PERIOD`).
@@ -494,10 +494,10 @@ const nextWeekDay = (weekday: Weekday, today: LocalDate): LocalDate => addDays(w
  * - a month by its name is this year's, or next year's once this year's has ended; with its year it is that one, and
  *   not read once it has ended;
  * - a day has an end and no last day: `EOD`, `day`, `the day` and `today` are today, `tomorrow` the day after, a weekday
- *   the first one from today on, and after `next week` that day of next week (`nextWeekDay`).
+ *   the first one from today on, also after `this`, and after `next week` that day of next week (`nextWeekDay`).
  */
 function periodEnd(m: RegExpMatchArray, today: LocalDate, weekStart: WeekStart): LocalDate | null {
-	const [, , phrase, endOf, nextWeek, weekday, dayWord, which, unit, monthName, yearText] = m.map((group: string | undefined) => group?.toLowerCase());
+	const [, , phrase, endOf, week, weekday, dayWord, which, unit, monthName, yearText] = m.map((group: string | undefined) => group?.toLowerCase());
 	const { year, month } = yearMonthOf(today);
 	const monthEnd = (ym: YearMonth): LocalDate => dateOf(dayNumOf(ym.year, ym.month, monthLength(ym.year, ym.month)));
 	const next = which === "next" ? 1 : 0;
@@ -514,7 +514,7 @@ function periodEnd(m: RegExpMatchArray, today: LocalDate, weekStart: WeekStart):
 	if (weekday !== undefined) {
 		const day = oneWeekday(weekday);
 		if (day === undefined) return null;
-		return nextWeek === undefined ? weekdayOnOrAfter(day, today) : nextWeekDay(day, today);
+		return week?.startsWith("next") === true ? nextWeekDay(day, today) : weekdayOnOrAfter(day, today);
 	}
 	if (unit === "day" && which !== undefined && which !== "the") return null;
 	return addDays(today, dayWord === "tomorrow" ? 1 : 0);
