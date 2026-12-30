@@ -134,6 +134,12 @@ export function isActiveSeries(task: Task): task is Task & { recurrence: Recurre
 }
 
 /**
+ * Whether completing the task completes one date of it and the task goes on, in either form of a repeat. A task that
+ * keeps its repeat itself (`Task.repeat`) is always open: a completed one has none.
+ */
+export const goesOn = (task: Task): boolean => task.repeat !== null || isActiveSeries(task);
+
+/**
  * Has a date a view can place: a schedule, a deadline, or a repeat rule (its occurrences). Only these tasks can be in
  * Today, Upcoming or on the calendar.
  */

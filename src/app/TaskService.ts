@@ -2,7 +2,7 @@ import { DomainError, invalidValue, refuseReadOnly } from "../domain/errors";
 import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
-import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, doesRepeat, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
+import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, doesRepeat, goesOn, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
 import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, requireRepeatEnd, requireRepeatRule, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
 import { requireRepeat } from "../domain/repeat";
@@ -173,9 +173,6 @@ function requireSectionIn(tx: Tx, sectionId: ID, categoryId: ID): void {
 	if (section === undefined) throw new DomainError("NotFound", "The section no longer exists.");
 	if (!isSectionOf(section, categoryId)) throw new DomainError("InvalidValue", "That section belongs to another list.");
 }
-
-/** Whether completing the task completes one date of it and the task goes on. */
-const goesOn = (task: Task): boolean => isRepeatingTask(task) || isActiveSeries(task);
 
 const NO_DEADLINE = "A repeating task has no deadline.";
 
