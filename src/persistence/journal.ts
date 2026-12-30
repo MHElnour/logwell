@@ -1,4 +1,4 @@
-import { type CollectionName, type DbData, isCollectionName } from "./schema";
+import { type CollectionName, type DbData, isCollectionName, schemaVersionOf } from "./schema";
 import { readRecord } from "./validate";
 
 // Record-level mutation log. Each save appends one line;
@@ -21,6 +21,10 @@ export interface JournalEntry {
 	ops: JournalOp[];
 	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
 	own?: string | null;
+	/** The entry is of a conflict copy that was still to be written and is all there is of its edits. */
+	copy?: true;
+	/** `DbMeta.linksStart` of the state `rev`, null when it never had calendar links. Entries of versions without them do not say. */
+	linksStart?: string | null;
 	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
 	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
@@ -68,9 +72,44 @@ function ownEntries(entries: readonly JournalEntry[], known: string | null): Jou
 	return own;
 }
 
+/** Whether a device's own journal knows `revision`, also when the entry of it was cut off or not written. */
+export function isLogged(entries: readonly JournalEntry[], revision: string): boolean {
+	return entries.some((e) => e.rev === revision || e.after === revision);
+}
+
 /** The entry of a device's own journal that says where the device stands: the last one. `hint` is the revision this device remembers. */
 export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
 	return ownEntries(entries, hint).at(-1) ?? null;
+}
+
+/**
+ * The last state with calendar links in a device's own journal, when every entry after it is of a version without them.
+ * Such a version could not read that state, so it went on from another one. Null when there is none.
+ */
+export function lastLinked(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
+	const known = ownEntries(entries, hint).reverse().find((e) => e.linksStart !== undefined);
+	return typeof known?.linksStart === "string" ? known : null;
+}
+
+/**
+ * What a device stood on up to `to`, that one included and the newest first. A version it went on from without a save of
+ * its own has this device's saves up to `own`, so the entries between them are left out: that version has them too, or
+ * the user was told of them. When the journal does not have `to`, that came after all it has.
+ */
+export function standingsUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
+	const own = ownEntries(entries, to);
+	const revisions = own.map((e) => e.rev);
+	const stood: JournalEntry[] = [];
+	const last = revisions.lastIndexOf(to);
+	for (let at = last === -1 ? own.length - 1 : last; at >= 0; ) {
+		const e = own[at]!;
+		stood.push(e);
+		// A save, a copy that was perhaps never written, or a save that only local storage knew of: it follows the entry before.
+		const follows = e.own === undefined || e.copy === true || (e.own === e.rev && e.base !== e.rev);
+		const held = typeof e.own !== "string" ? -1 : revisions.slice(0, at).lastIndexOf(e.own);
+		at = follows && held === -1 ? at - 1 : held;
+	}
+	return stood;
 }
 
 /** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
@@ -81,7 +120,10 @@ export function savedOnTop(entries: readonly JournalEntry[], earlier: string, la
 	return from !== -1 && from < to && own.slice(from, to).every((e) => e.own === undefined);
 }
 
-/** Applies ops to a copy of the data. Records are validated like file records. */
+/**
+ * Applies ops to a copy of the data. Records are validated like file records. The header takes the version of the
+ * content, so a replay that adds a calendar link and removes it again ends at 9, as the file did.
+ */
 export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 	const next: Record<string, unknown> = { ...data };
 	const copied = new Set<CollectionName>();
@@ -99,7 +141,8 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 			else map.set(op.id, record);
 		}
 	}
-	return next as unknown as DbData;
+	const result = next as unknown as DbData;
+	return { ...result, meta: { ...result.meta, schemaVersion: schemaVersionOf(result) } };
 }
 
 /**

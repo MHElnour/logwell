@@ -1,9 +1,11 @@
+import { hasDamagedValue, isReadableSend } from "../domain/caldav/event";
 import { isValidTagKey } from "../domain/tags";
 import { sectionNameKey } from "../domain/sections";
 import { clamp, isFiniteNumber } from "../domain/text";
 import { isInstant, isValidDateSpec, isValidLocalDate, isValidZone, latinDigits } from "../domain/time";
 import { isClockTime } from "../domain/habits";
 import type {
+	CalendarLink,
 	Category,
 	Checkin,
 	FocusGap,
@@ -51,6 +53,7 @@ import {
 	WEEK_STARTS,
 	isPriority,
 	isRecord,
+	isTextMap,
 } from "../domain/types";
 import { categoryNameKey } from "../domain/tasks";
 import { MAX_INTERVAL } from "../domain/recurrence";
@@ -68,7 +71,9 @@ import {
 	inboxCategory,
 	isSafeId,
 	readDeviceRevisions,
+	readLinksStart,
 	recordId,
+	schemaVersionOf,
 } from "./schema";
 import { REFERENCES } from "./references";
 
@@ -327,7 +332,7 @@ function readSyncLink(o: Obj, key: string): SyncLink {
 		return v;
 	};
 	const base = o.base;
-	if (!isRecord(base) || !Object.values(base).every((v) => typeof v === "string")) {
+	if (!isTextMap(base)) {
 		r.fail(`"base" must map field names to strings`);
 	}
 	// The flag and the mode are kept in memory only when not the default, so a link reads back exactly as written.
@@ -355,11 +360,36 @@ function readSyncLink(o: Obj, key: string): SyncLink {
 		ttId: r.nonEmptyString("ttId"),
 		ttProjectId: strictOptString("ttProjectId"),
 		etag: strictOptString("etag"),
-		base: { ...(base as Record<string, string>) },
+		base: { ...base },
 		noteBySync: r.boolean("noteBySync"),
 		lastPulledAt: strictOptString("lastPulledAt"),
 		modifiedAt: r.nonEmptyString("modifiedAt"),
 	};
+}
+
+/**
+ * Repairs instead of failing the load: the next sync finds an event by its name, so a damaged link is no reason to stop
+ * the user from writing. Without a readable task, calendar or event it is dropped, any other unreadable field is reset,
+ * each with an issue. Unknown fields are kept, and a link whose task is missing is kept silently.
+ */
+function readCalendarLink(o: Obj, issues: string[]): CalendarLink | null {
+	const { taskId, calendar, event, etag, base, sent, ...rest } = o;
+	const label = isNonEmptyString(taskId) ? `The calendar link of a task (${taskId})` : "A calendar link";
+	if (!isNonEmptyString(taskId) || !isNonEmptyString(calendar) || !isNonEmptyString(event)) {
+		issues.push(`${label} was damaged and has been removed.`);
+		return null;
+	}
+	const isEtag = etag === null || typeof etag === "string";
+	if (!isEtag) issues.push(`${label} had an unreadable event version, which was cleared.`);
+	// With one value damaged the others are not trusted either: the next sync then compares both sides anew. The same for
+	// a send without an answer, which only its values, its mark and the version it replaces together tell apart.
+	const isBase = isTextMap(base) && !hasDamagedValue(base);
+	const isSent = isTextMap(sent) && isReadableSend(sent) && isEtag;
+	const isKnown = isBase && (sent === undefined || isSent);
+	if (!isKnown) issues.push(`${label} had unreadable synced values, which were cleared.`);
+	// The time decides which of two links wins, so a text that is no time must not.
+	const modifiedAt = readTime(isInstant(o.modifiedAt) ? o.modifiedAt : null, label, issues);
+	return { ...rest, taskId, calendar, event, etag: isEtag ? etag : null, base: isKnown ? { ...base } : {}, ...(isKnown && isSent ? { sent: { ...sent } } : {}), modifiedAt };
 }
 
 function readOpaque(collection: CollectionName, o: Obj, key: string): OpaqueRecord {
@@ -824,6 +854,7 @@ function readMeta(raw: Obj): DbMeta {
 		baseRevision: typeof raw.baseRevision === "string" ? raw.baseRevision : null,
 		history,
 		deviceRevisions: readDeviceRevisions(raw.deviceRevisions),
+		...readLinksStart(raw),
 		writtenBy: typeof raw.writtenBy === "string" ? raw.writtenBy : "",
 		writtenAt: typeof raw.writtenAt === "string" ? raw.writtenAt : "",
 	};
@@ -831,7 +862,8 @@ function readMeta(raw: Obj): DbMeta {
 
 /** Validates a single record of a collection (used for journal replay). */
 export function readRecord(collection: CollectionName, value: unknown, key: string, issues: string[] = []): unknown {
-	const o = asObject(collection, value, 0);
+	// A calendar link that is not even an object is dropped like any damaged one.
+	const o = collection === "calendarLinks" && !isRecord(value) ? {} : asObject(collection, value, 0);
 	switch (collection) {
 		case "categories":
 			return readCategory(o, key, issues);
@@ -855,6 +887,8 @@ export function readRecord(collection: CollectionName, value: unknown, key: stri
 			return readOccurrenceOverride(o, issues);
 		case "syncLinks":
 			return readSyncLink(o, key);
+		case "calendarLinks":
+			return readCalendarLink(o, issues);
 		default:
 			return readOpaque(collection, o, key);
 	}
@@ -878,20 +912,32 @@ export function validateDb(raw: Obj, now: string): ValidatedDb {
 	const cols = emptyCollections();
 	for (const name of COLLECTIONS) {
 		const list = raw[name] ?? [];
-		if (!Array.isArray(list)) throw new CollectionError(name, null, "collection is not a list");
+		if (!Array.isArray(list)) {
+			if (name !== "calendarLinks") throw new CollectionError(name, null, "collection is not a list");
+			issues.push("The calendar links could not be read and have been removed.");
+			continue;
+		}
 		const target = cols[name] as Map<string, unknown>;
 		list.forEach((value, index) => {
 			const key = typeof value === "object" && value !== null ? recordId(name, value) : `#${index}`;
 			const record = readRecord(name, value, key, issues);
 			if (record === null) return; // a damaged record of a repairing reader, dropped with an issue
 			const id = recordId(name, record);
-			if (target.has(id)) throw new CollectionError(name, id, "duplicate ID");
+			if (target.has(id)) {
+				if (name !== "calendarLinks") throw new CollectionError(name, id, "duplicate ID");
+				issues.push(`A task (${id}) had two calendar links; the newer one was kept.`);
+				if ((record as CalendarLink).modifiedAt <= (target.get(id) as CalendarLink).modifiedAt) return;
+			}
 			target.set(id, record);
 		});
 	}
+	// A sync tool that merges text can put links under the header of an older build, which would open the file and drop
+	// them with its next save: an issue has it written at once under the right version.
+	const schemaVersion = schemaVersionOf({ meta, calendarLinks: cols.calendarLinks });
+	if (cols.calendarLinks.size > 0 && schemaVersion !== meta.schemaVersion) issues.push("The file holds calendar links but was marked as a version without them; the mark was corrected.");
 	const notes: string[] = [];
 	repairReferences(cols, now, issues, notes);
-	return { data: { meta, ...cols }, issues, notes };
+	return { data: { meta: { ...meta, schemaVersion }, ...cols }, issues, notes };
 }
 
 /**

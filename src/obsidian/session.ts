@@ -19,7 +19,8 @@ import { type NoticeAction, actionNotice, plainNotice, showError } from "./notic
 import { undoNotice } from "./undoNotice";
 import { LocalStorageReminderState } from "./reminderState";
 import { LocalStorageRenameQueue } from "./renameQueue";
-import { TICKTICK_TIMEOUT_MS, TickTickHttp } from "./tickTickHttp";
+import { REQUEST_TIMEOUT_MS } from "./http";
+import { TickTickHttp } from "./tickTickHttp";
 import { ConfirmationPrompter, type LinkFlowDeps, linkListFlow, unlinkListFlow } from "./tickTickFlow";
 import { LocalStorageTickTickDevice, LocalStorageTickTickPending, SecretStorageTickTickSecret } from "./tickTickPorts";
 import { askMissing, pickLinkOption, showFirstSyncPreview } from "./tickTickDialogs";
@@ -29,7 +30,7 @@ import { TickTickScheduler } from "./tickTickScheduler";
  * How long a database switch waits for the TickTick request in flight before it closes anyway. Longer than
  * the request timeout, so the request in flight has answered or failed by then and an answered create is linked.
  */
-export const SYNC_CLOSE_WAIT_MS = TICKTICK_TIMEOUT_MS + 1_000;
+export const SYNC_CLOSE_WAIT_MS = REQUEST_TIMEOUT_MS + 1_000;
 
 /** The main window's timers: they live as long as the plugin, and `close()` clears what is pending. */
 const windowTimers = {
@@ -259,7 +260,7 @@ export class DbSession {
 			stopSession();
 			stopNotes();
 		};
-		// The tasks a pull would move to Trash wait for Move to Trash or Keep.
+		// The tasks a pull would move to Trash wait for Move to trash or Keep.
 		const prompter = new ConfirmationPrompter({
 			state: () => this.app.store.state,
 			sync: this.sync,
@@ -376,6 +377,15 @@ export class DbSession {
 					this.announceClosingCopy(e.path);
 					break;
 				}
+				if (e.newer) {
+					// It waits on the Data page for an update of Logwell, unless it is not wanted.
+					actionNotice(
+						"A version of this database from a newer Logwell was replaced outside Obsidian. It was kept as a conflict copy, which this version of Logwell cannot read.",
+						[{ label: "Dismiss", run: () => this.resolveConflict(e.path, "theirs") }],
+						0,
+					);
+					break;
+				}
 				actionNotice(
 					"The database changed outside Obsidian while this device had other changes. The other version is now loaded; yours was kept as a conflict copy.",
 					[
@@ -392,9 +402,13 @@ export class DbSession {
 				this.app.store.notifyStatus();
 				actionNotice(
 					e.path === null
-						? "Changes this device saved earlier are missing from the database file, and no backup of them was found."
-						: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.",
-					e.path === null ? [] : [{ label: "Open conflict view", run: () => this.openConflictView() }],
+						? "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page."
+						: `Changes this device saved earlier are missing from the database file. ${
+								e.partial
+									? "What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too."
+									: "They were restored as a conflict copy."
+							}`,
+					[e.path === null ? { label: "Open Data page", run: () => this.openDataPage("backups") } : { label: "Open conflict view", run: () => this.openConflictView() }],
 					0,
 				);
 				break;
@@ -442,21 +456,27 @@ export class DbSession {
 		);
 	}
 
+	/** Shows this database's conflict copies. */
+	openConflictView(): Promise<void> {
+		return this.openDataPage("conflict copies");
+	}
+
 	/**
-	 * Shows this database's conflict copies. A closed session is no longer the
+	 * Shows the Data page of this database, for its `kept` copies. A closed session is no longer the
 	 * active one, so its database is made active again first, if the file exists.
 	 */
-	async openConflictView(): Promise<void> {
+	private async openDataPage(kept: "conflict copies" | "backups"): Promise<void> {
 		const { plugin } = this;
 		// Only a closed session can be reported as gone. The plugin's current session
 		// may have a file that is missing for a moment (a sync tool rewriting it), so it
 		// keeps the plain behavior: its own Data view.
 		if (plugin.session !== this && plugin.app.vault.getFileByPath(this.dbPath) === null) {
-			// The database is gone, so there is no conflict view to show for it, and
+			// The database is gone, so there is nothing to show for it, and
 			// opening the Data view of another database would be misleading.
-			const where = joinPath(dbBackupRoot(this.backupRoot, this.store.data.meta.dbId), "conflicts");
+			const [folder, view] = kept === "backups" ? ["snapshots", "on the Data page"] : ["conflicts", "in the conflict view"];
+			const where = joinPath(dbBackupRoot(this.backupRoot, this.store.data.meta.dbId), folder);
 			actionNotice(
-				`${this.dbPath} was not found. Its conflict copies are kept in ${where}. They show in the conflict view once the database file is back.`,
+				`${this.dbPath} was not found. Its ${kept} are kept in ${where}. They show ${view} once the database file is back.`,
 				[],
 				0,
 			);

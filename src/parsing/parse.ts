@@ -1,9 +1,9 @@
 import type { RepeatFreq, RepeatRule } from "../domain/types";
 import { resolveListName, resolveListPath } from "../domain/tasks";
 import { collapseWhitespace } from "../domain/text";
-import { sameDateSpec } from "../domain/time";
+import { dateSpecDate, sameDateSpec } from "../domain/time";
 import { TagNames, hasAllowedTagDepth, hasRepeatedTagName, isValidTagKey, normalizeTagKey, resolveTagName, tagPrefixes, withoutTagSign } from "../domain/tags";
-import { findDates, resolveDateSpec, todayOf, zoneNowOf, type DateCandidate, type DateOutcome, type RollKind } from "./dates";
+import { asSuggestion, findDates, resolveDateSpec, todayOf, zoneNowOf, type DateCandidate, type DateOutcome, type RollKind } from "./dates";
 import { isValidDuration } from "./duration";
 import { tokenAtCursor } from "./cursor";
 import { rebaseDecisions } from "./rebase";
@@ -138,7 +138,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	};
 
 	const drafts: Draft[] = [];
-	const dateEnv = { now: ctx.now, zone: ctx.zone, locale: ctx.locale, ...(ctx.eveningTime !== undefined ? { eveningTime: ctx.eveningTime } : {}) };
+	const dateEnv = { now: ctx.now, zone: ctx.zone, locale: ctx.locale, ...(ctx.eveningTime !== undefined ? { eveningTime: ctx.eveningTime } : {}), ...(ctx.weekStart !== undefined ? { weekStart: ctx.weekStart } : {}), dateField: ctx.dateField === true };
 
 	// Quoted phrases and escaped words are never read; the title keeps them (an escape without its backslash). An
 	// escaped word keeps the phrase it leads with it: the longest reading that starts at the word.
@@ -307,8 +307,8 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	}
 
 	// chrono reads the text with every taken span masked out.
-	const env = { ...dateEnv, repeatRange: repeatTokens.length > 0 };
-	const toInputCandidate = (c: DateCandidate): DateCandidate => ({ ...c, span: toInputSpan(c.span), textStart: reading.toInput(c.textStart) });
+	const env = { ...dateEnv, repeatRange: repeatTokens.length > 0, noRepeat: ctx.dateField !== true && repeatTokens.length === 0 };
+	const toInputCandidate = (c: DateCandidate): DateCandidate => ({ ...c, span: toInputSpan(c.span), textStart: reading.toInput(c.textStart), ...(c.number === undefined ? {} : { number: toInputSpan(c.number) }) });
 	const datesNow = (): DateCandidate[] =>
 		findDates(maskSpans(reading.text, taken.map(toReadingSpan)), env)
 			.map((c) => {
@@ -334,6 +334,7 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 			let kept = 0;
 			for (const t of taken) if (!freed.has(`${t.start}:${t.end}`)) taken[kept++] = t;
 			taken.length = kept;
+			env.noRepeat = ctx.dateField !== true && !drafts.some((d) => d.chip.kind === "recurrence" && !dropped.has(d));
 			dates = datesNow();
 		}
 	}
@@ -378,11 +379,19 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	const splits = (range: NonNullable<DateCandidate["range"]>, c: DateCandidate): boolean => (range.end.kind === "deadline" ? !picked : built && isPart(c) && !onWeekly(c) && (range.led || afterRepeat(c.span.start)));
 	// The starts of the ranges read as the task's schedule and deadline, by span.
 	const taskRangeStarts = new Set<string>();
-	const readings = dates.flatMap((c) => {
-		if (c.range === undefined || !splits(c.range, c)) return [c];
-		if (c.range.end.kind === "deadline") taskRangeStarts.add(`${c.range.start.span.start}:${c.range.start.span.end}`);
-		return [c.range.start, rangeEnd(c.range)];
-	});
+	// A date that is over, its day before today, is never applied as typed: it is offered, and its words stay in the title.
+	// Not beside a repeat, whose start and end may be over, nor in a date field.
+	const offeredIfOver = (c: DateCandidate): DateCandidate => {
+		const over = !typed && ctx.dateField !== true && !(picked && c.kind === "end") && c.outcome.status === "applied" && dateSpecDate(c.outcome.date, ctx.zone) < today;
+		return over ? { ...c, outcome: asSuggestion(c.outcome) } : c;
+	};
+	const readings = dates
+		.flatMap((c) => {
+			if (c.range === undefined || !splits(c.range, c)) return [c];
+			if (c.range.end.kind === "deadline") taskRangeStarts.add(`${c.range.start.span.start}:${c.range.start.span.end}`);
+			return [c.range.start, rangeEnd(c.range)];
+		})
+		.map(offeredIfOver);
 	// With no typed repeat the task's first time wins: a later time alone stays title text, with no chip ("Call at 4pm and
 	// at 5pm"). A time that is only a suggestion is not the first one; a later date keeps the rule below that the later
 	// value wins.
@@ -393,11 +402,17 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 		if (c.outcome.status === "applied" || c.outcome.status === "choice") timed = true;
 		return keep;
 	};
-	for (const c of readings.filter(firstTime)) {
+	for (const reading of readings.filter(firstTime)) {
+		// A repeat has no deadline: a day or a time joined to the end of a period is its start.
+		const c = reading.startsRepeat === true && (built || picked) ? { ...reading, kind: "scheduled" as const } : reading;
+		// A number inside a date's span that is title text (`Oct 31 1200 at 5pm`) stays when the date leaves the title.
+		if (c.number !== undefined) keptText.push(c.number);
 		if (!isPart(c)) {
 			// `ending`, `starting` … lead a date only next to a repeat; otherwise they stay title words. `until <date>`
-			// without a repeat is a deadline (decision 8).
-			if (c.repeatOnly) drafts.push(dateDraft(input, "scheduled", { start: c.textStart, end: c.span.end }, c.outcome));
+			// without a repeat is a deadline: the day the task must be done by. A date that is a deadline by its own text
+			// (`to the end of March`) is never scheduled: after such a word it is only offered, with the word.
+			if (c.repeatOnly && c.ownDeadline === true) drafts.push(offerDraft(input, c, "deadline"));
+			else if (c.repeatOnly) drafts.push(dateDraft(input, "scheduled", { start: c.textStart, end: c.span.end }, c.outcome));
 			else drafts.push(dateDraft(input, c.kind === "end" ? "deadline" : c.kind, c.span, c.outcome));
 		} else if (typed && !built && (c.kind === "end" || c.lead?.kind === "schedule" || c.lead?.kind === "end")) {
 			// A start or end part of a repeat Quick Add cannot build applies nothing.
@@ -473,8 +488,8 @@ function coveredText(input: string, spans: readonly Span[]): { atEnd: (span: Spa
 }
 
 /** A date read whole with its lead word, offered as "Use as date?" (or the choice it is), never applied as typed. */
-function offerDraft(input: string, c: DateCandidate): Draft {
-	const d = dateDraft(input, "scheduled", c.span, c.outcome);
+function offerDraft(input: string, c: DateCandidate, kind: "scheduled" | "deadline" = "scheduled"): Draft {
+	const d = dateDraft(input, kind, c.span, c.outcome);
 	if (d.chip.status === "applied") {
 		d.chip.status = "suggestion";
 		d.chip.notice = NOTICE.useAsDate;
@@ -567,13 +582,15 @@ function supersede(drafts: Draft[]): void {
  * and so is one between title words ("Call Ann tomorrow - about"). Parentheses with only removed text between them go ("Pay rent (@Work)", "Fix (@Work,
  * #home)", "((@Work))"), and so does a sentence's last punctuation after a repeat that leaves the title ("Plan meals
  * every sunday."). An escaped phrase loses its backslash (`escapes`, their indexes). Text the user kept as it is
- * (`literal`: a dismissed chip, a quoted or an escaped phrase) is never touched.
+ * (`literal`: a dismissed chip, a quoted or an escaped phrase) and a number inside a removed span that is title text are
+ * never touched.
  */
 function titleOf(input: string, chips: readonly Chip[], literal: readonly Span[], escapes: readonly number[], leaving: ReadonlySet<string>): string {
 	const n = input.length;
 	const applied = chips.filter((c) => c.status === "applied" || leaving.has(c.id));
 	const gone = new Uint8Array(n);
 	for (const c of applied) gone.fill(1, c.span.start, c.span.end);
+	for (const l of literal) gone.fill(0, l.start, l.end);
 	const kept = (i: number): boolean => literal.some((l) => l.start <= i && i < l.end);
 	const space = (i: number): boolean => i < 0 || i >= n || isSpaceChar(input.charAt(i));
 	// The first and the last word character of the title.

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import type { RequestUrlParam } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MemoryTickTickSecret, TickTickError, type TickTickErrorKind } from "../../src/app/ports";
+import { MemoryTickTickSecret, TickTickError, type RemoteErrorKind } from "../../src/app/ports";
 import type { TtTask } from "../../src/domain/ticktick/types";
-import { TICKTICK_API_BASE, TICKTICK_TIMEOUT_MS, TickTickHttp, type TickTickRequest } from "../../src/obsidian/tickTickHttp";
+import { type HttpRequest, REQUEST_TIMEOUT_MS } from "../../src/obsidian/http";
+import { TICKTICK_API_BASE, TickTickHttp } from "../../src/obsidian/tickTickHttp";
 import recorded from "../fixtures/ticktick/recorded.json";
 
 describe("the client", () => {
@@ -27,7 +28,7 @@ describe("the client", () => {
 		if (token !== null) secret.set(token);
 		const calls: RequestUrlParam[] = [];
 		const queue: (Reply | Error)[] = [];
-		const request: TickTickRequest = (param) => {
+		const request: HttpRequest = (param) => {
 			calls.push(param);
 			const next = queue.shift();
 			if (next === undefined) return Promise.reject(new Error("no reply queued"));
@@ -401,7 +402,7 @@ describe("the client", () => {
 		it("any other status is bad-response", async () => {
 			for (const status of [301, 400, 405, 418]) {
 				const e = await kindOf({ status });
-				expect(e.kind satisfies TickTickErrorKind).toBe("bad-response");
+				expect(e.kind satisfies RemoteErrorKind).toBe("bad-response");
 				expect(e.status).toBe(status);
 			}
 		});
@@ -424,19 +425,19 @@ describe("the client", () => {
 			const secret = new MemoryTickTickSecret();
 			secret.set(TOKEN);
 			let answer!: (v: { status: number; headers: Record<string, string>; text: string }) => void;
-			const request: TickTickRequest = () => new Promise((r) => (answer = r));
+			const request: HttpRequest = () => new Promise((r) => (answer = r));
 			const api = timeoutMs === undefined ? new TickTickHttp(secret, request) : new TickTickHttp(secret, request, { timeoutMs });
 			return { api, answer: () => answer({ status: 200, headers: {}, text: "{}" }) };
 		}
 
 		it("a read that never answers fails after 30 s as a network error, nothing applied", async () => {
-			expect(TICKTICK_TIMEOUT_MS).toBe(15_000);
+			expect(REQUEST_TIMEOUT_MS).toBe(15_000);
 			const { api } = stalled();
 			const got = api.getProjectData("p1").then(
 				() => null,
 				(e: unknown) => e,
 			);
-			await vi.advanceTimersByTimeAsync(TICKTICK_TIMEOUT_MS - 1);
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
 			let settled = false;
 			void got.then(() => (settled = true));
 			await vi.advanceTimersByTimeAsync(0);
@@ -478,7 +479,7 @@ describe("tag endpoints", () => {
 		const secret = new MemoryTickTickSecret();
 		secret.set("token");
 		const calls: RequestUrlParam[] = [];
-		const request: TickTickRequest = (param) => {
+		const request: HttpRequest = (param) => {
 			calls.push(param);
 			const next = replies.shift();
 			if (next === undefined) return Promise.reject(new Error("no reply queued"));

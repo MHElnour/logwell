@@ -77,7 +77,7 @@ const FENCES = [
 		allowed: { [TIME]: ["DAY_MS", "fmtMin"], "src/ui/format.ts": ["formatAgo"] },
 	},
 	{
-		message: "How long a task with no planned duration lasts is decided in src/domain/calendar.ts (layoutWeek): share that rule, do not write it again.",
+		message: "How long a task with no planned duration lasts is decided in src/domain/calendar.ts (calendarDurationOf, plannedDurationOf): share that rule, do not write it again.",
 		selectors: [
 			`:matches(ConditionalExpression, LogicalExpression, ReturnStatement) > Identifier[name='DEFAULT_DURATION_MIN']`,
 			`BinaryExpression[operator=/^[<>]=?$/]:matches([left.raw=/^[01]$/], [right.raw=/^[01]$/]) > :matches(MemberExpression[property.name='plannedDurationMin'], Identifier${PLANNED})`,
@@ -87,7 +87,7 @@ const FENCES = [
 			// The field under another name: unpacked, or held by a constant.
 			`:function:has(:matches(ObjectPattern > Property[shorthand=false][key.name='plannedDurationMin'], VariableDeclarator[init.property.name='plannedDurationMin'])) :matches(${FALLBACK}, ReturnStatement) > ${HALF_HOUR}`,
 		],
-		allowed: { "src/domain/calendar.ts": ["layoutWeek"], "src/ui/calendar/dnd.ts": ["resolveDrop"], "src/ui/focus/Controls.tsx": ["FocusTaskCard"] },
+		allowed: { "src/domain/calendar.ts": ["calendarDurationOf"] },
 	},
 	{
 		message: "Line endings are unixLineEnds (src/domain/text.ts).",

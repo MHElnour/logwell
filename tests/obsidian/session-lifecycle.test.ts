@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settle } from "../ui/app-helpers";
 import { FocusService } from "../../src/app/FocusService";
@@ -10,7 +8,7 @@ import { plainRule } from "../../src/domain/recurrence";
 import { SAVE_DEBOUNCE_MS } from "../../src/persistence/CpbaseStore";
 import { CURRENT_SCHEMA_VERSION, createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
-import { descendant, emptyDbText, load, makeTask, withTask } from "../persistence/fixtures";
+import { atSchema, descendant, emptyDbText, frozenText, load, makeTask, withTask } from "../persistence/fixtures";
 import { type FakeApp, fakeApp, fileOf, loadPlugin } from "./fake-vault";
 
 // The plugin's database lifecycle over a fake vault: opening (migration and repair notices, ending exhausted series),
@@ -68,7 +66,6 @@ const B = "B.cpbase";
 const PATH = "Checkpoint.cpbase";
 /** When the schema 6 and 7 fixtures were written; the Trash entries they hold are fresh only at this time, so a test that keeps such a file as it is pins the clock here. */
 const FIXTURE_WRITTEN_AT = new Date("2026-10-07T08:00:00.000Z");
-const fixture = (version: number) => readFileSync(join(import.meta.dirname, "..", "fixtures", `schema-v${version}.cpbase`), "utf8");
 
 /** Two databases, A and B. */
 function setup(): FakeApp {
@@ -129,7 +126,7 @@ describe("opening a database", () => {
 
 	it("opening a v1 database shows the upgrade notice once", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(1));
+		fake.files.set(PATH, frozenText(1));
 		await loadPlugin(fake, PATH);
 		expect(upgrades()).toHaveLength(1);
 		expect(upgrades()[0]).toContain("from schema 1 to 8");
@@ -137,7 +134,7 @@ describe("opening a database", () => {
 
 	it("the modify event for the migration's own save does not announce it again", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(1));
+		fake.files.set(PATH, frozenText(1));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.session!.store.flush();
 		fake.fire("modify", fileOf(PATH));
@@ -148,7 +145,7 @@ describe("opening a database", () => {
 
 	it("re-selecting the already active v1 database announces its migration once per migration", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(1));
+		fake.files.set(PATH, frozenText(1));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.setActiveDatabase(PATH);
 		// The first open rewrote the file at the current schema, so the second open has nothing to migrate.
@@ -157,7 +154,7 @@ describe("opening a database", () => {
 
 	it("two opens queued at start-up (layout ready plus a settings change) announce once", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(1));
+		fake.files.set(PATH, frozenText(1));
 		const plugin = await loadPlugin(fake, PATH);
 		await Promise.all([plugin.openActiveDatabase(), plugin.onSettingChanged("activeDatabasePath")]);
 		expect(upgrades()).toHaveLength(1);
@@ -165,14 +162,14 @@ describe("opening a database", () => {
 
 	it("opening a current-schema database shows no upgrade notice", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(8));
+		fake.files.set(PATH, frozenText(8));
 		await loadPlugin(fake, PATH);
 		expect(upgrades()).toHaveLength(0);
 	});
 
 	it("opening a v3 database shows the upgrade notice once", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(3));
+		fake.files.set(PATH, frozenText(3));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.session!.store.flush();
 		fake.fire("modify", fileOf(PATH));
@@ -184,7 +181,7 @@ describe("opening a database", () => {
 
 	it("opening a v2 database shows the upgrade notice once", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(2));
+		fake.files.set(PATH, frozenText(2));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.setActiveDatabase(PATH);
 		expect(upgrades()).toHaveLength(1);
@@ -194,7 +191,7 @@ describe("opening a database", () => {
 	it("#104: two sections with one name: opening says so on each open and leaves the file as it is", async () => {
 		vi.setSystemTime(FIXTURE_WRITTEN_AT);
 		// Week 2 renamed to Week 1 in the same list, as a merge or another device can leave it.
-		const text = fixture(8).replace('"name":"Week 2","nameKey":"week 2"', '"name":"Week 1","nameKey":"week 1"');
+		const text = frozenText(8).replace('"name":"Week 2","nameKey":"week 2"', '"name":"Week 1","nameKey":"week 1"');
 		const fake = fakeApp();
 		fake.files.set(PATH, text);
 		const plugin = await loadPlugin(fake, PATH);
@@ -214,8 +211,8 @@ describe("opening a database", () => {
 		const RENT = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 		const GYM = "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8";
 		const fake = fakeApp();
-		const text = fixture(5).replace('"end":{"count":12,"kind":"count"}', '"end":{"count":1,"kind":"count"}');
-		if (text === fixture(5)) throw new Error("the fixture's rent line changed");
+		const text = frozenText(5).replace('"end":{"count":12,"kind":"count"}', '"end":{"count":1,"kind":"count"}');
+		if (text === frozenText(5)) throw new Error("the fixture's rent line changed");
 		fake.files.set(PATH, text);
 		const plugin = await loadPlugin(fake, PATH);
 		const tasks = plugin.session!.store.data.tasks;
@@ -230,10 +227,10 @@ describe("opening a database", () => {
 	it("an untouched current-schema (v8) database is not rewritten", async () => {
 		vi.setSystemTime(FIXTURE_WRITTEN_AT);
 		const fake = fakeApp();
-		fake.files.set(PATH, fixture(8));
+		fake.files.set(PATH, frozenText(8));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.session!.store.flush();
-		expect(fake.files.get(PATH)).toBe(fixture(8));
+		expect(fake.files.get(PATH)).toBe(frozenText(8));
 	});
 });
 
@@ -531,7 +528,7 @@ describe("closing a session", () => {
 		it("a rename queue that throws on save: the store still closes, and the user is told", async () => {
 			const fake = setup();
 			// The database is newer than this plugin: it is read-only, so renames wait.
-			fake.files.set(A, emptyDbText("db-a", "r-aaaaaaaaaaaa").replace(`"schemaVersion":${CURRENT_SCHEMA_VERSION}`, `"schemaVersion":${CURRENT_SCHEMA_VERSION + 1}`));
+			fake.files.set(A, atSchema(emptyDbText("db-a", "r-aaaaaaaaaaaa"), CURRENT_SCHEMA_VERSION + 1));
 			const plugin = await loadPlugin(fake, A);
 			const session = plugin.session!;
 			await session.app.noteRenames.rewriteNotePaths("X.md", "Y.md", false); // saved at once; the cooldown starts
@@ -741,6 +738,66 @@ describe("conflict copies and 'Open conflict view'", () => {
 		expect(msg).toMatch(/back/);
 	});
 
+	it("#348: the backups of a closed database whose file is gone: 'Open Data page' opens nothing, and names where they are kept", async () => {
+		const fake = setup();
+		const plugin = await loadPlugin(fake, A);
+		const old = plugin.session!;
+		await plugin.setActiveDatabase(B);
+		fake.files.delete(A);
+		emit(old, { type: "lost-revision", revision: "r-lost", path: null });
+		const openApp = vi.spyOn(plugin, "openApp").mockResolvedValue(null);
+		await notices.actions.at(-1)!.run("Open Data page");
+		expect(openApp).not.toHaveBeenCalled();
+		expect(notices.actions.at(-1)!.message).toBe(`${A} was not found. Its backups are kept in config/plugins/logwell/backups/db-a/snapshots. They show on the Data page once the database file is back.`);
+	});
+
+	const elsewhere = (text: string, revision: string) => descendant(text, (d) => withTask(d, makeTask(revision)).next, revision);
+	/** A quit tells of a conflict copy and is cancelled, and its notice stays while the other database is opened. */
+	async function switchedAfterQuit(fake: FakeApp) {
+		const plugin = await loadPlugin(fake, A);
+		const other = elsewhere(fake.files.get(A)!, "r-other");
+		await plugin.session!.app.tasks.create({ title: "Water the plants" });
+		fake.files.set(A, other);
+		await plugin.session!.store.flushBeforeQuit();
+		const notice = notices.actions.find((n) => n.labels.includes("Keep theirs"))!;
+		const [handled] = conflictCopies(fake);
+		await plugin.setActiveDatabase(B);
+		return { plugin, other, notice, handled };
+	}
+
+	it("#348: Keep theirs in the notice of a database that was closed since: nothing is told when it is opened again", async () => {
+		const fake = setup();
+		const { plugin, other, notice, handled } = await switchedAfterQuit(fake);
+		await notice.run("Keep theirs");
+		expect(conflictCopies(fake)).not.toContain(handled);
+		notices.actions.length = 0;
+		await plugin.setActiveDatabase(A);
+		expect(fake.files.get(A)).toBe(other);
+		expect(notices.actions).toEqual([]);
+		expect(notices.errors).toEqual([]);
+	});
+
+	it("#348: Keep theirs in the notice of a database that was closed since: a later version without what was saved there meanwhile is told", async () => {
+		const fake = setup();
+		const { plugin, other, notice, handled } = await switchedAfterQuit(fake);
+		const later = elsewhere(other, "r-later");
+		fake.files.set(A, later);
+		await plugin.setActiveDatabase(A);
+		await plugin.session!.app.tasks.create({ title: "Call the bank" });
+		await plugin.session!.store.flush();
+		await notice.run("Keep theirs");
+		expect(conflictCopies(fake)).not.toContain(handled);
+		await plugin.setActiveDatabase(B);
+
+		notices.actions.length = 0;
+		fake.files.set(A, elsewhere(later, "r-final"));
+		await plugin.setActiveDatabase(A);
+		expect(titles(fake.files.get(A))).not.toContain("Call the bank");
+		expect(notices.actions.map((n) => n.labels)).toEqual([["Open conflict view"]]);
+		expect(conflictCopies(fake).some((p) => titles(fake.plugin.files.get(p)).includes("Call the bank"))).toBe(true);
+		expect(notices.errors).toEqual([]);
+	});
+
 	it("for the current session whose file is momentarily missing (a sync tool rewriting it): still opens the Data view", async () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
@@ -807,6 +864,48 @@ describe("conflict copies and 'Open conflict view'", () => {
 			expect(notice.labels).toEqual(labels);
 			expect(notice.message).toBe("Database file is damaged or has a merge conflict. It is read-only; nothing is written until you choose.");
 		});
+	});
+
+	it.each([
+		{ name: "one this version can restore", newer: undefined, labels: ["Keep mine", "Keep theirs"] },
+		{ name: "one that needs a newer version of Logwell", newer: true, labels: ["Dismiss"] },
+	])("the notice of a conflict copy, $name, offers $labels", async ({ newer, labels }) => {
+		const plugin = await loadPlugin(setup(), A);
+		emit(plugin.session, { type: "conflict", path: "conflicts/x.cpbase", newer });
+		const notice = notices.actions.at(-1)!;
+		expect(notice.labels).toEqual(labels);
+		expect(notice.timeout).toBe(0);
+		if (newer) {
+			const dismiss = vi.spyOn(plugin.session!.app.store, "keepTheirs").mockResolvedValue(undefined);
+			await notice.run("Dismiss");
+			expect(dismiss).toHaveBeenCalledWith("conflicts/x.cpbase");
+		}
+	});
+
+	it.each([
+		{ name: "all of them in a copy", event: { path: "conflicts/x.cpbase" }, message: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.", labels: ["Open conflict view"] },
+		{
+			name: "some of them in a copy",
+			event: { path: "conflicts/x.cpbase", partial: true as const },
+			message: "Changes this device saved earlier are missing from the database file. What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too.",
+			labels: ["Open conflict view"],
+		},
+		{
+			name: "none of them in a copy",
+			event: { path: null },
+			message: "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page.",
+			labels: ["Open Data page"],
+		},
+	])("#348: the notice of saved changes missing from the file, with $name, says so and leads there", async ({ event, message, labels }) => {
+		const plugin = await loadPlugin(setup(), A);
+		emit(plugin.session, { type: "lost-revision", revision: "r-lost", ...event });
+		const notice = notices.actions.at(-1)!;
+		expect(notice.message).toBe(message);
+		expect(notice.labels).toEqual(labels);
+		expect(notice.timeout).toBe(0);
+		const openApp = vi.spyOn(plugin, "openApp").mockResolvedValue(null);
+		await notice.run(labels[0]);
+		expect(openApp).toHaveBeenCalledWith("data");
 	});
 
 	it("#118: a change listener that throws: the write still succeeds, the other listeners run, the error is shown, and an outside change still offers Keep mine", async () => {

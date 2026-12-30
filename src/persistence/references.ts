@@ -199,6 +199,8 @@ export const REFERENCES: readonly ReferenceRule[] = [
 	row({ from: "syncLinks", field: "logwellId", to: "tasks", refsOf: (l) => (l.kind === "task" ? [l.logwellId] : []), live: "keep", load: "keep" }),
 	row({ from: "syncLinks", field: "logwellId", to: "categories", refsOf: (l) => (l.kind === "list" ? [l.logwellId] : []), live: "keep", load: "keep" }),
 	row({ from: "syncLinks", field: "logwellId", to: "sections", refsOf: (l) => (l.kind === "section" ? [l.logwellId] : []), live: "keep", load: "keep" }),
+	// A calendar link outlives its task: it names the event the next sync deletes.
+	row({ from: "calendarLinks", field: "taskId", to: "tasks", refsOf: (l) => [l.taskId], live: "keep", load: "keep" }),
 ];
 
 /**

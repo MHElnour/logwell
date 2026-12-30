@@ -118,7 +118,7 @@ export async function unlinkListFlow(
 export interface PrompterDeps {
 	state: () => DbData;
 	sync: Pick<SyncService, "trashMissing" | "keepMissing">;
-	/** `store.undoMark()`, taken right before Move to Trash writes. */
+	/** `store.undoMark()`, taken right before Move to trash writes. */
 	undoMark: () => number;
 	ask: (pending: PendingTrash, listName: string) => Promise<"trash" | "keep" | null>;
 	/** A notice with an Undo button for the write that ran under the store label `label` after `mark`. */
@@ -132,7 +132,7 @@ const keyOf = (p: PendingTrash): string => `${p.listId}|${p.reason}|${p.tasks.ma
 /**
  * Asks about each pending confirmation of the latest sync, one dialog at a time. A set that was asked is not asked
  * again while it stays the same (every pull reports it again): closing the dialog means "decide later", and the
- * question returns when the set changes or the next session starts. Move to Trash is one undo step; Keep writes only
+ * question returns when the set changes or the next session starts. Move to trash is one undo step; Keep writes only
  * links and so offers no Undo.
  */
 export class ConfirmationPrompter {

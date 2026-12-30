@@ -16,9 +16,17 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A plain object whose values are all strings (the field hashes of a sync link). */
+export function isTextMap(value: unknown): value is Record<string, string> {
+	return isRecord(value) && Object.values(value).every((v) => typeof v === "string");
+}
+
 export type DateSpec =
 	| { kind: "date"; date: LocalDate }
 	| { kind: "datetime"; local: LocalDateTime; tz: string };
+
+/** A `DateSpec` with a clock time. */
+export type TimedDateSpec = Extract<DateSpec, { kind: "datetime" }>;
 
 export interface DescriptionNote {
 	path: string;
@@ -182,6 +190,33 @@ export interface SyncLink {
 
 export function syncLinkId(kind: SyncLinkKind, logwellId: ID): string {
 	return `${kind}:${logwellId}`;
+}
+
+/**
+ * The calendar event of a task. Keyed by `taskId`, so a task has one at most. A link whose task is gone (its Trash was
+ * emptied) stays: it names the event the next sync deletes. No address, user name or password is ever stored here.
+ */
+export interface CalendarLink {
+	taskId: ID;
+	/** A random id of the connection the link was made with; the settings hold the same id. A link of another connection says nothing about the calendar connected now. */
+	calendar: string;
+	/** The event's file name in the calendar. */
+	event: string;
+	/**
+	 * The version of the event that was last read or written; null when that is not known, so the event is read again. It
+	 * says `base`, but for the cancelled event of a finished task: there `base` is what both sides agreed on before.
+	 */
+	etag: string | null;
+	/** What the event said when it was last read or written, one short text per field (`SyncedValues`). Empty, or with a mark only, when not known. */
+	base: Record<string, string>;
+	/**
+	 * What was sent last over that version, in the form of `base` and with the mark of the send; gone once the server
+	 * answered. With no values in `base` no event is expected until this send is there: it is new or was cancelled, or a
+	 * delete is open too. Empty itself, it says that the event is being deleted.
+	 */
+	sent?: Record<string, string>;
+	/** Set on every write; lets a backup import merge newer-wins. */
+	modifiedAt: Instant;
 }
 
 /** A stored record the plugin round-trips without interpreting its fields (saved filters). */
@@ -411,7 +446,7 @@ export interface Recurrence {
 
 export interface ReopenedDate {
 	date: LocalDate;
-	/** The day it was reopened, in the display zone. */
+	/** The day it was reopened, as the app showed it then. */
 	on: LocalDate;
 }
 
@@ -426,9 +461,11 @@ export interface OccurrenceRecord {
 	/** True only on records of earlier versions, which skipped the missed dates automatically; new ones are false. */
 	auto: boolean;
 	/**
-	 * The local day the record was resolved: completed (done) or skipped by hand. After completion counts
-	 * from it (a skip counts from the skip day). Null for automatic skips (and for some older records);
-	 * those count from their date.
+	 * The day the record was resolved, completed (done) or skipped by hand: the day the app showed then. After completion
+	 * counts from it (a skip counts from the skip day), so for a rule that counts from completion with a time it is the
+	 * day in the zone of that time, where the dates of the series are days (not in records written up to 0.7.0). It is
+	 * not the day the app shows for `resolvedAt` now. Null for automatic skips (and for some older records); those count
+	 * from their date.
 	 */
 	completedOn: LocalDate | null;
 	/**

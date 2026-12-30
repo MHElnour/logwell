@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, flushEffects, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, dayButtons, dayText, drawn, fakePopoverLayout, fakeResizeObserver, flushEffects, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, notePicker, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
 import { cal, entries, entryName, openCalendar } from "./calendar-helpers";
 import { updateTask } from "../../src/ui/actions";
 import { requestRepeatEdit, setRepeat } from "../../src/ui/repeatActions";
@@ -303,6 +303,13 @@ describe("details pane", () => {
 				await click(popDay(pop(d)!, "2026-12-01"));
 				expect([dateLine(d).value, monthName(d), timeLine(d).value]).toEqual(["Tue, Dec 1, 2026", "December 2026", "09:00"]);
 				expect(document.activeElement).toBe(popDay(pop(d)!, "2026-12-01"));
+			});
+
+			it("#324: the date line reads the last day of the week by the week start setting", async () => {
+				const { d, m } = await dates();
+				m.host.settings = () => ({ ...DEFAULT_SETTINGS, weekStart: "SU" });
+				await typeInto(dateLine(d), "last day of week");
+				expect(picked(d)).toEqual(["2026-10-03"]);
 			});
 
 			it.each<{ name: string; line: (d: HTMLElement) => HTMLInputElement; typed: string; says: string }>([
@@ -878,6 +885,144 @@ describe("details pane", () => {
 			await settle();
 			expect(named(d, ".cp-description .cp-section-heading button")).toEqual(["Relink", "Unlink"]);
 			expect(q(d, ".cp-note-card").getAttribute("role")).toBe("status");
+		});
+
+		const button = (d: HTMLElement, name: string) => qa<HTMLButtonElement>(d, ".cp-description button").find((b) => b.textContent === name)!;
+		const pressButton = async (d: HTMLElement, name: string) => {
+			button(d, name).focus();
+			button(d, name).click();
+			await settle();
+		};
+
+		/** The details of a task over the files Plan.md and Archive/Plan.md, with a note picker that works as Obsidian's. */
+		const openNoted = async () => {
+			const picker = notePicker();
+			const { h, host, root } = await mountApp();
+			host.pickNote = picker.pickNote;
+			h.notes.files.set("Plan.md", "body");
+			const { task } = await h.app.tasks.create({ title: "Noted" });
+			const d = await openTask(root, "Noted");
+			const lose = async () => {
+				h.notes.files.delete("Plan.md");
+				h.notes.files.set("Archive/Plan.md", "body");
+				host.noteEvents.emit("note", "Plan.md");
+				await settle();
+			};
+			return { h, task, d, picker, lose };
+		};
+
+		it.each<[string, (m: Awaited<ReturnType<typeof openNoted>>) => Promise<void>, string]>([
+			[
+				"linking a note",
+				async ({ d, picker }) => {
+					await pressButton(d, "Link existing note");
+					picker.close("Plan.md");
+					await settle();
+				},
+				"Change",
+			],
+			[
+				"unlinking",
+				async ({ h, d, task }) => {
+					await h.app.tasks.linkNote(task.id, "Plan.md");
+					await settle();
+					await pressButton(d, "Unlink");
+				},
+				"Link existing note",
+			],
+			[
+				"relinking to the suggested note",
+				async ({ h, d, task, lose }) => {
+					await h.app.tasks.linkNote(task.id, "Plan.md");
+					await lose();
+					await pressButton(d, "Relink to Archive/Plan.md");
+				},
+				"Change",
+			],
+		])("#351: %s leaves the focus on the button in its place, and a later change does not move it", async (_name, act, focused) => {
+			const m = await openNoted();
+			await act(m);
+			expect(document.activeElement).toBe(button(m.d, focused));
+			(document.activeElement as HTMLElement).blur();
+			await (focused === "Change" ? m.h.app.tasks.unlinkNote(m.task.id) : m.h.app.tasks.linkNote(m.task.id, "Plan.md"));
+			await settle();
+			expect(document.activeElement).toBe(document.body);
+		});
+
+		it("#351: the focus moved to another control before the link is written stays there", async () => {
+			const { d, picker } = await openNoted();
+			await pressButton(d, "Link existing note");
+			picker.close("Plan.md");
+			const title = q<HTMLTextAreaElement>(d, ".cp-details-title");
+			title.focus();
+			await settle();
+			expect(button(d, "Change")).toBeDefined();
+			expect(document.activeElement).toBe(title);
+		});
+
+		it.each<[string, "linkNote" | "unlinkNote", (m: Awaited<ReturnType<typeof openNoted>>) => Promise<void>]>([
+			[
+				"a refused link",
+				"linkNote",
+				async ({ d, picker }) => {
+					await pressButton(d, "Link existing note");
+					picker.close("Plan.md");
+					await settle();
+				},
+			],
+			[
+				"a refused unlink",
+				"unlinkNote",
+				async ({ h, d, task }) => {
+					await h.app.tasks.linkNote(task.id, "Plan.md");
+					await settle();
+					await pressButton(d, "Unlink");
+				},
+			],
+			[
+				"picking the note that is already linked",
+				"linkNote",
+				async ({ h, d, task, picker }) => {
+					await h.app.tasks.linkNote(task.id, "Plan.md");
+					await settle();
+					await pressButton(d, "Change");
+					picker.close("Plan.md");
+					await settle();
+				},
+			],
+			[
+				"picking a note that was linked elsewhere while the picker was open",
+				"linkNote",
+				async ({ h, d, task, picker }) => {
+					await pressButton(d, "Link existing note");
+					await h.app.tasks.linkNote(task.id, "Plan.md");
+					await settle();
+					picker.close("Plan.md");
+					await settle();
+				},
+			],
+		])("#351: after %s, a later change does not pull the focus", async (name, write, act) => {
+			const m = await openNoted();
+			const { h, task } = m;
+			if (name.startsWith("a refused")) vi.spyOn(h.app.tasks, write).mockRejectedValueOnce(new Error("read-only"));
+			await act(m);
+			(document.activeElement as HTMLElement).blur();
+			const linked = h.app.store.state.tasks.get(task.id)!.descriptionNote !== null;
+			await (linked ? h.app.tasks.unlinkNote(task.id) : h.app.tasks.linkNote(task.id, "Plan.md"));
+			await settle();
+			expect(document.activeElement).toBe(document.body);
+		});
+
+		it("#351: a cancelled note picker leaves the focus on its button, and a link made elsewhere does not move it", async () => {
+			const { h, task, d, picker } = await openNoted();
+			await pressButton(d, "Link existing note");
+			picker.close(null);
+			await settle();
+			expect(document.activeElement).toBe(button(d, "Link existing note"));
+			(document.activeElement as HTMLElement).blur();
+			await h.app.tasks.linkNote(task.id, "Plan.md");
+			await settle();
+			expect(document.activeElement).toBe(document.body);
 		});
 	});
 

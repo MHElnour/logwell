@@ -9,13 +9,16 @@ const MAX_TITLE_LENGTH = 500;
 /** The longest estimate a task may have, in minutes (a day). */
 export const MAX_DURATION_MIN = 1440;
 
-/** The title is required and nonempty after trimming. */
+/** The title is required and nonempty after trimming. One that is too long is cut before the character that passes the limit. */
 export function requireTitle(raw: string): string {
 	const title = normalizedText(raw);
 	if (title.length === 0) {
 		throw new DomainError("TitleRequired", "A task needs a title.");
 	}
-	return title.slice(0, MAX_TITLE_LENGTH);
+	if (title.length <= MAX_TITLE_LENGTH) return title;
+	const end = new Intl.Segmenter().segment(title).containing(MAX_TITLE_LENGTH)?.index;
+	// A first character that is longer than a title has no whole part to keep.
+	return title.slice(0, end || MAX_TITLE_LENGTH).trimEnd();
 }
 
 export function categoryNameKey(name: string): string {

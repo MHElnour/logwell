@@ -1,4 +1,4 @@
-import type { Category, Checkin, FocusSession, Habit, Instant, OccurrenceOverride, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
+import type { CalendarLink, Category, Checkin, FocusSession, Habit, Instant, OccurrenceOverride, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
 import { INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
 import { occurrenceRecordId } from "../domain/recurrence";
 
@@ -9,6 +9,8 @@ export const DB_FORMAT = "checkpoint-db";
 /** The file extension of a database, without the dot (the form of `TFile.extension`). */
 export const DB_EXTENSION = "cpbase";
 /**
+ * The newest schema this build reads. A database is written as this one from its first calendar link on, and as
+ * `UNLINKED_SCHEMA_VERSION` before (`schemaVersionOf`).
  * v4 types `Task.recurrence` and `occurrenceRecords`. The bump exists so a schema 3 device
  * opens a database with repeating tasks read-only instead of completing a whole series.
  * v5 adds `syncLinks`, so a schema 4 device opens it read-only instead of
@@ -19,8 +21,14 @@ export const DB_EXTENSION = "cpbase";
  * device opens it read-only instead of writing the file back without the notes of the days.
  * v8 allows a moved date (`OccurrenceOverride.movedTo`, with or without a note) and keeps what a done or skipped date was
  * due (`OccurrenceRecord.due`), so a schema 7 device opens it read-only instead of dropping the moved dates.
+ * v9 adds `calendarLinks`, so a schema 8 device opens it read-only instead of writing the file back without them.
  */
-export const CURRENT_SCHEMA_VERSION = 8;
+export const CURRENT_SCHEMA_VERSION = 9;
+/**
+ * The schema of a database that never held a calendar link. It is current too: such a file is neither migrated nor
+ * rewritten, so updating the plugin changes no file and an older build still opens it.
+ */
+export const UNLINKED_SCHEMA_VERSION = 8;
 export const HISTORY_LIMIT = 50;
 /**
  * The `dbId` the store holds for a damaged database it never knew (no readable
@@ -61,6 +69,12 @@ export interface DbMeta {
 	 * file no version after 0.6.0 has saved.
 	 */
 	deviceRevisions: ReadonlyMap<string, string>;
+	/**
+	 * Of a database that has had calendar links, the revision the first of an unbroken run of such versions was built
+	 * on. An older version drops the links and this too, so two versions that share it differ only in links that were
+	 * made or removed. Not in a file without them.
+	 */
+	linksStart?: string;
 	writtenBy: string;
 	writtenAt: Instant;
 }
@@ -85,6 +99,16 @@ export function withDeviceRevision(prev: Pick<DbMeta, "revision" | "deviceRevisi
 	return new Map([...others, [deviceId, revision] as const].slice(-DEVICE_REVISIONS_LIMIT));
 }
 
+/** The `linksStart` of a parsed header, when it has a valid one. */
+export function readLinksStart({ schemaVersion, linksStart }: Record<string, unknown>): Pick<DbMeta, "linksStart"> {
+	return Number(schemaVersion) > UNLINKED_SCHEMA_VERSION && typeof linksStart === "string" && isSafeId(linksStart) ? { linksStart } : {};
+}
+
+/** The `linksStart` of a version of schema `version` saved on top of `prev`. */
+export function linksStartOf(prev: Pick<DbMeta, "revision" | "linksStart">, version: number): string | undefined {
+	return version > UNLINKED_SCHEMA_VERSION ? (prev.linksStart ?? prev.revision) : undefined;
+}
+
 export const HEADER_KEYS = [
 	"format",
 	"schemaVersion",
@@ -93,6 +117,7 @@ export const HEADER_KEYS = [
 	"baseRevision",
 	"history",
 	"deviceRevisions",
+	"linksStart",
 	"writtenBy",
 	"writtenAt",
 ] as const satisfies readonly (keyof DbMeta)[];
@@ -110,6 +135,7 @@ export interface DbCollections {
 	savedFilters: ReadonlyMap<string, OpaqueRecord>;
 	trash: ReadonlyMap<string, TrashEntry>;
 	syncLinks: ReadonlyMap<string, SyncLink>;
+	calendarLinks: ReadonlyMap<string, CalendarLink>;
 }
 
 export type CollectionName = keyof DbCollections;
@@ -117,6 +143,14 @@ export type RecordOf<C extends CollectionName> = DbCollections[C] extends Readon
 
 export interface DbData extends DbCollections {
 	meta: DbMeta;
+}
+
+/**
+ * The schema version `data` is written as: 9 from its first calendar link on, also once the last one is gone, else 8. A
+ * header that says more (a newer file shown read-only) keeps its number.
+ */
+export function schemaVersionOf(data: Pick<DbData, "meta" | "calendarLinks">): number {
+	return Math.max(data.meta.schemaVersion, data.calendarLinks.size > 0 ? CURRENT_SCHEMA_VERSION : UNLINKED_SCHEMA_VERSION);
 }
 
 /** File order of the collections. */
@@ -133,6 +167,7 @@ export const COLLECTIONS: readonly CollectionName[] = [
 	"savedFilters",
 	"trash",
 	"syncLinks",
+	"calendarLinks",
 ];
 
 export function isCollectionName(value: unknown): value is CollectionName {
@@ -263,6 +298,12 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 		defaults: { ttProjectId: null, etag: null, base: {}, noteBySync: false, lastPulledAt: null, pendingDelete: false, mode: "sync" },
 		idOf: (r) => syncLinkId(r.kind as SyncLink["kind"], String(r.logwellId)),
 	},
+	// Added in v9.
+	calendarLinks: {
+		keyOrder: ["taskId", "calendar", "event", "etag", "base", "sent", "modifiedAt"],
+		defaults: { etag: null, base: {} },
+		idOf: byField("taskId"),
+	},
 };
 
 export function recordId(collection: CollectionName, record: unknown): string {
@@ -362,6 +403,7 @@ export function emptyCollections(): MutableCollections {
 		savedFilters: new Map(),
 		trash: new Map(),
 		syncLinks: new Map(),
+		calendarLinks: new Map(),
 	};
 }
 
@@ -386,7 +428,7 @@ export function createEmptyDb(opts: { dbId: string; revision: string; deviceId: 
 	return {
 		meta: {
 			format: DB_FORMAT,
-			schemaVersion: CURRENT_SCHEMA_VERSION,
+			schemaVersion: UNLINKED_SCHEMA_VERSION,
 			dbId: opts.dbId,
 			revision: opts.revision,
 			baseRevision: null,

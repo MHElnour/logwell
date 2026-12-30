@@ -116,6 +116,18 @@ describe("the rows", () => {
 		expect(qa(root, ".cp-picker-parent").map((el) => [el.textContent, el.classList.contains("is-short")])).toEqual([["Taxes", true], ["Garden shed", false]]);
 	});
 
+	it("#351: the parent, the arrow after it and the title are the parts of the label", async () => {
+		const { root } = await open(async (h) => {
+			await add(h, "Sign them", { parentId: (await add(h, "Taxes")).id });
+		});
+		const label = qa(root, ".cp-opt-label").find((el) => el.title === "Taxes › Sign them")!;
+		expect([...label.children].map((el) => [el.textContent, el.className])).toEqual([
+			["Taxes", "cp-parent-prefix cp-picker-parent is-short"],
+			[" › ", "cp-parent-prefix"],
+			["Sign them", "cp-picker-text"],
+		]);
+	});
+
 	it("#4: a full title can be read in the tooltip", async () => {
 		const { root } = await open(async (h) => {
 			await add(h, "Sign them", { parentId: (await add(h, "Bank papers")).id });

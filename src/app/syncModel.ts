@@ -6,8 +6,8 @@ import { instantOf } from "../domain/time";
 import { dateFromTt, fieldHashes, priorityFromTt, pulledDatePatch, statusFromTt, syncDateOf, type SyncFields, tagsHash } from "../domain/ticktick/mapping";
 import { isSyncedTag, pullableTagName, syncedTagLeaves, ttTagName } from "../domain/ticktick/tags";
 import type { TtProjectData, TtTag, TtTask } from "../domain/ticktick/types";
-import { type ID, paletteColor, type SyncLink, syncLinkId, type Task } from "../domain/types";
-import { type TickTickApi, TickTickError, type TickTickErrorKind } from "./ports";
+import { type ID, isTextMap, paletteColor, type SyncLink, syncLinkId, type Task } from "../domain/types";
+import { type TickTickApi, TickTickError, type RemoteErrorKind } from "./ports";
 import type { TaskInput } from "./TaskService";
 import type { TaskIndex } from "./taskIndex";
 import type { LinkedList } from "./syncMarks";
@@ -22,7 +22,7 @@ import type { WriteResult } from "./writes";
 
 /** The content command of a sync: pulled tasks, sections, completions, Trash. */
 export const TICKTICK_SYNC_LABEL = "TickTick sync";
-/** The confirmed Move to Trash of tasks missing from TickTick; the only undoable sync command. */
+/** The confirmed Move to trash of tasks missing from TickTick; the only undoable sync command. */
 export const TICKTICK_TRASH_LABEL = "Move missing TickTick tasks to Trash";
 /** The bookkeeping command: links, etags, field hashes. Never undoable. */
 export const TICKTICK_LINKS_LABEL = "TickTick sync links";
@@ -84,7 +84,7 @@ export const EMPTY_TAGS = tagsHash([]);
  * list is linked to no longer exists (HTTP 404 for its data); that list is skipped and the others sync. `stopped`: the
  * session closed during the sync, which wrote nothing it had pulled.
  */
-type SyncFailureKind = TickTickErrorKind | "list-limit" | "list-gone" | "stopped";
+type SyncFailureKind = RemoteErrorKind | "list-limit" | "list-gone" | "stopped";
 
 /** Why a sync stopped: the list it was working on and the reason. */
 export interface SyncFailure {
@@ -96,7 +96,7 @@ export interface SyncFailure {
 	retryAfterSec: number | null;
 }
 
-/** Tasks missing from TickTick that wait for "Move to Trash" or "Keep". Nothing was applied for them. */
+/** Tasks missing from TickTick that wait for "Move to trash" or "Keep". Nothing was applied for them. */
 export interface PendingTrash {
 	listId: ID;
 	/** `many`: 5 or more in the list; `emptied`: the project came back with no open task. */
@@ -181,13 +181,12 @@ export function readPending(stored: unknown): Map<ID, Map<ID, AnsweredCreate | n
 	const out = new Map<ID, Map<ID, AnsweredCreate | null>>();
 	const lists = (stored as { lists?: unknown } | null)?.lists;
 	if (typeof lists !== "object" || lists === null) return out;
-	const isHashes = (v: unknown): v is Record<string, string> => typeof v === "object" && v !== null && Object.values(v).every((h) => typeof h === "string");
 	for (const [listId, entries] of Object.entries(lists)) {
 		if (typeof entries !== "object" || entries === null) continue;
 		const pending = new Map<ID, AnsweredCreate | null>();
 		for (const [logwellId, a] of Object.entries(entries as Record<string, unknown>)) {
 			if (a === null) pending.set(logwellId, null);
-			else if (typeof a === "object" && typeof (a as AnsweredCreate).ttId === "string" && isHashes((a as AnsweredCreate).base)) {
+			else if (typeof a === "object" && typeof (a as AnsweredCreate).ttId === "string" && isTextMap((a as AnsweredCreate).base)) {
 				pending.set(logwellId, { ttId: (a as AnsweredCreate).ttId, base: { ...(a as AnsweredCreate).base } });
 			}
 		}
@@ -209,10 +208,6 @@ export function failureOf(err: unknown, list: { listId: ID; name: string } | nul
 /** A failure's message without the "TickTick: " its errors start with, for a text that names TickTick already. */
 export function failureReason(message: string): string {
 	return message.replace(/^TickTick: /u, "");
-}
-
-export function isNotFound(err: unknown): boolean {
-	return err instanceof TickTickError && err.kind === "not-found";
 }
 
 /** An epoch time cut to the whole second, as `ttStamp` sends it. */

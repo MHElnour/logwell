@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, utcDateOf, weekStartOf } from "../../src/domain/time";
+import { addDays, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecSortValue, clockTimeOf, dayNum, fmtMin, latinDigits, instantDay, instantFromNow, isoWeekdayOf, isoWeekdayOfDay, isValidDateSpec, isValidLocalDate, isValidZone, minuteInstant, instantInZone, DAY_MIN, wallClockOf, wallDateOf, wallMinutesOf, monthLength, resetTimeCaches, resolveWallTime, timeCacheSizes, todayIn, wallTimeToDateTime, zoneName, utcDateOf, zoneTransitions, weekStartOf } from "../../src/domain/time";
 import { FakeClock } from "../helpers";
 import * as fc from "fast-check";
 import { monthStats } from "../../src/domain/habits";
@@ -76,6 +76,22 @@ describe("time", () => {
 		const r = resolveWallTime("2026-11-01T01:30", "America/New_York");
 		expect(r).toEqual({ local: "2026-11-01T01:30", warning: "dst-ambiguous" });
 		expect(resolveWallTime("2026-10-25T02:30", "Europe/Berlin").warning).toBe("dst-ambiguous");
+	});
+
+	it.each(["2026-07-01", "2026-12-27"])("#37: a repeated fall-back time is the first of the two, also when today is %s", (today) => {
+		const realNow = Settings.now;
+		Settings.now = () => Date.parse(`${today}T12:00:00Z`);
+		Settings.resetCaches();
+		try {
+			expect(wallTimeToDateTime("2027-10-31T02:30", "Europe/Berlin").toUTC().toISO()).toBe("2027-10-31T00:30:00.000Z");
+			expect(wallTimeToDateTime("2027-11-07T01:30", "America/New_York").toUTC().toISO()).toBe("2027-11-07T05:30:00.000Z");
+			// The minute before and the hour after happen once.
+			expect(wallTimeToDateTime("2027-10-31T01:59", "Europe/Berlin").toUTC().toISO()).toBe("2027-10-30T23:59:00.000Z");
+			expect(wallTimeToDateTime("2027-10-31T03:00", "Europe/Berlin").toUTC().toISO()).toBe("2027-10-31T02:00:00.000Z");
+		} finally {
+			Settings.now = realNow;
+			Settings.resetCaches();
+		}
 	});
 
 	it("leaves ordinary times alone", () => {
@@ -454,6 +470,101 @@ describe("fast paths and caches", () => {
 			expect(timeCacheSizes().zones).toBeLessThanOrEqual(2048);
 			expect(isValidZone("Europe/Berlin")).toBe(true);
 		});
+	});
+});
+
+describe("the clock changes of a zone", () => {
+	const originalLocale = Settings.defaultLocale;
+
+	beforeEach(() => resetTimeCaches());
+	afterEach(() => {
+		Settings.defaultLocale = originalLocale;
+		resetTimeCaches();
+	});
+
+	it.each<[string, number]>([
+		["UTC", 0],
+		["Etc/UTC", 0],
+		["Asia/Tokyo", 540],
+		["Asia/Kolkata", 330],
+		["Pacific/Apia", 780],
+	])("returns a single starting entry for fixed-offset zone %s", (zone, offset) => {
+		expect(zoneTransitions(zone, 2027, 2027)).toEqual([{ local: "2027-01-01T00:00:00", fromMin: offset, toMin: offset }]);
+	});
+
+	it("finds exact spring-forward and fall-back transitions for Europe/Berlin and America/New_York", () => {
+		expect(zoneTransitions("Europe/Berlin", 2027, 2027)).toEqual([
+			{ local: "2027-01-01T00:00:00", fromMin: 60, toMin: 60 },
+			{ local: "2027-03-28T02:00:00", fromMin: 60, toMin: 120 },
+			{ local: "2027-10-31T03:00:00", fromMin: 120, toMin: 60 },
+		]);
+		expect(zoneTransitions("America/New_York", 2027, 2027)).toEqual([
+			{ local: "2027-01-01T00:00:00", fromMin: -300, toMin: -300 },
+			{ local: "2027-03-14T02:00:00", fromMin: -300, toMin: -240 },
+			{ local: "2027-11-07T02:00:00", fromMin: -240, toMin: -300 },
+		]);
+	});
+
+	it("handles 30-minute transitions in Australia/Lord_Howe", () => {
+		expect(zoneTransitions("Australia/Lord_Howe", 2027, 2027)).toEqual([
+			{ local: "2027-01-01T00:00:00", fromMin: 660, toMin: 660 },
+			{ local: "2027-04-04T02:00:00", fromMin: 660, toMin: 630 },
+			{ local: "2027-10-03T02:00:00", fromMin: 630, toMin: 660 },
+		]);
+	});
+
+	it("finds all four transitions in a year for Africa/Casablanca (2017) and its Ramadan pause (2025)", () => {
+		expect(zoneTransitions("Africa/Casablanca", 2017, 2017)).toEqual([
+			{ local: "2017-01-01T00:00:00", fromMin: 0, toMin: 0 },
+			{ local: "2017-03-26T02:00:00", fromMin: 0, toMin: 60 },
+			{ local: "2017-05-21T03:00:00", fromMin: 60, toMin: 0 },
+			{ local: "2017-07-02T02:00:00", fromMin: 0, toMin: 60 },
+			{ local: "2017-10-29T03:00:00", fromMin: 60, toMin: 0 },
+		]);
+		expect(zoneTransitions("Africa/Casablanca", 2025, 2025)).toEqual([
+			{ local: "2025-01-01T00:00:00", fromMin: 60, toMin: 60 },
+			{ local: "2025-02-23T03:00:00", fromMin: 60, toMin: 0 },
+			{ local: "2025-04-06T02:00:00", fromMin: 0, toMin: 60 },
+		]);
+	});
+
+	it("writes ASCII digits even under non-Latin locales", () => {
+		Settings.defaultLocale = "ar-EG";
+		resetTimeCaches();
+		const list = zoneTransitions("Europe/Berlin", 2027, 2027);
+		for (const t of list) expect(t.local).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/u);
+	});
+
+	it("throws RangeError for an unknown zone and returns empty for an inverted year range", () => {
+		expect(() => zoneTransitions("Mars/Base", 2027, 2027)).toThrow(RangeError);
+		expect(zoneTransitions("Europe/Berlin", 2028, 2027)).toEqual([]);
+	});
+
+	it("the cache stays bounded and still answers correctly after it fills", () => {
+		const first = zoneTransitions("Europe/Berlin", 2027, 2027);
+		// The cache holds at most 2,048 entries and clears when full.
+		for (let y = 1970; y < 1970 + 2100; y++) zoneTransitions("UTC", y, y);
+		expect(timeCacheSizes().transitions).toBeGreaterThan(0);
+		expect(timeCacheSizes().transitions).toBeLessThanOrEqual(2048);
+		expect(zoneTransitions("Europe/Berlin", 2027, 2027)).toEqual(first);
+	});
+});
+
+describe("the name of a zone", () => {
+	it.each<[string, string]>([
+		["America/New_York", "New York"],
+		["Europe/Berlin", "Berlin"],
+		["America/Argentina/Buenos_Aires", "Buenos Aires"],
+		["America/Port-au-Prince", "Port-au-Prince"],
+		["Etc/UTC", "UTC"],
+		["UTC", "UTC"],
+		["Etc/GMT", "UTC"],
+		// The names of these zones count the hours the other way round: "Etc/GMT+3" is three hours behind UTC.
+		["Etc/GMT+3", "UTC-3"],
+		["Etc/GMT-14", "UTC+14"],
+		["Etc/GMT+0", "UTC"],
+	])("#349: %s is %s", (tz, name) => {
+		expect(zoneName(tz)).toBe(name);
 	});
 });
 

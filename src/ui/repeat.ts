@@ -1,5 +1,5 @@
 import { type ComingDates, EVERY_WEEKDAY, FREQ_UNIT, describeEnd, describeRule, explicitRule, isEveryWeekday, monthDayText, monthDayYearText, normalizeRepeatRule, nthOfMonth, ordinal, plainRule, repeatEndProblem, repeatRuleProblem, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
-import { isValidLocalDate } from "../domain/time";
+import { dateSpecDisplayLocal, isValidLocalDate, zoneName } from "../domain/time";
 import { canonical, plural, wholeNumber } from "../domain/text";
 import {
 	type LocalDate,
@@ -35,17 +35,32 @@ export function weekdaysFrom(weekStart: WeekStart): Weekday[] {
 	return [...WEEKDAYS.slice(first), ...WEEKDAYS.slice(0, first)];
 }
 
-/** The time of a timed rule is part of what it says: "every Mon at 17:00". */
-export function withTime(text: string, rule: Pick<RepeatRule, "time">): string {
-	return rule.time === null ? text : `${text} at ${rule.time}`;
+/**
+ * The time of a rule with the place of its zone, "23:00 New York time", where the app shows that time as another one on
+ * `on`; null where it shows the same time, and for a rule without a time. A rule in the zone of the app, the usual
+ * case, costs one comparison.
+ */
+function timeElsewhere(rule: Pick<RepeatRule, "time" | "tz">, zone: string | undefined, on: LocalDate): string | null {
+	if (zone === undefined || rule.time === null || rule.tz === null || rule.tz === zone) return null;
+	const local = `${on}T${rule.time}`;
+	return dateSpecDisplayLocal({ kind: "datetime", local, tz: rule.tz }, zone) === local ? null : `${rule.time} ${zoneName(rule.tz)} time`;
+}
+
+/**
+ * The time of a timed rule is part of what it says: "every Mon at 17:00". With the zone of the app and a day, a time
+ * from another zone is named with it: "every Mon at 23:00 New York time".
+ */
+export function withTime(text: string, rule: Pick<RepeatRule, "time" | "tz">, zone?: string, on?: LocalDate): string {
+	return rule.time === null ? text : `${text} at ${(on === undefined ? null : timeElsewhere(rule, zone, on)) ?? rule.time}`;
 }
 
 /**
  * "every Fri", "every Mon at 17:00": the rule text of chips and notices. `anchor` is the first date of the series, which a
- * rule that names no weekday, day or date follows: an edit keeps it, whatever date is on screen.
+ * rule that names no weekday, day or date follows: an edit keeps it, whatever date is on screen. `zone` and `on`: see
+ * withTime.
  */
-export function ruleText({ rule }: Pick<RepeatChoice, "rule">, anchor: LocalDate): string {
-	return withTime(describeRule(singleVersionRecurrence(anchor, rule)), rule);
+export function ruleText({ rule }: Pick<RepeatChoice, "rule">, anchor: LocalDate, zone?: string, on: LocalDate = anchor): string {
+	return withTime(describeRule(singleVersionRecurrence(anchor, rule)), rule, zone, on);
 }
 
 /** The text of a rule and, when it has one, its end: "every Fri · ends after 10 times". */
@@ -103,9 +118,15 @@ export function shortRuleText(choice: Pick<RepeatChoice, "rule">, anchor: LocalD
 	return `${interval === 1 ? "Monthly" : every} · ${day}`;
 }
 
-/** The short text with its end, for the Repeat row of the task details: "Weekly · Mon, Thu · ends Mar 31", or "Never". */
-export function repeatRowText(choice: RepeatChoice | null, anchor: LocalDate, today: LocalDate, weekStart: WeekStart): string {
-	return choice === null ? "Never" : withEnd(shortRuleText(choice, anchor, weekStart), choice, today);
+/**
+ * The short text with its end, for the Repeat row of the task details: "Weekly · Mon, Thu · ends Mar 31", or "Never".
+ * With the zone of the app, a time from another zone follows the rule: "Every Monday, 23:00 New York time".
+ */
+export function repeatRowText(choice: RepeatChoice | null, anchor: LocalDate, today: LocalDate, weekStart: WeekStart, zone?: string): string {
+	if (choice === null) return "Never";
+	const short = shortRuleText(choice, anchor, weekStart);
+	const time = timeElsewhere(choice.rule, zone, today);
+	return withEnd(time === null ? short : `${short}, ${time}`, choice, today);
 }
 
 /** How many of the next dates the picker names. */

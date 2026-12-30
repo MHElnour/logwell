@@ -54,6 +54,8 @@ export type FocusTarget =
 	| { kind: "panel" }
 	| { kind: "chip"; id: string }
 	| { kind: "value"; index: number }
+	/** The button of All fields that links a note. */
+	| { kind: "noteLink" }
 	| { kind: "tool"; tool: PopoverKind; ifLost?: boolean };
 
 /** The add bar's two popovers. At most one is open. */
@@ -166,7 +168,7 @@ export class QuickAddModel {
 
 	/** How a typed date is read: the same in the input and in the repeat picker. */
 	private dateEnv() {
-		return { now: this.env.app.clock.now(), zone: this.zone(), locale: this.env.locale(), eveningTime: this.eveningTime() };
+		return { now: this.env.app.clock.now(), zone: this.zone(), locale: this.env.locale(), eveningTime: this.eveningTime(), weekStart: this.env.app.queryContext().weekStart };
 	}
 
 	private parse(): ParseResult {
@@ -181,7 +183,6 @@ export class QuickAddModel {
 			manual: this.manual,
 			// A typed repeat end counts from the date picked by hand, else the preset's (else today).
 			...(this.startDate() === null ? {} : { startDate: this.startDate()! }),
-			weekStart: app.queryContext().weekStart,
 			// A typed end over a repeat picked by hand that has its own end is a "Replace repeat end?" suggestion.
 			pickedEnd: this.manual.has("recurrence") && this.vals.repeat !== null && this.vals.repeat.end.kind !== "never",
 			// A typed end of a repeat picked by hand is checked against that repeat.

@@ -747,6 +747,20 @@ describe("Focus moves of Quick Add", () => {
 			expect(document.activeElement).toBe(q(m.root, focus));
 		});
 
+		it.each([
+			["the button that takes its place", "", LINK],
+			["the title, when the note typed there takes its place", "Read [[Plan]]", ".cp-quick-add-title"],
+		])("#351: removing the note link moves the focus to %s", async (_name, typed, focus) => {
+			const m = await mountForm({ pickNote: async () => "Budget.md", resolveNote: () => ["Plan.md"] });
+			await typeInto(titleInput(m.root), typed);
+			await click(q(m.root, MORE));
+			await click(q(m.root, '.cp-pop-row[data-row="note"]'));
+			const remove = q<HTMLButtonElement>(m.root, '[aria-label="Remove note link"]');
+			remove.focus();
+			await click(remove);
+			expect(document.activeElement).toBe(q(m.root, focus));
+		});
+
 		it.each(["Budget.md", null])("#4: the focus stays where the user moved it before the picker answered (%s)", async (path) => {
 			const { m, picker } = await openPicker("menu");
 			picker.close(path);
@@ -951,6 +965,20 @@ describe("QuickAddModel priority", () => {
 	it("rejects an invalid manual priority", async () => {
 		const { m } = await quickModel();
 		expect(() => m.setPriority(9 as never)).toThrow();
+	});
+});
+
+describe("the week start setting in Quick Add", () => {
+	it.each([
+		["MO", "2026-10-11"],
+		["SU", "2026-10-10"],
+		["SA", "2026-10-09"],
+	] as const)("#324: a week that starts on %s ends on %s, in the text and in the line of a repeat's end date", async (weekStart, date) => {
+		const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
+		(h.app as unknown as { settings: { weekStart: () => string } }).settings.weekStart = () => weekStart;
+		m.setInput("Report end of week");
+		expect(m.result.fields.deadline).toEqual({ kind: "date", date });
+		expect(m.repeatEnv().readDate("last day of week")?.spec).toEqual({ kind: "date", date });
 	});
 });
 
@@ -1638,6 +1666,18 @@ describe("a repeat's end", () => {
 			expect(m.repeatValue()?.end).toEqual({ kind: "date", date: "2026-11-02" });
 			expect(await m.submit()).toBe("saved");
 			expect([...h.app.store.state.tasks.values()][0]!.recurrence).toMatchObject({ anchor: "2026-10-20", end: { kind: "date", date: "2026-11-02" } });
+		});
+
+		it.each<[name: string, input: string, pick: boolean]>([
+			["typed", "Report every day Oct 12 EOD", false],
+			["picked by hand", "Report Oct 12 EOD", true],
+		])("#324: a repeat %s starts on the day next to EOD, with no deadline to drop", async (_name, input, pick) => {
+			const { h, m, warnings } = await quickModel({ at: WEDNESDAY_CLOCK });
+			if (pick) m.setRepeat({ rule: { ...weekly, freq: "daily" }, end: { kind: "never" } });
+			m.setInput(input);
+			expect(await m.submit()).toBe("saved");
+			expect([...h.app.store.state.tasks.values()][0]).toMatchObject({ title: "Report", deadline: null, recurrence: { anchor: "2026-10-12", end: { kind: "never" } } });
+			expect(warnings).toEqual([[]]);
 		});
 
 		it("#12: a typed end applies to a repeat picked by hand that has none", async () => {

@@ -1,6 +1,6 @@
 import { DateTime, IANAZone } from "luxon";
 import type { Clock } from "./ports";
-import type { DateSpec, Instant, LocalDate, LocalDateTime, WeekStart } from "./types";
+import type { DateSpec, Instant, LocalDate, LocalDateTime, TimedDateSpec, WeekStart } from "./types";
 
 // Time rules. Date-only values stay "YYYY-MM-DD" and
 // are never turned into instants. Timed values are wall time plus an IANA
@@ -21,6 +21,11 @@ const LATIN_DIGITS = { numberingSystem: "latn" } as const;
  */
 export function formatLatin(dt: DateTime, format: string): string {
 	return dt.toFormat(format, LATIN_DIGITS);
+}
+
+/** ISO text without its "-" and ":", the compact form of calendar files and backup file names. */
+export function compactIso(iso: string): string {
+	return iso.replace(/[-:]/g, "");
 }
 
 /** The clock time of `dt` in its own zone as "HH:mm". */
@@ -71,6 +76,19 @@ export function latinDigits(text: string): string {
 // A zone name is either known to Intl or not for the life of the process, so the answer is cached.
 const ZONE_CACHE_MAX = 2048;
 const zoneValidity = new Map<string, boolean>();
+
+/**
+ * A zone said as its place, the last part of its name: "America/New_York" is "New York". A zone that is only a number
+ * of hours from UTC is said as that: "Etc/UTC" is "UTC", and "Etc/GMT+3" is "UTC-3", since those names count the hours
+ * west of UTC.
+ */
+export function zoneName(zone: string): string {
+	const place = zone.split("/").pop() ?? zone;
+	const hours = /^(?:UTC|GMT)(?:([+-])(\d+))?$/.exec(place);
+	if (hours === null) return place.replace(/_/g, " ");
+	const n = Number(hours[2] ?? 0);
+	return n === 0 ? "UTC" : `UTC${hours[1] === "+" ? "-" : "+"}${n}`;
+}
 
 export function isValidZone(zone: string): boolean {
 	if (zone.length === 0) return false;
@@ -182,8 +200,8 @@ export interface ResolvedWallTime {
 /**
  * Resolves a wall time in a zone.
  * - A time inside a spring-forward gap moves to the first valid time.
- * - A repeated fall-back time keeps the earlier offset; Luxon already
- *   picks it, this only adds the warning.
+ * - A repeated fall-back time is stored as typed and means the first of the
+ *   two (`wallTimeToDateTime`); this only adds the warning.
  */
 export function resolveWallTime(local: LocalDateTime, tz: string): ResolvedWallTime {
 	const dt = DateTime.fromISO(local, { zone: tz });
@@ -196,8 +214,15 @@ export function resolveWallTime(local: LocalDateTime, tz: string): ResolvedWallT
 	return { local, warning: offsets.length > 1 ? "dst-ambiguous" : null };
 }
 
+/**
+ * A wall time as a moment in its zone. A time in the hour that happens twice when the clock goes back is the first of
+ * the two: Luxon alone picks the one with the offset the zone has today, so the answer would change with the season.
+ */
 export function wallTimeToDateTime(local: LocalDateTime, tz: string): DateTime {
-	return DateTime.fromISO(local, { zone: tz });
+	const dt = DateTime.fromISO(local, { zone: tz });
+	// Only a time soon after the clock went back can be the second one; looking for the first costs more than the reading.
+	const wentBack = dt.isValid && dt.zone.offset(dt.toMillis() - DAY_MS) > dt.offset;
+	return wentBack ? (dt.getPossibleOffsets()[0] ?? dt) : dt;
 }
 
 // Conversions between zones. Luxon's zone math (Intl formatting per call) was 40% of a
@@ -227,6 +252,8 @@ const steadyDays = new Map<string, number | null>();
 const conversions = new Map<string, Converted>();
 /** (zone|instant) -> the instant's local day in the zone, or null when it does not parse. */
 const instantDays = new Map<string, LocalDate | null>();
+/** (zone|fromYear|toYear) -> offset changes over those years. */
+const zoneTransitionCache = new Map<string, readonly ZoneTransition[]>();
 
 /** Empties the zone, day and conversion caches (tests). */
 export function resetTimeCaches(): void {
@@ -234,10 +261,11 @@ export function resetTimeCaches(): void {
 	steadyDays.clear();
 	conversions.clear();
 	instantDays.clear();
+	zoneTransitionCache.clear();
 }
 
-export function timeCacheSizes(): { zones: number; days: number; conversions: number; instantDays: number } {
-	return { zones: zoneValidity.size, days: steadyDays.size, conversions: conversions.size, instantDays: instantDays.size };
+export function timeCacheSizes(): { zones: number; days: number; conversions: number; instantDays: number; transitions: number } {
+	return { zones: zoneValidity.size, days: steadyDays.size, conversions: conversions.size, instantDays: instantDays.size, transitions: zoneTransitionCache.size };
 }
 
 function steadyOffset(date: string, tz: string): number | null {
@@ -293,7 +321,7 @@ export function wallMomentAt(ms: number, zone: string): { date: LocalDate; minut
 	return { date: dateOf(day), minute: Math.floor((wallMs - day * DAY_MS) / 60_000) };
 }
 
-function convert(spec: Extract<DateSpec, { kind: "datetime" }>, displayZone: string): Converted {
+function convert(spec: TimedDateSpec, displayZone: string): Converted {
 	const cacheable = isValidZone(spec.tz) && isValidZone(displayZone);
 	const key = cacheable ? `${spec.local}|${spec.tz}|${displayZone}` : "";
 	if (cacheable) {
@@ -473,4 +501,83 @@ export function weekStartOfDay(n: number, weekStart: WeekStart): number {
 /** The first day of the week that contains `date`. */
 export function weekStartOf(date: LocalDate, weekStart: WeekStart): LocalDate {
 	return dateOf(weekStartOfDay(dayNum(date), weekStart));
+}
+
+interface ZoneTransition {
+	/** Local wall time of the change as the clock read before it ("YYYY-MM-DDTHH:mm:ss"). */
+	local: string;
+	/** UTC offset in minutes before the change. */
+	fromMin: number;
+	/** UTC offset in minutes after the change. */
+	toMin: number;
+}
+
+const TRANSITION_STEP_MS = 5 * DAY_MS;
+
+/**
+ * First epoch timestamp (aligned to `stepMs` from `fromMs`) in `(fromMs, toMs]` where `zone`'s UTC offset differs
+ * from its offset at `fromMs`. Callers must ensure the offsets at the two ends differ.
+ */
+export function findOffsetChangeMs(zone: string, fromMs: number, toMs: number, stepMs = 1000): number {
+	const offsetAt = isValidZone(zone)
+		? ((tz) => (ms: number) => tz.offset(ms))(IANAZone.create(zone))
+		: (ms: number) => DateTime.fromMillis(ms, { zone }).offset;
+	const before = offsetAt(fromMs);
+	let lo = 0;
+	let hi = Math.ceil((toMs - fromMs) / stepMs);
+	while (hi - lo > 1) {
+		const mid = Math.floor((lo + hi) / 2);
+		if (offsetAt(fromMs + mid * stepMs) === before) lo = mid;
+		else hi = mid;
+	}
+	return fromMs + hi * stepMs;
+}
+
+function computeZoneTransitions(zone: string, fromYear: number, toYear: number): readonly ZoneTransition[] {
+	const tz = IANAZone.create(zone);
+	const scanStart = dayNumOf(fromYear, 1, 1) * DAY_MS - DAY_MS;
+	const scanEnd = dayNumOf(toYear + 1, 1, 1) * DAY_MS + DAY_MS;
+	const startWall = `${monthStart({ year: fromYear, month: 1 })}T00:00:00`;
+	const endWall = `${monthStart({ year: toYear + 1, month: 1 })}T00:00:00`;
+
+	let cursor = scanStart;
+	let offset = tz.offset(cursor);
+	let initialOffset = offset;
+	const changes: ZoneTransition[] = [];
+
+	while (cursor < scanEnd) {
+		const next = Math.min(cursor + TRANSITION_STEP_MS, scanEnd);
+		if (tz.offset(next) !== offset) {
+			const atMs = findOffsetChangeMs(zone, cursor, next);
+			const after = tz.offset(atMs);
+			const local = formatLatin(DateTime.fromMillis(atMs + offset * 60_000, { zone: "UTC" }), `${LOCAL_FORMAT}:ss`);
+			if (local < startWall) initialOffset = after;
+			else if (local < endWall) changes.push({ local, fromMin: offset, toMin: after });
+			cursor = atMs;
+			offset = after;
+		} else {
+			cursor = next;
+		}
+	}
+
+	if (changes.length === 0 || changes[0]!.local !== startWall) {
+		changes.unshift({ local: startWall, fromMin: initialOffset, toMin: initialOffset });
+	}
+	return changes;
+}
+
+/**
+ * Offset changes of an IANA zone across `fromYear`..`toYear` (inclusive): starts with the offset at the start of
+ * `fromYear`, followed by every change with its pre-change wall time and before/after offsets in minutes.
+ */
+export function zoneTransitions(zone: string, fromYear: number, toYear: number): readonly ZoneTransition[] {
+	if (!isValidZone(zone)) throw new RangeError(`Invalid zone ${zone}`);
+	if (fromYear > toYear) return [];
+	const key = `${zone}|${fromYear}|${toYear}`;
+	const known = zoneTransitionCache.get(key);
+	if (known !== undefined) return known;
+	const result = computeZoneTransitions(zone, fromYear, toYear);
+	if (zoneTransitionCache.size >= ZONE_CACHE_MAX) zoneTransitionCache.clear();
+	zoneTransitionCache.set(key, result);
+	return result;
 }

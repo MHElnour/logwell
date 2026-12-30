@@ -259,6 +259,12 @@ export const ORDINAL_PATTERN = alternation(Object.keys(ORDINAL_WORDS));
 /** Month names and their short forms ("may", "sept"), from the one English name table. */
 export const MONTH_PATTERN = alternation([...new Set([...MONTH_LONG, ...MONTH_SHORT, "sept"].map((m) => m.toLowerCase()))]);
 
+/** The month, 1 to 12, a word of `MONTH_PATTERN` names: every such word starts with its month's short name. */
+export function monthWord(word: string): number | undefined {
+	const at = MONTH_SHORT.findIndex((m) => word.toLowerCase().startsWith(m.toLowerCase()));
+	return at === -1 ? undefined : at + 1;
+}
+
 /** What joins the items of a list: a comma (", and"), "and" or "&". Plain spaces are the caller's choice. */
 export const LIST_SEP_PATTERN = "(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*)";
 

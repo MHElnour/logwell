@@ -18,6 +18,15 @@ describe("decisions apply while the text matches", () => {
 		expect(parse("tomorrow", { decisions: [d] }).chips).toHaveLength(1);
 	});
 
+	it("#324: a date that is over stays as chosen: a clicked offer, and a date picked for its words", () => {
+		const span = { start: 5, end: 14 };
+		const picked = { kind: "date", date: "2025-03-01" } as const;
+		const clicked = parse("Call yesterday", { decisions: [{ span, text: "yesterday", kind: "accept" }] });
+		expect([clicked.title, clicked.chips.map((c) => c.status), clicked.fields.scheduled]).toEqual(["Call", ["applied"], clicked.chips[0]!.date]);
+		const changed = parse("Call yesterday", { decisions: [{ span, text: "yesterday", kind: "date", value: picked }] });
+		expect([changed.title, changed.chips.map((c) => c.status), changed.fields.scheduled]).toEqual(["Call", ["applied"], picked]);
+	});
+
 	it("a literal on part of a chrono span splits it", () => {
 		const input = "x tomorrow at 7pm";
 		const r = parse(input, { decisions: [{ span: { start: 11, end: 13 }, text: "at", kind: "literal" }] });

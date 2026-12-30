@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import { FOCUS_RANGES } from "../../app/settings";
+import { plannedDurationOf } from "../../domain/calendar";
 import type { ActiveTimer, FocusSetConfig, RecoveryChoice } from "../../domain/focus";
 import { clamp } from "../../domain/text";
 import type { ID } from "../../domain/types";
@@ -128,7 +129,8 @@ export function FocusTaskCard(props: { host: UiHost; state: DbData; timer: Activ
 		if (timer === null) props.onPick(next ?? "");
 		else void (timer.phase === "focus" ? host.startFocus(next) : host.app.focus.reassign(next)).catch((err: unknown) => host.error(err));
 	};
-	const planned = task !== undefined && task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? formatDuration(task.plannedDurationMin) : "—";
+	const plannedMin = plannedDurationOf(task?.plannedDurationMin ?? null);
+	const planned = plannedMin === null ? "—" : formatDuration(plannedMin);
 	const focused = task !== undefined ? focusedText(focusTotalsOf(state).get(task.id) ?? 0) : "";
 	return (
 		<div class={`cp-focus-task${task === undefined ? " is-none" : ""}`}>

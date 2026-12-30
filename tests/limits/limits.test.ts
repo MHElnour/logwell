@@ -10,7 +10,7 @@ import { percentile } from "../perf/measure";
 import { loadWithIssues } from "../persistence/fixtures";
 import { compareBySortKey } from "../../src/domain/sortKey";
 import { INBOX_ID } from "../../src/domain/types";
-import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
+import { UNLINKED_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 
 // The limits harness (docs/development/performance.md): its generator must produce valid current-schema databases, and its CSV
 // and result helpers must keep the matrix file intact. The e2e run itself is local only (e2e-tests/limits).
@@ -53,7 +53,7 @@ describe("generateDb: every dimension at step 1 is a valid current-schema databa
 			const g = generateDb(row.dimension, row.count, OPTS);
 			const { data, issues } = load(g.text);
 			expect(issues).toEqual([]);
-			expect(data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+			expect(data.meta.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
 			expect(data.meta.dbId).toBe(OPTS.dbId);
 			expect(g.sizeKb).toBeGreaterThan(0);
 			// Every marker the harness clicks exists.

@@ -112,10 +112,10 @@ export function SearchPicker<T>(props: {
 				{mark}
 				<span class="cp-opt-label" title={parent === undefined ? text : `${parent} › ${text}`}>
 					{parent !== undefined && (
-						<span class="cp-parent-prefix">
-							<span class={`cp-picker-parent${parent.length <= SHORT_PARENT_LETTERS ? " is-short" : ""}`}>{parent}</span>
-							{" › "}
-						</span>
+						<>
+							<span class={`cp-parent-prefix cp-picker-parent${parent.length <= SHORT_PARENT_LETTERS ? " is-short" : ""}`}>{parent}</span>
+							<span class="cp-parent-prefix">{" › "}</span>
+						</>
 					)}
 					<span class="cp-picker-text">
 						{matchedParts(text, typed).map((part, n) =>

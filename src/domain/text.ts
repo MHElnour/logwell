@@ -59,6 +59,13 @@ export function canonical(value: unknown): unknown {
 	return value;
 }
 
+/** The UTF-8 bytes of a text in Base64. */
+export function utf8Base64(text: string): string {
+	let binary = "";
+	for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+	return btoa(binary);
+}
+
 /** Whether two plain values are the same as text. Their keys must be in the same order (`canonical` when they may not be). */
 export function sameJson<T>(a: T, b: T): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);

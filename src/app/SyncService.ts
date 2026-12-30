@@ -4,7 +4,7 @@ import { isSyncable, statusFromTt } from "../domain/ticktick/mapping";
 import { pullableTagName } from "../domain/ticktick/tags";
 import { TICKTICK_COMPLETED_MAX, type TtProjectData, type TtTask } from "../domain/ticktick/types";
 import { type ID, type Instant, type SyncLink, syncLinkId } from "../domain/types";
-import { MemoryTickTickPending, type SettingsPort, type TickTickApi, type TickTickPendingPort } from "./ports";
+import { isNotFound, MemoryTickTickPending, type SettingsPort, type TickTickApi, type TickTickPendingPort } from "./ports";
 import type { SectionService } from "./SectionService";
 import type { AppStore } from "./store";
 import type { TaskService } from "./TaskService";
@@ -14,7 +14,7 @@ import { assertLinkable, countPushable } from "./tickTickLink";
 import { linkedLists } from "./syncMarks";
 import { type NotePush, SyncNotes, type SyncNotesDeps, TICKTICK_NOTE_WARNING } from "./syncNotes";
 import type { WriteResult } from "./writes";
-import { assertTaskProject, COMPLETED_OVERLAP_MS, COMPLETED_READS_MAX, COMPLETED_WINDOW_MIN_MS, draftContext, failed, failureOf, type FirstSyncPlan, isNotFound, type LinkDraft, type ListPull, LOOKUP_MAX, lwHashes, OPEN_HASH, type PendingTrash, PULL_REQUESTS_MAX, PushStop, putDraft, RemoteTags, sameBase, stoppable, stoppedFailure, type SyncFailure, type SyncResult, TICKTICK_KEEP_LABEL, TICKTICK_LINKS_LABEL, TICKTICK_SYNC_LABEL, TICKTICK_TAGS_UNREAD_WARNING, TICKTICK_TRASH_LABEL, TICKTICK_UNLINK_LABEL, ttFieldHashes, ttStamp, wholeSecond } from "./syncModel";
+import { assertTaskProject, COMPLETED_OVERLAP_MS, COMPLETED_READS_MAX, COMPLETED_WINDOW_MIN_MS, draftContext, failed, failureOf, type FirstSyncPlan, type LinkDraft, type ListPull, LOOKUP_MAX, lwHashes, OPEN_HASH, type PendingTrash, PULL_REQUESTS_MAX, PushStop, putDraft, RemoteTags, sameBase, stoppable, stoppedFailure, type SyncFailure, type SyncResult, TICKTICK_KEEP_LABEL, TICKTICK_LINKS_LABEL, TICKTICK_SYNC_LABEL, TICKTICK_TAGS_UNREAD_WARNING, TICKTICK_TRASH_LABEL, TICKTICK_UNLINK_LABEL, ttFieldHashes, ttStamp, wholeSecond } from "./syncModel";
 import { LinkBook } from "./syncLinkBook";
 import { PullApplier } from "./syncPull";
 import { Pusher } from "./syncPush";
@@ -22,7 +22,7 @@ import { Pusher } from "./syncPush";
 // The TickTick sync engine. One sync pulls every linked list, merges per field,
 // writes the pulled changes as one content command, pushes Logwell's changes, then writes the bookkeeping (syncLinks)
 // as its own command that is never undoable. Pulls (background, Sync now, first sync) are not undoable either;
-// only a confirmed bulk Move to Trash is, and undoing it restores unlinked tasks that the next sync creates again. No
+// only a confirmed bulk Move to trash is, and undoing it restores unlinked tasks that the next sync creates again. No
 // scheduler here: the session's `TickTickScheduler` (src/obsidian) decides when to sync.
 
 /** Every field of a TickTick answer but its id and etag, in a fixed order: what a change there can touch. */
@@ -198,7 +198,7 @@ export class SyncService {
 		});
 	}
 
-	/** "Move to Trash" after confirmation: one undoable step; their links go in the bookkeeping. */
+	/** "Move to trash" after confirmation: one undoable step; their links go in the bookkeeping. */
 	trashMissing(listId: ID, taskIds: readonly ID[]): Promise<WriteResult> {
 		return this.serial(async () => {
 			let wrote = false;

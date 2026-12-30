@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BackupStore, type SnapshotKind } from "../../src/persistence/backups";
 import { MemoryFileGateway } from "./memoryGateway";
-import { createEmptyDb } from "../../src/persistence/schema";
+import { createEmptyDb, CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { FakeClock } from "../helpers";
 
@@ -261,6 +261,14 @@ describe("#224: a copy of a file with Git merge markers", () => {
 			["conflict", ""],
 			["merge-copy", ""],
 		]);
+	});
+
+	it("a copy of a version is listed as a newer one only while this version of Logwell cannot read its schema", async () => {
+		const { fs, backups } = setup();
+		for (const [i, label] of [`schema-${CURRENT_SCHEMA_VERSION + 1}`, `schema-${CURRENT_SCHEMA_VERSION}`, "schema-", "schema-99-x"].entries()) {
+			fs.files.set(`root/conflicts/20261001T08000${i}000Z-${label}~20261001T080000000Z~r-1.cpbase`, "x");
+		}
+		expect((await backups.listConflicts()).map((c) => c.kind).reverse()).toEqual(["newer-copy", "conflict", "conflict", "conflict"]);
 	});
 
 	it("lists a merge copy whose name has no header values, and a conflict copy whose revision only starts like the label", async () => {

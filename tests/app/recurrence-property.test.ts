@@ -23,13 +23,11 @@ const SHOWN: Record<string, { time: string; tz: string; shift: number }[]> = {
 };
 const shiftOf = (r: RepeatRule): number => Object.values(SHOWN).flat().find((x) => x.time === r.time && x.tz === r.tz)?.shift ?? 0;
 
-/** A day reopened by the user: when, and the records there were then. */
+/** A date reopened by the user, and the day it was reopened. */
 interface Reopened {
 	day: number;
 	on: number;
-	before: ReadonlySet<string>;
 }
-const recordKey = (r: OccurrenceRecord): string => `${r.occurrenceDate} ${r.resolvedAt}`;
 
 interface Version {
 	from: number;
@@ -113,8 +111,9 @@ function model(rec: Recurrence, records: readonly OccurrenceRecord[], log: reado
 	const due = allowed.filter((n) => arrived(n) && !isMissed(n));
 	expect(due.length).toBeLessThanOrEqual(1);
 	const holds = (m: Reopened) => {
-		const key = (x: number) => records.filter((r) => num(r.occurrenceDate) === x).map(recordKey)[0];
-		return !past.some((x) => x > m.day && x + shiftOf(ruleOn(x)) > m.on && !m.before.has(key(x) ?? ""));
+		// `completedOn` is the day in the display zone a date was completed or skipped.
+		const resolvedByThen = (x: number) => records.some((r) => num(r.occurrenceDate) === x && num(r.completedOn!) <= m.on);
+		return !past.some((x) => x > m.day && x + shiftOf(ruleOn(x)) > m.on && !resolvedByThen(x));
 	};
 	const back = log.filter((m) => allowed.includes(m.day) && arrived(m.day) && holds(m)).map((m) => m.day);
 	const newest = Math.max(-Infinity, ...past);
@@ -236,7 +235,7 @@ async function play(kind: string, first: RepeatRule, end: RepeatEnd, steps: read
 					log = log.filter((m) => m.day !== day);
 					const now = () => model({ ...rec(), endedAt: null }, records(), log, today);
 					// Kept only for a date that a later one, arrived or resolved, would leave missed.
-					if (now().needsMark(day)) log.push({ day, on: today, before: new Set(records().map(recordKey)) });
+					if (now().needsMark(day)) log.push({ day, on: today });
 					if (!active) expect(task().status === "open", at).toBe(now().current !== null);
 				}
 				break;
@@ -299,10 +298,26 @@ async function play(kind: string, first: RepeatRule, end: RepeatEnd, steps: read
 }
 
 describe("a repeating task through random sequences", () => {
+	it("#351: a reopened date stops being current once a later date, completed on a later day, arrives", async () => {
+		await play("same", rule({}), { kind: "never" }, [
+			{ do: "complete", pick: null },
+			{ do: "wait", days: 1 },
+			{ do: "reopen", pick: 0 },
+			{ do: "wait", days: 1 },
+			{ do: "complete", pick: null },
+		]);
+	});
+
 	it("#264: the current, missed and open dates follow the rules after every complete, skip, reopen, edit, move, undo, sweep and day change", async () => {
 		await fc.assert(
 			fc.property(fc.constantFrom("same", "same", "later", "earlier"), ruleArb, endArb, fc.array(stepArb, { minLength: 1, maxLength: 16 }), play),
 			{ numRuns: 800 },
 		);
 	}, 30_000);
+
+	it("#264: a reopened date stays current when a later date, completed on the day of the reopen, arrives", async () => {
+		const weekly = (...weekdays: Weekday[]) => rule({ freq: "weekly", weekdays });
+		const complete: Step = { do: "complete", pick: null };
+		await play("same", weekly("TU", "SA"), { kind: "never" }, [complete, complete, { do: "reopen", pick: 0 }, { do: "rule", rule: weekly("WE", "SU") }, complete, { do: "move", days: 1 }, { do: "wait", days: 2 }]);
+	});
 });

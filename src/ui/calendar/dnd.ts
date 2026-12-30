@@ -2,11 +2,12 @@ import { useRef, useState } from "preact/hooks";
 import type { TaskPatch } from "../../app/TaskService";
 import {
 	type CalendarContext,
-	DEFAULT_DURATION_MIN,
+	calendarDurationOf,
 	type TimedSegment,
 	moveSameMoment,
 	moveTimed,
 	moveToDate,
+	plannedDurationOf,
 	resizedDuration,
 	slotRange,
 	slotSpec,
@@ -303,7 +304,7 @@ function resolveDrop(
 			const next = slotSpec(dateOf(col), ((p.y - col.getBoundingClientRect().top) / HOUR_PX) * 60, zone);
 			if (next.kind !== "datetime") return NONE;
 			const startMin = wallMinutesOf(next.local);
-			const duration = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? task.plannedDurationMin : null;
+			const duration = plannedDurationOf(task.plannedDurationMin);
 			return {
 				ghost: {
 					kind: "slot",
@@ -311,7 +312,7 @@ function resolveDrop(
 					colDate: dateOf(col),
 					date: dateOf(col),
 					startMin,
-					lenMin: Math.min(duration ?? DEFAULT_DURATION_MIN, DAY_MIN - startMin),
+					lenMin: Math.min(calendarDurationOf(duration), DAY_MIN - startMin),
 					label: slotRange(next.local, duration, zone),
 					resize: false,
 				},

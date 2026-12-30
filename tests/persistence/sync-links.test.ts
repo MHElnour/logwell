@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SyncLink } from "../../src/domain/types";
 import { loadText } from "../../src/persistence/CpbaseStore";
@@ -7,12 +5,12 @@ import { applyOps, replayJournal } from "../../src/persistence/journal";
 import { createEmptyDb, recordId } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CollectionError, readRecord } from "../../src/persistence/validate";
-import { CALENDAR, emptyDbText, harness, load, makeTask } from "./fixtures";
+import { CALENDAR, emptyDbText, frozenText, harness, load, makeTask } from "./fixtures";
 
 describe("sync links", () => {
 	// The `syncLinks` collection (schema v5). Typed and strictly validated; orphans are kept.
 
-	const V5 = readFileSync(join(import.meta.dirname, "..", "fixtures", "schema-v5.cpbase"), "utf8");
+	const V5 = frozenText(5);
 	const NOW = "2026-10-07T10:00:00.000Z";
 
 	function link(kind: SyncLink["kind"], logwellId: string, patch: Partial<SyncLink> = {}): SyncLink {

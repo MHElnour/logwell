@@ -3,7 +3,7 @@ import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./
 import { type ProjectedKind, projectOccurrences } from "./recurrence";
 import { compareTasksBySortKey } from "./tasks";
 import { clamp } from "./text";
-import { addDays, clockTimeOf, DAY_MIN, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
+import { addDays, clockTimeOf, DAY_MIN, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
 import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
@@ -43,10 +43,6 @@ export interface DayHours {
 	repeated: { startMin: number; endMin: number } | null;
 }
 
-function offsetAt(startMs: number, minutes: number, zone: string): number {
-	return DateTime.fromMillis(startMs + minutes * 60_000, { zone }).offset;
-}
-
 /**
  * The shape of one day's hour rows. Computed from the zone's UTC offsets,
  * not from a fixed clock time, so a 30 minute shift (Australia/Lord_Howe) works.
@@ -66,13 +62,7 @@ export function dayHours(date: LocalDate, zone: string): DayHours {
 	if (before !== after) {
 		// The first elapsed minute with the new offset; offsets are monotonic within a day.
 		const startMs = start.toMillis();
-		let lo = 0;
-		let hi = lengthMin;
-		while (hi - lo > 1) {
-			const mid = Math.floor((lo + hi) / 2);
-			if (offsetAt(startMs, mid, zone) === before) lo = mid;
-			else hi = mid;
-		}
+		const hi = Math.round((findOffsetChangeMs(zone, startMs, next.toMillis(), 60_000) - startMs) / 60_000);
 		// hi === lengthMin: the transition is the end of the day (the gap swallows the next
 		// local midnight, so `next` is the first instant after the gap). This day is a plain
 		// 24 h one; the gap belongs to the next day, which reports it from 00:00.
@@ -175,8 +165,24 @@ export interface WeekLayout {
 	hours: DayHours[];
 }
 
-/** How long the calendar draws a timed task with no planned duration. */
-export const DEFAULT_DURATION_MIN = 30;
+const DEFAULT_DURATION_MIN = 30;
+
+/** The planned minutes of a task, or null when absent or not above 0. */
+export function plannedDurationOf(minutes: number | null): number | null {
+	return minutes !== null && minutes > 0 ? minutes : null;
+}
+
+/** How long a timed task takes on a calendar: its planned minutes, or 30 without any. */
+export function calendarDurationOf(minutes: number | null): number {
+	return plannedDurationOf(minutes) ?? DEFAULT_DURATION_MIN;
+}
+
+/** The days a block of a planned length can reach past its first: its whole days, plus one for the split of the first. */
+function extraDaysOf(durationMin: number | null): number {
+	const planned = plannedDurationOf(durationMin);
+	return planned === null ? 0 : Math.ceil(planned / DAY_MIN) + 1;
+}
+
 /** The most columns a group is drawn with in full, and how many are drawn of a group with more. */
 const COLUMN_LIMITS = { wide: { full: 4, crowded: 3 }, narrow: { full: 2, crowded: 1 } };
 /** How long after its first block a "+k" still takes in others. */
@@ -295,8 +301,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	// whole days of its duration (plus one for the split of the first day).
 	const inRange = (local: string, durationMin: number | null): boolean => {
 		const n = dayNum(local);
-		const extra = durationMin !== null && durationMin > 0 ? Math.ceil(durationMin / DAY_MIN) + 1 : 0;
-		return n <= maxNum && n + extra >= minNum;
+		return n <= maxNum && n + extraDaysOf(durationMin) >= minNum;
 	};
 
 	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task. Returns the entry of its
@@ -318,8 +323,9 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			const shown = scheduled.tz === ctx.zone && !Number.isNaN(startMs) ? { date: wallDateOf(scheduled.local), minute: wallMinutesOf(scheduled.local) } : wallMomentAt(startMs, ctx.zone);
 			if (shown !== null && shown.date <= maxDay) {
 				const { date: startDate, minute: startMin } = shown;
-				const noDuration = task.plannedDurationMin === null || task.plannedDurationMin <= 0;
-				const durationMin = noDuration ? DEFAULT_DURATION_MIN : (task.plannedDurationMin as number);
+				const planned = plannedDurationOf(task.plannedDurationMin);
+				const noDuration = planned === null;
+				const durationMin = calendarDurationOf(planned);
 				// Segment i covers day startDate + i: the rest of the first day, then whole days.
 				const firstLen = Math.min(durationMin, DAY_MIN - startMin);
 				const count = 1 + Math.ceil(Math.max(0, durationMin - firstLen) / DAY_MIN);
@@ -373,8 +379,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			// Every occurrence in range; of a task that no longer repeats, the days it keeps, also beside its own entry.
 			// The window is widened like the zone pre-check and a timed block that started before the first day; a
 			// skipped occurrence is not shown.
-			const extra = task.plannedDurationMin !== null && task.plannedDurationMin > 0 ? Math.ceil(task.plannedDurationMin / DAY_MIN) + 1 : 0;
-			const from = dateOf(minNum - extra);
+			const from = dateOf(minNum - extraDaysOf(task.plannedDurationMin));
 			const to = dateOf(maxNum);
 			for (const o of projectOccurrences(task, records, from, to, ctx, overrides)) {
 				if (o.kind !== "skipped") place(task, o.spec, o.kind, o.date);
@@ -496,7 +501,8 @@ export function resizedDuration(startMin: number, rawEndMin: number): number {
 /** "10:15–11:00" for a drag ghost: the real end, so a DST day is right. Just the start when there is no duration. */
 export function slotRange(local: string, durationMin: number | null, zone: string): string {
 	const start = wallClockOf(local);
-	if (durationMin === null || durationMin <= 0) return start;
-	const end = DateTime.fromISO(local, { zone }).plus({ minutes: durationMin });
-	return `${start}–${end.isValid ? clockTimeOf(end) : fmtMin((wallMinutesOf(local) + durationMin) % DAY_MIN)}`;
+	const planned = plannedDurationOf(durationMin);
+	if (planned === null) return start;
+	const end = DateTime.fromISO(local, { zone }).plus({ minutes: planned });
+	return `${start}–${end.isValid ? clockTimeOf(end) : fmtMin((wallMinutesOf(local) + planned) % DAY_MIN)}`;
 }

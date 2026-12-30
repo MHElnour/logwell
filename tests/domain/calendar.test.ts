@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { DateTime } from "luxon";
 import { describe, expect, it, vi } from "vitest";
-import { type CalendarContext, type DayItem, dayHours, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
+import { type CalendarContext, calendarDurationOf, type DayItem, dayHours, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
 import { isDeadlineMissed } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
@@ -985,6 +985,40 @@ describe("calendar layout", () => {
 				}
 			}
 		});
+
+		it("matches a wide-window layout for repeating tasks of other zones, at both ends of the week", () => {
+			const zones = ["Etc/GMT+12", "Pacific/Kiritimati", "UTC", "Europe/Berlin"];
+			const tasks = zones.flatMap((tz) =>
+				["00:10", "11:30", "23:50"].flatMap((time) =>
+					// Every third day from three first days: each day of the week starts one of them, and long ones reach into it.
+					["2026-08-01", "2026-08-02", "2026-08-03"].flatMap((anchor) =>
+						[null, 1500, 3 * 1440].map((plannedDurationMin) =>
+							task(`${tz} ${time} ${anchor} ${plannedDurationMin}`, { scheduled: timed(`${anchor}T${time}`, tz), plannedDurationMin, recurrence: series(anchor, rule({ interval: 3, time, tz })) }),
+						),
+					),
+				),
+			);
+			for (const zone of zones) {
+				const c = { ...ctx, zone };
+				const narrow = layoutWeek(tasks, wide, c);
+				const reference = layoutWeek(tasks, bigWindow, c);
+				for (const d of wide) {
+					expect(reference.timed.get(d)?.length).toBeGreaterThan(0);
+					expect(narrow.timed.get(d), `timed ${zone} ${d}`).toEqual(reference.timed.get(d));
+				}
+			}
+		});
+	});
+});
+
+describe("how long a timed task takes on a calendar", () => {
+	it.each<[string, number | null, number]>([
+		["its planned length", 45, 45],
+		["30 minutes with none", null, 30],
+		["30 minutes for zero", 0, 30],
+		["30 minutes for a length below zero", -15, 30],
+	])("is %s", (_name, planned, minutes) => {
+		expect(calendarDurationOf(planned)).toBe(minutes);
 	});
 });
 
@@ -1026,7 +1060,9 @@ describe("#339: the times of a timed entry", () => {
 
 	/** The same parts, each made with Luxon from the stored value. */
 	function reference(local: string, tz: string, duration: number | null, days: string[], zone: string, now: string) {
-		const start = DateTime.fromISO(local, { zone: tz });
+		const read = DateTime.fromISO(local, { zone: tz });
+		// Of an hour that happens twice Luxon alone picks one by today's offset; a stored time means the first.
+		const start = read.isValid ? read.getPossibleOffsets()[0]! : read;
 		const shown = start.setZone(zone);
 		if (!shown.isValid) return [];
 		// A time stored in the display zone shows as it is written, inside a skipped hour too.
