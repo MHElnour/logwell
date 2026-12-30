@@ -1782,6 +1782,7 @@ describe("8. Dates", () => {
 			["the end of a weekday with a day that is not its is a choice", { in: "Submit by end of Friday 15th", locale: "any", title: "Submit by end of Friday 15th", blocking: ["deadline"], chips: ["choice|deadline|by end of Friday 15th|a=Thu, Oct 15=2026-10-15/Fri, Oct 16=2026-10-16|n=The 15th is a Thursday"] }],
 			["the end of a weekday before an amount", { in: "Submit by end of Friday 20 euros", locale: "any", title: "Submit 20 euros", d: "2026-10-09", brief: ["deadline|applied|by end of Friday"] }],
 			["the end of a weekday before its month and day", { in: "Submit by end of Friday 16th October", locale: "any", title: "Submit", d: "2026-10-16" }],
+			["the end of a weekday and a number beside a repeat, as before", { in: "Submit every week end of Monday 16", locale: "any", title: "Submit 16", rec: "weekly", d: "2026-10-12" }],
 			// the `at` of a time in words goes with it, as that of `at 5pm` does
 			["noon with at before EOD and a day", { in: "Lunch at noon EOD Friday", locale: "any", title: "Lunch", d: "2026-10-09T12:00", brief: ["deadline|applied|at noon EOD Friday"] }],
 			["midnight with at before EOD and a day", { in: "Lunch at midnight EOD Friday", locale: "any", title: "Lunch", d: "2026-10-09T00:00" }],

@@ -198,7 +198,7 @@ export function rollEnd(end: LocalDate, from: LocalDate, by: RollKind): LocalDat
 /**
  * The options the date readers get: chrono's, plus today's date on the parse clock, for `impliedYear` and `OWN_PARSERS`,
  * the week start setting, for the end of a week, `DateEnv.dateField`, for `typedYear`, and `DateEnv.noRepeat`, for
- * `titleDay`.
+ * `titleDay` and the end of a weekday with a number.
  */
 interface ReaderOption extends chrono.ParsingOption {
 	today: LocalDate;
@@ -635,11 +635,13 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	// month to Anna`); else, and when the period goes on after it (`goesOn`) or any phrase does in the same word
 	// (`today's`), it is only offered (`OFFERED_TAG`), and the words stay.
 	// Without the week start setting a week starts on Monday. The end of a weekday takes the weekday's day number
-	// (`end of Friday 16th`), read as `Friday 16th` is.
+	// (`end of Friday 16th`), read as `Friday 16th` is; not beside a repeat.
 	ownParser(PERIOD_END_RE, (context, found, today) => {
-		const end = periodEnd(found, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
+		const option = context.option as Partial<ReaderOption>;
+		const end = periodEnd(found, today, option.weekStart ?? "MO");
 		if (end === null) return null;
-		const number = found[5] === undefined || found[4] !== undefined ? null : DAY_OF_WEEKDAY_RE.exec(context.text.slice((found.index ?? 0) + found[0].length));
+		const repeats = option.noRepeat === false && option.dateField !== true;
+		const number = repeats || found[5] === undefined || found[4] !== undefined ? null : DAY_OF_WEEKDAY_RE.exec(context.text.slice((found.index ?? 0) + found[0].length));
 		const typed = number === null ? null : dayNumber(number[1]!);
 		const numbered = typed === null ? null : dayOnOrAfter(typed, today);
 		const m = numbered === null ? found : Object.assign([...found], { 0: found[0] + number![0], index: found.index });
@@ -649,7 +651,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
 		// `5pm end of week Friday`: the weekday after the end is no title text.
 		const weekday = m[3] !== undefined && m[8]?.toLowerCase() === "week" ? WEEKDAY_AFTER_RE.exec(after) : null;
-		const day = weekday !== null && !((context.option as Partial<ReaderOption>).noRepeat === true && DAYS_OWN_RE.test(after.slice(weekday[0].length)));
+		const day = weekday !== null && !(option.noRepeat === true && DAYS_OWN_RE.test(after.slice(weekday[0].length)));
 		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (day || endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
 		if (WORD_JOINED_RE.test(after) || (!anywhere && !counts)) r.start.addTag(OFFERED_TAG);
 		return r;
