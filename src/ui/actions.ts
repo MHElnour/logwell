@@ -2,7 +2,7 @@ import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TAS
 import { addDays } from "../domain/time";
 import { plural } from "../domain/text";
 import { quadrantOf } from "../domain/queries";
-import { isActiveSeries } from "../domain/tasks";
+import { doesRepeat, goesOn } from "../domain/tasks";
 import { type DateSpec, type ID, type LocalDate, PRIORITIES, type Priority, type Task } from "../domain/types";
 import { PRIORITY_NAME } from "./format";
 import { ICON } from "./icons";
@@ -62,7 +62,7 @@ export async function completeOrReopen(host: UiHost, task: Task, shown: DateSpec
 	// An open repeating task completes its occurrence and stays; its subtasks come back unchecked, so
 	// there is nothing to confirm. The notice (Undo, "Complete occurrence") says what was done. A series that
 	// has ended completes as a plain task.
-	if (isActiveSeries(task)) {
+	if (goesOn(task)) {
 		await completeOccurrence(host, task, shown);
 		return null;
 	}
@@ -233,15 +233,15 @@ export function occurrenceMenu(host: UiHost, task: Task, date: LocalDate, onOpen
 
 /** The row context menu. `shown` is the schedule the row shows: a repeating task's actions are about that occurrence. */
 export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today: string, onOpen: () => void, anchor: HTMLElement): MenuSpec {
-	// A series has no `scheduled` of its own; "Schedule for …" moves its current occurrence, keeping its time and zone.
-	const current = task.recurrence === null ? null : shown;
+	// "Schedule for …" moves the date a repeating task is on, keeping its time and zone.
+	const current = doesRepeat(task) ? shown : null;
 	const date = (d: string | null) => () =>
 		void updateTask(host, task, {
 			scheduled: d === null ? null : current === null ? { kind: "date", date: d } : moveToDate(current, d, host.app.queryContext().zone),
 		});
 	const quadrant = quadrantOf(task);
-	const repeating = task.recurrence !== null;
-	const activeSeries = isActiveSeries(task);
+	const repeating = doesRepeat(task);
+	const activeSeries = goesOn(task);
 	return [
 		{ title: "Open details", icon: "panel-right", run: onOpen },
 		{
@@ -274,7 +274,7 @@ export function taskMenu(host: UiHost, task: Task, shown: DateSpec | null, today
 		{
 			title: repeating ? "Clear schedule (change the repeat instead)" : "Clear schedule",
 			icon: "calendar-x",
-			disabled: task.scheduled === null,
+			disabled: repeating || task.scheduled === null,
 			run: date(null),
 		},
 		"separator",

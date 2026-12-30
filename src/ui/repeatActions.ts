@@ -2,6 +2,7 @@ import type { RecurrenceResult } from "../app/RecurrenceService";
 import type { TaskPatch, TaskResult } from "../app/TaskService";
 import { moveSameMoment } from "../domain/calendar";
 import type { QueryContext } from "../domain/queries";
+import { isRepeatingTask } from "../domain/repeatMoves";
 import { type MoveChoices, type MoveScope, currentOccurrence, laterMove, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
 import { dateSpecDate, dateSpecWallDate } from "../domain/time";
 import type { DateSpec, ID, LocalDate, Recurrence, Task } from "../domain/types";
@@ -136,12 +137,20 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 /** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */
 function dateText(host: UiHost, task: Task, date: LocalDate | null): string {
 	const ctx = host.app.queryContext();
-	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx, recordsIn(host, task)), ctx.today)}`;
+	if (date === null) return "";
+	// A task that keeps its repeat itself is read as it was before the write: it showed this day.
+	const day = isRepeatingTask(task) ? dateSpecDate(task.scheduled, ctx.zone) : occurrenceDay(task, date, ctx, recordsIn(host, task));
+	return ` for ${formatDate(day, ctx.today)}`;
 }
 const ENDED_TEXT = " The series has ended.";
 
-/** The occurrence behind the schedule a row shows, a moved one by the date it was moved from; the current one when it shows none. */
+/**
+ * The occurrence behind the schedule a row shows, a moved one by the date it was moved from; the current one when it shows
+ * none. A task that keeps its repeat itself stands for one date, wherever it shows it: the services refuse the write of a
+ * row that was drawn before the task went on from it.
+ */
 function shownDate(host: UiHost, task: Task, shown: DateSpec | null): LocalDate | undefined {
+	if (isRepeatingTask(task)) return dateSpecWallDate(task.repeat.start);
 	return shown === null ? undefined : occurrenceDateOf(task, recordsIn(host, task), shown, host.app.queryContext());
 }
 
