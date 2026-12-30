@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UNLINKED_SCHEMA_VERSION, type DbData, createEmptyDb } from "../../src/persistence/schema";
+import { CURRENT_SCHEMA_VERSION, type DbData, createEmptyDb } from "../../src/persistence/schema";
 import { RecordLineCache, parseDbText, readHeader, serializeDb, serializeRecord } from "../../src/persistence/serializer";
 import { validateDb } from "../../src/persistence/validate";
 import { makeTask } from "./fixtures";
@@ -18,7 +18,7 @@ describe("serializer", () => {
 		const lines = text.split("\n");
 		const taskLines = lines.filter((l) => l.startsWith('{"id":"') && l.includes('"title":"Task'));
 		expect(taskLines.map((l) => (JSON.parse(l.replace(/,$/, "")) as { id: string }).id)).toEqual(["a", "b", "c"]);
-		expect(lines[0]!.startsWith(`{"format":"checkpoint-db","schemaVersion":${UNLINKED_SCHEMA_VERSION},`)).toBe(true);
+		expect(lines[0]!.startsWith(`{"format":"checkpoint-db","schemaVersion":${CURRENT_SCHEMA_VERSION},`)).toBe(true);
 		expect(lines).toContain('"tasks":[');
 		expect(lines).toContain('"habits":[],');
 	});
@@ -57,7 +57,7 @@ describe("serializer", () => {
 
 	it("reads the header from the first line only", () => {
 		const text = serializeDb(sampleDb(["a"]));
-		expect(readHeader(text)).toMatchObject({ revision: "r-1", dbId: "db-1", schemaVersion: UNLINKED_SCHEMA_VERSION });
+		expect(readHeader(text)).toMatchObject({ revision: "r-1", dbId: "db-1", schemaVersion: CURRENT_SCHEMA_VERSION });
 		expect(readHeader("garbage")).toBeNull();
 	});
 

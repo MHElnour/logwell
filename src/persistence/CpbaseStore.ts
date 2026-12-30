@@ -20,7 +20,6 @@ import {
 	PLACEHOLDER_DB_ID,
 	recordTimestamp,
 	REVISIONS_START,
-	schemaVersionOf,
 	someTask,
 	withDeviceRevision,
 } from "./schema";
@@ -207,7 +206,7 @@ function readText(text: string, now: string, migrations: readonly Migration[] = 
 
 /** The schema version a loaded text was written as. */
 function writtenVersion({ migratedFrom, data }: LoadedText): number {
-	return migratedFrom ?? schemaVersionOf(data);
+	return migratedFrom ?? data.meta.schemaVersion;
 }
 
 export function newRevision(ids: IdGenerator): string {
@@ -1005,13 +1004,11 @@ export class CpbaseStore {
 		return this.enqueue(() => this.saveOrKeepPending());
 	}
 
-	/** The header of the next write of what is in memory, on top of `prev`. A version once reached stays, whatever is removed later. */
+	/** The header of the next write of what is in memory, on top of `prev`. */
 	private nextMeta(prev: DbMeta): DbMeta {
 		const revision = newRevision(this.deps.ids);
-		const schemaVersion = schemaVersionOf({ meta: prev, calendarLinks: this.data.calendarLinks });
 		return {
 			...prev,
-			schemaVersion,
 			revision,
 			baseRevision: prev.revision,
 			history: [...prev.history, prev.revision].slice(-HISTORY_LIMIT),
@@ -1287,8 +1284,8 @@ export class CpbaseStore {
 		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !(await this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history)));
 		// A command can have come in meanwhile, so what is pending is looked at last.
 		const replacesOurs = this.unsavedCopy !== null || !keepsOurs || !(placeholder || (sameDb && !this.isDirty));
-		// A file written by an older build after ours holds no calendar links, also when it descends from our revision, and
-		// so does one rolled back to before the first link.
+		// Not the one it was upgraded to: an older build leaves out what its schema cannot hold, also when its file
+		// descends from our revision.
 		const incomingVersion = writtenVersion(result);
 		const conflicts: ConflictCopy[] = [];
 		// Edits kept when the file turned unreadable are already in their copy (and
@@ -1461,7 +1458,7 @@ export class CpbaseStore {
 			const shown = { ...this.data, meta: this.unsavedCopy?.meta ?? this.data.meta };
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const last = await this.standing(this.data.meta.dbId);
-			const found = last === null ? null : await this.checkState(shown, schemaVersionOf(shown), last);
+			const found = last === null ? null : await this.checkState(shown, CURRENT_SCHEMA_VERSION, last);
 			if (found !== null && typeof found === "object") this.emit(found);
 			this.readOnly = null;
 			this.needsFullWrite = true;

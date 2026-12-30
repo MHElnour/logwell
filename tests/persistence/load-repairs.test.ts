@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { applyOps } from "../../src/persistence/journal";
-import { createEmptyDb, UNLINKED_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
+import { createEmptyDb, CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { type Checkin, type Habit, INBOX_ID, type OccurrenceRecord, type Section, type Tag, type Task, type TrashEntry } from "../../src/domain/types";
 import { LINK_REPAIR_ORDER, readRecord } from "../../src/persistence/validate";
@@ -231,7 +231,7 @@ describe("sections", () => {
 			const r = ok(loadText(text, NOW, CALENDAR));
 			expect(r.migratedFrom).toBeNull();
 			expect(r.issues).toEqual([]);
-			expect(r.data.meta.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
+			expect(r.data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 			expect(serializeDb(r.data)).toBe(text);
 		});
 	});

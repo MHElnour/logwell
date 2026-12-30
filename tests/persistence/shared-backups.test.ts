@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CpbaseStore, holdsEditsMissingFrom } from "../../src/persistence/CpbaseStore";
 import { BackupStore, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_INTERVAL_MS, SNAPSHOT_KEEP } from "../../src/persistence/backups";
-import { collectionsOf, type DbData } from "../../src/persistence/schema";
+import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 import { chainTo, type JournalEntry, journalLine, lastStanding, parseJournal } from "../../src/persistence/journal";
 import { readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
 import { drainPromises, FakeClock } from "../helpers";
@@ -75,7 +75,9 @@ async function arrive(h: Harness, text: string, arrival: Arrival, open: boolean)
 	}
 	h.fs.files.set(h.dbPath, text);
 	await (open ? h.store.handleExternalChange() : reopen(h));
-	expect(h.dbText()).toBe(text);
+	// A file of an older schema is upgraded, which is a save on top of it.
+	if (readHeader(text)?.schemaVersion === CURRENT_SCHEMA_VERSION) expect(h.dbText()).toBe(text);
+	else expect(h.store.data.meta).toMatchObject({ baseRevision: revisionOf(text), schemaVersion: CURRENT_SCHEMA_VERSION });
 	expect(h.store.readOnlyState).toBeNull();
 }
 
@@ -3326,8 +3328,7 @@ describe("calendar links and a version that cannot hold them", () => {
 		"$arrival while Logwell is $state, by one that $version: they are in the copy, told once",
 		async ({ make, arrival, open }) => {
 			const { a, before } = await linked();
-			const theirs = make(before);
-			expect(readHeader(theirs)?.schemaVersion).toBe(8);
+			const theirs = asSchema8(make(before));
 			if (!open) await a.store.close();
 			await arrive(a, theirs, arrival, open);
 			expect(linksTold(a)).toEqual([[LINK]]);
@@ -3379,7 +3380,7 @@ describe("calendar links and a version that cannot hold them", () => {
 		const { a, before } = await linked();
 		a.fs.files.set(a.dbPath, atSchema(descendant(a.dbText(), (d) => d, "r-newer"), 10));
 		await a.store.handleExternalChange();
-		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		await arrive(a, asSchema8(descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs")), "file replaced", true);
 		const [view, ours, ...more] = a.events.flatMap((e) => (e.type === "conflict" || e.type === "lost-revision" ? [e] : []));
 		expect(view).toMatchObject({ type: "conflict", newer: true });
 		expect(linksIn(a.fs.files.get(ours!.path!)!)).toEqual([LINK]);
@@ -3397,7 +3398,7 @@ describe("calendar links and a version that cannot hold them", () => {
 		a.fs.files.set(a.dbPath, newer);
 		await a.store.handleExternalChange();
 		expect(a.store.readOnlyState?.reason).toBe("newer-schema");
-		await arrive(a, descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", true);
+		await arrive(a, asSchema8(descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs")), "file replaced", true);
 		const told = a.events.filter((e) => e.type === "conflict");
 		expect(told.map((e) => e.newer)).toEqual([undefined, true]);
 		expect((await a.store.listConflicts()).map((c) => [c.path, c.kind]).sort()).toEqual([[told[0]!.path, "conflict"], [told[1]!.path, "newer-copy"]].sort());
@@ -3550,7 +3551,7 @@ describe("a device whose file has calendar links and one whose file has none, wi
 		const { a, b } = await eitherWay();
 		for (const [h, state] of [
 			[a, { tasks: ["mine"], links: ["mine"], version: 9 }],
-			[b, { tasks: ["theirs"], links: [], version: 8 }],
+			[b, { tasks: ["theirs"], links: [], version: 9 }],
 		] as const) {
 			await damageAndReopen(h);
 			expect(shown(h)).toEqual(state);
@@ -3576,16 +3577,6 @@ describe("a device whose file has calendar links and one whose file has none, wi
 		expect(shown(b)).toEqual({ tasks: ["common", "last"], links: ["common"], version: 9 });
 		await b.store.restoreRecovered();
 		expect(readHeader(b.dbText())?.schemaVersion).toBe(9);
-	});
-
-	it("a database whose last link was removed is recovered as schema 9", async () => {
-		const { a } = await eitherWay();
-		a.setCalendarLinks([]);
-		await a.saveNow();
-		await damageAndReopen(a);
-		expect(shown(a)).toEqual({ tasks: ["mine"], links: [], version: 9 });
-		await a.store.restoreRecovered();
-		expect(readHeader(a.dbText())?.schemaVersion).toBe(9);
 	});
 
 	it("links that changed are no lost edit: 60 saves of a device with 0.6.0 that has every task are taken with no notice", async () => {

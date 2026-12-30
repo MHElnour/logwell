@@ -29,6 +29,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) A day with `'s` stays in the title in Quick Add, and the date is offered with "Use as date?": `Send Friday's report`, `Read today's news`. Before, `Send Friday's report` was scheduled for Friday with the title "Send 's report". A repeat reads such a day as before.
 - (#324) Quick Add no longer sets a date before today. `Report yesterday`, `Report Oct 5 2025` and `Report by yesterday` keep their words in the title, and the date is offered with "Use as date?", as `last Friday` was before. A repeat may still start before today, and the date field of a task still takes any date.
 - (#349) A repeat from another time zone now names that zone wherever your time zone shows another time: "Every Monday, 23:00 New York time" in the details, "every Mon at 23:00 New York time" on the repeat icon, in the question about a moved date and in notices.
+- (#37) The first time you open your database with this version, Logwell upgrades it, after a **Before upgrade** backup. A device still on 0.7.0 then opens it read-only until you update Logwell there.
 
 ## Fixed
 

@@ -1,4 +1,4 @@
-import { type CollectionName, type DbData, isCollectionName, schemaVersionOf } from "./schema";
+import { type CollectionName, type DbData, isCollectionName } from "./schema";
 import { readRecord } from "./validate";
 
 // Record-level mutation log. Each save appends one line;
@@ -109,10 +109,7 @@ export function savedOnTop(entries: readonly JournalEntry[], earlier: string, la
 	return from !== -1 && from < to && own.slice(from, to).every((e) => e.own === undefined);
 }
 
-/**
- * Applies ops to a copy of the data. Records are validated like file records. The header takes the version of the
- * content, so a replay that adds a calendar link and removes it again ends at 9, as the file did.
- */
+/** Applies ops to a copy of the data. Records are validated like file records. */
 export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 	const next: Record<string, unknown> = { ...data };
 	const copied = new Set<CollectionName>();
@@ -130,8 +127,7 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 			else map.set(op.id, record);
 		}
 	}
-	const result = next as unknown as DbData;
-	return { ...result, meta: { ...result.meta, schemaVersion: schemaVersionOf(result) } };
+	return next as unknown as DbData;
 }
 
 /**

@@ -9,8 +9,6 @@ export const DB_FORMAT = "checkpoint-db";
 /** The file extension of a database, without the dot (the form of `TFile.extension`). */
 export const DB_EXTENSION = "cpbase";
 /**
- * The newest schema this build reads. A database is written as this one from its first calendar link on, and as
- * `UNLINKED_SCHEMA_VERSION` before (`schemaVersionOf`).
  * v4 types `Task.recurrence` and `occurrenceRecords`. The bump exists so a schema 3 device
  * opens a database with repeating tasks read-only instead of completing a whole series.
  * v5 adds `syncLinks`, so a schema 4 device opens it read-only instead of
@@ -24,11 +22,6 @@ export const DB_EXTENSION = "cpbase";
  * v9 adds `calendarLinks`, so a schema 8 device opens it read-only instead of writing the file back without them.
  */
 export const CURRENT_SCHEMA_VERSION = 9;
-/**
- * The schema of a database that never held a calendar link. It is current too: such a file is neither migrated nor
- * rewritten, so updating the plugin changes no file and an older build still opens it.
- */
-export const UNLINKED_SCHEMA_VERSION = 8;
 export const HISTORY_LIMIT = 50;
 /**
  * The `dbId` the store holds for a damaged database it never knew (no readable
@@ -126,14 +119,6 @@ export type RecordOf<C extends CollectionName> = DbCollections[C] extends Readon
 
 export interface DbData extends DbCollections {
 	meta: DbMeta;
-}
-
-/**
- * The schema version `data` is written as: 9 from its first calendar link on, also once the last one is gone, else 8. A
- * header that says more (a newer file shown read-only) keeps its number.
- */
-export function schemaVersionOf(data: Pick<DbData, "meta" | "calendarLinks">): number {
-	return Math.max(data.meta.schemaVersion, data.calendarLinks.size > 0 ? CURRENT_SCHEMA_VERSION : UNLINKED_SCHEMA_VERSION);
 }
 
 /** File order of the collections. */
@@ -411,7 +396,7 @@ export function createEmptyDb(opts: { dbId: string; revision: string; deviceId: 
 	return {
 		meta: {
 			format: DB_FORMAT,
-			schemaVersion: UNLINKED_SCHEMA_VERSION,
+			schemaVersion: CURRENT_SCHEMA_VERSION,
 			dbId: opts.dbId,
 			revision: opts.revision,
 			baseRevision: null,

@@ -72,7 +72,6 @@ import {
 	isSafeId,
 	readDeviceRevisions,
 	recordId,
-	schemaVersionOf,
 } from "./schema";
 import { REFERENCES } from "./references";
 
@@ -929,13 +928,9 @@ export function validateDb(raw: Obj, now: string): ValidatedDb {
 			target.set(id, record);
 		});
 	}
-	// A sync tool that merges text can put links under the header of an older build, which would open the file and drop
-	// them with its next save: an issue has it written at once under the right version.
-	const schemaVersion = schemaVersionOf({ meta, calendarLinks: cols.calendarLinks });
-	if (cols.calendarLinks.size > 0 && schemaVersion !== meta.schemaVersion) issues.push("The file holds calendar links but was marked as a version without them; the mark was corrected.");
 	const notes: string[] = [];
 	repairReferences(cols, now, issues, notes);
-	return { data: { meta: { ...meta, schemaVersion }, ...cols }, issues, notes };
+	return { data: { meta, ...cols }, issues, notes };
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildList } from "../../src/app/views";
 import { emptyFilter, quadrantOf } from "../../src/domain/queries";
 import { type Priority, type TagColor } from "../../src/domain/types";
-import { UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { frozenText } from "../persistence/fixtures";
 import { appHarness } from "./harness";
 
@@ -166,7 +166,7 @@ describe("importing a v1 backup", () => {
 		const r = h.app.data.previewImport(text);
 		if (!r.ok) throw new Error(r.message);
 		expect(r.preview.migratedFrom).toBe(1);
-		expect(r.preview.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
+		expect(r.preview.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 		await h.app.data.importReplace(r.preview);
 		const tasks = [...h.app.store.state.tasks.values()];
 		expect(tasks.length).toBeGreaterThan(0);

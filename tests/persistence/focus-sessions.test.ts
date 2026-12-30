@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FocusSession } from "../../src/domain/types";
 import { loadText } from "../../src/persistence/CpbaseStore";
-import { UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { CALENDAR, emptyDbText, load } from "./fixtures";
 
@@ -41,7 +41,7 @@ function loaded(text: string) {
 
 describe("focus sessions in the file", () => {
 	it("adds no schema version of its own", () => {
-		expect(UNLINKED_SCHEMA_VERSION).toBe(8); // other features bumped it; focus sessions added none
+		expect(CURRENT_SCHEMA_VERSION).toBe(9); // other features bumped it; focus sessions added none
 	});
 
 	it("round-trips byte for byte, defaults included", () => {
@@ -190,7 +190,7 @@ describe("focus sessions in the file", () => {
 		expect(Object.keys(rec)).not.toContain("setId");
 		expect(Object.keys(rec)).not.toContain("setRounds");
 		expect(serializeDb(r.data)).toBe(text);
-		expect(UNLINKED_SCHEMA_VERSION).toBe(8); // other features bumped it; focus sessions added none
+		expect(CURRENT_SCHEMA_VERSION).toBe(9); // other features bumped it; focus sessions added none
 	});
 
 	it("an unreadable setId or setRounds is dropped with an issue", () => {

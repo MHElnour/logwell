@@ -7,10 +7,10 @@ import { deviceText } from "../../e2e-tests/limits/device";
 import { EVERYTHING, generateDb } from "../../e2e-tests/limits/generate";
 import { planFor } from "../../e2e-tests/limits/plan";
 import { percentile } from "../perf/measure";
-import { loadWithIssues } from "../persistence/fixtures";
+import { asSchema8, loadWithIssues } from "../persistence/fixtures";
 import { compareBySortKey } from "../../src/domain/sortKey";
 import { INBOX_ID } from "../../src/domain/types";
-import { UNLINKED_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
+import { CURRENT_SCHEMA_VERSION, type DbData } from "../../src/persistence/schema";
 
 // The limits harness (docs/development/performance.md): its generator must produce valid current-schema databases, and its CSV
 // and result helpers must keep the matrix file intact. The e2e run itself is local only (e2e-tests/limits).
@@ -53,7 +53,7 @@ describe("generateDb: every dimension at step 1 is a valid current-schema databa
 			const g = generateDb(row.dimension, row.count, OPTS);
 			const { data, issues } = load(g.text);
 			expect(issues).toEqual([]);
-			expect(data.meta.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
+			expect(data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 			expect(data.meta.dbId).toBe(OPTS.dbId);
 			expect(g.sizeKb).toBeGreaterThan(0);
 			// Every marker the harness clicks exists.
@@ -213,7 +213,8 @@ describe("generateDb: counts", () => {
 		expect(titles.filter((title) => uses.get(title) === 1).length / titles.length).toBeGreaterThanOrEqual(0.95);
 	});
 
-	// The matrix compares its rows over time, so its databases must not change. One hash per dimension, over all its sizes.
+	// The matrix compares its rows over time, so its databases must not change. One hash per dimension, over all its sizes,
+	// of the text as schema 8 had it: that was the format when the results were measured, without the empty calendar links.
 	it.each([
 		["tasks_total", "1800ca85dc88d516"],
 		["tasks_in_one_list", "2eb131bf1bb606ac"],
@@ -230,7 +231,7 @@ describe("generateDb: counts", () => {
 		["title_length", "afe00e7f13abc19b"],
 	])("the databases of %s are the ones the results in the matrix were measured with", (dimension, expected) => {
 		const hash = createHash("sha256");
-		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(generateDb(dimension, row.count, OPTS).text);
+		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(asSchema8(generateDb(dimension, row.count, OPTS).text));
 		expect(hash.digest("hex").slice(0, 16)).toBe(expected);
 	});
 

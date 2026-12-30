@@ -8,11 +8,9 @@ import {
 	type DbMeta,
 	DB_FORMAT,
 	HEADER_KEYS,
-	UNLINKED_SCHEMA_VERSION,
 	compactRecord,
 	orderKeys,
 	readDeviceRevisions,
-	schemaVersionOf,
 } from "./schema";
 
 // Deterministic one-record-per-line writer.
@@ -74,14 +72,11 @@ function serializeHeader(meta: DbMeta): string {
 	return `${json.slice(0, -1)},`;
 }
 
-/** The one writer of a database text. Its version comes from the content, so no text says 8 while it holds calendar links. */
+/** The one writer of a database text. */
 export function serializeDb(data: DbData, cache: RecordLineCache = new RecordLineCache()): string {
-	const schemaVersion = schemaVersionOf(data);
-	const out: string[] = [serializeHeader({ ...data.meta, schemaVersion })];
-	// Schema 8 has no calendar links collection at all.
-	const names = schemaVersion === UNLINKED_SCHEMA_VERSION ? COLLECTIONS.filter((name) => name !== "calendarLinks") : COLLECTIONS;
-	names.forEach((name, index) => {
-		const trailer = index === names.length - 1 ? "" : ",";
+	const out: string[] = [serializeHeader(data.meta)];
+	COLLECTIONS.forEach((name, index) => {
+		const trailer = index === COLLECTIONS.length - 1 ? "" : ",";
 		const map = data[name] as ReadonlyMap<string, object>;
 		if (map.size === 0) {
 			out.push(`${JSON.stringify(name)}:[]${trailer}`);
