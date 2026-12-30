@@ -243,7 +243,7 @@ function holdsUserText(vevent: IcsComponent): boolean {
 }
 
 /** How Logwell writes the time of an event: a day does not take the whole day, a time does. */
-export function usualShownAs(start: DateSpec): ParsedEvent["shownAs"] {
+function usualShownAs(start: DateSpec): ParsedEvent["shownAs"] {
 	return start.kind === "date" ? "free" : "busy";
 }
 

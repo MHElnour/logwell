@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { DateTime, Settings } from "luxon";
 import { afterEach, describe, expect, it } from "vitest";
-import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, readSyncedValues, type ShownAs, shownAsNow, syncedValues, syncsToCalendar, updatedEvent, usualShownAs, valuesIn } from "../../src/domain/caldav/event";
+import { type CalendarTask, eventPatch, newEvent, type ReadEvent, readEvent, readSyncedValues, type ShownAs, shownAsNow, syncedValues, syncsToCalendar, updatedEvent, valuesIn } from "../../src/domain/caldav/event";
 import type { DateSpec, Task } from "../../src/domain/types";
 import { day, makeTask, timed } from "../persistence/fixtures";
 
@@ -571,7 +571,7 @@ describe("changing a stored event", () => {
 		expect(shownAsNow(read(text), written)).toBe(now);
 		const out = updatedEvent(text, task({ scheduled }), LATER, written)!;
 		expect(lineOf(out, "TRANSP")).toBe(line);
-		expect(updatedEvent(out, task({ scheduled }), LATER, now === "chosen" ? "chosen" : usualShownAs(scheduled))).toBe(out);
+		expect(updatedEvent(out, task({ scheduled }), LATER, now === "chosen" ? "chosen" : scheduled.kind === "date" ? "free" : "busy")).toBe(out);
 	});
 
 	it("takes the cancellation off an event of a task, as a new version, and leaves any other status alone", () => {
