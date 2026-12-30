@@ -1386,9 +1386,21 @@ describe("8. Dates", () => {
 			["a time after a comma", { in: "Report end of March, 5pm", locale: "any", title: "Report", d: "2027-03-31T17:00" }],
 			// a dash or an apostrophe that joins a word on, and a number after it, are no punctuation
 			text("a dash that joins a month on", "end of March-April", ["deadline|suggestion|end of March-April"]),
-			text("a number after a comma", "end of March, 5", ["deadline|suggestion|end of March"]),
-			text("a number after a dash", "end of month - 3 pages", ["deadline|suggestion|end of month"]),
-			text("a number in brackets", "end of month (2 pages)", ["deadline|suggestion|end of month"]),
+			text("a number alone after a month and a comma", "end of March, 5", ["deadline|suggestion|end of March"]),
+			text("a number alone in brackets after a month", "end of March (5)", ["deadline|suggestion|end of March"]),
+			// a number that names no day or year of the period is title text
+			["a number after a dash", { in: "Report end of month - 3 pages", locale: "any", title: "Report - 3 pages", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["a number in brackets", { in: "Report end of month (2 pages)", locale: "any", title: "Report (2 pages)", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["a number after a colon", { in: "End of month: 3 reports", locale: "any", title: "3 reports", d: "2026-10-31", brief: ["deadline|applied|End of month"] }],
+			["a number after a comma", { in: "Report end of month, 3 pages", locale: "any", title: "Report 3 pages", d: "2026-10-31", brief: ["deadline|applied|end of month"] }],
+			["a number and a word after a month and a dash", { in: "Report end of March - 5 pages", locale: "any", title: "Report - 5 pages", d: "2027-03-31", brief: ["deadline|applied|end of March"] }],
+			["a number and a word after the last day of a month", { in: "Report last day of March (5 pages)", locale: "any", title: "Report (5 pages)", s: "2027-03-31", brief: ["scheduled|applied|last day of March"] }],
+			// a slash, or a dash or an ampersand after a month, that joins another period on
+			text("a month after a slash", "end of March/April", ["deadline|suggestion|end of March", "scheduled|suggestion|April"]),
+			text("a month after a slash with spaces", "end of October / November", ["deadline|suggestion|end of October", "scheduled|suggestion|November"]),
+			text("a period after a slash", "end of month/quarter", ["deadline|suggestion|end of month"]),
+			text("a month after an ampersand", "end of March & April", ["deadline|suggestion|end of March", "scheduled|suggestion|April"]),
+			text("a month after a slash, for the last day", "last day of March/April", ["scheduled|suggestion|last day of March", "scheduled|suggestion|April"]),
 		])("#324: punctuation after the end and the last day of a period counts: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
@@ -1400,9 +1412,16 @@ describe("8. Dates", () => {
 			["deadline: before it", { in: "Report deadline: end of week or sooner", locale: "any", title: "Report or sooner", d: "2026-10-11" }],
 			["due by at the start of a title, typed on a Saturday", { in: "Due by end of week for Anna", locale: "any", local: "2026-10-10T10:00", title: "for Anna", d: "2026-10-11" }],
 			["with the year of the month", { in: "Send it by end of March, 2028 to Anna", locale: "any", title: "Send it to Anna", d: "2028-03-31" }],
-			// a number after it is never read, also with a deadline word
-			text("a number after the month", "by end of March 5", ["deadline|suggestion|by end of March"]),
-			text("a bare amount of time after it", "by end of month 2h", ["deadline|suggestion|by end of month"]),
+			["a number after it", { in: "Pay by end of month 200 euros", locale: "any", title: "Pay 200 euros", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
+			["a number of four digits after it", { in: "Pay by end of month 2000 euros", locale: "any", title: "Pay 2000 euros", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
+			["a number after a month that is no day of it", { in: "Pay by end of March 200 euros", locale: "any", title: "Pay 200 euros", d: "2027-03-31", brief: ["deadline|applied|by end of March"] }],
+			["a bare amount of time after it", { in: "Report by end of month 2h", locale: "any", title: "Report 2h", d: "2026-10-31", brief: ["deadline|applied|by end of month"] }],
+			// a number that may be the day or the year meant
+			text("a day after the month", "by end of March 5", ["deadline|suggestion|by end of March"]),
+			text("a day after the month typed in", "by end of Oct 20", ["deadline|suggestion|by end of Oct"]),
+			text("a day after the month, before other words", "by end of March 5 to Anna", ["deadline|suggestion|by end of March"]),
+			text("a year after month", "by end of month 2027", ["deadline|suggestion|by end of month"]),
+			text("a month after a slash", "by end of March/April", ["deadline|suggestion|by end of March", "scheduled|suggestion|April"]),
 			// a period that is over stays text
 			text("a period that is over", "by end of last month to Anna"),
 			// a word that is no deadline word in front

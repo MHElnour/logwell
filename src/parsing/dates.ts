@@ -4,7 +4,7 @@ import type { Component } from "chrono-node";
 import { monthDayText, ordinal, weekdayOf } from "../domain/recurrence";
 import { addDays, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOf, isValidDateSpec, isValidLocalDate, monthLength, pad2, resolveWallTime, shiftMonth, wallTimeOf, weekStartOf, yearMonthOf, type WallTimeWarning, type YearMonth } from "../domain/time";
 import { WEEKDAY_LONG, WEEKDAY_SHORT, WEEKDAYS, type DateSpec, type LocalDate, type WeekStart } from "../domain/types";
-import { DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, monthWord, RANGE_JOIN_PATTERN, WEEKDAY_FULL_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
+import { DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, monthWord, PERIOD_PATTERN, RANGE_JOIN_PATTERN, WEEKDAY_FULL_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
 import type { DateLocale, Span } from "./types";
 
 // Date and time recognition. chrono finds the spans and reports
@@ -353,11 +353,6 @@ const PERIOD_END_RE = new RegExp(`${BOUNDARY}(eod|(?:(${END_OF})|${LAST_DAY_OF})
 /** chrono's own reading of `last day` (`titleText`); the last day of a period is a longer one, of `OWN_PARSERS`. */
 const LAST_DAY_ALONE_RE = /^last\s+days?$/iu;
 /**
- * A number after the end or the last day of a period, also over punctuation, that starts no time (`end of March 5`,
- * `end of March, 5`, `end of March - 2028`): it may be the day or the year meant, so the phrase is only offered.
- */
-const NUMBER_AFTER_RE = new RegExp(`^[^\\p{L}\\p{N}_${MASK_CHAR}]*(?!${TIME_NUMBER})\\d`, "iu");
-/**
  * What the end or the last day of a period comes before, to count: nothing, a token, a time, or punctuation, a dash, a
  * slash, a bracket, a quote, an emoji and any other sign included. A dash or an apostrophe right before a letter joins
  * a word on (`March-April`, `year's`) and is none.
@@ -365,8 +360,26 @@ const NUMBER_AFTER_RE = new RegExp(`^[^\\p{L}\\p{N}_${MASK_CHAR}]*(?!${TIME_NUMB
 const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}|(?![-\\u2013'\\u2019]\\p{L})\\s*[^\\p{L}\\p{N}_\\s])`, "iu");
 /** How the text of the end or the last day of a period starts (`titleText`). */
 const PERIOD_START_RE = new RegExp(`^(?:eod${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
-/** Whether what comes after the end or the last day of a period lets it count (`PERIOD_AFTER_RE`, `NUMBER_AFTER_RE`). */
-const endsPhrase = (after: string): boolean => !NUMBER_AFTER_RE.test(after) && PERIOD_AFTER_RE.test(after);
+const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after);
+/** A number after a period, over any punctuation (group 1), that starts no time: a day of the month (2) or a year of four digits. */
+const NUMBER_AFTER_RE = new RegExp(`^([^\\p{L}\\p{N}_${MASK_CHAR}]*)(?!${TIME_NUMBER})(?:(\\d{1,2}(?:st|nd|rd|th)?)|\\d{4})${WORD_END}`, "iu");
+/** Another period joined on to a period with a slash (`end of March/April`, `end of month/quarter`). */
+const PERIOD_JOINED_RE = new RegExp(`^\\s*/\\s*(?:${MONTH_PATTERN}|${PERIOD_PATTERN})${WORD_END}`, "iu");
+/** Another month joined on to a month with a dash or an ampersand (`end of March & April`), not the date of a range (`end of October - Nov 5`). */
+const MONTH_JOINED_RE = new RegExp(`^\\s*[-\\u2013&]\\s*${MONTH_PATTERN}${WORD_END}(?!\\.?,?\\s+\\d)`, "iu");
+/**
+ * Whether the text right after the end or the last day of a period belongs to the period, so that the phrase read is
+ * not the whole one and is only offered: another period joined on, or a number that may be the day or the year meant.
+ * A day follows only a `month` typed by its name with no year: over spaces always (`end of March 5 to Anna`), over
+ * punctuation when nothing of the title follows it (`end of March, 5`), and so does a year after any period (`end of
+ * month 2027`). Any other number is title text (`by end of month 200 euros`, `end of month - 3 pages`).
+ */
+function goesOn(after: string, month: boolean): boolean {
+	if (PERIOD_JOINED_RE.test(after) || (month && MONTH_JOINED_RE.test(after))) return true;
+	const m = NUMBER_AFTER_RE.exec(after);
+	if (m === null || (m[2] !== undefined && !month)) return false;
+	return endsPhrase(after.slice(m[0].length)) || (m[2] !== undefined && /^\.?\s+$/u.test(m[1]!));
+}
 /** chrono's own tag on a date it counted from today (`in 3 days`, `next week`). */
 const RELATIVE_DATE_TAG = "result/relativeDate";
 /** The tag of a date that is title text where it stands (the end of a period in the middle of a title): only offered. */
@@ -493,7 +506,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	// The end of a period (a deadline, `OWN_DEADLINE_RE`) and the last day of a period: the period's last day. `EOD` and
 	// `end of day` are read anywhere in the text. Every other phrase is read where the text ends or goes on with something
 	// that is no title text (`PERIOD_AFTER_RE`), and anywhere after a deadline word (`by end of month to Anna`); else,
-	// and before a number that is not read (`NUMBER_AFTER_RE`), it is only offered (`OFFERED_TAG`), and the words stay.
+	// and when the period goes on after it (`goesOn`), it is only offered (`OFFERED_TAG`), and the words stay.
 	// Without the week start setting a week starts on Monday.
 	ownParser(PERIOD_END_RE, (context, m, today) => {
 		const date = periodEnd(m, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
@@ -502,7 +515,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const anywhere = /^eod$/iu.test(m[2] ?? "") || (m[7] === undefined && m[8]?.toLowerCase() === "day");
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
-		const counts = endsPhrase(after) || (!NUMBER_AFTER_RE.test(after) && leadBefore(context.text, start)?.kind === "deadline");
+		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (endsPhrase(after) || leadBefore(context.text, start)?.kind === "deadline");
 		if (!anywhere && !counts) r.start.addTag(OFFERED_TAG);
 		return r;
 	}),
