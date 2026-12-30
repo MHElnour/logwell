@@ -1699,6 +1699,18 @@ describe("8. Dates", () => {
 			due("a day and month after the end of a named day and a comma", "by end of Friday, 16 October", "2026-10-16"),
 			["a date in numbers after the end of a named day and a comma", { in: "Report by end of Friday, 10/16", locale: "en", title: "Report", d: "2026-10-16", brief: ["deadline|applied|by end of Friday, 10/16"] }],
 			["a date in numbers, day first", { in: "Report by end of Friday, 16/10", locale: "en-GB", title: "Report", d: "2026-10-16", brief: ["deadline|applied|by end of Friday, 16/10"] }],
+			// a day number after the weekday whose end it is
+			["the end of a weekday and its day", { in: "Submit by end of Friday 16th", locale: "any", title: "Submit", d: "2026-10-16", brief: ["deadline|applied|by end of Friday 16th"] }],
+			["the end of a weekday and its bare day", { in: "Submit end of Friday 16", locale: "any", title: "Submit", d: "2026-10-16", brief: ["deadline|applied|end of Friday 16"] }],
+			["the end of a short weekday and its day", { in: "Submit end of Fri the 16th", locale: "any", title: "Submit", d: "2026-10-16" }],
+			["the end of the weekday typed in and a later day", { in: "Submit by the end of Wed 14", locale: "any", title: "Submit", d: "2026-10-14" }],
+			["the end of a weekday and its day, with a time", { in: "Submit by end of Friday 16 at 5pm", locale: "any", title: "Submit", d: "2026-10-16T17:00" }],
+			["the end of a weekday and its day before other words", { in: "Submit by end of Friday 16th to Anna", locale: "any", title: "Submit to Anna", d: "2026-10-16" }],
+			["the end of a weekday and its day in the next year, typed on December 31", { in: "Submit by end of Friday 1st", locale: "any", local: "2026-12-31T10:00", title: "Submit", d: "2027-01-01" }],
+			["the end of a weekday and its day, typed on that day", { in: "Submit by end of Friday 1", locale: "any", local: "2027-01-01T10:00", title: "Submit", d: "2027-01-01" }],
+			["the end of a weekday with a day that is not its is a choice", { in: "Submit by end of Friday 15th", locale: "any", title: "Submit by end of Friday 15th", blocking: ["deadline"], chips: ["choice|deadline|by end of Friday 15th|a=Thu, Oct 15=2026-10-15/Fri, Oct 16=2026-10-16|n=The 15th is a Thursday"] }],
+			["the end of a weekday before an amount", { in: "Submit by end of Friday 20 euros", locale: "any", title: "Submit 20 euros", d: "2026-10-09", brief: ["deadline|applied|by end of Friday"] }],
+			["the end of a weekday before its month and day", { in: "Submit by end of Friday 16th October", locale: "any", title: "Submit", d: "2026-10-16" }],
 		])("#324: a day next to the end of a day is the deadline on that day: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([

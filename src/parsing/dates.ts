@@ -405,6 +405,8 @@ const BARE_DAY_END =
 /** The day number after a weekday (`Friday 16th`, `Fri the 16th`, `Fri 16`). */
 const WEEKDAY_DAY = `(?:(?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}`;
 const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(?:on\\s+)?(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
+/** The day number right after the end of a weekday (`end of Friday 16th`). */
+const DAY_OF_WEEKDAY_RE = new RegExp(`^\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
 const ON_THE_DAY_RE = new RegExp(`${BOUNDARY}(on\\s+(the\\s+${DAY_NUMBER_PATTERN}))${WORD_END}${NO_MONTH_AFTER}`, "iu");
 /** The words in front of a period that make its last day a scheduled date; `on` is the date's own word, as in `on the 20th`. */
 const LAST_DAY_OF = "(?:on\\s+)?(?:the\\s+)?last\\s+day\\s+of";
@@ -606,11 +608,16 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	// that is no title text (`PERIOD_AFTER_RE`) or with one last number, and anywhere after a deadline word (`by end of
 	// month to Anna`); else, and when the period goes on after it (`goesOn`) or any phrase does in the same word
 	// (`today's`), it is only offered (`OFFERED_TAG`), and the words stay.
-	// Without the week start setting a week starts on Monday.
-	ownParser(PERIOD_END_RE, (context, m, today) => {
-		const date = periodEnd(m, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
-		if (date === null) return null;
-		const r = ownResult(context, m, date);
+	// Without the week start setting a week starts on Monday. The end of a weekday takes the weekday's day number
+	// (`end of Friday 16th`), read as `Friday 16th` is.
+	ownParser(PERIOD_END_RE, (context, found, today) => {
+		const end = periodEnd(found, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
+		if (end === null) return null;
+		const number = found[5] === undefined || found[4] !== undefined ? null : DAY_OF_WEEKDAY_RE.exec(context.text.slice((found.index ?? 0) + found[0].length));
+		const typed = number === null ? null : dayNumber(number[1]!);
+		const numbered = typed === null ? null : dayOnOrAfter(typed, today);
+		const m = numbered === null ? found : Object.assign([...found], { 0: found[0] + number![0], index: found.index });
+		const r = numbered === null ? ownResult(context, m, end) : ownResult(context, m, numbered, { weekday: chronoWeekday(end) });
 		const anywhere = /eod$/iu.test(m[2] ?? "") || (m[7] === undefined && m[8]?.toLowerCase() === "day");
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
