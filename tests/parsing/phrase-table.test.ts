@@ -1572,6 +1572,13 @@ describe("8. Dates", () => {
 			due("a short weekday with a bare day number after on", "on Fri 16 EOD", "2026-10-16"),
 			due("another short weekday with a bare day number after on", "on Mon 12 EOD", "2026-10-12"),
 			due("a short weekday with a bare day number after due on", "due on Fri 16 EOD", "2026-10-16"),
+			// `at` before EOD, as before the end of day
+			due("a day before at EOD", "tomorrow at EOD", "2026-10-08"),
+			due("a weekday with its deadline word before at EOD", "by Friday at EOD", "2026-10-09"),
+			due("a weekday before at EOD and a time", "Friday at EOD 5pm", "2026-10-09T17:00"),
+			due("a short weekday with a bare day number before at EOD", "Fri 16 at EOD", "2026-10-16"),
+			due("at EOD before a weekday", "at EOD Friday", "2026-10-09"),
+			due("at EOD alone", "at EOD", "2026-10-07"),
 			due("a month and day after the end of a named day and a comma", "by end of Friday, October 16", "2026-10-16"),
 			["the date of the named day after a comma, before other words", { in: "Send draft by end of Friday, October 16 to Anna", locale: "any", title: "Send draft to Anna", d: "2026-10-16", brief: ["deadline|applied|by end of Friday, October 16"] }],
 			["the date of the named day after a comma, day first, before other words", { in: "Send draft by end of Friday, 16 October to Anna", locale: "any", title: "Send draft to Anna", d: "2026-10-16", brief: ["deadline|applied|by end of Friday, 16 October"] }],

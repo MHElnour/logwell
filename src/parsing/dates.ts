@@ -333,8 +333,10 @@ const TIME_NUMBER = `(?:\\d{1,2}(?::\\d{2})?\\s*[ap]\\.?m${WORD_END}|\\d{1,2}:\\
 const TIME_AFTER = `(?:at\\s|noon${WORD_END}|midnight${WORD_END}|${TIME_NUMBER})`;
 /** The words in front of a period that make its last day a deadline (`Pay rent at the end of the month`). */
 const END_OF = "(?:at\\s+)?(?:the\\s+)?end\\s+of";
+/** The short word for the end of today, with its `at`, as `at the end of the day` has. */
+const EOD = "(?:at\\s+)?eod";
 /** What a bare day number after a weekday (`Fri 16`) comes before: nothing, a token, punctuation that starts no time, a time, or the end of a day. */
-const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+(?:${TIME_AFTER}|(?:by\\s+)?(?:eod|${END_OF}\\s+(?:the\\s+)?day)${WORD_END}))`;
+const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+(?:${TIME_AFTER}|(?:by\\s+)?(?:${EOD}|${END_OF}\\s+(?:the\\s+)?day)${WORD_END}))`;
 /** The day number after a weekday (`Friday 16th`, `Fri the 16th`, `Fri 16`). */
 const WEEKDAY_DAY = `(?:(?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}`;
 const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(?:on\\s+)?(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
@@ -352,7 +354,7 @@ const PERIOD = `(?:(next\\s+week\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)
  * The end or the last day of a period, and `EOD`. Groups: 1 the boundary, 2 the phrase, 3 `end of` with its words (not
  * set for `last day of` and `EOD`), 4 to 10 the period's (`PERIOD`).
  */
-const PERIOD_END_RE = new RegExp(`${BOUNDARY}(eod|(?:(${END_OF})|${LAST_DAY_OF})\\s+${PERIOD})${WORD_END}`, "iu");
+const PERIOD_END_RE = new RegExp(`${BOUNDARY}(${EOD}|(?:(${END_OF})|${LAST_DAY_OF})\\s+${PERIOD})${WORD_END}`, "iu");
 /** chrono's own reading of `last day` (`titleText`); the last day of a period is a longer one, of `OWN_PARSERS`. */
 const LAST_DAY_ALONE_RE = /^last\s+days?$/iu;
 /** A dash or an apostrophe right before a letter joins a word on (`March-April`, `week-long`, `year's`): the phrase would be cut in a word. */
@@ -363,7 +365,7 @@ const WORD_JOINED_RE = /^[-\u2013'\u2019]\p{L}/u;
  */
 const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}|\\s*[^\\p{L}\\p{N}_\\s])`, "iu");
 /** How the text of the end or the last day of a period starts (`titleText`). */
-const PERIOD_START_RE = new RegExp(`^(?:eod${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
+const PERIOD_START_RE = new RegExp(`^(?:${EOD}${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
 const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after) && !WORD_JOINED_RE.test(after);
 /** A number that ends the text after a phrase: title text (`Pay rent end of month 1200`), when it does not go on the phrase (`goesOn`). */
 const numberEnds = (after: string): boolean => {
@@ -412,12 +414,12 @@ const THIS_DAY_PART_RE = new RegExp(`${BOUNDARY}(this\\s+(morning|afternoon))${W
 /** A weekday after `this`, `next` … is chrono's (`next Friday 16th` stays `next Friday`): the word right before `index`. */
 const shiftedBefore = (s: string, index: number): boolean => ["this", ...SHIFT_WORD_LIST].some((w) => wordBefore(s, index, w) !== -1);
 /** A date's own text that makes a deadline: chrono's `by …` and `within` days or weeks (`within 3 days`), or the end of a period. */
-const OWN_DEADLINE_RE = new RegExp(`^(?:by\\s|within\\s+\\S+\\s+(?:days?|weeks?)${WORD_END}|eod${WORD_END}|${END_OF}\\s)`, "iu");
+const OWN_DEADLINE_RE = new RegExp(`^(?:by\\s|within\\s+\\S+\\s+(?:days?|weeks?)${WORD_END}|${EOD}${WORD_END}|${END_OF}\\s)`, "iu");
 /** The end of a period after the start of a date's own text, joined to a day or a time (`Friday EOD`, `5pm end of March`, `Saturday end of month`). */
-const JOINED_END_RE = new RegExp(`[\\s,](?:eod|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
+const JOINED_END_RE = new RegExp(`[\\s,](?:${EOD}|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
 type PeriodKind = "day" | "named day" | "week" | "longer";
 /** The end of a period a date's text starts with, with the groups of `PERIOD` (`periodEndOf`). */
-const END_OF_PERIOD_TEXT_RE = new RegExp(`^(?:eod|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
+const END_OF_PERIOD_TEXT_RE = new RegExp(`^(?:${EOD}|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
 /**
  * Which end of a period a date's text starts with: of a day with no name (`EOD`, `end of the day`), of a named day (`end
  * of tomorrow`, `end of Friday`, with that weekday), of this week, or of next week, a month or a year; and how long that
@@ -435,7 +437,7 @@ function periodEndOf(text: string): { of: PeriodKind; weekday?: Weekday; length:
 	return { of: m[3] === undefined ? "day" : "named day", length };
 }
 /** chrono's join of a weekday with the end of a period after it (`Friday EOD`, `(Friday, at the end of the day 5pm`), without an opening bracket: 1 the weekday's text, 2 what is between, 3 the end's. */
-const WEEKDAY_BEFORE_END_RE = new RegExp(`^[(（\\s,]*(.*?[^\\s,)）])(,\\s*|\\s+)((?:eod|${END_OF}\\s).*)$`, "iu");
+const WEEKDAY_BEFORE_END_RE = new RegExp(`^[(（\\s,]*(.*?[^\\s,)）])(,\\s*|\\s+)((?:${EOD}|${END_OF}\\s).*)$`, "iu");
 /**
  * The words in front of a period, with nothing after them yet: a date right after them that is not their period's
  * (`end of weekend`, `start of next week`, `last day of last week`) is part of a phrase that is not read.
@@ -500,7 +502,7 @@ function periodEnd(m: RegExpMatchArray, today: LocalDate, weekStart: WeekStart):
 		if (end >= today) return end;
 		return yearText === undefined ? monthEnd({ year: year + 1, month: named }) : null;
 	}
-	if (endOf === undefined && phrase !== "eod") return null;
+	if (endOf === undefined && !phrase!.endsWith("eod")) return null;
 	if (weekday !== undefined) {
 		const day = oneWeekday(weekday);
 		if (day === undefined) return null;
@@ -542,7 +544,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const date = periodEnd(m, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
 		if (date === null) return null;
 		const r = ownResult(context, m, date);
-		const anywhere = /^eod$/iu.test(m[2] ?? "") || (m[7] === undefined && m[8]?.toLowerCase() === "day");
+		const anywhere = /eod$/iu.test(m[2] ?? "") || (m[7] === undefined && m[8]?.toLowerCase() === "day");
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
 		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
