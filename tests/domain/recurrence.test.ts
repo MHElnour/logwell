@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueryContext } from "../../src/domain/queries";
-import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, laterMove, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, ownToday, projectOccurrences, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, resolvedOn, restartedRule, restartedSeries, ruleAt, ruleSpec, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, weekdayOf } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, dayKindOf, describeEnd, describeRule, effectiveSchedule, EVERY_WEEKDAY, explicitRule, indexOccurrenceRecords, isOpenOccurrence, isSeriesEnded, laterMove, missedBeforeCurrent, moveChoices, movedFrom, movedRule, movesResolver, normalizeRepeatRule, noteDayOf, noteResolver, nthOfMonth, occurrenceDateOf, occurrenceDay, occurrenceRecordId, occurrencesBetween, occurrenceSpec, ordinal, ownDayShownFrom, ownToday, projectOccurrences, recountedRecord, remainingCount, reopenedSeries, repeatEndProblem, repeatRuleProblem, resolvedOn, restartedRule, restartedSeries, ruleAt, ruleSpec, scheduleResolver, seriesAnchor, staleMoves, startRecurrence, weekdayOf } from "../../src/domain/recurrence";
 import { type DateSpec, type MonthlyOn, type OccurrenceOverride, type OccurrenceRecord, REPEAT_FREQS, type Recurrence, type RepeatEnd, type RepeatRule, type Task, type WeekStart, type Weekday } from "../../src/domain/types";
 import { dateSpecDate, dateSpecWallDate } from "../../src/domain/time";
 import { elapsed, measured } from "../perf/measure";
@@ -1258,6 +1258,24 @@ describe("the day a date was completed on", () => {
 		["a record that stores the day of a zone two days ahead", { completedOn: "2026-10-06", resolvedAt: "2026-10-05T10:30:00.000Z" }, "Pacific/Pago_Pago", "2026-10-04", true],
 	])("#349: it is read in the display zone, for %s", (_name, patch, zone, day, expected) => {
 		expect(resolvedOn(record(patch), day, zone)).toBe(expected);
+	});
+});
+
+// Monday 22:00 in New York shows on Tuesday in Berlin. The day a repeat stores for a date done then is the Tuesday; once
+// it counts from completion the next date counts from the Monday.
+describe("a repeat changed to count from completion", () => {
+	const timed = { time: "22:00", tz: "America/New_York" };
+	const weekly = series("2026-10-05", rule({ freq: "weekly", ...timed }));
+	const counting = series("2026-10-05", rule({ interval: 3, afterCompletion: true, ...timed }));
+	const record: OccurrenceRecord = { ...done("2026-10-05", "2026-10-06"), resolvedAt: "2026-10-06T02:00:00.000Z" };
+
+	it.each<[string, Recurrence, OccurrenceRecord, OccurrenceRecord | null]>([
+		["the last date done gets the day in the zone of the time", counting, record, { ...record, completedOn: "2026-10-05" }],
+		["a date done before the repeat was moved keeps its day, since nothing counts from it", { ...counting, anchoredAt: "2026-10-07T10:00:00.000Z" }, record, null],
+		// Such a time is set to the oldest there is: the stored day is all that is known.
+		["a date whose time was unreadable in the file keeps its day", counting, { ...record, resolvedAt: "1970-01-01T00:00:00.000Z" }, null],
+	])("#349: %s", (_name, after, stored, expected) => {
+		expect(recountedRecord(weekly, after, [stored])).toEqual(expected);
 	});
 });
 
