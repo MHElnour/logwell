@@ -12,7 +12,6 @@ import {
 	compactRecord,
 	orderKeys,
 	readDeviceRevisions,
-	readLinksStart,
 	schemaVersionOf,
 } from "./schema";
 
@@ -136,7 +135,6 @@ export interface HeaderInfo {
 	revision: string;
 	history: string[];
 	deviceRevisions: ReadonlyMap<string, string>;
-	linksStart?: string;
 	schemaVersion: number;
 	dbId: string;
 	writtenAt: string;
@@ -158,7 +156,6 @@ export function readHeader(text: string): HeaderInfo | null {
 			revision: h.revision,
 			history: Array.isArray(h.history) ? h.history.filter((x): x is string => typeof x === "string") : [],
 			deviceRevisions: readDeviceRevisions(h.deviceRevisions),
-			...readLinksStart(h),
 			schemaVersion: typeof h.schemaVersion === "number" ? h.schemaVersion : 0,
 			dbId: typeof h.dbId === "string" ? h.dbId : "",
 			writtenAt: typeof h.writtenAt === "string" ? h.writtenAt : "",

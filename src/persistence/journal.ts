@@ -23,8 +23,6 @@ export interface JournalEntry {
 	own?: string | null;
 	/** The entry is of a conflict copy that was still to be written and is all there is of its edits. */
 	copy?: true;
-	/** `DbMeta.linksStart` of the state `rev`, null when it never had calendar links. Entries of versions without them do not say. */
-	linksStart?: string | null;
 	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
 	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
@@ -80,15 +78,6 @@ export function isLogged(entries: readonly JournalEntry[], revision: string): bo
 /** The entry of a device's own journal that says where the device stands: the last one. `hint` is the revision this device remembers. */
 export function lastStanding(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
 	return ownEntries(entries, hint).at(-1) ?? null;
-}
-
-/**
- * The last state with calendar links in a device's own journal, when every entry after it is of a version without them.
- * Such a version could not read that state, so it went on from another one. Null when there is none.
- */
-export function lastLinked(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
-	const known = ownEntries(entries, hint).reverse().find((e) => e.linksStart !== undefined);
-	return typeof known?.linksStart === "string" ? known : null;
 }
 
 /**
