@@ -2681,13 +2681,19 @@ describe("moving a date", () => {
 							const isMoved = own(h, id, date)?.movedTo !== undefined;
 							// A date that counts from completion starts the repeat again, even at a new time alone.
 							const isFromCompletion = ruleAt(task(h, id).recurrence!, date).afterCompletion;
-							const isAway = ruleAt(task(h, id).recurrence!, date).tz === "America/New_York";
+							// 23:00 in New York shows on the day after its own, so there the day with the date's number is another day.
+							const showsLater = (d: string) => ruleAt(task(h, id).recurrence!, d).tz === "America/New_York";
+							const isAway = showsLater(date);
+							const isOwnDay = target === date && !isAway;
 							const dayOf = (d: string) => dateSpecDate(specOf(d), "Europe/Berlin");
+							// A done day is taken as its own, as the day it was due and as the one it had before it was moved.
+							const isTaken = settled.has(target) || [...settled.keys()].some((d) => dayOf(d) === target || (showsLater(d) && addDays(d, 1) === target));
+							const tooEarly = isTaken ? /^It has to stay after|^That date is already completed or skipped\.$/u : /^It has to stay after/u;
 							const earlier = [...settled.keys(), ...missed()].filter((d) => d < date).sort().at(-1);
 							const write1 = (reasons?: RegExp) => write(() => (step.what === "schedule" ? h.app.tasks.update(id, { scheduled: to }) : move(h, id, date, to, step.what === "only" ? "only" : "later")), reasons);
 							if (step.what === "only") {
 								// Onto a day done or skipped before is refused as well, and only then for that reason.
-								const refusals = settled.has(target) ? /^It has to stay after|^Not possible: the next one|^That date is already completed or skipped\.$/u : /^It has to stay after|^Not possible: the next one/u;
+								const refusals = isTaken ? /^It has to stay after|^Not possible: the next one|^That date is already completed or skipped\.$/u : /^It has to stay after|^Not possible: the next one/u;
 								if (await write1(refusals)) expect(specOf(date)).toEqual(to);
 							} else if (step.what === "schedule" && isMoved && dayOf(date) === target) {
 								// Moved alone before: a new time changes that date alone.
@@ -2695,14 +2701,13 @@ describe("moving a date", () => {
 								await write1();
 								expect(task(h, id).recurrence).toEqual(recurrence);
 								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
-							} else if (target !== date && settled.has(target)) expect(await write1(/^That date is already completed or skipped\.$/u)).toBe(false);
-							else if (step.what === "later" && target !== date && earlier !== undefined && target <= dayOf(earlier)) expect(await write1(/^It has to stay after/u)).toBe(false);
-							else if (await write1(step.what === "later" ? /^It has to stay after/u : undefined)) {
+							} else if (!isOwnDay && settled.has(target)) expect(await write1(/^That date is already completed or skipped\.$/u)).toBe(false);
+							else if (step.what === "later" && !isOwnDay && earlier !== undefined && target <= dayOf(earlier)) expect(await write1(tooEarly)).toBe(false);
+							else if (await write1(isTaken || step.what === "later" ? tooEarly : undefined)) {
 								expect(task(h, id)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
 								// A new time alone: nothing before it changes.
-								if (target === date && !isMoved && !isFromCompletion) expect(missedDays().filter(([d]) => d < date)).toEqual(before.filter(([d]) => d < date));
-								// In a repeat set in another time zone, a new time can make an older date arrive that was moved ahead.
-								if (target < today || (target === date && isAway)) continue;
+								if (isOwnDay && !isMoved && !isFromCompletion) expect(missedDays().filter(([d]) => d < date)).toEqual(before.filter(([d]) => d < date));
+								if (target < today) continue;
 								expect(h.app.effectiveSchedule(task(h, id))).toEqual(to);
 								expect(missed().filter((d) => !before.some(([b]) => b === d))).toEqual([]);
 								// The next date has the picked time too. A reopened day from before comes back as it was.
@@ -2724,6 +2729,126 @@ describe("moving a date", () => {
 				{ numRuns: 200 },
 			);
 		}, 60_000);
+	});
+
+	// Dates of a series are days in the zone of its time, which the app can show a day before or after. A move by one day
+	// can then put a date on the day that has its own number. It is a move like any other: the user sees what a repeat in
+	// the zone of the app, or without a time, shows for the same move.
+	describe("a repeat from another zone, moved by one day", () => {
+		const [NEW_YORK, BERLIN] = ["America/New_York", "Europe/Berlin"];
+		interface Shape {
+			/** The zone of the app, and the first date as it shows there. */
+			zone: string;
+			first: string;
+			weekdays: Weekday[] | null;
+			/** The same first date and weekdays in the zone of the time. */
+			away: { first: DateSpec; weekdays: Weekday[] | null };
+		}
+		// 01:00 in Berlin shows at 19:00 of the day before in New York, 23:00 in New York at 05:00 of the day after in Berlin.
+		const before = (first: string, weekdays: Weekday[] | null, own: string, days: Weekday[] | null): Shape => ({ zone: NEW_YORK, first, weekdays, away: { first: timedIn(`${own}T01:00`, BERLIN), weekdays: days } });
+		const after = (first: string, weekdays: Weekday[] | null, own: string, days: Weekday[] | null): Shape => ({ zone: BERLIN, first, weekdays, away: { first: timedIn(`${own}T23:00`, NEW_YORK), weekdays: days } });
+		const REPEATS = ["from another zone", "in the zone of the app", "all day"] as const;
+		const PREVIOUS = ["missed", "done", "skipped"] as const;
+
+		/** The repeat with its first date missed, done or skipped, on the day (15:00 UTC) its second date shows; `to` is what a day is entered as. */
+		async function started({ zone, first, weekdays, away }: Shape, repeats: (typeof REPEATS)[number], previous: (typeof PREVIOUS)[number], today: string) {
+			const h = await setup(`${addDays(first.slice(0, 10), -1)}T15:00:00.000Z`);
+			h.app.settings.zone = () => zone;
+			const isAway = repeats === "from another zone";
+			const scheduled = isAway ? away.first : repeats === "all day" ? day(first.slice(0, 10)) : timedIn(first, zone);
+			const days = isAway ? away.weekdays : weekdays;
+			const { id } = (await h.app.tasks.create({ title: "Gym", scheduled, repeat: { rule: days === null ? rule() : weekly(days) } })).task;
+			if (previous !== "missed") await h.app.recurrence[previous === "done" ? "complete" : "skip"](id);
+			h.clock.set(`${today}T15:00:00.000Z`);
+			const to = (date: string) => (repeats === "all day" ? day(date) : timedIn(`${date}T${wallClockOf(first)}`, zone));
+			/** What the app shows from the first date to `last`, by day. */
+			const seen = (last: string) =>
+				projectOccurrences(task(h, id), records(h, id), addDays(first.slice(0, 10), -2), addDays(last, 2), h.app.queryContext())
+					.filter((o) => dateSpecDate(o.spec, zone) <= last)
+					.map((o) => {
+						if (o.spec.kind === "datetime") expect(dateSpecDisplayLocal(o.spec, zone)!.slice(10)).toBe(first.slice(10));
+						return `${dateSpecDate(o.spec, zone)}${o.kind === "future" ? "" : ` ${o.kind}`}`;
+					})
+					.sort();
+			return { h, id, to, seen };
+		}
+
+		const MOVES: [string, Shape, string, string, string[]][] = [
+			["every day, on to the next day", before("2026-10-05T19:00", null, "2026-10-06", null), "2026-10-06", "2026-10-07", ["2026-10-07 current", "2026-10-08", "2026-10-09"]],
+			["two weekdays, on to the next day", before("2026-10-05T19:00", ["MO", "WE"], "2026-10-06", ["TU", "TH"]), "2026-10-07", "2026-10-08", ["2026-10-08 current", "2026-10-12", "2026-10-15", "2026-10-19"]],
+			["three weekdays, on to the next day", before("2026-10-05T19:00", ["MO", "WE", "FR"], "2026-10-06", ["TU", "TH", "SA"]), "2026-10-07", "2026-10-08", ["2026-10-08 current", "2026-10-09", "2026-10-12", "2026-10-15", "2026-10-16"]],
+			["two weekdays, back to the day before", after("2026-10-06T05:00", ["TU", "TH"], "2026-10-05", ["MO", "WE"]), "2026-10-08", "2026-10-07", ["2026-10-07 current", "2026-10-13", "2026-10-14", "2026-10-20"]],
+			["three weekdays, back to the day before", after("2026-10-06T05:00", ["TU", "TH", "SA"], "2026-10-05", ["MO", "WE", "FR"]), "2026-10-08", "2026-10-07", ["2026-10-07 current", "2026-10-10", "2026-10-13", "2026-10-14", "2026-10-17"]],
+			// The clocks change on Oct 25 in Berlin and on Nov 1 in New York: between them the two are an hour closer.
+			["two weekdays, on to the next day, in the week between two clock changes", before("2026-10-26T20:00", ["MO", "WE"], "2026-10-27", ["TU", "TH"]), "2026-10-28", "2026-10-29", ["2026-10-29 current", "2026-11-02", "2026-11-05", "2026-11-09"]],
+			["two weekdays, back to the day before, in the week between two clock changes", after("2026-10-27T04:00", ["TU", "TH"], "2026-10-26", ["MO", "WE"]), "2026-10-29", "2026-10-28", ["2026-10-28 current", "2026-11-03", "2026-11-04", "2026-11-10"]],
+		];
+		it.each(MOVES.flatMap(([name, ...rest]) => REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [name, repeats, previous, ...rest] as const))))(
+			"#349: %s, with every later date: a repeat %s, the date before it %s",
+			async (_name, repeats, previous, shape, today, target, expected) => {
+				const { h, id, to, seen } = await started(shape, repeats, previous, today);
+				const date = current(h, id)!;
+				await undoable(h, () => move(h, id, date, to(target), "later"));
+				// The dates missed before the new day are gone; those done or skipped stay.
+				const past = previous === "missed" ? [] : [`${shape.first.slice(0, 10)} ${previous}`];
+				expect(seen(expected.at(-1)!.slice(0, 10))).toEqual([...past, ...expected]);
+			},
+		);
+
+		// Every day, the first two dates missed and today's done: tomorrow's goes on to the day after. No date before it is left.
+		it.each(REPEATS)("#349: tomorrow's date of a daily repeat goes to the day after with every later one, today's stays done: a repeat %s", async (repeats) => {
+			const { h, id, to, seen } = await started(before("2026-10-04T19:00", null, "2026-10-05", null), repeats, "missed", "2026-10-06");
+			await h.app.recurrence.complete(id);
+			expect(seen("2026-10-07")).toEqual(["2026-10-04 missed", "2026-10-05 missed", "2026-10-06 done", "2026-10-07 current"]);
+			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-08"), "later"));
+			expect(seen("2026-10-09")).toEqual(["2026-10-06 done", "2026-10-08 current", "2026-10-09"]);
+		});
+
+		// Alone, the date goes there and the repeat stays as it is, the date before it included.
+		const ALONE: [string, Shape, string, string, string[]][] = [
+			["on to the next day", before("2026-10-05T19:00", ["MO", "WE"], "2026-10-06", ["TU", "TH"]), "2026-10-07", "2026-10-08", ["2026-10-08 current", "2026-10-12", "2026-10-14"]],
+			["back to the day before", after("2026-10-06T05:00", ["TU", "TH"], "2026-10-05", ["MO", "WE"]), "2026-10-08", "2026-10-07", ["2026-10-07 current", "2026-10-13", "2026-10-15"]],
+		];
+		it.each(ALONE.flatMap(([name, ...rest]) => REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [name, repeats, previous, ...rest] as const))))(
+			"#349: one date alone, %s: a repeat %s, the date before it %s",
+			async (_name, repeats, previous, shape, today, target, expected) => {
+				const { h, id, to, seen } = await started(shape, repeats, previous, today);
+				const date = current(h, id)!;
+				const { recurrence } = task(h, id);
+				await undoable(h, () => move(h, id, date, to(target), "only"));
+				expect(task(h, id).recurrence).toEqual(recurrence);
+				expect(seen(expected.at(-1)!.slice(0, 10))).toEqual([`${shape.first.slice(0, 10)} ${previous}`, ...expected]);
+			},
+		);
+
+		it.each(REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [repeats, previous] as const)))("#349: a date cannot move back onto the day of the one before it: a repeat %s, the date before it %s", async (repeats, previous) => {
+			const { h, id, to } = await started(after("2026-10-06T05:00", null, "2026-10-05", null), repeats, previous, "2026-10-07");
+			const date = current(h, id)!;
+			const past = "It has to stay after the date before it, Oct 6.";
+			const reasons = { only: past, later: previous === "missed" ? past : "That date is already completed or skipped." };
+			expect(h.app.recurrence.moveChoices(id, date, to("2026-10-06"))).toMatchObject(reasons);
+			for (const scope of ["only", "later"] as const) await refused(h, move(h, id, date, to("2026-10-06"), scope), reasons[scope]);
+		});
+
+		// The same after the Monday date was moved to Tuesday 19:00 alone and done: it still counts as the Monday too, and its
+		// own number in Berlin, Oct 6, is no day it was on. The Thursday can go to the Wednesday, not to the Tuesday.
+		it.each(REPEATS)("#349: a date can move alone to the day after the one before it, which was moved and done: a repeat %s", async (repeats) => {
+			const { h, id, to, seen } = await started(before("2026-10-06T19:00", ["TU", "FR"], "2026-10-07", ["WE", "SA"]), repeats, "missed", "2026-10-06");
+			await move(h, id, current(h, id)!, to("2026-10-05"), "only");
+			await h.app.recurrence.complete(id);
+			h.clock.set("2026-10-09T15:00:00.000Z");
+			await refused(h, move(h, id, current(h, id)!, to("2026-10-06"), "only"), "It has to stay after the date before it, Oct 6.");
+			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-07"), "only"));
+			expect(seen("2026-10-13")).toEqual(["2026-10-05 done", "2026-10-07 current", "2026-10-13"]);
+		});
+
+		// Every Tuesday and Friday 01:00 in Berlin shows on Monday and Thursday in New York. The Thursday goes back to the
+		// Tuesday between them, which has the number of the Berlin day of the Monday date: it is free, that date shows on Monday.
+		it.each(REPEATS.flatMap((repeats) => PREVIOUS.map((previous) => [repeats, previous] as const)))("#349: a date can move alone to the day after the one before it: a repeat %s, the date before it %s", async (repeats, previous) => {
+			const { h, id, to, seen } = await started(before("2026-10-05T19:00", ["MO", "TH"], "2026-10-06", ["TU", "FR"]), repeats, previous, "2026-10-08");
+			await undoable(h, () => move(h, id, current(h, id)!, to("2026-10-06"), "only"));
+			expect(seen("2026-10-12")).toEqual([`2026-10-05 ${previous}`, "2026-10-06 current", "2026-10-12"]);
+		});
 	});
 
 	describe("what a move may do", () => {

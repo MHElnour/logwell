@@ -3,7 +3,7 @@ import type { IdGenerator } from "../domain/ports";
 import { keyAfter, keyBetween, rekeyOrder } from "../domain/sortKey";
 import { basenameOf, sanitizeNoteName } from "../domain/notes";
 import { assertCanBecomeSubtask, canBeParentOf, compareTasksBySortKey, isActiveSeries, isOpen, isSectionOf, requireDuration, requireTitle, subtasksOf } from "../domain/tasks";
-import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, takenProblem, timeOnOwnDay, withoutStaleReopened } from "../domain/recurrence";
+import { SUBTASK_REPEAT_TEXT, currentOccurrence, isSeriesEnded, laterMove, moveChoices, type MoveScope, noteDayOf, noteResolver, occurrenceDay, occurrenceRecordId, occurrenceSpec, type OccurrenceContext, ownDayShownFrom, type ProjectedKind, recordsOf, dayKindOf, REPEAT_ENDED_TEXT, repeatEndProblem, restartedRule, restartedSeries, restartProblem, ruleAt, ruleAtTimeOf, ruleSpec, startRecurrence, withoutStaleReopened } from "../domain/recurrence";
 import { moveSameMoment } from "../domain/calendar";
 import { sameJson } from "../domain/text";
 import { type WallTimeWarning, dateSpecDate, dateSpecWallDate, instantFromNow, isValidDateSpec, resolveWallTime, sameDateSpec, todayIn } from "../domain/time";
@@ -438,8 +438,8 @@ export class TaskService {
 		const problem = occurrence === undefined ? ended : moveChoices(task, records, occurrence.date, spec, ctx)[occurrence.scope];
 		if (problem !== null) return invalidValue(problem);
 		const date = occurrence?.date ?? currentOccurrence(task, records, ctx);
-		// What the repeat keeps: a new time on the day the date shows stays on the date, in the zone of the rule's time.
-		const kept = date === null ? spec : timeOnOwnDay(rec, date, spec, ctx.zone);
+		// With no date left to move the repeat starts on the new one.
+		const { kept, stays, isRestart } = date === null ? { kept: spec, stays: false, isRestart: true } : laterMove(task, records, date, spec, ctx);
 		const target = dateSpecWallDate(kept);
 		// As typed too: a time the clock skips that day was adjusted, but is still the date's own.
 		const isAt = (own: DateSpec): boolean => sameDateSpec(own, spec) || sameDateSpec(own, kept) || sameDateSpec(own, scheduled ?? null);
@@ -450,13 +450,10 @@ export class TaskService {
 			const isAlone = occurrence === undefined ? ctx.movesOf(task.id).has(date) && dateSpecDate(shown, ctx.zone) === day : occurrence.scope === "only";
 			if (isAlone) return { recurrence: rec, moved: putMove(tx, task.id, date, isAt(own) || moveSameMoment(own, spec, ctx.zone) ? null : spec) };
 		}
-		const taken = takenProblem(task.id, target, records);
+		const taken = stays ? null : restartProblem(task, kept, records, ctx.zone);
 		if (taken !== null) return invalidValue(taken);
 		const moved = date !== null && putMove(tx, task.id, date, null);
-		// Back on its own day it may be ahead again, with an older open date current: then the repeat starts there.
-		const staysThere = date === target && currentOccurrence(task, records, ctx) === date;
-		if (staysThere && isAt(own)) return { recurrence: rec, moved };
-		const isRestart = !staysThere || ruleAt(rec, target).afterCompletion;
+		if (stays && isAt(own)) return { recurrence: rec, moved };
 		if (isRestart) {
 			// A day already done or skipped keeps its move: reopened, it goes back there.
 			const resolved = new Set(records.map((r) => r.occurrenceDate));

@@ -2,7 +2,7 @@ import type { RecurrenceResult } from "../app/RecurrenceService";
 import type { TaskPatch, TaskResult } from "../app/TaskService";
 import { moveSameMoment } from "../domain/calendar";
 import type { QueryContext } from "../domain/queries";
-import { type MoveChoices, type MoveScope, currentOccurrence, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf, timeOnOwnDay } from "../domain/recurrence";
+import { type MoveChoices, type MoveScope, currentOccurrence, laterMove, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
 import { dateSpecDate, dateSpecWallDate } from "../domain/time";
 import type { DateSpec, ID, LocalDate, Recurrence, Task } from "../domain/types";
 import { absoluteDate, absoluteDateSpec, formatDate } from "./format";
@@ -120,9 +120,8 @@ async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, d
 	while (next !== null && settled.has(next)) next = nextDateOf(task, records, next, ctx);
 	const stays = next === null ? "The repeat stays as it is." : `The next one stays on ${dateAtTime(occurrenceSpec(task, next, ctx, records), ctx)}.`;
 	// The rule the repeat will have: on its own day it goes on at the new time, else it starts again there.
-	const kept = timeOnOwnDay(rec, date, to, ctx.zone);
+	const { kept, isRestart } = laterMove(task, records, date, to, ctx);
 	const target = dateSpecWallDate(kept);
-	const isRestart = target !== date || ruleAt(rec, date).afterCompletion;
 	const rule = isRestart ? restartedRule(rec, date, kept, ctx) : ruleAtTimeOf(ruleAt(rec, date), kept);
 	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
 	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
