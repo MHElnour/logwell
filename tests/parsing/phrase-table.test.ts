@@ -1587,6 +1587,9 @@ describe("8. Dates", () => {
 			["an hour with no half of the day before the end is a choice on the day after it", { in: "Report at 5 EOD Friday", locale: "any", title: "Report at 5 EOD Friday", chips: ["choice|deadline|at 5 EOD Friday|a=05:00=2026-10-09T05:00/17:00=2026-10-09T17:00"] }],
 			due("a time before the end of the week and a weekday after it", "5pm end of week Friday", "2026-10-09T17:00"),
 			due("a time between the end of the week and a weekday", "end of week 5pm Friday", "2026-10-09T17:00"),
+			due("a time before the end of the week and a weekday with its day number", "5pm end of week Fri 16", "2026-10-16T17:00"),
+			// `16` before a word is no day number: the time and the weekday stay apart, as before
+			["a time before the end of the week, a weekday, a number and title words", { in: "Report 5pm end of week Fri 16 call Anna", locale: "any", title: "Report call Anna", s: "2026-10-07T17:00", d: "2026-10-09T16:00" }],
 			// the day after the end, over a comma or with its own on
 			["a month and day with on after it", { in: "Report EOD on Oct 20", locale: "en", title: "Report", d: "2026-10-20", brief: ["deadline|applied|EOD on Oct 20"] }],
 			["a month and day with on after a comma", { in: "Report EOD, on Oct 20", locale: "en", title: "Report", d: "2026-10-20", brief: ["deadline|applied|EOD, on Oct 20"] }],

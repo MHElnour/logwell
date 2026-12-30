@@ -374,7 +374,8 @@ const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}
 /** How the text of the end or the last day of a period starts (`titleText`). */
 const PERIOD_START_RE = new RegExp(`^(?:${EOD}${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
 const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after) && !WORD_JOINED_RE.test(after);
-const WEEKDAY_AFTER_RE = new RegExp(`^\\s+(?:on\\s+)?${WEEKDAY_FULL_PATTERN}${WORD_END}`, "iu");
+/** A weekday right after the end of this week, alone or with its day number, that the end gives way to (`takesPeriodEnd`). */
+const WEEKDAY_AFTER_RE = new RegExp(`^\\s+(?:on\\s+)?(?:${WEEKDAY_FULL_PATTERN}${WORD_END}(?!\\s+\\d)|${WEEKDAY_PATTERN}\\s+${WEEKDAY_DAY})`, "iu");
 /** A number that ends the text after a phrase: title text (`Pay rent end of month 1200`), when it does not go on the phrase (`goesOn`). */
 const numberEnds = (after: string): boolean => {
 	const m = /^\s+\d+(?![\p{L}\p{N}_])/u.exec(after);
