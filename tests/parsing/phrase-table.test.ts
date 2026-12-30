@@ -1657,6 +1657,8 @@ describe("8. Dates", () => {
 			["before a dash and the end of a month", { in: "Pay invoice 23 - end of March", locale: "any", title: "Pay invoice 23", d: "2027-03-31", brief: ["deadline|applied|end of March"] }],
 			["before a dash and at EOD", { in: "Pay invoice 23 - at EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-07", brief: ["deadline|applied|at EOD"] }],
 			["before a dash, a weekday and EOD", { in: "Pay invoice 23 - Friday EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-09", brief: ["deadline|applied|Friday EOD"] }],
+			["the day number of a weekday before a dash and EOD, as with 16th", { in: "Report Fri 16 - EOD", locale: "any", title: "Report Fri 16 - EOD" }],
+			["the day number of a weekday before a dash and the end of the week", { in: "Report Fri 16 - end of week", locale: "any", title: "Report Fri 16 - end of week" }],
 			["before the end of a month with its year", { in: "Pay invoice 23 end of March 2028", locale: "any", title: "Pay invoice 23", d: "2028-03-31" }],
 			["before the end of a month with a time after it", { in: "Pay invoice 23 end of March at 5pm", locale: "any", title: "Pay invoice 23", d: "2027-03-31T17:00", brief: ["deadline|applied|end of March at 5pm"] }],
 			["before the last day of a month", { in: "Pay invoice 23 last day of March", locale: "any", title: "Pay invoice 23", s: "2027-03-31", brief: ["scheduled|applied|last day of March"] }],

@@ -345,8 +345,13 @@ const TIME_AFTER = `(?:at\\s|noon${WORD_END}|midnight${WORD_END}|${TIME_NUMBER})
 const END_OF = "(?:at\\s+)?(?:the\\s+)?end\\s+of";
 /** The short word for the end of today, with its `at`, as `at the end of the day` has. */
 const EOD = "(?:at\\s+)?eod";
-/** What a bare day number after a weekday (`Fri 16`) comes before: nothing, a token, punctuation that starts no time, a time, or the end of a day. */
-const BARE_DAY_END = `(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))|\\s+(?:${TIME_AFTER}|(?:by\\s+)?(?:${EOD}|${END_OF}\\s+(?:the\\s+)?day)${WORD_END}))`;
+/**
+ * What a bare day number after a weekday (`Fri 16`) comes before: nothing, a token, punctuation that starts no time, a
+ * time, the end of a day, or a dash and the end of any period.
+ */
+const BARE_DAY_END =
+	`(?=\\s*(?:$|${MASK_CHAR}|[.,;:!?)\\]](?!\\d))` +
+	`|\\s+(?:${TIME_AFTER}|(?:by\\s+)?(?:${EOD}|${END_OF}\\s+(?:the\\s+)?day)${WORD_END}|[-\\u2013]\\s+(?:by\\s+)?(?:${EOD}|${END_OF})${WORD_END}))`;
 /** The day number after a weekday (`Friday 16th`, `Fri the 16th`, `Fri 16`). */
 const WEEKDAY_DAY = `(?:(?:the\\s+)?${DAY_NUMBER_PATTERN}|\\d{1,2}${BARE_DAY_END})${WORD_END}`;
 const WEEKDAY_DAY_RE = new RegExp(`${BOUNDARY}(?:on\\s+)?(${WEEKDAY_PATTERN})\\s+(${WEEKDAY_DAY})${NO_MONTH_AFTER}`, "iu");
