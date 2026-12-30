@@ -8,7 +8,7 @@ import { readClock, readingOf } from "./text";
 /**
  * The date, with a time or without, that `text` is, and whether it is a time alone ("6pm"), whose day is only implied;
  * null unless the whole text is that date: no title, no other field, no repeat, and nothing Quick Add would ask about or
- * only offer. There is no title a number could belong to, so any year counts.
+ * only offer. There is no title its words could belong to, so a date that is over and any year count.
  */
 export function readDateText(text: string, env: DateEnv): { spec: DateSpec; isTimeAlone: boolean } | null {
 	const input = text.trim();

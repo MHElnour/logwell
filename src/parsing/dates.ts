@@ -44,7 +44,7 @@ export type DateOutcome =
 	| { status: "choice"; alternatives: { label: string; value: DateSpec }[]; notice?: string };
 
 /** An applied date offered as a suggestion instead, with its warning; any other outcome as it is. */
-function asSuggestion(o: DateOutcome): DateOutcome {
+export function asSuggestion(o: DateOutcome): DateOutcome {
 	if (o.status !== "applied") return o;
 	return o.warning === undefined ? { status: "suggestion", date: o.date } : { status: "suggestion", date: o.date, warning: o.warning };
 }
@@ -709,7 +709,7 @@ export interface DateEnv {
 	repeatRange?: boolean;
 	/** The week start setting: the day before it ends a week (`end of week`); default Monday. */
 	weekStart?: WeekStart;
-	/** The text is a date field's, a date and nothing else: any date counts, one with any year included. */
+	/** The text is a date field's, a date and nothing else: any date counts, one that is over or with any year included. */
 	dateField?: boolean;
 }
 

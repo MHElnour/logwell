@@ -1,9 +1,9 @@
 import type { RepeatFreq, RepeatRule } from "../domain/types";
 import { resolveListName, resolveListPath } from "../domain/tasks";
 import { collapseWhitespace } from "../domain/text";
-import { sameDateSpec } from "../domain/time";
+import { dateSpecDate, sameDateSpec } from "../domain/time";
 import { TagNames, hasAllowedTagDepth, hasRepeatedTagName, isValidTagKey, normalizeTagKey, resolveTagName, tagPrefixes, withoutTagSign } from "../domain/tags";
-import { findDates, resolveDateSpec, todayOf, zoneNowOf, type DateCandidate, type DateOutcome, type RollKind } from "./dates";
+import { asSuggestion, findDates, resolveDateSpec, todayOf, zoneNowOf, type DateCandidate, type DateOutcome, type RollKind } from "./dates";
 import { isValidDuration } from "./duration";
 import { tokenAtCursor } from "./cursor";
 import { rebaseDecisions } from "./rebase";
@@ -378,11 +378,19 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 	const splits = (range: NonNullable<DateCandidate["range"]>, c: DateCandidate): boolean => (range.end.kind === "deadline" ? !picked : built && isPart(c) && !onWeekly(c) && (range.led || afterRepeat(c.span.start)));
 	// The starts of the ranges read as the task's schedule and deadline, by span.
 	const taskRangeStarts = new Set<string>();
-	const readings = dates.flatMap((c) => {
-		if (c.range === undefined || !splits(c.range, c)) return [c];
-		if (c.range.end.kind === "deadline") taskRangeStarts.add(`${c.range.start.span.start}:${c.range.start.span.end}`);
-		return [c.range.start, rangeEnd(c.range)];
-	});
+	// A date that is over, its day before today, is never applied as typed: it is offered, and its words stay in the title.
+	// Not beside a repeat, whose start and end may be over, nor in a date field.
+	const offeredIfOver = (c: DateCandidate): DateCandidate => {
+		const over = !typed && ctx.dateField !== true && !(picked && c.kind === "end") && c.outcome.status === "applied" && dateSpecDate(c.outcome.date, ctx.zone) < today;
+		return over ? { ...c, outcome: asSuggestion(c.outcome) } : c;
+	};
+	const readings = dates
+		.flatMap((c) => {
+			if (c.range === undefined || !splits(c.range, c)) return [c];
+			if (c.range.end.kind === "deadline") taskRangeStarts.add(`${c.range.start.span.start}:${c.range.start.span.end}`);
+			return [c.range.start, rangeEnd(c.range)];
+		})
+		.map(offeredIfOver);
 	// With no typed repeat the task's first time wins: a later time alone stays title text, with no chip ("Call at 4pm and
 	// at 5pm"). A time that is only a suggestion is not the first one; a later date keeps the rule below that the later
 	// value wins.

@@ -99,7 +99,7 @@ const CASES: Golden[] = [
 	{ in: "Trip this weekend", title: "Trip", s: "2026-10-03", chips: ["applied|scheduled|this weekend"] },
 	{ in: "Party next weekend", title: "Party", s: "2026-10-10", chips: ["applied|scheduled|next weekend"] },
 	{ in: "Dinner the day after tomorrow", title: "Dinner", s: "2026-10-03", chips: ["applied|scheduled|the day after tomorrow"] },
-	{ in: "Report yesterday", title: "Report", s: "2026-09-30", chips: ["applied|scheduled|yesterday"] },
+	{ in: "Report yesterday", title: "Report yesterday", chips: [`suggestion|scheduled|yesterday|d=2026-09-30|n=${U}`] },
 	{ in: "Run tomorrow morning", title: "Run", s: "2026-10-02", chips: ["applied|scheduled|tomorrow morning"] },
 	{ in: "Milk TOMORROW", title: "Milk", s: "2026-10-02", chips: ["applied|scheduled|TOMORROW"] },
 
@@ -407,7 +407,7 @@ const CASES: Golden[] = [
 	// --- zones (the reference instant differs from the zone date in tokyo) ---
 	{ in: "Meet today", z: "tokyo", title: "Meet", s: "2026-10-02", chips: ["applied|scheduled|today"] },
 	{ in: "Meet tomorrow", z: "tokyo", title: "Meet", s: "2026-10-03", chips: ["applied|scheduled|tomorrow"] },
-	{ in: "Meet yesterday", z: "tokyo", title: "Meet", s: "2026-10-01", chips: ["applied|scheduled|yesterday"] },
+	{ in: "Meet yesterday", z: "tokyo", title: "Meet yesterday", chips: [`suggestion|scheduled|yesterday|d=2026-10-01|n=${U}`] },
 	{ in: "Meet at 7am", z: "tokyo", title: "Meet", s: "2026-10-02T07:00", chips: ["applied|scheduled|at 7am"] },
 	{ in: "Meet at 3am", z: "tokyo", title: "Meet", s: "2026-10-03T03:00", chips: ["applied|scheduled|at 3am"] },
 	{ in: "Meet at 7", z: "tokyo", title: "Meet at 7", chips: ["choice|scheduled|at 7|a=07:00=2026-10-02T07:00/19:00=2026-10-02T19:00"] },

@@ -263,6 +263,13 @@ describe("a text that is only a date", () => {
 		["today", "2026-12-23"],
 		["Tomorrow", "2026-12-24"],
 		["yesterday", "2026-12-22"],
+		// a date that is over counts here, whatever its year
+		["yesterday 5pm", "2026-12-22T17:00"],
+		["3 days ago", "2026-12-20"],
+		["Oct 5 2025", "2025-10-05"],
+		["Oct 5, 1999", "1999-10-05"],
+		["2025-10-05", "2025-10-05"],
+		["10/5/2025", "2025-10-05", "2025-05-10"],
 		["friday", "2026-12-25"],
 		["  Friday  ", "2026-12-25"],
 		["next week", "2026-12-30"],

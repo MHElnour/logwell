@@ -940,13 +940,50 @@ describe("6. Rules that always hold", () => {
 		for (const zone of ZONES) check(row, zone);
 	});
 
+	it.each<[name: string, row: Omit<Row, "title">, offers: string[]]>([
+		["a typed year", { in: "Report Oct 5 2025" }, ["scheduled|suggestion|Oct 5 2025=2025-10-05"]],
+		["two days ago, with its year", { in: "Report Oct 5, 2026" }, ["scheduled|suggestion|Oct 5, 2026=2026-10-05"]],
+		["the first year of the century", { in: "Report Oct 31 2000" }, ["scheduled|suggestion|Oct 31 2000=2000-10-31"]],
+		["numbers", { in: "Report 10/5/2025" }, ["scheduled|suggestion|10/5/2025=2025-10-05"]],
+		["numbers, the year first", { in: "Report 2025-10-05", locale: "any" }, ["scheduled|suggestion|2025-10-05=2025-10-05"]],
+		["yesterday", { in: "Report yesterday", locale: "any" }, ["scheduled|suggestion|yesterday=2026-10-06"]],
+		["yesterday with a time", { in: "Report yesterday 5pm", locale: "any" }, ["scheduled|suggestion|yesterday 5pm=2026-10-06T17:00"]],
+		["a time counted back past midnight", { in: "Report 20 hours ago", locale: "any" }, ["scheduled|suggestion|20 hours ago=2026-10-06T14:00"]],
+		["yesterday in the middle of a title", { in: "Report yesterday to Anna", locale: "any" }, ["scheduled|suggestion|yesterday=2026-10-06"]],
+		["a deadline", { in: "Report by yesterday", locale: "any" }, ["deadline|suggestion|by yesterday=2026-10-06"]],
+		["a deadline after until", { in: "Report until Oct 5 2026" }, ["deadline|suggestion|until Oct 5 2026=2026-10-05"]],
+		["the end of a day", { in: "Report yesterday EOD", locale: "any" }, ["deadline|suggestion|yesterday EOD=2026-10-06"]],
+		["both days of a range", { in: "Report Oct 1 2025 to Oct 5 2025" }, ["scheduled|suggestion|Oct 1 2025=2025-10-01", "deadline|suggestion|to Oct 5 2025=2025-10-05"]],
+	])("#324: a date that is over is only offered, and its words stay in the title: %s", (_name, row, offers) => {
+		for (const zone of ZONES) {
+			check({ ...row, title: row.in }, zone);
+			for (const locale of row.locale === "any" ? LOCALES : [row.locale ?? "en"]) {
+				const chips = parseAt(row.in, zone, { local: "2026-10-07T10:00", locale }).chips;
+				expect(chips.map((c) => `${c.kind}|${c.status}|${c.text}=${c.date?.kind === "date" ? c.date.date : c.date?.local}`), `${locale} ${zone}`).toEqual(offers);
+			}
+		}
+	});
+
+	it.each<[name: string, row: Row]>([
+		["an hour of today that has passed", { in: "Report today 8am", locale: "any", title: "Report", s: "2026-10-07T08:00" }],
+		["a time counted back within today", { in: "Report 2 hours ago", locale: "any", title: "Report", s: "2026-10-07T08:00" }],
+		["today with its year", { in: "Report Oct 7 2026", title: "Report", s: "2026-10-07" }],
+		["a day before today with no year is next year's", { in: "Report Oct 5", title: "Report", s: "2027-10-05" }],
+		["a later day beside one that is over", { in: "Report tomorrow yesterday", locale: "any", title: "Report yesterday", s: "2026-10-08" }],
+		["the end of a range whose start is over", { in: "Report yesterday to Friday", locale: "any", title: "Report yesterday", d: "2026-10-09" }],
+		["the start of a repeat", { in: "Report every day starting Oct 5 2026", title: "Report", s: "2026-10-05", rec: "daily" }],
+		["the start of a repeat, yesterday", { in: "Report every day yesterday", locale: "any", title: "Report", s: "2026-10-06", rec: "daily" }],
+	])("#324: a date that is not over, or is part of a repeat, is applied: %s", (_name, row) => {
+		for (const zone of ZONES) check(row, zone);
+	});
+
 	it("#12: a two-digit number after a comma is never a year, with or without a repeat; four digits are a year", () => {
 		inZones((zone) => {
 			check({ in: "Birthday every year on 3 Jun, 25 people", locale: "en-GB", title: "Birthday 25 people", rec: "yearly", s: "2027-06-03" }, zone);
 			check({ in: "Party 5 May, 20 guests", locale: "en-GB", title: "Party 20 guests", s: "2027-05-05", brief: ["scheduled|applied|5 May"] }, zone);
 			for (const locale of LOCALES) {
 				const jun3 = spelt(locale, "Jun", 3);
-				check({ in: `Party ${jun3}, 2025 people`, locale, title: "Party people", s: "2025-06-03" }, zone);
+				check({ in: `Party ${jun3}, 2028 people`, locale, title: "Party people", s: "2028-06-03" }, zone);
 			}
 		});
 	});
