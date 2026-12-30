@@ -117,6 +117,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 ### Dates and times
 
 - A date before today is not set. The words stay in the title, and Quick Add offers the date with "Use as date?", as in `Report yesterday` and `Report Oct 5 2025`. An earlier time today still counts. In a repeat the start may be before today: `every day starting Oct 5 2025`. The date field of a task takes any date you type.
+- A day with `'s`, as in `Send Friday's report`, stays in the title, and Quick Add offers the date.
 - A number of four digits next to a date is its year only from 2000 to 2099. `Pay rent Oct 31 1200` is on October 31, with the title "Pay rent 1200". A number with a currency sign, as in `2027€`, is an amount.
 - A number with no `th` counts as the day only at the end, before punctuation, before a time or before `EOD` or `end of day`. `Read Friday 2 chapters` keeps "2 chapters" in the title.
 - A day alone needs `on`. `the 20th` stays in the title.

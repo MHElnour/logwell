@@ -197,12 +197,14 @@ export function rollEnd(end: LocalDate, from: LocalDate, by: RollKind): LocalDat
 
 /**
  * The options the date readers get: chrono's, plus today's date on the parse clock, for `impliedYear` and `OWN_PARSERS`,
- * the week start setting, for the end of a week, and `DateEnv.dateField`, for `typedYear`.
+ * the week start setting, for the end of a week, `DateEnv.dateField`, for `typedYear`, and `DateEnv.noRepeat`, for
+ * `titleDay`.
  */
 interface ReaderOption extends chrono.ParsingOption {
 	today: LocalDate;
 	weekStart: WeekStart | undefined;
 	dateField: boolean;
+	noRepeat: boolean;
 }
 
 /** Today on the parse clock (`ReaderOption.today`); called with chrono's plain options (tests), chrono's own reference day. */
@@ -352,6 +354,25 @@ const titleText: chrono.Refiner = {
 				PERIOD_START_RE.test(other.text) ? joins(r, other) || joins(other, r) : /^(?:,|\s*[-\u2013])?\s+(?:on\s+)?$/iu.test(gap(r, other)) && isDay(other),
 			);
 		return results.filter((r) => !LAST_DAY_ALONE_RE.test(r.text) && !besidePeriod(r));
+	},
+};
+
+/** The `'s` that makes a day before it title text (`titleDay`). */
+const DAYS_OWN_RE = /^['\u2019]s(?![\p{L}\p{N}_])/iu;
+/** The tag of a day with `'s`. */
+const TITLE_DAY_TAG = "result/titleDay";
+const isTitleDay = (r: chrono.ParsedResult): boolean => r.start.tags().has(TITLE_DAY_TAG);
+
+/**
+ * The one rule for a day or any other date with `'s` (`Friday's report`, `next week's menu`): it is title text and only
+ * offered, and what is beside it is read without it (`readApart`, `takesPeriodEnd`). Not in a date field or beside a
+ * typed repeat.
+ */
+const titleDay: chrono.Refiner = {
+	refine(context, results) {
+		if ((context.option as Partial<ReaderOption>).noRepeat !== true) return results;
+		for (const r of results) if (!timeOnly(r) && DAYS_OWN_RE.test(context.text.slice(r.index + r.text.length))) r.start.addTag(TITLE_DAY_TAG);
+		return results;
 	},
 };
 
@@ -627,7 +648,8 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
 		// `5pm end of week Friday`: the weekday after the end is no title text.
-		const day = m[3] !== undefined && m[8]?.toLowerCase() === "week" && WEEKDAY_AFTER_RE.test(after);
+		const weekday = m[3] !== undefined && m[8]?.toLowerCase() === "week" ? WEEKDAY_AFTER_RE.exec(after) : null;
+		const day = weekday !== null && !((context.option as Partial<ReaderOption>).noRepeat === true && DAYS_OWN_RE.test(after.slice(weekday[0].length)));
 		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (day || endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
 		if (WORD_JOINED_RE.test(after) || (!anywhere && !counts)) r.start.addTag(OFFERED_TAG);
 		return r;
@@ -667,10 +689,12 @@ interface JoiningRefiner extends chrono.Refiner {
  * Whether two readings side by side are never one date: beside the end or the last day of a period that is title text
  * where it stands (`OFFERED_TAG`), a day or a time is read alone (`Call Anna Saturday, end of October report`). Only a
  * range of two dates may still have it as a side (`Trip end of October to Nov 5`). Nor are the end of this week, a dash
- * and the weekday it gives way to a range (`takesPeriodEnd`: `end of week - Friday`).
+ * and the weekday it gives way to a range (`takesPeriodEnd`: `end of week - Friday`), nor a time or another day and a day
+ * with `'s` one time or a range (`titleDay`: `5pm tomorrow's call`, `Monday to Friday's party`).
  */
 function readApart(text: string, between: string, first: chrono.ParsingResult, second: chrono.ParsingResult): boolean {
 	if (periodEndOf(first.text)?.of === "week" && takesPeriodEnd(text, first.index + first.text.length, second, "week")) return true;
+	if (isTitleDay(second) && (first.start.isOnlyTime() || RANGE_JOIN_ONLY_RE.test(between))) return true;
 	return (isOffered(first) || isOffered(second)) && (first.start.isOnlyTime() || second.start.isOnlyTime() || !RANGE_JOIN_ONLY_RE.test(between));
 }
 
@@ -685,11 +709,12 @@ function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
 
 /**
  * chrono's casual English and en-GB readers with `OWN_PARSERS` ahead of chrono's parsers, and the refiners
- * `dateOverTime`, `typedYear` and `titleText` first, `typedYear` again after chrono's reader of a year right after a
- * date (`10/5 2027`, found by what it reads), `shortYear` and `impliedYear` right before the filter of impossible
- * dates (the one refiner with a `strictMode` field) and `closingBracket` last. en-GB reads a month
- * name before a two-digit day as that day ("Oct 15", "Feb 29"), as English does: its month-name-first reader is replaced
- * by a copy that does not skip a day that looks like a year (the one parser with a `shouldSkipYearLikeDate` field).
+ * `dateOverTime`, `typedYear`, `titleText` and `titleDay` first, `typedYear` again after chrono's reader of a year right
+ * after a date (`10/5 2027`, found by what it reads), `shortYear` and `impliedYear` right before the filter of impossible
+ * dates (the one refiner with a `strictMode` field), `closingBracket` near the end and `titleDay` again last, for the
+ * dates chrono's joins made. en-GB reads a month name before a two-digit day as that day ("Oct 15", "Feb 29"), as English
+ * does: its month-name-first reader is replaced by a copy that does not skip a day that looks like a year (the one parser
+ * with a `shouldSkipYearLikeDate` field).
  * chrono's own refiner of `end of` before a period is left out, found by the tag it puts on what it reads (a minified
  * build keeps no names): `OWN_PARSERS` holds the one reader of that pattern, and wins over chrono's parser of `end of
  * month`, which reads the same text.
@@ -705,8 +730,8 @@ function buildChrono(base: chrono.Chrono): chrono.Chrono {
 	reader.refiners = reader.refiners.map(keepingApart);
 	const filter = reader.refiners.findIndex((r) => Object.hasOwn(r, "strictMode"));
 	reader.refiners.splice(filter === -1 ? reader.refiners.length : filter, 0, shortYear, impliedYear);
-	reader.refiners.unshift(dateOverTime, typedYear, titleText);
-	reader.refiners.push(closingBracket);
+	reader.refiners.unshift(dateOverTime, typedYear, titleText, titleDay);
+	reader.refiners.push(closingBracket, titleDay);
 	reader.parsers.unshift(...OWN_PARSERS);
 	reader.parsers = reader.parsers.map((p) => (Object.hasOwn(p, "shouldSkipYearLikeDate") ? Object.assign(Object.create(Object.getPrototypeOf(p) as object) as chrono.Parser, p, { shouldSkipYearLikeDate: false }) : p));
 	return reader;
@@ -811,7 +836,7 @@ interface Clock {
 }
 
 /** What every parse call hands the reader: a forward reading, today for `impliedYear`, and the week start for the end of a week. */
-const optionOf = (clock: Clock): ReaderOption => ({ forwardDate: true, today: clock.today, weekStart: clock.env.weekStart, dateField: clock.env.dateField === true });
+const optionOf = (clock: Clock): ReaderOption => ({ forwardDate: true, today: clock.today, weekStart: clock.env.weekStart, dateField: clock.env.dateField === true, noRepeat: clock.env.noRepeat === true });
 
 /** chrono's own tag on a result it counted from the reference instant with a time ("in 1 hour", "30 minutes ago"). */
 const RELATIVE_TIME_TAG = "result/relativeDateAndTime";
@@ -1142,7 +1167,7 @@ function takesPeriodEnd(masked: string, end: number, r: chrono.ParsedResult, of:
 	const marked = mark?.test(between) === true && (anywhere || endsPhrase(masked.slice(r.index + r.text.length)));
 	const spaces = long ? /^\s+$/u.test(between) : /^\s+(?:on\s+)?$/iu.test(between);
 	const own = OWN_LEAD_RE.exec(r.text);
-	return (marked || spaces) && dayCertainOf(r.start) && periodEndOf(r.text) === null && (own === null || (!long && /^on\s/iu.test(own[0])));
+	return (marked || spaces) && dayCertainOf(r.start) && !isTitleDay(r) && periodEndOf(r.text) === null && (own === null || (!long && /^on\s/iu.test(own[0])));
 }
 
 /** Whether the end of a period is this or next week's after a deadline word (`by end of week`), in a task with no repeat. */
@@ -1334,7 +1359,8 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		// A date that is title text where it stands (`isOffered`), or that comes right after the words in front of a
 		// period, a part of a phrase that is not read: only offered, never split.
 		const offered = isOffered(r) || BEFORE_PERIOD_RE.test(masked.slice(0, head.index));
-		let outcome = fromAlone === null && !offered ? read.outcome : asOffer(read.outcome);
+		const titled = isTitleDay(r);
+		let outcome = fromAlone === null && !offered && !titled ? read.outcome : asOffer(read.outcome);
 
 		// The span: chrono's text, widened over a directly preceding lead word (LEADS). A time joins only a date whose hour
 		// is certain; an end must be a date: an end word before a time alone (`until 5pm`) widens the span only next to a
@@ -1399,7 +1425,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		// a bare date is (`scheduled for`) is the task's schedule and deadline. A range whose start is read alone stays one
 		// suggestion.
 		const task = env.repeatRange !== true;
-		const pairs = fromAlone === null && period === null && !offered && (lead === null || (lead.kind === "schedule" && (!task || lead.words === "from" || !lead.repeatOnly)));
+		const pairs = fromAlone === null && period === null && !offered && !titled && (lead === null || (lead.kind === "schedule" && (!task || lead.words === "from" || !lead.repeatOnly)));
 		const split = pairs ? splitRange(r, parser, clock, !task && lead !== null && PAIRS_WEEKDAYS.has(lead.words), task) : null;
 		// Text beside or inside a phrase that is not read whole names no day that is over (`end of last month`, `Sep 10 to end
 		// of the month`), and a range from the middle of one to the end of a period no day at all (`start of November to end of

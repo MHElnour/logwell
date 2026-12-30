@@ -993,6 +993,38 @@ describe("6. Rules that always hold", () => {
 	});
 
 	it.each<[name: string, row: Row]>([
+		["a weekday", { in: "Send Friday's report", locale: "any", title: "Send Friday's report", chips: ["suggestion|scheduled|Friday|d=2026-10-09|n=Use as date?"] }],
+		["a weekday with a curly apostrophe", { in: "Send Friday’s report", locale: "any", title: "Send Friday’s report", brief: ["scheduled|suggestion|Friday"] }],
+		["a weekday, typed on December 31", { in: "Send Friday's report", locale: "any", local: "2026-12-31T10:00", title: "Send Friday's report", chips: ["suggestion|scheduled|Friday|d=2027-01-01|n=Use as date?"] }],
+		["today", { in: "Read today's news", locale: "any", title: "Read today's news", brief: ["scheduled|suggestion|today"] }],
+		["yesterday", { in: "Review yesterday's notes", locale: "any", title: "Review yesterday's notes", chips: ["suggestion|scheduled|yesterday|d=2026-10-06|n=Use as date?"] }],
+		["tonight", { in: "Watch tonight's show", locale: "any", title: "Watch tonight's show", brief: ["scheduled|suggestion|tonight"] }],
+		["next week", { in: "Plan next week's menu", locale: "any", title: "Plan next week's menu", brief: ["scheduled|suggestion|next week"] }],
+		["a month and day", { in: "Plan Oct 31's party", title: "Plan Oct 31's party", brief: ["scheduled|suggestion|Oct 31"] }],
+		["a weekday, a month and a day", { in: "Plan Sat, Oct 31's party", title: "Plan Sat, Oct 31's party", brief: ["scheduled|suggestion|Sat, Oct 31"] }],
+		["the weekday typed in", { in: "Send Wednesday's report", locale: "any", title: "Send Wednesday's report", brief: ["scheduled|choice|Wednesday"] }],
+		["a weekday with a day that is not its", { in: "Send Friday 15th's report", locale: "any", title: "Send Friday 15th's report", blocking: [], brief: ["scheduled|choice|Friday 15th"] }],
+		["after a deadline word", { in: "Print it before Friday's meeting", locale: "any", title: "Print it before Friday's meeting", brief: ["deadline|suggestion|before Friday"] }],
+		["the whole text", { in: "Friday's", locale: "any", title: "Friday's", brief: ["scheduled|suggestion|Friday"] }],
+		// a date or a time beside it is read as without it
+		["before another date", { in: "Send Friday's report tomorrow", locale: "any", title: "Send Friday's report", s: "2026-10-08" }],
+		["before a day and EOD", { in: "Send Friday's report tomorrow EOD", locale: "any", title: "Send Friday's report", d: "2026-10-08", brief: ["scheduled|suggestion|Friday", "deadline|applied|tomorrow EOD"] }],
+		["tomorrow, before today and EOD", { in: "Finish tomorrow's slides today EOD", locale: "any", title: "Finish tomorrow's slides", d: "2026-10-07" }],
+		["before a time", { in: "Monday's meeting at 5pm", locale: "any", title: "Monday's meeting", s: "2026-10-07T17:00" }],
+		["right after a time", { in: "Call 5pm tomorrow's guest", locale: "any", title: "Call tomorrow's guest", s: "2026-10-07T17:00", brief: ["scheduled|applied|5pm", "scheduled|suggestion|tomorrow"] }],
+		["next month, right after a time", { in: "Call 5pm next month's guest", locale: "any", title: "Call next month's guest", s: "2026-10-07T17:00" }],
+		["after another day and to", { in: "Trip Monday to Friday's party", locale: "any", title: "Trip to Friday's party", s: "2026-10-12", brief: ["scheduled|applied|Monday", "scheduled|suggestion|Friday"] }],
+		["right after EOD", { in: "EOD Friday's report", locale: "any", title: "Friday's report", d: "2026-10-07" }],
+		["after a time and EOD", { in: "Send 5pm EOD Friday's report", locale: "any", title: "Send Friday's report", d: "2026-10-07T17:00" }],
+		["after by end of week and a comma", { in: "Send by end of week, Friday's report", locale: "any", title: "Send Friday's report", d: "2026-10-11" }],
+		["right after end of week", { in: "Send end of week Friday's report", locale: "any", title: "Send end of week Friday's report", brief: ["deadline|suggestion|end of week", "scheduled|suggestion|Friday"] }],
+		["beside a repeat word that is title text", { in: "Prepare Friday's weekly report", locale: "any", title: "Prepare Friday's weekly report", brief: ["scheduled|suggestion|Friday"] }],
+		["beside a repeat, as before", { in: "Send Friday's report every week", locale: "any", title: "Send 's report", rec: "weekly", s: "2026-10-09" }],
+	])("#324: a day with 's stays in the title and is only offered: %s", (_name, row) => {
+		for (const zone of ZONES) for (const locale of row.locale === "any" ? LOCALES : [row.locale ?? "en"]) check(row, zone, locale);
+	});
+
+	it.each<[name: string, row: Row]>([
 		["an hour of today that has passed", { in: "Report today 8am", locale: "any", title: "Report", s: "2026-10-07T08:00" }],
 		["a time counted back within today", { in: "Report 2 hours ago", locale: "any", title: "Report", s: "2026-10-07T08:00" }],
 		["today with its year", { in: "Report Oct 7 2026", title: "Report", s: "2026-10-07" }],
@@ -2117,7 +2149,7 @@ describe("8. Dates", () => {
 			{ in: "Call next weekday", local: "2026-10-09T10:00", title: "Call", s: "2026-10-12" },
 			{ in: "Call this morning", locale: "any", title: "Call", s: "2026-10-07", brief: ["scheduled|applied|this morning"] },
 			{ in: "Call this afternoon", locale: "any", title: "Call", s: "2026-10-07", brief: ["scheduled|applied|this afternoon"] },
-			{ in: "Plan next weekday's plan", locale: "any", title: "Plan 's plan", s: "2026-10-08", brief: ["scheduled|applied|next weekday"] },
+			{ in: "Plan next weekday's plan", locale: "any", title: "Plan next weekday's plan", brief: ["scheduled|suggestion|next weekday"] },
 			// the later date wins
 			{ in: "Call this morning tomorrow", locale: "any", title: "Call this morning", s: "2026-10-08", brief: ["scheduled|superseded|this morning", "scheduled|applied|tomorrow"] },
 		])("#6: $in", (row) => checkRow(row));
