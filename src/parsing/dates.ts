@@ -425,7 +425,7 @@ function periodEndOf(text: string): { of: PeriodKind; weekday?: Weekday; length:
 	return { of: m[3] === undefined ? "day" : "named day", length };
 }
 /** chrono's join of a weekday with the end of a period after it (`Friday EOD`, `(Friday, at the end of the day 5pm`), without an opening bracket: 1 the weekday's text, 2 what is between, 3 the end's. */
-const WEEKDAY_BEFORE_END_RE = new RegExp(`^[(（\\s,]*(.*?[^\\s,)）])(,?\\s*)((?:eod|${END_OF}\\s).*)$`, "iu");
+const WEEKDAY_BEFORE_END_RE = new RegExp(`^[(（\\s,]*(.*?[^\\s,)）])(,\\s*|\\s+)((?:eod|${END_OF}\\s).*)$`, "iu");
 /**
  * The words in front of a period, with nothing after them yet: a date right after them that is not their period's
  * (`end of weekend`, `start of next week`, `last day of last week`) is part of a phrase that is not read.
