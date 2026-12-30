@@ -1655,6 +1655,18 @@ describe("8. Dates", () => {
 			["before EOD", { in: "Pay invoice 23 EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
 			["before the end of the month in the middle of a title", { in: "Pay invoice 23 end of month report", locale: "any", title: "Pay invoice 23 end of month report", brief: ["deadline|suggestion|end of month"] }],
 			["typed on a Saturday, before the end of the week", { in: "Send box 18 end of week", locale: "any", local: "2026-10-10T10:00", title: "Send box 18", d: "2026-10-11", brief: ["deadline|applied|end of week"] }],
+			// before a day that stands before the end of a day
+			["before tomorrow and EOD", { in: "Pay invoice 23 tomorrow EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-08", brief: ["deadline|applied|tomorrow EOD"] }],
+			["before a weekday and EOD", { in: "Pay invoice 23 Friday EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-09", brief: ["deadline|applied|Friday EOD"] }],
+			["before a comma, a weekday and at EOD", { in: "Pay invoice 23, Friday at EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-09" }],
+			["before a weekday, a comma and the end of the day", { in: "Pay invoice 23 Friday, end of the day", locale: "any", title: "Pay invoice 23", d: "2026-10-09" }],
+			["before a weekday with on and EOD", { in: "Pay invoice 23 on Friday EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-09", brief: ["deadline|applied|on Friday EOD"] }],
+			["before a month and day with on and EOD", { in: "Pay invoice 23 on Oct 20 EOD", locale: "en", title: "Pay invoice 23", d: "2026-10-20", brief: ["deadline|applied|on Oct 20 EOD"] }],
+			["before a weekday with its day number and EOD", { in: "Pay invoice 23 Fri 16 EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-16" }],
+			["before a weekday, by and EOD", { in: "Pay invoice 23 Friday by EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-09" }],
+			["before a weekday, EOD and a time", { in: "Pay invoice 23 Friday EOD 5pm", locale: "any", title: "Pay invoice 23", d: "2026-10-09T17:00" }],
+			["before a weekday and the end of the week", { in: "Pay invoice 23 Friday end of week", locale: "any", title: "Pay invoice 23", d: "2026-10-09" }],
+			["before a day with no end of a day after it, as before", { in: "Pay invoice 23 tomorrow", locale: "any", title: "Pay invoice", s: "2026-10-08T23:00" }],
 			// a time with am or pm, a colon or at goes with it
 			["a time with pm", { in: "Call 5 pm end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|5 pm end of month"] }],
 			["a time with a colon", { in: "Call 17:00 end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|17:00 end of month"] }],
