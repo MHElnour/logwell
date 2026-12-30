@@ -203,6 +203,16 @@ describe("a task with a link", () => {
 			expect(decideFor(task(DONE), link, there(null))).toEqual({ kind: "nothing" });
 		});
 
+		it.each<[string, Task, Record<string, string>, Record<string, string>]>([
+			["the task was finished", task(DONE), syncedValues(AGREED), syncedValues(task(DONE))],
+			["the task got a deadline", task({ ...DONE, deadline: day("2027-01-09") }), syncedValues(task(DONE)), syncedValues(task({ ...DONE, deadline: day("2027-01-09") }))],
+			["the user had chosen free or busy", task(DONE), syncedValues(task(DONE), "chosen"), syncedValues(task(DONE), "chosen")],
+		])("is not read again either when it was cancelled before the same sync: %s", (_name, t, before, base) => {
+			const seen = synced(decideFor(t, linkOf(AGREED, { base: before }), there(cancelled)));
+			expectAction(seen, { patch: {}, lost: {}, send: null, link: { etag: "v2", base } });
+			expect(decideFor(t, linkOf(AGREED, seen.link), there(null))).toEqual({ kind: "nothing" });
+		});
+
 		it.each<[string, Task | null]>([
 			["has no date any more", task({ ...DONE, ...NO_DATE })],
 			["repeats", task({ ...DONE, ...REPEATS })],
@@ -431,12 +441,14 @@ describe("a send whose answer was lost", () => {
 	});
 
 	// Whether the calendar had the newer value when the event was deleted cannot be known, so no date is cleared.
-	it.each<[string, Task, Task]>([
-		["moved", task({ scheduled: AT_15 }), task({ scheduled: AT_15 })],
-		["moved, and the date was put back", task({ scheduled: AT_15 }), task()],
-		["finished, and the task was opened again", task(DONE), task()],
-	])("clears no date of an event that was deleted after it: %s", (_name, before, t) => {
-		const sent = decideFor(before, linkOf(), there(textOf(AGREED), "v1"));
+	it.each<[string, readonly [Task, ...Task[]], Task]>([
+		["moved", [task({ scheduled: AT_15 })], task({ scheduled: AT_15 })],
+		["moved, and the date was put back", [task({ scheduled: AT_15 })], task()],
+		["moved, and the date was put back and sent, without an answer too", [task({ scheduled: AT_15 }), task()], task()],
+		["finished, and the task was opened again", [task(DONE)], task()],
+	])("clears no date of an event that was deleted after it: %s", (_name, [before, ...later], t) => {
+		const over = there(textOf(AGREED), "v1");
+		const sent = later.reduce((last, next) => decideFor(next, stored(last), over), decideFor(before, linkOf(), over));
 		expectAction(decideFor(t, stored(sent), GONE), { kind: "create", putBack: true });
 		expectAction(decideFor(t, stored(sent), there(cancelledOf(unmarked(textOfSend(sent))))), { kind: "sync", putBack: true });
 	});
@@ -629,6 +641,16 @@ describe("a send whose answer was lost", () => {
 		const link = stored(decideFor(renamed, linkOf(), there(textOf(AGREED), "v1")));
 		expect(decideFor(renamed, link, GONE)).toEqual({ kind: "clear", remove: null });
 		expectAction(decideFor(renamed, link, there(cancelled)), { kind: "clear", remove: { lost: {} } });
+	});
+
+	it.each<[string, CalendarAction, string]>([
+		["a create that arrived", created, textOfSend(created)],
+		["a delete that was refused, for the event had changed", cleared, edited(textOf(AGREED), { more: ["LOCATION:Room 4"] })],
+	])("that was settled does not make a later deletion look like its own: %s", (_name, first, text) => {
+		const renamed = task({ title: "Call Ann" });
+		const second = synced(decideFor(renamed, stored(first), there(text, "v3"), { now: LAST }));
+		expect(second.link).toEqual({ etag: "v3", base: syncedValues(AGREED), sent: { ...syncedValues(renamed), mark: LAST } });
+		expect(decideFor(renamed, stored(second), GONE)).toEqual({ kind: "clear", remove: null });
 	});
 });
 
