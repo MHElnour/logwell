@@ -1958,6 +1958,8 @@ describe("8. Dates", () => {
 			["the weekend after end of", { in: "Report end of weekend", locale: "any", title: "Report end of weekend", chips: [`suggestion|scheduled|weekend|d=2026-10-10|n=${USE}`] }],
 			["next week after start of", { in: "Report start of next week", locale: "any", title: "Report start of next week", chips: [`suggestion|scheduled|next week|d=2026-10-14|n=${USE}`] }],
 			["a weekday after the end of the", { in: "Report end of the Friday", locale: "any", title: "Report end of the Friday", chips: [`suggestion|scheduled|Friday|d=2026-10-09|n=${USE}`] }],
+			["a weekday with a day that is not its, which blocks nothing", { in: "Report end of the Friday 15th", locale: "any", title: "Report end of the Friday 15th", blocking: [], brief: ["scheduled|choice|Friday 15th"] }],
+			["the end of a weekday with a day that is not its, in the middle of a title, which blocks nothing", { in: "Send end of Friday 15th report", locale: "any", title: "Send end of Friday 15th report", blocking: [], brief: ["deadline|choice|end of Friday 15th"] }],
 			["a date further on is read as before", { in: "Report end of the project tomorrow", locale: "any", title: "Report end of the project", s: "2026-10-08" }],
 			["a word that only ends in end", { in: "Trip weekend of Oct 20", locale: "en", title: "Trip weekend of", s: "2026-10-20" }],
 		])("#324: a date right after the words in front of a period is only offered: %s", (_name, row) => checkRow(row));

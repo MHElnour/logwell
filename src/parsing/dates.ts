@@ -49,6 +49,9 @@ export function asSuggestion(o: DateOutcome): DateOutcome {
 	return o.warning === undefined ? { status: "suggestion", date: o.date } : { status: "suggestion", date: o.date, warning: o.warning };
 }
 
+/** A date that is title text where it stands: offered, and a choice of days (`Friday 15th`) blocks nothing. */
+const asOffer = (o: DateOutcome): DateOutcome => (o.status === "choice" ? { status: "choice", alternatives: o.alternatives } : asSuggestion(o));
+
 export interface DateCandidate {
 	/** "end": a repeat's end (`until Dec 1`); the parser makes it a deadline when nothing repeats. */
 	kind: "scheduled" | "deadline" | "end";
@@ -1331,7 +1334,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		// A date that is title text where it stands (`isOffered`), or that comes right after the words in front of a
 		// period, a part of a phrase that is not read: only offered, never split.
 		const offered = isOffered(r) || BEFORE_PERIOD_RE.test(masked.slice(0, head.index));
-		let outcome = fromAlone === null && !offered ? read.outcome : asSuggestion(read.outcome);
+		let outcome = fromAlone === null && !offered ? read.outcome : asOffer(read.outcome);
 
 		// The span: chrono's text, widened over a directly preceding lead word (LEADS). A time joins only a date whose hour
 		// is certain; an end must be a date: an end word before a time alone (`until 5pm`) widens the span only next to a
