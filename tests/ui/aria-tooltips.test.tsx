@@ -170,13 +170,13 @@ describe("aria-label tooltips", () => {
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);
 
-			for (const [row, title] of [
-				["list", "List"],
-				["tags", "Tags"],
-				["quadrant", "Matrix quadrant"],
+			for (const [row, title, box] of [
+				["list", "List", '.cp-opts[role="listbox"]'],
+				["tags", "Tags", '.cp-pop-choices[role="group"]'],
+				["quadrant", "Matrix quadrant", '.cp-opts[role="listbox"]'],
 			] as const) {
 				await click(bar.querySelector(`.cp-pop-row[data-row="${row}"]`));
-				expect(nameOf(bar, ".cp-pop-choices")).toBe(title);
+				expect(nameOf(bar, box)).toBe(title);
 				expect(strayAriaLabels(m.root)).toEqual([]);
 				expectLabelsResolve(m.root);
 				await click(bar.querySelector(".cp-pop-back"));

@@ -62,7 +62,7 @@ If you would rather pick than type, the add bar has two buttons for it.
 - On **Duration**, pick 15m, 30m, 45m, 1h, 1h30 or 2h, or type the minutes.
 - **Clear** removes the values, and **OK** closes the window.
 
-**Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**.
+**Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**. In **List** you pick one list, and in **Matrix quadrant** one of the four quadrants. In **Tags** you can switch on more than one.
 
 What you pick shows as a chip next to the recognized ones, with × to remove it. A value you set by hand wins over typed text, which then shows as a suggestion such as "Replace date?".
 

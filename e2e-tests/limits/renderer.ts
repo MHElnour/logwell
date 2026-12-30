@@ -304,7 +304,7 @@ const stepFor = (kind, arg) => {
 		}
 		case "popover": {
 			const row = need(q('.cp-more-pop .cp-pop-row[data-row="' + arg + '"]'), "popover row " + arg);
-			return { what: "popover " + arg, click: () => row.click(), done: () => q(".cp-more-pop .cp-pop-choices") !== null };
+			return { what: "popover " + arg, click: () => row.click(), done: () => q(".cp-more-pop .cp-opts, .cp-more-pop .cp-pop-choices") !== null };
 		}
 		case "focusPicker": {
 			const btn = need(q(".cp-focus .cp-focus-task-button"), "the button of the Focus on card");

@@ -53,7 +53,7 @@ A dot on the button shows that lists or tags narrow the matrix.
 
 ## Add a task to a quadrant
 
-If you already know where a new task belongs, use the **+** button in that quadrant's header. It opens **Quick add task** with the quadrant's flags already set. To set the flags in Quick Add yourself, see [Set values by hand](quick-add.md#set-values-by-hand).
+If you already know where a new task belongs, use the **+** button in that quadrant's header. It opens **Quick add task** with the quadrant's flags already set. To pick another quadrant in Quick Add, open **Priority, list, tags and note** and choose **Matrix quadrant**; see [Set values by hand](quick-add.md#set-values-by-hand).
 
 ## Move a task to another quadrant
 

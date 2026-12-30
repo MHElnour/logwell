@@ -18,9 +18,9 @@ import type { UiHost } from "./host";
 import { focusOpener } from "./LinePopover";
 import { DurationPresets } from "./DurationPresets";
 import { useStableCallback, useUniqueId } from "./hooks";
-import { ICON, categoryText } from "./icons";
+import { ICON } from "./icons";
 import { QUADRANT_INFO, QUADRANT_LIST } from "./matrix/quadrants";
-import { OptionList } from "./OptionList";
+import { OptionList, listOptions } from "./OptionList";
 import { type OpenProperty, type PropertyId, PropertyRow } from "./PropertyRow";
 import { type RepeatChoice, repeatRowText, sameChoice } from "./repeat";
 import { setRepeat } from "./repeatActions";
@@ -174,7 +174,7 @@ export function TaskProperties(props: {
 					<>
 						<SrOnly id={titleId}>List</SrOnly>
 						<OptionList
-							options={host.app.categories.list().map((c) => ({ id: c.id, label: categoryText(c), title: categoryText(c), icon: <CategoryIcon host={host} list={c} /> }))}
+							options={listOptions(host, host.app.categories.list())}
 							value={task.categoryId}
 							labelledBy={titleId}
 							host={host}

@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
+import { quadrantFlags } from "../../domain/matrix";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
 import { noteDisplayName } from "../../domain/notes";
 import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
@@ -14,7 +15,8 @@ import { Segmented } from "../Segmented";
 import { useUniqueId } from "../hooks";
 import { ICON } from "../icons";
 
-import { quadrantWords } from "../matrix/quadrants";
+import { QUADRANT_LIST, quadrantWords } from "../matrix/quadrants";
+import { OptionList, listOptions } from "../OptionList";
 import { focusables, popoverBox } from "../popoverKeys";
 import { usePopoverFit } from "../popoverFit";
 import { QaIcon, type SetIcon } from "./QaIcon";
@@ -285,6 +287,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const current = model.priorityValue();
 	const categoryName = categories.find((c) => c.id === model.categoryValue())?.name ?? INBOX_NAME;
 	const tagKeys = model.tagKeysValue();
+	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
 	const notePath = model.notePathValue();
 	const box = popoverBox(rootRef, dialogLabelId, () => model.closePopover(true));
 	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
@@ -395,24 +398,22 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					<span id={subTitleId}>{title}</span>
 				</button>
 				<div class="cp-pop-sep" role="separator" />
-				<div class="cp-pop-choices" role="group" aria-labelledby={subTitleId}>
-					{sub === "list" &&
-						categories.map((c) => (
-							<button
-								key={c.id}
-								type="button"
-								class={`cp-pop-choice${c.id === model.categoryValue() ? " is-on" : ""}`}
-								aria-pressed={c.id === model.categoryValue()}
-								onClick={() => {
-									model.setCategory(c.id);
-									setSub(null);
-								}}
-							>
-								{c.name}
-							</button>
-						))}
-					{sub === "tags" &&
-						(tags.length === 0 ? (
+				{sub === "list" && (
+					<OptionList
+						options={listOptions(iconHost, categories)}
+						value={model.categoryValue()}
+						labelledBy={subTitleId}
+						host={iconHost}
+						onPick={(categoryId) => {
+							model.setCategory(categoryId);
+							setSub(null);
+						}}
+					/>
+				)}
+				{sub === "tags" && (
+					// More than one tag can be on: each is a switch of its own.
+					<div class="cp-pop-choices" role="group" aria-labelledby={subTitleId}>
+						{tags.length === 0 ? (
 							<p class="cp-pop-empty">No tags yet. Type #name in the bar to create one.</p>
 						) : (
 							tags.map(({ tag: t, label }) => {
@@ -429,20 +430,24 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 									</button>
 								);
 							})
-						))}
-					{sub === "quadrant" &&
-						(["urgent", "important"] as const).map((flag) => (
-							<button
-								key={flag}
-								type="button"
-								class={`cp-pop-choice${model[flag] ? " is-on" : ""}`}
-								aria-pressed={model[flag]}
-								onClick={() => model.setFlag(flag, !model[flag])}
-							>
-								{flag === "urgent" ? "Urgent" : "Important"}
-							</button>
-						))}
-				</div>
+						)}
+					</div>
+				)}
+				{sub === "quadrant" && (
+					<OptionList
+						options={QUADRANT_LIST.map((q) => ({ id: q.id, label: q.title }))}
+						// One quadrant has the two flags as they are.
+						value={QUADRANT_LIST.find((q) => q.urgent === model.urgent && q.important === model.important)!.id}
+						labelledBy={subTitleId}
+						host={iconHost}
+						onPick={(q) => {
+							const flags = quadrantFlags(q);
+							model.setFlag("urgent", flags.urgent);
+							model.setFlag("important", flags.important);
+							setSub(null);
+						}}
+					/>
+				)}
 			</>
 		);
 	}

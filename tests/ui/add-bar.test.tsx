@@ -658,14 +658,27 @@ describe("more menu", () => {
 		expect(rows[0]!.querySelector('[data-icon="chevron-right"]')).not.toBeNull();
 	});
 
-	it("List: opens an inline list of categories; picking one sets the list and goes back", async () => {
+	const options = (root: ParentNode) => qa(root, '.cp-more-pop [role="option"]');
+	const option = (root: ParentNode, id: string) => q<HTMLButtonElement>(root, `.cp-more-pop [data-option="${id}"]`);
+	const openSub = async (root: HTMLElement, row: "list" | "tags" | "quadrant") => {
+		await click(moreTool(root));
+		await click(q(root, `.cp-pop-row[data-row="${row}"]`));
+	};
+	/** The options as [label, selected, has the check mark]. */
+	const marks = (root: ParentNode) =>
+		options(root).map((o) => [q(o, ".cp-opt-label").textContent, o.getAttribute("aria-selected"), o.querySelector('.cp-opt-check [data-icon="check"]') !== null]);
+
+	it("List: the lists with their icons and a check on the current one; picking one sets it and goes back", async () => {
 		const m = await mountQuickForm();
 		const study = await m.app.categories.create("Study");
-		await click(moreTool(m.root));
-		await click(m.root.querySelector('.cp-pop-row[data-row="list"]'));
-		const items = [...m.root.querySelectorAll<HTMLElement>(".cp-pop-choice")];
-		expect(items.map((i) => i.textContent.trim())).toContain("Study");
-		await click(byText(m.root, ".cp-pop-choice", "Study"));
+		await openSub(m.root, "list");
+		expect(marks(m.root)).toEqual([
+			["Inbox", "true", true],
+			["Study", "false", false],
+		]);
+		// The fake host draws nothing into an icon, so each shows the fallback name: only its presence is checked.
+		expect(options(m.root).map((o) => o.querySelector(":scope > .cp-icon") !== null)).toEqual([true, true]);
+		await click(option(m.root, study.id));
 		expect(m.root.querySelector('.cp-pop-row[data-row="list"] .cp-pop-val')!.textContent).toBe("Study");
 		expect(m.root.querySelector('.cp-qa-manual[data-kind="category"]')!.textContent).toContain("Study");
 		await typeInto(titleInput(m.root), "Pay rent");
@@ -686,14 +699,24 @@ describe("more menu", () => {
 		expect(formTasks(m)[0]!.tagKeys).toEqual(["python"]);
 	});
 
-	it("Matrix quadrant: Urgent and Important toggles", async () => {
-		const m = await mountQuickForm();
-		await click(moreTool(m.root));
-		await click(m.root.querySelector('.cp-pop-row[data-row="quadrant"]'));
-		await click(byText(m.root, ".cp-pop-choice", "Urgent"));
+	it.each<[quadrant: string, pick: string, urgent: boolean, important: boolean]>([
+		["Urgent and important", "urgent-important", true, true],
+		["Important, not urgent", "important", false, true],
+		["Urgent, not important", "urgent", true, false],
+		["Neither", "neither", false, false],
+	])("Matrix quadrant: picking %s sets both flags and goes back to the menu", async (title, pick, urgent, important) => {
+		// Opened with the opposite flags, so that a pick has to set and to clear.
+		const m = await mountQuickForm({ preset: { urgent: !urgent, important: !important } });
+		await openSub(m.root, "quadrant");
+		expect(options(m.root).map((o) => q(o, ".cp-opt-label").textContent)).toEqual(["Urgent and important", "Important, not urgent", "Urgent, not important", "Neither"]);
+		await click(option(m.root, pick));
+		expect(m.root.querySelector(".cp-pop-back")).toBeNull();
+		expect(document.activeElement).toBe(q(m.root, ".cp-pri-flag.is-on"));
+		await click(q(m.root, '.cp-pop-row[data-row="quadrant"]'));
+		expect(marks(m.root).filter(([, selected, check]) => selected === "true" || check)).toEqual([[title, "true", true]]);
 		await typeInto(titleInput(m.root), "Pay rent");
 		await pressKey(titleInput(m.root), "Enter");
-		expect(formTasks(m)[0]).toMatchObject({ urgent: true, important: false });
+		expect(formTasks(m)[0]).toMatchObject({ urgent, important });
 	});
 
 	it("Description note: the row hides .md and keeps any other extension", async () => {
@@ -715,9 +738,7 @@ describe("more menu", () => {
 		const value = () => m.root.querySelector('.cp-pop-row[data-row="quadrant"] .cp-pop-val')?.textContent;
 		expect(value()).toBe("Not set");
 		await click(m.root.querySelector('.cp-pop-row[data-row="quadrant"]'));
-		await click(byText(m.root, ".cp-pop-choice", "Urgent"));
-		await click(byText(m.root, ".cp-pop-choice", "Important"));
-		await click(m.root.querySelector(".cp-pop-back"));
+		await click(option(m.root, "urgent-important"));
 		expect(value()).toBe("Urgent · Important");
 	});
 
@@ -729,6 +750,30 @@ describe("more menu", () => {
 		expect(morePop(m.root)).toBeNull();
 		expect(m.closed.n).toBe(0);
 		expect(document.activeElement).toBe(moreTool(m.root));
+	});
+
+	it.each(["list", "quadrant"] as const)("arrow keys in the %s submenu move one option at a time, also from Back", async (row) => {
+		const m = await mountQuickForm();
+		await m.app.categories.create("Study");
+		await m.app.categories.create("Home");
+		await openSub(m.root, row);
+		const all = options(m.root);
+		const at = all.findIndex((o) => o.getAttribute("aria-selected") === "true");
+		expect(document.activeElement).toBe(q(m.root, ".cp-pop-back"));
+		await pressFocused("ArrowDown");
+		expect(all.indexOf(document.activeElement as HTMLElement)).toBe(at);
+		await pressFocused("Home");
+		await pressFocused("ArrowDown");
+		expect(all.indexOf(document.activeElement as HTMLElement)).toBe(1);
+		await pressFocused("ArrowDown");
+		expect(all.indexOf(document.activeElement as HTMLElement)).toBe(2);
+		await pressFocused("ArrowUp");
+		expect(all.indexOf(document.activeElement as HTMLElement)).toBe(1);
+		await pressFocused("End");
+		await pressFocused("ArrowDown");
+		expect(all.indexOf(document.activeElement as HTMLElement)).toBe(all.length - 1);
+		await pressFocused("Escape");
+		expect([morePop(m.root), document.activeElement, m.closed.n]).toEqual([null, moreTool(m.root), 0]);
 	});
 
 	it("arrow keys move through the flags", async () => {
