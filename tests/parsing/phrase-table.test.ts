@@ -1676,6 +1676,13 @@ describe("8. Dates", () => {
 			text("the last day in a month", "last day in October"),
 			text("a month to the end of another", "from July to end of August"),
 			text("a year's own letters after it", "end of year's best list", ["deadline|suggestion|end of year"]),
+			// an apostrophe or a dash that joins a word on, also after a deadline word and for the end of a day
+			text("a day's own letters after it", "by end of today's meeting", ["deadline|suggestion|by end of today"]),
+			text("a day's own letters after a curly apostrophe", "by end of today’s meeting", ["deadline|suggestion|by end of today"]),
+			text("a word joined to the week", "by end of week-long sprint", ["deadline|suggestion|by end of week"]),
+			text("a word joined to the day", "end of day-care form", ["deadline|suggestion|end of day"]),
+			text("a word joined to EOD", "by EOD-ish", ["deadline|suggestion|by EOD"]),
+			text("a word joined to the last day of a month", "by last day of March-ish", ["deadline|suggestion|by last day of March"]),
 			text("a bare amount of time after it", "end of month 2h", ["deadline|suggestion|end of month"]),
 			// something else after it: a loose number is never a day or a time
 			text("a number after a month", "end of March 5", [`deadline|suggestion|end of March`]),

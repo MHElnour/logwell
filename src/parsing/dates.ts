@@ -355,15 +355,16 @@ const PERIOD = `(?:(next\\s+week\\s+)?(${WEEKDAY_FULL_PATTERN})|(today|tomorrow)
 const PERIOD_END_RE = new RegExp(`${BOUNDARY}(eod|(?:(${END_OF})|${LAST_DAY_OF})\\s+${PERIOD})${WORD_END}`, "iu");
 /** chrono's own reading of `last day` (`titleText`); the last day of a period is a longer one, of `OWN_PARSERS`. */
 const LAST_DAY_ALONE_RE = /^last\s+days?$/iu;
+/** A dash or an apostrophe right before a letter joins a word on (`March-April`, `week-long`, `year's`): the phrase would be cut in a word. */
+const WORD_JOINED_RE = /^[-\u2013'\u2019]\p{L}/u;
 /**
  * What the end or the last day of a period comes before, to count: nothing, a token, a time, or punctuation, a dash, a
- * slash, a bracket, a quote, an emoji and any other sign included. A dash or an apostrophe right before a letter joins
- * a word on (`March-April`, `year's`) and is none.
+ * slash, a bracket, a quote, an emoji and any other sign included, but not one that joins a word on (`WORD_JOINED_RE`).
  */
-const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}|(?![-\\u2013'\\u2019]\\p{L})\\s*[^\\p{L}\\p{N}_\\s])`, "iu");
+const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}|\\s*[^\\p{L}\\p{N}_\\s])`, "iu");
 /** How the text of the end or the last day of a period starts (`titleText`). */
 const PERIOD_START_RE = new RegExp(`^(?:eod${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
-const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after);
+const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after) && !WORD_JOINED_RE.test(after);
 /** A number that ends the text after a phrase: title text (`Pay rent end of month 1200`), when it does not go on the phrase (`goesOn`). */
 const numberEnds = (after: string): boolean => {
 	const m = /^\s+\d+(?![\p{L}\p{N}_])/u.exec(after);
@@ -533,8 +534,8 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	// The end of a period (a deadline, `OWN_DEADLINE_RE`) and the last day of a period: the period's last day. `EOD` and
 	// `end of day` are read anywhere in the text. Every other phrase is read where the text ends or goes on with something
 	// that is no title text (`PERIOD_AFTER_RE`) or with one last number, and anywhere after a deadline word (`by end of
-	// month to Anna`); else, and when the period goes on after it (`goesOn`), it is only offered (`OFFERED_TAG`), and the
-	// words stay.
+	// month to Anna`); else, and when the period goes on after it (`goesOn`) or any phrase does in the same word
+	// (`today's`), it is only offered (`OFFERED_TAG`), and the words stay.
 	// Without the week start setting a week starts on Monday.
 	ownParser(PERIOD_END_RE, (context, m, today) => {
 		const date = periodEnd(m, today, (context.option as Partial<ReaderOption>).weekStart ?? "MO");
@@ -544,7 +545,7 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
 		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
-		if (!anywhere && !counts) r.start.addTag(OFFERED_TAG);
+		if (WORD_JOINED_RE.test(after) || (!anywhere && !counts)) r.start.addTag(OFFERED_TAG);
 		return r;
 	}),
 	// `next weekday`: the next Monday to Friday after today.
