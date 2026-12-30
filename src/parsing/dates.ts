@@ -289,16 +289,13 @@ const titleText: chrono.Refiner = {
 		const { text } = context;
 		const today = readerToday(context);
 		const isDay = (r: chrono.ParsingResult): boolean => results.some((end) => dayBeforeEnd(text, r, end, today) !== null);
-		const isPeriod = (r: chrono.ParsingResult, end: number): boolean => {
-			const between = r.index > end ? text.slice(end, r.index) : "";
-			return (PERIOD_START_RE.test(r.text) && /^,?\s+$/u.test(between)) || (/^,?\s+(?:on\s+)?$/iu.test(between) && isDay(r));
-		};
-		const afterPeriod = (r: chrono.ParsingResult, prev: chrono.ParsingResult): boolean => {
-			const end = prev.index + prev.text.length;
-			return end < r.index && /^(?:,|\s*[-\u2013])?\s+$/u.test(text.slice(end, r.index)) && PERIOD_START_RE.test(prev.text);
-		};
+		const gap = (a: chrono.ParsingResult, b: chrono.ParsingResult): string => text.slice(a.index + a.text.length, Math.max(a.index, b.index));
+		const joins = (a: chrono.ParsingResult, b: chrono.ParsingResult): boolean => /^(?:,|\s*[-\u2013])?\s+$/u.test(gap(a, b));
 		const besidePeriod = (r: chrono.ParsingResult): boolean =>
-			BARE_NUMBER_RE.test(r.text) && results.some((other) => isPeriod(other, r.index + r.text.length) || afterPeriod(r, other));
+			BARE_NUMBER_RE.test(r.text) &&
+			results.some((other) =>
+				PERIOD_START_RE.test(other.text) ? joins(r, other) || joins(other, r) : /^(?:,|\s*[-\u2013])?\s+(?:on\s+)?$/iu.test(gap(r, other)) && isDay(other),
+			);
 		return results.filter((r) => !LAST_DAY_ALONE_RE.test(r.text) && !besidePeriod(r));
 	},
 };
