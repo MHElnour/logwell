@@ -586,8 +586,6 @@ function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
 	});
 }
 
-/** Whether something `reader` reads in `text` carries `tag`: how one of chrono's readers is told from the others in a minified build. */
-const tags = (reader: chrono.Chrono, text: string, tag: string): boolean => reader.parse(text).some((r) => r.tags().has(tag));
 
 /**
  * chrono's casual English and en-GB readers with `OWN_PARSERS` ahead of chrono's parsers, and the refiners
@@ -595,15 +593,15 @@ const tags = (reader: chrono.Chrono, text: string, tag: string): boolean => read
  * dates (the one refiner with a `strictMode` field) and `closingBracket` last. en-GB reads a month
  * name before a two-digit day as that day ("Oct 15", "Feb 29"), as English does: its month-name-first reader is replaced
  * by a copy that does not skip a day that looks like a year (the one parser with a `shouldSkipYearLikeDate` field).
- * chrono's own readers of the end of a period are left out (its parser of `end of month` and its refiner of `end of`
- * before a period, each found by the tag it puts on what it reads): `OWN_PARSERS` holds the one reader of that pattern.
+ * chrono's own refiner of `end of` before a period is left out, found by the tag it puts on what it reads (a minified
+ * build keeps no names): `OWN_PARSERS` holds the one reader of that pattern, and wins over chrono's parser of `end of
+ * month`, which reads the same text.
  * chrono's joins of two readings leave apart what is not one date (`keepingApart`); its date range merge stays as it is
  * otherwise. Clones: chrono's shared instances stay as they are.
  */
 function buildChrono(base: chrono.Chrono): chrono.Chrono {
 	const reader = base.clone();
-	reader.parsers = reader.parsers.filter((p) => !tags(new chrono.Chrono({ parsers: [p], refiners: [] }), "end of month", "parser/ENEndOfCurrentMonthParser"));
-	reader.refiners = reader.refiners.filter((r) => !tags(new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }), "end of next month", "refiner/ENEndOfPeriodRefiner"));
+	reader.refiners = reader.refiners.filter((r) => !new chrono.Chrono({ parsers: reader.parsers, refiners: [r] }).parse("end of next month").some((found) => found.tags().has("refiner/ENEndOfPeriodRefiner")));
 	reader.refiners = reader.refiners.map(keepingApart);
 	const filter = reader.refiners.findIndex((r) => Object.hasOwn(r, "strictMode"));
 	reader.refiners.splice(filter === -1 ? reader.refiners.length : filter, 0, shortYear, impliedYear);
