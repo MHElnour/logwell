@@ -105,10 +105,14 @@ describe("focus stylesheet section", () => {
 		expect(rule(".checkpoint-view .cp-focus-task-label")).toContain("font-size: 11.5px");
 		expect(rule(".checkpoint-view .cp-focus-task-meta")).toContain("border-top: var(--border-width) solid var(--background-modifier-border)");
 		expect(rule(".checkpoint-view .cp-focus-task-meta")).toContain("font-variant-numeric: tabular-nums");
+		// The look is the shared warning banner's: this rule only limits the width, so no margin may widen it.
 		const banner = rule(".checkpoint-view .cp-focus-banner");
-		expect(banner).toContain("border-radius: var(--cp-card-radius)");
-		expect(banner).toContain("background: var(--cp-orange-soft)");
-		expect(banner).toContain("var(--cp-orange)");
+		expect(banner).toContain("width: min(420px, 100%)");
+		expect(banner).toContain("box-sizing: border-box");
+		expect(banner).toContain("margin: 0");
+		expect(banner).not.toMatch(/(border|background|padding)[a-z-]*:/);
+		expect(rule(".checkpoint-view .cp-focus-banner-title")).toContain("font-weight: var(--font-semibold)");
+		expect(section).not.toMatch(/cp-focus-banner-actions|\.cp-focus-banner p\b/);
 		const summary = rule(".checkpoint-view .cp-focus-summary");
 		expect(summary).toContain("background: var(--cp-surface-elevated)");
 		expect(summary).toContain("border: var(--border-width) solid var(--background-modifier-border)");

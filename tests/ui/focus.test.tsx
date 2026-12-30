@@ -778,6 +778,21 @@ describe("Focus page", () => {
 			expect(page.querySelector(".cp-focus-banner")).toBeNull();
 		});
 
+		it("shows the shared warning banner with the shared buttons", async () => {
+			const m = await mountApp();
+			await interrupted(m);
+			const page = await openFocus(m);
+			const banner = page.querySelector<HTMLElement>(".cp-focus-banner")!;
+			expect(banner.className.split(" ").sort()).toEqual(["cp-banner", "cp-banner-warning", "cp-focus-banner"]);
+			expect(banner.getAttribute("role")).toBe("group");
+			expect(page.querySelector(`[id="${banner.getAttribute("aria-labelledby")}"]`)!.textContent).toBe("The focus timer was interrupted");
+			expect([...banner.querySelectorAll(".cp-banner-actions > button")].map((b) => [b.textContent, b.className])).toEqual([
+				["Resume", "cp-bordered-button is-primary"],
+				["Finish and save", "cp-bordered-button"],
+				["Discard", "cp-bordered-button mod-warning"],
+			]);
+		});
+
 		it("Discard asks first", async () => {
 			const m = await mountApp();
 			await interrupted(m);

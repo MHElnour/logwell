@@ -986,6 +986,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 .checkpoint-view .cp-banner-actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 }
 
@@ -6796,65 +6797,15 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font-variant-numeric: tabular-nums;
 }
 
-/* The recovery banner: card look with a clear orange edge and tint. */
+/* The recovery banner is the shared warning banner, limited in width. No margin: the page's gap spaces it. */
 .checkpoint-view .cp-focus-banner {
-	display: grid;
-	gap: 10px;
-	width: min(420px, 100%);
 	box-sizing: border-box;
-	padding: 12px 14px;
-	border: var(--border-width) solid color-mix(in srgb, var(--cp-orange) 40%, var(--background-modifier-border));
-	border-left: 3px solid var(--cp-orange);
-	border-radius: var(--cp-card-radius);
-	background: var(--cp-orange-soft);
-	color: var(--text-normal);
+	width: min(420px, 100%);
+	margin: 0;
 }
 
 .checkpoint-view .cp-focus-banner-title {
 	font-weight: var(--font-semibold);
-}
-
-.checkpoint-view .cp-focus-banner p {
-	margin: 0;
-	color: var(--text-muted);
-	font-size: 13px;
-}
-
-.checkpoint-view .cp-focus-banner-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-4-2);
-}
-
-.checkpoint-view .cp-focus-banner-actions button {
-	height: auto;
-	min-height: var(--cp-focus-ctl-h);
-	padding: 6px 12px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: 8px;
-	background: var(--cp-surface);
-	box-shadow: none;
-	color: var(--text-normal);
-	font-size: 13px;
-	font-weight: var(--font-medium);
-	cursor: pointer;
-}
-
-.checkpoint-view .cp-focus-banner-actions button.mod-cta {
-	border-color: transparent;
-	background: var(--cp-accent);
-	color: var(--text-on-accent);
-}
-
-.checkpoint-view .cp-focus-banner-actions button.mod-warning {
-	border-color: color-mix(in srgb, var(--cp-orange) 40%, transparent);
-	background: transparent;
-	color: var(--cp-orange-text);
-}
-
-.checkpoint-view .cp-focus-banner-actions button:focus-visible {
-	outline: 2px solid var(--cp-accent);
-	outline-offset: 2px;
 }
 
 /* The compact set settings card, shown before a set: 4 across, or 2 x 2 when narrow. */
@@ -7257,8 +7208,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 @media (prefers-reduced-motion: no-preference) {
 	.checkpoint-view .cp-focus-ctl,
 	.checkpoint-view .cp-focus-step,
-	.checkpoint-view .cp-focus-set-head,
-	.checkpoint-view .cp-focus-banner-actions button {
+	.checkpoint-view .cp-focus-set-head {
 		transition:
 			background-color 140ms ease,
 			border-color 140ms ease,

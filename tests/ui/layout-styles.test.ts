@@ -1085,6 +1085,7 @@ describe("banners, notices, empty states and Matrix header", () => {
 		const warn = cssBlock(".checkpoint-view .cp-banner-warning {");
 		expect(warn).toMatch(/border-left:\s*3px solid var\(--cp-orange\)/);
 		expect(warn).toMatch(/background:\s*var\(--cp-orange-soft\)/);
+		expect(cssBlock(".checkpoint-view .cp-banner-actions {")).toMatch(/flex-wrap:\s*wrap/);
 		const err = cssBlock(".checkpoint-view .cp-banner-error {");
 		expect(err).toMatch(/border-left:\s*3px solid var\(--cp-red\)/);
 		expect(err).toMatch(/background:\s*var\(--cp-red-soft\)/);

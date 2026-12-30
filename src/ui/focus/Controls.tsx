@@ -237,7 +237,7 @@ export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 		if (ok === true) resolve("discard");
 	};
 	return (
-		<div class="cp-focus-banner" role="group" aria-labelledby={titleId}>
+		<div class="cp-banner cp-banner-warning cp-focus-banner" role="group" aria-labelledby={titleId}>
 			<div id={titleId} class="cp-focus-banner-title">
 				The {PHASE_LABEL[timer.phase].toLowerCase()} timer was interrupted
 			</div>
@@ -246,14 +246,14 @@ export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 					? `${focusedText(pendingSec)} while the app was closed or asleep is not counted unless you include it in the history.`
 					: "The timer stopped while the app was closed or asleep."}
 			</p>
-			<div class="cp-focus-banner-actions">
-				<button type="button" class="mod-cta" onClick={() => resolve("resume")}>
+			<div class="cp-banner-actions">
+				<button type="button" class="cp-bordered-button is-primary" onClick={() => resolve("resume")}>
 					Resume
 				</button>
-				<button type="button" onClick={() => resolve("finish")}>
+				<button type="button" class="cp-bordered-button" onClick={() => resolve("finish")}>
 					Finish and save
 				</button>
-				<button type="button" class="mod-warning" onClick={() => void discard()}>
+				<button type="button" class="cp-bordered-button mod-warning" onClick={() => void discard()}>
 					Discard
 				</button>
 			</div>
