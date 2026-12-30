@@ -418,6 +418,25 @@ export interface RepeatVersion {
 
 export type RepeatEnd = { kind: "never" } | { kind: "date"; date: LocalDate } | { kind: "count"; count: number };
 
+/** When a task repeats, in the form of the calendar standard. What Logwell reads and writes of it is in `repeat.ts`. */
+export interface Repeat {
+	/** The RRULE, its end included. */
+	rule: string;
+	/**
+	 * DTSTART: the date the task stands for, one of the rule's dates. Its time and zone are those of every date. The date
+	 * the task shows is its own (`scheduled`): it differs when only this date was moved.
+	 */
+	start: DateSpec;
+	/** The next date, still one after `start`, counts from the day the task is completed or skipped. Not in the standard. */
+	fromDone?: true;
+}
+
+/** The day of a repeat that a completed task was: the repeating task, and the date of its rule, wherever the day was shown. */
+export interface RepeatDay {
+	taskId: ID;
+	date: LocalDate;
+}
+
 export interface Recurrence {
 	/** The first occurrence date; no occurrence is ever generated before it. */
 	anchor: LocalDate;

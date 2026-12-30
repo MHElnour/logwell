@@ -1,6 +1,6 @@
 import { explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, periodsAfter, repeatRuleProblem, ruleSpec, singleVersionRecurrence } from "./recurrence";
 import { addDays, compactIso, DAY_MS, dayNum, dayNumOf, dateSpecWallDate, instantDay, instantOf, isValidLocalDate, wallClockOf, wallMinutesOf, wallMomentAt, wallTimeMs, yearMonthOf, monthLength } from "./time";
-import { type DateSpec, type ID, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
+import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatDay, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
 
 // The repeat of a task as the calendar standard writes it (RRULE, RFC 5545), and the dates it gives. Pure: no clock.
 //
@@ -16,25 +16,6 @@ import { type DateSpec, type ID, type Instant, type LocalDate, type MonthlyOn, t
 //
 // `start` is the date of the rule the task stands for now, wherever the task is shown. The next date, the count and the
 // coming dates come from it alone, so moving one date never changes the later ones.
-
-/** When a task repeats. */
-export interface Repeat {
-	/** The RRULE, its end included. */
-	rule: string;
-	/**
-	 * DTSTART: the date the task stands for, one of the rule's dates. Its time and zone are those of every date. The date
-	 * the task shows is its own (`scheduled`): it differs when only this date was moved.
-	 */
-	start: DateSpec;
-	/** The next date, still one after `start`, counts from the day the task is completed or skipped. Not in the standard. */
-	fromDone?: true;
-}
-
-/** The day of a repeat that a completed task was: the repeating task, and the date of its rule, wherever the day was shown. */
-export interface RepeatDay {
-	taskId: ID;
-	date: LocalDate;
-}
 
 /**
  * A task that keeps its repeat as `Repeat`, and is on a date like any other task. `repeatOf` is only there on a completed

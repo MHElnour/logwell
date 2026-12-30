@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { nextRepeat, readRepeat, type Repeat, repeatDates, requireRepeat, writeRepeat } from "../../src/domain/repeat";
+import { nextRepeat, readRepeat, repeatDates, requireRepeat, writeRepeat } from "../../src/domain/repeat";
 import { dateSpecWallDate } from "../../src/domain/time";
-import type { DateSpec, RepeatEnd, RepeatRule } from "../../src/domain/types";
+import type { DateSpec, Repeat, RepeatEnd, RepeatRule } from "../../src/domain/types";
 import { firstOf } from "../helpers";
 import { at, day } from "../persistence/fixtures";
 import { rule } from "./recurrence-fixtures";

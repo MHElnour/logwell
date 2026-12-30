@@ -1,9 +1,9 @@
 import { checkedForMissed } from "../domain/completed";
 import { currentOccurrence, dayKindOf, effectiveSchedule, indexOccurrenceRecords, movesResolver, newestRule, normalizeRepeatRule, noteDayOf, type OccurrenceContext, occurrencesBetween, periodsAfter, recordSpec, remainingCount, singleVersionRecurrence } from "../domain/recurrence";
-import { namedRule, type Repeat, seriesDates, type RepeatTask, writeRepeat } from "../domain/repeat";
+import { namedRule, seriesDates, type RepeatTask, writeRepeat } from "../domain/repeat";
 import { finishedTask } from "../domain/repeatMoves";
 import { instantDay, utcDateOf } from "../domain/time";
-import type { ID, Instant, LocalDate, OccurrenceOverride, OccurrenceRecord, Recurrence, Task, TrashEntry } from "../domain/types";
+import type { ID, Instant, LocalDate, OccurrenceOverride, OccurrenceRecord, Recurrence, Repeat, Task, TrashEntry } from "../domain/types";
 import type { DbData } from "./schema";
 import type { LoadCalendar } from "./seriesNotes";
 

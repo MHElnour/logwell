@@ -1,8 +1,8 @@
 import { requireEndInSeries, requireRepeatEnd, requireRepeatRule, restartedRule, seriesAnchor, singleVersionRecurrence } from "./recurrence";
-import { firstDate, type MoveMoment, namedRule, nextRepeat, type Repeat, type RepeatTask, requireRepeat, writeRepeat } from "./repeat";
+import { firstDate, type MoveMoment, namedRule, nextRepeat, type RepeatTask, requireRepeat, writeRepeat } from "./repeat";
 import { sameJson } from "./text";
 import { dateSpecDate, dateSpecWallDate } from "./time";
-import type { DateSpec, ID, Instant, LocalDate, RepeatEnd, RepeatRule, WeekStart } from "./types";
+import type { DateSpec, ID, Instant, LocalDate, Repeat, RepeatEnd, RepeatRule, WeekStart } from "./types";
 
 // What happens to a repeating task: done, skipped, moved, changed, no longer repeating. Each move returns the new task and
 // writes nothing. A repeating task is a normal task that goes on to its next date: a completed one leaves a completed
