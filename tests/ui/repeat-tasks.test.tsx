@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { COMPLETE_OCCURRENCE_LABEL, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
-import type { TaskInput } from "../../src/app/TaskService";
-import type { RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
+import { EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskInput } from "../../src/app/TaskService";
+import { writeRepeat } from "../../src/domain/repeat";
+import type { DateSpec, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
+import { writeTask } from "../../src/ui/actions";
 import { rule } from "../domain/recurrence-fixtures";
-import { at, click, contextMenu, day, lastNotice, menuItem, q, settle } from "./app-helpers";
+import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, openProp, pressKey, q, settle, typeInto, undoDepth } from "./app-helpers";
+import { item, openBoard, stubBoardRects } from "./board-helpers";
+import { cal, entry, openCalendar, stubWeek } from "./calendar-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
 
 // What the screens do with a task that keeps its repeat itself (`Task.repeat`): it is a normal task on its date, with the
@@ -81,5 +85,121 @@ describe("the menu of a repeating task", () => {
 		expect(m.asked.map((a) => a.title)).toEqual(["Stop repeating"]);
 		expect([taskById(m, id).status, taskById(m, id).repeat, copies(m, id)]).toEqual(["completed", null, []]);
 		expect(lastNotice(m)).toEqual({ message: 'Stopped repeating "Gym".', label: STOP_REPEATING_LABEL });
+	});
+});
+
+/** How a view is told to move the date a repeating task is on; each says where it goes, and the label its write runs under. */
+const ENTRIES: { name: string; to: DateSpec; label: string; move: (m: M7Mount) => Promise<unknown> }[] = [
+	{
+		name: "the Scheduled field",
+		to: at("2026-10-05", "18:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			const field = await openProp(await openDetails(m, "Gym"), "scheduled");
+			await typeInto(dateLine(field), "2026-10-05");
+			await pressKey(dateLine(field), "Enter");
+		},
+	},
+	{ name: "a Schedule for… menu item", to: at("2026-10-08", "18:00"), label: EDIT_TASK_LABEL, move: (m) => run(m, "Schedule for next week") },
+	{
+		name: "a board drag",
+		to: at("2026-10-05", "18:00"),
+		label: MOVE_TASK_LABEL,
+		move: async (m) => {
+			await openBoard(m, "Upcoming");
+			const rects = stubBoardRects(m.root);
+			await dragTo(item(m.root, "Gym"), rects.card("Gym"), rects.columns["2026-10-05"]!);
+		},
+	},
+	{
+		name: "a drag in the week",
+		to: at("2026-10-03", "19:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			await openCalendar(m);
+			stubWeek(m.root);
+			// 18:00 is y 864; 48 px is one hour.
+			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-daycol"), { x: 450, y: 870 }, { x: 550, y: 918 });
+		},
+	},
+];
+
+const evening = () => gym(fridays, { scheduled: at(FRI, "18:00") });
+
+describe("moving the date of a repeating task on screen", () => {
+	it.each(ENTRIES)("$name asks, and can move only this date", async ({ to, label, move }) => {
+		const { m, id } = await evening();
+		const before = [taskById(m, id).repeat, undoDepth(m)] as const;
+		m.answer.value = "only";
+		await move(m);
+		expect(m.asked).toHaveLength(1);
+		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([to, before[0]]);
+		expect(m.notices).toEqual([{ message: expect.stringMatching(/^Moved "Gym" to (Mon|Thu|Sat), Oct \d at \d\d:00\.$/u) as string, label }]);
+		expect(undoDepth(m)).toBe(before[1] + 1);
+		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
+		expect(scheduled(m, id)).toEqual(at(FRI, "18:00"));
+	});
+
+	it.each(ENTRIES)("$name asks, and can move this and all later dates", async ({ to, label, move }) => {
+		const { m, id } = await evening();
+		m.answer.value = "later";
+		await move(m);
+		expect([scheduled(m, id), taskById(m, id).repeat!.start]).toEqual([to, to]);
+		expect(m.notices).toEqual([{ message: expect.stringMatching(/^"Gym" now repeats from (Mon|Thu|Sat), Oct \d\.$/u) as string, label }]);
+		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
+		expect(taskById(m, id).repeat!.start).toEqual(at(FRI, "18:00"));
+	});
+
+	it.each(ENTRIES)("$name writes nothing when the question is cancelled", async ({ move }) => {
+		const { m } = await evening();
+		const { state } = m.h.app.store;
+		await move(m);
+		expect(m.asked).toHaveLength(1);
+		expect(m.h.app.store.state).toBe(state);
+		expect(m.notices).toEqual([]);
+	});
+
+	const move = (m: M7Mount, id: string, to: DateSpec) => writeTask(m.host, taskById(m, id), { scheduled: to });
+
+	it.each<{ name: string; rule?: RepeatRule; end?: RepeatEnd; to: DateSpec; title: string; lines: string[] }>([
+		{ name: "another day", to: at("2026-10-06", "18:00"), title: 'Move "Gym" to Tue, Oct 6 at 18:00?', lines: ["The next one stays on Fri, Oct 9 at 18:00.", "Repeats every Tue at 18:00 from Tue, Oct 6."] },
+		{ name: "another time on its own day", to: at(FRI, "20:00"), title: 'Move "Gym" to Fri, Oct 2 at 20:00?', lines: ["The next one stays on Fri, Oct 9 at 18:00.", "Repeats every Fri at 20:00 from Fri, Oct 2."] },
+		{ name: "a yearly date, named by its new day", rule: rule({ freq: "yearly" }), to: day("2026-10-06"), title: 'Move "Gym" to Tue, Oct 6?', lines: ["The next one stays on Oct 2, 2027.", "Repeats yearly on Oct 6 from Tue, Oct 6."] },
+		{ name: "the last date of a repeat", end: { kind: "count", count: 1 }, to: day("2026-10-06"), title: 'Move "Gym" to Tue, Oct 6?', lines: ["The repeat stays as it is.", "Repeats every Tue from Tue, Oct 6."] },
+		{
+			name: "a repeat counted from completion",
+			rule: rule({ interval: 3, afterCompletion: true }),
+			to: day("2026-10-06"),
+			title: 'Move "Gym" to Tue, Oct 6?',
+			lines: ["The repeat stays as it is.", "Repeats 3 days after done from Tue, Oct 6."],
+		},
+	])("says what each choice does: $name", async ({ rule: r = fridays, end, to, title, lines }) => {
+		const { m, id } = await gym(r, to.kind === "date" ? {} : { scheduled: at(FRI, "18:00") }, end);
+		await move(m, id, to);
+		expect(m.asked).toEqual([{ title, message: "", buttons: ["Only this date", "This and all later dates"], lines }]);
+	});
+
+	it("does not ask when a moved date goes back to its own day, which both choices would do", async () => {
+		const { m, id } = await gym(fridays, {}, undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
+		const { repeat } = taskById(m, id);
+		expect(await move(m, id, day(FRI))).toBe("changed");
+		expect(m.asked).toEqual([]);
+		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([day(FRI), repeat]);
+		expect(lastNotice(m)!.message).toBe('Moved "Gym" back to Fri, Oct 2.');
+	});
+
+	it("neither asks nor writes for the date the task shows", async () => {
+		const { m, id } = await gym(fridays, {}, undefined, (m, id) => m.h.app.tasks.update(id, { scheduled: day("2026-10-06") }));
+		const { state } = m.h.app.store;
+		expect(await move(m, id, day("2026-10-06"))).toBe("same");
+		expect(m.asked).toEqual([]);
+		expect(m.h.app.store.state).toBe(state);
+	});
+
+	it("takes a date before the one it stands for, which moves nothing else", async () => {
+		const { m, id } = await gym();
+		m.answer.value = "only";
+		expect(await move(m, id, day("2026-09-28"))).toBe("changed");
+		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([day("2026-09-28"), writeRepeat(fridays, { kind: "never" }, FRI)]);
 	});
 });

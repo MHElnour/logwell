@@ -2,9 +2,10 @@ import type { RecurrenceResult } from "../app/RecurrenceService";
 import type { TaskPatch, TaskResult } from "../app/TaskService";
 import { moveSameMoment } from "../domain/calendar";
 import type { QueryContext } from "../domain/queries";
-import { isRepeatingTask } from "../domain/repeatMoves";
+import { requireRepeat, ruleDate, upcomingDates } from "../domain/repeat";
+import { isRepeatingTask, type RepeatingTask, restartedRepeat } from "../domain/repeatMoves";
 import { type MoveChoices, type MoveScope, currentOccurrence, laterMove, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
-import { dateSpecDate, dateSpecWallDate } from "../domain/time";
+import { dateSpecDate, dateSpecWallDate, sameDateSpec } from "../domain/time";
 import type { DateSpec, ID, LocalDate, Recurrence, RepeatRule, Task } from "../domain/types";
 import { absoluteDate, absoluteDateSpec, formatDate } from "./format";
 import type { UiHost } from "./host";
@@ -48,8 +49,9 @@ export function notifyMoved(host: UiHost, patch: TaskPatch, { task, reanchored }
 	else {
 		const ctx = host.app.queryContext();
 		const records = recordsIn(host, task);
-		const spec = occurrenceSpec(task, date, ctx, records);
-		const to = movedFrom(task, date, ctx, records) === null ? `back to ${absoluteDate(dateSpecDate(spec, ctx.zone), ctx.today)}` : `to ${dateAtTime(spec, ctx)}`;
+		const spec = isRepeatingTask(task) ? task.scheduled : occurrenceSpec(task, date, ctx, records);
+		const isBack = isRepeatingTask(task) ? sameDateSpec(spec, task.repeat.start) : movedFrom(task, date, ctx, records) === null;
+		const to = isBack ? `back to ${absoluteDate(dateSpecDate(spec, ctx.zone), ctx.today)}` : `to ${dateAtTime(spec, ctx)}`;
 		host.notifyUndo(`Moved "${task.title}" ${to}.`, label, mark);
 	}
 	return true;
@@ -81,6 +83,7 @@ export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch, da
 	const task = host.app.store.state.tasks.get(taskId);
 	const to = patch.scheduled ?? null;
 	if (task === undefined || to === null || patch.occurrence !== undefined) return patch;
+	if (isRepeatingTask(task)) return resolveOwnMove(host, task, patch, to);
 	// The date is gone with the repeat: never the schedule of the plain task that is left.
 	if (task.recurrence === null) return day === undefined ? patch : null;
 	const ctx = host.app.queryContext();
@@ -101,6 +104,28 @@ export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch, da
 	const isSettled = date !== current || (choices.isSame && choices.later === null);
 	const scope = isSettled ? (date === current ? "later" : "only") : await askScope(host, { ...task, recurrence: task.recurrence }, date, to, choices);
 	return scope === null ? null : { ...patch, occurrence: { date, scope } };
+}
+
+/**
+ * `resolveMove` for a task that keeps its repeat itself: only the date it is on moves, to any day. Alone it changes where
+ * the task is shown; with the later ones the repeat starts again there, which the question words as the write does it.
+ * Nothing is asked when both come to the same repeat.
+ */
+async function resolveOwnMove(host: UiHost, task: RepeatingTask, patch: TaskPatch, to: DateSpec): Promise<TaskPatch | null> {
+	const ctx = host.app.queryContext();
+	if (moveSameMoment(task.scheduled, to, ctx.zone)) {
+		const { scheduled: _same, ...rest } = patch;
+		return rest;
+	}
+	const later = restartedRepeat(task.repeat, to, ctx.zone);
+	let scope: MoveScope | null = "only";
+	if (later.rule !== task.repeat.rule || !sameDateSpec(later.start, task.repeat.start)) {
+		const next = upcomingDates(task.repeat, ctx).next();
+		const stays = next.done === true ? "The repeat stays as it is." : `The next one stays on ${dateAtTime(next.value, ctx)}.`;
+		const lines = { only: stays, later: repeatsFrom(requireRepeat(later).rule, ruleDate(later), dateSpecWallDate(later.start), to, ctx) };
+		scope = await chooseScope(host, task, to, lines);
+	}
+	return scope === null ? null : { ...patch, occurrence: { date: dateSpecWallDate(task.repeat.start), scope } };
 }
 
 /** The hosts with a question open. */

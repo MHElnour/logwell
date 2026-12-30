@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextRepeat, readRepeat, repeatDates, requireRepeat, writeRepeat } from "../../src/domain/repeat";
+import { nextRepeat, readRepeat, repeatDates, requireRepeat, ruleDate, upcomingDates, writeRepeat } from "../../src/domain/repeat";
 import { dateSpecWallDate } from "../../src/domain/time";
 import type { DateSpec, Repeat, RepeatEnd, RepeatRule } from "../../src/domain/types";
 import { firstOf } from "../helpers";
@@ -145,6 +145,36 @@ describe("the dates of a repeat", () => {
 	it("each has the time and zone of the start, also in the hour a clock change skips", () => {
 		const repeat = writeRepeat(timedRule("02:30"), never, "2026-03-28");
 		expect(firstOf(repeatDates(repeat, "2026-03-28"), 3)).toEqual([at("2026-03-28", "02:30"), at("2026-03-29", "02:30"), at("2026-03-30", "02:30")]);
+	});
+});
+
+describe("the date the words of a repeat take their day from", () => {
+	const leap = rule({ freq: "yearly", monthly: { kind: "day", day: 29 } });
+	it.each<[string, Repeat, string]>([
+		["is that of its start", writeRepeat(rule({ freq: "yearly" }), never, "2027-02-28"), "2027-02-28"],
+		["is February 29 for a yearly rule on it, on its February 28", writeRepeat(leap, never, "2027-02-28"), "02-29"],
+		["is that of the start for a monthly rule on the 29th", writeRepeat(rule(onDay(29)), never, "2027-02-28"), "2027-02-28"],
+	])("%s", (_name, repeat, date) => {
+		expect(ruleDate(repeat).endsWith(date)).toBe(true);
+	});
+});
+
+describe("the coming dates of a repeat", () => {
+	const mondays = writeRepeat(rule({ freq: "weekly", weekdays: ["MO"] }), never, "2026-10-05");
+	// 23:00 in New York is 05:00 of the next day in Berlin.
+	const newYork = writeRepeat(timedRule("23:00", "America/New_York"), never, "2026-10-05");
+
+	it.each<[string, Repeat, string, string[], string?]>([
+		["are those after its own date", mondays, "2026-10-01", ["2026-10-12", "2026-10-19", "2026-10-26"]],
+		["leave out the missed ones", mondays, "2026-10-20", ["2026-10-26", "2026-11-02", "2026-11-09"]],
+		["include today", mondays, "2026-10-19", ["2026-10-19", "2026-10-26", "2026-11-02"]],
+		["begin at a later day asked for", mondays, "2026-10-01", ["2026-11-02", "2026-11-09", "2026-11-16"], "2026-10-28"],
+		["stop with the count, which the missed ones used up too", writeRepeat(rule(), times(4), "2026-10-05"), "2026-10-07", ["2026-10-07", "2026-10-08"]],
+		["stop with the end date", writeRepeat(rule(), until("2026-10-07"), "2026-10-05"), "2026-10-01", ["2026-10-06", "2026-10-07"]],
+		["are none when it counts from completion", writeRepeat(rule({ afterCompletion: true }), never, "2026-10-05"), "2026-10-01", []],
+		["include one that shows today although its own day is over", newYork, "2026-10-08", ["2026-10-07", "2026-10-08", "2026-10-09"]],
+	])("%s", (_name, repeat, today, dates, from) => {
+		expect(firstOf(upcomingDates(repeat, { today, zone: "Europe/Berlin" }, from), 3).map(dateSpecWallDate)).toEqual(dates);
 	});
 });
 

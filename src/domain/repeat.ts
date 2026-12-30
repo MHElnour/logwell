@@ -209,6 +209,15 @@ export function requireRepeat(repeat: Repeat): ReadRepeat {
 	return known;
 }
 
+/** A February 29: what the words of a yearly rule on that day take it from, also while the task stands on a February 28. */
+const LEAP_DATE: LocalDate = "2000-02-29";
+
+/** The date the words of a repeat take their month and day from: that of `start`, but February 29 for a rule on it. */
+export function ruleDate(repeat: Repeat): LocalDate {
+	const { rule } = requireRepeat(repeat);
+	return rule.freq === "yearly" && rule.monthly !== null ? LEAP_DATE : dateSpecWallDate(repeat.start);
+}
+
 // -- dates -------------------------------------------------------------------------
 
 const LAST_DATE: LocalDate = "9999-12-31";
@@ -248,12 +257,34 @@ export function* repeatDates(repeat: Repeat, from: LocalDate): Generator<DateSpe
 	}
 }
 
-/** The moment a task is done, skipped or changed, and what the app shows then. */
-export interface MoveMoment {
-	now: Instant;
-	/** The day of `now` in the display zone. */
+/** The day the app shows, and the zone it shows it in. */
+export interface ShownDay {
 	today: LocalDate;
 	zone: string;
+}
+
+/** The first day of the rule that a coming date can have: one after `start`, and not before it shows today. */
+function comingFrom({ rule, series }: ReadRepeat, { today, zone }: ShownDay): LocalDate {
+	const following = addDays(series.anchor, 1);
+	const upcoming = ownDayShownFrom(rule, today, zone);
+	return following > upcoming ? following : upcoming;
+}
+
+/**
+ * The coming dates of a repeat, as a preview shows them: those after `start` and not before today, from `from` on. A
+ * repeat that counts from completion has none, since its next date follows from the day it is done.
+ */
+export function* upcomingDates(repeat: Repeat, at: ShownDay, from?: LocalDate): Generator<DateSpec> {
+	const known = requireRepeat(repeat);
+	if (known.rule.afterCompletion) return;
+	const first = comingFrom(known, at);
+	yield* repeatDates(repeat, from !== undefined && from > first ? from : first);
+}
+
+/** The moment a task is done, skipped or changed, and what the app shows then. */
+export interface MoveMoment extends ShownDay {
+	/** `today` is the day of this moment in `zone`. */
+	now: Instant;
 }
 
 /**
@@ -262,7 +293,8 @@ export interface MoveMoment {
  * the missed ones too. Null when no date is left.
  */
 export function nextRepeat(repeat: Repeat, { now, today, zone }: MoveMoment): Repeat | null {
-	const { rule, end, series } = requireRepeat(repeat);
+	const known = requireRepeat(repeat);
+	const { rule, end, series } = known;
 	let next: LocalDate | null;
 	let passed = 1;
 	if (rule.afterCompletion) {
@@ -270,9 +302,7 @@ export function nextRepeat(repeat: Repeat, { now, today, zone }: MoveMoment): Re
 		next = nextFromCompletion(rule, doneOn, series.anchor);
 		if (end.kind === "date" && next > end.date) return null;
 	} else {
-		const following = addDays(series.anchor, 1);
-		const upcoming = ownDayShownFrom(rule, today, zone);
-		next = firstDate(series, following > upcoming ? following : upcoming);
+		next = firstDate(series, comingFrom(known, { today, zone }));
 		if (next === null) return null;
 		if (end.kind === "count") passed = occurrencesBetween(series, series.anchor, next, "MO").length - 1;
 	}
