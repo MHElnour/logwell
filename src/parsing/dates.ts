@@ -455,14 +455,17 @@ const ownParser = (re: RegExp, extract: (context: chrono.ParsingContext, m: RegE
 /** chrono's numbering of a weekday: 0 = Sunday. */
 const chronoWeekday = (date: LocalDate): number => isoWeekdayOf(date) % 7;
 
+/** The one weekday `word` names; undefined for a plural (`Fridays`). */
+const oneWeekday = (word: string): Weekday | undefined => (/days$/iu.test(word) ? undefined : weekdayWord(word));
+
+/** The first `weekday` on or after `from`. */
+const weekdayOnOrAfter = (weekday: Weekday, from: LocalDate): LocalDate => addDays(from, (WEEKDAYS.indexOf(weekday) + 8 - isoWeekdayOf(from)) % 7);
+
 /**
- * The weekday `word` names (not a plural) in the week after today's, a week from Monday to Sunday whatever the week
- * start setting: the day chrono reads for a weekday before `next week` (`Friday next week`).
+ * `weekday` in the week after today's, a week from Monday to Sunday whatever the week start setting: the day chrono
+ * reads for a weekday before `next week` (`Friday next week`).
  */
-function nextWeekDay(word: string, today: LocalDate): LocalDate | null {
-	const weekday = weekdayWord(word);
-	return weekday === undefined || /days$/iu.test(word) ? null : addDays(weekStartOf(today, "MO"), 7 + WEEKDAYS.indexOf(weekday));
-}
+const nextWeekDay = (weekday: Weekday, today: LocalDate): LocalDate => addDays(weekStartOf(today, "MO"), 7 + WEEKDAYS.indexOf(weekday));
 
 /**
  * The last day of the period a match of `PERIOD_END_RE` names, null when the phrase is not read:
@@ -489,9 +492,9 @@ function periodEnd(m: RegExpMatchArray, today: LocalDate, weekStart: WeekStart):
 	}
 	if (endOf === undefined && phrase !== "eod") return null;
 	if (weekday !== undefined) {
-		const day = weekdayWord(weekday);
-		if (day === undefined || /days$/u.test(weekday)) return null;
-		return nextWeek === undefined ? addDays(today, (WEEKDAYS.indexOf(day) + 1 - isoWeekdayOf(today) + 7) % 7) : nextWeekDay(weekday, today);
+		const day = oneWeekday(weekday);
+		if (day === undefined) return null;
+		return nextWeek === undefined ? weekdayOnOrAfter(day, today) : nextWeekDay(day, today);
 	}
 	if (unit === "day" && which !== undefined && which !== "the") return null;
 	return addDays(today, dayWord === "tomorrow" ? 1 : 0);
@@ -501,13 +504,13 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	// `Friday 16th`, `Fri the 16th`, `Fri 16`: that weekday and the first such day on or after today; whether they agree
 	// is `readResult`'s. A day number no month has (`Monday 32nd`) is that weekday with nothing certain, only offered.
 	ownParser(WEEKDAY_DAY_RE, (context, m, today) => {
-		const word = m[2] ?? "";
-		const weekday = weekdayWord(word);
-		if (weekday === undefined || /days$/iu.test(word) || shiftedBefore(context.text, (m.index ?? 0) + (m[1] ?? "").length)) return null;
-		const typed = (WEEKDAYS.indexOf(weekday) + 1) % 7;
+		const weekday = oneWeekday(m[2] ?? "");
+		if (weekday === undefined || shiftedBefore(context.text, (m.index ?? 0) + (m[1] ?? "").length)) return null;
+		const next = weekdayOnOrAfter(weekday, today);
+		const typed = chronoWeekday(next);
 		const dayText = m[3] ?? "";
 		const day = dayNumber(dayText);
-		if (day === null) return /\d$/u.test(dayText) ? null : ownResult(context, m, addDays(today, (typed - chronoWeekday(today) + 7) % 7), { weekday: typed }, "none");
+		if (day === null) return /\d$/u.test(dayText) ? null : ownResult(context, m, next, { weekday: typed }, "none");
 		const date = dayOnOrAfter(day, today);
 		return date === null ? null : ownResult(context, m, date, { weekday: typed });
 	}),
@@ -543,8 +546,10 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 	// `next week Friday`: that weekday of next week, as chrono reads `Friday next week`. Only its weekday is certain, as in
 	// chrono's own weekdays, so its date after it is the date (`next week Friday Oct 16`).
 	ownParser(NEXT_WEEK_DAY_RE, (context, m, today) => {
-		const date = nextWeekDay(m[3] ?? "", today);
-		return date === null ? null : ownResult(context, m, date, { weekday: chronoWeekday(date) }, "known");
+		const weekday = oneWeekday(m[3] ?? "");
+		if (weekday === undefined) return null;
+		const date = nextWeekDay(weekday, today);
+		return ownResult(context, m, date, { weekday: chronoWeekday(date) }, "known");
 	}),
 	// `day after tomorrow`, `the day after tomorrow`, `a day after tomorrow`: two days after today.
 	ownParser(DAY_AFTER_TOMORROW_RE, (context, m, today) => ownResult(context, m, addDays(today, 2))),
