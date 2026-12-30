@@ -16,8 +16,8 @@ const ZONE = "Europe/Berlin";
 const NOTE = "Projects/Plan.md";
 const TS = "2026-09-01T09:00:00.000Z";
 
-function ctxOf(weekStart: WeekStart = "MO", extra: Partial<QueryContext> = {}): QueryContext {
-	return { today: TODAY, zone: ZONE, upcomingDays: 7, weekStart, ...extra };
+function ctxOf(weekStart: WeekStart = "MO"): QueryContext {
+	return { today: TODAY, zone: ZONE, upcomingDays: 7, weekStart };
 }
 
 function list(id: string, name: string): Category {
@@ -86,7 +86,7 @@ function idsOn(state: BlockQueryState, source: string | BlockFilters, ctx: Query
 	if (r.kind === "error") throw new Error(r.message);
 	return r.entries.map((e) => e.task.id);
 }
-const run = (source: string | BlockFilters, f: Fixture = {}, ctx: QueryContext = ctxOf(), notePath = NOTE) => runOn(stateOf(f), source, ctx, notePath);
+const run = (source: string | BlockFilters, f: Fixture = {}) => runOn(stateOf(f), source);
 const ids = (source: string | BlockFilters, f: Fixture = {}, ctx: QueryContext = ctxOf(), notePath = NOTE): ID[] => idsOn(stateOf(f), source, ctx, notePath);
 function sorted(a: ID[]): ID[] {
 	return [...a].sort();
@@ -845,10 +845,10 @@ describe("status: completed", () => {
 	const chores = task("chores", { categoryId: "home", priority: 3, urgent: true, important: true, status: "completed", completedAt: doneAt("2026-10-05"), descriptionNote: noteOf(NOTE) });
 	const water = task("water", { title: "Water", sortKey: "water", categoryId: "work", priority: 2, tagKeys: ["programming/go"], scheduled: day("2026-10-14"), repeat: { rule: "FREQ=DAILY", start: day("2026-10-14") } });
 	/** The completed task one date of Water left behind. */
-	const watered = (date: string, patch: Partial<Task> = {}): Task => ({ ...water, id: `water@${date}`, repeat: null, repeatOf: { taskId: "water", date }, scheduled: day(date), status: "completed", completedAt: doneAt(date), ...patch });
+	const watered = (date: string): Task => ({ ...water, id: `water@${date}`, repeat: null, repeatOf: { taskId: "water", date }, scheduled: day(date), status: "completed", completedAt: doneAt(date) });
 	const open = task("open", { categoryId: "work", priority: 1, tagKeys: ["calls"], scheduled: day("2026-10-13") });
 	const f: Fixture = { tasks: [planned, chores, water, watered("2026-10-10"), watered("2026-10-11"), open] };
-	const rowsOf = (source: string, fixture: Fixture = f, ctx: QueryContext = ctxOf()): string[] => ids(source, fixture, ctx);
+	const rowsOf = (source: string, fixture: Fixture = f): string[] => ids(source, fixture);
 
 	it("#222: status: open and no status line are the same block", () => {
 		for (const source of ["", "list: Work", "priority: high", "scheduled: 13-10-2026"]) {

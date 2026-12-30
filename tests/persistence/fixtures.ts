@@ -100,8 +100,8 @@ export function emptyDbText(dbId = "db-1", revision = "r-000000000000"): string 
 export const CALENDAR: LoadCalendar = { zone: "Europe/Berlin", weekStart: "MO" };
 
 /** Loads a database text at `now`, or throws; with the issues the load repaired and the version it came from. */
-export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z", calendar = CALENDAR): { data: DbData; issues: string[]; migratedFrom: number | null; leftOut: string[] } {
-	const r = loadText(text, now, calendar);
+export function loadWithIssues(text: string, now = "2026-10-01T10:00:00.000Z"): { data: DbData; issues: string[]; migratedFrom: number | null; leftOut: string[] } {
+	const r = loadText(text, now, CALENDAR);
 	if (r.kind !== "ok") throw new Error(`load failed: ${JSON.stringify(r)}`);
 	return { data: r.data, issues: r.issues, migratedFrom: r.migratedFrom, leftOut: r.leftOut };
 }

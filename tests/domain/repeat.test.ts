@@ -11,7 +11,7 @@ import { rule } from "./recurrence-fixtures";
 const never: RepeatEnd = { kind: "never" };
 const until = (date: string): RepeatEnd => ({ kind: "date", date });
 const times = (count: number): RepeatEnd => ({ kind: "count", count });
-const timedRule = (time: string, tz = "Europe/Berlin", patch: Partial<RepeatRule> = {}): RepeatRule => rule({ time, tz, ...patch });
+const timedRule = (time: string, tz = "Europe/Berlin"): RepeatRule => rule({ time, tz });
 const onDay = (n: number): Partial<RepeatRule> => ({ freq: "monthly", monthly: { kind: "day", day: n } });
 const first = (repeat: Repeat, from: string, n = 4): string[] => firstOf(repeatDates(repeat, from), n).map(dateSpecWallDate);
 

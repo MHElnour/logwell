@@ -31,7 +31,7 @@ const moment = (today: string, time = "12:00", zone = ZONE): MoveMoment & { week
 const NOW = moment("2026-10-05");
 /** The date a task is on, its rule and the date it stands for. */
 const state = (t: Task) => (t.repeat === null ? { on: t.scheduled, status: t.status } : { on: t.scheduled, rule: t.repeat.rule, from: t.repeat.start });
-const coming = (t: Task, n = 3): string[] => firstOf(repeatDates(t.repeat!, "2026-01-01"), n).map(dateSpecWallDate);
+const coming = (t: Task): string[] => firstOf(repeatDates(t.repeat!, "2026-01-01"), 3).map(dateSpecWallDate);
 
 describe("completing a repeating task", () => {
 	it("leaves a completed plain copy on the date it showed, and goes on without its note", () => {
