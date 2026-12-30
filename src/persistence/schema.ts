@@ -19,7 +19,8 @@ export const DB_EXTENSION = "cpbase";
  * device opens it read-only instead of writing the file back without the notes of the days.
  * v8 allows a moved date (`OccurrenceOverride.movedTo`, with or without a note) and keeps what a done or skipped date was
  * due (`OccurrenceRecord.due`), so a schema 7 device opens it read-only instead of dropping the moved dates.
- * v9 adds `calendarLinks`, so a schema 8 device opens it read-only instead of writing the file back without them.
+ * v9 adds `calendarLinks`, and `Task.repeat` and `Task.repeatOf`, so a schema 8 device opens it read-only instead of
+ * writing the file back without them.
  */
 export const CURRENT_SCHEMA_VERSION = 9;
 export const HISTORY_LIMIT = 50;
@@ -173,6 +174,8 @@ const TASK_SPEC: CollectionSpec = {
 		"status",
 		"completedAt",
 		"recurrence",
+		"repeat",
+		"repeatOf",
 		"sortKey",
 		"createdAt",
 		"modifiedAt",
@@ -190,6 +193,7 @@ const TASK_SPEC: CollectionSpec = {
 		priority: 0,
 		completedAt: null,
 		recurrence: null,
+		repeat: null,
 	},
 	idOf: byField("id"),
 };

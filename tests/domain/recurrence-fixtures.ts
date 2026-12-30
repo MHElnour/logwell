@@ -52,6 +52,7 @@ export function repeating<R extends Recurrence | null>(recurrence: R, patch: Par
 		modifiedAt: "2026-09-01T09:00:00.000Z",
 		...patch,
 		recurrence,
+		repeat: null,
 	};
 }
 

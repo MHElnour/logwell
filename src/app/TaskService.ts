@@ -349,6 +349,7 @@ export class TaskService {
 			status: "open",
 			completedAt: null,
 			recurrence,
+			repeat: null,
 			sortKey: sortKey ?? this.nextSortKey(tx, categoryId, parentId),
 			createdAt: tx.now,
 			modifiedAt: tx.now,

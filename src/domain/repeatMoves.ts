@@ -1,21 +1,21 @@
 import { requireEndInSeries, requireRepeatEnd, requireRepeatRule, restartedRule, seriesAnchor, singleVersionRecurrence } from "./recurrence";
-import { firstDate, type MoveMoment, namedRule, nextRepeat, type RepeatTask, requireRepeat, writeRepeat } from "./repeat";
+import { firstDate, type MoveMoment, namedRule, nextRepeat, requireRepeat, writeRepeat } from "./repeat";
 import { sameJson } from "./text";
 import { dateSpecDate, dateSpecWallDate } from "./time";
-import type { DateSpec, ID, Instant, LocalDate, Repeat, RepeatEnd, RepeatRule, WeekStart } from "./types";
+import type { DateSpec, ID, Instant, LocalDate, Repeat, RepeatEnd, RepeatRule, Task, WeekStart } from "./types";
 
 // What happens to a repeating task: done, skipped, moved, changed, no longer repeating. Each move returns the new task and
 // writes nothing. A repeating task is a normal task that goes on to its next date: a completed one leaves a completed
 // copy behind, a skipped or missed one nothing. Its subtasks are other tasks: whoever writes the move unchecks them.
 
-/** A task that repeats: it always has a date, and is not itself a completed day of a repeat. */
-export type RepeatingTask = RepeatTask & { repeat: Repeat; scheduled: DateSpec; repeatOf?: never };
+/** A task that repeats: it always has a date. */
+export type RepeatingTask = Task & { repeat: Repeat; scheduled: DateSpec };
 
 /** The task when nothing is left to repeat: done, and a plain task. */
-export const finishedTask = (task: RepeatTask, now: Instant): RepeatTask => ({ ...task, repeat: null, status: "completed", completedAt: now, modifiedAt: now });
+export const finishedTask = (task: Task, now: Instant): Task => ({ ...task, repeat: null, status: "completed", completedAt: now, modifiedAt: now });
 
 /** The task goes on to its next date, without the note of the day it was on, and leaves nothing behind. On its last date it is completed. */
-export function skipRepeat(task: RepeatingTask, at: MoveMoment): RepeatTask {
+export function skipRepeat(task: RepeatingTask, at: MoveMoment): Task {
 	const repeat = nextRepeat(task.repeat, at);
 	if (repeat === null) return finishedTask(task, at.now);
 	return { ...task, repeat, scheduled: repeat.start, descriptionNote: null, modifiedAt: at.now };
@@ -26,7 +26,7 @@ export function skipRepeat(task: RepeatingTask, at: MoveMoment): RepeatTask {
  * list and tags; the task goes on to the next date. On its last date the task itself is completed, without a copy. The
  * completed one names the repeat and the date of the rule it was.
  */
-export function completeRepeat(task: RepeatingTask, copyId: ID, at: MoveMoment): { task: RepeatTask; copy: RepeatTask | null } {
+export function completeRepeat(task: RepeatingTask, copyId: ID, at: MoveMoment): { task: Task; copy: Task | null } {
 	const next = skipRepeat(task, at);
 	const repeatOf = { taskId: task.id, date: dateSpecWallDate(task.repeat.start) };
 	if (next.repeat === null) return { task: { ...next, repeatOf }, copy: null };
@@ -64,7 +64,7 @@ function repeatFrom(rule: RepeatRule, end: RepeatEnd, from: LocalDate): Repeat {
  * change at all returns the task itself. A weekly rule without a week start keeps the one of the rule it replaces, else
  * takes `weekStart`.
  */
-export function changeRepeat(task: RepeatingTask, rule: RepeatRule, end: RepeatEnd | undefined, at: MoveMoment & { weekStart: WeekStart }): RepeatTask {
+export function changeRepeat(task: RepeatingTask, rule: RepeatRule, end: RepeatEnd | undefined, at: MoveMoment & { weekStart: WeekStart }): Task {
 	const known = requireRepeat(task.repeat);
 	const next = requireRepeatRule(rule, known.rule.weekStart ?? at.weekStart);
 	const nextEnd = end === undefined ? known.end : requireRepeatEnd(end, known.end);
@@ -79,11 +79,11 @@ export function changeRepeat(task: RepeatingTask, rule: RepeatRule, end: RepeatE
 }
 
 /** The task no longer repeats and keeps the date it is on. */
-export function neverRepeat(task: RepeatingTask, now: Instant): RepeatTask {
+export function neverRepeat(task: RepeatingTask, now: Instant): Task {
 	return { ...task, repeat: null, modifiedAt: now };
 }
 
 /** The task no longer repeats and is completed. */
-export function stopRepeat(task: RepeatingTask, now: Instant): RepeatTask {
+export function stopRepeat(task: RepeatingTask, now: Instant): Task {
 	return finishedTask(task, now);
 }

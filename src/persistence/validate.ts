@@ -23,6 +23,8 @@ import type {
 	OpaqueRecord,
 	Recurrence,
 	ReopenedDate,
+	Repeat,
+	RepeatDay,
 	RepeatEnd,
 	RepeatFreq,
 	RepeatRule,
@@ -57,6 +59,7 @@ import {
 } from "../domain/types";
 import { categoryNameKey } from "../domain/tasks";
 import { MAX_INTERVAL } from "../domain/recurrence";
+import { readRepeat } from "../domain/repeat";
 import { compareSortKeys } from "../domain/sortKey";
 import {
 	COLLECTIONS,
@@ -247,9 +250,15 @@ function readTask(collection: CollectionName, o: Obj, key: string, issues: strin
 	let deadline = latinDateSpec(o.deadline, "deadline", String(o.title), issues) ?? null;
 	if (scheduled !== null && !isValidDateSpec(scheduled)) r.fail(`"scheduled" is not a valid date`);
 	if (deadline !== null && !isValidDateSpec(deadline)) r.fail(`"deadline" is not a valid date`);
-	const recurrence = readRecurrence(o.recurrence ?? null, String(o.title), issues);
+	const repeat = readTaskRepeat(o, scheduled, issues);
+	let recurrence = readRecurrence(o.recurrence ?? null, String(o.title), issues);
+	if (repeat !== null && recurrence !== null) {
+		recurrence = null;
+		issues.push(`Repeating task "${String(o.title)}" had two repeats; the older one was removed.`);
+	}
+	const isRepeating = repeat !== null || recurrence !== null;
 	// A repeating task has no deadline; the task pane cannot clear one.
-	if (recurrence !== null && deadline !== null) {
+	if (isRepeating && deadline !== null) {
 		deadline = null;
 		issues.push(`Repeating task "${String(o.title)}" had a deadline, which was removed.`);
 	}
@@ -275,6 +284,7 @@ function readTask(collection: CollectionName, o: Obj, key: string, issues: strin
 	else if (o.sectionId !== null && o.sectionId !== undefined) {
 		issues.push(`Task "${String(o.title)}" had an invalid section and was moved to No section.`);
 	}
+	const repeatOf = readRepeatDay(o, isRepeating, issues);
 	return {
 		id: r.nonEmptyString("id"),
 		title: r.string("title"),
@@ -292,6 +302,8 @@ function readTask(collection: CollectionName, o: Obj, key: string, issues: strin
 		status,
 		completedAt: r.optString("completedAt"),
 		recurrence,
+		repeat,
+		...(repeatOf === null ? {} : { repeatOf }),
 		sortKey: r.string("sortKey"),
 		createdAt: r.string("createdAt"),
 		modifiedAt: r.string("modifiedAt"),
@@ -555,6 +567,39 @@ function readRecurrence(raw: unknown, title: string, issues: string[]): Recurren
 	}
 	report();
 	return out;
+}
+
+function isKnownRepeat(raw: unknown): raw is Repeat {
+	if (!isRecord(raw) || typeof raw.rule !== "string" || !isValidDateSpec(raw.start)) return false;
+	if (raw.fromDone !== undefined && raw.fromDone !== true) return false;
+	return readRepeat(raw as unknown as Repeat) !== null;
+}
+
+/** The repeat of a task. One that cannot be used goes with an issue: the task stays on its date as a normal one. */
+function readTaskRepeat(o: Obj, scheduled: unknown, issues: string[]): Repeat | null {
+	const raw = o.repeat ?? null;
+	if (raw === null) return null;
+	const task = `Repeating task "${String(o.title)}"`;
+	if (!isKnownRepeat(raw)) issues.push(`${task} had an unreadable repeat, which was removed; the task no longer repeats.`);
+	else if (scheduled === null) issues.push(`${task} had no date, so its repeat was removed.`);
+	else if (o.status === "completed") issues.push(`${task} was completed, so its repeat was removed.`);
+	else return raw;
+	return null;
+}
+
+/** The day of a repeat that a completed task was. One that cannot be used goes with an issue. */
+function readRepeatDay(o: Obj, isRepeating: boolean, issues: string[]): RepeatDay | null {
+	const raw = o.repeatOf ?? null;
+	if (raw === null) return null;
+	if (!isRecord(raw) || !isNonEmptyString(raw.taskId) || !isValidLocalDate(raw.date)) {
+		issues.push(`Task "${String(o.title)}" had an unreadable link to the repeat it came from, which was removed.`);
+		return null;
+	}
+	if (isRepeating) {
+		issues.push(`Repeating task "${String(o.title)}" was also marked as a completed day of a repeat; the mark was removed.`);
+		return null;
+	}
+	return { ...raw, taskId: raw.taskId, date: raw.date };
 }
 
 /** A record's time; an unreadable one becomes the oldest possible, never "", with an issue. */

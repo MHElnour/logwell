@@ -50,6 +50,7 @@ function bigDatabase(): string {
 			status: "open",
 			completedAt: null,
 			recurrence: null,
+			repeat: null,
 			sortKey: `V${i.toString(36).padStart(5, "0")}`,
 			createdAt: NOW,
 			modifiedAt: NOW,

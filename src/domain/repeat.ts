@@ -1,6 +1,6 @@
 import { explicitRule, occurrencesBetween, newestRule, nextFromCompletion, ownDayShownFrom, periodsAfter, repeatRuleProblem, ruleSpec, singleVersionRecurrence } from "./recurrence";
 import { addDays, compactIso, DAY_MS, dayNum, dayNumOf, dateSpecWallDate, instantDay, instantOf, isValidLocalDate, wallClockOf, wallMinutesOf, wallMomentAt, wallTimeMs, yearMonthOf, monthLength } from "./time";
-import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatDay, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, type Task, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
+import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recurrence, type Repeat, type RepeatEnd, type RepeatFreq, type RepeatRule, REPEAT_FREQS, WEEK_STARTS, WEEKDAYS, type Weekday, type WeekStart } from "./types";
 
 // The repeat of a task as the calendar standard writes it (RRULE, RFC 5545), and the dates it gives. Pure: no clock.
 //
@@ -16,12 +16,6 @@ import { type DateSpec, type Instant, type LocalDate, type MonthlyOn, type Recur
 //
 // `start` is the date of the rule the task stands for now, wherever the task is shown. The next date, the count and the
 // coming dates come from it alone, so moving one date never changes the later ones.
-
-/**
- * A task that keeps its repeat as `Repeat`, and is on a date like any other task. `repeatOf` is only there on a completed
- * day of a repeat; it stays when that day is reopened or the repeating task is deleted.
- */
-export type RepeatTask = Omit<Task, "recurrence"> & { repeat: Repeat | null; repeatOf?: RepeatDay };
 
 /** A repeat as the picker and the texts use it. */
 export interface RepeatParts {

@@ -57,8 +57,7 @@ describe("the dates of a rule as an RRULE", () => {
 				let current = currentOccurrence(old, records, on(addDays(anchor, -3), weekStart, zone));
 				fc.pre(current !== null);
 				const repeat = writeRepeat(namedRule(normalizeRepeatRule(plain, weekStart), anchor), end, current);
-				const { recurrence: _old, ...rest } = old;
-				let task: RepeatingTask = { ...rest, repeat, scheduled: repeat.start };
+				let task: RepeatingTask = { ...old, recurrence: null, repeat, scheduled: repeat.start };
 				let now = "";
 				for (const { late, isAgain, hour } of steps) {
 					const before = current;

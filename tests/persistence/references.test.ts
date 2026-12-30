@@ -139,7 +139,7 @@ describe("the reference table", () => {
 
 		it("checks the links it restricts, in the order a refusal names the first problem, and never the links it keeps", () => {
 			const kept = REFERENCES.filter((r) => r.live === "keep").map((r) => `${r.from}.${r.field}`);
-			expect(kept).toEqual(expect.arrayContaining(["focusSessions.taskId", "focusSessions.splitFrom", "occurrenceRecords.taskId", "occurrenceOverrides.taskId", "checkins.habitId", "trash.tasks[].categoryId", "syncLinks.logwellId", "calendarLinks.taskId"]));
+			expect(kept).toEqual(expect.arrayContaining(["focusSessions.taskId", "focusSessions.splitFrom", "occurrenceRecords.taskId", "occurrenceOverrides.taskId", "checkins.habitId", "trash.tasks[].categoryId", "tasks.repeatOf", "trash.tasks[].repeatOf", "syncLinks.logwellId", "calendarLinks.taskId"]));
 			const checked = REFERENCES.filter((r) => r.live === "restrict").map((r) => `${r.from}.${r.field}`);
 			expect(checked).toEqual(["tasks.categoryId", "tasks.sectionId", "tasks.parentId", "tasks.tagKeys", "trash.tasks[].tagKeys", "tags.key", "sections.categoryId"]);
 		});

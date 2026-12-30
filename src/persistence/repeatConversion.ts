@@ -1,6 +1,6 @@
 import { checkedForMissed } from "../domain/completed";
 import { currentOccurrence, dayKindOf, effectiveSchedule, indexOccurrenceRecords, movesResolver, newestRule, normalizeRepeatRule, noteDayOf, type OccurrenceContext, occurrencesBetween, periodsAfter, recordSpec, remainingCount, singleVersionRecurrence } from "../domain/recurrence";
-import { namedRule, seriesDates, type RepeatTask, writeRepeat } from "../domain/repeat";
+import { namedRule, seriesDates, writeRepeat } from "../domain/repeat";
 import { finishedTask } from "../domain/repeatMoves";
 import { instantDay, utcDateOf } from "../domain/time";
 import type { ID, Instant, LocalDate, OccurrenceOverride, OccurrenceRecord, Recurrence, Repeat, Task, TrashEntry } from "../domain/types";
@@ -12,13 +12,8 @@ import type { LoadCalendar } from "./seriesNotes";
 // record comes from what is stored: no random id and no "now". Only the date an open task is on depends on today, as it
 // did before.
 
-type ConvertedTrashEntry = Omit<TrashEntry, "tasks"> & { tasks: RepeatTask[] };
-
-/** A database whose repeating tasks are normal tasks: no collection holds single days of a task any more. */
-export type ConvertedData = Omit<DbData, "tasks" | "trash" | "occurrenceRecords" | "occurrenceOverrides"> & {
-	tasks: ReadonlyMap<ID, RepeatTask>;
-	trash: ReadonlyMap<ID, ConvertedTrashEntry>;
-};
+/** A database whose repeating tasks are normal tasks: no task has a `recurrence`, and no collection holds single days of a task. */
+export type ConvertedData = Omit<DbData, "occurrenceRecords" | "occurrenceOverrides">;
 
 /** What has no place in the new form. The notes themselves are not touched. */
 export interface DroppedDays {
@@ -37,11 +32,6 @@ const doneDayId = (taskId: ID, date: LocalDate): ID => `${taskId}-${date}`;
 interface TaskDays {
 	records: readonly OccurrenceRecord[];
 	overrides: readonly OccurrenceOverride[];
-}
-
-/** `task` without its series: what every task that comes from it starts from. A task that was converted already keeps its repeat. */
-function withoutSeries({ recurrence: _series, ...rest }: Task): RepeatTask {
-	return { repeat: null, ...rest };
 }
 
 /** The date after the current one, `day`, once that is done now: what the old form goes to, but for other dates that were moved alone or reopened. */
@@ -100,8 +90,9 @@ function lastResolved(records: readonly OccurrenceRecord[]): Instant | null {
 }
 
 /** One task as a normal task, and the completed tasks its done days become. Counts what goes in `dropped`. */
-function convertTask(task: Task, { records, overrides }: TaskDays, ctx: OccurrenceContext, dropped: DroppedDays): { task: RepeatTask; done: RepeatTask[] } {
-	const plain = withoutSeries(task);
+function convertTask(task: Task, { records, overrides }: TaskDays, ctx: OccurrenceContext, dropped: DroppedDays): { task: Task; done: Task[] } {
+	// What every task that comes from it starts from. A task that was converted already keeps its repeat.
+	const plain: Task = { ...task, recurrence: null };
 	if (task.recurrence === null && records.length === 0 && overrides.length === 0) return { task: plain, done: [] };
 	const notes = new Map(overrides.flatMap(({ occurrenceDate, note }) => (note === null ? [] : [[occurrenceDate, { path: note.path, linkedAt: note.linkedAt }] as const])));
 	const takeNote = (day: LocalDate | null): Task["descriptionNote"] => {
@@ -111,7 +102,7 @@ function convertTask(task: Task, { records, overrides }: TaskDays, ctx: Occurren
 	};
 	const done = records
 		.filter((r) => r.status === "done")
-		.map((r): RepeatTask => ({
+		.map((r): Task => ({
 			...finishedTask(plain, r.resolvedAt),
 			id: doneDayId(task.id, r.occurrenceDate),
 			parentId: null,
@@ -152,14 +143,14 @@ export function convertRepeats(data: DbData, now: Instant, { zone, weekStart }: 
 	const allTasks = new Map([...[...data.trash.values()].flatMap((e) => e.tasks), ...data.tasks.values()].map((t) => [t.id, t]));
 	const unchecked = new Set(checkedForMissed(allTasks, records, ctx));
 	const seen = new Set<ID>();
-	const convert = (task: Task): { task: RepeatTask; done: RepeatTask[] } => {
+	const convert = (task: Task): { task: Task; done: Task[] } => {
 		// A damaged file can hold a task twice, also in the Trash: its days go with the first one.
 		const days = seen.has(task.id) ? { records: [], overrides: [] } : { records: records.get(task.id) ?? [], overrides: overrides.get(task.id) ?? [] };
 		seen.add(task.id);
 		return convertTask(unchecked.has(task) ? { ...task, status: "open", completedAt: null } : task, days, ctx, dropped);
 	};
-	const tasks = new Map<ID, RepeatTask>();
-	const doneDays: RepeatTask[] = [];
+	const tasks = new Map<ID, Task>();
+	const doneDays: Task[] = [];
 	for (const [id, t] of data.tasks) {
 		const { task, done } = convert(t);
 		tasks.set(id, task);
@@ -167,7 +158,7 @@ export function convertRepeats(data: DbData, now: Instant, { zone, weekStart }: 
 	}
 	// A done day that is there already was converted before: it can have been edited since.
 	for (const d of doneDays) if (!tasks.has(d.id)) tasks.set(d.id, d);
-	const trash = new Map<ID, ConvertedTrashEntry>();
+	const trash = new Map<ID, TrashEntry>();
 	for (const [id, entry] of data.trash) {
 		const converted = entry.tasks.map(convert);
 		trash.set(id, { ...entry, tasks: [...converted.map((c) => c.task), ...converted.flatMap((c) => c.done)] });

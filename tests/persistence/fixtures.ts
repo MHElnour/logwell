@@ -39,6 +39,7 @@ export function makeTask(id: string, patch: Partial<Task> = {}): Task {
 		status: "open",
 		completedAt: null,
 		recurrence: null,
+		repeat: null,
 		sortKey: "V",
 		createdAt: "2026-10-01T09:00:00.000Z",
 		modifiedAt: "2026-10-01T09:00:00.000Z",

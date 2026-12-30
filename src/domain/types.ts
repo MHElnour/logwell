@@ -71,6 +71,16 @@ export interface Task {
 	completedAt: Instant | null;
 	/** The repeat rule; null = not repeating. A repeating task keeps `scheduled` null. */
 	recurrence: Recurrence | null;
+	/**
+	 * How the task repeats; null = it does not. It always has a date (`scheduled`) and is on it like any other task, open,
+	 * without a deadline. Never together with `recurrence`.
+	 */
+	repeat: Repeat | null;
+	/**
+	 * Only on a completed day of a repeat: which one. It stays when that day is reopened or the repeating task is deleted,
+	 * and goes when the task repeats itself.
+	 */
+	repeatOf?: RepeatDay;
 	sortKey: string;
 	createdAt: Instant;
 	modifiedAt: Instant;

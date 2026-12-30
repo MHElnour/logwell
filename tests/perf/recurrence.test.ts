@@ -82,6 +82,7 @@ function seed(taskCount: number, repeatingCount: number): Seed {
 			status: !repeating && i % 11 === 0 ? "completed" : "open",
 			completedAt: null,
 			recurrence: null,
+			repeat: null,
 			sortKey: `k${String(i).padStart(6, "0")}`,
 			createdAt: "2026-01-01T09:00:00.000Z",
 			modifiedAt: "2026-01-01T09:00:00.000Z",

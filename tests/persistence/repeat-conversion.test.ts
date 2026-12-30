@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { occurrenceRecordId } from "../../src/domain/recurrence";
-import { readRepeat, type RepeatTask } from "../../src/domain/repeat";
+import { readRepeat } from "../../src/domain/repeat";
 import type { DateSpec, OccurrenceOverride, OccurrenceRecord, RepeatRule, SyncLink, Task } from "../../src/domain/types";
 import { type ConvertedData, convertRepeats } from "../../src/persistence/repeatConversion";
 import { createEmptyDb, type DbData } from "../../src/persistence/schema";
@@ -33,10 +33,10 @@ function db({ tasks, records = [], overrides = [], trashed = [] }: Rows): DbData
 }
 
 const convert = (rows: Rows, now = NOW) => convertRepeats(db(rows), now, CALENDAR);
-const one = (t: Task, records: readonly OccurrenceRecord[] = [], overrides: readonly OccurrenceOverride[] = [], now = NOW): RepeatTask => convert({ tasks: [t], records, overrides }, now).data.tasks.get(t.id)!;
+const one = (t: Task, records: readonly OccurrenceRecord[] = [], overrides: readonly OccurrenceOverride[] = [], now = NOW): Task => convert({ tasks: [t], records, overrides }, now).data.tasks.get(t.id)!;
 /** The converted data as a file: the old collections are empty. */
-const textOf = (data: ConvertedData): string => serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() } as unknown as DbData);
-const allTasks = (data: ConvertedData): RepeatTask[] => [...data.tasks.values(), ...[...data.trash.values()].flatMap((e) => e.tasks)];
+const textOf = (data: ConvertedData): string => serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() });
+const allTasks = (data: ConvertedData): Task[] => [...data.tasks.values(), ...[...data.trash.values()].flatMap((e) => e.tasks)];
 
 const ZONE = "Europe/Berlin";
 const weekly = (weekdays: RepeatRule["weekdays"], patch: Partial<RepeatRule> = {}): RepeatRule => rule({ freq: "weekly", weekdays, ...patch });
@@ -70,9 +70,8 @@ describe("an open repeating task", () => {
 		["on a reopened date does not get the later ones that are done again", { rec: { ...series("2026-10-01", rule(), { kind: "count", count: 10 }), reopened: [{ date: "2026-10-03", on: TODAY }] }, records: ["01", "02", "04", "05"].map((d) => done(`2026-10-${d}`)) }, { on: day("2026-10-03"), rule: "FREQ=DAILY;COUNT=6", from: day("2026-10-05") }],
 	])("%s", (_name, { rec, records, overrides, today = TODAY }, { on, rule: text, from = on, fromDone }) => {
 		const task = repeating(rec, { tagKeys: ["sport"] });
-		const { recurrence: _old, ...rest } = task;
 		const after = one(task, records, overrides, `${today}T10:00:00.000Z`);
-		expect(after).toEqual({ ...rest, scheduled: on, repeat: { rule: text, start: from, ...(fromDone === undefined ? {} : { fromDone }) } });
+		expect(after).toEqual({ ...task, recurrence: null, scheduled: on, repeat: { rule: text, start: from, ...(fromDone === undefined ? {} : { fromDone }) } });
 		expect(readRepeat(after.repeat!)).not.toBeNull();
 	});
 
@@ -88,9 +87,8 @@ describe("a repeating task that is over", () => {
 		["ended by its count", repeating(series("2026-10-01", rule(), { kind: "count", count: 1 }, "2026-10-01T09:00:00.000Z")), [done("2026-10-01")], "2026-10-01T09:00:00.000Z"],
 		["at its end, but not completed yet: when its last day was", repeating(series("2026-10-01", rule(), { kind: "count", count: 2 })), [done("2026-10-02", "2026-10-03"), done("2026-10-01")], "2026-10-03T09:00:00.000Z"],
 	])("%s is a completed plain task", (_name, task, records, completedAt) => {
-		const { recurrence: _old, ...rest } = task;
 		const { data } = convert({ tasks: [task], records });
-		expect(data.tasks.get("t1")).toEqual({ ...rest, repeat: null, status: "completed", completedAt });
+		expect(data.tasks.get("t1")).toEqual({ ...task, recurrence: null, status: "completed", completedAt });
 		expect(data.tasks.size).toBe(1 + records.length);
 	});
 });
@@ -108,8 +106,7 @@ describe("a subtask of a repeating task", () => {
 		["checked for a missed date is unchecked in the Trash too", { tasks: [], trashed: [daily, checked("2026-10-04")] }, true],
 	])("%s", (_name, rows, isUnchecked) => {
 		const before = [...rows.tasks, ...(rows.trashed ?? [])].find((t) => t.id === "sub")!;
-		const { recurrence: _old, ...rest } = before;
-		expect(allTasks(convert(rows).data).find((t) => t.id === "sub")).toEqual({ ...rest, repeat: null, ...(isUnchecked ? { status: "open", completedAt: null } : {}) });
+		expect(allTasks(convert(rows).data).find((t) => t.id === "sub")).toEqual({ ...before, recurrence: null, ...(isUnchecked ? { status: "open", completedAt: null } : {}) });
 	});
 });
 
@@ -118,11 +115,10 @@ describe("a done day", () => {
 
 	it("is a completed task with its own time, completion time and note, and the day of the repeat it was", () => {
 		const { data, dropped } = convert({ tasks: [task], records: [{ ...done("2026-10-02", "2026-10-03"), due: at("2026-10-02", "06:15") }], overrides: [noted("2026-10-02", "Gym.md")] });
-		const { recurrence: _old, ...rest } = task;
 		expect(data.tasks.get("t1-2026-10-02")).toEqual({
-			...rest,
+			...task,
+			recurrence: null,
 			id: "t1-2026-10-02",
-			repeat: null,
 			scheduled: at("2026-10-02", "06:15"),
 			descriptionNote: { path: "Gym.md", linkedAt: "2026-10-02T08:00:00.000Z" },
 			status: "completed",
@@ -136,10 +132,9 @@ describe("a done day", () => {
 	it("of a task that no longer repeats is one too, without its deadline", () => {
 		const plain = makeTask("t1", { scheduled: day("2026-10-20"), deadline: day("2026-10-30"), descriptionNote: { path: "Plan.md", linkedAt: NOW } });
 		const { data } = convert({ tasks: [plain], records: [done("2026-10-02"), skipped("2026-10-03")] });
-		const { recurrence: _old, ...rest } = plain;
 		expect([...data.tasks.values()]).toEqual([
-			{ ...rest, repeat: null },
-			{ ...rest, id: "t1-2026-10-02", repeat: null, scheduled: day("2026-10-02"), deadline: null, descriptionNote: null, status: "completed", completedAt: "2026-10-02T09:00:00.000Z", modifiedAt: "2026-10-02T09:00:00.000Z", repeatOf: { taskId: "t1", date: "2026-10-02" } },
+			plain,
+			{ ...plain, id: "t1-2026-10-02", scheduled: day("2026-10-02"), deadline: null, descriptionNote: null, status: "completed", completedAt: "2026-10-02T09:00:00.000Z", modifiedAt: "2026-10-02T09:00:00.000Z", repeatOf: { taskId: "t1", date: "2026-10-02" } },
 		]);
 	});
 
@@ -258,17 +253,9 @@ describe("a whole file", () => {
 		// Every record passes the checks of a load and every link holds: nothing is repaired.
 		const { data: read, issues } = validateDb(JSON.parse(written) as Json, NOW);
 		expect(issues).toEqual([]);
-		expect([...read.tasks.keys()].sort()).toEqual([...first.data.tasks.keys()].sort());
+		expect(textOf(read)).toBe(written);
 		// A second conversion finds nothing to do.
-		const asRead = (t: RepeatTask): Task => ({ ...t, recurrence: null });
-		const converted: DbData = {
-			...first.data,
-			tasks: new Map([...first.data.tasks].map(([id, t]) => [id, asRead(t)])),
-			trash: new Map([...first.data.trash].map(([id, e]) => [id, { ...e, tasks: e.tasks.map(asRead) }])),
-			occurrenceRecords: new Map(),
-			occurrenceOverrides: new Map(),
-		};
-		const again = convertRepeats(converted, "2027-01-01T10:00:00.000Z", CALENDAR);
+		const again = convertRepeats(read, "2027-01-01T10:00:00.000Z", CALENDAR);
 		expect(textOf(again.data)).toBe(written);
 		expect(again.dropped).toEqual({ notes: 0, moves: 0, days: 0 });
 	});

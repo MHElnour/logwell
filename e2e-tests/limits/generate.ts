@@ -417,6 +417,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			status: "open",
 			completedAt: null,
 			recurrence: null,
+			repeat: null,
 			sortKey: sortKey(n + 1),
 			createdAt: created,
 			modifiedAt: created,

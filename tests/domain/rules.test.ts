@@ -27,6 +27,7 @@ describe("rules", () => {
 			status: "open",
 			completedAt: null,
 			recurrence: null,
+			repeat: null,
 			sortKey: "V",
 			createdAt: "2026-10-01T00:00:00.000Z",
 			modifiedAt: "2026-10-01T00:00:00.000Z",

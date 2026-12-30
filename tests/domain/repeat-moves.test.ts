@@ -1,9 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { normalizeRepeatRule, seriesAnchor, singleVersionRecurrence } from "../../src/domain/recurrence";
-import { firstDate, type MoveMoment, namedRule, readRepeat, repeatDates, type RepeatTask, writeRepeat } from "../../src/domain/repeat";
+import { firstDate, type MoveMoment, namedRule, readRepeat, repeatDates, writeRepeat } from "../../src/domain/repeat";
 import { changeRepeat, completeRepeat, moveLaterDates, moveOneDate, neverRepeat, type RepeatingTask, skipRepeat, stopRepeat } from "../../src/domain/repeatMoves";
-import type { DateSpec, RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
+import type { DateSpec, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
 import { addDays, dateSpecWallDate } from "../../src/domain/time";
 import { firstOf } from "../helpers";
 import { at, day } from "../persistence/fixtures";
@@ -22,16 +22,16 @@ const NOTE = { path: "Gym.md", linkedAt: "2026-10-01T08:00:00.000Z" };
 
 /** A task that repeats by `r` and stands for the date `start`; it shows that date unless `scheduled` says another one. */
 function task(r: RepeatRule, start: string, end: RepeatEnd = never, scheduled?: DateSpec): RepeatingTask {
-	const { recurrence: _old, ...rest } = repeating(null, { descriptionNote: NOTE, tagKeys: ["sport"], categoryId: "home", sectionId: "s-1", priority: 2, plannedDurationMin: 45 });
+	const plain = repeating(null, { descriptionNote: NOTE, tagKeys: ["sport"], categoryId: "home", sectionId: "s-1", priority: 2, plannedDurationMin: 45 });
 	const repeat = writeRepeat(r, end, start);
-	return { ...rest, repeat, scheduled: scheduled ?? repeat.start };
+	return { ...plain, repeat, scheduled: scheduled ?? repeat.start };
 }
 
 const moment = (today: string, time = "12:00", zone = ZONE): MoveMoment & { weekStart: WeekStart } => ({ now: `${today}T${time}:00.000Z`, today, zone, weekStart: "MO" });
 const NOW = moment("2026-10-05");
 /** The date a task is on, its rule and the date it stands for. */
-const state = (t: RepeatTask) => (t.repeat === null ? { on: t.scheduled, status: t.status } : { on: t.scheduled, rule: t.repeat.rule, from: t.repeat.start });
-const coming = (t: RepeatTask, n = 3): string[] => firstOf(repeatDates(t.repeat!, "2026-01-01"), n).map(dateSpecWallDate);
+const state = (t: Task) => (t.repeat === null ? { on: t.scheduled, status: t.status } : { on: t.scheduled, rule: t.repeat.rule, from: t.repeat.start });
+const coming = (t: Task, n = 3): string[] => firstOf(repeatDates(t.repeat!, "2026-01-01"), n).map(dateSpecWallDate);
 
 describe("completing a repeating task", () => {
 	it("leaves a completed plain copy on the date it showed, and goes on without its note", () => {

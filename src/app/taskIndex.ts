@@ -65,8 +65,8 @@ interface Parts {
 
 const NO_IDS: ReadonlySet<ID> = new Set();
 
-/** The part that lists the tasks by each value of a task field a link (`REFERENCES`) points with. */
-const HOLDERS: Record<TaskRefField, "byList" | "bySection" | "byParent" | "byTag"> = { categoryId: "byList", sectionId: "bySection", parentId: "byParent", tagKeys: "byTag" };
+/** The part that lists the tasks by each value of a task field a link (`REFERENCES`) points with; none for a link that is never checked. */
+const HOLDERS: Record<TaskRefField, "byList" | "bySection" | "byParent" | "byTag" | undefined> = { categoryId: "byList", sectionId: "bySection", parentId: "byParent", tagKeys: "byTag", repeatOf: undefined };
 
 /**
  * The largest share of all tasks a view menu's candidates may hold (`filterCandidates`). Reading ids from a set and

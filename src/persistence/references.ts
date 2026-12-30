@@ -36,7 +36,7 @@ type Live = { live: "restrict"; messages: { missing: string; held: string } } | 
 type Load<R> = { load: "keep" } | { load: Exclude<LoadAction, "keep">; loadIssue(record: R, ref: string, missing: boolean): string };
 
 /** The task fields that point at another record. */
-export type TaskRefField = "categoryId" | "sectionId" | "parentId" | "tagKeys";
+export type TaskRefField = "categoryId" | "sectionId" | "parentId" | "tagKeys" | "repeatOf";
 
 /**
  * Where the pointer is: a field of `from` (a task's are `TaskRefField`), `tasks[].field` for the tasks of a trash
@@ -187,6 +187,9 @@ export const REFERENCES: readonly ReferenceRule[] = [
 	row({ from: "trash", field: "tasks[].categoryId", to: "categories", refsOf: (e) => e.tasks.map((t) => t.categoryId), live: "keep", load: "keep" }),
 	row({ from: "trash", field: "tasks[].sectionId", to: "sections", refsOf: (e) => e.tasks.flatMap((t) => one(t.sectionId)), live: "keep", load: "keep" }),
 	row({ from: "trash", field: "tasks[].parentId", to: "tasks", refsOf: (e) => e.tasks.flatMap((t) => one(t.parentId)), live: "keep", load: "keep" }),
+	// A completed day of a repeat keeps saying which one it was when the repeating task is gone.
+	row({ from: "tasks", field: "repeatOf", to: "tasks", refsOf: (t) => one(t.repeatOf?.taskId ?? null), live: "keep", load: "keep" }),
+	row({ from: "trash", field: "tasks[].repeatOf", to: "tasks", refsOf: (e) => e.tasks.flatMap((t) => one(t.repeatOf?.taskId ?? null)), live: "keep", load: "keep" }),
 	// The done and skipped days of a task, and what its days have of their own, stay while it is in the Trash; its purge removes them.
 	row({ from: "occurrenceRecords", field: "taskId", to: "tasks", refsOf: (r) => [r.taskId], live: "keep", load: "keep" }),
 	row({ from: "occurrenceOverrides", field: "taskId", to: "tasks", refsOf: (r) => [r.taskId], live: "keep", load: "keep" }),

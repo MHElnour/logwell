@@ -36,7 +36,7 @@ function database(taskCount: number, repeatingCount: number): DbData {
 	return { ...createEmptyDb({ dbId: "perf", revision: "r-1", deviceId: "d-1", now: NOW }), tasks, occurrenceRecords: records };
 }
 
-const asFile = (data: ConvertedData): string => serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() } as unknown as DbData);
+const asFile = (data: ConvertedData): string => serializeDb({ ...data, occurrenceRecords: new Map(), occurrenceOverrides: new Map() });
 const megabytes = (text: string): string => (Buffer.byteLength(text) / 1_000_000).toFixed(0);
 
 describe("converting repeating tasks at 50,000 tasks", () => {
