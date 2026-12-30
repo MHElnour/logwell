@@ -496,7 +496,10 @@ function descriptionEdits(vevent: IcsComponent, deadline: string | null): TextEd
 export type SyncedValues = Record<SyncedField, string> & {
 	/** Set while the event is over several days and still has to go back to one. */
 	days?: "several";
-	/** Set only while the values are on their way: the mark in the text that was sent. */
+	/**
+	 * In the `sent` of a link the mark in the text that was sent. In its `base` only while an older request over the same
+	 * version is open too: the mark the event had then, "" for none, so an event with another one can come from that request.
+	 */
 	mark?: Instant;
 };
 type SyncedField = "title" | "start" | "minutes" | "status" | "deadline" | "shownAs";
@@ -600,10 +603,10 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 
 /**
  * The stored event changed to what the task says, marked with `now`, and no longer cancelled. The same string when it
- * already says it; null when it is not one readable event, repeats, or the task does not sync. `written` is how Logwell
- * wrote the time to show (`shownAsNow`).
+ * already says it, unless it `isNewVersion`; null when it is not one readable event, repeats, or the task does not sync.
+ * `written` is how Logwell wrote the time to show (`shownAsNow`).
  */
-export function updatedEvent(text: string, task: CalendarTask, now: Instant, written?: ShownAs): string | null {
+export function updatedEvent(text: string, task: CalendarTask, now: Instant, written?: ShownAs, isNewVersion = false): string | null {
 	if (!syncsToCalendar(task)) return null;
 	const scheduled = task.scheduled as DateSpec;
 	const fallbackZone = scheduled.kind === "datetime" ? scheduled.tz : "UTC";
@@ -628,7 +631,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 	if (event.shownAs !== shownAs && shownAsNow(event, written) !== "chosen") setProperty(edits, vevent, "TRANSP", formatShownAs(shownAs));
 	if (event.cancelled) setProperty(edits, vevent, "STATUS", null);
 
-	if (!summaryChanged && !scheduleChanged && edits.length === 0) return text;
+	if (!isNewVersion && !summaryChanged && !scheduleChanged && edits.length === 0) return text;
 
 	if (summaryChanged) {
 		setProperty(edits, vevent, "SUMMARY", formatIcsLine("SUMMARY", escapeIcsText(summaryText), summaryProp?.paramText));

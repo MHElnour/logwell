@@ -366,7 +366,7 @@ describe("a send whose answer was lost", () => {
 	it.each<[string, CalendarAction, Task | null, EventState, object]>([
 		["the date was put back and the event is gone: it is made again", cleared, task(), GONE, { kind: "create", putBack: false }],
 		["the task got another date and the event is gone: it is made again", cleared, task({ scheduled: AT_15 }), GONE, { kind: "create", putBack: false }],
-		["the date was put back and the event is there: nothing is left to do", cleared, task(), there(textOf(AGREED)), { kind: "sync", ...quiet, send: null }],
+		["the date was put back and the event is there: it is sent, or the delete could still arrive", cleared, task(), there(textOf(AGREED)), { kind: "sync", ...quiet, link: { etag: "v2", base: {}, sent: sentOf(AGREED) } }],
 		["the date was put back and the event was cancelled before: it comes back without a word", decideFor(task(NO_DATE), linkOf(), there(cancelled)), task(), there(cancelled), { kind: "sync", ...quiet, putBack: false }],
 		["the date was put back and the event was cancelled since: it comes back, and the user is told", cleared, task(), there(cancelled, "v3"), { kind: "sync", ...quiet, putBack: true, link: { etag: "v3", base: {}, sent: sentOf(AGREED) } }],
 		["the date was put back and the event was moved and cancelled since: it comes back at its new date", cleared, task(), there(cancelledOf(movedThere), "v3"), { kind: "sync", patch: { scheduled: AT_15 }, lost: {}, putBack: true }],
@@ -380,7 +380,7 @@ describe("a send whose answer was lost", () => {
 		const long = edited(textOf(AGREED), { end: timed("2027-01-07T10:00", BERLIN) });
 		const first = synced(decideFor(task(), linkOf(), there(long)));
 		expectAction(first, { patch: {}, lost: {}, rewrite: true });
-		expect(decideFor(task(), stored(first), there(long))).toEqual({ ...first, rewrite: false });
+		expect(decideFor(task(), stored(first), there(long))).toEqual({ ...first, rewrite: false, link: { ...first.link, base: { ...first.link.base, mark: NOW } } });
 		// Made longer while something else was on its way: not told of yet.
 		const renamed = decideFor(task({ title: "Call Ann" }), linkOf(), there(textOf(AGREED), "v1"));
 		expectAction(decideFor(task({ title: "Call Ann" }), stored(renamed), there(edited(textOfSend(renamed), { end: DAY_LATER }))), { kind: "sync", rewrite: true, lost: {} });
@@ -472,11 +472,95 @@ describe("a send whose answer was lost", () => {
 		expectAction(decideFor(task({ scheduled: AT_15 }), stored(putBack), there(textOf(AGREED), "v3")), { kind: "sync", patch: {}, lost: { scheduled: AT_10 } });
 	});
 
-	it("that did not arrive leaves nothing open once the task says again what the event says", () => {
-		expect(decideFor(task(), stored(moved), there(null, "v1"))).toEqual({ kind: "read" });
-		for (const text of [textOf(AGREED), unmarked(textOf(AGREED))]) {
-			expect(decideFor(task(), stored(moved), there(text, "v1"))).toEqual({ kind: "sync", ...quiet, link: { etag: "v1", base: syncedValues(AGREED) }, send: null });
-		}
+	// Only the answer of the server closes a request, or an event that shows that it was settled. While the event has the
+	// version the request named, it can still arrive, however late: that both sides say the same proves nothing.
+	const says = (action: CalendarAction, text: string): EventState => (sending(action).kind === "delete" ? GONE : there(text, "v2"));
+	const finishedCancelled = decideFor(task({ scheduled: AT_15 }), linkOf(), there(cancelled, "v1"));
+	describe.each<[string, CalendarAction, Task, string]>([
+		["a move, and the date was put back", moved, task(), textOf(AGREED)],
+		["a move, and a new title came with the old date", moved, task({ title: "Call Ann" }), textOf(AGREED)],
+		["a move, sent once more", moved, task({ scheduled: AT_15 }), textOf(AGREED)],
+		["a move of an event that had no mark, and the date was put back", moved, task(), unmarked(textOf(AGREED))],
+		["a delete, undone", decideFor(null, linkOf(), there(textOf(AGREED), "v1")), task(), textOf(AGREED)],
+		["a delete, undone, and the task was moved", decideFor(null, linkOf(), there(textOf(AGREED), "v1")), task({ scheduled: AT_15 }), textOf(AGREED)],
+		["a delete after a move, both undone", decideFor(null, stored(moved), there(textOf(AGREED), "v1"), { now: NOW }), task(), textOf(AGREED)],
+		["the return of a cancelled event, finished since", finishedCancelled, task({ ...DONE, scheduled: AT_15 }), cancelled],
+		["the delete of a cancelled event whose date was cleared, undone", decideFor(null, linkOf(), there(cancelled, "v1")), task(), cancelled],
+	])("stays open while the event has the version it named: %s", (_name, first, t, text) => {
+		const second = synced(decideFor(t, stored(first), there(text, "v1"), { now: LAST }));
+		const third = "2026-12-28T10:00:00.000Z";
+
+		it("so there is something to send, whatever both sides say, and nothing is told of", () => {
+			expect(decideFor(t, stored(first), there(null, "v1"))).toEqual({ kind: "read" });
+			expectAction(second, quiet);
+			expect(second.link).toMatchObject({ etag: "v1", sent: { ...syncedValues(t), mark: LAST } });
+			expect(summaryAfter(second)).toMatchObject({ mark: LAST, cancelled: false, start: t.scheduled });
+		});
+
+		it("the second was answered: nothing is sent again, and the server refuses the first", () => {
+			expect(decideFor(t, linkOf(AGREED, { etag: "v2", base: baseAfter(second) }), there(null, "v2"))).toEqual({ kind: "nothing" });
+		});
+
+		it("the second got no answer either: it arrived, or it is sent again", () => {
+			const link = stored(second);
+			expect(decideFor(t, link, there(second.send, "v2"))).toEqual({ kind: "sync", ...quiet, link: { etag: "v2", base: baseAfter(second) }, send: null });
+			const again = synced(decideFor(t, link, there(text, "v1"), { now: third }));
+			expect(again).toEqual({ ...second, link: { ...second.link, sent: { ...second.link.sent, mark: third } }, send: again.send });
+			expect(summaryAfter(again)).toMatchObject({ ...summaryAfter(second), mark: third });
+		});
+
+		it.each<[string, (sent: string) => string]>([
+			["as it was sent", (sent) => sent],
+			["and the calendar app changed it, without its mark", (sent) => unmarked(edited(sent, { more: ["LOCATION:Room 4"] }))],
+		])("the first arrived before the second, which was refused: what Logwell says goes out, %s", (_case, write) => {
+			const event = says(first, write((first as { send: string }).send ?? ""));
+			for (const link of [stored(second), stored(decideFor(t, stored(second), there(text, "v1"), { now: third }))]) {
+				const next = decideFor(t, link, event);
+				if (event === GONE) expectAction(next, { kind: "create", putBack: false });
+				else {
+					expectAction(next, { kind: "sync", patch: {}, putBack: false });
+					expect(readEvent(synced(next).send ?? (event as { text: string }).text, BERLIN)).toMatchObject({ start: t.scheduled, cancelled: false });
+				}
+			}
+		});
+	});
+
+	it("is not told from a change in the calendar by the date alone: it arrived, was sent again and the date was put back since", () => {
+		// The first move arrives just before the second one, which says the same and is refused.
+		const again = decideFor(task({ scheduled: AT_15 }), stored(moved), there(textOf(AGREED), "v1"), { now: LAST });
+		expectAction(decideFor(task(), stored(again), there(textOfSend(moved), "v2")), { kind: "sync", patch: {}, lost: { scheduled: AT_15 } });
+		// The mark of the event as it was before says that it is none of them, so a change of the calendar is taken.
+		expectAction(decideFor(task({ scheduled: AT_15 }), stored(again), there(edited(textOf(AGREED), { title: "Call Sam" }), "v2")), { kind: "sync", patch: { title: "Call Sam" }, lost: {} });
+	});
+
+	it("of a new event that was sent twice: the first one arrived, and the calendar app dropped its mark", () => {
+		const again = decideFor(task({ scheduled: AT_15 }), stored(created), GONE, { now: LAST });
+		expectAction(again, { kind: "create", putBack: false });
+		expectAction(decideFor(task({ scheduled: AT_15 }), stored(again), GONE), { kind: "create", putBack: false });
+		expectAction(decideFor(task({ scheduled: AT_15 }), stored(again), there(unmarked(textOfSend(created)))), { kind: "sync", patch: {}, lost: { scheduled: AT_10 } });
+	});
+
+	it("of a new event that was sent twice, and its task went to the Trash: what the calendar changes is told until it is deleted", () => {
+		const again = decideFor(task(), stored(created), GONE, { now: LAST });
+		const remove = decideFor(null, stored(again), there(textOfSend(created), "v1"));
+		expectAction(remove, { kind: "delete", etag: "v1", lost: {}, link: { etag: "v1", base: syncedValues(AGREED), sent: {} } });
+		expectAction(decideFor(null, stored(remove), there(edited(textOfSend(created), { title: "Call Sam" }), "v2")), { kind: "delete", lost: { title: "Call Sam" } });
+		expectAction(decideFor(null, stored(again), there(edited(textOfSend(created), { title: "Call Sam" }), "v2")), { kind: "delete", lost: { title: "Call Sam" } });
+	});
+
+	it("of a ✓ that arrived after all, just before the task was sent as open: a deletion then clears no date", () => {
+		const first = decideFor(task(DONE), linkOf(), there(textOf(AGREED), "v1"));
+		const second = decideFor(task(), stored(first), there(textOf(AGREED), "v1"), { now: LAST });
+		const third = decideFor(task(), stored(second), there(textOfSend(first), "v2"));
+		expectAction(third, { kind: "sync", patch: {}, lost: {} });
+		expectAction(decideFor(task(), stored(third), GONE), { kind: "create", putBack: true });
+	});
+
+	it("of a delete over a move that arrived after all tells what the event said then", () => {
+		const remove = decideFor(null, stored(moved), there(textOf(AGREED), "v1"), { now: LAST });
+		const dragged = edited(textOfSend(moved), { start: AT_18, end: timed("2027-01-07T18:45", BERLIN) });
+		expectAction(decideFor(null, stored(remove), there(dragged, "v3")), { kind: "delete", lost: { scheduled: AT_18 } });
+		expectAction(decideFor(task(), stored(remove), there(dragged, "v3")), { kind: "sync", patch: {}, lost: { scheduled: AT_18 } });
 	});
 
 	it("is followed by a second one that is judged on its own", () => {
@@ -487,7 +571,7 @@ describe("a send whose answer was lost", () => {
 		const draggedTo = (text: string, day: string): EventState => there(edited(text, { start: timed(`2027-01-${day}T09:00`, BERLIN), end: timed(`2027-01-${day}T09:45`, BERLIN) }), "v3");
 		const dragged = timed("2027-01-11T09:00", BERLIN);
 		// The mark of the first send says that the second did not arrive.
-		expectAction(decideFor(t, link, there(textOfSend(moved), "v2")), { ...quiet, link: { etag: "v2", base: syncedValues(task({ scheduled: AT_15 })), sent: sentOf(t) } });
+		expectAction(decideFor(t, link, there(textOfSend(moved), "v2")), { ...quiet, link: { etag: "v2", base: { ...syncedValues(task({ scheduled: AT_15 })), mark: LATER }, sent: sentOf(t) } });
 		expectAction(decideFor(t, link, draggedTo(textOfSend(moved), "11")), { patch: {}, lost: { scheduled: dragged } });
 		expectAction(decideFor(t, link, draggedTo(textOfSend(second), "11")), { patch: { scheduled: dragged }, lost: {} });
 		expectAction(decideFor(t, link, draggedTo(unmarked(textOfSend(second)), "11")), { patch: {}, lost: { scheduled: dragged } });
@@ -629,7 +713,7 @@ describe("an event a task cannot follow", () => {
 		// Made shorter here, the send failed: the older length in the event is Logwell's own.
 		const shorter = decideFor(task(), linkOf(long), there(textOf(long), "v1"));
 		expectAction(shorter, { patch: {}, lost: {}, rewrite: false });
-		expect(decideFor(task(), linkOf(long, synced(shorter).link), there(textOf(long), "v1"))).toEqual(shorter);
+		expect(decideFor(task(), linkOf(long, synced(shorter).link), there(textOf(long), "v1"))).toEqual({ ...shorter, link: { ...synced(shorter).link, base: { ...syncedValues(long), mark: NOW } } });
 	});
 });
 

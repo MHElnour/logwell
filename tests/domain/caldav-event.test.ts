@@ -597,6 +597,14 @@ describe("changing a stored event", () => {
 			expect(marksIn(updated(stored(...lines, `X-LOGWELL-SENT:${NOW}`, "X-LOGWELL-SENT:old"), task({ title: "Call Ann" })))).toEqual([`X-LOGWELL-SENT:${LATER}`]);
 		});
 
+		it("is written anew over an event that says the same already, when it has to be a new version", () => {
+			const first = newEvent(task({ deadline: day("2027-01-09") }), "u1", NOW);
+			const again = updatedEvent(first, task({ deadline: day("2027-01-09") }), LATER, "free", true)!;
+			expect(marksIn(again)).toEqual([`X-LOGWELL-SENT:${LATER}`]);
+			const others = (text: string): string[] => eventLines(text).filter((l) => !/^(?:X-LOGWELL-SENT|DTSTAMP|LAST-MODIFIED)/u.test(l));
+			expect(others(again)).toEqual(others(first));
+		});
+
 		it.each<[string, string[]]>([
 			["an older one", [`X-LOGWELL-SENT:${NOW}`]],
 			["none", []],

@@ -134,17 +134,17 @@ function changedHere(task: CalendarTask, known: KnownValues | null, field: keyof
 	}
 }
 
-/** What the calendar changed and the task does not say. For a task that is gone it is what Logwell said last that counts. */
-function changedThere(task: CalendarTask | null, agreed: Agreed, event: ParsedEvent): TaskChange {
-	const ours = task ?? agreed.at(-1)?.task;
-	if (ours === undefined) return {};
+/** What the calendar changed and `ours` does not say, the task or what Logwell said last of one that is gone; null when that is not known. */
+function changedThere(ours: CalendarTask | null, agreed: Agreed, event: ParsedEvent): TaskChange {
+	if (ours === null) return {};
 	const apart = eventPatch(ours, event).patch;
 	const theirs: TaskChange[] = agreed.map((known) => (known === null ? apart : eventPatch(known.task, event).patch));
 	return pick(Object.assign({}, ...theirs) as TaskChange, (field) => field in apart);
 }
 
+/** Whether they say nothing of an event. */
 function isEmpty(values: LinkToStore["base"]): boolean {
-	return Object.keys(values).length === 0;
+	return Object.keys(values).every((field) => field === "mark");
 }
 
 /** Whether no event is expected at the server: a new one was sent, or the old one deleted, and no answer came. */
@@ -156,18 +156,29 @@ function isWithoutEvent({ base, sent }: LinkToStore): boolean {
  * Whether the last send arrived, told by the event that is there; null when it cannot be told. A request arrives whole
  * or not at all, so its mark speaks for every field, whatever the calendar changed since.
  */
-function hasArrived({ etag, sent }: LinkToStore, version: string, mark: string | null): boolean | null {
+function hasArrived({ etag, base, sent }: LinkToStore, version: string, mark: string | null): boolean | null {
 	// No send is open, or a delete, which leaves no event once it arrived.
 	if (sent === undefined || isEmpty(sent)) return false;
 	if (mark !== null) return mark === sent.mark;
 	// A calendar app dropped the mark. The version that was to be replaced is still there, or there was none before.
 	if (version === etag) return false;
-	return etag === null ? true : null;
+	return etag === null && base.mark === undefined ? true : null;
 }
 
-/** What the link knows, given whether its last send arrived; null when that cannot be told. */
-function agreedOn(link: LinkToStore, arrived: boolean | null): Agreed {
-	const base = readSyncedValues(link.base);
+/**
+ * Whether the event can come from an older request than the one in `sent`, which was sent over the same version when the
+ * older one was open. What that one said is not known any more.
+ */
+function canBeOlder({ etag, base }: LinkToStore, version: string, mark: string | null): boolean {
+	return base.mark !== undefined && version !== etag && mark !== base.mark;
+}
+
+/**
+ * What the link knows, given whether its last send arrived; null when that cannot be told. `isOlder`: when it did not
+ * arrive, an older one may have.
+ */
+function agreedOn(link: LinkToStore, arrived: boolean | null, isOlder: boolean): Agreed {
+	const base = isOlder ? null : readSyncedValues(link.base);
 	if (link.sent === undefined || arrived === false) return [base];
 	const sent = readSyncedValues(link.sent);
 	return arrived ? [sent] : [base, sent];
@@ -187,22 +198,35 @@ function shownAsIn(event: ParsedEvent, agreed: Agreed): ShownAs {
 	return agreed.some((known) => shownAsNow(event, known?.shownAs) === "chosen") ? "chosen" : event.shownAs;
 }
 
-function create({ taskId, now }: CalendarDecision, task: CalendarTask, putBack: boolean): CalendarAction {
-	return { kind: "create", link: { etag: null, base: {}, sent: { ...syncedValues(task), mark: now } }, send: newEvent(task, eventUid(taskId), now), putBack };
+function create({ taskId, link, now }: CalendarDecision, task: CalendarTask, putBack: boolean): CalendarAction {
+	const base: LinkToStore["base"] = link?.sent !== undefined && link.etag === null ? { mark: "" } : {};
+	return { kind: "create", link: { etag: null, base, sent: { ...syncedValues(task), mark: now } }, send: newEvent(task, eventUid(taskId), now), putBack };
 }
 
-/** Brings the task and its event, both there, to say the same. `isTold`: the event is cancelled and comes back without a word. */
-function merge({ now }: CalendarDecision, task: CalendarTask, agreed: Agreed, etag: string, text: string, event: ParsedEvent, isTold: boolean): CalendarAction {
+/**
+ * What `base` holds of an event that is read before something is sent over it. While an older request `isOpen`, the
+ * event may be another one when this link is read.
+ */
+function valuesBefore(event: ParsedEvent, task: CalendarTask, shownAs: ShownAs, isOpen: boolean): LinkToStore["base"] {
+	const values = valuesIn(event, task, shownAs);
+	return isOpen ? { ...values, mark: event.mark ?? "" } : values;
+}
+
+/** Brings the task and its event, both there, to say the same. `isTold`: whatever the event says was told of before. */
+function merge({ link, now }: CalendarDecision, task: CalendarTask, agreed: Agreed, etag: string, text: string, event: ParsedEvent, isTold: boolean, isOpen: boolean): CalendarAction {
 	const theirs = isTold ? {} : changedThere(task, agreed, event);
 	const takes = (field: keyof TaskChange): boolean => !agreed.some((known) => changedHere(task, known, field));
 	const patch = pick(theirs, takes);
 	const merged = { ...task, ...patch };
 	const shownAs = shownAsIn(event, agreed);
-	const next = updatedEvent(text, merged, now, shownAs) ?? text;
+	const next = updatedEvent(text, merged, now, shownAs, isOpen) ?? text;
 	// Until the send is there the event says what it says now, a finished task without its ✓ included. When it may have
 	// said that the task was finished, that is kept, or its deletion would clear the date.
-	const like = agreed.find((known) => known?.task.status === "completed") ?? agreed[0];
-	const before = event.cancelled ? {} : valuesIn(event, like?.task ?? task, shownAs);
+	const status = agreed.some((known) => known?.task.status !== "open") ? "completed" : "open";
+	const like = { ...(agreed[0]?.task ?? task), status } as const;
+	// Cancelled, or with its delete open, it may well be gone when the link is read: that is no deletion by the user.
+	const isExpected = !event.cancelled && !(isOpen && link !== null && isWithoutEvent(link));
+	const before = isExpected ? valuesBefore(event, like, shownAs, isOpen) : {};
 	return {
 		kind: "sync",
 		patch,
@@ -221,7 +245,7 @@ export function decide(input: CalendarDecision): CalendarAction {
 	const synced = task !== null && syncsToCalendar(task) ? task : null;
 	if (link === null && synced === null) return { kind: "nothing" };
 	// Before the event is read, and when it is gone, nothing tells whether a send arrived.
-	const possible = link === null ? [null] : agreedOn(link, null);
+	const possible = link === null ? [null] : agreedOn(link, null, link.base.mark !== undefined);
 
 	if (event.state !== "there") {
 		// Finished tasks from before the first sync are not sent.
@@ -245,26 +269,32 @@ export function decide(input: CalendarDecision): CalendarAction {
 	const read = readEvent(event.text, zones.find((zone) => zone !== null) ?? input.zone);
 	if (read.kind !== "event") return { kind: "leave", reason: read.kind };
 	const arrived = link !== null && hasArrived(link, event.etag, read.mark);
-	const agreed = link === null ? possible : agreedOn(link, arrived);
+	const agreed = link === null ? possible : agreedOn(link, arrived, canBeOlder(link, event.etag, read.mark));
+	// A request is closed only by the answer of the server, or by an event that shows that it was settled: with the mark of
+	// that request, or with another version than the one it named. That both sides say the same never closes it, for it can
+	// arrive after any later sync. So while it is open something is sent over that version, whatever the request was and
+	// whatever the task says: the answer gives a new version, and the server refuses the older request from then on. What
+	// this version of the event says was told of when the request was stored.
+	const isOpen = link?.sent !== undefined && link.etag === event.etag && arrived === false;
 	const isDeleting = link?.sent !== undefined && isEmpty(link.sent);
-	// The event as it was when its delete was stored, and with it everything there is to tell.
-	const isSameDelete = isDeleting && link.etag === event.etag;
-	// The user gave its task a date again, the link knew of the cancellation (its task was finished), or it was told of when
-	// the send without an answer was stored.
-	const isTold = read.cancelled && (link === null || link.etag === event.etag || (!isDeleting && isWithoutEvent(link) && arrived === false));
+	// Else a cancellation was told of when the user gave the task a date again, when the link knew of it (its task was
+	// finished), or when the send without an answer was stored.
+	const isTold = isOpen || (read.cancelled && (link === null || link.etag === event.etag || (!isDeleting && isWithoutEvent(link) && arrived === false)));
 	const isCleared = synced?.status === "open" && read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed);
 	if (synced === null || isCleared) {
-		const like = agreed[0]?.task ?? task;
-		const says = like === null ? {} : valuesIn(read, like, shownAsIn(read, agreed));
-		const remove: DeleteAction = { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText && !isSameDelete };
+		const last = [agreed.at(-1), readSyncedValues(link?.sent ?? {}), readSyncedValues(link?.base ?? {})].find((known) => known);
+		const ours = task ?? last?.task ?? null;
+		const like = agreed[0]?.task ?? ours;
+		const says = like === null ? {} : valuesBefore(read, like, shownAsIn(read, agreed), isOpen);
+		const remove: DeleteAction = { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(ours, agreed, read), hadUserText: read.hasUserText && !(isOpen && isDeleting) };
 		return isCleared ? { kind: "clear", remove } : remove;
 	}
-	if (read.cancelled && synced.status === "completed") {
+	if (read.cancelled && synced.status === "completed" && !isOpen) {
 		// It stays as the user left it. The link stays too, or nobody would delete the event once the task needs none.
 		const base = syncedValues(synced, shownAsIn(read, agreed));
 		return link === null ? { kind: "nothing" } : { kind: "sync", patch: {}, lost: {}, rewrite: false, link: { etag: event.etag, base }, send: null, putBack: false };
 	}
-	return merge(input, synced, agreed, event.etag, event.text, read, isTold);
+	return merge(input, synced, agreed, event.etag, event.text, read, isTold, isOpen);
 }
 
 /** So many events gone at once look like a mistake or a broken calendar, not like a user who deleted them. */
