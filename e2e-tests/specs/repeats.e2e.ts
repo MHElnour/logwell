@@ -15,9 +15,13 @@ import {
 	dragPointer,
 	freshDatabase,
 	getTask,
+	openViewMenu,
+	pickMenuItem,
 	plusDays,
 	railButton,
+	restoreMenus,
 	showInbox,
+	useDomMenus,
 	visibleCalendar,
 	visibleTasksSection,
 	waitForNotice,
@@ -136,7 +140,7 @@ describe("Recurrence", function () {
 		expect(await dateOf(id)).toBe(date);
 	});
 
-	it("a completed day keeps its note, and stays in the calendar after the repeat is set to Never", async function () {
+	it("a completed day keeps its note path, and after the repeat is set to Never the calendar shows it with Show completed on", async function () {
 		const today = await appToday();
 		const id = await createRepeating("Gym", DAILY_RULE, { scheduled: { kind: "date", date: today }, notePath: "Plan.md" });
 		await completeOccurrence(id, today);
@@ -149,11 +153,19 @@ describe("Recurrence", function () {
 		if ((await toggle.getAttribute("aria-expanded")) !== "true") await domClick(toggle);
 		const row = tasks.$(`.cp-task-row[data-task-id="${done}"]`);
 		await row.waitForExist({ timeout: 5000, timeoutMsg: "no Completed row for the day" });
-		await domClick(row.$(".cp-meta-note button"));
-		await browser.waitUntil(async () => (await browser.executeObsidian(({ app }) => app.workspace.getActiveFile()?.path ?? null)) === "Plan.md", { timeout: 5000, timeoutMsg: "the note did not open" });
+		await expect(row.$('.cp-meta-note[aria-label="Has description note"]')).toBeExisting();
+		expect(((await getTask(done))?.descriptionNote as { path: string } | null)?.path).toBe("Plan.md");
 
 		await browser.executeObsidian(async ({ plugins }, taskId) => (plugins as any).logwell.session.app.recurrence.setRepeat(taskId, null), id);
 		await visibleCalendar();
+		// The calendar shows completed tasks only with "Show completed" on; the choice goes with the view, which the next reset closes.
+		const menus = await useDomMenus();
+		try {
+			await openViewMenu(".cp-calendar");
+			await pickMenuItem("Show completed");
+		} finally {
+			await restoreMenus(menus);
+		}
 		await browser.waitUntil(async () => (await entriesOf(done)).length === 1, { timeout: 6000, timeoutMsg: "no calendar entry for the completed day" });
 		const entry = (await entriesOf(done))[0]!;
 		expect(entry.date).toBe(today);
