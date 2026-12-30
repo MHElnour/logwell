@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { currentOccurrence, isOpenOccurrence, missedBeforeCurrent, noteDayOf, occurrencesBetween, occurrenceSpec, projectedSpec, projectOccurrences, reopenedSeries } from "../../src/domain/recurrence";
+import { currentOccurrence, dayKindOf, effectiveSchedule, missedBeforeCurrent, noteDayOf, occurrencesBetween, ruleSpec } from "../../src/domain/recurrence";
 import type { MonthlyOn, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, WeekStart, Weekday } from "../../src/domain/types";
 import { WEEKDAYS, WEEK_STARTS } from "../../src/domain/types";
 import { done, movedDate, on, repeating, rule, series, skipped } from "./recurrence-fixtures";
@@ -161,7 +161,6 @@ describe("recurrence properties", () => {
 					const cur = currentOccurrence(task, records, ctx);
 					expect(cur).toBe(expectedCurrent(rec, records, today, ws));
 					if (cur === null) return;
-					expect(isOpenOccurrence(task, records, cur, ctx)).toBe(true);
 					records.push(isDone ? done(cur, today) : skipped(cur));
 					const next = currentOccurrence(task, records, ctx);
 					expect(next === null || (next > cur && next > today)).toBe(true);
@@ -190,7 +189,7 @@ describe("recurrence properties", () => {
 		);
 	});
 
-	it("(9) #264: a count end allows the first dates without a record, over any versions, weeks and months", async () => {
+	it("(9) #264: a count end gives the right current date over any versions, weeks and months", async () => {
 		const versionsArb = fc.tuple(fixedRuleArb, fc.array(fc.tuple(fc.integer({ min: 1, max: 200 }), fixedRuleArb), { maxLength: 2 }));
 		await fc.assert(
 			fc.property(dateArb, versionsArb, fc.integer({ min: 1, max: 80 }), fc.array(fc.nat({ max: 90 }), { maxLength: 6 }), fc.integer({ min: 0, max: 1500 }), weekStartArb, (anchor, [first, later], count, picks, wait, ws) => {
@@ -200,10 +199,7 @@ describe("recurrence properties", () => {
 				const today = plusDays(anchor, wait);
 				const given = occurrencesBetween(rec, anchor, today, ws);
 				const records = [...new Set(picks.map((p) => given[p % given.length]!))].filter((d) => d !== undefined).slice(0, count - 1).map((d) => done(d, today));
-				const recorded = new Set(records.map((r) => r.occurrenceDate));
-				const allowed = given.filter((d) => !recorded.has(d)).slice(0, count - records.length);
-				const open = projectOccurrences(repeating(rec), records, anchor, today, on(today, ws)).filter((o) => o.kind === "current" || o.kind === "missed");
-				expect(open.map((o) => o.date)).toEqual(allowed);
+				expect(currentOccurrence(repeating(rec), records, on(today, ws))).toBe(expectedCurrent(rec, records, today, ws));
 			}),
 		);
 	});
@@ -223,7 +219,7 @@ describe("recurrence properties", () => {
 				fc.pre(records.length > 0);
 				const date = records[pick % records.length]!.occurrenceDate;
 				records = records.filter((r) => r.occurrenceDate !== date);
-				const task = repeating(reopenedSeries(repeating(rec), records, date, ctx));
+				const task = repeating({ ...rec, reopened: [{ date, on: today }] });
 				for (let step = 0; step < 3; step++) {
 					const cur = currentOccurrence(task, records, ctx);
 					expect(cur).not.toBeNull();
@@ -253,30 +249,27 @@ describe("recurrence properties", () => {
 				let today = rec.anchor;
 				for (const [wait, what] of steps) {
 					today = plusDays(today, wait);
-					const from = plusDays(rec.anchor, -30);
-					const to = plusDays(today, 60);
+						const to = plusDays(today, 60);
 					const plain = on(today, ws);
-					const dates = projectOccurrences(task, records, from, to, plain).map((o) => o.date);
-					const same = on(today, ws, "Europe/Berlin", picks.flatMap((p) => (dates.length === 0 ? [] : [dates[p % dates.length]!])).map((d) => movedDate(d, occurrenceSpec(task, d, plain, records))));
+					const current = currentOccurrence(task, records, plain);
+					const dates = [...occurrencesBetween(task.recurrence, rec.anchor, to, ws), ...(current === null ? [] : [current])];
+					const same = on(today, ws, "Europe/Berlin", picks.flatMap((p) => (dates.length === 0 ? [] : [dates[p % dates.length]!])).map((d) => movedDate(d, ruleSpec(task.recurrence, d))));
 					const read = (ctx: typeof plain) => ({
 						current: currentOccurrence(task, records, ctx),
-						shown: projectOccurrences(task, records, from, to, ctx),
-						open: dates.map((d) => isOpenOccurrence(task, records, d, ctx)),
+						shown: effectiveSchedule(task, records, ctx),
 						tookOver: missedBeforeCurrent(task, records, ctx),
 						noteDay: noteDayOf(task, records, ctx),
-						reopened: records.map((r) => reopenedSeries(task, records.filter((x) => x !== r), r.occurrenceDate, ctx).reopened),
 					});
 					const expected = read(plain);
 					expect(read(same)).toEqual(expected);
-					for (const o of expected.shown) expect(o.spec).toEqual(projectedSpec(task, o, plain, records));
 					if (what === "wait" || expected.current === null) continue;
 					if (what === "reopen" && records.length > 0) {
 						const { occurrenceDate } = records[picks[0]! % records.length]!;
 						records = records.filter((r) => r.occurrenceDate !== occurrenceDate);
-						task = repeating(reopenedSeries(task, records, occurrenceDate, plain));
+						task = repeating({ ...task.recurrence, reopened: [...(task.recurrence.reopened ?? []), { date: occurrenceDate, on: today }] });
 						continue;
 					}
-					const resolve = (date: string, time: string) => records.push({ ...done(date, today), resolvedAt: `${today}T${time}:00.000Z`, due: occurrenceSpec(task, date, plain, records) });
+					const resolve = (date: string, time: string) => records.push({ ...done(date, today), resolvedAt: `${today}T${time}:00.000Z`, due: ruleSpec(task.recurrence, date) });
 					resolve(expected.current, "09:00");
 					const next = currentOccurrence(task, records, plain);
 					if (what === "ahead" && next !== null) resolve(next, "09:30");
@@ -310,7 +303,7 @@ describe("recurrence properties", () => {
 					const current = newest !== "" && !isDone(newest) ? newest : dates.find((d) => d > newest && !isDone(d))!;
 					expect(currentOccurrence(task, records, ctx)).toBe(current);
 					const missed = dates.filter((d) => d < newest && !isDone(d) && (newDay.get(d) ?? d) <= today);
-					expect(projectOccurrences(task, records, plusDays(rec.anchor, -30), today, ctx).filter((o) => o.kind === "missed").map((o) => o.date)).toEqual(missed);
+					expect(dates.filter((d) => d < newest && !isDone(d) && dayKindOf(task, records, d, ctx, undefined) === "missed")).toEqual(missed);
 					if (resolves) records.push(done(current, today));
 				}
 			}),

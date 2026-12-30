@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { completionDay, currentOccurrence, effectiveSchedule, normalizeRepeatRule, occurrenceRecordId, occurrencesBetween, projectOccurrences } from "../../src/domain/recurrence";
+import { currentOccurrence, effectiveSchedule, normalizeRepeatRule, occurrenceRecordId, occurrencesBetween } from "../../src/domain/recurrence";
 import { namedRule, readRepeat, repeatDates, writeRepeat } from "../../src/domain/repeat";
 import { type OccurrenceRecord, REPEAT_FREQS, type RepeatRule } from "../../src/domain/types";
 import { addDays, dateSpecWallDate, instantDay, instantOf, pad2 } from "../../src/domain/time";
@@ -24,8 +24,8 @@ describe("the dates of a rule as an RRULE", () => {
 		await fc.assert(
 			fc.property(caseArb, ({ anchor, r, end, weekStart }) => {
 				const to = addDays(anchor, 366 * YEARS);
-				const zone = r.tz ?? "Europe/Berlin";
-				const old = projectOccurrences(repeating(series(anchor, r, end)), [], anchor, to, on(addDays(anchor, -3), weekStart, zone)).map((o) => o.date);
+				// The rule's dates up to its end date; a count of times ends them after that many.
+				const old = occurrencesBetween(series(anchor, r, end), anchor, to, weekStart).slice(0, end.kind === "count" ? end.count : undefined);
 				fc.pre(old.length > 0);
 				const named = namedRule(normalizeRepeatRule(r, weekStart), anchor);
 				const repeat = writeRepeat(named, end, old[0]!);
@@ -66,7 +66,8 @@ describe("the dates of a rule as an RRULE", () => {
 					if (!after) now = `${before}T${r.tz === "Pacific/Kiritimati" ? "00" : "12"}:00:00.000Z`;
 					else if (now === "" || !isAgain) now = instantOf(Math.max(Date.parse(`${addDays(before, late)}T${hour}:00:00.000Z`), now === "" ? 0 : Date.parse(now)));
 					const today = after ? instantDay(now, zone)! : before;
-					const doneOn = completionDay(old.recurrence, before, now, today);
+					// Counting from completion with a time, the old form stored the day of that moment in the zone of the time.
+					const doneOn = (after && r.tz !== null ? instantDay(now, r.tz) : null) ?? today;
 					records.push({ ...done(before, doneOn), resolvedAt: now.replace(".000Z", `.${String(records.length).padStart(3, "0")}Z`) });
 					current = currentOccurrence(old, records, on(today, weekStart, zone));
 					const next = completeRepeat(task, "copy", { now, today, zone }).task;

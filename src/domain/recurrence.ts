@@ -1,12 +1,10 @@
 import type { QueryContext } from "./queries";
 import { invalidValue } from "./errors";
 import { clamp, plural, sameJson } from "./text";
-import { civilOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, sameDateSpec, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS, zoneName } from "./time";
+import { civilOf, dateOf, dateSpecDate, dateSpecWallDate, dayNum, dayNumOf, instantDay, isoWeekdayOfDay as isoWeekday, isValidLocalDate, isValidZone, monthLength, wallClockOf, weekStartOfDay as weekStartNum, ZONE_SHIFT_DAYS } from "./time";
 import type {
 	DateSpec,
-	DescriptionNote,
 	ID,
-	Instant,
 	LocalDate,
 	MonthlyOn,
 	OccurrenceOverride,
@@ -24,12 +22,11 @@ import type {
 import { MONTH_LONG, MONTH_SHORT, REPEAT_FREQS, WEEKDAYS, WEEKDAY_LONG, WEEKDAY_SHORT, WEEK_STARTS } from "./types";
 import { isClockTime } from "./habits";
 import { compareSortKeys } from "./sortKey";
-import { isActiveSeries } from "./tasks";
 
 // The occurrence engine. Pure: no Obsidian, no clock. Occurrences are
 // generated from the anchor per rule version, never chained from the previous one. Dates are day
-// numbers internally (days since 1970-01-01, UTC arithmetic on calendar dates), so a view can resolve
-// thousands of series without Luxon.
+// numbers internally (days since 1970-01-01, UTC arithmetic on calendar dates), so thousands of
+// series resolve without Luxon.
 //
 // Rules of the engine, in one place:
 // - A version is in force from its effectiveFrom until the next version; the first one is in force from
@@ -277,54 +274,6 @@ function baseRecordOf(records: readonly OccurrenceRecord[], anchoredAt: string |
 /** The day a record was resolved (`completedOn`, done or manually skipped), else its date (the automatic skips of earlier versions). */
 function baseDay(r: OccurrenceRecord): number {
 	return r.completedOn !== null ? dayNum(r.completedOn) : dayNum(r.occurrenceDate);
-}
-
-/**
- * The day a date resolved at the moment `at` is stored with (`completedOn`): `today`, as the app shows it. Only for a rule
- * that counts from completion with a time it is the day of that moment in the zone of the time, where the dates of the
- * series are days: the next date counts from it. That is the rule last chosen, also for an older date of a repeat on fixed
- * days, else the one of the date.
- */
-export function completionDay(rec: Recurrence, date: LocalDate, at: Instant, today: LocalDate): LocalDate {
-	const newest = newestRule(rec);
-	const { afterCompletion, tz } = newest.afterCompletion ? newest : ruleAt(rec, date);
-	return (afterCompletion && tz !== null ? instantDay(at, tz) : null) ?? today;
-}
-
-/**
- * The record that a repeat on fixed days counts its next date from once it is changed to count from completion (`before` to
- * `after`), with the completion day such a repeat stores (`completionDay`): it was the day the app showed. Null when that is
- * the day it has. Stored with the change, so every device reads the same next date; no other change of a repeat does it.
- */
-export function recountedRecord(before: Recurrence, after: Recurrence, records: readonly OccurrenceRecord[]): OccurrenceRecord | null {
-	const { afterCompletion, tz } = newestRule(after);
-	if (!afterCompletion || tz === null || newestRule(before).afterCompletion) return null;
-	const base = baseRecordOf(records, after.anchoredAt);
-	const day = base === null ? null : instantDay(base.resolvedAt, tz);
-	if (base === null || base.completedOn === null || day === null || day === base.completedOn) return null;
-	return isNearDay(day, base.completedOn) ? { ...base, completedOn: day } : null;
-}
-
-/** Whether two days can be the same moment in two zones. */
-function isNearDay(a: LocalDate, b: LocalDate): boolean {
-	return Math.abs(dayNum(a) - dayNum(b)) <= ZONE_SHIFT_DAYS;
-}
-
-/**
- * The day a record was resolved, as the display zone shows that moment now. `completedOn` is the day the app showed then,
- * or the day a repeat counts from (`completionDay`). It stands in for a moment that cannot be read or is not near it: a
- * time that was unreadable in the file is the oldest there is.
- */
-function resolvedDay(record: OccurrenceRecord, zone: string): LocalDate | null {
-	const day = instantDay(record.resolvedAt, zone);
-	const stored = record.completedOn;
-	return day === null || (stored !== null && !isNearDay(day, stored)) ? stored : day;
-}
-
-/** Whether a record was resolved on `day` of the display zone. A stored day far from it answers without reading the moment. */
-export function resolvedOn(record: OccurrenceRecord, day: LocalDate, zone: string): boolean {
-	if (record.completedOn !== null && !isNearDay(record.completedOn, day)) return false;
-	return resolvedDay(record, zone) === day;
 }
 
 /** The records of a task in date order, with their day numbers. */
@@ -730,7 +679,7 @@ function isGiven(c: Compiled, d: number, weekStart: WeekStart): boolean {
 
 /**
  * Every fixed-schedule occurrence date in [from, to], strictly increasing. Rule-only: records, `end.count`
- * and `endedAt` are not applied (see projectOccurrences); `end.date` caps it. After-completion versions
+ * and `endedAt` are not applied; `end.date` caps it. After-completion versions
  * generate nothing here: their single next date depends on the records (currentOccurrence).
  */
 export function occurrencesBetween(rec: Recurrence, from: LocalDate, to: LocalDate, weekStart: WeekStart): LocalDate[] {
@@ -762,17 +711,6 @@ export function currentOccurrence(task: Task, records: readonly OccurrenceRecord
 function standingOf(task: Task, records: readonly OccurrenceRecord[], ctx: OccurrenceContext, until?: number): Standing | null {
 	if (task.recurrence === null || task.status === "completed") return null;
 	return standing({ id: task.id, recurrence: task.recurrence }, ownRecords(task.id, records), ctx, until);
-}
-
-/**
- * Whether `date` can be completed or skipped: the current date, or a missed one. The same dates `projectOccurrences`
- * calls current or missed.
- */
-export function isOpenOccurrence(task: Task, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): boolean {
-	if (!isValidLocalDate(date)) return false;
-	const s = standingOf(task, records, ctx);
-	const d = dayNum(date);
-	return s !== null && (d === s.current || s.isMissed(d));
 }
 
 /**
@@ -836,21 +774,6 @@ export function ownDayShownFrom(r: RepeatRule, day: LocalDate, zone: string): Lo
 	return dateOf(last);
 }
 
-/**
- * Today as a day of the series, to read the version in force today with (`ruleAt`, `describeRule`). A
- * version is in force from the day the app shows its first date, which for a time in another zone is the day before or
- * after `effectiveFrom`: so it is the day the newest version that has begun gives for today, the day a change of the
- * repeat made today starts on. `today` itself for every rule in the zone of the app or without a time.
- */
-export function ownToday(rec: Recurrence, today: LocalDate, zone: string): LocalDate {
-	for (let i = rec.versions.length - 1; i > 0; i--) {
-		const v = rec.versions[i]!;
-		const day = ownDayShownFrom(v.rule, today, zone);
-		if (v.effectiveFrom <= day) return day;
-	}
-	return ownDayShownFrom(rec.versions[0]!.rule, today, zone);
-}
-
 /** What a done or skipped date was due then: the day, or the day and time, its record keeps. No rule changes it afterwards. */
 export function recordSpec(record: OccurrenceRecord): DateSpec {
 	return record.due ?? { kind: "date", date: record.occurrenceDate };
@@ -861,112 +784,9 @@ function recordOf(taskId: ID, date: LocalDate, records: readonly OccurrenceRecor
 	return records.find((r) => r.occurrenceDate === date && r.taskId === taskId);
 }
 
-const TAKEN_TEXT = "That date is already completed or skipped.";
-
-/**
- * The day and time a done or skipped date had, whatever day it was moved to. For one that was moved the rule says it, since
- * the record keeps the day it went to.
- */
-function unmovedSpec(rec: Recurrence, record: OccurrenceRecord): DateSpec {
-	const due = recordSpec(record);
-	return dateSpecWallDate(due) === record.occurrenceDate ? due : ruleSpec(rec, record.occurrenceDate);
-}
-
-/** The display-zone day of that date: a time from another zone shows it the day before or after its own. */
-function recordDay(rec: Recurrence, record: OccurrenceRecord, zone: string): LocalDate {
-	return dateSpecDate(unmovedSpec(rec, record), zone);
-}
-
-/** Why no date can be moved to `day` of the display zone: one there is done or skipped already. Null when none is. */
-function takenDayProblem(task: Series, day: LocalDate, records: readonly OccurrenceRecord[], zone: string): string | null {
-	return records.some((r) => r.taskId === task.id && recordDay(task.recurrence, r, zone) === day) ? TAKEN_TEXT : null;
-}
-
-/** Why a repeat cannot start again on `to`: that day, or the date it would have there, is done or skipped already. Null when neither is. */
-export function restartProblem(task: Series, to: DateSpec, records: readonly OccurrenceRecord[], zone: string): string | null {
-	const taken = takenDayProblem(task, dateSpecDate(to, zone), records, zone);
-	const own = recordOf(task.id, dateSpecWallDate(to), records);
-	if (taken !== null || own === undefined) return taken;
-	// It shows on another day than `to`, so the reason names it as the date it is.
-	const spec = unmovedSpec(task.recurrence, own);
-	return spec.kind === "datetime" ? `In ${zoneName(spec.tz)} time ${monthDayText(own.occurrenceDate)} is already completed or skipped.` : TAKEN_TEXT;
-}
-
-/** Tells whether a task has a date (`hasDate`); one that no longer repeats has only those done or skipped. */
-function datesOf(task: Pick<Task, "id" | "recurrence">, records: readonly OccurrenceRecord[], weekStart: WeekStart): (date: LocalDate) => boolean {
-	const rec = task.recurrence;
-	if (rec === null) return (date) => recordOf(task.id, date, records) !== undefined;
-	const c = compile(rec);
-	const past = pastOf(c, ownRecords(task.id, records), rec.anchoredAt, weekStart);
-	const after = afterDates(c, past, weekStart);
-	return (date) => hasDate(c, past, after, dayNum(date), weekStart);
-}
-
-/** A change of a repeat's rule: the task before it, and the day the new rule is in force from. */
-export interface RuleEdit {
-	before: Task;
-	from: LocalDate;
-}
-
-/**
- * The moved dates of `task` that it no longer has: a later rule could give one again, and with it the old move. After an
- * `edit` of its rule also those that were still to come then, from that day on: the new rule gives them their day.
- */
-export function staleMoves(task: Pick<Task, "id" | "recurrence">, records: readonly OccurrenceRecord[], ctx: OccurrenceContext, edit?: RuleEdit): LocalDate[] {
-	const moves = ctx.movesOf(task.id);
-	if (moves.size === 0) return [];
-	const isDate = datesOf(task, records, ctx.weekStart);
-	const wasComing = (date: LocalDate) => edit !== undefined && date >= edit.from && (dayKindOf(edit.before, records, date, ctx, undefined) ?? "future") === "future";
-	return [...moves.keys()].filter((date) => !isDate(date) || wasComing(date));
-}
-
 /** The spec of an open date the series has: what it was moved to, else what the rule gives. */
 function openSpec(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf">): DateSpec {
 	return ctx.movesOf(task.id).get(date) ?? ruleSpec(task.recurrence, date);
-}
-
-/**
- * The spec of one occurrence: what a done or skipped one was due (`recordSpec`), else what the date was moved to, else what
- * the rule gives. A move of a date the series no longer gives is ignored.
- */
-export function occurrenceSpec(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[]): DateSpec {
-	const record = recordOf(task.id, date, records);
-	if (record !== undefined) return recordSpec(record);
-	return ctx.movesOf(task.id).has(date) && datesOf(task, records, ctx.weekStart)(date) ? openSpec(task, date, ctx) : ruleSpec(task.recurrence, date);
-}
-
-/**
- * What `date` was before it was moved alone: what the rule gives it. Null when it was not moved, or is no date of the task
- * (any more). A move outlives completing the date. One done or skipped before the repeat last started again was given by a
- * rule that is gone, so only its day is known.
- */
-export function movedFrom(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[]): DateSpec | null {
-	const to = ctx.movesOf(task.id).get(date);
-	if (to === undefined) return null;
-	const record = recordOf(task.id, date, records);
-	if (record === undefined && !datesOf(task, records, ctx.weekStart)(date)) return null;
-	const shown = record === undefined ? to : recordSpec(record);
-	if (record !== undefined && !counts(record, task.recurrence?.anchoredAt)) return dateSpecWallDate(shown) === date ? null : { kind: "date", date };
-	const own = ruleSpec(task.recurrence, date);
-	return sameDateSpec(own, shown) ? null : own;
-}
-
-/** The display-zone day of one occurrence, moved or not (`occurrenceSpec`). */
-export function occurrenceDay(task: Pick<Task, "id" | "recurrence">, date: LocalDate, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart" | "zone">, records: readonly OccurrenceRecord[]): LocalDate {
-	return dateSpecDate(occurrenceSpec(task, date, ctx, records), ctx.zone);
-}
-
-/**
- * The occurrence date behind the schedule a row shows, among the open ones: the current date when it shows that, else the
- * date of that very day, else the one moved there. The day of the schedule itself when none of them shows it.
- */
-export function occurrenceDateOf(task: Task, records: readonly OccurrenceRecord[], shown: DateSpec, ctx: OccurrenceContext): LocalDate {
-	const day = dateSpecWallDate(shown);
-	const moves = ctx.movesOf(task.id);
-	const s = moves.size === 0 ? null : standingOf(task, records, ctx, dayNum(day));
-	if (s === null) return day;
-	const dates = [...(s.current === null ? [] : [dateOf(s.current)]), day, ...[...moves.keys()].reverse()];
-	return dates.find((date) => sameDateSpec(openSpec(task, date, ctx), shown) && s.isOpen(dayNum(date))) ?? day;
 }
 
 /** When the task is due. `task.scheduled` when it does not repeat; the current occurrence when it does. */
@@ -974,11 +794,6 @@ export function effectiveSchedule(task: Task, records: readonly OccurrenceRecord
 	if (task.recurrence === null) return task.scheduled;
 	const date = currentOccurrence(task, records, ctx);
 	return date === null ? null : openSpec(task, date, ctx);
-}
-
-/** True when the stored end applies: `endedAt` set, the count reached, or no date left before `end.date`. */
-export function isSeriesEnded(task: Series, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): boolean {
-	return (standing(task, records, ctx)?.current ?? null) === null;
 }
 
 /** How many occurrences a count end still allows; null without a count. */
@@ -1062,21 +877,7 @@ export function describeEnd(rec: Pick<Recurrence, "end">, today?: LocalDate): st
 	return `ends ${monthDayYearText(end.date, today ?? end.date)}`;
 }
 
-// -- writes, as plans ----------------------------------------------------------------
-
-/**
- * The series of `task` after `date` was reopened (its record is already gone from `records`), with a mark
- * (`Recurrence.reopened`) when a later date would keep it missed: one that has arrived, or one resolved ahead of time.
- * The stored series itself when it needs none. Marks that no longer hold are dropped.
- */
-export function reopenedSeries(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): Recurrence {
-	const rec = task.recurrence;
-	const s = standing(rec.endedAt === null ? task : { id: task.id, recurrence: { ...rec, endedAt: null } }, records, ctx);
-	const d = dayNum(date);
-	if (s === null || !s.isOpen(d) || !(s.isPassed(d) || (s.arrived(d) && s.current !== d))) return rec;
-	const kept = (rec.reopened ?? []).filter((m) => m.date !== date && s.isOpen(dayNum(m.date)) && s.holds(m));
-	return { ...rec, reopened: [...kept, { date, on: ctx.today }] };
-}
+// -- rules on another date ---------------------------------------------------------
 
 /** Which one of its weekday `date` is in its month; the 5th is the last. */
 export function nthOfMonth(date: LocalDate): Extract<MonthlyOn, { kind: "nth" }>["n"] {
@@ -1140,85 +941,6 @@ export function restartedRule(rec: Recurrence, from: LocalDate | null, to: DateS
 	return ruleAtTimeOf(moved, to);
 }
 
-/**
- * A new value for the date `date` of a series, as its rule keeps it. A time is entered in the display zone and kept there,
- * so it shows as entered on every later date, also over a clock change. Only where the date shows on a day with another
- * number than its own, a new time on that day is that moment written in the zone of the rule's time, while it still is on
- * the date there: the date stays the date it is, with its records, notes and moves. The moment the date has is no change,
- * so it is the rule's own value. Any other value is returned as it is.
- */
-function timeOnOwnDay(rec: Recurrence, date: LocalDate, to: DateSpec, zone: string): DateSpec {
-	const own = ruleSpec(rec, date);
-	const shown = dateSpecDate(own, zone);
-	if (to.kind === "date" || own.kind === "date" || own.tz === to.tz || dateSpecDate(to, zone) !== shown) return to;
-	const local = dateSpecDisplayLocal(to, own.tz);
-	if (local === null) return to;
-	const there: DateSpec = { kind: "datetime", local, tz: own.tz };
-	return sameDateSpec(there, own) || (shown !== date && dateSpecWallDate(there) === date) ? there : to;
-}
-
-/**
- * Whether `kept`, the new value of the date `date` as the repeat keeps it (`timeOnOwnDay`), leaves it the date it is: on the
- * same day of its own zone, and shown on the day the date shows. A time from another zone shows on another day than its
- * own: there a value on the day with the date's number is a move to another day. A date without a time is the day itself.
- */
-function staysOnDate(rec: Recurrence, date: LocalDate, kept: DateSpec, zone: string): boolean {
-	if (dateSpecWallDate(kept) !== date) return false;
-	const own = ruleSpec(rec, date);
-	return own.kind === "date" || dateSpecDate(kept, zone) === dateSpecDate(own, zone);
-}
-
-/** What moving the current date to a new value with every later one does to the repeat. */
-export interface LaterMove {
-	/** The new value as the repeat keeps it. */
-	kept: DateSpec;
-	/** Whether the date stays the date it is, so at most its time changes. */
-	stays: boolean;
-	/** Whether the repeat starts again on the new day (`restartedRule`), and gives no date before it. */
-	isRestart: boolean;
-}
-
-/** What "This and all later dates" does for the current `date` moved to `to`: the write does it and the question says it. */
-export function laterMove(task: Task & { recurrence: Recurrence }, records: readonly OccurrenceRecord[], date: LocalDate, to: DateSpec, ctx: OccurrenceContext): LaterMove {
-	const kept = timeOnOwnDay(task.recurrence, date, to, ctx.zone);
-	// Back on its own day it may be ahead again, with an older open date current: then the repeat starts there.
-	const moves = new Map(ctx.movesOf(task.id));
-	moves.delete(date);
-	const stays = staysOnDate(task.recurrence, date, kept, ctx.zone) && currentOccurrence(task, records, { ...ctx, movesOf: () => moves }) === date;
-	return { kept, stays, isRestart: !stays || ruleAt(task.recurrence, date).afterCompletion };
-}
-
-/** What a step from `date` to the one before or after it reads: the series, what is behind it, the open after-completion dates and the day number. */
-function stepFrom(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, { weekStart }: OccurrenceContext) {
-	const c = compile(task.recurrence);
-	const past = pastOf(c, ownRecords(task.id, records), task.recurrence.anchoredAt, weekStart);
-	return { c, past, open: afterDates(c, past, weekStart), d: dayNum(date) };
-}
-
-/**
- * The date before `date` in the history of the task: the newest one the series gives or that was done or skipped, also in
- * an earlier repeat. Null when `date` is the first.
- */
-function previousDateOf(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): LocalDate | null {
-	const { c, past, open, d } = stepFrom(task, records, date, ctx);
-	const given = c.spans.map((span) => (span.v.rule.afterCompletion ? null : newestIn(c, span, span.from, d - 1, ctx.weekStart, () => true)));
-	const before = [...given, ...open, ...past.days].filter((x) => x !== null && x < d) as number[];
-	return before.length === 0 ? null : dateOf(Math.max(...before));
-}
-
-/** The date after `date` that the end still allows, or that was done or skipped ahead of time; null when `date` is the last. */
-export function nextDateOf(task: Series, records: readonly OccurrenceRecord[], date: LocalDate, ctx: OccurrenceContext): LocalDate | null {
-	const { c, past, open: afterCompletion, d } = stepFrom(task, records, date, ctx);
-	const given = generate(c, d + 1, Infinity, ctx.weekStart).next();
-	const open = [given.done === true ? null : given.value, ...afterCompletion].filter((x) => x !== null && x > d) as number[];
-	const s = open.length === 0 ? null : standing(task, past.records, ctx, Math.max(...open));
-	const after = [...open.filter((x) => s?.isOpen(x)), ...past.days.filter((x, k) => x > d && past.isOwn(k))];
-	return after.length === 0 ? null : dateOf(Math.min(...after));
-}
-
-/** The last day there is. */
-const LAST_DAY = dayNum("9999-12-31");
-
 /** What a series has ahead of it, as the days its dates show in the display zone. */
 export interface ComingDates {
 	/** The current date and those after it. When the repeat counts from completion only the one that follows if the current date is done today. */
@@ -1227,108 +949,11 @@ export interface ComingDates {
 	last: LocalDate | null;
 }
 
-/**
- * The first `n` dates a series has ahead, and its last one. No dates when it is over. A long count or a far end costs nothing.
- * `now` is the moment "if done today" supposes; without it the completion counts from today as the app shows it.
- */
-export function comingDates(task: Series, records: readonly OccurrenceRecord[], n: number, ctx: OccurrenceContext, now?: Instant): ComingDates {
-	const own = ownRecords(task.id, records);
-	const s = standing(task, own, ctx, LAST_DAY);
-	const current = s?.current ?? null;
-	if (s === null || current === null) return { dates: [], last: null };
-	const dayOf = (d: number) => occurrenceDay(task, dateOf(d), ctx, own);
-	if (newestRule(task.recurrence).afterCompletion) {
-		// Resolved after every other record, so the next date counts from it.
-		const completedOn = now === undefined ? ctx.today : completionDay(task.recurrence, dateOf(current), now, ctx.today);
-		const done: OccurrenceRecord = { taskId: task.id, occurrenceDate: dateOf(current), status: "done", resolvedAt: "9999-12-31T23:59:59.999Z", auto: false, completedOn };
-		const next = standing(task, [...own, done], ctx)?.current ?? null;
-		return { dates: next === null ? [] : [dayOf(next)], last: null };
-	}
-	const isComing = (d: number) => d !== current && !s.isMissed(d);
-	// The moved dates are out of order, so they are looked at apart from the others.
-	const moved = [...ctx.movesOf(task.id).keys()].map(dayNum).filter((d) => s.isOpen(d) && isComing(d));
-	const others: number[] = [];
-	for (const d of s.open(Math.min(current, dayNum(dayOf(current))))) {
-		if (others.length >= n || d > LAST_DAY) break;
-		if (isComing(d) && !moved.includes(d)) others.push(d);
-	}
-	const last = s.last();
-	return { dates: [dayOf(current), ...[...moved, ...others].map(dayOf).sort(compareSortKeys)].slice(0, n), last: last === null ? null : dayOf(last) };
-}
-
 /** What a move of one date takes along: nothing ("only" this date), or every "later" date too: the repeat starts again there. */
 export type MoveScope = "only" | "later";
 
-/** Per scope why a date cannot move there, or null when it can; `isSame` when both come to the same, so there is nothing to choose. */
-export type MoveChoices = Readonly<Record<MoveScope, string | null>> & { readonly isSame: boolean };
-
 /** Why a subtask takes no repeat. */
 export const SUBTASK_REPEAT_TEXT = "A subtask cannot repeat.";
-
-/** Why an ended series takes no new date: it repeats again only through Reopen. */
-export const REPEAT_ENDED_TEXT = "This repeat has ended. Reopen the task to change its date.";
-
-const UNMOVABLE: Readonly<Record<Exclude<ProjectedKind, "current" | "future">, string>> = {
-	done: "A completed day cannot be moved.",
-	skipped: "A skipped day cannot be moved.",
-	missed: "A missed day cannot be moved.",
-	noted: "This task is not due on that date.",
-};
-
-/**
- * Why a new time, or none, on the day a date shows cannot go to every later date, where the days the app shows give no
- * reason: in `tz`, the zone of the rule's time, it is on the day of the date before it, `previous`, or earlier. The repeat
- * cannot keep its date then (`timeOnOwnDay`), and that day is not free for it to start again on. Null when it is on a later
- * day there.
- */
-function elsewhereProblem(taskId: ID, tz: string | null, to: DateSpec, previous: LocalDate | null, records: readonly OccurrenceRecord[]): string | null {
-	if (tz === null || previous === null) return null;
-	const there = to.kind === "date" ? to.date : dateSpecDate(to, tz);
-	if (there > previous) return null;
-	// A day without a time is the same day in every zone: there the reason is where the date before it is.
-	const [what, date, after] = to.kind === "date" ? ["the date before it", previous, "that"] : ["this", there, "the date before it"];
-	const reason = recordOf(taskId, date, records) === undefined ? `and it has to stay after ${after}` : "which is already completed or skipped";
-	return `In ${zoneName(tz)} time ${what} is on ${monthDayText(date)}, ${reason}.`;
-}
-
-/**
- * The one rule of where one `date` of a repeating task can move: the current date or a coming one, to a day after the
- * date before it and, for that date alone, before the next one. Only the current date takes the later ones along. A
- * neighbour that was moved counts with both its days, so it can always go back. The same day at another time is always
- * possible. Days are those of the display zone.
- */
-export function moveChoices(task: Task | undefined, records: readonly OccurrenceRecord[], date: LocalDate, to: DateSpec, ctx: OccurrenceContext): MoveChoices {
-	const refused = (reason: string): MoveChoices => ({ only: reason, later: reason, isSame: false });
-	if (task === undefined) return refused("The task no longer exists.");
-	if (task.recurrence === null) return refused("This task does not repeat.");
-	if (!isActiveSeries(task)) return refused(REPEAT_ENDED_TEXT);
-	const kind = dayKindOf(task, records, date, ctx, undefined) ?? "noted";
-	if (kind !== "current" && kind !== "future") return refused(UNMOVABLE[kind]);
-	const rec = task.recurrence;
-	const daysOf = (d: LocalDate) => {
-		const record = recordOf(task.id, d, records);
-		return [record === undefined ? ruleDay(rec, d, ctx.zone) : recordDay(rec, record, ctx.zone), occurrenceDay(task, d, ctx, records)].sort(compareSortKeys) as [LocalDate, LocalDate];
-	};
-	const previous = previousDateOf(task, records, date, ctx);
-	const next = nextDateOf(task, records, date, ctx);
-	const day = dateSpecDate(to, ctx.zone);
-	const kept = timeOnOwnDay(rec, date, to, ctx.zone);
-	const [, floor] = previous === null ? [null, null] : daysOf(previous);
-	const [ceiling] = next === null ? [null] : daysOf(next);
-	const early = floor !== null && day <= floor ? `It has to stay after the date before it, ${monthDayText(floor)}.` : null;
-	const late = ceiling !== null && day >= ceiling ? `Not possible: the next one is on ${monthDayText(ceiling)}.` : null;
-	const rule = newestRule(rec);
-	const later = (): string | null => {
-		if (kind === "future") return "Only the current date can move with every later one.";
-		if (staysOnDate(rec, date, kept, ctx.zone)) return null;
-		return (day === ruleDay(rec, date, ctx.zone) ? elsewhereProblem(task.id, ruleAt(rec, date).tz, to, previous, records) : null) ?? restartProblem({ id: task.id, recurrence: rec }, kept, records, ctx.zone) ?? early;
-	};
-	return {
-		only: daysOf(date).includes(day) ? null : (early ?? late ?? takenDayProblem({ id: task.id, recurrence: rec }, day, records, ctx.zone)),
-		later: later(),
-		isSame: kind === "current" && rule.afterCompletion && ruleAt(rec, date) === rule && sameDateSpec(specOf(rule, dateSpecWallDate(kept)), to),
-	};
-}
 
 /**
  * "missed": an unresolved date that is no longer current, because a later one arrived. "noted": a date the series does
@@ -1340,11 +965,6 @@ export type ProjectedKind = "done" | "skipped" | "current" | "missed" | "future"
 interface DatedKind {
 	date: LocalDate;
 	kind: ProjectedKind;
-}
-
-export interface ProjectedOccurrence extends DatedKind {
-	/** The day, or the day and time, it shows (`projectedSpec`). */
-	spec: DateSpec;
 }
 
 /** The dates of a task in [from, to] without a record, by their own date, whatever they were moved to; `s` is where its series stands. */
@@ -1372,48 +992,6 @@ function openDaysIn(task: Task, records: readonly OccurrenceRecord[], s: Standin
 	return out;
 }
 
-/**
- * A series' occurrences shown in [from, to] for the calendar, by date: records as done or skipped, the current occurrence,
- * the missed dates, and (fixed mode) the later dates the end still allows. An ended series shows its records only;
- * after completion shows its next date only. A date of `overrides` (what its days have of their own) with a note that is
- * none of these is "noted", so a day with a note stays on its date whatever happens to the repeat. A task that no longer
- * repeats keeps its records and those days. A date is in the range of the day it shows (`projectedSpec`).
- */
-export function projectOccurrences(
-	task: Task,
-	records: readonly OccurrenceRecord[],
-	from: LocalDate,
-	to: LocalDate,
-	ctx: OccurrenceContext,
-	overrides: readonly OccurrenceOverride[] = [],
-): ProjectedOccurrence[] {
-	if (to < from) return [];
-	const s = standingOf(task, records, ctx, dayNum(to));
-	const isIn = (day: LocalDate) => day >= from && day <= to;
-	const out: ProjectedOccurrence[] = [];
-	for (const r of records) {
-		if (r.taskId === task.id && isIn(r.due === undefined ? r.occurrenceDate : dateSpecWallDate(r.due))) out.push({ date: r.occurrenceDate, kind: r.status, spec: recordSpec(r) });
-	}
-	const open = openDaysIn(task, records, s, from, to, overrides);
-	const moves = ctx.movesOf(task.id);
-	for (const [date, spec] of moves) if (!isIn(date) && isIn(dateSpecWallDate(spec))) open.push(...openDaysIn(task, records, s, date, date, overrides));
-	for (const o of open) {
-		// None of these has a record, and only a noted one may be no date of the series: the others need no lookup.
-		const spec = o.kind !== "noted" ? openSpec(task, o.date, ctx) : moves.has(o.date) ? projectedSpec(task, o, ctx, records) : { kind: "date" as const, date: o.date };
-		if (isIn(dateSpecWallDate(spec))) out.push({ ...o, spec });
-	}
-	return out.sort((a, b) => compareSortKeys(a.date, b.date));
-}
-
-/**
- * What one projected date shows: its spec (`occurrenceSpec`). A day that only shows for its note is all day, on the day it
- * was moved to if it was: the repeat gives it no time.
- */
-export function projectedSpec(task: Task, { date, kind }: DatedKind, ctx: Pick<OccurrenceContext, "movesOf" | "weekStart">, records: readonly OccurrenceRecord[]): DateSpec {
-	const spec = occurrenceSpec(task, date, ctx, records);
-	return kind === "noted" ? { kind: "date", date: dateSpecWallDate(spec) } : spec;
-}
-
 /** What one `day` of a task is, `own` being its override; null for a day the task does not have (any more). */
 export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day: LocalDate, ctx: OccurrenceContext, own: OccurrenceOverride | undefined): ProjectedKind | null {
 	if (!isValidLocalDate(day)) return null;
@@ -1422,7 +1000,7 @@ export function dayKindOf(task: Task, records: readonly OccurrenceRecord[], day:
 	return openDaysIn(task, records, standingOf(task, records, ctx, dayNum(day)), day, day, own === undefined ? [] : [own])[0]?.kind ?? null;
 }
 
-// -- copies --------------------------------------------------------------------------
+// -- rules spelled out ------------------------------------------------------------
 
 /**
  * A rule whose "the anchor's weekday / day of month" is spelled out, so a new anchor keeps the dates:
@@ -1436,43 +1014,12 @@ export function explicitRule(r: RepeatRule, anchor: LocalDate): RepeatRule {
 	return r;
 }
 
-/**
- * The series of a copy ("Duplicate"): it starts at the source's current occurrence when that is today
- * or later, else at its first date on or after today (today in after-completion mode, or when the source
- * has no date left), so the copy is never overdue from day one. Only the rule in force then is kept
- * (later versions counted their periods from the source's anchor, so they would shift), with "the
- * anchor's weekday / day" spelled out; the end is kept (a passed end date becomes never); no history, not
- * ended, no `anchoredAt`, `countFrom`, reopened or moved dates: it follows the rule.
- */
-export function restartedSeries(task: Task & { recurrence: Recurrence }, records: readonly OccurrenceRecord[], ctx: OccurrenceContext): Recurrence {
-	const rec = task.recurrence;
-	const { today, weekStart } = ctx;
-	const cur = currentOccurrence(task, records, ctx);
-	// Today as a date of the rule: the anchor is a day of the rule's own zone.
-	const from = ownToday(rec, today, ctx.zone);
-	let anchor = from;
-	if (cur !== null && ruleDay(rec, cur, ctx.zone) >= today) anchor = cur;
-	else if (!ruleAt(rec, from).afterCompletion) {
-		const next = generate(compile(rec), dayNum(from), Infinity, weekStart).next();
-		if (next.done !== true) anchor = dateOf(next.value);
-	}
-	// A yearly rule takes its month and day from the anchor: a copy of a Feb 29 series is anchored on its clamped
-	// date (Feb 28), so it falls on Feb 28 in leap years too.
-	const versions = [{ effectiveFrom: anchor, rule: explicitRule(ruleAt(rec, anchor), rec.anchor) }];
-	// An end date that leaves the copy no date of its own is dropped: the sweep would end the copy at once.
-	const end: RepeatEnd = rec.end.kind === "date" && repeatEndProblem(rec.end, { anchor, versions }, weekStart) !== null ? { kind: "never" } : rec.end;
-	const { anchoredAt: _moved, countFrom: _counted, reopened: _reopened, ...rest } = rec;
-	return { ...rest, anchor, versions, end, endedAt: null };
-}
-
-// -- indexes for views ---------------------------------------------------------------
+// -- indexes of records -------------------------------------------------------------
 
 /** A record of one day of a task. */
 type DayRecord = OccurrenceRecord | OccurrenceOverride;
 
 const indexCache = new WeakMap<ReadonlyMap<string, DayRecord>, ReadonlyMap<ID, readonly DayRecord[]>>();
-const NO_RECORDS: readonly OccurrenceRecord[] = [];
-
 /**
  * Records (or overrides) by task, each list sorted by occurrenceDate and frozen. Cached per (immutable) map. Date order
  * is not resolution order: an after-completion record done early can be dated before a record resolved
@@ -1514,29 +1061,6 @@ export function movesResolver(state: { readonly occurrenceOverrides: ReadonlyMap
 			movesCache.set(own, moves);
 		}
 		return moves;
-	};
-}
-
-/**
- * A per-call resolver of the note a task shows: that of `day`, else a plain task's own or a repeating task's on the day
- * it stands on (`noteDayOf`). A task without a day note costs one lookup.
- */
-export function noteResolver(
-	state: { readonly occurrenceRecords: ReadonlyMap<string, OccurrenceRecord>; readonly occurrenceOverrides: ReadonlyMap<string, OccurrenceOverride> },
-	ctx: OccurrenceContext,
-): (task: Task, day?: LocalDate) => DescriptionNote | null {
-	const records = indexOccurrenceRecords(state.occurrenceRecords);
-	const overrides = indexOccurrenceRecords(state.occurrenceOverrides);
-	const days = new Map<Task, LocalDate | null>();
-	return (task, day) => {
-		if (task.recurrence === null && day === undefined) return task.descriptionNote;
-		if (!overrides.has(task.id)) return null;
-		let shown = day ?? days.get(task);
-		if (shown === undefined) {
-			shown = noteDayOf(task, records.get(task.id) ?? NO_RECORDS, ctx);
-			days.set(task, shown);
-		}
-		return shown === null ? null : (state.occurrenceOverrides.get(occurrenceRecordId(task.id, shown))?.note ?? null);
 	};
 }
 
