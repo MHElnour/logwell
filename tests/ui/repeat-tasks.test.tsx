@@ -11,9 +11,8 @@ import { setRepeat } from "../../src/ui/repeatActions";
 import { rule } from "../domain/recurrence-fixtures";
 import { at, click, contextMenu, dateLine, day, dragTo, lastNotice, menuItem, openProp, pressKey, propRow, propValue, q, quickModel, settle, typeInto, undoDepth } from "./app-helpers";
 import { item, openBoard, stubBoardRects } from "./board-helpers";
-import { cal, entries, entry, entryName, openCalendar, stubWeek } from "./calendar-helpers";
+import { cal, entries, entry, entryName, openCalendar, stubMonth, stubWeek } from "./calendar-helpers";
 import { type M7Mount, mountM7, openDetails, rowFor, showInbox, taskById } from "./repeat-helpers";
-import { makeOldSeries } from "../app/old-series";
 
 // What the screens do with a task that keeps its repeat itself (`Task.repeat`): it is a normal task on its date, with the
 // menu entries, the texts and the question of a repeating one. The clock is Thursday 2026-10-01, 12:00 in Europe/Berlin.
@@ -126,6 +125,40 @@ const ENTRIES: { name: string; to: DateSpec; label: string; move: (m: M7Mount) =
 			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-daycol"), { x: 450, y: 870 }, { x: 550, y: 918 });
 		},
 	},
+	{
+		name: "a drag in the month",
+		to: at("2026-10-06", "18:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			await openCalendar(m);
+			await click([...cal(m.root).querySelectorAll("button")].find((b) => b.textContent === "Month"));
+			stubMonth(m.root);
+			await dragTo(entry(cal(m.root), "Gym", ".cp-cal-cell"), { x: 450, y: 50 }, { x: 150, y: 150 });
+		},
+	},
+	{
+		name: "a board drag under another sort",
+		to: at("2026-10-05", "18:00"),
+		label: EDIT_TASK_LABEL,
+		move: async (m) => {
+			await openBoard(m, "Upcoming");
+			await click(m.root.querySelector('.cp-tasks [aria-label="View options"]'));
+			menuItem(m.host.menus.at(-1), "Sort: by priority").run();
+			await settle();
+			const rects = stubBoardRects(m.root);
+			await dragTo(item(m.root, "Gym"), rects.card("Gym"), rects.columns["2026-10-05"]!);
+		},
+	},
+	{
+		name: "a card moved with the keyboard",
+		to: at("2026-10-03", "18:00"),
+		label: MOVE_TASK_LABEL,
+		move: async (m) => {
+			await openBoard(m, "Upcoming");
+			item(m.root, "Gym").focus();
+			await pressKey(item(m.root, "Gym"), "ArrowRight", { altKey: true });
+		},
+	},
 ];
 
 const evening = () => gym(fridays, { scheduled: at(FRI, "18:00") });
@@ -138,7 +171,7 @@ describe("moving the date of a repeating task on screen", () => {
 		await move(m);
 		expect(m.asked).toHaveLength(1);
 		expect([scheduled(m, id), taskById(m, id).repeat]).toEqual([to, before[0]]);
-		expect(m.notices).toEqual([{ message: expect.stringMatching(/^Moved "Gym" to (Mon|Thu|Sat), Oct \d at \d\d:00\.$/u) as string, label }]);
+		expect(m.notices).toEqual([{ message: expect.stringMatching(/^Moved "Gym" to (Mon|Tue|Thu|Sat), Oct \d at \d\d:00\.$/u) as string, label }]);
 		expect(undoDepth(m)).toBe(before[1] + 1);
 		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
 		expect(scheduled(m, id)).toEqual(at(FRI, "18:00"));
@@ -149,7 +182,7 @@ describe("moving the date of a repeating task on screen", () => {
 		m.answer.value = "later";
 		await move(m);
 		expect([scheduled(m, id), taskById(m, id).repeat!.start]).toEqual([to, to]);
-		expect(m.notices).toEqual([{ message: expect.stringMatching(/^"Gym" now repeats from (Mon|Thu|Sat), Oct \d\.$/u) as string, label }]);
+		expect(m.notices).toEqual([{ message: expect.stringMatching(/^"Gym" now repeats from (Mon|Tue|Thu|Sat), Oct \d\.$/u) as string, label }]);
 		expect(await m.host.undoButtons.at(-1)!()).toBe(true);
 		expect(taskById(m, id).repeat!.start).toEqual(at(FRI, "18:00"));
 	});
@@ -208,15 +241,6 @@ describe("moving the date of a repeating task on screen", () => {
 	});
 });
 
-/** The same task with its repeat kept in the older form, a series: what it says is what the new form has to say. */
-async function seriesGym(r: RepeatRule, input: Partial<TaskInput>, end?: RepeatEnd) {
-	const m = await mountM7();
-	const { task } = await m.h.app.tasks.create({ title: "Gym", scheduled: day(FRI), ...input });
-	await makeOldSeries(m.h.app, task.id, r, end);
-	await settle();
-	return { m, id: task.id };
-}
-
 /** What the row and the details say about the repeat of "Gym". */
 async function faces(m: M7Mount) {
 	const mark = q(await row(m), ".cp-meta-repeat").getAttribute("aria-label");
@@ -253,39 +277,38 @@ interface Said {
 	end?: RepeatEnd;
 	/** How many dates were skipped since it started. */
 	skips?: number;
+	/** What the date chip of the details says, after "Date and details: ". */
+	chip: string;
+	/** What the Repeat row of the details says. */
+	line: string;
 	mark: string;
 	coming: string;
 }
 
 const SAID: Said[] = [
-	{ name: "a weekday", mark: "Repeats every Fri", coming: "Next Oct 2, 9, 16 …" },
-	{ name: "a time", input: { scheduled: at(FRI, "18:00") }, mark: "Repeats every Fri at 18:00", coming: "Next Oct 2, 9, 16 …" },
+	{ name: "a weekday", chip: "Tomorrow · every Fri", line: "Every Friday", mark: "Repeats every Fri", coming: "Next Oct 2, 9, 16 …" },
+	{ name: "a time", input: { scheduled: at(FRI, "18:00") }, chip: "Tomorrow, 18:00 · every Fri", line: "Every Friday", mark: "Repeats every Fri at 18:00", coming: "Next Oct 2, 9, 16 …" },
 	{
 		name: "a time of another zone",
 		rule: { ...fridays, time: "23:00", tz: "America/New_York" },
-		mark: "Repeats every Fri at 23:00 New York time",
+		chip: "Sat, Oct 3, 05:00 · every Fri", line: "Every Friday, 23:00 New York time", mark: "Repeats every Fri at 23:00 New York time",
 		coming: "Next Oct 3, 10, 17 …",
 	},
-	{ name: "a number of times", end: { kind: "count", count: 10 }, mark: "Repeats every Fri · ends after 10 times", coming: "Next Oct 2, 9, 16 … Dec 4" },
-	{ name: "a last day", end: { kind: "date", date: "2026-12-31" }, mark: "Repeats every Fri · ends Dec 31", coming: "Next Oct 2, 9, 16 … Dec 25" },
-	{ name: "the last weekday of a month", rule: rule({ freq: "monthly", monthly: { kind: "nth", n: -1, weekday: "FR" } }), input: { scheduled: day("2026-10-30") }, mark: "Repeats monthly on the last Friday", coming: "Next Oct 30, Nov 27, Dec 25 …" },
-	{ name: "February 29, on it", rule: rule({ freq: "yearly" }), input: { scheduled: day("2028-02-29") }, mark: "Repeats yearly on Feb 29", coming: "Next Feb 29, 2028, Feb 28, 2029, Feb 28, 2030 …" },
-	{ name: "February 29, on the 28th of another year", rule: rule({ freq: "yearly" }), input: { scheduled: day("2028-02-29") }, skips: 1, mark: "Repeats yearly on Feb 29", coming: "Next Feb 28 in 2029, 2030, 2031" },
-	{ name: "a count from completion", rule: rule({ interval: 3, afterCompletion: true }), mark: "Repeats 3 days after done", coming: "If done today, next Oct 4" },
+	{ name: "a number of times", end: { kind: "count", count: 10 }, chip: "Tomorrow · every Fri", line: "Every Friday · ends after 10 times", mark: "Repeats every Fri · ends after 10 times", coming: "Next Oct 2, 9, 16 … Dec 4" },
+	{ name: "a last day", end: { kind: "date", date: "2026-12-31" }, chip: "Tomorrow · every Fri", line: "Every Friday · ends Dec 31", mark: "Repeats every Fri · ends Dec 31", coming: "Next Oct 2, 9, 16 … Dec 25" },
+	{ name: "the last weekday of a month", rule: rule({ freq: "monthly", monthly: { kind: "nth", n: -1, weekday: "FR" } }), input: { scheduled: day("2026-10-30") }, chip: "Fri, Oct 30 · monthly on the last Friday", line: "Monthly · last Fri", mark: "Repeats monthly on the last Friday", coming: "Next Oct 30, Nov 27, Dec 25 …" },
+	{ name: "February 29, on it", rule: rule({ freq: "yearly" }), input: { scheduled: day("2028-02-29") }, chip: "Feb 29, 2028 · yearly on Feb 29", line: "Yearly · Feb 29 (or Feb 28)", mark: "Repeats yearly on Feb 29", coming: "Next Feb 29, 2028, Feb 28, 2029, Feb 28, 2030 …" },
+	{ name: "February 29, on the 28th of another year", rule: rule({ freq: "yearly" }), input: { scheduled: day("2028-02-29") }, skips: 1, chip: "Feb 28, 2029 · yearly on Feb 29", line: "Yearly · Feb 29 (or Feb 28)", mark: "Repeats yearly on Feb 29", coming: "Next Feb 28 in 2029, 2030, 2031" },
+	{ name: "a count from completion", rule: rule({ interval: 3, afterCompletion: true }), chip: "Tomorrow · 3 days after done", line: "3 days after done", mark: "Repeats 3 days after done", coming: "If done today, next Oct 4" },
 ];
 
 describe("what a repeating task says about its repeat", () => {
-	it.each(SAID)("$name: the mark, the details and the coming dates, as for a series", async ({ rule: r = fridays, input = {}, end, skips = 0, mark, coming }) => {
-		const said = [];
-		for (const { m, id } of [await gym(r, input, end), await seriesGym(r, input, end)]) {
-			for (let i = 0; i < skips; i++) await run(m, "Skip this occurrence");
-			expect(taskById(m, id).status).toBe("open");
-			said.push({ faces: await faces(m), coming: await comingText(m) });
-			m.unmount();
-		}
-		expect(said[0]).toEqual(said[1]);
-		expect([said[0]!.faces.mark, said[0]!.coming]).toEqual([mark, coming]);
-		expect([said[0]!.faces.canClearDate, said[0]!.faces.hasDeadline]).toEqual([false, false]);
+	it.each(SAID)("$name: the mark, the details and the coming dates", async ({ rule: r = fridays, input = {}, end, skips = 0, mark, chip, line, coming }) => {
+		const { m, id } = await gym(r, input, end);
+		for (let i = 0; i < skips; i++) await run(m, "Skip this occurrence");
+		expect(taskById(m, id).status).toBe("open");
+		expect(await faces(m)).toEqual({ mark, chip: `Date and details: ${chip}`, line, canClearDate: false, hasDeadline: false });
+		expect(await comingText(m)).toBe(coming);
 	});
 
 	it("names the date it is on first among the coming ones, and the weekday of that date in the presets", async () => {

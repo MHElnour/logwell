@@ -806,12 +806,11 @@ describe("due and scheduled in the shared date owner", () => {
 		const open = task("a");
 		const completed = task("b", { status: "completed", completedAt: TS });
 		it.each([
-			["a past day of an open task", open, "2026-10-13", false, true],
-			["today is not missed", open, TODAY, false, false],
-			["a past day already done in its series", open, "2026-10-13", true, false],
-			["a past day of a completed task", completed, "2026-10-13", false, false],
-		] as const)("%s", (_name, t, date, occurrenceDone, missed) => {
-			expect(isDayMissed(t, date, CTX, occurrenceDone)).toBe(missed);
+			["a past day of an open task", open, "2026-10-13", true],
+			["today is not missed", open, TODAY, false],
+			["a past day of a completed task", completed, "2026-10-13", false],
+		] as const)("%s", (_name, t, date, missed) => {
+			expect(isDayMissed(t, date, CTX)).toBe(missed);
 		});
 	});
 

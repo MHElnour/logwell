@@ -21,7 +21,7 @@ export interface SearchSectionState extends Selection {
 }
 
 export function initialSearchState(): SearchSectionState {
-	return { query: "", includeNotes: false, filter: emptyFilter("all"), selectedId: null, selectedDay: null };
+	return { query: "", includeNotes: false, filter: emptyFilter("all"), selectedId: null };
 }
 
 /** Pause after the last change before the notes are read, as for typing. */
@@ -143,7 +143,7 @@ export function SearchSection(props: {
 	const searching = ui.query.trim() !== "";
 	// Counted only while the results are shown.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && searching);
-	const { select, selectedDay } = useSelection(host, ui, setUi);
+	const select = useSelection(setUi);
 	const mainRef = useRef<HTMLElement>(null);
 	useRowFocus({ root: () => mainRef.current, controls: ['input[type="search"]'] });
 
@@ -242,7 +242,6 @@ export function SearchSection(props: {
 								view={`${ui.query}|${JSON.stringify(ui.filter)}`}
 								ctx={ctx}
 								selectedId={ui.selectedId}
-								selectedDay={selectedDay}
 								showCategory={true}
 								emptyText="No tasks match."
 								label="Search results"
@@ -253,7 +252,7 @@ export function SearchSection(props: {
 					</>
 				)}
 			</main>
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
 		</div>
 	);
 }

@@ -12,7 +12,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { movedDate } from "../domain/recurrence-fixtures";
 import { storeOverride } from "../app/harness";
-import { click, contextMenu, dayText, fakeTimers, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem, typeInto } from "./app-helpers";
+import { click, contextMenu, fakeTimers, lastNotice, menuItem, mountNode, openProp, pressKey, propRow, propValue, q, settle, sidebarItem, typeInto } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -423,17 +423,6 @@ describe("Completed history rows", () => {
 		expect(taskById(m, t.id).title).toBe("Weekly review");
 	});
 
-	it("#221: a done row opens the details on its day and is the only row marked; the open row goes back to the current day", async () => {
-		const m = await mountM7();
-		const { section } = await twoDone(m);
-		const marked = () => rowsFor(section, "Weekly review").filter((r) => r.classList.contains("is-selected")).map((r) => r.dataset.occurrence);
-		const heading = () => dayText(section);
-		await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === FRIDAY));
-		expect([marked(), heading()]).toEqual([[FRIDAY], "Fri, Oct 9 · Done"]);
-		await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === undefined));
-		expect([marked(), heading()]).toEqual([[undefined], "Fri, Oct 23"]);
-	});
-
 	describe("the note of a done day", () => {
 		async function noted() {
 			const m = await mountM7();
@@ -473,15 +462,6 @@ describe("Completed history rows", () => {
 			// Not prevented: the browser clicks the button.
 			expect(e.defaultPrevented).toBe(false);
 			expect(section.querySelector(".cp-details")).toBeNull();
-		});
-
-		it("#221: a note that is gone is never created: the row opens its day, which offers to relink it", async () => {
-			const { m, section, opened, button } = await noted();
-			m.h.notes.delete("Friday.md");
-			await click(button());
-			expect(opened).toEqual([]);
-			expect(dayText(section)).toBe("Fri, Oct 9 · Done");
-			expect(q(section, ".cp-description").textContent).toContain("Description note not found");
 		});
 	});
 

@@ -2270,16 +2270,6 @@ body.is-tablet .checkpoint-view .cp-app {
 	gap: 10px;
 }
 
-.checkpoint-view .cp-date-title {
-	min-width: 0;
-	padding: 2px 2px 0;
-	overflow: hidden;
-	color: var(--text-normal);
-	font-weight: var(--font-semibold);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 /* Quick picks, shared by the details date editor and Quick Add's date popover. */
 .checkpoint-quick-add-modal .cp-pop .cp-quick,
 .checkpoint-view .cp-pop .cp-quick,
@@ -2818,7 +2808,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	white-space: nowrap;
 }
 
-/* A small word that acts: Change, Unlink, Move…, Back to Today. */
+/* A small word that acts: Change, Unlink, Relink. */
 .checkpoint-view .cp-details .cp-small-action {
 	flex: none;
 	min-width: 0;
@@ -2841,16 +2831,12 @@ body.is-tablet .checkpoint-view .cp-app {
 	margin-right: -7px;
 }
 
-.checkpoint-view .cp-small-action.is-accent {
-	color: var(--cp-accent-text);
-}
-
 .checkpoint-view .cp-small-action:hover,
 .checkpoint-view .cp-small-action[aria-expanded="true"] {
 	background: var(--background-modifier-hover);
 }
 
-.checkpoint-view .cp-small-action:not(.is-accent):hover {
+.checkpoint-view .cp-small-action:hover {
 	color: var(--text-normal);
 }
 
@@ -5088,10 +5074,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-cal-folded-row.is-completed .cp-cal-entry-text {
 	text-decoration: line-through;
-}
-
-.checkpoint-view .cp-cal-folded-row.is-noted .cp-cal-folded-body {
-	color: var(--text-muted);
 }
 
 /* A short block (under 45 visible minutes) is one line: a fixed one-line body, so a time that does
@@ -10262,82 +10244,31 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	padding: 0;
 }
 
-/* -- The day a repeating task's details show ---------------------------------------------------------- */
+/* -- Calendar repeats -------------------------------------------------------------------------------- */
 
-/* One line for what the day is and one for where it was, each with its action at the end. */
-.checkpoint-view .cp-day-line {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	min-height: 28px;
-	/* As wide as the other lines of the pane, and so is its popover. */
-	margin: 0 calc(-1 * var(--cp-details-bleed));
-	padding: 0 var(--cp-details-bleed);
-	color: var(--text-muted);
-}
-
-.checkpoint-view .cp-day-line > span {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.checkpoint-view .cp-day-line strong {
-	color: var(--text-normal);
-	font-weight: var(--font-semibold);
-}
-
-/* -- Calendar occurrences ---------------------------------------------------------------------------- */
-
-/* Current solid; future faded with a dashed edge; skipped fainter; done is struck through by .is-completed. */
+/* The task's own entry solid; a preview of a coming date faded with a dashed edge. */
 .checkpoint-view .cp-cal-entry.is-future {
 	opacity: 0.55;
 	border-left-style: dashed;
 }
 
-.checkpoint-view .cp-cal-entry.is-skipped {
-	opacity: 0.4;
-}
-
-/* A day that is over or not due is not draggable: it opens, it does not grab. */
+/* A preview of a coming date is not draggable: it opens, it does not grab. */
 .checkpoint-view .cp-calendar:not(.is-dragging) .cp-cal-entry.is-fixed {
 	cursor: pointer;
 }
 
-/* A day kept only for its note: an outline without fill, quiet and never red. */
-.checkpoint-view .cp-cal-entry.is-noted {
-	--cp-cal-bg: transparent;
-	--cp-cal-edge: var(--text-faint);
-	--cp-cal-shadow: none;
-	color: var(--text-muted);
-}
-
-/* The day the details show is never faded. */
-.checkpoint-view .cp-cal-entry.is-repeat.is-selected {
-	opacity: 1;
-}
-
-/* The one being dragged is, also when it is that day or already faded. */
+/* A repeating task that is dragged fades further than another one. */
 .checkpoint-view .cp-cal-entry.is-repeat.is-dragging {
 	opacity: 0.35;
 }
 
-.checkpoint-view .cp-cal-repeat,
-.checkpoint-view .cp-cal-note {
+.checkpoint-view .cp-cal-repeat {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	color: var(--cp-purple-text);
 }
 
-.checkpoint-view .cp-cal-note {
-	color: var(--text-muted);
-}
-
-.checkpoint-view .cp-cal-note svg,
 .checkpoint-view .cp-cal-repeat svg {
 	width: 11px;
 	height: 11px;
@@ -10347,15 +10278,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
    the icon, out of a one-line short block. It leaves the icon and the body's 6 px gap their room, and ellipsizes. */
 .checkpoint-view .cp-cal-repeat + .cp-cal-entry-text {
 	max-width: calc(100% - 17px);
-}
-
-/* The note icon after the title needs the same room again. */
-.checkpoint-view .cp-cal-entry.has-note .cp-cal-entry-text {
-	max-width: calc(100% - 17px);
-}
-
-.checkpoint-view .cp-cal-entry.has-note .cp-cal-repeat + .cp-cal-entry-text {
-	max-width: calc(100% - 34px);
 }
 
 /* == end M7 recurrence == */

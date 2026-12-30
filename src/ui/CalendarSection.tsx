@@ -4,7 +4,6 @@ import { type CalendarTasks, type ViewGroup, calendarTasks, unscheduledRows } fr
 import { type CalendarContext, monthGrid, weekDays } from "../domain/calendar";
 import { type ListEntry, type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
 import { minuteInstant } from "../domain/time";
-import { indexOccurrenceRecords } from "../domain/recurrence";
 import { isUnscheduled } from "../domain/tasks";
 import type { LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
@@ -38,7 +37,7 @@ export interface CalendarSectionState extends Selection {
 }
 
 export function initialCalendarState(today: LocalDate): CalendarSectionState {
-	return { mode: "week", anchor: today, filter: emptyFilter("open"), selectedId: null, selectedDay: null, unscheduledOpen: false, allDayExpanded: false };
+	return { mode: "week", anchor: today, filter: emptyFilter("open"), selectedId: null, unscheduledOpen: false, allDayExpanded: false };
 }
 
 /**
@@ -88,15 +87,11 @@ export function CalendarSection(props: {
 	const { host, state, ctx, ui, setUi } = props;
 	const nowIso = useNowIso(host, props.visible);
 	const weekStart = host.settings().weekStart;
-	// The occurrence records, indexed by task, let the projection place a series' occurrences.
-	const records = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceRecords), [state.occurrenceRecords], new Map());
-	// So do its moved dates and the notes of its days: a day with a note always shows.
-	const overrides = useActiveMemo(props.visible, () => indexOccurrenceRecords(state.occurrenceOverrides), [state.occurrenceOverrides], new Map());
 	const calCtx: CalendarContext = useActiveMemo(
 		props.visible,
-		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, movesOf: ctx.movesOf, note: ctx.note }),
-		[ctx.zone, ctx.today, nowIso, weekStart, records, overrides, ctx.movesOf, ctx.note],
-		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart, records, overrides, movesOf: ctx.movesOf, note: ctx.note },
+		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart }),
+		[ctx.zone, ctx.today, nowIso, weekStart],
+		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart },
 	);
 	// Only the open Unscheduled drawer lists tasks with a subtask count.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && ui.unscheduledOpen);
@@ -132,8 +127,7 @@ export function CalendarSection(props: {
 		props.visible,
 		// An open drawer counts its rows: the count is not read twice.
 		() => calendarTasks(state, ctx, ui.filter, index, { count: !ui.unscheduledOpen }),
-		// The filter reads the effective schedule: completing or skipping an occurrence changes no task, only its records.
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, ui.unscheduledOpen],
+		[index, state.tasks, ui.filter, ctx.today, ctx.zone, ui.unscheduledOpen],
 		NO_TASKS,
 	);
 	const tasks: readonly Task[] = cal.dated;
@@ -145,11 +139,11 @@ export function CalendarSection(props: {
 	const unscheduled = useActiveMemo<ListEntry[]>(
 		props.visible && ui.unscheduledOpen,
 		() => unscheduledRows(state, ctx, ui.filter, index),
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart],
+		[index, state.tasks, ui.filter, ctx.today, ctx.zone],
 		NO_ENTRIES,
 	);
 
-	const { select, selectedDay } = useSelection(host, ui, setUi);
+	const select = useSelection(setUi);
 	const openWeek = (date: LocalDate) => setUi((s) => ({ ...s, mode: "week", anchor: date }));
 
 	const title = ui.mode === "week" ? weekTitle(days) : monthTitle(ui.anchor);
@@ -189,7 +183,6 @@ export function CalendarSection(props: {
 							ctx={calCtx}
 							labelId={titleId}
 							selectedId={ui.selectedId}
-							selectedDay={selectedDay}
 							onSelect={select}
 							visible={props.visible}
 							scrollMemo={scrollMemo}
@@ -207,7 +200,6 @@ export function CalendarSection(props: {
 							ctx={calCtx}
 							labelId={titleId}
 							selectedId={ui.selectedId}
-							selectedDay={selectedDay}
 							onSelect={select}
 							onOpenWeek={openWeek}
 							dnd={dnd}
@@ -251,7 +243,6 @@ export function CalendarSection(props: {
 						groups={groups}
 						ctx={ctx}
 						selectedId={ui.selectedId}
-						selectedDay={selectedDay}
 						showCategory={true}
 						emptyText="No unscheduled tasks."
 						label="Unscheduled tasks"
@@ -263,7 +254,7 @@ export function CalendarSection(props: {
 					/>
 				</aside>
 			)}
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
 		</div>
 	);
 }

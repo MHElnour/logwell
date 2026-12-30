@@ -8,7 +8,6 @@ import { DomainError } from "../../src/domain/errors";
 import { groupByOptions } from "../../src/domain/groupBy";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { emptyFilter, entryOf, filterTasks, type QueryContext, type TaskFilter, type TaskSort } from "../../src/domain/queries";
-import { indexOccurrenceRecords } from "../../src/domain/recurrence";
 import { tagPrefixes } from "../../src/domain/tags";
 import { compareTasksBySortKey, type SubtaskCount, subtaskCounts } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
@@ -111,8 +110,7 @@ describe("the task index", () => {
 	 */
 	function menuViewDifferences(state: DbData, ctx: QueryContext, index: TaskIndex, held: ReadonlySet<ID>, now: string): string[] {
 		const out: string[] = [];
-		const records = indexOccurrenceRecords(state.occurrenceRecords);
-		const calCtx: CalendarContext = { zone: ctx.zone, today: ctx.today, now, weekStart: ctx.weekStart, records, overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: ctx.movesOf };
+		const calCtx: CalendarContext = { zone: ctx.zone, today: ctx.today, now, weekStart: ctx.weekStart };
 		const week = weekDays(ctx.today, ctx.weekStart);
 		const nextWeek = weekDays(addDays(ctx.today, 7), ctx.weekStart);
 		const grid = monthGrid(ctx.today, ctx.weekStart);

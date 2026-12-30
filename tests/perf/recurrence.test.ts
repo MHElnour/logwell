@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildList, sidebarCounts } from "../../src/app/views";
-import { type CalendarContext, layoutMonth, monthGrid } from "../../src/domain/calendar";
 import { type QueryContext, emptyFilter } from "../../src/domain/queries";
 import { comingDates, indexOccurrenceRecords, movesResolver, occurrenceRecordId, occurrencesBetween, scheduleResolver } from "../../src/domain/recurrence";
 import type { OccurrenceOverride, OccurrenceRecord, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { createEmptyDb } from "../../src/persistence/schema";
 import type { DbData } from "../../src/persistence/schema";
-import { elapsed, measured, median, perfLog, timeBoth } from "./measure";
+import { elapsed, median, perfLog, timeBoth } from "./measure";
 import { addDays } from "../../src/domain/time";
 import { appHarness } from "../app/harness";
 import { taskId } from "./view-edit-fixture";
@@ -137,18 +136,6 @@ const full = seed(TASKS, REPEATING);
 const quarter = seed(TASKS / 4, REPEATING / 4);
 const log = (name: string, ms: number): void => perfLog(`recurrence ${name}: ${ms.toFixed(1)} ms`);
 
-/** Time of a month of the calendar over every series of `s`. */
-function monthTime(s: Seed): number {
-	const grid = monthGrid("2026-10-01", "MO");
-	return medianRun(() => {
-		const state = stateOf(s);
-		const cal: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: movesResolver(state) };
-		const { result: cells, ms } = measured(() => layoutMonth(state.tasks.values(), grid, "2026-10", cal).flat());
-		expect(cells.reduce((n, c) => n + c.count, 0)).toBeGreaterThan(s === full ? REPEATING : REPEATING / 4);
-		return ms;
-	});
-}
-
 describe("target-scale views with 500 repeating tasks", () => {
 	it("the seed has the shape the test promises", () => {
 		expect(full.tasks.size).toBe(TASKS);
@@ -172,16 +159,6 @@ describe("target-scale views with 500 repeating tasks", () => {
 			expect(new Set(ids).size).toBe(ids.length);
 		});
 		log("upcoming", ms);
-	});
-
-	it("a month of the calendar projects every series, in time that grows linearly with the tasks", () => {
-		// A month shows ~40 occurrences of every series; the timed ones each need a Luxon conversion per day (the same
-		// cost a plain timed task has).
-		const small = monthTime(quarter);
-		const large = monthTime(full);
-		log("month", large);
-		perfLog(`recurrence month, scale 1,250 -> 5,000: ${(large / Math.max(small, 0.01)).toFixed(1)}x`);
-		expect(large, `${small.toFixed(1)} ms -> ${large.toFixed(1)} ms`).toBeLessThan(small * GROWTH + NOISE_MS);
 	});
 
 	it("#264: series left untouched for ten years take about as long as series left for a month", () => {
@@ -223,13 +200,11 @@ describe("target-scale views with 500 repeating tasks", () => {
 		}
 		expect([...overrides.values()].filter((o) => o.movedTo !== undefined).length).toBeGreaterThan(REPEATING);
 		const moved: DbData = { ...stateOf(full), occurrenceOverrides: overrides };
-		const grid = monthGrid("2026-10-01", "MO");
 		// A fresh resolver each time, as after a change; the index by task belongs to the map and is built once.
 		const read = (state: DbData) => {
 			const movesOf = movesResolver(state);
 			const schedule = scheduleResolver(state, { ...ctxBase, movesOf });
 			for (const t of state.tasks.values()) schedule(t);
-			layoutMonth(state.tasks.values(), grid, "2026-10", { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf });
 		};
 		const { small, large } = timeBoth(() => read(plain), () => read(moved));
 		perfLog(`recurrence 500 series, without moved dates: ${small.toFixed(1)} ms, with 1,500 and 50,000 noted days: ${large.toFixed(1)} ms`);

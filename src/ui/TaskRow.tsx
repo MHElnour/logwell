@@ -31,7 +31,7 @@ interface RowProps {
 	/** This task's subtask totals, from a map built once per list render. */
 	subtasks: SubtaskCount | undefined;
 	/** A done day of a repeating task opens on that day. */
-	onSelect: (id: ID, day?: LocalDate) => void;
+	onSelect: (id: ID) => void;
 	/** The row is being dragged (the matrix): it stays in place, dimmed. State, so a re-render keeps it. */
 	dragging?: boolean;
 	/** Show the "Urgent · Important" chip; false inside the matrix, where the quadrant says it. */
@@ -54,10 +54,10 @@ export const TaskRow = memoComponent(TaskRowView, sameRow);
 
 /**
  * A `TaskRow` for `entry` in a list, a board column or a matrix quadrant: selected when it is the row of the
- * selected task's selected day (its own row for the current day), with its subtask totals from `counts`. `extra` adds what only some callers pass (drag state, set position, block ops).
+ * selected task, with its subtask totals from `counts`. `extra` adds what only some callers pass (drag state, set position, block ops).
  */
 export function taskRowFor(
-	list: Pick<RowProps, "host" | "state" | "ctx" | "onSelect"> & { selectedId: ID | null; selectedDay: LocalDate | null },
+	list: Pick<RowProps, "host" | "state" | "ctx" | "onSelect"> & { selectedId: ID | null },
 	counts: ReadonlyMap<ID, SubtaskCount>,
 	entry: ListEntry,
 	showCategory: boolean,
@@ -70,7 +70,7 @@ export function taskRowFor(
 			state={list.state}
 			entry={entry}
 			ctx={list.ctx}
-			selected={entry.task.id === list.selectedId && (entry.occurrence?.date ?? null) === list.selectedDay}
+			selected={entry.task.id === list.selectedId}
 			showCategory={showCategory}
 			subtasks={counts.get(entry.task.id)}
 			onSelect={list.onSelect}
@@ -111,7 +111,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 	// The date is the effective schedule (the current occurrence of a repeating task), not task.scheduled.
 	const due = occurrence !== null ? null : dueSpecOf(task, entry.schedule);
 	const tone = toneOf(done, due, ctx);
-	const open = () => onSelect(task.id, occurrence?.date);
+	const open = () => onSelect(task.id);
 	const rowRef = useRef<HTMLDivElement>(null);
 	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, entry.schedule, rowRef, occurrence?.date ?? null, block?.complete);
 	const menuFor = (el: HTMLElement) => (occurrence === null ? taskMenu(host, task, entry.schedule, ctx.today, open, el) : occurrenceMenu(host, task, occurrence.date, open));

@@ -50,15 +50,10 @@ export interface PickerEnv {
 	today: LocalDate;
 	weekStart: WeekStart;
 	/**
-	 * The first date of the series being edited (the details pane), which a yearly rule keeps, and any rule that names no
-	 * day: they name it instead of `anchor`. Absent for a task that does not repeat yet.
+	 * For a task that repeats: the date the words of its rule take their day from while only the end changes. Any other rule
+	 * starts on `anchor`, and takes its day from there.
 	 */
-	seriesAnchor?: LocalDate;
-	/**
-	 * For a task that keeps its own repeat: the date the words of its rule take their day from, while only the end changes.
-	 * Any other rule starts on `anchor`, and takes its day from there.
-	 */
-	keptAnchor?: LocalDate;
+	repeatStart?: LocalDate;
 	/** The end a repeat without one of its own gets: an end typed in Quick Add. The editor opens with it. */
 	end?: RepeatEnd;
 	/** The next `n` dates the task will have with this repeat, and its last one, or why it cannot have it: the only check of an end against its series. */
@@ -69,7 +64,7 @@ export interface PickerEnv {
 // -- Presets ----------------------------------------------------------------------------
 
 /** The preset listbox. A pick other than "Custom…" applies at once (`onPick`, null = Never); "Custom…" opens the editor (`onCustom`). */
-export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "seriesAnchor" | "keptAnchor"> & {
+export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "repeatStart"> & {
 	value: RepeatChoice | null;
 	/** Names the listbox (an element id). */
 	labelledBy: string;
@@ -83,10 +78,10 @@ export function RepeatPresets(props: Pick<PickerEnv, "host" | "anchor" | "series
 	const { value, anchor } = props;
 	const current = presetOf(value, anchor);
 	// Picking "Yearly" on a yearly repeat keeps it as it is.
-	const yearlyAnchor = props.seriesAnchor ?? (current === "yearly" ? props.keptAnchor : undefined);
+	const yearlyAnchor = current === "yearly" ? props.repeatStart : undefined;
 	const choose = (id: PresetId) => {
 		if (id === "custom") props.onCustom();
-		// The preset the value already is stays as stored (a series made "every Friday" with no explicit weekday is not rewritten).
+		// The preset the value already is stays as stored (a repeat made "every Friday" with no explicit weekday is not rewritten).
 		else if (id === current) props.onPick(value);
 		else props.onPick(presetChoice(id, value, props.explicitFor));
 	};
@@ -137,8 +132,8 @@ export function RepeatCustom(props: CustomProps) {
 	const [opened] = useState(() => draftOf(value, props.anchor, props.end));
 	const [draft, setDraft] = useState<RepeatDraft>(opened);
 	const isSameRule = value !== null && sameDraft({ ...draft, endKind: opened.endKind, endDate: opened.endDate, endCount: opened.endCount }, opened);
-	/** The date a rule that names no day follows: the first of the series, or what the rule keeps. */
-	const start = props.seriesAnchor ?? (isSameRule ? props.keptAnchor : undefined) ?? props.anchor;
+	/** The date a rule that names no day follows. */
+	const start = (isSameRule ? props.repeatStart : undefined) ?? props.anchor;
 	const set = (patch: Partial<RepeatDraft>) => setDraft((d) => ({ ...d, ...patch }));
 	const [isPickingEnd, setPickingEnd] = useState(false);
 	// What has the focus when the editor appears: the interval first, and the date button on the way back from the month.

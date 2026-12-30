@@ -175,17 +175,14 @@ export function rowDateText(spec: DateSpec, zone: string, today: LocalDate, grou
 	return formatDateSpec(spec, zone, today);
 }
 
-/**
- * The details chip: "Today, 19:00 · 45m", or "No date". `opts.schedule` is the effective schedule and
- * `opts.repeat` the short rule text, so a repeating task reads "Fri, Oct 9 · every Fri".
- */
+/** The details chip: "Today, 19:00 · 45m", or "No date". With `opts.repeat`, the short rule text, a repeating task reads "Fri, Oct 9 · every Fri". */
 export function detailsDateText(
 	task: Pick<Task, "scheduled" | "deadline" | "plannedDurationMin">,
 	zone: string,
 	today: LocalDate,
-	opts: { schedule?: DateSpec | null; repeat?: string | null } = {},
+	opts: { repeat?: string | null } = {},
 ): string {
-	const spec = dueSpecOf(task, opts.schedule);
+	const spec = dueSpecOf(task);
 	const repeat = opts.repeat ?? null;
 	const extras = [...(repeat === null ? [] : [repeat]), ...(task.plannedDurationMin === null ? [] : [formatDuration(task.plannedDurationMin)])];
 	return [spec === null ? "No date" : formatDateSpec(spec, zone, today, ", "), ...extras].join(" · ");

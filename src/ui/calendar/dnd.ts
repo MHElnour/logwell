@@ -15,7 +15,6 @@ import {
 import { DAY_MIN, daysBetween, fmtMin, wallDateOf, wallMinutesOf } from "../../domain/time";
 import type { DateSpec, ID, LocalDate, Task } from "../../domain/types";
 import { writeTask } from "../actions";
-import { movableSpec, moveRefusal } from "../repeatActions";
 import { type DragPoint, beginPointerDrag, createAutoScroller, hitTest, overElement } from "../drag";
 import { useDragController } from "../useDragController";
 import type { UiHost } from "../host";
@@ -23,18 +22,17 @@ import { HOUR_PX } from "./geometry";
 
 // Calendar drag and drop. The pointer is turned into a target (a day column, an
 // all-day cell or a month cell) by hit testing the rendered elements; the value to store comes from
-// the pure helpers in src/domain/calendar.ts. One drop is one write (`writeTask`). `day` is the occurrence dragged,
-// the current or a coming date of a repeating task; null for a plain task, whose own schedule moves.
+// the pure helpers in src/domain/calendar.ts. One drop is one write (`writeTask`).
 
 type DragSource =
-	/** A timed block (either half of a split one): moves the whole task, or the one date. */
-	| { kind: "timed"; task: Task; day: LocalDate | null; seg: TimedSegment }
+	/** A timed block (either half of a split one): moves the whole task. */
+	| { kind: "timed"; task: Task; seg: TimedSegment }
 	/** The bottom-edge handle of a timed block. */
 	| { kind: "resize"; task: Task; seg: TimedSegment }
 	/** A date-only entry of the week's all-day row. */
-	| { kind: "allday"; task: Task; day: LocalDate | null }
+	| { kind: "allday"; task: Task }
 	/** Any non-deadline entry of the month grid; it keeps its time of day. */
-	| { kind: "month"; task: Task; day: LocalDate | null }
+	| { kind: "month"; task: Task }
 	/** A row of the unscheduled drawer. */
 	| { kind: "drawer"; task: Task };
 
@@ -57,8 +55,8 @@ const NONE: Resolved = { ghost: null, patch: null, message: "" };
 
 export interface CalDnd {
 	ghost: Ghost | null;
-	/** What is being dragged, for the dimmed original: a task, and the occurrence of a repeating one. */
-	dragging: { id: ID; day: LocalDate | null } | null;
+	/** The task being dragged, for the dimmed original. */
+	dragging: ID | null;
 	start: (e: PointerEvent, el: HTMLElement, src: DragSource) => void;
 }
 
@@ -69,19 +67,6 @@ const scrollerOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".cp-c
 
 /** What scrolls under a drag: the week grid, or the month grid when its rows outgrow the view. */
 const scrollables = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".cp-cal-scroller, .cp-cal-month-grid")];
-
-/** What the source shows and moves: the date dragged, or a plain task's schedule. Null when that date is no longer to come. */
-const specOf = (host: UiHost, task: Task, day: LocalDate | null): DateSpec | null => (day === null ? task.scheduled : movableSpec(host, task, day));
-
-/** Whether the source can move: a plain task, or a date of a repeating one that is the current or a coming one. */
-const canDrag = (host: UiHost, task: Task, day: LocalDate | null): boolean => (day === null ? task.recurrence === null : specOf(host, task, day) !== null);
-
-/** The ghost of a target where the dragged date cannot go at all. */
-function refusedGhost(ghost: Ghost): Ghost {
-	if (ghost.kind === "refused") return ghost;
-	const { taskId } = ghost;
-	return ghost.kind === "slot" ? { kind: "refused", taskId, date: ghost.colDate, area: "grid" } : { kind: "refused", taskId, date: ghost.date, area: ghost.area };
-}
 
 const dateOf = (el: Element): LocalDate => el.getAttribute("data-date") ?? "";
 
@@ -108,22 +93,18 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 		setDragging(null);
 	};
 
-	const resolve = (src: DragSource, spec: DateSpec | null, p: DragPoint, origin: DragPoint, scrollTop0: number): Resolved => {
+	const resolve = (src: DragSource, p: DragPoint, origin: DragPoint, scrollTop0: number): Resolved => {
 		const { ctx: c, getRoot: root } = live.current;
 		const el = root();
 		if (el === null) return NONE;
 		// The grid may scroll during the drag; the block moves with the content, not the pointer alone.
 		const scrollDelta = (scrollerOf(el)?.scrollTop ?? 0) - scrollTop0;
-		return resolveDrop(src, spec, p, origin, el, c.zone, scrollDelta);
+		return resolveDrop(src, p, origin, el, c.zone, scrollDelta);
 	};
 
 	const start = (e: PointerEvent, el: HTMLElement, src: DragSource) => {
 		if (ctrl.current?.active) return;
 		const id = src.task.id;
-		// Resizing a block changes the length of every date, so a repeating one has no handle; the drawer has no repeating task.
-		const day = "day" in src ? src.day : null;
-		if (!canDrag(host, src.task, day)) return;
-		const spec = specOf(host, src.task, day);
 		let scrollTop0 = 0;
 		let last: { p: DragPoint; origin: DragPoint } | null = null;
 		let scroller: ReturnType<typeof createAutoScroller> | null = null;
@@ -141,13 +122,11 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 		const move = (p: DragPoint, origin: DragPoint) => {
 			last = { p, origin };
 			scroller?.update(p);
-			const r = resolve(src, spec, p, origin, scrollTop0);
+			const r = resolve(src, p, origin, scrollTop0);
 			const key = JSON.stringify(r.ghost);
 			if (key === lastKey.current) return;
 			lastKey.current = key;
-			const to = r.patch?.scheduled ?? null;
-			const isRefused = r.ghost !== null && day !== null && to !== null && moveRefusal(live.current.host.app.recurrence.moveChoices(id, day, to)) !== null;
-			setGhost(isRefused && r.ghost !== null ? refusedGhost(r.ghost) : r.ghost);
+			setGhost(r.ghost);
 		};
 		ctrl.current = beginPointerDrag(e, el, {
 			onStart: () => {
@@ -162,19 +141,18 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 					// Scroll does not bubble, so listen in the capture phase.
 					root.addEventListener("scroll", onScroll, true);
 				}
-				setDragging({ id, day });
+				setDragging(id);
 			},
 			onMove: move,
 			onDrop: (p, origin) => {
 				const { host: h } = live.current;
-				// The task as it is now (a sync or another device may have changed it during the drag). One deleted, one
-				// that started or stopped repeating, and a date no longer to come do not move.
+				// The task as it is now (a sync or another device may have changed it during the drag); a deleted one does not move.
 				const task = h.app.store.state.tasks.get(id);
-				const r = task === undefined || !canDrag(h, task, day) ? NONE : resolve({ ...src, task }, specOf(h, task, day), p, origin, scrollTop0);
+				const r = task === undefined ? NONE : resolve({ ...src, task }, p, origin, scrollTop0);
 				endScroll();
 				clear();
 				if (task === undefined || r.patch === null) return;
-				void writeTask(h, task, r.patch, { day: day ?? undefined, message: r.message });
+				void writeTask(h, task, r.patch, { message: r.message });
 			},
 			onCancel: () => {
 				endScroll();
@@ -189,8 +167,6 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 /** Where the pointer is, and what dropping there would store. Pure with respect to state; reads layout from the DOM. */
 function resolveDrop(
 	src: DragSource,
-	/** What the source shows now (`specOf`); null for a row of the drawer. */
-	sched: DateSpec | null,
 	p: DragPoint,
 	origin: DragPoint,
 	root: HTMLElement,
@@ -202,6 +178,8 @@ function resolveDrop(
 	const all = <T extends HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
 	const task = src.task;
 	const title = task.title;
+	/** What the source shows now; null for a row of the drawer. */
+	const sched = task.scheduled;
 
 	/** The day column under the pointer, only where the grid is visible (not behind the sticky header, inside the scroller). */
 	const gridCol = (): HTMLElement | null => {

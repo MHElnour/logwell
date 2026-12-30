@@ -211,7 +211,7 @@ describe("dragging a row to another group", () => {
 					state={state}
 					groups={groups}
 					ctx={ctx}
-					selectedId={null} selectedDay={null}
+					selectedId={null}
 					showCategory={false}
 					emptyText=""
 					label="List"

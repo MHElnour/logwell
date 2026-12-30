@@ -8,11 +8,10 @@ import { drainPromises } from "../helpers";
 import { atSchema, DB_PATH, day, descendant, emptyDbText, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { LINK_NOTE_LABEL, UNLINK_NOTE_LABEL } from "../../src/app/TaskService";
 import { buildList, calendarTasks, linkedNotes } from "../../src/app/views";
-import { layoutWeek } from "../../src/domain/calendar";
-import { emptyFilter, noteOf, type StatusFilter } from "../../src/domain/queries";
+import { emptyFilter, noteOf } from "../../src/domain/queries";
 import { indexOccurrenceRecords, projectOccurrences } from "../../src/domain/recurrence";
 import type { DateSpec } from "../../src/domain/types";
-import { dateRange, movedDate, rule } from "../domain/recurrence-fixtures";
+import { movedDate, rule } from "../domain/recurrence-fixtures";
 import { type AppHarness, appHarness, expectDomainError, makeReadOnly, makeWritable, reopen, storeOverride, waitFor } from "./harness";
 import { readHeader } from "../../src/persistence/serializer";
 import { useOldSeries } from "./old-series";
@@ -733,15 +732,6 @@ describe("the notes of a repeating task's days", () => {
 		const { occurrenceRecords, occurrenceOverrides } = h.app.store.state;
 		return Object.fromEntries(projectOccurrences(task(h, id), of(occurrenceRecords), "2026-10-01", "2026-10-07", h.app.queryContext(), of(occurrenceOverrides)).map((o) => [o.date, o.kind]));
 	};
-	/** What the Calendar section draws of the task from Oct 1 to Oct 7 with this status in its view menu, by date; "task" is its own schedule. */
-	const drawn = (h: AppHarness, id: string, status: StatusFilter = "open"): Record<string, string> => {
-		const { state } = h.app.store;
-		const ctx = h.app.queryContext();
-		const { dated } = calendarTasks(state, ctx, emptyFilter(status), h.app.tasks.lists);
-		const records = indexOccurrenceRecords(state.occurrenceRecords);
-		const { allDay } = layoutWeek(dated, dateRange("2026-10-01", "2026-10-07"), { ...ctx, now: h.app.store.now(), records, overrides: indexOccurrenceRecords(state.occurrenceOverrides) });
-		return Object.fromEntries([...allDay].map(([date, entries]) => [date, entries.filter((e) => e.task.id === id).map((e) => e.occurrence ?? "task").join()] as const).filter(([, kinds]) => kinds !== ""));
-	};
 	/** The collections a note command writes, to compare before and after an Undo. */
 	const written = (h: AppHarness) => {
 		const { tasks, occurrenceRecords, occurrenceOverrides, syncLinks } = h.app.store.state;
@@ -903,16 +893,6 @@ describe("the notes of a repeating task's days", () => {
 			await expectDomainError(h.app.recurrence.complete(id, "2026-10-03"), "InvalidValue", "This repeat has ended.");
 			await undoable(h, () => h.app.tasks.reopen(id));
 			expect(calendar(h, id)).toMatchObject({ "2026-10-03": "missed", "2026-10-05": "current" });
-		});
-
-		it("#221: the days of a stopped repeat show in the calendar only with completed tasks shown, one kept for its note like the done ones", async () => {
-			const { h, id } = await gym({ "2026-10-03": "Saturday.md" });
-			await h.app.recurrence.complete(id, "2026-10-01");
-			expect(drawn(h, id)).toMatchObject({ "2026-10-01": "done", "2026-10-03": "missed" });
-			await h.app.recurrence.stop(id);
-			expect(drawn(h, id, "open")).toEqual({});
-			expect(drawn(h, id, "all")).toEqual({ "2026-10-01": "done", "2026-10-03": "noted" });
-			expect(drawn(h, id, "completed")).toEqual({ "2026-10-01": "done", "2026-10-03": "noted" });
 		});
 
 		it("#221: moving the repeat to another date moves no note", async () => {
@@ -1103,7 +1083,6 @@ describe("the notes of a repeating task's days", () => {
 			await undoable(h, () => h.app.recurrence.setRepeat(id, null));
 			expect(task(h, id)).toMatchObject({ recurrence: null, scheduled: to, descriptionNote: { path: "Monday.md" } });
 			expect(own(h, id, "2026-10-05")).toBeUndefined();
-			expect(drawn(h, id)).toEqual({});
 		});
 
 		it("#13: a task made to repeat links its note to its first day, moved or not", async () => {
@@ -1136,29 +1115,15 @@ describe("the notes of a repeating task's days", () => {
 			await h.app.recurrence.setRepeat(id, null);
 			return { h, id };
 		}
-		const KEPT = { "2026-10-01": "done", "2026-10-02": "noted", "2026-10-03": "done" };
-
-		it("#221: the done days and the days with a note stay in the calendar, whatever date the task has", async () => {
+		it("#221: the done days and the days with a note keep the task among the calendar's, whatever date it has", async () => {
 			const { h, id } = await never();
-			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-05": "task" });
-			// Moved to a kept day, the task shows beside it.
-			await h.app.tasks.update(id, { scheduled: day("2026-10-03") });
-			expect(drawn(h, id)).toEqual({ ...KEPT, "2026-10-03": "task,done" });
 			await h.app.tasks.update(id, { scheduled: null });
-			expect(drawn(h, id)).toEqual(KEPT);
-			expect(drawn(h, id, "completed")).toEqual({});
 			const { state } = h.app.store;
 			for (const index of [h.app.tasks.lists, undefined]) {
 				const cal = calendarTasks(state, h.app.queryContext(), emptyFilter("open"), index);
 				expect(cal.unscheduledCount).toBe(1);
 				expect(cal.dated.map((t) => t.id)).toEqual([id]);
 			}
-			await h.app.tasks.update(id, { deadline: day("2026-10-20") });
-			expect(drawn(h, id)).toEqual(KEPT);
-			// The view menu still decides: the task is completed now, and in the Inbox.
-			await h.app.tasks.complete(id);
-			expect(drawn(h, id)).toEqual({});
-			expect(drawn(h, id, "all")).toEqual(KEPT);
 		});
 
 		it("#221: a task without a date that never repeated is no calendar task", async () => {

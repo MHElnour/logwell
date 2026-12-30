@@ -163,14 +163,9 @@ function hasPastSchedule(task: Task, ctx: QueryContext): boolean {
 	return s !== null && s < ctx.today;
 }
 
-/** Open work: an open task, and for one occurrence of a series, one not already done. Only open work is ever missed. */
-export function isOpenWork(task: Task, occurrenceDone = false): boolean {
-	return !occurrenceDone && isOpen(task);
-}
-
-/** A schedule day before today on open work (`occurrenceDone`: the day is a series occurrence already done). */
-export function isDayMissed(task: Task, date: LocalDate, ctx: Pick<QueryContext, "today">, occurrenceDone = false): boolean {
-	return date < ctx.today && isOpenWork(task, occurrenceDone);
+/** A schedule day before today on an open task; a completed task is never missed. */
+export function isDayMissed(task: Task, date: LocalDate, ctx: Pick<QueryContext, "today">): boolean {
+	return date < ctx.today && isOpen(task);
 }
 
 /** The schedule (a repeating task's current occurrence) has passed and the task is still open. */
@@ -190,7 +185,7 @@ export function isOverdue(task: Task, ctx: QueryContext): boolean {
 }
 
 /** The deadline has passed and the task is still open. */
-export function isDeadlineMissed(task: Task, ctx: QueryContext): boolean {
+export function isDeadlineMissed(task: Task, ctx: Pick<QueryContext, "today" | "zone">): boolean {
 	const d = specDate(task.deadline, ctx.zone);
 	return isOpen(task) && d !== null && d < ctx.today;
 }

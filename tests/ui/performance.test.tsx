@@ -118,7 +118,7 @@ function tallScroller(): HTMLElement {
 function drawInbox({ state, host, ctx }: Awaited<ReturnType<typeof bigState>>, container: HTMLElement): void {
 	const groups = buildList(state, { kind: "inbox" }, ctx, emptyFilter(), "").groups;
 	void act(() =>
-		render(<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} selectedDay={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />, container),
+		render(<TaskList host={host} state={state} groups={groups} ctx={ctx} selectedId={null} showCategory={false} emptyText="" label="Inbox" onSelect={() => undefined} />, container),
 	);
 }
 

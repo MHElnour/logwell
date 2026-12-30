@@ -57,12 +57,6 @@ export function notifyMoved(host: UiHost, patch: TaskPatch, { task, reanchored }
 	return true;
 }
 
-/** What `date` of a repeating task shows while it can still move, being the current date or a coming one; else null. */
-export function movableSpec(host: UiHost, task: Task, date: LocalDate): DateSpec | null {
-	const kind = task.recurrence === null ? null : host.app.tasks.dayKind(task.id, date);
-	return kind === "current" || kind === "future" ? occurrenceSpec(task, date, host.app.queryContext(), recordsIn(host, task)) : null;
-}
-
 /** Why `date` cannot move to `to` at all, neither alone nor with the later ones; null when it can. */
 export function moveRefusal(choices: MoveChoices): string | null {
 	return choices.later === null ? null : choices.only;

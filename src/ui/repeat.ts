@@ -185,12 +185,12 @@ export function presetOf(choice: RepeatChoice | null, anchor: LocalDate): Preset
 	return r.monthly?.kind === "day" && r.monthly.day === Number(anchor.slice(8, 10)) ? "monthly" : "custom";
 }
 
-/** The small text of a preset: "Mon–Fri", "on Friday", "on the 9th", "on Oct 9". Yearly keeps the first date of a series that is edited (`seriesAnchor`). */
-export function presetHint(id: PresetId, anchor: LocalDate, seriesAnchor = anchor): string | null {
+/** The small text of a preset: "Mon–Fri", "on Friday", "on the 9th", "on Oct 9". Yearly keeps the date a repeat that is edited starts from (`yearlyAnchor`). */
+export function presetHint(id: PresetId, anchor: LocalDate, yearlyAnchor = anchor): string | null {
 	if (id === "weekday") return "Mon–Fri";
 	if (id === "weekly") return `on ${WEEKDAY_LONG[weekdayOf(anchor)]}`;
 	if (id === "monthly") return `on the ${ordinal(Number(anchor.slice(8, 10)))}`;
-	if (id === "yearly") return `on ${monthDayText(seriesAnchor)}`;
+	if (id === "yearly") return `on ${monthDayText(yearlyAnchor)}`;
 	return null;
 }
 

@@ -3,7 +3,7 @@ import type { QueryContext } from "../domain/queries";
 import type { DateSpec, LocalDate } from "../domain/types";
 import { readTimeText } from "../parsing";
 import { Icon, IconButton, SrOnly } from "./common";
-import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, dateReader, problemProps, typeFromDay } from "./DateField";
+import { DateField, NOT_A_DATE_TEXT, dateReader, problemProps, typeFromDay } from "./DateField";
 import type { PopoverLook } from "./LinePopover";
 import { type DateInputs, fullDate, specFromInputs, specInputs } from "./format";
 import type { UiHost } from "./host";
@@ -39,9 +39,6 @@ const timeOf = (e: Entry): string | null => (timeTextOf(e).trim() === "" ? "" : 
  * Edits a date with an optional time, for a popover of the task details: a line to type a date, quick picks, a month and
  * a line for the time. What is entered waits in `waiting` and is saved when the editor closes, however it does,
  * unless a text in it is no date or no time, or the popover dropped it. Today, Tomorrow, Next week, Tonight and Clear close it at once.
- *
- * With `isMove` it asks where a day of a repeating task goes: only the Move button (and Enter) saves, and a day with a
- * time keeps having one, a day without one gets none.
  */
 export function DateEditor(props: {
 	host: UiHost;
@@ -49,16 +46,13 @@ export function DateEditor(props: {
 	titleId: string;
 	title: string;
 	value: DateSpec | null;
-	/** The day of a repeating task that is edited, or null. */
-	day: LocalDate | null;
 	/** Holds the finished entry that is not saved yet; the editor opens with it. */
 	waiting: { current: DateInputs | null };
 	onSave: (spec: DateSpec | null) => void;
 	onClose: () => void;
 	canClear?: boolean;
-	isMove?: boolean;
 }) {
-	const { host, ctx, titleId, day, waiting, onClose, isMove = false } = props;
+	const { host, ctx, titleId, waiting, onClose } = props;
 	const { zone, today } = ctx;
 	const { eveningTime, weekStart } = host.settings();
 	const setIcon = (el: HTMLElement, icon: string) => host.setIcon(el, icon);
@@ -69,13 +63,11 @@ export function DateEditor(props: {
 	const textRef = useRef<HTMLInputElement>(null);
 	const timeRef = useRef<HTMLInputElement>(null);
 	const id = useUniqueId("cp-date-editor");
-	const needsTime = isMove && stored.time !== "";
-	const hasTime = !isMove || needsTime;
 
 	/** The date and time of an entry that can be saved, or null. */
 	const finished = (e: Entry): DateInputs | null => {
 		const time = timeOf(e);
-		return e.date === "" || e.problem !== null || time === null || (needsTime && time === "") ? null : { date: e.date, time };
+		return e.date === "" || e.problem !== null || time === null ? null : { date: e.date, time };
 	};
 	const change = (next: Entry) => {
 		waiting.current = finished(next);
@@ -84,7 +76,7 @@ export function DateEditor(props: {
 	const typeDate = (text: string) => {
 		const read = dateReader(host, zone)(text);
 		const typed = specInputs(read?.spec ?? null, zone);
-		const problem = text.trim() === "" ? null : read === null ? NOT_A_DATE_TEXT : typed.time !== "" && !hasTime ? DATE_WITHOUT_TIME_TEXT : null;
+		const problem = text.trim() === "" || read !== null ? null : NOT_A_DATE_TEXT;
 		if (problem !== null) {
 			// The day chosen before stays in the month.
 			change({ ...entry, text, problem, typedTime: "" });
@@ -105,11 +97,6 @@ export function DateEditor(props: {
 		else change({ ...entryOf(entry.date === "" && time !== null && time !== "" ? entry.chosen || today : entry.date, timeText), chosen: entry.chosen });
 	};
 	const quickPick = (date: LocalDate, isTonight: boolean) => {
-		if (isMove) {
-			change(entryOf(date, isTonight ? eveningTime : timeTextOf(entry)));
-			month.show(date, false);
-			return;
-		}
 		waiting.current = { date, time: isTonight ? eveningTime : (timeOf(entry) ?? stored.time) };
 		onClose();
 	};
@@ -121,23 +108,17 @@ export function DateEditor(props: {
 		if (entered !== null && (entered.date !== stored.date || entered.time !== stored.time)) props.onSave(specFromInputs(entered.date, entered.time, zone));
 	};
 	const saveLast = useStableCallback(save);
-	useLayoutEffect(() => (isMove ? undefined : saveLast), []);
+	useLayoutEffect(() => saveLast, []);
 	const submit = () => {
-		const entered = finished(entry);
-		if (entered === null) return;
-		if (isMove) props.onSave(specFromInputs(entered.date, entered.time, zone));
-		else onClose();
+		if (finished(entry) !== null) onClose();
 	};
 
-	// Another stored date takes the place of what is entered. An entry for a day that is no longer the current one is
-	// still saved to its own day, which says why when that day cannot be moved.
-	const key = `${day}|${stored.date}|${stored.time}`;
-	const last = useRef({ key, day, save });
+	// Another stored date takes the place of what is entered.
+	const key = `${stored.date}|${stored.time}`;
+	const last = useRef(key);
 	useLayoutEffect(() => {
-		const before = last.current;
-		last.current = { key, day, save };
-		if (before.key === key) return;
-		if (!isMove && before.day !== null && before.day !== day) before.save();
+		if (last.current === key) return;
+		last.current = key;
 		waiting.current = null;
 		setEntry(entryOf(stored.date, stored.time));
 		const active = rootRef.current?.ownerDocument.activeElement;
@@ -148,13 +129,7 @@ export function DateEditor(props: {
 	const timeProblem = timeOf(entry) === null ? "This is not a time." : null;
 	return (
 		<div class="cp-date-editor" ref={rootRef} onKeyDown={(e) => typeFromDay(e, textRef.current)}>
-			{isMove ? (
-				<div class="cp-date-title" id={titleId}>
-					{props.title}
-				</div>
-			) : (
-				<SrOnly id={titleId}>{props.title}</SrOnly>
-			)}
+			<SrOnly id={titleId}>{props.title}</SrOnly>
 			<DateField
 				host={host}
 				inputRef={textRef}
@@ -164,7 +139,7 @@ export function DateEditor(props: {
 				onText={typeDate}
 				onEnter={submit}
 			/>
-			<QuickDates setIcon={setIcon} today={today} hasTonight={hasTime} onPick={quickPick} />
+			<QuickDates setIcon={setIcon} today={today} onPick={quickPick} />
 			<div class="cp-month">
 				<MonthGrid
 					setIcon={setIcon}
@@ -179,49 +154,42 @@ export function DateEditor(props: {
 					}}
 				/>
 			</div>
-			{hasTime && (
-				<div class={`cp-details-field cp-date-time${timeProblem !== null ? " is-bad" : ""}`}>
-					<label for={`${id}-time`}>
-						<Icon host={host} icon={ICON.clock} />
-						Time
-					</label>
-					<input
-						ref={timeRef}
-						id={`${id}-time`}
-						type={host.isPhone() ? "time" : "text"}
-						placeholder="None"
-						autocomplete="off"
-						spellcheck={false}
-						value={timeText}
-						{...problemProps(timeProblem, `${id}-time-problem`)}
-						onFocus={(e) => e.currentTarget.select()}
-						onInput={(e) => typeTime(e.currentTarget.value)}
-						onKeyDown={(e) => {
-							if (e.key === "Enter" && !e.isComposing) submit();
+			<div class={`cp-details-field cp-date-time${timeProblem !== null ? " is-bad" : ""}`}>
+				<label for={`${id}-time`}>
+					<Icon host={host} icon={ICON.clock} />
+					Time
+				</label>
+				<input
+					ref={timeRef}
+					id={`${id}-time`}
+					type={host.isPhone() ? "time" : "text"}
+					placeholder="None"
+					autocomplete="off"
+					spellcheck={false}
+					value={timeText}
+					{...problemProps(timeProblem, `${id}-time-problem`)}
+					onFocus={(e) => e.currentTarget.select()}
+					onInput={(e) => typeTime(e.currentTarget.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" && !e.isComposing) submit();
+					}}
+				/>
+				{timeProblem !== null && <SrOnly id={`${id}-time-problem`}>{timeProblem}</SrOnly>}
+				{timeText !== "" && (
+					<IconButton
+						host={host}
+						icon={ICON.close}
+						label="Clear time"
+						cls="cp-date-time-clear"
+						onClick={() => {
+							typeTime("");
+							// The button goes away with the time.
+							timeRef.current?.focus();
 						}}
 					/>
-					{timeProblem !== null && <SrOnly id={`${id}-time-problem`}>{timeProblem}</SrOnly>}
-					{!isMove && timeText !== "" && (
-						<IconButton
-							host={host}
-							icon={ICON.close}
-							label="Clear time"
-							cls="cp-date-time-clear"
-							onClick={() => {
-								typeTime("");
-								// The button goes away with the time.
-								timeRef.current?.focus();
-							}}
-						/>
-					)}
-				</div>
-			)}
-			<div class="cp-pop-foot">
-				{isMove && (
-					<button type="button" class="cp-small-action" onClick={onClose}>
-						Cancel
-					</button>
 				)}
+			</div>
+			<div class="cp-pop-foot">
 				{props.canClear === true && (
 					<button
 						type="button"
@@ -235,7 +203,7 @@ export function DateEditor(props: {
 					</button>
 				)}
 				<button type="button" class="cp-pop-ok" disabled={finished(entry) === null} onClick={submit}>
-					{isMove ? "Move" : "OK"}
+					OK
 				</button>
 			</div>
 		</div>

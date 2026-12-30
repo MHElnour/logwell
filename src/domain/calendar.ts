@@ -1,12 +1,11 @@
 import { DateTime } from "luxon";
-import { type QueryContext, isDayMissed, isDeadlineMissed, isOpenWork } from "./queries";
-import { type ProjectedKind, projectOccurrences } from "./recurrence";
+import { isDayMissed, isDeadlineMissed } from "./queries";
 import { upcomingDates } from "./repeat";
 import { isRepeatingTask } from "./repeatMoves";
-import { compareTasksBySortKey } from "./tasks";
+import { compareTasksBySortKey, isOpen } from "./tasks";
 import { clamp } from "./text";
 import { addDays, clockTimeOf, DAY_MIN, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
-import type { DateSpec, ID, LocalDate, OccurrenceOverride, OccurrenceRecord, Task, WeekStart } from "./types";
+import type { DateSpec, LocalDate, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
 // the tasks (trash, filter bar); everything here places what it is given.
@@ -85,29 +84,18 @@ export interface CalendarContext {
 	now: string;
 	/** The "Week starts on" setting; weekly repeats with an interval count weeks from it. */
 	weekStart: WeekStart;
-	/** The occurrence records by task (indexOccurrenceRecords), for the projection of repeating tasks. */
-	records: ReadonlyMap<ID, readonly OccurrenceRecord[]>;
-	/** What the days of repeating tasks have of their own, by task (indexOccurrenceRecords): a day with a note always shows. */
-	overrides: ReadonlyMap<ID, readonly OccurrenceOverride[]>;
-	/** The reader of the moved dates of a repeating task: each is placed on the day it was moved to. */
-	movesOf: QueryContext["movesOf"];
-	/** The reader behind `noteOf`, for the note icon of an occurrence; the layout does not use it. */
-	note?: QueryContext["note"];
 }
 
 /** On the entry of a task's scheduled day when its deadline is that same day; null when it is not, or there is none. */
 type OwnDeadline = { missed: boolean } | null;
 
 /**
- * What an entry stands for is its `occurrence`. null for a plain task. A repeating task shows each occurrence: the
- * "current" one (the next to do), "future" ones after it, and "done" ones (struck through like a completed
- * task), which a task that no longer repeats keeps. Skipped occurrences are never shown, so "skipped" does not occur in a layout. "missed" is a date
- * left open that a later one took over from: drawn like a future occurrence with the overdue tint. "noted" is a date
- * that is no occurrence (any more) and shows for its own note: nothing is left to do on it, so it is never past.
+ * An entry is the task's own, on its schedule, or a coming date of a repeating task: a preview with the date of the rule
+ * it stands for in `coming`, which is null for the task's own entry.
  */
 export type AllDayEntry =
-	| { kind: "date"; task: Task; date: LocalDate; past: boolean; occurrence: ProjectedKind | null; day: LocalDate | null; deadline: OwnDeadline }
-	| { kind: "deadline"; task: Task; date: LocalDate; missed: boolean; occurrence: null; day: null };
+	| { kind: "date"; task: Task; date: LocalDate; past: boolean; coming: LocalDate | null; deadline: OwnDeadline }
+	| { kind: "deadline"; task: Task; date: LocalDate; missed: boolean; coming: null };
 
 export interface TimedSegment {
 	task: Task;
@@ -118,10 +106,8 @@ export interface TimedSegment {
 	noDuration: boolean;
 	continued: boolean;
 	past: boolean;
-	/** See AllDayEntry. */
-	occurrence: ProjectedKind | null;
-	/** The occurrence's own date, which the display zone or midnight can put on another `date`; null for a plain task. */
-	day: LocalDate | null;
+	/** See AllDayEntry. The display zone or midnight can put a coming date on another `date`. */
+	coming: LocalDate | null;
 	/** Never on the continued part of a block: the scheduled day is the one it starts on. */
 	deadline: OwnDeadline;
 	/**
@@ -189,8 +175,6 @@ function extraDaysOf(durationMin: number | null): number {
 const COLUMN_LIMITS = { wide: { full: 4, crowded: 3 }, narrow: { full: 2, crowded: 1 } };
 /** How long after its first block a "+k" still takes in others. */
 const FOLD_MIN = 60;
-const NO_RECORDS: readonly OccurrenceRecord[] = [];
-
 function compareAllDay(a: AllDayEntry, b: AllDayEntry): number {
 	if (a.kind !== b.kind) return a.kind === "date" ? -1 : 1;
 	return compareTasksBySortKey(a.task, b.task);
@@ -293,7 +277,6 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		if (d > maxDay) maxDay = d;
 	}
 	const nowMs = DateTime.fromISO(ctx.now).toMillis();
-	const queryCtx = { today: ctx.today, zone: ctx.zone, upcomingDays: 0, weekStart: ctx.weekStart, movesOf: ctx.movesOf };
 	// Cheap pre-check for tasks far outside the visible days (most of a large store): compare the
 	// stored date, with no Luxon call, before doing any zone math.
 	const minNum = dayNum(minDay) - ZONE_SHIFT_DAYS;
@@ -306,16 +289,14 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		return n <= maxNum && n + extraDaysOf(durationMin) >= minNum;
 	};
 
-	// Places one scheduled value: a plain task's own, or one occurrence of a repeating task. Returns the entry of its
-	// own day, when that day is visible.
-	const place = (task: Task, scheduled: DateSpec, occurrence: ProjectedKind | null, day: LocalDate | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
+	// Places one scheduled value: a task's own, or a coming date of its repeat. Returns the entry of its own day, when
+	// that day is visible.
+	const place = (task: Task, scheduled: DateSpec, coming: LocalDate | null): Exclude<AllDayEntry, { kind: "deadline" }> | TimedSegment | null => {
 		let own: TimedSegment | null = null;
-		// Open work only: a completed task, or a done occurrence or a note's day of a series that goes on, is never past.
-		const done = occurrence === "done" || occurrence === "noted";
 		if (scheduled.kind === "date") {
 			const list = allDay.get(scheduled.date);
 			if (list === undefined) return null;
-			const entry = { kind: "date" as const, task, date: scheduled.date, past: isDayMissed(task, scheduled.date, ctx, done), occurrence, day, deadline: null };
+			const entry = { kind: "date" as const, task, date: scheduled.date, past: isDayMissed(task, scheduled.date, ctx), coming, deadline: null };
 			list.push(entry);
 			return entry;
 		}
@@ -343,7 +324,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 					if (endLocal === null) {
 						// Elapsed arithmetic on the instant, so DST days come out right.
 						const endMs = startMs + durationMin * 60_000;
-						past = isOpenWork(task, done) && endMs < nowMs;
+						past = isOpen(task) && endMs < nowMs;
 						endLocal = fmtMin(wallMomentAt(endMs, ctx.zone)?.minute ?? startMin + durationMin);
 					}
 					const from = i === 0 ? startMin : 0;
@@ -357,8 +338,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 						noDuration,
 						continued: i > 0,
 						past,
-						occurrence,
-						day,
+						coming,
 						deadline: null,
 						endLocal,
 						column: 0,
@@ -373,27 +353,14 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 	};
 
 	for (const task of tasks) {
-		// A plain task, or one that keeps its own repeat: its own schedule. The one raw read of `scheduled` here, because nothing is derived.
-		const own = task.recurrence === null && task.scheduled !== null ? place(task, task.scheduled, null, null) : null;
+		const own = task.scheduled !== null ? place(task, task.scheduled, null) : null;
 		if (isRepeatingTask(task)) {
 			// The coming dates of its rule, as a preview: each is named by its date there, wherever the task is now.
 			const last = dateOf(maxNum);
 			for (const spec of upcomingDates(task.repeat, ctx, dateOf(minNum - extraDaysOf(task.plannedDurationMin)))) {
 				const date = dateSpecWallDate(spec);
 				if (date > last) break;
-				place(task, spec, "future", date);
-			}
-		}
-		const records = ctx.records.get(task.id) ?? NO_RECORDS;
-		const overrides = ctx.overrides.get(task.id);
-		if (task.recurrence !== null || records.length > 0 || overrides !== undefined) {
-			// Every occurrence in range; of a task that no longer repeats, the days it keeps, also beside its own entry.
-			// The window is widened like the zone pre-check and a timed block that started before the first day; a
-			// skipped occurrence is not shown.
-			const from = dateOf(minNum - extraDaysOf(task.plannedDurationMin));
-			const to = dateOf(maxNum);
-			for (const o of projectOccurrences(task, records, from, to, ctx, overrides)) {
-				if (o.kind !== "skipped") place(task, o.spec, o.kind, o.date);
+				place(task, spec, date);
 			}
 		}
 		const deadline = task.deadline;
@@ -401,9 +368,9 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 			const date = dateSpecDate(deadline, ctx.zone);
 			const list = allDay.get(date);
 			if (list === undefined) continue;
-			const missed = isDeadlineMissed(task, queryCtx);
+			const missed = isDeadlineMissed(task, ctx);
 			if (own?.date === date) own.deadline = { missed };
-			else list.push({ kind: "deadline", task, date, missed, occurrence: null, day: null });
+			else list.push({ kind: "deadline", task, date, missed, coming: null });
 		}
 	}
 

@@ -9,7 +9,7 @@ import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { isFocusLost } from "../popoverKeys";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, dropClass, isDragged, isSelectedEntry, timedKey } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeAllDay, describeTimed, dropClass, isOwnEntryOf, timedKey } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 import { FoldedTasks } from "./FoldedTasks";
 import { ALLDAY_LIMIT, NARROW_DAY_PX, SHORT_BLOCK_MIN, initialScrollTop, nowMinutes } from "./geometry";
@@ -90,8 +90,7 @@ export function WeekView(props: {
 	ctx: CalendarContext;
 	labelId: string;
 	selectedId: ID | null;
-	selectedDay: LocalDate | null;
-	onSelect: (id: ID, day?: LocalDate) => void;
+	onSelect: (id: ID) => void;
 	/** True while the section is shown: a hidden section cannot scroll. */
 	visible: boolean;
 	/** The grid's scroll offset, kept by the section across mode and section switches. */
@@ -172,7 +171,7 @@ export function WeekView(props: {
 				key={view.key}
 				view={view}
 				listColor={colorOf(seg.task)}
-				selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
+				selected={isOwnEntryOf(props.selectedId, seg)}
 				extraClass={[...(seg.endMin - seg.startMin < SHORT_BLOCK_MIN ? ["is-short"] : []), ...(isCrowded ? ["is-crowded"] : [])].join(" ") || undefined}
 				style={{
 					"--cp-start": String(seg.startMin),
@@ -181,13 +180,13 @@ export function WeekView(props: {
 					"--cp-cols": String(columns),
 				}}
 				onSelect={props.onSelect}
-				dragging={isDragged(dnd.dragging, seg)}
-				// An occurrence is not resized: the length belongs to every date of the task.
-				onDragStart={view.movable ? (e, el) => dnd.start(e, el, { kind: "timed", task, day: seg.day, seg }) : undefined}
+				dragging={isOwnEntryOf(dnd.dragging, seg)}
+				// A repeating task is not resized: the length belongs to every date of it.
+				onDragStart={view.movable ? (e, el) => dnd.start(e, el, { kind: "timed", task, seg }) : undefined}
 				onResizeStart={view.repeat || crossesMidnight(seg) ? undefined : (e, el) => dnd.start(e, el, { kind: "resize", task, seg })}
 			>
 				<EntryMark host={host} view={view} />
-				<EntryTitle host={host} view={view} />
+				<EntryTitle view={view} />
 				{seg.noDuration ? <span class="cp-cal-noduration">no duration</span> : <span class="cp-cal-entry-time">{view.range}</span>}
 			</EntryButton>
 		);
@@ -201,7 +200,6 @@ export function WeekView(props: {
 			ctx={ctx}
 			colorOf={colorOf}
 			selectedId={props.selectedId}
-			selectedDay={props.selectedDay}
 			onSelect={props.onSelect}
 		/>
 	);
@@ -220,13 +218,13 @@ export function WeekView(props: {
 							key={view.key}
 							view={view}
 							listColor={colorOf(e.task)}
-							selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
+							selected={isOwnEntryOf(props.selectedId, e)}
 							onSelect={props.onSelect}
-							dragging={isDragged(dnd.dragging, e)}
-							onDragStart={view.movable ? (ev, el) => dnd.start(ev, el, { kind: "allday", task: e.task, day: e.day }) : undefined}
+							dragging={isOwnEntryOf(dnd.dragging, e)}
+							onDragStart={view.movable ? (ev, el) => dnd.start(ev, el, { kind: "allday", task: e.task }) : undefined}
 						>
 							<EntryMark host={host} view={view} />
-							<EntryTitle host={host} view={view} />
+							<EntryTitle view={view} />
 						</EntryButton>
 					);
 				})}

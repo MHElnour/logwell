@@ -64,7 +64,7 @@ function Board({ host, manual = true }: { host: UiHost; manual?: boolean }) {
 				state={state}
 				ctx={ctx}
 				columns={columns}
-				selectedId={null} selectedDay={null}
+				selectedId={null}
 				showCategory={false}
 				manual={manual}
 				readOnly={false}
