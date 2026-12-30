@@ -51,6 +51,13 @@ const synced = (action: CalendarAction): Extract<CalendarAction, { kind: "sync" 
 	if (action.kind !== "sync") throw new Error(`expected a sync, got ${JSON.stringify(action)}`);
 	return action;
 };
+/** The action has these parts. `toMatchObject` takes any object for an empty one, so a change, a loss and a link are compared whole. */
+const expectAction = (action: CalendarAction, expected: object, label?: string): void => {
+	expect(action, label).toMatchObject(expected);
+	for (const [part, value] of Object.entries(expected)) {
+		if (["patch", "lost", "link"].includes(part)) expect((action as unknown as Record<string, unknown>)[part], label).toEqual(value);
+	}
+};
 /** What the event would say after the action, or its text when nothing is sent. */
 const summaryAfter = (action: CalendarAction, zone = BERLIN) => {
 	const text = "send" in action ? action.send?.text : undefined;
@@ -101,7 +108,7 @@ describe("a task without a link", () => {
 
 	it("Logwell wins where the event says something else, and what the calendar had is told", () => {
 		const action = synced(decideFor(task(), null, there(edited(textOf(AGREED), { title: "Call Ann", start: AT_15, end: timed("2027-01-06T16:00", BERLIN) }))));
-		expect(action).toMatchObject({ patch: {}, lost: { title: "Call Ann", scheduled: AT_15, plannedDurationMin: 60 }, putBack: false });
+		expectAction(action, { patch: {}, lost: { title: "Call Ann", scheduled: AT_15, plannedDurationMin: 60 }, putBack: false });
 		expect(action.send).toEqual({ text: action.send!.text, base: syncedValues(AGREED) });
 		expect(summaryAfter(action)).toMatchObject({ summary: "Call the bank", start: AT_10, minutes: 45 });
 	});
@@ -111,7 +118,7 @@ describe("a task without a link", () => {
 		["when the task got another date and title", task({ title: "Call Ann", scheduled: AT_15 })],
 	])("a cancelled event comes back as the task without a word: %s", (_name, t) => {
 		const action = synced(decideFor(t, null, there(cancelled)));
-		expect(action).toMatchObject({ patch: {}, lost: {}, putBack: false, link: { etag: "v2", base: {}, sent: sentOf(t) } });
+		expectAction(action, { patch: {}, lost: {}, putBack: false, link: { etag: "v2", base: {}, sent: sentOf(t) } });
 		expect(summaryAfter(action)).toMatchObject({ cancelled: false, summary: t.title, start: t.scheduled });
 	});
 });
@@ -208,7 +215,7 @@ describe("a task with a link", () => {
 		["text, the event cancelled", null, cancelledOf(withText), "v2", {}, true],
 	])("an event is deleted whatever it holds, and says whether text of the user goes with it: %s", (_name, t, text, etag, link, hadUserText) => {
 		expect(decideFor(t, linkOf(AGREED, link), there(null, etag))).toEqual({ kind: "read" });
-		expect(decideFor(t, linkOf(AGREED, link), there(text, etag))).toMatchObject({ kind: "delete", etag, hadUserText });
+		expectAction(decideFor(t, linkOf(AGREED, link), there(text, etag)), { kind: "delete", etag, hadUserText });
 	});
 
 	it("nothing is read for a finished task whose event says so already", () => {
@@ -231,7 +238,7 @@ describe("a link whose agreed values are not known", () => {
 	it("after a backup was restored the older task wins where the two differ, and what the calendar had is told", () => {
 		const old = task({ title: "Call the old bank" });
 		const action = synced(decideFor(old, unknown, there(edited(textOf(AGREED), { start: AT_15, end: timed("2027-01-06T15:45", BERLIN) }))));
-		expect(action).toMatchObject({ patch: {}, lost: { title: "Call the bank", scheduled: AT_15 } });
+		expectAction(action, { patch: {}, lost: { title: "Call the bank", scheduled: AT_15 } });
 		expect(summaryAfter(action)).toMatchObject({ summary: "Call the old bank", start: AT_10 });
 	});
 
@@ -243,7 +250,7 @@ describe("a link whose agreed values are not known", () => {
 		["an event of a task without a date is deleted, and its date is told", task(NO_DATE), there(textOf(AGREED)), { kind: "delete", lost: { scheduled: AT_10 } }],
 		["an event of a task in the Trash is deleted", null, there(textOf(AGREED)), { kind: "delete", lost: {} }],
 	])("%s", (_name, t, event, action) => {
-		expect(decideFor(t, unknown, event)).toMatchObject(action);
+		expectAction(decideFor(t, unknown, event), action);
 	});
 });
 
@@ -270,7 +277,7 @@ describe("a send whose answer was lost", () => {
 		["it had not arrived and the calendar renamed the event: both are kept", task({ scheduled: AT_15 }), edited(textOf(AGREED), { title: "Call Sam" }), { ...quiet, patch: { title: "Call Sam" } }, AT_15],
 	])("is no change made in the calendar: %s", (_name, t, text, expected, sent) => {
 		const action = synced(decideFor(t, stored(moved), there(text)));
-		expect(action).toMatchObject(expected);
+		expectAction(action, expected);
 		expect((summaryAfter(action) as { start?: DateSpec } | null)?.start ?? null).toEqual(sent);
 	});
 
@@ -286,7 +293,7 @@ describe("a send whose answer was lost", () => {
 		["the event is there and the date was cleared here: it is deleted", created, task(NO_DATE), there(textOfSend(created)), { kind: "delete", etag: "v2", lost: {} }],
 		["the event is not there and the date was cleared here: only the link goes", created, task(NO_DATE), GONE, { kind: "unlink" }],
 	])("of a new event: %s", (_name, before, t, event, expected) => {
-		expect(decideFor(t, stored(before), event)).toMatchObject(expected);
+		expectAction(decideFor(t, stored(before), event), expected);
 	});
 
 	it.each<[string, Task, CalendarLink | null, boolean]>([
@@ -295,13 +302,13 @@ describe("a send whose answer was lost", () => {
 		["after a backup was restored", task(), linkOf(AGREED, { base: {} }), true],
 	])("of a cancelled event on its way back clears nothing and is told of once: %s", (_name, t, link, told) => {
 		const first = synced(decideFor(t, link, there(cancelled)));
-		expect(first).toMatchObject({ putBack: told, link: { etag: "v2", base: {}, sent: sentOf(t) } });
+		expectAction(first, { putBack: told, link: { etag: "v2", base: {}, sent: sentOf(t) } });
 		expect(decideFor(t, stored(first), there(cancelled))).toEqual({ ...first, putBack: false });
 		const renamed = { ...t, title: "Call Ann" };
 		const again = synced(decideFor(renamed, stored(first), there(cancelled, "v3")));
-		expect(again).toMatchObject(quiet);
+		expectAction(again, quiet);
 		expect(summaryAfter(again)).toMatchObject({ summary: "Call Ann", start: t.scheduled, cancelled: false });
-		expect(decideFor(t, stored(first), there(textOfSend(first), "v3"))).toMatchObject({ kind: "sync", ...quiet, send: null });
+		expectAction(decideFor(t, stored(first), there(textOfSend(first), "v3")), { kind: "sync", ...quiet, send: null });
 	});
 
 	const movedThere = edited(textOf(AGREED), { start: AT_15, end: timed("2027-01-06T15:45", BERLIN) });
@@ -311,36 +318,43 @@ describe("a send whose answer was lost", () => {
 		["the date was put back and the event is gone: it is made again", cleared, task(), GONE, { kind: "create", putBack: false }],
 		["the task got another date and the event is gone: it is made again", cleared, task({ scheduled: AT_15 }), GONE, { kind: "create", putBack: false }],
 		["the date was put back and the event is there: nothing is left to do", cleared, task(), there(textOf(AGREED)), { kind: "sync", ...quiet, send: null }],
+		["the date was put back and the event was cancelled before: it comes back without a word", decideFor(task(NO_DATE), linkOf(), there(cancelled)), task(), there(cancelled), { kind: "sync", ...quiet, putBack: false }],
 		["the date was put back and the event was cancelled since: it comes back, and the user is told", cleared, task(), there(cancelled, "v3"), { kind: "sync", ...quiet, putBack: true, send: { base: syncedValues(AGREED) } }],
 		["the date was put back and the event was moved and cancelled since: it comes back at its new date", cleared, task(), there(cancelledOf(movedThere), "v3"), { kind: "sync", patch: { scheduled: AT_15 }, lost: {}, putBack: true }],
 		["the task has no date still and the event is gone: the link goes", cleared, task(NO_DATE), GONE, { kind: "unlink" }],
 		["the task has no date still and the event is there: it is deleted, and no change is told of twice", clearedAfterMove, task(NO_DATE), there(movedThere), { kind: "delete", lost: {} }],
 	])("of a delete: %s", (_name, before, t, event, expected) => {
-		expect(decideFor(t, stored(before), event)).toMatchObject(expected);
+		expectAction(decideFor(t, stored(before), event), expected);
 	});
 
 	it("of an event that goes back from several days to one is told of once", () => {
 		const long = edited(textOf(AGREED), { end: timed("2027-01-07T10:00", BERLIN) });
 		const first = synced(decideFor(task(), linkOf(), there(long)));
-		expect(first).toMatchObject({ patch: {}, lost: {}, rewrite: true });
+		expectAction(first, { patch: {}, lost: {}, rewrite: true });
 		expect(decideFor(task(), stored(first), there(long))).toEqual({ ...first, rewrite: false });
 		// Made longer while something else was on its way: not told of yet.
 		const renamed = decideFor(task({ title: "Call Ann" }), linkOf(), there(textOf(AGREED), "v1"));
-		expect(decideFor(task({ title: "Call Ann" }), stored(renamed), there(edited(textOfSend(renamed), { end: DAY_LATER })))).toMatchObject({ kind: "sync", rewrite: true, lost: {} });
+		expectAction(decideFor(task({ title: "Call Ann" }), stored(renamed), there(edited(textOfSend(renamed), { end: DAY_LATER }))), { kind: "sync", rewrite: true, lost: {} });
+	});
+
+	it("of an event that goes back from several days to one is told of again when the mark is gone and the event is long still", () => {
+		const long = edited(textOf(AGREED), { end: timed("2027-01-07T10:00", BERLIN) });
+		const sent = decideFor(task(), linkOf(), there(long));
+		expectAction(decideFor(task(), stored(sent), there(unmarked(long), "v3")), { kind: "sync", patch: {}, lost: {}, rewrite: true });
 	});
 
 	it("of a rename that had not arrived leaves a ✓ of the older title's own in place", () => {
 		const list = task({ title: "✓ list" });
 		const renamed = decideFor(task({ title: "Call Ann" }), linkOf(list), there(textOf(list), "v1"));
-		expect(decideFor(list, stored(renamed), there(textOf(list)))).toMatchObject({ kind: "sync", ...quiet, send: null });
-		expect(decideFor(list, stored(renamed), there(edited(textOf(list), { title: "Call Sam" })))).toMatchObject({ kind: "sync", ...quiet, patch: { title: "Call Sam" }, send: null });
+		expectAction(decideFor(list, stored(renamed), there(textOf(list))), { kind: "sync", ...quiet, send: null });
+		expectAction(decideFor(list, stored(renamed), there(edited(textOf(list), { title: "Call Sam" }))), { kind: "sync", ...quiet, patch: { title: "Call Sam" }, send: null });
 	});
 
 	it("of a task longer than a day still lets the user know when the calendar makes the event longer", () => {
 		const long = task({ plannedDurationMin: 2000 });
 		const renamed = decideFor({ ...long, title: "Call Ann" }, linkOf(long), there(textOf(long), "v1"));
 		const longer = edited(textOfSend(renamed), { end: timed("2027-01-09T10:00", BERLIN) });
-		expect(decideFor({ ...long, title: "Call Ann" }, stored(renamed), there(longer))).toMatchObject({ kind: "sync", patch: {}, lost: {}, rewrite: true });
+		expectAction(decideFor({ ...long, title: "Call Ann" }, stored(renamed), there(longer)), { kind: "sync", patch: {}, lost: {}, rewrite: true });
 	});
 
 	// Whether the calendar had the newer value when the event was deleted cannot be known, so no date is cleared.
@@ -350,8 +364,8 @@ describe("a send whose answer was lost", () => {
 		["finished, and the task was opened again", task(DONE), task()],
 	])("clears no date of an event that was deleted after it: %s", (_name, before, t) => {
 		const sent = decideFor(before, linkOf(), there(textOf(AGREED), "v1"));
-		expect(decideFor(t, stored(sent), GONE)).toMatchObject({ kind: "create", putBack: true });
-		expect(decideFor(t, stored(sent), there(cancelledOf(unmarked(textOfSend(sent)))))).toMatchObject({ kind: "sync", putBack: true });
+		expectAction(decideFor(t, stored(sent), GONE), { kind: "create", putBack: true });
+		expectAction(decideFor(t, stored(sent), there(cancelledOf(unmarked(textOfSend(sent))))), { kind: "sync", putBack: true });
 	});
 
 	// A cancelled event can be read, so its mark tells what it said when it was cancelled.
@@ -366,7 +380,7 @@ describe("a send whose answer was lost", () => {
 	])("of an event that was cancelled after it is judged by the mark: %s", (_name, before, t, arrived, kind) => {
 		const sent = decideFor(before, linkOf(), there(textOf(AGREED), "v1"));
 		const action = decideFor(t, stored(sent), there(cancelledOf(arrived ? textOfSend(sent) : textOf(AGREED)), "v3"));
-		expect(action).toMatchObject(kind === "clear" ? { kind } : { kind, putBack: true });
+		expectAction(action, kind === "clear" ? { kind } : { kind, putBack: true });
 	});
 
 	it.each<[string, (text: string) => string]>([
@@ -374,7 +388,7 @@ describe("a send whose answer was lost", () => {
 		["without a mark: it was never there before", unmarked],
 	])("of a new event that is there and was cancelled: its date is cleared, %s", (_name, written) => {
 		expect(decideFor(task(), stored(created), there(cancelledOf(written(textOfSend(created)))))).toEqual({ kind: "clear" });
-		expect(decideFor(task(), stored(created), there(edited(written(textOfSend(created)), { title: "Call Sam" })))).toMatchObject({ kind: "sync", patch: { title: "Call Sam" }, lost: {} });
+		expectAction(decideFor(task(), stored(created), there(edited(written(textOfSend(created)), { title: "Call Sam" }))), { kind: "sync", patch: { title: "Call Sam" }, lost: {} });
 	});
 
 	describe("of a cancelled event on its way back", () => {
@@ -387,16 +401,16 @@ describe("a send whose answer was lost", () => {
 			["the same, the mark dropped", unmarked(textOf(AGREED)), { kind: "sync", patch: {}, lost: { scheduled: AT_10 }, putBack: false }],
 			["it had arrived and the calendar moved it: that is taken", edited(textOfSend(back), { start: AT_18, end: timed("2027-01-07T18:45", BERLIN) }), { kind: "sync", patch: { scheduled: AT_18 }, lost: {} }],
 		])("%s", (_name, text, expected) => {
-			expect(decideFor(t, stored(back), there(text, "v3"))).toMatchObject(expected);
+			expectAction(decideFor(t, stored(back), there(text, "v3")), expected);
 		});
 
 		it("the task goes to the Trash first: the event is deleted, and nothing of it is told again", () => {
-			for (const now of [null, task(NO_DATE)]) expect(decideFor(now, stored(back), there(cancelled))).toMatchObject({ kind: "delete", lost: {} });
+			for (const now of [null, task(NO_DATE)]) expectAction(decideFor(now, stored(back), there(cancelled)), { kind: "delete", lost: {} });
 		});
 	});
 
 	it("of an event that was deleted, and is there again from the calendar's own trash: Logwell wins, and its date is told", () => {
-		expect(decideFor(task({ scheduled: AT_15 }), stored(putBack), there(textOf(AGREED), "v3"))).toMatchObject({ kind: "sync", patch: {}, lost: { scheduled: AT_10 } });
+		expectAction(decideFor(task({ scheduled: AT_15 }), stored(putBack), there(textOf(AGREED), "v3")), { kind: "sync", patch: {}, lost: { scheduled: AT_10 } });
 	});
 
 	it("that did not arrive leaves nothing open once the task says again what the event says", () => {
@@ -414,19 +428,19 @@ describe("a send whose answer was lost", () => {
 		const draggedTo = (text: string, day: string): EventState => there(edited(text, { start: timed(`2027-01-${day}T09:00`, BERLIN), end: timed(`2027-01-${day}T09:45`, BERLIN) }), "v3");
 		const dragged = timed("2027-01-11T09:00", BERLIN);
 		// The mark of the first send says that the second did not arrive.
-		expect(decideFor(t, link, there(textOfSend(moved), "v2"))).toMatchObject({ ...quiet, send: { base: syncedValues(t) } });
-		expect(decideFor(t, link, draggedTo(textOfSend(moved), "11"))).toMatchObject({ patch: {}, lost: { scheduled: dragged } });
-		expect(decideFor(t, link, draggedTo(textOfSend(second), "11"))).toMatchObject({ patch: { scheduled: dragged }, lost: {} });
-		expect(decideFor(t, link, draggedTo(unmarked(textOfSend(second)), "11"))).toMatchObject({ patch: {}, lost: { scheduled: dragged } });
+		expectAction(decideFor(t, link, there(textOfSend(moved), "v2")), { ...quiet, send: { base: syncedValues(t) } });
+		expectAction(decideFor(t, link, draggedTo(textOfSend(moved), "11")), { patch: {}, lost: { scheduled: dragged } });
+		expectAction(decideFor(t, link, draggedTo(textOfSend(second), "11")), { patch: { scheduled: dragged }, lost: {} });
+		expectAction(decideFor(t, link, draggedTo(unmarked(textOfSend(second)), "11")), { patch: {}, lost: { scheduled: dragged } });
 	});
 
 	it("of a task in the Trash tells what the calendar changed since, and in doubt what the task did not say last", () => {
 		const text = textOfSend(moved);
 		const dragged = { start: AT_18, end: timed("2027-01-07T18:45", BERLIN) };
-		expect(decideFor(null, stored(moved), there(text))).toMatchObject({ kind: "delete", lost: {} });
-		expect(decideFor(null, stored(moved), there(unmarked(text)))).toMatchObject({ kind: "delete", lost: {} });
+		expectAction(decideFor(null, stored(moved), there(text)), { kind: "delete", lost: {} });
+		expectAction(decideFor(null, stored(moved), there(unmarked(text))), { kind: "delete", lost: {} });
 		for (const event of [edited(text, dragged), unmarked(edited(text, dragged)), edited(textOf(AGREED), dragged)]) {
-			expect(decideFor(null, stored(moved), there(event))).toMatchObject({ kind: "delete", lost: { scheduled: AT_18 } });
+			expectAction(decideFor(null, stored(moved), there(event)), { kind: "delete", lost: { scheduled: AT_18 } });
 		}
 	});
 
@@ -534,7 +548,7 @@ describe("a finished task that was opened again before the sync", () => {
 		["its event was cancelled: it comes back", task(DONE), there(edited(textOf(task(DONE)), { more: ["STATUS:CANCELLED"] })), { kind: "sync", putBack: true }],
 		["its event was deleted and never said that it was finished: the date is cleared", task(), GONE, { kind: "clear" }],
 	])("%s", (_name, agreed, event, expected) => {
-		expect(decideFor(task(), linkOf(agreed), event)).toMatchObject(expected);
+		expectAction(decideFor(task(), linkOf(agreed), event), expected);
 	});
 });
 
@@ -546,16 +560,16 @@ describe("an event a task cannot follow", () => {
 	])("goes back to the length of the task, and the user is told: %s", (_name, scheduled, start, end, patch) => {
 		const t = task({ scheduled });
 		const action = synced(decideFor(t, linkOf(t), there(edited(textOf(t), { start, end }))));
-		expect(action).toMatchObject({ patch, lost: {}, rewrite: true });
+		expectAction(action, { patch, lost: {}, rewrite: true });
 		expect(summaryAfter(action)).toMatchObject({ start, multiDay: false });
 	});
 
 	it("is none when the task itself is that long", () => {
 		const long = task({ plannedDurationMin: 2000 });
-		expect(decideFor(long, linkOf(long), there(textOf(long)))).toMatchObject({ kind: "sync", patch: {}, lost: {}, rewrite: false, send: null });
+		expectAction(decideFor(long, linkOf(long), there(textOf(long))), { kind: "sync", patch: {}, lost: {}, rewrite: false, send: null });
 		// Made shorter here, the send failed: the older length in the event is Logwell's own.
 		const shorter = decideFor(task(), linkOf(long), there(textOf(long), "v1"));
-		expect(shorter).toMatchObject({ patch: {}, lost: {}, rewrite: false });
+		expectAction(shorter, { patch: {}, lost: {}, rewrite: false });
 		expect(decideFor(task(), linkOf(long, synced(shorter).link), there(textOf(long), "v1"))).toEqual(shorter);
 	});
 });
@@ -574,7 +588,7 @@ describe("the zone a changed event is read in", () => {
 
 	it("is the one that was sent, for a day that got a time in a send without an answer", () => {
 		const link = linkOf(task({ scheduled: day("2027-01-05") }), { sent: sentOf(AGREED) });
-		expect(decideFor(null, link, there(inUtc), { zone: "Asia/Tokyo" })).toMatchObject({ kind: "delete", lost: { scheduled: AT_15 } });
+		expectAction(decideFor(null, link, there(inUtc), { zone: "Asia/Tokyo" }), { kind: "delete", lost: { scheduled: AT_15 } });
 	});
 });
 
@@ -584,7 +598,7 @@ describe("free or busy", () => {
 
 	it("chosen by the user is noted in the link and stays, wherever the task goes", () => {
 		const first = synced(decideFor(wholeDay, linkOf(wholeDay), there(madeBusy)));
-		expect(first).toMatchObject({ patch: {}, lost: {}, send: null, link: { etag: "v2", base: { shownAs: "chosen" } } });
+		expectAction(first, { patch: {}, lost: {}, send: null, link: { etag: "v2", base: syncedValues(wholeDay, "chosen") } });
 		const next = synced(decideFor(task({ scheduled: day("2027-01-07") }), linkOf(wholeDay, { ...first.link }), there(madeBusy)));
 		expect(summaryAfter(next)).toMatchObject({ start: day("2027-01-07"), shownAs: "busy" });
 		expect(next.send!.base.shownAs).toBe("chosen");
@@ -599,7 +613,7 @@ describe("free or busy", () => {
 	it("written by Logwell is no choice when the calendar gives a day a time and leaves it free", () => {
 		const withTime = edited(textOf(wholeDay), { start: AT_10, end: timed("2027-01-05T10:45", BERLIN) });
 		const action = synced(decideFor(wholeDay, linkOf(wholeDay), there(withTime)));
-		expect(action).toMatchObject({ patch: { scheduled: AT_10 }, lost: {} });
+		expectAction(action, { patch: { scheduled: AT_10 }, lost: {} });
 		expect(summaryAfter(action)).toMatchObject({ start: AT_10, shownAs: "busy" });
 	});
 
@@ -694,18 +708,18 @@ describe.each(KINDS)("every combination of changes of a task $name", ({ agreed, 
 			// Sent: nothing is left to do. Not sent: the same text goes out next time, and no value is told of twice.
 			const base = action.send?.base ?? action.link.base;
 			expect(decideFor(after, linkOf(agreed, { etag: "v3", base }), there(null, "v3")), label).toEqual({ kind: "nothing" });
-			expect(decideFor(after, linkOf(agreed, { etag: null, base }), there(final, "v3")), label).toMatchObject({ kind: "sync", patch: {}, lost: {}, send: null });
+			expectAction(decideFor(after, linkOf(agreed, { etag: null, base }), there(final, "v3")), { kind: "sync", patch: {}, lost: {}, send: null }, label);
 			expect(action.link.etag, label).toBe("v2");
-			if (action.send !== null) expect(decideFor(after, linkOf(agreed, action.link), there(text)), label).toMatchObject({ kind: "sync", patch: {}, lost: {}, send: action.send });
+			if (action.send !== null) expectAction(decideFor(after, linkOf(agreed, action.link), there(text)), { kind: "sync", patch: {}, lost: {}, send: action.send }, label);
 
 			// The task written without its link does no harm only while nobody edits the task before the next sync: see below.
-			expect(decideFor(after, link, there(text)), label).toMatchObject({ kind: "sync", patch: {}, lost: expected.lost, send: action.send });
+			expectAction(decideFor(after, link, there(text)), { kind: "sync", patch: {}, lost: expected.lost, send: action.send }, label);
 
 			// Undo of what was taken: the older value goes back to the calendar, and is not taken again.
 			const undone = decideFor(ours, linkOf(agreed, action.link), there(text));
 			if (undone.kind === "nothing") expect(action.patch, label).toEqual({});
 			else {
-				expect(undone, label).toMatchObject({ kind: "sync", patch: {}, lost: {} });
+				expectAction(undone, { kind: "sync", patch: {}, lost: {} }, label);
 				const back = readEvent(synced(undone).send?.text ?? text, BERLIN);
 				expect(back, label).toMatchObject({ summary: `${extra.done ? "✓ " : ""}${ours.title}`, start: ours.scheduled, minutes: start.kind === "date" ? null : ours.plannedDurationMin });
 			}
@@ -723,12 +737,12 @@ describe("a task whose change was stored without its link", () => {
 		expect(first.patch).toEqual({ scheduled: AT_15 });
 		// The date is put back here. Without its link that looks as if nothing had happened yet.
 		expect(decideFor(task(), older, moved)).toEqual(first);
-		expect(decideFor(task(), linkOf(AGREED, first.link), moved)).toMatchObject({ kind: "sync", patch: {}, lost: {}, send: { base: syncedValues(AGREED) } });
+		expectAction(decideFor(task(), linkOf(AGREED, first.link), moved), { kind: "sync", patch: {}, lost: {}, send: { base: syncedValues(AGREED) } });
 	});
 
 	it("loses a date set again after it was cleared", () => {
 		expect(decideFor(task(), older, GONE)).toEqual({ kind: "clear" });
-		expect(decideFor(task(), null, GONE)).toMatchObject({ kind: "create", putBack: false });
+		expectAction(decideFor(task(), null, GONE), { kind: "create", putBack: false });
 	});
 });
 
