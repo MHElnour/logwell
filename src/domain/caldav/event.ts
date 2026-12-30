@@ -63,7 +63,7 @@ export type ReadEvent =
 			shownAs: Exclude<ShownAs, "chosen">;
 			/** It still stands in the calendar, crossed out. To Logwell it is deleted. */
 			cancelled: boolean;
-			/** Its description says more than our deadline line, or it has a place. That text is nowhere else. */
+			/** Its description says more than our deadline line, or it has a place or a link. That text is nowhere else. */
 			hasUserText: boolean;
 	  }
 	/** The event repeats (or one date of it was changed): it is never read into a task and never rewritten. */
@@ -92,6 +92,8 @@ const UTC_ZONES: ReadonlySet<string> = new Set(["UTC", "Etc/UTC"]);
 const REPEAT_PROPS: ReadonlySet<string> = new Set(["RRULE", "RDATE", "EXRULE", "RECURRENCE-ID"]);
 const UNIQUE_EVENT_PROPS: ReadonlySet<string> = new Set(["UID", "DTSTART", "DTEND", "DURATION", "SUMMARY"]);
 const DISALLOWED_EVENT_CHILDREN: ReadonlySet<string> = new Set(["VEVENT", "VCALENDAR", "VTIMEZONE"]);
+/** The properties that hold only what the user typed: Logwell never writes them. */
+const USER_TEXT_PROPS: ReadonlySet<string> = new Set(["LOCATION", "URL"]);
 const ICS_LOCAL_FORMAT = "yyyyMMdd'T'HHmmss";
 const ICS_UTC_FORMAT = `${ICS_LOCAL_FORMAT}'Z'`;
 
@@ -229,7 +231,7 @@ function mergeDeadlineRaw(existingRaw: string, deadline: string | null): string 
 /** Whether the event holds text the user wrote in the calendar. */
 function holdsUserText(vevent: IcsComponent): boolean {
 	return vevent.properties.some(({ name, value }) => {
-		const text = name === "DESCRIPTION" ? mergeDeadlineRaw(value, null) : name === "LOCATION" ? value : null;
+		const text = name === "DESCRIPTION" ? mergeDeadlineRaw(value, null) : USER_TEXT_PROPS.has(name) ? value : null;
 		return text !== null && unescapeIcsText(text).trim() !== "";
 	});
 }

@@ -290,6 +290,8 @@ describe("reading an event", () => {
 		["text in the last of several descriptions", ["DESCRIPTION:Deadline: 9 January", "DESCRIPTION:", "DESCRIPTION:Ask for Lee"], true],
 		["a place", ["LOCATION:Room 4"], true],
 		["a blank place", ["LOCATION: "], false],
+		["a link in the field for one", ["URL;VALUE=URI:https://example.com/room"], true],
+		["a blank link", ["URL: "], false],
 		["only the text of an alarm", ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "TRIGGER:-PT15M", "END:VALARM"], false],
 	])("knows whether it holds text of the user: %s", (_name, lines, expected) => {
 		expect(read(stored("SUMMARY:Call the bank", "DTSTART;VALUE=DATE:20270105", ...lines)).hasUserText).toBe(expected);
