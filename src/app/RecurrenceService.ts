@@ -34,14 +34,14 @@ import {
 	takenProblem,
 } from "../domain/recurrence";
 import type { MoveMoment } from "../domain/repeat";
-import { completeRepeat, isRepeatingTask, type RepeatingTask, skipRepeat } from "../domain/repeatMoves";
+import { changeRepeat, completeRepeat, isRepeatingTask, neverRepeat, type RepeatingTask, skipRepeat, startRepeat, stopRepeat } from "../domain/repeatMoves";
 import { isActiveSeries, subtasksOf } from "../domain/tasks";
 import { sameJson } from "../domain/text";
 import { dateSpecWallDate, isValidLocalDate, todayIn } from "../domain/time";
 import type { DateSpec, ID, LocalDate, OccurrenceRecord, Recurrence, RepeatEnd, RepeatRule, RepeatVersion, Task, WeekStart } from "../domain/types";
 import type { SettingsPort } from "./ports";
 import type { AppStore } from "./store";
-import { dropStaleMoves, noteToShownDay, takeShownNote } from "./taskNotes";
+import { detachSyncNote, dropStaleMoves, noteToShownDay, takeShownNote } from "./taskNotes";
 import { Tx } from "./tx";
 import { movesIn, recordsOfTask, requireTask } from "./txReads";
 import type { WriteResult } from "./writes";
@@ -116,9 +116,9 @@ export class RecurrenceService {
 		return { today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart(), movesOf: tx === undefined ? movesResolver(this.store.state) : movesIn(tx) };
 	}
 
-	/** When a command moves a repeating task on. */
-	private moment(tx: Tx): MoveMoment {
-		return { now: tx.now, today: this.today(), zone: this.settings.zone() };
+	/** When a command moves a repeating task on or changes its repeat, and the settings it does so with. */
+	private moment(tx: Tx): MoveMoment & { weekStart: WeekStart } {
+		return { now: tx.now, today: this.today(), zone: this.settings.zone(), weekStart: this.weekStart() };
 	}
 
 	private result(label: string, patch: Partial<RecurrenceResult> = {}): RecurrenceResult {
@@ -292,6 +292,7 @@ export class RecurrenceService {
 	 * a done or skipped one keep theirs. Changed to count from completion it counts from the day in the zone of its time
 	 * (`recountedRecord`).
 	 * `end` replaces the end when given; an ended series opens again unless its end is still reached.
+	 * A task that keeps its own repeat follows `changeRepeat`: the new rule starts on the date it shows, and `from` is not used.
 	 * `rule` null turns a repeating task into a plain one scheduled at its current occurrence (records kept).
 	 * The task's note goes to the day a new series shows, and that of the shown day back to a plain task (a done or
 	 * skipped day keeps it too); an edit of a series moves no note.
@@ -314,9 +315,28 @@ export class RecurrenceService {
 		return task.recurrence === null ? { dates: [], last: null } : comingDates({ id: taskId, recurrence: task.recurrence }, recordsOfTask(tx, taskId), n, this.context(tx), tx.now);
 	}
 
+	/**
+	 * A task that does not repeat does so by `rule`, on its own record (`startRepeat`). Its note stays with it: TickTick sync
+	 * has none for repeating tasks, so it lets go of one it made.
+	 */
+	makeRepeating(taskId: ID, rule: RepeatRule, end?: RepeatEnd): Promise<RecurrenceResult> {
+		return this.store.run(EDIT_REPEAT_LABEL, (tx) => {
+			const task = requireTask(tx, taskId);
+			if (task.recurrence !== null || isRepeatingTask(task)) invalidValue("This task repeats already.");
+			tx.put("tasks", startRepeat(task, rule, end, this.moment(tx)));
+			detachSyncNote(tx, taskId);
+			return this.result(EDIT_REPEAT_LABEL, { deadlineCleared: task.deadline !== null });
+		});
+	}
+
 	/** The body of "Edit repeat". */
 	private setRepeatIn(tx: Tx, taskId: ID, rule: RepeatRule | null, from: LocalDate | undefined, end: RepeatEnd | undefined): RecurrenceResult {
 		const task = requireTask(tx, taskId);
+		if (isRepeatingTask(task)) {
+			const next = rule === null ? neverRepeat(task, tx.now) : changeRepeat(task, rule, end, this.moment(tx));
+			if (next !== task) tx.put("tasks", next);
+			return this.result(EDIT_REPEAT_LABEL, { wrote: next !== task });
+		}
 		if (from !== undefined && !isValidLocalDate(from)) invalidValue("The start date is not valid.");
 		const rec = task.recurrence;
 		const today = this.today();
@@ -436,6 +456,10 @@ export class RecurrenceService {
 	stop(taskId: ID): Promise<RecurrenceResult> {
 		return this.store.run(STOP_REPEATING_LABEL, (tx) => {
 			const task = requireTask(tx, taskId);
+			if (isRepeatingTask(task)) {
+				tx.put("tasks", stopRepeat(task, tx.now));
+				return this.result(STOP_REPEATING_LABEL, { seriesEnded: true });
+			}
 			if (task.recurrence === null) invalidValue("This task does not repeat.");
 			if (task.recurrence.endedAt !== null) return this.result(STOP_REPEATING_LABEL, { wrote: false });
 			this.endSeries(tx, task as Task & { recurrence: Recurrence });

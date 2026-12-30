@@ -1,4 +1,5 @@
-import { requireEndInSeries, requireRepeatEnd, requireRepeatRule, restartedRule, seriesAnchor, singleVersionRecurrence } from "./recurrence";
+import { invalidValue } from "./errors";
+import { newestRule, requireEndInSeries, requireRepeatEnd, requireRepeatRule, restartedRule, seriesAnchor, singleVersionRecurrence, startRecurrence, SUBTASK_REPEAT_TEXT } from "./recurrence";
 import { firstDate, type MoveMoment, namedRule, nextRepeat, requireRepeat, writeRepeat } from "./repeat";
 import { sameJson } from "./text";
 import { dateSpecDate, dateSpecWallDate } from "./time";
@@ -78,6 +79,19 @@ export function changeRepeat(task: RepeatingTask, rule: RepeatRule, end: RepeatE
 	}
 	const repeat = repeatFrom(next, nextEnd, dateSpecDate(task.scheduled, next.tz ?? at.zone));
 	return { ...task, repeat, scheduled: repeat.start, modifiedAt: at.now };
+}
+
+/**
+ * A task that does not repeat does so by `rule`, from the date it has, else from today: the first date from there on is the
+ * one it is on, at the time of the rule, else its own. It is open, has no deadline, and is no longer a completed day of
+ * another repeat.
+ */
+export function startRepeat(task: Task, rule: RepeatRule, end: RepeatEnd | undefined, { now, today, zone, weekStart }: MoveMoment & { weekStart: WeekStart }): Task {
+	if (task.parentId !== null) invalidValue(SUBTASK_REPEAT_TEXT);
+	const { recurrence: series } = startRecurrence(task.scheduled, requireRepeatRule(rule, weekStart), end === undefined ? undefined : requireRepeatEnd(end), today, zone);
+	const repeat = repeatFrom(newestRule(series), series.end, series.anchor);
+	const { repeatOf: _day, ...rest } = task;
+	return { ...rest, repeat, scheduled: repeat.start, deadline: null, status: "open", completedAt: null, modifiedAt: now };
 }
 
 /** The task no longer repeats and keeps the date it is on. */
