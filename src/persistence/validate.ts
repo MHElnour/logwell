@@ -124,10 +124,17 @@ class RecordReader {
 }
 
 export function asObject(collection: string, value: unknown): Obj {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new CollectionError(collection, "#0", "record is not an object");
-	}
-	return value as Obj;
+	if (!isRecord(value)) throw new CollectionError(collection, "#0", "record is not an object");
+	return value;
+}
+
+/** A field that is repaired: its text, or null for anything else. */
+function textOrNull(value: unknown): string | null {
+	return typeof value === "string" ? value : null;
+}
+
+function isPositiveWhole(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
 /** A list or tag color. An unknown one is cleared with an issue naming `owner`. */
@@ -168,20 +175,9 @@ function readCategory(o: Obj, key: string, issues: string[]): Category {
  * (readCategory).
  */
 function readSection(o: Obj, issues: string[]): Section | null {
-	const str = (f: string): string | null => {
-		const v = o[f];
-		return typeof v === "string" ? v : null;
-	};
-	const nonEmpty = (f: string): string | null => {
-		const v = str(f);
-		return v !== null && v.length > 0 ? v : null;
-	};
-	const id = nonEmpty("id");
-	const name = nonEmpty("name");
-	const categoryId = nonEmpty("categoryId");
-	const sortKey = str("sortKey");
-	const label = name !== null ? `"${name}"` : id !== null ? `(${id})` : "(unnamed)";
-	if (id === null || name === null || categoryId === null || sortKey === null) {
+	const { id, name, categoryId, sortKey } = o;
+	const label = isNonEmptyString(name) ? `"${name}"` : isNonEmptyString(id) ? `(${id})` : "(unnamed)";
+	if (!isNonEmptyString(id) || !isNonEmptyString(name) || !isNonEmptyString(categoryId) || typeof sortKey !== "string") {
 		issues.push(`Section ${label} was damaged and has been removed; its tasks moved to No section.`);
 		return null;
 	}
@@ -195,8 +191,8 @@ function readSection(o: Obj, issues: string[]): Section | null {
 		name,
 		nameKey,
 		sortKey,
-		createdAt: str("createdAt") ?? "",
-		modifiedAt: str("modifiedAt") ?? "",
+		createdAt: textOrNull(o.createdAt) ?? "",
+		modifiedAt: textOrNull(o.modifiedAt) ?? "",
 	};
 }
 
@@ -242,17 +238,15 @@ export function readTask(collection: CollectionName, o: Obj, key: string, issues
 		issues.push(`Repeating task "${String(o.title)}" had a deadline, which was removed.`);
 	}
 	const duration = o.plannedDurationMin ?? null;
-	if (duration !== null && (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1)) {
-		r.fail(`"plannedDurationMin" must be a positive whole number`);
-	}
+	if (duration !== null && !isPositiveWhole(duration)) r.fail(`"plannedDurationMin" must be a positive whole number`);
 	const priority = o.priority ?? 0;
 	if (!isPriority(priority)) r.fail(`"priority" must be 0, 1, 2 or 3`);
 	const status = o.status;
 	if (status !== "open" && status !== "completed") r.fail(`"status" must be "open" or "completed"`);
 	let descriptionNote: Task["descriptionNote"] = null;
 	if (o.descriptionNote !== null && o.descriptionNote !== undefined) {
-		const n = o.descriptionNote as Obj;
-		if (typeof n !== "object" || typeof n.path !== "string" || typeof n.linkedAt !== "string") {
+		const n = o.descriptionNote;
+		if (!isRecord(n) || typeof n.path !== "string" || typeof n.linkedAt !== "string") {
 			r.fail(`"descriptionNote" must have a path and linkedAt`);
 		}
 		descriptionNote = { path: n.path, linkedAt: n.linkedAt };
@@ -301,8 +295,8 @@ export function readTrash(o: Obj, key: string, issues: string[], read: typeof re
 		batchId: r.nonEmptyString("batchId"),
 		deletedAt: r.string("deletedAt"),
 		tasks: tasks.map((t, i) => {
-			if (typeof t !== "object" || t === null) r.fail(`task #${i} is not an object`);
-			return read("trash", t as Obj, `${key} task #${i}`, issues);
+			if (!isRecord(t)) r.fail(`task #${i} is not an object`);
+			return read("trash", t, `${key} task #${i}`, issues);
 		}),
 	};
 }
@@ -424,11 +418,14 @@ function readRepeatDay(o: Obj, isRepeating: boolean, issues: string[]): RepeatDa
 	return { ...raw, taskId: raw.taskId, date: raw.date };
 }
 
+/** Stands in for a time that cannot be read. */
+const OLDEST_TIME = "1970-01-01T00:00:00.000Z";
+
 /** A record's time; an unreadable one becomes the oldest possible, never "", with an issue. */
 export function readTime(value: unknown, label: string, issues: string[]): string {
 	if (isNonEmptyString(value)) return value;
 	issues.push(`${label} had an unreadable time; it was set to the oldest possible.`);
-	return "1970-01-01T00:00:00.000Z";
+	return OLDEST_TIME;
 }
 
 /**
@@ -437,18 +434,16 @@ export function readTime(value: unknown, label: string, issues: string[]): strin
  * Fields this version does not know are kept, so a newer build's extras survive a write here.
  */
 function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
-	const str = (f: string): string | null => (typeof o[f] === "string" ? o[f] : null);
-	const id = str("id");
-	if (id === null || id.length === 0) {
+	const { id } = o;
+	if (!isNonEmptyString(id)) {
 		issues.push("A focus record without an id was damaged and has been removed.");
 		return null;
 	}
 	const segments: FocusSession["segments"] = [];
 	let readable = Array.isArray(o.segments);
 	if (Array.isArray(o.segments)) {
-		for (const s of o.segments as unknown[]) {
-			const seg = s as Obj | null;
-			if (typeof seg !== "object" || seg === null || !isInstant(seg.start) || !isInstant(seg.end)) {
+		for (const seg of o.segments as unknown[]) {
+			if (!isRecord(seg) || !isInstant(seg.start) || !isInstant(seg.end)) {
 				readable = false;
 				break;
 			}
@@ -463,9 +458,8 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 	if (isOneOf(FOCUS_STATUSES, o.status)) status = o.status;
 	else issues.push(`Focus record (${id}) had an unknown status and was set to stopped.`);
 	const unobserved: FocusGap[] = [];
-	for (const g of Array.isArray(o.unobserved) ? (o.unobserved as unknown[]) : []) {
-		const gap = g as Obj | null;
-		if (typeof gap !== "object" || gap === null || !isInstant(gap.start) || !isInstant(gap.end)) {
+	for (const gap of Array.isArray(o.unobserved) ? (o.unobserved as unknown[]) : []) {
+		if (!isRecord(gap) || !isInstant(gap.start) || !isInstant(gap.end)) {
 			issues.push(`Focus record (${id}) had an unreadable gap, which was removed.`);
 			continue;
 		}
@@ -475,33 +469,33 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 		unobserved.push({ ...gap, start: gap.start, end: gap.end, resolution });
 	}
 	const last = segments[segments.length - 1];
-	const startedAt = str("startedAt") ?? segments[0]?.start ?? "";
-	const endedAt = str("endedAt") ?? last?.end ?? startedAt;
+	const startedAt = textOrNull(o.startedAt) ?? segments[0]?.start ?? "";
+	const endedAt = textOrNull(o.endedAt) ?? last?.end ?? startedAt;
 	const record: FocusSession = {
 		...o,
 		id,
-		deviceId: str("deviceId") ?? "",
-		taskId: str("taskId") || null,
-		taskTitleSnapshot: str("taskTitleSnapshot") ?? "",
+		deviceId: textOrNull(o.deviceId) ?? "",
+		taskId: textOrNull(o.taskId) || null,
+		taskTitleSnapshot: textOrNull(o.taskTitleSnapshot) ?? "",
 		plannedSec: isFiniteNumber(o.plannedSec) ? o.plannedSec : 0,
 		status,
 		segments,
 		unobserved,
-		splitFrom: str("splitFrom"),
+		splitFrom: textOrNull(o.splitFrom),
 		startedAt,
 		endedAt,
-		finalizedAt: str("finalizedAt") ?? endedAt,
+		finalizedAt: textOrNull(o.finalizedAt) ?? endedAt,
 	};
 	// Both are optional; anything unreadable is dropped so the record shows as a set of its own.
 	if (o.setId !== undefined && !isNonEmptyString(o.setId)) {
 		delete record.setId;
 		issues.push(`Focus record (${id}) had an unreadable set id, which was removed.`);
 	}
-	if (o.setRounds !== undefined && !(typeof o.setRounds === "number" && Number.isInteger(o.setRounds) && o.setRounds > 0)) {
+	if (o.setRounds !== undefined && !isPositiveWhole(o.setRounds)) {
 		delete record.setRounds;
 		issues.push(`Focus record (${id}) had an unreadable set size, which was removed.`);
 	}
-	if (o.setRound !== undefined && !(typeof o.setRound === "number" && Number.isInteger(o.setRound) && o.setRound > 0)) {
+	if (o.setRound !== undefined && !isPositiveWhole(o.setRound)) {
 		delete record.setRound;
 		issues.push(`Focus record (${id}) had an unreadable round number, which was removed.`);
 	} else if (typeof record.setRound === "number" && typeof record.setRounds === "number" && record.setRound > record.setRounds) {
@@ -593,7 +587,6 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 	let archivedAt: string | null = null;
 	if (typeof o.archivedAt === "string") archivedAt = o.archivedAt;
 	else if (o.archivedAt !== null) issues.push(`Habit "${name}" had an unreadable archive date; it is no longer archived.`);
-	const str = (f: string): string => (typeof o[f] === "string" ? o[f] : "");
 	return {
 		...o,
 		id,
@@ -603,15 +596,12 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 		timeOfDay,
 		reminder,
 		archivedAt,
-		sortKey: str("sortKey"),
-		createdAt: str("createdAt"),
-		modifiedAt: str("modifiedAt"),
+		sortKey: textOrNull(o.sortKey) ?? "",
+		createdAt: textOrNull(o.createdAt) ?? "",
+		modifiedAt: textOrNull(o.modifiedAt) ?? "",
 		versions,
 	};
 }
-
-/** The delete time of a check-in whose own times are all unreadable: still deleted, oldest possible. */
-const DELETED_AT_UNKNOWN = "1970-01-01T00:00:00.000Z";
 
 /**
  * A check-in without a readable id, habit, date or value (a finite number ≥ 0) is dropped with an
@@ -625,7 +615,6 @@ function readCheckin(o: Obj, issues: string[]): Checkin | null {
 		issues.push(`A check-in ${id === null ? "without an id" : `(${id})`} was damaged and has been removed.`);
 		return null;
 	}
-	const str = (f: string): string => (typeof o[f] === "string" ? o[f] : "");
 	let note: string | null = null;
 	if (typeof o.note === "string") note = o.note;
 	else if (o.note !== null) issues.push(`Check-in (${id}) had an unreadable note, which was cleared.`);
@@ -634,10 +623,10 @@ function readCheckin(o: Obj, issues: string[]): Checkin | null {
 	else if (o.deletedAt !== null) {
 		// Kept deleted: clearing it would bring a removed check-in back. With no readable time at all it
 		// takes a fixed instant, never "".
-		deletedAt = str("modifiedAt") || str("createdAt") || DELETED_AT_UNKNOWN;
+		deletedAt = textOrNull(o.modifiedAt) || textOrNull(o.createdAt) || OLDEST_TIME;
 		issues.push(`Check-in (${id}) had an unreadable delete time; it stays deleted.`);
 	}
-	return { ...o, id, habitId, date: o.date, value, note, createdAt: str("createdAt"), modifiedAt: str("modifiedAt"), deletedAt };
+	return { ...o, id, habitId, date: o.date, value, note, createdAt: textOrNull(o.createdAt) ?? "", modifiedAt: textOrNull(o.modifiedAt) ?? "", deletedAt };
 }
 
 function readMeta(raw: Obj): DbMeta {
@@ -646,8 +635,8 @@ function readMeta(raw: Obj): DbMeta {
 	};
 	if (raw.format !== DB_FORMAT) fail("not a Logwell database");
 	if (typeof raw.schemaVersion !== "number") fail(`"schemaVersion" is missing`);
-	if (typeof raw.dbId !== "string" || raw.dbId.length === 0) fail(`"dbId" is missing`);
-	if (typeof raw.revision !== "string" || raw.revision.length === 0) fail(`"revision" is missing`);
+	if (!isNonEmptyString(raw.dbId)) fail(`"dbId" is missing`);
+	if (!isNonEmptyString(raw.revision)) fail(`"revision" is missing`);
 	// Both end up in backup paths, so anything but a plain id is damage.
 	if (!isSafeId(raw.dbId as string)) fail(`"dbId" is not a valid id`);
 	if (!isSafeId(raw.revision as string)) fail(`"revision" is not a valid id`);
