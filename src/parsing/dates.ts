@@ -588,9 +588,11 @@ interface JoiningRefiner extends chrono.Refiner {
 /**
  * Whether two readings side by side are never one date: beside the end or the last day of a period that is title text
  * where it stands (`OFFERED_TAG`), a day or a time is read alone (`Call Anna Saturday, end of October report`). Only a
- * range of two dates may still have it as a side (`Trip end of October to Nov 5`).
+ * range of two dates may still have it as a side (`Trip end of October to Nov 5`). Nor are the end of this week, a dash
+ * and the weekday it gives way to a range (`takesPeriodEnd`: `end of week - Friday`).
  */
-function readApart(between: string, first: chrono.ParsingResult, second: chrono.ParsingResult): boolean {
+function readApart(text: string, between: string, first: chrono.ParsingResult, second: chrono.ParsingResult): boolean {
+	if (periodEndOf(first.text)?.of === "week" && takesPeriodEnd(text, first.index + first.text.length, second, "week")) return true;
 	return (isOffered(first) || isOffered(second)) && (first.start.isOnlyTime() || second.start.isOnlyTime() || !RANGE_JOIN_ONLY_RE.test(between));
 }
 
@@ -599,7 +601,7 @@ function keepingApart(refiner: chrono.Refiner): chrono.Refiner {
 	if (!("shouldMergeResults" in refiner)) return refiner;
 	const own = refiner as JoiningRefiner;
 	return Object.assign(Object.create(own) as JoiningRefiner, {
-		shouldMergeResults: (...pair: Parameters<JoiningRefiner["shouldMergeResults"]>) => !readApart(pair[0], pair[1], pair[2]) && own.shouldMergeResults(...pair),
+		shouldMergeResults: (...pair: Parameters<JoiningRefiner["shouldMergeResults"]>) => !readApart(pair[3].text, pair[0], pair[1], pair[2]) && own.shouldMergeResults(...pair),
 	});
 }
 
@@ -1028,16 +1030,17 @@ function startAlone(r: chrono.ParsedResult, masked: string, parser: chrono.Chron
 /**
  * Whether the date `r` is the one the end of a period that stops at `end` gives way to: a date with its day right after
  * it, over spaces (`EOD Friday`, `end of month Oct 20`), and never another end of a period. The end of a day or of this
- * week (`of`) also takes one with `on` before it (`end of day on Friday`), and the end of a day one after a comma, when
- * the phrase ends after the date (`EOD, Friday`) or when it is the date of the day the end names (`sameDay`: `end of
- * Friday, October 16 to Anna`).
+ * week (`of`) also takes one with `on` before it (`end of day on Friday`). The end of a day takes one after a comma, and
+ * the end of this week a weekday after a comma or a dash, when the phrase ends after the date (`EOD, Friday`, `end of
+ * week - Friday`) or when it is the date of the day the end names (`sameDay`: `end of Friday, October 16 to Anna`).
  */
 function takesPeriodEnd(masked: string, end: number, r: chrono.ParsedResult, of: PeriodKind, sameDay = false): boolean {
 	const between = masked.slice(end, r.index);
-	const comma = (of === "day" || of === "named day") && /^,\s*(?:on\s+)?$/iu.test(between) && (sameDay || endsPhrase(masked.slice(r.index + r.text.length)));
+	const mark = of === "week" && weekdayOnly(r.start) ? /^(?:,|\s*[-–])\s*(?:on\s+)?$/iu : of === "day" || of === "named day" ? /^,\s*(?:on\s+)?$/iu : null;
+	const marked = mark?.test(between) === true && (sameDay || endsPhrase(masked.slice(r.index + r.text.length)));
 	const spaces = of === "longer" ? /^\s+$/u.test(between) : /^\s+(?:on\s+)?$/iu.test(between);
 	const own = OWN_LEAD_RE.exec(r.text);
-	return (comma || spaces) && dayCertainOf(r.start) && periodEndOf(r.text) === null && (own === null || (of !== "longer" && /^on\s/iu.test(own[0])));
+	return (marked || spaces) && dayCertainOf(r.start) && periodEndOf(r.text) === null && (own === null || (of !== "longer" && /^on\s/iu.test(own[0])));
 }
 
 /**
