@@ -9,6 +9,16 @@ export function notifyWrite(host: UiHost, result: WriteResult, message: string, 
 	if (result.wrote) host.notifyUndo(message, result.label, mark);
 }
 
+/** Runs `action`; an error goes to the host and resolves `failed` instead of what the action gives. */
+export async function attempt<T, F = undefined>(host: UiHost, action: () => Promise<T>, failed?: F): Promise<T | F> {
+	try {
+		return await action();
+	} catch (err) {
+		host.error(err);
+		return failed as F;
+	}
+}
+
 /**
  * Runs a write and shows its Undo notice; errors go to the host. `message` is the notice text, or a function of the
  * result when the text depends on it. Resolves whether it succeeded (a no-op write counts as success).

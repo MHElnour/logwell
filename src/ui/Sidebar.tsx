@@ -22,7 +22,7 @@ import { CategoryIcon, Icon, IconButton, SrOnly, hueClass } from "./common";
 import { toggled, useUniqueId } from "./hooks";
 import type { MenuSpec, UiHost } from "./host";
 import { ICON } from "./icons";
-import { notifyWrite } from "./writeNotice";
+import { attempt, notifyWrite } from "./writeNotice";
 
 // The Tasks section sidebar: Today, Upcoming, Inbox, categories,
 // tags, Completed, Trash.
@@ -179,13 +179,11 @@ async function editCategory(host: UiHost, category: Category | null): Promise<vo
 		category === null ? "Create" : "Save",
 	);
 	if (values === null) return;
-	try {
+	await attempt(host, async () => {
 		// The icon is chosen with "Change icon…"; editing the name leaves it as it is.
 		if (category === null) await host.app.categories.create(values.name ?? "", null);
 		else await host.app.categories.update(category.id, { name: values.name ?? "" });
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }
 
 /** The list icon, from a grid of Lucide names. Dismissing changes nothing. */
@@ -193,11 +191,7 @@ async function changeIcon(host: UiHost, category: Category): Promise<void> {
 	if (host.pickIcon === undefined) return;
 	const icon = await host.pickIcon(category.icon);
 	if (icon === undefined) return;
-	try {
-		await host.app.categories.setIcon(category.id, icon);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.categories.setIcon(category.id, icon));
 }
 
 /** The TickTick item of a list menu: link the list, or unlink it. Only where the host has the sync. */
@@ -226,11 +220,7 @@ function changeColor(host: UiHost, category: Category, at: MouseEvent): void {
 }
 
 async function setColor(host: UiHost, category: Category, color: TagColor | null): Promise<void> {
-	try {
-		await host.app.categories.setColor(category.id, color);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.categories.setColor(category.id, color));
 }
 
 /** "N tasks will move to Inbox", then an Undo notice. */
@@ -242,14 +232,12 @@ async function deleteCategory(host: UiHost, category: Category, onDeleted: () =>
 		[{ label: "Delete", value: true, warning: true }],
 	);
 	if (ok !== true) return;
-	try {
+	await attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		await host.app.categories.delete(category.id);
 		onDeleted();
 		host.notifyUndo(`Deleted list "${category.name}".`, DELETE_LIST_LABEL, mark);
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }
 
 /** The Parent choices of the tag dialog: the top-level tags of the tree by name, never `self`. */
@@ -338,15 +326,13 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 		[{ label: "Delete", value: true, warning: true }],
 	);
 	if (ok !== true) return;
-	try {
+	await attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		const result = await host.app.tags.delete(tag.key);
 		onDeleted(result.moves);
 		// A tag already gone and unused: nothing was written, so no notice and no Undo.
 		notifyWrite(host, result, `Deleted tag #${label}.`, mark);
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }
 
 export function Sidebar(props: {

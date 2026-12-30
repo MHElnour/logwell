@@ -24,6 +24,7 @@ import { TagPicker } from "./TagInput";
 import { TaskPicker } from "./TaskPicker";
 import { TaskProperties } from "./TaskProperties";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
+import { attempt } from "./writeNotice";
 
 // The shared details pane.
 
@@ -423,14 +424,11 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 		const path = await host.pickNote();
 		if (path !== null) await linkPath(path);
 	};
-	const create = async () => {
-		try {
+	const create = () =>
+		attempt(host, async () => {
 			const path = await tasks.createDescriptionNote(task.id);
 			host.openNote(path, false);
-		} catch (err) {
-			host.error(err);
-		}
-	};
+		});
 	const unlink = async (e: TargetedEvent<HTMLButtonElement, MouseEvent>) => {
 		// The second click of a double click writes nothing.
 		if (e.detail > 1) return;

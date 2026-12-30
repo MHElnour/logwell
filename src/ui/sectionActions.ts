@@ -3,6 +3,7 @@ import { isDomainError } from "../domain/errors";
 import { plural } from "../domain/text";
 import type { ID, Section } from "../domain/types";
 import type { MenuSpec, UiHost } from "./host";
+import { attempt } from "./writeNotice";
 
 // Section actions shared by the list headings and the board column headers.
 // Every one is a single app.sections call, so one undo entry.
@@ -33,16 +34,12 @@ async function renameSection(host: UiHost, section: Section): Promise<void> {
 	if (values === null) return;
 	const name = values.name ?? "";
 	if (name === section.name) return;
-	try {
-		await host.app.sections.rename(section.id, name);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.sections.rename(section.id, name));
 }
 
 /** Delete: its tasks move to "No section" in the same run, then an Undo notice. */
 async function deleteSection(host: UiHost, section: Section): Promise<void> {
-	try {
+	await attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		const moved = await host.app.sections.delete(section.id);
 		host.notifyUndo(
@@ -50,9 +47,7 @@ async function deleteSection(host: UiHost, section: Section): Promise<void> {
 			DELETE_SECTION_LABEL,
 			mark,
 		);
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }
 
 /** The keyboard way to reorder: swaps `section` with its neighbour in the list's order. */
@@ -62,11 +57,7 @@ async function moveSection(host: UiHost, section: Section, delta: -1 | 1): Promi
 	const j = i + delta;
 	if (i < 0 || j < 0 || j >= order.length) return;
 	[order[i], order[j]] = [order[j]!, order[i]!];
-	try {
-		await host.app.sections.place(section.id, order);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.sections.place(section.id, order));
 }
 
 /** The ⋯ menu of a section heading or column header. */

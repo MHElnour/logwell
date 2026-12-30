@@ -11,7 +11,7 @@ import { toggled, useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
 import { ICON } from "../icons";
 import { TaskPicker } from "../TaskPicker";
-import { notifyWrite } from "../writeNotice";
+import { attempt, runWrite } from "../writeNotice";
 import { dotClass, focusedText, gapSec, roundStatusText, roundsText, setDotClasses, timeRange } from "./format";
 
 // The right column: the overview (today, then all time) and the history by day.
@@ -238,36 +238,19 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 	const { host, state, ctx, round, showTask } = props;
 	const s = round.session;
 	const range = timeRange(s, ctx.zone);
-	const fail = (err: unknown) => host.error(err);
 	const [isPicking, setPicking] = useState(false);
-	const change = async (id: ID | null) => {
-		if (id === null || id === s.taskId) return;
-		try {
-			const mark = host.app.store.undoMark();
-			const wrote = await host.app.focus.assign(s.id, id);
-			notifyWrite(host, { wrote, label: ASSIGN_LABEL }, "Assigned the focus record.", mark);
-		} catch (err) {
-			fail(err);
-		}
+	const assign = (id: ID | null, message: string) =>
+		runWrite(host, async () => ({ wrote: await host.app.focus.assign(s.id, id), label: ASSIGN_LABEL }), message);
+	const change = (id: ID | null) => {
+		if (id !== null && id !== s.taskId) void assign(id, "Assigned the focus record.");
 	};
-	const unassign = async () => {
-		try {
-			const mark = host.app.store.undoMark();
-			const wrote = await host.app.focus.assign(s.id, null);
-			notifyWrite(host, { wrote, label: ASSIGN_LABEL }, "Removed the task from the focus record.", mark);
-		} catch (err) {
-			fail(err);
-		}
-	};
-	const remove = async () => {
-		try {
+	const unassign = () => assign(null, "Removed the task from the focus record.");
+	const remove = () =>
+		attempt(host, async () => {
 			const mark = host.app.store.undoMark();
 			await host.app.focus.deleteRecord(s.id);
 			host.notifyUndo("Deleted the focus record.", DELETE_LABEL, mark);
-		} catch (err) {
-			fail(err);
-		}
-	};
+		});
 	// Every item writes the file, so a read-only database offers none of them.
 	const writable = host.app.store.readOnlyState === null;
 	const menu: MenuSpec = !writable
@@ -307,7 +290,7 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 				<Gap key={`${g.start}-${i}`} host={host} session={s} gap={g} index={i} />
 			))}
 			{writable && isPicking && (
-				<TaskPicker host={host} title="Find a task" chosen={s.taskId} fromMenu=".cp-focus-round-more" onPick={(id) => void change(id)} onClose={() => setPicking(false)} />
+				<TaskPicker host={host} title="Find a task" chosen={s.taskId} fromMenu=".cp-focus-round-more" onPick={change} onClose={() => setPicking(false)} />
 			)}
 		</li>
 	);
@@ -316,15 +299,12 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 function Gap(props: { host: UiHost; session: FocusSession; gap: FocusGap; index: number }) {
 	const { host, session, gap, index } = props;
 	const length = focusedText(gapSec(gap));
-	const set = async (included: boolean) => {
-		try {
-			const mark = host.app.store.undoMark();
-			const wrote = await host.app.focus.includeGap(session.id, index, included);
-			notifyWrite(host, { wrote, label: EDIT_LABEL }, included ? "Included the unobserved time." : "Excluded the unobserved time.", mark);
-		} catch (err) {
-			host.error(err);
-		}
-	};
+	const set = (included: boolean) =>
+		runWrite(
+			host,
+			async () => ({ wrote: await host.app.focus.includeGap(session.id, index, included), label: EDIT_LABEL }),
+			included ? "Included the unobserved time." : "Excluded the unobserved time.",
+		);
 	const note = gap.resolution === "pending" ? "not counted" : gap.resolution === "included" ? "included" : "excluded";
 	return (
 		<div class={`cp-focus-gap is-${gap.resolution}`}>
