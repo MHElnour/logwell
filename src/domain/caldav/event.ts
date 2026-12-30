@@ -10,6 +10,8 @@ import {
 	daysBetween,
 	formatLatin,
 	instantInZone,
+	instantOf,
+	isInstant,
 	isValidDateSpec,
 	isValidLocalDate,
 	isValidZone,
@@ -65,6 +67,8 @@ export type ReadEvent =
 			cancelled: boolean;
 			/** Its description says more than our deadline line, or it has a place or a link. That text is nowhere else. */
 			hasUserText: boolean;
+			/** The mark of the last send of Logwell that is in it; null when it has none or a damaged one. */
+			mark: string | null;
 	  }
 	/** The event repeats (or one date of it was changed): it is never read into a task and never rewritten. */
 	| { kind: "repeats" }
@@ -82,6 +86,8 @@ export interface EventPatch {
 export type ParsedEvent = Extract<ReadEvent, { kind: "event" }>;
 
 const PRODID = "-//Logwell//Calendar Sync//EN";
+/** Every text that is sent has the time of its send in it, so an event tells which send it comes from. */
+const MARK_PROP = "X-LOGWELL-SENT";
 const DONE_PREFIX = "✓ ";
 const DONE_MARK = DONE_PREFIX.trim();
 const LEADING_MARKS_RE = new RegExp(`${DONE_MARK}\\uFE0F?\\s*`, "guy");
@@ -252,6 +258,11 @@ export function shownAsNow(event: Pick<ParsedEvent, "start" | "shownAs">, writte
 
 function formatShownAs(shownAs: ParsedEvent["shownAs"]): string {
 	return formatIcsLine("TRANSP", shownAs === "free" ? "TRANSPARENT" : "OPAQUE");
+}
+
+/** Whether the text is a mark as Logwell writes it. One a calendar app has changed must not pass for the mark of another send. */
+function isMark(text: string | undefined): text is Instant {
+	return isInstant(text) && instantOf(Date.parse(text)) === text;
 }
 
 interface EventSchedule {
@@ -436,10 +447,11 @@ function readCalendar(text: string, zone: string): ReadWithComponent {
 	const start: DateSpec = parsedStart.kind === "date" ? { kind: "date", date: parsedStart.date } : parsedStart.spec;
 	const shownAs = propOf(vevent, "TRANSP")?.value.toUpperCase() === "TRANSPARENT" ? "free" : "busy";
 	const cancelled = propOf(vevent, "STATUS")?.value.toUpperCase() === "CANCELLED";
+	const mark = propOf(vevent, MARK_PROP)?.value;
 
 	return {
 		kind: "event",
-		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs, cancelled, hasUserText: holdsUserText(vevent) },
+		event: { kind: "event", uid, summary, start, minutes, multiDay, shownAs, cancelled, hasUserText: holdsUserText(vevent), mark: isMark(mark) ? mark : null },
 		vevent,
 		calendar: parsed.calendar,
 	};
@@ -566,7 +578,7 @@ export function syncsToCalendar(task: CalendarTask): boolean {
 	return task.scheduled !== null && task.recurrence === null;
 }
 
-/** The text of a new event. Throws a RangeError for a task that does not sync. */
+/** The text of a new event, marked with `now`. Throws a RangeError for a task that does not sync. */
 export function newEvent(task: CalendarTask, uid: string, now: Instant): string {
 	if (!syncsToCalendar(task)) throw new RangeError("Task does not sync to calendar.");
 	const scheduled = task.scheduled as DateSpec;
@@ -583,6 +595,7 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 		formatIcsLine("BEGIN", "VEVENT"),
 		formatIcsLine("UID", uid),
 		formatIcsLine("DTSTAMP", formatUtcInstant(now)),
+		formatIcsLine(MARK_PROP, now),
 		schedule.dtstartLine,
 		schedule.dtendLine,
 		formatShownAs(usualShownAs(scheduled)),
@@ -595,9 +608,9 @@ export function newEvent(task: CalendarTask, uid: string, now: Instant): string 
 }
 
 /**
- * The stored event changed to what the task says, and no longer cancelled. The same string when it already says it;
- * null when it is not one readable event, repeats, or the task does not sync. `written` is how Logwell wrote the time
- * to show (`shownAsNow`).
+ * The stored event changed to what the task says, marked with `now`, and no longer cancelled. The same string when it
+ * already says it; null when it is not one readable event, repeats, or the task does not sync. `written` is how Logwell
+ * wrote the time to show (`shownAsNow`).
  */
 export function updatedEvent(text: string, task: CalendarTask, now: Instant, written?: ShownAs): string | null {
 	if (!syncsToCalendar(task)) return null;
@@ -656,6 +669,7 @@ export function updatedEvent(text: string, task: CalendarTask, now: Instant, wri
 
 	const stamp = formatUtcInstant(now);
 	setProperty(edits, vevent, "DTSTAMP", formatIcsLine("DTSTAMP", stamp));
+	setProperty(edits, vevent, MARK_PROP, formatIcsLine(MARK_PROP, now));
 	setProperty(edits, vevent, "LAST-MODIFIED", formatIcsLine("LAST-MODIFIED", stamp));
 
 	return applyTextEdits(text, edits);
