@@ -202,14 +202,17 @@ export interface CalendarLink {
 	calendar: string;
 	/** The event's file name in the calendar. */
 	event: string;
-	/** The version of the event that says `base`; null when that is not known, so the event is read again. */
+	/**
+	 * The version of the event that was last read or written; null when that is not known, so the event is read again. It
+	 * says `base`, but for the cancelled event of a finished task: there `base` is what both sides agreed on before.
+	 */
 	etag: string | null;
-	/** What the event said when it was last read or written, one short text per field (`SyncedValues`). Empty when not known. */
+	/** What the event said when it was last read or written, one short text per field (`SyncedValues`). Empty, or with a mark only, when not known. */
 	base: Record<string, string>;
 	/**
 	 * What was sent last over that version, in the form of `base` and with the mark of the send; gone once the server
-	 * answered. With an empty `base` the event is on its way and was not there before. Empty itself, it says that the
-	 * event is being deleted.
+	 * answered. With no values in `base` no event is expected until this send is there: it is new or was cancelled, or a
+	 * delete is open too. Empty itself, it says that the event is being deleted.
 	 */
 	sent?: Record<string, string>;
 	/** Set on every write; lets a backup import merge newer-wins. */

@@ -256,8 +256,9 @@ export function decide(input: CalendarDecision): CalendarAction {
 		return comesBack(synced, possible) ? create(input, synced, true) : { kind: "clear", remove: null };
 	}
 
-	// At the version of the link the event says what the link knows, so there is nothing to read unless the task changed
-	// or a send is open. An event to delete is always read: the link does not know the text of the user in it.
+	// At the version of the link the event says what the link knows, or it is cancelled and its task finished, which leaves
+	// it alone. So there is nothing to read unless the task changed or a request is open. An event to delete is always read:
+	// the link does not know the text of the user in it.
 	const [base] = possible;
 	if (synced !== null && link !== null && link.sent === undefined && link.etag === event.etag && base) {
 		const isSame = Object.entries(syncedValues(synced, base.shownAs)).every(([field, value]) => link.base[field] === value);
@@ -270,18 +271,18 @@ export function decide(input: CalendarDecision): CalendarAction {
 	if (read.kind !== "event") return { kind: "leave", reason: read.kind };
 	const arrived = link !== null && hasArrived(link, event.etag, read.mark);
 	const agreed = link === null ? possible : agreedOn(link, arrived, canBeOlder(link, event.etag, read.mark));
-	// A request is closed only by the answer of the server, or by an event that shows that it was settled: with the mark of
-	// that request, or with another version than the one it named. That both sides say the same never closes it, for it can
-	// arrive after any later sync. So while it is open something is sent over that version, whatever the request was and
-	// whatever the task says: the answer gives a new version, and the server refuses the older request from then on. What
-	// this version of the event says was told of when the request was stored.
-	const isOpen = link?.sent !== undefined && link.etag === event.etag && arrived === false;
+	// A request that named a version of the event, an update or a delete, is closed only by the answer of the server or by
+	// an event with another version. That both sides say the same never closes it, for it can arrive after any later sync.
+	// So while it is open something is sent over that version, whatever the task says: the answer gives a new version, and
+	// the server refuses the older request from then on. What this version of the event says was told of when the request
+	// was stored. A create has no version to name, so this does not cover it: one that comes late can leave an event behind.
+	const isOpen = link?.sent !== undefined && link.etag === event.etag;
 	const isDeleting = link?.sent !== undefined && isEmpty(link.sent);
 	// Else a cancellation was told of when the user gave the task a date again, or when the send without an answer was stored.
 	const isTold = isOpen || (read.cancelled && (link === null || (!isDeleting && isWithoutEvent(link) && arrived === false)));
 	// The task was finished when the event was cancelled, and the link learned that.
-	const isSeen = read.cancelled && link?.sent === undefined && link?.etag === event.etag;
-	const isCleared = synced?.status === "open" && read.cancelled && !isTold && !isSeen && !isDeleting && !comesBack(synced, agreed);
+	const isSeen = read.cancelled && link?.etag === event.etag;
+	const isCleared = synced?.status === "open" && read.cancelled && !isTold && !isDeleting && !comesBack(synced, agreed);
 	if (synced === null || isCleared) {
 		// Of a task that is gone only its link tells what Logwell said.
 		const last = [agreed.at(-1), readSyncedValues(link?.sent ?? {}), readSyncedValues(link?.base ?? {})].find((known) => known);
