@@ -643,6 +643,9 @@ export class TaskService {
 		const task = requireTask(tx, id);
 		if (isOpen(task)) return task;
 		const next: Task = { ...task, status: "open", completedAt: null, modifiedAt: tx.now };
+		// Every completed day of a repeat has the sort key of the repeating task. An open one gets its own, or a task dropped
+		// between the two would need new keys for all the others.
+		if (task.repeatOf !== undefined) next.sortKey = this.keyRightAfter(tx, task);
 		if (task.recurrence !== null) {
 			// Reopening an ended series makes it repeat again. When its end is still reached (count or
 			// date) the end becomes "never", or the series would have no occurrence to show.
@@ -690,7 +693,8 @@ export class TaskService {
 	duplicate(id: ID): Promise<Task> {
 		return this.runCapped(DUPLICATE_TASK_LABEL, (tx) => {
 			const source = requireTask(tx, id);
-			const copy = (t: Task, patch: Partial<Task>): Task => ({
+			// A copy is no completed day of the repeat its source came from.
+			const copy = ({ repeatOf: _day, ...t }: Task, patch: Partial<Task>): Task => ({
 				...t,
 				id: this.ids(),
 				status: "open",

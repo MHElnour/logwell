@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskPatch } from "../../src/app/TaskService";
+import { DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, REOPEN_TASK_LABEL, type TaskPatch } from "../../src/app/TaskService";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
 import { writeRepeat } from "../../src/domain/repeat";
+import { compareTasksBySortKey } from "../../src/domain/tasks";
 import type { DateSpec, Repeat, RepeatEnd, RepeatRule, Task } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { at, day, load, makeTask, timed } from "../persistence/fixtures";
@@ -175,7 +176,7 @@ describe("changing the repeat", () => {
 
 describe("moving a repeating task", () => {
 	const WEDNESDAY = day("2026-10-07");
-	const other = makeTask("other", { sortKey: "V" });
+	const other = makeTask("other", { sortKey: "b" });
 
 	it.each<[string, TaskPatch]>([
 		["without a question", { scheduled: WEDNESDAY }],
@@ -191,7 +192,7 @@ describe("moving a repeating task", () => {
 		const h = await withTasks(gym(), other);
 		await undoable(h, MOVE_TASK_LABEL, () => h.app.tasks.place("gym", ["other", "gym"], { scheduled: WEDNESDAY }));
 		expect(task(h)).toEqual(gym("2026-10-05", { scheduled: WEDNESDAY, sortKey: task(h).sortKey, modifiedAt: NOW }));
-		expect(task(h).sortKey > "V").toBe(true);
+		expect(task(h).sortKey > "b").toBe(true);
 	});
 
 	it("moves the repeat too when every later one goes along, and says where it is now", async () => {
@@ -274,6 +275,54 @@ describe("other edits of a repeating task", () => {
 		expect(all(h)).toEqual(before.filter((t) => t.id !== "gym"));
 		await h.app.tasks.restore(batchId);
 		expect(new Set(all(h))).toEqual(new Set(before));
+	});
+});
+
+describe("a completed day of a repeat", () => {
+	const DAY = { taskId: "gym", date: "2026-09-28" };
+	const done = gym("2026-09-28", { id: "done", repeat: null, status: "completed", completedAt: "2026-09-28T09:00:00.000Z", repeatOf: DAY });
+
+	it("opens again as a normal task beside the repeating one, which stays as it is", async () => {
+		const h = await withTasks(gym(), done, makeTask("next", { sortKey: "b" }));
+		await undoable(h, REOPEN_TASK_LABEL, () => h.app.tasks.reopen("done"));
+		const { sortKey } = task(h, "done");
+		expect(all(h)).toEqual([gym(), { ...done, status: "open", completedAt: null, sortKey, modifiedAt: NOW }, makeTask("next", { sortKey: "b" })]);
+		expect(gym().sortKey < sortKey && sortKey < "b").toBe(true);
+	});
+
+	it("opened again, a task dropped between the two changes no other completed day", async () => {
+		const others = ["a", "z"].map((id) => ({ ...done, id }));
+		const h = await withTasks(gym(), done, ...others, makeTask("next", { sortKey: "b" }));
+		await h.app.tasks.reopen("done");
+		const shown = () => ["gym", "done", "next"].map((id) => task(h, id)).sort(compareTasksBySortKey).map((t) => t.id);
+		const [first, second] = shown();
+		await h.app.tasks.place("next", [first!, "next", second!]);
+		expect(shown()).toEqual([first, "next", second]);
+		expect(others.map((t) => task(h, t.id))).toEqual(others);
+	});
+
+	it("completed again is completed as a plain task", async () => {
+		const h = await withTasks(gym(), { ...done, status: "open", completedAt: null });
+		await undoable(h, "Complete task", () => h.app.tasks.complete("done"));
+		expect(all(h)).toEqual([gym(), { ...done, completedAt: NOW, modifiedAt: NOW }]);
+	});
+});
+
+describe("a duplicate", () => {
+	it("of a repeating task repeats too, on the same date", async () => {
+		const h = await withTasks(gym("2026-10-05", { scheduled: day("2026-10-07") }));
+		const copy = await undoable(h, DUPLICATE_TASK_LABEL, () => h.app.tasks.duplicate("gym"));
+		expect(copy).toEqual(gym("2026-10-05", { id: copy.id, scheduled: day("2026-10-07"), descriptionNote: { ...NOTE, linkedAt: NOW }, sortKey: copy.sortKey, createdAt: NOW, modifiedAt: NOW }));
+	});
+
+	it("of a completed day, or of a task with one as its subtask, is no day of the repeat", async () => {
+		const repeatOf = { taskId: "old", date: "2026-09-28" };
+		const h = await withTasks(makeTask("trip", { status: "completed", completedAt: NOW, repeatOf }), makeTask("pack", { parentId: "trip", repeatOf }));
+		await undoable(h, DUPLICATE_TASK_LABEL, () => h.app.tasks.duplicate("trip"));
+		const copies = added(h, "trip", "pack");
+		expect(copies).toHaveLength(2);
+		expect(copies.filter((t) => "repeatOf" in t)).toEqual([]);
+		expect([task(h, "trip"), task(h, "pack")].map((t) => t.repeatOf)).toEqual([repeatOf, repeatOf]);
 	});
 });
 
