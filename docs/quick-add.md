@@ -94,7 +94,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 | --- | --- | --- |
 | A date | `today`, `tomorrow`, `in 3 days`, `next week`, `this weekend`, `the day after tomorrow` | `next week` is seven days from today. |
 | | `friday`, `next fri`, `this monday`, `on friday`, `scheduled for monday` | A weekday means its next date. `next` before it means that day in next week, which runs Monday to Sunday. So do `friday next week` and `next week friday`. `next weekday` is the next Monday to Friday. |
-| | `Friday 16th`, `Friday the 16th`, `Fri 16` | The weekday and the day together: the next 16th. |
+| | `Friday 16th`, `Friday the 16th`, `Fri 16`, `on Fri 16` | The weekday and the day together: the next 16th. |
 | | `on the 20th` | The next 20th, this month or next. |
 | | `this morning`, `this afternoon` | Today, with no time unless you type one: `this morning at 9` is today at 09:00. |
 | | `Oct 5`, `5 Oct 2026`, `2026-10-05`, `10/5` | Without a year, the next such date. |
@@ -104,7 +104,7 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 | A deadline | `by friday`, `by Oct 9`, `by 5pm`, `until tomorrow` | `by` right before a date makes it a deadline. So does `until` when the task does not repeat, as in `Wait until tomorrow`. |
 | | `due friday`, `due by friday`, `due on friday`, `deadline friday`, `deadline: friday`, `before friday` | These work exactly like `by`. |
 | | `within 3 days`, `within a week`, `within 2 weeks` | A deadline that many days or weeks from today. |
-| | `EOD`, `end of day`, `end of tomorrow`, `end of Friday`, `Friday EOD`, `tomorrow end of day` | That day. |
+| | `EOD`, `at EOD`, `end of day`, `end of tomorrow`, `end of Friday`, `end of this Friday`, `Friday EOD`, `tomorrow end of day` | That day. |
 | | `end of week`, `end of next month`, `end of the year`, `end of March`, `at the end of the month`, `by the end of this week` | The last day of that week, month or year. A week ends on the day before the one set in **Week starts on** in [settings](settings-and-commands.md). A month by its name is the next time that month ends. `end of March 2027` and `end of March, 2027` name the year. |
 | A date and a deadline | `Report Monday due Friday`, `Tax form, deadline Friday 16th, scheduled for Monday 12th` | Each date goes to its own field. |
 | A planned duration | `for 45m`, `for 1h30m`, `for 90 min`, `for 1.5 hours`, `for half an hour` | From 1 minute to 24 hours. |
@@ -116,6 +116,8 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 
 ### Dates and times
 
+- A date before today is not set. The words stay in the title, and Quick Add offers the date with "Use as date?", as in `Report yesterday` and `Report Oct 5 2025`. An earlier time today still counts. In a repeat the start may be before today: `every day starting Oct 5 2025`. The date field of a task takes any date you type.
+- A number of four digits next to a date is its year only from 2000 to 2099. `Pay rent Oct 31 1200` is on October 31, with the title "Pay rent 1200". A number with a currency sign, as in `2027€`, is an amount.
 - A number with no `th` counts as the day only at the end, before punctuation, before a time or before `EOD` or `end of day`. `Read Friday 2 chapters` keeps "2 chapters" in the title.
 - A day alone needs `on`. `the 20th` stays in the title.
 - If you type today's date without a year, it means today. `Feb 29` without a year is the next leap day.
@@ -127,15 +129,16 @@ Here is what you can type. You do not need to learn it all, because the chips sh
 ### Deadlines and durations
 
 - The words for a deadline leave the title, so `Report due friday` is "Report". Away from a date they stay text, as in `Due diligence tomorrow`.
-- A day next to `EOD` or `end of day` is the deadline on that day, before or after it and with or without a comma. `Friday EOD`, `by Friday, end of day` and `EOD, Friday` are due Friday, and nothing is scheduled. `on Oct 20 EOD` is due on October 20, and `Friday EOD 5pm` is due Friday at 17:00. A date with its own time, a range and `next week` stay dates of their own, as in `Friday 5pm EOD`.
+- A day next to `EOD` or `end of day` is the deadline on that day, before or after it and with or without a comma. `Friday EOD`, `by Friday, end of day` and `EOD, Friday` are due Friday, and nothing is scheduled. `on Oct 20 EOD` is due on October 20. A time next to `EOD` goes with the day: `Friday EOD 5pm` and `5pm EOD Friday` are due Friday at 17:00. A date with its own time, a range and `next week` stay dates of their own, as in `Friday 5pm EOD`.
 - A repeating task has no deadline, so in a repeat that day is the first date: `Report every day Oct 12 EOD` starts on October 12.
-- A date right after any other "end of ..." is the deadline instead: `end of month Oct 20` is due on October 20. A weekday next to `end of week` is the deadline too, before or after it: `Friday end of week`, `end of week Friday` and `end of week on Friday` are due Friday.
+- A date right after any other "end of ..." is the deadline instead: `end of month Oct 20` is due on October 20. A weekday next to `end of week` is the deadline too, before or after it: `Friday end of week`, `end of week Friday` and `end of week, Friday` are due Friday. When that weekday is no longer in this week, as in `Tuesday end of week` on a Wednesday, Quick Add asks which of the two days is the deadline.
 - "end of ..." and "last day of ..." count at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. `Report end of March 5pm` is due on March 31 at 17:00, and `Finish report end of month - call Anna` is due on the month's last day.
 - After `by` or another word for a deadline they count anywhere. `Send it by end of month to Anna` is due on the month's last day, and the title is "Send it to Anna".
 - Anywhere else the words stay in the title, as in `End of month report`, and Quick Add offers them with "Use as date?". Without a word for a deadline, only `EOD` and `end of day` count anywhere.
+- A word joined on with a dash or an apostrophe is part of the title: `end of month-end report` and `EOD's report` stay whole, and the date is only offered.
 - A period that is over sets nothing, as in `end of last month`. When a number after the words may be the day or the year you mean, the words stay in the title and are offered: `end of March 5`, `end of March, 5`, `end of month 2027`. The same goes for two periods in one, as in `end of March/April`.
-- Any other number after the words is title text, and the words count. `Pay by end of month 200 euros` is due on the month's last day, with the title "Pay 200 euros", and `Report end of month - 3 pages` keeps "Report - 3 pages".
-- A number alone right before the words is title text, never the hour: `Pay invoice 23 end of March` keeps "Pay invoice 23". A time needs `at`, a colon or am or pm: `Call 5pm end of month` is due on the month's last day at 17:00.
+- Any other number after the words is title text, and the words count. `Pay rent end of month 1200` is due on the month's last day, with the title "Pay rent 1200", and `Report end of month - 3 pages` keeps "Report - 3 pages".
+- A number alone next to the words is title text, never the hour: `Pay invoice 23 end of March` and `Pay invoice 23 Friday EOD` keep "Pay invoice 23", and `Read EOD 20 pages` keeps "Read 20 pages". A time needs `at`, a colon or am or pm: `Call 5pm end of month` is due on the month's last day at 17:00.
 - A weekday right before the end of next week, a month or a year is one date with it. When that last day is another weekday, as in `Friday end of month`, Quick Add asks which of the two days is the deadline, and the task is not saved until you choose. `Saturday end of month` is due on the month's last day when that is a Saturday.
 - On a task that does not repeat, "end of ..." after `to`, `till`, `through`, `from` or `starting` stays in the title with that word, as in `Budget to end of month`, and Quick Add offers the deadline. After a date it is the deadline: `Trip from Oct 20 to the end of the month`.
 - When you type two deadlines, the one you type last wins.

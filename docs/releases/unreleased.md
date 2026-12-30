@@ -26,6 +26,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 - (#324) `end of week` in Quick Add means the last day of your week, by the **Week starts on** setting: Sunday when your week starts on Monday. It was Friday before. A weekday next to it names the day: `Friday end of week` is due Friday, where it was scheduled for Friday before.
 - (#324) In Quick Add, "end of ..." in the middle or at the start of what you type stays in the title, as in `End of month report`, and is offered with "Use as date?". It counts at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. After `by` and the other words for a deadline it still counts anywhere, as in `Send it by end of month to Anna`, and so do `EOD` and `end of day`.
+- (#324) Quick Add no longer sets a date before today. `Report yesterday`, `Report Oct 5 2025` and `Report by yesterday` keep their words in the title, and the date is offered with "Use as date?", as `last Friday` was before. A repeat may still start before today, and the date field of a task still takes any date.
 
 ## Fixed
 
@@ -54,10 +55,12 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) Fixed Quick Add reading `end of March at 5pm` as March 1 at 17:00 and leaving "end of" in the title. It is a deadline on March 31 at 17:00.
 - (#324) Fixed Quick Add taking a date out of "end of ...", "start of ..." and "first day of ..." when it does not read the whole phrase, as in `end of weekend`, `end of last week` or `start of next week`. The words stay in the title, and the date is only offered, never one that is over.
 - (#324) Fixed Quick Add scheduling `Budget to end of month` for the month's last day and leaving "to" in the title, also after `through`, `from` and `starting`. On a task that does not repeat the words stay in the title, and the date is offered as a deadline.
-- (#324) Fixed Quick Add asking which day you mean for `Friday EOD`, and reading `tomorrow EOD` as scheduled tomorrow and due today. A day next to `EOD` or `end of day`, before or after it and with or without a comma, is the deadline on that day: `by Friday, end of day` and `EOD, Friday` are due Friday.
-- (#324) Fixed Quick Add reading a number before "end of ..." as its hour: `Pay invoice 23 end of month` was scheduled on the month's last day at 23:00 with the title "Pay invoice". The number stays in the title, and the task is due on that day. A time typed with `at`, a colon or am or pm still counts: `Call 5pm end of month` is due on that day at 17:00. It was scheduled then before.
+- (#324) Fixed Quick Add asking which day you mean for `Friday EOD`, and reading `tomorrow EOD` as scheduled tomorrow and due today. A day next to `EOD` or `end of day`, before or after it and with or without a comma, is the deadline on that day: `by Friday, end of day` and `EOD, Friday` are due Friday. A time next to `EOD` goes with that day, as in `5pm EOD Friday`.
+- (#324) Fixed Quick Add leaving "at" in the title of `Report at EOD` and "16" in the title of `Report on Fri 16`.
+- (#324) Fixed Quick Add reading a number of four digits next to a date as a year such as 1200 or 2500. `Pay rent Oct 31 1200` is on the next October 31 with the title "Pay rent 1200". Only 2000 to 2099 are years.
+- (#324) Fixed Quick Add reading a number next to "end of ..." or `EOD` as its hour: `Pay invoice 23 end of month` was scheduled on the month's last day at 23:00 with the title "Pay invoice", and `Pay by end of month 20 euros` was due at 20:00. The number stays in the title, and the task is due on that day. A time typed with `at`, a colon or am or pm still counts: `Call 5pm end of month` is due on that day at 17:00. It was scheduled then before.
 - (#324) Fixed Quick Add reading `day after tomorrow` as tomorrow and leaving "day after" in the title. It is the day after tomorrow, with or without `the`.
 - (#324) Fixed Quick Add reading `next week Friday` as this week's Friday and leaving "next week" in the title. It is the Friday of next week, as `Friday next week` is.
-- (#324) Fixed Quick Add leaving "of month" or "of the month" in the title of `every month on the last day of month` and `every month on the last day of the month`. The whole phrase is the repeat.
+- (#324) Fixed Quick Add leaving "of month" or "of the month" in the title of `every month on the last day of month` and `every month on the last day of the month`, and not reading `every month last day of the month`. The whole phrase is the repeat.
 
 ## Security
