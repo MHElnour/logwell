@@ -270,6 +270,16 @@ export class TaskService {
 		return keyAfter(keys);
 	}
 
+	/** The key right after `task`: between it and the next sibling key, if any. */
+	private keyRightAfter(tx: Tx, task: Task): string {
+		let next: string | null = null;
+		for (const t of tx.map("tasks").values()) {
+			if (t.categoryId !== task.categoryId || t.parentId !== task.parentId || t.sortKey <= task.sortKey) continue;
+			if (next === null || t.sortKey < next) next = t.sortKey;
+		}
+		return keyBetween(task.sortKey, next);
+	}
+
 	/** A title alone creates a task in Inbox. No file is created. */
 	create(input: TaskInput): Promise<TaskResult> {
 		return this.runCapped("Create task", (tx) => this.createIn(tx, input));
@@ -680,12 +690,6 @@ export class TaskService {
 	duplicate(id: ID): Promise<Task> {
 		return this.runCapped(DUPLICATE_TASK_LABEL, (tx) => {
 			const source = requireTask(tx, id);
-			// The copy goes right after its source: between it and the next sibling key, if any.
-			let nextKey: string | null = null;
-			for (const t of tx.map("tasks").values()) {
-				if (t.categoryId !== source.categoryId || t.parentId !== source.parentId || t.sortKey <= source.sortKey) continue;
-				if (nextKey === null || t.sortKey < nextKey) nextKey = t.sortKey;
-			}
 			const copy = (t: Task, patch: Partial<Task>): Task => ({
 				...t,
 				id: this.ids(),
@@ -700,7 +704,7 @@ export class TaskService {
 			// A copy of a repeating task starts at the source's current or next occurrence, never
 			// overdue, with only the rule in force then, no history and not ended.
 			const recurrence = source.recurrence === null ? null : this.copiedSeries(tx, source as Task & { recurrence: Recurrence });
-			const shown = copy({ ...source, descriptionNote: this.noteIn(tx, source) }, { sortKey: keyBetween(source.sortKey, nextKey), recurrence });
+			const shown = copy({ ...source, descriptionNote: this.noteIn(tx, source) }, { sortKey: this.keyRightAfter(tx, source), recurrence });
 			const top = recurrence === null ? shown : noteToShownDay(tx, shown, this.recurrence.context(tx));
 			tx.put("tasks", top);
 			if (source.parentId === null) {
