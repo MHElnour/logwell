@@ -62,6 +62,8 @@ export interface DateCandidate {
 	lead: { words: string; kind: LeadKind } | null;
 	/** The date's own text makes a deadline (`end of March`, `within 3 days`), whatever leads it. */
 	ownDeadline?: true;
+	/** A deadline whose text starts with the day or the time (`5pm end of month`): a repeat, which has no deadline, starts then. */
+	startsRepeat?: true;
 	/** How the date moves past a start it falls before as a repeat's end (`rollEnd`); null when it keeps its reading. */
 	rolls: RollKind | null;
 	outcome: DateOutcome;
@@ -401,6 +403,8 @@ const THIS_DAY_PART_RE = new RegExp(`${BOUNDARY}(this\\s+(morning|afternoon))${W
 const shiftedBefore = (s: string, index: number): boolean => ["this", ...SHIFT_WORD_LIST].some((w) => wordBefore(s, index, w) !== -1);
 /** A date's own text that makes a deadline: chrono's `by …` and `within` days or weeks (`within 3 days`), or the end of a period. */
 const OWN_DEADLINE_RE = new RegExp(`^(?:by\\s|within\\s+\\S+\\s+(?:days?|weeks?)${WORD_END}|eod${WORD_END}|${END_OF}\\s)`, "iu");
+/** The end of a period after the start of a date's own text, joined to a day or a time (`5pm end of March`, `Saturday end of month`). */
+const JOINED_END_RE = new RegExp(`\\s(?:eod|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
 /** A date's whole text that is the end of a period, with the groups of `PERIOD` (`periodEndOf`). */
 const END_OF_PERIOD_TEXT_RE = new RegExp(`^(?:eod|${END_OF}\\s+${PERIOD})$`, "iu");
 /**
@@ -1110,7 +1114,10 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		const lead = found !== null && (found.kind === "time" ? hourCertain : found.kind === "end" ? dayCertain : true) ? found : null;
 		const timeEnd = lead === null && found?.kind === "end";
 		const widened = lead ?? (timeEnd ? found : null);
-		const ownDeadline = dayEnd !== undefined || OWN_DEADLINE_RE.test(head.text);
+		// The end of a period joined to the day or the time before it makes the date a deadline, not a date counted from it
+		// (`2 days before end of month`) and not a range's.
+		const joinedEnd = dayEnd !== undefined || (r.end == null && JOINED_END_RE.test(r.text) && !r.start.tags().has(RELATIVE_DATE_TAG));
+		const ownDeadline = joinedEnd || OWN_DEADLINE_RE.test(head.text);
 		// The end of a period right before a date with its day (`EOD Friday`, `end of month Oct 20`; `takesPeriodEnd`):
 		// that date is the deadline, one date over both (with the period's own lead word, `by end of week Friday`).
 		const prev = out.at(-1);
@@ -1123,8 +1130,9 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		} else if (widened !== null) {
 			spanStart = Math.min(widened.start, head.index);
 			repeatOnly = timeEnd || (widened.repeatOnly && widened.start < head.index);
+			// `at` and a date's own `on` keep a deadline by its own text one (`at 5pm end of month`, `on Friday EOD`).
 			if (lead?.kind === "end") kind = "end";
-			else if (lead?.kind === "deadline" || dayEnd !== undefined) kind = "deadline";
+			else if (lead?.kind === "deadline" || (ownDeadline && (lead?.kind === "time" || lead?.start === head.index))) kind = "deadline";
 		} else if (ownDeadline) {
 			kind = "deadline";
 		}
@@ -1137,6 +1145,7 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 			repeatOnly,
 			lead: period !== null ? period.lead : widened === null ? null : { words: widened.words, kind: widened.kind },
 			...(ownDeadline ? { ownDeadline: true as const } : {}),
+			...(joinedEnd && dayEnd === undefined && kind === "deadline" && lead?.kind !== "deadline" && !OWN_DEADLINE_RE.test(head.text) ? { startsRepeat: true as const } : {}),
 			rolls,
 			outcome,
 			...(hourCertain ? { time: timeOnly(r) ? ("alone" as const) : ("dated" as const) } : {}),

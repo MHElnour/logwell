@@ -1338,16 +1338,24 @@ describe("8. Dates", () => {
 			["a date after the end of the day is the deadline", { in: "Report end of the day tomorrow", locale: "any", title: "Report", d: "2026-10-08", brief: ["deadline|applied|end of the day tomorrow"] }],
 			["a date after the end of the week is the deadline", { in: "Report end of the week Friday", locale: "any", title: "Report", d: "2026-10-09", brief: ["deadline|applied|end of the week Friday"] }],
 			["a date after the end of a month is the deadline", { in: "Report end of next month Oct 20", locale: "en", title: "Report", d: "2026-10-20", brief: ["deadline|applied|end of next month Oct 20"] }],
-			["a weekday before the end of a month that ends on another weekday is a choice of the two", { in: "Report Friday end of month", locale: "any", title: "Report Friday end of month", blocking: ["scheduled"], chips: ["choice|scheduled|Friday end of month|a=Sat, Oct 31=2026-10-31/Fri, Oct 30=2026-10-30|n=The 31st is a Saturday"] }],
-			["a weekday before the end of the week is a choice of the two", { in: "Report Monday end of week", locale: "any", title: "Report Monday end of week", blocking: ["scheduled"], chips: ["choice|scheduled|Monday end of week|a=Sun, Oct 11=2026-10-11/Mon, Oct 12=2026-10-12|n=The 11th is a Sunday"] }],
-			["a weekday before the end of this week", { in: "Report Saturday end of this week", locale: "any", title: "Report Saturday end of this week", blocking: ["scheduled"], chips: ["choice|scheduled|Saturday end of this week|a=Sun, Oct 11=2026-10-11/Sat, Oct 10=2026-10-10|n=The 11th is a Sunday"] }],
-			["a weekday and a comma before the end of a month by its name", { in: "Report Wednesday, end of July", locale: "any", title: "Report Wednesday, end of July", blocking: ["scheduled"], chips: ["choice|scheduled|Wednesday, end of July|a=Sat, Jul 31=2027-07-31/Wed, Jul 28=2027-07-28|n=The 31st is a Saturday"] }],
-			["a weekday before the end of the week, typed on a Saturday", { in: "Report Friday end of week", locale: "any", local: "2026-10-10T10:00", title: "Report Friday end of week", blocking: ["scheduled"], chips: ["choice|scheduled|Friday end of week|a=Sun, Oct 11=2026-10-11/Fri, Oct 16=2026-10-16|n=The 11th is a Sunday"] }],
-			["a weekday before the end of a month that ends on it is that day", { in: "Report Monday end of next month", locale: "any", title: "Report", s: "2026-11-30", brief: ["scheduled|applied|Monday end of next month"] }],
+			["a weekday before the end of a month that ends on another weekday is a choice of the two", { in: "Report Friday end of month", locale: "any", title: "Report Friday end of month", blocking: ["deadline"], chips: ["choice|deadline|Friday end of month|a=Sat, Oct 31=2026-10-31/Fri, Oct 30=2026-10-30|n=The 31st is a Saturday"] }],
+			["a weekday before the end of the week is a choice of the two", { in: "Report Monday end of week", locale: "any", title: "Report Monday end of week", blocking: ["deadline"], chips: ["choice|deadline|Monday end of week|a=Sun, Oct 11=2026-10-11/Mon, Oct 12=2026-10-12|n=The 11th is a Sunday"] }],
+			["a weekday before the end of this week", { in: "Report Saturday end of this week", locale: "any", title: "Report Saturday end of this week", blocking: ["deadline"], chips: ["choice|deadline|Saturday end of this week|a=Sun, Oct 11=2026-10-11/Sat, Oct 10=2026-10-10|n=The 11th is a Sunday"] }],
+			["a weekday and a comma before the end of a month by its name", { in: "Report Wednesday, end of July", locale: "any", title: "Report Wednesday, end of July", blocking: ["deadline"], chips: ["choice|deadline|Wednesday, end of July|a=Sat, Jul 31=2027-07-31/Wed, Jul 28=2027-07-28|n=The 31st is a Saturday"] }],
+			["a weekday before the end of the week, typed on a Saturday", { in: "Report Friday end of week", locale: "any", local: "2026-10-10T10:00", title: "Report Friday end of week", blocking: ["deadline"], chips: ["choice|deadline|Friday end of week|a=Sun, Oct 11=2026-10-11/Fri, Oct 16=2026-10-16|n=The 11th is a Sunday"] }],
+			["a weekday before the end of a month that ends on it is that day", { in: "Report Monday end of next month", locale: "any", title: "Report", d: "2026-11-30", brief: ["deadline|applied|Monday end of next month"] }],
+			["on and a weekday before the end of a month that ends on it", { in: "Report on Saturday end of month", locale: "any", title: "Report", d: "2026-10-31", brief: ["deadline|applied|on Saturday end of month"] }],
+			["a weekday before the last day of a month that is it", { in: "Report Saturday last day of October", locale: "any", title: "Report", s: "2026-10-31", brief: ["scheduled|applied|Saturday last day of October"] }],
+			["a number of days before the end of a month is a scheduled date", { in: "Report 2 days before end of month", locale: "any", title: "Report", s: "2026-10-29", brief: ["scheduled|applied|2 days before end of month"] }],
 			["a date before it is the scheduled date", { in: "Report tomorrow end of month", locale: "any", title: "Report", s: "2026-10-08", d: "2026-10-31" }],
 			["the end of a range of dates", { in: "Report July 10 to end of August", locale: "en", title: "Report", s: "2027-07-10", d: "2027-08-31", brief: ["scheduled|applied|July 10", "deadline|applied|to end of August"] }],
 			["a range from one end to another, as before", { in: "Report end of month - end of year", locale: "any", title: "Report", s: "2026-10-31", d: "2026-12-31", brief: ["scheduled|applied|end of month", "deadline|applied|- end of year"] }],
-			["a time before it goes with it, as before", { in: "Call 5pm end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|5pm end of month"] }],
+			["a time before it goes with it", { in: "Call 5pm end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|5pm end of month"] }],
+			["a time before the end of a month by its name", { in: "Call 5pm end of March", locale: "any", title: "Call", d: "2027-03-31T17:00", brief: ["deadline|applied|5pm end of March"] }],
+			["a time after at before it", { in: "Call at 5pm end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|at 5pm end of month"] }],
+			["a time before the last day of a month", { in: "Call 5pm last day of March", locale: "any", title: "Call", s: "2027-03-31T17:00", brief: ["scheduled|applied|5pm last day of March"] }],
+			["scheduled for before a time and the end of a month", { in: "Call scheduled for 5pm end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|scheduled for 5pm end of month"] }],
+			["a time before it beside a repeat is the start", { in: "Report every day 5pm end of month", locale: "any", title: "Report", rec: "daily", s: "2026-10-31T17:00" }],
 		])("#324: the end and the last day of a period with other words: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
@@ -1512,12 +1520,12 @@ describe("8. Dates", () => {
 			["a weekday with its own time", { in: "Report Friday 5pm EOD", locale: "any", title: "Report", s: "2026-10-09T17:00", d: "2026-10-07" }],
 			["a week", { in: "Report next week EOD", locale: "any", title: "Report", s: "2026-10-14", d: "2026-10-07", brief: ["scheduled|applied|next week", "deadline|applied|EOD"] }],
 			["a number of days from today", { in: "Report in 3 days EOD", locale: "any", title: "Report", s: "2026-10-10", d: "2026-10-07" }],
-			["title words after an end that comes after a comma and a weekday", { in: "Meet Bob Friday, EOD report to Anna", locale: "any", title: "Meet Bob Friday, EOD report to Anna", blocking: ["scheduled"], brief: ["scheduled|choice|Friday, EOD"] }],
+			["title words after an end that comes after a comma and a weekday", { in: "Meet Bob Friday, EOD report to Anna", locale: "any", title: "Meet Bob Friday, EOD report to Anna", blocking: ["deadline"], brief: ["deadline|choice|Friday, EOD"] }],
 			["title words after an end that comes after a comma and a date", { in: "Lunch tomorrow, end of day summary", locale: "any", title: "Lunch summary", s: "2026-10-08", d: "2026-10-07", brief: ["scheduled|applied|tomorrow", "deadline|applied|end of day"] }],
 			["words between the day and the end", { in: "Call Anna tomorrow, report EOD", locale: "any", title: "Call Anna report", s: "2026-10-08", d: "2026-10-07" }],
 			["title words after a day that comes after the end and a comma", { in: "Send report EOD, Friday call Bob", locale: "any", title: "Send report call Bob", s: "2026-10-09", d: "2026-10-07" }],
 			["the end of a week before a day and a comma", { in: "Report end of week, Friday", locale: "any", title: "Report", s: "2026-10-09", d: "2026-10-11", brief: ["deadline|applied|end of week", "scheduled|applied|Friday"] }],
-			["a weekday that is not read alone", { in: "Report sat EOD", locale: "any", title: "Report sat EOD", blocking: ["scheduled"], brief: ["scheduled|choice|sat EOD"] }],
+			["a weekday that is not read alone", { in: "Report sat EOD", locale: "any", title: "Report sat EOD", blocking: ["deadline"], brief: ["deadline|choice|sat EOD"] }],
 		])("#324: not a day next to the end of a day, read as before: %s", (_name, row) => checkRow(row));
 
 		it.each<Named>([
@@ -1533,10 +1541,10 @@ describe("8. Dates", () => {
 			["before EOD", { in: "Pay invoice 23 EOD", locale: "any", title: "Pay invoice 23", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
 			["before the end of the month in the middle of a title", { in: "Pay invoice 23 end of month report", locale: "any", title: "Pay invoice 23 end of month report", brief: ["deadline|suggestion|end of month"] }],
 			["typed on a Saturday, before the end of the week", { in: "Send box 18 end of week", locale: "any", local: "2026-10-10T10:00", title: "Send box 18", d: "2026-10-11", brief: ["deadline|applied|end of week"] }],
-			// a time with am or pm, a colon or at goes with it, as before
-			["a time with pm", { in: "Call 5 pm end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|5 pm end of month"] }],
-			["a time with a colon", { in: "Call 17:00 end of month", locale: "any", title: "Call", s: "2026-10-31T17:00", brief: ["scheduled|applied|17:00 end of month"] }],
-			["a time after at", { in: "Call at 5 end of month", locale: "any", title: "Call at 5 end of month", brief: ["scheduled|choice|at 5 end of month"] }],
+			// a time with am or pm, a colon or at goes with it
+			["a time with pm", { in: "Call 5 pm end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|5 pm end of month"] }],
+			["a time with a colon", { in: "Call 17:00 end of month", locale: "any", title: "Call", d: "2026-10-31T17:00", brief: ["deadline|applied|17:00 end of month"] }],
+			["a time after at", { in: "Call at 5 end of month", locale: "any", title: "Call at 5 end of month", brief: ["deadline|choice|at 5 end of month"] }],
 			// a number before any other date reads as before
 			["a number before a weekday", { in: "Pay invoice 23 Friday", locale: "any", title: "Pay invoice", s: "2026-10-09T23:00", brief: ["scheduled|applied|23 Friday"] }],
 		])("#324: a bare number before the end or the last day of a period is title text, never its hour: %s", (_name, row) => checkRow(row));

@@ -393,7 +393,9 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 		if (c.outcome.status === "applied" || c.outcome.status === "choice") timed = true;
 		return keep;
 	};
-	for (const c of readings.filter(firstTime)) {
+	for (const reading of readings.filter(firstTime)) {
+		// A repeat has no deadline: a day or a time joined to the end of a period is its start.
+		const c = reading.startsRepeat === true && (built || picked) ? { ...reading, kind: "scheduled" as const } : reading;
 		if (!isPart(c)) {
 			// `ending`, `starting` … lead a date only next to a repeat; otherwise they stay title words. `until <date>`
 			// without a repeat is a deadline (decision 8). A date that is a deadline by its own text (`to the end of March`)
