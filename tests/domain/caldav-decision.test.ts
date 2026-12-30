@@ -144,7 +144,10 @@ describe("a task with a link", () => {
 		["the task has no date any more, nor an event: the link goes", task(NO_DATE), GONE, "unlink"],
 		["the task repeats now and has no event: the link goes", task(REPEATS), GONE, "unlink"],
 		["the task is in the Trash and has no event: the link goes", null, GONE, "unlink"],
-		["the task is in the Trash and its event was cancelled: the link goes", null, there(cancelled), "unlink"],
+		["the task is in the Trash and its event was cancelled: it is read first", null, there(null), "read"],
+		["the task is in the Trash and its event was cancelled: it is deleted, so it does not stay crossed out", null, there(cancelled), "delete"],
+		["the task has no date any more and its event was cancelled: it is deleted", task(NO_DATE), there(cancelled), "delete"],
+		["the task repeats now and its event was cancelled: it is deleted", task(REPEATS), there(cancelled), "delete"],
 	])("%s", (_name, t, event, kind) => {
 		expect(decideFor(t, linkOf(), event).kind).toBe(kind);
 	});
@@ -202,6 +205,7 @@ describe("a task with a link", () => {
 		["none, the agreed values not known", null, textOf(AGREED), "v1", { base: {} }, false],
 		["text, after a create without an answer", task(NO_DATE), withText, "v2", created, true],
 		["text, after a delete that failed", task(NO_DATE), withText, "v1", deleting, true],
+		["text, the event cancelled", null, cancelledOf(withText), "v2", {}, true],
 	])("an event is deleted whatever it holds, and says whether text of the user goes with it: %s", (_name, t, text, etag, link, hadUserText) => {
 		expect(decideFor(t, linkOf(AGREED, link), there(null, etag))).toEqual({ kind: "read" });
 		expect(decideFor(t, linkOf(AGREED, link), there(text, etag))).toMatchObject({ kind: "delete", etag, hadUserText });
@@ -384,6 +388,10 @@ describe("a send whose answer was lost", () => {
 			["it had arrived and the calendar moved it: that is taken", edited(textOfSend(back), { start: AT_18, end: timed("2027-01-07T18:45", BERLIN) }), { kind: "sync", patch: { scheduled: AT_18 }, lost: {} }],
 		])("%s", (_name, text, expected) => {
 			expect(decideFor(t, stored(back), there(text, "v3"))).toMatchObject(expected);
+		});
+
+		it("the task goes to the Trash first: the event is deleted, and nothing of it is told again", () => {
+			for (const now of [null, task(NO_DATE)]) expect(decideFor(now, stored(back), there(cancelled))).toMatchObject({ kind: "delete", lost: {} });
 		});
 	});
 

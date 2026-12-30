@@ -242,7 +242,6 @@ export function decide(input: CalendarDecision): CalendarAction {
 	// The user gave its task a date again, or the cancellation was told of when the send without an answer was stored.
 	const isTold = read.cancelled && (link === null || (isDeleting ? link.etag === event.etag : isWithoutEvent(link) && arrived === false));
 	if (synced === null) {
-		if (read.cancelled) return { kind: "unlink" };
 		const like = agreed[0]?.task ?? task;
 		const says = like === null ? {} : valuesIn(read, like, shownAsIn(read, agreed));
 		return { kind: "delete", link: { etag: event.etag, base: says, sent: {} }, etag: event.etag, lost: isTold ? {} : changedThere(task, agreed, read), hadUserText: read.hasUserText };
