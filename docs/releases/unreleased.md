@@ -27,9 +27,24 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) `end of week` in Quick Add means the last day of your week, by the **Week starts on** setting: Sunday when your week starts on Monday. It was Friday before. A weekday next to it names the day: `Friday end of week` is due Friday, where it was scheduled for Friday before.
 - (#324) In Quick Add, "end of ..." in the middle or at the start of what you type stays in the title, as in `End of month report`, and is offered with "Use as date?". It counts at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. After `by` and the other words for a deadline it still counts anywhere, as in `Send it by end of month to Anna`, and so do `EOD` and `end of day`.
 - (#324) A day with `'s` stays in the title in Quick Add, and the date is offered with "Use as date?": `Send Friday's report`, `Read today's news`. Before, `Send Friday's report` was scheduled for Friday with the title "Send 's report". A repeat reads such a day as before.
-- (#324) Quick Add no longer sets a date before today. `Report yesterday`, `Report Oct 5 2025` and `Report by yesterday` keep their words in the title, and the date is offered with "Use as date?", as `last Friday` was before. A repeat may still start before today, and the date field of a task still takes any date.
+- (#324) Quick Add no longer sets a date before today. `Report yesterday`, `Report Oct 5 2025` and `Report by yesterday` keep their words in the title, and the date is offered with "Use as date?", as `last Friday` was before. A repeat may still start before today, and its task is then overdue on that date. The date field of a task still takes any date.
 - (#349) A repeat from another time zone now names that zone wherever your time zone shows another time: "Every Monday, 23:00 New York time" in the details, "every Mon at 23:00 New York time" on the repeat icon, in the question about a moved date and in notices.
 - (#37) The first time you open your database with this version, Logwell upgrades it, after a **Before upgrade** backup. A device still on 0.7.0 then opens it read-only until you update Logwell there.
+- The upgrade converts your repeating tasks, those in the Trash too. Each completed date becomes a completed task with its time and note. A repeat that had ended or was stopped becomes a completed task without a date.
+- The upgrade does not carry over skipped dates, links to notes of days you did not complete (the day a task is on keeps its link) or coming dates you had moved on their own. The notes themselves stay in your vault. The upgrade notice counts the links and moved dates left out. The **Before upgrade** backup still has everything.
+- Importing an older backup converts its repeating tasks the same way, as of the day the backup was made. The preview lists what is left out.
+- A repeating task is now a normal task with a repeat. Completing it leaves a completed task on that date, with the same list, tags, priority and note, and the repeating task moves to its next date. The **This day** view in the task details is gone.
+- Completed dates of a repeating task now show in the calendar only with **Show completed** on, like other completed tasks.
+- You can move only the date a repeating task is on, to any day, alone or with all later dates. The arrow on a moved date and **Move back** are gone.
+- The coming dates of a repeating task in the calendar are a preview. Click one to open the task. You cannot drag them.
+- There are no missed dates any more. A repeating task you leave open stays on its date and is overdue. When you complete or skip it, it moves to the next date from today. Logwell no longer completes a repeating task by itself when its end date passes.
+- Reopening a completed date gives a normal task beside the repeating one. Reopening a repeating task that was stopped or had ended gives a normal task, which does not repeat.
+- A note link now belongs to the date a repeating task is on. Completing the date takes the link with the completed task, and skipping removes it. **Create description note** now works on a repeating task.
+- **Ends after** on a repeating task now shows how many dates are left.
+- **Duplicate** of a repeating task keeps its date, its repeat and the number of dates left.
+- Deleting a repeating task leaves its completed dates in **Completed**.
+- **Export CSV** writes seven files. There is no `occurrences.csv`: completed dates are rows in `tasks.csv`. For a repeating task, `scheduled` is now filled in, `repeatJson` holds its `rule`, `start` and `fromDone`, and `nextOccurrence` is the day it is on.
+- AI apps no longer get a list of recent dates for a repeating task. Each completed date is a completed task that they can find and that the `completed` count includes.
 - Logwell may keep a conflict copy once although nothing is missing: after two devices each upgraded or restored the same database, or after a device with version 0.6.0 saved it more than 50 times.
 - A note renamed at the very moment Logwell opens a database keeps its old link in that database. Link the note again if that happens.
 - Backups dated in the future, from a time when the clock of the computer was wrong, count toward the normal limit and are the first to go.
@@ -62,7 +77,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#324) Fixed Quick Add reading `next week Friday` as this week's Friday and leaving "next week" in the title. It is the Friday of next week, as `Friday next week` is.
 - (#324) Fixed Quick Add leaving "of month" or "of the month" in the title of `every month on the last day of month` and `every month on the last day of the month`, and not reading `every month last day of the month`. The whole phrase is the repeat.
 - (#349) Fixed the repeat picker in the task details naming the wrong day for a task from another time zone, so that every pick moved the task a day. A repeat already on the wrong day is not corrected: move the task to the right day and pick the repeat again.
-- (#349) Fixed **Duplicate** of an overdue repeating task from another time zone. The copy could be overdue from the start, or start a day late.
+- (#349) Fixed **Duplicate** of an overdue repeating task from another time zone starting the copy a day late.
 - (#349) Fixed a change of the repeat of a task from another time zone applying a day off. It could add a missed date for yesterday, or leave out the date of today.
 - (#349) Fixed moving a repeating task from another time zone, or giving it a new time, with **This and all later dates**. It could land a day off, move other weekdays, or be refused with a wrong reason.
 - (#349) Fixed the next date of a repeat that counts from completion coming a day late or early for a task from another time zone. It now counts from the day in the task's own zone.
