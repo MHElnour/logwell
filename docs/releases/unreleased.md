@@ -24,7 +24,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
-- (#324) `end of week` in Quick Add means the last day of your week, by the **Week starts on** setting: Sunday when your week starts on Monday. It was Friday before.
+- (#324) `end of week` in Quick Add means the last day of your week, by the **Week starts on** setting: Sunday when your week starts on Monday. It was Friday before. A weekday next to it names the day: `Friday end of week` is due Friday, where it was scheduled for Friday before.
 - (#324) In Quick Add, "end of ..." in the middle or at the start of what you type stays in the title, as in `End of month report`, and is offered with "Use as date?". It counts at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. After `by` and the other words for a deadline it still counts anywhere, as in `Send it by end of month to Anna`, and so do `EOD` and `end of day`.
 
 ## Fixed
