@@ -4,7 +4,7 @@ import type { Component } from "chrono-node";
 import { monthDayText, ordinal, weekdayOf } from "../domain/recurrence";
 import { addDays, dateOf, dateSpecDate, dayNum, dayNumOf, isoWeekdayOf, isValidDateSpec, isValidLocalDate, monthLength, pad2, resolveWallTime, shiftMonth, wallTimeOf, weekStartOf, yearMonthOf, type WallTimeWarning, type YearMonth } from "../domain/time";
 import { WEEKDAY_LONG, WEEKDAY_SHORT, WEEKDAYS, type DateSpec, type LocalDate, type Weekday, type WeekStart } from "../domain/types";
-import { DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, monthWord, PERIOD_PATTERN, RANGE_JOIN_PATTERN, WEEKDAY_FULL_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
+import { CLOCK_PATTERN, DAY_NUMBER_PATTERN, DAY_PART_PATTERN, DURATION_UNIT_PATTERN, dayNumber, isSpaceChar, MASK_CHAR, MONTH_PATTERN, monthWord, PERIOD_PATTERN, RANGE_JOIN_PATTERN, WEEKDAY_FULL_PATTERN, WEEKDAY_PATTERN, weekdayWord, wordBoundaryBefore } from "./text";
 import type { DateLocale, Span } from "./types";
 
 // Date and time recognition. chrono finds the spans and reports
@@ -367,6 +367,7 @@ const PERIOD_AFTER_RE = new RegExp(`^(?:\\s*(?:$|${MASK_CHAR})|\\s+${TIME_AFTER}
 /** How the text of the end or the last day of a period starts (`titleText`). */
 const PERIOD_START_RE = new RegExp(`^(?:${EOD}${WORD_END}|(?:${END_OF}|${LAST_DAY_OF})\\s)`, "iu");
 const endsPhrase = (after: string): boolean => PERIOD_AFTER_RE.test(after) && !WORD_JOINED_RE.test(after);
+const WEEKDAY_AFTER_RE = new RegExp(`^\\s+(?:on\\s+)?${WEEKDAY_FULL_PATTERN}${WORD_END}`, "iu");
 /** A number that ends the text after a phrase: title text (`Pay rent end of month 1200`), when it does not go on the phrase (`goesOn`). */
 const numberEnds = (after: string): boolean => {
 	const m = /^\s+\d+(?![\p{L}\p{N}_])/u.exec(after);
@@ -418,12 +419,12 @@ const OWN_DEADLINE_RE = new RegExp(`^(?:by\\s|within\\s+\\S+\\s+(?:days?|weeks?)
 /** The end of a period after the start of a date's own text, joined to a day or a time (`Friday EOD`, `5pm end of March`, `Saturday end of month`). */
 const JOINED_END_RE = new RegExp(`[\\s,](?:${EOD}|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
 type PeriodKind = "day" | "named day" | "week" | "longer";
-/** The end of a period a date's text starts with, with the groups of `PERIOD` (`periodEndOf`). */
-const END_OF_PERIOD_TEXT_RE = new RegExp(`^(?:${EOD}|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
+/** The end of a period a date's text starts with, also after a time, with the groups of `PERIOD` (`periodEndOf`). */
+const END_OF_PERIOD_TEXT_RE = new RegExp(`^(?:(?:at\\s+)?${CLOCK_PATTERN}[\\s,]+)?(?:${EOD}|${END_OF}\\s+${PERIOD})${WORD_END}`, "iu");
 /**
  * Which end of a period a date's text starts with: of a day with no name (`EOD`, `end of the day`), of a named day (`end
  * of tomorrow`, `end of Friday`, with that weekday), of this week, or of next week, a month or a year; and how long that
- * phrase is, without a time after it (`EOD 5pm`). Null when it starts with none.
+ * phrase is, with a time before it (`5pm EOD`) and without one after it (`EOD 5pm`). Null when it starts with none.
  */
 function periodEndOf(text: string): { of: PeriodKind; weekday?: Weekday; length: number } | null {
 	const m = END_OF_PERIOD_TEXT_RE.exec(text);
@@ -547,7 +548,9 @@ const OWN_PARSERS: readonly chrono.Parser[] = [
 		const anywhere = /eod$/iu.test(m[2] ?? "") || (m[7] === undefined && m[8]?.toLowerCase() === "day");
 		const start = (m.index ?? 0) + (m[1] ?? "").length;
 		const after = context.text.slice((m.index ?? 0) + m[0].length);
-		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
+		// `5pm end of week Friday`: the weekday after the end is no title text.
+		const day = m[3] !== undefined && m[8]?.toLowerCase() === "week" && WEEKDAY_AFTER_RE.test(after);
+		const counts = !goesOn(after, m[9] !== undefined && m[10] === undefined) && (day || endsPhrase(after) || numberEnds(after) || leadBefore(context.text, start)?.kind === "deadline");
 		if (WORD_JOINED_RE.test(after) || (!anywhere && !counts)) r.start.addTag(OFFERED_TAG);
 		return r;
 	}),
@@ -1037,6 +1040,15 @@ function takesPeriodEnd(masked: string, end: number, r: chrono.ParsedResult, of:
 	return (comma || spaces) && dayCertainOf(r.start) && periodEndOf(r.text) === null && (own === null || (of !== "longer" && /^on\s/iu.test(own[0])));
 }
 
+/**
+ * Whether the time of `r` is the next date's: `r` is the end of a day or of this week with a time beside it (`5pm EOD`,
+ * `end of day 5pm`), right before the day it gives way to (`takesPeriodEnd`), which has no time of its own.
+ */
+function timeIsNexts(masked: string, r: chrono.ParsedResult, next: chrono.ParsedResult): boolean {
+	const ended = r.end == null && r.start.isCertain("hour") && !isOffered(r) ? periodEndOf(r.text) : null;
+	return ended !== null && ended.of !== "longer" && next.end == null && !next.start.isCertain("hour") && takesPeriodEnd(masked, r.index + r.text.trimEnd().length, next, ended.of);
+}
+
 /** `sat` or `sun` alone, also everyday words: beside the end of a day they are the weekday only where the phrase ends. */
 const isWeekendWord = (text: string): boolean => STOP_LIST.has(text.toLowerCase()) && weekdayWord(text) !== undefined;
 
@@ -1085,18 +1097,31 @@ function weekdayAndEnd(r: chrono.ParsedResult, parser: chrono.Chrono, clock: Clo
  * time after the end, if any (`Friday EOD 5pm`). The pair is two readings in a row, or chrono's join of a weekday with
  * the end, which reads the end's day with that weekday and so asks which one is meant. `days` holds the day of a joined
  * weekday typed on that weekday: today. A date right after the end takes the end instead (`takesPeriodEnd`: `Monday,
- * EOD Friday`), and the day stays a date of its own.
+ * EOD Friday`), with the time beside the end (`timeIsNexts`: `5pm EOD Friday`), and the day stays a date of its own.
  */
 function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, parser: chrono.Chrono, clock: Clock): { readings: chrono.ParsedResult[]; days: Map<chrono.ParsedResult, LocalDate> } {
 	const readings: chrono.ParsedResult[] = [];
 	const days = new Map<chrono.ParsedResult, LocalDate>();
-	for (let i = 0; i < results.length; i++) {
-		const r = results[i]!;
+	const setDay = (joined: chrono.ParsedResult, day: chrono.ParsedResult): void => {
+		const alone = readResult(day, clock)?.outcome;
+		if (alone?.status === "choice" && alone.notice === undefined) days.set(joined, clock.today);
+	};
+	const rest = [...results];
+	for (let i = 0; i < rest.length; i++) {
+		const r = rest[i]!;
+		const after = rest[i + 1];
+		if (after !== undefined && timeIsNexts(masked, r, after)) {
+			const [timed, bare] = timeToStart(after, r);
+			setDay(timed, after);
+			readings.push(bare);
+			rest[i + 1] = timed;
+			continue;
+		}
 		const merged = weekdayAndEnd(r, parser, clock);
 		const day = merged?.day ?? r;
-		const end = merged?.end ?? results[i + 1];
+		const end = merged?.end ?? after;
 		const ended = end === undefined ? null : periodEndOf(end.text);
-		const next = results[merged === null ? i + 2 : i + 1];
+		const next = merged === null ? rest[i + 2] : after;
 		const taken = end !== undefined && ended !== null && next !== undefined && takesPeriodEnd(masked, end.index + ended.length, next, "longer");
 		const pair = end === undefined || taken ? null : dayBeforeEnd(masked, day, end);
 		if (end === undefined || pair === null) {
@@ -1110,8 +1135,7 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 			text: masked.slice(pair.start, end.index + end.text.trimEnd().length),
 			start: (end.start.isCertain("hour") ? timeToStart(pair.day, end)[0] : pair.day).start,
 		});
-		const alone = readResult(pair.day, clock)?.outcome;
-		if (alone?.status === "choice" && alone.notice === undefined) days.set(joined, clock.today);
+		setDay(joined, pair.day);
 		readings.push(joined);
 	}
 	return { readings, days };
@@ -1163,11 +1187,10 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		// that date is the deadline, one date over both (with the period's own lead word, `by end of week Friday`).
 		const prev = out.at(-1);
 		const ended = prev === undefined || prev.range !== undefined ? null : periodEndOf(masked.slice(prev.textStart, prev.span.end));
-		const whole = prev !== undefined && ended !== null && prev.textStart + ended.length === prev.span.end;
-		const period = whole && dayCertain && takesPeriodEnd(masked, prev.span.end, head, ended.of, ended.weekday === weekdayOf(read.date)) ? prev : null;
+		const period = prev !== undefined && ended !== null && prev.time === undefined && dayCertain && takesPeriodEnd(masked, prev.span.end, head, ended.of, ended.weekday === weekdayOf(read.date)) ? prev : null;
 		if (period !== null) {
 			// `EOD sat`: the weekday, not a word, as in `sat EOD`.
-			if (isWeekendWord(head.text) && ended!.of === "day" && endsPhrase(masked.slice(head.index + head.text.length))) outcome = readResult(readingWith(head, { text: masked.slice(period.textStart, head.index + head.text.length) }), clock)?.outcome ?? outcome;
+			if (isWeekendWord(head.text) && ended!.of === "day" && endsPhrase(masked.slice(head.index + head.text.length))) outcome = readResult(readingWith(head, { text: masked.slice(period.textStart, head.index + head.text.length) }), clock, days.get(r))?.outcome ?? outcome;
 			out.pop();
 			spanStart = period.span.start;
 			kind = "deadline";
