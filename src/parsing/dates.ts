@@ -1290,6 +1290,21 @@ function joinDayEnds(results: readonly chrono.ParsedResult[], masked: string, pa
 	return { readings, days, numbers };
 }
 
+/** The `at` right before `EOD`, with nothing after it. */
+const AT_EOD_RE = /^at\s+(?=eod$)/iu;
+
+/**
+ * `at EOD` as `EOD`, its `at` being the title's (`Look at EOD report`), unless the phrase ends after it (`endsPhrase`) or
+ * with one last number.
+ */
+function withoutTitleAt(masked: string, c: DateCandidate): DateCandidate {
+	const m = c.span.start === c.textStart ? AT_EOD_RE.exec(masked.slice(c.textStart, c.span.end)) : null;
+	const after = masked.slice(c.span.end);
+	if (m === null || endsPhrase(after) || numberEnds(after)) return c;
+	const start = c.textStart + m[0].length;
+	return { ...c, span: { start, end: c.span.end }, textStart: start };
+}
+
 export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 	const zoneNow = zoneNowOf(env.now, env.zone);
 	const parser = DATE_READERS[env.locale];
@@ -1400,5 +1415,5 @@ export function findDates(masked: string, env: DateEnv): DateCandidate[] {
 		}
 		out.push(candidate);
 	}
-	return out;
+	return env.noRepeat === true ? out.map((c) => withoutTitleAt(masked, c)) : out;
 }

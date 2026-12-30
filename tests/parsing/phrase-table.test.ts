@@ -1944,6 +1944,12 @@ describe("8. Dates", () => {
 
 		it.each<Named>([
 			["EOD at the start", { in: "EOD report", locale: "any", title: "report", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
+			// its `at` goes with it only where the phrase ends after it: else it is the title's
+			["EOD in the middle after at", { in: "Look at EOD report", locale: "any", title: "Look at report", d: "2026-10-07", brief: ["deadline|applied|EOD"] }],
+			["EOD after at before a comma", { in: "Look at EOD, report", locale: "any", title: "Look report", d: "2026-10-07", brief: ["deadline|applied|at EOD"] }],
+			["EOD after at before a time and other words", { in: "Call at EOD 5pm about it", locale: "any", title: "Call about it", d: "2026-10-07T17:00" }],
+			["EOD after at before an amount at the end", { in: "Pay at EOD 1200", locale: "any", title: "Pay 1200", d: "2026-10-07" }],
+			["EOD after at before a day and other words", { in: "Report at EOD Friday to Anna", locale: "any", title: "Report to Anna", d: "2026-10-09" }],
 			["end of day in the middle", { in: "Read end of day report", locale: "any", title: "Read report", d: "2026-10-07", brief: ["deadline|applied|end of day"] }],
 			["at the end of day in the middle", { in: "Call at the end of day about it", locale: "any", title: "Call about it", d: "2026-10-07", brief: ["deadline|applied|at the end of day"] }],
 		])("#324: EOD and end of day are read anywhere, as before: %s", (_name, row) => checkRow(row));
