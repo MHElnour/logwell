@@ -3,7 +3,7 @@ import { fileNameOf, joinPath } from "../domain/notes";
 import { compactIso, utcDateOf } from "../domain/time";
 import type { FileGateway } from "./gateway";
 import { chainThrough, isLogged, type JournalEntry, journalLine, lastStanding, parseJournal } from "./journal";
-import { CURRENT_SCHEMA_VERSION, DB_EXTENSION, isSafeId } from "./schema";
+import { DB_EXTENSION, isSafeId } from "./schema";
 import { type HeaderInfo, parseDbText, readHeader, revisionOf } from "./serializer";
 
 // Snapshot + journal backups and conflict copies in the plugin folder, never
@@ -67,14 +67,10 @@ export const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 /** The label a conflict copy of a file with Git merge markers is written under. */
 export const MERGE_COPY_LABEL = "merge-markers";
 
-/** The label a conflict copy is written under when it is of a schema this version of Logwell cannot read. */
-export const newerCopyLabel = (schemaVersion: number): string => `schema-${schemaVersion}`;
-const NEWER_COPY_RE = /-schema-(\d+)$/;
-
 export interface BackupInfo {
 	path: string;
-	/** `merge-copy`: a copy of a file that Git left with merge markers. `newer-copy`: one that only a newer version of Logwell can read. */
-	kind: SnapshotKind | "conflict" | "merge-copy" | "newer-copy";
+	/** `merge-copy`: a copy of a file that Git left with merge markers. */
+	kind: SnapshotKind | "conflict" | "merge-copy";
 	/** From the file header; empty when the header is unreadable. */
 	revision: string;
 	writtenAt: string;
@@ -553,8 +549,7 @@ export class BackupStore {
 			const stamp = conflictStamp(path);
 			// The name is "<stamp>-<label>" before the header values (splitName's base).
 			const base = splitName(path)?.base ?? "";
-			const isNewer = Number(NEWER_COPY_RE.exec(base)?.[1] ?? 0) > CURRENT_SCHEMA_VERSION;
-			const kind = base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : isNewer ? "newer-copy" : "conflict";
+			const kind = base === `${stamp}-${MERGE_COPY_LABEL}` ? "merge-copy" : "conflict";
 			result.push({ path, kind, ...(await this.headerOf(path)), stamp });
 		}
 		return result.sort(this.newestFirst);

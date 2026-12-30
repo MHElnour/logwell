@@ -18,10 +18,9 @@ const KIND_LABELS: Record<BackupInfo["kind"], string> = {
 	"pre-sync": "Before first TickTick sync",
 	conflict: "Conflict copy",
 	"merge-copy": MERGE_COPY_NAME,
-	"newer-copy": "Copy from a newer version of Logwell",
 };
 
-/** A conflict copy's name: a merge copy, one this version cannot read, a copy of an unreadable file, or a copy of another computer's version. */
+/** A conflict copy's name: a merge copy, a copy of an unreadable file, or a copy of another computer's version. */
 function conflictName(c: BackupInfo): string {
 	if (c.kind !== "conflict") return KIND_LABELS[c.kind];
 	return c.revision === "" ? "Damaged file copy" : `Conflict copy ${c.revision}`;

@@ -866,20 +866,12 @@ describe("conflict copies and 'Open conflict view'", () => {
 		});
 	});
 
-	it.each([
-		{ name: "one this version can restore", newer: undefined, labels: ["Keep mine", "Keep theirs"] },
-		{ name: "one that needs a newer version of Logwell", newer: true, labels: ["Dismiss"] },
-	])("the notice of a conflict copy, $name, offers $labels", async ({ newer, labels }) => {
+	it("the notice of a conflict copy offers Keep mine and Keep theirs", async () => {
 		const plugin = await loadPlugin(setup(), A);
-		emit(plugin.session, { type: "conflict", path: "conflicts/x.cpbase", newer });
+		emit(plugin.session, { type: "conflict", path: "conflicts/x.cpbase" });
 		const notice = notices.actions.at(-1)!;
-		expect(notice.labels).toEqual(labels);
+		expect(notice.labels).toEqual(["Keep mine", "Keep theirs"]);
 		expect(notice.timeout).toBe(0);
-		if (newer) {
-			const dismiss = vi.spyOn(plugin.session!.app.store, "keepTheirs").mockResolvedValue(undefined);
-			await notice.run("Dismiss");
-			expect(dismiss).toHaveBeenCalledWith("conflicts/x.cpbase");
-		}
 	});
 
 	it.each([

@@ -1,7 +1,7 @@
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { type Clock, type IdGenerator, nowInstant } from "../domain/ports";
 import { utcDateOf } from "../domain/time";
-import { type BackupStore, MERGE_COPY_LABEL, newerCopyLabel, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
+import { type BackupStore, MERGE_COPY_LABEL, SNAPSHOT_INTERVAL_MS, type BackupInfo, type SnapshotKind } from "./backups";
 import type { DbFile, FileWriteResult } from "./gateway";
 import { applyOps, chainThrough, chainTo, isLogged, type JournalEntry, type JournalOp, lastStanding, replayJournal, savedOnTop, savesUpTo, standingsUpTo } from "./journal";
 import { type Migration, MIGRATIONS, planMigration, runMigrations } from "./migrations";
@@ -20,7 +20,6 @@ import {
 	PLACEHOLDER_DB_ID,
 	recordTimestamp,
 	REVISIONS_START,
-	someTask,
 	withDeviceRevision,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
@@ -106,8 +105,7 @@ export type StoreEvent =
 	| { type: "loaded"; cause: "open" | "external" | "replace" }
 	| { type: "read-only"; state: ReadOnlyState }
 	| { type: "writable" }
-	/** `newer`: only a newer version of Logwell can read the copy. */
-	| { type: "conflict"; path: string; newer?: true }
+	| { type: "conflict"; path: string }
 	/** close() could not save pending changes; they were kept as the conflict copy at `path`. */
 	| { type: "pending-saved-as-conflict"; path: string }
 	/**
@@ -205,11 +203,6 @@ function readText(text: string, now: string, migrations: readonly Migration[] = 
 		if (err instanceof CollectionError) return { kind: "failed", failure: "invalid", detail: err.message };
 		throw err;
 	}
-}
-
-/** The schema version a loaded text was written as. */
-function writtenVersion({ migratedFrom, data }: LoadedText): number {
-	return migratedFrom ?? data.meta.schemaVersion;
 }
 
 export function newRevision(ids: IdGenerator): string {
@@ -341,23 +334,6 @@ function hasSameRecords(a: DbData, b: DbData): boolean {
 			return other !== undefined && serializeRecord(c, record) === serializeRecord(c, other);
 		});
 	});
-}
-
-/**
- * True when `data` holds what a file of schema `version` cannot have kept: a section or a task (live
- * or trashed) in a section before v3; a repeating task or an occurrence record before v4; a TickTick
- * link before v5; a yearly repeat before v6; the note of a repeating task's day before v7; a moved date of one before
- * v8 (not what a done date was due: loading an older file fills that in); a calendar link before v9.
- */
-function holdsDataNewerThan(data: DbData, version: number): boolean {
-	if (version < 3 && (data.sections.size > 0 || someTask(data, (t) => t.sectionId !== null))) return true;
-	if (version < 4 && (data.occurrenceRecords.size > 0 || someTask(data, (t) => t.recurrence !== null))) return true;
-	if (version < 5 && data.syncLinks.size > 0) return true;
-	if (version < 6 && someTask(data, (t) => t.recurrence !== null && t.recurrence.versions.some((v) => v.rule.freq === "yearly"))) return true;
-	if (version < 7 && data.occurrenceOverrides.size > 0) return true;
-	if (version < 8 && [...data.occurrenceOverrides.values()].some((o) => o.movedTo !== undefined)) return true;
-	if (version < 9 && data.calendarLinks.size > 0) return true;
-	return false;
 }
 
 /** `data` with the edits of these entries, the newest first, on top, whether or not they go on from it. */
@@ -539,7 +515,7 @@ export class CpbaseStore {
 				this.disk = diskStateOf(text);
 				this.readOnly = null;
 				await this.backupBeforeRewrite(result, text);
-				const lost = await this.checkLostRevision(result.data, writtenVersion(result));
+				const lost = await this.checkLostRevision(result.data);
 				if (lost !== null) {
 					this.emit(lost);
 					await this.goOnFrom(result.data.meta);
@@ -858,18 +834,17 @@ export class CpbaseStore {
 	}
 
 	/**
-	 * Checks a file about to be used, written as schema `version`, for the state
-	 * this device stands on, and keeps a copy of that one when the file leaves it
+	 * Checks a file about to be used for the state this device stands on, and keeps a copy of that one when the file leaves it
 	 * out. What a copy already told of has (`copied`) is not looked for. Returns the
 	 * event to emit, after which the caller goes on from the file (goOnFrom), so it is
 	 * told once: only a loss is told, since our last revision may simply have scrolled
 	 * out of the capped history after many saves on another device.
 	 */
-	private async checkLostRevision(incoming: DbData, version: number, copied: DbMeta | null = null): Promise<StoreEvent | null> {
+	private async checkLostRevision(incoming: DbData, copied: DbMeta | null = null): Promise<StoreEvent | null> {
 		const { meta } = incoming;
 		const state = await this.standing(meta.dbId);
 		if (state === null || (copied !== null && holdsRevision(copied, state.revision))) return null;
-		const found = await this.checkState(incoming, version, state);
+		const found = await this.checkState(incoming, state);
 		if (typeof found === "object") return found;
 		if (found === "newer") await this.settleOn(meta, state);
 		return null;
@@ -879,7 +854,7 @@ export class CpbaseStore {
 	 * Checks a file for one state of this device: the event of its loss, once a copy keeps it, or whether the file `holds`
 	 * it. A `newer` file holds it too, and this device can stand on that one, so the check need not be made again.
 	 */
-	private async checkState(incoming: DbData, version: number, state: Standing): Promise<StoreEvent | "holds" | "newer"> {
+	private async checkState(incoming: DbData, state: Standing): Promise<StoreEvent | "holds" | "newer"> {
 		const { meta } = incoming;
 		const { revision, own } = state;
 		if (holdsRevision(meta, revision)) {
@@ -899,9 +874,7 @@ export class CpbaseStore {
 		const lineage = ours === null ? [] : [...ours.meta.history, ours.meta.revision];
 		// Its own history: a later state that holds it also lists what came after it.
 		const before = lineage.slice(0, Math.max(0, lineage.indexOf(revision)));
-		// Which edits it has says nothing about what a version between the two could not hold.
-		const dropped = ours !== null && holdsDataNewerThan(ours, version);
-		if (!dropped && !(await this.leavesOutEdits(incoming, ours, state, before))) return "newer";
+		if (!(await this.leavesOutEdits(incoming, ours, state, before))) return "newer";
 		return this.keepLost(revision, content, whole === null);
 	}
 
@@ -1263,33 +1236,18 @@ export class CpbaseStore {
 		const keepsOurs = placeholder || shownOnly || (sameDb && !this.isDirty && !(await this.leavesOutEdits(incoming, this.current, this.standingIn(ours), ours.history)));
 		// A command can have come in meanwhile, so what is pending is looked at last.
 		const replacesOurs = this.unsavedCopy !== null || !keepsOurs || !(placeholder || (sameDb && !this.isDirty));
-		// Not the one it was upgraded to: an older build leaves out what its schema cannot hold, also when its file
-		// descends from our revision.
-		const incomingVersion = writtenVersion(result);
 		const conflicts: ConflictCopy[] = [];
 		// Edits kept when the file turned unreadable are already in their copy (and
-		// a newer-schema memory is not ours to copy, but for what the next file cannot hold).
+		// a newer-schema memory is not ours to copy).
 		let copy: ConflictCopy | null = null;
 		if (this.unsavedCopy !== null) conflicts.push(this.unsavedCopy);
 		else if (replacesOurs) copy = await this.writeConflictCopy();
-		// An older file cannot hold sections (before v3), repeating
-		// tasks (before v4), TickTick links (before v5), yearly repeats (before v6), the notes of a repeating task's
-		// days (before v7), moved dates (before v8) or calendar links (before v9), so replacing newer memory with it
-		// would silently drop them. Keep them as a conflict copy first.
-		const isCopied = copy !== null || (this.unsavedCopy !== null && this.readOnly?.reason !== "newer-schema");
-		if (!isCopied && holdsDataNewerThan(this.current, incomingVersion)) {
-			// The view of a newer file attached no backups: its copy belongs with those of its own database.
-			this.attachBackups(ours.dbId);
-			copy = await this.writeConflictCopy();
-		}
 		this.attachBackups(incoming.meta.dbId);
 		// The copy is of the state that was open. What this device stands on is another one when that state was only shown,
-		// and when this is another database, which it saved in earlier. A copy of a newer version cannot be read here, so what
-		// this device stands on needs one of its own.
-		const kept = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
-		const copied = kept !== null && kept.schemaVersion > CURRENT_SCHEMA_VERSION ? null : kept;
+		// and when this is another database, which it saved in earlier.
+		const copied = conflicts.length === 0 && copy === null ? null : (this.unsavedCopy?.meta ?? ours);
 		const wasOpen = this.readOnly === null && sameDb;
-		const lost = wasOpen ? null : await this.checkLostRevision(incoming, incomingVersion, copied);
+		const lost = wasOpen ? null : await this.checkLostRevision(incoming, copied);
 		// It has everything of ours, but its header does not say so.
 		const settles = wasOpen && !holdsRevision(incoming.meta, ours.revision);
 		// No await from here to the replacement, so no command can slip in between and be lost.
@@ -1314,7 +1272,7 @@ export class CpbaseStore {
 		}
 		// The conflict copy is announced before anything that redraws the views, and
 		// a repaired file is saved even when a handler of the reload throws.
-		for (const { path, meta } of conflicts) this.emit({ type: "conflict", path, ...(meta.schemaVersion > CURRENT_SCHEMA_VERSION ? { newer: true } : {}) });
+		for (const { path } of conflicts) this.emit({ type: "conflict", path });
 		if (lost !== null) this.emit(lost);
 		this.reportRepairs(result.issues);
 		try {
@@ -1346,8 +1304,7 @@ export class CpbaseStore {
 			// The name carries the revision, and with edits that is a new one each time. Its history names a write that failed,
 			// whose edits it has too.
 			const meta = this.isDirty ? { ...this.nextMeta(this.attempt ?? data.meta), baseRevision: data.meta.revision } : data.meta;
-			const label = meta.schemaVersion > CURRENT_SCHEMA_VERSION ? newerCopyLabel(meta.schemaVersion) : meta.revision;
-			const path = await backups.writeConflict(serializeDb({ ...data, meta }), label);
+			const path = await backups.writeConflict(serializeDb({ ...data, meta }), meta.revision);
 			const written = { path, backups, commits, meta };
 			this.keptPending = written;
 			// The edits are safe, so an older copy that cannot be removed is no error.
@@ -1414,7 +1371,7 @@ export class CpbaseStore {
 			const shown = { ...this.data, meta: this.unsavedCopy?.meta ?? this.data.meta };
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const last = await this.standing(this.data.meta.dbId);
-			const found = last === null ? null : await this.checkState(shown, CURRENT_SCHEMA_VERSION, last);
+			const found = last === null ? null : await this.checkState(shown, last);
 			if (found !== null && typeof found === "object") this.emit(found);
 			this.readOnly = null;
 			this.needsFullWrite = true;

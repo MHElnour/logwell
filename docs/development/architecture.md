@@ -276,8 +276,6 @@ An incoming history under 50 entries that lacks our revision, or one that holds 
 
 Version 0.6.0 drops the entry when it saves. Then the records tell: `hasSeen` looks for what this device's last saves wrote, exactly as they stamped it, and `holdsEditsMissingFrom` compares all records when that says nothing. A record that is not there counts as missing, although it can have been deleted there. After a notice the incoming version is the one this device knows, so nothing is told twice. The same goes for one that was found to have everything although its header does not say so (`settleOn`): what the check read may be gone the next time.
 
-An older version of Logwell drops what its schema cannot hold. When a file of one replaces newer data in memory, `holdsDataNewerThan` has that data kept as a conflict copy first, judged by the schema the file was written as, not the one it was upgraded to. The same rule is part of `checkState`, for a version that does not go on from ours.
-
 ### The journal
 
 The last entry of this device's journal says where it stands (`standing`): its last save, or the version it went on from after a notice (`goOnFrom`, an entry with `own`, the last revision of this device in that version). Local storage can lose its last changes when the app is killed, so it is a hint only: it counts when the journal does not know the revision it names, which is so after a save with 0.6.0. An entry that cannot be written is tried again once the database file is written or when the file turns unreadable, and else kept and written with the next one (`appendJournal`), so the journal has no gap.
@@ -288,7 +286,7 @@ The entry is written before the database file is. If that write keeps failing un
 
 ### Read-only states
 
-The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells before it saves when the state shown lacks the one this device stands on). A conflict copy of a newer schema has that schema in its name, so the Data page offers **Dismiss** only until an update can read it.
+The store has two read-only states (`ReadOnlyState`): "damaged", in which `recoverLatest` shows what the backups hold, and "newer-schema". A newer schema opens read-only and is never written; a damaged file is kept as a conflict copy and only **Restore backup** writes it (`restoreRecovered`, which tells before it saves when the state shown lacks the one this device stands on).
 
 `AppStore.run` refuses commands in both states, and the UI shows `ReadOnlyBanner` (`src/ui/Banners.tsx`). What a user sees of backups, snapshots and restoring is in [Back up and restore](../your-data.md#back-up-and-restore).
 
@@ -406,7 +404,7 @@ npm run e2e          # builds first; local only
 | Change | Files to open |
 | --- | --- |
 | A task field | `src/domain/types.ts`, `src/persistence/schema.ts` (key order, default), `src/persistence/validate.ts`, `src/app/TaskService.ts` (`TaskInput`, `TaskPatch`), `src/ui/TaskDetails.tsx`, `src/ui/TaskProperties.tsx` (the property lines) |
-| The file format | `src/persistence/schema.ts` (`CURRENT_SCHEMA_VERSION`), `migrations.ts`, `validate.ts`, `holdsDataNewerThan` in `CpbaseStore.ts`, a frozen fixture in `tests/fixtures/` |
+| The file format | `src/persistence/schema.ts` (`CURRENT_SCHEMA_VERSION`), `migrations.ts`, `validate.ts`, a frozen fixture in `tests/fixtures/` |
 | A service command | the matching `src/app/*Service.ts`: `store.run` with an exported label, returning `WriteResult` when the UI offers Undo |
 | A setting | `src/app/settings.ts` (`DEFAULT_SETTINGS`, `sanitizeSettings`), `getSettingDefinitions()` in `src/obsidian/SettingTab.ts`, `SettingsPort` in `src/app/ports.ts` if a service reads it |
 | A command | `registerCommands()` in `src/main.ts` |

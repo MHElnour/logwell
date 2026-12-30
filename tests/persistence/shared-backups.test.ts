@@ -2875,7 +2875,6 @@ describe("calendar links and a version that cannot hold them", () => {
 	const VERSIONS: { version: string; make: (before: string) => string }[] = [
 		{ version: "never saw them", make: (before) => descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs") },
 		{ version: "never saw them, 60 saves on", make: (before) => descendants(descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), 60, "b") },
-		{ version: "never saw them, 60 saves on with 0.6.0", make: (before) => withRevisions(descendants(descendant(withRevisions(before, null), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), 60, "b"), null) },
 	];
 
 	it.each(VERSIONS.flatMap((v) => ARRIVALS.flatMap((arrival) => [true, false].map((open) => ({ ...v, arrival, open, state: open ? "open" : "closed" })))))(
@@ -2927,43 +2926,6 @@ describe("calendar links and a version that cannot hold them", () => {
 		await a.store.close();
 		for (const [path] of filesUnder(a, BACKUP_ROOT)) if (path.endsWith(".cpbase")) a.fs.files.delete(path);
 		await arrive(a, descendant(a.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"), "file replaced", false);
-		expect(announced(a)).toEqual([]);
-	});
-
-	it("#348: a newer file that goes on from ours came, then an older one: ours is in a copy that can be read, beside that of the newer one, told once", async () => {
-		const { a, before } = await linked();
-		a.fs.files.set(a.dbPath, atSchema(descendant(a.dbText(), (d) => d, "r-newer"), 10));
-		await a.store.handleExternalChange();
-		await arrive(a, asSchema8(descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs")), "file replaced", true);
-		const [view, ours, ...more] = a.events.flatMap((e) => (e.type === "conflict" || e.type === "lost-revision" ? [e] : []));
-		expect(view).toMatchObject({ type: "conflict", newer: true });
-		expect(linksIn(a.fs.files.get(ours!.path!)!)).toEqual([LINK]);
-		expect(more).toEqual([]);
-		await a.store.close();
-		await reopen(a);
-		expect(announced(a)).toEqual([]);
-	});
-
-	it("edits kept when a newer file came, then a file that cannot hold the links of the newer one: both are in a copy", async () => {
-		const { a, before } = await linked();
-		const other = makeCalendarLink("other");
-		const newer = atSchema(descendant(a.dbText(), (d) => ({ ...withTask(d, makeTask("other")).next, calendarLinks: new Map([["other", other]]) }), "r-newer"), 10);
-		a.addTask(makeTask("pending"));
-		a.fs.files.set(a.dbPath, newer);
-		await a.store.handleExternalChange();
-		expect(a.store.readOnlyState?.reason).toBe("newer-schema");
-		await arrive(a, asSchema8(descendant(before, (d) => withTask(d, makeTask("theirs")).next, "r-theirs")), "file replaced", true);
-		const told = a.events.filter((e) => e.type === "conflict");
-		expect(told.map((e) => e.newer)).toEqual([undefined, true]);
-		expect((await a.store.listConflicts()).map((c) => [c.path, c.kind]).sort()).toEqual([[told[0]!.path, "conflict"], [told[1]!.path, "newer-copy"]].sort());
-		const [ours, view] = told.map((e) => a.fs.files.get(e.path)!);
-		expect(linksIn(ours!)).toEqual([LINK]);
-		expect([...load(ours!).tasks.keys()]).toEqual(["mine", "pending"]);
-		// The copy of the newer file keeps its version, so only a build that knows it reads it.
-		expect(readHeader(view!)?.schemaVersion).toBe(10);
-		expect(view).toContain('"event":"other.ics"');
-		await a.store.close();
-		await reopen(a);
 		expect(announced(a)).toEqual([]);
 	});
 });
@@ -3039,9 +3001,9 @@ describe("calendar links and edits that do not reach the database file", () => {
 
 	it("a link made while the copy of the open version is written is in the copy", async () => {
 		const { a, change } = await opened();
+		const other = asSchema8(theirs(a));
 		a.setCalendarLinks([makeCalendarLink("saved")]);
 		await a.saveNow();
-		const other = asSchema8(descendant(a.dbText(), (d) => ({ ...withTask(d, makeTask("theirs")).next, calendarLinks: new Map() }), "r-theirs"));
 		interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), change, 1);
 		await arrive(a, other, "file replaced", true);
 		expect(await copiesWithBoth(a)).toHaveLength(1);
@@ -3050,9 +3012,9 @@ describe("calendar links and edits that do not reach the database file", () => {
 
 	it("saved links whose copy cannot be written stay open and are told, and the retry takes the other version in beside their copy", async () => {
 		const { a, change } = await opened();
+		const other = asSchema8(theirs(a));
 		change();
 		await a.saveNow();
-		const other = asSchema8(descendant(a.dbText(), (d) => ({ ...withTask(d, makeTask("theirs")).next, calendarLinks: new Map() }), "r-theirs"));
 		a.events.length = 0;
 		const broken = interceptWrite(a, (p) => p.startsWith(`${ROOT}/conflicts/`), () => {
 			throw new Error("The disk is full.");
