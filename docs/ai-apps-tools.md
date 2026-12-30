@@ -8,7 +8,7 @@ This is the page to look at when you want to know exactly what a connected AI ap
   - **Lists and sections:** pass the ID, exact name (ignoring case), or name ignoring spaces, `-` and `_`. Two lists can share a section name, such as Calls in Work and in Home. A section literally named `"none"` needs its ID.
   - **Tags:** pass the exact tag key (ignoring case; a leading `#` or `@` is ignored, while spaces, `-` and `_` are not), or a child tag's short name alone when no other tag owns it (for duplicate short names in older files, the oldest tag owns it; pass `parent/child` for a specific tag).
   - If a name is unknown, matches more than one thing, or is not in that list, the error lists up to 50 choices your key can see.
-- **Dates:** Filter dates (`from`, `to`), `occurrenceDate` and `currentOccurrence` are plain `YYYY-MM-DD` strings. Returned `schedule`, `deadline`, `movedFrom` and `recentOccurrences[].due` values are `{ "kind": "date", "date": "YYYY-MM-DD" }` or `{ "kind": "datetime", "local": "YYYY-MM-DDTHH:mm", "tz": "America/New_York" }`. `createdAt`, `modifiedAt`, `completedAt` and `resolvedAt` are UTC instants. Every successful answer includes `today`, `displayZone` and `readOnly`. Errors do not.
+- **Dates:** Filter dates (`from`, `to`) and `currentOccurrence` are plain `YYYY-MM-DD` strings. Returned `schedule`, `deadline` and `movedFrom` values are `{ "kind": "date", "date": "YYYY-MM-DD" }` or `{ "kind": "datetime", "local": "YYYY-MM-DDTHH:mm", "tz": "America/New_York" }`. `createdAt`, `modifiedAt` and `completedAt` are UTC instants. Every successful answer includes `today`, `displayZone` and `readOnly`. Errors do not.
 - **What a key sees:** Only its lists. Anything else is "not found". A tag used only in other lists is hidden, and tasks in Trash count as using a tag. A visible child tag shows its parent. Tags that no task uses are visible as long as the key can see at least one list.
 
 ## Read tools
@@ -25,8 +25,6 @@ Returns `today`, `displayZone`, `weekStart`, `readOnly`, task `counts` (`today`,
 | `list` | Optional | All lists the key sees | One list only. |
 
 With very many lists or tags, the answer is cut (lists stop past 20 KB). It then has `truncated` set, a `truncationHint` and the totals of what was cut.
-
-The `completed` count counts completed tasks only; it leaves out done dates of repeating tasks.
 
 ### `logwell_find_tasks`
 
@@ -45,7 +43,7 @@ Lists and searches tasks. It never reads note text. All fields combine, except:
 | `list` | Optional | All lists the key sees | List ID or name. |
 | `section` | Optional | Any section | `"none"` or `null`, section ID or name. Without `list`, the name must exist in only one list. |
 | `tag` | Optional | Any tag | Child tags are included. |
-| `status` | Optional | `open` (`completed` for `view="completed"`) | `open`, `completed` or `all`. Done dates of repeating tasks count as completed. |
+| `status` | Optional | `open` (`completed` for `view="completed"`) | `open`, `completed` or `all`. |
 | `date` | Optional | `any` | `any`, `overdue`, `today`, `next7`, `this_week`, `none` or `range`. |
 | `from` | Optional | None | `YYYY-MM-DD`, with `date="range"` (at least one of `from` or `to` is required). |
 | `to` | Optional | None | `YYYY-MM-DD`, with `date="range"` (at least one of `from` or `to` is required). |
@@ -62,7 +60,9 @@ In `detail="short"`, every item has `id`, `title`, `status`, `listId`, `listName
 
 `detail="detailed"` adds `plannedDurationMin`, `urgent`, `important`, `quadrant`, `subtaskCount`, `notePath`, `repeatSummary`, `currentOccurrence`, `createdAt`, `modifiedAt` and `completedAt`.
 
-A done date of a repeating task is its own item, with status `completed`, no deadline and `isOverdue` false.
+Each completed date of a repeating task is a task of its own, with status `completed` and `isRepeating` false.
+
+`currentOccurrence` is the date of the repeat that the task stands for. It differs from `schedule` when that date was moved.
 
 `date="today"` matches only tasks dated today and leaves out overdue tasks, while `view="today"` includes overdue tasks as well.
 
@@ -71,9 +71,8 @@ A done date of a repeating task is its own item, with status `completed`, no dea
 Returns one `task`, with every field of a detailed item and these:
 
 - subtasks (up to 100): each with `id`, `title` and `status`.
-- `recentOccurrences`: the last 20 done or skipped dates, each with `occurrenceDate`, `status`, `resolvedAt` and `due`.
 - `noteExists`: whether the linked note exists. The note's text is never read.
-- `repeat`: `active`, `summary`, `currentOccurrence`, `movedFrom`, `rule` and `end`, or null.
+- `repeat`: `active`, `summary`, `currentOccurrence`, `movedFrom`, `rule` and `end`, or null. `movedFrom` is the original date and time of a moved date, and an `end` after a number of times counts the dates left.
 
 | Field | Required | When left out | Notes |
 | --- | --- | --- | --- |

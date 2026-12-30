@@ -8,8 +8,7 @@ Your tasks stay with you, in one database file in your own vault. This page show
 
 It is one file with the extension `.cpbase`, in the folder you chose when you created it. It holds:
 
-- Your lists, sections, tags and tasks.
-- The completed and skipped dates of repeating tasks, and the note links of their days.
+- Your lists, sections, tags and tasks, with their repeats.
 - Habits and check-ins, focus records and the Trash.
 
 It is plain JSON text with one line for each record, so a change to one task changes one line.
@@ -185,6 +184,8 @@ A database that Git already merged with markers opens read-only. See [Troublesho
 
 You do not have to do anything to upgrade. A database written by an older version of Logwell is upgraded once when you open it. A **Before upgrade** snapshot is taken first, and a notice says "The database was upgraded from schema X to Y. A backup was taken first."
 
+If the new version cannot hold something, the notice goes on with "Only the backup still has:" and names it.
+
 An older version of Logwell cannot write a newer database: it opens it read-only. Update Logwell on every device that uses the database. See [Troubleshooting](troubleshooting.md#the-database-is-newer-than-this-plugin).
 
 ## Export a backup
@@ -204,7 +205,7 @@ An import changes the database, so Logwell shows you a preview first. Either imp
 2. Read the preview. It shows the file's schema version, how many records of each kind it holds, and how many records a merge would add, overwrite and remove. Open **Records a merge would change** to see them.
 3. Choose **Merge by ID**, **Replace all** or **Cancel**. **Cancel** changes nothing.
 
-If Logwell had to repair something in the backup, such as two notes linked to the same day of a repeating task, the preview lists it. The backup file itself is not changed.
+If Logwell had to repair something in the backup, such as a repeat that cannot be read, the preview lists it. The preview also lists what an older backup holds that this version cannot. The backup file itself is not changed.
 
 A backup from a newer version is refused until you update Logwell. If the database changes while the preview is open, nothing is imported and the preview opens again. Export and import are unavailable while the database is read-only.
 

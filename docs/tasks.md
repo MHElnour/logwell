@@ -26,7 +26,7 @@ To learn what else you can type, see [Quick Add](quick-add.md).
 When you finish a task, click its checkbox. You can also press Ctrl+Enter (Cmd+Enter on Mac) on a focused row, or choose **Complete** in the row menu.
 
 - To reopen a completed task, click the checkbox again or choose **Reopen**. Its subtasks stay as they are.
-- When you complete a repeating task, only its current date is done, and the task moves on to the next one.
+- When you complete a [repeating task](repeating-tasks.md#complete-or-skip-a-date), a completed task is left on that date, and the task moves on to the next one.
 
 ## Set a date, a deadline and a duration
 
@@ -82,13 +82,13 @@ If you want more room to write about a task, you can link it to one note in your
 - If the pane says **Description note not found**, click **Relink** or **Unlink**. When one note has the same name as the missing one, **Relink to** offers it.
 - Under **Also linked from**, you can see other tasks that share the note.
 
-A repeating task has no note of its own. Instead, each day links an existing note. See [Keep a note for each day](repeating-tasks.md#keep-a-note-for-each-day).
+On a repeating task, the note belongs to the date the task is on. See [Link a note to a repeating task](repeating-tasks.md#link-a-note-to-a-repeating-task).
 
 Logwell never copies, edits, or deletes your notes, except a note created by [TickTick sync](ticktick-sync.md).
 
 ## Duplicate or delete a task
 
-- To make a copy, choose **Duplicate**. You get an open copy below the task, with the same details and note link, and copies of its subtasks. The copy of a repeating task has the current day's note on its first day.
+- To make a copy, choose **Duplicate**. You get an open copy below the task, with the same details and note link, and copies of its subtasks. A copy of a repeating task keeps its repeat.
 - To remove a task, choose **Delete**. The task and its subtasks move to the Trash, and you see a notice with **Undo**. If the task has subtasks, you are first asked to confirm with **Move to trash**.
 
 Deleted tasks stay in the Trash for 30 days, and are then deleted for good. See [Restore a deleted task](views.md#restore-a-deleted-task).
@@ -116,7 +116,6 @@ The details pane is where you see and change one task. Click a row to open it. F
 - On a subtask, **Subtask of** and the parent's title. Click it to open the parent.
 - **Title:** edit it right there. If you leave it empty, the old title comes back.
 - **Fields:** **Scheduled**, **Repeat**, **Deadline**, **Duration**, **List**, and **Matrix**. Subtasks hide **Repeat** and keep their parent's **List**.
-- **This day:** the day shown, its state, and **Move…** on a repeating task. See [Open one day of a repeating task](repeating-tasks.md#open-one-day-of-a-repeating-task).
 - **Note**, **Tags** with **Add tag** or `+`, and **Subtasks** on top-level tasks.
 - Focused time, such as "Focused: 1h 40m of 2h planned", once you have focused.
 - **Start focus** and **Delete** at the bottom. See [Focus](focus.md).
@@ -135,7 +134,7 @@ You can do a lot with a task without opening it. Right-click its row, or press t
 - **Open details**, **Complete** or **Reopen**, **Start focus**, **Duplicate**, and **Delete**.
 - **Schedule for today**, **Schedule for tomorrow**, **Schedule for next week**, and **Clear schedule**, which is disabled on repeating tasks.
 - **Priority** items, **Move to list…**, **Move to section…** on top-level tasks in lists with sections, and **Move to quadrant** items.
-- On active repeating tasks: **Skip this occurrence**, **Edit repeat…**, and **Stop repeating**.
+- On repeating tasks: **Skip this occurrence**, **Edit repeat…**, and **Stop repeating**.
 
 Click **More task actions** in the details header for **Duplicate**, **Make subtask of…**, **Make top-level task**, **Urgent**, **Important**, **Show ID and timestamps**, and **Delete**.
 
@@ -148,10 +147,9 @@ A row has two lines. The first has the title and date, and the small gray second
 | Colored dot and name | The list, hidden inside its own view and **Inbox**. |
 | `#name` in color | A tag. Every tag is shown. |
 | Alarm clock and date | The deadline with a scheduled date. Red means missed. |
-| Arrow | A moved repeating day or time. Hover to see where it was. |
 | Circular arrow | The task repeats. Hover for the rule, such as "Repeats every Fri at 16:10". |
 | `2/5 subtasks` | Completed subtasks out of the total. |
-| Page icon | The linked note, or a repeat's current day note. Click it on a completed day to open it. |
+| Page icon | The linked note. |
 | Timer and `1h` | Planned duration, before any focus time is recorded. |
 | Target and `25m of 30m` | Focused time, with planned duration if set, or `25m` alone. |
 | `Urgent` or `Important` | The matrix flags, hidden inside the matrix. |

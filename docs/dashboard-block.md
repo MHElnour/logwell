@@ -36,10 +36,10 @@ Write each filter as `key: value`. Capitals do not matter, and blank lines are i
 | `section` | Tasks in that section of the list. It needs a `list` line. | `section: Planning` |
 | `tag` | Tasks with that tag or a tag nested under it. | `tag: errands` or `tag: home, work` |
 | `due` | `today`, `overdue`, `this week`, `next 7 days`, one date as `DD-MM-YYYY`, or a range like `01-10-2026 to 15-10-2026`. Matches a task's deadline only. | `due: overdue` or `due: 20-10-2026` |
-| `scheduled` | The same values. Matches a task's planned date only; for a repeating task, the repeat's current date. | `scheduled: 20-10-2026 to 25-10-2026` |
+| `scheduled` | The same values. Matches a task's planned date only; for a repeating task, the date it is on. | `scheduled: 20-10-2026 to 25-10-2026` |
 | `priority` | `high`, `medium`, `low` or `none`. | `priority: high, medium` |
 | `quadrant` | A quadrant of the [Eisenhower matrix](matrix.md): `1` to `4`, or `urgent and important`, `important not urgent`, `urgent not important`, `neither`. | `quadrant: 1` |
-| `linked` | `this note`: tasks whose [description note](tasks.md) is the note that holds the block; for a repeating task, the note of its current day. | `linked: this note` |
+| `linked` | `this note`: tasks whose [description note](tasks.md) is the note that holds the block. | `linked: this note` |
 
 For `tag`, `priority` and `quadrant`, you can write several values with commas between them. A task then has to match any one of them.
 
@@ -52,7 +52,7 @@ About tags:
 
 `due` and `scheduled` each look at one date. `due: overdue` means the deadline has passed, and `scheduled: overdue` means the planned date has passed. The Date filter in [Search](views.md) is different, because it looks at both dates at once.
 
-A repeating task has no deadline, so `due` never shows it. `scheduled` uses the repeat's current date. If you write both lines, a task needs a deadline and a planned date that each match.
+A repeating task has no deadline, so `due` never shows it. `scheduled` uses the date it is on. If you write both lines, a task needs a deadline and a planned date that each match.
 
 `this week` runs from the first to the last day of the current week, as set by **Week starts on** (see [Settings and commands](settings-and-commands.md)).
 
@@ -66,15 +66,11 @@ In an embedded note, `linked: this note` means the embedded note. Renaming the n
 
 A block can also show what you have already done. Without a `status` line, or with `status: open`, it shows open tasks only. Add `status: completed` to list completed tasks instead. Add `status: all` to show both: first the open tasks, then the completed ones.
 
-A completed block shows the rows of the **Completed** view in [Views](views.md). These are completed tasks, plus one row for each completed date of a repeating task, newest first. Subtasks are not nested under their parents; each is its own row.
+A completed block shows the rows of the **Completed** view in [Views](views.md). These are completed tasks, newest first, including the completed dates of repeating tasks. Subtasks are not nested under their parents; each is its own row.
 
-Every other filter narrows the rows as usual. For a completed date:
+Every other filter narrows the rows as usual.
 
-- `list`, `section`, `tag`, `priority` and `quadrant` look at its task.
-- `scheduled` and `linked` look at that day and its note.
-- `due` never shows it, because a repeating task has no deadline.
-
-Completed tasks and completed days are never overdue. So `due: overdue` and `scheduled: overdue` show nothing in a completed block, and nothing completed in a block with `status: all`.
+Completed tasks are never overdue. So `due: overdue` and `scheduled: overdue` show nothing in a completed block, and nothing completed in a block with `status: all`.
 
 ````
 ```logwell
@@ -93,7 +89,7 @@ The header lists your filters, a `status` line included, and shows how many task
 
 ## Complete a task
 
-You can complete a task right in the note. Tick its checkbox. A notice says what was completed and offers **Undo**. A task with open subtasks asks first, as it does in the app: choose **Complete all (n)** to complete them all. A repeating task completes the repeat's current date.
+You can complete a task right in the note. Tick its checkbox. A notice says what was completed and offers **Undo**. A task with open subtasks asks first, as it does in the app: choose **Complete all (n)** to complete them all. A repeating task completes the date it is on and moves to the next one.
 
 The row stays a moment so you see the check, then leaves. Tick it again in that moment to reopen the task.
 
@@ -101,8 +97,7 @@ In a block with `status: all` the row does not leave. It moves from the open tas
 
 In a completed block, untick a row to reopen it, as in the **Completed** view:
 
-- A completed task is open again, with no notice. The row stays a moment, then leaves the block. Tick it again in that moment to complete it again.
-- A completed day of a repeating task reopens that day, and a notice ("Reopened ... for <date>") offers **Undo**. The row leaves the block at once.
+The task is open again, with no notice. The row stays a moment, then leaves the block. Tick it again in that moment to complete it again.
 
 ## Open a task or the app
 

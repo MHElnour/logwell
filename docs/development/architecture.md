@@ -428,7 +428,7 @@ npm run e2e          # builds first; local only
 - UiHost: the only door from components to Obsidian, implemented by `ViewHost` in `src/obsidian/host.ts`.
 - Query context: the day, zone, week start, schedule reader, note reader and reader of moved dates a view reads, from `CheckpointApp.queryContext()`.
 - Schedule resolver: the memoized reader of when a task is due (`scheduleResolver` in `src/domain/recurrence.ts`), used through `scheduleOf`.
-- Occurrence: one date of a repeating task; its completed or skipped state and what it was due then are an `OccurrenceRecord`, its note and the day it was moved to an `OccurrenceOverride`.
+- Occurrence: one date of a repeating task. The task holds a `repeat` (an RRULE and `start`, the date of the rule it stands for) and is on one date, `scheduled`. Completing it leaves a completed task with `repeatOf`; skipping leaves nothing.
 - List entry: a task placed in a view with its depth and resolved schedule (`ListEntry` in `src/domain/queries.ts`).
 - Lingering: the short hold that keeps a just-completed row in place for its animation (`src/ui/useLingering.ts`).
 - Windowing: drawing only the rows near the viewport in a long list (`src/ui/VirtualRows.tsx`).

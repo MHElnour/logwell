@@ -13,13 +13,13 @@ Logwell saves any pending change first, then creates a folder in the root of you
 
 If the name exists, ` (2)`, ` (3)` and so on are added. Existing files are never overwritten.
 
-A notice says "Exported 8 files to" and the folder. If a file cannot be written, the notice says how many files were written and that the folder is incomplete. Delete that folder and export again.
+A notice says "Exported 7 files to" and the folder. If a file cannot be written, the notice says how many files were written and that the folder is incomplete. Delete that folder and export again.
 
 The folder is part of your vault, so your sync tool and other plugins see it. Delete it when you no longer need it. **Export CSV** is unavailable while the database is read-only.
 
 ## Read the files
 
-- There are 8 files, one for each kind of record. The first row holds the column names below, in the order shown.
+- There are 7 files, one for each kind of record. The first row holds the column names below, in the order shown.
 - The files are UTF-8 with a byte order mark, so spreadsheet apps read accents, emoji and other scripts correctly.
 - Fields are separated by commas and rows end with CRLF. A field that holds a comma, a double quote or a line break is wrapped in double quotes, and its quotes are doubled.
 - Dates are written as stored: `2026-10-05` for a day, `2026-10-05T09:00` for a wall time (its zone is in the next column), `2026-10-05T07:00:00.000Z` for an instant in UTC.
@@ -41,39 +41,21 @@ One row per task, subtasks included, ordered by `createdAt`, then `id`. Tasks in
 | `section` | The section name, or empty. |
 | `tags` | Tag display names, separated by `; `. |
 | `parentId` | The parent task's id for a subtask, else empty. |
-| `scheduled` | The date or wall time it is scheduled. Empty for a repeating task: see `nextOccurrence`. |
+| `scheduled` | The date or wall time it is scheduled. |
 | `scheduledTz` | The IANA zone of a timed `scheduled`, else empty. |
 | `deadline` | The deadline. A repeating task has none. |
 | `deadlineTz` | The IANA zone of a timed `deadline`, else empty. |
 | `plannedDurationMin` | The planned duration in minutes, or empty. |
 | `urgent`, `important` | The Eisenhower flags. |
 | `priority` | 0 none, 1 high, 2 medium, 3 low. |
-| `status` | `open` or `completed`. A repeating task is `open` until its series ends. |
+| `status` | `open` or `completed`. Each completed date of a repeating task is a `completed` row of its own. |
 | `completedAt` | The completion time (UTC instant), else empty. |
 | `repeat` | The repeat rule in words, such as "every Mon, Fri", else empty. |
-| `repeatJson` | The full repeat record as JSON, with every field: the first date (`anchor`), every rule version, the end, `endedAt` and, when set, `anchoredAt`, `countFrom` and `reopened` (missed dates you reopened). Else empty. |
-| `nextOccurrence` | The date a repeating task is on at the moment of the export, if its series has not ended, else empty. A date that was moved shows the day it was moved to. |
+| `repeatJson` | The repeat as JSON, else empty. `rule` is a calendar rule (RRULE) with the end in it. `start` is the date of the repeat that the task stands for, with its zone when timed. `fromDone` is `true` for a repeat that counts from completion. |
+| `nextOccurrence` | The day a repeating task is on, else empty. A date that was moved shows the day it was moved to. |
 | `sortKey` | The manual order key. |
 | `createdAt`, `modifiedAt` | UTC instants. |
-| `note` | The vault path of the linked description note, else empty. The note's text is not exported. For a repeating task, the note of the day it is on; the notes of its other days are in `occurrences.csv`. |
-
-## occurrences.csv
-
-One row per completed or skipped date of a repeating task, ordered by task and date.
-
-| Column | Meaning |
-| --- | --- |
-| `taskId` | The repeating task's id. |
-| `task` | Its title. For a series in the Trash, the title comes from the Trash. |
-| `trashed` | `true` when the series is in the Trash, else `false`. |
-| `occurrenceDate` | The date of the repeat that the row belongs to. |
-| `status` | `done` or `skipped`. A missed date has no row. |
-| `resolvedAt` | The completion or skip time (UTC instant). |
-| `auto` | `true` for dates that version 0.4.0 or earlier skipped automatically, else `false`. |
-| `completedOn` | The local day it is completed, or skipped by hand. A repeat that counts from completion counts from this day, so for such a repeat whose time is from another time zone it is the day in that zone. Empty when `auto` is `true`. |
-| `note` | The vault path of the note linked to that day, else empty. A day that is not done or skipped has no row: the note of the current day is in `tasks.csv`, those of other days are in the [backup](your-data.md#export-a-backup) only. |
-| `due` | The date, or the date and wall time, it was due when it was completed or skipped. It differs from `occurrenceDate` when that date was moved. |
-| `dueTz` | The IANA zone of a timed `due`, else empty. |
+| `note` | The vault path of the linked description note, else empty. The note's text is not exported. |
 
 ## lists.csv
 

@@ -1,6 +1,6 @@
 # Repeating tasks
 
-Some things come back, such as "Pay rent" every month. A repeating task stays one task: each time you complete it, Logwell records that date and moves the task to its next date.
+Some things come back, such as "Pay rent" every month. A repeating task is a normal task with a repeat. It has one date at a time, and when you complete it, it moves on to the next one.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/repeat-dark.png">
@@ -9,26 +9,107 @@ Some things come back, such as "Pay rent" every month. A repeating task stays on
 
 ## Make a task repeat
 
-The quickest way is to type `every …` in Quick Add, such as `Pay rent every month on the 1st @Home`. You can also use the picker, which you find in three places:
+The quickest way is to [type a repeat](#type-a-repeat) in Quick Add, such as `Pay rent every month on the 1st @Home`. You can also use the picker, which you find in three places:
 
 - The **Repeat** row of the add bar's date picker.
 - The **Repeat** field under **All fields** in the **Quick add task** window.
 - The **Repeat** line of the details pane.
 
-Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly** or **Custom…**. Here is how the dates are chosen:
+Pick **Never**, **Daily**, **Every weekday**, **Weekly**, **Monthly**, **Yearly** or **Custom…**. The dates follow these rules:
 
 - **Weekly**, **Monthly** and **Yearly** follow the task's date, which is also the first date. A task with no date starts from today.
 - A weekly repeat on picked weekdays starts on the first of those weekdays on or after that date. "Every 2 weeks on Monday", made on a Wednesday, first falls on the coming Monday.
 - A yearly repeat on Feb 29 falls on Feb 28 in other years.
-- When you change an existing repeat to **Yearly**, it keeps the month and day of the series' first date. The picker shows them.
 - A task's time applies to every date.
 - A time from another time zone keeps the weekday and the day of the month it has there. A task at Monday 23:00 in New York shows on Tuesday when your time zone is Berlin, and **Weekly** still says "on Monday".
+- A first date before today makes the task overdue from the start.
 
-The **Repeat** line in the details shows the repeat and its end in short, such as "Every Friday · ends Mar 31". On a row or card, a repeating task shows a repeat icon. Hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
+The **Repeat** line in the details shows the repeat and its end in short, such as "Every Friday · ends Mar 31". A time from another time zone is named with its place wherever your time zone shows it as another time, such as "Every Monday, 23:00 New York time".
 
-A time from another time zone is named with its place wherever your time zone shows it as another time: "Every Monday, 23:00 New York time" in the details, and "Repeats every Mon at 23:00 New York time" on the icon and in notices.
+A subtask cannot repeat, but a repeating task can have subtasks. It cannot have a deadline, so Logwell removes the deadline and tells you.
 
-A subtask cannot repeat. A repeating task can have subtasks, and they come back unchecked each time. A repeating task has no deadline, so Logwell removes the deadline and tells you.
+## Complete or skip a date
+
+When you have done the task, tick its checkbox. You can also press Ctrl+Enter (Cmd+Enter on Mac) on the row, or choose **Complete** in the row menu. Two things happen:
+
+- A completed task stays on that date, with the same title, list, tags, priority and linked note.
+- The repeating task moves to its next date, and its subtasks are unchecked again.
+
+If you are not going to do it this time, choose **Skip this occurrence** in the row menu. The task moves on in the same way, but no completed task is left. Skipping also removes the task's link to a note. The note stays in your vault.
+
+The notice after completing or skipping has an **Undo** button. When there is no next date, completing or skipping completes the task itself, and the notice says "The series has ended."
+
+## When you are late
+
+A repeating task stays on its date and is overdue until you complete or skip it. Logwell records no missed dates.
+
+It then moves to the next date of the repeat that is today or later. A task that repeats every Friday, completed five days late on Wednesday, moves to the Friday two days later.
+
+If you complete a task early, it moves past that date to the one after it.
+
+## Move a repeating task to another day
+
+Plans change, so you can move the date the task is on, to any day. There are three ways:
+
+- Click **Scheduled** in the details pane and choose **Today**, **Tomorrow**, **Next week** or **Tonight**, or enter another date or time and choose **OK**.
+- Choose **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week** in the row menu.
+- Drag the task in a list, on a board or in the [calendar](calendar.md#move-a-task-to-another-day-or-time).
+
+Logwell then asks what to move:
+
+- **Only this date**: the repeat stays as it is. "Gym" on Thursday goes to Wednesday this week, and the next one is on Thursday again.
+- **This and all later dates**: the repeat starts again on the new day. The question names the new repeat, such as "Repeats every Wed from Wed, Dec 30."
+
+**Cancel** or Escape changes nothing, even if dropping the task would also have moved it to another list or section. Logwell does not ask when both choices give the same repeat. Every move has an **Undo** button. You cannot clear the date of a repeating task.
+
+### Move this and all later dates
+
+- A repeat on picked weekdays moves the current weekday to the new one. "Monday and Friday", with Monday moved to Wednesday, becomes Wednesday and Friday. If the new day is already picked, the weekdays stay as they are.
+- A repeat on a day of the month moves to the new day in the same way. One on the 31st, moved to the last day of a shorter month, stays on the 31st.
+- If you change only the time, the new time applies from this date on.
+- A repeat from another time zone keeps the days you see and changes to your time zone. In a repeat every second week or more, a weekday can end up a day off.
+- An end date that would leave no date for the repeat is removed.
+
+## Review and reopen past dates
+
+Each date you complete is a completed task of its own. You find it in **Completed** with the day it was for, and you can open, edit or delete it like any other task. Changes to the repeating task do not change it.
+
+To reopen one, tick its checkbox or choose **Reopen** in its menu. It becomes a normal open task that does not repeat, beside the repeating one. The repeating task does not change. Skipped dates leave nothing to reopen.
+
+## Change, end or stop a repeat
+
+To change how a task repeats, choose **Edit repeat…** in the row menu. The picker opens in the details pane. The new repeat starts from the date the task is on, and the task moves to its first date from there. If you change only the end, the task stays where it is.
+
+You can also stop the repeating:
+
+- Pick **Never** to keep the task open on its date, without a repeat.
+- Choose **Stop repeating** to complete the task. Logwell asks you to confirm first.
+
+Your completed dates stay in **Completed** either way. A repeat also ends when you complete or skip its last date. If you reopen a task that was completed by stopping or ending its repeat, it is a normal task.
+
+### Set an end
+
+**Ends on** allows dates up to and including the date you choose. For a repeat whose time is from another time zone, that date is a day in that zone, so its last date can show a day earlier or later.
+
+**Ends after** counts the dates that are left, the current one included, so the number goes down as the task moves on. Skipped dates count, and so do dates you pass over by completing late. A date you leave open stays overdue, even after the end date.
+
+## In lists and the calendar
+
+A repeating task sits in your lists by the date it is on. **Today** lists it while that date is today or earlier, **Upcoming** lists it once, and the [matrix](matrix.md) uses the same date. On a row or card it has a repeat icon. Hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
+
+The [calendar](calendar.md) shows the task on its date, with the repeat icon. It also shows a preview of the coming dates, faded and with a dashed edge. Click one to open the task. You cannot drag it.
+
+Completed dates show in the calendar like other completed tasks, only when **Show completed** is on.
+
+## Link a note to a repeating task
+
+You link a note as for [any task](tasks.md#link-a-description-note). The note belongs to the date the task is on. When you complete that date, the note goes with the completed task, and the next date starts without one.
+
+## Duplicate or delete a repeating task
+
+**Duplicate** makes a copy on the same date, with the same repeat and the same number of dates left.
+
+**Delete** moves the task and its subtasks to the Trash. Its completed dates are tasks of their own, so they stay in **Completed**.
 
 ## Type a repeat
 
@@ -139,11 +220,11 @@ If you picked a repeat in the picker, a typed `until` date ends it, but `for …
 If none of the choices in the list fits, choose **Custom…** in the picker:
 
 1. Choose **Day**, **Week**, **Month** or **Year**.
-2. In **Every**, type a number from 1 to 999, or change it with the minus and plus buttons or the arrow keys. Years repeat on the month and day of the task's date. A task that already repeats uses the month and day of the series' first date.
+2. In **Every**, type a number from 1 to 999, or change it with the minus and plus buttons or the arrow keys. Years repeat on the month and day of the task's date.
 3. For weeks, pick the weekdays. With none picked, the repeat follows the weekday of the task's date, which has a ring.
 4. For months, choose the day's number, such as **On the 23rd**, a weekday, such as **On the 4th Wednesday**, or **On the last day**. From the 29th on, a shorter month uses its last day.
 5. Turn on **Count from when I complete it** if you want that. [See below](#count-from-when-you-complete-it).
-6. Choose **Never ends**, **Ends on** a date, or **Ends after** 1 to 999 times. For the date, pick a day, or type it, such as "Mar 31", and press Enter.
+6. Choose **Never ends**, **Ends on** a date, or **Ends after** 1 to 999 times. See [Set an end](#set-an-end). For the date, pick a day, or type it, such as "Mar 31", and press Enter.
 7. Choose **Done** to save.
 
 The last line shows the repeat in words and its next dates, such as "Weekly · Mon, Thu" and "Next Dec 24, 28, 31 …". If the repeat ends later than the dates shown, its last date follows the dots, as in "Next Dec 23, 24, 25 … Mar 31".
@@ -162,157 +243,11 @@ This is useful when the gap matters more than the day, for example when you wate
 
 With every 3 days, finishing on Oct 5 gives Oct 8, and finishing late on Oct 10 gives Oct 13. A skip counts from the day you skip. For a task whose time is from another time zone, the day you finish is the day in that zone.
 
-This kind of repeat has no fixed days. The weekdays and the days of the month are faded while it is on, and picking one turns it off.
+The next date is always after the one the task was on. If you finish early, Logwell adds whole intervals until it is.
 
-## End a repeat
+This kind of repeat has no fixed days. The weekdays and the days of the month are faded while it is on, and picking one turns it off. The calendar shows no preview of its coming dates.
 
-**Ends on** allows dates up to and including the date you choose. For a repeat whose time is from another time zone, that date is a day in that zone, so its last date can show a day earlier or later. **Ends after** counts completed, skipped and missed dates: with 3 times, the third date is the last one, even if you missed the first two. If you [move the task and all later dates](#move-this-and-all-later-dates) to another day, the dates you missed before that no longer count.
+## Good to know
 
-When a repeat reaches its end, Logwell completes the task and the notice says "The series has ended." Logwell also checks when the database opens and once an hour, and completes a repeating task that has no dates left. The last date has no next one, so it stays overdue until you complete or skip it.
-
-You can reopen an ended task to make it repeat again. If its end was already reached, the end is removed.
-
-## Complete or skip a date
-
-When you have done the task for this date, tick the checkbox. You can also press Ctrl+Enter (Cmd+Enter on Mac) on the row, or choose **Complete** in the row menu. The task moves to its next date.
-
-If you are not going to do it this time, choose **Skip this occurrence** in the row menu. Logwell records the date as skipped. The notice after completing or skipping has an **Undo** button.
-
-**Complete** and **Skip this occurrence** act on the date the row shows. If you tick a row just after midnight that still shows yesterday, Logwell completes yesterday.
-
-Sometimes a task whose repeat has ended is still open, after a sync or a change to the database file. It shows no repeat icon and completes like any other task, from its row, its menu or a task block.
-
-## Miss a date
-
-A date you leave open does not hold the task back. When the next date arrives, at midnight, the task moves to it and the earlier one is missed:
-
-- A daily task always shows today, even after a week away.
-- A task that repeats every Friday stays overdue until the next Friday, then shows that Friday.
-- A task with a time also moves at midnight, not at its time.
-
-A missed date is not recorded as completed or skipped, and the calendar shows it as missed. The last date of a repeat has no next one, so it stays overdue. To complete a missed date later, click it in the calendar and tick the checkbox at the top of the details.
-
-A repeat that counts from completion never misses a date. Its one date stays overdue until you complete or skip it, even if you change the number of days. If you change it to a repeat on fixed dates, the open date is missed when the first of those arrives.
-
-Subtasks you checked for a missed date become unchecked for the new one. Logwell does this when the database opens and once an hour, so shortly after midnight they can still show as checked.
-
-## Open one day of a repeating task
-
-To look back at one day, or ahead to one, click it in the [calendar](calendar.md), or click a completed day in the **Completed** group. The details open on that day.
-
-Under **This day** you see the day, its time if it has one, and its state, such as "Mon, Dec 21 18:00 · Done". The state is one of these:
-
-- **Done**, **Skipped** or **Missed**.
-- **Coming up**.
-- **Not due**, for a day that only shows because it has a note.
-
-The current day says **Today**, **Tomorrow** or **Yesterday**, or only its date. A day you moved also says where it was, such as "Moved from Thu, Dec 31".
-
-Beside it are the actions for that day:
-
-- **Move…** moves the current day or a coming one. **Move back** returns a day you moved. See [Move a repeating task to another day](#move-a-repeating-task-to-another-day).
-- **Back to Today** returns to the current day. When the task is on another date, the button names it, such as **Back to Thu, Dec 24**.
-
-The checkbox at the top of the details acts on the day you see:
-
-- On the current day or a missed day, it completes that day.
-- On a done day, it reopens that day.
-- On a coming day, a skipped day or a day that is not due, it does nothing.
-
-The title, the property lines and everything else belong to the task, whichever day you see.
-
-## Keep a note for each day
-
-Each day of a repeating task can have its own linked note, such as the training log of that day. Open the day and choose **Link existing note**. **Open note**, **Change** and **Unlink** work as for [any task](tasks.md#link-a-description-note), and act only on that day.
-
-- A new day starts without a note, and there is no note for all days together.
-- You link a note that already exists. There is no **Create description note** for a day.
-- When you make a task repeat, its note goes to its current day.
-- The note stays on its day when you complete, skip or miss it, and when you change the repeat. One exception: when **This and all later dates** changes a repeat from another time zone to yours, notes can end up a day off, and a later date you moved alone can lose its move.
-- A day the repeat no longer falls on still shows in the calendar as long as it has a note. The calendar does not show a skipped day, with or without a note.
-- Lists, search and task blocks use the note of the current day. A completed day uses its own.
-
-A page icon marks a day with a note in the calendar and on its row under **Completed**. On that row, you can click the icon to open the note.
-
-## Change or stop a repeat
-
-To change how a task repeats, choose **Edit repeat…** in the row menu. The picker opens in the details pane. A change applies from today, and the days you completed keep the day and time they had.
-
-If you pick **Never**, the task becomes a plain task on its current date, with the note of that day. The days you completed stay as they were in the calendar and under **Completed**, and other days with a note stay in the calendar. You can no longer reopen those completed days.
-
-**Stop repeating** ends the series. It asks you to confirm, then completes the task and keeps its history. You can no longer reopen the completed days one by one. If you reopen the task, it repeats again.
-
-## Move a repeating task to another day
-
-Plans change, so you can move one date, or that date and every later one. There are four ways:
-
-- Click **Scheduled** in the details pane and choose **Today**, **Tomorrow**, **Next week** or **Tonight**, or enter another date or time and choose **OK**. Escape drops what you entered.
-- Choose **Schedule for today**, **Schedule for tomorrow** or **Schedule for next week** in the row menu.
-- Drag the task in a list, on a board or in the [calendar](calendar.md#move-a-task-to-another-day-or-time).
-- [Open the day](#open-one-day-of-a-repeating-task), choose **Move…**, enter the new date (and time, if it has one) and choose **Move**. Nothing changes without **Move**.
-
-When you move the current date, Logwell asks what to move:
-
-- **Only this date**: the repeat stays as it is. "Gym" on Thursday goes to Wednesday this week, and the next one is on Thursday again.
-- **This and all later dates**: the repeat starts again on the new day. The question names the new repeat, such as "Repeats every Wed from Wed, Dec 30."
-
-**Cancel** or Escape changes nothing, even if dropping the task would also have moved it to another list or section. A choice that is not possible is off and says why. When neither is possible, a notice says why instead. A repeat that counts from completion does not ask when both choices come to the same.
-
-A coming date always moves alone, so Logwell does not ask. You cannot move a completed, skipped or missed day. Every move has an **Undo** button.
-
-### Move only one date
-
-A date can move to a day after the date before it and before the next one. Outside that range, Logwell says why, such as "Not possible: the next one is on Dec 31." You can always keep the day and change the time.
-
-A moved date shows an arrow on its row or card and in the calendar, and the details say where it was: "Moved from Thu, Dec 31". It is still the same date of the repeat, so its note and its checkbox go with it.
-
-**Move back** in the details returns it to its own day and time. If you change the rule of the repeat, coming dates you moved also go back to their days.
-
-### Move this and all later dates
-
-A repeat on picked weekdays moves the current weekday to the new one. "Every Monday" moved to a Wednesday becomes every Wednesday, and "Monday and Friday" becomes Wednesday and Friday. If the new day is already one of the picked weekdays, the weekdays stay as they are. A repeat from another time zone keeps the days you see and changes to your time zone. In a repeat every second week or more, a weekday can end up a day off.
-
-A repeat on a day of the month moves to the new day in the same way. One on the 31st, moved to the last day of a shorter month, stays on the 31st.
-
-The repeat starts again on the new day. The dates you missed before it disappear from the calendar and no longer count toward an end after a number of times. The days you completed keep the day and time they had, but you can no longer reopen them. An end date that leaves no date for the repeat is removed.
-
-If you change only the time, the series stays where it is. The new time applies from the current date on, and an end after a number of times still counts the dates before it. For a repeat that counts from completion, a new time restarts the series on the current date.
-
-For a repeat from another time zone, a new time usually puts the repeat in your time zone. If the task shows on another day than in its own zone, the repeat keeps its zone while the new time is still on the same day there. Otherwise it starts again on the day you see. If that day is already used in the repeat's own zone, the question says so, and you can still pick **Only this date**.
-
-### What is not possible
-
-You cannot clear the date of a repeating task, or move it to a day you already completed or skipped. A repeat that has ended, after **Stop repeating** or at its end, cannot get a new date. Reopen the task first.
-
-## Review and reopen past dates
-
-Each date you complete adds a row to the **Completed** group of the task's views. Click the row to open the details on that day. You can also right-click it and choose **Open details** or **Reopen**. Skipped dates are not listed. See [Review what you finished](views.md#review-what-you-finished).
-
-**Reopen** makes the date due again. If completing that date had ended the series, the series opens again.
-
-- If today's date is still open, it comes first. The task shows the reopened date once today is done.
-- If you reopen several dates, the newest comes first.
-- A reopened date you leave open is missed again when the next date arrives, unless you had already completed or skipped that one.
-- You cannot reopen a date before the series' start, or one the repeat no longer falls on after you changed it.
-- In a repeat that counts from completion, reopening a day before the latest one only removes it from the history.
-
-## In lists and the calendar
-
-A repeating task sits in your lists by its current date. **Today** lists it while that date is today or earlier, **Upcoming** lists it once, and the [matrix](matrix.md) uses the same date.
-
-The [calendar](calendar.md) shows its dates like this:
-
-- Completed dates are struck through.
-- Missed dates are faded, with a red edge.
-- Coming dates are faded.
-- A day you moved has an arrow in place of the repeat icon.
-- A day with a note has a page icon after the title.
-- A day that only shows because it has a note is an outline without color.
-
-## Duplicate or delete a repeating task
-
-**Duplicate** makes a copy without history. The copy starts on the current date if that is not past, or else on the next date from today.
-
-It keeps the end, unless the end would come before the copy's first date: then the copy never ends. A copy of a yearly repeat on Feb 29 repeats on Feb 28, so in leap years it is one day before the original.
-
-**Delete** moves the task and its history to the Trash. Deleting it permanently from the Trash removes both, and this cannot be undone. The [CSV export](export.md) lists every completed or skipped date.
+- Focus time stays with the repeating task. The completed dates have none.
+- Repeating tasks are not synced with [TickTick](ticktick-sync.md).

@@ -33,7 +33,7 @@ The number in a quadrant's header is how many open tasks it has, 0 when it has n
 - **No date**
 - **Completed**: closed until you click it, newest first. Click **Show more** to see more rows.
 
-For **Next 7 days** and **Later**, a task's date decides, or its deadline when it has no date. A repeating task uses its current date. Inside a group, tasks with a date come first, earliest first, and the rest follow in the order you created them.
+For **Next 7 days** and **Later**, a task's date decides, or its deadline when it has no date. A repeating task uses the date it is on. Inside a group, tasks with a date come first, earliest first, and the rest follow in the order you created them.
 
 Empty groups are hidden. A quadrant with no tasks says "No tasks".
 

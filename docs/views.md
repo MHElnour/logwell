@@ -29,7 +29,7 @@ If you have habits, they sit above the list. See [Habits](habits.md#habits-in-to
 
 Look in **Upcoming** when you want to see what is coming. It shows your open tasks dated from tomorrow on, grouped by day. The [**Upcoming days**](settings-and-commands.md) setting decides how many days it covers, and it is 14 by default.
 
-A task that is due today or overdue stays in **Today**, even if it has a later date too. A repeating task shows once, on its next date.
+A task that is due today or overdue stays in **Today**, even if it has a later date too. A repeating task shows once, on the date it is on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/upcoming-dark.png">
@@ -42,7 +42,7 @@ When you want to work on one area, open **Inbox**, a list or a tag to see its op
 
 ## Review what you finished
 
-**Completed** is your record of finished work. It lists every completed task, newest first. A repeating task adds one row for each time you completed it, such as "Weekly review · Fri, Oct 9". That row's menu has **Open details** and **Reopen**, and its checkbox reopens that date. See [Repeating tasks](repeating-tasks.md#review-and-reopen-past-dates).
+**Completed** is your record of finished work. It lists every completed task, newest first. Each time you complete a repeating task, a completed task for that date joins the list. See [Repeating tasks](repeating-tasks.md#review-and-reopen-past-dates).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/completed-dark.png">

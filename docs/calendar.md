@@ -67,7 +67,7 @@ Entries that show only a deadline cannot be dragged, so change them in the detai
 
 A drop works from the task as it is when you let go, so a change that came in during the drag, such as from TickTick sync, is kept.
 
-For a [repeating task](repeating-tasks.md#move-a-repeating-task-to-another-day), you can drag the current date or a coming one. A day it cannot go to is marked as refused, and a drop there changes nothing and says why. If the date was completed or the repeat changed during the drag, the drop does nothing.
+When you drag a [repeating task](repeating-tasks.md#move-a-repeating-task-to-another-day), Logwell asks whether to move only this date or all later ones too. The coming dates in the preview cannot be dragged.
 
 Touch drag is not supported. On a touch screen, change dates in the details pane.
 
@@ -75,11 +75,11 @@ Touch drag is not supported. On a touch screen, change dates in the details pane
 
 If something needs more or less time, drag the bottom edge of its timed block. The planned duration changes in 15-minute steps, with a minimum of 15 minutes, and the block cannot run past midnight.
 
-A repeating task has no edge to drag, and neither does a block that already runs past midnight. Change the duration in the details pane.
+A repeating task, including a coming date in the preview, has no edge to drag, and neither does a block that already runs past midnight. Change the duration in the details pane.
 
 ## Schedule a task from the Unscheduled drawer
 
-Open tasks without a date wait in the **Unscheduled** drawer, so you can give them a day from the calendar. Click **Unscheduled** in the header, which shows how many there are. Tasks with only a deadline are listed too, repeating tasks never are, and the drawer follows the view options.
+Open tasks without a date wait in the **Unscheduled** drawer, so you can give them a day from the calendar. Click **Unscheduled** in the header, which shows how many there are. Tasks with only a deadline are listed too, and the drawer follows the view options. A repeating task always has a date, so it is never there.
 
 Drag a task from the drawer onto the calendar:
 
@@ -94,8 +94,6 @@ The calendar still works when space is small. The Unscheduled drawer and the det
 
 ## Repeating tasks
 
-A repeating task shows every date in the range with a repeat icon, or an arrow for a date you moved to another day. A page icon after the title marks a day that has a note. Click a date to [open that day](repeating-tasks.md#open-one-day-of-a-repeating-task) in the details.
+A repeating task shows on the date it is on, with a repeat icon. The calendar also shows a preview of its coming dates, faded and with a dashed edge. A repeat that counts from completion has no preview.
 
-A day the repeat no longer falls on stays when it has a note, as an outline without color.
-
-When you set the repeat to **Never**, the days you completed and those with a note stay too, without the repeat icon. When you choose **Stop repeating**, the task is completed, so its days show only with **Show completed** on. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).
+Click a coming date to open the task. Each date you completed is a completed task, so it shows only with **Show completed** on. See [Repeating tasks](repeating-tasks.md#in-lists-and-the-calendar).
