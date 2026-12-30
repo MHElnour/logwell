@@ -64,7 +64,7 @@ export function fakeApp() {
 			return Promise.resolve(next);
 		},
 		adapter: {
-			exists: (p: string) => plugin.exists(p),
+			exists: (p: string) => Promise.resolve([...plugin.files.keys()].some((f) => f === p || f.startsWith(`${p}/`))),
 			read: (p: string) => plugin.read(p).then((v) => v ?? ""),
 			write: (p: string, d: string) => plugin.write(p, d),
 			append: (p: string, d: string) => plugin.append(p, d),

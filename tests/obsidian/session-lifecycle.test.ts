@@ -875,15 +875,9 @@ describe("conflict copies and 'Open conflict view'", () => {
 	});
 
 	it.each([
-		{ name: "all of them in a copy", event: { path: "conflicts/x.cpbase" }, message: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.", labels: ["Open conflict view"] },
+		{ name: "a copy of them", event: { path: "conflicts/x.cpbase" }, message: "Changes this device saved earlier are missing from the database file. They were restored as a conflict copy.", labels: ["Open conflict view"] },
 		{
-			name: "some of them in a copy",
-			event: { path: "conflicts/x.cpbase", partial: true as const },
-			message: "Changes this device saved earlier are missing from the database file. What the backups still had of them was restored as a conflict copy. Some changes may be missing from that copy too.",
-			labels: ["Open conflict view"],
-		},
-		{
-			name: "none of them in a copy",
+			name: "no copy of them",
 			event: { path: null },
 			message: "Changes this device saved earlier are missing from the database file, and no complete copy of them was found. Earlier backups are listed on the Data page.",
 			labels: ["Open Data page"],

@@ -78,35 +78,6 @@ export function lastStanding(entries: readonly JournalEntry[], hint: string | nu
 	return ownEntries(entries, hint).at(-1) ?? null;
 }
 
-/**
- * What a device stood on up to `to`, that one included and the newest first. A version it went on from without a save of
- * its own has this device's saves up to `own`, so the entries between them are left out: that version has them too, or
- * the user was told of them. When the journal does not have `to`, that came after all it has.
- */
-export function standingsUpTo(entries: readonly JournalEntry[], to: string): JournalEntry[] {
-	const own = ownEntries(entries, to);
-	const revisions = own.map((e) => e.rev);
-	const stood: JournalEntry[] = [];
-	const last = revisions.lastIndexOf(to);
-	for (let at = last === -1 ? own.length - 1 : last; at >= 0; ) {
-		const e = own[at]!;
-		stood.push(e);
-		// A save, or one that only local storage knew of: it follows the entry before.
-		const follows = e.own === undefined || (e.own === e.rev && e.base !== e.rev);
-		const held = typeof e.own !== "string" ? -1 : revisions.slice(0, at).lastIndexOf(e.own);
-		at = follows && held === -1 ? at - 1 : held;
-	}
-	return stood;
-}
-
-/** Whether a device saved `later` on top of `earlier`: its own journal has both, and no other version it went on from between them. */
-export function savedOnTop(entries: readonly JournalEntry[], earlier: string, later: string): boolean {
-	const own = ownEntries(entries, earlier);
-	const from = own.findIndex((e) => e.rev === earlier);
-	const to = own.findIndex((e) => e.rev === later);
-	return from !== -1 && from < to && own.slice(from, to).every((e) => e.own === undefined);
-}
-
 /** Applies ops to a copy of the data. Records are validated like file records. */
 export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 	const next: Record<string, unknown> = { ...data };
