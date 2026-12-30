@@ -201,14 +201,13 @@ function ruleNext(c: Compiled, span: Span, n: number, weekStart: WeekStart): num
 			start = origin + 7 * w;
 		}
 	}
-	// Monthly and yearly: a yearly rule is every 12·k months with no form (the anchor's month and day).
+	// Monthly and yearly: a yearly rule is every 12·k months in the anchor's month, on its day unless the rule names one.
 	const step = monthStep(r);
 	const off = monthIndexOf(n).mi - c.anchorMonth;
 	let j = Math.max(0, Math.ceil(off / step) * step);
-	const form = r.freq === "monthly" ? r.monthly : null;
 	// `n` is a finite day (the callers stop before a span's end), and each step's day is later: the loop ends.
 	for (;;) {
-		const d = monthlyDay(c.anchorMonth + j, form, c.anchorDay);
+		const d = monthlyDay(c.anchorMonth + j, r.monthly, c.anchorDay);
 		if (d >= n) return d;
 		j += step;
 	}
@@ -382,6 +381,15 @@ function timesAfter(base: number, r: RepeatRule, d: number): number {
 	return times;
 }
 
+/**
+ * The next date of a repeat counting from completion that was done on `doneOn`: whole intervals from that day, up to the
+ * first date after `date`, the one it stood for.
+ */
+export function nextFromCompletion(r: RepeatRule, doneOn: LocalDate, date: LocalDate): LocalDate {
+	const base = dayNum(doneOn);
+	return dateOf(plusInterval(base, r, timesAfter(base, r, Math.max(base, dayNum(date)))));
+}
+
 /** The after-completion next date on or after `floor`, moved on by whole intervals past taken dates. */
 function afterCompletionNext(c: Compiled, r: RepeatRule, past: Past, floor: number): number {
 	// Without a base the anchor itself is the start, so a taken anchor moves on by whole intervals from it.
@@ -423,7 +431,7 @@ function ruleCount(c: Compiled, span: Span, d: number, weekStart: WeekStart): nu
 	// One date per step of months; the one of `d`'s own month may still be ahead.
 	const step = monthStep(r);
 	const off = monthIndexOf(d).mi - c.anchorMonth;
-	const ahead = off % step === 0 && monthlyDay(c.anchorMonth + off, r.freq === "monthly" ? r.monthly : null, c.anchorDay) > d;
+	const ahead = off % step === 0 && monthlyDay(c.anchorMonth + off, r.monthly, c.anchorDay) > d;
 	return Math.floor(off / step) + (ahead ? 0 : 1);
 }
 

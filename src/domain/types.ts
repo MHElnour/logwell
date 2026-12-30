@@ -392,7 +392,10 @@ export interface RepeatRule {
 	interval: number;
 	/** Weekly only; null = the anchor's weekday. "Every weekday" is MO..FR. */
 	weekdays: Weekday[] | null;
-	/** Monthly only; null = the anchor's day of month. */
+	/**
+	 * Monthly; null = the anchor's day of month. Yearly only in the parts of a `Repeat` on February 29 (day 29), which can
+	 * start on a February 28; never in a stored `Recurrence`.
+	 */
 	monthly: MonthlyOn | null;
 	/** The next date counts from the completion. Only with weekdays null and monthly null or by day. */
 	afterCompletion: boolean;

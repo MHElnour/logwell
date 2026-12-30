@@ -99,3 +99,10 @@ export class MemoryLocalState implements StoreLocalState {
 export async function drainPromises(): Promise<void> {
 	for (let i = 0; i < 20; i++) await Promise.resolve();
 }
+
+/** The first `n` values of a generator, or all when it gives fewer. */
+export function firstOf<T>(values: Iterable<T>, n: number): T[] {
+	const out: T[] = [];
+	if (n > 0) for (const value of values) if (out.push(value) >= n) break;
+	return out;
+}
