@@ -1,4 +1,4 @@
-import { type CollectionName, type DbData, isCollectionName, schemaVersionOf } from "./schema";
+import { type CollectionName, type DbData, isCollectionName } from "./schema";
 import { readRecord } from "./validate";
 
 // Record-level mutation log. Each save appends one line;
@@ -23,8 +23,6 @@ export interface JournalEntry {
 	own?: string | null;
 	/** The entry is of a conflict copy that was still to be written and is all there is of its edits. */
 	copy?: true;
-	/** `DbMeta.linksStart` of the state `rev`, null when it never had calendar links. Entries of versions without them do not say. */
-	linksStart?: string | null;
 	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
 	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
@@ -83,15 +81,6 @@ export function lastStanding(entries: readonly JournalEntry[], hint: string | nu
 }
 
 /**
- * The last state with calendar links in a device's own journal, when every entry after it is of a version without them.
- * Such a version could not read that state, so it went on from another one. Null when there is none.
- */
-export function lastLinked(entries: readonly JournalEntry[], hint: string | null): JournalEntry | null {
-	const known = ownEntries(entries, hint).reverse().find((e) => e.linksStart !== undefined);
-	return typeof known?.linksStart === "string" ? known : null;
-}
-
-/**
  * What a device stood on up to `to`, that one included and the newest first. A version it went on from without a save of
  * its own has this device's saves up to `own`, so the entries between them are left out: that version has them too, or
  * the user was told of them. When the journal does not have `to`, that came after all it has.
@@ -120,10 +109,7 @@ export function savedOnTop(entries: readonly JournalEntry[], earlier: string, la
 	return from !== -1 && from < to && own.slice(from, to).every((e) => e.own === undefined);
 }
 
-/**
- * Applies ops to a copy of the data. Records are validated like file records. The header takes the version of the
- * content, so a replay that adds a calendar link and removes it again ends at 9, as the file did.
- */
+/** Applies ops to a copy of the data. Records are validated like file records. */
 export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 	const next: Record<string, unknown> = { ...data };
 	const copied = new Set<CollectionName>();
@@ -141,8 +127,7 @@ export function applyOps(data: DbData, ops: readonly JournalOp[]): DbData {
 			else map.set(op.id, record);
 		}
 	}
-	const result = next as unknown as DbData;
-	return { ...result, meta: { ...result.meta, schemaVersion: schemaVersionOf(result) } };
+	return next as unknown as DbData;
 }
 
 /**

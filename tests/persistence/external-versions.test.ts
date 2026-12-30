@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { OccurrenceRecord, Recurrence, Section, SyncLink, Task } from "../../src/domain/types";
-import { SNAPSHOT_INTERVAL_MS } from "../../src/persistence/backups";
-import { applyOps, journalLine, parseJournal } from "../../src/persistence/journal";
-import { CURRENT_SCHEMA_VERSION, type DbData, HISTORY_LIMIT, UNLINKED_SCHEMA_VERSION } from "../../src/persistence/schema";
+import { applyOps } from "../../src/persistence/journal";
+import { CURRENT_SCHEMA_VERSION, type DbData, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { movedDate, noted } from "../domain/recurrence-fixtures";
-import { asSchema6, asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, JOURNAL_PATH, load, makeCalendarLink, makeTask } from "./fixtures";
+import { asSchema6, asSchema8, atSchema, DB_PATH, descendant, descendants, emptyDbText, frozenText, type Harness, harness, interceptWrite, load, makeCalendarLink, makeTask } from "./fixtures";
 
 // A file an older device wrote, arriving through sync or git (applyExternal), is migrated and announced. When memory
 // holds data that the older schema cannot hold, a conflict copy keeps it first: one row per such kind of data.
@@ -82,14 +81,14 @@ async function arriving(version: OlderVersion, seed: (h: Harness) => void, older
 describe("a file from an older schema arriving externally", () => {
 	it("is migrated and announced, with no conflict, when memory holds nothing that schema cannot hold", async () => {
 		const h = await arriving(2, (h) => h.addTask(makeTask("t0")));
-		expect(h.events).toContainEqual({ type: "migrated", from: 2, to: UNLINKED_SCHEMA_VERSION });
+		expect(h.events).toContainEqual({ type: "migrated", from: 2, to: CURRENT_SCHEMA_VERSION });
 		expect(h.events.some((e) => e.type === "conflict")).toBe(false);
-		expect(h.store.data.meta.schemaVersion).toBe(UNLINKED_SCHEMA_VERSION);
+		expect(h.store.data.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 		expect(h.store.readOnlyState).toBeNull();
 	});
 
 	const older = (base: string): string => asOlder(7, base, "r-old-remote");
-	it.each<{ name: string; load: () => Promise<Harness>; to?: number }>([
+	it.each<{ name: string; load: () => Promise<Harness> }>([
 		{
 			name: "arrives after a quit that was cancelled",
 			load: async () => {
@@ -133,9 +132,8 @@ describe("a file from an older schema arriving externally", () => {
 				h.setCalendarLinks([makeCalendarLink("linked")]);
 				return h;
 			},
-			to: CURRENT_SCHEMA_VERSION,
 		},
-	])("#348: a v7 file $name: its upgrade is told once, when the file and the backup are written", async ({ load, to = UNLINKED_SCHEMA_VERSION }) => {
+	])("#348: a v7 file $name: its upgrade is told once, when the file and the backup are written", async ({ load }) => {
 		const h = await load();
 		const upgrades = () => h.events.filter((e) => e.type === "migrated");
 		const before = h.dbText();
@@ -144,9 +142,9 @@ describe("a file from an older schema arriving externally", () => {
 		for (const id of ["next", "last"]) {
 			h.addTask(makeTask(id));
 			await h.saveNow();
-			expect(h.dbText()).toContain(`"schemaVersion":${to},`);
+			expect(h.dbText()).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION},`);
 			expect([...h.fs.files].filter(([p]) => p.includes("/pre-migration-")).map(([, text]) => text)).toContain(before);
-			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to }]);
+			expect(upgrades()).toEqual([{ type: "migrated", from: 7, to: CURRENT_SCHEMA_VERSION }]);
 		}
 		await h.store.close();
 		h.store = h.newStore();
@@ -154,7 +152,7 @@ describe("a file from an older schema arriving externally", () => {
 		expect(upgrades()).toHaveLength(1);
 	});
 
-	it("#348: a v7 file that arrives after a quit that was cancelled, and a v8 file after it: no upgrade is told, since the v7 file was never written over", async () => {
+	it("#348: a v7 file that arrives after a quit that was cancelled, and a current file after it: no upgrade is told, since the v7 file was never written over", async () => {
 		const h = harness();
 		await h.store.open();
 		await h.store.flushBeforeQuit();
@@ -241,15 +239,11 @@ describe("a file from an older schema arriving externally", () => {
 		const conflict = h.events.find((e) => e.type === "conflict");
 		if (conflict?.type !== "conflict") throw new Error("no conflict event");
 		if (inCopy !== null) expect(h.fs.files.get(conflict.path)).toContain(inCopy);
-		expect(h.events).toContainEqual({ type: "migrated", from: version, to: UNLINKED_SCHEMA_VERSION });
+		expect(h.events).toContainEqual({ type: "migrated", from: version, to: CURRENT_SCHEMA_VERSION });
 		after(h);
 	});
 
-	it.each([
-		{ name: "while Logwell is closed", damagedFirst: false, open: false },
-		{ name: "after a damaged file it was opened on", damagedFirst: true, open: true },
-		{ name: "after a damaged file it was opened on, while Logwell is closed", damagedFirst: true, open: false },
-	])("#348: a v7 file that goes on from ours without a moved date, $name: the date is in the copy, told once", async ({ damagedFirst, open }) => {
+	it("#348: a v7 file that goes on from ours without a moved date, after a damaged file it was opened on: the date is in the copy, told once", async () => {
 		const h = harness();
 		const reopen = async (): Promise<void> => {
 			await h.store.close();
@@ -264,88 +258,15 @@ describe("a file from an older schema arriving externally", () => {
 		await h.saveNow();
 		await h.store.close();
 		const older = asOlder(7, h.dbText(), "r-old-remote");
-		if (damagedFirst) {
-			h.fs.files.set(DB_PATH, older.slice(0, 200));
-			await reopen();
-		}
+		h.fs.files.set(DB_PATH, older.slice(0, 200));
+		await reopen();
 		h.fs.files.set(DB_PATH, older);
-		await (open ? h.store.handleExternalChange() : reopen());
+		await h.store.handleExternalChange();
 		const copies = h.events.flatMap((e) => (e.type === "lost-revision" || e.type === "conflict" ? [e.path] : []));
 		expect(copies).toHaveLength(1);
 		expect(load(h.fs.files.get(copies[0]!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual(own);
 		await reopen();
 		expect(h.events.some((e) => e.type === "lost-revision")).toBe(false);
-	});
-
-	it("#348: a v7 file that goes on from ours, where a moved date was moved back, and only a full copy from before that is left: nothing is told", async () => {
-		const h = harness();
-		await h.store.open();
-		h.addTask(makeTask("t1", { recurrence: daily }));
-		const own = movedDate("2026-10-06", "2026-10-09");
-		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
-		await h.saveNow();
-		h.clock.advance(SNAPSHOT_INTERVAL_MS);
-		h.addTask(makeTask("t2"));
-		await h.saveNow();
-		const { revision } = h.store.data.meta;
-		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map() }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: null }]);
-		await h.saveNow();
-		await h.store.close();
-		h.fs.files.set(JOURNAL_PATH, parseJournal(h.fs.files.get(JOURNAL_PATH)!).map((e) => journalLine({ ...e, base: null, ops: [] })).join(""));
-		expect([...h.fs.files.keys()].some((p) => p.endsWith(`~${revision}.cpbase`))).toBe(true);
-		h.fs.files.set(DB_PATH, asOlder(7, h.dbText(), "r-old-remote"));
-		h.store = h.newStore();
-		h.events.length = 0;
-		await h.store.open();
-		expect(h.events.filter((e) => e.type === "lost-revision")).toEqual([]);
-	});
-
-	it("#348: Restore backup of a v7 copy that goes on from ours without a moved date: the date is in the copy, told once", async () => {
-		const h = harness();
-		await h.store.open();
-		h.addTask(makeTask("t1", { recurrence: daily }));
-		const own = movedDate("2026-10-06", "2026-10-09");
-		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
-		await h.saveNow();
-		await h.store.close();
-		h.clock.advance(60_000);
-		const older = asOlder(7, h.dbText(), "r-old-remote");
-		const stamp = h.clock.now().toISOString().replace(/[-:.]/gu, "");
-		h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-${stamp}~${stamp}~r-old-remote.cpbase`, older);
-		h.fs.files.set(DB_PATH, older.slice(0, -20));
-		h.store = h.newStore();
-		await h.store.open();
-		expect(h.store.data.meta.revision).toBe("r-old-remote");
-		h.events.length = 0;
-		await h.store.restoreRecovered();
-		const copies = h.events.flatMap((e) => (e.type === "lost-revision" ? [e.path] : []));
-		expect(copies).toHaveLength(1);
-		expect(load(h.fs.files.get(copies[0]!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual(own);
-	});
-
-	it("#348: a v7 file that goes on from ours without a moved date, and only the journal still has the date: it is in a copy of that file, told once", async () => {
-		const h = harness();
-		await h.store.open();
-		h.addTask(makeTask("t1", { recurrence: daily }));
-		const own = movedDate("2026-10-06", "2026-10-09");
-		h.store.commit({ ...h.store.data, occurrenceOverrides: new Map([["t1:2026-10-06", own]]) }, [{ c: "occurrenceOverrides", id: "t1:2026-10-06", v: own }]);
-		await h.saveNow();
-		await h.store.close();
-		const noted = { taskId: "t1", occurrenceDate: "2026-10-06", note: { path: "Notes/Day.md", linkedAt: "2026-10-02T09:00:00.000Z" }, modifiedAt: "2026-10-02T09:00:00.000Z" };
-		const older = asOlder(7, h.dbText(), "r-old-remote").replace('"occurrenceOverrides":[]', `"occurrenceOverrides":[${JSON.stringify(noted)}]`);
-		for (const path of [...h.fs.files.keys()]) if (path.startsWith(`${BACKUP_ROOT}/`) && path.endsWith(".cpbase")) h.fs.files.delete(path);
-		h.fs.files.set(DB_PATH, older);
-		h.events.length = 0;
-		h.store = h.newStore();
-		await h.store.open();
-		const [lost, ...more] = h.events.filter((e) => e.type === "lost-revision");
-		expect(more).toEqual([]);
-		expect(lost).toMatchObject({ partial: true });
-		expect(load(h.fs.files.get(lost!.path!)!).occurrenceOverrides.get("t1:2026-10-06")).toEqual({ ...noted, movedTo: own.movedTo });
-		await h.store.close();
-		h.events.length = 0;
-		await h.newStore().open();
-		expect(h.events.map((e) => e.type)).toEqual(["loaded"]);
 	});
 
 	const UPGRADED: { name: string; edit?: "with the upgrade" | "after it"; from?: string; told: string[][] }[] = [
@@ -428,16 +349,16 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 	};
 
 	const FILES: [name: string, file: (ours: string, before: string) => string][] = [
-		["a descendant of ours", (ours) => asSchema8(descendant(ours, unlinked, "r-remote"))],
+		["a descendant of ours", (ours) => descendant(ours, unlinked, "r-remote")],
 		["a fork from before the link", (_ours, before) => descendant(before, (d) => d, "r-fork")],
-		["a file whose lineage no longer shows ours", (ours) => descendants(asSchema8(descendant(ours, unlinked, "r-remote")), HISTORY_LIMIT + 10, "far")],
+		["a file whose lineage no longer shows ours", (ours) => descendants(descendant(ours, unlinked, "r-remote"), HISTORY_LIMIT + 10, "far")],
 		["our own file from before the link", (_ours, before) => before],
 		["another database", () => emptyDbText("db-2", "r-other")],
 	];
 
-	it.each(FILES.flatMap(([name, file]) => [[name, "nothing unsaved", file, false] as const, [name, "an unsaved edit", file, true] as const]))("%s, with %s: the links are kept in a conflict copy and the file is taken", async (name, _edit, file, pending) => {
+	it.each(FILES.flatMap(([name, file]) => [[name, "nothing unsaved", file, false] as const, [name, "an unsaved edit", file, true] as const]))("%s, with %s: the links are kept in a conflict copy and the file is taken and upgraded", async (name, _edit, file, pending) => {
 		const { h, before } = await atSchema9();
-		const text = file(h.dbText(), before);
+		const text = asSchema8(file(h.dbText(), before));
 		if (pending) h.addTask(makeTask("unsaved"));
 		const copies = await arrive(h, text);
 		expect(copies).toHaveLength(1);
@@ -445,11 +366,11 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 		expect([...copy.calendarLinks.values()]).toEqual([LINK]);
 		expect(copy.meta.schemaVersion).toBe(9);
 		expect(copy.tasks.has("unsaved")).toBe(pending);
-		expect(h.store.data.meta.revision).toBe(load(text).meta.revision);
+		expect(h.store.data.meta.baseRevision).toBe(load(text).meta.revision);
 		expect(h.store.data.calendarLinks.size).toBe(0);
 		expect(h.store.readOnlyState).toBeNull();
-		expect(h.events.some((e) => e.type === "migrated" || e.type === "repaired")).toBe(false);
-		expect(h.dbText()).toBe(text);
+		expect(h.events.filter((e) => e.type === "migrated" || e.type === "repaired")).toEqual([{ type: "migrated", from: 8, to: 9 }]);
+		expect(load(h.dbText())).toEqual(h.store.data);
 		// The copy was announced: the next open does not report the same version as lost.
 		await h.newStore().open();
 		expect(h.events.some((e) => e.type === "lost-revision")).toBe(false);
@@ -458,16 +379,15 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 
 	it("takes a descendant with no conflict copy when no link is left", async () => {
 		const { h } = await atSchema9([]);
-		expect(h.store.data.meta.schemaVersion).toBe(9);
 		expect(await arrive(h, asSchema8(descendant(h.dbText(), unlinked, "r-remote")))).toEqual([]);
-		expect(h.store.data.meta).toMatchObject({ revision: "r-remote", schemaVersion: 8 });
+		expect(h.store.data.meta).toMatchObject({ baseRevision: "r-remote", schemaVersion: 9 });
 	});
 
 	it("keeps the links of the state that was open when a damaged file came between", async () => {
 		const { h, before } = await atSchema9();
 		await arrive(h, h.dbText().slice(0, 200));
 		expect(h.store.readOnlyState?.reason).toBe("damaged");
-		const copies = await arrive(h, before);
+		const copies = await arrive(h, asSchema8(before));
 		expect([...load(copies[0]!).calendarLinks.values()]).toEqual([LINK]);
 		expect(h.store.readOnlyState).toBeNull();
 	});
@@ -476,7 +396,7 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 		const { h } = await atSchema9();
 		const newer = descendant(emptyDbText("db-2", "r-other"), (d) => ({ ...d, calendarLinks: new Map([["t1", LINK]]) }), "r-newer");
 		expect(await arrive(h, atSchema(newer, 10))).toEqual([]);
-		expect(await arrive(h, emptyDbText("db-2", "r-other"))).toHaveLength(1);
+		expect(await arrive(h, asSchema8(emptyDbText("db-2", "r-other")))).toHaveLength(1);
 		expect((await h.store.listConflicts()).map((c) => c.path)).toEqual(h.events.flatMap((e) => (e.type === "conflict" ? [e.path] : [])));
 	});
 
