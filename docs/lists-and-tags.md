@@ -77,7 +77,7 @@ To change a section, click the ⋯ button on its heading or column:
 To change a list, right-click it in the sidebar, or focus it and press the Context menu key or Shift+F10:
 
 - **Edit** renames it. Its tasks stay in it.
-- **Change icon…** and **Change color…** open the pickers. **None** clears either.
+- **Change icon…** and **Change color…** open the pickers. **None** clears either. **Search icons** in the icon picker searches all icons.
 - **Sync with TickTick…** and **Unlink from TickTick** are covered in [TickTick sync](ticktick-sync.md).
 - **Move up** and **Move down** change its place in the sidebar and in every list picker. They are off where the list cannot move further, and Inbox, which always comes first, has neither.
 - **Delete** removes the list.

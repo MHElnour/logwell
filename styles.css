@@ -3648,6 +3648,9 @@ body.is-mobile .checkpoint-icon-picker .cp-color-row {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(var(--cp-icon-cell), 1fr));
 	gap: var(--size-4-1);
+	max-height: 220px;
+	overflow-y: auto;
+	padding: var(--size-2-2);
 	margin-bottom: var(--size-4-3);
 }
 
@@ -3705,8 +3708,9 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	height: 18px;
 }
 
-.checkpoint-icon-picker .cp-hidden {
-	display: none;
+/* "No icons match." takes the grid's width, not one cell. */
+.checkpoint-icon-picker .cp-icon-empty {
+	grid-column: 1 / -1;
 }
 
 /* A question whose buttons say what they do ("Only this date"): large options, one above the other. Their text wraps. */
@@ -6327,18 +6331,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-tag-dialog .cp-tag-form-parent {
 	width: 100%;
-}
-
-/* The padding keeps the focus ring of an edge icon inside the scrolling box. */
-.checkpoint-new-list .cp-icon-grid {
-	max-height: 220px;
-	overflow-y: auto;
-	padding: var(--size-2-2);
-}
-
-.checkpoint-new-list .cp-icon-choice[aria-pressed="true"] {
-	background: var(--cp-accent-soft);
-	color: var(--cp-accent);
 }
 
 /* The New tag / Edit tag dialog hint. */

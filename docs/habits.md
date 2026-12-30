@@ -15,7 +15,7 @@ Choose **New habit** to start one. While you have no habits, the page also offer
 
 The form has these parts:
 
-- **Name** and **Color**. The button next to the name, **Choose icon**, opens the icon picker.
+- **Name** and **Color**. The button next to the name, **Choose icon**, opens the icon picker, where **Search icons** searches all icons.
 - **How do you track it?**
   - **Done or not**: something you do or skip, like meditating.
   - **Count**: a whole number, like 8 glasses. The unit is optional.

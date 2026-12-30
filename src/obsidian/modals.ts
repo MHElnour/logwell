@@ -246,7 +246,75 @@ function gridKey(e: KeyboardEvent, el: HTMLElement, list: HTMLElement[]): boolea
 /** The accessible name of an icon button: its Lucide name without hyphens. */
 const iconButtonLabel = (name: string): string => name.replace(/-/g, " ");
 
-/** A filterable grid of list icons. Resolves a name, null for "None", or undefined when dismissed. */
+/** The most icons an icon grid draws for one search; a longer result asks for a longer query. */
+export const ICON_SEARCH_LIMIT = 120;
+
+interface IconSearchDeps {
+	setIcon: (el: HTMLElement, icon: string) => void;
+	/** Every Lucide name (`getIconIds()`), with or without the "lucide-" prefix. */
+	iconIds: () => string[];
+	/** The id of the text that names the grid. */
+	labelId: string;
+	/** The icon marked as chosen, or null. */
+	chosen: () => string | null;
+	/** A press on an icon of the grid. */
+	onPick: (name: string) => void;
+	/** Shown before the usual icons, when it is an icon that is not one of them. */
+	first?: string | null;
+}
+
+/**
+ * The search field and keyboard grid of "New list" and "Change icon". With no text the grid holds the usual list icons; with
+ * text it searches every Lucide icon. Returns the search field.
+ */
+function buildIconSearch(parent: HTMLElement, deps: IconSearchDeps): HTMLInputElement {
+	const search = el(parent, "input", "cp-icon-filter", { type: "search", placeholder: "Search icons", "aria-label": "Search icons" });
+	const grid = el(parent, "div", "cp-icon-grid", { role: "group", "aria-labelledby": deps.labelId });
+	const allIcons = () => deps.iconIds().map((n) => n.replace(/^lucide-/, ""));
+	// An emoji or a name that no icon has is not drawn.
+	const first = deps.first ?? null;
+	const usual = first !== null && !LIST_ICONS.includes(first) && allIcons().includes(first) ? [first, ...LIST_ICONS] : LIST_ICONS;
+	let drawn: { name: string; button: HTMLButtonElement }[] = [];
+	// Roving tabindex: one tab stop in the grid; arrows, Home and End move inside it.
+	const setActive = (active: HTMLButtonElement | undefined) => {
+		for (const { button } of drawn) button.tabIndex = button === active ? 0 : -1;
+	};
+	const mark = () => {
+		for (const { name, button } of drawn) {
+			const on = name === deps.chosen();
+			button.setAttribute("aria-pressed", String(on));
+			button.classList.toggle("is-current", on);
+		}
+	};
+	const renderIcons = () => {
+		const q = search.value.trim().toLowerCase();
+		const names = q === "" ? usual : allIcons().filter((n) => n.includes(q) && n.length <= 40);
+		grid.replaceChildren();
+		drawn = names.slice(0, ICON_SEARCH_LIMIT).map((name) => {
+			const button = el(grid, "button", "cp-icon-choice", { type: "button", "aria-label": iconButtonLabel(name) });
+			deps.setIcon(button, name);
+			button.addEventListener("click", () => {
+				deps.onPick(name);
+				mark();
+			});
+			button.addEventListener("focus", () => setActive(button));
+			button.addEventListener("keydown", (e) => void gridKey(e, button, drawn.map((d) => d.button)));
+			return { name, button };
+		});
+		mark();
+		setActive((drawn.find((d) => d.name === deps.chosen()) ?? drawn[0])?.button);
+		if (names.length === 0) el(grid, "p", "cp-icon-empty", {}, "No icons match.");
+	};
+	search.addEventListener("input", renderIcons);
+	// Enter in the search box searches; it must not submit a form around it.
+	search.addEventListener("keydown", (e) => {
+		if (e.key === "Enter" && !e.isComposing) e.preventDefault();
+	});
+	renderIcons();
+	return search;
+}
+
+/** The list icon picker. Resolves a name, null for "None", or undefined when dismissed. */
 class IconPickerModal extends ResolvingModal<string | null | undefined> {
 	constructor(
 		app: App,
@@ -260,40 +328,20 @@ class IconPickerModal extends ResolvingModal<string | null | undefined> {
 		this.setTitle("Change icon");
 		this.modalEl.addClass("checkpoint-icon-picker");
 		if (this.cpAccentClass !== "") this.modalEl.addClass(this.cpAccentClass);
-		const filter = this.contentEl.createEl("input", { type: "search", cls: "cp-icon-filter" });
-		filter.placeholder = "Filter icons";
-		filter.setAttribute("aria-label", "Filter icons");
 		// The grid is a container: name it with aria-labelledby, since Obsidian tooltips any aria-label.
 		const gridLabelId = `cp-icon-grid-label-${++iconGridSeq}`;
-		this.contentEl.createSpan({ cls: "cp-sr-only", text: "Icons", attr: { id: gridLabelId } });
-		const grid = this.contentEl.createDiv({ cls: "cp-icon-grid", attr: { role: "group", "aria-labelledby": gridLabelId } });
-		const choose = (icon: string | null) => this.cpAnswer(icon);
-		const buttons: { name: string; el: HTMLButtonElement }[] = [];
-		const visible = () => buttons.filter((b) => !b.el.hasClass("cp-hidden")).map((b) => b.el);
-		// Roving tabindex: one tab stop in the grid; arrows, Home and End move inside it.
-		const setActive = (el: HTMLButtonElement | undefined) => {
-			for (const b of buttons) b.el.tabIndex = b.el === el ? 0 : -1;
-		};
-		for (const name of LIST_ICONS) {
-			const el = grid.createEl("button", { cls: "cp-icon-choice", attr: { type: "button", "aria-label": iconButtonLabel(name), title: iconButtonLabel(name), "aria-pressed": String(name === this.current) } });
-			if (name === this.current) el.addClass("is-current");
-			setIcon(el, name);
-			el.addEventListener("click", () => choose(name));
-			el.addEventListener("focus", () => setActive(el));
-			el.addEventListener("keydown", (e: KeyboardEvent) => {
-				gridKey(e, el, visible());
-			});
-			buttons.push({ name, el });
-		}
-		setActive(buttons.find((b) => b.name === this.current)?.el ?? buttons[0]?.el);
-		const none = this.contentEl.createEl("button", { text: "None", cls: "cp-icon-none", attr: { type: "button" } });
-		none.addEventListener("click", () => choose(null));
-		filter.addEventListener("input", () => {
-			const q = filter.value.trim().toLowerCase();
-			for (const b of buttons) b.el.toggleClass("cp-hidden", q !== "" && !b.name.includes(q));
-			setActive(visible()[0]);
+		el(this.contentEl, "span", "cp-sr-only", { id: gridLabelId }, "Icons");
+		const search = buildIconSearch(this.contentEl, {
+			setIcon: (button, icon) => setIcon(button, icon),
+			iconIds: () => getIconIds(),
+			labelId: gridLabelId,
+			chosen: () => this.current,
+			onPick: (icon) => this.cpAnswer(icon),
+			first: this.current,
 		});
-		window.setTimeout(() => filter.focus(), 0);
+		const none = el(this.contentEl, "button", "cp-icon-none", { type: "button" }, "None");
+		none.addEventListener("click", () => this.cpAnswer(null));
+		window.setTimeout(() => search.focus(), 0);
 	}
 }
 
@@ -301,12 +349,9 @@ export function pickListIcon(app: App, current: string | null, accentClass = "")
 	return new IconPickerModal(app, current, accentClass).cpAsk();
 }
 
-/** The most icons the New list grid draws for one search; a longer result asks for a longer query. */
-export const NEW_LIST_ICON_LIMIT = 120;
-
 export interface NewListFormDeps {
 	setIcon: (el: HTMLElement, icon: string) => void;
-	/** Every Lucide name (`getIconIds()`), without the "lucide-" prefix. */
+	/** Every Lucide name (`getIconIds()`), with or without the "lucide-" prefix. */
 	iconIds: () => string[];
 	/** The swatch that starts selected; null = the "Default" swatch (no color). */
 	defaultColor: TagColor | null;
@@ -366,47 +411,17 @@ export function buildNewListForm(container: HTMLElement, deps: NewListFormDeps):
 	const iconLabelId = `cp-new-list-icons-${seq}`;
 	const iconLabel = el(form, "span", "cp-form-label", { id: iconLabelId });
 	iconLabel.textContent = "Icon";
-	const search = el(form, "input", "cp-icon-filter", { type: "search", placeholder: "Search icons", "aria-label": "Search icons" });
-	const grid = el(form, "div", "cp-icon-grid", { role: "group", "aria-labelledby": iconLabelId });
 	let icon: string | null = null;
-	let buttons: HTMLButtonElement[] = [];
-	const setActive = (active: HTMLButtonElement | undefined) => {
-		for (const b of buttons) b.tabIndex = b === active ? 0 : -1;
-	};
-	const renderIcons = () => {
-		const q = search.value.trim().toLowerCase();
-		// No query: the curated list icons. A query searches every Lucide icon.
-		const names = q === "" ? [...LIST_ICONS] : deps.iconIds().map((n) => n.replace(/^lucide-/, "")).filter((n) => n.includes(q) && n.length <= 40);
-		grid.replaceChildren();
-		buttons = names.slice(0, NEW_LIST_ICON_LIMIT).map((n) => {
-			const label = iconButtonLabel(n);
-			const b = el(grid, "button", `cp-icon-choice${n === icon ? " is-current" : ""}`, { type: "button", "aria-label": label, "aria-pressed": String(n === icon) });
-			deps.setIcon(b, n);
-			b.addEventListener("click", () => {
-				// Pressing the chosen icon again clears it.
-				icon = icon === n ? null : n;
-				for (const o of buttons) {
-					const on = o.getAttribute("aria-label") === iconButtonLabel(icon ?? "");
-					o.setAttribute("aria-pressed", String(on));
-					o.classList.toggle("is-current", on);
-				}
-			});
-			b.addEventListener("focus", () => setActive(b));
-			b.addEventListener("keydown", (e) => void gridKey(e, b, buttons));
-			return b;
-		});
-		setActive(buttons.find((b) => b.getAttribute("aria-pressed") === "true") ?? buttons[0]);
-		if (names.length === 0) {
-			const none = el(grid, "p", "cp-new-list-none");
-			none.textContent = "No icons match.";
-		}
-	};
-	search.addEventListener("input", renderIcons);
-	// Enter in the search box searches; it must not submit the form.
-	search.addEventListener("keydown", (e) => {
-		if (e.key === "Enter" && !e.isComposing) e.preventDefault();
+	buildIconSearch(form, {
+		setIcon: deps.setIcon,
+		iconIds: deps.iconIds,
+		labelId: iconLabelId,
+		chosen: () => icon,
+		// Pressing the chosen icon again clears it.
+		onPick: (picked) => {
+			icon = icon === picked ? null : picked;
+		},
 	});
-	renderIcons();
 
 	// Color
 	const colorLabelId = `cp-new-list-colors-${seq}`;

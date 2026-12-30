@@ -1057,7 +1057,10 @@ describe("dialog styles", () => {
 		const bare = uncommented(css);
 		expect(bare).toContain(".checkpoint-icon-picker .cp-segmented");
 		expect(cssBlock(".checkpoint-icon-picker .cp-segmented.is-even,")).toMatch(/display:\s*flex/);
-		expect(cssBlock(".checkpoint-icon-picker .cp-icon-grid {")).toMatch(/minmax\(var\(--cp-icon-cell\),\s*1fr\)/);
+		const grid = cssBlock(".checkpoint-icon-picker .cp-icon-grid {");
+		expect(grid).toMatch(/minmax\(var\(--cp-icon-cell\),\s*1fr\)/);
+		// A search draws many icons: they scroll in the grid, and what follows it stays in reach.
+		expect(grid).toMatch(/max-height:\s*220px;\s*overflow-y:\s*auto;\s*padding:\s*var\(--size-2-2\)/);
 		const mobile = cssBlock("body.is-mobile .cp-root,\nbody.is-mobile .checkpoint-icon-picker,\nbody.is-mobile .cp-theme {");
 		const coarse = cssBlock(".cp-root,", cssBlock("@media (pointer: coarse)"));
 		for (const block of [mobile, coarse]) {
