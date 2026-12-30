@@ -670,7 +670,7 @@ function standing(task: Series, records: readonly OccurrenceRecord[], ctx: Occur
 // -- public reads --------------------------------------------------------------------
 
 /** The version in force on `date`: the last with effectiveFrom <= date; the first one before that. */
-export function versionAt(rec: Recurrence, date: LocalDate): RepeatVersion {
+function versionAt(rec: Recurrence, date: LocalDate): RepeatVersion {
 	let found = rec.versions[0]!;
 	for (const v of rec.versions) {
 		if (v.effectiveFrom <= date) found = v;
@@ -807,7 +807,7 @@ export function ownDayShownFrom(r: RepeatRule, day: LocalDate, zone: string): Lo
 }
 
 /**
- * Today as a day of the series, to read the version in force today with (`versionAt`, `ruleAt`, `describeRule`). A
+ * Today as a day of the series, to read the version in force today with (`ruleAt`, `describeRule`). A
  * version is in force from the day the app shows its first date, which for a time in another zone is the day before or
  * after `effectiveFrom`: so it is the day the newest version that has begun gives for today, the day a change of the
  * repeat made today starts on. `today` itself for every rule in the zone of the app or without a time.

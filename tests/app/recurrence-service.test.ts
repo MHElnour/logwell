@@ -5,7 +5,7 @@ import { buildList, sidebarCounts } from "../../src/app/views";
 import type { TaskResult } from "../../src/app/TaskService";
 import { emptyFilter, isOverdue, matchesOccurrenceDate } from "../../src/domain/queries";
 import { COMPLETE_OCCURRENCE_LABEL, EDIT_REPEAT_LABEL, END_REPEAT_LABEL, REOPEN_OCCURRENCE_LABEL, REOPEN_SUBTASKS_LABEL, type RecurrenceResult, SKIP_OCCURRENCE_LABEL, STOP_REPEATING_LABEL } from "../../src/app/RecurrenceService";
-import { comingDates, currentOccurrence, effectiveSchedule, explicitRule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, versionAt } from "../../src/domain/recurrence";
+import { comingDates, currentOccurrence, effectiveSchedule, explicitRule, indexOccurrenceRecords, occurrencesBetween, occurrenceSpec, projectOccurrences, remainingCount, ruleAt } from "../../src/domain/recurrence";
 import type { MoveScope } from "../../src/domain/recurrence";
 import { DomainError } from "../../src/domain/errors";
 import { addDays, dateSpecDate, dateSpecDisplayLocal, wallClockOf } from "../../src/domain/time";
@@ -839,7 +839,7 @@ describe("a missed date", () => {
 			await h.app.tasks.update(id, { scheduled: to, occurrence: { date, scope: "later" } });
 			expect(task(h, id).recurrence?.anchor).toBe("2026-10-05");
 			expect(task(h, id).recurrence).not.toHaveProperty("anchoredAt");
-			expect(versionAt(task(h, id).recurrence!, date).rule).toMatchObject({ freq: "daily", tz });
+			expect(ruleAt(task(h, id).recurrence!, date)).toMatchObject({ freq: "daily", tz });
 			expect([current(h, id), h.app.effectiveSchedule(task(h, id))]).toEqual([date, kept]);
 			expect(stored()).toBe(before);
 			// The same moment again is no change.
@@ -879,7 +879,7 @@ describe("a missed date", () => {
 
 			// The repeat picker hands back the rule it shows, with the new end.
 			const { recurrence } = task(h, id);
-			const { weekStart: _kept, ...shown } = explicitRule(versionAt(recurrence!, current(h, id)!).rule, recurrence!.anchor);
+			const { weekStart: _kept, ...shown } = explicitRule(ruleAt(recurrence!, current(h, id)!), recurrence!.anchor);
 			const edit = await h.app.recurrence.setRepeat(id, shown, undefined, { kind: "count", count: 9 });
 			expect(edit.wrote).toBe(true);
 			expect(task(h, id).recurrence?.end).toEqual({ kind: "count", count: 9 });
@@ -920,7 +920,7 @@ describe("a missed date", () => {
 			const shows = (d: string) => dateSpecDate(occurrenceSpec(task(h, id), d, h.app.queryContext(), records(h, id)), zone);
 			expect([shows(versions[1]![0]), shows(addDays(versions[1]![0], -1)) < "2026-10-06"]).toEqual(["2026-10-06", true]);
 			const rec = task(h, id).recurrence!;
-			await h.app.recurrence.setRepeat(id, explicitRule(versionAt(rec, date).rule, rec.anchor), undefined, { kind: "count", count: 30 });
+			await h.app.recurrence.setRepeat(id, explicitRule(ruleAt(rec, date), rec.anchor), undefined, { kind: "count", count: 30 });
 			expect([times(h, id), task(h, id).recurrence!.end]).toEqual([versions, { kind: "count", count: 30 }]);
 		});
 
@@ -1015,7 +1015,7 @@ describe("a missed date", () => {
 			expect(current(h, t.id)).toBe(due);
 			await reschedule(h, t.id, at9(due));
 			// What the repeat picker and the repeat icon read, and what the picker hands back with a new end.
-			const inForce = versionAt(task(h, t.id).recurrence!, "2026-10-05").rule;
+			const inForce = ruleAt(task(h, t.id).recurrence!, "2026-10-05");
 			expect(inForce.time).toBe("09:00");
 			const { weekStart: _none, ...shown } = inForce;
 			await h.app.recurrence.setRepeat(t.id, shown, undefined, { kind: "count", count: 10 });
@@ -1214,7 +1214,7 @@ describe("a missed date", () => {
 			await h.app.recurrence.setRepeat(t.id, rule({ interval: 3, afterCompletion: true, ...timed }));
 			at(h, now);
 			const { recurrence } = task(h, t.id);
-			const preview = h.app.recurrence.datesAfterEdit(t.id, versionAt(recurrence!, current(h, t.id)!).rule, recurrence!.end, 1);
+			const preview = h.app.recurrence.datesAfterEdit(t.id, ruleAt(recurrence!, current(h, t.id)!), recurrence!.end, 1);
 			await h.app.recurrence.complete(t.id);
 			const next = h.app.effectiveSchedule(task(h, t.id))!;
 			expect(preview).toEqual({ dates: [dateSpecDate(next, zone)], last: null });
@@ -2680,8 +2680,8 @@ describe("moving a date", () => {
 							const before = missedDays();
 							const isMoved = own(h, id, date)?.movedTo !== undefined;
 							// A date that counts from completion starts the repeat again, even at a new time alone.
-							const isFromCompletion = versionAt(task(h, id).recurrence!, date).rule.afterCompletion;
-							const isAway = versionAt(task(h, id).recurrence!, date).rule.tz === "America/New_York";
+							const isFromCompletion = ruleAt(task(h, id).recurrence!, date).afterCompletion;
+							const isAway = ruleAt(task(h, id).recurrence!, date).tz === "America/New_York";
 							const dayOf = (d: string) => dateSpecDate(specOf(d), "Europe/Berlin");
 							const earlier = [...settled.keys(), ...missed()].filter((d) => d < date).sort().at(-1);
 							const write1 = (reasons?: RegExp) => write(() => (step.what === "schedule" ? h.app.tasks.update(id, { scheduled: to }) : move(h, id, date, to, step.what === "only" ? "only" : "later")), reasons);
