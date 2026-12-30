@@ -398,8 +398,8 @@ export function parseUnguarded(input: string, ctx: ParseContext): ParseResult {
 		const c = reading.startsRepeat === true && (built || picked) ? { ...reading, kind: "scheduled" as const } : reading;
 		if (!isPart(c)) {
 			// `ending`, `starting` … lead a date only next to a repeat; otherwise they stay title words. `until <date>`
-			// without a repeat is a deadline (decision 8). A date that is a deadline by its own text (`to the end of March`)
-			// is never scheduled: after such a word it is only offered, with the word.
+			// without a repeat is a deadline: the day the task must be done by. A date that is a deadline by its own text
+			// (`to the end of March`) is never scheduled: after such a word it is only offered, with the word.
 			if (c.repeatOnly && c.ownDeadline === true) drafts.push(offerDraft(input, c, "deadline"));
 			else if (c.repeatOnly) drafts.push(dateDraft(input, "scheduled", { start: c.textStart, end: c.span.end }, c.outcome));
 			else drafts.push(dateDraft(input, c.kind === "end" ? "deadline" : c.kind, c.span, c.outcome));
