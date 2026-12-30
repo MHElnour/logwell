@@ -25,7 +25,7 @@ it("#339: a week with thousands of overlapping tasks draws a bounded number of b
 	const h = await appHarness({ initial: generateDb("everything", EVERYTHING.heavy, { today: "2026-10-01", zone: "Europe/Berlin", dbId: "calendar-week" }).text });
 	const { state } = h.app.store;
 	const query = h.app.queryContext();
-	const ctx: CalendarContext = { zone: query.zone, today: query.today, now: h.app.clock.now().toISOString(), weekStart: "MO" };
+	const ctx: CalendarContext = { zone: query.zone, today: query.today, now: h.app.clock.now().toISOString() };
 	const { dated } = calendarTasks(state, query, emptyFilter("open"), h.app.tasks.lists);
 	const days = weekDays(query.today, "MO");
 	const runs = Array.from({ length: 6 }, () => measured(() => layoutWeek(dated, days, ctx)));

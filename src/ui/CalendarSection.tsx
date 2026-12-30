@@ -89,9 +89,9 @@ export function CalendarSection(props: {
 	const weekStart = host.settings().weekStart;
 	const calCtx: CalendarContext = useActiveMemo(
 		props.visible,
-		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart }),
-		[ctx.zone, ctx.today, nowIso, weekStart],
-		{ zone: ctx.zone, today: ctx.today, now: nowIso, weekStart },
+		() => ({ zone: ctx.zone, today: ctx.today, now: nowIso }),
+		[ctx.zone, ctx.today, nowIso],
+		{ zone: ctx.zone, today: ctx.today, now: nowIso },
 	);
 	// Only the open Unscheduled drawer lists tasks with a subtask count.
 	const subtaskCounts = useSubtaskCounts(host, state.tasks, props.visible && ui.unscheduledOpen);

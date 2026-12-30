@@ -107,7 +107,7 @@ describe("the task index", () => {
 	 */
 	function menuViewDifferences(state: DbData, ctx: QueryContext, index: TaskIndex, held: ReadonlySet<ID>, now: string): string[] {
 		const out: string[] = [];
-		const calCtx: CalendarContext = { zone: ctx.zone, today: ctx.today, now, weekStart: ctx.weekStart };
+		const calCtx: CalendarContext = { zone: ctx.zone, today: ctx.today, now };
 		const week = weekDays(ctx.today, ctx.weekStart);
 		const nextWeek = weekDays(addDays(ctx.today, 7), ctx.weekStart);
 		const grid = monthGrid(ctx.today, ctx.weekStart);

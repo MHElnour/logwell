@@ -36,7 +36,7 @@ describe("calendar layout", () => {
 	}
 
 	// 2026-10-02 is a Friday; the week Mon Sep 28 .. Sun Oct 4 crosses a month.
-	const ctx: CalendarContext = { zone: "Europe/Berlin", today: "2026-10-02", now: "2026-10-02T10:00:00.000Z", weekStart: "MO" };
+	const ctx: CalendarContext = { zone: "Europe/Berlin", today: "2026-10-02", now: "2026-10-02T10:00:00.000Z" };
 	const WEEK = weekDays("2026-10-02", "MO");
 
 	function seg(layoutTasks: Task[], day: string, c: CalendarContext = ctx, days = WEEK): TimedSegment[] {
@@ -1060,7 +1060,7 @@ describe("#339: the times of a timed entry", () => {
 		scheduled: timed(local, tz), deadline: null, plannedDurationMin: duration, urgent: false, important: false, priority: 0,
 		status: "open", completedAt: null, repeat: null, sortKey: "a", createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: "2026-01-01T00:00:00.000Z",
 	});
-	const contextOf = (zone: string, now: string): CalendarContext => ({ zone, today: "2026-10-02", now, weekStart: "MO" });
+	const contextOf = (zone: string, now: string): CalendarContext => ({ zone, today: "2026-10-02", now });
 
 	/** The same parts, each made with Luxon from the stored value. */
 	function reference(local: string, tz: string, duration: number | null, days: string[], zone: string, now: string) {

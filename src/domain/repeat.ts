@@ -252,7 +252,7 @@ export interface MoveMoment extends ShownDay {
 /**
  * The repeat on its next date, always one after `start`: the first that is today or later in the display zone, or,
  * counting from completion, the first that is whole intervals from now. The dates it passes are used up, on fixed days
- * the missed ones too. Null when no date is left.
+ * also those that went by while the task was overdue. Null when no date is left.
  */
 export function nextRepeat(repeat: Repeat, { now, today, zone }: MoveMoment): Repeat | null {
 	const series = requireRepeat(repeat);

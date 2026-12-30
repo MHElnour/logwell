@@ -82,8 +82,6 @@ export interface CalendarContext {
 	today: LocalDate;
 	/** ISO instant. */
 	now: string;
-	/** The "Week starts on" setting; weekly repeats with an interval count weeks from it. */
-	weekStart: WeekStart;
 }
 
 /** On the entry of a task's scheduled day when its deadline is that same day; null when it is not, or there is none. */

@@ -10,7 +10,7 @@ import { dateRange, rule } from "./recurrence-fixtures";
 
 const BERLIN = "Europe/Berlin";
 
-const ctxFor = (today = "2026-10-05"): CalendarContext => ({ zone: BERLIN, today, now: `${today}T10:00:00.000Z`, weekStart: "MO" });
+const ctxFor = (today = "2026-10-05"): CalendarContext => ({ zone: BERLIN, today, now: `${today}T10:00:00.000Z` });
 
 /** What shows by date: "own" for the task's entry, "coming" for a preview, with the time of a timed one. */
 function kinds(t: Task, days: string[], ctx: CalendarContext): Record<string, string[]> {

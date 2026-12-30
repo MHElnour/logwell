@@ -106,7 +106,7 @@ export function quadrantOf(task: Task): Quadrant {
 	return "neither";
 }
 
-export function specDate(spec: DateSpec | null, zone: string): LocalDate | null {
+function specDate(spec: DateSpec | null, zone: string): LocalDate | null {
 	return spec === null ? null : dateSpecDate(spec, zone);
 }
 
@@ -273,7 +273,7 @@ export function upcomingRange(ctx: QueryContext): { start: LocalDate; end: Local
 	return range;
 }
 
-export function inUpcomingRange(date: LocalDate | null, ctx: QueryContext): boolean {
+function inUpcomingRange(date: LocalDate | null, ctx: QueryContext): boolean {
 	if (date === null) return false;
 	const { start, end } = upcomingRange(ctx);
 	return date >= start && date <= end;

@@ -190,7 +190,6 @@ export const REFERENCES: readonly ReferenceRule[] = [
 	// A completed day of a repeat keeps saying which one it was when the repeating task is gone.
 	row({ from: "tasks", field: "repeatOf", to: "tasks", refsOf: (t) => one(t.repeatOf?.taskId ?? null), live: "keep", load: "keep" }),
 	row({ from: "trash", field: "tasks[].repeatOf", to: "tasks", refsOf: (e) => e.tasks.flatMap((t) => one(t.repeatOf?.taskId ?? null)), live: "keep", load: "keep" }),
-	// The done and skipped days of a task, and what its days have of their own, stay while it is in the Trash; its purge removes them.
 	// A habit's delete removes its check-ins.
 	row({ from: "checkins", field: "habitId", to: "habits", refsOf: (c) => [c.habitId], live: "keep", load: "keep" }),
 	// A focus round keeps the title of a task that is gone; a split round its first part.

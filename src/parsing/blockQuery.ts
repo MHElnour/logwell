@@ -28,7 +28,7 @@ export interface BlockFilters {
 	tags?: string[];
 	/** The deadline day. */
 	due?: BlockDate;
-	/** The schedule day (a repeating task's current occurrence). */
+	/** The schedule day. */
 	scheduled?: BlockDate;
 	/** One or more priorities (0 none, 1 high, 2 medium, 3 low); a task matches any of them. */
 	priorities?: Priority[];

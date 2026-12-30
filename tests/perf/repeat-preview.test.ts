@@ -19,7 +19,7 @@ const NOISE_MS = 25;
 // Four times the tasks take well under ten times as long.
 const GROWTH = 10;
 
-const CTX: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z", weekStart: "MO" };
+const CTX: CalendarContext = { zone: ZONE, today: TODAY, now: "2026-10-05T10:00:00.000Z" };
 
 /** `count` daily repeating tasks from `start`, every second one with a time. */
 function daily(start: string, count = COUNT): Task[] {
