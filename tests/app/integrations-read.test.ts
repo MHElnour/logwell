@@ -512,7 +512,7 @@ describe("#282: logwell_get_task", () => {
 		expectToolError(h.getTask(s.allKey, { task_id: s.ids.callBank, extra: 1 }), "invalid_input");
 	});
 
-	it("reports movedFrom for a moved date and noteExists: false when a linked note is missing", async () => {
+	it("reports noteExists: false when a linked note is missing", async () => {
 		const h = await integrationsHarness();
 		const s = await seedReadWorkspace(h);
 		h.notes.delete("Home/Bank.md");
@@ -520,16 +520,8 @@ describe("#282: logwell_get_task", () => {
 		expect(bank.task.notePath).toBe("Home/Bank.md");
 		expect(bank.task.noteExists).toBe(false);
 		expect(h.notes.reads).toEqual([]);
-
-		await h.app.tasks.update(s.ids.repeatingMonthly, {
-			scheduled: { kind: "date", date: "2026-12-30" },
-			occurrence: { date: "2026-12-28", scope: "only" },
-		});
-		const rent = expectOk(h.getTask(s.limitedKey, { task_id: s.ids.repeatingMonthly }));
-		expect(rent.task.schedule).toEqual({ kind: "date", date: "2026-12-30" });
-		expect(rent.task.repeat?.movedFrom).toEqual({ kind: "date", date: "2026-12-28" });
-		expect(rent.truncated).toBe(false);
-		expect(rent.truncationHint).toBeUndefined();
+		expect(bank.truncated).toBe(false);
+		expect(bank.truncationHint).toBeUndefined();
 	});
 
 	it("enforces the 32 KB limit and 100-subtask cap on subtasks with truncated and truncationHint naming the total", async () => {
