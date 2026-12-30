@@ -69,8 +69,6 @@ interface ConflictCopy {
 	commits: number;
 	/** Its header, which says what it holds. */
 	meta: DbMeta;
-	/** The header of the version its unsaved edits were made in; null when it has none. */
-	editedFrom: DbMeta | null;
 }
 
 /** `recoveredFrom` value when the damage arrived while open and the open state is the recovery. */
@@ -80,6 +78,11 @@ type LoadedText = Extract<LoadResult, { kind: "ok" }>;
 
 /** What a load changed, which makes the store write the file. */
 type RewriteReason = Pick<LoadedText, "migratedFrom" | "issues">;
+
+/** Whether a loaded version is written as it was migrated or repaired. */
+function isRewritten({ migratedFrom, issues }: RewriteReason): boolean {
+	return migratedFrom !== null || issues.length > 0;
+}
 
 /** Why database text could not be loaded. */
 type LoadFailure = ParseFailure | "invalid" | "unsupported";
@@ -427,15 +430,8 @@ export class CpbaseStore {
 	 * or a try to take in another version that failed after it. The next try uses it, or replaces it when edits were added.
 	 */
 	private keptPending: ConflictCopy | null = null;
-	/** The version in memory whose copy the journal announced last, so a try that failed is not logged again with every one after it. */
-	private announcedCopy: Pick<ConflictCopy, "commits" | "meta"> | null = null;
 	/** The file holds a version that could not be taken in, since what it replaces could not be kept. The next flush tries again. */
 	private externalWaits = false;
-	/**
-	 * The app quits, until the user shows that it was cancelled: with an edit, or by handling a conflict copy. A notice
-	 * raised meanwhile, also when the plugin is unloaded, goes away with the window, so what it tells does not count as told.
-	 */
-	private quitting = false;
 	/** The text of a loaded version that a migration or a repair changed, until a snapshot holds it: the file is not written before. */
 	private original: { result: RewriteReason; text: string } | null = null;
 	/** The schema version the file still has while memory holds its migration; the save that writes it says so. */
@@ -514,7 +510,6 @@ export class CpbaseStore {
 	private replaceData(data: DbData): void {
 		this.current = data;
 		this.keptPending = null;
-		this.announcedCopy = null;
 		// The line cache is keyed by record identity, so a reload starts fresh.
 		this.cache = new RecordLineCache();
 	}
@@ -550,7 +545,7 @@ export class CpbaseStore {
 					await this.goOnFrom(result.data.meta);
 				}
 				// Not sooner: a save makes the file this device's own, and the next open looks for nothing before it.
-				this.needsFullWrite = this.mayRewrite(result);
+				this.needsFullWrite = isRewritten(result);
 				this.upgradesFrom = result.migratedFrom;
 				this.reportRepairs(result.issues);
 				if (result.notes.length > 0) this.emit({ type: "noticed", notes: result.notes });
@@ -571,11 +566,6 @@ export class CpbaseStore {
 				break;
 		}
 		this.emit({ type: "loaded", cause: "open" });
-	}
-
-	/** Whether a loaded version is written as it was migrated or repaired. A quit leaves that to the next open, which has to look for what the file lacks. */
-	private mayRewrite({ migratedFrom, issues }: RewriteReason): boolean {
-		return !this.quitting && (migratedFrom !== null || issues.length > 0);
 	}
 
 	/** Keep the original text before a migrated or repaired version is written. */
@@ -822,13 +812,12 @@ export class CpbaseStore {
 
 	/**
 	 * Remembers a state this device goes on from without a save of its own. `told`: the user was told of what its journal
-	 * has after that state, so the journal ends there. Nothing changes when that was while the app quits.
+	 * has after that state, so the journal ends there.
 	 */
-	private async standOn(dbId: string, { revision, own }: Standing, told: boolean, backups = this.requireBackups()): Promise<void> {
-		if (told && this.quitting) return;
+	private async standOn(dbId: string, { revision, own }: Standing, told: boolean): Promise<void> {
 		this.deps.local.setLastWritten(dbId, revision);
 		try {
-			await backups.appendJournal({ rev: revision, base: told ? revision : null, at: this.now(), ops: [], own });
+			await this.requireBackups().appendJournal({ rev: revision, base: told ? revision : null, at: this.now(), ops: [], own });
 		} catch {
 			// Local storage has it, and the next save logs it too. If the app is killed before that and local storage
 			// is lost, the next open tells once more what was told.
@@ -851,15 +840,10 @@ export class CpbaseStore {
 		try {
 			// The version may never have been here before, and the next check needs its content.
 			const text = await this.deps.file.read();
-			if (text !== null && revisionOf(text) === meta.revision) await this.requireBackups().ensureBase(text, !this.quitting);
+			if (text !== null && revisionOf(text) === meta.revision) await this.requireBackups().ensureBase(text, true);
 		} catch {
 			// The next save writes a base.
 		}
-	}
-
-	/** Goes on in the database of a copy that was told, when this device does not go on from another version of it: from the one the edits were made in. */
-	private async goOnBefore({ editedFrom, backups }: ConflictCopy): Promise<void> {
-		if (editedFrom !== null) await this.standOn(editedFrom.dbId, this.standingIn(editedFrom), true, backups);
 	}
 
 	/** The conflict copy that waits for a choice and holds exactly this state, when there is a sound one. */
@@ -906,10 +890,8 @@ export class CpbaseStore {
 		// The state can be another device's, without a copy of it here. Then only our own last revision matters.
 		const theirs = own !== revision;
 		const ownMissing = theirs && own !== null && !holdsRevision(meta, own);
-		// Edits that no save has are in a copy made before they were dropped, which the user may not have been told of.
-		const waiting = await this.conflictCopyOf(revision);
 		const whole =
-			waiting?.text ?? (await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null) ?? (await this.replayOn(incoming, revision));
+			(await this.recoverRevision(revision)) ?? (ownMissing ? await this.recoverRevision(own) : null) ?? (await this.replayOn(incoming, revision));
 		if (whole === null && theirs && !ownMissing) return "newer";
 		const content = whole ?? (await this.remainsOf(incoming, own ?? revision));
 		const loaded = content === null ? null : this.load(content);
@@ -950,8 +932,6 @@ export class CpbaseStore {
 		this.current = next;
 		this.commits++;
 		if (ops.length === 0) return;
-		// One that comes in while the last save runs is no sign of the user.
-		if (this.ioJobs === 0) this.quitting = false;
 		this.pendingOps.push(...ops);
 		this.scheduleSave();
 	}
@@ -996,11 +976,10 @@ export class CpbaseStore {
 	/**
 	 * The last save before the app quits: like close(), edits that cannot be
 	 * written are kept as a conflict copy, since no retry may run. The store stays
-	 * open (a quit can be cancelled). What is told from now on is told again on the next open (`quitting`). Never rejects.
+	 * open (a quit can be cancelled). Never rejects.
 	 */
 	flushBeforeQuit(): Promise<void> {
 		this.clearTimers();
-		this.quitting = true;
 		return this.enqueue(() => this.saveOrKeepPending());
 	}
 
@@ -1318,8 +1297,8 @@ export class CpbaseStore {
 		if (copy !== null) conflicts.push(copy);
 		this.clearTimers();
 		this.pendingOps = [];
-		this.needsFullWrite = this.mayRewrite(result);
-		this.original = result.issues.length > 0 || result.migratedFrom !== null ? { result, text } : null;
+		this.needsFullWrite = isRewritten(result);
+		this.original = this.needsFullWrite ? { result, text } : null;
 		this.upgradesFrom = result.migratedFrom;
 		// The journal chain ends at our last revision, not at the loaded one.
 		this.journalStale = true;
@@ -1341,7 +1320,6 @@ export class CpbaseStore {
 		try {
 			this.emit({ type: "loaded", cause: "external" });
 		} finally {
-			for (const c of conflicts) if (c.editedFrom?.dbId !== incoming.meta.dbId) await this.goOnBefore(c);
 			// Ours is in a copy the user knows of, so this device goes on from the loaded version: the next open does not
 			// report ours as lost.
 			const ownThere = this.standingIn(incoming.meta).own;
@@ -1358,46 +1336,24 @@ export class CpbaseStore {
 	 * (`keptPending`). A copy that holds edits is never written over, since it can be all there is of them: the new one
 	 * is there under a name of its own before the older one goes. A command committed while the copy is written is added.
 	 * One can still come in before the caller goes on, so a caller that is about to drop this version looks at `commits`
-	 * once more. A copy with unsaved edits is the state this device must find again, until the user is told of it or a
-	 * save has them. The journal has it first, since nothing would lead to the copy when the app is killed right after.
+	 * once more.
 	 */
 	private async writeConflictCopy(backups = this.requireBackups()): Promise<ConflictCopy> {
 		for (;;) {
 			const { commits, data, keptPending: older } = this;
-			// One that holds every commit stays as it is, unless it was dismissed meanwhile. A save can have been tried since.
-			if (older?.commits === commits && (await backups.read(older.path).catch(() => null)) !== null) {
-				if (older.editedFrom !== null) await this.logCopy(older, { base: null, ops: [] });
-				return older;
-			}
-			const editedFrom = this.isDirty ? data.meta : null;
-			const full = this.needsFullWrite;
-			const known = this.announcedCopy?.commits === commits ? this.announcedCopy.meta : null;
-			// The name carries the revision, and with edits that is a new one each time.
-			const meta = editedFrom === null ? data.meta : (known ?? this.nextMeta(editedFrom));
-			if (editedFrom !== null && known === null) {
-				this.announcedCopy = { commits, meta };
-				const before = this.attempt ?? editedFrom;
-				// The ops of a full write are not all it changed, so only the copy has them. Without the copy, this device
-				// stands on what it saved before.
-				await this.logCopy({ meta, backups }, full ? { base: null, ops: [], own: this.standingIn(before).own, copy: true } : { base: before.revision, ops: [...this.pendingOps] });
-			}
+			// One that holds every commit stays as it is, unless it was dismissed meanwhile.
+			if (older?.commits === commits && (await backups.read(older.path).catch(() => null)) !== null) return older;
+			// The name carries the revision, and with edits that is a new one each time. Its history names a write that failed,
+			// whose edits it has too.
+			const meta = this.isDirty ? { ...this.nextMeta(this.attempt ?? data.meta), baseRevision: data.meta.revision } : data.meta;
 			const label = meta.schemaVersion > CURRENT_SCHEMA_VERSION ? newerCopyLabel(meta.schemaVersion) : meta.revision;
 			const path = await backups.writeConflict(serializeDb({ ...data, meta }), label);
-			const written = { path, backups, commits, meta, editedFrom };
+			const written = { path, backups, commits, meta };
 			this.keptPending = written;
-			if (editedFrom !== null) {
-				this.deps.local.setLastWritten(meta.dbId, meta.revision);
-				if (full) await this.logCopy(written, { base: null, ops: [] });
-			}
 			// The edits are safe, so an older copy that cannot be removed is no error.
 			if (older !== null && older.path !== path) await backups.removeCopy(older.path).catch(() => undefined);
 			if (this.commits === commits) return written;
 		}
-	}
-
-	/** Makes a copy with unsaved edits the state this device must find again. An entry that cannot be written waits for the next one, and local storage has the revision. */
-	private async logCopy({ meta, backups }: Pick<ConflictCopy, "meta" | "backups">, entry: Pick<JournalEntry, "base" | "ops" | "own" | "copy">): Promise<void> {
-		await backups.appendJournal({ rev: meta.revision, at: meta.writtenAt, ...entry }).catch(() => undefined);
 	}
 
 	// -- explicit replacement --------------------------------------------------
@@ -1495,38 +1451,9 @@ export class CpbaseStore {
 		await this.restoreText(text, "conflict copy");
 	}
 
-	/**
-	 * Moves a handled conflict copy to resolved. The user is there then, so what a cancelled quit told counts as told from
-	 * now on. A notice can outlive its store, and this device can have moved on since: a closed store that is not
-	 * `stillAt` what the copy holds only moves the copy.
-	 */
+	/** Moves a handled conflict copy to resolved. */
 	resolveConflict(conflictPath: string): Promise<void> {
-		return this.enqueue(async () => {
-			const backups = this.requireBackups();
-			const { closed } = this;
-			const handled = closed && this.quitting ? await backups.read(conflictPath) : null;
-			await backups.resolveConflict(conflictPath);
-			if (!this.quitting) return;
-			// Edits that are in no file yet, or a file that is not used, leave the place to what comes next.
-			const settled = !this.isDirty && this.readOnly === null;
-			if (closed && !(settled && (await this.stillAt(handled).catch(() => false)))) return;
-			// The file can be a later version by now, and without a copy of this one nothing leads to what it has of this device.
-			if (closed) await backups.ensureBase(this.serialize());
-			this.quitting = false;
-			if (settled) await this.goOnFrom(this.data.meta);
-		});
-	}
-
-	/**
-	 * Whether this device still stands on the state of this copy and the file leaves it out, as when the copy was told.
-	 * Another session can have saved or told since, or opened a version that has it, which moves this device nowhere.
-	 * While the file cannot be used, another session can be open that still has to look for that state.
-	 */
-	private async stillAt(copy: string | null): Promise<boolean> {
-		const revision = copy === null ? null : revisionOf(copy);
-		const file = this.load((await this.deps.file.read()) ?? "");
-		if (revision === null || file.kind !== "ok" || holdsRevision(file.data.meta, revision)) return false;
-		return (await this.standing(this.data.meta.dbId))?.revision === revision;
+		return this.enqueue(() => this.requireBackups().resolveConflict(conflictPath));
 	}
 
 	async listSnapshots(): Promise<BackupInfo[]> {
@@ -1589,11 +1516,10 @@ export class CpbaseStore {
 		}
 	}
 
-	/** Says where pending edits were kept. The next open need not look for them, unless only a quit told of them. */
+	/** Says where pending edits were kept, so the next open need not look for them. */
 	private async tellPendingKept(copy: ConflictCopy): Promise<void> {
 		this.emit({ type: "pending-saved-as-conflict", path: copy.path });
 		// A newer-schema file of another database can be shown by then, which has no place in the journal of this one.
 		if (this.data.meta.dbId === this.backupsDbId) await this.goOnFrom(this.data.meta);
-		else await this.goOnBefore(copy);
 	}
 }

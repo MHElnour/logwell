@@ -90,25 +90,6 @@ describe("a file from an older schema arriving externally", () => {
 	const older = (base: string): string => asOlder(7, base, "r-old-remote");
 	it.each<{ name: string; load: () => Promise<Harness> }>([
 		{
-			name: "arrives after a quit that was cancelled",
-			load: async () => {
-				const h = harness();
-				await h.store.open();
-				await h.store.flushBeforeQuit();
-				h.fs.files.set(DB_PATH, older(h.dbText()));
-				await h.store.handleExternalChange();
-				return h;
-			},
-		},
-		{
-			name: "is opened during a quit that is cancelled",
-			load: async () => {
-				const h = harness(older(emptyDbText()));
-				await Promise.all([h.store.open(), h.store.flushBeforeQuit()]);
-				return h;
-			},
-		},
-		{
 			name: "arrives while the file cannot be written",
 			load: async () => {
 				const h = harness();
@@ -150,21 +131,6 @@ describe("a file from an older schema arriving externally", () => {
 		h.store = h.newStore();
 		await h.store.open();
 		expect(upgrades()).toHaveLength(1);
-	});
-
-	it("#348: a v7 file that arrives after a quit that was cancelled, and a current file after it: no upgrade is told, since the v7 file was never written over", async () => {
-		const h = harness();
-		await h.store.open();
-		await h.store.flushBeforeQuit();
-		const v7 = older(h.dbText());
-		for (const text of [v7, descendant(v7, (d) => d, "r-upgraded-there")]) {
-			h.fs.files.set(DB_PATH, text);
-			await h.store.handleExternalChange();
-		}
-		h.addTask(makeTask("next"));
-		await h.saveNow();
-		expect(load(h.dbText()).tasks.has("next")).toBe(true);
-		expect(h.events.filter((e) => e.type === "migrated")).toEqual([]);
 	});
 
 	it.each<[version: OlderVersion, held: string, seed: (h: Harness) => void, inCopy: string | null, after: (h: Harness) => void, older?: (base: string) => string]>([

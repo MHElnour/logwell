@@ -21,8 +21,6 @@ export interface JournalEntry {
 	ops: JournalOp[];
 	/** Of an entry that is no save: the last revision of this device that the state `rev` holds, or null when that is not known. */
 	own?: string | null;
-	/** The entry is of a conflict copy that was still to be written and is all there is of its edits. */
-	copy?: true;
 	/** The entry before this one of the same device, which is not always the line before it (ownEntries). */
 	after?: string;
 	/** The device whose journal the entry is in. Known from the file's name, never written into a line. */
@@ -93,8 +91,8 @@ export function standingsUpTo(entries: readonly JournalEntry[], to: string): Jou
 	for (let at = last === -1 ? own.length - 1 : last; at >= 0; ) {
 		const e = own[at]!;
 		stood.push(e);
-		// A save, a copy that was perhaps never written, or a save that only local storage knew of: it follows the entry before.
-		const follows = e.own === undefined || e.copy === true || (e.own === e.rev && e.base !== e.rev);
+		// A save, or one that only local storage knew of: it follows the entry before.
+		const follows = e.own === undefined || (e.own === e.rev && e.base !== e.rev);
 		const held = typeof e.own !== "string" ? -1 : revisions.slice(0, at).lastIndexOf(e.own);
 		at = follows && held === -1 ? at - 1 : held;
 	}
