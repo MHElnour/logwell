@@ -1,10 +1,10 @@
 import * as fc from "fast-check";
 import { DateTime } from "luxon";
 import { describe, expect, it, vi } from "vitest";
-import { type CalendarContext, calendarDurationOf, type DayItem, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
+import { type CalendarContext, calendarDurationOf, type DayItem, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays } from "../../src/domain/calendar";
 import { writeRepeat } from "../../src/domain/repeat";
 import { isDeadlineMissed } from "../../src/domain/queries";
-import type { Task } from "../../src/domain/types";
+import type { Task, WeekStart } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
 import { dateOf, dayNum, fmtMin, weekStartOf, weekStartOfDay } from "../../src/domain/time";
 import { rule } from "./recurrence-fixtures";

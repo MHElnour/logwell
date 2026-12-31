@@ -36,7 +36,7 @@ export function MonthView(props: {
 			{/* Cells carry the full date for screen readers, so the weekday row is decoration. */}
 			<div class="cp-cal-month-head" aria-hidden="true">
 				{(props.grid[0] ?? []).map((date) => (
-					<span key={date} class="cp-cal-month-dow">
+					<span key={date}>
 						{fmtDow(date)}
 					</span>
 				))}

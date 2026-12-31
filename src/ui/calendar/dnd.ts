@@ -41,9 +41,9 @@ export type DropArea = "grid" | "allday" | "month";
 
 /** What the views draw while a drag is active. */
 export type Ghost =
-	| { kind: "slot"; taskId: ID; colDate: LocalDate; date: LocalDate; startMin: number; lenMin: number; label: string; resize: boolean }
-	| { kind: "cell"; taskId: ID; date: LocalDate; area: "allday" | "month" }
-	| { kind: "refused"; taskId: ID; date: LocalDate; area: DropArea };
+	| { kind: "slot"; colDate: LocalDate; date: LocalDate; startMin: number; lenMin: number; label: string; resize: boolean }
+	| { kind: "cell"; date: LocalDate; area: "allday" | "month" }
+	| { kind: "refused"; date: LocalDate; area: DropArea };
 
 interface Resolved {
 	ghost: Ghost | null;
@@ -175,12 +175,12 @@ function resolveDrop(
 	const monthCell = () => hitTest(p, all(".cp-cal-cell"));
 
 	const cellResult = (date: LocalDate, area: "allday" | "month", next: DateSpec, message: string): Resolved => ({
-		ghost: { kind: "cell", taskId: task.id, date, area },
+		ghost: { kind: "cell", date, area },
 		patch: moveSameMoment(sched, next, zone) ? null : { scheduled: next },
 		message,
 	});
 	const refused = (date: LocalDate, area: "grid" | "allday"): Resolved => ({
-		ghost: { kind: "refused", taskId: task.id, date, area },
+		ghost: { kind: "refused", date, area },
 		patch: null,
 		message: "",
 	});
@@ -205,7 +205,6 @@ function resolveDrop(
 			return {
 				ghost: {
 					kind: "slot",
-					taskId: task.id,
 					colDate: dateOf(col),
 					date: onPointer ? dateOf(col) : wallDateOf(next.local),
 					startMin: onPointer ? 0 : startMin,
@@ -227,7 +226,6 @@ function resolveDrop(
 			return {
 				ghost: {
 					kind: "slot",
-					taskId: task.id,
 					colDate: src.seg.date,
 					date: src.seg.date,
 					startMin: src.seg.startMin,
@@ -266,7 +264,6 @@ function resolveDrop(
 			return {
 				ghost: {
 					kind: "slot",
-					taskId: task.id,
 					colDate: dateOf(col),
 					date: dateOf(col),
 					startMin,

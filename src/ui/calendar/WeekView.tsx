@@ -241,7 +241,7 @@ export function WeekView(props: {
 							))}
 						</div>
 						<div class={`cp-cal-allday${props.allDayExpanded ? " is-expanded" : ""}`}>
-							<div class="cp-cal-gutter-cell cp-cal-allday-label" id={alldayLabelId}>
+							<div class="cp-cal-gutter-cell" id={alldayLabelId}>
 								All day
 							</div>
 							{days.map((date) => (

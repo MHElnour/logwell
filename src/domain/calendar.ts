@@ -14,9 +14,6 @@ import type { DateSpec, LocalDate, Task, WeekStart } from "./types";
 // at its start's wall time in the display zone and is as tall as its elapsed
 // planned duration, so a 60 minute task is 60 minutes tall on a DST day too.
 
-/** Lives in ./types; re-exported for the importers of this module. */
-export type { WeekStart } from "./types";
-
 /** The 7 dates of the week that contains `anchor`. */
 export function weekDays(anchor: LocalDate, weekStart: WeekStart): LocalDate[] {
 	const first = weekStartOf(anchor, weekStart);
