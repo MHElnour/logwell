@@ -90,7 +90,12 @@ export class RecurrenceService {
 
 	/** `date` (the one the row showed; the one the task is on without it) is skipped and the task goes on. */
 	skip(taskId: ID, date?: LocalDate): Promise<RecurrenceResult> {
-		return this.store.run(SKIP_OCCURRENCE_LABEL, (tx) => this.moveOnIn(tx, SKIP_OCCURRENCE_LABEL, taskId, "skipped", date));
+		return this.store.run(SKIP_OCCURRENCE_LABEL, (tx) => this.skipIn(tx, taskId, date));
+	}
+
+	/** `skip` inside the caller's transaction. */
+	skipIn(tx: Tx, taskId: ID, date?: LocalDate): RecurrenceResult {
+		return this.moveOnIn(tx, SKIP_OCCURRENCE_LABEL, taskId, "skipped", date);
 	}
 
 	/**
@@ -116,8 +121,8 @@ export class RecurrenceService {
 		return datesAhead(task.repeat, task.scheduled, n, this.moment(tx.now));
 	}
 
-	/** The body of "Edit repeat". */
-	private setRepeatIn(tx: Tx, taskId: ID, rule: RepeatRule | null, end: RepeatEnd | undefined): RecurrenceResult {
+	/** `setRepeat` inside the caller's transaction. */
+	setRepeatIn(tx: Tx, taskId: ID, rule: RepeatRule | null, end?: RepeatEnd): RecurrenceResult {
 		const task = requireTask(tx, taskId);
 		if (isRepeatingTask(task)) {
 			const next = rule === null ? neverRepeat(task, tx.now) : changeRepeat(task, rule, end, this.moment(tx.now));
