@@ -4,7 +4,8 @@ import { paletteColor, type TagColor } from "../../src/domain/types";
 import { buildNewListForm, ICON_SEARCH_LIMIT, pickListIcon } from "../../src/obsidian/modals";
 import { LIST_ICONS } from "../../src/ui/icons";
 import type { MenuSpec, NewListOptions, NewListValues } from "../../src/ui/host";
-import { type AppMount, click, contextMenu, fill, keydown, mountApp, mountNode, q as qIn, settle, sidebarItem } from "./app-helpers";
+import { type AppMount, click, contextMenu, fill, keydown, menuItem, mountApp, mountNode, q as qIn, settle, sidebarItem } from "./app-helpers";
+import { makeReadOnly } from "../app/harness";
 import { dialogs } from "../obsidian/fake-dialog";
 
 // The one-step "New list" dialog. The form is plain DOM (buildNewListForm), so it is tested
@@ -233,6 +234,21 @@ describe("the list menu's Move up and Move down", () => {
 		expect(moves(await menuOf(m, "A"))).toEqual(["Move up (off)", "Move down"]);
 		expect(moves(await menuOf(m, "B"))).toEqual(["Move up", "Move down"]);
 		expect(moves(await menuOf(m, "C"))).toEqual(["Move up", "Move down (off)"]);
+	});
+
+	it.each(["Move up", "Move down"])("in a read-only database %s shows why nothing moved", async (title) => {
+		const m = await mountApp();
+		await m.h.app.categories.create("A");
+		await m.h.app.categories.create("B");
+		await m.h.app.categories.create("C");
+		await makeReadOnly(m.h);
+		await settle();
+		const order = () => m.h.app.categories.list().map((c) => c.name);
+		const before = order();
+		menuItem(await menuOf(m, "B"), title).run();
+		await settle();
+		expect(m.host.messages).toEqual([expect.stringContaining("read-only")]);
+		expect(order()).toEqual(before);
 	});
 });
 
