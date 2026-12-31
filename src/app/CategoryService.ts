@@ -238,16 +238,19 @@ export class TagService {
 	 * a tag that exists already is refused.
 	 */
 	add(name: string, parent: string | null, color: TagColor | null): Promise<Tag & WriteResult> {
-		return this.store.run(CREATE_TAG_LABEL, (tx) => {
-			const tags = tx.map("tags");
-			if (parent !== null) requireTagParent(tags, parent, null);
-			const problem = newTagProblem(tags, name, parent);
-			if (problem !== null) throw new DomainError("InvalidTag", problem);
-			const display = tagDisplayName(name);
-			// The tag is new (a repeat was refused above), so this always wrote.
-			const tag = TagService.createIn(tx, childTagPath(parent === null ? null : tagDisplayPath(tags, parent), display), color);
-			return { ...tag, wrote: true, label: CREATE_TAG_LABEL };
-		});
+		return this.store.run(CREATE_TAG_LABEL, (tx) => TagService.addIn(tx, name, parent, color));
+	}
+
+	/** `add` inside the caller's transaction. */
+	static addIn(tx: Tx, name: string, parent: string | null, color: TagColor | null): Tag & WriteResult {
+		const tags = tx.map("tags");
+		if (parent !== null) requireTagParent(tags, parent, null);
+		const problem = newTagProblem(tags, name, parent);
+		if (problem !== null) throw new DomainError("InvalidTag", problem);
+		const display = tagDisplayName(name);
+		// The tag is new (a repeat was refused above), so this always wrote.
+		const tag = TagService.createIn(tx, childTagPath(parent === null ? null : tagDisplayPath(tags, parent), display), color);
+		return { ...tag, wrote: true, label: CREATE_TAG_LABEL };
 	}
 
 	/**
@@ -332,51 +335,54 @@ export class TagService {
 	 * `key` is the tag's key after the edit. An edit that changes nothing writes nothing.
 	 */
 	edit(key: string, values: { name: string; parentKey: string | null; color: TagColor | null }): Promise<WriteResult & { key: string }> {
+		return this.store.run(EDIT_TAG_LABEL, (tx) => TagService.editIn(tx, key, values));
+	}
+
+	/** `edit` inside the caller's transaction. */
+	static editIn(tx: Tx, key: string, values: { name: string; parentKey: string | null; color: TagColor | null }): WriteResult & { key: string } {
 		const label = EDIT_TAG_LABEL;
-		return this.store.run(label, (tx) => {
-			const tag = tx.get("tags", key);
-			if (tag === undefined) throw new DomainError("NotFound", "The tag no longer exists.");
-			const { name, parentKey, color } = values;
-			const tags = tx.map("tags");
-			const path = tagPath(key);
-			const currentParent = path.length > 1 ? path.slice(0, -1).join("/") : null;
-			const children = tx.all("tags").filter((t) => t.key !== key && isUnderTag(t.key, key));
-			// Keeping the current parent is always allowed, so a deeper tag from an older file can still be renamed.
-			if (parentKey !== currentParent && parentKey !== null) {
-				if (path.length === 1 && key.includes("/")) throw new DomainError("InvalidTag", TAG_FLAT_PARENT_MESSAGE);
-				if (children.length > 0) throw new DomainError("InvalidTag", TAG_WITH_CHILDREN_MESSAGE);
-				requireTagParent(tags, parentKey, key);
-			}
-			const problem = newTagProblem(tags, name, parentKey, key);
-			if (problem !== null) throw new DomainError("InvalidTag", problem);
+		const tag = tx.get("tags", key);
+		if (tag === undefined) throw new DomainError("NotFound", "The tag no longer exists.");
+		const { name, parentKey, color } = values;
+		const tags = tx.map("tags");
+		const path = tagPath(key);
+		const currentParent = path.length > 1 ? path.slice(0, -1).join("/") : null;
+		const children = tx.all("tags").filter((t) => t.key !== key && isUnderTag(t.key, key));
+		// Keeping the current parent is always allowed, so a deeper tag from an older file can still be renamed.
+		if (parentKey !== currentParent && parentKey !== null) {
+			if (path.length === 1 && key.includes("/")) throw new DomainError("InvalidTag", TAG_FLAT_PARENT_MESSAGE);
+			if (children.length > 0) throw new DomainError("InvalidTag", TAG_WITH_CHILDREN_MESSAGE);
+			requireTagParent(tags, parentKey, key);
+		}
+		const problem = newTagProblem(tags, name, parentKey, key);
+		if (problem !== null) throw new DomainError("InvalidTag", problem);
 
-			const leaf = normalizeTagKey(name);
-			const newKey = childTagPath(parentKey, leaf);
-			// The parent's part of the display name: the tag's own while the parent stays, else the parent's.
-			const own = tagDisplaySegments(tag);
-			const prefix = parentKey === null ? null : parentKey === currentParent && own !== null ? own.slice(0, -1).join("/") : tagDisplayPath(tags, parentKey);
-			const newDisplay = childTagPath(prefix, tagDisplayName(name));
+		const leaf = normalizeTagKey(name);
+		const newKey = childTagPath(parentKey, leaf);
+		// The parent's part of the display name: the tag's own while the parent stays, else the parent's.
+		const own = tagDisplaySegments(tag);
+		const prefix = parentKey === null ? null : parentKey === currentParent && own !== null ? own.slice(0, -1).join("/") : tagDisplayPath(tags, parentKey);
+		const newDisplay = childTagPath(prefix, tagDisplayName(name));
 
-			const keyMoves = new Map<string, string>();
-			const next: Tag[] = [];
-			for (const t of [tag, ...children]) {
-				const k = t.key === key ? newKey : newKey + t.key.slice(key.length);
-				let display = newDisplay;
-				if (t.key !== key) {
-					display = childTagPath(newDisplay, (tagDisplaySegments(t) ?? tagPath(t.key)).slice(path.length).join("/"));
-				}
-				const c = t.key === key ? color : t.color;
-				if (k === t.key && display === t.displayName && c === t.color) continue;
-				if (k !== t.key) keyMoves.set(t.key, k);
-				// createdAt stays: among tags that share a name, the oldest owns it.
-				next.push({ ...t, key: k, displayName: display, color: c, modifiedAt: tx.now });
+		const keyMoves = new Map<string, string>();
+		const next: Tag[] = [];
+		for (const t of [tag, ...children]) {
+			const k = t.key === key ? newKey : newKey + t.key.slice(key.length);
+			let display = newDisplay;
+			if (t.key !== key) {
+				display = childTagPath(newDisplay, (tagDisplaySegments(t) ?? tagPath(t.key)).slice(path.length).join("/"));
 			}
-			if (next.length === 0) return { wrote: false, label, key };
-			for (const old of keyMoves.keys()) tx.remove("tags", old);
-			for (const t of next) tx.put("tags", t);
-			TagService.rekeyTasks(tx, keyMoves);
-			return { wrote: true, label, key: newKey };
-		});
+			const c = t.key === key ? color : t.color;
+			if (k === t.key && display === t.displayName && c === t.color) continue;
+			if (k !== t.key) keyMoves.set(t.key, k);
+			// createdAt stays: among tags that share a name, the oldest owns it.
+			next.push({ ...t, key: k, displayName: display, color: c, modifiedAt: tx.now });
+		}
+		if (next.length === 0) return { wrote: false, label, key };
+		for (const old of keyMoves.keys()) tx.remove("tags", old);
+		for (const t of next) tx.put("tags", t);
+		TagService.rekeyTasks(tx, keyMoves);
+		return { wrote: true, label, key: newKey };
 	}
 
 	usage(key: string): number {
@@ -393,28 +399,30 @@ export class TagService {
 	 * tag was already gone and unused).
 	 */
 	delete(key: string): Promise<WriteResult & { tasks: number; moves: TagMove[] }> {
-		const label = DELETE_TAG_LABEL;
-		return this.store.run(label, (tx) => {
-			const keyMoves = new Map<string, string | null>([[key, null]]);
-			const moves: TagMove[] = [];
-			const children = tx.all("tags").filter((t) => t.key !== key && isUnderTag(t.key, key));
-			const tags = tx.map("tags");
-			// The tag each top-level key goes to; a child never lands on another tag (two tags are never merged).
-			const holders = new Map<string, string>();
-			for (const t of children.sort((a, b) => (a.key < b.key ? -1 : 1))) {
-				const to = tagLeaf(t.key);
-				const holder = to !== key && tags.has(to) ? to : holders.get(to);
-				if (holder !== undefined) throw new DomainError("InvalidTag", tagNameClashMessage(tags, holder));
-				holders.set(to, t.key);
-				keyMoves.set(t.key, to);
-				moves.push({ from: t.key, to });
-			}
-			const existed = tx.get("tags", key) !== undefined;
-			tx.remove("tags", key);
-			for (const t of children) tx.remove("tags", t.key);
-			for (const t of children) tx.put("tags", { ...t, key: tagLeaf(t.key), displayName: tagDisplayLeaf(t), modifiedAt: tx.now });
-			const changed = TagService.rekeyTasks(tx, keyMoves);
-			return { wrote: existed || changed.tasks > 0 || changed.trash > 0, label, tasks: changed.tasks, moves };
-		});
+		return this.store.run(DELETE_TAG_LABEL, (tx) => TagService.deleteIn(tx, key));
+	}
+
+	/** `delete` inside the caller's transaction. */
+	static deleteIn(tx: Tx, key: string): WriteResult & { tasks: number; moves: TagMove[] } {
+		const keyMoves = new Map<string, string | null>([[key, null]]);
+		const moves: TagMove[] = [];
+		const children = tx.all("tags").filter((t) => t.key !== key && isUnderTag(t.key, key));
+		const tags = tx.map("tags");
+		// The tag each top-level key goes to; a child never lands on another tag (two tags are never merged).
+		const holders = new Map<string, string>();
+		for (const t of children.sort((a, b) => (a.key < b.key ? -1 : 1))) {
+			const to = tagLeaf(t.key);
+			const holder = to !== key && tags.has(to) ? to : holders.get(to);
+			if (holder !== undefined) throw new DomainError("InvalidTag", tagNameClashMessage(tags, holder));
+			holders.set(to, t.key);
+			keyMoves.set(t.key, to);
+			moves.push({ from: t.key, to });
+		}
+		const existed = tx.get("tags", key) !== undefined;
+		tx.remove("tags", key);
+		for (const t of children) tx.remove("tags", t.key);
+		for (const t of children) tx.put("tags", { ...t, key: tagLeaf(t.key), displayName: tagDisplayLeaf(t), modifiedAt: tx.now });
+		const changed = TagService.rekeyTasks(tx, keyMoves);
+		return { wrote: existed || changed.tasks > 0 || changed.trash > 0, label: DELETE_TAG_LABEL, tasks: changed.tasks, moves };
 	}
 }
