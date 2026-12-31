@@ -242,6 +242,12 @@ Files before schema 9 store a repeating task as a series, with its done, skipped
 
 A migrated or repaired file gets a snapshot first and a notice, and only a repair that changed something rewrites it. Only `issues` (what a repair changed) make the store rewrite the file, on open and on an outside reload, each with a `repaired` event; `notes` (a problem left as it is, such as two sections of one name in a list) only give a `noticed` event on open.
 
+### Calendar links
+
+Schema 9 also adds the collection `calendarLinks`: which calendar event belongs to which task, at most one per task. Nothing writes one yet. A link (`CalendarLink` in `src/domain/types.ts`) names the task, the connection and the event, and keeps the version of the event last seen (`etag`), what the event said then (`base`) and a send still without an answer (`sent`). `src/domain/caldav/decision.ts` compares the task, its link and its event, and decides what a sync does. A damaged link is repaired or dropped with a notice, and a link whose task is gone stays, so that its event can still be deleted.
+
+A replacement of all records (`replaceAll`: an import, a restore, **Keep mine**) and **Restore backup** after a damaged file clear `etag`, `base` and `sent` of the calendar links they bring in. The records can then be older than the calendar, and what a link knew would make the event look changed there. **Merge by ID** is the one replacement that keeps links: one that was here and stays is handed on as the very same record and keeps what it knew, so an event moved in the calendar since the last sync is not moved back; one that comes from the backup is cleared. An ordinary reload keeps all of them.
+
 ### Writing the file
 
 A save writes a journal entry (`src/persistence/journal.ts`) to this device's journal in the plugin's backup folder, then writes the database text through `VaultDbFile` in `src/obsidian/gateways.ts`. A replacement of all records, and the first save on top of a loaded version, write this device's own full copy before the entry, so the entry always leads to a copy. A snapshot that fails after the file was written (or on open) is a `backup-error` event, not a `save-error`: the file is fine, and the next save tries the snapshot again. Its `vault.process` callback checks that the file still holds a revision this device read or wrote. If not, the store treats the text as an outside change.
@@ -434,5 +440,6 @@ npm run e2e          # builds first; local only
 - Conflict copy: a version that lost a fork or could not be read, kept under `conflicts/` for the user to choose.
 - Read-only state: "damaged" or "newer-schema", in which the store refuses every command.
 - Sync link: a record in `syncLinks` that pairs a Logwell list, section or task with its TickTick copy and holds the field hashes.
+- Calendar link: a record in `calendarLinks` that names the calendar event of a task and holds what the event last said.
 - Link mode: how a linked task takes part in the sync: `sync`, `excluded` while either copy repeats, or `localOnly` after Keep.
 - Device-local state: data kept in the vault's local storage per device and database, never in the file. It is keyed by the database's id as the store holds it at each read and save, so it follows a reload that changes the id; the focus timer and the rename queue go through `storableDbId` and store nothing under the placeholder of an unknown damaged database.

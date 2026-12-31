@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { syncedValues } from "../../src/domain/caldav/event";
+import { decide, type EventState } from "../../src/domain/caldav/decision";
+import { newEvent, syncedValues } from "../../src/domain/caldav/event";
 import type { JournalOp } from "../../src/persistence/journal";
-import type { DbData } from "../../src/persistence/schema";
+import { collectionsOf, type DbData } from "../../src/persistence/schema";
 import { readHeader, serializeDb } from "../../src/persistence/serializer";
-import { asSchema8, atSchema, BACKUP_ROOT, day, DB_PATH, descendant, emptyDbText, harness, load, loadWithIssues, makeCalendarLink, makeTask, recoveredFrom, withTask } from "./fixtures";
+import { asSchema8, atSchema, BACKUP_ROOT, day, DB_PATH, descendant, emptyDbText, harness, type Harness, load, loadWithIssues, makeCalendarLink, makeTask, recoveredFrom, withTask } from "./fixtures";
 
 // Which calendar event belongs to which task. A file of an older schema that arrives while Logwell is open is in
 // external-versions.test.ts.
@@ -13,6 +14,9 @@ const VALUES = syncedValues(makeTask("t1", { scheduled: day("2026-10-12"), deadl
 /** The same values as a send without an answer keeps them. */
 const SENT = { ...VALUES, start: "2026-10-13", mark: "2026-10-07T07:58:00.123Z" };
 const LINK = makeCalendarLink("t1", { etag: "e1", base: VALUES });
+
+/** `LINK` after its database was replaced: which event it is, and nothing of what the event said. */
+const FORGOTTEN = { ...LINK, etag: null, base: {} };
 
 const linked = (data: DbData, links = [LINK]): DbData => ({ ...data, calendarLinks: new Map(links.map((l) => [l.taskId, l])) });
 /** A database that holds the task of `LINK` and `links`. */
@@ -60,7 +64,7 @@ describe("a database with calendar links", () => {
 		await h.store.open();
 		expect([...h.store.data.calendarLinks.values()]).toEqual([makeCalendarLink("t2")]);
 		await h.store.restoreSnapshot(backup!);
-		expect([...load(h.dbText()).calendarLinks.values()]).toEqual([LINK]);
+		expect([...load(h.dbText()).calendarLinks.values()]).toEqual([FORGOTTEN]);
 	});
 
 	it.each<[name: string, snapshot: string, saves: JournalOp[][], links: string[]]>([
@@ -82,6 +86,121 @@ describe("a database with calendar links", () => {
 		await h.store.open();
 		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
 		expect(h.dbText()).toBe(text);
+	});
+});
+
+describe("#37: what a calendar link knew, after its database was replaced", () => {
+	// An older version brings back old tasks and old links. Against those the event of today looks changed in the calendar,
+	// and the sync would undo the restore.
+
+	const OPEN = { ...LINK, sent: SENT };
+	const linksIn = (text: string) => [...load(text).calendarLinks.values()];
+
+	/** A damaged file with a backup that holds `links`, open and read-only. */
+	async function damaged(links = [OPEN]): Promise<Harness> {
+		const text = linkedText(links);
+		const h = harness(text.slice(0, 200));
+		h.fs.files.set(`${BACKUP_ROOT}/db-1/snapshots/hourly-20261001T080000000-${load(text).meta.revision}.cpbase`, text);
+		await h.store.open();
+		expect(h.store.readOnlyState?.reason).toBe("damaged");
+		return h;
+	}
+	async function opened(text: string): Promise<Harness> {
+		const h = harness(text);
+		await h.store.open();
+		return h;
+	}
+
+	it.each<[name: string, replaced: () => Promise<Harness>]>([
+		[
+			"Keep mine",
+			async () => {
+				const h = await opened(emptyDbText());
+				const path = `${BACKUP_ROOT}/db-1/conflicts/conflict-20261001T080000000Z.cpbase`;
+				h.fs.files.set(path, linkedText([OPEN]));
+				await h.store.restoreConflict(path);
+				return h;
+			},
+		],
+		[
+			"Restore backup after a damaged file",
+			async () => {
+				const h = await damaged();
+				await h.store.restoreRecovered();
+				return h;
+			},
+		],
+	])("is forgotten by %s; the link keeps its task, connection, event and time", async (_name, replaced) => {
+		const h = await replaced();
+		expect([...h.store.data.calendarLinks.values()]).toEqual([FORGOTTEN]);
+		expect(linksIn(h.dbText())).toEqual([FORGOTTEN]);
+		expect(h.dbText()).not.toContain('"sent"');
+		// The log does not bring it back.
+		expect(linksIn((await h.store.recoverRevision(h.store.data.meta.revision))!)).toEqual([FORGOTTEN]);
+	});
+
+	it.each<[name: string, reloaded: () => Promise<Harness>]>([
+		["opened again", () => opened(linkedText([OPEN]))],
+		[
+			"changed by another device",
+			async () => {
+				const h = await opened(linkedText([OPEN]));
+				h.fs.files.set(DB_PATH, descendant(h.dbText(), (d) => withTask(d, makeTask("theirs")).next, "r-theirs"));
+				await h.store.handleExternalChange();
+				expect(h.store.data.tasks.has("theirs")).toBe(true);
+				return h;
+			},
+		],
+		[
+			"readable again before Restore backup",
+			async () => {
+				const h = await damaged();
+				h.fs.files.set(DB_PATH, linkedText([OPEN]));
+				await h.store.restoreRecovered();
+				return h;
+			},
+		],
+	])("stays when the file is %s", async (_name, reloaded) => {
+		const h = await reloaded();
+		expect(h.store.readOnlyState).toBeNull();
+		expect([...h.store.data.calendarLinks.values()]).toEqual([OPEN]);
+	});
+
+	it("a database without links is written as it was", async () => {
+		const text = linkedText([]);
+		const h = await opened(emptyDbText());
+		await h.store.replaceAll(collectionsOf(load(text)), null);
+		const { meta } = load(h.dbText());
+		expect(meta.schemaVersion).toBe(9);
+		expect(h.dbText()).toBe(serializeDb({ ...load(text), meta }));
+	});
+
+	it("two devices that restore the same backup still have the same records", async () => {
+		const a = await opened(linkedText([OPEN]));
+		const b = a.device("d-b", "nothing");
+		await b.store.open();
+		b.clock.advance(60_000);
+		for (const h of [a, b]) await h.store.replaceAll(collectionsOf(load(linkedText([OPEN]))), null);
+		a.fs.files.set(DB_PATH, b.dbText());
+		await a.store.handleExternalChange();
+		expect(await a.store.listConflicts()).toEqual([]);
+		expect([...a.store.data.calendarLinks.values()]).toEqual([FORGOTTEN]);
+	});
+
+	it("the next sync then keeps what the restore brought back: it sends it, and clears no date", async () => {
+		const restored = makeTask("t1", { scheduled: day("2026-10-12"), deadline: day("2026-10-15") });
+		const h = await opened(emptyDbText());
+		await h.store.replaceAll(collectionsOf(load(serializeDb(linked(withTask(load(emptyDbText()), restored).next, [OPEN])))), null);
+		const task = h.store.data.tasks.get("t1")!;
+		const link = h.store.data.calendarLinks.get("t1")!;
+		const decideFor = (event: EventState) => decide({ taskId: "t1", task, link, event, connection: link.calendar, zone: "Europe/Berlin", now: NOW });
+		const today = newEvent({ ...task, title: "Moved in the calendar", scheduled: day("2026-10-20") }, "logwell-t1", NOW);
+
+		const differs = decideFor({ state: "there", etag: "e9", text: today });
+		expect(differs).toMatchObject({ kind: "sync", lost: { title: "Moved in the calendar", scheduled: day("2026-10-20") } });
+		expect((differs as { patch: object }).patch).toEqual({});
+		expect((differs as { send: string }).send).toContain("20261012");
+		expect(decideFor({ state: "gone" })).toMatchObject({ kind: "create", putBack: true });
 	});
 });
 

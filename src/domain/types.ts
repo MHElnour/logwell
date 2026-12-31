@@ -230,7 +230,7 @@ export interface CalendarLink {
 	 * delete is open too. Empty itself, it says that the event is being deleted.
 	 */
 	sent?: Record<string, string>;
-	/** Set on every write; lets a backup import merge newer-wins. */
+	/** Set on every write, but forgetting `etag`, `base` and `sent` after a replacement of all records leaves it; lets a backup import merge newer-wins. */
 	modifiedAt: Instant;
 }
 
