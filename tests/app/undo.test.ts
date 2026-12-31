@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { appHarness, makeReadOnly } from "./harness";
-import type { AppStore } from "../../src/app/store";
+import type { AppStore, RunOptions } from "../../src/app/store";
 import { type Change, Tx } from "../../src/app/tx";
-import { makeTask } from "../persistence/fixtures";
+import { parseJournal } from "../../src/persistence/journal";
+import { JOURNAL_PATH, makeCalendarLink, makeTask } from "../persistence/fixtures";
 import { CREATE_TAG_LABEL, EDIT_TAG_LABEL } from "../../src/app/CategoryService";
 import { linkedList, oneSyncedTask, type SyncHarness, syncHarness, syncTwice } from "./sync-harness";
 import { INBOX_ID, syncLinkId } from "../../src/domain/types";
@@ -527,5 +528,82 @@ describe("after a pull that moves a parent to the Trash", () => {
 		expect(store.undoLabel).toBe("Create task");
 		await s.h.app.tasks.restore(entry.batchId);
 		expect(store.state.tasks.get(sub.id)?.parentId).toBeNull();
+	});
+});
+
+describe("#37: a command that keeps its calendar links out of the Undo", () => {
+	// The calendar sync writes a change it took and what the link then knows in one command. Undo of the change leaves the
+	// link on what the calendar says, so the next sync sees that Logwell changed.
+
+	const LABEL = "Calendar sync";
+	const PULLED = "Call the bank at noon";
+	const link = (etag: string) => makeCalendarLink("t1", { etag });
+
+	async function setup() {
+		const h = await appHarness();
+		h.addTask(makeTask("t1", { title: "Call the bank" }));
+		h.setCalendarLinks([link("e1")]);
+		await h.saveNow();
+		const store = h.app.store;
+		const writeLink = (etag: string) => store.run(LABEL, (tx) => void tx.put("calendarLinks", link(etag)), { undoKeepsCalendarLinks: true });
+		const pull = (options: RunOptions = { undoKeepsCalendarLinks: true }) =>
+			store.run(
+				LABEL,
+				(tx) => {
+					tx.put("tasks", { ...tx.get("tasks", "t1")!, title: PULLED });
+					tx.put("calendarLinks", link("e2"));
+				},
+				options,
+			);
+		const now = () => [store.state.tasks.get("t1")?.title, store.state.calendarLinks.get("t1")?.etag];
+		return { h, store, writeLink, pull, now };
+	}
+
+	it("the task and its link are saved together, and listeners are told of both", async () => {
+		const { h, store, pull } = await setup();
+		const told: string[][] = [];
+		store.bus.on("changed", (e) => told.push(e.changes!.map((ch) => ch.c)));
+		await pull();
+		await h.saveNow();
+		expect(told).toEqual([["tasks", "calendarLinks"]]);
+		expect(parseJournal(h.fs.files.get(JOURNAL_PATH)!).at(-1)!.ops).toEqual([
+			{ c: "tasks", id: "t1", v: expect.objectContaining({ title: PULLED }) as unknown },
+			{ c: "calendarLinks", id: "t1", v: link("e2") },
+		]);
+	});
+
+	it("Undo puts the task back and leaves the link", async () => {
+		const { store, pull, now } = await setup();
+		await pull();
+		await expect(store.undo()).resolves.toBe(LABEL);
+		expect(now()).toEqual(["Call the bank", "e2"]);
+	});
+
+	it("without the option Undo puts the link back too", async () => {
+		const { store, pull, now } = await setup();
+		await pull({});
+		await store.undo();
+		expect(now()).toEqual(["Call the bank", "e1"]);
+	});
+
+	it("a command that wrote only links leaves nothing to undo, and the Undo before it still works", async () => {
+		const { store, pull, writeLink, now } = await setup();
+		await writeLink("e1b");
+		expect(store.canUndo).toBe(false);
+		const mark = store.undoMark();
+		await pull();
+		const undo = store.undoFor(mark, LABEL);
+		await writeLink("e3");
+		await expect(undo()).resolves.toBe(true);
+		expect(now()).toEqual(["Call the bank", "e3"]);
+		expect(store.canUndo).toBe(false);
+	});
+
+	it("Undo still refuses when the task changed since", async () => {
+		const { store, pull, now } = await setup();
+		await pull();
+		await store.run("Maintenance", (tx) => void tx.put("tasks", { ...tx.get("tasks", "t1")!, title: "Changed since" }), { undoable: false });
+		await expect(store.undo()).rejects.toMatchObject({ code: "UndoConflict" });
+		expect(now()).toEqual(["Changed since", "e2"]);
 	});
 });

@@ -284,6 +284,24 @@ function hasSameRecords(a: DbData, b: DbData): boolean {
 	});
 }
 
+/**
+ * The records of a replacement (a restore, an import, "Keep mine"), whose calendar links no longer say what their event
+ * said. Beside older tasks and links the event of today looks changed in the calendar, and a sync would undo the
+ * replacement. A link that is the very record in `held`, as a merge hands it on, stays as it is: it still says what it
+ * and the calendar last agreed on. `modifiedAt` stays: which event a task has is no newer than it was, so a later import
+ * still takes the newer link, and two devices that restore one backup hold the same records.
+ */
+function withForgottenCalendarLinks<T extends Pick<DbCollections, "calendarLinks">>(data: T, held?: DbCollections["calendarLinks"]): T {
+	const calendarLinks = new Map(
+		[...data.calendarLinks].map(([id, link]) => {
+			if (link === held?.get(id)) return [id, link];
+			const { sent: _sent, ...rest } = link;
+			return [id, { ...rest, etag: null, base: {} }];
+		}),
+	);
+	return { ...data, calendarLinks };
+}
+
 /** What the store last read from or wrote to the database file (the compare-and-swap base). */
 type DiskState = { revision: string } | { text: string };
 
@@ -1164,7 +1182,7 @@ export class CpbaseStore {
 					if (this.commits === seen) break;
 				}
 			}
-			this.replaceData({ ...collections, meta: this.data.meta });
+			this.replaceData({ ...withForgottenCalendarLinks(collections, this.data.calendarLinks), meta: this.data.meta });
 			this.pendingOps = [];
 			this.needsFullWrite = true;
 			await this.saveNow();
@@ -1200,6 +1218,7 @@ export class CpbaseStore {
 			// Told before the save: the file is this device's own from then on, and the next open looks for nothing before it.
 			const lost = await this.checkLostRevision(shown);
 			if (lost !== null) this.emit(lost);
+			this.current = withForgottenCalendarLinks(this.data);
 			this.readOnly = null;
 			this.needsFullWrite = true;
 			// The compare-and-swap base is the damaged text, so a file that changed

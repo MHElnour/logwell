@@ -50,7 +50,7 @@ export interface ImportPreview {
 	data: DbData;
 	/** The state the preview was computed from; confirming refuses once it changed. */
 	basis: DbData;
-	/** The merge result the preview lists: exactly what "Merge by ID" applies. */
+	/** The merge result the preview lists: what "Merge by ID" applies, where a calendar link from the backup is stored without what it knew. */
 	merged: DbCollections;
 }
 

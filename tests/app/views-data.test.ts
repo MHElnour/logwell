@@ -4,12 +4,14 @@ import { buildBoard, buildList, globalSearch, linkedNotes, searchNoteContent, si
 import { RELOAD_LABEL } from "../../src/app/store";
 import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
+import { decide } from "../../src/domain/caldav/decision";
+import { syncedValues } from "../../src/domain/caldav/event";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { asOld, atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
+import { asOld, atSchema, BACKUP_ROOT, CALENDAR, day, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
-import type { SyncLink } from "../../src/domain/types";
+import type { CalendarLink, SyncLink } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
 import { done, series } from "../persistence/old-repeats-fixtures";
 import { drainPromises } from "../helpers";
@@ -361,6 +363,66 @@ describe("views, export and import", () => {
 			if (!r.ok) throw new Error(r.message);
 			await h.app.data.importMerge(r.preview);
 			expect([...load(h.dbText()).calendarLinks.values()].map((l) => l.event)).toEqual([event, "t2.ics"]);
+		});
+
+		it("#37: after a restore of an older backup, a merge still takes the calendar link that was made later", async () => {
+			const h = await appHarness();
+			h.setCalendarLinks([makeCalendarLink("t1", { event: "older.ics", modifiedAt: "2026-09-01T09:00:00.000Z" })]);
+			await h.store.snapshot("pre-sync");
+			const older = (await h.store.listSnapshots()).find((b) => b.path.includes("/pre-sync-"));
+			h.setCalendarLinks([makeCalendarLink("t1", { event: "newer.ics", modifiedAt: "2026-09-20T09:00:00.000Z" })]);
+			const newer = h.app.data.exportJson();
+			await h.app.store.restoreSnapshot(older!.path);
+			expect(h.app.store.state.calendarLinks.get("t1")?.event).toBe("older.ics");
+			const r = h.app.data.previewImport(newer);
+			if (!r.ok) throw new Error(r.message);
+			await h.app.data.importMerge(r.preview);
+			expect(h.app.store.state.calendarLinks.get("t1")?.event).toBe("newer.ics");
+		});
+
+		/** A task with a date, and a link that knows what its event said, with a send still open. */
+		const calendarTask = (id: string) => makeTask(id, { title: "Call the bank", scheduled: day("2026-10-12") });
+		const knownLink = (taskId: string, patch: Partial<CalendarLink> = {}) => {
+			const base = syncedValues(calendarTask(taskId));
+			return makeCalendarLink(taskId, { etag: "e1", base, sent: { ...base, mark: "2026-09-30T07:58:00.123Z" }, ...patch });
+		};
+		const forgotten = ({ sent: _sent, ...link }: CalendarLink): CalendarLink => ({ ...link, etag: null, base: {} });
+
+		it("#37: a merge keeps what the links that were here know, and forgets it in the links that come from the backup", async () => {
+			const later = "2026-10-01T09:30:00.000Z";
+			const source = await appHarness();
+			source.addTask(calendarTask("brought"));
+			const newer = knownLink("replaced", { event: "newer.ics", modifiedAt: later });
+			source.setCalendarLinks([knownLink("kept", { event: "older.ics", modifiedAt: "2026-09-01T09:00:00.000Z" }), knownLink("brought"), newer]);
+			const h = await appHarness();
+			h.setCalendarLinks([knownLink("kept"), knownLink("replaced")]);
+			const r = h.app.data.previewImport(source.app.data.exportJson());
+			if (!r.ok) throw new Error(r.message);
+			await h.app.data.importMerge(r.preview);
+
+			const links = h.app.store.state.calendarLinks;
+			expect(links.get("kept")).toEqual(knownLink("kept"));
+			expect(links.get("brought")).toEqual(forgotten(knownLink("brought")));
+			expect(links.get("replaced")).toEqual(forgotten(newer));
+			expect(load(h.dbText()).calendarLinks).toEqual(links);
+			// Its event may be deleted since: the date it came with is never cleared for that.
+			const link = links.get("brought")!;
+			const action = decide({ taskId: "brought", task: h.app.store.state.tasks.get("brought")!, link, event: { state: "gone" }, connection: link.calendar, zone: "Europe/Berlin", now: later });
+			expect(action.kind).toBe("create");
+		});
+
+		it("#37: Replace all and a restore forget what a link knew, also when the backup holds the very same link", async () => {
+			const h = await appHarness();
+			h.setCalendarLinks([knownLink("t1")]);
+			await h.store.snapshot("pre-sync");
+			const same = (await h.store.listSnapshots()).find((b) => b.path.includes("/pre-sync-"))!;
+			const r = h.app.data.previewImport(h.app.data.exportJson());
+			if (!r.ok) throw new Error(r.message);
+			await h.app.data.importReplace(r.preview);
+			expect(h.app.store.state.calendarLinks.get("t1")).toEqual(forgotten(knownLink("t1")));
+			h.setCalendarLinks([knownLink("t1")]);
+			await h.app.store.restoreSnapshot(same.path);
+			expect(h.app.store.state.calendarLinks.get("t1")).toEqual(forgotten(knownLink("t1")));
 		});
 
 		it.each<[name: string, backup: string, replace: (h: AppHarness, text: string) => Promise<void>]>([

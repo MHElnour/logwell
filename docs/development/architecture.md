@@ -190,7 +190,7 @@ The subtask counts (`subtaskCounts()`, read by `useSubtaskCounts` in `src/ui/hoo
 
 The TickTick sync reads a linked list's tasks and the 999 open-task cap from the same index; `assertSyncedRoom` checks that cap at the end of every task command that can add open tasks to a list and of a list delete (`CategoryService.delete`, which receives the index).
 
-`useAppState` (`src/ui/hooks.ts`) re-renders the app on every `status` event and every `changed` event, except one whose list holds only sync links and alters no mark (`isUnseenLinkChange` in `src/app/syncMarks.ts`). A sync writes its links in commands of their own right after what it pulled, so it redraws the app once. `TasksSection.tsx`, `CalendarSection.tsx`, `MatrixSection.tsx` and `SearchSection.tsx` call the selectors in `src/app/views.ts` only while shown and only when the collections they read changed (Search checks every title, once per change), and `rowMemo.ts` skips every row whose inputs are the same.
+`useAppState` (`src/ui/hooks.ts`) re-renders the app on every `status` event and every `changed` event, except one whose list holds only links and alters no mark (`isUnseenLinkChange` in `src/app/syncMarks.ts`; no mark shows a calendar link). A sync writes its links in commands of their own right after what it pulled, so it redraws the app once. `TasksSection.tsx`, `CalendarSection.tsx`, `MatrixSection.tsx` and `SearchSection.tsx` call the selectors in `src/app/views.ts` only while shown and only when the collections they read changed (Search checks every title, once per change), and `rowMemo.ts` skips every row whose inputs are the same.
 
 ### Undo
 
@@ -198,7 +198,7 @@ The TickTick sync reads a linked list's tasks and the 999 open-task cap from the
 
 Services return a `WriteResult` (`src/app/writes.ts`) with the command's label. A caller takes `store.undoMark()` right before the write; `notifyWrite` (`src/ui/writeNotice.ts`) hands the result and the mark to `ViewHost.notifyUndo` (`src/obsidian/host.ts`), which binds its Undo button with `undoFor(mark, label)` to the one entry pushed under that label since the mark (writes under other labels in between do not count; none or two or more bind nothing, and the button refuses). The button reverts that entry only while it is the newest, checked inside the command queue.
 
-Maintenance writes pass `{ undoable: false }`. Logwell keeps the last 50 Undo steps. What Undo covers for a user is in [Undo](../tasks.md#undo).
+Maintenance writes pass `{ undoable: false }`. A command that passes `{ undoKeepsCalendarLinks: true }` writes a task and its calendar link in one commit, but only the task is in its Undo entry: Undo puts the task back and leaves the link as it is then. Logwell keeps the last 50 Undo steps. What Undo covers for a user is in [Undo](../tasks.md#undo).
 
 ## Saving, backups and recovery
 
@@ -241,6 +241,12 @@ On open, `loadText` parses the file, runs the steps in `src/persistence/migratio
 Files before schema 9 store a repeating task as a series, with its done, skipped and moved dates in collections of their own. Such a file is validated in that form (`OLD_FORMAT` in `src/persistence/oldRepeats.ts`), and only then are its repeating tasks converted (`withCurrentRepeats` in `CpbaseStore.ts`): `seriesNotes.ts` puts when each done date was due on its record and moves a task's note to its date, and `convertRepeats` (`repeatConversion.ts`) makes each repeating task a normal one and each done date a completed task of its own. Recovery from backups converts after it has replayed the journal in the old form, because the journal goes on from the file as the older version wrote it. The conversion is a load step and not a migration, because the date an open task is on depends on the clock, the display zone and the **Week starts on** setting. An imported backup is converted as of the day it was written. The upgrade notice counts what has no place in the new form.
 
 A migrated or repaired file gets a snapshot first and a notice, and only a repair that changed something rewrites it. Only `issues` (what a repair changed) make the store rewrite the file, on open and on an outside reload, each with a `repaired` event; `notes` (a problem left as it is, such as two sections of one name in a list) only give a `noticed` event on open.
+
+### Calendar links
+
+Schema 9 also adds the collection `calendarLinks`: which calendar event belongs to which task, at most one per task. Nothing writes one yet. A link (`CalendarLink` in `src/domain/types.ts`) names the task, the connection and the event, and keeps the version of the event last seen (`etag`), what the event said then (`base`) and a send still without an answer (`sent`). `src/domain/caldav/decision.ts` compares the task, its link and its event, and decides what a sync does. A damaged link is repaired or dropped with a notice, and a link whose task is gone stays, so that its event can still be deleted.
+
+A replacement of all records (`replaceAll`: an import, a restore, **Keep mine**) and **Restore backup** after a damaged file clear `etag`, `base` and `sent` of the calendar links they bring in. The records can then be older than the calendar, and what a link knew would make the event look changed there. **Merge by ID** is the one replacement that keeps links: one that was here and stays is handed on as the very same record and keeps what it knew, so an event moved in the calendar since the last sync is not moved back; one that comes from the backup is cleared. An ordinary reload keeps all of them.
 
 ### Writing the file
 
@@ -286,7 +292,7 @@ The store has two read-only states (`ReadOnlyState`): "damaged", in which `recov
 
 ## The TickTick sync cycle
 
-The session builds one `SyncService` (`src/app/SyncService.ts`) and one `TickTickScheduler` (`src/obsidian/tickTickScheduler.ts`). The scheduler decides when to sync; the engine decides what to change on each side. `SyncService` runs one sync at a time and reads TickTick; its steps are in their own files: `PullApplier` (`src/app/syncPull.ts`) writes the pull, `Pusher` (`src/app/syncPush.ts`) sends Logwell's changes and `LinkBook` (`src/app/syncLinkBook.ts`) keeps the links, the `pendingDelete` marks and the creates waiting to be linked. What they share (labels, results and failures, the pull plan, link drafts, field hashes, TickTick's tags) is in `src/app/syncModel.ts`.
+The session builds one `SyncService` (`src/app/SyncService.ts`) and one `TickTickScheduler` (`src/obsidian/tickTickScheduler.ts`). The scheduler decides when to sync; the engine decides what to change on each side. The timing is in its base class, `SyncScheduler` (`src/obsidian/syncScheduler.ts`), which knows nothing of TickTick: the pull at the start and every few minutes, the push 5 s after an edit, one sync at a time, the wait a server asks for, and a repeated failure told once. `TickTickScheduler` adds when the sync is set up, which edits matter, its texts, its warnings and the tasks that wait for a confirmation. `SyncService` runs one sync at a time and reads TickTick; its steps are in their own files: `PullApplier` (`src/app/syncPull.ts`) writes the pull, `Pusher` (`src/app/syncPush.ts`) sends Logwell's changes and `LinkBook` (`src/app/syncLinkBook.ts`) keeps the links, the `pendingDelete` marks and the creates waiting to be linked. What they share (labels, results and failures, the pull plan, link drafts, field hashes, TickTick's tags) is in `src/app/syncModel.ts`.
 
 ```mermaid
 ---
@@ -434,5 +440,6 @@ npm run e2e          # builds first; local only
 - Conflict copy: a version that lost a fork or could not be read, kept under `conflicts/` for the user to choose.
 - Read-only state: "damaged" or "newer-schema", in which the store refuses every command.
 - Sync link: a record in `syncLinks` that pairs a Logwell list, section or task with its TickTick copy and holds the field hashes.
+- Calendar link: a record in `calendarLinks` that names the calendar event of a task and holds what the event last said.
 - Link mode: how a linked task takes part in the sync: `sync`, `excluded` while either copy repeats, or `localOnly` after Keep.
 - Device-local state: data kept in the vault's local storage per device and database, never in the file. It is keyed by the database's id as the store holds it at each read and save, so it follows a reload that changes the id; the focus timer and the rename queue go through `storableDbId` and store nothing under the placeholder of an unknown damaged database.

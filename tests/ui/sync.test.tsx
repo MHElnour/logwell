@@ -8,6 +8,7 @@ import { linkedList, type SyncHarness, syncHarness } from "../app/sync-harness";
 import { contextMenu, menuItem, mountApp, settle, sidebarItem, U1Host } from "./app-helpers";
 import { TickTickError } from "../../src/app/ports";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
+import { makeCalendarLink } from "../persistence/fixtures";
 import { isListSynced, isUnseenLinkChange, notSyncedReason } from "../../src/app/syncMarks";
 import type { Change } from "../../src/app/tx";
 import { countPushable, defaultOption, loadLinkOptions } from "../../src/app/tickTickLink";
@@ -368,6 +369,13 @@ describe("sync screen logic", () => {
 			{ name: "a section is linked", before: undefined, after: of("section"), unseen: true },
 		])("#341: $name: unseen is $unseen", ({ before, after, unseen }) => {
 			expect(isUnseenLinkChange({ c: "syncLinks", id: "x", before, after })).toBe(unseen);
+		});
+
+		it("#37: no mark shows a calendar link: a new one, a changed one or a removed one", () => {
+			const link = makeCalendarLink("t1");
+			for (const [before, after] of [[undefined, link], [link, { ...link, etag: "b" }], [link, undefined]]) {
+				expect(isUnseenLinkChange({ c: "calendarLinks", id: "t1", before, after })).toBe(true);
+			}
 		});
 
 		it("#341: a change of any other record is never one of them", () => {
