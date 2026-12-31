@@ -58,44 +58,50 @@ export class CategoryService {
 
 	/** Explicit creation from list management only. */
 	create(name: string, icon: string | null = null, color?: TagColor | null): Promise<Category> {
-		return this.store.run(CREATE_LIST_LABEL, (tx) => {
-			const clean = requireCategoryName(name);
-			assertUniqueCategoryName(tx.all("categories"), clean, null);
-			const category: Category = {
-				id: this.ids(),
-				name: clean,
-				icon: icon?.trim() || null,
-				// An explicit color (null = default) is kept. Without one a new list starts colored;
-				// Inbox is not counted, so the first list is red.
-				color: color === undefined ? paletteColor(tx.all("categories").filter((c) => !c.isInbox).length) : requireColor(color),
-				nameKey: categoryNameKey(clean),
-				isInbox: false,
-				sortKey: keyAfter(tx.all("categories").map((c) => c.sortKey)),
-				createdAt: tx.now,
-				modifiedAt: tx.now,
-			};
-			tx.put("categories", category);
-			return category;
-		});
+		return this.store.run(CREATE_LIST_LABEL, (tx) => this.createIn(tx, name, icon, color));
+	}
+
+	/** `create` inside the caller's transaction. */
+	createIn(tx: Tx, name: string, icon: string | null = null, color?: TagColor | null): Category {
+		const clean = requireCategoryName(name);
+		assertUniqueCategoryName(tx.all("categories"), clean, null);
+		const category: Category = {
+			id: this.ids(),
+			name: clean,
+			icon: icon?.trim() || null,
+			// An explicit color (null = default) is kept. Without one a new list starts colored;
+			// Inbox is not counted, so the first list is red.
+			color: color === undefined ? paletteColor(tx.all("categories").filter((c) => !c.isInbox).length) : requireColor(color),
+			nameKey: categoryNameKey(clean),
+			isInbox: false,
+			sortKey: keyAfter(tx.all("categories").map((c) => c.sortKey)),
+			createdAt: tx.now,
+			modifiedAt: tx.now,
+		};
+		tx.put("categories", category);
+		return category;
 	}
 
 	/** The ID and membership stay. Inbox can be renamed for display. */
 	update(id: ID, patch: { name?: string; icon?: string | null }): Promise<Category> {
-		return this.store.run(EDIT_LIST_LABEL, (tx) => {
-			const current = tx.get("categories", id);
-			if (current === undefined) throw new DomainError("NotFound", "The list no longer exists.");
-			const next: Category = { ...current };
-			if (patch.name !== undefined) {
-				next.name = requireCategoryName(patch.name);
-				assertUniqueCategoryName(tx.all("categories"), next.name, id);
-				next.nameKey = categoryNameKey(next.name);
-			}
-			if (patch.icon !== undefined) next.icon = patch.icon?.trim() || null;
-			if (next.name === current.name && next.icon === current.icon) return current;
-			next.modifiedAt = tx.now;
-			tx.put("categories", next);
-			return next;
-		});
+		return this.store.run(EDIT_LIST_LABEL, (tx) => this.updateIn(tx, id, patch));
+	}
+
+	/** `update` inside the caller's transaction. */
+	updateIn(tx: Tx, id: ID, patch: { name?: string; icon?: string | null }): Category {
+		const current = tx.get("categories", id);
+		if (current === undefined) throw new DomainError("NotFound", "The list no longer exists.");
+		const next: Category = { ...current };
+		if (patch.name !== undefined) {
+			next.name = requireCategoryName(patch.name);
+			assertUniqueCategoryName(tx.all("categories"), next.name, id);
+			next.nameKey = categoryNameKey(next.name);
+		}
+		if (patch.icon !== undefined) next.icon = patch.icon?.trim() || null;
+		if (next.name === current.name && next.icon === current.icon) return current;
+		next.modifiedAt = tx.now;
+		tx.put("categories", next);
+		return next;
 	}
 
 	/**
@@ -158,25 +164,34 @@ export class CategoryService {
 	 */
 	delete(id: ID): Promise<number> {
 		return this.store.run(DELETE_LIST_LABEL, (tx) => {
-			if (id === INBOX_ID) throw new DomainError("InboxProtected", "The Inbox cannot be deleted.");
-			if (tx.get("categories", id) === undefined) throw new DomainError("NotFound", "The list no longer exists.");
-			let moved = 0;
-			for (const t of tx.all("tasks")) {
-				if (t.categoryId !== id) continue;
-				// The list's sections go with it, so the tasks land in Inbox with no section.
-				tx.put("tasks", { ...t, categoryId: INBOX_ID, sectionId: null, modifiedAt: tx.now });
-				moved++;
-			}
-			for (const s of tx.all("sections")) {
-				if (s.categoryId !== id) continue;
-				tx.remove("sections", s.id);
-				tx.remove("syncLinks", syncLinkId("section", s.id));
-			}
-			tx.remove("syncLinks", syncLinkId("list", id));
-			tx.remove("categories", id);
+			const moved = this.deleteIn(tx, id);
 			this.lists.assertSyncedRoom(tx);
 			return moved;
 		});
+	}
+
+	/**
+	 * `delete` inside the caller's transaction. The cap of a synced Inbox is not checked here: a caller that joins several
+	 * writes calls `TaskIndex.assertSyncedRoom` once, after the last of them.
+	 */
+	deleteIn(tx: Tx, id: ID): number {
+		if (id === INBOX_ID) throw new DomainError("InboxProtected", "The Inbox cannot be deleted.");
+		if (tx.get("categories", id) === undefined) throw new DomainError("NotFound", "The list no longer exists.");
+		let moved = 0;
+		for (const t of tx.all("tasks")) {
+			if (t.categoryId !== id) continue;
+			// The list's sections go with it, so the tasks land in Inbox with no section.
+			tx.put("tasks", { ...t, categoryId: INBOX_ID, sectionId: null, modifiedAt: tx.now });
+			moved++;
+		}
+		for (const s of tx.all("sections")) {
+			if (s.categoryId !== id) continue;
+			tx.remove("sections", s.id);
+			tx.remove("syncLinks", syncLinkId("section", s.id));
+		}
+		tx.remove("syncLinks", syncLinkId("list", id));
+		tx.remove("categories", id);
+		return moved;
 	}
 }
 
