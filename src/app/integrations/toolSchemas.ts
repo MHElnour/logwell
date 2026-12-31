@@ -7,12 +7,11 @@ import { PRIORITIES, PRIORITY_NAME, REPEAT_FREQS, WEEKDAYS, WEEKDAY_LONG, WEEK_S
 export const MAX_LIMIT = 100;
 export const MAX_QUERY_LENGTH = 200;
 
-export const FIND_VIEWS = new Set<string>(["today", "upcoming", "inbox", "completed"]);
-export const FIND_STATUSES = new Set<string>(["open", "completed", "all"]);
-export const FIND_DATES = new Set<string>(["any", "overdue", "today", "next7", "this_week", "none", "range"]);
-export const FIND_SORTS = new Set<string>(["manual", "date", "priority"]);
-export const FIND_DETAILS = new Set<string>(["short", "detailed"]);
-export const FIND_QUADRANTS = new Set<string>(QUADRANT_ORDER);
+export const FIND_VIEWS = ["today", "upcoming", "inbox", "completed"] as const;
+export const FIND_STATUSES = ["open", "completed", "all"] as const;
+export const FIND_DATES = ["any", "overdue", "today", "next7", "this_week", "none", "range"] as const;
+export const FIND_SORTS = ["manual", "date", "priority"] as const;
+export const FIND_DETAILS = ["short", "detailed"] as const;
 
 export interface McpToolAnnotations {
 	readonly readOnlyHint?: boolean;
@@ -83,7 +82,7 @@ const TASK_DETAILED_PROPERTIES: Record<string, unknown> = {
 	plannedDurationMin: { type: ["integer", "null"] },
 	urgent: { type: "boolean" },
 	important: { type: "boolean" },
-	quadrant: { type: "string", enum: [...FIND_QUADRANTS] },
+	quadrant: { type: "string", enum: [...QUADRANT_ORDER] },
 	subtaskCount: { type: "integer", minimum: 0 },
 	notePath: { type: ["string", "null"] },
 	repeatSummary: { type: ["string", "null"] },
@@ -258,7 +257,7 @@ export const READ_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 				},
 				quadrants: {
 					type: "array",
-					items: { type: "string", enum: [...FIND_QUADRANTS] },
+					items: { type: "string", enum: [...QUADRANT_ORDER] },
 					description: 'Eisenhower quadrant filter: "urgent-important", "important", "urgent", or "neither". Omit for any.',
 				},
 				sort: {

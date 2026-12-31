@@ -3,6 +3,7 @@ import {
 	type DateFilter,
 	type Quadrant,
 	type QueryContext,
+	type StatusFilter,
 	type TaskFilter,
 	type TaskSort,
 	dateSortValue,
@@ -14,6 +15,7 @@ import {
 	quadrantOf,
 	thisWeekRange,
 } from "../../domain/queries";
+import { QUADRANT_ORDER } from "../../domain/matrix";
 import { describeRule } from "../../domain/recurrence";
 import { shownRepeat } from "../../domain/repeat";
 import { sectionsOfList } from "../../domain/sections";
@@ -50,7 +52,6 @@ import { type AccessKey, type KeyScope, type RateBucket, type ToolErrorCode, res
 import {
 	FIND_DATES,
 	FIND_DETAILS,
-	FIND_QUADRANTS,
 	FIND_SORTS,
 	FIND_STATUSES,
 	FIND_VIEWS,
@@ -219,6 +220,34 @@ function checkInputObject(raw: unknown, allowed: ReadonlySet<string>): { ok: tru
 		return fail("invalid_input", `Unknown field(s): ${unknown.join(", ")}.`, `Remove unknown fields. Allowed: ${[...allowed].join(", ")}.`, { unknown });
 	}
 	return { ok: true, input: raw };
+}
+
+type Checked<T> = { readonly ok: true; readonly value: T } | ToolFailure;
+
+/** `raw` when it is one of `words`; `unset` when it was not passed. */
+function readWord<W extends string, U extends W | null>(raw: unknown, words: readonly W[], unset: U, message: string, nextStep: string): Checked<W | U> {
+	if (raw === undefined) return { ok: true, value: unset };
+	const word = words.find((w) => w === raw);
+	return word === undefined ? fail("invalid_input", message, nextStep) : { ok: true, value: word };
+}
+
+/** The different values named in the array `raw`, in the order first named; none when it was not passed. */
+function readValues<T>(
+	raw: unknown,
+	valueOf: (item: unknown) => T | undefined,
+	noun: "priority" | "quadrant",
+	notAnArray: readonly [message: string, nextStep: string],
+	nextStep: string,
+): Checked<T[]> {
+	if (raw === undefined) return { ok: true, value: [] };
+	if (!Array.isArray(raw)) return fail("invalid_input", ...notAnArray);
+	const values = new Set<T>();
+	for (const item of raw) {
+		const value = valueOf(item);
+		if (value === undefined) return fail("invalid_input", `Unknown ${noun} "${String(item)}".`, nextStep);
+		values.add(value);
+	}
+	return { ok: true, value: [...values] };
 }
 
 /** The names and IDs an error offers to choose from. */
@@ -516,9 +545,9 @@ const FIND_FIELDS = new Set([
 	"cursor",
 ]);
 
-type FindView = "today" | "upcoming" | "inbox" | "completed";
+type FindView = (typeof FIND_VIEWS)[number];
 type FindDate = DateFilter | "this_week";
-const PRIORITY_BY_NAME: ReadonlyMap<string, Priority> = new Map(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
+const PRIORITY_BY_NAME: ReadonlyMap<unknown, Priority> = new Map(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
 
 interface FindRow {
 	readonly task: Task;
@@ -721,24 +750,25 @@ function pickCandidates(
 	return { tasks: state.tasks.values(), presorted: false };
 }
 
-export function findTasksTool(
-	app: CheckpointApp,
-	key: AccessKey,
-	rawInput: unknown = {},
-	options: ReadToolOptions = {},
-): ToolCallResult<FindTasksResult> {
-	const checked = checkInputObject(rawInput, FIND_FIELDS);
-	if (!checked.ok) return checked;
-	const input = checked.input;
+interface FindInput {
+	readonly view: FindView | null;
+	readonly query: string;
+	readonly status: StatusFilter;
+	readonly date: FindDate;
+	readonly from: LocalDate | null;
+	readonly to: LocalDate | null;
+	readonly priorities: Priority[];
+	readonly quadrants: Quadrant[];
+	readonly sort: TaskSort;
+	readonly detail: (typeof FIND_DETAILS)[number];
+	readonly limit: number;
+	readonly cursor: CursorPayload | null;
+}
 
-	// Validate scalar parameters
-	let view: FindView | null = null;
-	if (input.view !== undefined) {
-		if (typeof input.view !== "string" || !FIND_VIEWS.has(input.view)) {
-			return fail("invalid_input", 'view must be "today", "upcoming", "inbox", or "completed".', "Pass one of those views or omit view.");
-		}
-		view = input.view as FindView;
-	}
+/** Checks every input that needs no data. The first wrong one, in this order, is the error. */
+function readFindInput(input: Record<string, unknown>): Checked<FindInput> {
+	const view = readWord(input.view, FIND_VIEWS, null, 'view must be "today", "upcoming", "inbox", or "completed".', "Pass one of those views or omit view.");
+	if (!view.ok) return view;
 
 	let query = "";
 	if (input.query !== undefined) {
@@ -748,83 +778,57 @@ export function findTasksTool(
 		query = input.query;
 	}
 
-	let status: TaskFilter["status"] = view === "completed" ? "completed" : "open";
-	if (input.status !== undefined) {
-		if (typeof input.status !== "string" || !FIND_STATUSES.has(input.status)) {
-			return fail("invalid_input", 'status must be "open", "completed", or "all".', "Pass a valid status or omit it.");
-		}
-		status = input.status as TaskFilter["status"];
-	}
+	const unsetStatus = view.value === "completed" ? "completed" : "open";
+	const status = readWord(input.status, FIND_STATUSES, unsetStatus, 'status must be "open", "completed", or "all".', "Pass a valid status or omit it.");
+	if (!status.ok) return status;
 
-	let dateMode: FindDate = "any";
-	if (input.date !== undefined) {
-		if (typeof input.date !== "string" || !FIND_DATES.has(input.date)) {
-			return fail("invalid_input", 'date must be "any", "overdue", "today", "next7", "this_week", "none", or "range".', "Pass a valid date filter.");
-		}
-		dateMode = input.date as FindDate;
-	}
+	const dateWords = 'date must be "any", "overdue", "today", "next7", "this_week", "none", or "range".';
+	const date = readWord(input.date, FIND_DATES, "any", dateWords, "Pass a valid date filter.");
+	if (!date.ok) return date;
 
 	let from: LocalDate | null = null;
 	let to: LocalDate | null = null;
 	if (input.from !== undefined) {
-		if (dateMode !== "range") return fail("invalid_input", 'from is only valid when date is "range".', 'Set date to "range" or omit from.');
+		if (date.value !== "range") return fail("invalid_input", 'from is only valid when date is "range".', 'Set date to "range" or omit from.');
 		if (!isValidLocalDate(input.from)) return fail("invalid_input", "from must be a valid YYYY-MM-DD date.", "Pass a date like 2026-12-24.");
 		from = input.from;
 	}
 	if (input.to !== undefined) {
-		if (dateMode !== "range") return fail("invalid_input", 'to is only valid when date is "range".', 'Set date to "range" or omit to.');
+		if (date.value !== "range") return fail("invalid_input", 'to is only valid when date is "range".', 'Set date to "range" or omit to.');
 		if (!isValidLocalDate(input.to)) return fail("invalid_input", "to must be a valid YYYY-MM-DD date.", "Pass a date like 2026-12-31.");
 		to = input.to;
 	}
-	if (dateMode === "range" && from === null && to === null) {
+	if (date.value === "range" && from === null && to === null) {
 		return fail("invalid_input", 'date="range" requires from, to, or both.', "Pass from and/or to as YYYY-MM-DD dates.");
 	}
 	if (from !== null && to !== null && from > to) {
 		return fail("invalid_input", `from (${from}) must be on or before to (${to}).`, "Swap or correct the date range.");
 	}
 
-	const priorities: Priority[] = [];
-	if (input.priorities !== undefined) {
-		if (!Array.isArray(input.priorities)) {
-			return fail("invalid_input", 'priorities must be an array of "none", "high", "medium", or "low".', "Pass an array of priority names.");
-		}
-		for (const p of input.priorities) {
-			const num = typeof p === "string" ? PRIORITY_BY_NAME.get(p) : undefined;
-			if (num === undefined) {
-				return fail("invalid_input", `Unknown priority "${String(p)}".`, 'Use "high", "medium", "low", or "none".');
-			}
-			if (!priorities.includes(num)) priorities.push(num);
-		}
-	}
+	const priorities = readValues(
+		input.priorities,
+		(name) => PRIORITY_BY_NAME.get(name),
+		"priority",
+		['priorities must be an array of "none", "high", "medium", or "low".', "Pass an array of priority names."],
+		'Use "high", "medium", "low", or "none".',
+	);
+	if (!priorities.ok) return priorities;
 
-	const quadrants: Quadrant[] = [];
-	if (input.quadrants !== undefined) {
-		if (!Array.isArray(input.quadrants)) {
-			return fail("invalid_input", "quadrants must be an array of quadrant names.", 'Use "urgent-important", "important", "urgent", or "neither".');
-		}
-		for (const q of input.quadrants) {
-			if (typeof q !== "string" || !FIND_QUADRANTS.has(q)) {
-				return fail("invalid_input", `Unknown quadrant "${String(q)}".`, 'Use "urgent-important", "important", "urgent", or "neither".');
-			}
-			if (!quadrants.includes(q as Quadrant)) quadrants.push(q as Quadrant);
-		}
-	}
+	const quadrantNames = 'Use "urgent-important", "important", "urgent", or "neither".';
+	const quadrants = readValues(
+		input.quadrants,
+		(name) => QUADRANT_ORDER.find((q) => q === name),
+		"quadrant",
+		["quadrants must be an array of quadrant names.", quadrantNames],
+		quadrantNames,
+	);
+	if (!quadrants.ok) return quadrants;
 
-	let sort: TaskSort = "manual";
-	if (input.sort !== undefined) {
-		if (typeof input.sort !== "string" || !FIND_SORTS.has(input.sort)) {
-			return fail("invalid_input", 'sort must be "manual", "date", or "priority".', "Pass a valid sort value.");
-		}
-		sort = input.sort as TaskSort;
-	}
+	const sort = readWord(input.sort, FIND_SORTS, "manual", 'sort must be "manual", "date", or "priority".', "Pass a valid sort value.");
+	if (!sort.ok) return sort;
 
-	let detail: "short" | "detailed" = "short";
-	if (input.detail !== undefined) {
-		if (typeof input.detail !== "string" || !FIND_DETAILS.has(input.detail)) {
-			return fail("invalid_input", 'detail must be "short" or "detailed".', 'Pass "short" or "detailed".');
-		}
-		detail = input.detail as "short" | "detailed";
-	}
+	const detail = readWord(input.detail, FIND_DETAILS, "short", 'detail must be "short" or "detailed".', 'Pass "short" or "detailed".');
+	if (!detail.ok) return detail;
 
 	let limit = DEFAULT_LIMIT;
 	if (input.limit !== undefined) {
@@ -839,72 +843,94 @@ export function findTasksTool(
 		if (typeof input.cursor !== "string" || input.cursor === "") {
 			return fail("invalid_input", "cursor must be a non-empty string from a previous response.", "Omit cursor to start from the first page.");
 		}
-		cursor = decodeCursor(input.cursor, sort, view);
+		cursor = decodeCursor(input.cursor, sort.value, view.value);
 		if (cursor === null) {
 			return fail("invalid_input", "Invalid or mismatched cursor.", "Omit cursor to start from the first page, or keep the same view and sort.");
 		}
 	}
 
-	// Resolve scope & named references
-	const { state, index, scope } = readAccess(app, key, options);
-	const ctx = app.queryContext();
-	const readOnly = app.store.readOnlyState !== null;
+	return {
+		ok: true,
+		value: {
+			view: view.value,
+			query,
+			status: status.value,
+			date: date.value,
+			from,
+			to,
+			priorities: priorities.value,
+			quadrants: quadrants.value,
+			sort: sort.value,
+			detail: detail.value,
+			limit,
+			cursor,
+		},
+	};
+}
 
+/** What `list`, `section` and `tag` name among what the key may see. */
+interface FindPlace {
+	readonly list: Category | null;
+	/** Set when a section was asked for. A null `sectionId` means tasks without one. */
+	readonly section: { readonly sectionId: ID | null; readonly listId: ID | null } | null;
+	readonly tag: string | null;
+}
+
+/** Finds the list, section and tag, and refuses the Inbox view to a key without the Inbox. */
+function findPlace(input: Record<string, unknown>, view: FindView | null, app: CheckpointApp, state: DbData, scope: KeyScope): Checked<FindPlace> {
 	if (view === "inbox" && !scope.canSeeList(INBOX_ID)) {
 		return fail("not_found", "Inbox is not accessible to this key.", "Call logwell_get_overview to see accessible lists.");
 	}
 
 	const visibleLists = app.categories.list().filter((c) => scope.canSeeList(c.id));
-	let resolvedList: Category | null = null;
+	let list: Category | null = null;
 	if (input.list !== undefined) {
 		const match = resolveVisibleList(input.list, visibleLists);
 		if (!match.ok) return match;
-		resolvedList = match.list;
+		list = match.list;
 	}
 
-	let sectionFilter: { readonly sectionId: ID | null } | null = null;
-	let sectionListId: ID | null = null;
+	let section: FindPlace["section"] = null;
 	if (input.section !== undefined) {
-		const match = resolveVisibleSection(input.section, resolvedList, visibleLists, state);
-		if (!match.ok) return match;
-		if (match.match.kind === "none") {
-			sectionFilter = { sectionId: null };
-		} else {
-			sectionFilter = { sectionId: match.match.section.id };
-			sectionListId = match.match.list.id;
-		}
+		const found = resolveVisibleSection(input.section, list, visibleLists, state);
+		if (!found.ok) return found;
+		section = found.match.kind === "none" ? { sectionId: null, listId: null } : { sectionId: found.match.section.id, listId: found.match.list.id };
 	}
 
-	const visibleTags = scope.visibleTags();
-	let resolvedTag: string | null = null;
+	let tag: string | null = null;
 	if (input.tag !== undefined) {
-		const match = resolveVisibleTag(input.tag, visibleTags);
+		const match = resolveVisibleTag(input.tag, scope.visibleTags());
 		if (!match.ok) return match;
-		resolvedTag = match.key;
+		tag = match.key;
 	}
 
-	// An empty key scope, or the impossible AND of view="completed" with status="open", returns no tasks.
-	if (scope.listIds.size === 0 || (view === "completed" && status === "open")) {
-		return {
-			ok: true,
-			data: { today: ctx.today, displayZone: ctx.zone, readOnly, items: [], hasMore: false, nextCursor: null, truncated: false },
-		};
-	}
+	return { ok: true, value: { list, section, tag } };
+}
 
-	const effectiveStatus: TaskFilter["status"] = view === "completed" ? "completed" : status;
+/** The tasks that match, in page order, from the cursor on. */
+function collectRows(
+	state: DbData,
+	index: TaskIndex | undefined,
+	scope: KeyScope,
+	ctx: QueryContext,
+	input: FindInput,
+	place: FindPlace,
+): FindRow[] {
+	const { view, query, date, sort, cursor } = input;
+	const { list, section, tag } = place;
 
-	// Build shared TaskFilter
 	const filterDate: Pick<TaskFilter, "date" | "from" | "to"> =
-		dateMode === "this_week"
+		date === "this_week"
 			? (() => {
 					const { start, end } = thisWeekRange(ctx);
 					return { date: "range" as const, from: start, to: end };
 				})()
-			: { date: dateMode, from, to };
+			: { date, from: input.from, to: input.to };
 
+	const sectionListId = section?.listId ?? null;
 	const categoryIds: ID[] =
-		resolvedList !== null
-			? [resolvedList.id]
+		list !== null
+			? [list.id]
 			: sectionListId !== null
 				? [sectionListId]
 				: view === "inbox"
@@ -914,24 +940,24 @@ export function findTasksTool(
 						: [...scope.listIds];
 
 	const filter: TaskFilter = {
-		...emptyFilter(effectiveStatus),
+		...emptyFilter(view === "completed" ? "completed" : input.status),
 		...filterDate,
 		categoryIds,
-		priorities,
-		quadrants,
+		priorities: input.priorities,
+		quadrants: input.quadrants,
 		sort,
 	};
 
 	const completedOrder = view === "completed" && sort === "manual";
-	const { tasks: candidates, presorted } = pickCandidates(state, filter, view, sectionFilter?.sectionId, resolvedTag, dateMode, scope, sort, index);
+	const { tasks: candidates, presorted } = pickCandidates(state, filter, view, section?.sectionId, tag, date, scope, sort, index);
 
 	const rows: FindRow[] = [];
-	const tagScope = resolvedTag === null ? null : ({ kind: "tag", key: resolvedTag } as const);
+	const tagScope = tag === null ? null : ({ kind: "tag", key: tag } as const);
 	const viewScope = view === "today" || view === "upcoming" || view === "inbox" ? ({ kind: view } as const) : null;
 
 	for (const task of candidates) {
 		if (!scope.canSeeTask(task)) continue;
-		if (sectionFilter !== null && task.sectionId !== sectionFilter.sectionId) continue;
+		if (section !== null && task.sectionId !== section.sectionId) continue;
 		if (tagScope !== null && !inViewScope(task, tagScope, ctx)) continue;
 		if (viewScope !== null && !(isOpen(task) ? inViewScope(task, viewScope, ctx) : inCompletedScope(task, viewScope, ctx))) continue;
 		if (!passesFilter(task, filter, query, ctx)) continue;
@@ -942,16 +968,17 @@ export function findTasksTool(
 		rows.sort((a, b) => compareFindRows(a, b, completedOrder));
 	}
 
-	const afterCursor = cursor === null ? rows : rows.filter((r) => isAfterCursor(r, cursor, completedOrder));
+	return cursor === null ? rows : rows.filter((r) => isAfterCursor(r, cursor, completedOrder));
+}
 
-	// Lazy helpers for detailed items
-	let fallbackSubtasks: Map<ID, { total: number; done: number }> | null = null;
-	const getSubtaskCount = (id: ID): number => {
-		if (index !== undefined) return index.subtaskTotal(id);
-		if (fallbackSubtasks === null) fallbackSubtasks = subtaskCounts(state.tasks.values());
-		return fallbackSubtasks.get(id)?.total ?? 0;
-	};
-
+/** One page of `rows`: as many as the limit and the size limit allow, and the cursor to go on from. */
+function buildPage(
+	rows: readonly FindRow[],
+	input: FindInput,
+	head: Pick<FindTasksResult, "today" | "displayZone" | "readOnly">,
+	format: (task: Task) => TaskSummaryItem | TaskDetailedItem,
+): FindTasksResult {
+	const { sort, view, limit } = input;
 	const hint = "Response reached the 32 KB limit. Pass nextCursor for the next page, or narrow your filter or use detail=\"short\".";
 	const buildEnvelope = (
 		items: (TaskSummaryItem | TaskDetailedItem)[],
@@ -959,9 +986,7 @@ export function findTasksTool(
 		nextCursor: string | null,
 		truncated: boolean,
 	): FindTasksResult => ({
-		today: ctx.today,
-		displayZone: ctx.zone,
-		readOnly,
+		...head,
 		items,
 		hasMore,
 		nextCursor,
@@ -970,20 +995,16 @@ export function findTasksTool(
 	});
 
 	// Reserve budget for the envelope including a realistic cursor and truncationHint.
-	const worstCursor = afterCursor.length > 0 ? encodeCursor(afterCursor[0]!, sort, view) : "";
+	const worstCursor = rows.length > 0 ? encodeCursor(rows[0]!, sort, view) : "";
 	const envelopeBytes = jsonBytes(buildEnvelope([], true, worstCursor + "00000000", true));
 
 	const items: (TaskSummaryItem | TaskDetailedItem)[] = [];
 	const keptRows: FindRow[] = [];
 	let itemsBytes = 0;
 	let truncated = false;
-	const pageSlice = afterCursor.slice(0, limit);
 
-	for (const row of pageSlice) {
-		const formatted =
-			detail === "detailed"
-				? formatDetailedItem(row.task, state, ctx, visibleTags, getSubtaskCount)
-				: formatSummaryItem(row.task, state, ctx, visibleTags);
+	for (const row of rows.slice(0, limit)) {
+		const formatted = format(row.task);
 		const itemBytes = jsonBytes(formatted) + (items.length > 0 ? 1 : 0);
 		if (items.length > 0 && envelopeBytes + itemsBytes + itemBytes > MAX_RESPONSE_BYTES) {
 			truncated = true;
@@ -994,7 +1015,7 @@ export function findTasksTool(
 		itemsBytes += itemBytes;
 	}
 
-	let hasMore = truncated || afterCursor.length > keptRows.length;
+	let hasMore = truncated || rows.length > keptRows.length;
 	let nextCursor = hasMore && keptRows.length > 0 ? encodeCursor(keptRows[keptRows.length - 1]!, sort, view) : null;
 	let result = buildEnvelope(items, hasMore, nextCursor, truncated);
 
@@ -1007,7 +1028,45 @@ export function findTasksTool(
 		result = buildEnvelope(items, hasMore, nextCursor, truncated);
 	}
 
-	return { ok: true, data: result };
+	return result;
+}
+
+export function findTasksTool(
+	app: CheckpointApp,
+	key: AccessKey,
+	rawInput: unknown = {},
+	options: ReadToolOptions = {},
+): ToolCallResult<FindTasksResult> {
+	const checked = checkInputObject(rawInput, FIND_FIELDS);
+	if (!checked.ok) return checked;
+	const read = readFindInput(checked.input);
+	if (!read.ok) return read;
+	const input = read.value;
+
+	const { state, index, scope } = readAccess(app, key, options);
+	const found = findPlace(checked.input, input.view, app, state, scope);
+	if (!found.ok) return found;
+
+	const ctx = app.queryContext();
+	// An empty key scope, or the impossible AND of view="completed" with status="open", returns no tasks.
+	const nothing = scope.listIds.size === 0 || (input.view === "completed" && input.status === "open");
+	const rows = nothing ? [] : collectRows(state, index, scope, ctx, input, found.value);
+
+	const visibleTags = scope.visibleTags();
+	// Counted only for detailed items without an index.
+	let subtasks: ReturnType<typeof subtaskCounts> | null = null;
+	const getSubtaskCount = (id: ID): number => {
+		if (index !== undefined) return index.subtaskTotal(id);
+		subtasks ??= subtaskCounts(state.tasks.values());
+		return subtasks.get(id)?.total ?? 0;
+	};
+	const format = (task: Task) =>
+		input.detail === "detailed"
+			? formatDetailedItem(task, state, ctx, visibleTags, getSubtaskCount)
+			: formatSummaryItem(task, state, ctx, visibleTags);
+
+	const head = { today: ctx.today, displayZone: ctx.zone, readOnly: app.store.readOnlyState !== null };
+	return { ok: true, data: buildPage(rows, input, head, format) };
 }
 
 // -- logwell_get_task -----------------------------------------------------------------
