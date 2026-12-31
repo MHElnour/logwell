@@ -35,7 +35,7 @@ export function takeMoveKey(e: KeyboardEvent, cls: string, move: (card: HTMLElem
 }
 
 /** Hands the Scope's move event for the card under `rootRef` (the closest `cardSelector`) to `keyMove`, which returns whether it acted. */
-export function useMoveEvent(rootRef: RefObject<HTMLElement>, event: string, cardSelector: string, keyMove: (card: HTMLElement, key: string) => boolean): void {
+export function useMoveEvent(rootRef: RefObject<HTMLElement | null>, event: string, cardSelector: string, keyMove: (card: HTMLElement, key: string) => boolean): void {
 	const latest = useStableCallback(keyMove);
 	useLayoutEffect(() => {
 		const root = rootRef.current;

@@ -55,7 +55,7 @@ export function holdToggle(el: HTMLElement): void {
  * The completion toggle of a task row or board item: the transient `is-completing` and
  * `is-just-completed` states, and the TOGGLE_COMPLETE_EVENT listener on `el`.
  */
-export function useCompleteToggle(host: UiHost, task: Task, el: RefObject<HTMLElement>, complete?: (task: Task) => Promise<void>) {
+export function useCompleteToggle(host: UiHost, task: Task, el: RefObject<HTMLElement | null>, complete?: (task: Task) => Promise<void>) {
 	const taskRef = useRef(task);
 	taskRef.current = task;
 	const completeRef = useRef(complete);

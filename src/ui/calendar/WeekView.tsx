@@ -1,4 +1,4 @@
-import type { MutableRef } from "preact/hooks";
+import type { RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CalendarContext, type DayItem, type DrawnBlock, type FoldedWindow, type TimedSegment, dayItems, layoutWeek } from "../../domain/calendar";
 import { plural } from "../../domain/text";
@@ -64,7 +64,7 @@ export function WeekView(props: {
 	/** True while the section is shown: a hidden section cannot scroll. */
 	visible: boolean;
 	/** The grid's scroll offset, kept by the section across mode and section switches. */
-	scrollMemo: MutableRef<number | null>;
+	scrollMemo: RefObject<number | null>;
 	/** The all-day row shows every entry (true) or at most three per day (false). */
 	allDayExpanded: boolean;
 	onAllDayExpanded: (expanded: boolean) => void;
