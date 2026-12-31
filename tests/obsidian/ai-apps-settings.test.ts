@@ -349,7 +349,7 @@ describe("AI apps settings page (#282)", () => {
 		const select = modal.contentEl.querySelector<HTMLSelectElement>("select[aria-label='Access']")!;
 		const notes = () =>
 			[...modal.contentEl.querySelectorAll<HTMLElement>(".cp-settings-note")].filter((n) => !n.hidden).map((n) => n.textContent);
-		const sent = "A cloud AI app sends the tasks it reads to its provider. Note text is never sent.";
+		const sent = "A cloud AI app sends the tasks it reads to its provider. Logwell never sends note text to an AI app.";
 		const writes = "This app can also add, change and delete what it sees. Deleted tasks go to Trash, and you can undo its changes.";
 
 		expect([...select.options].map((o) => o.textContent)).toEqual(["Read only", "Read and write"]);

@@ -155,7 +155,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 				"div",
 				"cp-settings-note",
 				{},
-				"A cloud AI app sends the tasks it reads to its provider. Note text is never sent.",
+				"A cloud AI app sends the tasks it reads to its provider. Logwell never sends note text to an AI app.",
 			);
 
 			const foot = el(form, "div", "cp-settings-foot");

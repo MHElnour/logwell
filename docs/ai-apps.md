@@ -44,7 +44,7 @@ The first one works with any key. The others need **Read and write**, and the la
 Some things stay closed to every key. No key can ever:
 
 - Delete tasks permanently or empty the Trash.
-- Read, create, change or delete your Markdown notes. It sees a linked note's file path and whether the note exists, never its text.
+- Read, create, change or delete your Markdown notes. It sees a linked note's file path and whether the note exists, never its text. An app that can open files on your computer, such as Claude Code, can still read your notes by itself.
 - Export, import or restore backups.
 - Use TickTick sync or see your TickTick token.
 - Change Logwell settings or keys.
@@ -67,12 +67,17 @@ Anyone who has a key, and can run a program on this computer, can read what the 
 
 So keep each key to yourself. To take a key back, choose **Revoke** on it, and it stops at once.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/new-access-key-dark.png">
+  <img src="images/new-access-key-light.png" alt="The New access key window with Claude Code as the app, Read and write access, all lists, and two notes on what the app can change and what is sent to its provider">
+</picture>
+
 1. Choose **New access key**.
 2. Choose the **App**.
 3. Give the key a **Name**. Logwell fills in the app's name.
 4. Choose **Access**: **Read only** or **Read and write**. It starts on **Read only**. With **Read and write**, a note says that the app can also add, change and delete what it sees.
 5. Choose **Lists**: all lists, or only the ones you pick, for example Home. The app cannot see the other lists.
-6. Read the note: a cloud AI app sends the tasks it reads to its provider. Note text is never sent.
+6. Read the note: a cloud AI app sends the tasks it reads to its provider. Logwell never sends note text to an AI app.
 7. Choose **Create**.
 
 Logwell then shows the setup steps for your app, with the key already filled in. **The key is shown only this once.** Logwell stores a one-way fingerprint of it and cannot show it again.
