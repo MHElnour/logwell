@@ -180,7 +180,7 @@ export function buildList(
 ): ViewList {
 	const p = prepare(state, view, ctx, filter, text, held, options.index);
 	return {
-		groups: openGroups(state, view, ctx, filter, options.groupBy, p),
+		groups: viewGroups(state, view, ctx, filter, options.groupBy, p),
 		completed: options.completed === false ? [] : completedOf(state, view, ctx, held, p),
 	};
 }
@@ -199,7 +199,7 @@ interface Prepared {
 	keep: (task: Task) => boolean;
 	/** The tasks completed a moment ago, still shown for their check animation. */
 	held: ReadonlySet<ID>;
-	/** `tasks` are in sort order (the index's candidates of Inbox and a list), so the rows need not sort them. */
+	/** `tasks` are in sort order (the index's candidates of Inbox and a list), so their rows skip the sort (`arrangeHierarchy` `presorted`). */
 	sorted: boolean;
 }
 
@@ -228,17 +228,6 @@ function prepare(state: DbData, view: TaskView, ctx: QueryContext, filter: TaskF
 	return { tasks, shown, keep: (t) => held.has(t.id) || isKeptUnderParent(t, state.tasks, shown), held, sorted };
 }
 
-function openGroups(
-	state: DbData,
-	view: TaskView,
-	ctx: QueryContext,
-	filter: TaskFilter,
-	groupBy: GroupBy | undefined,
-	{ tasks, keep, held, sorted }: Prepared,
-): ViewGroup[] {
-	return viewGroups(state, view, ctx, filter, tasks, keep, groupBy, sorted, held);
-}
-
 /**
  * Splits `entries` into buckets by `keyOf` of each top-level row. A nested subtask (depth 1) follows
  * the row before it, so it stays under its parent whatever its own values are.
@@ -259,19 +248,14 @@ function bucketize<K>(entries: ListEntry[], keyOf: (t: Task) => K): Map<K, ListE
 	return buckets;
 }
 
-/** Rows of `view` where `keepTask` decides which completed tasks show among the open ones, grouped as `groupBy` says. */
+/** The open rows of `view`, with the completed tasks `Prepared.keep` shows among them, grouped as `groupBy` says. */
 function viewGroups(
 	state: DbData,
 	view: TaskView,
 	ctx: QueryContext,
 	filter: TaskFilter,
-	tasks: Task[],
-	keepTask: (t: Task) => boolean,
-	groupBy?: GroupBy,
-	/** `tasks` are in sort order: Inbox and list rows then skip their sort (`arrangeHierarchy` `presorted`). */
-	sorted = false,
-	/** The tasks completed a moment ago; Today keeps them in their group. */
-	held: ReadonlySet<ID> = NO_IDS,
+	groupBy: GroupBy | undefined,
+	{ tasks, keep: keepTask, sorted, held }: Prepared,
 ): ViewGroup[] {
 	const byId = state.tasks;
 	const scope = completedScope(view);
@@ -421,7 +405,7 @@ export function buildBoard(
 	index?: TaskIndex,
 ): BoardColumn[] {
 	// A column's open rows and Completed group start from the same filtered tasks and shown rows: made once.
-	const openOf = (p: Prepared, groupBy?: GroupBy): ViewGroup[] => openGroups(state, view, ctx, filter, groupBy, p);
+	const openOf = (p: Prepared, groupBy?: GroupBy): ViewGroup[] => viewGroups(state, view, ctx, filter, groupBy, p);
 	const doneOf = (p: Prepared): ListEntry[] => completedOf(state, view, ctx, held, p);
 	switch (view.kind) {
 		case "today": {
