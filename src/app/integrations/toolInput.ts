@@ -2,7 +2,7 @@ import { sectionsOfList } from "../../domain/sections";
 import { resolveTagName, tagNamesOf, tagsByLabel } from "../../domain/tags";
 import { categoryNameKey, listsInSidebarOrder, resolveListName } from "../../domain/tasks";
 import { normalizedText } from "../../domain/text";
-import { type Category, type ID, type Tag, type Task, isRecord } from "../../domain/types";
+import { type Category, type ID, PRIORITIES, PRIORITY_NAME, type Priority, type Tag, type Task, isRecord } from "../../domain/types";
 import type { DbData } from "../../persistence/schema";
 import type { KeyScope, ToolErrorCode } from "./keys";
 
@@ -50,6 +50,52 @@ export function readWord<W extends string, U extends W | null>(raw: unknown, wor
 	if (raw === undefined) return { ok: true, value: unset };
 	const word = words.find((w) => w === raw);
 	return word === undefined ? fail("invalid_input", message, nextStep) : { ok: true, value: word };
+}
+
+export const PRIORITY_BY_NAME: ReadonlyMap<unknown, Priority> = new Map(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
+
+const TYPES: Readonly<Record<string, { readonly words: string; readonly has: (value: unknown) => boolean }>> = {
+	string: { words: "text", has: (v) => typeof v === "string" },
+	integer: { words: "a whole number", has: Number.isInteger },
+	boolean: { words: "true or false", has: (v) => typeof v === "boolean" },
+	array: { words: "a list", has: Array.isArray },
+	object: { words: "an object", has: isRecord },
+	null: { words: "null", has: (v) => v === null },
+};
+
+/**
+ * What is wrong with the shape of `value`, the first thing only, or null: a type, a word, a field that is missing or
+ * unknown. It reads what the input schemas use, where a `oneOf` lists objects told apart by their `kind`, and maybe null.
+ * Whether a value makes sense (a range, a date) is for the services.
+ */
+export function shapeProblem(value: unknown, schema: Record<string, unknown>, name = ""): string | null {
+	const called = name === "" ? "It" : name;
+	if (Array.isArray(schema.oneOf)) {
+		const forms = schema.oneOf as { type: string; properties?: { kind: { const: string } } }[];
+		const form = forms.find((f) => (f.type === "null" ? value === null : isRecord(value) && f.properties?.kind.const === value.kind));
+		if (form !== undefined) return shapeProblem(value, form, name);
+		return `${called} must have a kind, one of: ${forms.flatMap((f) => f.properties?.kind.const ?? []).join(", ")}.`;
+	}
+	const types = [schema.type].flat() as string[];
+	if (!types.some((t) => TYPES[t]!.has(value))) return `${called} must be ${types.map((t) => TYPES[t]!.words).join(" or ")}.`;
+	if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return `${called} must be one of: ${schema.enum.join(", ")}.`;
+	if (Array.isArray(value)) return firstProblem(value, (item, i) => shapeProblem(item, schema.items as Record<string, unknown>, `${name}[${i}]`));
+	if (!isRecord(value)) return null;
+	const checked = checkInputObject(value, schema);
+	if (!checked.ok) return `${checked.error.message} ${checked.error.nextStep}`;
+	const fields = schema.properties as Record<string, Record<string, unknown>>;
+	const path = (field: string) => (name === "" ? field : `${name}.${field}`);
+	const missing = ((schema.required ?? []) as string[]).find((field) => value[field] === undefined);
+	if (missing !== undefined) return `${path(missing)} is required.`;
+	return firstProblem(Object.entries(value), ([field, v]) => shapeProblem(v, fields[field]!, path(field)));
+}
+
+function firstProblem<T>(items: readonly T[], problemOf: (item: T, i: number) => string | null): string | null {
+	for (const [i, item] of items.entries()) {
+		const problem = problemOf(item, i);
+		if (problem !== null) return problem;
+	}
+	return null;
 }
 
 /** The lists the key may see, in sidebar order. */

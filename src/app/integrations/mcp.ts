@@ -1,8 +1,9 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
-import type { AccessKey, ActivityLog, ActivityOutcome, KeyAccess } from "./keys";
+import type { AccessKey, ActivityLog, ActivityOutcome } from "./keys";
 import type { ToolError } from "./toolInput";
-import { canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
+import { type ToolName, isToolName } from "./toolSchemas";
+import { type TaskDetailResult, canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 
@@ -103,13 +104,12 @@ interface ToolCallOutcome {
 
 async function executeToolCall(
 	id: JsonRpcId,
-	toolName: string,
-	scope: KeyAccess,
+	toolName: ToolName,
 	rawArgs: unknown,
 	input: McpRequestInput,
 	is2026: boolean,
 ): Promise<ToolCallOutcome> {
-	if (!canKeyUseScope(input.key, scope)) {
+	if (!canKeyUseScope(input.key, lookupToolScope(toolName))) {
 		const error: ToolError = {
 			code: "forbidden_scope",
 			message: `This key has read-only access and cannot use ${toolName}.`,
@@ -124,7 +124,7 @@ async function executeToolCall(
 	}
 
 	try {
-		const { result, taskId } = await runTool(input.app, input.key, toolName, rawArgs);
+		const result = await runTool(input.app, input.key, toolName, rawArgs);
 		if (!result.ok) {
 			return {
 				outcome: result.error.code,
@@ -134,7 +134,8 @@ async function executeToolCall(
 		}
 		return {
 			outcome: "ok",
-			taskId,
+			// Recent activity names the task that was read; the tools that change something can name many.
+			taskId: toolName === "logwell_get_task" ? (result.data as TaskDetailResult).task.id : null,
 			response: jsonRpcResult(id, toolSuccessResponse(result.data, is2026, input.serverVersion)),
 		};
 	} catch {
@@ -157,15 +158,14 @@ async function handleToolsCall(
 		return jsonRpcError(id, -32602, "Tool name is required.", 200);
 	}
 
-	const scope = lookupToolScope(toolName);
-	if (scope === undefined) {
+	if (!isToolName(toolName)) {
 		return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`, 200);
 	}
 
 	const rawArgs = Object.hasOwn(params, "arguments") && params.arguments !== undefined ? params.arguments : {};
 	// Taken before the wait: the call belongs to the database it was made for.
 	const dbId = input.app.store.storableDbId();
-	const executed = await executeToolCall(id, toolName, scope, rawArgs, input, is2026);
+	const executed = await executeToolCall(id, toolName, rawArgs, input, is2026);
 	input.activityLog.record(dbId, {
 		keyId: input.key.id,
 		keyName: input.key.name,

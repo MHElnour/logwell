@@ -10,11 +10,13 @@ import {
 	findTasksTool,
 	getOverviewTool,
 	getTaskTool,
+	runTool,
 	type FindTasksResult,
 	type OverviewResult,
 	type ReadToolOptions,
 	type TaskDetailResult,
 } from "../../src/app/integrations/tools";
+import type { ToolName } from "../../src/app/integrations/toolSchemas";
 import { MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
 import { type ID, INBOX_ID } from "../../src/domain/types";
 import { type AppHarness, type AppHarnessOptions, appHarness } from "./harness";
@@ -29,6 +31,8 @@ export interface IntegrationsHarness extends AppHarness {
 	overview(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<OverviewResult>;
 	findTasks(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<FindTasksResult>;
 	getTask(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<TaskDetailResult>;
+	/** Runs a tool that changes something, with a key for all lists that may write unless `key` is given. */
+	change(tool: ToolName, input: Record<string, unknown>, key?: AccessKey): Promise<ToolCallResult<Record<string, unknown>>>;
 	mcp(
 		input: Pick<McpRequestInput, "headers" | "body" | "key"> &
 			Partial<Pick<McpRequestInput, "serverVersion" | "activityLog">>,
@@ -67,6 +71,7 @@ export async function integrationsHarness(options: AppHarnessOptions = {}): Prom
 		overview: (key, input = {}, opts) => getOverviewTool(h.app, key, input, opts),
 		findTasks: (key, input = {}, opts) => findTasksTool(h.app, key, input, opts),
 		getTask: (key, input = {}, opts) => getTaskTool(h.app, key, input, opts),
+		change: (tool, input, key = makeKey({ name: "Claude", access: "write" })) => runTool(h.app, key, tool, input) as Promise<ToolCallResult<Record<string, unknown>>>,
 		mcp: (input) =>
 			handleMcpRequest({
 				headers: input.headers,

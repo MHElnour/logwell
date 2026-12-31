@@ -31,7 +31,6 @@ import {
 	INBOX_NAME,
 	type Instant,
 	type LocalDate,
-	PRIORITIES,
 	PRIORITY_NAME,
 	type Priority,
 	type RepeatEnd,
@@ -50,6 +49,7 @@ import { type AccessKey, type KeyAccess, type KeyScope, type ToolErrorCode, reso
 import {
 	type Checked,
 	MAX_RESPONSE_BYTES,
+	PRIORITY_BY_NAME,
 	type SectionFilter,
 	type ToolCallResult,
 	checkInputObject,
@@ -74,11 +74,15 @@ import {
 	MAX_LIMIT,
 	MAX_QUERY_LENGTH,
 	type McpToolDefinition,
-	READ_TOOL_DEFINITIONS,
+	TOOL_DEFINITIONS,
+	TOOL_LABELS,
+	type ToolName,
 	inputSchemaOf,
+	isToolName,
 } from "./toolSchemas";
+import { createTasksTool, deleteTool, organizeTool, setTasksDoneTool, undoTool, updateTasksTool } from "./writeTools";
 
-// Shared read tools over Logwell's services, domain rules and task index.
+// The tools that read, over Logwell's domain rules and task index, and the one place that runs a tool by name.
 
 export const OVERVIEW_LISTS_MAX_BYTES = 20 * 1024;
 export const DEFAULT_LIMIT = 25;
@@ -331,7 +335,6 @@ export function getOverviewTool(
 
 type FindView = (typeof FIND_VIEWS)[number];
 type FindDate = DateFilter | "this_week";
-const PRIORITY_BY_NAME: ReadonlyMap<unknown, Priority> = new Map(PRIORITIES.map((p) => [PRIORITY_NAME[p], p]));
 
 interface FindRow {
 	readonly task: Task;
@@ -911,52 +914,16 @@ export function getTaskTool(
 	return { ok: true, data: buildTaskResult(subtasks, subtasks.length < allSubtasks.length) };
 }
 
-// -- Dispatch metadata ----------------------------------------------------------------
-
-export type ToolName =
-	| "logwell_get_overview"
-	| "logwell_find_tasks"
-	| "logwell_get_task"
-	| "logwell_create_task"
-	| "logwell_update_task"
-	| "logwell_set_task_done"
-	| "logwell_move_repeat_date"
-	| "logwell_trash_task"
-	| "logwell_create_tag";
-
-/** Short user-facing label for every tool name, shown in Recent activity. */
-export const TOOL_LABELS: Readonly<Record<ToolName, string>> = {
-	logwell_get_overview: "Read lists and counts",
-	logwell_find_tasks: "Search tasks",
-	logwell_get_task: "Read one task",
-	logwell_create_task: "Create task",
-	logwell_update_task: "Edit task",
-	logwell_set_task_done: "Change task status",
-	logwell_move_repeat_date: "Move repeat date",
-	logwell_trash_task: "Move task to Trash",
-	logwell_create_tag: "Create tag",
-};
+// -- running a tool by name -----------------------------------------------------------
 
 /** Returns the human-readable label for a tool name, falling back to the raw name if unknown. */
 export function toolDisplayLabel(name: string): string {
-	return Object.hasOwn(TOOL_LABELS, name) ? TOOL_LABELS[name as ToolName] : name;
+	return isToolName(name) ? TOOL_LABELS[name] : name;
 }
 
-const TOOL_SCOPES: ReadonlyMap<string, KeyAccess> = new Map<ToolName, KeyAccess>([
-	["logwell_get_overview", "read"],
-	["logwell_find_tasks", "read"],
-	["logwell_get_task", "read"],
-	["logwell_create_task", "write"],
-	["logwell_update_task", "write"],
-	["logwell_set_task_done", "write"],
-	["logwell_move_repeat_date", "write"],
-	["logwell_trash_task", "write"],
-	["logwell_create_tag", "write"],
-]);
-
-/** The access a key needs to use a tool, or undefined for an unknown tool. */
-export function lookupToolScope(name: string): KeyAccess | undefined {
-	return TOOL_SCOPES.get(name);
+/** The access a key needs to use a tool. */
+export function lookupToolScope(name: ToolName): KeyAccess {
+	return TOOL_DEFINITIONS.find((tool) => tool.name === name)!.annotations.readOnlyHint === true ? "read" : "write";
 }
 
 /** Whether a key's permissions cover a tool's required scope. */
@@ -964,33 +931,24 @@ export function canKeyUseScope(key: Pick<AccessKey, "access">, scope: KeyAccess)
 	return scope === "read" || key.access === "write";
 }
 
-/** Lists available tools for `key` in fixed order. Only the three read tools are currently enabled. */
+/** The tools `key` can use, in fixed order. */
 export function listToolsForKey(key: Pick<AccessKey, "access">): readonly McpToolDefinition[] {
-	return READ_TOOL_DEFINITIONS.filter((tool) => {
-		const scope = TOOL_SCOPES.get(tool.name);
-		return scope !== undefined && canKeyUseScope(key, scope);
-	});
+	return TOOL_DEFINITIONS.filter((tool) => canKeyUseScope(key, lookupToolScope(tool.name)));
 }
 
-/** Runs a tool by name and returns its result alongside the affected task ID (when applicable). */
-export async function runTool(
-	app: CheckpointApp,
-	key: AccessKey,
-	name: string,
-	args: unknown,
-): Promise<{ readonly result: ToolCallResult<unknown>; readonly taskId: ID | null }> {
-	if (name === "logwell_get_overview") {
-		return { result: getOverviewTool(app, key, args), taskId: null };
-	}
-	if (name === "logwell_find_tasks") {
-		return { result: findTasksTool(app, key, args), taskId: null };
-	}
-	if (name === "logwell_get_task") {
-		const result = getTaskTool(app, key, args);
-		return { result, taskId: result.ok ? result.data.task.id : null };
-	}
-	return {
-		result: fail("forbidden_scope", `Tool "${name}" is not available in this version of Logwell.`, "Call tools/list to see available tools."),
-		taskId: null,
-	};
+const RUN_TOOL: Readonly<Record<ToolName, (app: CheckpointApp, key: AccessKey, args: unknown) => ToolCallResult<unknown> | Promise<ToolCallResult<unknown>>>> = {
+	logwell_get_overview: getOverviewTool,
+	logwell_find_tasks: findTasksTool,
+	logwell_get_task: getTaskTool,
+	logwell_create_tasks: createTasksTool,
+	logwell_update_tasks: updateTasksTool,
+	logwell_set_tasks_done: setTasksDoneTool,
+	logwell_organize: organizeTool,
+	logwell_delete: deleteTool,
+	logwell_undo: undoTool,
+};
+
+/** Runs a tool by name. */
+export async function runTool(app: CheckpointApp, key: AccessKey, name: ToolName, args: unknown): Promise<ToolCallResult<unknown>> {
+	return RUN_TOOL[name](app, key, args);
 }

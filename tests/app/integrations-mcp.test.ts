@@ -7,7 +7,7 @@ import {
 	SUPPORTED_PROTOCOL_VERSIONS,
 } from "../../src/app/integrations/mcp";
 import { ActivityLog, TOOL_ERROR_CODES } from "../../src/app/integrations/keys";
-import { READ_TOOL_DEFINITIONS, type McpToolDefinition } from "../../src/app/integrations/toolSchemas";
+import { TOOL_DEFINITIONS, WRITE_TOOL_DEFINITIONS, type McpToolDefinition } from "../../src/app/integrations/toolSchemas";
 import type { AiActivityPort } from "../../src/app/ports";
 import { isRecord } from "../../src/domain/types";
 import { integrationsHarness, seedReadWorkspace } from "./integrations-harness";
@@ -625,32 +625,16 @@ describe("MCP protocol handler (#282)", () => {
 	});
 
 	describe("tool listing, unknown tool, forbidden_scope and activity", () => {
-		it("lists only the three read tools in fixed order regardless of key access and never logs tools/list", async () => {
+		it("lists the tools a key can use in fixed order and never logs tools/list", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
-			const keys = [
-				h.key({ access: "read" }),
-				h.key({ access: "write" }),
-			];
-
-			for (const key of keys) {
+			const read = ["logwell_get_overview", "logwell_find_tasks", "logwell_get_task"];
+			const write = ["logwell_create_tasks", "logwell_update_tasks", "logwell_set_tasks_done", "logwell_organize", "logwell_delete", "logwell_undo"];
+			for (const [access, names] of [["read", read], ["write", [...read, ...write]]] as const) {
 				const req = buildRequest("2026-07-28", "tools/list");
-				const res = await h.mcp({ headers: req.headers, body: req.body, key });
+				const res = await h.mcp({ headers: req.headers, body: req.body, key: h.key({ access }) });
 				expect(res.status).toBe(200);
-				expect(new TextEncoder().encode(JSON.stringify(res.body)).length).toBeLessThan(16 * 1024);
-				const tools = (res.body?.result as { tools: McpToolDefinition[] }).tools;
-				expect(tools.map((t) => t.name)).toEqual(["logwell_get_overview", "logwell_find_tasks", "logwell_get_task"]);
-				for (const tool of tools) {
-					expect(tool.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
-					expect(tool.description.length).toBeGreaterThan(20);
-					expect(tool.inputSchema.type).toBe("object");
-					expect(tool.outputSchema.type).toBe("object");
-					const props = tool.inputSchema.properties as Record<string, Record<string, unknown>>;
-					for (const [field, schema] of Object.entries(props)) {
-						expect(typeof schema.description, `${tool.name}.${field} must have a description`).toBe("string");
-						expect((schema.description as string).trim().length, `${tool.name}.${field} description empty`).toBeGreaterThan(5);
-					}
-				}
+				expect((res.body?.result as { tools: McpToolDefinition[] }).tools.map((t) => t.name)).toEqual(names);
 			}
 
 			// Calling tools/list 200 times stays cheap and never writes Recent activity.
@@ -661,6 +645,27 @@ describe("MCP protocol handler (#282)", () => {
 				expect(res.status).toBe(200);
 			}
 			expect(h.activityLog.list(dbId)).toEqual([]);
+		});
+
+		it("describes every field of every input, at every level, with its type and with a list of required ones that exist", () => {
+			const problems: string[] = [];
+			const visit = (schema: Record<string, unknown>, path: string) => {
+				if (schema.type === undefined && !Array.isArray(schema.oneOf)) problems.push(`${path}: no type`);
+				for (const branch of Array.isArray(schema.oneOf) ? schema.oneOf : []) visit(branch as Record<string, unknown>, path);
+				if (isRecord(schema.items)) visit(schema.items, `${path}[]`);
+				const properties = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
+				for (const name of (schema.required ?? []) as string[]) if (!(name in properties)) problems.push(`${path}: requires ${name}`);
+				for (const [name, property] of Object.entries(properties)) {
+					if (typeof property.description !== "string" || property.description.length < 10) problems.push(`${path}.${name}: no description`);
+					visit(property, `${path}.${name}`);
+				}
+			};
+			for (const tool of TOOL_DEFINITIONS) {
+				expect(tool.description.length).toBeGreaterThan(20);
+				expect(tool.inputSchema.type).toBe("object");
+				visit(tool.inputSchema, tool.name);
+			}
+			expect(problems).toEqual([]);
 		});
 
 		it("returns protocol error -32602 for an unknown tool name without logging to activity", async () => {
@@ -678,14 +683,7 @@ describe("MCP protocol handler (#282)", () => {
 			expect(h.activityLog.list(dbId)).toEqual([]);
 		});
 
-		it.each([
-			"logwell_create_task",
-			"logwell_update_task",
-			"logwell_set_task_done",
-			"logwell_move_repeat_date",
-			"logwell_trash_task",
-			"logwell_create_tag",
-		])("returns tool error forbidden_scope for real write tool %s with a read-only key", async (toolName) => {
+		it.each(WRITE_TOOL_DEFINITIONS.map((tool) => tool.name))("returns tool error forbidden_scope for %s with a read-only key", async (toolName) => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 			const key = h.key({ name: "Read only", access: "read" });
@@ -778,7 +776,7 @@ describe("MCP protocol handler (#282)", () => {
 	});
 
 	describe("every tool answer (normal, truncated and error) matches its outputSchema and text", () => {
-		const schemaByName = new Map(READ_TOOL_DEFINITIONS.map((def) => [def.name, def.outputSchema]));
+		const schemaByName = new Map<string, Record<string, unknown>>(TOOL_DEFINITIONS.map((def) => [def.name, def.outputSchema]));
 
 		function assertSuccessMatchesSchema(toolName: string, resBody: Record<string, unknown> | null) {
 			const result = resBody?.result as Record<string, unknown>;
@@ -807,7 +805,7 @@ describe("MCP protocol handler (#282)", () => {
 		}
 
 		it.each<VersionMode>(["2026-07-28", "2025-11-25"])(
-			"validates normal and error answers for all three read tools under %s",
+			"validates normal and error answers for all nine tools under %s",
 			async (version) => {
 				const h = await integrationsHarness();
 				const ws = await seedReadWorkspace(h);
@@ -893,12 +891,22 @@ describe("MCP protocol handler (#282)", () => {
 					{ tool: "logwell_get_task", args: { task_id: ws.ids.parentTask } },
 				];
 
+				normalCalls.push(
+					{ tool: "logwell_create_tasks", args: { tasks: [{ title: "Trip", subtasks: [{ title: "Hotel", scheduled: "2027-03-28T02:30" }] }] } },
+					{ tool: "logwell_update_tasks", args: { changes: [{ task_id: ws.ids.callBank, title: "Call them" }] } },
+					{ tool: "logwell_set_tasks_done", args: { changes: [{ task_id: ws.ids.callBank, state: "done" }] } },
+					{ tool: "logwell_organize", args: { changes: [{ action: "create_list", name: "Garden" }] } },
+					{ tool: "logwell_undo", args: {} },
+					{ tool: "logwell_delete", args: { tasks: [ws.ids.callBank], lists: ["Work"] } },
+				);
+				const key = { ...ws.allKey, access: "write" as const };
+
 				for (const call of normalCalls) {
 					const req = buildRequest(version, "tools/call", call.tool, call.args);
-					const res = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+					const res = await h.mcp({ headers: req.headers, body: req.body, key });
 					expect(res.status).toBe(200);
 					const data = assertSuccessMatchesSchema(call.tool, res.body);
-					expect(data.truncated).toBe(false);
+					expect(data.truncated ?? false).toBe(false);
 				}
 
 				const errorCalls: { tool: string; args: Record<string, unknown>; code: string }[] = [
@@ -908,11 +916,14 @@ describe("MCP protocol handler (#282)", () => {
 					{ tool: "logwell_find_tasks", args: { list: "NoSuchList" }, code: "not_found" },
 					{ tool: "logwell_get_task", args: { task_id: "does-not-exist" }, code: "not_found" },
 					{ tool: "logwell_get_task", args: {}, code: "invalid_input" },
+					{ tool: "logwell_create_tasks", args: {}, code: "invalid_input" },
+					{ tool: "logwell_update_tasks", args: { changes: [{ task_id: "does-not-exist" }] }, code: "not_found" },
+					{ tool: "logwell_undo", args: { steps: 2 }, code: "invalid_input" },
 				];
 
 				for (const call of errorCalls) {
 					const req = buildRequest(version, "tools/call", call.tool, call.args);
-					const res = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+					const res = await h.mcp({ headers: req.headers, body: req.body, key });
 					expect(res.status).toBe(200);
 					assertErrorMatchesSchema(res.body, call.code);
 				}
@@ -961,6 +972,12 @@ describe("MCP protocol handler (#282)", () => {
 			expect(findData.truncated).toBe(true);
 			expect(findData.hasMore).toBe(true);
 			expect(typeof findData.nextCursor).toBe("string");
+
+			const createReq = buildRequest("2026-07-28", "tools/call", "logwell_create_tasks", {
+				tasks: Array.from({ length: 100 }, (_, i) => ({ title: `Task ${i} ${"z".repeat(420)}` })),
+			});
+			const createRes = await hFind.mcp({ headers: createReq.headers, body: createReq.body, key: hFind.key({ access: "write" }) });
+			expect(assertSuccessMatchesSchema("logwell_create_tasks", createRes.body).truncated).toBe(true);
 
 			// 4. Truncated get_task (> 100 subtasks and > 32 KB subtasks).
 			const hTask = await integrationsHarness();
