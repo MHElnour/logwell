@@ -503,82 +503,57 @@ export interface SidebarCountsOptions {
 export function sidebarCounts(state: DbData, ctx: QueryContext, index?: TaskIndex, options?: SidebarCountsOptions): SidebarCounts {
 	const listIds = options?.listIds;
 	const wantOverdue = options?.overdue === true;
-	if (listIds !== undefined && listIds.size === 0) {
-		return {
-			today: 0,
-			...(wantOverdue ? { overdue: 0 } : {}),
-			upcoming: 0,
-			categories: new Map(),
-			tags: new Map(),
-			completed: 0,
-			trash: state.trash.size,
-		};
-	}
-	const fromIndex = index?.counts(state);
-	if (fromIndex !== undefined) {
-		let today = 0;
-		let overdue = 0;
-		let upcoming = 0;
-		for (const t of fromIndex.dated) {
-			if ((listIds !== undefined && !listIds.has(t.categoryId)) || !isOpen(t)) continue;
-			const due = isDueByToday(t, ctx);
-			if (due) today++;
-			if (wantOverdue && isOverdue(t, ctx)) overdue++;
-			if (inUpcoming(t, ctx, due)) upcoming++;
-		}
-		if (listIds === undefined) {
-			return {
-				today,
-				...(wantOverdue ? { overdue } : {}),
-				upcoming,
-				categories: fromIndex.lists,
-				tags: fromIndex.tags,
-				completed: fromIndex.completed,
-				trash: state.trash.size,
-			};
-		}
-		const categories = new Map<ID, number>();
-		let completed = 0;
-		for (const id of listIds) {
-			const open = index!.openCount(id);
-			if (open > 0) categories.set(id, open);
-			completed += index!.completedCount(id);
-		}
-		const tags = index!.tagOpenCountsInLists(state, listIds) ?? new Map<string, number>();
-		return {
-			today,
-			...(wantOverdue ? { overdue } : {}),
-			upcoming,
-			categories,
-			tags,
-			completed,
-			trash: state.trash.size,
-		};
-	}
+	let today = 0;
 	let overdue = 0;
-	const counts: SidebarCounts = {
-		today: 0,
-		upcoming: 0,
-		categories: new Map(),
-		tags: new Map(),
-		completed: 0,
+	let upcoming = 0;
+	let completed = 0;
+	let categories = new Map<ID, number>();
+	let tags = new Map<string, number>();
+	const countDates = (t: Task): void => {
+		const due = isDueByToday(t, ctx);
+		if (due) today++;
+		if (wantOverdue && isOverdue(t, ctx)) overdue++;
+		if (inUpcoming(t, ctx, due)) upcoming++;
+	};
+	// An empty set of lists has nothing to count, so no task is read.
+	if (listIds?.size !== 0) {
+		const fromIndex = index?.counts(state);
+		if (fromIndex !== undefined) {
+			for (const t of fromIndex.dated) {
+				if ((listIds === undefined || listIds.has(t.categoryId)) && isOpen(t)) countDates(t);
+			}
+			if (listIds === undefined) {
+				({ lists: categories, tags, completed } = fromIndex);
+			} else {
+				for (const id of listIds) {
+					const open = index!.openCount(id);
+					if (open > 0) categories.set(id, open);
+					completed += index!.completedCount(id);
+				}
+				tags = index!.tagOpenCountsInLists(state, listIds) ?? tags;
+			}
+		} else {
+			for (const t of state.tasks.values()) {
+				if (listIds !== undefined && !listIds.has(t.categoryId)) continue;
+				if (!isOpen(t)) {
+					completed++;
+					continue;
+				}
+				countDates(t);
+				categories.set(t.categoryId, (categories.get(t.categoryId) ?? 0) + 1);
+				for (const k of expandedTagKeys(t.tagKeys)) tags.set(k, (tags.get(k) ?? 0) + 1);
+			}
+		}
+	}
+	return {
+		today,
+		...(wantOverdue ? { overdue } : {}),
+		upcoming,
+		categories,
+		tags,
+		completed,
 		trash: state.trash.size,
 	};
-	for (const t of state.tasks.values()) {
-		if (listIds !== undefined && !listIds.has(t.categoryId)) continue;
-		if (!isOpen(t)) {
-			counts.completed++;
-			continue;
-		}
-		const due = isDueByToday(t, ctx);
-		if (due) counts.today++;
-		if (wantOverdue && isOverdue(t, ctx)) overdue++;
-		if (inUpcoming(t, ctx, due)) counts.upcoming++;
-		counts.categories.set(t.categoryId, (counts.categories.get(t.categoryId) ?? 0) + 1);
-		for (const k of expandedTagKeys(t.tagKeys)) counts.tags.set(k, (counts.tags.get(k) ?? 0) + 1);
-	}
-	if (wantOverdue) counts.overdue = overdue;
-	return counts;
 }
 
 /** A part of the tasks a view reads: the dated ones (`isDated`) or the open ones. */

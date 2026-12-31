@@ -42,6 +42,28 @@ describe("views, export and import", () => {
 			expect(sidebarCounts(h.app.store.state, ctx)).toMatchObject({ today: 3, upcoming: 1 });
 		});
 
+		it.each([
+			["every task", false],
+			["the task index", true],
+		])("sidebar counts read from %s: overdue only when asked for, and no lists count only the Trash", async (_name, indexed) => {
+			const h = await appHarness();
+			const t = h.app.tasks;
+			const home = await h.app.categories.create("Home");
+			await t.create({ title: "Overdue", categoryId: home.id, scheduled: { kind: "date", date: "2026-09-29" }, newTags: ["calls"] });
+			await t.create({ title: "Friday", scheduled: { kind: "date", date: "2026-10-02" } });
+			await t.complete((await t.create({ title: "Done", categoryId: home.id })).task.id);
+			await t.delete((await t.create({ title: "Gone" })).task.id);
+			const index = indexed ? t.lists : undefined;
+			const count = (options?: Parameters<typeof sidebarCounts>[3]) => sidebarCounts(h.app.store.state, h.app.queryContext(), index, options);
+			const all = { today: 1, upcoming: 1, categories: new Map([[home.id, 1], ["inbox", 1]]), tags: new Map([["calls", 1]]), completed: 1, trash: 1 };
+			const one = { ...all, upcoming: 0, categories: new Map([[home.id, 1]]) };
+			const none = { today: 0, upcoming: 0, categories: new Map(), tags: new Map(), completed: 0, trash: 1 };
+			for (const [listIds, want] of [[undefined, all], [new Set([home.id]), one], [new Set<string>(), none]] as const) {
+				expect(count({ listIds })).toStrictEqual(want);
+				expect(count({ listIds, overdue: true })).toStrictEqual({ ...want, overdue: want.today });
+			}
+		});
+
 		it("#125: a held overdue task completed a moment ago stays in Overdue, in the list and on the board", async () => {
 			const h = await appHarness();
 			const t = h.app.tasks;
