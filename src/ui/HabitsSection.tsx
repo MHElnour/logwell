@@ -122,7 +122,7 @@ export function HabitsSection(props: {
 		);
 	}
 
-	const share = (d: LocalDate) => dayShare(habitsOn(active, d), index, d, today);
+	const share = (d: LocalDate) => dayShare(habitsOn(active, d), index, d);
 	const { met, scheduled } = share(date);
 	return (
 		<div class="cp-habits" ref={rootRef}>

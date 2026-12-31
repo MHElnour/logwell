@@ -954,7 +954,6 @@ describe("finish runs the tick logic first", () => {
 		expect(recs).toHaveLength(1);
 		expect(focusedSec(recs[0]!)).toBe(1500);
 		expect(s.svc.timer()).toMatchObject({ phase: "short-break", round: 1 });
-		expect(s.svc.timer()!.completedFocusCount).toBe(1);
 	});
 
 	it("while paused it saves the round with the seconds focused so far", async () => {

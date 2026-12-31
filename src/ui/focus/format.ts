@@ -59,8 +59,6 @@ export function roundStatusText(s: FocusSession): string {
 			return isFinishedEarly(s) ? "Finished early" : "Completed";
 		case "stopped":
 			return "Stopped early";
-		case "interrupted":
-			return "Interrupted";
 		case "recovered":
 			return "Recovered";
 		case "split":

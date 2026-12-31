@@ -48,7 +48,7 @@ function Group(props: {
 }) {
 	const { host, index, date, today } = props;
 	const headingId = useUniqueId("cp-habit-group");
-	const { met, scheduled } = dayShare(props.habits, index, date, today);
+	const { met, scheduled } = dayShare(props.habits, index, date);
 	return (
 		<div class="cp-habit-group" role="group" aria-labelledby={headingId} data-time-of-day={props.timeOfDay}>
 			<h3 class="cp-habit-group-heading" id={headingId}>

@@ -393,7 +393,7 @@ export function monthCells(
  * The strip ring: habits met ÷ habits scheduled that day. A week-period habit counts as scheduled
  * every day and as met for the day when the day has a check-in. The caller leaves archived habits out.
  */
-export function dayShare(habits: Habit[], index: HabitIndex, date: LocalDate, _today: LocalDate): { met: number; scheduled: number } {
+export function dayShare(habits: Habit[], index: HabitIndex, date: LocalDate): { met: number; scheduled: number } {
 	const n = dayNum(date);
 	let met = 0;
 	let scheduled = 0;
@@ -494,18 +494,16 @@ export function sameRule(v: HabitVersion, goal: HabitGoal, schedule: HabitSchedu
  * are replaced, and an edit back to the rule before leaves no version of its own.
  */
 export function nextVersion(habit: Habit, goal: HabitGoal, schedule: HabitSchedule, weekStart: WeekStart, today: LocalDate): HabitVersion[] {
-	const first = habit.versions[0]?.effectiveFrom ?? today;
+	const first = habit.versions[0]!.effectiveFrom;
 	let from = goal.period === "week" ? weekStartOf(today, weekStart) : today;
 	if (from < first) from = first;
-	if (habit.versions.length > 0) {
-		const rules = rulesOf(habit);
-		const t = dayNum(today);
-		for (let n = dayNum(from); n < t; ) {
-			const p = periodAt(rules, ruleIndex(rules, n), n);
-			if (p.rule.v.goal.period !== "week" || p.e >= t) break;
-			n = p.e + 1;
-			from = dateOf(n);
-		}
+	const rules = rulesOf(habit);
+	const t = dayNum(today);
+	for (let n = dayNum(from); n < t; ) {
+		const p = periodAt(rules, ruleIndex(rules, n), n);
+		if (p.rule.v.goal.period !== "week" || p.e >= t) break;
+		n = p.e + 1;
+		from = dateOf(n);
 	}
 	const kept = habit.versions.filter((v) => v.effectiveFrom < from);
 	const version: HabitVersion = {

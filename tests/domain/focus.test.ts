@@ -61,7 +61,6 @@ describe("focus timer", () => {
 				taskId: "task-a",
 				taskTitleSnapshot: "Study",
 				plannedSec: 1500,
-				completedFocusCount: 0,
 				setFocusedSec: 0,
 				splitFrom: null,
 				unobserved: [],
@@ -143,7 +142,7 @@ describe("focus timer", () => {
 			const r = new Run(cfg(2));
 			const first = r.timer!.sessionId;
 			r.run(1500 + 300 + 10);
-			expect(r.timer).toMatchObject({ phase: "focus", round: 2, completedFocusCount: 1, setFocusedSec: 1500 });
+			expect(r.timer).toMatchObject({ phase: "focus", round: 2, setFocusedSec: 1500 });
 			expect(r.timer!.sessionId).not.toBe(first);
 			expect(r.saved()).toHaveLength(1);
 		});
@@ -251,7 +250,7 @@ describe("focus timer", () => {
 			const r = new Run(cfg(4));
 			r.run(1510);
 			r.apply(skip(r.timer!, at(1510), DEV, r.ids));
-			expect(r.timer).toMatchObject({ phase: "focus", round: 2, startedAt: at(1510), plannedSec: 1500, completedFocusCount: 1 });
+			expect(r.timer).toMatchObject({ phase: "focus", round: 2, startedAt: at(1510), plannedSec: 1500 });
 			expect(r.moments().at(-1)).toBe("focus-start");
 			expect(r.saved()).toHaveLength(1);
 		});
@@ -692,19 +691,25 @@ describe("sets, Finish and history", () => {
 			expect(t!.setId.length).toBeGreaterThan(0);
 			expect(parseActiveTimer(JSON.parse(JSON.stringify(r.timer)))!.setId).toBe(r.timer!.setId);
 		});
+
+		it("a stored timer from 0.7.0 with a count of completed rounds still loads, without the count", () => {
+			const r = new Run(cfg(2));
+			const raw = { ...(JSON.parse(JSON.stringify(r.timer)) as object), completedFocusCount: 1 };
+			expect(parseActiveTimer(raw)).toEqual(r.timer);
+		});
 	});
 
 	describe("finish", () => {
 		it("mid-set: saves a completed round with its real seconds and goes to the break like a natural end", () => {
 			const r = new Run(cfg(3));
 			r.run(600);
-			const step = r.apply(finish(r.timer!, at(600), DEV, r.ids));
+			const step = r.apply(finish(r.timer!, at(600), DEV));
 			expect(step.effects.map((e) => e.kind)).toEqual(["save", "moment"]);
 			expect(r.moments()).toEqual(["focus-start", "break-start"]);
 			const s = r.saved()[0]!;
 			expect(s).toMatchObject({ status: "completed", plannedSec: 1500, endedAt: at(600) });
 			expect(isFinishedEarly(s)).toBe(true);
-			expect(r.timer).toMatchObject({ phase: "short-break", round: 1, completedFocusCount: 1, setFocusedSec: 600, plannedSec: 300 });
+			expect(r.timer).toMatchObject({ phase: "short-break", round: 1, setFocusedSec: 600, plannedSec: 300 });
 			// The break runs to its end and the next round starts as after a natural end.
 			r.run(600 + 300);
 			expect(r.timer).toMatchObject({ phase: "focus", round: 2 });
@@ -714,7 +719,7 @@ describe("sets, Finish and history", () => {
 		it("the last round: saves, plays set-done and ends the set", () => {
 			const r = new Run(cfg(1));
 			r.run(900);
-			const step = r.apply(finish(r.timer!, at(900), DEV, r.ids));
+			const step = r.apply(finish(r.timer!, at(900), DEV));
 			expect(r.timer).toBeNull();
 			expect(step.effects.map((e) => e.kind)).toEqual(["save", "moment", "set-done"]);
 			expect(step.effects[2]).toEqual({ kind: "set-done", rounds: 1, focusedSec: 900 });
@@ -724,18 +729,18 @@ describe("sets, Finish and history", () => {
 		it("marks the save as a manual finish so the service can apply the 60 s rule", () => {
 			const r = new Run(cfg(2));
 			r.run(30);
-			const save = r.apply(finish(r.timer!, at(30), DEV, r.ids)).effects[0]!;
+			const save = r.apply(finish(r.timer!, at(30), DEV)).effects[0]!;
 			expect(save).toMatchObject({ kind: "save", manual: true, session: { status: "completed" } });
 		});
 
 		it("the last round is marked manual unless the set already has a saved round", () => {
 			const one = new Run(cfg(1));
 			one.run(30);
-			expect(one.apply(finish(one.timer!, at(30), DEV, one.ids)).effects[0]).toMatchObject({ kind: "save", manual: true });
+			expect(one.apply(finish(one.timer!, at(30), DEV)).effects[0]).toMatchObject({ kind: "save", manual: true });
 			const two = new Run(cfg(2));
 			two.run(1500 + 300 + 30);
 			expect(two.timer).toMatchObject({ round: 2, setFocusedSec: 1500 });
-			const save = two.apply(finish(two.timer!, at(1500 + 300 + 30), DEV, two.ids)).effects[0]!;
+			const save = two.apply(finish(two.timer!, at(1500 + 300 + 30), DEV)).effects[0]!;
 			expect(save).toEqual(expect.objectContaining({ kind: "save" }));
 			expect(save).not.toHaveProperty("manual");
 		});
@@ -745,12 +750,12 @@ describe("sets, Finish and history", () => {
 			r.run(10);
 			const paused = r.apply({ timer: { ...r.timer!, state: "paused", segments: r.timer!.segments.map((s) => ({ start: s.start, end: s.end ?? at(10) })) }, effects: [] });
 			expect(paused.timer!.state).toBe("paused");
-			const fin = finish(r.timer!, at(500), DEV, r.ids);
+			const fin = finish(r.timer!, at(500), DEV);
 			expect(fin.effects[0]).toMatchObject({ session: { endedAt: at(500) } });
 			const inBreak = fin.timer!;
-			expect(finish(inBreak, at(520), DEV, r.ids)).toEqual({ timer: inBreak, effects: [] });
+			expect(finish(inBreak, at(520), DEV)).toEqual({ timer: inBreak, effects: [] });
 			const waiting = { ...r.timer!, needsRecovery: true };
-			expect(finish(waiting, at(520), DEV, r.ids)).toEqual({ timer: waiting, effects: [] });
+			expect(finish(waiting, at(520), DEV)).toEqual({ timer: waiting, effects: [] });
 		});
 	});
 

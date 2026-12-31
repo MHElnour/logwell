@@ -43,8 +43,6 @@ export interface ActiveTimer {
 	/** This phase. */
 	startedAt: Instant;
 	lastHeartbeat: Instant;
-	/** Rounds completed in this set. */
-	completedFocusCount: number;
 	/** Finalized focus in this set, for the summary. */
 	setFocusedSec: number;
 }
@@ -130,7 +128,7 @@ function finalize(t: ActiveTimer, base: FocusStatus, endMs: number, now: Instant
 }
 
 /** What follows a finished focus round: the break, or the end of the set. */
-function afterFocus(t: ActiveTimer, session: FocusSession, at: Instant, now: Instant, natural: boolean, manual = false): Step {
+function afterFocus(t: ActiveTimer, session: FocusSession, at: Instant, now: Instant, manual = false): Step {
 	const effects: FocusEffect[] = [manual ? { kind: "save", session, manual: true } : { kind: "save", session }];
 	const setFocusedSec = t.setFocusedSec + focusedSec(session);
 	if (t.round >= t.config.rounds) {
@@ -152,7 +150,6 @@ function afterFocus(t: ActiveTimer, session: FocusSession, at: Instant, now: Ins
 			splitFrom: null,
 			startedAt: at,
 			lastHeartbeat: now,
-			completedFocusCount: t.completedFocusCount + (natural ? 1 : 0),
 			setFocusedSec,
 		},
 		effects,
@@ -199,7 +196,6 @@ export function startSet(config: FocusSetConfig, task: TaskRef | null, now: Inst
 			splitFrom: null,
 			startedAt: now,
 			lastHeartbeat: now,
-			completedFocusCount: 0,
 			setFocusedSec: 0,
 		},
 		effects: [{ kind: "moment", moment: "focus-start" }],
@@ -219,19 +215,19 @@ export function resume(t: ActiveTimer, now: Instant): Step {
 
 export function skip(t: ActiveTimer, now: Instant, deviceId: string, newId: NewId): Step {
 	if (t.phase !== "focus") return afterBreak(t, now, now, newId);
-	return afterFocus(t, finalize(t, "stopped", ms(now), now, deviceId), now, now, false);
+	return afterFocus(t, finalize(t, "stopped", ms(now), now, deviceId), now, now);
 }
 
 /**
  * Finish: ends the focus round now as `completed` with its real seconds and moves the set on exactly as
  * a natural end does (break, next round or done). Nothing happens in a break or while a prompt waits.
  */
-export function finish(t: ActiveTimer, now: Instant, deviceId: string, _newId: NewId): Step {
+export function finish(t: ActiveTimer, now: Instant, deviceId: string): Step {
 	if (t.phase !== "focus" || t.needsRecovery) return { timer: t, effects: [] };
 	// The last round completes the set, so a short Finish of it is not dropped, but only when the set
 	// already holds a saved round: a set with nothing saved would otherwise keep a record of a few seconds.
 	const completesSet = t.round >= t.config.rounds && t.setFocusedSec > 0;
-	return afterFocus(t, finalize(t, "completed", ms(now), now, deviceId), now, now, true, !completesSet);
+	return afterFocus(t, finalize(t, "completed", ms(now), now, deviceId), now, now, !completesSet);
 }
 
 export function stop(t: ActiveTimer, now: Instant, deviceId: string): Step {
@@ -275,7 +271,7 @@ export function tick(t: ActiveTimer, now: Instant, deviceId: string, newId: NewI
 		const endMs = phaseEndMs(cur);
 		const next: Step =
 			cur.phase === "focus"
-				? afterFocus(cur, finalize(cur, "completed", endMs, now, deviceId), instantOf(endMs), now, true)
+				? afterFocus(cur, finalize(cur, "completed", endMs, now, deviceId), instantOf(endMs), now)
 				: afterBreak(cur, instantOf(endMs), now, newId);
 		effects.push(...next.effects);
 		cur = next.timer;
@@ -504,7 +500,7 @@ export function parseActiveTimer(raw: unknown): ActiveTimer | null {
 	if (!isStr(raw.taskTitleSnapshot) || !isPos(raw.plannedSec)) return null;
 	if (raw.splitFrom !== null && !isStr(raw.splitFrom)) return null;
 	if (!isInstant(raw.startedAt) || !isInstant(raw.lastHeartbeat)) return null;
-	if (!isFiniteNumber(raw.completedFocusCount) || !isFiniteNumber(raw.setFocusedSec)) return null;
+	if (!isFiniteNumber(raw.setFocusedSec)) return null;
 	// A timer saved by an older version has no set id; a stable stand-in keeps its remaining rounds together.
 	const setId = isStr(raw.setId) && raw.setId.length > 0 ? raw.setId : `legacy-${isStr(sessionId) ? sessionId : String(raw.startedAt)}`;
 	if (!Array.isArray(raw.segments) || !Array.isArray(raw.unobserved)) return null;
@@ -536,7 +532,6 @@ export function parseActiveTimer(raw: unknown): ActiveTimer | null {
 		splitFrom: raw.splitFrom,
 		startedAt: raw.startedAt,
 		lastHeartbeat: raw.lastHeartbeat,
-		completedFocusCount: raw.completedFocusCount,
 		setFocusedSec: raw.setFocusedSec,
 	};
 }

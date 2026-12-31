@@ -5,7 +5,7 @@ import type { StripDay } from "./format";
 
 // The week strip: the seven days ending today, each with a ring for the share of that day's
 // habits that were met. A past day opens that day's list for backfilling; clicking Today, or the selected day
-// again, returns to today. A future day is disabled (the strip never reaches one, but the rule stays here).
+// again, returns to today.
 
 const R = 16;
 const C = 2 * Math.PI * R;
@@ -42,7 +42,6 @@ export function WeekStrip(props: {
 						aria-label={d.label}
 						aria-pressed={isShown}
 						aria-current={isToday ? "date" : undefined}
-						disabled={d.date > props.today}
 						onClick={() => props.onSelect(isToday || d.date === props.selected ? null : d.date)}
 					>
 						<span class="cp-habit-day-name">{d.name}</span>

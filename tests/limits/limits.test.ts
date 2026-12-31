@@ -215,7 +215,8 @@ describe("generateDb: counts", () => {
 
 	// The matrix compares its rows over time, so its databases must not change. One hash per dimension, over all its sizes,
 	// of the text as schema 8 had it: that was the format when the results were measured. Its repeating tasks were stored in
-	// another form, so those of `repeating_tasks` are the ones to measure next.
+	// another form, so those of `repeating_tasks` are the ones to measure next. Its focus records had a status that is gone
+	// since; the generator writes `recovered` in its place, and nowhere else.
 	it.each([
 		["tasks_total", "1800ca85dc88d516"],
 		["tasks_in_one_list", "2eb131bf1bb606ac"],
@@ -232,7 +233,7 @@ describe("generateDb: counts", () => {
 		["title_length", "afe00e7f13abc19b"],
 	])("the databases of %s are the ones the results in the matrix were measured with", (dimension, expected) => {
 		const hash = createHash("sha256");
-		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(asSchema8(generateDb(dimension, row.count, OPTS).text).replace('\n"habits":[', '\n"occurrenceRecords":[],\n"occurrenceOverrides":[],\n"habits":['));
+		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(asSchema8(generateDb(dimension, row.count, OPTS).text).replace('\n"habits":[', '\n"occurrenceRecords":[],\n"occurrenceOverrides":[],\n"habits":[').replaceAll('"status":"recovered"', '"status":"interrupted"'));
 		expect(hash.digest("hex").slice(0, 16)).toBe(expected);
 	});
 

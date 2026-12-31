@@ -217,7 +217,7 @@ export class FocusService {
 			await this.tickStep();
 			const t = this.active;
 			if (t === null || t.phase !== "focus" || t.needsRecovery || t.sessionId !== before.sessionId) return;
-			await this.commit(t, machine.finish(t, this.now(), this.settings.deviceId(), this.ids), "always");
+			await this.commit(t, machine.finish(t, this.now(), this.settings.deviceId()), "always");
 		});
 	}
 

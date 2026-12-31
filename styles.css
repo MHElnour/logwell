@@ -7654,11 +7654,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	border-color: var(--cp-accent);
 }
 
-.checkpoint-view .cp-habit-day:disabled {
-	opacity: 0.45;
-	cursor: default;
-}
-
 .checkpoint-view .cp-habit-day-ring {
 	position: relative;
 	width: 32px;
