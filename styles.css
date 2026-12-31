@@ -32,6 +32,8 @@
 	--cp-row-meta-icon: 12.5px;
 	--cp-row-pad: 12px;
 	--cp-row-radius: 10px;
+	--cp-line: color-mix(in srgb, var(--text-normal) 14%, transparent);
+	--cp-line-shade: rgba(var(--mono-rgb-0), 0.75);
 	--cp-card-radius: 10px;
 	--cp-control-h: 30px;
 	--cp-cb: 18px;
@@ -139,6 +141,7 @@ body.theme-light .cp-theme {
 	--cp-soft-a: 10%;
 	--cp-soft-on-a: 15%;
 	--cp-hue-a: 11%;
+	--cp-line-shade: rgba(var(--mono-rgb-100), 0.2);
 	--cp-surface-elevated: color-mix(in srgb, var(--background-secondary) 70%, var(--background-primary));
 	--cp-surface-pop: var(--background-primary);
 	--cp-surface-raised: var(--background-primary);
@@ -1304,15 +1307,27 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 .checkpoint-view .cp-trash-entry,
 .checkpoint-view .cp-task-row {
-	display: flex;
-	align-items: flex-start;
 	gap: var(--cp-row-pad);
 	min-height: var(--cp-hit);
 	box-sizing: border-box;
 	padding: var(--cp-row-pad-y) var(--cp-row-pad);
 	border: 1px solid transparent;
 	border-radius: var(--cp-row-radius);
+}
+
+/* A row of only a title sits in the middle of its minimum height; one with marks fills its own. */
+.checkpoint-view .cp-task-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-content: center;
+	align-items: start;
 	cursor: pointer;
+}
+
+.checkpoint-view .cp-trash-entry:not(:last-child),
+.checkpoint-view .cp-task-row:not(:last-child, .is-selected) {
+	border-bottom-color: var(--cp-line);
+	box-shadow: 0 4px 5px -4px var(--cp-line-shade);
 }
 
 .checkpoint-view .cp-trash-entry:hover,
@@ -1389,7 +1404,6 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-view .cp-task-body {
-	flex: 1 1 auto;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
@@ -3111,6 +3125,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-view .cp-trash-entry {
+	display: flex;
 	align-items: center;
 	cursor: default;
 }
@@ -5784,10 +5799,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-matrix-q .cp-task-row {
 	cursor: grab;
-}
-
-.checkpoint-view .cp-matrix-q .cp-task-row.is-subtask {
-	margin-left: 0;
 }
 
 /* Dragging: the card stays in place, dimmed; a clone follows the pointer over the whole grid. */

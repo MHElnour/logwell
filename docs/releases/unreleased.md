@@ -24,6 +24,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- Tasks in lists are now separated by a fine line with a soft shadow, and a task with only a title sits in the middle of its row. The Trash has the same line.
 - **Change icon** (in a list's menu) and **Choose icon** (in a habit) now have **Search icons**, which searches all icons as in **New list**. The icon you already have is shown first when it is not one of the usual ones. In both, the icons scroll in a box of their own.
 - The message of an interrupted focus timer now looks like the other messages at the top of the view, with the same buttons. In a narrow pane its buttons go to a second line.
 - Discarding an interrupted focus timer now works the same on the Focus page and in the window: it happens at once, with **Undo**. The **Finish and save** button is now **Finish**.
