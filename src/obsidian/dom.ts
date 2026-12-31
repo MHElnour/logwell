@@ -10,3 +10,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 	if (text !== undefined) node.textContent = text;
 	return node;
 }
+
+/** A button of a plain-DOM dialog; `cta` marks the main one. */
+export function button(parent: HTMLElement, label: string, cta: boolean, onClick: () => void): HTMLButtonElement {
+	const b = el(parent, "button", cta ? "mod-cta" : "", { type: "button" }, label);
+	b.addEventListener("click", onClick);
+	return b;
+}

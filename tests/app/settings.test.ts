@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
 import { DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
 import { CheckpointApp } from "../../src/app/App";
+import type { CalendarConnection } from "../../src/app/calendarConnection";
 import { MemoryTickTickDevice, MemoryTickTickSecret } from "../../src/app/ports";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
@@ -192,5 +193,46 @@ describe("dateLocale setting", () => {
 		expect(sanitizeSettings({ dateLocale: "de" }).dateLocale).toBe("en");
 		expect(sanitizeSettings({ dateLocale: 3 }).dateLocale).toBe("en");
 		expect(sanitizeSettings(null).dateLocale).toBe("en");
+	});
+});
+
+describe("calendar settings", () => {
+	const CONNECTION: CalendarConnection = {
+		id: "6f1c2a34-0000-4000-8000-000000000001",
+		service: "nextcloud",
+		server: "https://cloud.example.com/",
+		calendar: "https://cloud.example.com/dav/calendars/sam/1b2c/",
+		name: "Logwell",
+		userName: "sam",
+	};
+
+	it("settings of a released version open unchanged, with no calendar", () => {
+		const { calendarConnection: _c, calendarSecretId: _s, calendarSyncMinutes: _m, ...released } = { ...DEFAULT_SETTINGS, activeDatabasePath: "Logwell.cpbase", tickTickSecretId: "my-token", tickTickPullMinutes: 20 };
+		expect(sanitizeSettings(released)).toEqual({ ...released, calendarConnection: null, calendarSecretId: "", calendarSyncMinutes: 5 });
+	});
+
+	it("keeps a connection, the name of its secret and the minutes", () => {
+		const stored = { calendarConnection: CONNECTION, calendarSecretId: "logwell-calendar", calendarSyncMinutes: 15 };
+		expect(sanitizeSettings(JSON.parse(JSON.stringify(stored)))).toMatchObject(stored);
+	});
+
+	it.each<[string, unknown]>([
+		["a text", "https://cloud.example.com/"],
+		["one without its id", { ...CONNECTION, id: undefined }],
+		["an empty user name", { ...CONNECTION, userName: "" }],
+		["a service Logwell does not know", { ...CONNECTION, service: "constructor" }],
+		["a calendar address that is none", { ...CONNECTION, calendar: "cloud" }],
+		["a server that would get the password unencrypted over the internet", { ...CONNECTION, server: "http://cloud.example.com/" }],
+	])("a damaged connection is none, and every other setting stays: %s", (_name, calendarConnection) => {
+		const s = sanitizeSettings({ calendarConnection, calendarSecretId: "logwell-calendar", upcomingDays: 7 });
+		expect(s).toMatchObject({ calendarConnection: null, calendarSecretId: "logwell-calendar", upcomingDays: 7 });
+	});
+
+	it.each([
+		[0, 5],
+		[61, 60],
+		["15", 5],
+	])("brings %s minutes to %i", (minutes, expected) => {
+		expect(sanitizeSettings({ calendarSyncMinutes: minutes }).calendarSyncMinutes).toBe(expected);
 	});
 });

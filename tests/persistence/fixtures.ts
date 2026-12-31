@@ -199,7 +199,7 @@ export interface Harness {
 	dbText(): string;
 	addTask(task: Task, store?: CpbaseStore): void;
 	/** Puts these calendar links in the open database (none: removes every one) and leaves them unsaved. */
-	setCalendarLinks(links: readonly CalendarLink[]): void;
+	setCalendarLinks(links: readonly CalendarLink[], store?: CpbaseStore): void;
 	saveNow(store?: CpbaseStore): Promise<void>;
 	/**
 	 * Another device with the database text this one has now, and its own clock and local storage. `shares` says which
@@ -288,11 +288,11 @@ function deviceHarness(fs: MemoryFileGateway, dbPath: string, deviceId: string, 
 			const { next, ops } = withTask(store.data, task);
 			store.commit(next, ops);
 		},
-		setCalendarLinks(links) {
-			const { data } = h.store;
+		setCalendarLinks(links, store = h.store) {
+			const { data } = store;
 			const calendarLinks = new Map(links.map((l) => [l.taskId, l]));
 			const gone = [...data.calendarLinks.keys()].filter((id) => !calendarLinks.has(id));
-			h.store.commit({ ...data, calendarLinks }, [...links.map((l) => ({ c: "calendarLinks" as const, id: l.taskId, v: l })), ...gone.map((id) => ({ c: "calendarLinks" as const, id, v: null }))]);
+			store.commit({ ...data, calendarLinks }, [...links.map((l) => ({ c: "calendarLinks" as const, id: l.taskId, v: l })), ...gone.map((id) => ({ c: "calendarLinks" as const, id, v: null }))]);
 		},
 		async saveNow(store = h.store) {
 			await store.flush();

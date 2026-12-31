@@ -32,6 +32,7 @@ Logwell is a task manager for Obsidian, with a calendar, an Eisenhower matrix, a
 ## Connect other apps
 
 - [TickTick sync](ticktick-sync.md): keep the lists you choose in step with TickTick, both ways.
+- [Calendar sync](calendar-sync.md): see your scheduled tasks in iCloud, Nextcloud or another calendar service, and change them there.
 - [Connect AI apps](ai-apps.md): let AI apps on your computer read your tasks while Obsidian is open.
 
 ## Keep your data safe

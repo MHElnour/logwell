@@ -19,6 +19,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Added
 
+- (#37) Calendar sync (beta), on computers: your scheduled tasks show in iCloud, Nextcloud or another CalDAV calendar, and moving, renaming or deleting an event there changes the task.
 - (#324) Quick Add reads more dates and deadlines, such as `by the end of the month` and `last day of March`.
 
 ## Changed

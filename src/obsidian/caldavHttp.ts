@@ -8,6 +8,7 @@ import {
 	type CalDavEvent,
 	type CalDavLogin,
 	type CalDavState,
+	EVENTS_PER_READ,
 	isNotFound,
 } from "../app/ports";
 import { linkedAddress, pathParts, placeIn, serverAddress } from "../domain/caldav/address";
@@ -19,15 +20,12 @@ import { exchange, headerOf, REQUEST_TIMEOUT_MS, type HttpAnswer, type HttpFailu
 // A calendar server (CalDAV) on Obsidian's `requestUrl`. It never retries, and never puts the user name, the password,
 // an address or the text of an answer in an error.
 
-/** Events read with one request. */
-export const EVENTS_PER_READ = 50;
-
 type Method = "GET" | "PUT" | "DELETE" | "PROPFIND" | "REPORT" | "MKCALENDAR";
 
 const BUSY_STATUSES: readonly number[] = [429, 503];
 const WRITE_METHODS: ReadonlySet<Method> = new Set(["PUT", "DELETE", "MKCALENDAR"]);
 const WRITE_PRIVILEGES: ReadonlySet<string> = new Set(["all", "write", "write-content"]);
-const STOP_DISCOVERY: ReadonlySet<CalDavErrorKind> = new Set(["unauthorized", "network", "rate-limited"]);
+const STOP_DISCOVERY: ReadonlySet<CalDavErrorKind> = new Set(["unauthorized", "no-password", "network", "rate-limited"]);
 /** The answers that say a write was done; any other 2xx leaves it open. */
 const DONE_STATUSES: readonly number[] = [200, 201, 204];
 const WEB_PAGE_RE = /^\s*<(?:!doctype\s+)?html\b/iu;
@@ -327,8 +325,9 @@ export class CalDavHttp implements CalDavApi {
 	): Promise<HttpAnswer> {
 		const checkedUrl = requireAddress(url);
 		const login = this.login();
-		if (login === null || login.userName === "" || login.password === "" || login.userName.includes(":")) {
-			throw new CalDavError("unauthorized", "Calendar: no user name or password is set.");
+		if (login === null || login.password === "") throw new CalDavError("no-password", "Calendar: no password is set.");
+		if (login.userName === "" || login.userName.includes(":")) {
+			throw new CalDavError("unauthorized", "Calendar: the user name cannot be used.");
 		}
 		const write = WRITE_METHODS.has(method);
 		const answer = await exchange(

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import type { RequestUrlParam } from "obsidian";
 import { describe, expect, it } from "vitest";
-import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalDavLogin, type CalDavState } from "../../src/app/ports";
-import { CalDavHttp, EVENTS_PER_READ } from "../../src/obsidian/caldavHttp";
+import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalDavLogin, type CalDavState, EVENTS_PER_READ } from "../../src/app/ports";
+import { CalDavHttp } from "../../src/obsidian/caldavHttp";
 import type { HttpRequest } from "../../src/obsidian/http";
 
 // The calendar client on a fake `requestUrl` (#37). The answers are what Radicale and Nextcloud really send. The timeout
@@ -379,14 +379,14 @@ describe("the user name and password", () => {
 		expect(calls.map((c) => c.headers?.Authorization)).toEqual(["Basic c2FtQGV4YW1wbGUuY29tOnDDpHNzd29yZC0x", "Basic c2FtOmE6Yg=="]);
 	});
 
-	it.each<[string, CalDavLogin | null]>([
-		["none is set", null],
-		["the password is empty", { userName: "sam", password: "" }],
-		["the user name is empty", { userName: "", password: "x" }],
-		["the user name has a colon, which would end it early", { userName: "sam:x", password: "x" }],
-	])("nothing is sent when %s", async (_name, login) => {
+	it.each<[string, CalDavLogin | null, CalDavErrorKind]>([
+		["none is set", null, "no-password"],
+		["the password is empty", { userName: "sam", password: "" }, "no-password"],
+		["the user name is empty", { userName: "", password: "x" }, "unauthorized"],
+		["the user name has a colon, which would end it early", { userName: "sam:x", password: "x" }, "unauthorized"],
+	])("nothing is sent when %s", async (_name, login, kind) => {
 		const { api, calls } = setup([], login);
-		expect((await failure(api.listEvents(CAL))).kind).toBe("unauthorized");
+		expect((await failure(api.listEvents(CAL))).kind).toBe(kind);
 		expect(calls).toHaveLength(0);
 	});
 

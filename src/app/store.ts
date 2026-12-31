@@ -68,6 +68,11 @@ const NO_CHANGES: readonly Change[] = [];
 export interface RunOptions {
 	/** Rename tracking and maintenance are not user actions; they skip the undo stack. */
 	undoable?: boolean;
+	/**
+	 * Leaves the calendar links the command writes out of its undo entry: Undo puts the other records back and the links
+	 * stay as they are then, changed since or not. A command that wrote nothing else pushes no entry.
+	 */
+	undoKeepsCalendarLinks?: boolean;
 }
 
 /**
@@ -183,9 +188,10 @@ export class AppStore {
 					if (!saved) throw new DomainError("ReferenceConflict", `Cannot save "${label}": ${problems[0]!.message}`);
 				}
 				this.host.commit(data, ops);
-				if (options.undoable !== false) {
+				const undone = options.undoKeepsCalendarLinks === true ? changes.filter((ch) => ch.c !== "calendarLinks") : changes;
+				if (options.undoable !== false && undone.length > 0) {
 					const id = ++this.lastUndoId;
-					this.undoStack.push({ id, label, changes });
+					this.undoStack.push({ id, label, changes: undone });
 					if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
 					this.pushed.push({ id, label });
 					if (this.pushed.length > UNDO_LIMIT) this.pushed.shift();

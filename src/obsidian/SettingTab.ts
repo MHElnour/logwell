@@ -6,6 +6,8 @@ import { isValidZone } from "../domain/time";
 import type CheckpointPlugin from "../main";
 import { DB_EXTENSION } from "../persistence/schema";
 import { aiAppsSettingItems } from "./aiAppsSettings";
+import { NEW_CALENDAR_LOGIN } from "./calendarFlow";
+import { calendarSettingItems } from "./calendarSettings";
 import { gitSyncRow } from "./gitSync";
 import { plainNotice, showError } from "./notices";
 import { tickTickSettingItems } from "./tickTickSettings";
@@ -18,6 +20,8 @@ export class CheckpointSettingTab extends PluginSettingTab {
 		error: (err) => showError(err),
 		refresh: () => this.refreshDomState(),
 	});
+	/** What the calendar fields hold until "Connect…". Never stored. */
+	private readonly calendarLogin = { ...NEW_CALENDAR_LOGIN };
 
 	constructor(
 		app: App,
@@ -169,6 +173,16 @@ export class CheckpointSettingTab extends PluginSettingTab {
 					},
 				],
 			},
+			// The calendar sync group (desktop only).
+			...calendarSettingItems({
+				app: this.app,
+				settings: () => this.plugin.settings,
+				host: () => this.plugin.session?.calendar ?? null,
+				form: this.calendarLogin,
+				refresh: () => this.update(),
+				error: showError,
+				now: () => Date.now(),
+			}),
 			// The TickTick sync group.
 			...tickTickSettingItems({
 				app: this.app,

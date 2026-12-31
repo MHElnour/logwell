@@ -3,6 +3,7 @@ import { type CalendarAction, type CalendarDecision, decide, eventName, type Eve
 import { type CalendarTask, newEvent, readEvent, syncedValues, updatedEvent } from "../../src/domain/caldav/event";
 import type { CalendarLink, DateSpec, Task } from "../../src/domain/types";
 import { day, makeCalendarLink, makeTask, timed } from "../persistence/fixtures";
+import { edited, unmarked } from "./caldav-fixtures";
 
 // What the calendar sync does for one task (#37): each case of the rule is a row, then every combination of changes.
 
@@ -19,23 +20,6 @@ const AGREED = makeTask("t1", { title: "Call the bank", scheduled: AT_10, planne
 const DONE = { status: "completed", completedAt: NOW } as const;
 const textOf = (task: CalendarTask): string => newEvent(task, "logwell-t1", NOW);
 
-const local = (spec: DateSpec): string => (spec.kind === "date" ? spec.date : spec.local).replace(/[-:]/gu, "");
-/** The event text with other lines in place of its own, as a calendar app writes it back. */
-function edited(text: string, { title, start, end, more = [] }: { title?: string; start?: DateSpec; end?: DateSpec; more?: string[] }): string {
-	const dated = (name: string, spec: DateSpec): string => (spec.kind === "date" ? `${name};VALUE=DATE:${local(spec)}` : `${name};TZID=${spec.tz}:${local(spec)}00`);
-	const [zones, ...event] = text.split(/(?=^BEGIN:VEVENT)/mu);
-	let out = event.join("");
-	if (title !== undefined) out = out.replace(/^SUMMARY:.*$/mu, `SUMMARY:${title}`);
-	if (start !== undefined) out = out.replace(/^DTSTART;.*$/mu, dated("DTSTART", start));
-	if (end !== undefined) out = out.replace(/^DTEND;.*$/mu, dated("DTEND", end));
-	for (const line of more) {
-		out = out.replace(new RegExp(`^${line.split(/[:;]/u)[0]}[:;].*\r\n`, "mu"), "").replace("END:VEVENT", `${line}\r\nEND:VEVENT`);
-	}
-	return `${zones}${out}`;
-}
-
-/** The text without the mark of a send, as a calendar app that drops what it does not know writes it back. */
-const unmarked = (text: string): string => text.replace(/^X-LOGWELL-SENT:.*\r\n/mu, "");
 /** The values of a send made at `LATER`, as its link keeps them until the answer. */
 const sentOf = (task: CalendarTask): Record<string, string> => ({ ...syncedValues(task), mark: LATER });
 

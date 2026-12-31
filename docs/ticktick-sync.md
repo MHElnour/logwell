@@ -76,7 +76,7 @@ While sync is on, the group shows the last sync with a **Sync now** button, and 
 
 ## Link a list
 
-Before the first sync, Logwell takes a backup ("Before first TickTick sync" under Backups on the Data page).
+Before the first sync, Logwell takes a backup ("Before first sync" under Backups on the Data page).
 
 Nothing is matched between the two sides. If one side is empty, it is filled from the other. If both have tasks, a task that is on both sides appears twice. Delete the copy you don't want, and the delete syncs.
 
