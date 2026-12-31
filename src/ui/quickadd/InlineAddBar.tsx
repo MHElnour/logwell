@@ -1,5 +1,6 @@
 import type { UiHost, QuickAddPreset } from "../host";
 import { QuickAddEditor } from "./QuickAddEditor";
+import { addedText } from "./QuickAddModel";
 import { useQuickAdd } from "./useQuickAdd";
 
 /**
@@ -20,7 +21,7 @@ export function InlineAddBar({ host, preset, ariaLabel, placeholder, cls }: {
 		eveningTime: () => host.settings().eveningTime,
 		resolveNote: (t) => host.resolveNoteLinks(t),
 		onSaved: (title, warnings) => {
-			if (warnings.length > 0) host.notify(`Added "${title}" (${warnings.join("; ")})`);
+			if (warnings.length > 0) host.notify(addedText(title, warnings));
 		},
 		onError: (err) => host.error(err),
 		keepOpen: () => true,
@@ -34,7 +35,7 @@ export function InlineAddBar({ host, preset, ariaLabel, placeholder, cls }: {
 				ariaLabel={ariaLabel}
 				placeholder={placeholder}
 				weekStart={host.settings().weekStart}
-				setIcon={(el, icon) => host.setIcon(el, icon)}
+				host={host}
 				pickNote={() => host.pickNote()}
 			/>
 		</div>

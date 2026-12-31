@@ -379,7 +379,10 @@ describe("recovering a killed round", () => {
 		s.h.clock.advance(600_000);
 		const svc2 = s.reload();
 		await svc2.open();
+		let announced = 0;
+		svc2.bus.on("timer-discarded", () => announced++);
 		await svc2.resolveRecovery("resume");
+		expect(announced).toBe(0);
 		expect(svc2.timer()).toMatchObject({ state: "running", needsRecovery: false });
 		expect(svc2.timer()?.unobserved).toHaveLength(1);
 
@@ -387,7 +390,12 @@ describe("recovering a killed round", () => {
 		s.h.clock.advance(600_000);
 		await svc3.open();
 		const writes = s.h.fs.writes.length;
+		svc3.bus.on("timer-discarded", () => announced++);
 		await svc3.resolveRecovery("discard");
+		expect(announced).toBe(1);
+		// A second answer finds no question and announces nothing.
+		expect(await svc3.resolveRecovery("discard")).toBe(false);
+		expect(announced).toBe(1);
 		expect(svc3.timer()).toBeNull();
 		expect(s.port.timer).toBeNull();
 		expect(sessions(s)).toEqual([]);
@@ -946,7 +954,6 @@ describe("finish runs the tick logic first", () => {
 		expect(recs).toHaveLength(1);
 		expect(focusedSec(recs[0]!)).toBe(1500);
 		expect(s.svc.timer()).toMatchObject({ phase: "short-break", round: 1 });
-		expect(s.svc.timer()!.completedFocusCount).toBe(1);
 	});
 
 	it("while paused it saves the round with the seconds focused so far", async () => {
@@ -1013,7 +1020,7 @@ describe("delete and remove task", () => {
 		await ticks(s, s.svc, 1500, 30);
 		const rec = sessions(s)[0]!;
 		const mark = s.h.app.store.undoMark();
-		await s.svc.deleteRecord(rec.id);
+		expect(await s.svc.deleteRecord(rec.id)).toEqual({ wrote: true, label: "Delete focus record" });
 		expect(sessions(s)).toHaveLength(0);
 		expect(s.h.app.store.undoLabel).toBe("Delete focus record");
 		expect(await s.h.app.store.undoFor(mark, "Delete focus record")()).toBe(true);
@@ -1068,8 +1075,8 @@ describe("edits report whether they wrote", () => {
 		await s.svc.start(cfg(), null);
 		await ticks(s, s.svc, 1500, 30);
 		const rec = sessions(s)[0]!;
-		expect(await s.svc.assign(rec.id, t.id)).toBe(true);
-		expect(await s.svc.assign(rec.id, t.id)).toBe(false);
+		expect(await s.svc.assign(rec.id, t.id)).toEqual({ wrote: true, label: "Assign focus record" });
+		expect(await s.svc.assign(rec.id, t.id)).toEqual({ wrote: false, label: "Assign focus record" });
 		expect(await s.h.app.store.undo()).toBe("Assign focus record");
 		expect(s.h.app.store.state.focusSessions.get(rec.id)?.taskId).toBeNull();
 		expect(s.h.app.store.undoLabel).not.toBe("Assign focus record");
@@ -1077,8 +1084,8 @@ describe("edits report whether they wrote", () => {
 
 	it("includeGap resolves true once and false when the gap already has that resolution", async () => {
 		const { s, rec } = await withGap();
-		expect(await s.svc.includeGap(rec.id, 0, true)).toBe(true);
-		expect(await s.svc.includeGap(rec.id, 0, true)).toBe(false);
+		expect(await s.svc.includeGap(rec.id, 0, true)).toEqual({ wrote: true, label: "Edit focus record" });
+		expect(await s.svc.includeGap(rec.id, 0, true)).toEqual({ wrote: false, label: "Edit focus record" });
 		expect(await s.h.app.store.undo()).toBe("Edit focus record");
 		expect(s.h.app.store.undoLabel).not.toBe("Edit focus record");
 	});

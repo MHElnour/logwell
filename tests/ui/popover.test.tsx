@@ -540,7 +540,7 @@ describe("the popover layer", () => {
 
 	describe("#85: the stylesheet", () => {
 		it("#247: the popover's height is limited only by the window, scrolls the body and pins the footer", () => {
-			expect(css).toMatch(/\.cp-pop,[^{]*\{[^}]*max-height:\s*var\(--cp-pop-max,\s*none\)/);
+			expect(css).toMatch(/\.cp-root \.cp-pop \{[^}]*max-height:\s*var\(--cp-pop-max,\s*none\)/);
 			expect(css).not.toMatch(/min\(480px,\s*var\(--cp-pop-max/);
 			expect(css).toMatch(/\.cp-pop-body[^{]*\{[^}]*overflow-y:\s*auto/);
 			expect(css).toMatch(/\.cp-pop\.is-above[^{]*\{[^}]*bottom:/);
@@ -548,11 +548,11 @@ describe("the popover layer", () => {
 		});
 
 		it("#4: a popover that gets the focus from a press on its text shows no ring, in the page and in the Quick Add window", () => {
-			expect(css).toMatch(/\.checkpoint-view \.cp-pop:focus,\s*\.checkpoint-quick-add-modal \.cp-pop:focus \{\s*outline: none;/);
+			expect(css).toMatch(/\.cp-root \.cp-pop:focus \{\s*outline: none;/);
 		});
 
 		it("resets the browser's popover styles and places a top-layer popover from the variables", async () => {
-			const rule = css.match(/\.checkpoint-view \.cp-pop\[popover\],\s*\.checkpoint-quick-add-modal \.cp-pop\[popover\]\s*\{([^}]*)\}/);
+			const rule = css.match(/\.cp-root \.cp-pop\[popover\]\s*\{([^}]*)\}/);
 			expect(rule).not.toBeNull();
 			const body = rule![1]!;
 			expect(body).toMatch(/position:\s*fixed/);
@@ -562,7 +562,7 @@ describe("the popover layer", () => {
 			expect(body).toMatch(/left:\s*var\(--cp-pop-left\)/);
 			expect(css).toMatch(/\.cp-pop\[popover\]\.is-above[^{]*\{[^}]*bottom:\s*var\(--cp-pop-bottom\)/);
 			// Padding and overflow are reset without beating the more menu's own padding and scrolling.
-			const reset = css.match(/\.checkpoint-view :where\(\.cp-pop\[popover\]\),\s*\.checkpoint-quick-add-modal :where\(\.cp-pop\[popover\]\)\s*\{([^}]*)\}/);
+			const reset = css.match(/\.cp-root :where\(\.cp-pop\[popover\]\)\s*\{([^}]*)\}/);
 			expect(reset).not.toBeNull();
 			expect(reset![1]).toMatch(/padding:\s*0/);
 			expect(reset![1]).toMatch(/overflow:\s*visible/);

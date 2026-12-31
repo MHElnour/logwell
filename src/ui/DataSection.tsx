@@ -6,6 +6,7 @@ import { type BackupInfo, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_KEEP } from "../pers
 import { MERGE_COPY_NAME, formatInstant, mergeCopyAdvice } from "./format";
 import type { UiHost } from "./host";
 import { useUniqueId } from "./hooks";
+import { attempt } from "./writeNotice";
 
 const KIND_LABELS: Record<BackupInfo["kind"], string> = {
 	hourly: "Snapshot",
@@ -71,11 +72,7 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 		};
 	}, [store, visible]);
 	const run = async (fn: () => Promise<void>) => {
-		try {
-			await fn();
-		} catch (err) {
-			host.error(err);
-		}
+		await attempt(host, fn);
 		refresh();
 	};
 

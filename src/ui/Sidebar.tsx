@@ -22,7 +22,7 @@ import { CategoryIcon, Icon, IconButton, SrOnly, hueClass } from "./common";
 import { toggled, useUniqueId } from "./hooks";
 import type { MenuSpec, UiHost } from "./host";
 import { ICON } from "./icons";
-import { notifyWrite } from "./writeNotice";
+import { attempt, notifyWrite } from "./writeNotice";
 
 // The Tasks section sidebar: Today, Upcoming, Inbox, categories,
 // tags, Completed, Trash.
@@ -153,7 +153,6 @@ function TagBranch(props: {
 
 /** The one-step dialog (name, icon, color) is one create call, so one undo entry. */
 async function newCategory(host: UiHost): Promise<void> {
-	if (host.newList === undefined) return editCategory(host, null);
 	// The swatch that starts selected is the palette color the list would get; "Default" means none.
 	const defaultColor = paletteColor([...host.app.store.state.categories.values()].filter((c) => !c.isInbox).length);
 	await host.newList({
@@ -170,34 +169,24 @@ async function newCategory(host: UiHost): Promise<void> {
 	});
 }
 
-async function editCategory(host: UiHost, category: Category | null): Promise<void> {
+async function editCategory(host: UiHost, category: Category): Promise<void> {
 	const values = await host.prompt(
-		category === null ? "New list" : "Edit list",
+		"Edit list",
 		[
-			{ key: "name", label: "Name", value: category?.name ?? "", placeholder: "Study" },
+			{ key: "name", label: "Name", value: category.name, placeholder: "Study" },
 		],
-		category === null ? "Create" : "Save",
+		"Save",
 	);
 	if (values === null) return;
-	try {
-		// The icon is chosen with "Change icon…"; editing the name leaves it as it is.
-		if (category === null) await host.app.categories.create(values.name ?? "", null);
-		else await host.app.categories.update(category.id, { name: values.name ?? "" });
-	} catch (err) {
-		host.error(err);
-	}
+	// The icon is chosen with "Change icon…"; editing the name leaves it as it is.
+	await attempt(host, () => host.app.categories.update(category.id, { name: values.name ?? "" }));
 }
 
 /** The list icon, from a grid of Lucide names. Dismissing changes nothing. */
 async function changeIcon(host: UiHost, category: Category): Promise<void> {
-	if (host.pickIcon === undefined) return;
 	const icon = await host.pickIcon(category.icon);
 	if (icon === undefined) return;
-	try {
-		await host.app.categories.setIcon(category.id, icon);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.categories.setIcon(category.id, icon));
 }
 
 /** The TickTick item of a list menu: link the list, or unlink it. Only where the host has the sync. */
@@ -226,11 +215,7 @@ function changeColor(host: UiHost, category: Category, at: MouseEvent): void {
 }
 
 async function setColor(host: UiHost, category: Category, color: TagColor | null): Promise<void> {
-	try {
-		await host.app.categories.setColor(category.id, color);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.categories.setColor(category.id, color));
 }
 
 /** "N tasks will move to Inbox", then an Undo notice. */
@@ -242,14 +227,12 @@ async function deleteCategory(host: UiHost, category: Category, onDeleted: () =>
 		[{ label: "Delete", value: true, warning: true }],
 	);
 	if (ok !== true) return;
-	try {
+	await attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		await host.app.categories.delete(category.id);
 		onDeleted();
 		host.notifyUndo(`Deleted list "${category.name}".`, DELETE_LIST_LABEL, mark);
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }
 
 /** The Parent choices of the tag dialog: the top-level tags of the tree by name, never `self`. */
@@ -267,7 +250,6 @@ function dialogMessage(host: UiHost, err: unknown): string | null {
 
 /** New tag: one create call, so one undo entry; the dialog stays open on a refusal. */
 async function newTag(host: UiHost, parents: { key: string; label: string }[]): Promise<void> {
-	if (host.tagDialog === undefined) return;
 	const tags = () => host.app.store.state.tags;
 	await host.tagDialog({
 		title: "New tag",
@@ -292,7 +274,6 @@ async function newTag(host: UiHost, parents: { key: string; label: string }[]): 
 
 /** Edit tag: rename, parent and color in one write. `onMoved` gets the move when the key changed. */
 async function editTag(host: UiHost, tag: Tag, parents: { key: string; label: string }[], onMoved: (moves: readonly TagMove[]) => void): Promise<void> {
-	if (host.tagDialog === undefined) return;
 	const tags = () => host.app.store.state.tags;
 	const path = tagPath(tag.key);
 	const name = tagDisplayLeaf(tag);
@@ -338,15 +319,13 @@ async function deleteTag(host: UiHost, tag: Tag, onDeleted: (moves: readonly Tag
 		[{ label: "Delete", value: true, warning: true }],
 	);
 	if (ok !== true) return;
-	try {
+	await attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		const result = await host.app.tags.delete(tag.key);
 		onDeleted(result.moves);
 		// A tag already gone and unused: nothing was written, so no notice and no Undo.
 		notifyWrite(host, result, `Deleted tag #${label}.`, mark);
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }
 
 export function Sidebar(props: {
@@ -425,9 +404,8 @@ export function Sidebar(props: {
 
 	const tagMenu = (t: Tag) => (e: MouseEvent) =>
 		host.showMenu(e, [
-			...(host.tagDialog === undefined
-				? []
-				: [{ title: "Edit", icon: "pencil", run: () => void editTag(host, t, tagParents(tree, t.key), followMovedTags) }, "separator" as const]),
+			{ title: "Edit", icon: "pencil", run: () => void editTag(host, t, tagParents(tree, t.key), followMovedTags) },
+			"separator" as const,
 			...[null, ...TAG_COLORS].map((color) => ({
 				title: color === null ? "No color" : `Color: ${color}`,
 				checked: t.color === color,
@@ -489,9 +467,7 @@ export function Sidebar(props: {
 			</ul>
 			<div class="cp-sidebar-heading">
 				<span>Tags</span>
-				{host.tagDialog !== undefined && (
-					<IconButton host={host} icon={ICON.add} label="New tag" cls="cp-sidebar-add" onClick={() => void newTag(host, tagParents(tree, null))} />
-				)}
+				<IconButton host={host} icon={ICON.add} label="New tag" cls="cp-sidebar-add" onClick={() => void newTag(host, tagParents(tree, null))} />
 			</div>
 			{tree.length > 0 && (
 				<ul class="cp-sidebar-list cp-tag-tree">

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { ASSIGN_LABEL, DELETE_LABEL, EDIT_LABEL } from "../../app/FocusService";
 import { type FocusRound, type FocusSetNode, focusHistoryTree, type focusOverview, focusedSec } from "../../domain/focus";
 import type { QueryContext } from "../../domain/queries";
 import { plural } from "../../domain/text";
@@ -10,8 +9,9 @@ import { formatDate } from "../format";
 import { toggled, useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
 import { ICON } from "../icons";
+import { StatTile } from "../StatTile";
 import { TaskPicker } from "../TaskPicker";
-import { notifyWrite } from "../writeNotice";
+import { runWrite } from "../writeNotice";
 import { dotClass, focusedText, gapSec, roundStatusText, roundsText, setDotClasses, timeRange } from "./format";
 
 // The right column: the overview (today, then all time) and the history by day.
@@ -21,32 +21,26 @@ export function Overview(props: { overview: ReturnType<typeof focusOverview> }) 
 	const headingId = useUniqueId("cp-focus-overview");
 	return (
 		<section class="cp-focus-overview" aria-labelledby={headingId}>
-			<h3 id={headingId} class="cp-focus-side-heading">
+			<h3 id={headingId} class="cp-side-heading">
 				Overview
 			</h3>
 			<div class="cp-focus-stats">
-				<StatTile label="Today" count={o.todayCount} sec={o.todaySec} />
-				<StatTile label="All time" count={o.totalCount} sec={o.totalSec} />
+				<FocusStat label="Today" count={o.todayCount} sec={o.todaySec} />
+				<FocusStat label="All time" count={o.totalCount} sec={o.totalSec} />
 			</div>
 		</section>
 	);
 }
 
-/** One neutral card of the overview: its name, the focused time and the completed pomos. */
-function StatTile(props: { label: string; count: number; sec: number }) {
-	const labelId = useUniqueId("cp-focus-stat");
-	return (
-		<div class="cp-focus-stat" role="group" aria-labelledby={labelId}>
-			<div id={labelId} class="cp-focus-stat-label">
-				{props.label}
-			</div>
-			<div class="cp-focus-stat-time">
-				<span class="cp-sr-only">Focused: </span>
-				{focusedText(props.sec)}
-			</div>
-			<div class="cp-focus-stat-pomos">{plural(props.count, "pomo")}</div>
-		</div>
+/** One card of the overview: its name, the focused time and the completed pomos. */
+function FocusStat(props: { label: string; count: number; sec: number }) {
+	const time = (
+		<>
+			<span class="cp-sr-only">Focused: </span>
+			{focusedText(props.sec)}
+		</>
 	);
+	return <StatTile cls="cp-focus-stat" label={props.label} value={time} note={plural(props.count, "pomo")} />;
 }
 
 const PAGE = 50;
@@ -90,7 +84,7 @@ export function History(props: { host: UiHost; state: DbData; ctx: QueryContext 
 	});
 	return (
 		<section class="cp-focus-history" aria-labelledby={headingId}>
-			<h3 id={headingId} class="cp-focus-side-heading">
+			<h3 id={headingId} class="cp-side-heading">
 				Focus record
 			</h3>
 			{total === 0 ? (
@@ -113,7 +107,7 @@ export function History(props: { host: UiHost; state: DbData; ctx: QueryContext 
 				)
 			)}
 			{pages.some((p) => p.sets.length < p.day.sets.length) ? (
-				<button type="button" class="cp-focus-more" onClick={() => setShown(shown + PAGE)}>
+				<button type="button" class="cp-link-button cp-show-more cp-focus-more" onClick={() => setShown(shown + PAGE)}>
 					Show more
 				</button>
 			) : null}
@@ -131,7 +125,7 @@ function Legend() {
 		["Recovered", "is-recovered"],
 	];
 	return (
-		<div class="cp-focus-legend" aria-hidden="true">
+		<div class="cp-legend cp-focus-legend" aria-hidden="true">
 			{items.map(([label, cls]) => (
 				<span key={cls}>
 					<i class={`cp-focus-status-dot ${cls}`} />
@@ -238,36 +232,13 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 	const { host, state, ctx, round, showTask } = props;
 	const s = round.session;
 	const range = timeRange(s, ctx.zone);
-	const fail = (err: unknown) => host.error(err);
 	const [isPicking, setPicking] = useState(false);
-	const change = async (id: ID | null) => {
-		if (id === null || id === s.taskId) return;
-		try {
-			const mark = host.app.store.undoMark();
-			const wrote = await host.app.focus.assign(s.id, id);
-			notifyWrite(host, { wrote, label: ASSIGN_LABEL }, "Assigned the focus record.", mark);
-		} catch (err) {
-			fail(err);
-		}
+	const assign = (id: ID | null, message: string) => runWrite(host, () => host.app.focus.assign(s.id, id), message);
+	const change = (id: ID | null) => {
+		if (id !== null && id !== s.taskId) void assign(id, "Assigned the focus record.");
 	};
-	const unassign = async () => {
-		try {
-			const mark = host.app.store.undoMark();
-			const wrote = await host.app.focus.assign(s.id, null);
-			notifyWrite(host, { wrote, label: ASSIGN_LABEL }, "Removed the task from the focus record.", mark);
-		} catch (err) {
-			fail(err);
-		}
-	};
-	const remove = async () => {
-		try {
-			const mark = host.app.store.undoMark();
-			await host.app.focus.deleteRecord(s.id);
-			host.notifyUndo("Deleted the focus record.", DELETE_LABEL, mark);
-		} catch (err) {
-			fail(err);
-		}
-	};
+	const unassign = () => assign(null, "Removed the task from the focus record.");
+	const remove = () => runWrite(host, () => host.app.focus.deleteRecord(s.id), "Deleted the focus record.");
 	// Every item writes the file, so a read-only database offers none of them.
 	const writable = host.app.store.readOnlyState === null;
 	const menu: MenuSpec = !writable
@@ -307,7 +278,7 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 				<Gap key={`${g.start}-${i}`} host={host} session={s} gap={g} index={i} />
 			))}
 			{writable && isPicking && (
-				<TaskPicker host={host} title="Find a task" chosen={s.taskId} fromMenu=".cp-focus-round-more" onPick={(id) => void change(id)} onClose={() => setPicking(false)} />
+				<TaskPicker host={host} title="Find a task" chosen={s.taskId} fromMenu=".cp-focus-round-more" onPick={change} onClose={() => setPicking(false)} />
 			)}
 		</li>
 	);
@@ -316,15 +287,8 @@ function Round(props: { host: UiHost; state: DbData; ctx: QueryContext; round: F
 function Gap(props: { host: UiHost; session: FocusSession; gap: FocusGap; index: number }) {
 	const { host, session, gap, index } = props;
 	const length = focusedText(gapSec(gap));
-	const set = async (included: boolean) => {
-		try {
-			const mark = host.app.store.undoMark();
-			const wrote = await host.app.focus.includeGap(session.id, index, included);
-			notifyWrite(host, { wrote, label: EDIT_LABEL }, included ? "Included the unobserved time." : "Excluded the unobserved time.", mark);
-		} catch (err) {
-			host.error(err);
-		}
-	};
+	const set = (included: boolean) =>
+		runWrite(host, () => host.app.focus.includeGap(session.id, index, included), included ? "Included the unobserved time." : "Excluded the unobserved time.");
 	const note = gap.resolution === "pending" ? "not counted" : gap.resolution === "included" ? "included" : "excluded";
 	return (
 		<div class={`cp-focus-gap is-${gap.resolution}`}>

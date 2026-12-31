@@ -48,20 +48,20 @@ function clipboardOf(content: HTMLElement): Clipboard | undefined {
 	return hostWin.navigator?.clipboard;
 }
 
-function databaseChangedMessage(currentDbId: string | null): string {
-	return currentDbId === null
-		? "No database is open. Nothing was saved."
-		: "The active database changed. Nothing was saved.";
+/** The app of the database `dbId` while it is still the open one. Otherwise says so, redraws and returns null. */
+function appStillOpen(deps: AiAppsDialogDeps, dbId: string): CheckpointApp | null {
+	const app = deps.currentApp();
+	const currentDbId = openDbId(app);
+	if (currentDbId === dbId) return app;
+	deps.notify(currentDbId === null ? "No database is open. Nothing was saved." : "The active database changed. Nothing was saved.");
+	deps.refresh();
+	return null;
 }
 
 /** Opens the "New access key" modal, then shows the one-time setup screen on creation. */
 export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: string): Promise<void> {
-	const openApp = deps.currentApp();
-	if (openApp === null || openDbId(openApp) !== expectedDbId) {
-		deps.notify(databaseChangedMessage(openDbId(openApp)));
-		deps.refresh();
-		return;
-	}
+	const openApp = appStillOpen(deps, expectedDbId);
+	if (openApp === null) return;
 
 	const sidebarLists = listsInSidebarOrder(openApp.store.state.categories.values());
 
@@ -181,10 +181,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 				submitting = true;
 				syncCreateState();
 				try {
-					const activeDbId = openDbId(deps.currentApp());
-					if (activeDbId !== expectedDbId) {
-						deps.notify(databaseChangedMessage(activeDbId));
-						deps.refresh();
+					if (appStillOpen(deps, expectedDbId) === null) {
 						cancel();
 						return;
 					}
@@ -201,11 +198,8 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 						return;
 					}
 					// Re-check database identity after the async hash before presenting the key.
-					const afterDbId = openDbId(deps.currentApp());
-					if (afterDbId !== expectedDbId) {
+					if (appStillOpen(deps, expectedDbId) === null) {
 						deps.aiApps.keys.revoke(expectedDbId, result.key.id);
-						deps.notify(databaseChangedMessage(afterDbId));
-						deps.refresh();
 						cancel();
 						return;
 					}
@@ -380,12 +374,7 @@ async function confirmReplaceKey(deps: AiAppsDialogDeps, key: AccessKey, expecte
 		return;
 	}
 
-	const activeDbId = openDbId(deps.currentApp());
-	if (activeDbId !== expectedDbId) {
-		deps.notify(databaseChangedMessage(activeDbId));
-		deps.refresh();
-		return;
-	}
+	if (appStillOpen(deps, expectedDbId) === null) return;
 
 	try {
 		const replaced = await deps.aiApps.keys.replaceSecret(expectedDbId, key.id);
@@ -420,12 +409,7 @@ export async function confirmRevokeKey(deps: AiAppsDialogDeps, key: AccessKey, e
 
 	if (confirmed !== true) return;
 
-	const activeDbId = openDbId(deps.currentApp());
-	if (activeDbId !== expectedDbId) {
-		deps.notify(databaseChangedMessage(activeDbId));
-		deps.refresh();
-		return;
-	}
+	if (appStillOpen(deps, expectedDbId) === null) return;
 
 	try {
 		const removed = deps.aiApps.keys.revoke(expectedDbId, key.id);

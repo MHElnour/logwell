@@ -1,12 +1,11 @@
 import { useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
 import { TAG_DEPTH_MESSAGE, hasAllowedTagDepth, isValidTagKey, normalizeTagKey, resolveTagName, tagLabel, tagNameRefusal, tagNameTextProblem, tagNamesOf, tagsByLabel } from "../domain/tags";
-import { Icon, SrOnly } from "./common";
+import { Icon, type IconHost, SrOnly } from "./common";
 import type { UiHost } from "./host";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
 import { OptionList } from "./OptionList";
-import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 
 interface TagEntryProps {
 	app: CheckpointApp;
@@ -70,7 +69,7 @@ function useTagEntry({ app, value, onChange, onError }: TagEntryProps) {
 }
 
 /** Tag chips plus an input, in Quick Add's "All fields". */
-export function TagInput(props: TagEntryProps & { setIcon: SetIcon }) {
+export function TagInput(props: TagEntryProps & { host: IconHost }) {
 	const { app, value } = props;
 	const entry = useTagEntry(props);
 	const listId = useUniqueId("cp-tags");
@@ -87,7 +86,7 @@ export function TagInput(props: TagEntryProps & { setIcon: SetIcon }) {
 							aria-label={`Remove tag ${tagLabel(tags, k)}`}
 							onClick={() => props.onChange(value.filter((x) => x !== k))}
 						>
-							<QaIcon setIcon={props.setIcon} name={ICON.close} />
+							<Icon host={props.host} icon={ICON.close} />
 						</button>
 					</span>
 				))}

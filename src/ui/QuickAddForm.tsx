@@ -1,13 +1,13 @@
 import { ICON, categoryText } from "./icons";
 import type { TargetedKeyboardEvent } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
 import type { WeekStart } from "../app/settings";
 import { MAX_DURATION_MIN } from "../domain/tasks";
 import type { DateLocale } from "../parsing";
+import { Icon, type IconHost } from "./common";
 import type { QuickAddPreset, UiHost } from "./host";
 import { limitHeldEnter } from "./popoverKeys";
-import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 import { QuickAddEditor } from "./quickadd/QuickAddEditor";
 import { RepeatField } from "./RepeatPicker";
 import { useQuickAdd } from "./quickadd/useQuickAdd";
@@ -23,10 +23,11 @@ export function QuickAddForm(props: {
 	preset: QuickAddPreset;
 	locale: () => DateLocale;
 	/** What "tonight" means, "HH:mm" (settings). */
-	eveningTime?: () => string;
+	eveningTime: () => string;
 	/** The date popover's first weekday (settings). */
 	weekStart: () => WeekStart;
-	setIcon: SetIcon;
+	/** Draws the icons. The same object for as long as the form is open. */
+	host: IconHost;
 	keepOpen: () => boolean;
 	pickNote: () => Promise<string | null>;
 	resolveNote: (linktext: string) => string[];
@@ -35,14 +36,14 @@ export function QuickAddForm(props: {
 	onError: (err: unknown) => void;
 	onClose: () => void;
 	/** Lets the modal's Escape handler close an open popover or chip picker before it closes the modal. */
-	registerEscape?: (closePicker: () => boolean) => void;
+	registerEscape: (closePicker: () => boolean) => void;
 }) {
 	const { app } = props;
 	const model = useQuickAdd({
 		app,
 		preset: props.preset,
 		locale: props.locale,
-		...(props.eveningTime ? { eveningTime: props.eveningTime } : {}),
+		eveningTime: props.eveningTime,
 		resolveNote: props.resolveNote,
 		onSaved: props.onSaved,
 		onError: props.onError,
@@ -55,7 +56,7 @@ export function QuickAddForm(props: {
 	repeatOpenRef.current = repeatOpen;
 	useEffect(() => {
 		// A popover goes first, then a chip picker, then the repeat picker; either way the modal stays open.
-		props.registerEscape?.(() => {
+		props.registerEscape(() => {
 			if (model.closePopover(true) || model.closePanel()) return true;
 			if (!repeatOpenRef.current) return false;
 			setRepeatOpen(false);
@@ -65,8 +66,7 @@ export function QuickAddForm(props: {
 	const formRef = useRef<HTMLFormElement>(null);
 	useLayoutEffect(() => limitHeldEnter(formRef.current!), []);
 
-	const { setIcon } = props;
-	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
+	const { host } = props;
 	const parent = model.parent;
 	const dates = model.dateInputs();
 	const categories = app.categories.list();
@@ -104,7 +104,7 @@ export function QuickAddForm(props: {
 				inputClass="cp-quick-add-title"
 				autoFocus
 				weekStart={props.weekStart()}
-				setIcon={props.setIcon}
+				host={host}
 				pickNote={props.pickNote}
 			/>
 			<details class="cp-quick-add-all">
@@ -141,10 +141,10 @@ export function QuickAddForm(props: {
 					</label>
 					{/* The same picker as the date popover's Repeat row, in place under its button. A subtask does not repeat. */}
 					<RepeatField
-						host={iconHost}
+						host={host}
 						text={model.repeatText()}
 						value={model.repeatValue()}
-						env={() => ({ ...model.repeatEnv(), host: iconHost, weekStart: props.weekStart() })}
+						env={() => ({ ...model.repeatEnv(), host, weekStart: props.weekStart() })}
 						onChange={(choice) => model.setRepeat(choice)}
 						open={repeatOpen}
 						onOpenChange={setRepeatOpen}
@@ -207,7 +207,7 @@ export function QuickAddForm(props: {
 								value={model.tagKeysValue()}
 								onChange={(keys) => model.setTags(keys)}
 								onError={props.onError}
-								setIcon={props.setIcon}
+								host={host}
 							/>
 						</div>
 					</div>
@@ -237,7 +237,7 @@ export function QuickAddForm(props: {
 												model.setNote(null);
 											}}
 										>
-											<QaIcon setIcon={props.setIcon} name={ICON.close} />
+											<Icon host={host} icon={ICON.close} />
 										</button>
 									) : (
 										<span class="cp-hint"> (from the text)</span>

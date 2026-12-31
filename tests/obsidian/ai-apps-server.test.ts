@@ -190,16 +190,31 @@ describe("AI apps device-local storage (#282)", () => {
 		const activityPort = new LocalStorageAiActivity(local.app);
 
 		keysPort.save("db-1", { v: 1, keys: [] });
-		expect(local.store.has("logwell-ai-keys-db-1")).toBe(true);
+		expect(local.store.get("logwell-ai-keys-db-1")).toEqual({ v: 1, keys: [] });
 		expect(keysPort.load("db-1")).toEqual({ v: 1, keys: [] });
 		keysPort.save("db-1", null);
 		expect(local.store.has("logwell-ai-keys-db-1")).toBe(false);
 
 		activityPort.save("db-1", { v: 1, entries: [] });
-		expect(local.store.has("logwell-ai-activity-db-1")).toBe(true);
+		expect(local.store.get("logwell-ai-activity-db-1")).toEqual({ v: 1, entries: [] });
 		expect(activityPort.load("db-1")).toEqual({ v: 1, entries: [] });
 		activityPort.save("db-1", null);
 		expect(local.store.has("logwell-ai-activity-db-1")).toBe(false);
+	});
+
+	it("warns about unreadable keys and activity by name and leaves them stored", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const local = fakeLocal();
+		local.store.set("logwell-ai-keys-db-1", "not json");
+		local.store.set("logwell-ai-activity-db-1", { v: 2 });
+
+		expect(new LocalStorageAiKeys(local.app).load("db-1")).toBeNull();
+		expect(new LocalStorageAiActivity(local.app).load("db-1")).toBeNull();
+		expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+			"Logwell: the stored AI app access keys is not valid JSON and was ignored.",
+			"Logwell: the stored AI app activity has an unknown format and was ignored.",
+		]);
+		expect([...local.store.keys()]).toEqual(["logwell-ai-keys-db-1", "logwell-ai-activity-db-1"]);
 	});
 });
 

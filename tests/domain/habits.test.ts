@@ -277,12 +277,12 @@ describe("day share for the strip ring", () => {
 		const archived = habit("f", [ver("2026-09-01")], { archivedAt: "2026-10-01T09:00:00.000Z" });
 		const index = idx(ci("a", date), ci("b", date, 5), ci("d", date), ci("e", "2026-10-05"), ci("f", date));
 		const all = [daily, count, mwf, weekWith, weekWithout, archived];
-		expect(dayShare(all.filter((h) => h.archivedAt === null), index, date, date)).toEqual({ met: 2, scheduled: 4 });
-		expect(dayShare(all, index, date, date)).toEqual({ met: 3, scheduled: 5 });
+		expect(dayShare(all.filter((h) => h.archivedAt === null), index, date)).toEqual({ met: 2, scheduled: 4 });
+		expect(dayShare(all, index, date)).toEqual({ met: 3, scheduled: 5 });
 	});
 
 	it("a day before every habit's start has nothing scheduled", () => {
-		expect(dayShare([habit("a", [ver("2026-10-05")])], idx(), "2026-10-04", "2026-10-06")).toEqual({ met: 0, scheduled: 0 });
+		expect(dayShare([habit("a", [ver("2026-10-05")])], idx(), "2026-10-04")).toEqual({ met: 0, scheduled: 0 });
 	});
 });
 
@@ -494,7 +494,7 @@ describe("a check-in of value 0 is not presence", () => {
 		const h = habit("h", [ver("2026-09-01", { type: "quantity", target: 30, unit: "km", period: "week" }, { kind: "weekly" })]);
 		const index = idx(ci("h", "2026-10-06", 0));
 		expect(dayStatus(h, index, "2026-10-06", "2026-10-07")).toBe("off");
-		expect(dayShare([h], index, "2026-10-06", "2026-10-07")).toEqual({ met: 0, scheduled: 1 });
+		expect(dayShare([h], index, "2026-10-06")).toEqual({ met: 0, scheduled: 1 });
 	});
 
 	it("a binary check-in of 0 is not met", () => {

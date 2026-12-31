@@ -78,7 +78,7 @@ One row per finished focus round, ordered by start.
 | `id`, `deviceId` | The round's id and the device that recorded it. |
 | `taskId`, `taskTitle` | The task it was on (empty for none) and the task's title at the time of the round. |
 | `plannedSec` | The planned length in seconds. |
-| `status` | `completed`, `stopped`, `interrupted`, `recovered` or `split`. |
+| `status` | `completed`, `stopped`, `recovered` or `split`. |
 | `startedAt`, `endedAt`, `finalizedAt` | UTC instants. |
 | `focusedSec` | Seconds focused: the segments plus any unobserved gaps you chose to include. |
 | `splitFrom` | The round this one is split from, else empty. |

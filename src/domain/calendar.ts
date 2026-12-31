@@ -4,7 +4,7 @@ import { upcomingDates } from "./repeat";
 import { isRepeatingTask } from "./repeatMoves";
 import { compareTasksBySortKey, isOpen } from "./tasks";
 import { clamp } from "./text";
-import { addDays, clockTimeOf, DAY_MIN, findOffsetChangeMs, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
+import { addDays, clockTimeOf, DAY_MIN, monthStart, shiftMonth, yearMonthOf, dateOf, dateSpecDate, dateSpecDisplayLocal, dateSpecWallDate, dayNum, daysBetween, fmtMin, wallClockOf, wallDateOf, wallMinutesOf, wallMomentAt, wallTimeMs, weekStartOf, ZONE_SHIFT_DAYS } from "./time";
 import type { DateSpec, LocalDate, Task, WeekStart } from "./types";
 
 // Calendar layout. Pure: the caller filters
@@ -13,9 +13,6 @@ import type { DateSpec, LocalDate, Task, WeekStart } from "./types";
 // Grid model: every day column has 24 wall-clock hour rows. A block sits
 // at its start's wall time in the display zone and is as tall as its elapsed
 // planned duration, so a 60 minute task is 60 minutes tall on a DST day too.
-
-/** Lives in ./types; re-exported for the importers of this module. */
-export type { WeekStart } from "./types";
 
 /** The 7 dates of the week that contains `anchor`. */
 export function weekDays(anchor: LocalDate, weekStart: WeekStart): LocalDate[] {
@@ -35,46 +32,6 @@ export function monthGrid(anchor: LocalDate, weekStart: WeekStart, minWeeks = 0)
 	const start = weekStartOf(first, weekStart);
 	const rows = Math.max(minWeeks, Math.floor(daysBetween(start, last) / 7) + 1);
 	return Array.from({ length: rows }, (_, r) => Array.from({ length: 7 }, (_, c) => addDays(start, r * 7 + c)));
-}
-
-export interface DayHours {
-	date: LocalDate;
-	lengthMin: number;
-	skipped: { startMin: number; endMin: number } | null;
-	repeated: { startMin: number; endMin: number } | null;
-}
-
-/**
- * The shape of one day's hour rows. Computed from the zone's UTC offsets,
- * not from a fixed clock time, so a 30 minute shift (Australia/Lord_Howe) works.
- */
-export function dayHours(date: LocalDate, zone: string): DayHours {
-	const start = DateTime.fromISO(date, { zone }).startOf("day");
-	if (!start.isValid) throw new RangeError(`Invalid date ${date} or zone ${zone}`);
-	const next = start.plus({ days: 1 }).startOf("day");
-	const lengthMin = Math.round((next.toMillis() - start.toMillis()) / 60_000);
-	// startOf("day") lands after a gap that covers local midnight.
-	const startWall = start.hour * 60 + start.minute;
-	let skipped: DayHours["skipped"] = startWall > 0 ? { startMin: 0, endMin: startWall } : null;
-	let repeated: DayHours["repeated"] = null;
-
-	const before = start.offset;
-	const after = next.offset;
-	if (before !== after) {
-		// The first elapsed minute with the new offset; offsets are monotonic within a day.
-		const startMs = start.toMillis();
-		const hi = Math.round((findOffsetChangeMs(zone, startMs, next.toMillis(), 60_000) - startMs) / 60_000);
-		// hi === lengthMin: the transition is the end of the day (the gap swallows the next
-		// local midnight, so `next` is the first instant after the gap). This day is a plain
-		// 24 h one; the gap belongs to the next day, which reports it from 00:00.
-		if (hi < lengthMin) {
-			const shift = after - before;
-			const transitionWall = startWall + hi;
-			if (shift > 0) skipped = { startMin: transitionWall, endMin: transitionWall + shift };
-			else repeated = { startMin: transitionWall + shift, endMin: transitionWall };
-		}
-	}
-	return { date, lengthMin, skipped, repeated };
 }
 
 export interface CalendarContext {
@@ -148,7 +105,6 @@ export interface WeekLayout {
 	timed: Map<LocalDate, TimedSegment[]>;
 	/** The blocks of `timed` in their groups, for `dayItems`. */
 	groups: Map<LocalDate, TimedSegment[][]>;
-	hours: DayHours[];
 }
 
 const DEFAULT_DURATION_MIN = 30;
@@ -265,8 +221,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		allDay.set(d, []);
 		timed.set(d, []);
 	}
-	const hours = days.map((d) => dayHours(d, ctx.zone));
-	if (days.length === 0) return { days, allDay, timed, groups, hours };
+	if (days.length === 0) return { days, allDay, timed, groups };
 
 	let minDay = days[0] as LocalDate;
 	let maxDay = minDay;
@@ -377,7 +332,7 @@ export function layoutWeek(tasks: Iterable<Task>, days: LocalDate[], ctx: Calend
 		list.sort(compareSegments);
 		groups.set(date, assignColumns(list));
 	}
-	return { days, allDay, timed, groups, hours };
+	return { days, allDay, timed, groups };
 }
 
 export interface MonthCell {

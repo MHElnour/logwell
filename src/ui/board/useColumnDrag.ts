@@ -1,7 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import type { ID } from "../../domain/types";
-import { type DragController, beginPointerDrag, createAutoScroller } from "../drag";
-import { pressedItem, useDragController } from "../useDragController";
+import { type DragController, beginPointerDrag } from "../drag";
+import { type DragScroll, followScroll, pressedItem, useDragController } from "../useDragController";
 
 // Dragging a section column's header to reorder the sections. The gesture is the shared
 // src/ui/drag.ts. "No section" and the "+ Add section" column are never picked up or targets: only the
@@ -40,8 +40,7 @@ export function useColumnDrag(deps: ColumnDragDeps): ColumnDrag {
 		if (id === undefined || root === null || controller.current?.active) return;
 		const before = depsRef.current.sectionIds();
 		if (before.length < 2) return;
-		const scroller = createAutoScroller(() => root.querySelectorAll<HTMLElement>(".cp-board-scroll"));
-		let last: { x: number; y: number } | null = null;
+		let scrolling: DragScroll | null = null;
 		let mine: DragController | null = null;
 
 		/** The ids after a drop at x, and the section the line goes before. */
@@ -55,22 +54,19 @@ export function useColumnDrag(deps: ColumnDragDeps): ColumnDrag {
 			const ids = others.map((c) => c.dataset.sectionId!);
 			return { order: [...ids.slice(0, index), id, ...ids.slice(index)], beforeId: ids[index] ?? null };
 		};
-		const onScroll = () => last !== null && setBeforeId(landing(last.x).beforeId);
 		const clear = () => {
-			root.removeEventListener("scroll", onScroll, true);
-			scroller.stop();
+			scrolling?.stop();
 			if (controller.current === mine) controller.current = null;
 			setDraggingId(null);
 			setBeforeId(undefined);
 		};
 		mine = beginPointerDrag(e, head, {
 			onStart() {
-				root.addEventListener("scroll", onScroll, true);
+				scrolling = followScroll(root, () => root.querySelectorAll<HTMLElement>(".cp-board-scroll"), (p) => setBeforeId(landing(p.x).beforeId));
 				setDraggingId(id);
 			},
 			onMove(p) {
-				last = p;
-				scroller.update(p);
+				scrolling?.update(p);
 				setBeforeId(landing(p.x).beforeId);
 			},
 			onDrop(p) {

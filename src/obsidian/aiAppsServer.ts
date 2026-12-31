@@ -131,42 +131,36 @@ function loadNodeHttp(): HttpModuleLike | null {
 }
 
 /**
- * Hashed AI access keys in the vault's local storage per database (`logwell-ai-keys-<dbId>`).
+ * One `{ v: 1, ... }` value per database in the vault's local storage, under `<name><dbId>`.
  * An unreadable value or unknown version is ignored with a warning and left untouched.
  */
-export class LocalStorageAiKeys implements AiKeysPort {
-	constructor(private readonly app: LocalStorageHost) {}
-
-	private key(dbId: string): string {
-		return `logwell-ai-keys-${dbId}`;
-	}
+class LocalStorageByDb<T> {
+	constructor(
+		private readonly app: LocalStorageHost,
+		private readonly name: string,
+		private readonly what: string,
+	) {}
 
 	load(dbId: string): unknown {
-		return loadVersionedLocal(this.app, this.key(dbId), "AI app access keys");
+		return loadVersionedLocal(this.app, `${this.name}${dbId}`, this.what);
 	}
 
-	save(dbId: string, data: StoredAiKeys | null): void {
-		this.app.saveLocalStorage(this.key(dbId), data);
+	save(dbId: string, data: T | null): void {
+		this.app.saveLocalStorage(`${this.name}${dbId}`, data);
 	}
 }
 
-/**
- * Recent AI tool calls in the vault's local storage per database (`logwell-ai-activity-<dbId>`).
- * An unreadable value or unknown version is ignored with a warning and left untouched.
- */
-export class LocalStorageAiActivity implements AiActivityPort {
-	constructor(private readonly app: LocalStorageHost) {}
-
-	private key(dbId: string): string {
-		return `logwell-ai-activity-${dbId}`;
+/** Hashed AI access keys of each database (`logwell-ai-keys-<dbId>`). */
+export class LocalStorageAiKeys extends LocalStorageByDb<StoredAiKeys> implements AiKeysPort {
+	constructor(app: LocalStorageHost) {
+		super(app, "logwell-ai-keys-", "AI app access keys");
 	}
+}
 
-	load(dbId: string): unknown {
-		return loadVersionedLocal(this.app, this.key(dbId), "AI app activity");
-	}
-
-	save(dbId: string, data: StoredAiActivity | null): void {
-		this.app.saveLocalStorage(this.key(dbId), data);
+/** Recent AI tool calls of each database (`logwell-ai-activity-<dbId>`). */
+export class LocalStorageAiActivity extends LocalStorageByDb<StoredAiActivity> implements AiActivityPort {
+	constructor(app: LocalStorageHost) {
+		super(app, "logwell-ai-activity-", "AI app activity");
 	}
 }
 

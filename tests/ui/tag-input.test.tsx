@@ -6,7 +6,7 @@ import { type AppHarness, appHarness } from "../app/harness";
 import { makeTag } from "../persistence/fixtures";
 import { mountNode, pressKey, q, settle, typeInto, U1Host } from "./app-helpers";
 
-const setIcon = (el: HTMLElement, icon: string) => el.setAttribute("data-icon", icon);
+const iconHost = { setIcon: (el: HTMLElement, icon: string) => el.setAttribute("data-icon", icon) };
 
 /** The tag field on a real app (`seed` runs on the harness first), recording what it reports. */
 async function mountTagInput(seed?: (h: AppHarness) => Promise<unknown>, value: string[] = []) {
@@ -14,7 +14,7 @@ async function mountTagInput(seed?: (h: AppHarness) => Promise<unknown>, value: 
 	await seed?.(h);
 	const errors: unknown[] = [];
 	const changes: string[][] = [];
-	const root = mountNode(<TagInput app={h.app} value={value} onChange={(k) => changes.push(k)} onError={(e) => errors.push(e)} setIcon={setIcon} />);
+	const root = mountNode(<TagInput app={h.app} value={value} onChange={(k) => changes.push(k)} onError={(e) => errors.push(e)} host={iconHost} />);
 	await settle();
 	return { h, errors, changes, root };
 }
@@ -33,7 +33,7 @@ describe("typing with an input method", () => {
 	// Enter that ends a composition only takes the composed text into the field.
 
 	it.each<{ name: string; field: (h: AppHarness, onChange: (keys: string[]) => void) => ComponentChild }>([
-		{ name: "Quick Add's tag field", field: (h, onChange) => <TagInput app={h.app} value={[]} onChange={onChange} onError={() => undefined} setIcon={setIcon} /> },
+		{ name: "Quick Add's tag field", field: (h, onChange) => <TagInput app={h.app} value={[]} onChange={onChange} onError={() => undefined} host={iconHost} /> },
 		{ name: "the tag popover", field: (h, onChange) => <TagPicker host={new U1Host(h)} titleId="t" app={h.app} value={[]} onChange={onChange} onError={() => undefined} /> },
 	])("#247: Enter during a composition neither adds nor makes a tag in $name", async ({ field }) => {
 		const h = await appHarness();
@@ -112,7 +112,7 @@ describe("a tag by its own name", () => {
 			const remove = q(m.root, ".cp-chip-remove");
 			expect([remove.getAttribute("aria-label"), remove.textContent, q(remove, ".cp-icon").dataset.icon]).toEqual(["Remove tag Calls", "", "x"]);
 			render(null, m.root);
-			render(<TagInput app={m.h.app} value={[]} onChange={() => undefined} onError={() => undefined} setIcon={setIcon} />, m.root);
+			render(<TagInput app={m.h.app} value={[]} onChange={() => undefined} onError={() => undefined} host={iconHost} />, m.root);
 			await settle();
 			const options = [...m.root.querySelectorAll<HTMLOptionElement>("datalist option")];
 			expect(options.map((o) => o.value)).toEqual(["Calls", "Home"]);

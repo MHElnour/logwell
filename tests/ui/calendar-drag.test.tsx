@@ -803,7 +803,7 @@ describe("scrolling, notices and styles", () => {
 			[/background:\s*var\(--text-muted\)/],
 		],
 	])("#247: calendar drag %s keeps its distinct look", (_name, head, patterns) => {
-		const block = cssBlock(head, cssSection("M4 drag"));
+		const block = cssBlock(head, cssSection("M3 calendar"));
 		for (const p of patterns) expect(block).toMatch(p);
 	});
 });

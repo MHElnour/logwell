@@ -163,12 +163,11 @@ export function FocusTaskCard(props: { host: UiHost; state: DbData; timer: Activ
 	);
 }
 
-function Ctl(props: { label: string; main?: boolean; toggle?: boolean; disabled?: boolean; onClick: () => void }) {
+function Ctl(props: { label: string; main?: boolean; toggle?: boolean; onClick: () => void }) {
 	return (
 		<button
 			type="button"
-			class={`cp-focus-ctl${props.main === true ? " is-main" : ""}${props.toggle === true ? " is-toggle" : ""}`}
-			disabled={props.disabled}
+			class={`cp-bordered-button cp-focus-ctl${props.main === true ? " is-primary" : ""}${props.toggle === true ? " is-toggle" : ""}`}
 			onClick={props.onClick}
 		>
 			{props.label}
@@ -223,21 +222,15 @@ export function SetSummary(props: { summary: { rounds: number; focusedSec: numbe
 
 /**
  * Shown while the timer waits for a decision, so the choice is reachable even when the
- * prompt window was dismissed. Discard asks first, because the page cannot offer an Undo.
+ * prompt window was dismissed.
  */
 export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 	const { host, timer } = props;
 	const titleId = useUniqueId("cp-focus-banner");
 	const pendingSec = timer.unobserved.filter((g) => g.resolution === "pending").reduce((sum, g) => sum + gapSec(g), 0);
 	const resolve = (choice: RecoveryChoice) => void host.app.focus.resolveRecovery(choice).catch((err: unknown) => host.error(err));
-	const discard = async () => {
-		const ok = await host.choose("Discard this focus", "The running round and the rest of the set are dropped. Nothing is saved.", [
-			{ label: "Discard", value: true, warning: true },
-		]);
-		if (ok === true) resolve("discard");
-	};
 	return (
-		<div class="cp-focus-banner" role="group" aria-labelledby={titleId}>
+		<div class="cp-banner cp-banner-warning cp-focus-banner" role="group" aria-labelledby={titleId}>
 			<div id={titleId} class="cp-focus-banner-title">
 				The {PHASE_LABEL[timer.phase].toLowerCase()} timer was interrupted
 			</div>
@@ -246,14 +239,14 @@ export function RecoveryBanner(props: { host: UiHost; timer: ActiveTimer }) {
 					? `${focusedText(pendingSec)} while the app was closed or asleep is not counted unless you include it in the history.`
 					: "The timer stopped while the app was closed or asleep."}
 			</p>
-			<div class="cp-focus-banner-actions">
-				<button type="button" class="mod-cta" onClick={() => resolve("resume")}>
+			<div class="cp-banner-actions">
+				<button type="button" class="cp-bordered-button is-primary" onClick={() => resolve("resume")}>
 					Resume
 				</button>
-				<button type="button" onClick={() => resolve("finish")}>
-					Finish and save
+				<button type="button" class="cp-bordered-button" onClick={() => resolve("finish")}>
+					Finish
 				</button>
-				<button type="button" class="mod-warning" onClick={() => void discard()}>
+				<button type="button" class="cp-bordered-button mod-warning" onClick={() => resolve("discard")}>
 					Discard
 				</button>
 			</div>

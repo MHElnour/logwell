@@ -127,7 +127,7 @@ class MemoryJsonPort<T> {
 /** The default: kept for the lifetime of the plugin only. */
 export class MemoryActiveTimer extends MemoryJsonPort<ActiveTimer> implements ActiveTimerPort {}
 
-/** The habit reminder state, device-local and per database. `load` returns whatever is stored. */
+/** The habit reminder state, device-local and per database. `load` returns whatever is stored and never throws. */
 export interface ReminderStatePort {
 	load(dbId: string): unknown;
 	/** null clears the entry. May throw; the reminder host keeps its state in memory and logs it once. */

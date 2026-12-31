@@ -6,7 +6,7 @@ import { type AppMount, dragTo, mountApp, type Notice, recordNotices, settle, si
 import { item, openBoard, stubBoardRects } from "./board-helpers";
 import type { WriteResult } from "../../src/app/writes";
 import type { UiHost } from "../../src/ui/host";
-import { runWrite } from "../../src/ui/writeNotice";
+import { attempt, runWrite } from "../../src/ui/writeNotice";
 
 describe("through the board", () => {
 	// Through the board: two moves run under the same store label ("Move task"); the
@@ -169,6 +169,37 @@ describe("runWrite", () => {
 			expect(ok).toBe(false);
 			expect(error).toHaveBeenCalledWith(err);
 			expect(notifyUndo).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("attempt", () => {
+		it("resolves what the action gave and reports nothing", async () => {
+			const { host, error } = fakeHost();
+			await expect(attempt(host, async () => 3, -1)).resolves.toBe(3);
+			expect(error).not.toHaveBeenCalled();
+		});
+
+		it("starts the action at once, before anything is awaited", () => {
+			const { host } = fakeHost();
+			const action = vi.fn(async () => undefined);
+			void attempt(host, action);
+			expect(action).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			["a rejected promise", () => Promise.reject(new Error("boom"))],
+			["a throw before the first await", async () => { throw new Error("boom"); }],
+		])("sends %s to the host and resolves the value for a failure", async (_name, action) => {
+			const { host, error } = fakeHost();
+			await expect(attempt(host, action as () => Promise<string>, "failed")).resolves.toBe("failed");
+			expect(error).toHaveBeenCalledTimes(1);
+			expect(error).toHaveBeenCalledWith(new Error("boom"));
+		});
+
+		it("resolves undefined for a failure when no value is given", async () => {
+			const { host, error } = fakeHost();
+			await expect(attempt(host, () => Promise.reject(new Error("boom")))).resolves.toBeUndefined();
+			expect(error).toHaveBeenCalledTimes(1);
 		});
 	});
 });

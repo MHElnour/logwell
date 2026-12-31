@@ -1,10 +1,10 @@
 import * as fc from "fast-check";
 import { DateTime } from "luxon";
 import { describe, expect, it, vi } from "vitest";
-import { type CalendarContext, calendarDurationOf, type DayItem, dayHours, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays, type WeekStart } from "../../src/domain/calendar";
+import { type CalendarContext, calendarDurationOf, type DayItem, dayItems, type DrawnBlock, type FoldedWindow, layoutMonth, layoutWeek, type MonthCell, monthGrid, type TimedSegment, weekDays } from "../../src/domain/calendar";
 import { writeRepeat } from "../../src/domain/repeat";
 import { isDeadlineMissed } from "../../src/domain/queries";
-import type { Task } from "../../src/domain/types";
+import type { Task, WeekStart } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
 import { dateOf, dayNum, fmtMin, weekStartOf, weekStartOfDay } from "../../src/domain/time";
 import { rule } from "./recurrence-fixtures";
@@ -144,99 +144,8 @@ describe("calendar layout", () => {
 		});
 	});
 
-	describe("dayHours", () => {
-		it("a normal day has 1440 minutes and no marks", () => {
-			expect(dayHours("2026-10-02", "Europe/Berlin")).toEqual({
-				date: "2026-10-02",
-				lengthMin: 1440,
-				skipped: null,
-				repeated: null,
-			});
-		});
-
-		it("America/New_York spring forward 2026-03-08: 23 h, 02:00-03:00 skipped", () => {
-			expect(dayHours("2026-03-08", "America/New_York")).toEqual({
-				date: "2026-03-08",
-				lengthMin: 1380,
-				skipped: { startMin: 120, endMin: 180 },
-				repeated: null,
-			});
-		});
-
-		it("America/New_York fall back 2026-11-01: 25 h, 01:00-02:00 repeated", () => {
-			expect(dayHours("2026-11-01", "America/New_York")).toEqual({
-				date: "2026-11-01",
-				lengthMin: 1500,
-				skipped: null,
-				repeated: { startMin: 60, endMin: 120 },
-			});
-		});
-
-		it("Europe/Berlin 2026-03-29 skips 02:00-03:00 and 2026-10-25 repeats 02:00-03:00", () => {
-			const spring = dayHours("2026-03-29", "Europe/Berlin");
-			expect(spring.lengthMin).toBe(1380);
-			expect(spring.skipped).toEqual({ startMin: 120, endMin: 180 });
-			expect(spring.repeated).toBeNull();
-			const fall = dayHours("2026-10-25", "Europe/Berlin");
-			expect(fall.lengthMin).toBe(1500);
-			expect(fall.skipped).toBeNull();
-			expect(fall.repeated).toEqual({ startMin: 120, endMin: 180 });
-		});
-
-		it("days next to a transition are normal", () => {
-			expect(dayHours("2026-03-07", "America/New_York").lengthMin).toBe(1440);
-			expect(dayHours("2026-03-09", "America/New_York").lengthMin).toBe(1440);
-			expect(dayHours("2026-11-02", "America/New_York").skipped).toBeNull();
-		});
-
-		it("Asia/Tokyo has no DST, ever", () => {
-			for (const d of ["2026-03-08", "2026-03-29", "2026-10-25", "2026-11-01"]) {
-				expect(dayHours(d, "Asia/Tokyo")).toEqual({ date: d, lengthMin: 1440, skipped: null, repeated: null });
-			}
-		});
-
-		it("derives 30-minute shifts from the offsets (Australia/Lord_Howe)", () => {
-			// Spring forward: Sunday 2026-10-04 at 02:00 the clock jumps to 02:30.
-			const spring = dayHours("2026-10-04", "Australia/Lord_Howe");
-			expect(spring.lengthMin).toBe(1410);
-			expect(spring.skipped).toEqual({ startMin: 120, endMin: 150 });
-			expect(spring.repeated).toBeNull();
-			// Fall back: Sunday 2026-04-05 at 02:00 the clock returns to 01:30.
-			const fall = dayHours("2026-04-05", "Australia/Lord_Howe");
-			expect(fall.lengthMin).toBe(1470);
-			expect(fall.repeated).toEqual({ startMin: 90, endMin: 120 });
-			expect(fall.skipped).toBeNull();
-		});
-
-		it.each([
-			["America/Santiago", "2026-09-05", "2026-09-06"],
-			["America/Havana", "2026-03-07", "2026-03-08"],
-		])("the day before a gap at local midnight is a normal day (%s %s)", (zone, before, gapDay) => {
-			// Midnight of the gap day does not exist, so this day runs 24 h to the first instant of the next one.
-			expect(dayHours(before, zone)).toEqual({ date: before, lengthMin: 1440, skipped: null, repeated: null });
-			// The gap day itself reports the missing hour from 00:00, and is 23 h long.
-			const gap = dayHours(gapDay, zone);
-			expect(gap.lengthMin).toBe(1380);
-			expect(gap.skipped).toEqual({ startMin: 0, endMin: 60 });
-			expect(gap.repeated).toBeNull();
-		});
-
-		it("a fall-back at local midnight stays in the day before (America/Santiago 2026-04-04)", () => {
-			const d = dayHours("2026-04-04", "America/Santiago");
-			expect(d.lengthMin).toBe(1500);
-			expect(d.repeated).toEqual({ startMin: 1380, endMin: 1440 });
-			expect(d.skipped).toBeNull();
-		});
-
-		it("a gap at midnight is reported from 00:00 (America/Sao_Paulo 2018-11-04)", () => {
-			const d = dayHours("2018-11-04", "America/Sao_Paulo");
-			expect(d.lengthMin).toBe(1380);
-			expect(d.skipped).toEqual({ startMin: 0, endMin: 60 });
-		});
-	});
-
 	describe("layoutWeek placement", () => {
-		it("keys allDay, timed and hours by every day, with empty arrays for empty days", () => {
+		it("keys allDay and timed by every day, with empty arrays for empty days", () => {
 			const layout = layoutWeek([], WEEK, ctx);
 			expect(layout.days).toEqual(WEEK);
 			expect([...layout.allDay.keys()]).toEqual(WEEK);
@@ -245,7 +154,6 @@ describe("calendar layout", () => {
 				expect(layout.allDay.get(d)).toEqual([]);
 				expect(layout.timed.get(d)).toEqual([]);
 			}
-			expect(layout.hours.map((h) => h.date)).toEqual(WEEK);
 		});
 
 		it("places a timed task on its start column and wall minute", () => {
@@ -336,7 +244,6 @@ describe("calendar layout", () => {
 			const t = task("fb", { scheduled: timed("2026-11-01T01:30", zone), plannedDurationMin: 60 });
 			const [s] = seg([t], "2026-11-01", c, days);
 			expect(s).toMatchObject({ startMin: 90, endMin: 150 });
-			expect(layoutWeek([t], days, c).hours[0]?.repeated).toEqual({ startMin: 60, endMin: 120 });
 		});
 
 		describe("endLocal: the real end of the whole block in the display zone (DST)", () => {

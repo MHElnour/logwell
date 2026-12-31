@@ -4,6 +4,7 @@ import type CheckpointPlugin from "../main";
 import type { SpanDecision } from "../parsing";
 import { accentClass } from "../ui/accent";
 import { QuickAddForm } from "../ui/QuickAddForm";
+import { addedText } from "../ui/quickadd/QuickAddModel";
 import type { QuickAddPreset } from "../ui/host";
 import { pickNote } from "./modals";
 import { actionNotice, showError } from "./notices";
@@ -28,7 +29,7 @@ export class QuickAddModal extends Modal {
 
 	override onOpen(): void {
 		this.setTitle("Quick add task");
-		this.modalEl.addClass("checkpoint-quick-add-modal", accentClass(this.plugin.settings));
+		this.modalEl.addClass("checkpoint-quick-add-modal", "cp-root", accentClass(this.plugin.settings));
 		const app = this.session.app;
 
 		// Escape closes an open popover or chip picker first, then the modal. The scope runs before the
@@ -47,7 +48,7 @@ export class QuickAddModal extends Modal {
 				locale: () => this.plugin.settings.dateLocale,
 				eveningTime: () => this.plugin.settings.eveningTime,
 				weekStart: () => this.plugin.settings.weekStart,
-				setIcon: (el: HTMLElement, icon: string) => setIcon(el, icon),
+				host: { setIcon },
 				keepOpen: () => this.plugin.settings.keepQuickAddOpen,
 				pickNote: async () => (await pickNote(this.app))?.path ?? null,
 				resolveNote: (linktext: string) => resolveNoteLinks(this.app, linktext),
@@ -61,8 +62,7 @@ export class QuickAddModal extends Modal {
 					this.cpClosePicker = closePicker;
 				},
 				onSaved: (title: string, warnings: string[]) => {
-					const suffix = warnings.length > 0 ? ` (${warnings.join("; ")})` : "";
-					actionNotice(`Added "${title}"${suffix}`, [], 3000);
+					actionNotice(addedText(title, warnings), [], 3000);
 				},
 				onError: (err: unknown) => showError(err),
 				onClose: () => this.closeNow(),

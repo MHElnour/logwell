@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { pruneKeyLists } from "../../src/app/integrations/keys";
-import type { TaskDetailedItem } from "../../src/app/integrations/tools";
+import { MAX_RESPONSE_BYTES, OVERVIEW_LISTS_MAX_BYTES, type TaskDetailedItem } from "../../src/app/integrations/tools";
 import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/queries";
-import { INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
+import { type ID, INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";
-import { expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
+import { type IntegrationsHarness, expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
 
 const utf8Bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -548,6 +548,222 @@ describe("#282: logwell_get_task", () => {
 		expect(capped.task.subtasks).toHaveLength(100);
 		expect(capped.task.subtaskCount).toBe(105);
 		expect(capped.truncationHint).toContain("105");
+	});
+});
+
+describe("logwell_find_tasks: finding a section", () => {
+	/** Work has Calls, Follow up and Follow-up; Home has Calls and Errands; Empty has none. One task in each section. */
+	async function sectionsWorkspace() {
+		const h = await integrationsHarness();
+		const lists: Record<string, ID> = {};
+		const sections: Record<string, ID> = {};
+		for (const [list, names] of [["Work", ["Calls", "Follow up", "Follow-up"]], ["Home", ["Calls", "Errands"]], ["Empty", []]] as const) {
+			lists[list] = (await h.app.categories.create(list)).id;
+			for (const name of names) {
+				const section = await h.app.sections.create(lists[list], name);
+				sections[`${list} / ${name}`] = section.id;
+				await h.app.tasks.create({ title: `${list} / ${name}`, categoryId: lists[list], sectionId: section.id });
+			}
+		}
+		return { h, lists, sections };
+	}
+
+	/** "Name (id)" for each, as an error offers them: named with their list unless `list` is given. */
+	const offered = (sections: Record<string, ID>, names: readonly string[], list?: string) =>
+		names.map((name) => `${list === undefined ? name : name.slice(list.length + 3)} (${sections[name]})`).join(", ");
+
+	const ALL = ["Work / Calls", "Work / Follow up", "Work / Follow-up", "Home / Calls", "Home / Errands"];
+	const HOME = ["Home / Calls", "Home / Errands"];
+
+	it.each<{ by: string; list?: string; section: (s: Record<string, ID>) => string; finds: string }>([
+		{ by: "ID", section: (s) => s["Work / Calls"]!, finds: "Work / Calls" },
+		{ by: "ID", list: "Work", section: (s) => s["Work / Calls"]!, finds: "Work / Calls" },
+		{ by: "exact name", section: () => "ERRANDS", finds: "Home / Errands" },
+		{ by: "exact name", list: "Home", section: () => "calls", finds: "Home / Calls" },
+		{ by: "exact name over a loose one", section: () => "follow up", finds: "Work / Follow up" },
+		{ by: "exact name over a loose one", list: "Work", section: () => "follow-up", finds: "Work / Follow-up" },
+		{ by: "loose name", section: () => "er_rands", finds: "Home / Errands" },
+		{ by: "loose name", list: "Home", section: () => " E-rrands ", finds: "Home / Errands" },
+	])("finds it by $by (list: $list)", async ({ list, section, finds }) => {
+		const { h, sections } = await sectionsWorkspace();
+		const data = expectOk(h.findTasks(h.key(), { list, section: section(sections) }));
+		expect(data.items.map((item) => item.title)).toEqual([finds]);
+	});
+
+	const PASS_LIST = "Pass list alongside section, or use the section ID.";
+	const SEE_SECTIONS = "Call logwell_get_overview to see accessible sections.";
+	const PASS_SECTION = 'Pass a valid section name, ID, or "none".';
+
+	it.each<{
+		when: string;
+		list?: string;
+		only?: string;
+		section: (s: Record<string, ID>) => string;
+		code: "not_found" | "invalid_input";
+		message: (s: Record<string, ID>) => string;
+		nextStep: string;
+	}>([
+		{
+			when: "a name is in two lists",
+			section: () => "Calls",
+			code: "invalid_input",
+			message: (s) => `"Calls" matches sections in several lists: ${offered(s, ["Work / Calls", "Home / Calls"])}.`,
+			nextStep: PASS_LIST,
+		},
+		{
+			when: "a loose name fits two",
+			section: () => "followup",
+			code: "invalid_input",
+			message: (s) => `"followup" matches several sections: ${offered(s, ["Work / Follow up", "Work / Follow-up"])}.`,
+			nextStep: PASS_LIST,
+		},
+		{
+			when: "a loose name fits two",
+			list: "Work",
+			section: () => "followup",
+			code: "invalid_input",
+			message: (s) => `"followup" matches several sections in Work: ${offered(s, ["Work / Follow up", "Work / Follow-up"], "Work")}.`,
+			nextStep: "Use the exact section name or ID.",
+		},
+		{
+			when: "nothing matches",
+			section: () => "Nope",
+			code: "not_found",
+			message: (s) => `No accessible section matches "Nope". Accessible sections: ${offered(s, ALL)}.`,
+			nextStep: SEE_SECTIONS,
+		},
+		{
+			when: "the ID is of another list's section",
+			list: "Home",
+			section: (s) => s["Work / Calls"]!,
+			code: "not_found",
+			message: (s) => `No section matches "${s["Work / Calls"]}" in Home. Sections in Home: ${offered(s, HOME, "Home")}.`,
+			nextStep: PASS_SECTION,
+		},
+		{
+			when: "the key has no sections",
+			only: "Empty",
+			section: () => "Calls",
+			code: "not_found",
+			message: () => `No accessible section matches "Calls". No sections are accessible to this key.`,
+			nextStep: SEE_SECTIONS,
+		},
+		{
+			when: "the list has no sections",
+			list: "Empty",
+			section: () => "Calls",
+			code: "not_found",
+			message: () => `No section matches "Calls" in Empty. Empty has no sections.`,
+			nextStep: PASS_SECTION,
+		},
+	])("says what to pass when $when (list: $list)", async ({ list, only, section, code, message, nextStep }) => {
+		const { h, lists, sections } = await sectionsWorkspace();
+		const key = h.key(only === undefined ? {} : { lists: [lists[only]!] });
+		const error = expectToolError(h.findTasks(key, { list, section: section(sections) }), code);
+		expect([error.message, error.nextStep]).toEqual([message(sections), nextStep]);
+	});
+});
+
+describe("the read tools at the size limit", () => {
+	/** Makes the titles of these tasks `bytes` longer in all, within the 500 characters a title may have. */
+	async function lengthenTitles(h: IntegrationsHarness, ids: readonly ID[], bytes: number): Promise<void> {
+		let left = bytes;
+		for (const id of ids) {
+			const { title } = h.app.store.state.tasks.get(id)!;
+			const more = Math.min(left, 500 - title.length);
+			if (more > 0) await h.app.tasks.update(id, { title: title + "y".repeat(more) });
+			left -= more;
+		}
+		expect(left).toBe(0);
+	}
+
+	async function lengthenName(h: IntegrationsHarness, listId: ID, bytes: number): Promise<void> {
+		await h.app.categories.update(listId, { name: h.app.store.state.categories.get(listId)!.name + "e".repeat(bytes) });
+	}
+
+	it.each([
+		{ cursors: "alike", longLaterKeys: false },
+		{ cursors: "longer at the end than at the start", longLaterKeys: true },
+	])("find_tasks holds a task that ends exactly on 32 KB and not one byte past it, cursors $cursors", async ({ longLaterKeys }) => {
+		const h = await integrationsHarness();
+		const ids: ID[] = [];
+		for (let i = 0; i < 90; i++) ids.push((await h.app.tasks.create({ title: `${i} ${"x".repeat(250)}` })).task.id);
+		// Sort keys of one length make every cursor the same length, unless the later ones are made long.
+		const tasks = new Map(h.store.data.tasks);
+		const changed = ids.map((id, i) => ({ ...tasks.get(id)!, sortKey: `k${String(i).padStart(3, "0")}${longLaterKeys && i >= 10 ? "0".repeat(120) : ""}` }));
+		for (const task of changed) tasks.set(task.id, task);
+		h.store.commit({ ...h.store.data, tasks }, changed.map((task) => ({ c: "tasks" as const, id: task.id, v: task })));
+		const key = h.key();
+		const read = (cursor?: string) => expectOk(h.findTasks(key, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }));
+		const first = read();
+		const kept = first.items.length;
+
+		await lengthenTitles(h, ids, MAX_RESPONSE_BYTES - utf8Bytes(first));
+		const full = read();
+		expect([full.items.length, utf8Bytes(full)]).toEqual([kept, MAX_RESPONSE_BYTES]);
+
+		await lengthenTitles(h, ids, 1);
+		const over = read();
+		expect(over.items).toHaveLength(kept - 1);
+		expect(utf8Bytes(over)).toBeLessThanOrEqual(MAX_RESPONSE_BYTES);
+		expect(read(over.nextCursor!).items[0]!.id).toBe(ids[kept - 1]);
+	});
+
+	it("get_task holds a subtask that ends exactly on 32 KB and not one byte past it", async () => {
+		const h = await integrationsHarness();
+		const parent = (await h.app.tasks.create({ title: "Parent" })).task;
+		const ids: ID[] = [];
+		for (let i = 0; i < 90; i++) ids.push((await h.app.tasks.create({ title: `${i} ${"x".repeat(400)}`, parentId: parent.id })).task.id);
+		const key = h.key();
+		const read = () => expectOk(h.getTask(key, { task_id: parent.id }));
+		const first = read();
+		const kept = first.task.subtasks.length;
+
+		await lengthenTitles(h, ids, MAX_RESPONSE_BYTES - utf8Bytes(first));
+		const full = read();
+		expect([full.task.subtasks.length, utf8Bytes(full)]).toEqual([kept, MAX_RESPONSE_BYTES]);
+
+		await lengthenTitles(h, ids, 1);
+		const over = read();
+		expect(over.task.subtasks).toHaveLength(kept - 1);
+		expect(over.truncationHint).toContain(`Showing ${kept - 1} of 90 subtasks`);
+		expect(utf8Bytes(over)).toBeLessThanOrEqual(MAX_RESPONSE_BYTES);
+	});
+
+	it("get_overview holds a list that ends exactly on 20 KB of lists and not one byte past it", async () => {
+		const h = await integrationsHarness();
+		const ids: ID[] = [];
+		for (let i = 0; i < 90; i++) ids.push((await h.app.categories.create(`${i} ${"n".repeat(300)}`)).id);
+		const key = h.key();
+		const read = () => expectOk(h.overview(key));
+		const first = read();
+		const kept = first.lists.length;
+
+		await lengthenName(h, ids[0]!, OVERVIEW_LISTS_MAX_BYTES - utf8Bytes(first.lists));
+		const full = read();
+		expect([full.lists.length, utf8Bytes(full.lists)]).toEqual([kept, OVERVIEW_LISTS_MAX_BYTES]);
+
+		await lengthenName(h, ids[0]!, 1);
+		expect(read().lists).toHaveLength(kept - 1);
+	});
+
+	it("get_overview holds a tag that ends exactly on 32 KB and not one byte past it", async () => {
+		const h = await integrationsHarness();
+		const home = await h.app.categories.create("Home");
+		for (let i = 0; i < 300; i++) await h.app.tags.create(`tag-${String(i).padStart(3, "0")}-${"t".repeat(50)}`);
+		const key = h.key();
+		const read = () => expectOk(h.overview(key));
+		const first = read();
+		const kept = first.tags.length;
+
+		await lengthenName(h, home.id, MAX_RESPONSE_BYTES - utf8Bytes(first));
+		const full = read();
+		expect([full.tags.length, utf8Bytes(full)]).toEqual([kept, MAX_RESPONSE_BYTES]);
+
+		await lengthenName(h, home.id, 1);
+		const over = read();
+		expect(over.tags).toHaveLength(kept - 1);
+		expect(utf8Bytes(over)).toBeLessThanOrEqual(MAX_RESPONSE_BYTES);
 	});
 });
 

@@ -15,8 +15,8 @@ import {
 import { DAY_MIN, daysBetween, fmtMin, wallDateOf, wallMinutesOf } from "../../domain/time";
 import type { DateSpec, ID, LocalDate, Task } from "../../domain/types";
 import { writeTask } from "../actions";
-import { type DragPoint, beginPointerDrag, createAutoScroller, hitTest, overElement } from "../drag";
-import { useDragController } from "../useDragController";
+import { type DragPoint, beginPointerDrag, hitTest, overElement } from "../drag";
+import { type DragScroll, followScroll, useDragController } from "../useDragController";
 import type { UiHost } from "../host";
 import { HOUR_PX } from "./geometry";
 
@@ -41,9 +41,9 @@ export type DropArea = "grid" | "allday" | "month";
 
 /** What the views draw while a drag is active. */
 export type Ghost =
-	| { kind: "slot"; taskId: ID; colDate: LocalDate; date: LocalDate; startMin: number; lenMin: number; label: string; resize: boolean }
-	| { kind: "cell"; taskId: ID; date: LocalDate; area: "allday" | "month" }
-	| { kind: "refused"; taskId: ID; date: LocalDate; area: DropArea };
+	| { kind: "slot"; colDate: LocalDate; date: LocalDate; startMin: number; lenMin: number; label: string; resize: boolean }
+	| { kind: "cell"; date: LocalDate; area: "allday" | "month" }
+	| { kind: "refused"; date: LocalDate; area: DropArea };
 
 interface Resolved {
 	ghost: Ghost | null;
@@ -106,22 +106,9 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 		if (ctrl.current?.active) return;
 		const id = src.task.id;
 		let scrollTop0 = 0;
-		let last: { p: DragPoint; origin: DragPoint } | null = null;
-		let scroller: ReturnType<typeof createAutoScroller> | null = null;
-		let scrollRoot: HTMLElement | null = null;
-		// The grid scrolled under a still pointer: the ghost and the drop target move with the content.
-		const onScroll = () => {
-			if (last !== null) move(last.p, last.origin);
-		};
-		const endScroll = () => {
-			scroller?.stop();
-			scroller = null;
-			scrollRoot?.removeEventListener("scroll", onScroll, true);
-			scrollRoot = null;
-		};
+		let scrolling: DragScroll | null = null;
 		const move = (p: DragPoint, origin: DragPoint) => {
-			last = { p, origin };
-			scroller?.update(p);
+			scrolling?.update(p);
 			const r = resolve(src, p, origin, scrollTop0);
 			const key = JSON.stringify(r.ghost);
 			if (key === lastKey.current) return;
@@ -129,18 +116,11 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 			setGhost(r.ghost);
 		};
 		ctrl.current = beginPointerDrag(e, el, {
-			onStart: () => {
+			onStart: (origin) => {
 				const root = live.current.getRoot();
 				scrollTop0 = root === null ? 0 : (scrollerOf(root)?.scrollTop ?? 0);
-				if (root !== null) {
-					scrollRoot = root;
-					scroller = createAutoScroller(() => {
-						const r = live.current.getRoot();
-						return r === null ? [] : scrollables(r);
-					});
-					// Scroll does not bubble, so listen in the capture phase.
-					root.addEventListener("scroll", onScroll, true);
-				}
+				// The grid scrolled under a still pointer: the ghost and the drop target move with the content.
+				if (root !== null) scrolling = followScroll(root, () => scrollables(root), (p) => move(p, origin));
 				setDragging(id);
 			},
 			onMove: move,
@@ -149,13 +129,13 @@ export function useCalDnd(host: UiHost, ctx: CalendarContext, getRoot: () => HTM
 				// The task as it is now (a sync or another device may have changed it during the drag); a deleted one does not move.
 				const task = h.app.store.state.tasks.get(id);
 				const r = task === undefined ? NONE : resolve({ ...src, task }, p, origin, scrollTop0);
-				endScroll();
+				scrolling?.stop();
 				clear();
 				if (task === undefined || r.patch === null) return;
 				void writeTask(h, task, r.patch, { message: r.message });
 			},
 			onCancel: () => {
-				endScroll();
+				scrolling?.stop();
 				clear();
 			},
 		});
@@ -195,12 +175,12 @@ function resolveDrop(
 	const monthCell = () => hitTest(p, all(".cp-cal-cell"));
 
 	const cellResult = (date: LocalDate, area: "allday" | "month", next: DateSpec, message: string): Resolved => ({
-		ghost: { kind: "cell", taskId: task.id, date, area },
+		ghost: { kind: "cell", date, area },
 		patch: moveSameMoment(sched, next, zone) ? null : { scheduled: next },
 		message,
 	});
 	const refused = (date: LocalDate, area: "grid" | "allday"): Resolved => ({
-		ghost: { kind: "refused", taskId: task.id, date, area },
+		ghost: { kind: "refused", date, area },
 		patch: null,
 		message: "",
 	});
@@ -225,7 +205,6 @@ function resolveDrop(
 			return {
 				ghost: {
 					kind: "slot",
-					taskId: task.id,
 					colDate: dateOf(col),
 					date: onPointer ? dateOf(col) : wallDateOf(next.local),
 					startMin: onPointer ? 0 : startMin,
@@ -247,7 +226,6 @@ function resolveDrop(
 			return {
 				ghost: {
 					kind: "slot",
-					taskId: task.id,
 					colDate: src.seg.date,
 					date: src.seg.date,
 					startMin: src.seg.startMin,
@@ -286,7 +264,6 @@ function resolveDrop(
 			return {
 				ghost: {
 					kind: "slot",
-					taskId: task.id,
 					colDate: dateOf(col),
 					date: dateOf(col),
 					startMin,

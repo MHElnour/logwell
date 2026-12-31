@@ -34,8 +34,8 @@ export interface QuickAddEnv {
 	/** The defaults of the place Quick Add was opened from. They are not manual values. */
 	preset: QuickAddPreset;
 	locale(): DateLocale;
-	/** What "tonight" means ("HH:mm"); the parser default when absent. */
-	eveningTime?(): string;
+	/** What "tonight" means ("HH:mm", settings). */
+	eveningTime(): string;
 	resolveNote(linktext: string): string[];
 	/** Called once per saved task. `warnings` has no duplicates. */
 	onSaved(title: string, warnings: string[]): void;
@@ -44,6 +44,10 @@ export interface QuickAddEnv {
 	keepOpen(): boolean;
 	onClose(): void;
 }
+
+/** The notice of a saved task: its title, then what the save adjusted. */
+export const addedText = (title: string, warnings: readonly string[]): string =>
+	`Added "${title}"${warnings.length > 0 ? ` (${warnings.join("; ")})` : ""}`;
 
 const TITLE_FALLBACK_TEXT = "Title was empty after removing recognized items; kept the full text";
 
@@ -159,9 +163,9 @@ export class QuickAddModel {
 		return this.env.app.settings.zone();
 	}
 
-	/** The time "Tonight" means, "HH:mm" (settings, default 20:00). */
+	/** The time "Tonight" means, "HH:mm" (settings). */
 	eveningTime(): string {
-		return this.env.eveningTime?.() ?? "20:00";
+		return this.env.eveningTime();
 	}
 
 	private today(): LocalDate {
@@ -336,52 +340,38 @@ export class QuickAddModel {
 		this.update();
 	}
 
-	/** A chosen alternative or an edited date or time for a date chip. Opened by Enter on a blocking choice, the pick saves. */
+	/** A chosen alternative or an edited date or time for a date chip. */
 	setChipDate(chip: Chip, value: DateSpec): void {
-		const save = this.saveAfterPick && this.openChipId === chip.id;
-		this.decide({ span: chip.span, text: chip.text, kind: "date", value });
-		if (isManualField(chip.kind)) this.clearManual(chip.kind);
-		this.closePanel();
-		this.requestFocus({ kind: "chip", id: chip.id });
-		this.update();
-		if (save) void this.submit();
+		this.choose(chip, { span: chip.span, text: chip.text, kind: "date", value }, isManualField(chip.kind) ? chip.kind : null);
 	}
 
-	/**
-	 * The chosen reading of a typed repeat's bare hour ("09:00" or "21:00"): like a chosen date, it replaces a manual
-	 * repeat. The choice blocks saving, so Enter opens it and the pick saves.
-	 */
+	/** The chosen reading of a typed repeat's bare hour ("09:00" or "21:00"): like a chosen date, it replaces a manual repeat. */
 	setChipRule(chip: Chip, rule: RepeatRule): void {
-		const save = this.saveAfterPick && this.openChipId === chip.id;
-		this.decide({ span: chip.span, text: chip.text, kind: "rule", rule });
-		this.clearManual("recurrence");
-		this.closePanel();
-		this.requestFocus({ kind: "chip", id: chip.id });
-		this.update();
-		if (save) void this.submit();
+		this.choose(chip, { span: chip.span, text: chip.text, kind: "rule", rule }, "recurrence");
 	}
 
 	/** The picker of an unresolved category chip. */
 	pickCategory(chip: Chip, categoryId: ID): void {
-		this.decide({ span: chip.span, text: chip.text, kind: "category", categoryId });
-		this.clearManual("category");
-		this.afterPick(chip);
+		this.choose(chip, { span: chip.span, text: chip.text, kind: "category", categoryId }, "category");
 	}
 
 	/** The picker of a collision chip. */
 	pickNote(chip: Chip, path: string): void {
-		this.decide({ span: chip.span, text: chip.text, kind: "note", path });
-		this.clearManual("note");
-		this.afterPick(chip);
+		this.choose(chip, { span: chip.span, text: chip.text, kind: "note", path }, "note");
 	}
 
-	private afterPick(chip: Chip): void {
-		const save = this.saveAfterPick;
+	/**
+	 * A choice made in a chip's picker or editor: it replaces the manual value of `field`, and the focus goes back to the
+	 * chip. A choice that blocks saving is opened by Enter, and then the pick saves.
+	 */
+	private choose(chip: Chip, decision: SpanDecision, field: ManualFieldName | null): void {
+		const save = this.saveAfterPick && this.openChipId === chip.id;
+		this.decide(decision);
+		if (field !== null) this.clearManual(field);
 		this.openChipId = null;
 		this.saveAfterPick = false;
 		this.requestFocus({ kind: "chip", id: chip.id });
 		this.update();
-		// The second Enter applies the choice and saves.
 		if (save) void this.submit();
 	}
 

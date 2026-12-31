@@ -16,6 +16,35 @@ export function pressedItem(e: PointerEvent, selector: string): HTMLElement | nu
 	return item === null || target?.closest("input, button, a") != null ? null : item;
 }
 
+/** The scrolling of a drag in progress (`followScroll`). */
+export type DragScroll = ReturnType<typeof createAutoScroller>;
+
+/**
+ * The scrolling of one drag, until `stop`: what `scrollers` gives scrolls while the point of `update` is near its edge, and a
+ * scroll under a still pointer (of `root`, inside it or around it) is reported with that point.
+ */
+export function followScroll(root: HTMLElement, scrollers: () => Iterable<HTMLElement>, onScroll: (p: DragPoint) => void): DragScroll {
+	const scroller = createAutoScroller(scrollers);
+	const doc = root.ownerDocument;
+	let last: DragPoint | null = null;
+	const listen = (ev: Event) => {
+		const el = ev.target as Node;
+		if (last !== null && (el.contains(root) || root.contains(el))) onScroll(last);
+	};
+	// Scroll does not bubble, and what scrolls may be around `root`: listen in the capture phase, on the document.
+	doc.addEventListener("scroll", listen, true);
+	return {
+		update(p) {
+			last = p;
+			scroller.update(p);
+		},
+		stop() {
+			scroller.stop();
+			doc.removeEventListener("scroll", listen, true);
+		},
+	};
+}
+
 /** A drag of a card over the page (`beginGhostDrag`). `Hit` is where a point lands. */
 interface GhostDrag<Hit> {
 	/** What is copied, what the copy is put in, and its class. */
@@ -65,19 +94,9 @@ export function beginGhostDrag<Hit>(e: PointerEvent, item: HTMLElement, controll
 	if (controller.current?.active) return;
 	let ghost: HTMLElement | null = null;
 	let mine: DragController | null = null;
-	let around: HTMLElement[] = [];
-	let last: DragPoint | null = null;
-	const scroller = createAutoScroller(() => [...drag.scrollers(), ...around]);
-	const doc = item.ownerDocument;
-	// A scroll moves what is under a still pointer: the place it lands on follows. Scroll does not bubble, and what
-	// scrolls may be around `root`: listen in the capture phase, on the document.
-	const onScroll = (ev: Event) => {
-		const el = ev.target as Node;
-		if (last !== null && (el.contains(drag.root) || drag.root.contains(el))) drag.onOver(drag.land(last));
-	};
+	let scrolling: DragScroll | null = null;
 	const clear = () => {
-		scroller.stop();
-		doc.removeEventListener("scroll", onScroll, true);
+		scrolling?.stop();
 		ghost?.remove();
 		ghost = null;
 		if (controller.current === mine) controller.current = null;
@@ -86,14 +105,13 @@ export function beginGhostDrag<Hit>(e: PointerEvent, item: HTMLElement, controll
 	mine = beginPointerDrag(e, item, {
 		onStart() {
 			ghost = placeGhost(drag);
-			around = scrollersAround(drag.root);
-			doc.addEventListener("scroll", onScroll, true);
+			const around = scrollersAround(drag.root);
+			scrolling = followScroll(drag.root, () => [...drag.scrollers(), ...around], (p) => drag.onOver(drag.land(p)));
 			drag.onStart();
 		},
 		onMove(p, origin) {
 			if (ghost !== null) ghost.style.transform = `translate(${p.x - origin.x}px, ${p.y - origin.y}px)`;
-			last = p;
-			scroller.update(p);
+			scrolling?.update(p);
 			drag.onOver(drag.land(p));
 		},
 		onDrop(p) {

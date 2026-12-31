@@ -17,6 +17,7 @@ import {
 	stopRepeating,
 } from "./repeatActions";
 import { moveToDate } from "../domain/calendar";
+import { attempt } from "./writeNotice";
 
 // Task actions shared by list rows and the details pane.
 
@@ -60,11 +61,7 @@ export async function completeOrReopen(host: UiHost, task: Task): ReturnType<typ
 
 /** `completeOrReopen` with no notice of its own; errors go to the host. */
 export async function toggleComplete(host: UiHost, task: Task): Promise<void> {
-	try {
-		await completeOrReopen(host, task);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => completeOrReopen(host, task));
 }
 
 /** Starts a focus timer on the task; errors go to the host. */
@@ -83,15 +80,12 @@ export async function deleteTask(host: UiHost, task: Task): Promise<boolean> {
 		);
 		if (ok !== true) return false;
 	}
-	try {
+	return attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		await host.app.tasks.delete(task.id);
 		host.notifyUndo(`Moved "${task.title}" to Trash.`, DELETE_TASK_LABEL, mark);
 		return true;
-	} catch (err) {
-		host.error(err);
-		return false;
-	}
+	}, false);
 }
 
 /** What became of a write: "same" when nothing changed (so there is no undo entry), "cancelled" when the user or a refused move stopped it. */
@@ -110,7 +104,7 @@ export async function writeTask(
 	o: { order?: ID[]; message?: string } = {},
 ): Promise<WriteOutcome> {
 	const { store, tasks } = host.app;
-	try {
+	const write = async (): Promise<WriteOutcome> => {
 		let change: TaskPatch | null = patch;
 		let order = o.order;
 		if ((patch.scheduled ?? null) !== null) {
@@ -127,10 +121,8 @@ export async function writeTask(
 		const label = order === undefined ? EDIT_TASK_LABEL : MOVE_TASK_LABEL;
 		if (!notifyMoved(host, change, result, label, mark) && o.message !== undefined) host.notifyUndo(o.message, label, mark);
 		return "changed";
-	} catch (err) {
-		host.error(err);
-		return "failed";
-	}
+	};
+	return attempt(host, write, "failed" as const);
 }
 
 /** `writeTask`, resolving whether the task now has the values of `patch`: a field that hears false shows the stored ones again. */
@@ -182,24 +174,17 @@ export function moveToSection(host: UiHost, task: Task, anchor: HTMLElement): vo
 }
 
 export async function duplicateTask(host: UiHost, task: Task): Promise<Task | null> {
-	try {
+	return attempt(host, async () => {
 		const mark = host.app.store.undoMark();
 		const copy = await host.app.tasks.duplicate(task.id);
 		host.notifyUndo(`Duplicated "${task.title}".`, DUPLICATE_TASK_LABEL, mark);
 		return copy;
-	} catch (err) {
-		host.error(err);
-		return null;
-	}
+	}, null);
 }
 
 /** Changes only the priority. */
 export async function setPriority(host: UiHost, task: Task, priority: Priority): Promise<void> {
-	try {
-		await host.app.tasks.setPriority(task.id, priority);
-	} catch (err) {
-		host.error(err);
-	}
+	await attempt(host, () => host.app.tasks.setPriority(task.id, priority));
 }
 
 /** One menu item per priority, the current one checked. `title` names an item. */

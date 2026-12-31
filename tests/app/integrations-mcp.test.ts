@@ -7,7 +7,7 @@ import {
 	SUPPORTED_PROTOCOL_VERSIONS,
 } from "../../src/app/integrations/mcp";
 import { ActivityLog, RATE_LIMITS, RATE_WINDOW_MS, TOOL_ERROR_CODES } from "../../src/app/integrations/keys";
-import { READ_TOOL_DEFINITIONS, type McpToolDefinition } from "../../src/app/integrations/tools";
+import { READ_TOOL_DEFINITIONS, type McpToolDefinition } from "../../src/app/integrations/toolSchemas";
 import type { AiActivityPort } from "../../src/app/ports";
 import { isRecord } from "../../src/domain/types";
 import { integrationsHarness, seedReadWorkspace } from "./integrations-harness";

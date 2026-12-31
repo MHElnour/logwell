@@ -24,6 +24,7 @@ import { TagPicker } from "./TagInput";
 import { TaskPicker } from "./TaskPicker";
 import { TaskProperties } from "./TaskProperties";
 import { InlineAddBar } from "./quickadd/InlineAddBar";
+import { attempt } from "./writeNotice";
 
 // The shared details pane.
 
@@ -113,17 +114,8 @@ export function TaskDetails(props: {
 				disabled: task.parentId === null,
 				run: () => setParent(null),
 			},
-			{ title: "Urgent", icon: "zap", checked: task.urgent, run: () => void updateTask(host, task, { urgent: !task.urgent }) },
-			{ title: "Important", icon: "star", checked: task.important, run: () => void updateTask(host, task, { important: !task.important }) },
 			"separator",
 			{ title: showInfo ? "Hide ID and timestamps" : "Show ID and timestamps", icon: "info", run: () => setShowInfo(!showInfo) },
-			"separator",
-			{
-				title: "Delete",
-				icon: "trash-2",
-				warning: true,
-				run: remove,
-			},
 		]);
 
 	return (
@@ -356,10 +348,6 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 	);
 }
 
-/**
- * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
- * it parses like the other bars. A typed @Category is shown as not applicable and ignored.
- */
 /** A task named in the pane: its title, which opens it. */
 function TaskLink({ task, onSelect }: { task: Task; onSelect: (id: ID) => void }) {
 	return (
@@ -369,6 +357,10 @@ function TaskLink({ task, onSelect }: { task: Task; onSelect: (id: ID) => void }
 	);
 }
 
+/**
+ * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
+ * it parses like the other bars. A typed @Category is shown as not applicable and ignored.
+ */
 function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData; task: Task; onSelect: (id: ID) => void }) {
 	const subs = useMemo(() => subtasksOf(state.tasks.values(), task.id), [state.tasks, task.id]);
 	const done = subs.filter((s) => s.status === "completed").length;
@@ -423,14 +415,11 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 		const path = await host.pickNote();
 		if (path !== null) await linkPath(path);
 	};
-	const create = async () => {
-		try {
+	const create = () =>
+		attempt(host, async () => {
 			const path = await tasks.createDescriptionNote(task.id);
 			host.openNote(path, false);
-		} catch (err) {
-			host.error(err);
-		}
-	};
+		});
 	const unlink = async (e: TargetedEvent<HTMLButtonElement, MouseEvent>) => {
 		// The second click of a double click writes nothing.
 		if (e.detail > 1) return;

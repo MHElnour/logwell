@@ -45,12 +45,12 @@ If Obsidian closes, restarts or crashes while the timer runs, or the computer sl
 
 - **Resume** continues the round from where it stopped.
 - **Finish** saves the round up to the last moment Logwell saw it, as Recovered, and ends the set.
-- **Discard** drops the round and the rest of the set. The notice has **Undo**.
+- **Discard** drops the round and the rest of the set at once. The notice has **Undo**, which brings the timer and the question back.
 - **Decide later** closes the window and keeps the timer paused.
 
 **Discard** saves nothing of the interrupted round. Rounds saved earlier stay in the record.
 
-The interrupted round is not saved until you choose. While the question waits, a banner on the Focus page offers **Resume**, **Finish and save** and **Discard**. **Discard** there asks you to confirm first, and it cannot be undone.
+The interrupted round is not saved until you choose. While the question waits, a banner on the Focus page offers **Resume**, **Finish** and **Discard**. They do the same as in the window.
 
 The status bar adds "Needs your answer". Clicking the status bar, **Open focus** and **Pause or resume focus** show the window again.
 

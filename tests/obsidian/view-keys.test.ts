@@ -9,7 +9,9 @@ vi.mock("obsidian", async (importOriginal) => ({
 	FileView: class {
 		app = { scope: {} };
 		contentEl = Object.assign(document.createElement("div"), {
-			addClass: () => undefined,
+			addClass(this: HTMLElement, ...names: string[]): void {
+				this.classList.add(...names);
+			},
 			removeClasses: () => undefined,
 			createDiv: () => document.createElement("div"),
 		});
@@ -60,6 +62,13 @@ describe("Cmd/Ctrl+Z", () => {
 		document.body.dispatchEvent(e);
 		expect([e.defaultPrevented, undo.mock.calls.length]).toEqual([false, 0]);
 	});
+});
+
+it("gives the view the class its shared styles are written under", async () => {
+	const view = await openView(makePlugin().plugin, "Old.cpbase");
+	// The mock's own onLoadFile stands in front of the view's, so the draw is asked for here.
+	(view as unknown as { renderApp(): void }).renderApp();
+	expect([...view.contentEl.classList]).toEqual(expect.arrayContaining(["checkpoint-view", "cp-root"]));
 });
 
 it("#4: the page of a host is in front while its view is the active one; a dashboard block has none", async () => {

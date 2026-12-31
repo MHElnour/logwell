@@ -6,18 +6,16 @@ import { EmptyState } from "./common";
 import { ICON } from "./icons";
 import { formatInstant } from "./format";
 import type { UiHost } from "./host";
+import { attempt } from "./writeNotice";
 
 /** Trash: batches with restore and permanent delete. */
 export function TrashList({ host, state, ctx }: { host: UiHost; state: DbData; ctx: QueryContext }) {
 	const entries = [...state.trash.values()].sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
-	const restore = async (batchId: string) => {
-		try {
+	const restore = (batchId: string) =>
+		attempt(host, async () => {
 			const n = await host.app.tasks.restore(batchId);
 			host.notify(`Restored ${plural(n, "task")}.`);
-		} catch (err) {
-			host.error(err);
-		}
-	};
+		});
 	const purge = async (batchId: string, title: string) => {
 		const ok = await host.choose(
 			"Delete permanently",

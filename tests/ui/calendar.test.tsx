@@ -338,28 +338,16 @@ describe("calendar section", () => {
 			expect(block.style.getPropertyValue("--cp-start")).toBe(String(15 * 60)); // 09:00 EDT is 15:00 in Berlin
 		});
 
-		it("marks the skipped hour on the spring-forward day and the repeated hour on the fall-back day", async () => {
+		it.each([
+			["the clocks go forward", "2026-03-28T10:00:00Z", "2026-03-29"],
+			["the clocks go back", "2026-10-24T10:00:00Z", "2026-10-25"],
+		])("an empty day on which %s has nothing drawn in it, like any other day", async (_name, now, date) => {
 			const m = await mountApp();
-			m.h.clock.set("2026-03-29T10:00:00Z");
+			m.h.clock.set(now);
 			await m.rerender();
 			await openCalendar(m);
 			await click(byLabel(cal(m.root), "Today"));
-			const skipped = cell(m.root, "daycol", "2026-03-29").querySelector<HTMLElement>(".cp-cal-skipped")!;
-			expect(skipped.textContent).toContain("Skipped (daylight saving)");
-			expect(skipped.style.getPropertyValue("--cp-start")).toBe("120");
-			expect(skipped.style.getPropertyValue("--cp-len")).toBe("60");
-			expect(cell(m.root, "daycol", "2026-03-28").querySelector(".cp-cal-skipped")).toBeNull();
-			expect(cal(m.root).querySelectorAll(".cp-cal-skipped")).toHaveLength(1);
-
-			m.h.clock.set("2026-10-25T10:00:00Z");
-			await m.rerender();
-			await click(byLabel(cal(m.root), "Today"));
-			const repeated = cell(m.root, "daycol", "2026-10-25").querySelector<HTMLElement>(".cp-cal-repeated")!;
-			expect(repeated.textContent).toContain("Repeated hour");
-			expect(repeated.textContent).toContain("×2");
-			expect(repeated.style.getPropertyValue("--cp-start")).toBe("120");
-			expect(cal(m.root).querySelectorAll(".cp-cal-repeated")).toHaveLength(1);
-			expect(cal(m.root).querySelector(".cp-cal-skipped")).toBeNull();
+			expect(cell(m.root, "daycol", date).children).toHaveLength(0);
 		});
 
 		it("draws the now line in today's column only, and it follows the clock each minute", async () => {

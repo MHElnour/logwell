@@ -83,8 +83,8 @@ describe("focus sessions in the file", () => {
 		]);
 	});
 
-	it("repairs an unknown status to stopped and reports it", () => {
-		const r = loaded(withRaw([{ ...session("f-1"), status: "paused-forever" }]));
+	it.each(["paused-forever", "interrupted"])("repairs the unknown status %s to stopped and reports it", (status) => {
+		const r = loaded(withRaw([{ ...session("f-1"), status }]));
 		expect(r.data.focusSessions.get("f-1")?.status).toBe("stopped");
 		expect(r.issues.join(" ")).toMatch(/status/);
 	});

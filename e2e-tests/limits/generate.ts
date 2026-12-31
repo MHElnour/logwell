@@ -614,7 +614,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			taskId: task === null ? null : task.id,
 			taskTitleSnapshot: task === null ? "Focus" : task.title,
 			plannedSec: 1500,
-			status: k % 10 === 8 ? "stopped" : k % 10 === 9 ? "interrupted" : "completed",
+			status: k % 10 === 8 ? "stopped" : k % 10 === 9 ? "recovered" : "completed",
 			segments: second === 1 ? [{ start, end: mid }, { start: `${date}T${pad(hour)}:30:00.000Z`, end }] : [{ start, end }],
 			unobserved: [],
 			splitFrom: null,

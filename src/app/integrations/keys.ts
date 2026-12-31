@@ -69,7 +69,6 @@ export interface KeyScope {
 	canSeeTask(task: Pick<Task, "categoryId">): boolean;
 	/** Subset of `state.tags` visible to this key, for tag resolution, trees and labels. */
 	visibleTags(): ReadonlyMap<string, Tag>;
-	canSeeTag(key: string): boolean;
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -290,7 +289,6 @@ export function resolveKeyScope(key: Pick<AccessKey, "lists">, state: DbData, in
 			canSeeList: (id) => state.categories.has(id),
 			canSeeTask: (task) => state.categories.has(task.categoryId),
 			visibleTags: () => state.tags,
-			canSeeTag: (tagKey) => state.tags.has(tagKey),
 		};
 	}
 
@@ -307,7 +305,6 @@ export function resolveKeyScope(key: Pick<AccessKey, "lists">, state: DbData, in
 		canSeeList: (id) => listIds.has(id),
 		canSeeTask: (task) => listIds.has(task.categoryId),
 		visibleTags,
-		canSeeTag: (tagKey) => visibleTags().has(tagKey),
 	};
 }
 
@@ -327,25 +324,14 @@ export type RateLimitResult =
 	| { readonly allowed: true }
 	| { readonly allowed: false; readonly limit: number; readonly retryAfterSec: number };
 
-export interface RateLimitExceededInfo {
-	readonly key: AccessKey;
-	readonly bucket: RateBucket;
-	readonly limit: number;
-}
-
 /**
  * Rolling 60-second per-key rate limiter for read, write and Trash tool calls.
  * Calls refused by the limit itself do not use up slots further; calls refused for other reasons do.
- * `onLimitExceeded` fires once when a bucket hits its limit and again only after a call is allowed through.
  */
 export class RateLimiter {
 	private readonly buckets = new Map<string, number[]>();
-	private readonly notified = new Set<string>();
 
-	constructor(
-		private readonly clock: Clock,
-		private readonly onLimitExceeded?: (info: RateLimitExceededInfo) => void,
-	) {}
+	constructor(private readonly clock: Clock) {}
 
 	consume(key: AccessKey, bucket: RateBucket): RateLimitResult {
 		const now = this.clock.now().getTime();
@@ -359,16 +345,11 @@ export class RateLimiter {
 			this.buckets.set(mapKey, active);
 			const oldest = active[0]!;
 			const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - now) / 1000));
-			if (!this.notified.has(mapKey)) {
-				this.notified.add(mapKey);
-				this.onLimitExceeded?.({ key, bucket, limit });
-			}
 			return { allowed: false, limit, retryAfterSec };
 		}
 
 		active.push(now);
 		this.buckets.set(mapKey, active);
-		this.notified.delete(mapKey);
 		return { allowed: true };
 	}
 }

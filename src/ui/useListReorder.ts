@@ -4,9 +4,9 @@ import type { ListEntry } from "../domain/queries";
 import { isOpen } from "../domain/tasks";
 import type { ID } from "../domain/types";
 import { writeTask } from "./actions";
-import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller } from "./drag";
+import { type DragController, type DragPoint, beginPointerDrag } from "./drag";
 import { groupPatch, groupTitle } from "./groupDrop";
-import { pressedItem, useDragController } from "./useDragController";
+import { type DragScroll, followScroll, pressedItem, useDragController } from "./useDragController";
 import type { UiHost } from "./host";
 import { virtualHandle } from "./virtual";
 
@@ -124,9 +124,8 @@ export function useListReorder(deps: {
 
 		let line: HTMLElement | null = null;
 		let mine: DragController | null = null;
-		let last: DragPoint | null = null;
+		let scrolling: DragScroll | null = null;
 		const main = listEl.closest<HTMLElement>(".cp-main");
-		const scroller = createAutoScroller(() => (main === null ? [] : [main]));
 
 		const locate = (p: DragPoint): Drop | null => {
 			const box = listEl.getBoundingClientRect();
@@ -187,12 +186,8 @@ export function useListReorder(deps: {
 			line.style.left = `${drop.line.left - box.left}px`;
 			line.style.width = `${drop.line.width}px`;
 		};
-		const onScroll = () => {
-			if (last !== null) draw(locate(last));
-		};
 		const clear = () => {
-			scroller.stop();
-			main?.removeEventListener("scroll", onScroll);
+			scrolling?.stop();
 			line?.remove();
 			line = null;
 			listEl.classList.remove("is-reordering");
@@ -205,13 +200,12 @@ export function useListReorder(deps: {
 				line = listEl.createDiv({ cls: "cp-reorder-line" });
 				line.setAttribute("aria-hidden", "true");
 				listEl.classList.add("is-reordering");
-				main?.addEventListener("scroll", onScroll);
+				scrolling = followScroll(listEl, () => (main === null ? [] : [main]), (p) => draw(locate(p)));
 				setDraggingId(id);
 			},
 			onMove(p) {
-				last = p;
 				draw(locate(p));
-				scroller.update(p);
+				scrolling?.update(p);
 			},
 			onDrop(p) {
 				const drop = locate(p);

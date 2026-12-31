@@ -36,7 +36,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 		private readonly cpLists: {
 			categories: () => { id: string; name: string; icon: string | null }[];
 			/** A list's sections in their order, offered once `@List/` is typed. */
-			sections?: (categoryId: string) => { id: string; name: string }[];
+			sections: (categoryId: string) => { id: string; name: string }[];
 			/** `label` is how the tag is shown (`tagLabel`): what is listed and what is inserted, and it finds the same tag. `path` is its full name, which a typed path matches. */
 			tags: () => { key: string; label: string; path: string }[];
 		},
@@ -90,7 +90,7 @@ export class QuickAddSuggest extends AbstractInputSuggest<SuggestItem> {
 			const path = resolveListPath(lists, token.query);
 			if (path === null) return byName;
 			const { list } = path;
-			const sections = this.cpLists.sections?.(list.id) ?? [];
+			const sections = this.cpLists.sections(list.id);
 			const inList = sections.map((x): SuggestItem => ({ kind: "category", id: list.id, name: list.name, icon: list.icon, section: { id: x.id, name: x.name } }));
 			return [...filterByQuery(inList, (i) => (i.kind === "category" ? (i.section?.name ?? "") : ""), path.section), ...byName].slice(0, 20);
 		}

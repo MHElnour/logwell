@@ -5,6 +5,7 @@ import { render } from "preact";
 import { buildList } from "../../src/app/views";
 import { emptyFilter, type TaskSort } from "../../src/domain/queries";
 import { TaskList } from "../../src/ui/TaskList";
+import { followScroll } from "../../src/ui/useDragController";
 import { type AppHarness, appHarness } from "../app/harness";
 import { dragTo, mountNode, pointer, pressKey, rect, releaseAt, settle, taskOf, U1Host } from "./app-helpers";
 
@@ -515,6 +516,45 @@ describe("autoscroll", () => {
 	});
 });
 
+describe("following a scroll during a drag", () => {
+	afterEach(() => document.body.replaceChildren());
+
+	/** `root` with something inside, in something around it, with something beside them. */
+	function tree() {
+		const around = document.body.appendChild(document.createElement("div"));
+		const beside = document.body.appendChild(document.createElement("div"));
+		const root = around.appendChild(document.createElement("div"));
+		const inside = root.appendChild(document.createElement("div"));
+		const seen = vi.fn();
+		return { root, inside, around, beside, seen, follow: followScroll(root, () => [], seen) };
+	}
+	const scroll = (el: Element) => el.dispatchEvent(new Event("scroll"));
+
+	it.each<[string, "root" | "inside" | "around" | "beside", number]>([
+		["of the root", "root", 1],
+		["inside the root", "inside", 1],
+		["around the root", "around", 1],
+		["beside the root", "beside", 0],
+	])("a scroll %s", (_name, where, times) => {
+		const t = tree();
+		t.follow.update({ x: 1, y: 2 });
+		scroll(t[where]);
+		expect(t.seen.mock.calls).toEqual(Array.from({ length: times }, () => [{ x: 1, y: 2 }]));
+		t.follow.stop();
+	});
+
+	it("is reported with the last point, not before the first one and not after stop", () => {
+		const t = tree();
+		scroll(t.root);
+		t.follow.update({ x: 1, y: 2 });
+		t.follow.update({ x: 3, y: 4 });
+		scroll(t.root);
+		t.follow.stop();
+		scroll(t.root);
+		expect(t.seen.mock.calls).toEqual([[{ x: 3, y: 4 }]]);
+	});
+});
+
 describe("list reorder", () => {
 	// Dragging list rows to reorder them (manual sort only). happy-dom has no layout, so every
 	// row gets a fake 40 px high box in DOM order and the list a 500 px wide one.
@@ -683,6 +723,19 @@ describe("list reorder", () => {
 			await releaseAt(r, { x: X, y: 2 });
 			expect(place).not.toHaveBeenCalled();
 			expect(titles(m)).toEqual(["A", "B", "C", "D"]);
+		});
+
+		it("a scroll under a still pointer moves the drop line with the rows", async () => {
+			const m = await mount();
+			await seedFlat(m);
+			m.root.classList.add("cp-main");
+			await dragTo(row(m, "A"), { x: X, y: centerY(0) }, { x: X, y: 62 }, false);
+			const line = m.root.querySelector<HTMLElement>(".cp-reorder-line")!;
+			expect(line.style.top).toBe("80px");
+			m.root.querySelectorAll<HTMLElement>(".cp-task-row").forEach((r, i) => (r.getBoundingClientRect = () => rect(0, 40 * i - 20, 500, 40 * i + 20)));
+			m.root.dispatchEvent(new Event("scroll"));
+			expect(line.style.top).toBe("60px");
+			await releaseAt(row(m, "A"), { x: X, y: 62 });
 		});
 
 		it("a press that does not pass the threshold is still a click", async () => {

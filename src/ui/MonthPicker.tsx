@@ -3,18 +3,18 @@ import type { WeekStart } from "../app/settings";
 import { type YearMonth, addDays, monthStart, shiftMonth, yearMonthOf } from "../domain/time";
 import type { LocalDate } from "../domain/types";
 import { monthTitle } from "./calendar/format";
+import { Icon, type IconHost } from "./common";
 import { weekdayInitials } from "./format";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
 import { dayLabel, monthGrid, shiftDateByMonths } from "./monthDays";
 import { focusWhenDrawn } from "./popoverKeys";
-import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 
 // The quick picks and the month grid of a date popover: the add bar's and that of the task details.
 
 /** Today, Tomorrow, Next week and Tonight, which is today in the evening. */
-export function QuickDates(props: { setIcon: SetIcon; today: LocalDate; onPick: (date: LocalDate, isTonight: boolean) => void }) {
-	const { setIcon, today, onPick } = props;
+export function QuickDates(props: { host: IconHost; today: LocalDate; onPick: (date: LocalDate, isTonight: boolean) => void }) {
+	const { host, today, onPick } = props;
 	const picks = [
 		{ label: "Today", icon: "sun", date: today },
 		{ label: "Tomorrow", icon: "sunrise", date: addDays(today, 1) },
@@ -26,7 +26,7 @@ export function QuickDates(props: { setIcon: SetIcon; today: LocalDate; onPick: 
 		<div class="cp-quick">
 			{picks.map((p) => (
 				<button key={p.label} type="button" class="cp-quick-btn" onClick={() => onPick(p.date, "isTonight" in p)}>
-					<QaIcon setIcon={setIcon} name={p.icon} cls="cp-quick-icon" />
+					<Icon host={host} icon={p.icon} cls="cp-quick-icon" />
 					{p.label}
 				</button>
 			))}
@@ -69,7 +69,7 @@ export function useMonthView(start: LocalDate) {
 
 /** One month with its name and the buttons to the next and the previous one. Arrow keys and PageUp and PageDown move over the days, Enter picks one. */
 export function MonthGrid(props: {
-	setIcon: SetIcon;
+	host: IconHost;
 	view: ReturnType<typeof useMonthView>;
 	/** The chosen day, or "" for none. */
 	picked: LocalDate;
@@ -79,7 +79,7 @@ export function MonthGrid(props: {
 	minWeeks?: number;
 	onPick: (date: LocalDate) => void;
 }) {
-	const { setIcon, view, picked, today, weekStart, onPick } = props;
+	const { host, view, picked, today, weekStart, onPick } = props;
 	const { ym, focusDate, focusDateRef, moveFocus } = view;
 	const titleId = useUniqueId("cp-cal-title");
 	const gridRef = useRef<HTMLDivElement>(null);
@@ -124,10 +124,10 @@ export function MonthGrid(props: {
 				</span>
 				<span class="cp-cal-nav">
 					<button type="button" aria-label="Previous month" onClick={() => view.goMonth(-1)}>
-						<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
+						<Icon host={host} icon={ICON.chevronLeft} />
 					</button>
 					<button type="button" aria-label="Next month" onClick={() => view.goMonth(1)}>
-						<QaIcon setIcon={setIcon} name={ICON.chevronRight} />
+						<Icon host={host} icon={ICON.chevronRight} />
 					</button>
 				</span>
 			</div>

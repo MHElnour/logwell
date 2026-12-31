@@ -31,7 +31,7 @@ function todayHabits(host: UiHost, today: LocalDate): TodayHabits | null {
 		index,
 		scheduled,
 		off: habits.filter((h) => !isScheduled(h, today)),
-		met: dayShare(scheduled, index, today, today).met,
+		met: dayShare(scheduled, index, today).met,
 	};
 }
 

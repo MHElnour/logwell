@@ -2,6 +2,7 @@ import { type HabitIndex, monthStats, streaks, total } from "../../domain/habits
 import { plural } from "../../domain/text";
 import type { Habit, LocalDate } from "../../domain/types";
 import { IconButton } from "../common";
+import { StatTile } from "../StatTile";
 import { useUniqueId } from "../hooks";
 import type { MenuSpec, UiHost } from "../host";
 import { ICON } from "../icons";
@@ -11,7 +12,7 @@ import { MonthCalendar } from "./MonthCalendar";
 import { runWrite } from "../writeNotice";
 import { habitDialogOptions, restoreHabit } from "./actions";
 import { monthStart, shiftMonth, yearMonthOf } from "../../domain/time";
-import { currentVersion, detailLine, monthOf, streakText, totalText } from "./format";
+import { currentVersion, detailLine, monthOf, streakUnit, totalText } from "./format";
 
 // The right column of the Habits page: the selected habit's goal in words, four tiles, the
 // month calendar and the check-in log.
@@ -68,31 +69,10 @@ export function HabitDetail(props: {
 				<IconButton host={host} icon={ICON.more} label="More: archive, delete" onClick={(e) => host.showMenu(e, menu)} />
 			</div>
 			<div class="cp-habit-tiles">
-				<div class={`cp-habit-tile${s.current > 0 ? " is-fire" : ""}`}>
-					<span class="cp-habit-tile-k">Current streak</span>
-					<span class="cp-habit-tile-v">
-						{s.current}
-						<small>{` ${streakUnit(s.current, s.unit)}`}</small>
-					</span>
-				</div>
-				<div class="cp-habit-tile">
-					<span class="cp-habit-tile-k">Best streak</span>
-					<span class="cp-habit-tile-v">
-						{s.best}
-						<small>{` ${streakUnit(s.best, s.unit)}`}</small>
-					</span>
-				</div>
-				<div class="cp-habit-tile">
-					<span class="cp-habit-tile-k">This month</span>
-					<span class="cp-habit-tile-v">
-						{m.met}
-						<small>{` of ${m.of} ${m.unit}`}</small>
-					</span>
-				</div>
-				<div class="cp-habit-tile">
-					<span class="cp-habit-tile-k">Total</span>
-					<span class="cp-habit-tile-v">{totalText(habit, total(habit, index), today)}</span>
-				</div>
+				<StatTile cls={s.current > 0 ? "is-fire" : undefined} label="Current streak" value={counted(s.current, streakUnit(s.current, s.unit))} />
+				<StatTile label="Best streak" value={counted(s.best, streakUnit(s.best, s.unit))} />
+				<StatTile label="This month" value={counted(m.met, `of ${m.of} ${m.unit}`)} />
+				<StatTile label="Total" value={totalText(habit, total(habit, index), today)} />
 			</div>
 			<MonthCalendar
 				host={host}
@@ -110,7 +90,12 @@ export function HabitDetail(props: {
 	);
 }
 
-/** "day" for one, else "days" (weeks likewise). */
-function streakUnit(n: number, unit: "days" | "weeks"): string {
-	return streakText(n, unit).replace(/^\d+ /u, "");
+/** A tile's number with its words in small. */
+function counted(n: number, words: string) {
+	return (
+		<>
+			{n}
+			<small>{` ${words}`}</small>
+		</>
+	);
 }

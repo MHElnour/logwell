@@ -42,8 +42,10 @@ describe("focus host", () => {
 			start: vi.fn(async () => ({ kind: "started" }) as const),
 			split: vi.fn(async (id: string | null) => void calls.push(`split:${id}`)),
 			reassign: vi.fn(async (id: string | null) => void calls.push(`reassign:${id}`)),
-			resolveRecovery: vi.fn(async (c: string) => {
+			resolveRecovery: vi.fn(async (c: string): Promise<boolean> => {
 				calls.push(`recovery:${c}`);
+				// The service announces a discard before it resolves.
+				if (c === "discard") focus.bus.emit("timer-discarded", undefined);
 				return true;
 			}),
 			undoShortDiscard: vi.fn(async (_id: string) => true),
@@ -321,6 +323,20 @@ describe("focus host", () => {
 			await vi.waitFor(() => expect(h2.ui.notifyUndo).toHaveBeenCalledTimes(1));
 			const [, undo] = h2.ui.notifyUndo.mock.calls[0] as [string, () => Promise<boolean>];
 			expect(await undo()).toBe(false);
+		});
+
+		it("a discard announced by the service (the Focus page's) shows the same notice, once", async () => {
+			const h = harness();
+			h.host.attach(h.focus, "none");
+			h.focus.bus.emit("timer-discarded", undefined);
+			expect(h.ui.notifyUndo).toHaveBeenCalledTimes(1);
+			const [message, undo] = h.ui.notifyUndo.mock.calls[0] as [string, () => Promise<boolean>];
+			expect(message).toBe("Focus timer discarded");
+			expect(await undo()).toBe(true);
+			expect(h.focus.restoreDiscardedTimer).toHaveBeenCalledTimes(1);
+			h.host.detach();
+			h.focus.bus.emit("timer-discarded", undefined);
+			expect(h.ui.notifyUndo).toHaveBeenCalledTimes(1);
 		});
 
 		it("closes the open prompt when the question was answered elsewhere", async () => {

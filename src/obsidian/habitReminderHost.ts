@@ -187,12 +187,7 @@ export class HabitReminderHost {
 	/** Reads the stored state of `dbId`; unreadable is null (the due rule arms what is past). */
 	private load(app: ReminderApp, dbId: string): void {
 		this.loadedFor = dbId;
-		this.state = null;
-		try {
-			this.state = parseReminderState(app.reminders.load(dbId));
-		} catch (err) {
-			this.report(err);
-		}
+		this.state = parseReminderState(app.reminders.load(dbId));
 	}
 
 	/** Never throws: the state in memory stays authoritative, so a failing store cannot re-fire anything. */

@@ -1,7 +1,7 @@
 import { type DayStatus, type HabitIndex, type Progress, describeGoal, describeSchedule, progressOn, round6, versionAt } from "../../domain/habits";
 import { monthDayYearText } from "../../domain/recurrence";
 import { compareByCreation } from "../../domain/sortKey";
-import { capitalize, clamp, plural, pluralWord } from "../../domain/text";
+import { capitalize, clamp, pluralWord } from "../../domain/text";
 import { addDays, clockTimeOf, instantInZone, utcDay } from "../../domain/time";
 import type { Checkin, Habit, HabitVersion, LocalDate, TimeOfDay } from "../../domain/types";
 import { ICON } from "../icons";
@@ -39,10 +39,14 @@ export function amountText(n: number): string {
 	return String(round6(n));
 }
 
+/** "day" for one, else "days" (weeks likewise). */
+export function streakUnit(n: number, unit: "days" | "weeks"): string {
+	return pluralWord(n, unit === "days" ? "day" : "week", unit);
+}
+
 /** "12 days", "1 day", "4 weeks". */
 export function streakText(n: number, unit: "days" | "weeks"): string {
-	const one = unit === "days" ? "day" : "week";
-	return plural(n, one, unit);
+	return `${n} ${streakUnit(n, unit)}`;
 }
 
 /** The accessible name of the quantity field: "Min to add", "Pages to add". */
@@ -58,16 +62,21 @@ export function plusLabel(habitName: string, met = false): string {
 	return met ? `${habitName}: goal met` : `Add one to ${habitName}`;
 }
 
-/** The "n" of a board card's quantity button: the last check-in's value, else a third of the target rounded up. */
+/** The amount offered before there is a check-in to repeat: a third of the target, rounded up, at least 1. */
+function thirdOf(target: number): number {
+	return Math.max(1, Math.ceil(target / 3));
+}
+
+/** The "n" of a board card's quantity button: the last check-in's value, else `thirdOf` the target. */
 export function quickAmount(habit: Habit, index: HabitIndex, version: HabitVersion): number {
 	const last = index.active(habit.id).at(-1);
 	if (last !== undefined && last.value > 0) return last.value;
-	return Math.max(1, Math.ceil(version.goal.target / 3));
+	return thirdOf(version.goal.target);
 }
 
-/** The placeholder of the quantity field: a third of the target, rounded, at least 1. */
+/** The placeholder of the quantity field. */
 export function amountPlaceholder(target: number): string {
-	return String(Math.max(1, Math.round(target / 3)));
+	return String(thirdOf(target));
 }
 
 /**

@@ -55,7 +55,6 @@ export function DateEditor(props: {
 	const { host, ctx, titleId, waiting, onClose } = props;
 	const { zone, today } = ctx;
 	const { eveningTime, weekStart } = host.settings();
-	const setIcon = (el: HTMLElement, icon: string) => host.setIcon(el, icon);
 	const stored = specInputs(props.value, zone);
 	const [entry, setEntry] = useState(() => (({ date, time }) => entryOf(date, time))(waiting.current ?? stored));
 	const month = useMonthView(entry.date === "" ? today : entry.date);
@@ -139,10 +138,10 @@ export function DateEditor(props: {
 				onText={typeDate}
 				onEnter={submit}
 			/>
-			<QuickDates setIcon={setIcon} today={today} onPick={quickPick} />
+			<QuickDates host={host} today={today} onPick={quickPick} />
 			<div class="cp-month">
 				<MonthGrid
-					setIcon={setIcon}
+					host={host}
 					view={month}
 					picked={entry.date}
 					today={today}

@@ -83,6 +83,7 @@ export class FocusHost {
 			focus.bus.on("set-done", (s) => this.onSetDone(s)),
 			focus.bus.on("recovery-needed", () => void this.promptRecovery()),
 			focus.bus.on("short-discarded", (e) => this.onShortDiscarded(e.sessionId)),
+			focus.bus.on("timer-discarded", () => this.onTimerDiscarded()),
 		];
 		this.updateStatus();
 		if (opened === "already-saved") {
@@ -193,6 +194,12 @@ export class FocusHost {
 		this.ui.notifyUndo("Focus under a minute was not saved", async () => (await focus?.undoShortDiscard(sessionId)) ?? false);
 	}
 
+	/** Discard acts at once, from the window or the Focus page; this is the one notice for both. */
+	private onTimerDiscarded(): void {
+		const focus = this.focus;
+		this.ui.notifyUndo("Focus timer discarded", async () => (await focus?.restoreDiscardedTimer()) ?? false);
+	}
+
 	/** The recovery prompt. Dismissing it (Escape or "Decide later") leaves the timer paused with the prompt pending. */
 	async promptRecovery(): Promise<void> {
 		const focus = this.focus;
@@ -215,10 +222,7 @@ export class FocusHost {
 			// Answered: an abort from here on would only close a dialog that is already gone.
 			if (this.promptAbort === abort) this.promptAbort = null;
 			if (choice === null || this.focus !== focus) return;
-			const applied = await focus.resolveRecovery(choice);
-			if (choice === "discard" && applied) {
-				this.ui.notifyUndo("Focus timer discarded", () => focus.restoreDiscardedTimer());
-			}
+			await focus.resolveRecovery(choice);
 		} catch (err) {
 			this.ui.error(err);
 		} finally {

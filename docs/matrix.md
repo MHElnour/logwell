@@ -53,7 +53,7 @@ A dot on the button shows that lists or tags narrow the matrix.
 
 ## Add a task to a quadrant
 
-If you already know where a new task belongs, use the **+** button in that quadrant's header. It opens **Quick add task** with the quadrant's flags already set. To set the flags in Quick Add yourself, see [Set values by hand](quick-add.md#set-values-by-hand).
+If you already know where a new task belongs, use the **+** button in that quadrant's header. It opens **Quick add task** with the quadrant's flags already set. To pick another quadrant in Quick Add, open **Priority, list, tags and note** and choose **Matrix quadrant**; see [Set values by hand](quick-add.md#set-values-by-hand).
 
 ## Move a task to another quadrant
 
@@ -80,4 +80,3 @@ The card keeps focus after the move, and a screen reader announces where it went
 
 - Right-click a card and choose one of the **Move to quadrant** items, such as **Move to quadrant: urgent and important**. The current quadrant is checked.
 - In the details pane, pick a quadrant in the **Matrix** field.
-- In the details pane, **More task actions** has **Urgent** and **Important**, which turn one flag on or off.

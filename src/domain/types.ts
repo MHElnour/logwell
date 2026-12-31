@@ -239,8 +239,8 @@ export type OpaqueRecord = Record<string, unknown>;
 
 // Focus sessions. One record per finished focus round.
 
-export type FocusStatus = "completed" | "stopped" | "interrupted" | "recovered" | "split";
-export const FOCUS_STATUSES: readonly FocusStatus[] = ["completed", "stopped", "interrupted", "recovered", "split"];
+export type FocusStatus = "completed" | "stopped" | "recovered" | "split";
+export const FOCUS_STATUSES: readonly FocusStatus[] = ["completed", "stopped", "recovered", "split"];
 export type GapResolution = "pending" | "excluded" | "included";
 export const GAP_RESOLUTIONS: readonly GapResolution[] = ["pending", "excluded", "included"];
 

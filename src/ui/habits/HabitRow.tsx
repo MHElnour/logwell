@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { type HabitIndex, isScheduled, progressOn, streaks, versionAt } from "../../domain/habits";
 import type { Habit, LocalDate } from "../../domain/types";
 import { Icon, hueClass } from "../common";
@@ -40,6 +41,39 @@ function ReminderBell(props: { host: UiHost; habit: Habit }) {
 	);
 }
 
+/** A habit's row, on the page and in the archive: the icon, the name as the row's button, the line under it and the control. */
+export function HabitRowFrame(props: {
+	host: UiHost;
+	habit: Habit;
+	/** The state classes, each with its leading space. */
+	cls: string;
+	selected: boolean;
+	onSelect: (id: string) => void;
+	meta: ComponentChildren;
+	/** The share of the goal to draw as a bar; null for none. */
+	bar?: number | null;
+	control: ComponentChildren;
+}) {
+	const { host, habit, bar = null } = props;
+	return (
+		<div class={`cp-habit-row${props.cls}`} data-habit-id={habit.id} onClick={() => props.onSelect(habit.id)}>
+			<HabitIcon host={host} habit={habit} />
+			<span class="cp-habit-what">
+				<button type="button" class="cp-habit-name" title={habit.name} aria-current={props.selected ? "true" : undefined}>
+					{habit.name}
+				</button>
+				<span class="cp-habit-meta">{props.meta}</span>
+				{bar !== null && (
+					<span class="cp-habit-bar">
+						<i style={{ width: `${Math.round(bar * 100)}%` }} />
+					</span>
+				)}
+			</span>
+			<span class="cp-habit-ctl">{props.control}</span>
+		</div>
+	);
+}
+
 export function HabitRow(props: {
 	host: UiHost;
 	habit: Habit;
@@ -56,30 +90,21 @@ export function HabitRow(props: {
 	const done = doneOn(habit, index, date, progress);
 	const hasAmount = isScheduled(habit, date) && versionAt(habit, date)?.goal.type === "quantity";
 	return (
-		<div
-			class={`cp-habit-row${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}${hasAmount ? " has-amount" : ""}`}
-			data-habit-id={habit.id}
-			onClick={() => props.onSelect(habit.id)}
-		>
-			<HabitIcon host={host} habit={habit} />
-			<span class="cp-habit-what">
-				<button type="button" class="cp-habit-name" title={habit.name} aria-current={props.selected === true ? "true" : undefined}>
-					{habit.name}
-				</button>
-				<span class="cp-habit-meta">
+		<HabitRowFrame
+			host={host}
+			habit={habit}
+			cls={`${props.selected === true ? " is-selected" : ""}${done ? " is-done" : ""}${hasAmount ? " has-amount" : ""}`}
+			selected={props.selected === true}
+			onSelect={props.onSelect}
+			meta={
+				<>
 					<StreakChip host={host} habit={habit} index={index} today={today} />
 					<span class="cp-habit-progress">{progressText(habit, index, date, progress)}</span>
 					<ReminderBell host={host} habit={habit} />
-				</span>
-				{share !== null && (
-					<span class="cp-habit-bar">
-						<i style={{ width: `${Math.round(share * 100)}%` }} />
-					</span>
-				)}
-			</span>
-			<span class="cp-habit-ctl">
-				<HabitControl host={host} habit={habit} index={index} date={date} today={today} />
-			</span>
-		</div>
+				</>
+			}
+			bar={share}
+			control={<HabitControl host={host} habit={habit} index={index} date={date} today={today} />}
+		/>
 	);
 }

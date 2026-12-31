@@ -2,6 +2,7 @@ import type { Task } from "../domain/types";
 import { plural } from "../domain/text";
 import type { UiHost } from "./host";
 import { completeOrReopen } from "./actions";
+import { attempt } from "./writeNotice";
 
 // What the checkbox of a dashboard block row does. The block sits in a note, often with the app closed,
 // so unlike the app's own list it says what it did and offers Undo.
@@ -12,14 +13,12 @@ import { completeOrReopen } from "./actions";
  * A row still held after it was completed reopens. Errors go to the host.
  */
 export async function completeBlockTask(host: UiHost, task: Task): Promise<void> {
-	try {
+	await attempt(host, async () => {
 		const done = await completeOrReopen(host, task);
 		if (done === null) return;
 		const { result, mark } = done;
 		if (result.kind !== "done" || result.completed === 0) return;
 		const subs = result.completed - 1;
 		host.notifyUndo(`Completed "${task.title}"${subs > 0 ? ` and ${plural(subs, "subtask")}` : ""}.`, result.label, mark);
-	} catch (err) {
-		host.error(err);
-	}
+	});
 }

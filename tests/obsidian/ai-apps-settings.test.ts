@@ -716,6 +716,7 @@ describe("AI apps settings page (#282)", () => {
 		[...dialogs.last!.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Revoke")!.click();
 		await settle();
 		expect(t.server.keys.list(db1)).toHaveLength(1);
+		expect(t.notices.filter((n) => n === "The active database changed. Nothing was saved.")).toHaveLength(3);
 	});
 
 	it("disables keys when no database or a damaged placeholder is open, and still allows keys on a read-only database", async () => {
