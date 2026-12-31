@@ -236,7 +236,7 @@ export class DbSession {
 		try {
 			await this.cleanup();
 		} catch (err) {
-			if (!isDomainError(err, "ReadOnly")) showError(err, "Could not purge the Trash or update repeating tasks");
+			if (!isDomainError(err, "ReadOnly")) showError(err, "Could not purge the Trash");
 		}
 	}
 

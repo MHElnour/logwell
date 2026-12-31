@@ -5,7 +5,7 @@ import {
 	STOP_REPEATING_LABEL,
 } from "../../src/app/RecurrenceService";
 import { LINGER_MS } from "../../src/ui/useLingering";
-import { click, contextMenu, fakeTimers, lastNotice, menuItem, openProp, propRow, propValue, q, settle, sidebarItem, typeInto } from "./app-helpers";
+import { click, contextMenu, fakeTimers, lastNotice, menuItem, openProp, propRow, propValue, q, settle, sidebarItem, typeInto, markLines } from "./app-helpers";
 import { openBoard } from "./board-helpers";
 import { type M7Mount, FRIDAY, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 import { menuTitles as titles } from "./view-menu-helpers";
@@ -28,17 +28,16 @@ describe("the row", () => {
 		await m.h.app.tasks.create({ title: "Plain" });
 		const section = await showInbox(m);
 		const row = rowFor(section, "Weekly review");
-		expect(q(row, ".cp-meta-subtasks").textContent).toBe("0/2 subtasks");
+		expect(q(row, ".cp-meta-subtasks .cp-sr-only").textContent).toBe("0 of 2 subtasks");
 		expect(dateOf(row)).toBe("Fri, Oct 9");
 		expect(q(row, ".cp-task-top .cp-meta-date")).toBe(row.querySelector(".cp-meta-date"));
-		// The icon comes before the subtask count; the date is not on the second line.
-		const meta = [...q(row, ".cp-task-meta").children].map((c) => c.className.split(" ")[0]);
-		expect(meta).toEqual(["cp-meta-repeat", "cp-meta-subtasks"]);
+		// The repeat mark comes last, after the subtask count; the date is not on that line.
+		expect(markLines(row)).toEqual([null, ["subtasks", "repeat"]]);
 		// A task that does not repeat has no icon.
 		expect(rowFor(section, "Plain").querySelector(".cp-meta-repeat")).toBeNull();
 	});
 
-	it("the repeat mark is the icon alone and its label says the rule (row and card)", async () => {
+	it("the repeat mark is an icon and short words, and its label says the whole rule (row and card)", async () => {
 		const m = await mountM7();
 		await create(m, "Gym", { repeat: { rule: weeklyFriday.rule, end: { kind: "count", count: 4 } } });
 		await create(m, "Weekly review");
@@ -46,11 +45,10 @@ describe("the row", () => {
 		for (const [title, label] of [["Gym", "Repeats every Fri · ends after 4 times"], ["Weekly review", "Repeats every Fri"]] as const) {
 			const mark = q(rowFor(section, title), ".cp-meta-repeat");
 			expect(mark.querySelector('[data-icon="rotate-cw"]')).not.toBeNull();
-			expect(mark.textContent).toBe("");
+			expect(mark.textContent).toBe("every Fri");
 			expect(mark.getAttribute("role")).toBe("img");
 			expect(mark.getAttribute("aria-label")).toBe(label);
 			expect(mark.hasAttribute("title")).toBe(false);
-			expect(mark.querySelector(".cp-meta-repeat-text")).toBeNull();
 		}
 		await openBoard(m, "Inbox");
 		const card = [...m.root.querySelectorAll<HTMLElement>(".cp-tasks .cp-board-item")].find((i) => i.textContent?.includes("Gym"))!;

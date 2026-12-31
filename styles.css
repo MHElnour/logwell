@@ -39,6 +39,8 @@
 	--cp-cb: 18px;
 	--cp-cb-radius: 5px;
 	--cp-cb-border: 2px;
+	--cp-sub-h: 30px;
+	--cp-sub-cb: 16px;
 	--cp-details-w: 340px;
 	--cp-details-btn: 30px;
 	--cp-details-field: 32px;
@@ -175,6 +177,8 @@ body.is-mobile .cp-theme {
 	--cp-details-quiet: 1;
 	--cp-cb: 20px;
 	--cp-cb-radius: 6px;
+	--cp-sub-h: 44px;
+	--cp-sub-cb: 20px;
 	--cp-row-pad-y: 10px;
 	--cp-link-h: var(--cp-hit);
 	--cp-icon-cell: var(--cp-hit);
@@ -209,6 +213,8 @@ body.is-mobile .cp-theme {
 		--cp-details-quiet: 1;
 		--cp-cb: 20px;
 		--cp-cb-radius: 6px;
+		--cp-sub-h: 44px;
+		--cp-sub-cb: 20px;
 		--cp-row-pad-y: 10px;
 		--cp-link-h: var(--cp-hit);
 		--cp-icon-cell: var(--cp-hit);
@@ -505,7 +511,7 @@ body.is-tablet .checkpoint-view .cp-app {
 	display: none;
 }
 
-/* The list column is a size container named cp-list. At 1200 px (sidebar 236 + details 340) it keeps well over 440 px; a row needs no width rules because its second line wraps. */
+/* The list column is a size container named cp-list, by whose width its rows narrow (`@container cp-list` below). */
 .checkpoint-view .cp-main {
 	flex: 1 1 auto;
 	min-width: min(440px, 100%);
@@ -1341,11 +1347,22 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-view .cp-task-row.is-subtask {
+	--cp-cb: var(--cp-sub-cb);
+	min-height: var(--cp-sub-h);
 	margin-left: var(--size-4-6);
+	padding-block: var(--size-2-3);
+}
+
+.checkpoint-view .cp-task-row.is-subtask .cp-task-title,
+.checkpoint-view .cp-board-item.is-sub .cp-board-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-normal);
+	line-height: 18px;
 }
 
 .checkpoint-view .cp-task-row.is-completed .cp-task-title {
 	color: var(--text-faint);
+	font-weight: var(--font-normal);
 }
 
 .checkpoint-view .cp-task-row.is-completing {
@@ -1397,10 +1414,14 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	background-color: var(--cp-blue-soft);
 }
 
-/* A row is two lines: the title and its date on the first, the marks (rowMeta.tsx `metaLine`) on a second that wraps.
-   Nothing is hidden by width. The checkbox is offset to the first line's middle. */
+/* A row is up to three lines: the title and its date, then two lines of marks (rowMeta.tsx `metaLines`), none of which
+   wraps. A board card has the same lines. The checkbox is offset to the first line's middle. */
 .checkpoint-view .cp-task-row > .cp-task-checkbox {
 	margin-top: calc((var(--cp-font) * 1.4 - var(--cp-cb)) / 2);
+}
+
+.checkpoint-view .cp-task-row.is-subtask > .cp-task-checkbox {
+	margin-top: calc((18px - var(--cp-cb)) / 2);
 }
 
 .checkpoint-view .cp-task-body {
@@ -1423,6 +1444,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-weight: var(--font-medium);
 }
 
 .checkpoint-view .cp-task-top > .cp-meta-date {
@@ -1430,30 +1452,81 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	font-size: var(--cp-row-date-size);
 }
 
-.checkpoint-view .cp-task-meta {
+.checkpoint-view .cp-row-l2,
+.checkpoint-view .cp-row-l3 {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--size-2-1) var(--size-4-3);
+	gap: var(--size-2-3);
 	min-width: 0;
+	overflow: hidden;
 	color: var(--text-muted);
 	font-size: var(--cp-row-meta-size);
-	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+	line-height: 16px;
+	white-space: nowrap;
 }
 
-.checkpoint-view .cp-task-meta > * {
+/* A mark keeps its size; only those named below give way. */
+.checkpoint-view :is(.cp-row-l2, .cp-row-l3) > * {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	gap: var(--size-2-2);
+}
+
+/* A thin line between two marks, never before the first. */
+.checkpoint-view :is(.cp-row-l2, .cp-row-l3) > * + *::before {
+	content: "";
+	flex: none;
+	width: var(--border-width);
+	height: 10px;
+	margin-right: var(--size-2-1);
+	background: color-mix(in srgb, var(--text-faint) 38%, transparent);
+}
+
+/* Little room: the list and tag names are cut, and the time gives way before the deadline. The time's least width keeps
+   its icon and "…" whole. */
+.checkpoint-view .cp-row-l2 > .cp-meta-list {
 	flex: 0 1 auto;
-	max-width: 100%;
 	min-width: 0;
-	white-space: nowrap;
+}
+
+.checkpoint-view .cp-row-l2 > .cp-meta-tags {
+	flex: 0 1 auto;
+	gap: var(--size-2-3);
+	min-width: 0;
+	overflow: hidden;
+}
+
+/* The gap between tags is wider than inside a mark: the line before them needs no margin of its own. */
+.checkpoint-view .cp-meta-tags::before {
+	margin-right: 0;
+}
+
+.checkpoint-view .cp-row-l3 > .cp-meta-deadline {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.checkpoint-view .cp-row-l3 > :is(.cp-meta-focus, .cp-meta-duration) {
+	flex: 0 100 auto;
+	min-width: 3em;
+}
+
+.checkpoint-view .cp-meta-list-name,
+.checkpoint-view .cp-meta-tag,
+.checkpoint-view .cp-meta-text,
+.checkpoint-view .cp-meta-focus > [aria-hidden="true"]:not(.cp-icon) {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.checkpoint-view .cp-task-meta .cp-icon svg,
+.checkpoint-view :is(.cp-row-l2, .cp-row-l3) .cp-icon {
+	flex: none;
+}
+
+.checkpoint-view .cp-row-l3 .cp-icon svg,
 .checkpoint-view .cp-meta-date .cp-icon svg {
 	width: var(--cp-row-meta-icon);
 	height: var(--cp-row-meta-icon);
@@ -1461,15 +1534,120 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 .checkpoint-view .cp-meta-list-name {
 	max-width: 24ch;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
-/* A tag in a row's or a card's meta: tinted text, no pill. */
+/* A tag in a row's or a card's marks: a muted name, its "#" in the tag's color. */
 .checkpoint-view .cp-meta-tag {
-	display: inline-block;
+	max-width: 14ch;
+}
+
+.checkpoint-view .cp-tag-hash {
 	color: var(--cp-hue-text, var(--text-muted));
 	font-weight: var(--font-semibold);
+}
+
+.checkpoint-view .cp-meta-more {
+	flex: none;
+	color: var(--text-faint);
+}
+
+.checkpoint-view .cp-meta-matrix {
+	font-size: var(--cp-label-size);
+	font-weight: var(--font-medium);
+}
+
+.checkpoint-view .cp-meta-urgent {
+	color: color-mix(in srgb, var(--cp-red) 72%, var(--text-muted));
+}
+
+.checkpoint-view .cp-meta-important {
+	color: color-mix(in srgb, var(--cp-purple) 72%, var(--text-muted));
+}
+
+.checkpoint-view .cp-meta-bar {
+	width: 44px;
+	height: 4px;
+	overflow: hidden;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--text-faint) 24%, transparent);
+}
+
+.checkpoint-view .cp-meta-bar > span {
+	display: block;
+	height: 100%;
+	border-radius: 999px;
+	background: var(--cp-accent);
+}
+
+.checkpoint-view .cp-meta-bar > .is-done {
+	background: var(--cp-green);
+}
+
+/* What only a narrow row or card shows. */
+.checkpoint-view .cp-meta-more.is-narrow,
+.checkpoint-view .cp-meta-notsynced > .cp-icon {
+	display: none;
+}
+
+.checkpoint-view :is(.cp-task-row, .cp-board-item).is-completed :is(.cp-row-l2, .cp-row-l3) {
+	opacity: 0.55;
+}
+
+.checkpoint-view :is(.cp-task-row, .cp-board-item).is-completed .cp-meta-date {
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
+}
+
+/* A board column, the Unscheduled drawer and the drag copies are measured by their own width, like the list column, a
+   matrix quadrant and a task block. */
+.checkpoint-view .cp-board-col-body,
+.checkpoint-view .cp-cal-unscheduled,
+.checkpoint-view .cp-matrix-ghost,
+.checkpoint-view .cp-board-ghost {
+	container-type: inline-size;
+	container-name: cp-list;
+}
+
+@container cp-list (max-width: 480px) {
+	.checkpoint-view .cp-meta-list-name {
+		max-width: 10ch;
+	}
+
+	.checkpoint-view .cp-meta-tag {
+		max-width: 9ch;
+	}
+
+	.checkpoint-view .cp-meta-tag ~ .cp-meta-tag,
+	.checkpoint-view .cp-meta-more.is-wide,
+	.checkpoint-view .cp-meta-bar,
+	.checkpoint-view .cp-meta-plan,
+	.checkpoint-view .cp-meta-repeat > .cp-meta-word {
+		display: none;
+	}
+
+	.checkpoint-view .cp-meta-more.is-narrow,
+	.checkpoint-view .cp-meta-notsynced > .cp-icon {
+		display: inline-flex;
+	}
+
+	/* The words stay for a screen reader. */
+	.checkpoint-view .cp-meta-notsynced > .cp-meta-word {
+		font-size: 0;
+	}
+}
+
+/* Less room still: the date goes under the title, which has the full width. */
+@container cp-list (max-width: 400px) {
+	.checkpoint-view .cp-task-top {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--size-2-1);
+	}
+
+	/* In a column the unwrapped title would be as wide as its text, with no "…". */
+	.checkpoint-view .cp-task-title {
+		max-width: 100%;
+	}
 }
 
 .checkpoint-view .cp-meta-deadline .cp-icon,
@@ -6061,7 +6239,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
 	box-sizing: border-box;
 	padding: 10px 12px;
 	border-radius: calc(var(--cp-card-radius) - var(--border-width));
@@ -6098,6 +6275,10 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	margin-top: calc((13.5px * 1.38 - var(--cp-cb)) / 2);
 }
 
+.checkpoint-view .cp-board-line > .cp-task-body {
+	flex: 1 1 auto;
+}
+
 .checkpoint-view .cp-board-title {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -6112,25 +6293,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font-weight: 400;
 }
 
-/* What is under a title starts at its text: a card's tags and marks, and a nested subtask's meta line. */
-.checkpoint-view .cp-board-tags,
-.checkpoint-view .cp-board-marks,
-.checkpoint-view .cp-board-item.is-sub > .cp-board-meta {
-	padding-left: calc(var(--cp-cb) + var(--size-4-2));
-}
-
-/* The card's foot, under a hairline: the list and the date on one line that never wraps. A long list name is cut. */
-.checkpoint-view .cp-board-foot {
-	flex-wrap: nowrap;
-	padding-top: 7px;
-	border-top: var(--border-width) solid var(--background-modifier-border);
-}
-
-.checkpoint-view .cp-board-foot > .cp-meta-date {
-	flex: none;
-	margin-left: auto;
-}
-
 /* Nested subtasks: indented under the parent, each selectable, focusable and draggable on its own. */
 .checkpoint-view .cp-board-subs {
 	display: flex;
@@ -6142,7 +6304,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-board-item.is-sub {
-	gap: 4px;
 	padding: 6px 8px;
 	border: 1px solid transparent;
 	border-radius: 7px;
@@ -7361,11 +7522,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	.checkpoint-view .cp-focus-settings-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
-}
-
-/* The focus chip on a row and the time focused in the details. */
-.checkpoint-view .cp-meta-focus {
-	font-variant-numeric: tabular-nums;
 }
 
 .checkpoint-view .cp-focus-total {

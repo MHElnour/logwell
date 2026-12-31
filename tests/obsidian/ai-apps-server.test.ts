@@ -1103,7 +1103,6 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 
 		// 1. Default (switch off): layoutReady does not start the server.
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		openCleanups.push(() => plugin.onunload());
 		expect(plugin.aiApps.state).toEqual({ kind: "off" });
 
 		// 2. Starting on port 0 serves the open database, and onunload closes the port immediately.
@@ -1129,7 +1128,6 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 		const fake2 = fakeApp();
 		fake2.files.set("A.cpbase", emptyDbText("db-a", "r-aaaaaaaaaaaa"));
 		const plugin2 = await loadPlugin(fake2, "A.cpbase");
-		openCleanups.push(() => plugin2.onunload());
 		let openingPort = 0;
 		const realListen = Object.getOwnPropertyDescriptor(net.Server.prototype, "listen")!.value as (
 			this: net.Server,
@@ -1160,7 +1158,6 @@ describe("AI apps plugin lifecycle in src/main.ts (#282)", () => {
 
 		// Redirect port 28125 -> 0 on the real http server so the test never uses a fixed port.
 		const plugin = await loadPlugin(fake, "A.cpbase", { ready: false });
-		openCleanups.push(() => plugin.onunload());
 		const startSpy = vi.spyOn(plugin.aiApps, "start").mockImplementation(() =>
 			AiAppsServer.prototype.start.call(plugin.aiApps, 0),
 		);

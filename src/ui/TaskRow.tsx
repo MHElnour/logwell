@@ -7,7 +7,7 @@ import { taskMenu } from "./actions";
 import { TaskCheckbox } from "./common";
 import { dueSpecOf } from "./format";
 import type { UiHost } from "./host";
-import { dueMark, metaLine, toneOf } from "./rowMeta";
+import { dueMark, metaLines, toneOf } from "./rowMeta";
 import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameSubtasks, sameSyncMark } from "./rowMemo";
 import { showRowMenu } from "./overlays";
 import { onItemKeyDown, useCompleteToggle } from "./rowItem";
@@ -142,7 +142,7 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 					</div>
 					{due !== null && dueMark(host, task, due, tone, ctx, groupDay ?? null)}
 				</div>
-				{metaLine("cp-task-meta", host, state, entry, ctx, { showCategory, showMatrix, subtasks })}
+				{metaLines(host, state, entry, ctx, { showCategory, showMatrix, subtasks })}
 			</div>
 		</div>
 	);

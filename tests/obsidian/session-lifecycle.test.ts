@@ -634,7 +634,7 @@ describe("#134: failures that used to show nothing", () => {
 		vi.spyOn(session.app.tasks, "purgeExpired").mockRejectedValueOnce(failure);
 		await expect(session.hourlyCleanup()).resolves.toBeUndefined();
 		expect(notices.errors).toEqual([failure]);
-		expect(notices.contexts[0]).toMatch(/Trash/);
+		expect(notices.contexts[0]).toBe("Could not purge the Trash");
 
 		const { DomainError } = await import("../../src/domain/errors");
 		vi.spyOn(session.app.tasks, "purgeExpired").mockRejectedValueOnce(new DomainError("ReadOnly", "read-only"));

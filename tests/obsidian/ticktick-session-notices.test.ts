@@ -71,14 +71,11 @@ function vault(options: { linked: boolean; tasks: number; device?: boolean }) {
 	return { fake, tt, project };
 }
 
-let cleanup: (() => void) | null = null;
 beforeEach(() => {
 	mocks.notices.length = 0;
 	for (const m of [mocks.actionNotice, mocks.showError, mocks.askMissing, mocks.pickLinkOption, mocks.showFirstSyncPreview]) m.mockReset();
 });
 afterEach(() => {
-	cleanup?.();
-	cleanup = null;
 	vi.restoreAllMocks();
 });
 
@@ -88,8 +85,7 @@ describe("failure notices (screen 10)", () => {
 		const setting = { open: vi.fn(), openTabById: vi.fn() };
 		(fake.app as unknown as { setting: unknown }).setting = setting;
 		tt.fail("getProjectData", new TickTickError("unauthorized", "TickTick: the API token was refused", { status: 401 }));
-		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
+		await loadPlugin(fake, "A.cpbase");
 		await vi.waitFor(() => expect(mocks.actionNotice).toHaveBeenCalled());
 		const [message, actions] = mocks.actionNotice.mock.calls[0] as [string, { label: string; run: () => void }[]];
 		expect(message).toContain("the API token was refused");
@@ -103,7 +99,6 @@ describe("failure notices (screen 10)", () => {
 	it("opening settings does nothing where Obsidian has no such call", async () => {
 		const { fake } = vault({ linked: false, tasks: 0 });
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		expect(() => plugin.openSettings()).not.toThrow();
 	});
 
@@ -111,7 +106,6 @@ describe("failure notices (screen 10)", () => {
 		const { fake, tt } = vault({ linked: true, tasks: 100 });
 		tt.openLimit = 99;
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		await vi.waitFor(() => expect(mocks.actionNotice).toHaveBeenCalled());
 		const [message, actions] = mocks.actionNotice.mock.calls[0] as [string, { label: string; run: () => void }[]];
 		expect(message).toContain("TickTick's free plan allows 99 per list");
@@ -125,7 +119,6 @@ describe("failure notices (screen 10)", () => {
 		const { fake, tt, project } = vault({ linked: true, tasks: 0 });
 		tt.projects.delete(project.id);
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		await vi.waitFor(() => expect(mocks.actionNotice).toHaveBeenCalled());
 		const [message, actions] = mocks.actionNotice.mock.calls[0] as [string, { label: string; run: () => void }[]];
 		expect(message).toBe('The TickTick list linked to "Work" no longer exists.');
@@ -138,8 +131,7 @@ describe("failure notices (screen 10)", () => {
 	it("too many requests is a plain notice", async () => {
 		const { fake, tt } = vault({ linked: true, tasks: 0 });
 		tt.fail("getProjectData", new TickTickError("rate-limited", "TickTick: too many requests", { status: 429, retryAfterSec: 30 }));
-		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
+		await loadPlugin(fake, "A.cpbase");
 		await vi.waitFor(() => expect(mocks.notices).toContain("TickTick: too many requests. Sync will try again at the next pull."));
 		expect(mocks.actionNotice).not.toHaveBeenCalled();
 	});
@@ -149,7 +141,6 @@ describe("tasks removed in TickTick (screens 8 and 9)", () => {
 	async function removedFive() {
 		const v = vault({ linked: true, tasks: 6 });
 		const plugin = await loadPlugin(v.fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		const session = plugin.session!;
 		await session.sync.idle();
 		await settle();
@@ -213,7 +204,6 @@ describe("link flow from the session (screens 5 and 6)", () => {
 	it("is not ready without the device switch", async () => {
 		const { fake } = vault({ linked: false, tasks: 0, device: false });
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		expect(plugin.session!.tickTickReady()).toBe(false);
 		await plugin.session!.linkWithTickTick(WORK);
 		expect(mocks.notices).toEqual(["Add your TickTick token and turn on sync for this device in Settings > Logwell first."]);
@@ -224,7 +214,6 @@ describe("link flow from the session (screens 5 and 6)", () => {
 		const { fake, tt, project } = vault({ linked: false, tasks: 2 });
 		tt.add(project.id, { title: "Water the plants" });
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		const session = plugin.session!;
 		expect(session.tickTickReady()).toBe(true);
 		mocks.pickLinkOption.mockImplementation(async (_app: unknown, deps: { load: () => Promise<{ key: string }[]> }) => (await deps.load()).find((o) => o.key === project.id));
@@ -244,7 +233,6 @@ describe("link flow from the session (screens 5 and 6)", () => {
 	it("does nothing once the session is closing", async () => {
 		const { fake } = vault({ linked: false, tasks: 0 });
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanup = () => plugin.onunload();
 		const session = plugin.session!;
 		void session.close();
 		await session.linkWithTickTick(WORK);

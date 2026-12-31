@@ -180,7 +180,7 @@ describe("render passes", () => {
 	});
 
 	describe("rows follow everything they draw", () => {
-		const meta = (m: AppMount, nth: number) => rows(m)[nth]!.querySelector(".cp-task-meta")!.textContent;
+		const meta = (m: AppMount, nth: number) => rows(m)[nth]!.querySelector(".cp-task-body")!.textContent;
 
 		it("a renamed list, a recolored tag and a subtask count reach the rows that show them", async () => {
 			const m = await mountApp();

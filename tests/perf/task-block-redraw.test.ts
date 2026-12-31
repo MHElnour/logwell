@@ -93,7 +93,7 @@ const titles = (el: HTMLElement) => [...el.querySelectorAll(".cp-task-title")].m
 const badge = (el: HTMLElement, title: string) =>
 	[...el.querySelectorAll<HTMLElement>(".cp-task-row")]
 		.find((r) => r.querySelector(".cp-task-title")!.textContent.trim() === title)
-		?.querySelector(".cp-meta-subtasks")
+		?.querySelector(".cp-meta-subtasks .cp-sr-only")
 		?.textContent;
 /** The source file of each full pass in the pass list (`<name> <file>:<line>:<col>`), without repeats. */
 const files = (passes: string[]) => [...new Set(passes.map((p) => (p.split(" ")[1] ?? "").replace(/:\d+:\d+$/, "")))].sort();
@@ -139,11 +139,11 @@ describe(`#75: one redraw of a task block at ${TASKS} tasks`, () => {
 		const title = h.app.store.state.tasks.get(parent)!.title;
 		const child = taskId(3 * (TASKS / LISTS) + 9);
 		expect(h.app.store.state.tasks.get(child)!.parentId).toBe(parent);
-		expect(badge(el, title)).toBe("0/1 subtask");
+		expect(badge(el, title)).toBe("0 of 1 subtask");
 		vi.useFakeTimers(FAKE);
 		await h.app.tasks.complete(child);
 		await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-		expect(badge(el, title)).toBe("1/1 subtask");
+		expect(badge(el, title)).toBe("1 of 1 subtask");
 		const rebuilds = h.app.tasks.lists.rebuilds;
 		// Completing the parent drops it from the query (a block shows open tasks); the block holds its row for the check animation.
 		const completing = await countBigPasses(async () => {
@@ -152,7 +152,7 @@ describe(`#75: one redraw of a task block at ${TASKS} tasks`, () => {
 		});
 		perfLog(`issue-75: completing a held parent: passes ${tally(completing.passes)}`);
 		expect(titles(el)).toContain(title);
-		expect(badge(el, title)).toBe("1/1 subtask");
+		expect(badge(el, title)).toBe("1 of 1 subtask");
 		expect(files(completing.passes).filter((f) => f.includes("src/ui/") || f.includes("src/obsidian/")), tally(completing.passes)).toEqual([]);
 		expect(h.app.tasks.lists.rebuilds).toBe(rebuilds);
 		cleanup();

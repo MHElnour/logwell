@@ -11,12 +11,11 @@ import { dueSpecOf } from "../format";
 import type { UiHost } from "../host";
 import { showRowMenu } from "../overlays";
 import { onItemKeyDown, useCompleteToggle } from "../rowItem";
-import { dueMark, metaLine, metaMarks, toneOf } from "../rowMeta";
+import { dueMark, metaLines, toneOf } from "../rowMeta";
 import { memoComponent, sameDay, sameEntry, sameFocusTotal, sameLookups, sameSubtasks, sameSyncMark } from "../rowMemo";
 
-// A board card: the checkbox and title on one line; under them the tags, the other marks and a foot with the list and
-// the date; and the parent's subtasks nested inside the same box, each with one meta line. It reuses the row's checkbox,
-// marks and context menu.
+// A board card: the checkbox, then the title with its date and the marks under it, as a row has them; and the parent's
+// subtasks nested inside the same box, each the same way. It reuses the row's checkbox, marks and context menu.
 
 interface CommonProps {
 	host: UiHost;
@@ -34,41 +33,6 @@ interface CommonProps {
 	groupDay: LocalDate | null;
 }
 
-/**
- * What is under the title. A card's own task: its tags, its other marks, and the foot with the list on the left and the
- * date (colored) on the right. A nested subtask: one meta line with the date first.
- */
-function BoardMeta({ host, state, ctx, entry, isSub, showCategory, subtasks, groupDay }: {
-	host: UiHost;
-	state: DbData;
-	ctx: QueryContext;
-	entry: ListEntry;
-	isSub: boolean;
-	showCategory: boolean;
-	subtasks: SubtaskCount | undefined;
-	groupDay: LocalDate | null;
-}) {
-	const { task } = entry;
-	const done = !isOpen(entry.task);
-	const due = dueSpecOf(task);
-	const date = due === null ? null : dueMark(host, task, due, toneOf(done, due, ctx), ctx, groupDay);
-	const options = { showCategory, showMatrix: true, subtasks };
-	if (isSub) return metaLine("cp-task-meta cp-board-meta", host, state, entry, ctx, { ...options, lead: date });
-	const { list, tags, rest } = metaMarks(host, state, entry, ctx, options);
-	return (
-		<>
-			{tags.length > 0 && <div class="cp-task-meta cp-board-tags">{tags}</div>}
-			{rest !== null && <div class="cp-task-meta cp-board-marks">{rest}</div>}
-			{(list !== null || date !== null) && (
-				<div class="cp-task-meta cp-board-foot">
-					{list}
-					{date}
-				</div>
-			)}
-		</>
-	);
-}
-
 /** One task in a card: the parent, or a nested subtask. Focusable; Alt+Arrow and the menu keys work on it. */
 function BoardItem(props: CommonProps & {
 	entry: ListEntry;
@@ -80,6 +44,7 @@ function BoardItem(props: CommonProps & {
 	const { host, state, ctx, entry, isSub } = props;
 	const { task } = entry;
 	const done = !isOpen(entry.task);
+	const due = dueSpecOf(task);
 	const itemRef = useRef<HTMLDivElement>(null);
 	const { completing, justCompleted, toggle, animationEnded } = useCompleteToggle(host, task, itemRef);
 
@@ -111,21 +76,17 @@ function BoardItem(props: CommonProps & {
 		>
 			<div class="cp-board-line">
 				<TaskCheckbox done={done} title={task.title} tabIndex={-1} priority={task.priority} onToggle={() => toggle(task)} />
-				<div class="cp-board-title">
-					{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
-					{task.title}
+				<div class="cp-task-body">
+					<div class="cp-task-top">
+						<div class="cp-board-title">
+							{entry.parentTitle !== null && <span class="cp-parent-prefix">{entry.parentTitle} › </span>}
+							{task.title}
+						</div>
+						{due !== null && dueMark(host, task, due, toneOf(done, due, ctx), ctx, props.groupDay)}
+					</div>
+					{metaLines(host, state, entry, ctx, { showCategory: props.showCategory && !isSub, showMatrix: true, subtasks: props.counts.get(task.id) })}
 				</div>
 			</div>
-			<BoardMeta
-				host={host}
-				state={state}
-				ctx={ctx}
-				entry={entry}
-				isSub={isSub}
-				showCategory={props.showCategory && !isSub}
-				subtasks={props.counts.get(task.id)}
-				groupDay={props.groupDay}
-			/>
 		</div>
 	);
 }
