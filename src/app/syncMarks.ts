@@ -65,8 +65,12 @@ function linkMark(link: SyncLink | undefined): "synced" | NotSyncedReason | null
 	return link?.kind === "list" ? "synced" : modeReason(link?.mode);
 }
 
-/** A change of a link that no mark shows, such as its etag or the time of its last pull: nothing on screen differs. */
+/**
+ * A change of a link that no mark shows, such as its etag or the time of its last pull: nothing on screen differs. No
+ * mark shows a calendar link.
+ */
 export function isUnseenLinkChange(change: Change): boolean {
+	if (change.c === "calendarLinks") return true;
 	return change.c === "syncLinks" && linkMark(change.before as SyncLink | undefined) === linkMark(change.after as SyncLink | undefined);
 }
 
