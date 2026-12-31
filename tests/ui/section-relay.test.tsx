@@ -148,6 +148,33 @@ describe("section relay", () => {
 			expect(habits).toEqual([]);
 		});
 
+		it("a habit after a request for another page starts on Habits, and the page is still delivered first", () => {
+			const relay = new SectionRelay();
+			const calls: string[] = [];
+			relay.show("calendar");
+			relay.showHabit("h-1");
+			relay.showHabit("h-2");
+			expect(relay.pending).toBe("habits");
+			relay.attach({ showSection: (s: string) => void calls.push(s), showHabit: (id: string) => void calls.push(id) } as unknown as AppRootHandle);
+			expect(calls).toEqual(["calendar", "h-2"]);
+		});
+
+		it.each([
+			["a task view after a habit", (r: SectionRelay) => (r.showHabit("h-1"), r.showTasks({ kind: "inbox" }, null)), "tasks"],
+			["a habit after a task view", (r: SectionRelay) => (r.showTasks({ kind: "inbox" }, null), r.showHabit("h-1")), "habits"],
+		])("%s replaces it", (_name, ask, page) => {
+			const relay = new SectionRelay();
+			const calls: string[] = [];
+			ask(relay);
+			expect(relay.pending).toBe(page);
+			relay.attach({
+				showSection: (s: string) => void calls.push(s),
+				showHabit: () => void calls.push("habits"),
+				showTasks: () => void calls.push("tasks"),
+			} as unknown as AppRootHandle);
+			expect(calls).toEqual([page]);
+		});
+
 		it("showHabit goes straight through once the handle exists, and waits again after detach", () => {
 			const relay = new SectionRelay();
 			const first = spy();

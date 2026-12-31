@@ -173,6 +173,8 @@ describe('"Add section" in the list view menu', () => {
 		await click(modeButton(m.root, "Board"));
 		await pickItem(m, await openViewMenu(m, tasksEl(m)), "Add section");
 		await click(modeButton(m.root, "List"));
+		// The list mounts after the request: it opens no field of its own.
+		expect(m.root.querySelector(".cp-tasks .cp-section-name-input")).toBeNull();
 		expect(checkedOf(await groupMenu(m), "Priority")).toBe(true);
 	});
 

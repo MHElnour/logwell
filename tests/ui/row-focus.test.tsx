@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { quadrantFlags } from "../../src/domain/matrix";
 import type { Task } from "../../src/domain/types";
-import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
+import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/rowItem";
 import { LINGER_MS } from "../../src/ui/useLingering";
 import { VIRTUAL_THRESHOLD } from "../../src/ui/virtual";
 import { appHarness } from "../app/harness";

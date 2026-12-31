@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CpbaseStore } from "../../src/persistence/CpbaseStore";
 import type { ButtonSpec, QuickAddPreset } from "../../src/ui/host";
-import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
+import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/rowItem";
 import { appHarness, makeReadOnly } from "../app/harness";
 import { keydown, mountApp, mountQuickForm, openProp, settle, typeInto, U1Host } from "./app-helpers";
 

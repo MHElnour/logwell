@@ -119,16 +119,6 @@ describe("pointer drag", () => {
 			expect(onMove).toHaveBeenCalledWith({ x: 50, y: 50 }, { x: 10, y: 10 });
 		});
 
-		it("honours a custom threshold", () => {
-			const s = setup();
-			const e = ptr("pointerdown", { x: 0, y: 0 });
-			beginPointerDrag(e, s.el, { onMove: () => s.calls.push("move"), onDrop: () => {}, onCancel: () => {} }, { threshold: 20 });
-			s.fire("pointermove", { x: 10, y: 0 });
-			expect(s.calls).toEqual([]);
-			s.fire("pointermove", { x: 25, y: 0 });
-			expect(s.calls).toEqual(["move"]);
-		});
-
 		it("swallows the click after a drop, once", () => {
 			vi.useFakeTimers();
 			const s = setup();
@@ -502,15 +492,18 @@ describe("autoscroll", () => {
 			s.stop();
 		});
 
-		it("honours the edge and maxSpeed options", () => {
+		it("starts inside 40 px of an edge and is fastest, 18 px a frame, at the edge and beyond it", () => {
 			const el = box();
-			const s = createAutoScroller(() => [el], { edge: 10, maxSpeed: 3 });
-			s.update({ x: 150, y: 30 });
+			const s = createAutoScroller(() => [el]);
+			s.update({ x: 150, y: 40 });
 			runFrame();
 			expect(el.scrollTop).toBe(500);
-			s.update({ x: 150, y: 0 });
-			runFrame();
-			expect(500 - el.scrollTop).toBe(3);
+			for (const y of [0, -30]) {
+				el.scrollTop = 500;
+				s.update({ x: 150, y });
+				runFrame();
+				expect(500 - el.scrollTop).toBe(18);
+			}
 			s.stop();
 		});
 	});

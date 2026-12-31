@@ -5,6 +5,7 @@ import { sidebarCounts, type TaskView } from "../../src/app/views";
 import { Sidebar } from "../../src/ui/Sidebar";
 import { type AppMount, click, contextMenu, menuItem, mountApp, settle, tagLabels, tagRow, tagRows } from "./app-helpers";
 import { CREATE_TAG_LABEL } from "../../src/app/CategoryService";
+import { makeReadOnly } from "../app/harness";
 import { paletteColor } from "../../src/domain/types";
 import type { QuickAddPreset, TagDialogOptions, TagDialogValues } from "../../src/ui/host";
 
@@ -361,6 +362,18 @@ describe("parent tags", () => {
 			menuItem(await menuOf(m, "Home"), "No color").run();
 			await settle();
 			expect(tagRow(m, "Home").className).not.toContain("cp-hue-");
+		});
+
+		it("in a read-only database a color from the menu shows why nothing changed", async () => {
+			const m = await mount();
+			await makeReadOnly(m.h);
+			await settle();
+			const color = () => m.h.app.store.state.tags.get("home")!.color;
+			const before = color();
+			menuItem(await menuOf(m, "Home"), "No color").run();
+			await settle();
+			expect(m.host.messages).toEqual([expect.stringContaining("read-only")]);
+			expect(color()).toBe(before);
 		});
 
 		it("the header + in a parent's view presets that tag", async () => {

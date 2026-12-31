@@ -8,6 +8,24 @@ import { createSection } from "./sectionActions";
 // "+ Add section" column. Enter creates the section; Escape closes only this field; a duplicate name
 // stays in the field with the message under it.
 
+/**
+ * Whether the "Add section" field is open in the shown list, and what opens and closes it. A change of `request` (the
+ * view menu's "Add section"; not its value at mount) opens it where `canOpen`. The field belongs to the list it was
+ * opened in, so it does not follow the user into another list and no effect has to close it: one that ran late would
+ * undo an early open.
+ */
+export function useAddSectionField(listId: ID | null, request: number, canOpen: boolean): { adding: boolean; open: () => void; close: () => void } {
+	const [addingIn, setAddingIn] = useState<ID | null>(null);
+	const seenRequest = useRef(request);
+	// A layout effect, so the field is in the DOM one render after the menu pick, not one frame later.
+	useLayoutEffect(() => {
+		if (request === seenRequest.current) return;
+		seenRequest.current = request;
+		if (canOpen) setAddingIn(listId);
+	}, [request]);
+	return { adding: addingIn !== null && addingIn === listId, open: () => setAddingIn(listId), close: () => setAddingIn(null) };
+}
+
 export function AddSectionField(props: {
 	host: UiHost;
 	/** The list the section belongs to. */

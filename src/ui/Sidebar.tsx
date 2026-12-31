@@ -377,8 +377,8 @@ export function Sidebar(props: {
 			// Lists move among the lists after the Inbox, never past either end.
 			const place = categories.findIndex((x) => x.id === c.id);
 			items.push(
-				{ title: "Move up", icon: "arrow-up", disabled: place <= 0, run: () => void host.app.categories.move(c.id, -1) },
-				{ title: "Move down", icon: "arrow-down", disabled: place === categories.length - 1, run: () => void host.app.categories.move(c.id, 1) },
+				{ title: "Move up", icon: "arrow-up", disabled: place <= 0, run: () => void attempt(host, () => host.app.categories.move(c.id, -1)) },
+				{ title: "Move down", icon: "arrow-down", disabled: place === categories.length - 1, run: () => void attempt(host, () => host.app.categories.move(c.id, 1)) },
 				"separator",
 				{
 					title: "Delete",
@@ -409,7 +409,7 @@ export function Sidebar(props: {
 			...[null, ...TAG_COLORS].map((color) => ({
 				title: color === null ? "No color" : `Color: ${color}`,
 				checked: t.color === color,
-				run: () => void host.app.tags.setColor(t.key, color),
+				run: () => void attempt(host, () => host.app.tags.setColor(t.key, color)),
 			})),
 			"separator" as const,
 			{

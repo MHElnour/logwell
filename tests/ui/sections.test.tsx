@@ -155,6 +155,20 @@ describe("list view headings", () => {
 		expect(menuItems(m.host).map((i) => i.title)).toEqual(["Rename", "Move left", "Move right", "Delete"]);
 	});
 
+	it.each([
+		["a list heading's", async (m: AppMount) => inboxBySection(m)],
+		["a board column's", async (m: AppMount) => openBoard(m, "Inbox")],
+	])("%s ⋯ menu opens under its button", async (_name, show) => {
+		const m = await mountApp();
+		await seed(m);
+		await show(m);
+		const button = byLabel(m.root, "Options for section Alpha")!;
+		button.getBoundingClientRect = () => rect(40, 10, 64, 34);
+		const showMenu = vi.spyOn(m.host, "showMenu");
+		await click(button);
+		expect(showMenu).toHaveBeenCalledWith({ x: 40, y: 34 }, expect.anything());
+	});
+
 	it("Rename asks for a name; a duplicate is an error notice and changes nothing", async () => {
 		const m = await mountApp();
 		await seed(m);
@@ -307,6 +321,45 @@ describe('"Add section" in the view menu', () => {
 		expect(menuItems(m.host).map((i) => i.title)).not.toContain("Add section");
 		expect(byLabel(m.root, "Add task to Alpha")!.disabled).toBe(true);
 		expect(byLabel(m.root, "Options for section Alpha")!.disabled).toBe(true);
+	});
+});
+
+describe("the Add section field stays in the list it was opened in", () => {
+	const field = (m: AppMount) => m.root.querySelector<HTMLInputElement>(".cp-tasks .cp-section-name-input");
+
+	it.each([
+		{
+			name: "the list view's",
+			open: async (m: AppMount) => {
+				await inboxBySection(m);
+				await openViewMenu(m, m.root.querySelector(".cp-tasks")!);
+				menuRun(m.host, "Add section");
+				await settle();
+			},
+			leave: async (m: AppMount) => click(sidebarItem(m.root, "Work")),
+		},
+		{
+			name: "the board's",
+			open: async (m: AppMount) => {
+				await openBoard(m, "Work");
+				await openBoard(m, "Inbox");
+				await click(board(m.root).querySelector(".cp-board-add-section"));
+			},
+			leave: async (m: AppMount) => click(sidebarItem(m.root, "Work")),
+		},
+	])("$name field is not in the next list", async ({ open, leave }) => {
+		const m = await mountApp();
+		await seed(m);
+		const work = await m.h.app.categories.create("Work", "briefcase");
+		await m.h.app.sections.create(work.id, "Calls");
+		await settle();
+		await open(m);
+		// With something typed, a blur does not close it.
+		await typeInto(field(m)!, "Half typed");
+		await leave(m);
+		expect(m.root.querySelector(".cp-tasks .cp-main-title")!.textContent).toBe("Work");
+		expect(field(m)).toBeNull();
+		expect(sectionNames(m)).toEqual(["Alpha", "Beta"]);
 	});
 });
 

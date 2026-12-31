@@ -11,13 +11,13 @@ import type { DbData } from "../../persistence/schema";
 import { writeTask } from "../actions";
 import { CompletedGroup } from "../CompletedGroup";
 import { formatDate } from "../format";
-import { AddSectionField } from "../AddSectionField";
+import { AddSectionField, useAddSectionField } from "../AddSectionField";
 import { Icon, IconButton } from "../common";
-import { useSubtaskCounts, useUniqueId } from "../hooks";
+import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
 import { takeMoveKey, useMoveEvent } from "../moveKeys";
-import { sectionMenu } from "../sectionActions";
+import { SectionMenuButton } from "../SectionMenuButton";
 import { taskRowFor } from "../TaskRow";
 import { VIRTUAL_THRESHOLD } from "../virtual";
 import { onWindowedColumnKeyDown } from "../virtualKeys";
@@ -90,28 +90,16 @@ export function BoardView(props: {
 	 * column. It takes no drop and no keyboard move, because none of the board's lookups can reach it.
 	 */
 	leading?: ComponentChildren;
-	/** The subtask counts of every task, when the caller has them; counted here when left out. */
-	subtaskCounts?: ReadonlyMap<ID, SubtaskCount>;
+	/** The subtask counts of every task. */
+	subtaskCounts: ReadonlyMap<ID, SubtaskCount>;
 }) {
-	const { host, state, ctx, columns } = props;
+	const { host, ctx, columns, subtaskCounts: counts } = props;
 	const baseId = useUniqueId("cp-board");
 	const rootRef = useRef<HTMLDivElement>(null);
-	const ownCounts = useSubtaskCounts(host, state.tasks, props.subtaskCounts === undefined);
-	const counts = props.subtaskCounts ?? ownCounts;
 	const [announcement, setAnnouncement] = useState("");
 	// Sections exist on Inbox and list boards only; the "+ Add section" column is their last column.
 	const sectioned = columns.some((c) => c.sectionId !== undefined);
-	// The field belongs to the list it was opened in, so it does not follow the user into another list and no
-	// effect has to close it: one that ran late would undo a click made right after the board mounted.
-	const [addingIn, setAddingIn] = useState<ID | null>(null);
-	const adding = addingIn === props.addCategoryId;
-	const seenRequest = useRef(props.addSectionRequest);
-	// A layout effect: the field is in the DOM one render after the menu pick.
-	useLayoutEffect(() => {
-		if (props.addSectionRequest === seenRequest.current) return;
-		seenRequest.current = props.addSectionRequest;
-		if (!props.readOnly && sectioned) setAddingIn(props.addCategoryId);
-	}, [props.addSectionRequest]);
+	const { adding, open: openAddSection, close: closeAddSection } = useAddSectionField(props.addCategoryId, props.addSectionRequest, !props.readOnly && sectioned);
 	// The card to focus once the re-render put it in its new place. A ref, never the event target: that
 	// element is gone after the move. `column` is where a key sent it, so a quick second key builds on it; `from` is what
 	// the board showed then.
@@ -283,9 +271,9 @@ export function BoardView(props: {
 				{sectioned && !props.readOnly && (
 					<div class={`cp-board-add-col${columnDrag.draggingId !== null && columnDrag.beforeId === null ? " is-column-drop-end" : ""}`}>
 						{adding ? (
-							<AddSectionField host={host} categoryId={props.addCategoryId} cls="is-board" onClose={() => setAddingIn(null)} />
+							<AddSectionField host={host} categoryId={props.addCategoryId} cls="is-board" onClose={closeAddSection} />
 						) : (
-							<button type="button" class="cp-board-add-section" onClick={() => setAddingIn(props.addCategoryId)}>
+							<button type="button" class="cp-board-add-section" onClick={openAddSection}>
 								<Icon host={host} icon={ICON.add} />
 								<span>Add section</span>
 							</button>
@@ -385,19 +373,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 						}
 					/>
 				)}
-				{section !== undefined && (
-					<IconButton
-						host={host}
-						icon={ICON.more}
-						label={`Options for section ${section.name}`}
-						cls="cp-board-menu"
-						disabled={props.readOnly}
-						onClick={(e) => {
-							const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-							host.showMenu({ x: r.left, y: r.bottom }, sectionMenu(host, section));
-						}}
-					/>
-				)}
+				{section !== undefined && <SectionMenuButton host={host} section={section} cls="cp-board-menu" disabled={props.readOnly} />}
 			</div>
 			<div class="cp-board-col-body" ref={bodyRef} onKeyDownCapture={windowed ? (e) => onWindowedColumnKeyDown(e, e.currentTarget) : undefined}>
 				<VirtualRows

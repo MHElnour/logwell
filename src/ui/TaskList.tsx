@@ -1,17 +1,17 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { type ViewGroup, groupDay } from "../app/views";
 import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries } from "../domain/queries";
 import { isOpen, type SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { CompletedGroup } from "./CompletedGroup";
-import { AddSectionField } from "./AddSectionField";
+import { CompletedGroup, CompletedHeading } from "./CompletedGroup";
+import { AddSectionField, useAddSectionField } from "./AddSectionField";
 import { EmptyState, Icon, IconButton, SrOnly } from "./common";
 import { formatDate } from "./format";
 import { useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
-import { sectionMenu } from "./sectionActions";
+import { SectionMenuButton } from "./SectionMenuButton";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
 import { type RowSet, TaskRows } from "./TaskRows";
 import { type Joined, useScrollAnchor } from "./VirtualRows";
@@ -22,8 +22,6 @@ import { onWindowedListKeyDown } from "./virtualKeys";
 // Task list with keyboard navigation: arrow keys
 // move between rows, Enter opens details, Cmd/Ctrl+Enter toggles completion,
 // the context-menu key or Shift+F10 opens the row menu. The row is TaskRow.
-
-export { TOGGLE_COMPLETE_EVENT } from "./rowItem";
 
 /** The key a section's collapsed state is kept under: the list and the section ("none" = No section). */
 export function sectionKey(categoryId: ID, sectionId: ID | null): string {
@@ -99,21 +97,7 @@ export function TaskList(props: {
 		groups: () => groupsRef.current,
 		list: () => listRef.current,
 	});
-	// The "Add section" request: a change of the counter opens the field (not the value at mount). A layout
-	// effect, so the field is in the DOM one render after the menu pick, not one frame later.
-	// The field belongs to the list it was opened in, so it does not follow the user into another list and
-	// no effect has to close it (an effect that ran late would undo an early open).
-	const listId = props.sections?.categoryId ?? null;
-	const [addingIn, setAddingIn] = useState<ID | null>(null);
-	const adding = addingIn !== null && addingIn === listId;
-	const seenRequest = useRef(props.sections?.addRequest ?? 0);
-	const request = props.sections?.addRequest ?? 0;
-	useLayoutEffect(() => {
-		if (request !== seenRequest.current) {
-			seenRequest.current = request;
-			if (props.readOnly !== true) setAddingIn(listId);
-		}
-	}, [request]);
+	const { adding, close: closeAddSection } = useAddSectionField(props.sections?.categoryId ?? null, props.sections?.addRequest ?? 0, props.readOnly !== true);
 	const given = props.subtaskCounts;
 	const ownCounts = useSubtaskCounts(props.host, tasks, given === undefined);
 	const counts = given ?? ownCounts;
@@ -189,19 +173,7 @@ export function TaskList(props: {
 						disabled={props.readOnly === true}
 						onClick={() => props.host.quickAdd({ categoryId: sections.categoryId, sectionId: section.id })}
 					/>
-					{stored !== undefined && (
-						<IconButton
-							host={props.host}
-							icon={ICON.more}
-							label={`Options for section ${section.name}`}
-							cls="cp-section-menu"
-							disabled={props.readOnly === true}
-							onClick={(e) => {
-								const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-								props.host.showMenu({ x: r.left, y: r.bottom }, sectionMenu(props.host, stored));
-							}}
-						/>
-					)}
+					{stored !== undefined && <SectionMenuButton host={props.host} section={stored} cls="cp-section-menu" disabled={props.readOnly === true} />}
 				</div>
 				{!collapsed && rows(g.entries, headingId, null)}
 			</div>
@@ -247,7 +219,7 @@ export function TaskList(props: {
 					);
 				})}
 				{adding && props.sections !== undefined && (
-					<AddSectionField host={props.host} categoryId={props.sections.categoryId} cls="is-list" onClose={() => setAddingIn(null)} />
+					<AddSectionField host={props.host} categoryId={props.sections.categoryId} cls="is-list" onClose={closeAddSection} />
 				)}
 				{explicit !== null && (
 					<CompletedGroup
@@ -262,11 +234,7 @@ export function TaskList(props: {
 				)}
 				{completed.length > 0 && (
 					<div class="cp-task-group cp-completed-group" role="group" aria-labelledby={completedId}>
-						<button type="button" class="cp-completed-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-							<Icon host={props.host} icon={showDone ? ICON.chevronDown : ICON.chevronRight} />
-							<span id={completedId}>Completed</span>
-							<span class="cp-completed-count">{completed.length}</span>
-						</button>
+						<CompletedHeading host={props.host} id={completedId} count={completed.length} open={showDone} onToggle={() => setShowDone(!showDone)} />
 						{showDone && rows(completed, completedId, null)}
 					</div>
 				)}

@@ -27,6 +27,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - **Change icon** (in a list's menu) and **Choose icon** (in a habit) now have **Search icons**, which searches all icons as in **New list**. The icon you already have is shown first when it is not one of the usual ones. In both, the icons scroll in a box of their own.
 - The message of an interrupted focus timer now looks like the other messages at the top of the view, with the same buttons. In a narrow pane its buttons go to a second line.
 - Discarding an interrupted focus timer now works the same on the Focus page and in the window: it happens at once, with **Undo**. The **Finish and save** button is now **Finish**.
+- The **Completed** group in Search results now has the same heading as in the other views, such as **Completed · 12**.
 - Habits and Focus now share their buttons, tiles, headings and legends, and **Show more** is a link in both.
 - The number suggested in a habit's empty amount field is now a third of the goal rounded up, so for a goal of 10 it shows 4 instead of 3.
 - In Quick Add, **List** and **Matrix quadrant** in the **Priority, list, tags and note** menu now work like those in the task details: each list shows its icon and the current one has a check, and you pick one of the four quadrants instead of switching **Urgent** and **Important** on and off.
@@ -90,5 +91,6 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#349) Fixed moving a repeating task from another time zone, or giving it a new time, with **This and all later dates**. It could land a day off, move other weekdays, or be refused with a wrong reason.
 - (#349) Fixed the next date of a repeat that counts from completion coming a day late or early for a task from another time zone. It now counts from the day in the task's own zone.
 - Fixed completing or skipping the last date of a repeating task unchecking its subtasks. They now stay as they are.
+- Fixed **Move up** and **Move down** in a list's menu, and the colors in a tag's menu, failing without a message, for example while the database is read-only. The reason is now shown.
 
 ## Security
