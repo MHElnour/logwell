@@ -1,6 +1,6 @@
 import * as net from "node:net";
 import { browser, expect } from "@wdio/globals";
-import { domClick, freshDatabase } from "../helpers";
+import { domClick, freshDatabase, openPluginSettings, settingRow } from "../helpers";
 
 function findFreePort(): Promise<number> {
 	return new Promise((resolve, reject) => {
@@ -16,35 +16,6 @@ function findFreePort(): Promise<number> {
 			});
 		});
 	});
-}
-
-type SettingRowAction = "desc" | "open" | "toggle";
-
-/** Reads or interacts with a non-heading Obsidian setting row by exact name. */
-async function settingRow(name: string, action: "desc"): Promise<string | null>;
-async function settingRow(name: string, action: "open" | "toggle"): Promise<boolean>;
-async function settingRow(name: string, action: SettingRowAction): Promise<string | null | boolean> {
-	return browser.execute(
-		(target, mode) => {
-			const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item:not(.setting-item-heading)"));
-			const row = rows.find((el) => el.querySelector(".setting-item-name")?.textContent?.trim() === target);
-			if (mode === "desc") {
-				return row?.querySelector(".setting-item-description")?.textContent?.trim() ?? null;
-			}
-			if (row === undefined) return false;
-			if (mode === "open") {
-				const targetEl = row.querySelector<HTMLElement>("button, .clickable-icon") ?? row;
-				targetEl.click();
-				return true;
-			}
-			const control = row.querySelector<HTMLElement>(".checkbox-container, input[type='checkbox']");
-			if (control === null) return false;
-			control.click();
-			return true;
-		},
-		name,
-		action,
-	);
 }
 
 describe("AI apps settings in Obsidian", function () {
@@ -94,31 +65,7 @@ describe("AI apps settings in Obsidian", function () {
 	});
 
 	it("opens the AI apps settings page, turns the connection on and turns it off", async function () {
-		const beforeHandles = new Set(await browser.getWindowHandles());
-
-		await browser.executeObsidian(({ plugins }) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			(plugins as any).logwell.openSettings();
-		});
-
-		// Obsidian 1.16 opens settings in a window of its own; older builds open a modal in the main window.
-		let settingsWindow: string | null = null;
-		await browser.waitUntil(
-			async () => {
-				const handles = await browser.getWindowHandles();
-				const added = handles.find((h) => !beforeHandles.has(h));
-				if (added !== undefined) {
-					settingsWindow = added;
-					return true;
-				}
-				return browser.execute(() => document.querySelector(".vertical-tab-content, .setting-item") !== null);
-			},
-			{ timeout: 5000, timeoutMsg: "Obsidian settings did not open." },
-		);
-
-		if (settingsWindow !== null) {
-			await browser.switchToWindow(settingsWindow);
-		}
+		await openPluginSettings();
 
 		await browser.waitUntil(async () => (await settingRow("AI apps", "desc")) !== null, {
 			timeout: 5000,
