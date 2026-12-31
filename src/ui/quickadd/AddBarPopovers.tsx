@@ -1,11 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { quadrantFlags } from "../../domain/matrix";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
 import { noteDisplayName } from "../../domain/notes";
-import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
+import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel, type WeekStart } from "../../domain/types";
 import { Icon, type IconHost, SrOnly } from "../common";
 import { DurationPresets } from "../DurationPresets";
 import { SUBTASK_LIST_TEXT, formatDateSpec } from "../format";

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { WeekStart } from "../app/settings";
 import { type YearMonth, addDays, monthStart, shiftMonth, yearMonthOf } from "../domain/time";
-import type { LocalDate } from "../domain/types";
+import type { LocalDate, WeekStart } from "../domain/types";
 import { monthTitle } from "./calendar/format";
 import { Icon, type IconHost } from "./common";
 import { weekdayInitials } from "./format";

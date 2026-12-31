@@ -1,8 +1,7 @@
-import type { WeekStart } from "../app/settings";
 import { monthGrid as domainMonthGrid } from "../domain/calendar";
 import { type YearMonth, dateOf, dayNumOf, isoWeekdayOf, monthLength, monthStart, shiftMonth, yearMonthOf } from "../domain/time";
 import { monthDayText } from "../domain/recurrence";
-import { type LocalDate, WEEKDAYS, WEEKDAY_LONG } from "../domain/types";
+import { type LocalDate, WEEKDAYS, WEEKDAY_LONG, type WeekStart } from "../domain/types";
 
 // Month grid of the date popovers. Pure calendar arithmetic on YYYY-MM-DD strings:
 // no zone is involved, because "today" is passed in by the caller.

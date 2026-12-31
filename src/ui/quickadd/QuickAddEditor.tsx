@@ -1,7 +1,7 @@
 import { ICON, categoryText } from "../icons";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { WeekStart } from "../../app/settings";
+import type { WeekStart } from "../../domain/types";
 import { clamp } from "../../domain/text";
 import type { Chip } from "../../parsing";
 import { Icon, type IconHost, SelectOptions, SrOnly, isUndoKey } from "../common";

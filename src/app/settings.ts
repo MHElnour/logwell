@@ -6,9 +6,6 @@ import { type DateLocale, isOneOf, type WeekStart } from "../domain/types";
 
 // Plugin settings (saved with saveData under plugin.settings).
 
-/** Lives in src/domain/types; re-exported for the existing imports. */
-export type { WeekStart } from "../domain/types";
-
 /** Accent color: the theme's own, or a fixed one whatever the theme. */
 export const ACCENTS = ["theme", "purple", "blue", "green", "orange"] as const;
 export type Accent = (typeof ACCENTS)[number];
