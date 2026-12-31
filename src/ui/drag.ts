@@ -39,13 +39,11 @@ export function beginPointerDrag(
 	e: PointerEvent,
 	el: HTMLElement,
 	handlers: DragHandlers,
-	opts?: { threshold?: number },
 ): DragController | null {
 	if (e.button !== 0 || e.pointerType === "touch") return null;
 	const view = el.ownerDocument.defaultView;
 	if (!view) return null;
 	const win: Window = view;
-	const threshold = opts?.threshold ?? DRAG_THRESHOLD_PX;
 	const origin: DragPoint = { x: e.clientX, y: e.clientY };
 	const pointerId = e.pointerId;
 	try {
@@ -118,7 +116,7 @@ export function beginPointerDrag(
 		}
 		const p = point(ev);
 		if (!started) {
-			if (Math.hypot(p.x - origin.x, p.y - origin.y) < threshold) return;
+			if (Math.hypot(p.x - origin.x, p.y - origin.y) < DRAG_THRESHOLD_PX) return;
 			started = true;
 			if (handlers.onStart?.(origin) === false) {
 				// Refused: a no-op, but the release must not count as a click.
@@ -219,30 +217,25 @@ const AUTOSCROLL_EDGE_PX = 40;
 const AUTOSCROLL_MAX_SPEED = 18;
 
 /** Pixels to scroll per frame for a pointer `pos` on one axis of a box spanning [start, end). 0 when it is not near an edge. */
-function edgeSpeed(pos: number, start: number, end: number, edge: number, maxSpeed: number): number {
+function edgeSpeed(pos: number, start: number, end: number): number {
 	// Reaching one edge zone of a box smaller than two zones would pull both ways; the nearer one wins.
-	const zone = Math.min(edge, (end - start) / 2);
+	const zone = Math.min(AUTOSCROLL_EDGE_PX, (end - start) / 2);
 	if (zone <= 0) return 0;
 	const intoStart = start + zone - pos;
-	if (intoStart > 0) return -Math.max(1, Math.round(maxSpeed * Math.min(1, intoStart / zone)));
+	if (intoStart > 0) return -Math.max(1, Math.round(AUTOSCROLL_MAX_SPEED * Math.min(1, intoStart / zone)));
 	const intoEnd = pos - (end - zone);
-	if (intoEnd > 0) return Math.max(1, Math.round(maxSpeed * Math.min(1, intoEnd / zone)));
+	if (intoEnd > 0) return Math.max(1, Math.round(AUTOSCROLL_MAX_SPEED * Math.min(1, intoEnd / zone)));
 	return 0;
 }
 
 /**
  * Scrolls whichever of the containers the point is near the edge of, until update() moves away or stop() is called.
- * Within `edge` px of an edge (default 40) the container scrolls on that axis, faster the closer the point
- * is (up to `maxSpeed` px per frame, default 18) and at full speed beyond the edge. The loop is the container
+ * Within 40 px of an edge the container scrolls on that axis, faster the closer the point
+ * is (up to 18 px per frame) and at full speed beyond the edge. The loop is the container
  * window's requestAnimationFrame, so it keeps scrolling while the pointer is still. It never scrolls past the
  * ends and goes idle once nothing can scroll. The caller listens for `scroll` to move its ghost and drop target.
  */
-export function createAutoScroller(
-	containers: () => Iterable<HTMLElement>,
-	opts?: { edge?: number; maxSpeed?: number },
-): { update(p: DragPoint): void; stop(): void } {
-	const edge = opts?.edge ?? AUTOSCROLL_EDGE_PX;
-	const maxSpeed = opts?.maxSpeed ?? AUTOSCROLL_MAX_SPEED;
+export function createAutoScroller(containers: () => Iterable<HTMLElement>): { update(p: DragPoint): void; stop(): void } {
 	let point: DragPoint | null = null;
 	let frame = 0;
 	let frameWin: Window | null = null;
@@ -256,10 +249,10 @@ export function createAutoScroller(
 			const inX = p.x >= r.left && p.x < r.right;
 			const inY = p.y >= r.top && p.y < r.bottom;
 			// A pointer just outside the box on the scrolling axis still counts, at full speed.
-			const outX = p.x >= r.left - edge && p.x < r.right + edge;
-			const outY = p.y >= r.top - edge && p.y < r.bottom + edge;
+			const outX = p.x >= r.left - AUTOSCROLL_EDGE_PX && p.x < r.right + AUTOSCROLL_EDGE_PX;
+			const outY = p.y >= r.top - AUTOSCROLL_EDGE_PX && p.y < r.bottom + AUTOSCROLL_EDGE_PX;
 			if (inX && outY) {
-				const dy = edgeSpeed(p.y, r.top, r.bottom, edge, maxSpeed);
+				const dy = edgeSpeed(p.y, r.top, r.bottom);
 				const max = el.scrollHeight - el.clientHeight;
 				const next = clamp(el.scrollTop + dy, 0, max);
 				if (dy !== 0 && next !== el.scrollTop) {
@@ -268,7 +261,7 @@ export function createAutoScroller(
 				}
 			}
 			if (inY && outX) {
-				const dx = edgeSpeed(p.x, r.left, r.right, edge, maxSpeed);
+				const dx = edgeSpeed(p.x, r.left, r.right);
 				const max = el.scrollWidth - el.clientWidth;
 				const next = clamp(el.scrollLeft + dx, 0, max);
 				if (dx !== 0 && next !== el.scrollLeft) {
