@@ -10,7 +10,7 @@ import type { TaskIndex } from "./taskIndex";
 import { INBOX_ALIAS, InboxAliasApi } from "./tickTickInbox";
 import { type NotePush, ownsNote } from "./syncNotes";
 import { docFromTickTick, isChecklist, sameDoc, storedBase, ttNoteWrite } from "../domain/ticktick/noteText";
-import { byList, draftContext, EMPTY_TAGS, failureOf, failureReason, type Field, FIELDS, type LinkDraft, type ListPull, lwHashes, NO_SECTION_HASH, NOT_SECTIONED, OPEN_HASH, type Pair, type PullPlan, PushStop, putDraft, RemoteTags, type SyncFailure, type SyncResult, TICKTICK_LINKS_LABEL } from "./syncModel";
+import { byList, draftContext, EMPTY_TAGS, failureOf, failureReason, type Field, FIELDS, type LinkDraft, type ListPull, lwHashes, NO_SECTION_HASH, NOT_SECTIONED, OPEN_HASH, type Pair, pairDraft, type PullPlan, PushStop, putDraft, RemoteTags, type SyncFailure, type SyncResult, TICKTICK_LINKS_LABEL } from "./syncModel";
 import type { LinkBook } from "./syncLinkBook";
 
 // The push: Logwell's changes of each linked list sent to TickTick (creates, updates, moves, completions, deletes,
@@ -217,7 +217,7 @@ export class Pusher {
 			for (const pair of plan.pairs) {
 				const t = state.tasks.get(pair.logwellId);
 				if (t === undefined || isRepeatingTask(t)) {
-					drafts.set(syncLinkId("task", pair.logwellId), { kind: "task", logwellId: pair.logwellId, ttId: pair.ttId, ttProjectId: pair.ttProjectId, etag: pair.etag, base: pair.ttHashes });
+					drafts.set(syncLinkId("task", pair.logwellId), pairDraft(pair));
 					continue;
 				}
 				const pull = pullOfList.get(t.categoryId);
@@ -230,7 +230,7 @@ export class Pusher {
 				const copy = seen.get(pair.ttId) ?? lookedUp.get(pair.ttId);
 				if (changed.length > 0 && !(await guard(pull, async () => void (write = await fieldsOf(t, changed, pull, copy))))) continue;
 				if (Object.keys(write).length === 0 && !moved) {
-					drafts.set(syncLinkId("task", t.id), { kind: "task", logwellId: t.id, ttId: pair.ttId, ttProjectId: pair.ttProjectId, etag: pair.etag, base: ours });
+					drafts.set(syncLinkId("task", t.id), pairDraft(pair, { base: ours }));
 					continue;
 				}
 				if (moved) moves.push({ pair, t, pull, move: { fromProjectId: pair.ttProjectId, toProjectId: pull.projectId, taskId: pair.ttId } });
@@ -245,7 +245,7 @@ export class Pusher {
 			}
 
 			const confirmed = (u: Update, etag: string): void => {
-				drafts.set(syncLinkId("task", u.t.id), { kind: "task", logwellId: u.t.id, ttId: u.pair.ttId, ttProjectId: u.update.projectId, etag, base: lw(u.t) });
+				drafts.set(syncLinkId("task", u.t.id), pairDraft(u.pair, { ttProjectId: u.update.projectId, etag, base: lw(u.t) }));
 			};
 			/** Per list, chunks of 50, each sent through `guard`; a list's first chunk that fails stops its later ones. */
 			const forEachBatch = async <T extends { pull: ListPull }>(items: T[], send: (chunk: T[], pull: ListPull) => Promise<void>): Promise<void> => {
@@ -293,7 +293,7 @@ export class Pusher {
 					const key = syncLinkId("task", m.t.id);
 					// Fields not sent yet keep TickTick's values as their base, so a failed update is sent again.
 					const base = drafts.get(key)?.base ?? m.pair.ttHashes;
-					drafts.set(key, { kind: "task", logwellId: m.t.id, ttId: m.pair.ttId, ttProjectId: m.pull.projectId, etag, base });
+					drafts.set(key, pairDraft(m.pair, { ttProjectId: m.pull.projectId, etag, base }));
 					result.pushed++;
 					// Counted by TickTick's status: a copy completed there takes no room in either list.
 					if (m.pair.ttHashes.status === OPEN_HASH) {
@@ -336,7 +336,7 @@ export class Pusher {
 						key,
 						d !== undefined
 							? { ...d, etag: answer.etag ?? d.etag, note }
-							: { kind: "task", logwellId: t.id, ttId: np.ttId, ttProjectId: projectId, etag: answer.etag ?? pair.etag, base: pair.ttHashes, note },
+							: pairDraft(pair, { ttProjectId: projectId, etag: answer.etag ?? pair.etag, note }),
 					);
 				});
 			}

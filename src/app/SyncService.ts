@@ -15,7 +15,7 @@ import { assertLinkable, countPushable } from "./tickTickLink";
 import { linkedLists } from "./syncMarks";
 import { type NotePush, SyncNotes, type SyncNotesDeps, TICKTICK_NOTE_WARNING } from "./syncNotes";
 import type { WriteResult } from "./writes";
-import { assertTaskProject, COMPLETED_OVERLAP_MS, COMPLETED_READS_MAX, COMPLETED_WINDOW_MIN_MS, draftContext, failed, failureOf, type FirstSyncPlan, type LinkDraft, type ListPull, LOOKUP_MAX, lwHashes, OPEN_HASH, type PendingTrash, PULL_REQUESTS_MAX, PushStop, putDraft, RemoteTags, sameBase, stoppable, stoppedFailure, type SyncFailure, type SyncResult, TICKTICK_KEEP_LABEL, TICKTICK_LINKS_LABEL, TICKTICK_SYNC_LABEL, TICKTICK_TAGS_UNREAD_WARNING, TICKTICK_TRASH_LABEL, TICKTICK_UNLINK_LABEL, ttFieldHashes, ttStamp, wholeSecond } from "./syncModel";
+import { assertTaskProject, COMPLETED_OVERLAP_MS, COMPLETED_READS_MAX, COMPLETED_WINDOW_MIN_MS, draftContext, failed, failureOf, type FirstSyncPlan, type LinkDraft, type ListPull, LOOKUP_MAX, lwHashes, OPEN_HASH, pairDraft, type PendingTrash, PULL_REQUESTS_MAX, PushStop, putDraft, RemoteTags, sameBase, stoppable, stoppedFailure, type SyncFailure, type SyncResult, TICKTICK_KEEP_LABEL, TICKTICK_LINKS_LABEL, TICKTICK_SYNC_LABEL, TICKTICK_TAGS_UNREAD_WARNING, TICKTICK_TRASH_LABEL, TICKTICK_UNLINK_LABEL, ttFieldHashes, ttStamp, wholeSecond } from "./syncModel";
 import { LinkBook } from "./syncLinkBook";
 import { PullApplier } from "./syncPull";
 import { Pusher } from "./syncPush";
@@ -622,10 +622,7 @@ export class SyncService {
 		// 4. What the pull settled is linked before any push: the sections and tasks it brought in, and every pulled
 		// pair at TickTick's state now (its etag, and TickTick's values as the base). A push that fails, or a reload
 		// meanwhile, then never imports them twice, and a retry only sends Logwell's side: no second conflict copy.
-		const pulledLinks: LinkDraft[] = [...plan.newLinks];
-		for (const pair of plan.pairs) {
-			pulledLinks.push({ kind: "task", logwellId: pair.logwellId, ttId: pair.ttId, ttProjectId: pair.ttProjectId, etag: pair.etag, base: pair.ttHashes });
-		}
+		const pulledLinks = [...plan.newLinks, ...plan.pairs.map((pair) => pairDraft(pair))];
 		if (pulledLinks.length > 0) {
 			await this.store.run(
 				TICKTICK_LINKS_LABEL,

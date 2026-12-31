@@ -200,6 +200,11 @@ export type LinkDraft = Pick<SyncLink, "kind" | "logwellId" | "ttId" | "ttProjec
 	note?: StoredNoteBase;
 };
 
+/** The link draft of a pair as the pull read it, with what a push changed since. */
+export function pairDraft(pair: Pair, pushed: Partial<Pick<LinkDraft, "ttProjectId" | "etag" | "base" | "note">> = {}): LinkDraft {
+	return { kind: "task", logwellId: pair.logwellId, ttId: pair.ttId, ttProjectId: pair.ttProjectId, etag: pair.etag, base: pair.ttHashes, ...pushed };
+}
+
 export function failureOf(err: unknown, list: { listId: ID; name: string } | null): SyncFailure {
 	if (!(err instanceof TickTickError)) throw err;
 	return { listId: list?.listId ?? null, listName: list?.name ?? null, kind: err.kind, message: err.message, retryAfterSec: err.retryAfterSec };
