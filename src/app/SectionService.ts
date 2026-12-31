@@ -54,15 +54,18 @@ export class SectionService {
 	}
 
 	rename(id: ID, name: string): Promise<Section> {
-		return this.store.run("Rename section", (tx) => {
-			const current = requireSection(tx, id);
-			const clean = requireSectionName(name);
-			assertUniqueSectionName(tx.all("sections"), current.categoryId, clean, id);
-			if (clean === current.name) return current;
-			const next: Section = { ...current, name: clean, nameKey: categoryNameKey(clean), modifiedAt: tx.now };
-			tx.put("sections", next);
-			return next;
-		});
+		return this.store.run("Rename section", (tx) => this.renameIn(tx, id, name));
+	}
+
+	/** `rename` inside the caller's transaction. */
+	renameIn(tx: Tx, id: ID, name: string): Section {
+		const current = requireSection(tx, id);
+		const clean = requireSectionName(name);
+		assertUniqueSectionName(tx.all("sections"), current.categoryId, clean, id);
+		if (clean === current.name) return current;
+		const next: Section = { ...current, name: clean, nameKey: categoryNameKey(clean), modifiedAt: tx.now };
+		tx.put("sections", next);
+		return next;
 	}
 
 	/**
@@ -70,17 +73,20 @@ export class SectionService {
 	 * TickTick column stays: the column is still there, and without the link the next sync would make the section again.
 	 */
 	delete(id: ID): Promise<number> {
-		return this.store.run(DELETE_SECTION_LABEL, (tx) => {
-			requireSection(tx, id);
-			let moved = 0;
-			for (const t of tx.all("tasks")) {
-				if (t.sectionId !== id) continue;
-				tx.put("tasks", { ...t, sectionId: null, modifiedAt: tx.now });
-				moved++;
-			}
-			tx.remove("sections", id);
-			return moved;
-		});
+		return this.store.run(DELETE_SECTION_LABEL, (tx) => this.deleteIn(tx, id));
+	}
+
+	/** `delete` inside the caller's transaction. */
+	deleteIn(tx: Tx, id: ID): number {
+		requireSection(tx, id);
+		let moved = 0;
+		for (const t of tx.all("tasks")) {
+			if (t.sectionId !== id) continue;
+			tx.put("tasks", { ...t, sectionId: null, modifiedAt: tx.now });
+			moved++;
+		}
+		tx.remove("sections", id);
+		return moved;
 	}
 
 	/**

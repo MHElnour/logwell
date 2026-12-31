@@ -339,6 +339,23 @@ describe("the open-task cap of a synced list", () => {
 			await refused(h.app.tasks.reopen(uuid(1, 1)));
 		});
 
+		it("lists deleted into a synced Inbox in one command are counted together, with the room the command makes", async () => {
+			const h = await capHarness({ home: 1 });
+			const { categories, store, tasks } = h.app;
+			await store.run("Seed", (tx) => tx.put("syncLinks", listLink(INBOX_ID, "p-inbox")), { undoable: false });
+			const clearOut = (makeRoom: boolean) =>
+				store.run("Clear out", (tx) => {
+					for (const id of [WORK, HOME]) categories.deleteIn(tx, id);
+					if (makeRoom) tasks.completeOneIn(tx, uuid(1, 0));
+					tasks.lists.assertSyncedRoom(tx);
+				});
+			const before = store.state;
+			await expectDomainError(clearOut(false), "SyncedListFull");
+			expect(store.state).toBe(before);
+			await clearOut(true);
+			expect(openIn(h, INBOX_ID)).toBe(999);
+		});
+
 		it("follows undo and a reload: the count is never stale", async () => {
 			const h = await capHarness({ open: 998 });
 			await h.app.tasks.create({ title: "The 999th", categoryId: WORK });

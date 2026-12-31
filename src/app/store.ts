@@ -54,6 +54,8 @@ export interface UndoEntry {
 	id: number;
 	label: string;
 	changes: Change[];
+	/** Who made the change (`RunOptions.source`); undefined for the user. */
+	source: RunOptions["source"];
 }
 
 /** The labels of a "changed" event that is not a command: the state was reloaded from outside, or replaced (import, restore). */
@@ -73,6 +75,11 @@ export interface RunOptions {
 	 * stay as they are then, changed since or not. A command that wrote nothing else pushes no entry.
 	 */
 	undoKeepsCalendarLinks?: boolean;
+	/**
+	 * Who makes the change, when it is not the user: `undo` then names it, and `undoOwn` finds its changes by the id. The
+	 * label stays plain everywhere else.
+	 */
+	source?: { id: string; name: string };
 }
 
 /**
@@ -191,7 +198,7 @@ export class AppStore {
 				const undone = options.undoKeepsCalendarLinks === true ? changes.filter((ch) => ch.c !== "calendarLinks") : changes;
 				if (options.undoable !== false && undone.length > 0) {
 					const id = ++this.lastUndoId;
-					this.undoStack.push({ id, label, changes: undone });
+					this.undoStack.push({ id, label, changes: undone, source: options.source });
 					if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
 					this.pushed.push({ id, label });
 					if (this.pushed.length > UNDO_LIMIT) this.pushed.shift();
@@ -211,13 +218,25 @@ export class AppStore {
 	}
 
 	/**
-	 * Reverts the newest command (the global Undo command and Cmd/Ctrl+Z); null when there is nothing to undo.
+	 * Reverts the newest command (the global Undo command and Cmd/Ctrl+Z) and returns its label, with the name of its
+	 * source if it has one ("Edit task (by Claude)"); null when there is nothing to undo.
 	 * While read-only it refuses before taking the entry, so the entry stays. It refuses (UndoConflict) when one of
 	 * the command's records changed since, so an undo never overwrites a later edit; that entry is dropped, since the
 	 * record can never match again, and the next undo takes the one before it.
 	 */
 	undo(): Promise<string | null> {
 		return this.queue.run(() => this.revertNewest());
+	}
+
+	/**
+	 * `undo` for a source: reverts the newest command only when that source made it, checked inside the queue. Null when
+	 * the newest is another's or there is none; then nothing is written and the history stays as it is.
+	 */
+	undoOwn(sourceId: string): Promise<string | null> {
+		return this.queue.run(() => {
+			const newest = this.undoStack[this.undoStack.length - 1];
+			return newest?.source?.id === sourceId ? this.revertNewest() : null;
+		});
 	}
 
 	/** Taken right before a write whose notice offers Undo; `undoFor` then finds the entry that write pushed. */
@@ -277,7 +296,7 @@ export class AppStore {
 		if (problem !== undefined) throw new DomainError("UndoConflict", `Cannot undo "${entry.label}": ${problem.message}`);
 		this.host.commit(data, ops);
 		this.emitChanged({ label: `Undo ${entry.label}`, changes, base: tx.base });
-		return entry.label;
+		return entry.source === undefined ? entry.label : `${entry.label} (by ${entry.source.name})`;
 	}
 
 	/**
