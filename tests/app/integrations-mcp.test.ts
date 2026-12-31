@@ -698,6 +698,8 @@ describe("MCP protocol handler (#282)", () => {
 			expect(validateSchema(parsed, TOOL_ERROR_SCHEMA)).toEqual([]);
 			expect(parsed.code).toBe("forbidden_scope");
 			expect(parsed.retryable).toBe(false);
+			// The choice as the user sees it in New access key.
+			expect(parsed.nextStep).toContain("new access key with Read and write");
 
 			const activity = h.activityLog.list(dbId);
 			expect(activity).toHaveLength(1);

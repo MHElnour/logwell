@@ -163,12 +163,18 @@ describe("AI app setup guide builder (#282)", () => {
 		expect(formatKeyLists(["deleted-id"], categories)).toBe("No lists left");
 		expect(formatKeyLists([], categories)).toBe("No lists left");
 
-		expect(formatKeySubtitle({ name: "Claude Code", app: "claude-code", lists: "all" }, categories)).toBe(
+		expect(formatKeySubtitle({ name: "Claude Code", app: "claude-code", access: "read", lists: "all" }, categories)).toBe(
 			"Read only · All lists",
 		);
+		expect(formatKeySubtitle({ name: "Claude Code", app: "claude-code", access: "write", lists: "all" }, categories)).toBe(
+			"Read and write · All lists",
+		);
 		expect(
-			formatKeySubtitle({ name: "Claude Desktop at home", app: "claude-desktop", lists: ["l-home", "l-health"] }, categories),
+			formatKeySubtitle({ name: "Claude Desktop at home", app: "claude-desktop", access: "read", lists: ["l-home", "l-health"] }, categories),
 		).toBe("Claude Desktop · Read only · Home, Health");
+		expect(
+			formatKeySubtitle({ name: "Editor", app: "vs-code", access: "write", lists: ["l-work"] }, categories),
+		).toBe("VS Code · Read and write · Work");
 	});
 
 	it("provides human labels for every tool name and every activity outcome, and formats relative instants", () => {

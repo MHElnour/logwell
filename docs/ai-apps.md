@@ -1,33 +1,53 @@
 # Connect AI apps
 
-You can ask an AI app on your computer about your tasks, for example what is due this week. For that, the app needs your permission to read them while Obsidian is open.
+You can ask an AI app on your computer about your tasks, for example what is due this week. With your permission it can also change them, for example add a task or move tasks to another list. It can reach them only while Obsidian is open.
 
 The connection stays off until you turn it on and make an access key. An access key is a long secret text, like a password, that you give to the app.
 
-This works on desktop computers only. The web and phone versions of AI apps cannot connect, because Logwell only listens on this computer.
+This works on desktop computers only. The web and phone versions of AI apps cannot connect, because Logwell only listens on this computer. Changing tasks from an AI app is new.
 
-## What it does
+## What an app can do
 
-Once an app has a key, it can:
+Each key is **Read only** or **Read and write**, and you choose which when you make it.
+
+With either key, an app can:
 
 - Read your lists, sections, tags and task counts.
-- Search your tasks, for example "What is due this week in Home?"
+- Search your tasks.
 - Open one task with its details, subtasks and repeat.
+
+With a **Read and write** key, it can also:
+
+- Add tasks and subtasks.
+- Change a task's title, list, section, tags, dates, duration, priority, **Urgent**, **Important** and repeat, or make it a subtask.
+- Complete, skip and reopen tasks.
+- Create and rename lists, sections and tags, and move a tag under another tag.
+- Delete tasks, sections, lists and tags.
+- Undo its own last change.
+
+A key for chosen lists works only in those lists. It can create, rename and delete their sections, but it cannot create, rename, move or delete lists and tags.
+
+## Try asking
+
+Ask in your own words, for example:
+
+- "What is due this week in Home?"
+- "Add a task to call the bank tomorrow at 15:00."
+- "Move everything from Home to Work."
+- "Complete the task Buy stamps."
+- "Make a list called Garden with a section called Spring."
+
+The first one works with any key. The others need **Read and write**, and the last one also needs a key for all lists.
 
 ## What it can never do
 
 Some things stay closed to every key. No key can ever:
 
 - Delete tasks permanently or empty the Trash.
-- Delete lists, or rename or delete tags.
 - Read, create, change or delete your Markdown notes. It sees a linked note's file path and whether the note exists, never its text.
 - Export, import or restore backups.
 - Use TickTick sync or see your TickTick token.
 - Change Logwell settings or keys.
-
-## What it cannot do yet
-
-In this version an AI app can only read. It cannot add, change, complete or delete tasks.
 
 ## Turn it on
 
@@ -43,16 +63,21 @@ Logwell listens on `127.0.0.1`, which is your own computer's private address. Ot
 
 Make one key for each AI app, so you can remove one without touching the others.
 
-Anyone who has a key, and can run a program on this computer, can read what the key may see: the items under [What is sent](#connections-and-privacy). So keep it to yourself. To take a key back, choose **Revoke** on it, and it stops at once.
+Anyone who has a key, and can run a program on this computer, can read what the key may see: the items under [What is sent](#connections-and-privacy). With **Read and write**, they can change it too.
+
+So keep each key to yourself. To take a key back, choose **Revoke** on it, and it stops at once.
 
 1. Choose **New access key**.
 2. Choose the **App**.
 3. Give the key a **Name**. Logwell fills in the app's name.
-4. Choose **Lists**: all lists, or only the ones you pick, for example Home. The app cannot see the other lists.
-5. Read the note: a cloud AI app sends the tasks it reads to its provider. Note text is never sent.
-6. Choose **Create**.
+4. Choose **Access**: **Read only** or **Read and write**. It starts on **Read only**. With **Read and write**, a note says that the app can also add, change and delete what it sees.
+5. Choose **Lists**: all lists, or only the ones you pick, for example Home. The app cannot see the other lists.
+6. Read the note: a cloud AI app sends the tasks it reads to its provider. Note text is never sent.
+7. Choose **Create**.
 
 Logwell then shows the setup steps for your app, with the key already filled in. **The key is shown only this once.** Logwell stores a one-way fingerprint of it and cannot show it again.
+
+You cannot change a key's access later. If an app has a **Read only** key and you want it to change tasks, make a new key with **Read and write**. Then put it into your app with the steps for [changing a key](#see-the-steps-again-or-replace-a-key), and **Revoke** the old one.
 
 ## Set up your app
 
@@ -141,6 +166,16 @@ Then change the key in your app:
 - **Claude Desktop:** in Claude Desktop, open **Settings**, then **Extensions**, then the settings of **Logwell**. Paste the new key over the old one and save (**Copy key**), and start a new chat.
 - **VS Code:** open `~/.copilot/mcp-config.json` (on Windows, `%USERPROFILE%\.copilot\mcp-config.json`), replace the `logwell` entry with the one above and save (**Copy text**), then open the Command Palette, run **MCP: List Servers**, and restart `logwell`.
 
+## Take back what an app changed
+
+One request from an app is one step in Undo, however many tasks it changed. Logwell shows no notice when an app changes something.
+
+To take the newest change back, run **Undo last task change**, or press Ctrl+Z (Cmd+Z on Mac) as described in [Undo](tasks.md#undo). The notice names the step and the key, for example "Undone: Edit tasks (by Claude Code)". If you changed something after the app did, your change is undone first.
+
+Logwell keeps the last 50 changes for Undo, until Obsidian closes. Restoring a backup, importing, or a change to the database file from outside, such as by your sync tool, clears them.
+
+Deleted tasks go to the Trash, where you can [restore them](views.md#restore-a-deleted-task) for 30 days. Deleted lists, sections and tags do not go to the Trash. Only Undo brings them back.
+
 ## Recent activity
 
 To see what your apps have asked for, open **Recent activity**. It lists the last 200 calls: the time, the key, the tool and how it went.
@@ -156,8 +191,8 @@ To see what your apps have asked for, open **Recent activity**. It lists the las
   - **Never sent:** note text, Trash, habits, focus records, backups, other settings or your TickTick token.
 - **What is kept:** For this vault on this computer, Obsidian's local storage keeps the switch and the port. Per database, it keeps each key's name, app, access, lists and fingerprint. It also keeps the last 200 calls.
   - Each call has the time, key, tool and result, and the task's ID when there is one.
-  - Nothing is added to your database file or backups. Your AI app and its provider follow their own rules.
-- **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app. Give an app only the lists it needs.
+  - None of this is in your database file or backups. What an app changes is saved there, like your own changes. Your AI app and its provider follow their own rules.
+- **Text in tasks:** Task titles and names can hold text you pasted from emails or web pages. Such text can try to mislead an AI app, and a misled app with a **Read and write** key can change or delete what it sees. Give an app only the lists it needs, and **Read and write** only when it has to change them.
 
 If a key is limited to some lists, this is what it sees of your tags and lists:
 

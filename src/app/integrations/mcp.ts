@@ -1,6 +1,7 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
 import type { AccessKey, ActivityLog, ActivityOutcome } from "./keys";
+import { ACCESS_NAMES } from "./setup";
 import type { ToolError } from "./toolInput";
 import { type ToolName, isToolName } from "./toolSchemas";
 import { type TaskDetailResult, canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
@@ -113,7 +114,7 @@ async function executeToolCall(
 		const error: ToolError = {
 			code: "forbidden_scope",
 			message: `This key has read-only access and cannot use ${toolName}.`,
-			nextStep: "Create an access key with write access in Logwell settings if you want to allow changes.",
+			nextStep: `To allow changes, make a new access key with ${ACCESS_NAMES.write} in Logwell's settings.`,
 			retryable: false,
 		};
 		return {
