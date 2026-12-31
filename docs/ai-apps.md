@@ -67,6 +67,11 @@ Anyone who has a key, and can run a program on this computer, can read what the 
 
 So keep each key to yourself. To take a key back, choose **Revoke** on it, and it stops at once.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/new-access-key-dark.png">
+  <img src="images/new-access-key-light.png" alt="The New access key window with Claude Code as the app, Read and write access, all lists, and two notes on what the app can change and what is sent to its provider">
+</picture>
+
 1. Choose **New access key**.
 2. Choose the **App**.
 3. Give the key a **Name**. Logwell fills in the app's name.
