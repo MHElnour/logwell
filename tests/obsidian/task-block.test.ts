@@ -594,6 +594,23 @@ describe("the block processor", () => {
 		});
 	});
 
+	it("a block that was unloaded stays empty when the same one is loaded again", async () => {
+		const s = await setup();
+		await s.h.app.tasks.create({ title: "A" });
+		const { el } = s.block("list: Inbox");
+		const child = children[0] as unknown as { load(): void; unload(): void };
+		child.unload();
+		child.load();
+		vi.useFakeTimers();
+		await s.h.app.tasks.create({ title: "B" });
+		await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+		expect(rows(el)).toHaveLength(0);
+		expect(s.storeListeners(s.h)).toBe(1);
+		child.unload();
+		expect(s.storeListeners(s.h)).toBe(0);
+		expect(el.childNodes).toHaveLength(0);
+	});
+
 	describe("opening", () => {
 		it("a click on a row opens that task in the app", async () => {
 			const s = await setup();

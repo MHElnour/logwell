@@ -233,7 +233,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	/** The block changed (or never drew) while it could not draw; it draws when it is shown. */
 	private dirty = true;
 	private seen: Seen | null = null;
-	private unloaded = false;
+	/** Unloaded, or stopped because the plugin unloaded: nothing draws any more. */
 	private stopped = false;
 
 	/** One object for the life of the block, so memoized rows stay equal across redraws. */
@@ -243,7 +243,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 			if (session === null) return;
 			await completeBlockTask(session.host, task);
 			// The block's own write: no waiting for the delay.
-			if (!this.unloaded && !this.stopped) this.refreshNow();
+			if (!this.stopped) this.refreshNow();
 		},
 	};
 	private readonly openTask = (id: ID): void => this.env.openTask(id);
@@ -287,7 +287,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	}
 
 	override onunload(): void {
-		this.unloaded = true;
+		this.stopped = true;
 		this.release();
 		if (this.root !== null) {
 			render(null, this.root);
@@ -299,7 +299,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	/** The plugin unloads while the note is open: the block drops its tree and its timers, and says why. */
 	stop(): void {
-		if (this.stopped || this.unloaded) return;
+		if (this.stopped) return;
 		this.stopped = true;
 		this.release();
 		const root = this.root;
@@ -320,7 +320,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	/** The store or the session changed, or a tick came: draw again after the delay, unless nothing the block reads changed. */
 	notify(changes?: readonly Change[]): void {
-		if (this.unloaded || this.stopped) return;
+		if (this.stopped) return;
 		// A redraw is on its way and will read everything.
 		if (this.timer !== null || !this.mayHaveChanged(changes)) return;
 		if (this.mustWait()) {
@@ -333,7 +333,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	/** Draws now, or marks the block dirty when it is not shown. */
 	private refreshNow(): void {
 		this.disarm();
-		if (this.unloaded || this.stopped || this.root === null) return;
+		if (this.stopped || this.root === null) return;
 		if (this.mustWait()) {
 			this.waitForShow();
 			return;
@@ -362,7 +362,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 			handle: win.setTimeout(() => {
 				this.detachedTimer = null;
 				const r = this.root;
-				if (this.unloaded || this.stopped || r === null || !this.dirty) return;
+				if (this.stopped || r === null || !this.dirty) return;
 				// Still outside the document: a print or an export render. Attached by now: the observer decides.
 				if (!r.isConnected) this.draw(r);
 				else this.refreshNow();
