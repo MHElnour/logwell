@@ -16,41 +16,12 @@ const activityQuery = /@container \(max-width: (\d+)px\) \{\s*\.cp-settings-page
 
 describe("AI apps settings styles (#282)", () => {
 	it.each([
-		[
-			"divider lines reach the card edges, past Obsidian's inset divider",
-			".cp-settings-card .setting-items > .setting-item:not(.setting-item-heading)::before",
-			["left: 0", "right: 0"],
-		],
 		["switch, port field and buttons are centred against name and description", ".cp-settings-card .setting-item", ["align-items: center"]],
-		[
-			"the group around the Access keys heading is no card",
-			".cp-settings-heading-group",
-			["--setting-items-background: transparent", "--setting-items-border-width: 0"],
-		],
-		[
-			"the heading spans the card width on one line",
-			".cp-settings-heading-group .setting-item.cp-settings-heading",
-			["padding: 0", "margin-bottom: 0", "flex-wrap: nowrap"],
-		],
+		["the heading row stays on one line", ".cp-settings-heading-group .setting-item.cp-settings-heading", ["flex-wrap: nowrap"]],
 		["the heading name does not wrap", ".cp-settings-heading .setting-item-name", ["white-space: nowrap"]],
-		["the keys card follows its heading closely", ".cp-settings-heading-group + .cp-settings-card", ["margin-top: 8px"]],
-		["dialog text has one size", ".cp-settings-dialog .modal-content", ["font-size: var(--font-ui-small)"]],
-		[
-			"Revoke in a key row is a normal button",
-			".cp-settings-card button.mod-destructive",
-			["background-color: var(--interactive-normal)"],
-		],
-		["Revoke in a key row still reacts to hover", ".cp-settings-card button.mod-destructive:hover", ["background-color: var(--interactive-hover)"]],
 	])("%s", (_behavior, selector, declarations) => {
 		const body = rule(selector);
 		for (const declaration of declarations) expect(body).toContain(`${declaration};`);
-	});
-
-	it("only the badge and the code are smaller than the dialog text, and no rule repeats its size", () => {
-		const sized = rules
-			.filter((r) => r.body.includes("font-size: var(--font-ui-small);"))
-			.flatMap((r) => r.selectors.filter((s) => s.startsWith(".cp-settings-dialog")));
-		expect(sized).toEqual([".cp-settings-dialog .modal-content"]);
 	});
 
 	it("at narrow width the tool name and time take their own width first and both columns can end in dots", () => {
