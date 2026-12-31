@@ -5,6 +5,8 @@
 [![Downloads](https://img.shields.io/github/downloads/MHElnour/logwell/main.js?label=downloads&displayAssetName=false)](https://github.com/MHElnour/logwell/releases)
 [![MIT license](https://img.shields.io/github/license/MHElnour/logwell?label=license)](LICENSE)
 
+<img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/logwell.webp" alt="A tour of Logwell: Today, Quick Add, the calendar, the matrix, a board, the focus timer, habits and a task block in a note">
+
 > [!NOTE]
 > AI was used throughout the development of Logwell, for the code, the tests and the documentation. Logwell is not entirely my own creation.
 
