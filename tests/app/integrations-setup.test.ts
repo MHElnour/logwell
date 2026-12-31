@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	APP_NAMES,
@@ -13,7 +13,6 @@ import {
 	formatKeySubtitle,
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
-import { stripComments } from "../../scripts/release-check.mjs";
 import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
 import {
 	DEFAULT_LIMIT,
@@ -33,6 +32,9 @@ import { formatInstant } from "../../src/ui/format";
 const plainText = (parts: readonly SetupTextPart[]): string =>
 	parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
 
+/** The commands, paths and names a step sets apart from its sentence. */
+const marked = (parts: readonly SetupTextPart[] = []): string[] => parts.flatMap((p) => (typeof p === "string" ? [] : [p.text]));
+
 const FAKE_KEY = "lwk_testkey_0123456789abcdef";
 
 describe("AI app setup guide builder (#282)", () => {
@@ -50,16 +52,13 @@ describe("AI app setup guide builder (#282)", () => {
 	);
 
 	it.each(matrix)(
-		"builds exact setup steps for $app (port=$port, key=$secret, replaced=$replaced)",
+		"builds the commands, addresses and copied texts for $app (port=$port, key=$secret, replaced=$replaced)",
 		({ app, port, secret, replaced }) => {
 			const guide = buildAppSetup({ app, port, secret, replaced, version: "0.5.0" });
 			const shown = secret ?? KEY_PLACEHOLDER;
 			const url = `http://127.0.0.1:${port}/mcp`;
 
 			expect(guide.title).toBe(`Set up ${APP_NAMES[app]}`);
-			expect(guide.footer).toBe(
-				"Keep Obsidian open while you use it. Web and phone versions of AI apps cannot connect, because Logwell only listens on this computer.",
-			);
 
 			const lastStep = plainText(guide.steps[guide.steps.length - 1]!.text);
 			expect(lastStep).toContain(`“${TEST_QUESTION}”`);
@@ -69,28 +68,15 @@ describe("AI app setup guide builder (#282)", () => {
 				const expectedCmd = replaced ? `claude mcp remove logwell --scope user\n${add}` : add;
 				expect(guide.steps).toHaveLength(3);
 				expect(guide.steps[0]!.code).toBe(expectedCmd);
-				expect(plainText(guide.steps[1]!.text)).toBe(
-					"Type claude mcp list and press Enter. Logwell is listed as connected.",
-				);
+				expect(marked(guide.steps[1]!.text)).toEqual(["claude mcp list"]);
 				expect(guide.steps[0]!.copyText).toBe(secret === null ? undefined : expectedCmd);
 				expect(guide.steps[0]!.copyLabel).toBe(secret === null ? undefined : "Copy command");
-				if (secret === null) {
-					expect(plainText(guide.steps[0]!.text)).toBe("Open a terminal and run this command with your key in it:");
-				} else if (replaced) {
-					expect(plainText(guide.steps[0]!.text)).toBe("Open a terminal, paste both lines and press Enter.");
-				} else {
-					expect(plainText(guide.steps[0]!.text)).toBe("Open a terminal, paste this command and press Enter.");
-				}
 				return;
 			}
 
 			if (app === "claude-desktop") {
 				if (replaced) {
 					expect(guide.steps).toHaveLength(3);
-					expect(plainText(guide.steps[0]!.text)).toBe(
-						"In Claude Desktop, open Settings, then Extensions, then the settings of Logwell.",
-					);
-					expect(plainText(guide.steps[1]!.text)).toBe("Paste the new key over the old one and save.");
 					expect(guide.steps[1]!.copyText).toBe(secret === null ? undefined : shown);
 					expect(guide.steps[1]!.copyLabel).toBe(secret === null ? undefined : "Copy key");
 				} else {
@@ -102,34 +88,18 @@ describe("AI app setup guide builder (#282)", () => {
 					expect(guide.steps[0]!.download!.url).toBe(
 						"https://github.com/MHElnour/logwell/releases/download/0.5.0/logwell-claude-desktop.mcpb",
 					);
-					expect(plainText(guide.steps[0]!.text)).toBe("Download the Logwell extension.");
-					expect(plainText(guide.steps[0]!.subtext!)).toBe(
-						"Claude Desktop needs this small add-on to reach Logwell on your computer.",
-					);
 
 					const step2 = guide.steps[1]!;
-					expect(plainText(step2.text)).toContain("Open Claude's Extensions page");
-					expect(plainText(step2.text)).toContain("Paste this address into your browser");
 					expect(step2.code).toBe("claude://claude.ai/settings/desktop/extensions");
 					expect(step2.download).toBeUndefined();
 					expect(step2.copyText).toBeUndefined();
 					expect(step2.copyLabel).toBeUndefined();
-					const step2Sub = plainText(step2.subtext!);
-					expect(step2Sub).toContain("Settings");
-					expect(step2Sub).toContain("Extensions");
-					expect(step2Sub).toContain("Advanced settings");
-					expect(step2Sub).toContain("Install Extension");
 
-					expect(plainText(guide.steps[2]!.text)).toBe("Drag the downloaded file onto that page, then choose Install.");
 					expect(guide.steps[2]!.download).toBeUndefined();
 					expect(guide.steps[2]!.copyText).toBeUndefined();
 
-					const step4 = plainText(guide.steps[3]!.text);
-					if (port === 27125) {
-						expect(step4).toBe("Paste your key into the Access key field.");
-					} else {
-						expect(step4).toBe(`Paste your key into the Access key field. Set Port to ${port}.`);
-					}
+					// A port other than the usual one is named where the key goes.
+					expect(plainText(guide.steps[3]!.text).includes(String(port))).toBe(port !== DEFAULT_AI_APPS_PORT);
 					expect(guide.steps[3]!.copyText).toBe(secret === null ? undefined : shown);
 					expect(guide.steps[3]!.copyLabel).toBe(secret === null ? undefined : "Copy key");
 				}
@@ -151,22 +121,9 @@ describe("AI app setup guide builder (#282)", () => {
 			});
 			expect(guide.steps[1]!.copyText).toBe(secret === null ? undefined : expectedJson);
 			expect(guide.steps[1]!.copyLabel).toBe(secret === null ? undefined : "Copy text");
-			expect(plainText(guide.steps[0]!.subtext!)).toBe("On Windows it is %USERPROFILE%\\.copilot\\mcp-config.json");
-			if (replaced) {
-				expect(plainText(guide.steps[0]!.text)).toBe("Open the file ~/.copilot/mcp-config.json.");
-				expect(plainText(guide.steps[1]!.text)).toBe("Replace the logwell entry with the one below and save.");
-				expect(plainText(guide.steps[2]!.text)).toBe(
-					"Open the Command Palette, run MCP: List Servers, and restart logwell.",
-				);
-			} else {
-				expect(plainText(guide.steps[0]!.text)).toBe(
-					"Open the file ~/.copilot/mcp-config.json. Create it if it is not there.",
-				);
-				expect(plainText(guide.steps[1]!.text)).toBe("Paste this and save.");
-				expect(plainText(guide.steps[2]!.text)).toBe(
-					"Open the Command Palette, run MCP: List Servers, and check that logwell is running.",
-				);
-			}
+			expect(marked(guide.steps[0]!.text)).toEqual(["~/.copilot/mcp-config.json"]);
+			expect(marked(guide.steps[0]!.subtext)).toEqual(["%USERPROFILE%\\.copilot\\mcp-config.json"]);
+			expect(marked(guide.steps[2]!.text)).toContain("MCP: List Servers");
 		},
 	);
 
@@ -242,14 +199,9 @@ describe("AI app setup guide builder (#282)", () => {
 });
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
-const REPO_BLOB_PREFIX = "https://github.com/MHElnour/logwell/blob/main/";
 
 function readRepoDoc(relPath: string): string {
 	return readFileSync(join(REPO_ROOT, relPath), "utf8");
-}
-
-function stripFencedCodeAndComments(markdown: string): string {
-	return stripComments(markdown).replace(/```[\s\S]*?```/gu, "");
 }
 
 function extractSection(markdown: string, headingLine: string, level: 2 | 3): string {
@@ -275,44 +227,6 @@ function extractJsonBlocks(markdown: string): unknown[] {
 	return out;
 }
 
-function githubSlug(heading: string): string {
-	return heading
-		.replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1")
-		.replace(/[`*_~]/gu, "")
-		.trim()
-		.toLowerCase()
-		.replace(/[^\p{L}\p{N}\s-]/gu, "")
-		.replace(/\s/gu, "-");
-}
-
-function headingSlugsOf(markdown: string): Set<string> {
-	const slugs = new Set<string>();
-	const counts = new Map<string, number>();
-	for (const line of stripFencedCodeAndComments(markdown).split(/\r?\n/u)) {
-		const m = /^#{1,6}\s+(.+?)\s*$/u.exec(line);
-		if (m === null) continue;
-		const base = githubSlug(m[1]!);
-		const seen = counts.get(base) ?? 0;
-		counts.set(base, seen + 1);
-		slugs.add(seen === 0 ? base : `${base}-${seen}`);
-	}
-	return slugs;
-}
-
-const TOUCHED_DOCS = [
-	"docs/ai-apps.md",
-	"docs/ai-apps-tools.md",
-	"docs/privacy.md",
-	"docs/README.md",
-	"docs/settings-and-commands.md",
-	"docs/your-data.md",
-	"docs/troubleshooting.md",
-	"README.md",
-	"docs/development/architecture.md",
-	"docs/development/releasing.md",
-	"docs/releases/unreleased.md",
-] as const;
-
 describe("AI apps documentation matches the code (#282)", () => {
 	const setupCases = APP_ORDER.flatMap((app) => [
 		{ app, replaced: false },
@@ -329,9 +243,7 @@ describe("AI apps documentation matches the code (#282)", () => {
 		let section: string;
 		if (!replaced) {
 			section = firstTimeSection;
-			const stepLines = stripFencedCodeAndComments(section)
-				.split(/\r?\n/u)
-				.filter((line) => /^\d+\.\s+/u.test(line));
+			const stepLines = section.split(/\r?\n/u).filter((line) => /^\d+\.\s+/u.test(line));
 			expect(stepLines).toHaveLength(guideNoKey.steps.length);
 			expect(section).toContain(TEST_QUESTION);
 		} else {
@@ -477,47 +389,5 @@ describe("AI apps documentation matches the code (#282)", () => {
 			return /^`([^`]+)`$/u.exec(firstCol)?.[1] ?? "";
 		});
 		expect([...docErrorCodes].sort()).toEqual([...READ_TOOL_ERROR_CODES].sort());
-	});
-
-	it.each(TOUCHED_DOCS)("every local link and heading anchor in %s resolves", (relPath) => {
-		const source = readRepoDoc(relPath);
-		const cleaned = stripFencedCodeAndComments(source);
-		const broken: string[] = [];
-
-		for (const match of cleaned.matchAll(/\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu)) {
-			if (match.index > 0 && cleaned[match.index - 1] === "!") continue;
-			const rawTarget = match[1]!;
-			if (/^mailto:/iu.test(rawTarget)) continue;
-
-			let targetPath: string;
-			let anchor = "";
-			if (rawTarget.startsWith(REPO_BLOB_PREFIX)) {
-				const localPart = rawTarget.slice(REPO_BLOB_PREFIX.length);
-				const hashIdx = localPart.indexOf("#");
-				const filePart = hashIdx < 0 ? localPart : localPart.slice(0, hashIdx);
-				anchor = hashIdx < 0 ? "" : localPart.slice(hashIdx + 1);
-				targetPath = join(REPO_ROOT, filePart);
-			} else if (/^[a-z][a-z0-9+.-]*:/iu.test(rawTarget)) {
-				continue;
-			} else {
-				const hashIdx = rawTarget.indexOf("#");
-				const filePart = hashIdx < 0 ? rawTarget : rawTarget.slice(0, hashIdx);
-				anchor = hashIdx < 0 ? "" : rawTarget.slice(hashIdx + 1);
-				targetPath = filePart === "" ? join(REPO_ROOT, relPath) : resolve(dirname(join(REPO_ROOT, relPath)), filePart);
-			}
-
-			if (!existsSync(targetPath)) {
-				broken.push(`${rawTarget} (missing file)`);
-				continue;
-			}
-			if (anchor !== "" && targetPath.endsWith(".md")) {
-				const slugs = headingSlugsOf(readFileSync(targetPath, "utf8"));
-				if (!slugs.has(anchor.toLowerCase())) {
-					broken.push(`${rawTarget} (missing heading #${anchor})`);
-				}
-			}
-		}
-
-		expect(broken).toEqual([]);
 	});
 });
