@@ -222,11 +222,9 @@ export class DbSession {
 		await this.cleanup();
 	}
 
-	/** Expired Trash is purged, finished repeats end and subtasks checked for a missed occurrence are unchecked. */
+	/** Expired Trash is purged. */
 	private async cleanup(): Promise<void> {
 		await this.app.tasks.purgeExpired();
-		await this.app.recurrence.endExhaustedSeries();
-		await this.app.recurrence.reopenMissedSubtasks();
 	}
 
 	/**
@@ -406,7 +404,7 @@ export class DbSession {
 				actionNotice(`Some database records need your attention: ${e.notes.slice(0, 3).join(" ")}${e.notes.length > 3 ? " …" : ""}`, []);
 				break;
 			case "migrated":
-				actionNotice(`The database was upgraded from schema ${e.from} to ${e.to}. A backup was taken first.`, []);
+				actionNotice(`The database was upgraded from schema ${e.from} to ${e.to}. A backup was taken first.${e.leftOut.length === 0 ? "" : ` Only the backup still has: ${e.leftOut.join(" ")}`}`, []);
 				break;
 			case "backup-error":
 				// Only the backup failed: the database file is as saved, so no save is retried.

@@ -4,34 +4,39 @@ import type { ComponentProps } from "preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
-import { comingDates, explicitRule, repeatEndProblem, repeatRuleProblem, startRecurrence } from "../../src/domain/recurrence";
-import type { LocalDate, RepeatEnd, RepeatRule, Task, WeekStart } from "../../src/domain/types";
+import { DomainError } from "../../src/domain/errors";
+import { repeatRuleProblem } from "../../src/domain/recurrence";
+import { datesAhead } from "../../src/domain/repeat";
+import { newRepeat } from "../../src/domain/repeatMoves";
+import { readRepeat } from "../../src/domain/repeat";
+import type { LocalDate, RepeatEnd, RepeatRule, WeekStart } from "../../src/domain/types";
 import { type Chip, readDateText } from "../../src/parsing";
 import { type PickerEnv, RepeatCustom, RepeatField, RepeatPicker, RepeatPresets } from "../../src/ui/RepeatPicker";
-import { columnPatch, datePatch } from "../../src/ui/board/BoardView";
 import { detailsDateText, fullDate } from "../../src/ui/format";
-import { groupPatch } from "../../src/ui/groupDrop";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom, withTime } from "../../src/ui/repeat";
-import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, notifyMoved, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
+import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
 import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
-import { cal, cell, entries, entry, entryName, openCalendar } from "./calendar-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
-import { checkedOf, openViewMenu, pickItem } from "./view-menu-helpers";
 
 const ZONE = "Europe/Berlin";
 
 /** What Quick Add gives the picker for a new series from `anchor`; the clock stands at noon of `today`. */
 function envOf(anchor: LocalDate, today: LocalDate, weekStart: WeekStart = "MO"): PickerEnv {
-	const ctx = { today, zone: ZONE, weekStart, movesOf: () => new Map() };
+	const at = { now: `${today}T10:00:00.000Z`, today, zone: ZONE, weekStart };
 	return {
 		host: { setIcon: (el, icon) => el.setAttribute("data-icon", icon) },
 		anchor,
 		today,
 		weekStart,
 		datesOf: (choice, n) => {
-			const { recurrence } = startRecurrence({ kind: "date", date: anchor }, choice.rule, choice.end, today, ZONE, weekStart);
-			return repeatEndProblem(recurrence.end, recurrence, weekStart) ?? comingDates({ id: "t", recurrence }, [], n, ctx);
+			try {
+				const repeat = newRepeat({ kind: "date", date: anchor }, choice.rule, choice.end, at);
+				return datesAhead(repeat, repeat.start, n, at);
+			} catch (err) {
+				if (err instanceof DomainError) return err.message;
+				throw err;
+			}
 		},
 		readDate: (text) => readDateText(text, { now: new Date(`${today}T10:00:00.000Z`), zone: ZONE, locale: "en" }),
 	};
@@ -368,13 +373,17 @@ describe("the repeat picker", () => {
 			expect(done(root).disabled).toBe(false);
 		});
 
-		it("#247: with no picked weekday the ring is on the weekday of the series, and the rule names none", async () => {
-			const { root, chosenBy } = custom({ rule: rule({ weekdays: ["FR"] }), end: never }, { seriesAnchor: "2026-01-15" });
-			expect(root.querySelector(".is-implied")).toBeNull();
-			await click(day(root, "FR"));
+		it("#247: an unchanged rule with no picked weekday rings the weekday of the date the repeat starts from, and names none", async () => {
+			const { root, chosenBy } = custom({ rule: rule(), end: never }, { repeatStart: "2026-01-15" });
 			expect(q(root, ".is-implied").dataset.day).toBe("TH");
 			expect(sumText(root)).toBe("Every Thursday");
 			expect((await chosenBy()).rule.weekdays).toBeNull();
+		});
+
+		it("#247: a changed rule takes its weekday from the picked date, not from the one the repeat started on", async () => {
+			const { root } = custom({ rule: rule(), end: never }, { repeatStart: "2026-01-15" });
+			await typeInto(interval(root), "2");
+			expect(q(root, ".is-implied").dataset.day).toBe("FR");
 		});
 
 		it("builds a weekly rule with picked weekdays, an interval and an end count", async () => {
@@ -839,116 +848,26 @@ describe("the repeat picker", () => {
 	});
 });
 
-describe("the picker with series, panes and the calendar", () => {
-	// Repeating tasks: timed series moves, re-anchor notices, selection of history rows, the
-	// "Edit repeat…" request, the calendar's missed occurrences and the details picker's anchor.
+describe("the picker with repeating tasks and panes", () => {
+	// Repeating tasks: selection beside completed days, the "Edit repeat…" request and the details picker's anchor.
 
-
-	const timedWeekly = { kind: "datetime", local: `${FRIDAY}T07:00`, tz: "Europe/Berlin" } as const;
 	const create = async (m: M7Mount, title: string, extra: Record<string, unknown> = {}) =>
 		(await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: FRIDAY }, repeat: weeklyFriday, ...extra } as never)).task;
-
-	describe("a timed series keeps its time when its date moves", () => {
-		it("the board's patches move the current occurrence, keeping time and zone; a plain task is unchanged", async () => {
-			const m = await mountM7();
-			const t = await create(m, "Gym", { scheduled: timedWeekly });
-			const spec = m.h.app.effectiveSchedule(taskById(m, t.id));
-			expect(spec).toEqual(timedWeekly);
-			expect(datePatch(t, "2026-10-12", ZONE, spec)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: ZONE } });
-			// Its own current date is no change.
-			expect(datePatch(t, FRIDAY, ZONE, spec)).toEqual({});
-			const ctx = m.h.app.queryContext();
-			const column = { id: "2026-10-12", title: "", date: "2026-10-12", acceptsDrop: true, cards: [], completed: [] };
-			expect(columnPatch(t, column, ctx, spec)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: ZONE } });
-			expect(groupPatch(t, { kind: "date", date: "2026-10-12" }, ctx, spec)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T07:00", tz: ZONE } });
-			// Without the schedule the series (scheduled null) would have become all-day: the bug.
-			expect(datePatch(t, "2026-10-12", ZONE)).toEqual({ scheduled: { kind: "date", date: "2026-10-12" } });
-			const plain = (await m.h.app.tasks.create({ title: "Plain", scheduled: { kind: "datetime", local: `${FRIDAY}T19:00`, tz: ZONE } })).task;
-			expect(datePatch(plain, "2026-10-12", ZONE)).toEqual({ scheduled: { kind: "datetime", local: "2026-10-12T19:00", tz: ZONE } });
-		});
-
-		it("'Schedule for tomorrow' on a timed series re-anchors it at the same time", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			const t = await create(m, "Gym", { scheduled: timedWeekly });
-			const section = await showInbox(m);
-			menuItem(await contextMenu(m, rowFor(section, "Gym")), "Schedule for tomorrow").run();
-			await settle();
-			const rec = taskById(m, t.id).recurrence!;
-			expect(rec.anchor).toBe("2026-10-02");
-			expect(rec.versions.at(-1)!.rule).toMatchObject({ time: "07:00", tz: ZONE });
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "datetime", local: "2026-10-02T07:00", tz: ZONE });
-		});
-	});
-
-	describe("re-anchor notices", () => {
-		/** The service answers `reanchored` the way the real service does; the real write still runs. */
-		function reanchoring(m: M7Mount, reanchored: { date: string; endCleared: boolean }) {
-			const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
-			vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), reanchored }));
-		}
-
-		it("a Schedule for… item on a series says the series now repeats from the new date, and whether its end was removed", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			await create(m, "Weekly review");
-			reanchoring(m, { date: "2026-10-02", endCleared: true });
-			const section = await showInbox(m);
-			menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
-			await settle();
-			expect(lastNotice(m)).toEqual({ message: '"Weekly review" now repeats from Tomorrow. Its end was removed.', label: "Edit task" });
-			expect(lastNotice(m)?.label).toBe(m.h.app.store.undoLabel);
-		});
-
-		it("without endCleared the notice has no end sentence; a plain task's date change has no notice", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			await create(m, "Weekly review");
-			await m.h.app.tasks.create({ title: "Plain" });
-			const section = await showInbox(m);
-			reanchoring(m, { date: "2026-10-02", endCleared: false });
-			menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
-			await settle();
-			expect(lastNotice(m)?.message).toBe('"Weekly review" now repeats from Tomorrow.');
-			vi.restoreAllMocks();
-			const before = m.notices.length;
-			menuItem(await contextMenu(m, rowFor(section, "Plain")), "Schedule for tomorrow").run();
-			await settle();
-			expect(m.notices.length).toBe(before);
-		});
-
-		it("no notice when the write changed nothing", async () => {
-			const m = await mountM7();
-			m.answer.value = "later";
-			await create(m, "Weekly review");
-			const orig = m.h.app.tasks.update.bind(m.h.app.tasks);
-			vi.spyOn(m.h.app.tasks, "update").mockImplementation(async (...args) => ({ ...(await orig(...args)), changed: false, reanchored: { date: FRIDAY, endCleared: false } }));
-			const section = await showInbox(m);
-			menuItem(await contextMenu(m, rowFor(section, "Weekly review")), "Schedule for tomorrow").run();
-			await settle();
-			expect(m.notices).toEqual([]);
-		});
-
-		it("the notice of a repeat that moved as a whole words its new date relative to today", async () => {
-			const m = await mountM7();
-			const result = { task: { title: "X" } as Task, warnings: [], reanchored: { date: FRIDAY, endCleared: false } };
-			notifyMoved(m.host, {}, result, "Move task", m.h.app.store.undoMark());
-			expect(lastNotice(m)).toEqual({ message: '"X" now repeats from Fri, Oct 9.', label: "Move task" });
-		});
-	});
+	/** The rule and the end of the repeat the task has now. */
+	const partsOf = (m: M7Mount, id: string) => readRepeat(taskById(m, id).repeat!)!;
 
 	describe("selection and the Edit repeat… request", () => {
-		it("selecting a series marks its open row, not its Completed history rows", async () => {
+		it("selecting a repeating task marks its row, not those of its completed days", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
 			await m.h.app.recurrence.complete(t.id);
 			const section = await showInbox(m);
 			await click(section.querySelector(".cp-completed-toggle"));
-			await click(rowsFor(section, "Weekly review").find((r) => r.dataset.occurrence === undefined));
+			await click(rowsFor(section, "Weekly review").find((r) => r.dataset.taskId === t.id));
 			const rows = rowsFor(section, "Weekly review");
 			expect(rows).toHaveLength(2);
-			expect(rows.filter((r) => r.classList.contains("is-selected")).map((r) => r.dataset.occurrence)).toEqual([undefined]);
-			expect(rows.find((r) => r.dataset.occurrence !== undefined)!.getAttribute("aria-selected")).toBe("false");
+			expect(rows.filter((r) => r.classList.contains("is-selected")).map((r) => r.dataset.taskId)).toEqual([t.id]);
+			expect(rows.find((r) => r.dataset.taskId !== t.id)!.getAttribute("aria-selected")).toBe("false");
 		});
 
 		it("the first visible pane takes the request and it is spent; a later mount does not open the picker", async () => {
@@ -995,12 +914,12 @@ describe("the picker with series, panes and the calendar", () => {
 			await openProp(q(section, ".cp-details"), "repeat");
 			await click(q(section, '.cp-details [data-option="custom"]'));
 			expect(section.querySelector(".cp-details .cp-repeat-custom")).not.toBeNull();
-			const rule = taskById(m, b.id).recurrence;
+			const { repeat } = taskById(m, b.id);
 			await click(rowFor(section, "Bravo"));
 			expect(q<HTMLInputElement>(section, ".cp-details .cp-details-title").value).toBe("Bravo");
 			expect(section.querySelector(".cp-details .cp-repeat-pop")).toBeNull();
 			expect(propValue(q(section, ".cp-details"), "repeat")).toBe("Every day");
-			expect(taskById(m, b.id).recurrence).toBe(rule);
+			expect(taskById(m, b.id).repeat).toBe(repeat);
 		});
 
 		it("#106: a picker opened by Edit repeat… does not open again for another task, nor when coming back", async () => {
@@ -1022,10 +941,10 @@ describe("the picker with series, panes and the calendar", () => {
 		});
 	});
 
-	describe("the details picker names the current occurrence", () => {
-		it("a series anchored on a Monday and due on a Friday hints from the Friday, and Weekly and Monthly store that weekday and day", async () => {
+	describe("the details picker names the date the task is on", () => {
+		it("a task started on a Monday and due on a Friday hints from the Friday, and Weekly and Monthly store that weekday and day", async () => {
 			const m = await mountM7();
-			// Every Monday and Friday from Monday Oct 5; completing the Monday leaves Friday Oct 9 as the current occurrence.
+			// Every Monday and Friday from Monday Oct 5; completing the Monday leaves the task on Friday Oct 9.
 			const t = (
 				await m.h.app.tasks.create({
 					title: "Review",
@@ -1034,27 +953,27 @@ describe("the picker with series, panes and the calendar", () => {
 				} as never)
 			).task;
 			await m.h.app.recurrence.complete(t.id);
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: FRIDAY });
+			expect(taskById(m, t.id).scheduled).toEqual({ kind: "date", date: FRIDAY });
 			const section = await showInbox(m);
 			await click(rowFor(section, "Review"));
 			await openProp(q(section, ".cp-details"), "repeat");
 			const opt = (id: string) => q(section, `.cp-details [data-option="${id}"]`);
-			// The series' own anchor (Monday the 5th) must not be what the hints say.
+			// The date it started on (Monday the 5th) must not be what the hints say.
 			expect(opt("weekly").querySelector("small")?.textContent).toBe("on Friday");
 			expect(opt("monthly").querySelector("small")?.textContent).toBe("on the 9th");
 			await click(opt("weekly"));
-			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.weekdays).toEqual(["FR"]);
+			expect(partsOf(m, t.id).rule.weekdays).toEqual(["FR"]);
 			await openProp(q(section, ".cp-details"), "repeat");
 			await click(opt("monthly"));
-			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day: 9 } });
+			expect(partsOf(m, t.id).rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day: 9 } });
 		});
 
-		it("a month-end series due on the 30th still reads, and keeps, the 31st (Quick Add 'every month' on the 31st)", async () => {
+		it("a month-end repeat due on the 30th still reads, and keeps, the 31st (Quick Add 'every month' on the 31st)", async () => {
 			const m = await mountM7();
 			const monthly = { ...weeklyFriday.rule, freq: "monthly" } as const;
 			const t = (await m.h.app.tasks.create({ title: "Rent", scheduled: { kind: "date", date: "2026-10-31" }, repeat: { rule: monthly } } as never)).task;
 			await m.h.app.recurrence.complete(t.id);
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: "2026-11-30" });
+			expect(taskById(m, t.id).scheduled).toEqual({ kind: "date", date: "2026-11-30" });
 			const section = await showInbox(m);
 			await click(rowFor(section, "Rent"));
 			await click(q(section, ".cp-details .cp-due-chip"));
@@ -1065,31 +984,20 @@ describe("the picker with series, panes and the calendar", () => {
 			await click(q(section, '.cp-details [data-option="custom"]'));
 			expect(radio(section, "day").textContent).toBe("On the 31st or the last day");
 			expect(chosen(section)).toEqual(["day"]);
-			const before = JSON.stringify(taskById(m, t.id).recurrence);
+			const before = taskById(m, t.id).repeat;
 			await click(q(section, ".cp-details .cp-repeat-done"));
-			expect(JSON.stringify(taskById(m, t.id).recurrence)).toBe(before);
+			expect(taskById(m, t.id).repeat).toBe(before);
 			expect(m.notices).toEqual([]);
 			// Changing something else in Custom keeps the 31st.
 			await openProp(q(section, ".cp-details"), "repeat");
 			await click(q(section, '.cp-details [data-option="custom"]'));
 			await click(seg(section, "count"));
 			await click(q(section, ".cp-details .cp-repeat-done"));
-			const rec = taskById(m, t.id).recurrence!;
-			expect(rec.end).toEqual({ kind: "count", count: 10 });
-			// The rule still means the 31st (stored as "the anchor's day" or spelled out), never the 30th.
-			expect(explicitRule(rec.versions.at(-1)!.rule, rec.anchor).monthly).toEqual({ kind: "day", day: 31 });
-			expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual({ kind: "date", date: "2026-11-30" });
-		});
-
-		it("a weekly series with no picked weekday shows its own anchor's weekday pressed in Custom, and nothing is written until Done", async () => {
-			const m = await mountM7();
-			const t = await create(m, "Weekly review");
-			const section = await showInbox(m);
-			await click(rowFor(section, "Weekly review"));
-			await openProp(q(section, ".cp-details"), "repeat");
-			await click(q(section, '.cp-details [data-option="custom"]'));
-			expect(q(section, ".cp-details .cp-repeat-day[data-day='FR']").getAttribute("aria-pressed")).toBe("true");
-			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.weekdays).toBeNull();
+			const { rule: kept, end } = partsOf(m, t.id);
+			expect(end).toEqual({ kind: "count", count: 10 });
+			// The rule still means the 31st, never the 30th.
+			expect(kept.monthly).toEqual({ kind: "day", day: 31 });
+			expect(taskById(m, t.id).scheduled).toEqual({ kind: "date", date: "2026-11-30" });
 		});
 
 		// The app shows Europe/Berlin. A weekday and a day of the month belong to the zone the time is in: named from the
@@ -1111,13 +1019,13 @@ describe("the picker with series, panes and the calendar", () => {
 				await openProp(q(section, ".cp-details"), "repeat");
 				expect([opt("weekly").querySelector("small")?.textContent, opt("monthly").querySelector("small")?.textContent]).toEqual([weekdayHint, dayHint]);
 				await click(opt("weekly"));
-				expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "weekly", weekdays: [weekday] });
-				expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual(scheduled);
+				expect(partsOf(m, t.id).rule).toMatchObject({ freq: "weekly", weekdays: [weekday] });
+				expect(taskById(m, t.id).scheduled).toEqual(scheduled);
 				await openProp(q(section, ".cp-details"), "repeat");
 				expect([opt("weekly").querySelector("small")?.textContent, opt("monthly").querySelector("small")?.textContent]).toEqual([weekdayHint, dayHint]);
 				await click(opt("monthly"));
-				expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day } });
-				expect(m.h.app.effectiveSchedule(taskById(m, t.id))).toEqual(scheduled);
+				expect(partsOf(m, t.id).rule).toMatchObject({ freq: "monthly", monthly: { kind: "day", day } });
+				expect(taskById(m, t.id).scheduled).toEqual(scheduled);
 			},
 		);
 	});
@@ -1161,33 +1069,10 @@ describe("the picker with series, panes and the calendar", () => {
 		});
 	});
 
-	describe("calendar selection of a series", () => {
-		it("only the current occurrence's entry is selected, not every date of the series", async () => {
-			const m = await mountM7();
-			await m.h.app.tasks.create({ title: "Chore", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { ...weeklyFriday.rule, freq: "daily" } } } as never);
-			await openCalendar(m);
-			const week = cal(m.root);
-			const chores = () => entries(week, "Chore");
-			expect(chores().length).toBeGreaterThan(2);
-			await click(entry(week, "Chore", `.cp-cal-allday-cell[data-date="2026-10-01"]`));
-			const selected = chores().filter((e) => e.classList.contains("is-selected"));
-			expect(selected).toHaveLength(1);
-			expect(selected[0]!.closest("[data-date]")!.getAttribute("data-date")).toBe("2026-10-01");
-		});
-	});
-
-	describe("the row repeat mark describes the rule in force today", () => {
-		it("a version that starts in the future is not the mark's label", async () => {
-			const m = await mountM7();
-			const t = await create(m, "Gym");
-			await m.h.app.recurrence.setRepeat(t.id, { ...weeklyFriday.rule, freq: "daily" } as never, "2026-10-20");
-			const section = await showInbox(m);
-			expect(rowFor(section, "Gym").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every Fri");
-		});
-
+	describe("the row repeat mark of a timed repeat", () => {
 		it("a timed rule's time is in the mark's label", async () => {
 			const m = await mountM7();
-			await create(m, "Gym", { scheduled: timedWeekly });
+			await create(m, "Gym", { scheduled: { kind: "datetime", local: `${FRIDAY}T07:00`, tz: ZONE } });
 			const section = await showInbox(m);
 			expect(rowFor(section, "Gym").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every Fri at 07:00");
 		});
@@ -1216,28 +1101,25 @@ describe("the picker with series, panes and the calendar", () => {
 		});
 	});
 
-	describe("the repeat in force today, for a time the app shows on another day", () => {
-		// The app shows Europe/Berlin on Thursday Oct 1. 01:00 in Tokyo is 18:00 of the day before here, so the date shown
-		// today is Friday Oct 2 in the zone of the repeat, and a change made today starts on that date.
-		it("#349: a repeat changed today shows the new rule at once, and a new end alone keeps it", async () => {
+	describe("a changed repeat, for a time the app shows on another day", () => {
+		// The app shows Europe/Berlin on Thursday Oct 1. 01:00 in Tokyo is 18:00 of the day before here.
+		it("#349: a changed repeat shows the new rule at once, and a new end alone keeps it", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Call", { scheduled: { kind: "datetime", local: "2026-09-25T01:00", tz: "Asia/Tokyo" }, repeat: weeklyFriday });
-			const versions = () => taskById(m, t.id).recurrence!.versions.map((v) => [v.effectiveFrom, v.rule.freq]);
 			const section = await showInbox(m);
 			const pane = await openDetails(m, "Call");
 			await openProp(pane, "repeat");
 			await click(q(pane, '[data-option="daily"]'));
-			expect(versions()).toEqual([["2026-09-25", "weekly"], ["2026-10-02", "daily"]]);
+			expect(partsOf(m, t.id).rule.freq).toBe("daily");
 			expect(propValue(pane, "repeat")).toBe("Every day, 01:00 Tokyo time");
 			expect(rowFor(section, "Call").querySelector(".cp-meta-repeat")!.getAttribute("aria-label")).toBe("Repeats every day at 01:00 Tokyo time");
 			expect(q(pane, ".cp-due-chip").getAttribute("aria-label")).toMatch(/· every day$/u);
-			// The picker opens on the rule in force, so an end is all that "Done" changes.
+			// The picker opens on the stored rule, so an end is all that "Done" changes.
 			await openProp(pane, "repeat");
 			await click(q(pane, '[data-option="custom"]'));
 			await click(seg(pane, "count"));
 			await click(done(pane));
-			expect(taskById(m, t.id).recurrence!.end.kind).toBe("count");
-			expect(versions()).toEqual([["2026-09-25", "weekly"], ["2026-10-02", "daily"]]);
+			expect([partsOf(m, t.id).end.kind, partsOf(m, t.id).rule.freq]).toEqual(["count", "daily"]);
 			expect(propValue(pane, "repeat")).toMatch(/^Every day, 01:00 Tokyo time/u);
 		});
 	});
@@ -1256,43 +1138,6 @@ describe("the picker with series, panes and the calendar", () => {
 		});
 	});
 
-	describe("calendar occurrences of an overdue series", () => {
-		it("#264: the past dates before the current one are missed: faded and dashed with the overdue tint, named as missed", async () => {
-			const m = await mountM7();
-			// Daily from Monday Sep 28; today is Thursday Oct 1, the current one: Sep 28 to 30 are missed.
-			await m.h.app.tasks.create({ title: "Chore", scheduled: { kind: "date", date: "2026-09-28" }, repeat: { rule: { ...weeklyFriday.rule, freq: "daily" } } } as never);
-			await openCalendar(m);
-			const week = cal(m.root);
-			const on = (date: string) => entries(cell(week, "allday-cell", date), "Chore")[0]!;
-			for (const date of ["2026-09-28", "2026-09-29", "2026-09-30"]) {
-				const e = on(date);
-				expect([...e.classList]).toEqual(expect.arrayContaining(["is-future", "is-past", "is-repeat"]));
-				expect(entryName(e)).toContain("missed occurrence");
-				expect(entryName(e)).not.toContain("overdue");
-			}
-			// Today's is the current one; later ones are plain future occurrences.
-			expect([...on("2026-10-01").classList]).not.toContain("is-future");
-			expect([...on("2026-10-01").classList]).not.toContain("is-past");
-			expect([...on("2026-10-02").classList]).toContain("is-future");
-			expect([...on("2026-10-02").classList]).not.toContain("is-past");
-			expect(entryName(on("2026-10-02"))).toContain("future occurrence");
-		});
-
-		it("a filtered calendar follows the series after an occurrence is skipped (the memo depends on the records)", async () => {
-			const m = await mountM7();
-			const work = await m.h.app.categories.create("Work");
-			const t = (await m.h.app.tasks.create({ title: "Review", categoryId: work.id, scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: { ...weeklyFriday.rule, freq: "daily" } } } as never)).task;
-			await openCalendar(m);
-			const lists = (await pickItem(m, await openViewMenu(m, cal(m.root)), "Lists…"))!;
-			expect(checkedOf(lists, "Work")).toBeFalsy();
-			await pickItem(m, lists, "Work");
-			expect(entry(cal(m.root), "Review", `.cp-cal-allday-cell[data-date="2026-10-01"]`)).toBeDefined();
-			await m.h.app.recurrence.skip(t.id);
-			await settle();
-			expect(entries(cell(cal(m.root), "allday-cell", "2026-10-01"), "Review")[0]?.classList.contains("is-skipped") ?? false).toBe(false);
-			expect([...entry(cal(m.root), "Review", `.cp-cal-allday-cell[data-date="2026-10-02"]`).classList]).not.toContain("is-future");
-		});
-	});
 });
 
 describe("the Yearly preset and the years unit", () => {
@@ -1314,7 +1159,7 @@ describe("the Yearly preset and the years unit", () => {
 	});
 
 	describe("the Yearly preset (#12)", () => {
-		it("#12: names the series' first date for yearly only, when one is given", () => {
+		it("#12: names the date the repeat starts from for yearly only, when one is given", () => {
 			expect(presetHint("yearly", ANCHOR, "2026-01-15")).toBe("on Jan 15");
 			expect(presetHint("monthly", ANCHOR, "2026-01-15")).toBe("on the 9th");
 			expect(presetHint("weekly", ANCHOR, "2026-01-15")).toBe("on Friday");
@@ -1334,74 +1179,18 @@ describe("the Yearly preset and the years unit", () => {
 	});
 });
 
-describe("Yearly in the details pane", () => {
-	// The details pane names a yearly rule from the series' first date (#12): a rule change
-	// keeps the anchor. A monthly series anchored Jan 15 whose current occurrence is Oct 15 (today is Oct 1) becomes
-	// yearly on Jan 15, exactly as the engine schedules it, not "on Oct 15".
-
-	const ANCHOR = "2026-01-15";
-	const monthly: RepeatRule = { freq: "monthly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null };
-
-
-	async function monthlySeries(): Promise<{ m: M7Mount; id: string; pane: HTMLElement }> {
-		const m = await mountM7();
-		const { task } = await m.h.app.tasks.create({ title: "Pay rent", scheduled: { kind: "date", date: ANCHOR }, repeat: { rule: monthly } } as never);
-		// Overdue since Jan 15: completing marks Jan 15 done and skips Feb to Sep, so the current occurrence is Oct 15.
-		await m.h.app.recurrence.complete(task.id);
-		await settle();
-		const pane = await openDetails(m, "Pay rent");
-		expect(propValue(pane, "scheduled")).toBe("Thu, Oct 15");
-		return { m, id: task.id, pane };
-	}
-
-	const field = (pane: HTMLElement) => propRow(pane, "repeat");
-	const button = (pane: HTMLElement) => propButton(pane, "repeat");
-
-	describe("Yearly on an existing series in the details pane (#12)", () => {
-		it("#12: the preset hint, the field and the notice name the series' Jan 15; the anchor stays", async () => {
-			const { m, id, pane } = await monthlySeries();
-			await click(button(pane));
-			expect(q(field(pane), '[data-option="yearly"] small').textContent).toBe("on Jan 15");
-			// Other presets keep naming the current occurrence.
-			expect(q(field(pane), '[data-option="monthly"] small').textContent).toBe("on the 15th");
-			expect(q(field(pane), '[data-option="weekly"] small').textContent).toBe("on Thursday");
-			await click(q(field(pane), '[data-option="yearly"]'));
-			const rec = taskById(m, id).recurrence!;
-			expect(rec.anchor).toBe(ANCHOR);
-			expect(rec.versions.at(-1)?.rule).toMatchObject({ freq: "yearly", interval: 1, weekdays: null, monthly: null });
-			expect(lastNotice(m)?.message).toBe('"Pay rent" repeats yearly on Jan 15.');
-			expect(propValue(pane, "repeat")).toBe("Yearly · Jan 15");
-		});
-
-		it("#12: Custom with the years unit: the summary and the notice name Jan 15", async () => {
-			const { m, id, pane } = await monthlySeries();
-			await click(button(pane));
-			await click(q(field(pane), '[data-option="custom"]'));
-			await typeInto(interval(pane), "2");
-			await click(seg(pane, "yearly"));
-			expect([sumText(pane), nextText(pane)]).toEqual(["Every 2 years · Jan 15", "Next Jan 15 in 2028, 2030, 2032"]);
-			await click(q(field(pane), ".cp-repeat-done"));
-			const rec = taskById(m, id).recurrence!;
-			expect(rec.anchor).toBe(ANCHOR);
-			expect(rec.versions.at(-1)?.rule).toMatchObject({ freq: "yearly", interval: 2 });
-			expect(lastNotice(m)?.message).toBe('"Pay rent" repeats every 2 years on Jan 15.');
-			expect(propValue(pane, "repeat")).toBe("Every 2 years · Jan 15");
-		});
-	});
-});
-
 describe("the details date chip and the Repeat field", () => {
 	// The details pane's Repeat field and its date chip.
 
-
 	const create = async (m: M7Mount, title: string, extra: Record<string, unknown> = {}) =>
 		(await m.h.app.tasks.create({ title, scheduled: { kind: "date", date: FRIDAY }, repeat: weeklyFriday, ...extra } as never)).task;
+	const partsOf = (m: M7Mount, id: string) => readRepeat(taskById(m, id).repeat!)!;
 	const field = (pane: HTMLElement) => propRow(pane, "repeat");
 	const button = (pane: HTMLElement) => propButton(pane, "repeat");
 	const opt = (pane: HTMLElement, id: string) => q<HTMLButtonElement>(field(pane), `[data-option="${id}"]`);
 
 	describe("the details date chip", () => {
-		it("shows the current occurrence and the rule: Fri, Oct 9 · every Fri", async () => {
+		it("shows the date and the rule: Fri, Oct 9 · every Fri", async () => {
 			const m = await mountM7();
 			await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review", false);
@@ -1412,8 +1201,7 @@ describe("the details date chip and the Repeat field", () => {
 		it("keeps the plain text for a task that does not repeat", () => {
 			expect(detailsDateText({ scheduled: { kind: "date", date: FRIDAY }, deadline: null, plannedDurationMin: null }, "Europe/Berlin", "2026-10-01")).toBe("Fri, Oct 9");
 			expect(
-				detailsDateText({ scheduled: null, deadline: null, plannedDurationMin: 30 }, "Europe/Berlin", "2026-10-01", {
-					schedule: { kind: "date", date: FRIDAY },
+				detailsDateText({ scheduled: { kind: "date", date: FRIDAY }, deadline: null, plannedDurationMin: 30 }, "Europe/Berlin", "2026-10-01", {
 					repeat: "every Fri",
 				}),
 			).toBe("Fri, Oct 9 · every Fri · 30m");
@@ -1429,7 +1217,7 @@ describe("the details date chip and the Repeat field", () => {
 			expect(labels.slice(0, 2)).toEqual(["Scheduled", "Repeat"]);
 			expect(labels).not.toContain("Deadline");
 			expect(propValue(pane, "repeat")).toBe("Every Friday");
-			// The Scheduled field shows the current occurrence and cannot be cleared.
+			// The Scheduled field shows the date and cannot be cleared.
 			await openProp(pane, "scheduled");
 			expect(dateLine(pane).value).toBe(fullDate(FRIDAY));
 			expect(pane.querySelector('[aria-label="Clear scheduled"]')).toBeNull();
@@ -1462,49 +1250,47 @@ describe("the details date chip and the Repeat field", () => {
 			await click(button(pane));
 			await click(opt(pane, "daily"));
 			expect(field(pane).querySelector(".cp-repeat-pop")).toBeNull();
-			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule).toMatchObject({ freq: "daily", interval: 1 });
+			expect(partsOf(m, t.id).rule).toMatchObject({ freq: "daily", interval: 1 });
 			expect(propValue(pane, "repeat")).toBe("Every day");
 			expect(lastNotice(m)).toEqual({ message: '"Weekly review" repeats every day.', label: EDIT_REPEAT_LABEL });
 			expect(lastNotice(m)?.label).toBe(m.h.app.store.undoLabel);
 			await m.h.app.store.undo();
 			await settle();
-			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.freq).toBe("weekly");
+			expect(partsOf(m, t.id).rule.freq).toBe("weekly");
 		});
 
 		it("Custom: weekly on Monday, Wednesday and Friday through the editor, with an end", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review");
-			// Done with nothing changed is no edit: no new version (the stored rule carries a weekStart the editor does not build), no notice.
-			const stored = JSON.stringify(taskById(m, t.id).recurrence);
-			expect(taskById(m, t.id).recurrence?.versions.at(-1)?.rule.weekStart).toBeDefined();
+			// Done with nothing changed is no edit: no write, no notice.
+			const stored = taskById(m, t.id).repeat;
 			const setRepeat = vi.spyOn(m.h.app.recurrence, "setRepeat");
 			await click(button(pane));
 			await click(opt(pane, "custom"));
 			await click(q(field(pane), ".cp-repeat-done"));
 			expect(setRepeat).not.toHaveBeenCalled();
-			expect(JSON.stringify(taskById(m, t.id).recurrence)).toBe(stored);
+			expect(taskById(m, t.id).repeat).toBe(stored);
 			expect(m.notices).toEqual([]);
 			await click(button(pane));
 			await click(opt(pane, "custom"));
-			// Friday is already pressed: the series' own weekday is spelled out in the editor.
+			// Friday is already pressed: the weekday the repeat has.
 			for (const d of ["MO", "WE"]) await click(day(pane, d));
 			await click(seg(pane, "count"));
 			await typeInto(times(pane), "8");
 			await click(q(field(pane), ".cp-repeat-done"));
-			const rec = taskById(m, t.id).recurrence!;
-			expect(rec.versions.at(-1)?.rule.weekdays).toEqual(["MO", "WE", "FR"]);
-			expect(rec.end).toEqual({ kind: "count", count: 8 });
+			expect(partsOf(m, t.id).rule.weekdays).toEqual(["MO", "WE", "FR"]);
+			expect(partsOf(m, t.id).end).toEqual({ kind: "count", count: 8 });
 			expect(lastNotice(m)?.message).toBe('"Weekly review" repeats every Mon, Wed, Fri.');
 			expect(propValue(pane, "repeat")).toBe("Weekly · Mon, Wed, Fri · ends after 8 times");
 		});
 
-		it("#247: Custom names the dates the series will have, writes nothing before Done, and one Undo takes it back", async () => {
+		it("#247: Custom names the dates the task will have, writes nothing before Done, and one Undo takes it back", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review");
 			const { state } = m.h.app.store;
-			const stored = taskById(m, t.id).recurrence;
+			const stored = taskById(m, t.id).repeat;
 			await click(button(pane));
 			await click(opt(pane, "custom"));
 			await click(more(interval(pane)));
@@ -1520,7 +1306,7 @@ describe("the details date chip and the Repeat field", () => {
 			await click(opt(pane, "custom"));
 			expect([sumText(pane), nextText(pane)]).toEqual(text);
 			await m.h.app.store.undo();
-			expect(taskById(m, t.id).recurrence).toEqual(stored);
+			expect(taskById(m, t.id).repeat).toEqual(stored);
 		});
 
 		it.each(["custom", "month"])("#247: Escape on the %s face closes the popover without a change, and the row has the focus", async (face) => {
@@ -1538,9 +1324,9 @@ describe("the details date chip and the Repeat field", () => {
 			expect(m.h.app.store.state).toBe(state);
 		});
 
-		it("#247: an end before the current date is fine when the edited repeat still has a date before it", async () => {
+		it("#247: an end before the date the task is on turns Done off", async () => {
 			const m = await mountM7();
-			// Every Monday from Sep 28; on Thursday Oct 1 the next one after it is Oct 5.
+			// Every Monday from Sep 28; completed, the task goes on to Oct 5.
 			const t = await create(m, "Weekly review", { scheduled: { kind: "date", date: "2026-09-28" }, repeat: { rule: { ...weeklyFriday.rule, weekdays: ["MO"] } } });
 			await m.h.app.recurrence.complete(t.id);
 			const pane = await openDetails(m, "Weekly review");
@@ -1551,9 +1337,7 @@ describe("the details date chip and the Repeat field", () => {
 			await click(seg(pane, "date"));
 			await typeInto(endLine(pane), "Oct 3");
 			await pressKey(endLine(pane), "Enter");
-			expect([sumText(pane), nextText(pane), done(pane).disabled]).toEqual(["Every day", "Next Oct 1, 2, 3", false]);
-			await click(done(pane));
-			expect(taskById(m, t.id).recurrence?.end).toEqual({ kind: "date", date: "2026-10-03" });
+			expect([sumText(pane), done(pane).disabled]).toEqual(["Ends before its first date.", true]);
 		});
 
 		it("#247: a repeat timed in another zone opens without a problem on its last date", async () => {
@@ -1566,9 +1350,9 @@ describe("the details date chip and the Repeat field", () => {
 			expect([sumText(pane), nextText(pane), done(pane).disabled]).toEqual(["Every day", "Next Oct 2", false]);
 		});
 
-		it("#247: with no weekday left the notice names the weekday the series follows, as the row does", async () => {
+		it("#247: with no weekday left the notice names the weekday of the date the task is on, as the row does", async () => {
 			const m = await mountM7();
-			// Monday and Friday from Monday Oct 5; the current one is Friday Oct 9.
+			// Monday and Friday from Monday Oct 5; completed, the task is on Friday Oct 9.
 			const t = await create(m, "Review", { scheduled: { kind: "date", date: "2026-10-05" }, repeat: { rule: { ...weeklyFriday.rule, weekdays: ["MO", "FR"] } } });
 			await m.h.app.recurrence.complete(t.id);
 			const pane = await openDetails(m, "Review");
@@ -1576,18 +1360,18 @@ describe("the details date chip and the Repeat field", () => {
 			await click(opt(pane, "custom"));
 			for (const d of ["MO", "FR"]) await click(day(pane, d));
 			await click(done(pane));
-			expect(propValue(pane, "repeat")).toBe("Every Monday");
-			expect(lastNotice(m)?.message).toBe('"Review" repeats every Mon.');
+			expect(propValue(pane, "repeat")).toBe("Every Friday");
+			expect(lastNotice(m)?.message).toBe('"Review" repeats every Fri.');
 		});
 
-		it("Never stops it repeating: a plain task on its current date", async () => {
+		it("Never stops it repeating: a plain task on the date it was on", async () => {
 			const m = await mountM7();
 			const t = await create(m, "Weekly review");
 			const pane = await openDetails(m, "Weekly review");
 			await click(button(pane));
 			await click(opt(pane, "never"));
 			const after = taskById(m, t.id);
-			expect(after.recurrence).toBeNull();
+			expect(after.repeat).toBeNull();
 			expect(after.scheduled).toEqual({ kind: "date", date: FRIDAY });
 			expect(lastNotice(m)).toEqual({ message: '"Weekly review" no longer repeats.', label: EDIT_REPEAT_LABEL });
 		});
@@ -1600,8 +1384,7 @@ describe("the details date chip and the Repeat field", () => {
 			await click(opt(pane, "weekly"));
 			const after = taskById(m, t.id);
 			expect(after.deadline).toBeNull();
-			expect(after.scheduled).toBeNull();
-			expect(after.recurrence?.anchor).toBe(FRIDAY);
+			expect([after.scheduled, after.repeat?.start]).toEqual([{ kind: "date", date: FRIDAY }, { kind: "date", date: FRIDAY }]);
 			expect(lastNotice(m)?.message).toBe(`"Report" repeats every Fri. ${DEADLINE_CLEARED_TEXT}`);
 			expect(DEADLINE_CLEARED_TEXT).toBe("The deadline was cleared: a repeating task has no deadline.");
 			expect(pane.querySelector('[data-prop="deadline"]')).toBeNull();
@@ -1639,26 +1422,9 @@ describe("the details date chip and the Repeat field", () => {
 			q(pane, ".cp-details-title").focus();
 			await settle();
 			expect(propButton(pane, "scheduled").getAttribute("aria-expanded")).toBe("false");
-			expect([taskById(m, t.id).recurrence === null, m.host.messages, m.asked]).toEqual([false, [], []]);
+			expect([taskById(m, t.id).repeat === null, m.host.messages, m.asked]).toEqual([false, [], []]);
 		});
 
-		it("#124: a stopped series refuses a new date, says to reopen it and shows its date field as before", async () => {
-			const m = await mountM7();
-			const t = await create(m, "Weekly review");
-			await m.h.app.recurrence.stop(t.id);
-			const section = await showInbox(m);
-			await click(rowFor(section, "Weekly review"));
-			const pane = q(section, ".cp-details");
-			await openProp(pane, "scheduled");
-			const shown = propValue(pane, "scheduled");
-			await typeInto(dateLine(pane), "Oct 20");
-			await pressKey(dateLine(pane), "Enter");
-			expect(m.host.messages).toEqual(["This repeat has ended. Reopen the task to change its date."]);
-			expect(m.notices).toEqual([]);
-			expect(taskById(m, t.id)).toMatchObject({ status: "completed", recurrence: { anchor: FRIDAY } });
-			expect([propValue(pane, "scheduled"), propButton(pane, "scheduled").getAttribute("aria-expanded")]).toEqual([shown, "false"]);
-			expect(document.activeElement).toBe(propButton(pane, "scheduled"));
-		});
 	});
 });
 

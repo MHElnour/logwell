@@ -315,8 +315,8 @@ describe("sync screen logic", () => {
 	}
 
 	describe("sync marks", () => {
-		const task = (over: Partial<{ id: string; categoryId: string; status: "open" | "completed"; recurrence: object | null }> = {}) =>
-			({ id: "t1", categoryId: "L", status: "open", recurrence: null, ...over }) as never;
+		const task = (over: Partial<{ id: string; categoryId: string; status: "open" | "completed"; repeat: object | null }> = {}) =>
+			({ id: "t1", categoryId: "L", status: "open", repeat: null, ...over }) as never;
 
 		it("a list is synced when it has a list link", () => {
 			expect(isListSynced(new Map([link("list", "L")]), "L")).toBe(true);
@@ -326,7 +326,7 @@ describe("sync screen logic", () => {
 
 		it("an open repeating task of a synced list is Not synced; a plain one is not", () => {
 			const links = new Map([link("list", "L")]);
-			expect(notSyncedReason(links, task({ recurrence: {} }))).toBe("repeats");
+			expect(notSyncedReason(links, task({ repeat: {} }))).toBe("repeats");
 			expect(notSyncedReason(links, task())).toBeNull();
 		});
 
@@ -340,9 +340,9 @@ describe("sync screen logic", () => {
 
 		it("nothing is marked outside a synced list, for a completed task or without links", () => {
 			const links = new Map([link("list", "L"), link("task", "t1", "localOnly")]);
-			expect(notSyncedReason(links, task({ categoryId: "M", recurrence: {} }))).toBeNull();
+			expect(notSyncedReason(links, task({ categoryId: "M", repeat: {} }))).toBeNull();
 			expect(notSyncedReason(links, task({ status: "completed" }))).toBeNull();
-			expect(notSyncedReason(new Map(), task({ recurrence: {} }))).toBeNull();
+			expect(notSyncedReason(new Map(), task({ repeat: {} }))).toBeNull();
 		});
 	});
 

@@ -1,10 +1,9 @@
 import type { RefObject, TargetedKeyboardEvent } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { DateSpec, Task } from "../domain/types";
+import type { Task } from "../domain/types";
 import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
 import { showRowMenu } from "./overlays";
-import { reopenOccurrence } from "./repeatActions";
 import { LINGER_MS } from "./useLingering";
 
 /** The focusable items of every task list and board column. */
@@ -54,24 +53,11 @@ export function holdToggle(el: HTMLElement): void {
 
 /**
  * The completion toggle of a task row or board item: the transient `is-completing` and
- * `is-just-completed` states, and the TOGGLE_COMPLETE_EVENT listener on `el`. `shown` is the schedule
- * the row shows, so a repeating task completes the occurrence on screen; `occurrenceDate` is set for a
- * Completed history row, where the toggle reopens that date instead (nothing, once the task no longer repeats).
+ * `is-just-completed` states, and the TOGGLE_COMPLETE_EVENT listener on `el`.
  */
-export function useCompleteToggle(
-	host: UiHost,
-	task: Task,
-	shown: DateSpec | null,
-	el: RefObject<HTMLElement>,
-	occurrenceDate: string | null = null,
-	complete?: (task: Task, shown: DateSpec | null) => Promise<void>,
-) {
+export function useCompleteToggle(host: UiHost, task: Task, el: RefObject<HTMLElement>, complete?: (task: Task) => Promise<void>) {
 	const taskRef = useRef(task);
 	taskRef.current = task;
-	const shownRef = useRef(shown);
-	shownRef.current = shown;
-	const occurrenceRef = useRef(occurrenceDate);
-	occurrenceRef.current = occurrenceDate;
 	const completeRef = useRef(complete);
 	completeRef.current = complete;
 	// Only styles the row while the command runs; the command itself is never delayed.
@@ -79,16 +65,11 @@ export function useCompleteToggle(
 	// The check animation plays only on a task the user just completed, never on mount.
 	const [justCompleted, setJustCompleted] = useState(false);
 	const toggle = (t = taskRef.current) => {
-		const date = occurrenceRef.current;
-		if (date !== null) {
-			if (host.app.recurrence.canReopen(t.id, date)) void reopenOccurrence(host, t, date);
-			return;
-		}
 		setJustCompleted(t.status === "open");
 		if (t.status === "open") setCompleting(true);
 		// A dashboard block completes through its own handler (it adds the Undo notice and redraws at once).
 		const run = completeRef.current;
-		void (t.status === "open" && run !== undefined ? run(t, shownRef.current) : toggleComplete(host, t, shownRef.current)).finally(() => setCompleting(false));
+		void (t.status === "open" && run !== undefined ? run(t) : toggleComplete(host, t)).finally(() => setCompleting(false));
 	};
 	useEffect(() => {
 		const node = el.current;

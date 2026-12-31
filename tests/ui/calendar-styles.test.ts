@@ -182,20 +182,6 @@ describe("calendar stylesheet section", () => {
 			[/--cp-cal-bg/],
 		],
 		[
-			"skipped repeat",
-			"M7 recurrence",
-			".checkpoint-view .cp-cal-entry.is-skipped {",
-			[/opacity:\s*0\.4/],
-			[/--cp-cal-bg/],
-		],
-		[
-			"only a note",
-			"M7 recurrence",
-			".checkpoint-view .cp-cal-entry.is-noted {",
-			[/--cp-cal-bg:\s*transparent/, /--cp-cal-edge:\s*var\(--text-faint\)/, /color:\s*var\(--text-muted\)/],
-			[],
-		],
-		[
 			"completed",
 			"M3 calendar",
 			".checkpoint-view .cp-cal-entry.is-completed {",

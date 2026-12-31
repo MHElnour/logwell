@@ -6,7 +6,7 @@ import type { DbData } from "../../persistence/schema";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import type { CalDnd } from "./dnd";
-import { EntryButton, EntryMark, EntryTitle, describeEntry, dropClass, isDragged, isSelectedEntry } from "./entries";
+import { EntryButton, EntryMark, EntryTitle, describeEntry, dropClass, isOwnEntryOf } from "./entries";
 import { fmtDay, fmtDom, fmtDow } from "./format";
 
 /** Whole weeks around the month; the first three titles per day, then "+k more". */
@@ -21,8 +21,7 @@ export function MonthView(props: {
 	ctx: CalendarContext;
 	labelId: string;
 	selectedId: ID | null;
-	selectedDay: LocalDate | null;
-	onSelect: (id: ID, day?: LocalDate) => void;
+	onSelect: (id: ID) => void;
 	/** Opens the week of a day (the day number and "+k more"). */
 	onOpenWeek: (date: LocalDate) => void;
 	/** Drag and drop state. */
@@ -80,15 +79,15 @@ export function MonthView(props: {
 														<EntryButton
 															view={view}
 															listColor={state.categories.get(e.task.categoryId)?.color}
-															selected={isSelectedEntry(view, props.selectedId, props.selectedDay)}
+															selected={isOwnEntryOf(props.selectedId, e)}
 															extraClass="is-month"
 															onSelect={props.onSelect}
-															dragging={isDragged(dnd.dragging, e)}
-															onDragStart={view.movable ? (ev, el) => dnd.start(ev, el, { kind: "month", task: e.task, day: e.day }) : undefined}
+															dragging={isOwnEntryOf(dnd.dragging, e)}
+															onDragStart={view.movable ? (ev, el) => dnd.start(ev, el, { kind: "month", task: e.task }) : undefined}
 														>
 															<EntryMark host={props.host} view={view} />
 															{view.time !== null && <span class="cp-cal-entry-time">{view.time}</span>}
-															<EntryTitle host={props.host} view={view} />
+															<EntryTitle view={view} />
 														</EntryButton>
 													</li>
 												);

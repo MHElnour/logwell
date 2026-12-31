@@ -1,7 +1,6 @@
 import { dateTone as dayTone } from "../app/views";
 import { NAME_LOCALE, clockTimeOf, dateSpecDate, dateSpecDisplayLocal, daysBetween, formatLatin, instantInZone, utcDay, wallClockOf, wallDateOf } from "../domain/time";
-import { type OccurrenceContext, movedFrom, occurrenceSpec } from "../domain/recurrence";
-import type { DateSpec, LocalDate, OccurrenceRecord, Priority, Task, WeekStart } from "../domain/types";
+import type { DateSpec, LocalDate, Priority, Task, WeekStart } from "../domain/types";
 import { plural } from "../domain/text";
 
 // Display formatting. Date-only values are shown as-is; timed values in the
@@ -38,18 +37,6 @@ export function absoluteDateSpec(spec: DateSpec, zone: string, today: LocalDate,
 	const local = dateSpecDisplayLocal(spec, zone);
 	const date = absoluteDate(dateSpecDate(spec, zone), today);
 	return local === null ? date : `${date}${at}${wallClockOf(local)}`;
-}
-
-/**
- * What a date of a repeating task that was moved alone says of where it was: "Moved from Thu, Dec 31", with the time it had
- * when it shows another one now. Null for a date that was not moved.
- */
-export function movedText(task: Task, date: LocalDate, ctx: OccurrenceContext, records: readonly OccurrenceRecord[]): string | null {
-	const from = movedFrom(task, date, ctx, records);
-	if (from === null) return null;
-	const { zone, today } = ctx;
-	const isSameTime = specInputs(from, zone).time === specInputs(occurrenceSpec(task, date, ctx, records), zone).time;
-	return `Moved from ${isSameTime ? absoluteDate(dateSpecDate(from, zone), today) : absoluteDateSpec(from, zone, today)}`;
 }
 
 /** What an Undo that cannot be done says. */
@@ -148,13 +135,9 @@ export const PRIORITY_HUE: Record<Priority, "red" | "yellow" | "blue" | null> = 
 
 export type DateTone = "overdue" | "today" | "tomorrow" | "later" | "none";
 
-/**
- * The date a row or the details chip shows: the schedule, else the deadline. `schedule` is the effective
- * schedule (the current occurrence of a repeating task, whose own `scheduled` is null); without it the
- * task's own `scheduled` is used.
- */
-export function dueSpecOf(task: Pick<Task, "scheduled" | "deadline">, schedule?: DateSpec | null): DateSpec | null {
-	return (schedule === undefined ? task.scheduled : schedule) ?? task.deadline;
+/** The date a row or the details chip shows: the schedule, else the deadline. */
+export function dueSpecOf(task: Pick<Task, "scheduled" | "deadline">): DateSpec | null {
+	return task.scheduled ?? task.deadline;
 }
 
 /** Color semantics of the design: overdue red, today blue, tomorrow orange, later faint. */
@@ -175,23 +158,16 @@ export function rowDateText(spec: DateSpec, zone: string, today: LocalDate, grou
 	return formatDateSpec(spec, zone, today);
 }
 
-/**
- * The details chip: "Today, 19:00 · 45m", or "No date". `opts.schedule` is the effective schedule and
- * `opts.repeat` the short rule text, so a repeating task reads "Fri, Oct 9 · every Fri".
- */
+/** The details chip: "Today, 19:00 · 45m", or "No date". With `opts.repeat`, the short rule text, a repeating task reads "Fri, Oct 9 · every Fri". */
 export function detailsDateText(
 	task: Pick<Task, "scheduled" | "deadline" | "plannedDurationMin">,
 	zone: string,
 	today: LocalDate,
-	opts: { schedule?: DateSpec | null; repeat?: string | null } = {},
+	opts: { repeat?: string | null } = {},
 ): string {
-	const spec = dueSpecOf(task, opts.schedule);
+	const spec = dueSpecOf(task);
 	const repeat = opts.repeat ?? null;
 	const extras = [...(repeat === null ? [] : [repeat]), ...(task.plannedDurationMin === null ? [] : [formatDuration(task.plannedDurationMin)])];
 	return [spec === null ? "No date" : formatDateSpec(spec, zone, today, ", "), ...extras].join(" · ");
 }
 
-/** The key of a list row: a Completed history row shares its task's id, so its date is part of the key. */
-export function entryKey(entry: { task: Pick<Task, "id">; occurrence: { date: LocalDate } | null }): string {
-	return entry.occurrence === null ? entry.task.id : `${entry.task.id}:${entry.occurrence.date}`;
-}

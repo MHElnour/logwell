@@ -5,7 +5,6 @@ import { calendarTasks, menuTasks, unscheduledTasks } from "../../src/app/views"
 import { type CalendarContext, layoutMonth, layoutWeek, monthGrid, weekDays } from "../../src/domain/calendar";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { type TaskFilter, emptyFilter, entryOf, filterTasks } from "../../src/domain/queries";
-import { indexOccurrenceRecords } from "../../src/domain/recurrence";
 import { compareTasksBySortKey } from "../../src/domain/tasks";
 import type { ID } from "../../src/domain/types";
 import type { DbData } from "../../src/persistence/schema";
@@ -36,22 +35,22 @@ describe(`#41: one edit with the calendar, the matrix or Search at ${TASKS} task
 		const open = emptyFilter("open");
 		const all = emptyFilter("all");
 		const oneList = { ...emptyFilter("all"), categoryIds: [lists[1] as ID] };
-		const calCtx = (state: DbData): CalendarContext => ({ zone: ctx.zone, today: ctx.today, now: h.app.clock.now().toISOString(), weekStart: ctx.weekStart, records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: ctx.movesOf });
+		const calCtx = (): CalendarContext => ({ zone: ctx.zone, today: ctx.today, now: h.app.clock.now().toISOString() });
 		const week = weekDays(ctx.today, ctx.weekStart);
 		const grid = monthGrid(ctx.today, ctx.weekStart);
 		const month = ctx.today.slice(0, 7);
 		// What the calendar builds per change with the drawer closed (the default): its tasks, then the week or the month.
 		const calendar = (state: DbData, withIndex: boolean, mode: "week" | "month") => {
 			const cal = calendarTasks(state, ctx, open, withIndex ? index : undefined);
-			const placed = mode === "week" ? layoutWeek(cal.dated, week, calCtx(state)) : layoutMonth(cal.dated, grid, month, calCtx(state));
+			const placed = mode === "week" ? layoutWeek(cal.dated, week, calCtx()) : layoutMonth(cal.dated, grid, month, calCtx());
 			return { placed, unscheduled: cal.unscheduledCount };
 		};
 		const matrix = (state: DbData, filter: TaskFilter, withIndex: boolean) => matrixQuadrants(menuTasks(state, ctx, filter, { index: withIndex ? index : undefined }), state.tasks, ctx);
 		// Before the index the calendar passed every task through the menu to the layout and made the drawer's rows.
 		const calendarBefore = (state: DbData) => {
 			const tasks = filterTasks(state.tasks.values(), open, "", ctx);
-			const placed = layoutWeek(tasks, week, calCtx(state));
-			const rows = tasks.filter((t) => t.scheduled === null && t.recurrence === null && t.status === "open").sort(compareTasksBySortKey).map((t) => entryOf(t, state.tasks, ctx));
+			const placed = layoutWeek(tasks, week, calCtx());
+			const rows = tasks.filter((t) => t.scheduled === null && t.status === "open").sort(compareTasksBySortKey).map((t) => entryOf(t, state.tasks));
 			return { placed, unscheduled: rows.length };
 		};
 		const cases: { name: string; build: (state: DbData, withIndex: boolean) => unknown }[] = [

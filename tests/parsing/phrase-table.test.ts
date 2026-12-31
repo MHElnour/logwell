@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
-import { occurrencesBetween, plainRule, startRecurrence } from "../../src/domain/recurrence";
+import { plainRule } from "../../src/domain/recurrence";
+import { newRepeat } from "../../src/domain/repeatMoves";
+import { dateSpecWallDate } from "../../src/domain/time";
 import { MONTH_LONG, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import type { Chip, DateLocale, ParseResult, ParsedField } from "../../src/parsing/types";
 import { blockingKinds, briefChips, CATEGORIES, chipLines, chipOf, dateSpecOf, deadlineOf, endOf, inZones, parseAt, recOf, scheduledOf, ZONES, type ParseOptions } from "./helpers";
@@ -87,8 +89,8 @@ function check(row: Row, zone: string, locale: DateLocale = row.locale === "any"
 	if (row.brief !== undefined) expect(briefChips(r), because).toEqual(row.brief);
 	if (row.dates !== undefined) expect(briefChips(r).filter((_, i) => DATE_KINDS.includes(r.chips[i]!.kind)), because).toEqual(row.dates);
 	if (row.first !== undefined) {
-		const started = startRecurrence(r.fields.scheduled ?? null, r.fields.recurrence!, r.fields.recurrenceEnd, "2026-10-07", zone, "MO");
-		expect(occurrencesBetween(started.recurrence, started.recurrence.anchor, "2027-12-31", "MO")[0], because).toBe(row.first);
+		const { start } = newRepeat(r.fields.scheduled ?? null, r.fields.recurrence!, r.fields.recurrenceEnd, { today: "2026-10-07", zone, weekStart: "MO" });
+		expect(dateSpecWallDate(start), because).toBe(row.first);
 	}
 	for (const chip of r.chips) expect(chip.text, because).toBe(row.in.slice(chip.span.start, chip.span.end));
 }

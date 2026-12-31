@@ -3,7 +3,7 @@ import { useMemo, useRef } from "preact/hooks";
 import type { ViewGroup } from "../app/views";
 import type { ListEntry, QueryContext } from "../domain/queries";
 import { plural } from "../domain/text";
-import type { ID, LocalDate } from "../domain/types";
+import type { ID } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { type IconHost, IconButton } from "./common";
 import type { UiHost } from "./host";
@@ -46,7 +46,7 @@ interface BlockTasksBody {
 	/** Show each row's list name; false when the block is already filtered to one list. */
 	showList: boolean;
 	/** Opens a task in the app. One function for the life of the block, so memoized rows stay equal. */
-	onOpenTask: (id: ID, day?: LocalDate) => void;
+	onOpenTask: (id: ID) => void;
 	/** The rows' completion handler. One object for the life of the block. */
 	row: BlockRowOps;
 	/** The window of the block's element, whose timers hold a completed row for its check animation. Default: this window. */
@@ -118,13 +118,13 @@ function Message(props: { tone: "error" | "info"; lines: string[]; children?: Co
  * The rows the block shows: the matcher's, plus the task rows whose status changed a moment ago (completed in an open
  * block, reopened in a completed one), held where they were so the check animation plays (the app's lists do the
  * same). They leave when the hold ends. `held` never holds a task that `entries` lists (`useLingeringShown` releases
- * it), so a held row is never drawn twice. A row of a done occurrence is never held: it leaves at once.
+ * it), so a held row is never drawn twice.
  */
 function withHeld(entries: ListEntry[], last: readonly ListEntry[], held: ReadonlySet<ID>, tasks: DbData["tasks"]): ListEntry[] {
 	if (held.size === 0) return entries;
 	const out = entries.slice();
 	last.forEach((entry, i) => {
-		if (entry.occurrence !== null || !held.has(entry.task.id)) return;
+		if (!held.has(entry.task.id)) return;
 		const task = tasks.get(entry.task.id) ?? entry.task;
 		out.splice(Math.min(i, out.length), 0, task === entry.task ? entry : { ...entry, task });
 	});
@@ -149,7 +149,6 @@ function TasksBody(props: BlockTasksBody) {
 				groups={groups}
 				ctx={props.ctx}
 				selectedId={null}
-				selectedDay={null}
 				showCategory={props.showList}
 				emptyText={NO_TASKS_TEXT}
 				label="Tasks"

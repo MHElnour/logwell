@@ -118,7 +118,7 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 							Export the whole database as one JSON file, or import a backup made by this plugin. Import shows a preview
 							first.
 						</p>
-						<p class="cp-hint">One CSV file per entity (tasks, lists, sections, tags, occurrences, focus sessions, habits, check-ins) in a new folder in your vault.</p>
+						<p class="cp-hint">One CSV file per entity (tasks, lists, sections, tags, focus sessions, habits, check-ins) in a new folder in your vault.</p>
 						<div class="cp-data-actions">
 							<button
 								type="button"

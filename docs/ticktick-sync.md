@@ -14,7 +14,7 @@ These do not sync:
 - Renaming a list or a section on one side does not rename it on the other.
 - Descriptions sync only if you turn on [Description notes](#description-notes).
 
-**Repeating tasks.** A repeating task in a linked list shows **Not synced**. When a synced task starts repeating, both copies stay, and each one is left as it is. It syncs again once neither copy repeats, and Logwell's version then replaces TickTick's. See [Repeating tasks](repeating-tasks.md).
+**Repeating tasks.** A repeating task in a linked list shows **Not synced**. When a synced task starts repeating, both copies stay, and each one is left as it is. It syncs again once neither copy repeats, and Logwell's version then replaces TickTick's. The completed tasks that a repeat leaves behind are not sent to TickTick. See [Repeating tasks](repeating-tasks.md).
 
 **Subtasks.** A subtask moves with its parent. A subtask you move on its own to another synced list in TickTick becomes a top-level task in that list, on both sides.
 
@@ -106,7 +106,7 @@ Turn on **Create notes from TickTick descriptions**. A synced task with a TickTi
 - A line deleted on one side and left alone on the other stays deleted, even when both sides made the same change next to it.
 - If both sides changed the same lines, your lines come first, then a line `From TickTick:` and TickTick's version. Delete the one you don't want.
 
-If you delete or unlink one of these notes, sync stops writing it and makes no other. The notes of a repeating task's days are never synced.
+If you delete or unlink one of these notes, sync stops writing it and makes no other.
 
 ## When it syncs
 

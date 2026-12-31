@@ -1,6 +1,6 @@
 import { type SidebarCounts, type TaskView, sidebarCounts } from "../app/views";
 import { type TaskFilter, existingTagFilter } from "../domain/queries";
-import type { ID, LocalDate } from "../domain/types";
+import type { ID } from "../domain/types";
 import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isDomainError } from "../domain/errors";
@@ -15,7 +15,7 @@ import { type HabitFocusRequest, HabitsSection, type HabitsSectionState, initial
 import type { SectionId, UiHost } from "./host";
 import { ICON } from "./icons";
 import { undoneText } from "./format";
-import { useActiveMemo, useAppState, useFollowedDay, useQueryContext, useUniqueId } from "./hooks";
+import { useActiveMemo, useAppState, useQueryContext, useUniqueId } from "./hooks";
 import { MatrixSection, type MatrixSectionState, initialMatrixState } from "./MatrixSection";
 import { hasOverlay } from "./overlays";
 import { limitHeldEnter } from "./popoverKeys";
@@ -33,8 +33,8 @@ export interface AppRootHandle {
 	showHabit(id: string, focusControl?: boolean): void;
 	/** The task selected in the section on screen (the one the details pane shows), or null. */
 	selectedTaskId(): string | null;
-	/** Opens the Tasks section on `view`, with `selectedId` selected (its details open, on `day` when given), or nothing selected for null. */
-	showTasks(view: TaskView, selectedId: ID | null, day?: LocalDate): void;
+	/** Opens the Tasks section on `view`, with `selectedId` selected (its details open), or nothing selected for null. */
+	showTasks(view: TaskView, selectedId: ID | null): void;
 }
 
 const MODE_SECTIONS: { id: SectionId; icon: string; label: string }[] = [
@@ -50,8 +50,7 @@ const NO_COUNTS: SidebarCounts = { today: 0, upcoming: 0, categories: new Map(),
 
 /**
  * A page that no change of the app draws while it stays hidden: it is drawn when it is shown, with everything of that
- * moment. What a page listens for itself still draws it (the focus timer, the clock of Habits). What must go on in a
- * hidden page and does not listen is done by the app (`useFollowedDay`).
+ * moment. What a page listens for itself still draws it (the focus timer, the clock of Habits).
  */
 const drawnWhenShown = <P extends { visible: boolean }>(Section: FunctionComponent<P>) => memoComponent<P>(Section, (prev, next) => !prev.visible && !next.visible);
 const CalendarPage = drawnWhenShown(CalendarSection);
@@ -111,15 +110,11 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	const counts = useActiveMemo(
 		sidebarShown,
 		() => sidebarCounts(state, ctx, index),
-		// `sidebarCounts` reads `tasks`, `trash` and, for a repeating task, `occurrenceRecords` and `occurrenceOverrides` (its moved dates); `ctx` only its day, zone and upcoming range (the week start moves a series' occurrence).
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.trash, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		// `sidebarCounts` reads `tasks` and `trash`; `ctx` only its day, zone and upcoming range.
+		[index, state.tasks, state.trash, ctx.today, ctx.zone, ctx.upcomingDays],
 		NO_COUNTS,
 	);
 
-	useFollowedDay(host, tasksUi, setTasksUi);
-	useFollowedDay(host, calendarUi, setCalendarUi);
-	useFollowedDay(host, matrixUi, setMatrixUi);
-	useFollowedDay(host, searchUi, setSearchUi);
 
 	// The handle reads the selection through a ref, so it always sees the latest state.
 	const live = useRef({ section, tasksUi, calendarUi, matrixUi, searchUi });
@@ -151,10 +146,10 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 					setSection(s);
 				}
 			},
-			showTasks: (view, selectedId, day) => {
+			showTasks: (view, selectedId) => {
 				setSection("tasks");
 				const task = selectedId === null ? undefined : host.app.store.state.tasks.get(selectedId);
-				setTasksUi((ui) => revealInTasks(ui, view, selectedId, task, day));
+				setTasksUi((ui) => revealInTasks(ui, view, selectedId, task));
 			},
 			showHabit: (id, focusControl = false) => {
 				const habit = host.app.habits.list().find((h) => h.id === id);
@@ -330,7 +325,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 							visible={section === "search"}
 							sidebarToggle={renderSidebarToggle()}
 							onOpenCategory={(id) => {
-								setTasksUi((ui) => ({ ...ui, view: { kind: "category", id }, selectedId: null, selectedDay: null }));
+								setTasksUi((ui) => ({ ...ui, view: { kind: "category", id }, selectedId: null }));
 								openSection("tasks");
 							}}
 							onOpenHabit={(id) => {

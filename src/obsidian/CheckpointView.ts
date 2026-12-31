@@ -13,7 +13,7 @@ import { TOGGLE_COMPLETE_EVENT } from "../ui/TaskList";
 import { ROW_ITEMS } from "../ui/rowItem";
 import type { TaskView } from "../app/views";
 import { DB_EXTENSION } from "../persistence/schema";
-import type { ID, LocalDate } from "../domain/types";
+import type { ID } from "../domain/types";
 import type { SectionId } from "../ui/host";
 import { ViewHost } from "./host";
 
@@ -121,8 +121,8 @@ export class CheckpointView extends FileView {
 	}
 
 	/** Shows a Tasks view with a task selected (a dashboard block opened it); queued like a section when the app root has not mounted. */
-	showTasks(view: TaskView, selectedId: ID | null, day?: LocalDate): void {
-		this.sections.showTasks(view, selectedId, day);
+	showTasks(view: TaskView, selectedId: ID | null): void {
+		this.sections.showTasks(view, selectedId);
 	}
 
 	/** Shows the Habits page with a habit selected; queued like a section when the app root has not mounted. */

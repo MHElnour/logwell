@@ -191,7 +191,7 @@ describe("subtasks", () => {
 
 describe("trash and undo", () => {
 	const dailyRule = rule();
-	it("delete can be undone, then purge removes records but never notes", async () => {
+	it("delete can be undone, then purge never removes notes", async () => {
 		const h = await appHarness();
 		h.notes.files.set("Plan v2.md", "body text");
 		const { task } = await h.app.tasks.create({ title: "Plan", notePath: "Plan v2.md" });
@@ -219,14 +219,12 @@ describe("trash and undo", () => {
 		expect(h.app.store.state.trash.size).toBe(1);
 	});
 
-	it("#138: a restore and a new delete queued before the hourly purge leave the task's history and TickTick link alone", async () => {
+	it("#138: a restore and a new delete queued before the hourly purge leave the task and its TickTick link alone", async () => {
 		const h = await appHarness();
 		const { task } = await h.app.tasks.create({ title: "Stretch", scheduled: { kind: "date", date: "2026-10-01" }, repeat: { rule: dailyRule } });
 		await h.app.tasks.complete(task.id);
 		const link = { kind: "task" as const, logwellId: task.id, ttId: "tt-1", ttProjectId: "p-1", etag: "e1", base: { title: "x" }, noteBySync: false, lastPulledAt: null, modifiedAt: "2026-10-01T10:00:00.000Z" };
 		await h.app.store.run("Test setup", (tx) => tx.put("syncLinks", link), { undoable: false });
-		const history = [...h.app.store.state.occurrenceRecords.values()];
-		expect(history).toHaveLength(1);
 		const old = await h.app.tasks.delete(task.id);
 		h.clock.advance(31 * 24 * 3600 * 1000);
 		// Queued in this order: the purge reads the Trash after the other two are queued but before they run.
@@ -237,12 +235,10 @@ describe("trash and undo", () => {
 		const again = await deleted;
 		expect(await purged).toBe(0);
 		expect([...h.app.store.state.trash.keys()]).toEqual([again.batchId]);
-		expect([...h.app.store.state.occurrenceRecords.values()]).toEqual(history);
 		expect(h.app.store.state.syncLinks.get(syncLinkId("task", task.id))?.pendingDelete).toBeUndefined();
-		// Restored from the new entry, the task comes back with its history.
+		// Restored from the new entry, the task comes back repeating.
 		await h.app.tasks.restore(again.batchId);
-		expect(h.app.store.state.tasks.get(task.id)?.recurrence).not.toBeNull();
-		expect([...h.app.store.state.occurrenceRecords.values()]).toEqual(history);
+		expect(h.app.store.state.tasks.get(task.id)?.repeat).not.toBeNull();
 	});
 
 	it("one undo reverts only the newest edit; a note-path rewrite that matched no task is no undo step", async () => {

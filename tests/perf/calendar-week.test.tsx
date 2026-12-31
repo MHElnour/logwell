@@ -5,7 +5,6 @@ import { EVERYTHING, generateDb } from "../../e2e-tests/limits/generate";
 import { calendarTasks } from "../../src/app/views";
 import { type CalendarContext, layoutWeek, weekDays } from "../../src/domain/calendar";
 import { emptyFilter } from "../../src/domain/queries";
-import { indexOccurrenceRecords } from "../../src/domain/recurrence";
 import { CalendarSection, initialCalendarState } from "../../src/ui/CalendarSection";
 import { appHarness } from "../app/harness";
 import { U1Host, qa, settle } from "../ui/app-helpers";
@@ -26,7 +25,7 @@ it("#339: a week with thousands of overlapping tasks draws a bounded number of b
 	const h = await appHarness({ initial: generateDb("everything", EVERYTHING.heavy, { today: "2026-10-01", zone: "Europe/Berlin", dbId: "calendar-week" }).text });
 	const { state } = h.app.store;
 	const query = h.app.queryContext();
-	const ctx: CalendarContext = { zone: query.zone, today: query.today, now: h.app.clock.now().toISOString(), weekStart: "MO", records: indexOccurrenceRecords(state.occurrenceRecords), overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: query.movesOf };
+	const ctx: CalendarContext = { zone: query.zone, today: query.today, now: h.app.clock.now().toISOString() };
 	const { dated } = calendarTasks(state, query, emptyFilter("open"), h.app.tasks.lists);
 	const days = weekDays(query.today, "MO");
 	const runs = Array.from({ length: 6 }, () => measured(() => layoutWeek(dated, days, ctx)));

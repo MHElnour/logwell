@@ -2,7 +2,7 @@ import { isClockTime } from "../domain/habits";
 import { deviceZone } from "../domain/ports";
 import { clamp, isFiniteNumber } from "../domain/text";
 import { isValidZone } from "../domain/time";
-import type { DateLocale, WeekStart } from "../domain/types";
+import { type DateLocale, isOneOf, type WeekStart } from "../domain/types";
 
 // Plugin settings (saved with saveData under plugin.settings).
 
@@ -119,16 +119,14 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 		s.upcomingDays = r.upcomingDays;
 	}
 	if (typeof r.keepQuickAddOpen === "boolean") s.keepQuickAddOpen = r.keepQuickAddOpen;
-	if (typeof r.accent === "string" && (ACCENTS as readonly string[]).includes(r.accent)) s.accent = r.accent as Accent;
+	if (isOneOf(ACCENTS, r.accent)) s.accent = r.accent;
 	if (typeof r.syncNoticeShown === "boolean") s.syncNoticeShown = r.syncNoticeShown;
 	for (const key of Object.keys(FOCUS_RANGES) as (keyof typeof FOCUS_RANGES)[]) {
 		const v = r[key];
 		const { min, max } = FOCUS_RANGES[key];
 		if (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max) s[key] = v;
 	}
-	if (typeof r.soundTheme === "string" && (SOUND_THEMES as readonly string[]).includes(r.soundTheme)) {
-		s.soundTheme = r.soundTheme as SoundTheme;
-	}
+	if (isOneOf(SOUND_THEMES, r.soundTheme)) s.soundTheme = r.soundTheme;
 	if (typeof r.discardShortFocus === "boolean") s.discardShortFocus = r.discardShortFocus;
 	const pull = r.tickTickPullMinutes;
 	// A number outside 5 to 60 (0 included) is brought to the nearest end.

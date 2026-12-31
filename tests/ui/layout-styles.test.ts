@@ -370,7 +370,7 @@ describe("details pane", () => {
 	});
 
 	it("#247: the quiet lines of the pane reach out of its text by one length, and one gap follows the icons of all lines, also in the popovers", () => {
-		for (const line of [".cp-details .cp-quiet-row {\n\twidth", ".cp-details .cp-tag-pills {", ".cp-day-line {"])
+		for (const line of [".cp-details .cp-quiet-row {\n\twidth", ".cp-details .cp-tag-pills {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/margin:\s*0 calc\(-1 \* var\(--cp-details-bleed\)\)/);
 		for (const line of [".cp-details .cp-prop-hit,", ".cp-subtasks li {", ".cp-details .cp-add-subtask .cp-qa-bar {", ".cp-pop .cp-opt {"])
 			expect(cssBlock(`.checkpoint-view ${line}`), line).toMatch(/[\s;]gap:\s*var\(--cp-details-gap\)/);

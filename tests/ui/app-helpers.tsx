@@ -690,14 +690,6 @@ export const pickerRow = (root: ParentNode, id: string | null) => qa(root, ".cp-
 export const dateLine = (root: ParentNode) => q<HTMLInputElement>(root, '.cp-date-editor [aria-label="Type a date"]');
 export const timeLine = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-date-time input");
 
-/** What the details say about the day of a repeating task: "Mon, Oct 5 18:00 · Done · Moved from Fri, Oct 2"; null without one. */
-export const dayText = (pane: ParentNode): string | null => {
-	const lines = qa(pane, ".cp-day-line > span");
-	return lines.length === 0 ? null : lines.map((l) => l.textContent).join(" · ");
-};
-/** What can be done with that day, in the order shown: the heading's Back to…, then the actions of its lines. */
-export const dayButtons = (pane: ParentNode) => qa<HTMLButtonElement>(pane, ".cp-day .cp-section-heading button, .cp-day-line > button");
-
 /** The sidebar entry whose text contains `name`. */
 export const sidebarItem = (root: ParentNode, name: string) =>
 	[...root.querySelectorAll<HTMLElement>(".cp-sidebar-item")].find((e) => e.textContent?.includes(name))!;

@@ -65,7 +65,7 @@ describe("generateDb: every dimension at step 1 is a valid current-schema databa
 			const parents = new Set([...data.tasks.values()].map((t) => t.parentId));
 			const unfit = ids.filter((id) => {
 				const t = data.tasks.get(id);
-				return t === undefined || t.status !== "open" || t.parentId !== null || t.recurrence !== null || parents.has(id) || id === g.markers.parentTaskId || id === g.markers.longTaskId;
+				return t === undefined || t.status !== "open" || t.parentId !== null || t.repeat !== null || parents.has(id) || id === g.markers.parentTaskId || id === g.markers.longTaskId;
 			});
 			expect(unfit).toEqual([]);
 		});
@@ -134,10 +134,10 @@ describe("generateDb: counts", () => {
 		expect(data.tasks.get(g.markers.parentTaskId!)?.parentId).toBeNull();
 	});
 
-	it("repeating_tasks makes N series with valid rules, some with history", () => {
+	it("repeating_tasks makes N repeating tasks with valid rules, some with completed days", () => {
 		const { data } = load(generateDb("repeating_tasks", 100, OPTS).text);
-		expect(count(data, (t) => t.recurrence !== null)).toBe(100);
-		expect(data.occurrenceRecords.size).toBeGreaterThan(0);
+		expect(count(data, (t) => t.repeat !== null)).toBe(100);
+		expect(count(data, (t) => t.repeatOf !== undefined)).toBeGreaterThan(0);
 	});
 
 	it("calendar_month puts N timed tasks inside the current month", () => {
@@ -178,18 +178,18 @@ describe("generateDb: counts", () => {
 		const g = generateDb("everything", total, OPTS);
 		const { data, issues } = load(g.text);
 		expect(issues).toEqual([]);
-		expect(data.tasks.size).toBe(total);
+		expect(count(data, (t) => t.repeatOf === undefined)).toBe(total);
 		const edit = g.markers.edit!;
 		const top = [...data.tasks.values()].filter((t) => t.categoryId === g.markers.bigListId && t.parentId === null).sort(compareBySortKey);
 		expect(top.slice(0, 2).map((t) => t.id)).toEqual([edit.taskId, edit.repeatingId]);
-		expect(data.tasks.get(edit.taskId)).toMatchObject({ status: "open", recurrence: null, scheduled: null, deadline: null, tagKeys: [], priority: 0 });
-		expect(data.tasks.get(edit.repeatingId)).toMatchObject({ status: "open", recurrence: { anchor: TODAY, versions: [{ rule: { freq: "daily", interval: 1 } }] } });
+		expect(data.tasks.get(edit.taskId)).toMatchObject({ status: "open", repeat: null, scheduled: null, deadline: null, tagKeys: [], priority: 0 });
+		expect(data.tasks.get(edit.repeatingId)).toMatchObject({ status: "open", repeat: { rule: "FREQ=DAILY", start: { kind: "date", date: TODAY } } });
 		expect(g.markers.completeTaskIds).not.toContain(edit.taskId);
 		expect(g.markers.completeTaskIds).not.toContain(edit.repeatingId);
 		expect(g.markers.completeTaskIds.length).toBeGreaterThan(50);
 		expect(data.habits.get(edit.habitId)?.versions[0]).toMatchObject({ goal: { type: "binary" }, schedule: { kind: "daily" } });
 		expect([...data.checkins.values()].filter((c) => c.habitId === edit.habitId && c.date === TODAY)).toEqual([]);
-		expect(count(data, (t) => t.categoryId === edit.syncListId && t.status === "open" && t.parentId === null && t.recurrence === null)).toBeGreaterThanOrEqual(100);
+		expect(count(data, (t) => t.categoryId === edit.syncListId && t.status === "open" && t.parentId === null && t.repeat === null)).toBeGreaterThanOrEqual(100);
 		expect(count(data, (t) => t.parentId === g.markers.parentTaskId!)).toBeGreaterThanOrEqual(5);
 		expect(data.tags.get(g.markers.tagName.toLowerCase())?.displayName).toBe(g.markers.tagName);
 	});
@@ -200,7 +200,7 @@ describe("generateDb: counts", () => {
 		const { data } = load(g.text);
 		expect(count(data, (t) => t.parentId === g.markers.parentTaskId!)).toBe(100);
 		expect(count(data, (t) => t.categoryId === g.markers.bigListId && t.parentId === null)).toBe(5000 + 3);
-		expect(count(data, (t) => t.recurrence !== null)).toBe(501);
+		expect(count(data, (t) => t.repeat !== null)).toBe(501);
 		expect(count(data, (t) => t.scheduled?.kind === "datetime" && t.scheduled.local.startsWith("2026-10"))).toBeGreaterThan(600);
 	});
 
@@ -214,7 +214,8 @@ describe("generateDb: counts", () => {
 	});
 
 	// The matrix compares its rows over time, so its databases must not change. One hash per dimension, over all its sizes,
-	// of the text as schema 8 had it: that was the format when the results were measured, without the empty calendar links.
+	// of the text as schema 8 had it: that was the format when the results were measured. Its repeating tasks were stored in
+	// another form, so those of `repeating_tasks` are the ones to measure next.
 	it.each([
 		["tasks_total", "1800ca85dc88d516"],
 		["tasks_in_one_list", "2eb131bf1bb606ac"],
@@ -223,7 +224,7 @@ describe("generateDb: counts", () => {
 		["tags", "33efa78ef93a9258"],
 		["tag_depth", "ba2ddf9a348a4ab8"],
 		["subtasks_per_task", "a0cecf4e3f9296e4"],
-		["repeating_tasks", "e1f144a4260798c6"],
+		["repeating_tasks", "609299bb43072eb6"],
 		["calendar_month", "7e37b9339db11fa6"],
 		["habits", "96c27029dd4b25d4"],
 		["checkins", "c14b4110e6d64aa5"],
@@ -231,7 +232,7 @@ describe("generateDb: counts", () => {
 		["title_length", "afe00e7f13abc19b"],
 	])("the databases of %s are the ones the results in the matrix were measured with", (dimension, expected) => {
 		const hash = createHash("sha256");
-		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(asSchema8(generateDb(dimension, row.count, OPTS).text));
+		for (const row of rows.filter((r) => r.dimension === dimension)) hash.update(asSchema8(generateDb(dimension, row.count, OPTS).text).replace('\n"habits":[', '\n"occurrenceRecords":[],\n"occurrenceOverrides":[],\n"habits":['));
 		expect(hash.digest("hex").slice(0, 16)).toBe(expected);
 	});
 

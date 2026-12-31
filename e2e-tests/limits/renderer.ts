@@ -342,7 +342,7 @@ const stepFor = (kind, arg) => {
 			const date = () => textOf(rowOf(arg).querySelector(".cp-meta-date"));
 			const before = date();
 			// A repeating task stays, with its next date. Any other is shown as completed and leaves a moment later.
-			const repeats = session().app.store.state.tasks.get(arg).recurrence !== null;
+			const repeats = session().app.store.state.tasks.get(arg).repeat !== null;
 			return {
 				what: "the completed task " + arg,
 				click: () => box.click(),
@@ -517,8 +517,8 @@ const stepFor = (kind, arg) => {
 			// A repeating task asks before it moves.
 			const entry = need(
 				Array.from(appRoot().querySelectorAll(".cp-calendar .cp-cal-cell .cp-cal-entry")).find((el) => {
-					const { recurrence, status, scheduled } = tasks.get(el.dataset.taskId);
-					return recurrence === null && status === "open" && scheduled !== null && (scheduled.date || scheduled.local.slice(0, 10)) === dayOf(el).dataset.date && inWindow(el);
+					const { repeat, status, scheduled } = tasks.get(el.dataset.taskId);
+					return repeat === null && status === "open" && scheduled !== null && (scheduled.date || scheduled.local.slice(0, 10)) === dayOf(el).dataset.date && inWindow(el);
 				}),
 				"an entry of the month to move",
 			);

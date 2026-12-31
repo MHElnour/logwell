@@ -4,8 +4,9 @@ import { isListSynced } from "../app/syncMarks";
 import { type TaskView, type ViewList, buildBoard, buildList, completedScope, viewPreset, viewTitle } from "../app/views";
 import type { BoardColumn } from "../domain/board";
 import { type GroupBy, effectiveGroupBy, groupByOptions } from "../domain/groupBy";
-import { type QueryContext, type TaskFilter, countOpenEntries, emptyFilter, isOpenEntry } from "../domain/queries";
-import { type ID, INBOX_ID, type LocalDate, type Task } from "../domain/types";
+import { type QueryContext, type TaskFilter, countOpenEntries, emptyFilter } from "../domain/queries";
+import { isOpen } from "../domain/tasks";
+import { type ID, INBOX_ID, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { BoardView } from "./board/BoardView";
 import { TodayHabitsBlock, TodayHabitsColumn } from "./habits/TodayHabits";
@@ -41,23 +42,22 @@ export interface TasksSectionState extends Selection {
 }
 
 export function initialTasksState(): TasksSectionState {
-	return { view: { kind: "today" }, selectedId: null, selectedDay: null, text: "", filter: emptyFilter(), showCompleted: true, completedOpen: {}, boardMode: {}, sectionCollapsed: {}, groupBy: {} };
+	return { view: { kind: "today" }, selectedId: null, text: "", filter: emptyFilter(), showCompleted: true, completedOpen: {}, boardMode: {}, sectionCollapsed: {}, groupBy: {} };
 }
 
 /**
- * The state for showing `view` with `selectedId` selected, on `selectedDay` when given. Whatever the user left in this section must not hide the
+ * The state for showing `view` with `selectedId` selected. Whatever the user left in this section must not hide the
  * task asked for: the search text, any content filter (the sort stays) and the task's section when it was collapsed
  * (the list is grouped by section). The sort, the board mode and the Completed group hide no open task.
  */
-export function revealInTasks(ui: TasksSectionState, view: TaskView, selectedId: ID | null, task: Task | undefined, selectedDay: LocalDate | null = null): TasksSectionState {
-	if (selectedId === null) return { ...ui, view, selectedId, selectedDay: null, text: "" };
+export function revealInTasks(ui: TasksSectionState, view: TaskView, selectedId: ID | null, task: Task | undefined): TasksSectionState {
+	if (selectedId === null) return { ...ui, view, selectedId, text: "" };
 	const key = task === undefined ? null : sectionKey(task.categoryId, task.sectionId);
 	const collapsed = key !== null && ui.sectionCollapsed[key] === true;
 	return {
 		...ui,
 		view,
 		selectedId,
-		selectedDay,
 		text: "",
 		filter: { ...emptyFilter(), sort: ui.filter.sort },
 		sectionCollapsed: collapsed ? { ...ui.sectionCollapsed, [key]: false } : ui.sectionCollapsed,
@@ -123,19 +123,19 @@ export function TasksSection(props: {
 	const { groups, completed: completedEntries } = useActiveMemo(
 		props.visible,
 		() => (boardOn ? NO_LIST : buildList(state, view, ctx, ui.filter, ui.text, held, { groupBy, completed: showGroup, index })),
-		// `state` only supplies `tasks`, `occurrenceRecords` (the current occurrence of a series moves without its task changing), `occurrenceOverrides` (the notes of its days), `sections`, `categories` and `tags` here; `ctx` only its day, zone, week start and upcoming range.
-		[boardOn, showGroup, index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.sections, state.categories, state.tags, view, ui.filter, ui.text, held, groupBy, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		// `state` only supplies `tasks`, `sections`, `categories` and `tags` here; `ctx` only its day, zone, week start and upcoming range.
+		[boardOn, showGroup, index, state.tasks, state.sections, state.categories, state.tags, view, ui.filter, ui.text, held, groupBy, ctx.today, ctx.zone, ctx.upcomingDays],
 		NO_LIST,
 	);
 	const columns = useActiveMemo(
 		props.visible,
 		() => (boardOn ? buildBoard(state, view, ctx, ui.filter, ui.text, held, index) : NO_COLUMNS),
-		[boardOn, index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, state.sections, view, ui.filter, ui.text, held, ctx.today, ctx.zone, ctx.upcomingDays, ctx.weekStart],
+		[boardOn, index, state.tasks, state.sections, view, ui.filter, ui.text, held, ctx.today, ctx.zone, ctx.upcomingDays],
 		NO_COLUMNS,
 	);
 	const shownCount = useMemo(() => {
 		if (boardOn) {
-			return columns.reduce((n, c) => n + c.cards.reduce((m, card) => m + (isOpenEntry(card.entry) ? 1 : 0) + countOpenEntries(card.subtasks), 0), 0);
+			return columns.reduce((n, c) => n + c.cards.reduce((m, card) => m + (isOpen(card.entry.task) ? 1 : 0) + countOpenEntries(card.subtasks), 0), 0);
 		}
 		if (view.kind === "completed") return groups.reduce((n, g) => n + g.entries.length, 0);
 		return groups.reduce((n, g) => n + countOpenEntries(g.entries), 0);
@@ -164,7 +164,7 @@ export function TasksSection(props: {
 			);
 		}, 0);
 	};
-	const { select, selectedDay } = useSelection(host, ui, setUi);
+	const select = useSelection(setUi);
 	const showCategory = view.kind !== "category" && view.kind !== "inbox";
 	const mainRef = useRef<HTMLElement>(null);
 	// The view with its sort and its search text; and how that is laid out.
@@ -260,7 +260,6 @@ export function TasksSection(props: {
 								ctx={ctx}
 								columns={columns}
 								selectedId={ui.selectedId}
-								selectedDay={selectedDay}
 								showCategory={showCategory}
 								leading={view.kind === "today" ? <TodayHabitsColumn host={host} today={ctx.today} /> : undefined}
 								subtaskCounts={subtaskCounts}
@@ -291,7 +290,6 @@ export function TasksSection(props: {
 									groups={groups}
 									ctx={ctx}
 									selectedId={ui.selectedId}
-									selectedDay={selectedDay}
 									showCategory={showCategory}
 									emptyText={ui.text !== "" ? "No tasks match." : EMPTY_TEXT[view.kind]}
 									label={viewTitle(view, state)}
@@ -323,7 +321,7 @@ export function TasksSection(props: {
 					</>
 				)}
 			</main>
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
 		</div>
 	);
 }

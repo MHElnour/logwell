@@ -1,7 +1,7 @@
 import { DomainError } from "./errors";
 import { compareByCreation, compareBySortKey, compareSortKeys } from "./sortKey";
 import { normalizedText, wholeNumber } from "./text";
-import { type Category, type ID, INBOX_ID, type Recurrence, type Section, TAG_COLORS, type Task } from "./types";
+import { type Category, type ID, INBOX_ID, isOneOf, type Section, TAG_COLORS, type Task } from "./types";
 
 // Pure task and category rules.
 
@@ -49,7 +49,7 @@ export function requireIconName(icon: string | null, current: string | null | un
 
 /** A list or habit color is one of the palette, or null for the default. Returns the color it was given. */
 export function requireColor<T extends string | null>(color: T): T {
-	if (color !== null && !(TAG_COLORS as readonly string[]).includes(color)) {
+	if (color !== null && !isOneOf(TAG_COLORS, color)) {
 		throw new DomainError("InvalidValue", "That color is not available.");
 	}
 	return color;
@@ -122,28 +122,15 @@ export function isOpen(task: Task): boolean {
 }
 
 /**
- * A repeating task whose repeat still runs: a series, not ended (`endedAt`), and open. Complete, Skip, Edit repeat
- * and Stop repeating act on its occurrences. Any other task, a series that has ended included, is a plain task to
- * them: a stopped series is completed, and one a hand edit or a sync left ended but open completes as a plain task.
- */
-export function isActiveSeries(task: Task): task is Task & { recurrence: Recurrence } {
-	return task.recurrence !== null && task.recurrence.endedAt === null && task.status === "open";
-}
-
-/**
- * Has a date a view can place: a schedule, a deadline, or a repeat rule (its occurrences). Only these tasks can be in
- * Today, Upcoming or on the calendar.
+ * Has a date a view can place: a schedule or a deadline. Only these tasks can be in Today, Upcoming or on the calendar.
  */
 export function isDated(task: Task): boolean {
-	return task.scheduled !== null || task.deadline !== null || task.recurrence !== null;
+	return task.scheduled !== null || task.deadline !== null;
 }
 
-/**
- * An open task the calendar's Unscheduled drawer lists: no schedule and no repeat rule; a deadline is allowed (a
- * deadline-only task is in the drawer). A repeating task has no schedule of its own (its dates are the series), so it is never unscheduled.
- */
+/** An open task the calendar's Unscheduled drawer lists: no schedule; a deadline is allowed. */
 export function isUnscheduled(task: Task): boolean {
-	return isOpen(task) && task.scheduled === null && task.recurrence === null;
+	return isOpen(task) && task.scheduled === null;
 }
 
 export function subtasksOf(tasks: Iterable<Task>, parentId: ID): Task[] {
@@ -175,6 +162,14 @@ export function subtaskCounts(tasks: Iterable<Task>): Map<ID, SubtaskCount> {
 
 export function compareTasksBySortKey(a: Task, b: Task): number {
 	return compareSortKeys(a.sortKey, b.sortKey) || compareByCreation(a, b);
+}
+
+/** Newest `completedAt` first; ties by sort key. */
+export function compareNewestFirst(a: Task, b: Task): number {
+	const ca = a.completedAt ?? "";
+	const cb = b.completedAt ?? "";
+	if (ca !== cb) return ca < cb ? 1 : -1;
+	return compareTasksBySortKey(a, b);
 }
 
 /** Whether a task in the list `categoryId` may be in `section`: the section exists and is in that list. */

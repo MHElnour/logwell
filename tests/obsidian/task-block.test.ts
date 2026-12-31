@@ -599,7 +599,7 @@ describe("the block processor", () => {
 			const a = (await s.h.app.tasks.create({ title: "A" })).task;
 			const { el } = s.block("list: Inbox");
 			rows(el)[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-			expect(s.openTask).toHaveBeenCalledWith(a.id, undefined);
+			expect(s.openTask).toHaveBeenCalledWith(a.id);
 		});
 
 		it("Open in Logwell opens the view that matches the filters", async () => {
@@ -636,27 +636,6 @@ describe("the block processor", () => {
 			s.h.clock.set("2026-10-02T10:00:00.000Z");
 			await vi.advanceTimersByTimeAsync(TICK_MS + REFRESH_MS + 10);
 			expect(titles(el)).toEqual(["Due"]);
-		});
-
-		it("#264: a repeating task moves to the new day after midnight, and a row drawn before it completes the date it shows", async () => {
-			vi.useFakeTimers();
-			const s = await setup();
-			const daily = { rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } as never;
-			await s.h.app.tasks.create({ title: "Water", scheduled: { kind: "date", date: "2026-09-25" }, repeat: daily });
-			const { el } = s.block("scheduled: today");
-			expect(titles(el)).toEqual(["Water"]);
-			s.h.clock.set("2026-10-01T22:05:00.000Z"); // 00:05 on Oct 2 in Berlin
-			const recorded = () => [...s.h.app.store.state.occurrenceRecords.values()].map((r) => [r.occurrenceDate, r.status]);
-			const check = async () => {
-				el.querySelector("input.cp-task-checkbox")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-				await vi.advanceTimersByTimeAsync(0);
-			};
-			await check();
-			expect(recorded()).toEqual([["2026-10-01", "done"]]);
-			await vi.advanceTimersByTimeAsync(TICK_MS + REFRESH_MS + 10);
-			expect(titles(el)).toEqual(["Water"]);
-			await check();
-			expect(recorded()).toEqual([["2026-10-01", "done"], ["2026-10-02", "done"]]);
 		});
 
 		it("a due block follows the day for a deadline", async () => {
@@ -1207,9 +1186,8 @@ describe("the block processor", () => {
 	describe("#222: a block with status: completed", () => {
 		const daily = { rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } as never;
 		const todayAt = (s: Setup) => ({ kind: "date" as const, date: s.h.app.queryContext().today });
-		const opens = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".cp-task-row")].map((r) => r.dataset.occurrence ?? null);
 
-		it("draws completed tasks and a done occurrence, and redraws when a task is completed", async () => {
+		it("draws completed tasks and a completed day, and redraws when a task is completed", async () => {
 			const s = await setup();
 			const a = (await s.h.app.tasks.create({ title: "A" })).task;
 			await s.h.app.tasks.create({ title: "B" });
@@ -1217,27 +1195,17 @@ describe("the block processor", () => {
 			await s.h.app.tasks.complete(a.id);
 			await s.h.app.recurrence.complete(water.id);
 			const { el } = s.block("status: completed\nlist: Inbox");
-			expect(new Set(titles(el))).toEqual(new Set(["A", "Water \u00b7 Today"]));
-			expect(opens(el).filter((d) => d !== null)).toHaveLength(1);
+			expect(new Set(titles(el))).toEqual(new Set(["A", "Water"]));
 			expect([...el.querySelectorAll(".cp-block-chip")].map((c) => c.textContent)).toEqual(["status: completed", "list: Inbox"]);
 			vi.useFakeTimers();
 			const b = [...s.h.app.store.state.tasks.values()].find((t) => t.title === "B")!;
 			await s.h.app.tasks.complete(b.id);
 			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(new Set(titles(el))).toEqual(new Set(["A", "B", "Water \u00b7 Today"]));
+			expect(new Set(titles(el))).toEqual(new Set(["A", "B", "Water"]));
 			expect(el.querySelector(".cp-block-count")!.textContent).toBe("3 tasks");
 		});
 
-		it("#221: a click on a done occurrence opens the task on that day", async () => {
-			const s = await setup();
-			const water = (await s.h.app.tasks.create({ title: "Water", scheduled: todayAt(s), repeat: daily })).task;
-			await s.h.app.recurrence.complete(water.id);
-			const { el } = s.block("status: completed\nlist: Inbox");
-			el.querySelector(".cp-task-row")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-			expect(s.openTask).toHaveBeenCalledWith(water.id, todayAt(s).date);
-		});
-
-		it("redraws when an occurrence record changes", async () => {
+		it("redraws when a repeating task is completed: its day appears as a completed row", async () => {
 			const s = await setup();
 			const water = (await s.h.app.tasks.create({ title: "Water", scheduled: todayAt(s), repeat: daily })).task;
 			const { el } = s.block("status: completed\nlist: Inbox");
@@ -1245,14 +1213,7 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			await s.h.app.recurrence.complete(water.id);
 			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(titles(el)).toEqual(["Water \u00b7 Today"]);
-			expect(opens(el)).toEqual([todayAt(s).date]);
-			const date = opens(el)[0]!;
-			await s.h.app.recurrence.reopen(water.id, date);
-			// A done occurrence row is never held: it leaves with the redraw.
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(titles(el)).toEqual([]);
-			expect(text(el)).toBe("No tasks found.");
+			expect(titles(el)).toEqual(["Water"]);
 		});
 
 		it("a task edit that no completed row can show does not run the query again", async () => {
@@ -1267,18 +1228,6 @@ describe("the block processor", () => {
 			await s.h.app.tasks.update(open.id, { title: "Open, edited" });
 			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
 			expect(runs()).toBe(before);
-		});
-
-		it("a repeating task whose edit makes its done occurrences match enters the block", async () => {
-			const s = await setup();
-			const water = (await s.h.app.tasks.create({ title: "Water", scheduled: todayAt(s), repeat: daily })).task;
-			await s.h.app.recurrence.complete(water.id);
-			const { el } = s.block("status: completed\nlist: Inbox\npriority: high");
-			expect(titles(el)).toEqual([]);
-			vi.useFakeTimers();
-			await s.h.app.tasks.update(water.id, { priority: 1 });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(titles(el)).toEqual(["Water \u00b7 Today"]);
 		});
 
 		it("Open in Logwell opens the Completed view", async () => {

@@ -1,16 +1,16 @@
 import type { ComponentChild } from "preact";
 import { NOT_SYNCED_TITLE, notSyncedReason } from "../app/syncMarks";
-import { type ListEntry, type QueryContext, isDeadlineMissed, noteOf, specDate } from "../domain/queries";
-import { occurrenceDateOf, recordsOf } from "../domain/recurrence";
+import { type ListEntry, type QueryContext, isDeadlineMissed } from "../domain/queries";
+import { isRepeatingTask } from "../domain/repeatMoves";
 import { tagLabel } from "../domain/tags";
-import { type SubtaskCount, isActiveSeries } from "../domain/tasks";
+import type { SubtaskCount } from "../domain/tasks";
 import { pluralWord } from "../domain/text";
 import type { Category, DateSpec, LocalDate, Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { DualText, Icon, IconButton, hueClass } from "./common";
+import { DualText, Icon, hueClass } from "./common";
 import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
-import { type DateTone, absoluteDate, dateTone, formatDateSpec, formatDuration, movedText, rowDateText } from "./format";
+import { type DateTone, dateTone, formatDateSpec, formatDuration, rowDateText } from "./format";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { quadrantWords } from "./matrix/quadrants";
@@ -31,9 +31,9 @@ export function toneOf(done: boolean, due: DateSpec | null, ctx: QueryContext): 
  * that leaves no text. A task with only a deadline shows it here, with the alarm clock (alone when the heading names its day):
  * the alarm clock always means "deadline", and a missed one is red by its tone.
  */
-export function dueMark(host: UiHost, entry: ListEntry, due: DateSpec, tone: DateTone, ctx: QueryContext, groupDay: LocalDate | null) {
+export function dueMark(host: UiHost, task: Task, due: DateSpec, tone: DateTone, ctx: QueryContext, groupDay: LocalDate | null) {
 	const text = rowDateText(due, ctx.zone, ctx.today, groupDay);
-	if (entry.schedule !== null) return text === "" ? null : <span class={`cp-meta-date is-${tone}`}>{text}</span>;
+	if (task.scheduled !== null) return text === "" ? null : <span class={`cp-meta-date is-${tone}`}>{text}</span>;
 	return (
 		<span class={`cp-meta-date is-${tone} is-deadline`} title="Deadline">
 			<Icon host={host} icon={ICON.deadline} />
@@ -44,9 +44,8 @@ export function dueMark(host: UiHost, entry: ListEntry, due: DateSpec, tone: Dat
 }
 
 /** The deadline alarm clock, beside a schedule; nothing for a task without both. */
-export function deadlineMark(host: UiHost, entry: ListEntry, ctx: QueryContext) {
-	const { task } = entry;
-	if (entry.schedule === null || task.deadline === null) return null;
+export function deadlineMark(host: UiHost, task: Task, ctx: QueryContext) {
+	if (task.scheduled === null || task.deadline === null) return null;
 	return (
 		<span class={`cp-meta-deadline${isDeadlineMissed(task, ctx) ? " is-missed" : ""}`} title="Deadline">
 			<Icon host={host} icon={ICON.deadline} />
@@ -80,26 +79,8 @@ export function subtaskMark(total: number, counts: SubtaskCount | undefined) {
 	return <span class="cp-meta-subtasks">{`${counts?.done ?? 0}/${total} ${pluralWord(total, "subtask")}`}</span>;
 }
 
-/**
- * The description-note mark. On the row of a done day it is a button that opens the note of that day, without
- * selecting the row. The note is looked up at the click: a rename does not redraw the row, and a note that is gone is
- * left to the row, whose details offer to relink it.
- */
-export function noteMark(host: UiHost, { task, occurrence, schedule }: ListEntry, ctx: QueryContext) {
-	if (occurrence !== null) {
-		const day = occurrence.date;
-		const open = (e: MouseEvent) => {
-			const note = noteOf(task, host.app.queryContext(), day);
-			if (note === null || !host.app.tasks.noteExists(note.path)) return;
-			e.stopPropagation();
-			host.openNote(note.path, e.altKey);
-		};
-		return (
-			<span class="cp-meta-note" onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !e.metaKey && !e.ctrlKey && e.stopPropagation()}>
-				<IconButton host={host} icon={ICON.note} label={`Open note of ${absoluteDate(specDate(schedule, ctx.zone) ?? day, ctx.today)}`} onClick={open} />
-			</span>
-		);
-	}
+/** The description-note mark. */
+export function noteMark(host: UiHost) {
 	return (
 		<span class="cp-meta-note" aria-label="Has description note" role="img">
 			<Icon host={host} icon={ICON.note} />
@@ -154,21 +135,6 @@ export function matrixMark(task: Task) {
 	);
 }
 
-/** The moved icon on a repeating task whose date shown was moved alone; nothing otherwise. Compared by `sameMoves`. */
-export function movedMark(host: UiHost, state: DbData, { task, schedule }: ListEntry, ctx: QueryContext) {
-	// Most tasks have no moved date, and then this costs one lookup.
-	if (schedule === null || ctx.movesOf(task.id).size === 0) return null;
-	const records = recordsOf(state.occurrenceRecords, task.id);
-	const text = movedText(task, occurrenceDateOf(task, records, schedule, ctx), ctx, records);
-	if (text === null) return null;
-	return (
-		<span class="cp-meta-moved" title={text}>
-			<Icon host={host} icon={ICON.moved} />
-			<span class="cp-sr-only">{text}</span>
-		</span>
-	);
-}
-
 interface MarkOptions {
 	showCategory: boolean;
 	showMatrix: boolean;
@@ -176,7 +142,7 @@ interface MarkOptions {
 }
 
 /**
- * A task's marks, in their one order: list, tags, then `rest` (deadline, moved, repeat, subtasks, note, time, matrix
+ * A task's marks, in their one order: list, tags, then `rest` (deadline, repeat, subtasks, note, time, matrix
  * flags, "Not synced"), which is null when none of those is there. `showCategory` and `showMatrix` are false in the places
  * where the list or the flags are said elsewhere; `subtasks` is the parent's totals (a subtask shows none).
  */
@@ -185,16 +151,14 @@ export function metaMarks(host: UiHost, state: DbData, entry: ListEntry, ctx: Qu
 	const category = o.showCategory ? state.categories.get(task.categoryId) : undefined;
 	const list = category === undefined ? null : listMark(category);
 	const tags = tagMarks(state, task.tagKeys);
-	const repeats = entry.occurrence === null && isActiveSeries(task);
 	const rest = [
-		deadlineMark(host, entry, ctx),
-		repeats ? movedMark(host, state, entry, ctx) : null,
-		repeats ? <RepeatChip host={host} task={task} today={ctx.today} zone={ctx.zone} /> : null,
+		deadlineMark(host, task, ctx),
+		isRepeatingTask(task) ? <RepeatChip host={host} task={task} today={ctx.today} zone={ctx.zone} /> : null,
 		subtaskMark(task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks),
-		noteOf(task, ctx, entry.occurrence?.date) === null ? null : noteMark(host, entry, ctx),
+		task.descriptionNote === null ? null : noteMark(host),
 		timeMark(host, state, task),
 		o.showMatrix ? matrixMark(task) : null,
-		entry.occurrence === null ? notSyncedMark(state, task) : null,
+		notSyncedMark(state, task),
 	];
 	return { list, tags, rest: rest.every((mark) => mark === null) ? null : rest };
 }

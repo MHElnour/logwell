@@ -80,7 +80,7 @@ describe("the hold in a task block", () => {
 	// tasks it showed last time (not a status map of every task), and uses the timers of its own window.
 
 	const task = (status: Task["status"], id = "a"): Task => ({ id, title: id.toUpperCase(), status }) as Task;
-	const entry = (t: Task): ListEntry => ({ task: t, depth: 0, parentTitle: null, schedule: null, occurrence: null });
+	const entry = (t: Task): ListEntry => ({ task: t, depth: 0, parentTitle: null });
 
 	/** A task map that only answers `get`: iterating it fails the test. */
 	class GetOnly extends Map<ID, Task> {
@@ -212,16 +212,6 @@ describe("the hold in a task block", () => {
 			await draw([], []);
 			expect(held.size).toBe(0);
 			expect(vi.getTimerCount()).toBe(0);
-		});
-
-		it("#222: does not hold a done occurrence row, and it does not release its task's own held row", async () => {
-			const row = { ...entry(task("completed")), occurrence: { date: "2026-10-11", status: "done" as const } };
-			await draw([row], [task("completed")]);
-			await draw([], [task("open")]);
-			expect(held.size).toBe(0);
-			await draw([entry(task("completed")), row], [task("completed")]);
-			await draw([row], [task("open")]);
-			expect(held.has("a")).toBe(true);
 		});
 
 		it("an unchanged entries list takes no new look", async () => {

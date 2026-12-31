@@ -1,9 +1,9 @@
-import type { CalendarLink, Category, Checkin, FocusSession, Habit, Instant, OccurrenceOverride, OccurrenceRecord, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
+import type { CalendarLink, Category, Checkin, FocusSession, Habit, Instant, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
 import { INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
-import { occurrenceRecordId } from "../domain/recurrence";
 
 // The `.cpbase` data model. One JSON document with a header
-// and one array per collection. In memory each collection is a Map by ID.
+// and one array per collection. In memory each collection is a Map by ID. What only files before v9 hold is in
+// `oldRepeats.ts`.
 
 export const DB_FORMAT = "checkpoint-db";
 /** The file extension of a database, without the dot (the form of `TFile.extension`). */
@@ -19,7 +19,9 @@ export const DB_EXTENSION = "cpbase";
  * device opens it read-only instead of writing the file back without the notes of the days.
  * v8 allows a moved date (`OccurrenceOverride.movedTo`, with or without a note) and keeps what a done or skipped date was
  * due (`OccurrenceRecord.due`), so a schema 7 device opens it read-only instead of dropping the moved dates.
- * v9 adds `calendarLinks`, so a schema 8 device opens it read-only instead of writing the file back without them.
+ * v9 adds `calendarLinks`, and a repeating task is a normal task with a `Task.repeat`, its completed days tasks of their own
+ * (`Task.repeatOf`): `Task.recurrence`, `occurrenceRecords` and `occurrenceOverrides` are read from older files only. A
+ * schema 8 device opens it read-only instead of writing the file back without them.
  */
 export const CURRENT_SCHEMA_VERSION = 9;
 export const HISTORY_LIMIT = 50;
@@ -101,8 +103,6 @@ export interface DbCollections {
 	sections: ReadonlyMap<string, Section>;
 	tags: ReadonlyMap<string, Tag>;
 	tasks: ReadonlyMap<string, Task>;
-	occurrenceRecords: ReadonlyMap<string, OccurrenceRecord>;
-	occurrenceOverrides: ReadonlyMap<string, OccurrenceOverride>;
 	habits: ReadonlyMap<string, Habit>;
 	checkins: ReadonlyMap<string, Checkin>;
 	focusSessions: ReadonlyMap<string, FocusSession>;
@@ -119,14 +119,12 @@ export interface DbData extends DbCollections {
 	meta: DbMeta;
 }
 
-/** File order of the collections. */
+/** The collections of a file, in their order. */
 export const COLLECTIONS: readonly CollectionName[] = [
 	"categories",
 	"sections",
 	"tags",
 	"tasks",
-	"occurrenceRecords",
-	"occurrenceOverrides",
 	"habits",
 	"checkins",
 	"focusSessions",
@@ -135,10 +133,6 @@ export const COLLECTIONS: readonly CollectionName[] = [
 	"syncLinks",
 	"calendarLinks",
 ];
-
-export function isCollectionName(value: unknown): value is CollectionName {
-	return typeof value === "string" && (COLLECTIONS as readonly string[]).includes(value);
-}
 
 interface CollectionSpec {
 	/** Fixed key order on write; unknown keys follow in sorted order. */
@@ -152,8 +146,6 @@ const byField =
 	(field: string) =>
 	(r: Record<string, unknown>): string =>
 		String(r[field]);
-/** The id of a record of one day of a task. */
-const byTaskDay = (r: Record<string, unknown>): string => occurrenceRecordId(String(r.taskId), String(r.occurrenceDate));
 
 const TASK_SPEC: CollectionSpec = {
 	keyOrder: [
@@ -172,7 +164,8 @@ const TASK_SPEC: CollectionSpec = {
 		"priority",
 		"status",
 		"completedAt",
-		"recurrence",
+		"repeat",
+		"repeatOf",
 		"sortKey",
 		"createdAt",
 		"modifiedAt",
@@ -189,7 +182,7 @@ const TASK_SPEC: CollectionSpec = {
 		important: false,
 		priority: 0,
 		completedAt: null,
-		recurrence: null,
+		repeat: null,
 	},
 	idOf: byField("id"),
 };
@@ -211,18 +204,6 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 		idOf: byField("key"),
 	},
 	tasks: TASK_SPEC,
-	// Typed in v4; v8 adds `due`. `auto: false` and `completedOn: null` are left out on write.
-	occurrenceRecords: {
-		keyOrder: ["taskId", "occurrenceDate", "status", "resolvedAt", "auto", "completedOn", "due"],
-		defaults: { auto: false, completedOn: null },
-		idOf: byTaskDay,
-	},
-	// Added in v7, keyed like `occurrenceRecords`. v8 adds `movedTo`; `note: null` is left out on write.
-	occurrenceOverrides: {
-		keyOrder: ["taskId", "occurrenceDate", "note", "movedTo", "modifiedAt"],
-		defaults: { note: null },
-		idOf: byTaskDay,
-	},
 	// Typed without a schema bump (v3). Nested values (versions) are written with sorted keys.
 	habits: {
 		keyOrder: ["id", "name", "icon", "color", "timeOfDay", "reminder", "archivedAt", "sortKey", "createdAt", "modifiedAt", "versions"],
@@ -258,7 +239,7 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 	},
 	savedFilters: { keyOrder: ["id"], defaults: {}, idOf: byField("id") },
 	trash: { keyOrder: ["batchId", "deletedAt", "tasks"], defaults: {}, idOf: byField("batchId") },
-	// Keyed `kind:logwellId`, derived like an occurrence record's key.
+	// Keyed `kind:logwellId`; the key is derived, not stored.
 	syncLinks: {
 		keyOrder: ["kind", "logwellId", "ttId", "ttProjectId", "etag", "base", "noteBySync", "noteBase", "noteItems", "lastPulledAt", "pendingDelete", "mode", "modifiedAt"],
 		defaults: { ttProjectId: null, etag: null, base: {}, noteBySync: false, lastPulledAt: null, pendingDelete: false, mode: "sync" },
@@ -279,18 +260,11 @@ export function recordId(collection: CollectionName, record: unknown): string {
 /** When a record was last edited, to compare two versions of it: modifiedAt, or the closest equivalent; "" when it has none. */
 export function recordTimestamp(record: unknown): string {
 	const r = record as Record<string, unknown>;
-	for (const k of ["modifiedAt", "deletedAt", "finalizedAt", "resolvedAt", "createdAt"]) {
+	for (const k of ["modifiedAt", "deletedAt", "finalizedAt", "createdAt"]) {
 		const v = r[k];
 		if (typeof v === "string") return v;
 	}
 	return "";
-}
-
-/** Whether a task, live or in a trash entry, matches `pred`. */
-export function someTask(data: Pick<DbCollections, "tasks" | "trash">, pred: (task: Task) => boolean): boolean {
-	for (const t of data.tasks.values()) if (pred(t)) return true;
-	for (const e of data.trash.values()) if (e.tasks.some(pred)) return true;
-	return false;
 }
 
 /** A `[]` or `{}` default matches any empty list or object. */
@@ -361,8 +335,6 @@ export function emptyCollections(): MutableCollections {
 		sections: new Map(),
 		tags: new Map(),
 		tasks: new Map(),
-		occurrenceRecords: new Map(),
-		occurrenceOverrides: new Map(),
 		habits: new Map(),
 		checkins: new Map(),
 		focusSessions: new Map(),

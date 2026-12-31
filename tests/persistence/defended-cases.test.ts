@@ -950,7 +950,7 @@ describe("the file is from an older Logwell", () => {
 		await a.store.open();
 		if (open) await arrive(a, text, true);
 		expect(backupsBeforeUpgrade(a)).toEqual([text]);
-		expect(a.events.filter((e) => e.type === "migrated")).toEqual([{ type: "migrated", from: version, to: CURRENT_SCHEMA_VERSION }]);
+		expect(a.events.filter((e) => e.type === "migrated")).toMatchObject([{ from: version, to: CURRENT_SCHEMA_VERSION }]);
 		expect(load(a.dbText())).toEqual(a.store.data);
 		expect(collectionsOf(a.store.data)).toEqual(collectionsOf(load(text)));
 		await a.store.close();

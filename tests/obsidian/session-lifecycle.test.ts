@@ -2,16 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settle } from "../ui/app-helpers";
 import { FocusService } from "../../src/app/FocusService";
-import { RecurrenceService } from "../../src/app/RecurrenceService";
+import { TaskService } from "../../src/app/TaskService";
 import { DbSession } from "../../src/obsidian/session";
-import { plainRule } from "../../src/domain/recurrence";
 import { SAVE_DEBOUNCE_MS } from "../../src/persistence/CpbaseStore";
 import { CURRENT_SCHEMA_VERSION, createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { atSchema, descendant, emptyDbText, frozenText, load, makeTask, withTask } from "../persistence/fixtures";
 import { type FakeApp, fakeApp, fileOf, loadPlugin } from "./fake-vault";
 
-// The plugin's database lifecycle over a fake vault: opening (migration and repair notices, ending exhausted series),
+// The plugin's database lifecycle over a fake vault: opening (migration and repair notices, repeats of older files),
 // switching databases, closing a session (and what it cannot keep), "Open conflict view", the active database deleted
 // and recreated, and unloading while a database opens.
 
@@ -205,9 +204,20 @@ describe("opening a database", () => {
 		expect(fake.files.get(PATH)).toBe(text);
 	});
 
-	// A series whose end was reached outside a write (here a count already used up by its records) is ended when the
-	// database opens, like the Trash purge.
-	it("ends a series whose count its records reached; a live series is not", async () => {
+	it("an upgrade names what only the backup still has, and says nothing about it when there is none", async () => {
+		vi.setSystemTime(FIXTURE_WRITTEN_AT);
+		for (const version of [7, 8]) {
+			const fake = fakeApp();
+			fake.files.set(PATH, frozenText(version));
+			await loadPlugin(fake, PATH);
+		}
+		expect(upgrades()).toEqual([
+			"The database was upgraded from schema 7 to 9. A backup was taken first.",
+			"The database was upgraded from schema 8 to 9. A backup was taken first. Only the backup still has: 1 link to a note of a day that was not completed. 2 coming dates of repeating tasks that were moved on their own.",
+		]);
+	});
+
+	it("completes a repeating task of an older file whose count its done days reached; a live one goes on", async () => {
 		const RENT = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 		const GYM = "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8";
 		const fake = fakeApp();
@@ -216,9 +226,8 @@ describe("opening a database", () => {
 		fake.files.set(PATH, text);
 		const plugin = await loadPlugin(fake, PATH);
 		const tasks = plugin.session!.store.data.tasks;
-		expect(tasks.get(RENT)?.status).toBe("completed");
-		expect(typeof tasks.get(RENT)?.recurrence?.endedAt).toBe("string");
-		expect(tasks.get(GYM)).toMatchObject({ status: "open", recurrence: { endedAt: null } });
+		expect(tasks.get(RENT)).toMatchObject({ status: "completed", completedAt: "2026-09-01T18:00:00.000Z", repeat: null });
+		expect(tasks.get(GYM)).toMatchObject({ status: "open", repeat: { rule: "FREQ=WEEKLY;BYDAY=TU,TH" } });
 		await plugin.session!.store.flush();
 		expect(fake.files.get(PATH)).toContain(`"id":"${RENT}"`);
 		expect(fake.files.get(PATH)).not.toContain('"title":"Pay rent","categoryId":"inbox","status":"open"');
@@ -623,39 +632,14 @@ describe("#134: failures that used to show nothing", () => {
 		const session = plugin.session!;
 		const failure = new Error("disk error");
 		vi.spyOn(session.app.tasks, "purgeExpired").mockRejectedValueOnce(failure);
-		const endSeries = vi.spyOn(session.app.recurrence, "endExhaustedSeries");
 		await expect(session.hourlyCleanup()).resolves.toBeUndefined();
 		expect(notices.errors).toEqual([failure]);
 		expect(notices.contexts[0]).toMatch(/Trash/);
-		expect(endSeries).not.toHaveBeenCalled();
 
 		const { DomainError } = await import("../../src/domain/errors");
 		vi.spyOn(session.app.tasks, "purgeExpired").mockRejectedValueOnce(new DomainError("ReadOnly", "read-only"));
 		await expect(session.hourlyCleanup()).resolves.toBeUndefined();
 		expect(notices.errors).toEqual([failure]);
-	});
-
-	it("#264: a subtask checked for a missed day is unchecked on open and by the hourly cleanup", async () => {
-		const on = (day: string) => vi.setSystemTime(new Date(`2026-10-${day}T10:00:00.000Z`));
-		on("04");
-		const fake = setup();
-		const recurrence = { anchor: "2026-10-04", versions: [{ effectiveFrom: "2026-10-04", rule: plainRule("daily") }], end: { kind: "never" as const }, endedAt: null };
-		fake.files.set(A, descendant(fake.files.get(A)!, (d) => {
-			const parent = withTask(d, makeTask("series", { recurrence })).next;
-			return withTask(parent, makeTask("sub", { parentId: "series", status: "completed", completedAt: "2026-10-04T09:00:00.000Z" })).next;
-		}, "r-subtask00001"));
-		on("05");
-		const plugin = await loadPlugin(fake, A);
-		const session = plugin.session!;
-		const status = () => session.app.store.state.tasks.get("sub")!.status;
-		expect(status()).toBe("open");
-		await session.app.tasks.complete("sub");
-		await session.hourlyCleanup();
-		expect(status()).toBe("completed");
-		on("06");
-		await session.hourlyCleanup();
-		expect(status()).toBe("open");
-		expect(notices.errors).toEqual([]);
 	});
 
 	it("#134: a settings save that fails after following a moved database is shown", async () => {
@@ -1096,7 +1080,7 @@ describe("unloading while a database opens or a switch runs", () => {
 		const fake = setup();
 		const plugin = await loadPlugin(fake, A);
 		const sessions = trackSessions();
-		vi.spyOn(RecurrenceService.prototype, "endExhaustedSeries").mockRejectedValue(new Error("Could not end the series."));
+		vi.spyOn(TaskService.prototype, "purgeExpired").mockRejectedValue(new Error("Could not purge the Trash."));
 		await plugin.setActiveDatabase(B);
 		expect(plugin.session).toBeNull();
 		expect(sessions.opened.map((s) => s.path)).toEqual([B]);

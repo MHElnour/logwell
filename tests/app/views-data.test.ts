@@ -6,11 +6,12 @@ import { emptyFilter } from "../../src/domain/queries";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { loadText } from "../../src/persistence/CpbaseStore";
 import { serializeDb } from "../../src/persistence/serializer";
-import { atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, withTask } from "../persistence/fixtures";
+import { asOld, atSchema, BACKUP_ROOT, CALENDAR, DB_PATH, descendant, emptyDbText, load, makeCalendarLink, makeTask, oldText, withTask } from "../persistence/fixtures";
 import { type AppHarness, appHarness, makeReadOnly } from "./harness";
 import { CURRENT_SCHEMA_VERSION } from "../../src/persistence/schema";
 import type { SyncLink } from "../../src/domain/types";
 import { rule } from "../domain/recurrence-fixtures";
+import { done, series } from "../persistence/old-repeats-fixtures";
 import { drainPromises } from "../helpers";
 
 describe("views, export and import", () => {
@@ -167,7 +168,7 @@ describe("views, export and import", () => {
 			const h = await appHarness();
 			h.notes.files.set("n.md", "Contains the Needle somewhere");
 			const { task } = await h.app.tasks.create({ title: "Hay", notePath: "n.md" });
-			const links = linkedNotes(h.app.store.state.tasks, h.app.queryContext());
+			const links = linkedNotes(h.app.store.state.tasks);
 			expect([...links]).toEqual([["n.md", [task.id]]]);
 			const ids = await searchNoteContent(links, "needle", h.notes);
 			expect([...ids]).toEqual([task.id]);
@@ -183,11 +184,11 @@ describe("views, export and import", () => {
 			h.notes.files.set("m.md", "needle");
 			const a = (await h.app.tasks.create({ title: "A", notePath: "n.md" })).task;
 			await h.app.tasks.create({ title: "B", notePath: "m.md" });
-			const first = linkedNotes(h.app.store.state.tasks, h.app.queryContext());
+			const first = linkedNotes(h.app.store.state.tasks);
 			await h.app.tasks.update(a.id, { title: "A2" });
-			expect(linkedNotes(h.app.store.state.tasks, h.app.queryContext(), first)).toBe(first);
+			expect(linkedNotes(h.app.store.state.tasks, first)).toBe(first);
 			await h.app.tasks.unlinkNote(a.id);
-			const second = linkedNotes(h.app.store.state.tasks, h.app.queryContext(), first);
+			const second = linkedNotes(h.app.store.state.tasks, first);
 			expect(second).not.toBe(first);
 			expect([...second.keys()]).toEqual(["m.md"]);
 			h.notes.reads.length = 0;
@@ -311,17 +312,19 @@ describe("views, export and import", () => {
 
 		it.each(["importReplace", "importMerge"] as const)("#13: a backup from before done days kept their time brings it along (%s), and a later rule change leaves it", async (how) => {
 			const source = await appHarness();
-			const nine = rule({ freq: "weekly", time: "09:00", tz: "Europe/Berlin" });
-			const { task } = await source.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: TODAY }, repeat: { rule: nine } });
-			await source.app.recurrence.complete(task.id);
-			const backup = atSchema(source.app.data.exportJson(), 7).replace(/,"due":\{[^}]*\}/u, "");
+			const nine = rule({ freq: "weekly", weekdays: ["TH"], time: "09:00", tz: "Europe/Berlin" });
+			const { task } = await source.app.tasks.create({ title: "Gym" });
+			// As a version before schema 8 stored it: a series, and a record of its done day without the day's time.
+			const data = source.store.data;
+			const gym = { ...data.tasks.get(task.id)!, recurrence: series(TODAY, nine) };
+			const backup = oldText(asOld(data, { tasks: [gym], records: [done(TODAY, TODAY, task.id)] }), 7);
 			expect(backup).not.toContain('"due"');
 			const h = await appHarness();
 			const r = h.app.data.previewImport(backup);
 			if (!r.ok) throw new Error(r.message);
 			await h.app.data[how](r.preview);
 			await h.app.recurrence.setRepeat(task.id, { ...nine, time: "18:00" });
-			expect(h.app.store.state.occurrenceRecords.get(`${task.id}:${TODAY}`)?.due).toEqual({ kind: "datetime", local: `${TODAY}T09:00`, tz: "Europe/Berlin" });
+			expect(h.app.store.state.tasks.get(`${task.id}-${TODAY}`)?.scheduled).toEqual({ kind: "datetime", local: `${TODAY}T09:00`, tz: "Europe/Berlin" });
 		});
 
 		it.each([
@@ -530,27 +533,28 @@ describe("views, export and import", () => {
 
 // Known limitation: merge by ID compares records by their timestamp and never
 // removes what only the other side lacks, so a removal is not carried by a merge. A task purged from Trash
-// comes back from an older backup, and so does an occurrence record that Reopen removed. There are no
-// tombstones; this test pins the behavior so a later change is deliberate.
+// comes back from an older backup, a completed day of a repeat too. There are no tombstones; this test pins
+// the behavior so a later change is deliberate.
 
 describe("merge import and removed records", () => {
-	it("an older backup brings back a purged task and a reopened occurrence", async () => {
+	it("an older backup brings back a purged task and a purged completed day of a repeating task", async () => {
 		const h = await appHarness({ now: "2026-10-05T10:00:00.000Z" });
 		const t = (await h.app.tasks.create({ title: "Gym", scheduled: { kind: "date", date: "2026-10-05" }, repeat: { rule: rule() } })).task;
 		const gone = (await h.app.tasks.create({ title: "Gone" })).task;
 		await h.app.tasks.complete(t.id);
 		const backup = h.app.data.exportJson();
 
-		await h.app.recurrence.reopen(t.id, "2026-10-05");
+		const done = [...h.app.store.state.tasks.values()].find((x) => x.repeatOf?.taskId === t.id)!;
+		await h.app.tasks.delete(done.id);
 		await h.app.tasks.delete(gone.id);
 		await h.app.tasks.emptyTrash();
-		expect(h.app.store.state.occurrenceRecords.size).toBe(0);
+		expect(h.app.store.state.tasks.has(done.id)).toBe(false);
 		expect(h.app.store.state.tasks.has(gone.id)).toBe(false);
 
 		const result = h.app.data.previewImport(backup);
 		if (!result.ok) throw new Error(result.message);
 		await h.app.data.importMerge(result.preview);
-		expect(h.app.store.state.occurrenceRecords.has(`${t.id}:2026-10-05`)).toBe(true);
+		expect(h.app.store.state.tasks.get(done.id)).toEqual(done);
 		expect(h.app.store.state.tasks.has(gone.id)).toBe(true);
 	});
 });

@@ -7,11 +7,11 @@ import type { TaskStatus } from "../../src/domain/types";
 describe("statusAccepts", () => {
 	it.each<[string, StatusFilter, TaskStatus, boolean]>([
 		["open accepts an open task", "open", "open", true],
-		["open refuses a completed task, or a done occurrence", "open", "completed", false],
-		["completed accepts a completed task, or a done occurrence", "completed", "completed", true],
+		["open refuses a completed task", "open", "completed", false],
+		["completed accepts a completed task", "completed", "completed", true],
 		["completed refuses an open task", "completed", "open", false],
 		["all accepts an open task", "all", "open", true],
-		["all accepts a completed task, or a done occurrence", "all", "completed", true],
+		["all accepts a completed task", "all", "completed", true],
 	])("%s", (_name, filter, status, expected) => {
 		expect(statusAccepts(filter, status)).toBe(expected);
 	});

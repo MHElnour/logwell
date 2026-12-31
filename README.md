@@ -41,7 +41,7 @@ You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?
 - [Quick Add](https://github.com/MHElnour/logwell/blob/main/docs/quick-add.md) reads a line such as `Pay rent friday @Home #errands !1` as you type.
 - [Lists, sections and tags](https://github.com/MHElnour/logwell/blob/main/docs/lists-and-tags.md), with nested tags and a [board](https://github.com/MHElnour/logwell/blob/main/docs/board.md) of columns.
 - [Views](https://github.com/MHElnour/logwell/blob/main/docs/views.md): Today, Upcoming, Inbox, Completed and Trash, with sorting, grouping and search.
-- [Repeating tasks](https://github.com/MHElnour/logwell/blob/main/docs/repeating-tasks.md) that stay one task and keep their history.
+- [Repeating tasks](https://github.com/MHElnour/logwell/blob/main/docs/repeating-tasks.md) that move to their next date and leave a completed task for each date you finish.
 - A [calendar](https://github.com/MHElnour/logwell/blob/main/docs/calendar.md) with week and month views, where you drag tasks to reschedule them.
 - An [Eisenhower matrix](https://github.com/MHElnour/logwell/blob/main/docs/matrix.md) that sorts tasks by urgency and importance.
 - [Focus](https://github.com/MHElnour/logwell/blob/main/docs/focus.md): timed rounds with breaks, and a [record](https://github.com/MHElnour/logwell/blob/main/docs/focus-record.md) of your rounds.

@@ -2,21 +2,23 @@ import type { RecurrenceResult } from "../app/RecurrenceService";
 import type { TaskPatch, TaskResult } from "../app/TaskService";
 import { moveSameMoment } from "../domain/calendar";
 import type { QueryContext } from "../domain/queries";
-import { type MoveChoices, type MoveScope, currentOccurrence, laterMove, movedFrom, nextDateOf, occurrenceDateOf, occurrenceDay, occurrenceSpec, recordsOf, restartedRule, ruleAt, ruleAtTimeOf } from "../domain/recurrence";
-import { dateSpecDate, dateSpecWallDate } from "../domain/time";
-import type { DateSpec, ID, LocalDate, Recurrence, Task } from "../domain/types";
+import { requireRepeat, ruleDate, upcomingDates } from "../domain/repeat";
+import { isRepeatingTask, type RepeatingTask, restartedRepeat } from "../domain/repeatMoves";
+import type { MoveScope } from "../domain/recurrence";
+import { dateSpecDate, dateSpecWallDate, sameDateSpec } from "../domain/time";
+import type { DateSpec, ID, LocalDate, RepeatRule, Task } from "../domain/types";
 import { absoluteDate, absoluteDateSpec, formatDate } from "./format";
 import type { UiHost } from "./host";
 import { type RepeatChoice, ruleText } from "./repeat";
 import { runWrite } from "./writeNotice";
 
-// Writes of repeating tasks, from the row menus, the checkbox, the Completed history and the
+// Writes of repeating tasks, from the row menus, the checkbox and the
 // details pane. Every write goes through app.recurrence; the Undo notice carries the label the service wrote
 // under and shows only when something was written, as the habit writes do.
 
 export const DEADLINE_CLEARED_TEXT = "The deadline was cleared: a repeating task has no deadline.";
 
-/** What a date change of a series with every later date reports (TaskResult.reanchored): the day of its new current occurrence, and whether its end was dropped. */
+/** What a date change with every later date reports (TaskResult.reanchored): the new date of the task, and whether its end was dropped. */
 export interface Reanchored {
 	date: LocalDate;
 	endCleared: boolean;
@@ -31,8 +33,6 @@ function notifyReanchored(host: UiHost, task: Pick<Task, "title">, r: Reanchored
 	host.notifyUndo(`"${task.title}" now repeats from ${formatDate(r.date, host.app.queryContext().today)}.${end}`, label, mark);
 }
 
-const recordsIn = (host: UiHost, task: Pick<Task, "id">) => recordsOf(host.app.store.state.occurrenceRecords, task.id);
-
 /** A date and its time inside a sentence: "Wed, Dec 30 at 18:00". */
 const dateAtTime = (spec: DateSpec, ctx: Pick<QueryContext, "zone" | "today">): string => absoluteDateSpec(spec, ctx.zone, ctx.today, " at ");
 
@@ -41,145 +41,99 @@ const dateAtTime = (spec: DateSpec, ctx: Pick<QueryContext, "zone" | "today">): 
  * from there, the date alone stands on another day, or it is back on its own. False when `result` moved no date.
  */
 export function notifyMoved(host: UiHost, patch: TaskPatch, { task, reanchored }: TaskResult, label: string, mark: number): boolean {
-	const date = patch.occurrence?.date;
 	if (reanchored !== undefined) notifyReanchored(host, task, reanchored, label, mark);
-	else if (date === undefined) return false;
+	else if (patch.occurrence === undefined || !isRepeatingTask(task)) return false;
 	else {
 		const ctx = host.app.queryContext();
-		const records = recordsIn(host, task);
-		const spec = occurrenceSpec(task, date, ctx, records);
-		const to = movedFrom(task, date, ctx, records) === null ? `back to ${absoluteDate(dateSpecDate(spec, ctx.zone), ctx.today)}` : `to ${dateAtTime(spec, ctx)}`;
+		const spec = task.scheduled;
+		const to = sameDateSpec(spec, task.repeat.start) ? `back to ${absoluteDate(dateSpecDate(spec, ctx.zone), ctx.today)}` : `to ${dateAtTime(spec, ctx)}`;
 		host.notifyUndo(`Moved "${task.title}" ${to}.`, label, mark);
 	}
 	return true;
 }
 
-/** What `date` of a repeating task shows while it can still move, being the current date or a coming one; else null. */
-export function movableSpec(host: UiHost, task: Task, date: LocalDate): DateSpec | null {
-	const kind = task.recurrence === null ? null : host.app.tasks.dayKind(task.id, date);
-	return kind === "current" || kind === "future" ? occurrenceSpec(task, date, host.app.queryContext(), recordsIn(host, task)) : null;
-}
-
-/** Why `date` cannot move to `to` at all, neither alone nor with the later ones; null when it can. */
-export function moveRefusal(choices: MoveChoices): string | null {
-	return choices.later === null ? null : choices.only;
-}
-
 /**
  * The one way to a new date for a repeating task: what `patch` becomes before it is written, or null for "write nothing".
- * Every caller comes here through `writeTask`. `day` is the date that moves, else the current one.
+ * Every caller comes here through `writeTask`. A task that does not repeat keeps its patch.
  *
- * - The date it shows already: the patch without the date.
- * - The current date: asks whether it moves alone or with every later one, unless both come to the same.
- * - A coming date moves alone, so nothing is asked.
- * - A move that no choice allows is refused with a notice.
- *
- * A task that does not repeat keeps its patch, and so does a repeat that has ended: the service says why it is refused.
+ * Only the date the task is on moves, to any day. Alone it changes where the task is shown; with the later ones the repeat
+ * starts again there, which the question words as the write does it. Nothing is asked when both come to the same repeat,
+ * and the date the task shows already writes no date.
  */
-export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch, day?: LocalDate): Promise<TaskPatch | null> {
+export async function resolveMove(host: UiHost, taskId: ID, patch: TaskPatch): Promise<TaskPatch | null> {
 	const task = host.app.store.state.tasks.get(taskId);
 	const to = patch.scheduled ?? null;
-	if (task === undefined || to === null || patch.occurrence !== undefined) return patch;
-	// The date is gone with the repeat: never the schedule of the plain task that is left.
-	if (task.recurrence === null) return day === undefined ? patch : null;
+	if (task === undefined || to === null || !isRepeatingTask(task)) return patch;
 	const ctx = host.app.queryContext();
-	const records = recordsIn(host, task);
-	const current = currentOccurrence(task, records, ctx);
-	const date = day ?? current;
-	if (date === null) return patch;
-	if (moveSameMoment(occurrenceSpec(task, date, ctx, records), to, ctx.zone)) {
+	if (moveSameMoment(task.scheduled, to, ctx.zone)) {
 		const { scheduled: _same, ...rest } = patch;
 		return rest;
 	}
-	const choices = host.app.recurrence.moveChoices(taskId, date, to);
-	const refusal = moveRefusal(choices);
-	if (refusal !== null) {
-		host.notify(refusal);
-		return null;
+	const later = restartedRepeat(task.repeat, to, ctx.zone);
+	let scope: MoveScope | null = "only";
+	if (later.rule !== task.repeat.rule || !sameDateSpec(later.start, task.repeat.start)) {
+		const next = upcomingDates(task.repeat, ctx).next();
+		const stays = next.done === true ? "The repeat stays as it is." : `The next one stays on ${dateAtTime(next.value, ctx)}.`;
+		const lines = { only: stays, later: repeatsFrom(requireRepeat(later).rule, ruleDate(later), dateSpecWallDate(later.start), to, ctx) };
+		scope = await chooseScope(host, task, to, lines);
 	}
-	const isSettled = date !== current || (choices.isSame && choices.later === null);
-	const scope = isSettled ? (date === current ? "later" : "only") : await askScope(host, { ...task, recurrence: task.recurrence }, date, to, choices);
-	return scope === null ? null : { ...patch, occurrence: { date, scope } };
+	return scope === null ? null : { ...patch, occurrence: { date: dateSpecWallDate(task.repeat.start), scope } };
 }
 
 /** The hosts with a question open. */
 const asking = new WeakSet<UiHost>();
 
 /**
- * Asks whether the current `date` moves to `to` alone or with every later one; null when it stays. One question at a time:
- * a drag that began by leaving a date field, whose entry asks, does not ask a second one on top.
+ * The question of a move: whether the date of `task` moves to `to` alone or with every later one; null when it stays. Each
+ * choice says what it does (`lines`). One question at a time: a drag that began by leaving a date field, whose entry
+ * asks, does not ask a second one on top.
  */
-async function askScope(host: UiHost, task: Task & { recurrence: Recurrence }, date: LocalDate, to: DateSpec, choices: MoveChoices): Promise<MoveScope | null> {
+async function chooseScope(host: UiHost, task: Pick<Task, "title">, to: DateSpec, lines: Record<MoveScope, string>): Promise<MoveScope | null> {
 	if (asking.has(host)) return null;
 	const ctx = host.app.queryContext();
-	const records = recordsIn(host, task);
-	const rec = task.recurrence;
-	// The next one to do: a date done or skipped ahead of time is over.
-	const settled = new Set(records.map((r) => r.occurrenceDate));
-	let next = nextDateOf(task, records, date, ctx);
-	while (next !== null && settled.has(next)) next = nextDateOf(task, records, next, ctx);
-	const stays = next === null ? "The repeat stays as it is." : `The next one stays on ${dateAtTime(occurrenceSpec(task, next, ctx, records), ctx)}.`;
-	// The rule the repeat will have: on its own day it goes on at the new time, else it starts again there.
-	const { kept, isRestart } = laterMove(task, records, date, to, ctx);
-	const target = dateSpecWallDate(kept);
-	const rule = isRestart ? restartedRule(rec, date, kept, ctx) : ruleAtTimeOf(ruleAt(rec, date), kept);
-	const repeats = `Repeats ${ruleText({ rule }, isRestart ? target : rec.anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
-	const option = (label: string, value: MoveScope, line: string) => ({ label, value, description: choices[value] ?? line, disabled: choices[value] !== null });
+	const option = (label: string, value: MoveScope) => ({ label, value, description: lines[value] });
 	asking.add(host);
 	try {
-		return await host.choose<MoveScope>(`Move "${task.title}" to ${dateAtTime(to, ctx)}?`, "", [option("Only this date", "only", stays), option("This and all later dates", "later", repeats)]);
+		return await host.choose<MoveScope>(`Move "${task.title}" to ${dateAtTime(to, ctx)}?`, "", [option("Only this date", "only"), option("This and all later dates", "later")]);
 	} finally {
 		asking.delete(host);
 	}
 }
 
-/** " for Wed, Sep 30": the day of the occurrence `date` in the display zone, as the row and the details name it. */
-function dateText(host: UiHost, task: Task, date: LocalDate | null): string {
+/** What the question says of a rule that starts again on `to`: "Repeats every Tue from Tue, Oct 6.". */
+function repeatsFrom(rule: RepeatRule, anchor: LocalDate, target: LocalDate, to: DateSpec, ctx: Pick<QueryContext, "zone" | "today">): string {
+	return `Repeats ${ruleText({ rule }, anchor, ctx.zone, target)} from ${absoluteDate(dateSpecDate(to, ctx.zone), ctx.today)}.`;
+}
+
+/** " for Wed, Sep 30": the day `task` showed before the write, in the display zone, as the row and the details name it. */
+function dateText(host: UiHost, task: RepeatingTask): string {
 	const ctx = host.app.queryContext();
-	return date === null ? "" : ` for ${formatDate(occurrenceDay(task, date, ctx, recordsIn(host, task)), ctx.today)}`;
+	return ` for ${formatDate(dateSpecDate(task.scheduled, ctx.zone), ctx.today)}`;
 }
 const ENDED_TEXT = " The series has ended.";
 
-/** The occurrence behind the schedule a row shows, a moved one by the date it was moved from; the current one when it shows none. */
-function shownDate(host: UiHost, task: Task, shown: DateSpec | null): LocalDate | undefined {
-	return shown === null ? undefined : occurrenceDateOf(task, recordsIn(host, task), shown, host.app.queryContext());
-}
-
 /**
- * Completes the occurrence the row, card or pane `shown` (its effective schedule): the checkbox of an open repeating
- * task. The series stays, with its next date; the notice tells when it ended. A row drawn before midnight still
- * completes the date it shows. The details pane, which knows the occurrence, gives its date (`day`).
+ * Completes the date a repeating task is on: its checkbox. The task goes on to its next date; the notice tells when it
+ * ended. A row drawn before the task went on from that date is refused by the service, so it never completes the next one.
  */
-export function completeOccurrence(host: UiHost, task: Task, shown: DateSpec | null, day?: LocalDate): Promise<boolean> {
+export function completeOccurrence(host: UiHost, task: RepeatingTask): Promise<boolean> {
 	return runWrite(
 		host,
-		() => host.app.recurrence.complete(task.id, day ?? shownDate(host, task, shown)),
-		(r) => {
-			const result = r as RecurrenceResult;
-			return `Completed "${task.title}"${dateText(host, task, result.date)}.${result.seriesEnded ? ENDED_TEXT : ""}`;
-		},
+		() => host.app.recurrence.complete(task.id, dateSpecWallDate(task.repeat.start)),
+		(r) => `Completed "${task.title}"${dateText(host, task)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
 	);
 }
 
-/** Skips the occurrence shown, as `completeOccurrence` completes it. */
-export function skipOccurrence(host: UiHost, task: Task, shown: DateSpec | null): Promise<boolean> {
+/** Skips that date, as `completeOccurrence` completes it. */
+export function skipOccurrence(host: UiHost, task: RepeatingTask): Promise<boolean> {
 	return runWrite(
 		host,
-		() => host.app.recurrence.skip(task.id, shownDate(host, task, shown)),
-		(r) => `Skipped "${task.title}"${dateText(host, task, (r as RecurrenceResult).date)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
+		() => host.app.recurrence.skip(task.id, dateSpecWallDate(task.repeat.start)),
+		(r) => `Skipped "${task.title}"${dateText(host, task)}.${(r as RecurrenceResult).seriesEnded ? ENDED_TEXT : ""}`,
 	);
 }
 
-/** Removes the record of one occurrence of the Completed history. */
-export function reopenOccurrence(host: UiHost, task: Task, date: LocalDate): Promise<boolean> {
-	return runWrite(
-		host,
-		() => host.app.recurrence.reopen(task.id, date),
-		() => `Reopened "${task.title}"${dateText(host, task, date)}.`,
-	);
-}
-
-/** "Stop repeating": after a confirmation, the series ends and its history stays in Completed. */
+/** "Stop repeating": after a confirmation, the repeat ends and its completed days stay in Completed. */
 export async function stopRepeating(host: UiHost, task: Task): Promise<boolean> {
 	const ok = await host.choose("Stop repeating", `Stop repeating "${task.title}"? Its history stays in Completed.`, [
 		{ label: "Stop repeating", value: true, warning: true },
@@ -201,12 +155,12 @@ export function setRepeat(host: UiHost, task: Task, choice: RepeatChoice | null,
 	const ctx = host.app.queryContext();
 	return runWrite(
 		host,
-		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, undefined, choice === null ? undefined : choice.end),
+		() => host.app.recurrence.setRepeat(task.id, choice === null ? null : choice.rule, choice === null ? undefined : choice.end),
 		(r) => {
-			const base =
-				choice === null
-					? `"${task.title}" no longer repeats.`
-					: `"${task.title}" repeats ${ruleText(choice, task.recurrence?.anchor ?? anchor, ctx.zone, ctx.today)}.`;
+			// A rule that names no day takes it from the repeat the task has now.
+			const kept = host.app.store.state.tasks.get(task.id)?.repeat;
+			const from = kept == null ? anchor : ruleDate(kept);
+			const base = choice === null ? `"${task.title}" no longer repeats.` : `"${task.title}" repeats ${ruleText(choice, from, ctx.zone, ctx.today)}.`;
 			return (r as RecurrenceResult).deadlineCleared ? `${base} ${DEADLINE_CLEARED_TEXT}` : base;
 		},
 	);

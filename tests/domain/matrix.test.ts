@@ -3,10 +3,9 @@ import { matrixQuadrants, QUADRANT_ORDER, quadrantFlags } from "../../src/domain
 import { matchesTaskDate, type QueryContext } from "../../src/domain/queries";
 import type { Task } from "../../src/domain/types";
 import { day, timed } from "../persistence/fixtures";
-import { movesOf } from "./recurrence-fixtures";
 
 describe("matrix", () => {
-	const ctx: QueryContext = { today: "2026-10-01", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO", movesOf: movesOf() };
+	const ctx: QueryContext = { today: "2026-10-01", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" };
 
 	function task(id: string, patch: Partial<Task> = {}): Task {
 		return {
@@ -25,7 +24,7 @@ describe("matrix", () => {
 			priority: 0,
 			status: "open",
 			completedAt: null,
-			recurrence: null,
+			repeat: null,
 			sortKey: id,
 			createdAt: "2026-09-01T09:00:00.000Z",
 			modifiedAt: "2026-09-01T09:00:00.000Z",
@@ -205,7 +204,7 @@ describe("matrix", () => {
 describe("next 7 days", () => {
 	// "Next 7 days" is today and the next six days in the filter, in task blocks and in the matrix.
 
-	const ctx: QueryContext = { today: "2026-10-14", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO", movesOf: movesOf() };
+	const ctx: QueryContext = { today: "2026-10-14", zone: "Europe/Berlin", upcomingDays: 7, weekStart: "MO" };
 
 	function task(id: string, date: string): Task {
 		return {
@@ -224,7 +223,7 @@ describe("next 7 days", () => {
 			priority: 0,
 			status: "open",
 			completedAt: null,
-			recurrence: null,
+			repeat: null,
 			sortKey: id,
 			createdAt: "2026-09-01T09:00:00.000Z",
 			modifiedAt: "2026-09-01T09:00:00.000Z",

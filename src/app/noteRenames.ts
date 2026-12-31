@@ -266,11 +266,6 @@ export class NoteRenameTracker {
 					const tasks = e.tasks.map(rewrite);
 					if (tasks.some((t, i) => t !== e.tasks[i])) tx.put("trash", { ...e, tasks });
 				}
-				// The days of repeating tasks, in the Trash too.
-				for (const o of tx.all("occurrenceOverrides")) {
-					const note = moved(o.note);
-					if (note !== null) tx.put("occurrenceOverrides", { ...o, note });
-				}
 				return count;
 			},
 			{ undoable: false },

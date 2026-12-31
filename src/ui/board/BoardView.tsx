@@ -32,11 +32,9 @@ import { useColumnDrag } from "./useColumnDrag";
 // otherwise. So it is one undo entry, with an Undo notice only when something changed.
 
 /** The patch that puts a task on `date`, keeping its time (the `moveToDate` rule); empty when it is there already. */
-export function datePatch(task: Task, date: LocalDate, zone: string, schedule?: DateSpec | null): TaskPatch {
-	// A series has no `scheduled` of its own; `schedule` is its current occurrence, which keeps its time and zone.
-	const own = schedule === undefined ? task.scheduled : schedule;
-	const field: "scheduled" | "deadline" = own !== null || task.deadline === null ? "scheduled" : "deadline";
-	const current: DateSpec | null = field === "scheduled" ? own : task.deadline;
+export function datePatch(task: Task, date: LocalDate, zone: string): TaskPatch {
+	const field: "scheduled" | "deadline" = task.scheduled !== null || task.deadline === null ? "scheduled" : "deadline";
+	const current = task[field];
 	const next: DateSpec = current === null ? { kind: "date", date } : moveToDate(current, date, zone);
 	return moveSameMoment(current, next, zone) ? {} : { [field]: next };
 }
@@ -45,11 +43,11 @@ export function datePatch(task: Task, date: LocalDate, zone: string, schedule?: 
  * The patch a drop on `to` makes (empty when the card changes no day). Dropping an Overdue card on Today
  * also moves a past deadline, so the card does not stay Overdue: each date keeps its time.
  */
-export function columnPatch(task: Task, to: BoardColumn, ctx: QueryContext, schedule?: DateSpec | null): TaskPatch {
+export function columnPatch(task: Task, to: BoardColumn, ctx: QueryContext): TaskPatch {
 	// A column of an Inbox or list board is a section (a day column has none).
 	if (to.sectionId !== undefined) return task.sectionId === to.sectionId ? {} : { sectionId: to.sectionId };
 	if (to.date === null) return {};
-	const patch = datePatch(task, to.date, ctx.zone, schedule);
+	const patch = datePatch(task, to.date, ctx.zone);
 	const { deadline } = task;
 	if (to.id === "today" && deadline !== null && hasPastScheduleAndDeadline(task, ctx)) {
 		const next = moveToDate(deadline, to.date, ctx.zone);
@@ -73,7 +71,6 @@ export function BoardView(props: {
 	ctx: QueryContext;
 	columns: BoardColumn[];
 	selectedId: ID | null;
-	selectedDay: LocalDate | null;
 	showCategory: boolean;
 	/** The "Default" sort: a card can be placed among its neighbours. */
 	manual: boolean;
@@ -87,7 +84,7 @@ export function BoardView(props: {
 	resetKey: string;
 	completedOpen: (columnId: string) => boolean;
 	onToggleCompleted: (columnId: string) => void;
-	onSelect: (id: ID, day?: LocalDate) => void;
+	onSelect: (id: ID) => void;
 	/**
 	 * A column drawn before the task columns that is not one of `columns`: the Today view's Habits
 	 * column. It takes no drop and no keyboard move, because none of the board's lookups can reach it.
@@ -145,9 +142,7 @@ export function BoardView(props: {
 	const write = async (id: ID, order: ID[], to: BoardColumn | null, message?: string): Promise<boolean> => {
 		const task = host.app.store.state.tasks.get(id);
 		if (task === undefined) return false;
-		// A series moves by its current occurrence (it has no `scheduled`), keeping the time.
-		const schedule = task.recurrence === null ? undefined : host.app.effectiveSchedule(task);
-		const patch = to !== null ? columnPatch(task, to, ctx, schedule) : {};
+		const patch = to !== null ? columnPatch(task, to, ctx) : {};
 		return (await writeTask(host, task, patch, { order: propsRef.current.manual ? order : undefined, message })) === "changed";
 	};
 
@@ -348,8 +343,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 			host={host}
 			state={props.state}
 			ctx={props.ctx}
-			// A card is the task on its current day.
-			selectedId={props.selectedDay === null ? props.selectedId : null}
+			selectedId={props.selectedId}
 			showCategory={props.showCategory}
 			counts={props.counts}
 			onSelect={props.onSelect}

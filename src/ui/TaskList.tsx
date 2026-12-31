@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ViewGroup, groupDay } from "../app/views";
-import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries, isOpenEntry } from "../domain/queries";
-import type { SubtaskCount } from "../domain/tasks";
+import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries } from "../domain/queries";
+import { isOpen, type SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { CompletedGroup } from "./CompletedGroup";
@@ -36,12 +36,13 @@ export function sectionKey(categoryId: ID, sectionId: ID | null): string {
  */
 function splitCompleted(groups: ViewGroup[]): { groups: ViewGroup[]; completed: ListEntry[] } {
 	const all = groups.flatMap((g) => g.entries);
-	if (!all.some(isOpenEntry) || !all.some((e) => !isOpenEntry(e))) {
+	const open = (e: ListEntry) => isOpen(e.task);
+	if (!all.some(open) || all.every(open)) {
 		return { groups, completed: [] };
 	}
 	return {
-		groups: groups.map((g) => ({ ...g, entries: g.entries.filter(isOpenEntry) })).filter((g) => g.entries.length > 0),
-		completed: all.filter((e) => !isOpenEntry(e)),
+		groups: groups.map((g) => ({ ...g, entries: g.entries.filter(open) })).filter((g) => g.entries.length > 0),
+		completed: all.filter((e) => !open(e)),
 	};
 }
 
@@ -51,11 +52,10 @@ export function TaskList(props: {
 	groups: ViewGroup[];
 	ctx: QueryContext;
 	selectedId: ID | null;
-	selectedDay: LocalDate | null;
 	showCategory: boolean;
 	emptyText: string;
 	label: string;
-	onSelect: (id: ID, day?: LocalDate) => void;
+	onSelect: (id: ID) => void;
 	/**
 	 * A task view's Completed group. Omit it where a list mixes open and completed tasks on
 	 * its own (search), which keeps its own collapsed group at the end.

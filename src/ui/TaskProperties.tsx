@@ -2,9 +2,11 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type QueryContext, quadrantOf } from "../domain/queries";
 import { quadrantFlags } from "../domain/matrix";
-import { explicitRule, ownToday, ruleAt } from "../domain/recurrence";
+import { explicitRule } from "../domain/recurrence";
+import { shownRepeat } from "../domain/repeat";
+import { isRepeatingTask } from "../domain/repeatMoves";
 import { DURATION_RANGE_MESSAGE, durationMinutesOf } from "../domain/tasks";
-import { dateSpecWallDate } from "../domain/time";
+import { dateSpecDate, dateSpecWallDate } from "../domain/time";
 import { type DateSpec, INBOX_NAME, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { updateTask } from "./actions";
@@ -36,29 +38,30 @@ export function TaskProperties(props: {
 	state: DbData;
 	ctx: QueryContext;
 	task: Task;
-	/** The date a repeating task stands on, or a single task's own. */
-	schedule: DateSpec | null;
 	open: OpenProperty | null;
 	onOpen: (id: PropertyId) => void;
 	onClose: (n: number) => void;
 }) {
-	const { host, state, ctx, task, schedule, open, onOpen, onClose } = props;
-	const rec = task.recurrence;
+	const { host, state, ctx, task, open, onOpen, onClose } = props;
+	const repeat = shownRepeat(task);
+	const repeats = isRepeatingTask(task);
 	const { weekStart } = host.settings();
 	const listRef = useRef<HTMLDivElement>(null);
 	/** The minutes typed in the Duration row and not saved yet. */
 	const minutes = useRef<string | null>(null);
 	/** The dates entered in the Scheduled and Deadline rows and not saved yet. */
 	const dates = { scheduled: useRef<DateInputs | null>(null), deadline: useRef<DateInputs | null>(null) };
-	// The day the date row shows, which names what an entry moves.
-	const current = rec === null || schedule === null ? null : host.app.tasks.noteDay(task.id);
-	// The rule in force today, which a change made now replaces. Spelled out from the rule's own anchor (not from the date
+	// The task's rule, which a change made now replaces. Spelled out from the rule's own anchor (not from the date
 	// on screen), so the line and a Custom → Done agree with the row's repeat mark.
-	const repeatChoice: RepeatChoice | null = rec === null ? null : { rule: explicitRule(ruleAt(rec, ownToday(rec, ctx.today, ctx.zone)), rec.anchor), end: rec.end };
-	// The picker names weekdays and days from the current occurrence (the series' first date may be long past), and
-	// its Weekly and Monthly presets store them, so the hint and the stored rule agree. A moved date counts as the rule gives it.
-	// They are days of the zone the time is in, as the rule stores them: from another zone the row can show the day before or after.
-	const repeatAnchor = current ?? rec?.anchor ?? (schedule === null ? ctx.today : dateSpecWallDate(schedule));
+	const repeatChoice: RepeatChoice | null = repeat === null ? null : { rule: explicitRule(repeat.rule, repeat.anchor), end: repeat.end };
+	// The picker names weekdays and days from the date on the task, and its Weekly and Monthly presets store them, so the hint
+	// and the stored rule agree. For a repeating task they are days of the zone the time is in, as the rule stores them: from
+	// another zone the row can show the day before or after.
+	const repeatAnchor = isRepeatingTask(task)
+		? dateSpecDate(task.scheduled, task.repeat.start.kind === "datetime" ? task.repeat.start.tz : ctx.zone)
+		: task.scheduled === null
+			? ctx.today
+			: dateSpecWallDate(task.scheduled);
 	const category = state.categories.get(task.categoryId);
 	const quadrant = quadrantOf(task);
 
@@ -71,12 +74,11 @@ export function TaskProperties(props: {
 		if (open?.id === id) onClose(open.n);
 	};
 
-	// `current` is the date the row shows, which may no longer be the current one when a waiting entry arrives. It can ask which
-	// dates move. Refused or cancelled, the row still shows the stored date.
+	// It can ask which dates move. Refused or cancelled, the row still shows the stored date.
 	const saveDate = (id: "scheduled" | "deadline", spec: DateSpec | null) => {
-		if (!isGone(host, task)) void updateTask(host, task, { [id]: spec }, id === "scheduled" ? (current ?? undefined) : undefined);
+		if (!isGone(host, task)) void updateTask(host, task, { [id]: spec });
 	};
-	const dateRow = (id: "scheduled" | "deadline", label: string, icon: ComponentChildren, value: DateSpec | null, isSeries: boolean) => (
+	const dateRow = (id: "scheduled" | "deadline", label: string, icon: ComponentChildren, value: DateSpec | null, isRepeating: boolean) => (
 		<PropertyRow
 			{...row(id)}
 			pop={DATE_POPOVER}
@@ -87,7 +89,7 @@ export function TaskProperties(props: {
 			isNone={value === null}
 			isLate={task.status !== "completed" && dateTone(value, ctx.zone, ctx.today) === "overdue"}
 			onClear={
-				value === null || isSeries
+				value === null || isRepeating
 					? undefined
 					: () => {
 							leave(id);
@@ -102,10 +104,9 @@ export function TaskProperties(props: {
 					titleId={titleId}
 					title={label}
 					value={value}
-					day={id === "scheduled" ? current : null}
 					waiting={dates[id]}
-					// Clearing the date of a repeating task would end the series: the repeat is changed in the Repeat row.
-					canClear={!isSeries}
+					// A repeating task keeps a date: the repeat is changed in the Repeat row.
+					canClear={!isRepeating}
 					onSave={(spec) => saveDate(id, spec)}
 					onClose={() => leave(id)}
 				/>
@@ -115,10 +116,10 @@ export function TaskProperties(props: {
 
 	return (
 		<div class="cp-details-fields" ref={listRef}>
-			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, schedule, rec !== null)}
+			{dateRow("scheduled", "Scheduled", <Icon host={host} icon={ICON.railCalendar} />, task.scheduled, repeats)}
 			{/* A subtask does not repeat. */}
 			{task.parentId === null && (
-				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, rec?.anchor ?? repeatAnchor, ctx.today, weekStart, ctx.zone)} isNone={rec === null}>
+				<PropertyRow {...row("repeat")} pop={{ cls: "cp-repeat-pop" }} icon={<Icon host={host} icon={ICON.repeat} />} label="Repeat" value={repeatRowText(repeatChoice, repeat?.anchor ?? repeatAnchor, ctx.today, weekStart, ctx.zone)} isNone={repeat === null}>
 					{(titleId) => (
 						<RepeatFaces
 							titleId={titleId}
@@ -127,7 +128,7 @@ export function TaskProperties(props: {
 							anchor={repeatAnchor}
 							today={ctx.today}
 							weekStart={weekStart}
-							seriesAnchor={rec?.anchor}
+							repeatStart={repeat?.anchor}
 							explicitFor={repeatAnchor}
 							datesOf={(choice, n) => host.app.recurrence.datesAfterEdit(task.id, choice.rule, choice.end, n)}
 							readDate={dateReader(host, ctx.zone)}
@@ -141,7 +142,7 @@ export function TaskProperties(props: {
 				</PropertyRow>
 			)}
 			{/* A repeating task has no deadline, so the row is not offered (a deadline is cleared when it starts repeating). */}
-			{rec === null && dateRow("deadline", "Deadline", <Icon host={host} icon={ICON.deadline} />, task.deadline, false)}
+			{!repeats && dateRow("deadline", "Deadline", <Icon host={host} icon={ICON.deadline} />, task.deadline, false)}
 			<PropertyRow
 				{...row("duration")}
 				pop={{ focus: "input" }}

@@ -4,7 +4,7 @@ import { loadText } from "../../src/persistence/CpbaseStore";
 import { applyOps, replayJournal } from "../../src/persistence/journal";
 import { createEmptyDb, recordId } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
-import { CollectionError, readRecord } from "../../src/persistence/validate";
+import { CollectionError, CURRENT_FORMAT } from "../../src/persistence/validate";
 import { CALENDAR, emptyDbText, frozenText, harness, load, makeTask } from "./fixtures";
 
 describe("sync links", () => {
@@ -111,7 +111,7 @@ describe("sync links", () => {
 				expect(r.failure).toBe("invalid");
 				expect(r.detail).toMatch(/^syncLinks/u);
 			}
-			expect(() => readRecord("syncLinks", { ...link("list", "inbox"), ...patch }, "list:inbox")).toThrow(CollectionError);
+			expect(() => CURRENT_FORMAT.readRecord("syncLinks", { ...link("list", "inbox"), ...patch }, "list:inbox", [])).toThrow(CollectionError);
 		});
 
 		it("a record that is not an object fails the load", () => {
@@ -187,17 +187,17 @@ describe("sync links", () => {
 		it("an op is validated and replayed", () => {
 			const data = load(emptyDbText());
 			const l = link("list", "inbox", { etag: "e1" });
-			const next = applyOps(data, [{ c: "syncLinks", id: "list:inbox", v: l }]);
+			const next = applyOps(data, [{ c: "syncLinks", id: "list:inbox", v: l }], CURRENT_FORMAT);
 			expect(next.syncLinks.get("list:inbox")).toEqual(l);
-			const removed = applyOps(next, [{ c: "syncLinks", id: "list:inbox", v: null }]);
+			const removed = applyOps(next, [{ c: "syncLinks", id: "list:inbox", v: null }], CURRENT_FORMAT);
 			expect(removed.syncLinks.size).toBe(0);
-			const replayed = replayJournal(data, [{ rev: "r-1", base: data.meta.revision, at: NOW, ops: [{ c: "syncLinks", id: "list:inbox", v: l }] }]);
+			const replayed = replayJournal(data, [{ rev: "r-1", base: data.meta.revision, at: NOW, ops: [{ c: "syncLinks", id: "list:inbox", v: l }] }], CURRENT_FORMAT);
 			expect(replayed.syncLinks.get("list:inbox")).toEqual(l);
 		});
 
 		it("a damaged op fails like a damaged file record", () => {
 			const data = load(emptyDbText());
-			expect(() => applyOps(data, [{ c: "syncLinks", id: "list:inbox", v: { ...link("list", "inbox"), kind: "folder" } }])).toThrow(
+			expect(() => applyOps(data, [{ c: "syncLinks", id: "list:inbox", v: { ...link("list", "inbox"), kind: "folder" } }], CURRENT_FORMAT)).toThrow(
 				CollectionError,
 			);
 		});

@@ -16,6 +16,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Whether a value of unknown shape is one of the allowed `values`. */
+export function isOneOf<T>(values: readonly T[], value: unknown): value is T {
+	return (values as readonly unknown[]).includes(value);
+}
+
 /** A plain object whose values are all strings (the field hashes of a sync link). */
 export function isTextMap(value: unknown): value is Record<string, string> {
 	return isRecord(value) && Object.values(value).every((v) => typeof v === "string");
@@ -54,7 +59,9 @@ export function isPriority(value: unknown): value is Priority {
 export interface Task {
 	id: ID;
 	title: string;
-	/** Always null on a repeating task: each of its days links its own note (`OccurrenceOverride`). */
+	/**
+	 * A repeating task links the note of the date it is on, which stays with the completed copy of that date.
+	 */
 	descriptionNote: DescriptionNote | null;
 	categoryId: ID;
 	tagKeys: string[];
@@ -69,8 +76,16 @@ export interface Task {
 	priority: Priority;
 	status: TaskStatus;
 	completedAt: Instant | null;
-	/** The repeat rule; null = not repeating. A repeating task keeps `scheduled` null. */
-	recurrence: Recurrence | null;
+	/**
+	 * How the task repeats; null = it does not. It always has a date (`scheduled`) and is on it like any other task, open,
+	 * without a deadline.
+	 */
+	repeat: Repeat | null;
+	/**
+	 * Only on a completed day of a repeat: which one. It stays when that day is reopened or the repeating task is deleted,
+	 * and goes when the task repeats itself.
+	 */
+	repeatOf?: RepeatDay;
 	sortKey: string;
 	createdAt: Instant;
 	modifiedAt: Instant;
@@ -373,8 +388,7 @@ export interface Checkin {
 	deletedAt: Instant | null;
 }
 
-// Recurrence. A repeating task stores its rule here; each resolved
-// occurrence is one OccurrenceRecord.
+// Repeating tasks.
 
 /** Yearly (schema 6) repeats on the anchor's month and day; a Feb 29 anchor falls on Feb 28 in other years. */
 export type RepeatFreq = "daily" | "weekly" | "monthly" | "yearly";
@@ -392,7 +406,10 @@ export interface RepeatRule {
 	interval: number;
 	/** Weekly only; null = the anchor's weekday. "Every weekday" is MO..FR. */
 	weekdays: Weekday[] | null;
-	/** Monthly only; null = the anchor's day of month. */
+	/**
+	 * Monthly; null = the anchor's day of month. Yearly only in the parts of a `Repeat` on February 29 (day 29), which can
+	 * start on a February 28.
+	 */
 	monthly: MonthlyOn | null;
 	/** The next date counts from the completion. Only with weekdays null and monthly null or by day. */
 	afterCompletion: boolean;
@@ -407,84 +424,23 @@ export interface RepeatRule {
 	weekStart?: WeekStart;
 }
 
-/** One rule of a series, in force from `effectiveFrom` until the next version. */
-export interface RepeatVersion {
-	effectiveFrom: LocalDate;
-	rule: RepeatRule;
-}
-
 export type RepeatEnd = { kind: "never" } | { kind: "date"; date: LocalDate } | { kind: "count"; count: number };
 
-export interface Recurrence {
-	/** The first occurrence date; no occurrence is ever generated before it. */
-	anchor: LocalDate;
-	/** Sorted by effectiveFrom, at least one. */
-	versions: RepeatVersion[];
-	/** A count counts every record (done and skipped). */
-	end: RepeatEnd;
-	/** Set by "Stop repeating" or when `end` is reached; the task is then completed. */
-	endedAt: Instant | null;
+/** When a task repeats, in the form of the calendar standard. What Logwell reads and writes of it is in `repeat.ts`. */
+export interface Repeat {
+	/** The RRULE, its end included. */
+	rule: string;
 	/**
-	 * When the anchor was last set by a move of the series (a schedule edit). After completion then
-	 * counts only from records resolved after it. Absent: the anchor dates from the series' creation.
-	 * Optional and written only when present, so schema v4 files without it are unchanged.
+	 * DTSTART: the date the task stands for, one of the rule's dates. Its time and zone are those of every date. The date
+	 * the task shows is its own (`scheduled`): it differs when only this date was moved.
 	 */
-	anchoredAt?: Instant;
-	/**
-	 * When a task with records from an earlier repeat was made to repeat again. A count end then counts
-	 * only records resolved after it. Moves never set it, so a move keeps the count. Optional, written only
-	 * when present.
-	 */
-	countFrom?: Instant;
-	/**
-	 * Dates the user reopened that a later date would leave missed: `date` can be current again, until another date
-	 * arrives after the day `on` it was reopened, except one that was already resolved then. Written only by a reopen that
-	 * needs it, which also drops the expired ones. Optional, written only when present.
-	 */
-	reopened?: ReopenedDate[];
+	start: DateSpec;
+	/** The next date, still one after `start`, counts from the day the task is completed or skipped. Not in the standard. */
+	fromDone?: true;
 }
 
-export interface ReopenedDate {
+/** The day of a repeat that a completed task was: the repeating task, and the date of its rule, wherever the day was shown. */
+export interface RepeatDay {
+	taskId: ID;
 	date: LocalDate;
-	/** The day it was reopened, as the app showed it then. */
-	on: LocalDate;
-}
-
-export type OccurrenceStatus = "done" | "skipped";
-
-/** One resolved occurrence. Stored id: `${taskId}:${occurrenceDate}`. */
-export interface OccurrenceRecord {
-	taskId: ID;
-	occurrenceDate: LocalDate;
-	status: OccurrenceStatus;
-	resolvedAt: Instant;
-	/** True only on records of earlier versions, which skipped the missed dates automatically; new ones are false. */
-	auto: boolean;
-	/**
-	 * The day the record was resolved, completed (done) or skipped by hand: the day the app showed then. After completion
-	 * counts from it (a skip counts from the skip day), so for a rule that counts from completion with a time it is the
-	 * day in the zone of that time, where the dates of the series are days (not in records written up to 0.7.0). It is
-	 * not the day the app shows for `resolvedAt` now. Null for automatic skips (and for some older records); those count
-	 * from their date.
-	 */
-	completedOn: LocalDate | null;
-	/**
-	 * What the date was due when it was resolved: its day, or its day and time, moved or not. No later change of the
-	 * repeat alters it. Absent (a file from before schema 8): all day on its own date.
-	 */
-	due?: DateSpec;
-}
-
-/**
- * What one date of a repeating task has of its own, whatever its state: the note linked to it, and when it is due
- * instead if it was moved. Stored id, as an occurrence record's: `${taskId}:${occurrenceDate}`, always the date the repeat
- * gives, never the day it was moved to. A date with nothing of its own has no record.
- */
-export interface OccurrenceOverride {
-	taskId: ID;
-	occurrenceDate: LocalDate;
-	note: DescriptionNote | null;
-	/** When the date was moved: the day, or the day and time, it is due instead. Optional, written only when present. */
-	movedTo?: DateSpec;
-	modifiedAt: Instant;
 }

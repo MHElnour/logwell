@@ -273,14 +273,14 @@ describe("years 0000 to 9999", () => {
 	describe("engines in years 0000 to 0099 (#15)", () => {
 		it("a daily series anchored on 0050-01-01 falls on its own days", () => {
 			const rec = series("0050-01-01", rule());
-			expect(occurrencesBetween(rec, "0050-01-01", "0050-01-03", "MO")).toEqual(["0050-01-01", "0050-01-02", "0050-01-03"]);
+			expect(occurrencesBetween(rec, "0050-01-01", "0050-01-03")).toEqual(["0050-01-01", "0050-01-02", "0050-01-03"]);
 		});
 
 		it("a monthly series in year 0050 falls back to each month's last day", () => {
 			const rec = series("0050-01-31", rule({ freq: "monthly" }));
-			expect(occurrencesBetween(rec, "0050-01-01", "0050-04-30", "MO")).toEqual(["0050-01-31", "0050-02-28", "0050-03-31", "0050-04-30"]);
+			expect(occurrencesBetween(rec, "0050-01-01", "0050-04-30")).toEqual(["0050-01-31", "0050-02-28", "0050-03-31", "0050-04-30"]);
 			const leap = series("0048-01-31", rule({ freq: "monthly", monthly: { kind: "lastDay" } }));
-			expect(occurrencesBetween(leap, "0048-02-01", "0048-02-29", "MO")).toEqual(["0048-02-29"]);
+			expect(occurrencesBetween(leap, "0048-02-01", "0048-02-29")).toEqual(["0048-02-29"]);
 		});
 
 		it("habit month stats count the days of a month in year 0050", () => {

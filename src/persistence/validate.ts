@@ -1,8 +1,8 @@
 import { hasDamagedValue, isReadableSend } from "../domain/caldav/event";
 import { isValidTagKey } from "../domain/tags";
 import { sectionNameKey } from "../domain/sections";
-import { clamp, isFiniteNumber } from "../domain/text";
-import { isInstant, isValidDateSpec, isValidLocalDate, isValidZone, latinDigits } from "../domain/time";
+import { isFiniteNumber } from "../domain/text";
+import { isInstant, isValidDateSpec, isValidLocalDate, latinDigits } from "../domain/time";
 import { isClockTime } from "../domain/habits";
 import type {
 	CalendarLink,
@@ -12,51 +12,40 @@ import type {
 	FocusSession,
 	FocusStatus,
 	GapResolution,
-	GoalType,
 	Habit,
 	HabitGoal,
 	HabitSchedule,
 	HabitVersion,
-	MonthlyOn,
-	OccurrenceOverride,
-	OccurrenceRecord,
 	OpaqueRecord,
-	Recurrence,
-	ReopenedDate,
-	RepeatEnd,
-	RepeatFreq,
-	RepeatRule,
-	RepeatVersion,
+	Repeat,
+	RepeatDay,
 	Section,
 	SyncLink,
-	SyncLinkKind,
-	SyncLinkMode,
 	Tag,
 	TagColor,
 	Task,
 	TimeOfDay,
 	TrashEntry,
 	WeekStart,
-	Weekday,
 } from "../domain/types";
 import {
 	FOCUS_STATUSES,
 	GAP_RESOLUTIONS,
 	GOAL_TYPES,
 	INBOX_ID,
-	REPEAT_FREQS,
 	SYNC_LINK_KINDS,
 	SYNC_LINK_MODES,
 	TAG_COLORS,
 	TIMES_OF_DAY,
 	WEEKDAYS,
 	WEEK_STARTS,
+	isOneOf,
 	isPriority,
 	isRecord,
 	isTextMap,
 } from "../domain/types";
 import { categoryNameKey } from "../domain/tasks";
-import { MAX_INTERVAL } from "../domain/recurrence";
+import { readRepeat } from "../domain/repeat";
 import { compareSortKeys } from "../domain/sortKey";
 import {
 	COLLECTIONS,
@@ -66,7 +55,6 @@ import {
 	type DbData,
 	type DbMeta,
 	type MutableCollections,
-	emptyCollections,
 	expandRecord,
 	inboxCategory,
 	isSafeId,
@@ -81,8 +69,8 @@ import { REFERENCES } from "./references";
 
 export class CollectionError extends Error {
 	constructor(
-		readonly collection: CollectionName | "header",
-		readonly recordKey: string | null,
+		collection: string,
+		recordKey: string | null,
 		detail: string,
 	) {
 		super(`${collection}${recordKey === null ? "" : ` [${recordKey}]`}: ${detail}`);
@@ -135,18 +123,25 @@ class RecordReader {
 	}
 }
 
-function asObject(collection: CollectionName, value: unknown, index: number): Obj {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new CollectionError(collection, `#${index}`, "record is not an object");
-	}
-	return expandRecord(collection, value as Obj);
+export function asObject(collection: string, value: unknown): Obj {
+	if (!isRecord(value)) throw new CollectionError(collection, "#0", "record is not an object");
+	return value;
+}
+
+/** A field that is repaired: its text, or null for anything else. */
+function textOrNull(value: unknown): string | null {
+	return typeof value === "string" ? value : null;
+}
+
+function isPositiveWhole(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
 /** A list or tag color. An unknown one is cleared with an issue naming `owner`. */
 function readTagColor(r: RecordReader, owner: string, issues: string[]): TagColor | null {
 	const raw = r.optString("color");
 	if (raw === null) return null;
-	if ((TAG_COLORS as readonly string[]).includes(raw)) return raw as TagColor;
+	if (isOneOf(TAG_COLORS, raw)) return raw;
 	issues.push(`${owner}: unknown color "${raw}" was cleared.`);
 	return null;
 }
@@ -180,20 +175,9 @@ function readCategory(o: Obj, key: string, issues: string[]): Category {
  * (readCategory).
  */
 function readSection(o: Obj, issues: string[]): Section | null {
-	const str = (f: string): string | null => {
-		const v = o[f];
-		return typeof v === "string" ? v : null;
-	};
-	const nonEmpty = (f: string): string | null => {
-		const v = str(f);
-		return v !== null && v.length > 0 ? v : null;
-	};
-	const id = nonEmpty("id");
-	const name = nonEmpty("name");
-	const categoryId = nonEmpty("categoryId");
-	const sortKey = str("sortKey");
-	const label = name !== null ? `"${name}"` : id !== null ? `(${id})` : "(unnamed)";
-	if (id === null || name === null || categoryId === null || sortKey === null) {
+	const { id, name, categoryId, sortKey } = o;
+	const label = isNonEmptyString(name) ? `"${name}"` : isNonEmptyString(id) ? `(${id})` : "(unnamed)";
+	if (!isNonEmptyString(id) || !isNonEmptyString(name) || !isNonEmptyString(categoryId) || typeof sortKey !== "string") {
 		issues.push(`Section ${label} was damaged and has been removed; its tasks moved to No section.`);
 		return null;
 	}
@@ -207,8 +191,8 @@ function readSection(o: Obj, issues: string[]): Section | null {
 		name,
 		nameKey,
 		sortKey,
-		createdAt: str("createdAt") ?? "",
-		modifiedAt: str("modifiedAt") ?? "",
+		createdAt: textOrNull(o.createdAt) ?? "",
+		modifiedAt: textOrNull(o.modifiedAt) ?? "",
 	};
 }
 
@@ -241,40 +225,34 @@ function latinDateSpec(spec: unknown, what: string, title: string, issues: strin
 	return fixed;
 }
 
-function readTask(collection: CollectionName, o: Obj, key: string, issues: string[]): Task {
+export function readTask(collection: CollectionName, o: Obj, key: string, issues: string[]): Task {
 	const r: RecordReader = new RecordReader(collection, key, o);
 	const scheduled = latinDateSpec(o.scheduled, "date", String(o.title), issues) ?? null;
 	let deadline = latinDateSpec(o.deadline, "deadline", String(o.title), issues) ?? null;
 	if (scheduled !== null && !isValidDateSpec(scheduled)) r.fail(`"scheduled" is not a valid date`);
 	if (deadline !== null && !isValidDateSpec(deadline)) r.fail(`"deadline" is not a valid date`);
-	const recurrence = readRecurrence(o.recurrence ?? null, String(o.title), issues);
+	const repeat = readTaskRepeat(o, scheduled, issues);
 	// A repeating task has no deadline; the task pane cannot clear one.
-	if (recurrence !== null && deadline !== null) {
+	if (repeat !== null && deadline !== null) {
 		deadline = null;
 		issues.push(`Repeating task "${String(o.title)}" had a deadline, which was removed.`);
 	}
 	const duration = o.plannedDurationMin ?? null;
-	if (duration !== null && (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1)) {
-		r.fail(`"plannedDurationMin" must be a positive whole number`);
-	}
+	if (duration !== null && !isPositiveWhole(duration)) r.fail(`"plannedDurationMin" must be a positive whole number`);
 	const priority = o.priority ?? 0;
 	if (!isPriority(priority)) r.fail(`"priority" must be 0, 1, 2 or 3`);
 	const status = o.status;
 	if (status !== "open" && status !== "completed") r.fail(`"status" must be "open" or "completed"`);
 	let descriptionNote: Task["descriptionNote"] = null;
 	if (o.descriptionNote !== null && o.descriptionNote !== undefined) {
-		const n = o.descriptionNote as Obj;
-		if (typeof n !== "object" || typeof n.path !== "string" || typeof n.linkedAt !== "string") {
+		const n = o.descriptionNote;
+		if (!isRecord(n) || typeof n.path !== "string" || typeof n.linkedAt !== "string") {
 			r.fail(`"descriptionNote" must have a path and linkedAt`);
 		}
 		descriptionNote = { path: n.path, linkedAt: n.linkedAt };
 	}
-	// A sectionId that is not a string or null is cleared, not fatal.
-	let sectionId: string | null = null;
-	if (typeof o.sectionId === "string") sectionId = o.sectionId;
-	else if (o.sectionId !== null && o.sectionId !== undefined) {
-		issues.push(`Task "${String(o.title)}" had an invalid section and was moved to No section.`);
-	}
+	const sectionId = readSectionId(o, issues);
+	const repeatOf = readRepeatDay(o, repeat !== null, issues);
 	return {
 		id: r.nonEmptyString("id"),
 		title: r.string("title"),
@@ -291,14 +269,25 @@ function readTask(collection: CollectionName, o: Obj, key: string, issues: strin
 		priority,
 		status,
 		completedAt: r.optString("completedAt"),
-		recurrence,
+		repeat,
+		...(repeatOf === null ? {} : { repeatOf }),
 		sortKey: r.string("sortKey"),
 		createdAt: r.string("createdAt"),
 		modifiedAt: r.string("modifiedAt"),
 	};
 }
 
-function readTrash(o: Obj, key: string, issues: string[]): TrashEntry {
+/** The section of a task. One that is not a string or null is cleared, not fatal. */
+export function readSectionId(o: Obj, issues: string[]): string | null {
+	if (typeof o.sectionId === "string") return o.sectionId;
+	if (o.sectionId !== null && o.sectionId !== undefined) {
+		issues.push(`Task "${String(o.title)}" had an invalid section and was moved to No section.`);
+	}
+	return null;
+}
+
+/** `read`: the reader of one task. */
+export function readTrash(o: Obj, key: string, issues: string[], read: typeof readTask): TrashEntry {
 	const r: RecordReader = new RecordReader("trash", key, o);
 	const tasks = o.tasks;
 	if (!Array.isArray(tasks) || tasks.length === 0) r.fail(`"tasks" must be a nonempty list`);
@@ -306,8 +295,8 @@ function readTrash(o: Obj, key: string, issues: string[]): TrashEntry {
 		batchId: r.nonEmptyString("batchId"),
 		deletedAt: r.string("deletedAt"),
 		tasks: tasks.map((t, i) => {
-			if (typeof t !== "object" || t === null) r.fail(`task #${i} is not an object`);
-			return readTask("trash", t as Obj, `${key} task #${i}`, issues);
+			if (!isRecord(t)) r.fail(`task #${i} is not an object`);
+			return read("trash", t, `${key} task #${i}`, issues);
 		}),
 	};
 }
@@ -321,7 +310,7 @@ function readTrash(o: Obj, key: string, issues: string[]): TrashEntry {
 function readSyncLink(o: Obj, key: string): SyncLink {
 	const r: RecordReader = new RecordReader("syncLinks", key, o);
 	const kind = o.kind;
-	if (typeof kind !== "string" || !(SYNC_LINK_KINDS as readonly string[]).includes(kind)) {
+	if (!isOneOf(SYNC_LINK_KINDS, kind)) {
 		r.fail(`"kind" must be "task", "list" or "section"`);
 	}
 	const strictOptString = (field: string): string | null => {
@@ -336,7 +325,7 @@ function readSyncLink(o: Obj, key: string): SyncLink {
 	// The flag and the mode are kept in memory only when not the default, so a link reads back exactly as written.
 	const pendingDelete = r.boolean("pendingDelete");
 	const mode = o.mode;
-	if (typeof mode !== "string" || !(SYNC_LINK_MODES as readonly string[]).includes(mode)) {
+	if (!isOneOf(SYNC_LINK_MODES, mode)) {
 		r.fail(`"mode" must be "sync", "excluded" or "localOnly"`);
 	}
 	// Optional, so absent stays absent; a wrong type fails the load.
@@ -350,10 +339,10 @@ function readSyncLink(o: Obj, key: string): SyncLink {
 	return {
 		...rest,
 		...(pendingDelete ? { pendingDelete } : {}),
-		...(mode !== "sync" ? { mode: mode as SyncLinkMode } : {}),
+		...(mode !== "sync" ? { mode } : {}),
 		...(typeof noteBase === "string" ? { noteBase } : {}),
 		...(Array.isArray(noteItems) ? { noteItems: [...noteItems] } : {}),
-		kind: kind as SyncLinkKind,
+		kind,
 		logwellId: r.nonEmptyString("logwellId"),
 		ttId: r.nonEmptyString("ttId"),
 		ttProjectId: strictOptString("ttProjectId"),
@@ -396,226 +385,47 @@ function readOpaque(collection: CollectionName, o: Obj, key: string): OpaqueReco
 	return o;
 }
 
-// -- recurrence -------------------------------------------------------------
-//
-// Typed readers that repair instead of failing the load, like readHabit. Each repair records an issue
-// that names the task. Fields this version does not know are kept, at the top, in versions and in rules.
-
-const NTH_VALUES: readonly unknown[] = [1, 2, 3, 4, -1];
-
-function isWeekday(value: unknown): value is Weekday {
-	return (WEEKDAYS as readonly unknown[]).includes(value);
+function isKnownRepeat(raw: unknown): raw is Repeat {
+	if (!isRecord(raw) || typeof raw.rule !== "string" || !isValidDateSpec(raw.start)) return false;
+	if (raw.fromDone !== undefined && raw.fromDone !== true) return false;
+	return readRepeat(raw as unknown as Repeat) !== null;
 }
 
-function readMonthly(raw: unknown, fix: (what: string) => void): MonthlyOn | null {
+/** The repeat of a task. One that cannot be used goes with an issue: the task stays on its date as a normal one. */
+function readTaskRepeat(o: Obj, scheduled: unknown, issues: string[]): Repeat | null {
+	const raw = o.repeat ?? null;
 	if (raw === null) return null;
-	if (!isRecord(raw)) {
-		fix("an unreadable day of the month, which now follows the start date");
-		return null;
-	}
-	if (raw.kind === "lastDay") return { ...raw, kind: "lastDay" };
-	if (raw.kind === "day" && isFiniteNumber(raw.day)) {
-		const day = clamp(Math.round(raw.day), 1, 31);
-		if (day !== raw.day) fix(`day of the month ${raw.day}, which was set to ${day}`);
-		return { ...raw, kind: "day", day };
-	}
-	if (raw.kind === "nth" && NTH_VALUES.includes(raw.n) && isWeekday(raw.weekday)) {
-		return { ...raw, kind: "nth", n: raw.n as 1 | 2 | 3 | 4 | -1, weekday: raw.weekday };
-	}
-	fix("an unreadable day of the month, which now follows the start date");
+	const task = `Repeating task "${String(o.title)}"`;
+	if (!isKnownRepeat(raw)) issues.push(`${task} had an unreadable repeat, which was removed; the task no longer repeats.`);
+	else if (scheduled === null) issues.push(`${task} had no date, so its repeat was removed.`);
+	else if (o.status === "completed") issues.push(`${task} was completed, so its repeat was removed.`);
+	else return raw;
 	return null;
 }
 
-/** A rule, repaired field by field; null when its frequency is unreadable (the version is dropped). */
-function readRepeatRule(raw: unknown, fix: (what: string) => void): RepeatRule | null {
-	if (!isRecord(raw) || !(REPEAT_FREQS as readonly unknown[]).includes(raw.freq)) return null;
-	const freq = raw.freq as RepeatFreq;
-	let interval = 1;
-	if (typeof raw.interval === "number" && (raw.interval > MAX_INTERVAL || raw.interval === Infinity)) {
-		// A huge interval would make the engine work for nothing; 999 is the largest one.
-		interval = MAX_INTERVAL;
-		fix(`an interval above ${MAX_INTERVAL}, which was set to ${MAX_INTERVAL}`);
-	} else if (typeof raw.interval === "number" && Number.isInteger(raw.interval) && raw.interval >= 1) interval = raw.interval;
-	else fix(`an unreadable interval, which was set to 1`);
-
-	let weekdays: Weekday[] | null = null;
-	const rawDays = raw.weekdays ?? null;
-	if (rawDays !== null) {
-		if (freq !== "weekly") fix("weekdays on a rule that is not weekly, which were cleared");
-		else if (!Array.isArray(rawDays)) fix("unreadable weekdays, which now follow the start date");
-		else {
-			const known = (rawDays as unknown[]).filter(isWeekday);
-			const unique = known.filter((d, i) => known.indexOf(d) === i);
-			if (unique.length === 0) fix("no readable weekday, so it now follows the start date");
-			else if (unique.length !== rawDays.length) fix("unknown or repeated weekdays, which were removed");
-			weekdays = unique.length > 0 ? unique : null;
-		}
-	}
-
-	let monthly: MonthlyOn | null = null;
-	const rawMonthly = raw.monthly ?? null;
-	if (rawMonthly !== null) {
-		if (freq !== "monthly") fix("a day of the month on a rule that is not monthly, which was cleared");
-		else monthly = readMonthly(rawMonthly, fix);
-	}
-
-	let afterCompletion = false;
-	if (typeof raw.afterCompletion === "boolean") afterCompletion = raw.afterCompletion;
-	else if (raw.afterCompletion !== undefined) fix(`an unreadable "count from completion" switch, which was turned off`);
-	if (afterCompletion && (weekdays !== null || (monthly !== null && monthly.kind !== "day"))) {
-		afterCompletion = false;
-		fix(`"count from completion" with fixed days, which was turned off`);
-	}
-
-	let time: string | null = null;
-	let tz: string | null = null;
-	const rawTime = raw.time ?? null;
-	const rawTz = raw.tz ?? null;
-	if (rawTime !== null || rawTz !== null) {
-		if (isClockTime(rawTime) && typeof rawTz === "string" && isValidZone(rawTz)) {
-			time = rawTime;
-			tz = rawTz;
-		} else fix("an unreadable time, which was cleared");
-	}
-	const rule: RepeatRule = { ...raw, freq, interval, weekdays, monthly, afterCompletion, time, tz };
-	// Optional; an unknown week start is dropped (the setting applies again).
-	if (raw.weekStart !== undefined && !(WEEK_STARTS as readonly unknown[]).includes(raw.weekStart)) {
-		delete rule.weekStart;
-		fix("an unknown week start, which was removed");
-	}
-	return rule;
-}
-
-function readRepeatEnd(raw: unknown, fix: (what: string) => void): RepeatEnd {
-	if (raw === undefined) return { kind: "never" };
-	if (isRecord(raw)) {
-		if (raw.kind === "never") return { ...raw, kind: "never" };
-		if (raw.kind === "date" && isValidLocalDate(raw.date)) return { ...raw, kind: "date", date: raw.date };
-		if (raw.kind === "count" && typeof raw.count === "number" && Number.isInteger(raw.count) && raw.count >= 1) {
-			return { ...raw, kind: "count", count: raw.count };
-		}
-	}
-	fix("an unreadable end, which was set to never");
-	return { kind: "never" };
-}
-
-/** Null (not repeating) with an issue when the anchor or every version is unreadable. */
-function readRecurrence(raw: unknown, title: string, issues: string[]): Recurrence | null {
+/** The day of a repeat that a completed task was. One that cannot be used goes with an issue. */
+function readRepeatDay(o: Obj, isRepeating: boolean, issues: string[]): RepeatDay | null {
+	const raw = o.repeatOf ?? null;
 	if (raw === null) return null;
-	const fixed: string[] = [];
-	const fix = (what: string): void => {
-		fixed.push(what);
-	};
-	const report = (): void => {
-		for (const what of fixed) issues.push(`Repeating task "${title}" had ${what}.`);
-	};
-	if (!isRecord(raw) || !isValidLocalDate(raw.anchor)) {
-		issues.push(`Repeating task "${title}" had an unreadable repeat, which was removed; the task no longer repeats.`);
+	if (!isRecord(raw) || !isNonEmptyString(raw.taskId) || !isValidLocalDate(raw.date)) {
+		issues.push(`Task "${String(o.title)}" had an unreadable link to the repeat it came from, which was removed.`);
 		return null;
 	}
-	const byDate = new Map<string, RepeatVersion>();
-	let unreadable = 0;
-	let duplicates = 0;
-	for (const v of Array.isArray(raw.versions) ? (raw.versions as unknown[]) : []) {
-		const rule = isRecord(v) ? readRepeatRule(v.rule, fix) : null;
-		if (!isRecord(v) || !isValidLocalDate(v.effectiveFrom) || rule === null) {
-			unreadable++;
-			continue;
-		}
-		if (byDate.has(v.effectiveFrom)) duplicates++;
-		byDate.set(v.effectiveFrom, { ...v, effectiveFrom: v.effectiveFrom, rule });
-	}
-	if (byDate.size === 0) {
-		issues.push(`Repeating task "${title}" had no readable repeat rule; the task no longer repeats.`);
+	if (isRepeating) {
+		issues.push(`Repeating task "${String(o.title)}" was also marked as a completed day of a repeat; the mark was removed.`);
 		return null;
 	}
-	if (unreadable > 0) fix(unreadable === 1 ? "an unreadable rule change, which was removed" : `${unreadable} unreadable rule changes, which were removed`);
-	if (duplicates > 0) fix("two rule changes on the same day; the later one was kept");
-	const versions = [...byDate.values()].sort(byEffectiveFrom);
-	const end = readRepeatEnd(raw.end, fix);
-	let endedAt: string | null = null;
-	if (typeof raw.endedAt === "string") endedAt = raw.endedAt;
-	else if (raw.endedAt !== null && raw.endedAt !== undefined) fix("an unreadable end time, which was cleared");
-	const out: Recurrence = { ...raw, anchor: raw.anchor, versions, end, endedAt };
-	// Optional (absent: the anchor dates from the creation); an unreadable one is dropped.
-	if (raw.countFrom !== undefined && !isNonEmptyString(raw.countFrom)) {
-		delete out.countFrom;
-		fix("an unreadable count start, which was removed");
-	}
-	if (raw.anchoredAt !== undefined && !isNonEmptyString(raw.anchoredAt)) {
-		delete out.anchoredAt;
-		fix("an unreadable move time, which was removed");
-	}
-	if (raw.reopened !== undefined) {
-		const all: unknown[] = Array.isArray(raw.reopened) ? raw.reopened : [];
-		const readable = all.filter((m): m is ReopenedDate => isRecord(m) && isValidLocalDate(m.date) && isValidLocalDate(m.on));
-		if (readable.length > 0) out.reopened = readable;
-		else delete out.reopened;
-		if (!Array.isArray(raw.reopened) || readable.length < all.length) fix("an unreadable reopened date, which was removed");
-	}
-	report();
-	return out;
+	return { ...raw, taskId: raw.taskId, date: raw.date };
 }
+
+/** Stands in for a time that cannot be read. */
+const OLDEST_TIME = "1970-01-01T00:00:00.000Z";
 
 /** A record's time; an unreadable one becomes the oldest possible, never "", with an issue. */
-function readTime(value: unknown, label: string, issues: string[]): string {
+export function readTime(value: unknown, label: string, issues: string[]): string {
 	if (isNonEmptyString(value)) return value;
 	issues.push(`${label} had an unreadable time; it was set to the oldest possible.`);
-	return "1970-01-01T00:00:00.000Z";
-}
-
-/**
- * A record without a readable task id, date or status is dropped with an issue. One whose task is
- * missing is kept silently (git sync can deliver it before its task), and one whose task no
- * longer repeats is kept as history.
- */
-function readOccurrenceRecord(o: Obj, issues: string[]): OccurrenceRecord | null {
-	const taskId = isNonEmptyString(o.taskId) ? o.taskId : null;
-	if (taskId === null || !isValidLocalDate(o.occurrenceDate) || (o.status !== "done" && o.status !== "skipped")) {
-		const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
-		issues.push(`An occurrence record${date} was damaged and has been removed.`);
-		return null;
-	}
-	const label = `Occurrence record (${taskId}:${o.occurrenceDate})`;
-	const resolvedAt = readTime(o.resolvedAt, label, issues);
-	let auto = false;
-	if (typeof o.auto === "boolean") auto = o.auto;
-	else issues.push(`${label} had an unreadable automatic flag; it was set to false.`);
-	let completedOn: string | null = null;
-	if (isValidLocalDate(o.completedOn)) completedOn = o.completedOn;
-	else if (o.completedOn !== null) issues.push(`${label} had an unreadable completion day, which was cleared.`);
-	const { due, ...rest } = o;
-	const isDue = isValidDateSpec(due);
-	if (due !== undefined && !isDue) issues.push(`${label} had an unreadable due date, which was removed; it shows all day on its own date.`);
-	return { ...rest, taskId, occurrenceDate: o.occurrenceDate, status: o.status, resolvedAt, auto, completedOn, ...(isDue ? { due } : {}) };
-}
-
-/**
- * What one date of a repeating task has of its own: its note, the day it was moved to, or both. An unreadable one is
- * dropped with an issue and the other stays. Without a readable task id or date, or with neither of the two, there is
- * nothing to keep, so the record is dropped with an issue. One whose task is missing or no longer repeats is kept
- * silently, as an occurrence record is.
- */
-function readOccurrenceOverride(o: Obj, issues: string[]): OccurrenceOverride | null {
-	const date = typeof o.occurrenceDate === "string" ? ` (${o.occurrenceDate})` : "";
-	const { note: rawNote, movedTo, ...rest } = o;
-	const note: (Obj & { path: string }) | null = isRecord(rawNote) && isNonEmptyString(rawNote.path) ? { ...rawNote, path: rawNote.path } : null;
-	const isMoved = isValidDateSpec(movedTo);
-	if (!isNonEmptyString(o.taskId) || !isValidLocalDate(o.occurrenceDate) || (note === null && !isMoved)) {
-		issues.push(`${movedTo === undefined ? "The note link" : "The moved date"} of a repeating task's day${date} was damaged and has been removed.`);
-		return null;
-	}
-	if (note === null && rawNote !== null) issues.push(`The note link of a repeating task's day${date} was damaged and has been removed.`);
-	if (!isMoved && movedTo !== undefined) issues.push(`The moved date of a repeating task's day${date} was damaged and has been removed; the day is back on its own date.`);
-	const label = `${note === null ? "The moved date" : "The note link"} of a repeating task's day (${o.taskId}:${o.occurrenceDate})`;
-	return {
-		...rest,
-		taskId: o.taskId,
-		occurrenceDate: o.occurrenceDate,
-		note: note === null ? null : { ...note, linkedAt: readTime(note.linkedAt, label, issues) },
-		...(isMoved ? { movedTo } : {}),
-		modifiedAt: readTime(o.modifiedAt, label, issues),
-	};
+	return OLDEST_TIME;
 }
 
 /**
@@ -624,18 +434,16 @@ function readOccurrenceOverride(o: Obj, issues: string[]): OccurrenceOverride | 
  * Fields this version does not know are kept, so a newer build's extras survive a write here.
  */
 function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
-	const str = (f: string): string | null => (typeof o[f] === "string" ? o[f] : null);
-	const id = str("id");
-	if (id === null || id.length === 0) {
+	const { id } = o;
+	if (!isNonEmptyString(id)) {
 		issues.push("A focus record without an id was damaged and has been removed.");
 		return null;
 	}
 	const segments: FocusSession["segments"] = [];
 	let readable = Array.isArray(o.segments);
 	if (Array.isArray(o.segments)) {
-		for (const s of o.segments as unknown[]) {
-			const seg = s as Obj | null;
-			if (typeof seg !== "object" || seg === null || !isInstant(seg.start) || !isInstant(seg.end)) {
+		for (const seg of o.segments as unknown[]) {
+			if (!isRecord(seg) || !isInstant(seg.start) || !isInstant(seg.end)) {
 				readable = false;
 				break;
 			}
@@ -647,48 +455,47 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 		return null;
 	}
 	let status: FocusStatus = "stopped";
-	if ((FOCUS_STATUSES as readonly unknown[]).includes(o.status)) status = o.status as FocusStatus;
+	if (isOneOf(FOCUS_STATUSES, o.status)) status = o.status;
 	else issues.push(`Focus record (${id}) had an unknown status and was set to stopped.`);
 	const unobserved: FocusGap[] = [];
-	for (const g of Array.isArray(o.unobserved) ? (o.unobserved as unknown[]) : []) {
-		const gap = g as Obj | null;
-		if (typeof gap !== "object" || gap === null || !isInstant(gap.start) || !isInstant(gap.end)) {
+	for (const gap of Array.isArray(o.unobserved) ? (o.unobserved as unknown[]) : []) {
+		if (!isRecord(gap) || !isInstant(gap.start) || !isInstant(gap.end)) {
 			issues.push(`Focus record (${id}) had an unreadable gap, which was removed.`);
 			continue;
 		}
 		let resolution: GapResolution = "pending";
-		if ((GAP_RESOLUTIONS as readonly unknown[]).includes(gap.resolution)) resolution = gap.resolution as GapResolution;
+		if (isOneOf(GAP_RESOLUTIONS, gap.resolution)) resolution = gap.resolution;
 		else issues.push(`Focus record (${id}) had a gap with an unknown resolution; it was set to pending.`);
 		unobserved.push({ ...gap, start: gap.start, end: gap.end, resolution });
 	}
 	const last = segments[segments.length - 1];
-	const startedAt = str("startedAt") ?? segments[0]?.start ?? "";
-	const endedAt = str("endedAt") ?? last?.end ?? startedAt;
+	const startedAt = textOrNull(o.startedAt) ?? segments[0]?.start ?? "";
+	const endedAt = textOrNull(o.endedAt) ?? last?.end ?? startedAt;
 	const record: FocusSession = {
 		...o,
 		id,
-		deviceId: str("deviceId") ?? "",
-		taskId: str("taskId") || null,
-		taskTitleSnapshot: str("taskTitleSnapshot") ?? "",
+		deviceId: textOrNull(o.deviceId) ?? "",
+		taskId: textOrNull(o.taskId) || null,
+		taskTitleSnapshot: textOrNull(o.taskTitleSnapshot) ?? "",
 		plannedSec: isFiniteNumber(o.plannedSec) ? o.plannedSec : 0,
 		status,
 		segments,
 		unobserved,
-		splitFrom: str("splitFrom"),
+		splitFrom: textOrNull(o.splitFrom),
 		startedAt,
 		endedAt,
-		finalizedAt: str("finalizedAt") ?? endedAt,
+		finalizedAt: textOrNull(o.finalizedAt) ?? endedAt,
 	};
 	// Both are optional; anything unreadable is dropped so the record shows as a set of its own.
 	if (o.setId !== undefined && !isNonEmptyString(o.setId)) {
 		delete record.setId;
 		issues.push(`Focus record (${id}) had an unreadable set id, which was removed.`);
 	}
-	if (o.setRounds !== undefined && !(typeof o.setRounds === "number" && Number.isInteger(o.setRounds) && o.setRounds > 0)) {
+	if (o.setRounds !== undefined && !isPositiveWhole(o.setRounds)) {
 		delete record.setRounds;
 		issues.push(`Focus record (${id}) had an unreadable set size, which was removed.`);
 	}
-	if (o.setRound !== undefined && !(typeof o.setRound === "number" && Number.isInteger(o.setRound) && o.setRound > 0)) {
+	if (o.setRound !== undefined && !isPositiveWhole(o.setRound)) {
 		delete record.setRound;
 		issues.push(`Focus record (${id}) had an unreadable round number, which was removed.`);
 	} else if (typeof record.setRound === "number" && typeof record.setRounds === "number" && record.setRound > record.setRounds) {
@@ -703,23 +510,18 @@ function readFocusSession(o: Obj, issues: string[]): FocusSession | null {
 	return record;
 }
 
-function isNonEmptyString(value: unknown): value is string {
+export function isNonEmptyString(value: unknown): value is string {
 	return typeof value === "string" && value.length > 0;
-}
-
-/** Oldest `effectiveFrom` first. */
-function byEffectiveFrom(a: { effectiveFrom: string }, b: { effectiveFrom: string }): number {
-	return compareSortKeys(a.effectiveFrom, b.effectiveFrom);
 }
 
 function readGoal(raw: unknown): HabitGoal | null {
 	if (!isRecord(raw)) return null;
-	if (!(GOAL_TYPES as readonly unknown[]).includes(raw.type)) return null;
+	if (!isOneOf(GOAL_TYPES, raw.type)) return null;
 	if (!isFiniteNumber(raw.target) || raw.target <= 0) return null;
 	if (raw.period !== "day" && raw.period !== "week") return null;
 	const unit = raw.unit ?? null;
 	if (unit !== null && typeof unit !== "string") return null;
-	return { ...raw, type: raw.type as GoalType, target: raw.target, unit, period: raw.period };
+	return { ...raw, type: raw.type, target: raw.target, unit, period: raw.period };
 }
 
 function readSchedule(raw: unknown): HabitSchedule | null {
@@ -727,8 +529,8 @@ function readSchedule(raw: unknown): HabitSchedule | null {
 	if (raw.kind === "daily" || raw.kind === "weekly") return { ...raw, kind: raw.kind };
 	if (raw.kind !== "weekdays") return null;
 	const days = raw.days;
-	if (!Array.isArray(days) || days.length === 0 || !days.every((d) => (WEEKDAYS as readonly unknown[]).includes(d))) return null;
-	return { ...raw, kind: "weekdays", days: [...(days as Weekday[])] };
+	if (!Array.isArray(days) || days.length === 0 || !days.every((d) => isOneOf(WEEKDAYS, d))) return null;
+	return { ...raw, kind: "weekdays", days: [...days] };
 }
 
 /**
@@ -759,7 +561,7 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 			continue;
 		}
 		let weekStart: WeekStart = "MO";
-		if ((WEEK_STARTS as readonly unknown[]).includes(raw.weekStart)) weekStart = raw.weekStart as WeekStart;
+		if (isOneOf(WEEK_STARTS, raw.weekStart)) weekStart = raw.weekStart;
 		else issues.push(`Habit "${name}" had a goal with an unknown week start; it was set to Monday.`);
 		versions.push({ ...raw, effectiveFrom: raw.effectiveFrom, goal, schedule, weekStart });
 	}
@@ -768,10 +570,10 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 		return null;
 	}
 	if (unreadable > 0) issues.push(`Habit "${name}" had ${unreadable === 1 ? "an unreadable goal change" : `${unreadable} unreadable goal changes`}, which ${unreadable === 1 ? "was" : "were"} removed.`);
-	versions.sort(byEffectiveFrom);
+	versions.sort((a, b) => compareSortKeys(a.effectiveFrom, b.effectiveFrom));
 
 	let timeOfDay: TimeOfDay = "anytime";
-	if ((TIMES_OF_DAY as readonly unknown[]).includes(o.timeOfDay)) timeOfDay = o.timeOfDay as TimeOfDay;
+	if (isOneOf(TIMES_OF_DAY, o.timeOfDay)) timeOfDay = o.timeOfDay;
 	else issues.push(`Habit "${name}" had an unknown time of day; it was set to Anytime.`);
 	let reminder: Habit["reminder"] = null;
 	if (isRecord(o.reminder) && isClockTime(o.reminder.time)) reminder = { ...o.reminder, time: o.reminder.time };
@@ -780,12 +582,11 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 	if (isNonEmptyString(o.icon)) icon = o.icon;
 	else if (o.icon !== null) issues.push(`Habit "${name}" had an unreadable icon, which was cleared.`);
 	let color: TagColor | null = null;
-	if ((TAG_COLORS as readonly unknown[]).includes(o.color)) color = o.color as TagColor;
+	if (isOneOf(TAG_COLORS, o.color)) color = o.color;
 	else if (o.color !== null) issues.push(`Habit "${name}": ${typeof o.color === "string" ? `unknown color "${o.color}"` : "an unreadable color"} was cleared.`);
 	let archivedAt: string | null = null;
 	if (typeof o.archivedAt === "string") archivedAt = o.archivedAt;
 	else if (o.archivedAt !== null) issues.push(`Habit "${name}" had an unreadable archive date; it is no longer archived.`);
-	const str = (f: string): string => (typeof o[f] === "string" ? o[f] : "");
 	return {
 		...o,
 		id,
@@ -795,15 +596,12 @@ function readHabit(o: Obj, issues: string[]): Habit | null {
 		timeOfDay,
 		reminder,
 		archivedAt,
-		sortKey: str("sortKey"),
-		createdAt: str("createdAt"),
-		modifiedAt: str("modifiedAt"),
+		sortKey: textOrNull(o.sortKey) ?? "",
+		createdAt: textOrNull(o.createdAt) ?? "",
+		modifiedAt: textOrNull(o.modifiedAt) ?? "",
 		versions,
 	};
 }
-
-/** The delete time of a check-in whose own times are all unreadable: still deleted, oldest possible. */
-const DELETED_AT_UNKNOWN = "1970-01-01T00:00:00.000Z";
 
 /**
  * A check-in without a readable id, habit, date or value (a finite number ≥ 0) is dropped with an
@@ -817,7 +615,6 @@ function readCheckin(o: Obj, issues: string[]): Checkin | null {
 		issues.push(`A check-in ${id === null ? "without an id" : `(${id})`} was damaged and has been removed.`);
 		return null;
 	}
-	const str = (f: string): string => (typeof o[f] === "string" ? o[f] : "");
 	let note: string | null = null;
 	if (typeof o.note === "string") note = o.note;
 	else if (o.note !== null) issues.push(`Check-in (${id}) had an unreadable note, which was cleared.`);
@@ -826,10 +623,10 @@ function readCheckin(o: Obj, issues: string[]): Checkin | null {
 	else if (o.deletedAt !== null) {
 		// Kept deleted: clearing it would bring a removed check-in back. With no readable time at all it
 		// takes a fixed instant, never "".
-		deletedAt = str("modifiedAt") || str("createdAt") || DELETED_AT_UNKNOWN;
+		deletedAt = textOrNull(o.modifiedAt) || textOrNull(o.createdAt) || OLDEST_TIME;
 		issues.push(`Check-in (${id}) had an unreadable delete time; it stays deleted.`);
 	}
-	return { ...o, id, habitId, date: o.date, value, note, createdAt: str("createdAt"), modifiedAt: str("modifiedAt"), deletedAt };
+	return { ...o, id, habitId, date: o.date, value, note, createdAt: textOrNull(o.createdAt) ?? "", modifiedAt: textOrNull(o.modifiedAt) ?? "", deletedAt };
 }
 
 function readMeta(raw: Obj): DbMeta {
@@ -838,8 +635,8 @@ function readMeta(raw: Obj): DbMeta {
 	};
 	if (raw.format !== DB_FORMAT) fail("not a Logwell database");
 	if (typeof raw.schemaVersion !== "number") fail(`"schemaVersion" is missing`);
-	if (typeof raw.dbId !== "string" || raw.dbId.length === 0) fail(`"dbId" is missing`);
-	if (typeof raw.revision !== "string" || raw.revision.length === 0) fail(`"revision" is missing`);
+	if (!isNonEmptyString(raw.dbId)) fail(`"dbId" is missing`);
+	if (!isNonEmptyString(raw.revision)) fail(`"revision" is missing`);
 	// Both end up in backup paths, so anything but a plain id is damage.
 	if (!isSafeId(raw.dbId as string)) fail(`"dbId" is not a valid id`);
 	if (!isSafeId(raw.revision as string)) fail(`"revision" is not a valid id`);
@@ -857,10 +654,20 @@ function readMeta(raw: Obj): DbMeta {
 	};
 }
 
-/** Validates a single record of a collection (used for journal replay). */
-export function readRecord(collection: CollectionName, value: unknown, key: string, issues: string[] = []): unknown {
+/** How the records of a file, and of the log of its edits, are read. */
+export interface FileFormat<D extends DbData, C = Exclude<keyof D & string, "meta">> {
+	/** Its collections, in the order they are read in. */
+	collections: readonly C[];
+	/** One record; null for a damaged one that is dropped with an issue. */
+	readRecord(collection: C, value: unknown, key: string, issues: string[]): unknown;
+	idOf(collection: C, record: unknown): string;
+}
+
+export const CURRENT_FORMAT: FileFormat<DbData> = { collections: COLLECTIONS, readRecord, idOf: recordId };
+
+function readRecord(collection: CollectionName, value: unknown, key: string, issues: string[]): unknown {
 	// A calendar link that is not even an object is dropped like any damaged one.
-	const o = collection === "calendarLinks" && !isRecord(value) ? {} : asObject(collection, value, 0);
+	const o = expandRecord(collection, collection === "calendarLinks" && !isRecord(value) ? {} : asObject(collection, value));
 	switch (collection) {
 		case "categories":
 			return readCategory(o, key, issues);
@@ -871,17 +678,13 @@ export function readRecord(collection: CollectionName, value: unknown, key: stri
 		case "tasks":
 			return readTask("tasks", o, key, issues);
 		case "trash":
-			return readTrash(o, key, issues);
+			return readTrash(o, key, issues, readTask);
 		case "focusSessions":
 			return readFocusSession(o, issues);
 		case "habits":
 			return readHabit(o, issues);
 		case "checkins":
 			return readCheckin(o, issues);
-		case "occurrenceRecords":
-			return readOccurrenceRecord(o, issues);
-		case "occurrenceOverrides":
-			return readOccurrenceOverride(o, issues);
 		case "syncLinks":
 			return readSyncLink(o, key);
 		case "calendarLinks":
@@ -891,35 +694,36 @@ export function readRecord(collection: CollectionName, value: unknown, key: stri
 	}
 }
 
-export interface ValidatedDb {
-	data: DbData;
+export interface ValidatedDb<D extends DbData> {
+	data: D;
 	/** Repairs applied while loading (shown to the user, then written back). */
 	issues: string[];
 	/** Problems found and left as they are: shown to the user, never a reason to rewrite the file. */
 	notes: string[];
 }
 
-/** Validates a current-schema document and repairs references. */
-export function validateDb(raw: Obj, now: string): ValidatedDb {
+/** Validates a document with a current header, whose records have the form `format` reads, and repairs references. */
+export function validateDb<D extends DbData>(raw: Obj, now: string, format: FileFormat<D>): ValidatedDb<D> {
 	const meta = readMeta(raw);
 	if (meta.schemaVersion > CURRENT_SCHEMA_VERSION) {
 		throw new CollectionError("header", null, `schema version ${meta.schemaVersion} is newer than supported`);
 	}
 	const issues: string[] = [];
-	const cols = emptyCollections();
-	for (const name of COLLECTIONS) {
+	const maps = new Map<string, Map<string, unknown>>();
+	for (const name of format.collections) {
+		const target = new Map<string, unknown>();
+		maps.set(name, target);
 		const list = raw[name] ?? [];
 		if (!Array.isArray(list)) {
 			if (name !== "calendarLinks") throw new CollectionError(name, null, "collection is not a list");
 			issues.push("The calendar links could not be read and have been removed.");
 			continue;
 		}
-		const target = cols[name] as Map<string, unknown>;
 		list.forEach((value, index) => {
-			const key = typeof value === "object" && value !== null ? recordId(name, value) : `#${index}`;
-			const record = readRecord(name, value, key, issues);
+			const key = typeof value === "object" && value !== null ? format.idOf(name, value) : `#${index}`;
+			const record = format.readRecord(name, value, key, issues);
 			if (record === null) return; // a damaged record of a repairing reader, dropped with an issue
-			const id = recordId(name, record);
+			const id = format.idOf(name, record);
 			if (target.has(id)) {
 				if (name !== "calendarLinks") throw new CollectionError(name, id, "duplicate ID");
 				issues.push(`A task (${id}) had two calendar links; the newer one was kept.`);
@@ -929,8 +733,9 @@ export function validateDb(raw: Obj, now: string): ValidatedDb {
 		});
 	}
 	const notes: string[] = [];
-	repairReferences(cols, now, issues, notes);
-	return { data: { meta, ...cols }, issues, notes };
+	const cols = Object.fromEntries(maps);
+	repairReferences(cols as MutableCollections, now, issues, notes);
+	return { data: { meta, ...cols } as unknown as D, issues, notes };
 }
 
 /**

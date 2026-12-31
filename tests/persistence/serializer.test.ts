@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_SCHEMA_VERSION, type DbData, createEmptyDb } from "../../src/persistence/schema";
 import { RecordLineCache, parseDbText, readHeader, serializeDb, serializeRecord } from "../../src/persistence/serializer";
-import { validateDb } from "../../src/persistence/validate";
+import { CURRENT_FORMAT, validateDb } from "../../src/persistence/validate";
 import { makeTask } from "./fixtures";
 
 function sampleDb(order: string[]): DbData {
@@ -34,7 +34,7 @@ describe("serializer", () => {
 		expect(line).not.toContain("descriptionNote");
 		const parsed = parseDbText(serializeDb(sampleDb(["a"])));
 		if (!parsed.ok) throw new Error("parse failed");
-		const { data } = validateDb(parsed.raw, "2026-10-01T10:00:00.000Z");
+		const { data } = validateDb(parsed.raw, "2026-10-01T10:00:00.000Z", CURRENT_FORMAT);
 		expect(data.tasks.get("a")).toEqual(makeTask("a"));
 	});
 
@@ -52,7 +52,7 @@ describe("serializer", () => {
 		const text = serializeDb(sampleDb(["a", "b"]));
 		const parsed = parseDbText(text);
 		if (!parsed.ok) throw new Error("parse failed");
-		expect(serializeDb(validateDb(parsed.raw, "x").data)).toBe(text);
+		expect(serializeDb(validateDb(parsed.raw, "x", CURRENT_FORMAT).data)).toBe(text);
 	});
 
 	it("reads the header from the first line only", () => {

@@ -8,7 +8,6 @@ import { DomainError } from "../../src/domain/errors";
 import { groupByOptions } from "../../src/domain/groupBy";
 import { matrixQuadrants } from "../../src/domain/matrix";
 import { emptyFilter, entryOf, filterTasks, type QueryContext, type TaskFilter, type TaskSort } from "../../src/domain/queries";
-import { indexOccurrenceRecords } from "../../src/domain/recurrence";
 import { tagPrefixes } from "../../src/domain/tags";
 import { compareTasksBySortKey, type SubtaskCount, subtaskCounts } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
@@ -108,8 +107,7 @@ describe("the task index", () => {
 	 */
 	function menuViewDifferences(state: DbData, ctx: QueryContext, index: TaskIndex, held: ReadonlySet<ID>, now: string): string[] {
 		const out: string[] = [];
-		const records = indexOccurrenceRecords(state.occurrenceRecords);
-		const calCtx: CalendarContext = { zone: ctx.zone, today: ctx.today, now, weekStart: ctx.weekStart, records, overrides: indexOccurrenceRecords(state.occurrenceOverrides), movesOf: ctx.movesOf };
+		const calCtx: CalendarContext = { zone: ctx.zone, today: ctx.today, now };
 		const week = weekDays(ctx.today, ctx.weekStart);
 		const nextWeek = weekDays(addDays(ctx.today, 7), ctx.weekStart);
 		const grid = monthGrid(ctx.today, ctx.weekStart);
@@ -126,8 +124,8 @@ describe("the task index", () => {
 			}
 			if (serialize(layoutMonth(cal.dated, grid, month, calCtx)) !== serialize(layoutMonth(before, grid, month, calCtx))) out.push(`calendar month ${name}`);
 			// Before the index: the drawer's rows were the open tasks without a schedule or repeat rule, sorted; the count theirs.
-			const drawer = (tasks: readonly Task[]) => [...tasks].sort(compareTasksBySortKey).map((t) => entryOf(t, state.tasks, ctx));
-			const drawerBefore = drawer(before.filter((t) => t.scheduled === null && t.recurrence === null && t.status === "open"));
+			const drawer = (tasks: readonly Task[]) => [...tasks].sort(compareTasksBySortKey).map((t) => entryOf(t, state.tasks));
+			const drawerBefore = drawer(before.filter((t) => t.scheduled === null && t.status === "open"));
 			const unscheduled = unscheduledTasks(state, ctx, filter, index);
 			if (ids(unscheduled).join() !== ids(unscheduledTasks(state, ctx, filter)).join()) out.push(`calendar unscheduled ${name}`);
 			if (serialize(drawer(unscheduled)) !== serialize(drawerBefore)) out.push(`calendar unscheduled drawer ${name}`);
@@ -273,13 +271,13 @@ describe("the task index", () => {
 			["tags", async () => app.tasks.update(need(task()).id, { tagKeys: rnd() < 0.3 ? [] : [...new Set([need(pick(tagKeys())), need(pick(tagKeys()))])] })],
 			["complete", async () => app.tasks.complete(need(pick(tasks().filter((t) => t.status === "open"))).id, { includeSubtasks: rnd() < 0.5 })],
 			["reopen", async () => app.tasks.reopen(need(pick(tasks().filter((t) => t.status === "completed"))).id)],
-			["repeat complete", async () => app.recurrence.complete(need(pick(tasks().filter((t) => t.recurrence !== null && t.status === "open"))).id)],
+			["repeat complete", async () => app.recurrence.complete(need(pick(tasks().filter((t) => t.repeat !== null))).id)],
 			[
 				"repeat set",
 				async () => {
 					const t = need(pick(tasks().filter((x) => x.status === "open" && x.parentId === null)));
 					const rule = { freq: "daily" as const, interval: 1 + Math.floor(rnd() * 3), weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null };
-					return app.recurrence.setRepeat(t.id, rnd() < 0.3 ? null : rule, app.queryContext().today);
+					return app.recurrence.setRepeat(t.id, rnd() < 0.3 ? null : rule);
 				},
 			],
 			["delete", async () => trashed.push((await app.tasks.delete(need(task()).id)).batchId)],
@@ -297,7 +295,8 @@ describe("the task index", () => {
 					const next = new Map(data.tasks);
 					const ops: JournalOp[] = [];
 					for (const t of tasks().slice(0, 3)) {
-						const changed: Task = { ...t, title: `${t.title} (synced)`, scheduled: dateSpec(), tagKeys: t.tagKeys.slice(1) };
+						// A repeating task keeps its date: a file never holds one without.
+						const changed: Task = { ...t, title: `${t.title} (synced)`, scheduled: t.repeat === null ? dateSpec() : t.scheduled, tagKeys: t.tagKeys.slice(1) };
 						next.set(t.id, changed);
 						ops.push({ c: "tasks", id: t.id, v: changed });
 					}
@@ -326,7 +325,7 @@ describe("the task index", () => {
 				async () => {
 					// A write straight to persistence (no change event), then a command before any read.
 					const data = h.store.data;
-					const t = need(pick(tasks()));
+					const t = need(pick(tasks().filter((x) => x.repeat === null)));
 					const changed: Task = { ...t, title: `${t.title} (outside)`, scheduled: rnd() < 0.5 ? null : { kind: "date", date: app.queryContext().today } };
 					h.store.commit({ ...data, tasks: new Map(data.tasks).set(t.id, changed) }, [{ c: "tasks", id: t.id, v: changed }]);
 					return app.tasks.create({ title: `Buy bread ${Math.floor(rnd() * 100)}` });
@@ -672,7 +671,7 @@ describe("the task index", () => {
 			const ctx = h.app.queryContext();
 			const today: TaskView = { kind: "today" };
 			buildList(h.app.store.state, today, ctx, emptyFilter(), "", undefined, { index });
-			const open = [...h.app.store.state.tasks.values()].find((t) => t.status === "open" && t.recurrence === null)!;
+			const open = [...h.app.store.state.tasks.values()].find((t) => t.status === "open" && t.repeat === null)!;
 			await h.app.tasks.complete(open.id);
 			const edited = h.app.store.state;
 			await h.store.flush();
@@ -694,7 +693,7 @@ describe("the task index", () => {
 			titles();
 			// A write straight to persistence moves an undated task to today; then a command, before any read.
 			const data = h.store.data;
-			const t = [...data.tasks.values()].find((x) => x.status === "open" && x.scheduled === null && x.deadline === null && x.recurrence === null)!;
+			const t = [...data.tasks.values()].find((x) => x.status === "open" && x.scheduled === null && x.deadline === null)!;
 			const moved: Task = { ...t, title: "Water the plants today", scheduled: { kind: "date", date: ctx.today } };
 			h.store.commit({ ...data, tasks: new Map(data.tasks).set(t.id, moved) }, [{ c: "tasks", id: t.id, v: moved }]);
 			await h.app.tasks.create({ title: "Buy milk" });

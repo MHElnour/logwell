@@ -1,4 +1,5 @@
 import { tagDisplaySegments, tagNamesOf, tagPath } from "../domain/tags";
+import { isRepeatingTask } from "../domain/repeatMoves";
 import { dateToTt, isSyncable, priorityToTt, statusToTt, syncDateOf } from "../domain/ticktick/mapping";
 import { isSyncedTag, pullableTagName, syncedTagLeaves } from "../domain/ticktick/tags";
 import { TICKTICK_BATCH_MAX, TICKTICK_FREE_OPEN_MAX, type TtColumn, type TtMove, type TtTag, type TtTask, type TtTaskCreate, type TtTaskUpdate, type TtTaskWrite } from "../domain/ticktick/types";
@@ -210,7 +211,7 @@ export class Pusher {
 			const reopens: Update[] = [];
 			for (const pair of plan.pairs) {
 				const t = state.tasks.get(pair.logwellId);
-				if (t === undefined || t.recurrence !== null) {
+				if (t === undefined || isRepeatingTask(t)) {
 					drafts.set(syncLinkId("task", pair.logwellId), { kind: "task", logwellId: pair.logwellId, ttId: pair.ttId, ttProjectId: pair.ttProjectId, etag: pair.etag, base: pair.ttHashes });
 					continue;
 				}
@@ -339,7 +340,7 @@ export class Pusher {
 			const fresh: Task[] = [];
 			for (const listId of pullOfList.keys()) {
 				for (const t of this.index.tasksOf((id) => state.tasks.get(id), listId)) {
-					if (t.status !== "open" || t.recurrence !== null) continue;
+					if (t.status !== "open" || isRepeatingTask(t)) continue;
 					if (pairOf.has(t.id) || state.syncLinks.has(syncLinkId("task", t.id))) continue;
 					// Waits to be linked to the copy TickTick already made.
 					if (this.links.creates.get(listId)?.get(t.id) != null) continue;

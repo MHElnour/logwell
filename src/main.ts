@@ -6,7 +6,7 @@ import { type CheckpointSettings, DEFAULT_SETTINGS, sanitizeSettings } from "./a
 import type { FocusSetConfig } from "./domain/focus";
 import { nowInstant, randomId, systemClock } from "./domain/ports";
 import { joinPath } from "./domain/notes";
-import type { ID, LocalDate } from "./domain/types";
+import type { ID } from "./domain/types";
 import { DB_EXTENSION, createEmptyDb } from "./persistence/schema";
 import { serializeDb } from "./persistence/serializer";
 import { newRevision } from "./persistence/CpbaseStore";
@@ -128,17 +128,17 @@ export default class CheckpointPlugin extends Plugin {
 			},
 			onSession: (listener) => this.events.on("session", listener),
 			settings: () => this.settings,
-			openTask: (id, day) => void this.openTask(id, day),
+			openTask: (id) => void this.openTask(id),
 			openView: (view) => void this.openTasksView(view),
 		});
 	}
 
-	/** Opens the app on a task: in its list, with its details open, on `day` when given. */
-	async openTask(id: ID, day?: LocalDate): Promise<void> {
+	/** Opens the app on a task: in its list, with its details open. */
+	async openTask(id: ID): Promise<void> {
 		const task = this.session?.app.store.state.tasks.get(id);
 		const view = await this.openApp("tasks");
 		if (view === null || task === undefined) return;
-		view.showTasks(taskListView(task), id, day);
+		view.showTasks(taskListView(task), id);
 	}
 
 	/** Opens the app on a view of the Tasks section, or just opens it for null. */

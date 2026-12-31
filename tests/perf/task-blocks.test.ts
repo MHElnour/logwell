@@ -11,7 +11,6 @@ import { Plugin } from "../app/obsidian-stub";
 import { makeTask } from "../persistence/fixtures";
 import { U1Host } from "../ui/app-helpers";
 import { countBigPasses, elapsed, elapsedAsync, perfLog, tally } from "./measure";
-import { occurrenceRecordId } from "../../src/domain/recurrence";
 import { addDays } from "../../src/domain/time";
 import { taskId } from "./view-edit-fixture";
 
@@ -170,7 +169,7 @@ describe("ten dashboard blocks over 50,000 tasks", () => {
 		if (r.kind === "ok") expect(r.entries.length).toBeGreaterThan(0);
 	}, 120_000);
 
-	// #222: a completed block lists completed tasks and done occurrences, a block with both statuses the open rows first; each is still one pass over the tasks per draw.
+	// #222: a completed block lists completed tasks, a block with both statuses the open rows first; each is still one pass over the tasks per draw.
 	it.each([
 		["a completed block with no other filter", "status: completed", false],
 		["a completed block with a priority, a schedule day and a deadline range", "status: completed\npriority: high, none\nscheduled: this week\ndue: this week", false],
@@ -183,30 +182,20 @@ describe("ten dashboard blocks over 50,000 tasks", () => {
 		const ops: JournalOp[] = [];
 		const ctx = h.app.queryContext();
 		const day = (n: number) => ({ kind: "date" as const, date: addDays(ctx.today, n) });
-		const records = new Map(data.occurrenceRecords);
 		for (let i = 0; i < TASKS; i++) {
-			const series = i % 500 === 0;
 			const t: Task = makeTask(taskId(i + 1), {
 				title: `Task ${i}`,
-				status: !series && i % 4 === 0 ? "completed" : "open",
-				completedAt: !series && i % 4 === 0 ? `2026-09-${String((i % 28) + 1).padStart(2, "0")}T09:00:00.000Z` : null,
+				status: i % 4 === 0 ? "completed" : "open",
+				completedAt: i % 4 === 0 ? `2026-09-${String((i % 28) + 1).padStart(2, "0")}T09:00:00.000Z` : null,
 				priority: i % 9 === 0 ? 1 : 0,
 				scheduled: i % 3 === 0 ? day((i % 21) - 10) : null,
 				deadline: i % 5 === 0 ? day((i % 17) - 8) : null,
-				recurrence: series ? { anchor: addDays(ctx.today, -20), versions: [{ effectiveFrom: addDays(ctx.today, -20), rule: { freq: "daily", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } }], end: { kind: "never" }, endedAt: null } : null,
 				sortKey: `V${i.toString(36).padStart(5, "0")}`,
 			});
 			tasks.set(t.id, t);
 			ops.push({ c: "tasks", id: t.id, v: t });
-			if (series) {
-				for (let d = -20; d < -10; d++) {
-					const record = { taskId: t.id, occurrenceDate: addDays(ctx.today, d), status: "done" as const, resolvedAt: "2026-10-01T09:00:00.000Z", auto: false, completedOn: addDays(ctx.today, d) };
-					records.set(occurrenceRecordId(t.id, record.occurrenceDate), record);
-					ops.push({ c: "occurrenceRecords", id: occurrenceRecordId(t.id, record.occurrenceDate), v: record });
-				}
-			}
 		}
-		h.store.commit({ ...data, tasks, occurrenceRecords: records }, ops);
+		h.store.commit({ ...data, tasks }, ops);
 		const actual = (await vi.importActual<typeof import("../../src/domain/blockQuery")>("../../src/domain/blockQuery")).runBlockQuery;
 		const filters = parseBlockQuery(source).filters;
 		const ms = elapsed(() => actual(filters, h.store.data, ctx, "Note.md"));
@@ -218,12 +207,12 @@ describe("ten dashboard blocks over 50,000 tasks", () => {
 			expect(r.entries.length).toBeGreaterThan(0);
 			if (both) {
 				// The open rows come first, then the completed ones.
-				const firstDone = r.entries.findIndex((e) => e.occurrence !== null || e.task.status === "completed");
+				const firstDone = r.entries.findIndex((e) => e.task.status === "completed");
 				expect(firstDone).toBeGreaterThan(0);
 				expect(r.entries.slice(0, firstDone).every((e) => e.task.status === "open")).toBe(true);
-				expect(r.entries.slice(firstDone).every((e) => e.occurrence !== null || e.task.status === "completed")).toBe(true);
+				expect(r.entries.slice(firstDone).every((e) => e.task.status === "completed")).toBe(true);
 			} else {
-				expect(r.entries.every((e) => e.occurrence !== null || e.task.status === "completed")).toBe(true);
+				expect(r.entries.every((e) => e.task.status === "completed")).toBe(true);
 			}
 		}
 	}, 120_000);

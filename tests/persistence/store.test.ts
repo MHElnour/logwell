@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import { isDomainError } from "../../src/domain/errors";
 import { SAVE_DEBOUNCE_MS, SAVE_MAX_DELAY_MS, SAVE_RETRY_MS, type StoreEvent } from "../../src/persistence/CpbaseStore";
 import { parseDbText, readHeader, revisionOf, serializeDb } from "../../src/persistence/serializer";
+import { CURRENT_FORMAT } from "../../src/persistence/validate";
 import { FakeClock, drainPromises } from "../helpers";
-import { asSchema6, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
+import { asSchema8, atSchema, BACKUP_ROOT, DB_PATH, descendant, descendants, emptyDbText, harness, type Harness, interceptWrite, JOURNAL_PATH, landUnseen, load, makeTask, withTask } from "./fixtures";
 import { collectionsOf, HISTORY_LIMIT } from "../../src/persistence/schema";
 import { bindFile, MemoryFileGateway } from "./memoryGateway";
 import { chainFrom, type JournalEntry, replayJournal } from "../../src/persistence/journal";
@@ -483,7 +484,7 @@ describe("write, reload and recovery", () => {
 			];
 			const chain = chainFrom(entries, "r-000000000000");
 			expect(chain.map((e) => e.rev)).toEqual(["r-y", "r-z"]);
-			expect([...replayJournal(base, chain).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
+			expect([...replayJournal(base, chain, CURRENT_FORMAT).tasks.keys()].sort()).toEqual(["t1", "t2", "t3"]);
 		});
 
 		it("recovery keeps every edit made after a failed write", async () => {
@@ -1656,7 +1657,7 @@ describe("edits waiting to be saved when the file turns unreadable", () => {
 
 	describe.each([
 		{ name: "was repaired", kind: "pre-repair", version: (text: string) => descendant(text, (d) => withTask(d, makeTask("t1", { categoryId: "missing" })).next, "r-remote") },
-		{ name: "was upgraded", kind: "pre-migration", version: (text: string) => asSchema6(descendant(text, (d) => withTask(d, makeTask("t1")).next, "r-remote")) },
+		{ name: "was upgraded", kind: "pre-migration", version: (text: string) => asSchema8(descendant(text, (d) => withTask(d, makeTask("t1")).next, "r-remote")) },
 	])("#332: a version that $name on reload, while no backup of its text can be written,", ({ kind, version }) => {
 		async function arrives() {
 			const h = harness();

@@ -3,8 +3,10 @@ import { Modal } from "obsidian";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
-import { comingDates, plainRule } from "../../src/domain/recurrence";
-import { INBOX_ID, INBOX_NAME, type RepeatEnd } from "../../src/domain/types";
+import { plainRule } from "../../src/domain/recurrence";
+import { datesAhead, requireRepeat } from "../../src/domain/repeat";
+import { dateSpecWallDate } from "../../src/domain/time";
+import { INBOX_ID, INBOX_NAME, type RepeatEnd, type Task } from "../../src/domain/types";
 import type { Chip } from "../../src/parsing";
 import { QuickAddModal } from "../../src/obsidian/QuickAddModal";
 import type { QuickAddPreset } from "../../src/ui/host";
@@ -24,6 +26,14 @@ import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 /** The form records its errors in `errors` here. */
 const mountForm = (opts: QuickFormOptions = {}) => mountQuickForm({ recordErrors: true, ...opts });
+
+/** The first date, the rule and the end of the repeat `task` was saved with; null when it does not repeat. */
+function savedRepeat(task: Task | undefined) {
+	const repeat = task?.repeat ?? null;
+	if (repeat === null) return null;
+	const { rule, end } = requireRepeat(repeat);
+	return { start: dateSpecWallDate(repeat.start), rule, end };
+}
 
 const chips = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".cp-qa-chip")];
 const chipMain = (chip: HTMLElement) => chip.querySelector<HTMLButtonElement>(".cp-qa-chip-main")!;
@@ -80,7 +90,7 @@ describe("Quick Add chips", () => {
 		expect(chips(m.root)[0]!.dataset.status).toBe("applied");
 		await pressKey(titleInput(m.root), "Enter");
 		expect(formTasks(m)[0]!.title).toBe("Water plants");
-		expect(formTasks(m)[0]!.recurrence?.versions[0]?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"] });
+		expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"] });
 	});
 });
 
@@ -1114,10 +1124,10 @@ describe("repeats in Quick Add", () => {
 			await settle();
 			const [t] = formTasks(m);
 			expect(t?.title).toBe("Standup");
-			expect(t?.scheduled).toBeNull();
-			expect(t?.recurrence?.anchor).toBe("2026-10-05");
-			expect(t?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "weekly", interval: 1, weekdays: ["MO", "TU", "WE", "TH", "FR"] });
-			expect(t?.recurrence?.end).toEqual({ kind: "never" });
+			expect(t?.scheduled).toEqual({ kind: "date", date: "2026-10-05" });
+			expect(savedRepeat(t)?.start).toBe("2026-10-05");
+			expect(savedRepeat(t)?.rule).toMatchObject({ freq: "weekly", interval: 1, weekdays: ["MO", "TU", "WE", "TH", "FR"] });
+			expect(savedRepeat(t)?.end).toEqual({ kind: "never" });
 		});
 
 		it("repeats from today when no date was picked", async () => {
@@ -1128,7 +1138,7 @@ describe("repeats in Quick Add", () => {
 			await typeInto(titleInput(m.root), "Water plants");
 			titleInput(m.root).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 			await settle();
-			expect(formTasks(m)[0]?.recurrence?.anchor).toBe("2026-10-01");
+			expect(savedRepeat(formTasks(m)[0])?.start).toBe("2026-10-01");
 		});
 
 		it("Custom… swaps the popover for the editor; Done returns to the date face with the rule set, with its end", async () => {
@@ -1151,8 +1161,8 @@ describe("repeats in Quick Add", () => {
 			await typeInto(titleInput(m.root), "Gym");
 			titleInput(m.root).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 			await settle();
-			const rec = formTasks(m)[0]?.recurrence;
-			expect(rec?.versions[0]?.rule).toMatchObject({ weekdays: ["MO", "WE"] });
+			const rec = savedRepeat(formTasks(m)[0]);
+			expect(rec?.rule).toMatchObject({ weekdays: ["MO", "WE"] });
 			expect(rec?.end).toEqual({ kind: "count", count: 6 });
 		});
 
@@ -1219,8 +1229,8 @@ describe("repeats in Quick Add", () => {
 			await settle();
 			const [t] = formTasks(m);
 			expect(t?.title).toBe("Water plants");
-			expect(t?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "daily", interval: 1 });
-			expect(t?.recurrence?.anchor).toBe("2026-10-01");
+			expect(savedRepeat(t)?.rule).toMatchObject({ freq: "daily", interval: 1 });
+			expect(savedRepeat(t)?.start).toBe("2026-10-01");
 		});
 
 		it("the date popover shows it, and picking Never by hand overrides the chip like the other manual fields", async () => {
@@ -1234,7 +1244,7 @@ describe("repeats in Quick Add", () => {
 			await click(dateTool(m.root));
 			titleInput(m.root).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 			await settle();
-			expect(formTasks(m)[0]?.recurrence).toBeNull();
+			expect(savedRepeat(formTasks(m)[0])).toBeNull();
 		});
 
 		it("x on the chip keeps the words as the title and does not repeat", async () => {
@@ -1244,7 +1254,7 @@ describe("repeats in Quick Add", () => {
 			titleInput(m.root).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 			await settle();
 			expect(formTasks(m)[0]?.title).toBe("Water plants every day");
-			expect(formTasks(m)[0]?.recurrence).toBeNull();
+			expect(savedRepeat(formTasks(m)[0])).toBeNull();
 		});
 
 		it("a deadline on a repeating task is dropped on save: the task repeats, the notice says so", async () => {
@@ -1262,7 +1272,7 @@ describe("repeats in Quick Add", () => {
 			expect(m.errors).toEqual([]);
 			expect(formTasks(m)).toHaveLength(1);
 			expect(formTasks(m)[0]?.title).toBe("Report every week");
-			expect(formTasks(m)[0]?.recurrence).not.toBeNull();
+			expect(savedRepeat(formTasks(m)[0])).not.toBeNull();
 			expect(formTasks(m)[0]?.deadline).toBeNull();
 			expect(m.warnings).toEqual([[DEADLINE_CLEARED_TEXT]]);
 		});
@@ -1275,7 +1285,7 @@ describe("repeats in Quick Add", () => {
 			expect(m.errors).toEqual([]);
 			expect(formTasks(m)).toHaveLength(1);
 			expect(formTasks(m)[0]?.title).toBe("Pay rent");
-			expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "monthly" });
+			expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "monthly" });
 			expect(formTasks(m)[0]?.deadline).toBeNull();
 			expect(m.warnings).toEqual([[DEADLINE_CLEARED_TEXT]]);
 		});
@@ -1342,7 +1352,7 @@ describe("repeats in Quick Add", () => {
 			expect(chipOf(m.root).textContent).toContain("Repeat: every Mon");
 			await pressKey(titleInput(m.root), "Enter");
 			expect(formTasks(m)[0]?.title).toBe("Gym");
-			expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"], time: "21:00", tz: "Europe/Berlin" });
+			expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"], time: "21:00", tz: "Europe/Berlin" });
 		});
 
 		it("the first option is preselected, so Apply alone gives 09:00", async () => {
@@ -1351,7 +1361,7 @@ describe("repeats in Quick Add", () => {
 			await click(q(chipOf(m.root), ".cp-qa-chip-main"));
 			await click(q(m.root, ".cp-qa-panel .cp-qa-apply"));
 			await pressKey(titleInput(m.root), "Enter");
-			expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "daily", time: "09:00" });
+			expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "daily", time: "09:00" });
 		});
 
 		it("Enter without choosing saves nothing and opens the choice; Apply there saves with the chosen hour", async () => {
@@ -1363,7 +1373,7 @@ describe("repeats in Quick Add", () => {
 			await click(q(m.root, ".cp-qa-panel .cp-qa-apply"));
 			await settle();
 			expect(formTasks(m)[0]?.title).toBe("Gym");
-			expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"], time: "09:00" });
+			expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"], time: "09:00" });
 		});
 
 		it("a chosen reading replaces a repeat picked by hand, like a chosen date does", async () => {
@@ -1377,7 +1387,7 @@ describe("repeats in Quick Add", () => {
 			await click(q(chipOf(m.root), ".cp-qa-chip-main"));
 			await click(q(m.root, ".cp-qa-panel .cp-qa-apply"));
 			await pressKey(titleInput(m.root), "Enter");
-			expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"], time: "09:00" });
+			expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "weekly", weekdays: ["MO"], time: "09:00" });
 		});
 
 		it("explicit hours never ask", async () => {
@@ -1387,7 +1397,7 @@ describe("repeats in Quick Add", () => {
 				expect(chipOf(m.root).dataset.status, text).toBe("applied");
 				expect(m.root.querySelector(".cp-qa-panel")).toBeNull();
 				await pressKey(titleInput(m.root), "Enter");
-				expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule, text).toMatchObject({ time });
+				expect(savedRepeat(formTasks(m)[0])?.rule, text).toMatchObject({ time });
 				m.unmount();
 			}
 		});
@@ -1405,7 +1415,7 @@ describe("repeats in Quick Add", () => {
 			await typeInto(titleInput(m.root), "Review");
 			titleInput(m.root).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 			await settle();
-			expect(formTasks(m)[0]?.recurrence?.versions[0]?.rule).toMatchObject({ freq: "weekly", weekdays: null });
+			expect(savedRepeat(formTasks(m)[0])?.rule).toMatchObject({ freq: "weekly", weekdays: ["TH"] });
 		});
 
 		it("the modal's Escape closes the open repeat picker first, and puts focus back on its button", async () => {
@@ -1467,15 +1477,15 @@ describe("the repeat picker says what Quick Add will save", () => {
 			return "error" as const;
 		});
 		const task = [...h.app.store.state.tasks.values()][0];
-		const rec = task?.recurrence;
-		if (task === undefined || rec === null || rec === undefined) return { said, saved: { ...said, dates: refusal ?? m.message }, outcome, title: null, end: null };
+		const rec = savedRepeat(task);
+		if (task === undefined || rec === null) return { said, saved: { ...said, dates: refusal ?? m.message }, outcome, title: null, end: null };
 		// A timed date gives the saved rule its time, which the picker does not name: the date's own row does.
-		const stored = { rule: { ...rec.versions[0]!.rule, time: choice.rule.time }, end: rec.end };
-		const row = repeatLine(stored, rec.anchor, today);
+		const stored = { rule: { ...rec.rule, time: choice.rule.time }, end: rec.end };
+		const row = repeatLine(stored, rec.start, today);
 		const saved = {
-			hint: hint === undefined ? null : presetHint(hint, rec.anchor),
-			short: shortRuleText(stored, rec.anchor, "MO"),
-			dates: comingDates({ id: task.id, recurrence: rec }, [], 3, h.app.queryContext()),
+			hint: hint === undefined ? null : presetHint(hint, rec.start),
+			short: shortRuleText(stored, rec.start, "MO"),
+			dates: datesAhead(task.repeat!, task.scheduled!, 3, h.app.recurrence.moment()),
 			row,
 			pill: `Repeat: ${row}`,
 		};
@@ -1552,8 +1562,8 @@ describe("the repeat picker says what Quick Add will save", () => {
 		expect(q(m.root, ".cp-repeat-button-text").textContent).toContain(rule);
 		await pressKey(titleInput(m.root), "Enter");
 		await settle();
-		const rec = [...formTasks(m)][0]!.recurrence!;
-		expect(ruleText({ rule: rec.versions[0]!.rule }, rec.anchor)).toBe(rule);
+		const rec = savedRepeat(formTasks(m)[0])!;
+		expect(ruleText(rec, rec.start)).toBe(rule);
 	});
 
 	it("#247: a date that is no date yet is a problem of the repeat, as it is when saving, and never breaks the form", async () => {
@@ -1630,14 +1640,14 @@ describe("a repeat's end", () => {
 			expect(await m.submit()).toBe("saved");
 			const task = [...h.app.store.state.tasks.values()][0]!;
 			expect(task.title).toBe("Pills");
-			expect(task.recurrence).toMatchObject({ anchor: "2026-10-07", end: { kind: "date", date: "2026-12-01" } });
+			expect(savedRepeat(task)).toMatchObject({ start: "2026-10-07", end: { kind: "date", date: "2026-12-01" } });
 		});
 
 		it("#12: saves a count end", async () => {
 			const { h, m } = await quickModel({ at: WEDNESDAY_CLOCK });
 			m.setInput("Pills every day for 5 times");
 			expect(await m.submit()).toBe("saved");
-			expect([...h.app.store.state.tasks.values()][0]!.recurrence?.end).toEqual({ kind: "count", count: 5 });
+			expect(savedRepeat([...h.app.store.state.tasks.values()][0])?.end).toEqual({ kind: "count", count: 5 });
 		});
 
 		it("#12: using the end chip under a repeat picked by hand brings back the typed repeat with its end", async () => {
@@ -1665,7 +1675,7 @@ describe("a repeat's end", () => {
 			m.setInput("Stretch daily for 2 weeks");
 			expect(m.repeatValue()?.end).toEqual({ kind: "date", date: "2026-11-02" });
 			expect(await m.submit()).toBe("saved");
-			expect([...h.app.store.state.tasks.values()][0]!.recurrence).toMatchObject({ anchor: "2026-10-20", end: { kind: "date", date: "2026-11-02" } });
+			expect(savedRepeat([...h.app.store.state.tasks.values()][0])).toMatchObject({ start: "2026-10-20", end: { kind: "date", date: "2026-11-02" } });
 		});
 
 		it.each<[name: string, input: string, pick: boolean]>([
@@ -1676,7 +1686,9 @@ describe("a repeat's end", () => {
 			if (pick) m.setRepeat({ rule: { ...weekly, freq: "daily" }, end: { kind: "never" } });
 			m.setInput(input);
 			expect(await m.submit()).toBe("saved");
-			expect([...h.app.store.state.tasks.values()][0]).toMatchObject({ title: "Report", deadline: null, recurrence: { anchor: "2026-10-12", end: { kind: "never" } } });
+			const task = [...h.app.store.state.tasks.values()][0];
+			expect(task).toMatchObject({ title: "Report", deadline: null });
+			expect(savedRepeat(task)).toMatchObject({ start: "2026-10-12", end: { kind: "never" } });
 			expect(warnings).toEqual([[]]);
 		});
 
@@ -1687,7 +1699,8 @@ describe("a repeat's end", () => {
 			expect(m.result.fields.deadline).toBeUndefined();
 			expect(await m.submit()).toBe("saved");
 			const task = [...h.app.store.state.tasks.values()][0]!;
-			expect(task).toMatchObject({ title: "Pills", deadline: null, recurrence: { end: { kind: "date", date: "2026-12-01" } } });
+			expect(task).toMatchObject({ title: "Pills", deadline: null });
+			expect(savedRepeat(task)?.end).toEqual({ kind: "date", date: "2026-12-01" });
 		});
 
 		it("#105: after Never is picked, a typed end left without its typed repeat is a deadline, as with no repeat", async () => {
@@ -1701,7 +1714,7 @@ describe("a repeat's end", () => {
 			expect(m.repeatValue()).toBeNull();
 			expect(await m.submit()).toBe("saved");
 			const task = [...h.app.store.state.tasks.values()][0]!;
-			expect(task).toMatchObject({ title: "Water plants every day", recurrence: null, deadline: { kind: "date", date: "2026-12-01" } });
+			expect(task).toMatchObject({ title: "Water plants every day", repeat: null, deadline: { kind: "date", date: "2026-12-01" } });
 		});
 
 		it("#12: a typed end over a repeat picked by hand with its own end is a suggestion; using it replaces the end", async () => {
@@ -1716,7 +1729,7 @@ describe("a repeat's end", () => {
 			expect(m.repeatValue()).toMatchObject({ rule: { freq: "daily" }, end: { kind: "date", date: "2026-12-01" } });
 			expect(m.result.title).toBe("Pills");
 			expect(await m.submit()).toBe("saved");
-			expect([...h.app.store.state.tasks.values()][0]!.recurrence?.end).toEqual({ kind: "date", date: "2026-12-01" });
+			expect(savedRepeat([...h.app.store.state.tasks.values()][0])?.end).toEqual({ kind: "date", date: "2026-12-01" });
 		});
 
 		it("#12: picking a repeat again after using a typed end forgets that use: the new pick's end wins", async () => {
@@ -1753,7 +1766,7 @@ describe("a repeat's end", () => {
 				m.setInput(input);
 				expect(m.repeatValue()?.end, input).toEqual(end);
 				expect(await m.submit(), input).toBe("saved");
-				expect([...h.app.store.state.tasks.values()][0]!.recurrence, input).toMatchObject({ anchor: "2026-10-07", end });
+				expect(savedRepeat([...h.app.store.state.tasks.values()][0]), input).toMatchObject({ start: "2026-10-07", end });
 			}
 		});
 
@@ -1766,7 +1779,7 @@ describe("a repeat's end", () => {
 			expect(h.app.store.state.tasks.size).toBe(0);
 			m.setInput("Gym until Oct 9");
 			expect(await m.submit()).toBe("saved");
-			expect([...h.app.store.state.tasks.values()][0]!.recurrence?.end).toEqual({ kind: "date", date: "2026-10-09" });
+			expect(savedRepeat([...h.app.store.state.tasks.values()][0])?.end).toEqual({ kind: "date", date: "2026-10-09" });
 		});
 
 		it("#12: a date picked by hand after choosing a typed date's hour wins: the chip is offered again and its text stays", async () => {
@@ -1796,7 +1809,7 @@ describe("a repeat's end", () => {
 			expect(await m.submit()).toBe("saved");
 			const task = [...h.app.store.state.tasks.values()][0]!;
 			expect(task.title).toBe("Gym every monday at 7");
-			expect(task.recurrence?.versions[0]?.rule).toMatchObject({ freq: "daily", time: null });
+			expect(savedRepeat(task)?.rule).toMatchObject({ freq: "daily", time: null });
 		});
 
 		it("#12: the pill of a repeat picked by hand shows the typed end that will be saved, not only the picked value", async () => {
@@ -1816,7 +1829,7 @@ describe("a repeat's end", () => {
 			const chip = m.result.chips.find((c) => c.kind === "recurrence")!;
 			m.setChipRule(chip, chip.alternatives![0]!.rule!);
 			await vi.waitFor(() => expect([...h.app.store.state.tasks.values()]).toHaveLength(1));
-			expect([...h.app.store.state.tasks.values()][0]!.recurrence).toMatchObject({ end: { kind: "date", date: "2026-12-01" }, versions: [{ rule: { freq: "daily", time: "07:00" } }] });
+			expect(savedRepeat([...h.app.store.state.tasks.values()][0])).toMatchObject({ end: { kind: "date", date: "2026-12-01" }, rule: { freq: "daily", time: "07:00" } });
 		});
 
 		it.each([
@@ -1859,7 +1872,7 @@ describe("a typed repeat whose hour is a choice", () => {
 			await vi.waitFor(() => expect([...h.app.store.state.tasks.values()]).toHaveLength(1));
 			const tasks = [...h.app.store.state.tasks.values()];
 			expect(tasks[0]!.title).toBe("Birthday");
-			expect(tasks[0]!.recurrence).toMatchObject({ anchor: value.kind === "datetime" ? value.local.slice(0, 10) : value.date, versions: [{ rule: { freq: "yearly", time: value.kind === "datetime" ? value.local.slice(11, 16) : null } }] });
+			expect(savedRepeat(tasks[0])).toMatchObject({ start: value.kind === "datetime" ? value.local.slice(0, 10) : value.date, rule: { freq: "yearly", time: value.kind === "datetime" ? value.local.slice(11, 16) : null } });
 		});
 
 		it("#12: a date picked by hand saves at once; the typed start is a 'Replace date?' offer, not a block", async () => {
@@ -1871,7 +1884,7 @@ describe("a typed repeat whose hour is a choice", () => {
 			expect(await m.submit()).toBe("saved");
 			await vi.waitFor(() => expect([...h.app.store.state.tasks.values()]).toHaveLength(1));
 			const task = [...h.app.store.state.tasks.values()][0]!;
-			expect(task.recurrence).toMatchObject({ anchor: "2026-11-01", versions: [{ rule: { freq: "yearly" } }] });
+			expect(savedRepeat(task)).toMatchObject({ start: "2026-11-01", rule: { freq: "yearly" } });
 			// The typed start stays an offer, so its text stays in the title.
 			expect(task.title).toBe("Birthday May 5 at 7");
 		});

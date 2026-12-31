@@ -54,9 +54,9 @@ function modeReason(mode: SyncLinkMode | undefined): NotSyncedReason | null {
  * An open task of a synced list that does not sync: it repeats in Logwell, its link is `excluded` (it repeats
  * in TickTick) or `localOnly` (kept in Logwell only). A task whose link has not arrived yet is not marked.
  */
-export function notSyncedReason(links: Links, task: Pick<Task, "id" | "categoryId" | "status" | "recurrence">): NotSyncedReason | null {
+export function notSyncedReason(links: Links, task: Pick<Task, "id" | "categoryId" | "status" | "repeat">): NotSyncedReason | null {
 	if (links.size === 0 || task.status !== "open" || !isListSynced(links, task.categoryId)) return null;
-	if (task.recurrence !== null) return "repeats";
+	if (task.repeat !== null) return "repeats";
 	return modeReason(links.get(syncLinkId("task", task.id))?.mode);
 }
 

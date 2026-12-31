@@ -1,4 +1,4 @@
-import type { DateSpec, Task } from "../domain/types";
+import type { Task } from "../domain/types";
 import { plural } from "../domain/text";
 import type { UiHost } from "./host";
 import { completeOrReopen } from "./actions";
@@ -8,13 +8,12 @@ import { completeOrReopen } from "./actions";
 
 /**
  * Completes `task` through the task service and offers Undo under the label of that write. A task with
- * open subtasks asks first, as in the app. A repeating task completes the occurrence `shown` (its own notice);
- * one whose repeat has ended completes as a plain task.
+ * open subtasks asks first, as in the app. A repeating task completes the date it is on (its own notice).
  * A row still held after it was completed reopens. Errors go to the host.
  */
-export async function completeBlockTask(host: UiHost, task: Task, shown: DateSpec | null = null): Promise<void> {
+export async function completeBlockTask(host: UiHost, task: Task): Promise<void> {
 	try {
-		const done = await completeOrReopen(host, task, shown);
+		const done = await completeOrReopen(host, task);
 		if (done === null) return;
 		const { result, mark } = done;
 		if (result.kind !== "done" || result.completed === 0) return;

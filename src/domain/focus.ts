@@ -1,5 +1,5 @@
 import type { FocusGap, FocusSession, FocusStatus, ID, Instant, LocalDate } from "./types";
-import { GAP_RESOLUTIONS, isRecord } from "./types";
+import { GAP_RESOLUTIONS, isOneOf, isRecord } from "./types";
 import { instantDay, instantOf, isInstant } from "./time";
 import { compareSortKeys } from "./sortKey";
 import { isFiniteNumber } from "./text";
@@ -516,8 +516,8 @@ export function parseActiveTimer(raw: unknown): ActiveTimer | null {
 	const unobserved: FocusGap[] = [];
 	for (const g of raw.unobserved) {
 		if (!isRecord(g) || !isInstant(g.start) || !isInstant(g.end)) return null;
-		if (!(GAP_RESOLUTIONS as readonly unknown[]).includes(g.resolution)) return null;
-		unobserved.push({ start: g.start, end: g.end, resolution: g.resolution as FocusGap["resolution"] });
+		if (!isOneOf(GAP_RESOLUTIONS, g.resolution)) return null;
+		unobserved.push({ start: g.start, end: g.end, resolution: g.resolution });
 	}
 	return {
 		v: 1,

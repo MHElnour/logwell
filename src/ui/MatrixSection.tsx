@@ -5,11 +5,10 @@ import { groupDay, menuTasks } from "../app/views";
 import { type MatrixGroup, QUADRANT_ORDER, matrixQuadrants, quadrantFlags } from "../domain/matrix";
 import { type ListEntry, type Quadrant, type QueryContext, type TaskFilter, emptyFilter, quadrantOf } from "../domain/queries";
 import type { SubtaskCount } from "../domain/tasks";
-import type { ID, LocalDate } from "../domain/types";
+import type { ID } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { writeTask } from "./actions";
 import { IconButton } from "./common";
-import { entryKey } from "./format";
 import { type Select, type Selection, useActiveMemo, useSelection, useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
@@ -42,7 +41,7 @@ export interface MatrixSectionState extends Selection {
 }
 
 export function initialMatrixState(): MatrixSectionState {
-	return { filter: emptyFilter("all"), selectedId: null, selectedDay: null, completedOpen: {} };
+	return { filter: emptyFilter("all"), selectedId: null, completedOpen: {} };
 }
 
 const NO_GROUPS: Record<Quadrant, MatrixGroup[]> = { "urgent-important": [], important: [], urgent: [], neither: [] };
@@ -94,12 +93,12 @@ export function MatrixSection(props: {
 	const quadrants = useActiveMemo(
 		props.visible,
 		() => matrixQuadrants(menuTasks(state, ctx, ui.filter, { index }), state.tasks, ctx, held),
-		[index, state.tasks, state.occurrenceRecords, state.occurrenceOverrides, ui.filter, ctx.today, ctx.zone, ctx.weekStart, held],
+		[index, state.tasks, ui.filter, ctx.today, ctx.zone, held],
 		NO_GROUPS,
 	);
 	const counts = useSubtaskCounts(host, state.tasks, props.visible);
 
-	const { select, selectedDay } = useSelection(host, ui, setUi);
+	const select = useSelection(setUi);
 
 	const filterKey = JSON.stringify(ui.filter);
 	// For the whole section and before the focus moves: in a narrow pane the quadrants share its scroller.
@@ -122,10 +121,9 @@ export function MatrixSection(props: {
 			return;
 		}
 		// In a long quadrant the card may be there but not drawn: its listbox draws it, then focuses it.
-		const key = entryKey({ task: { id: p.id }, occurrence: null });
 		for (const box of quadrant.querySelectorAll(".cp-task-rows")) {
 			const handle = virtualHandle(box);
-			const index = handle?.indexOfKey(key) ?? -1;
+			const index = handle?.indexOfKey(p.id) ?? -1;
 			if (handle === undefined || index < 0) continue;
 			pending.current = null;
 			handle.focusIndex(index);
@@ -224,7 +222,6 @@ export function MatrixSection(props: {
 							groups={quadrants[q]}
 							idBase={`${baseId}-${q}`}
 							selectedId={ui.selectedId}
-							selectedDay={selectedDay}
 							counts={counts}
 							onSelect={select}
 							draggingId={drag.draggingId}
@@ -239,7 +236,7 @@ export function MatrixSection(props: {
 					{announcement}
 				</span>
 			</div>
-			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} selectedDay={selectedDay} onSelect={select} />
+			<DetailsPane host={host} state={state} ctx={ctx} selectedId={ui.selectedId} onSelect={select} />
 		</div>
 	);
 }
@@ -252,7 +249,6 @@ function QuadrantCard(props: {
 	groups: MatrixGroup[];
 	idBase: string;
 	selectedId: ID | null;
-	selectedDay: LocalDate | null;
 	counts: ReadonlyMap<ID, SubtaskCount>;
 	onSelect: Select;
 	draggingId: ID | null;

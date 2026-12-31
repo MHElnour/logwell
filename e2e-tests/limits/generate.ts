@@ -1,3 +1,4 @@
+import { finishedTask, newRepeat } from "../../src/domain/repeatMoves";
 import type {
 	Category,
 	Checkin,
@@ -6,7 +7,6 @@ import type {
 	Habit,
 	HabitGoal,
 	HabitSchedule,
-	OccurrenceRecord,
 	Priority,
 	RepeatRule,
 	Section,
@@ -32,12 +32,14 @@ import { uuid } from "../../tests/helpers";
 //   sections_per_list      N sections in Big list, which holds 200 tasks spread over the sections.
 //   tags / tag_depth       N tags, or one extra chain a/a-b/... of N levels (every level is a tag).
 //   subtasks_per_task      one extra parent in Big list with N subtasks.
-//   repeating_tasks        N repeating tasks on top of the 500 baseline tasks; 100 have 50+ done records.
+//   repeating_tasks        N repeating tasks on top of the 500 baseline tasks; 100 have 50+ days behind them, whose completed
+//                          days are tasks on top of these.
 //   calendar_month         N timed tasks inside the current month, on top of the baseline.
 //   habits / checkins      N habits (60 check-ins each), or 5 habits sharing N check-ins.
 //   focus_sessions         N focus records over the past 18 months.
 //   title_length           one extra Inbox task whose title has N characters (words, with spaces).
-//   everything             a heavy user's database of N tasks in all, for the profiler. It is no row of the matrix. At
+//   everything             a heavy user's database of N tasks in all, besides the completed days of its repeating
+//                          tasks, for the profiler. It is no row of the matrix. At
 //                          50,000 tasks: 100 lists, Big list with 5,000, 200 tags, one parent with 100 subtasks, 500
 //                          repeating tasks, 600 timed tasks this month, 20 habits with 10,000 check-ins and 5,000 focus
 //                          records. A smaller N scales all of them down, to what the profiler's actions still need.
@@ -300,7 +302,8 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 	const sections = new Map<string, Section>();
 	const tags = new Map<string, Tag>();
 	const tasks = new Map<string, Task>();
-	const occurrenceRecords = new Map<string, OccurrenceRecord>();
+	/** The completed days of the repeating tasks. */
+	const completedDays = new Map<string, Task>();
 	const habits = new Map<string, Habit>();
 	const checkins = new Map<string, Checkin>();
 	const focusSessions = new Map<string, FocusSession>();
@@ -416,7 +419,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			priority: priority(),
 			status: "open",
 			completedAt: null,
-			recurrence: null,
+			repeat: null,
 			sortKey: sortKey(n + 1),
 			createdAt: created,
 			modifiedAt: created,
@@ -462,7 +465,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		top = finishSome(t);
 	}
 	// Only top-level tasks that are open and have no subtasks may be completed by the harness (no confirmation dialog).
-	for (const t of tasks.values()) if (t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && t.categoryId === INBOX_ID) openPlain.push(t.id);
+	for (const t of tasks.values()) if (t.status === "open" && t.parentId === null && t.repeat === null && !parentIds.has(t.id) && t.categoryId === INBOX_ID) openPlain.push(t.id);
 
 	// Extra tasks in Big list.
 	for (let j = 0; j < size.bigListTasks; j++) {
@@ -498,7 +501,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		}
 	}
 
-	// Repeating tasks. The first 100 are daily series with 50 to 69 resolved days behind them.
+	// Repeating tasks. The first 100 are daily ones with 50 to 69 days behind them, all but every seventh done.
 	if (size.repeating > 0) {
 		const rules: RepeatRule[] = [
 			rule({}),
@@ -514,24 +517,20 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			const history = k < 100;
 			const r = history ? (k % 2 === 0 ? (rules[0] as RepeatRule) : (rules[7] as RepeatRule)) : (rules[k % rules.length] as RepeatRule);
 			const resolved = history ? 50 + (k % 20) : 0;
-			const anchor = history ? addDays(today, -resolved) : addDays(today, -(k % 14));
+			const repeat = newRepeat({ kind: "date", date: history ? today : addDays(today, -(k % 14)) }, r, undefined, { today, zone, weekStart: "MO" });
 			const t = makeTask({
 				categoryId: pool[spread(k, pool.length)] as string,
 				title: `${pick(["Water", "Review", "Back up", "Stretch", "Plan", "Tidy"])} ${pick(["the plants", "the inbox", "the laptop", "the desk", "the week", "the budget"])}`,
-				recurrence: { anchor, versions: [{ effectiveFrom: anchor, rule: r }], end: { kind: "never" }, endedAt: null },
+				scheduled: repeat.start,
+				repeat,
 				tagKeys: tagKeysFor(k),
 			});
 			for (let d = 0; d < resolved; d++) {
-				const date = addDays(anchor, d);
-				const skipped = d % 7 === 3;
-				occurrenceRecords.set(`${t.id}:${date}`, {
-					taskId: t.id,
-					occurrenceDate: date,
-					status: skipped ? "skipped" : "done",
-					resolvedAt: `${date}T08:00:00.000Z`,
-					auto: skipped,
-					completedOn: skipped ? null : date,
-				});
+				if (d % 7 === 3) continue;
+				const date = addDays(today, d - resolved);
+				const id = `${t.id}-${date}`;
+				const scheduled: DateSpec = r.time === null ? { kind: "date", date } : { kind: "datetime", local: `${date}T${r.time}`, tz: zone };
+				completedDays.set(id, { ...finishedTask({ ...t, repeat: null }, `${date}T08:00:00.000Z`), id, scheduled, repeatOf: { taskId: t.id, date } });
 			}
 		}
 	}
@@ -552,7 +551,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		const plain = { categoryId: bigListId, plannedDurationMin: null, urgent: false, important: false, priority: 0 as const };
 		edit = {
 			taskId: makeTask({ ...plain, title: "Call the bank", sortKey: "T" }).id,
-			repeatingId: makeTask({ ...plain, title: "Water the plants", sortKey: "U", recurrence: { anchor: today, versions: [{ effectiveFrom: today, rule: rule({}) }], end: { kind: "never" }, endedAt: null } }).id,
+			repeatingId: makeTask({ ...plain, title: "Water the plants", sortKey: "U", scheduled: { kind: "date", date: today }, repeat: newRepeat(null, rule({}), undefined, { today, zone, weekStart: "MO" }) }).id,
 			habitId: uuid(K_HABIT, 1),
 			syncListId: listIds[1] as string,
 		};
@@ -625,10 +624,10 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 		});
 	}
 
-	const data: DbData = { ...db, categories, sections, tags, tasks, occurrenceRecords, habits, checkins, focusSessions };
+	const data: DbData = { ...db, categories, sections, tags, tasks: new Map([...tasks, ...completedDays]), habits, checkins, focusSessions };
 	const text = serializeDb(data);
 	// Plain tasks in Inbox first; then any other open plain task, for the sizes that leave Inbox thin.
-	const plain = [...tasks.values()].filter((t) => t.status === "open" && t.parentId === null && t.recurrence === null && !parentIds.has(t.id) && t.id !== parentTaskId && t.id !== longTaskId && t.id !== edit?.taskId);
+	const plain = [...tasks.values()].filter((t) => t.status === "open" && t.parentId === null && t.repeat === null && !parentIds.has(t.id) && t.id !== parentTaskId && t.id !== longTaskId && t.id !== edit?.taskId);
 	const complete = [...new Set([...openPlain, ...plain.map((t) => t.id)])];
 	return {
 		text,
@@ -642,7 +641,7 @@ export function generateDb(dimension: string, count: number, opts: GenOptions): 
 			habits: habits.size,
 			checkins: checkins.size,
 			focusSessions: focusSessions.size,
-			occurrenceRecords: occurrenceRecords.size,
+			completedDays: completedDays.size,
 		},
 	};
 }

@@ -2,7 +2,6 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ListEntry } from "../domain/queries";
 import { Icon } from "./common";
-import { entryKey } from "./format";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 
@@ -59,7 +58,7 @@ export function CompletedGroup(props: {
 			{open && entries.length > limit && (
 				<button type="button" class="cp-link-button cp-completed-more" onClick={() => {
 						const next = entries[limit];
-						focusId.current = next === undefined ? null : entryKey(next);
+						focusId.current = next === undefined ? null : next.task.id;
 						setPage({ key: props.resetKey, limit: limit + COMPLETED_PAGE });
 					}}>
 					Show more

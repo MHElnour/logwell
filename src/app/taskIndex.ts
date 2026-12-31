@@ -27,7 +27,7 @@ interface Parts {
 	byList: Map<ID, Set<ID>>;
 	/** Open tasks per list. */
 	open: Map<ID, number>;
-	/** Tasks with a schedule, a deadline or a repeat rule, any status: the only ones Today and Upcoming can list. */
+	/** Tasks with a schedule or a deadline, any status: the only ones Today and Upcoming can list. */
 	dated: Set<ID>;
 	/** Task ids per exact tag key, any status. */
 	byTag: Map<string, Set<ID>>;
@@ -65,8 +65,8 @@ interface Parts {
 
 const NO_IDS: ReadonlySet<ID> = new Set();
 
-/** The part that lists the tasks by each value of a task field a link (`REFERENCES`) points with. */
-const HOLDERS: Record<TaskRefField, "byList" | "bySection" | "byParent" | "byTag"> = { categoryId: "byList", sectionId: "bySection", parentId: "byParent", tagKeys: "byTag" };
+/** The part that lists the tasks by each value of a task field a link (`REFERENCES`) points with; none for a link that is never checked. */
+const HOLDERS: Record<TaskRefField, "byList" | "bySection" | "byParent" | "byTag" | undefined> = { categoryId: "byList", sectionId: "bySection", parentId: "byParent", tagKeys: "byTag", repeatOf: undefined };
 
 /**
  * The largest share of all tasks a view menu's candidates may hold (`filterCandidates`). Reading ids from a set and
@@ -259,7 +259,7 @@ export interface IndexCounts {
 	tags: Map<string, number>;
 	/** Tasks that are not open. */
 	completed: number;
-	/** Every task with a schedule, a deadline or a repeat rule, any status. */
+	/** Every task with a schedule or a deadline, any status. */
 	dated: Task[];
 }
 

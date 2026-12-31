@@ -20,7 +20,6 @@ import {
 	MAX_CHOICES_IN_ERROR,
 	MAX_LIMIT,
 	MAX_QUERY_LENGTH,
-	MAX_RECENT_OCCURRENCES,
 	MAX_RESPONSE_BYTES,
 	MAX_SUBTASKS,
 	OVERVIEW_LISTS_MAX_BYTES,
@@ -468,7 +467,6 @@ describe("AI apps documentation matches the code (#282)", () => {
 		expect(findSection).toMatch(new RegExp(`up to ${MAX_QUERY_LENGTH} characters`));
 		const getTaskSection = extractSection(doc, "### `logwell_get_task`", 3);
 		expect(getTaskSection).toMatch(new RegExp(`subtasks \\(up to ${MAX_SUBTASKS}\\)`));
-		expect(getTaskSection).toMatch(new RegExp(`last ${MAX_RECENT_OCCURRENCES} done or skipped dates`));
 
 		// Compare the ## Errors table codes directly against READ_TOOL_ERROR_CODES.
 		const errorsSection = extractSection(doc, "## Errors", 2);

@@ -5,11 +5,10 @@ import type { Task } from "../../src/domain/types";
 import { type DbData, createEmptyDb } from "../../src/persistence/schema";
 import { buildBoard, buildList } from "../../src/app/views";
 import { day, makeTask } from "../persistence/fixtures";
-import { movesOf } from "./recurrence-fixtures";
 
 // Board columns. 2026-10-01 is a Thursday; the zone is Europe/Berlin.
 
-const ctx: QueryContext = { today: "2026-10-01", zone: "Europe/Berlin", upcomingDays: 3, weekStart: "MO", movesOf: movesOf() };
+const ctx: QueryContext = { today: "2026-10-01", zone: "Europe/Berlin", upcomingDays: 3, weekStart: "MO" };
 
 function db(tasks: Task[]): DbData {
 	const d = createEmptyDb({ dbId: "db", revision: "r", deviceId: "d", now: "2026-10-01T08:00:00.000Z" });
@@ -60,7 +59,7 @@ describe("default order is the sort key", () => {
 		const c = { ...a, scheduled: day("2026-10-02") };
 		const d = { ...b, scheduled: day("2026-10-02") };
 		expect(upcomingGroups([d, c], byId, ctx)[0]!.entries.map((e) => e.task.id)).toEqual(["b-first", "a-second"]);
-		expect(flatEntries([c], byId, ctx)).toHaveLength(1);
+		expect(flatEntries([c], byId)).toHaveLength(1);
 	});
 	it("the date sort still orders by time", () => {
 		const a = t("late", { sortKey: "A", scheduled: { kind: "datetime", local: "2026-10-01T20:00", tz: "Europe/Berlin" } });

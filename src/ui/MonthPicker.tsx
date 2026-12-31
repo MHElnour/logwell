@@ -12,15 +12,15 @@ import { QaIcon, type SetIcon } from "./quickadd/QaIcon";
 
 // The quick picks and the month grid of a date popover: the add bar's and that of the task details.
 
-/** Today, Tomorrow, Next week and, unless `hasTonight` is false, Tonight, which is today in the evening. */
-export function QuickDates(props: { setIcon: SetIcon; today: LocalDate; hasTonight?: boolean; onPick: (date: LocalDate, isTonight: boolean) => void }) {
+/** Today, Tomorrow, Next week and Tonight, which is today in the evening. */
+export function QuickDates(props: { setIcon: SetIcon; today: LocalDate; onPick: (date: LocalDate, isTonight: boolean) => void }) {
 	const { setIcon, today, onPick } = props;
 	const picks = [
 		{ label: "Today", icon: "sun", date: today },
 		{ label: "Tomorrow", icon: "sunrise", date: addDays(today, 1) },
 		{ label: "Next week", icon: "calendar-plus", date: addDays(today, 7) },
 		// Today at the evening time setting, the same as the typed word "tonight".
-		...(props.hasTonight === false ? [] : [{ label: "Tonight", icon: "moon", date: today, isTonight: true }]),
+		{ label: "Tonight", icon: "moon", date: today, isTonight: true },
 	];
 	return (
 		<div class="cp-quick">

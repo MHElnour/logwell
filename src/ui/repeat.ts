@@ -1,4 +1,4 @@
-import { type ComingDates, EVERY_WEEKDAY, FREQ_UNIT, describeEnd, describeRule, explicitRule, isEveryWeekday, monthDayText, monthDayYearText, normalizeRepeatRule, nthOfMonth, ordinal, plainRule, repeatEndProblem, repeatRuleProblem, singleVersionRecurrence, weekdayOf } from "../domain/recurrence";
+import { type ComingDates, EVERY_WEEKDAY, FREQ_UNIT, describeEnd, describeRule, explicitRule, isEveryWeekday, monthDayText, monthDayYearText, normalizeRepeatRule, nthOfMonth, ordinal, plainRule, repeatEndProblem, repeatRuleProblem, weekdayOf } from "../domain/recurrence";
 import { dateSpecDisplayLocal, isValidLocalDate, zoneName } from "../domain/time";
 import { canonical, plural, wholeNumber } from "../domain/text";
 import {
@@ -60,7 +60,7 @@ export function withTime(text: string, rule: Pick<RepeatRule, "time" | "tz">, zo
  * withTime.
  */
 export function ruleText({ rule }: Pick<RepeatChoice, "rule">, anchor: LocalDate, zone?: string, on: LocalDate = anchor): string {
-	return withTime(describeRule(singleVersionRecurrence(anchor, rule)), rule, zone, on);
+	return withTime(describeRule({ rule, anchor }), rule, zone, on);
 }
 
 /** The text of a rule and, when it has one, its end: "every Fri · ends after 10 times". */
@@ -99,7 +99,7 @@ const nthText = (n: NthValue): string => (n === -1 ? "last" : ordinal(n));
 export function shortRuleText(choice: Pick<RepeatChoice, "rule">, anchor: LocalDate, weekStart: WeekStart): string {
 	const rule = explicitRule(choice.rule, anchor);
 	const { freq, interval, weekdays, monthly } = rule;
-	if (rule.afterCompletion) return describeRule(singleVersionRecurrence(anchor, rule));
+	if (rule.afterCompletion) return describeRule({ rule, anchor });
 	const every = `Every ${interval === 1 ? FREQ_UNIT[freq] : plural(interval, FREQ_UNIT[freq])}`;
 	if (freq === "daily") return every;
 	if (freq === "weekly") {
@@ -185,12 +185,12 @@ export function presetOf(choice: RepeatChoice | null, anchor: LocalDate): Preset
 	return r.monthly?.kind === "day" && r.monthly.day === Number(anchor.slice(8, 10)) ? "monthly" : "custom";
 }
 
-/** The small text of a preset: "Mon–Fri", "on Friday", "on the 9th", "on Oct 9". Yearly keeps the first date of a series that is edited (`seriesAnchor`). */
-export function presetHint(id: PresetId, anchor: LocalDate, seriesAnchor = anchor): string | null {
+/** The small text of a preset: "Mon–Fri", "on Friday", "on the 9th", "on Oct 9". Yearly keeps the date a repeat that is edited starts from (`yearlyAnchor`). */
+export function presetHint(id: PresetId, anchor: LocalDate, yearlyAnchor = anchor): string | null {
 	if (id === "weekday") return "Mon–Fri";
 	if (id === "weekly") return `on ${WEEKDAY_LONG[weekdayOf(anchor)]}`;
 	if (id === "monthly") return `on the ${ordinal(Number(anchor.slice(8, 10)))}`;
-	if (id === "yearly") return `on ${monthDayText(seriesAnchor)}`;
+	if (id === "yearly") return `on ${monthDayText(yearlyAnchor)}`;
 	return null;
 }
 
@@ -208,7 +208,7 @@ export const PRESET_LABEL: Readonly<Record<PresetId, string>> = {
  * The value of a preset (null = Never). It keeps the time and zone of `current`, and its end. Weekly and Monthly
  * follow the anchor ("the anchor's weekday or day") unless `explicitFor` is given: then they name that date's
  * weekday and day, so the hint the picker shows and the rule it stores agree (the details pane, whose anchor is
- * the current occurrence and not the series' own first date).
+ * the task's date in the zone its time is in).
  */
 export function presetChoice(id: Exclude<PresetId, "custom">, current: RepeatChoice | null, explicitFor?: LocalDate): RepeatChoice | null {
 	if (id === "never") return null;

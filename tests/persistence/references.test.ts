@@ -99,8 +99,6 @@ describe("the reference table", () => {
 		it.each<{ name: string; writes: Write[] }>([
 			{ name: "a deleted task's list, section and parent", writes: [{ c: "trash", put: entry("b2", [makeTask("t", { categoryId: "gone", sectionId: "gone", parentId: "gone" })]) }] },
 			{ name: "the list of a deleted task, removed", writes: [{ c: "trash", put: entry("b2", [makeTask("t", { categoryId: "work" })]) }, { c: "categories", remove: "work" }, task("w", { tagKeys: ["errands"] }), { c: "sections", remove: "s-work" }] },
-			{ name: "an occurrence record's task", writes: [{ c: "occurrenceRecords", put: { taskId: "gone", occurrenceDate: "2026-10-01", status: "done", resolvedAt: NOW, auto: false, completedOn: null } }] },
-			{ name: "a day's note link's task", writes: [{ c: "occurrenceOverrides", put: { taskId: "gone", occurrenceDate: "2026-10-01", note: { path: "Day.md", linkedAt: NOW }, modifiedAt: NOW } }] },
 			{ name: "a check-in's habit", writes: [{ c: "checkins", put: { id: "k", habitId: "gone", date: "2026-10-01", value: 1, note: null, createdAt: NOW, modifiedAt: NOW, deletedAt: null } }] },
 			{ name: "a sync link's task", writes: [{ c: "syncLinks", put: { kind: "task", logwellId: "gone", ttId: "tt1", ttProjectId: null, etag: null, base: {}, noteBySync: false, lastPulledAt: null, pendingDelete: false, mode: "sync", modifiedAt: NOW } as unknown as RecordOf<"syncLinks"> }] },
 		])("keeps $name: never refused", ({ writes }) => {
@@ -139,7 +137,7 @@ describe("the reference table", () => {
 
 		it("checks the links it restricts, in the order a refusal names the first problem, and never the links it keeps", () => {
 			const kept = REFERENCES.filter((r) => r.live === "keep").map((r) => `${r.from}.${r.field}`);
-			expect(kept).toEqual(expect.arrayContaining(["focusSessions.taskId", "focusSessions.splitFrom", "occurrenceRecords.taskId", "occurrenceOverrides.taskId", "checkins.habitId", "trash.tasks[].categoryId", "syncLinks.logwellId", "calendarLinks.taskId"]));
+			expect(kept).toEqual(expect.arrayContaining(["focusSessions.taskId", "focusSessions.splitFrom", "checkins.habitId", "trash.tasks[].categoryId", "tasks.repeatOf", "trash.tasks[].repeatOf", "syncLinks.logwellId", "calendarLinks.taskId"]));
 			const checked = REFERENCES.filter((r) => r.live === "restrict").map((r) => `${r.from}.${r.field}`);
 			expect(checked).toEqual(["tasks.categoryId", "tasks.sectionId", "tasks.parentId", "tasks.tagKeys", "trash.tasks[].tagKeys", "tags.key", "sections.categoryId"]);
 		});

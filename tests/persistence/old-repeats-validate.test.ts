@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { OccurrenceRecord, Recurrence, Task } from "../../src/domain/types";
 import { inboxCategory } from "../../src/persistence/schema";
-import { serializeRecord } from "../../src/persistence/serializer";
+import { type OccurrenceRecord, OLD_FORMAT, type OldTask, type Recurrence } from "../../src/persistence/oldRepeats";
 import { validateDb } from "../../src/persistence/validate";
 
-// The typed readers of `recurrence` and `occurrenceRecords` repair and record an issue instead of
+// The readers of `recurrence` and `occurrenceRecords`, which files up to schema 8 hold, repair and record an issue instead of
 // failing the load (as for focus sessions and habits). One test per rule.
 
 const NOW = "2026-10-05T10:00:00.000Z";
@@ -46,9 +45,9 @@ function taskWith(recurrence: unknown, patch: Obj = {}): Obj {
 	};
 }
 
-function load(collections: Obj): { tasks: ReadonlyMap<string, Task>; records: ReadonlyMap<string, OccurrenceRecord>; issues: string[]; trash: Task[] } {
+function load(collections: Obj): { tasks: ReadonlyMap<string, OldTask>; records: ReadonlyMap<string, OccurrenceRecord>; issues: string[]; trash: OldTask[] } {
 	const raw = { format: "checkpoint-db", schemaVersion: 4, dbId: "db-1", revision: "r-000000000001", categories: [inboxCategory(NOW)], ...collections };
-	const { data, issues } = validateDb(raw, NOW);
+	const { data, issues } = validateDb(JSON.parse(JSON.stringify(raw)) as Obj, NOW, OLD_FORMAT);
 	return { tasks: data.tasks, records: data.occurrenceRecords, issues, trash: [...data.trash.values()].flatMap((e) => e.tasks) };
 }
 
@@ -229,7 +228,6 @@ describe("recurrence reader", () => {
 			expect(r.value).not.toHaveProperty("countFrom");
 			expect(r.issues).toHaveLength(1);
 		}
-		expect(serializeRecord("tasks", load({ tasks: [taskWith(rec())] }).tasks.get("t1")!)).not.toContain("countFrom");
 	});
 
 	it("#264: reopened keeps its readable dates and drops the others, with one report", () => {
@@ -249,20 +247,6 @@ describe("recurrence reader", () => {
 		const absent = loadRec(rec());
 		expect(absent.value).not.toHaveProperty("reopened");
 		expect(absent.issues).toEqual([]);
-	});
-
-	it("#264: reopened survives a save and a load", () => {
-		const reopened = [{ date: "2026-10-05", on: "2026-10-07" }];
-		const task = load({ tasks: [taskWith(rec({ reopened }))] }).tasks.get("t1")!;
-		const again = load({ tasks: [JSON.parse(serializeRecord("tasks", task))] }).tasks.get("t1")!;
-		expect(again.recurrence?.reopened).toEqual(reopened);
-	});
-
-	it("anchoredAt is written only when present", () => {
-		const without = load({ tasks: [taskWith(rec())] }).tasks.get("t1")!;
-		expect(serializeRecord("tasks", without)).not.toContain("anchoredAt");
-		const withIt = load({ tasks: [taskWith(rec({ anchoredAt: NOW }))] }).tasks.get("t1")!;
-		expect(serializeRecord("tasks", withIt)).toContain(`"anchoredAt":"${NOW}"`);
 	});
 
 	it("an invalid anchor clears the recurrence", () => {
@@ -304,15 +288,6 @@ describe("recurrence reader", () => {
 		expect(r.issues).toHaveLength(1);
 	});
 
-	it("fields this version does not know are kept, at the top, in versions and in rules", () => {
-		const raw = rec({ color: "red" });
-		(raw.versions as Obj[])[0] = { ...(raw.versions as Obj[])[0], note: "v2" };
-		((raw.versions as Obj[])[0]!.rule as Obj).byHour = [7];
-		const r = loadRec(raw);
-		expect(r.issues).toEqual([]);
-		expect(r.value).toMatchObject({ color: "red", versions: [{ note: "v2", rule: { byHour: [7] } }] });
-	});
-
 	it("a trashed task's recurrence is read the same way", () => {
 		const r = load({ trash: [{ batchId: "b1", deletedAt: NOW, tasks: [taskWith(rec({}, { interval: 0 }))] }] });
 		expect(r.trash[0]?.recurrence?.versions[0]?.rule.interval).toBe(1);
@@ -334,11 +309,11 @@ function loadRecords(records: Obj[], tasks: Obj[] = [taskWith(rec())]) {
 }
 
 describe("occurrence record reader", () => {
-	it("a valid record loads with the defaults filled in", () => {
+	it("a valid record loads, with no completion day when it has none", () => {
 		const r = loadRecords([record(), record({ occurrenceDate: "2026-10-07", status: "skipped", auto: true, completedOn: undefined })]);
 		expect(r.issues).toEqual([]);
-		expect(r.records.get("t1:2026-10-05")).toEqual({ ...record(), auto: false });
-		expect(r.records.get("t1:2026-10-07")).toEqual({ ...record({ occurrenceDate: "2026-10-07", status: "skipped", auto: true }), completedOn: null });
+		expect(r.records.get("t1:2026-10-05")).toEqual(record());
+		expect(r.records.get("t1:2026-10-07")).toEqual(record({ occurrenceDate: "2026-10-07", status: "skipped", completedOn: null }));
 	});
 
 	it("a record with a bad status is dropped", () => {
@@ -365,10 +340,10 @@ describe("occurrence record reader", () => {
 		expect(r.issues).toEqual([]);
 	});
 
-	it("an unreadable auto flag becomes false", () => {
+	it("an unreadable auto flag is told, and the record stays", () => {
 		const r = loadRecords([record({ auto: "yes" })]);
-		expect(r.records.get("t1:2026-10-05")?.auto).toBe(false);
-		expect(r.issues).toHaveLength(1);
+		expect(r.records.get("t1:2026-10-05")).toEqual(record());
+		expect(r.issues).toEqual(["Occurrence record (t1:2026-10-05) had an unreadable automatic flag; it was set to false."]);
 	});
 
 	it("an unreadable completion day is cleared", () => {
@@ -394,13 +369,7 @@ describe("occurrence record reader", () => {
 
 	it.each([[null], ["2026-10-07"], [{ kind: "date", date: "2026-02-30" }], [{ kind: "datetime", local: "2026-10-07T18:00", tz: "Nowhere/City" }]])("#13: an unreadable due date is removed with an issue, and the record stays: %j", (due) => {
 		const r = loadRecords([record({ due })]);
-		expect(r.records.get("t1:2026-10-05")).toEqual({ ...record(), auto: false });
+		expect(r.records.get("t1:2026-10-05")).toEqual(record());
 		expect(r.issues).toEqual([expect.stringContaining("had an unreadable due date, which was removed; it shows all day on its own date.")]);
-	});
-
-	it("fields this version does not know are kept", () => {
-		const r = loadRecords([record({ note: "felt good" })]);
-		expect(r.records.get("t1:2026-10-05")).toMatchObject({ note: "felt good" });
-		expect(r.issues).toEqual([]);
 	});
 });
