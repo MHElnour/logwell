@@ -75,6 +75,7 @@ function Board({ host, manual = true }: { host: UiHost; manual?: boolean }) {
 				completedOpen={() => false}
 				onToggleCompleted={() => undefined}
 				onSelect={() => undefined}
+				subtaskCounts={host.app.tasks.lists.subtaskCounts()}
 			/>
 		</div>
 	);

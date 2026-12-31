@@ -13,7 +13,7 @@ import { CompletedGroup } from "../CompletedGroup";
 import { formatDate } from "../format";
 import { AddSectionField } from "../AddSectionField";
 import { Icon, IconButton } from "../common";
-import { useSubtaskCounts, useUniqueId } from "../hooks";
+import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
 import { takeMoveKey, useMoveEvent } from "../moveKeys";
@@ -90,14 +90,12 @@ export function BoardView(props: {
 	 * column. It takes no drop and no keyboard move, because none of the board's lookups can reach it.
 	 */
 	leading?: ComponentChildren;
-	/** The subtask counts of every task, when the caller has them; counted here when left out. */
-	subtaskCounts?: ReadonlyMap<ID, SubtaskCount>;
+	/** The subtask counts of every task. */
+	subtaskCounts: ReadonlyMap<ID, SubtaskCount>;
 }) {
-	const { host, state, ctx, columns } = props;
+	const { host, ctx, columns, subtaskCounts: counts } = props;
 	const baseId = useUniqueId("cp-board");
 	const rootRef = useRef<HTMLDivElement>(null);
-	const ownCounts = useSubtaskCounts(host, state.tasks, props.subtaskCounts === undefined);
-	const counts = props.subtaskCounts ?? ownCounts;
 	const [announcement, setAnnouncement] = useState("");
 	// Sections exist on Inbox and list boards only; the "+ Add section" column is their last column.
 	const sectioned = columns.some((c) => c.sectionId !== undefined);
