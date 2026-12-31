@@ -109,7 +109,7 @@ export default class CheckpointPlugin extends Plugin {
 		// The focus heartbeat. FocusService.tick saves lastHeartbeat every 15 s and detects gaps.
 		this.registerInterval(window.setInterval(() => this.focusTick(), 1000));
 		// The habit reminder tick. The host only checks when the device minute changed.
-		this.registerInterval(window.setInterval(() => this.reminderTick(), 30 * 1000));
+		this.registerInterval(window.setInterval(() => this.reminderHost.tick(), 30 * 1000));
 	}
 
 	/** The `logwell` code block. Its rows use a host of their own per open session. */
@@ -152,15 +152,6 @@ export default class CheckpointPlugin extends Plugin {
 		const focus = this.session?.app.focus;
 		if (focus === undefined) return;
 		focus.tick().catch((err: unknown) => showError(err));
-	}
-
-	/** The 30 s reminder tick; the host reports its own errors, this only guards the interval. */
-	private reminderTick(): void {
-		try {
-			this.reminderHost.tick();
-		} catch (err) {
-			showError(err);
-		}
 	}
 
 	override onunload(): void {

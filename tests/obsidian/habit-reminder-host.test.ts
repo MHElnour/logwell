@@ -818,7 +818,8 @@ describe("reminder host", () => {
 			fake.files.set("B.cpbase", emptyDbText("db-b", "r-bbbbbbbbbbbb"));
 			const plugin = await loadPlugin(fake, "A.cpbase");
 			for (const call of setInterval.mock.calls) intervals.push(call[1] ?? 0);
-			return { fake, plugin, commands, intervals };
+			const thirtySeconds = setInterval.mock.calls.filter((call) => call[1] === 30_000).map((call) => call[0] as () => void);
+			return { fake, plugin, commands, intervals, thirtySeconds };
 		}
 
 		it("registers open-habits next to the other open commands, with no hotkey and no plugin name", async () => {
@@ -834,9 +835,12 @@ describe("reminder host", () => {
 			expect(open).toHaveBeenCalledWith("habits");
 		});
 
-		it("runs a 30 s reminder interval and exposes the host", async () => {
-			const { plugin, intervals } = await load();
+		it("runs a 30 s reminder interval that ticks the host, and exposes the host", async () => {
+			const { plugin, intervals, thirtySeconds } = await load();
 			expect(intervals).toContain(30_000);
+			const tick = vi.spyOn(plugin.reminderHost, "tick");
+			for (const run of thirtySeconds) run();
+			expect(tick).toHaveBeenCalledTimes(1);
 			expect(typeof plugin.reminderHost.tick).toBe("function");
 			expect(typeof plugin.reminderHost.check).toBe("function");
 		});
