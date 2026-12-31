@@ -23,8 +23,6 @@ import { onWindowedListKeyDown } from "./virtualKeys";
 // move between rows, Enter opens details, Cmd/Ctrl+Enter toggles completion,
 // the context-menu key or Shift+F10 opens the row menu. The row is TaskRow.
 
-export { TOGGLE_COMPLETE_EVENT } from "./rowItem";
-
 /** The key a section's collapsed state is kept under: the list and the section ("none" = No section). */
 export function sectionKey(categoryId: ID, sectionId: ID | null): string {
 	return `section:${categoryId}:${sectionId ?? "none"}`;

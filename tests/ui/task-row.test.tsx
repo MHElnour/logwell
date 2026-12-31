@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/TaskList";
+import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/rowItem";
 import { dateTone, detailsDateText, formatDateSpec, rowDateText } from "../../src/ui/format";
 import { click, day, menuItem, mountApp, mountNode, settle, sidebarItem } from "./app-helpers";
 import { render } from "preact";
