@@ -284,7 +284,7 @@ export class TickTickError extends RemoteError {
 }
 
 /** The kinds of failure that concern every request to a server, not only the one that failed: the sync stops at once. */
-export const STOPS_ALL: ReadonlySet<string> = new Set<RemoteErrorKind>(["unauthorized", "rate-limited", "network"]);
+export const STOPS_ALL: ReadonlySet<string> = new Set<CalDavErrorKind>(["unauthorized", "no-password", "rate-limited", "network"]);
 
 /**
  * The TickTick Open API. One method per endpoint; each throws `TickTickError` on failure. The
@@ -327,11 +327,12 @@ export interface CalDavLogin {
 
 /**
  * Why a calendar call failed: the reasons every server shares, and
+ * - `no-password`: no password is chosen on this device. Nothing was sent.
  * - `address`: the address cannot be used (see `serverAddress`), or the server named one that cannot.
  * - `changed`: the event is no longer the version named, or one with that name is already there. Read it again.
  * - `refused`: the server understood and will not do it (HTTP 403 and other rejections of a write).
  */
-export type CalDavErrorKind = RemoteErrorKind | "address" | "changed" | "refused";
+export type CalDavErrorKind = RemoteErrorKind | "no-password" | "address" | "changed" | "refused";
 
 /** The only error a `CalDavApi` throws. */
 export class CalDavError extends RemoteError<CalDavErrorKind> {

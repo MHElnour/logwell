@@ -4,6 +4,7 @@ import { isDomainError } from "../domain/errors";
 import { sameJson } from "../domain/text";
 import { type CalendarLink, type ID, type Instant, isRecord } from "../domain/types";
 import type { DbData } from "../persistence/schema";
+import { removeCalendarLinks } from "./calendarSetup";
 import { CommandQueue } from "./events";
 import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalendarWaitingPort, EVENTS_PER_READ, type SettingsPort, STOPS_ALL } from "./ports";
 import type { AppStore } from "./store";
@@ -71,9 +72,20 @@ export interface CalendarSyncResult {
 	waiting: ID[];
 }
 
+/** Whether the sync ended before it came to its end, so `waiting` may still name tasks that do not wait any more. */
+export function wasCutOff({ failures }: Pick<CalendarSyncResult, "failures">): boolean {
+	return failures.some(({ taskId }) => taskId === null);
+}
+
+/** What the user chose for tasks that wait: clear their dates, or make their events again. */
+export interface CalendarChoice {
+	kind: "clear" | "putBack";
+	/** Those the user saw. One that began to wait since goes on waiting. */
+	taskIds: readonly ID[];
+}
+
 export interface CalendarSyncOptions {
-	/** For the tasks that wait now: clear their dates, or make their events again. */
-	choice?: "clear" | "putBack";
+	choice?: CalendarChoice;
 	/** Told before the first request that writes, and after each one that was answered. */
 	onProgress?: (done: number, total: number) => void;
 }
@@ -160,10 +172,7 @@ export class CalendarSync {
 	 * before the first sync cannot be made, and then nothing was changed.
 	 */
 	sync(options: CalendarSyncOptions = {}): Promise<CalendarSyncResult> {
-		this.loadWaiting();
-		// The user chose for the tasks they saw, not for one that a sync still running adds.
-		const chosen = options.choice === undefined ? new Set<ID>() : this.waiting;
-		return this.queue.run(() => this.run(options, chosen));
+		return this.queue.run(() => this.run(options));
 	}
 
 	/** The session is closing: the request that is out is finished and its answer stored, and nothing more is sent. */
@@ -171,12 +180,12 @@ export class CalendarSync {
 		this.isStopped = true;
 	}
 
-	private async run(options: CalendarSyncOptions, chosen: ReadonlySet<ID>): Promise<CalendarSyncResult> {
+	private async run(options: CalendarSyncOptions): Promise<CalendarSyncResult> {
 		this.loadWaiting();
 		this.dbId = this.deps.store.storableDbId();
 		const result: CalendarSyncResult = { failures: [], sent: 0, changes: [], notes: new Map(), waiting: [...this.waiting] };
 		try {
-			await this.syncInto(result, options, chosen);
+			await this.syncInto(result, options);
 		} catch (err) {
 			const stop = isDomainError(err, "ReadOnly") ? new SyncStop("stopped") : err;
 			if (!(stop instanceof SyncStop || stop instanceof CalDavError)) throw err;
@@ -185,11 +194,13 @@ export class CalendarSync {
 		return result;
 	}
 
-	private async syncInto(result: CalendarSyncResult, { choice, onProgress }: CalendarSyncOptions, chosen: ReadonlySet<ID>): Promise<void> {
-		const items = await this.compare(await this.list());
+	private async syncInto(result: CalendarSyncResult, { choice, onProgress }: CalendarSyncOptions): Promise<void> {
+		const etags = await this.list();
+		await this.forgetOtherLinks();
+		const items = await this.compare(etags);
 		await this.read(result, items.filter((item) => !isDecided(item)), items);
 		await this.backUpOnce(items);
-		const outgoing = await this.write(result, CALENDAR_SYNC_LABEL, items, (now) => this.admit(result, now, choice, chosen));
+		const outgoing = await this.write(result, CALENDAR_SYNC_LABEL, items, (now) => this.admit(result, now, choice));
 
 		let done = 0;
 		const progress = (step: number): void => onProgress?.((done += step), outgoing.length);
@@ -232,12 +243,25 @@ export class CalendarSync {
 	}
 
 	/**
+	 * The links of an earlier connection say nothing of this calendar, and their tasks would never sync: a restored backup
+	 * has them, and another database when the calendar was connected again. They and the waiting for a choice go.
+	 */
+	private async forgetOtherLinks(): Promise<void> {
+		const { store, connection } = this.deps;
+		const isOther = ({ calendar }: CalendarLink): boolean => calendar !== connection.id;
+		const others = new Set([...store.state.calendarLinks.values()].filter(isOther).map(({ taskId }) => taskId));
+		if (others.size === 0) return;
+		this.assertRunning();
+		this.saveWaiting([...this.waiting].filter((taskId) => !others.has(taskId)));
+		await removeCalendarLinks(store, isOther);
+	}
+
+	/**
 	 * Every task that needs something, and every one with a link, which `goneAtOnce` counts. Events are looked up by the
 	 * name made from the task, so anything else in the calendar is never looked at.
 	 */
 	private async compare(etags: ReadonlyMap<string, string>): Promise<Item[]> {
-		const { store, connection } = this.deps;
-		const { state } = store;
+		const { state } = this.deps.store;
 		const items: Item[] = [];
 		let drawnAt = performance.now();
 		const add = (taskId: ID): void => {
@@ -246,15 +270,14 @@ export class CalendarSync {
 			if (item.link !== null || item.action.kind !== "nothing") items.push(item);
 		};
 		for (const task of state.tasks.values()) {
-			const link = state.calendarLinks.get(task.id);
-			if (link === undefined ? task.scheduled === null : link.calendar !== connection.id) continue;
+			if (task.scheduled === null && !state.calendarLinks.has(task.id)) continue;
 			add(task.id);
 			if (performance.now() - drawnAt < BUSY_MS) continue;
 			if (typeof window !== "undefined") await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 			drawnAt = performance.now();
 		}
 		// The links that are left name the events of tasks in the Trash or gone.
-		for (const { taskId, calendar } of state.calendarLinks.values()) if (calendar === connection.id && !state.tasks.has(taskId)) add(taskId);
+		for (const taskId of state.calendarLinks.keys()) if (!state.tasks.has(taskId)) add(taskId);
 		return items;
 	}
 
@@ -262,7 +285,7 @@ export class CalendarSync {
 	 * What to do for one task in this state of the database. With a choice for an event that is gone, its link is taken to
 	 * say what the task says, so its date is cleared, or nothing, so Logwell wins and the event comes back.
 	 */
-	private look(state: DbData, taskId: ID, event: EventState, choice?: CalendarSyncOptions["choice"]): Item {
+	private look(state: DbData, taskId: ID, event: EventState, choice?: CalendarChoice["kind"]): Item {
 		const { store, settings, connection } = this.deps;
 		const task = state.tasks.get(taskId) ?? null;
 		const link = state.calendarLinks.get(taskId) ?? null;
@@ -326,7 +349,8 @@ export class CalendarSync {
 	 * user chose for stay stored until a later sync finds that they are done, or an app that is killed before the
 	 * database was saved would forget that they waited. One that waits and could not be read goes on waiting.
 	 */
-	private admit(result: CalendarSyncResult, now: readonly Item[], choice: CalendarSyncOptions["choice"], chosen: ReadonlySet<ID>): readonly DecidedItem[] {
+	private admit(result: CalendarSyncResult, now: readonly Item[], choice: CalendarChoice | undefined): readonly DecidedItem[] {
+		const chosen = new Set(choice?.taskIds);
 		const decided = now.filter(isDecided);
 		const unread = new Set(now.filter((item) => !isDecided(item)).map((item) => item.taskId));
 		const gone = new Set(goneAtOnce(decided, this.waiting));
@@ -334,7 +358,7 @@ export class CalendarSync {
 		result.waiting = [...this.waiting].filter((taskId) => !chosen.has(taskId) || unread.has(taskId));
 		return decided.flatMap((item) => {
 			if (!gone.has(item)) return [item];
-			return chosen.has(item.taskId) ? [this.look(this.deps.store.state, item.taskId, item.event, choice)].filter(isDecided) : [];
+			return chosen.has(item.taskId) ? [this.look(this.deps.store.state, item.taskId, item.event, choice?.kind)].filter(isDecided) : [];
 		});
 	}
 
