@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
-import { DEFAULT_SETTINGS, isValidEveningTime, sanitizeSettings } from "../../src/app/settings";
+import { DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/settings";
 import { CheckpointApp } from "../../src/app/App";
 import { MemoryTickTickDevice, MemoryTickTickSecret } from "../../src/app/ports";
 import { sequentialIds } from "../helpers";
@@ -45,15 +45,9 @@ describe("evening time setting", () => {
 		expect(sanitizeSettings({ eveningTime: "19:30" }).eveningTime).toBe("19:30");
 		expect(sanitizeSettings({ eveningTime: "00:00" }).eveningTime).toBe("00:00");
 		expect(sanitizeSettings({ eveningTime: "23:59" }).eveningTime).toBe("23:59");
-		for (const bad of ["24:00", "7:30", "19:60", "19:3", "evening", "", 2000, null, undefined]) {
+		for (const bad of ["24:00", "25:00", "20:0", "7:30", "19:60", "19:3", "evening", "", 2000, null, undefined]) {
 			expect(sanitizeSettings({ eveningTime: bad }).eveningTime).toBe("20:00");
 		}
-	});
-
-	it("isValidEveningTime", () => {
-		expect(isValidEveningTime("20:00")).toBe(true);
-		expect(isValidEveningTime("20:0")).toBe(false);
-		expect(isValidEveningTime("25:00")).toBe(false);
 	});
 
 	it("is a declarative setting with sentence-case text and validation", async () => {
@@ -69,7 +63,7 @@ describe("evening time setting", () => {
 		const control = def!.control as { type: string; validate: (v: string) => unknown };
 		expect(control.type).toBe("text");
 		expect(await control.validate("20:00")).toBeUndefined();
-		expect(await control.validate("8pm")).toEqual(expect.any(String));
+		for (const bad of ["8pm", "20:0", "25:00"]) expect(await control.validate(bad), bad).toEqual(expect.any(String));
 	});
 });
 
