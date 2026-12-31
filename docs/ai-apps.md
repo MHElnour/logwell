@@ -4,7 +4,7 @@ You can ask an AI app on your computer about your tasks, for example what is due
 
 The connection stays off until you turn it on and make an access key. An access key is a long secret text, like a password, that you give to the app.
 
-This works on desktop computers only. The web and phone versions of AI apps cannot connect, because Logwell only listens on this computer. Changing tasks from an AI app is new.
+This works on desktop computers only. The web and phone versions of AI apps cannot connect, because Logwell only listens on this computer.
 
 ## What an app can do
 
