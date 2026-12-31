@@ -145,6 +145,11 @@ describe("block query parser: due", () => {
 		expect(r.filters).toEqual({});
 	});
 
+	it.each(["constructor", "toString", "__proto__", "this-week", "next-7-days"])("“%s” is not a date word", (value) => {
+		expect(parseBlockQuery(`due: ${value}`).filters).toEqual({});
+		expect(parseBlockQuery(`due: ${value}`).errors).toHaveLength(1);
+	});
+
 	it("does not take a comma list", () => {
 		expect(parseBlockQuery("due: today, overdue").errors).toHaveLength(1);
 	});
@@ -172,6 +177,13 @@ describe("block query parser: priority", () => {
 		expect(parseBlockQuery("priority: a, b\nlist: Work").errors).toEqual([
 			"Unknown priority “a”. Use high, medium, low or none.",
 			"Unknown priority “b”. Use high, medium, low or none.",
+		]);
+	});
+
+	it("the error shows a bad value as typed, without the surrounding spaces, in typed order", () => {
+		expect(parseBlockQuery("priority:  UrGent , high,  Some   Day \nlist: Work").errors).toEqual([
+			"Unknown priority \u201cUrGent\u201d. Use high, medium, low or none.",
+			"Unknown priority \u201cSome   Day\u201d. Use high, medium, low or none.",
 		]);
 	});
 
