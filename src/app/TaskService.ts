@@ -462,25 +462,28 @@ export class TaskService {
 				return { kind: "done", completed: 1, label: r.label, seriesEnded: r.seriesEnded };
 			});
 		}
-		return this.store.run(COMPLETE_TASK_LABEL, (tx): CompleteResult => {
-			const task = requireTask(tx, id);
-			// A repeat set by a write queued before this one; completing the whole task would end it. The caller completes the
-			// date it is on instead.
-			if (isRepeatingTask(task)) {
-				throw new DomainError("InvalidValue", "This task repeats now; complete it again.");
-			}
-			const openSubs = subtasksOf(tx.all("tasks"), id).filter(isOpen);
-			if (openSubs.length > 0 && options.includeSubtasks !== true) {
-				return { kind: "needs-confirmation", openSubtasks: openSubs.length };
-			}
-			let completed = 0;
-			for (const t of [task, ...openSubs]) {
-				if (!isOpen(t)) continue;
-				this.completeOneIn(tx, t.id);
-				completed++;
-			}
-			return { kind: "done", completed, label: COMPLETE_TASK_LABEL };
-		});
+		return this.store.run(COMPLETE_TASK_LABEL, (tx) => this.completeIn(tx, id, options));
+	}
+
+	/** `complete` of a task that does not repeat, inside the caller's transaction. */
+	completeIn(tx: Tx, id: ID, options: { includeSubtasks?: boolean } = {}): CompleteResult {
+		const task = requireTask(tx, id);
+		// A repeat set by a write queued before this one; completing the whole task would end it. The caller completes the
+		// date it is on instead.
+		if (isRepeatingTask(task)) {
+			throw new DomainError("InvalidValue", "This task repeats now; complete it again.");
+		}
+		const openSubs = subtasksOf(tx.all("tasks"), id).filter(isOpen);
+		if (openSubs.length > 0 && options.includeSubtasks !== true) {
+			return { kind: "needs-confirmation", openSubtasks: openSubs.length };
+		}
+		let completed = 0;
+		for (const t of [task, ...openSubs]) {
+			if (!isOpen(t)) continue;
+			this.completeOneIn(tx, t.id);
+			completed++;
+		}
+		return { kind: "done", completed, label: COMPLETE_TASK_LABEL };
 	}
 
 	/**
