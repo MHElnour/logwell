@@ -198,7 +198,7 @@ The TickTick sync reads a linked list's tasks and the 999 open-task cap from the
 
 Services return a `WriteResult` (`src/app/writes.ts`) with the command's label. A caller takes `store.undoMark()` right before the write; `notifyWrite` (`src/ui/writeNotice.ts`) hands the result and the mark to `ViewHost.notifyUndo` (`src/obsidian/host.ts`), which binds its Undo button with `undoFor(mark, label)` to the one entry pushed under that label since the mark (writes under other labels in between do not count; none or two or more bind nothing, and the button refuses). The button reverts that entry only while it is the newest, checked inside the command queue.
 
-Maintenance writes pass `{ undoable: false }`. Logwell keeps the last 50 Undo steps. What Undo covers for a user is in [Undo](../tasks.md#undo).
+Maintenance writes pass `{ undoable: false }`. A command that passes `{ undoKeepsCalendarLinks: true }` writes a task and its calendar link in one commit, but only the task is in its Undo entry: Undo puts the task back and leaves the link as it is then. Logwell keeps the last 50 Undo steps. What Undo covers for a user is in [Undo](../tasks.md#undo).
 
 ## Saving, backups and recovery
 
