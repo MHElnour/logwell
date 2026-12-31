@@ -41,7 +41,7 @@ export function QuickAddEditor(props: {
 	const pills = manualPills(model);
 
 	// The suggester: attached once; it owns Enter, arrows and Escape while it is open.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const input = inputRef.current;
 		if (input === null) return;
 		const suggest = props.attachTokenSuggest(input, (d) => model.bind(d, input.ownerDocument.defaultView ?? undefined));
@@ -82,7 +82,7 @@ export function QuickAddEditor(props: {
 	// A press on anything but the popover and the controls of the bar closes the popover. As with Escape, a focus that it
 	// leaves on nothing goes back to the title when it was there, else to the button of the popover.
 	const popover = model.popover;
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const wrap = wrapRef.current;
 		if (popover === null || wrap === null) return;
 		return onPressOutside(wrap, (lostFrom) => {

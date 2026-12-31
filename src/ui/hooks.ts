@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppEvents } from "../app/store";
 import { isUnseenLinkChange } from "../app/syncMarks";
 import type { ActiveTimer } from "../domain/focus";
@@ -11,11 +11,15 @@ import type { ID, Instant } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import type { UiHost } from "./host";
 
-/** Re-renders on every status change and every store change, but not when all it wrote is links no mark shows (after a sync). */
+/**
+ * Re-renders on every status change and every store change, but not when all it wrote is links no mark shows (after a sync).
+ * A layout effect, as wherever the UI listens or waits for something that could reach a closed page: its cleanup runs as the
+ * component goes away. A plain effect's cleanup runs only after the next frame.
+ */
 export function useAppState(host: UiHost): DbData {
 	const store = host.app.store;
 	const [, setTick] = useState(0);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const bump = () => setTick((n) => n + 1);
 		const onChanged = ({ changes }: AppEvents["changed"]) => {
 			if (changes?.every(isUnseenLinkChange) !== true) bump();
@@ -33,7 +37,7 @@ export function useAppState(host: UiHost): DbData {
 /** The query context, refreshed every minute so "today" rolls over at midnight. */
 export function useQueryContext(host: UiHost): QueryContext {
 	const [ctx, setCtx] = useState(() => host.app.queryContext());
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const id = window.setInterval(() => {
 			const next = host.app.queryContext();
 			setCtx((prev) => (prev.today === next.today && prev.zone === next.zone && prev.upcomingDays === next.upcomingDays && prev.weekStart === next.weekStart ? prev : next));
@@ -141,7 +145,7 @@ export function useFocus(host: UiHost, active = true): { timer: ActiveTimer | nu
 	const rendered = shapeOf();
 	const renderedShape = useRef(rendered);
 	renderedShape.current = rendered;
-	useEffect(() => {
+	useLayoutEffect(() => {
 		shape.current = shapeOf();
 		if (shape.current !== renderedShape.current) setTick((n) => n + 1);
 		const onFocus = () => {
@@ -169,7 +173,7 @@ export function useClockTime(host: UiHost, zone: string): string {
 	const time = read();
 	const shown = useRef(time);
 	shown.current = time;
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const id = window.setInterval(() => {
 			if (read() !== shown.current) setTick((n) => n + 1);
 		}, 30_000);

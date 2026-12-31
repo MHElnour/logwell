@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isListSynced } from "../app/syncMarks";
 import { type TaskView, type ViewList, buildBoard, buildList, completedScope, viewPreset, viewTitle } from "../app/views";
 import type { BoardColumn } from "../domain/board";
@@ -150,7 +150,7 @@ export function TasksSection(props: {
 	const [addSectionRequest, setAddSectionRequest] = useState(0);
 	// "Group by…" opens a second menu; a native menu closes on a pick, so it is shown on the next tick.
 	const groupMenuTimer = useRef<number | null>(null);
-	useEffect(() => () => {
+	useLayoutEffect(() => () => {
 		if (groupMenuTimer.current !== null) window.clearTimeout(groupMenuTimer.current);
 	}, []);
 	const groupOptions = groupByOptions(view.kind);

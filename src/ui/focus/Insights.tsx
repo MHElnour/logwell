@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { type FocusRound, type FocusSetNode, focusHistoryTree, type focusOverview, focusedSec } from "../../domain/focus";
 import type { QueryContext } from "../../domain/queries";
 import { plural } from "../../domain/text";
@@ -49,7 +49,7 @@ const PAGE = 50;
 function useActiveSetId(host: UiHost): string | null {
 	const focus = host.app.focus;
 	const [id, setId] = useState<string | null>(() => focus.timer()?.setId ?? null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const sync = () => setId(focus.timer()?.setId ?? null);
 		sync();
 		return focus.bus.on("focus", sync);

@@ -301,7 +301,8 @@ describe("git merge of different records", () => {
 		writeFileSync(files.theirs, theirs);
 		let merged = "";
 		try {
-			merged = execFileSync("git", ["merge-file", "-p", files.ours, files.base, files.theirs], { encoding: "utf8" });
+			// The default conflict style, so a personal Git setting does not add the base lines to the conflict.
+			merged = execFileSync("git", ["-c", "merge.conflictStyle=merge", "merge-file", "-p", files.ours, files.base, files.theirs], { encoding: "utf8" });
 		} catch (err) {
 			// Exit code = number of conflicts; stdout holds the merged text.
 			const e = err as { status: number; stdout: string };

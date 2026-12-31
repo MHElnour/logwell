@@ -1,11 +1,11 @@
-import type { MutableRef } from "preact/hooks";
-import { useEffect, useRef } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller, scrollersAround } from "./drag";
 
 /** The controller of the drag in progress, or null. Unmounting mid-drag cancels it, which removes the ghost and every listener. */
-export function useDragController(): MutableRef<DragController | null> {
+export function useDragController(): RefObject<DragController | null> {
 	const controller = useRef<DragController | null>(null);
-	useEffect(() => () => controller.current?.cancel(), []);
+	useLayoutEffect(() => () => controller.current?.cancel(), []);
 	return controller;
 }
 
@@ -90,7 +90,7 @@ function placeGhost({ source, root, cls, strip }: Pick<GhostDrag<unknown>, "sour
  * scrolls and would clip a card moved by a transform. A second press (the right button, another pointer) never cancels a
  * drag in progress.
  */
-export function beginGhostDrag<Hit>(e: PointerEvent, item: HTMLElement, controller: MutableRef<DragController | null>, drag: GhostDrag<Hit>): void {
+export function beginGhostDrag<Hit>(e: PointerEvent, item: HTMLElement, controller: RefObject<DragController | null>, drag: GhostDrag<Hit>): void {
 	if (controller.current?.active) return;
 	let ghost: HTMLElement | null = null;
 	let mine: DragController | null = null;

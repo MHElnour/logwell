@@ -161,7 +161,7 @@ export function DateEditor(props: {
 				<input
 					ref={timeRef}
 					id={`${id}-time`}
-					type={host.isPhone() ? "time" : "text"}
+					{...(host.isPhone() ? { type: "time" } : { type: "text" })}
 					placeholder="None"
 					autocomplete="off"
 					spellcheck={false}

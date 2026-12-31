@@ -5,7 +5,7 @@ import { useRef } from "preact/hooks";
 import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
 import { limitHeldEnter, popoverKeyDown } from "../../src/ui/popoverKeys";
-import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, keydown, morePop, moreTool, mountNode, mountQuickForm, popDay, pressFocused, q, settle, text } from "./app-helpers";
+import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, flushEffects, keydown, morePop, moreTool, mountNode, mountQuickForm, popDay, pressFocused, q, settle, text, unmountAll } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -296,6 +296,23 @@ describe("the popover layer", () => {
 			await settle();
 			expect(winRemove.mock.calls.some((c) => c[0] === "resize" && c[1] === resize![1])).toBe(true);
 			expect(docRemove.mock.calls.some((c) => c[0] === "scroll" && c[1] === scroll![1] && (c[2] as AddEventListenerOptions).capture === true)).toBe(true);
+		});
+
+		it("a popover of a line that is gone hears no press or focus elsewhere", async () => {
+			const onClose = vi.fn();
+			mountNode(
+				<div class="anchor">
+					<LinePopover titleId="t" onClose={onClose}>
+						<button>a</button>
+					</LinePopover>
+				</div>,
+			);
+			await flushEffects();
+			unmountAll();
+			document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+			document.body.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+			await settle();
+			expect(onClose).not.toHaveBeenCalled();
 		});
 
 		it("a scroll re-places the popover", async () => {

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type LinkedNotes, type SearchResults, type ViewGroup, globalSearch, linkedNotes, searchNoteContent } from "../app/views";
 import { type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
 import type { ID } from "../domain/types";
@@ -64,7 +64,7 @@ export function SearchSection(props: {
 	const previousLinks = useRef<LinkedNotes>(NO_LINKS);
 	const links = useActiveMemo(active, () => (previousLinks.current = linkedNotes(state.tasks, previousLinks.current)), [state.tasks], NO_LINKS);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!active) {
 			// Toggle off or query cleared while shown: drop the matches. A hidden section keeps its last ones.
 			if (props.visible) setFound((f) => (f === NO_FOUND ? f : NO_FOUND));
