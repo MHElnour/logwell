@@ -13,18 +13,16 @@ import {
 	formatKeySubtitle,
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
-import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { MAX_CHOICES_IN_ERROR, MAX_RESPONSE_BYTES } from "../../src/app/integrations/toolInput";
 import {
 	DEFAULT_LIMIT,
-	MAX_CHOICES_IN_ERROR,
-	MAX_RESPONSE_BYTES,
 	MAX_SUBTASKS,
 	OVERVIEW_LISTS_MAX_BYTES,
 	READ_TOOL_ERROR_CODES,
-	TOOL_LABELS,
 	toolDisplayLabel,
 } from "../../src/app/integrations/tools";
-import { MAX_LIMIT, MAX_QUERY_LENGTH, READ_TOOL_DEFINITIONS } from "../../src/app/integrations/toolSchemas";
+import { MAX_LIMIT, MAX_QUERY_LENGTH, READ_TOOL_DEFINITIONS, TOOL_LABELS } from "../../src/app/integrations/toolSchemas";
 import { MAX_BODY_BYTES } from "../../src/obsidian/aiAppsServer";
 import { type Category, INBOX_ID, INBOX_NAME } from "../../src/domain/types";
 import { formatInstant } from "../../src/ui/format";
@@ -308,7 +306,7 @@ describe("AI apps documentation matches the code (#282)", () => {
 		const problems = extractSection(doc, "## Common problems", 2);
 		expect(problems).toContain("claude-desktop.exe");
 
-		const validTools = new Set(READ_TOOL_DEFINITIONS.map((t) => t.name));
+		const validTools = new Set<string>(READ_TOOL_DEFINITIONS.map((t) => t.name));
 		for (const text of [doc, toolsDoc]) {
 			for (const match of text.matchAll(/\blogwell_[a-z_]+\b/gu)) {
 				expect(validTools.has(match[0])).toBe(true);
@@ -361,10 +359,6 @@ describe("AI apps documentation matches the code (#282)", () => {
 		const requestMatch = /^- (\d+) KB per request\.$/mu.exec(limits);
 		expect(requestMatch).not.toBeNull();
 		expect(Number(requestMatch![1])).toBe(MAX_BODY_BYTES / 1024);
-
-		const rateMatch = /^- (\d+) reads per minute for each key\.$/mu.exec(limits);
-		expect(rateMatch).not.toBeNull();
-		expect(Number(rateMatch![1])).toBe(RATE_LIMITS.read);
 
 		const activityMatch = /^- (\d+) recent calls kept per database/mu.exec(limits);
 		expect(activityMatch).not.toBeNull();

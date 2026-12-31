@@ -21,6 +21,8 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#282) A connected AI app can make as many calls as it needs. The limit of 120 calls a minute is gone.
+
 ## Fixed
 
 ## Security

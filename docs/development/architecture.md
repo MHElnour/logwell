@@ -378,7 +378,7 @@ Connecting (`connectFlow` in `src/obsidian/calendarFlow.ts`) asks before it chan
 
 ## The AI app connection
 
-The AI app connection is a server inside Logwell that speaks MCP (the protocol AI apps use to call tools). It answers only on this computer (loopback), is off by default and runs only on desktop. Requests travel through pure TypeScript modules in `src/app/integrations/` over the shared read layer (`AppStore`, `TaskIndex`, `src/app/views.ts`, `src/domain/`). Only `src/obsidian/aiAppsServer.ts` touches Node's `http` module, and only via a guarded `require("http")` behind `Platform.isDesktop` while switched on. On phones and tablets, the settings page is hidden and the server is never loaded.
+The AI app connection is a server inside Logwell that speaks MCP (the protocol AI apps use to call tools). It answers only on this computer (loopback), is off by default and runs only on desktop. Requests travel through pure TypeScript modules in `src/app/integrations/` over the shared read layer (`AppStore`, `TaskIndex`, `src/app/views.ts`, `src/domain/`) and, for changes, the services. Only `src/obsidian/aiAppsServer.ts` touches Node's `http` module, and only via a guarded `require("http")` behind `Platform.isDesktop` while switched on. On phones and tablets, the settings page is hidden and the server is never loaded.
 
 ```mermaid
 ---
@@ -390,21 +390,25 @@ flowchart TD
   B -->|posts to| C
   C -->|checks the key with| D[keys.ts AccessKeyStore]
   C -->|then hands to| E[mcp.ts handleMcpRequest]
-  E -->|limits and records with| F[keys.ts RateLimiter and ActivityLog]
-  E -->|calls| G[tools.ts read tools]
+  E -->|records with| F[keys.ts ActivityLog]
+  E -->|calls| G[tools.ts runTool]
   G -->|reads| H[TaskIndex, views.ts, domain]
+  G -->|changes with| I[writeTools.ts]
+  I -->|calls in one command| J[TaskService and the other services]
 ```
 
 | Part | File | Responsibility |
 | --- | --- | --- |
 | Local HTTP transport and storage | `src/obsidian/aiAppsServer.ts` | Listens on `127.0.0.1:<port>` (`/mcp` only), enforces `Origin`, `Host`, method, content-type, 64 KB body limit, 16-connection cap, 10 s request timeout, Bearer auth and database-switch guards. Provides `LocalStorageAiAppsConfig` (`logwell-ai-apps`), `LocalStorageAiKeys` (`logwell-ai-keys-<dbId>`) and `LocalStorageAiActivity` (`logwell-ai-activity-<dbId>`). |
-| Keys, limits and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope, enforces rolling 60 s per-key rate limits and records the latest 200 calls per database. |
+| Keys and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope and records the latest 200 calls per database. |
 | Protocol | `src/app/integrations/mcp.ts` | Pure Streamable HTTP JSON-RPC handler for MCP `2026-07-28` and `2025-11-25`, with tool listing, error shaping and activity recording. |
-| Tool descriptions | `src/app/integrations/toolSchemas.ts` | The descriptions and input and output schemas of the three read tools, with the words and limits an input is checked against. |
-| Read tools | `src/app/integrations/tools.ts` | Runs `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`: validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
+| Tool descriptions | `src/app/integrations/toolSchemas.ts` | The descriptions and input and output schemas of the nine tools, with the words and limits an input is checked against. |
+| Input and answers | `src/app/integrations/toolInput.ts` | What every tool shares: its errors, checking input, finding a list, section, tag or task by ID or name among what the key may see, and fitting an answer into 32 KB. |
+| Running a tool, read tools | `src/app/integrations/tools.ts` | Runs a tool by name when the key allows it. Holds `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`: validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
+| Tools that change | `src/app/integrations/writeTools.ts` | `logwell_create_tasks`, `logwell_update_tasks`, `logwell_set_tasks_done`, `logwell_organize`, `logwell_delete` and `logwell_undo`. A request is one `AppStore.run` with the key as its source: one Undo step, saved whole or not at all, with every wrong item named. The rules are those of the services. |
 | Setup guides | `src/app/integrations/setup.ts` | Builds per-app setup instructions, copyable commands/JSON, extension filename/download URL and key list summaries. |
 | Settings UI and dialogs | `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `src/obsidian/SettingTab.ts` | Declarative **AI apps** settings page (after TickTick sync, hidden on mobile), lazy **Recent activity** sub-page, and modals for creating, viewing, replacing and revoking keys. |
-| Plugin lifecycle | `src/main.ts` | Creates `CheckpointPlugin.aiApps` with a single `RateLimiter`, starts it in `onLayoutReady` only when the stored switch is on, and disposes it in `onunload`. |
+| Plugin lifecycle | `src/main.ts` | Creates `CheckpointPlugin.aiApps`, starts it in `onLayoutReady` only when the stored switch is on, and disposes it in `onunload`. |
 | Claude Desktop extension | `bridge/manifest.json`, `bridge/server/index.mjs` | Zero-dependency Node stdio-to-HTTP bridge packaged as `logwell-claude-desktop.mcpb`. Reads the key from `user_config` (marked sensitive so Claude Desktop treats it as a secret), connects only to `127.0.0.1` and never logs the key. |
 
 Lifecycle: switching the toggle on saves `{ v: 1, on, port }` in device-local storage and calls `syncFromStorage()`, which opens the port immediately. Turning it off or unloading the plugin destroys tracked sockets and frees the port immediately. Failed starts (such as a port already in use) set state to `failed` and show one notice without retrying. Switching databases does not restart the server; keys, tasks and activity always follow the currently open database, and in-flight requests re-check both server state and database identity before running a tool.
@@ -466,7 +470,7 @@ npm run e2e          # builds first; local only
 | A Quick Add token | `src/parsing/tokens.ts`, `parse.ts`, `src/ui/quickadd/QuickAddModel.ts` |
 | A task block filter | `src/parsing/blockQuery.ts`, `compileBlockQuery` in `src/domain/blockQuery.ts`, `src/app/blockView.ts` |
 | A synced field | `src/domain/ticktick/mapping.ts`, `src/app/syncPull.ts` (pull), `src/app/syncPush.ts` (push) |
-| The AI app connection | `src/app/integrations/` (`keys.ts`, `tools.ts`, `toolSchemas.ts`, `mcp.ts`, `setup.ts`), `src/obsidian/aiAppsServer.ts`, `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `bridge/` |
+| The AI app connection | `src/app/integrations/` (`keys.ts`, `tools.ts`, `writeTools.ts`, `toolInput.ts`, `toolSchemas.ts`, `mcp.ts`, `setup.ts`), `src/obsidian/aiAppsServer.ts`, `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `bridge/` |
 | Device-local state | a port in `src/app/ports.ts`, a local storage class in `src/obsidian/`, wired in `src/obsidian/session.ts` |
 
 ## Glossary

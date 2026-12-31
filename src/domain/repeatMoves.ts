@@ -42,7 +42,7 @@ export function moveOneDate(task: RepeatingTask, to: DateSpec, now: Instant): Re
 }
 
 /** `rule` at the time and zone of `spec`; all day when it has none. */
-function ruleAtTimeOf(rule: RepeatRule, spec: DateSpec): RepeatRule {
+export function ruleAtTimeOf(rule: RepeatRule, spec: DateSpec): RepeatRule {
 	return spec.kind === "datetime" ? { ...rule, time: wallClockOf(spec.local), tz: spec.tz } : { ...rule, time: null, tz: null };
 }
 

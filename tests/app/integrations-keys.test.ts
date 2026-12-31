@@ -4,17 +4,13 @@ import {
 	ActivityLog,
 	KEY_PREFIX,
 	MAX_ACTIVITY_ENTRIES,
-	RATE_LIMITS,
-	RATE_WINDOW_MS,
-	RateLimiter,
-	type RateBucket,
 	constantTimeEqual,
 	hashSecret,
 } from "../../src/app/integrations/keys";
 import { type AiActivityPort, MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
 import { INBOX_ID } from "../../src/domain/types";
 import { expectDomainError } from "./harness";
-import { integrationsHarness, makeKey } from "./integrations-harness";
+import { integrationsHarness } from "./integrations-harness";
 
 function defer<T>() {
 	let resolve!: (value: T) => void;
@@ -24,7 +20,7 @@ function defer<T>() {
 	return { promise, resolve };
 }
 
-describe("AI access keys, rate limits and recent activity (#282)", () => {
+describe("AI access keys and recent activity (#282)", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});
@@ -39,7 +35,6 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(created.key.hash).toBe(await hashSecret(created.secret));
 			expect(created.key.hash).toMatch(/^[0-9a-f]{64}$/);
 			expect(created.key.access).toBe("read");
-			expect(created.key.trash).toBe(false);
 			expect(created.key.lists).toBe("all");
 
 			// Serialized storage never holds the raw secret.
@@ -76,7 +71,7 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(constantTimeEqual("", "a")).toBe(false);
 		});
 
-		it("forces trash to false when access is read and rejects empty key names", async () => {
+		it("trims a key name and rejects an empty one", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 
@@ -84,11 +79,9 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 				name: "  Read key  ",
 				app: "claude-desktop",
 				access: "read",
-				trash: true,
 			});
 			expect(created.key.name).toBe("Read key");
 			expect(created.key.access).toBe("read");
-			expect(created.key.trash).toBe(false);
 
 			await expectDomainError(
 				h.keyStore.create(dbId, { name: "   ", app: "vs-code" }),
@@ -113,7 +106,7 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(h.keysPort.load(dbId!)).toBeNull();
 		});
 
-		it("replaces a secret while keeping id, name, app, access, trash and lists", async () => {
+		it("replaces a secret while keeping id, name, app, access and lists", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 			const work = await h.app.categories.create("Work");
@@ -122,7 +115,6 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 				name: "Work assistant",
 				app: "vs-code",
 				access: "write",
-				trash: true,
 				lists: [INBOX_ID, work.id],
 			});
 
@@ -137,7 +129,6 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(replaced!.key.name).toBe("Work assistant");
 			expect(replaced!.key.app).toBe("vs-code");
 			expect(replaced!.key.access).toBe("write");
-			expect(replaced!.key.trash).toBe(true);
 			expect(replaced!.key.lists).toEqual([INBOX_ID, work.id]);
 
 			// Old secret stops immediately; new secret works; neither raw secret is stored.
@@ -291,66 +282,20 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			expect(saveSpy).not.toHaveBeenCalled();
 		});
 
+		it("loads a key stored with the Trash permission of older versions, without it", () => {
+			const port = new MemoryAiKeys();
+			const key = { id: "ak-1", name: "Claude Code", app: "claude-code" as const, hash: "a".repeat(64), access: "write" as const, lists: "all" as const };
+			port.save("db-1", { v: 1, keys: [{ ...key, trash: true } as typeof key] });
+
+			expect(new AccessKeyStore(port).list("db-1")).toEqual([key]);
+		});
+
 		it("ignores malformed or unknown-version key payloads safely", async () => {
 			const port = new MemoryAiKeys();
 			const store = new AccessKeyStore(port);
 			port.save("db-bad", { v: 2, keys: [] } as unknown as never);
 			expect(store.list("db-bad")).toEqual([]);
 			expect(await store.verify("db-bad", `${KEY_PREFIX}${"a".repeat(64)}`)).toBeNull();
-		});
-	});
-
-	describe("per-key per-minute rate limits", () => {
-		it.each<{ bucket: RateBucket; limit: number }>([
-			{ bucket: "read", limit: RATE_LIMITS.read },
-			{ bucket: "write", limit: RATE_LIMITS.write },
-			{ bucket: "trash", limit: RATE_LIMITS.trash },
-		])("enforces $limit $bucket calls per rolling 60s window and resets after 60s", async ({ bucket, limit }) => {
-			const h = await integrationsHarness();
-			const limiter = new RateLimiter(h.clock);
-			const keyA = makeKey({ id: "k-a", name: "Key A" });
-			const keyB = makeKey({ id: "k-b", name: "Key B" });
-
-			for (let i = 0; i < limit; i++) {
-				expect(limiter.consume(keyA, bucket)).toEqual({ allowed: true });
-			}
-
-			// Next call within the window is refused.
-			h.clock.advance(10_000);
-			const blocked = limiter.consume(keyA, bucket);
-			expect(blocked.allowed).toBe(false);
-			if (!blocked.allowed) {
-				expect(blocked.limit).toBe(limit);
-				expect(blocked.retryAfterSec).toBe(50);
-			}
-
-			// Repeated limit-refused calls do not extend the lockout.
-			for (let i = 0; i < 10; i++) {
-				expect(limiter.consume(keyA, bucket).allowed).toBe(false);
-			}
-
-			// Another key is unaffected.
-			expect(limiter.consume(keyB, bucket)).toEqual({ allowed: true });
-
-			// After the full 60s window passes, keyA can call again, up to the same limit.
-			h.clock.advance(RATE_WINDOW_MS - 10_000);
-			for (let i = 0; i < limit; i++) {
-				expect(limiter.consume(keyA, bucket)).toEqual({ allowed: true });
-			}
-			expect(limiter.consume(keyA, bucket).allowed).toBe(false);
-		});
-
-		it("keeps read, write and trash buckets separate", async () => {
-			const h = await integrationsHarness();
-			const limiter = new RateLimiter(h.clock);
-			const key = makeKey({ id: "k-sep" });
-
-			for (let i = 0; i < RATE_LIMITS.trash; i++) {
-				expect(limiter.consume(key, "trash").allowed).toBe(true);
-			}
-			expect(limiter.consume(key, "trash").allowed).toBe(false);
-			expect(limiter.consume(key, "read").allowed).toBe(true);
-			expect(limiter.consume(key, "write").allowed).toBe(true);
 		});
 	});
 
@@ -389,6 +334,14 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 					taskId: null,
 				}),
 			).toBeNull();
+		});
+
+		it("still shows a call that 0.8.0 stored as over the limit", () => {
+			const port = new MemoryAiActivity();
+			const entry = { time: "2026-12-24T12:00:00.000Z", keyId: "k-1", keyName: "Claude Code", tool: "logwell_find_tasks", outcome: "rate_limited" as const, taskId: null };
+			port.save("db-1", { v: 1, entries: [entry] });
+
+			expect(new ActivityLog(port, { now: () => new Date() }).list("db-1")).toEqual([entry]);
 		});
 
 		it("never throws when saving activity fails and warns only once without key or task details", async () => {

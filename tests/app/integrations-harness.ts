@@ -3,20 +3,20 @@ import {
 	AccessKeyStore,
 	ActivityLog,
 	type KeyLists,
-	RateLimiter,
 } from "../../src/app/integrations/keys";
 import { handleMcpRequest, type McpRequestInput, type McpResponse } from "../../src/app/integrations/mcp";
+import type { ToolCallResult, ToolError } from "../../src/app/integrations/toolInput";
 import {
 	findTasksTool,
 	getOverviewTool,
 	getTaskTool,
+	runTool,
 	type FindTasksResult,
 	type OverviewResult,
 	type ReadToolOptions,
 	type TaskDetailResult,
-	type ToolCallResult,
-	type ToolError,
 } from "../../src/app/integrations/tools";
+import type { ToolName } from "../../src/app/integrations/toolSchemas";
 import { MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
 import { type ID, INBOX_ID } from "../../src/domain/types";
 import { type AppHarness, type AppHarnessOptions, appHarness } from "./harness";
@@ -27,15 +27,16 @@ export interface IntegrationsHarness extends AppHarness {
 	readonly keysPort: MemoryAiKeys;
 	readonly activityPort: MemoryAiActivity;
 	readonly keyStore: AccessKeyStore;
-	readonly rateLimiter: RateLimiter;
 	readonly activityLog: ActivityLog;
 	overview(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<OverviewResult>;
 	findTasks(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<FindTasksResult>;
 	getTask(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<TaskDetailResult>;
+	/** Runs a tool that changes something, with a key for all lists that may write unless `key` is given. */
+	change(tool: ToolName, input: Record<string, unknown>, key?: AccessKey): Promise<ToolCallResult<Record<string, unknown>>>;
 	mcp(
 		input: Pick<McpRequestInput, "headers" | "body" | "key"> &
-			Partial<Pick<McpRequestInput, "serverVersion" | "rateLimiter" | "activityLog">>,
-	): McpResponse;
+			Partial<Pick<McpRequestInput, "serverVersion" | "activityLog">>,
+	): Promise<McpResponse>;
 }
 
 let keyCounter = 0;
@@ -48,7 +49,6 @@ export function makeKey(patch: Partial<AccessKey> = {}): AccessKey {
 		app: patch.app ?? "claude-code",
 		hash: patch.hash ?? "0".repeat(64),
 		access: patch.access ?? "read",
-		trash: patch.trash ?? false,
 		lists: patch.lists ?? "all",
 	};
 }
@@ -60,19 +60,18 @@ export async function integrationsHarness(options: AppHarnessOptions = {}): Prom
 	const activityPort = new MemoryAiActivity();
 	let nextKeyId = 0;
 	const keyStore = new AccessKeyStore(keysPort, () => `ak-${++nextKeyId}`);
-	const rateLimiter = new RateLimiter(h.clock);
 	const activityLog = new ActivityLog(activityPort, h.clock);
 	return {
 		...h,
 		keysPort,
 		activityPort,
 		keyStore,
-		rateLimiter,
 		activityLog,
 		key: (patch) => makeKey(patch),
 		overview: (key, input = {}, opts) => getOverviewTool(h.app, key, input, opts),
 		findTasks: (key, input = {}, opts) => findTasksTool(h.app, key, input, opts),
 		getTask: (key, input = {}, opts) => getTaskTool(h.app, key, input, opts),
+		change: (tool, input, key = makeKey({ name: "Claude", access: "write" })) => runTool(h.app, key, tool, input) as Promise<ToolCallResult<Record<string, unknown>>>,
 		mcp: (input) =>
 			handleMcpRequest({
 				headers: input.headers,
@@ -80,7 +79,6 @@ export async function integrationsHarness(options: AppHarnessOptions = {}): Prom
 				key: input.key,
 				app: h.app,
 				serverVersion: input.serverVersion ?? "0.1.0-test",
-				rateLimiter: input.rateLimiter ?? rateLimiter,
 				activityLog: input.activityLog ?? activityLog,
 			}),
 	};

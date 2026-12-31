@@ -242,7 +242,7 @@ export class TagService {
 	}
 
 	/** `add` inside the caller's transaction. */
-	static addIn(tx: Tx, name: string, parent: string | null, color: TagColor | null): Tag & WriteResult {
+	static addIn(tx: Tx, name: string, parent: string | null, color?: TagColor | null): Tag & WriteResult {
 		const tags = tx.map("tags");
 		if (parent !== null) requireTagParent(tags, parent, null);
 		const problem = newTagProblem(tags, name, parent);

@@ -80,7 +80,7 @@ Returns one `task`, with every field of a detailed item and these:
 
 ## Errors
 
-A tool error has `code`, `message`, `nextStep`, `retryable` and sometimes `details`. Only `rate_limited` is retryable.
+A tool error has `code`, `message`, `nextStep`, `retryable` and sometimes `details`.
 
 Some requests are refused before any tool runs, without these fields:
 
@@ -92,7 +92,6 @@ Some requests are refused before any tool runs, without these fields:
 | --- | --- |
 | `invalid_input` | A field is missing, wrong, or matches more than one thing. |
 | `not_found` | It does not exist, or the key cannot see it. |
-| `rate_limited` | Too many calls. Wait a minute. |
 | `forbidden_scope` | The key is not allowed to use that tool. |
 
 ## Limits
@@ -100,7 +99,6 @@ Some requests are refused before any tool runs, without these fields:
 - 25 tasks per page by default, 100 at most.
 - 32 KB per answer (lists in `logwell_get_overview` stop past 20 KB). A cut answer says so and how to narrow it.
 - 64 KB per request.
-- 120 reads per minute for each key.
 - 100 subtasks and 20 done or skipped dates in `logwell_get_task`.
 - 50 choices in an error.
 - 200 characters in `query`.
