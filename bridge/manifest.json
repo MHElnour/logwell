@@ -12,7 +12,7 @@
     "url": "https://github.com/MHElnour/logwell"
   },
   "homepage": "https://github.com/MHElnour/logwell",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "compatibility": {
     "platforms": ["darwin", "win32", "linux"],
     "runtimes": {

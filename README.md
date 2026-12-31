@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/MHElnour/logwell?label=release)](https://github.com/MHElnour/logwell/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/MHElnour/logwell/ci.yml?branch=main&label=build)](https://github.com/MHElnour/logwell/actions/workflows/ci.yml?query=branch%3Amain)
 [![Downloads](https://img.shields.io/github/downloads/MHElnour/logwell/main.js?label=downloads&displayAssetName=false)](https://github.com/MHElnour/logwell/releases)
-[![MIT license](https://img.shields.io/github/license/MHElnour/logwell?label=license)](LICENSE)
+[![GPL-3.0 license](https://img.shields.io/github/license/MHElnour/logwell?label=license)](LICENSE)
 
 <img src="https://raw.githubusercontent.com/MHElnour/logwell/main/docs/images/showcase/logwell.webp" alt="A tour of Logwell: Today, Quick Add, the calendar, the matrix, a board, the focus timer, habits and a task block in a note">
 
@@ -152,4 +152,6 @@ Logwell is a personal project, and I don't accept code contributions.
 
 ## License
 
-Logwell is released under the [MIT License](https://github.com/MHElnour/logwell/blob/main/LICENSE).
+Copyright (C) 2026 MHElnour
+
+Logwell is free and open source under the [GNU General Public License, version 3](https://github.com/MHElnour/logwell/blob/main/LICENSE). Whoever shares a changed version must share its code under the same license. Versions up to 0.8.0 were released under the MIT License.

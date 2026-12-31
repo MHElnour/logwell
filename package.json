@@ -3,6 +3,7 @@
   "version": "0.8.0",
   "description": "Tasks with natural-language Quick Add, lists, sections, tags, repeats, habits, a calendar, a board, an Eisenhower matrix and a focus timer.",
   "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "build": "node esbuild.config.mjs production",
