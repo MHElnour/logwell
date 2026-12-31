@@ -1,5 +1,5 @@
 import { isInboxProjectId } from "../domain/ticktick/inbox";
-import { TickTickError, type TickTickApi, type RemoteErrorKind } from "./ports";
+import { STOPS_ALL, TickTickError, type TickTickApi } from "./ports";
 import type { TtBatch, TtColumn, TtMove, TtProject, TtProjectData, TtTask, TtTaskCreate, TtTaskUpdate } from "../domain/ticktick/types";
 
 // TickTick's Inbox has two spellings. It is read and moved under the alias `inbox`, while every
@@ -22,9 +22,6 @@ export function canonicalProjectId(id: string): string {
 }
 
 const unknownId = (): TickTickError => new TickTickError("not-found", "TickTick: the id of the Inbox is not known yet.");
-
-/** Errors that end the sync: `learnId` passes them on instead of trying the next task. */
-const STOPS_LEARNING: ReadonlySet<RemoteErrorKind> = new Set(["unauthorized", "rate-limited", "network"]);
 
 export class InboxAliasApi implements TickTickApi {
 	/** The real Inbox id, once an answer has shown it. */
@@ -64,7 +61,7 @@ export class InboxAliasApi implements TickTickApi {
 				await this.getTask(INBOX_ALIAS, id);
 			} catch (err) {
 				// A token, rate-limit or network error ends the sync; trying more tasks would only cost requests.
-				if (!(err instanceof TickTickError) || STOPS_LEARNING.has(err.kind)) throw err;
+				if (!(err instanceof TickTickError) || STOPS_ALL.has(err.kind)) throw err;
 				continue;
 			}
 			if (this.real !== null) return;

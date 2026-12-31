@@ -264,6 +264,9 @@ export class TickTickError extends RemoteError {
 	override readonly name = "TickTickError";
 }
 
+/** The kinds of `TickTickError` that concern every list: the sync stops at once. */
+export const STOPS_ALL: ReadonlySet<string> = new Set<RemoteErrorKind>(["unauthorized", "rate-limited", "network"]);
+
 /**
  * The TickTick Open API. One method per endpoint; each throws `TickTickError` on failure. The
  * client never retries; the sync decides what a failure means. A project id may be `"inbox"` for reads and moves.

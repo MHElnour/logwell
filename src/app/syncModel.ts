@@ -7,7 +7,7 @@ import { dateFromTt, fieldHashes, priorityFromTt, pulledDatePatch, statusFromTt,
 import { isSyncedTag, pullableTagName, syncedTagLeaves, ttTagName } from "../domain/ticktick/tags";
 import type { TtProjectData, TtTag, TtTask } from "../domain/ticktick/types";
 import { type ID, isTextMap, paletteColor, type SyncLink, syncLinkId, type Task } from "../domain/types";
-import { type TickTickApi, TickTickError, type RemoteErrorKind } from "./ports";
+import { STOPS_ALL, type TickTickApi, TickTickError, type RemoteErrorKind } from "./ports";
 import type { TaskInput } from "./TaskService";
 import type { TaskIndex } from "./taskIndex";
 import type { LinkedList } from "./syncMarks";
@@ -531,9 +531,6 @@ function linkedProjects(tx: Tx): Set<string> {
 	for (const l of tx.all("syncLinks")) if (l.kind === "list") out.add(l.ttId);
 	return out;
 }
-
-/** Errors that concern every list: the push stops at once. */
-export const STOPS_ALL: ReadonlySet<SyncFailureKind> = new Set(["unauthorized", "rate-limited", "network", "stopped"]);
 
 /** Groups items by list, keeping their order. */
 export function byList<T>(items: readonly T[], listOf: (item: T) => ID): T[][] {
