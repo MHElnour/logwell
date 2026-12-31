@@ -178,6 +178,18 @@ export default class CheckpointPlugin extends Plugin {
 		await this.saveData(this.settings);
 	}
 
+	/** Changes these settings together. When they cannot be saved they stay as they were, and it throws. */
+	async changeSettings(patch: Partial<CheckpointSettings>): Promise<void> {
+		const before = Object.fromEntries(Object.keys(patch).map((key) => [key, this.settings[key as keyof CheckpointSettings]]));
+		this.settings = sanitizeSettings({ ...this.settings, ...patch });
+		try {
+			await this.saveSettings();
+		} catch (err) {
+			this.settings = { ...this.settings, ...before };
+			throw err;
+		}
+	}
+
 	/** A sync tool changed data.json. */
 	override async onExternalSettingsChange(): Promise<void> {
 		const before = this.settings.activeDatabasePath;
@@ -233,8 +245,8 @@ export default class CheckpointPlugin extends Plugin {
 			this.session = null;
 			this.closingSession = old;
 			try {
-				// The TickTick request in flight finishes first (at most SYNC_CLOSE_WAIT_MS), so what it created is linked.
-				// It never keeps the close from running.
+				// The sync requests in flight finish first (at most SYNC_CLOSE_WAIT_MS), so what they created is linked.
+				// Waiting never keeps the close from running.
 				await old.settleSync().catch(() => undefined);
 				await old.close();
 			} catch (err) {
@@ -621,17 +633,20 @@ export default class CheckpointPlugin extends Plugin {
 		this.addCommand({ id: "open-matrix", name: "Open matrix", callback: () => void this.openApp("matrix") });
 		this.addCommand({ id: "open-search", name: "Open search", callback: () => void this.openApp("search") });
 		this.addCommand({ id: "create-database", name: "Create database", callback: () => void this.createDatabase() });
-		// A full pull and push of every linked list, while the sync is on for this device.
-		this.addCommand({
-			id: "sync-ticktick-now",
-			name: "Sync with TickTick now",
-			checkCallback: (checking) => {
-				const scheduler = this.session?.tickTick;
-				if (scheduler === undefined || !scheduler.isActive()) return false;
-				if (!checking) void scheduler.syncNow();
-				return true;
-			},
-		});
+		// A full pull and push, while that sync is on for this device.
+		const syncCommand = (id: string, name: string, sync: () => Pick<DbSession["tickTick" | "calendar"], "isActive" | "syncNow"> | undefined) =>
+			this.addCommand({
+				id,
+				name,
+				checkCallback: (checking) => {
+					const host = sync();
+					if (host === undefined || !host.isActive()) return false;
+					if (!checking) void host.syncNow();
+					return true;
+				},
+			});
+		syncCommand("sync-ticktick-now", "Sync with TickTick now", () => this.session?.tickTick);
+		syncCommand("sync-calendar-now", "Sync with the calendar now", () => this.session?.calendar);
 		this.addCommand({
 			id: "undo-last-change",
 			name: "Undo last task change",

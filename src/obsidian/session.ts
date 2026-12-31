@@ -13,6 +13,7 @@ import { CpbaseStore, type StoreEvent } from "../persistence/CpbaseStore";
 import { accentClass } from "../ui/accent";
 import { mergeCopyAdvice } from "../ui/format";
 import type CheckpointPlugin from "../main";
+import { CalendarHost } from "./calendarHost";
 import { LocalStorageActiveTimer } from "./activeTimer";
 import { AdapterGateway, LocalStorageState, StoredSecret, VaultDbFile, VaultNotes } from "./gateways";
 import { type NoticeAction, actionNotice, plainNotice, showError } from "./notices";
@@ -27,8 +28,8 @@ import { askMissing, pickLinkOption, showFirstSyncPreview } from "./tickTickDial
 import { TickTickScheduler } from "./tickTickScheduler";
 
 /**
- * How long a database switch waits for the TickTick request in flight before it closes anyway. Longer than
- * the request timeout, so the request in flight has answered or failed by then and an answered create is linked.
+ * How long a database switch waits for the sync requests in flight before it closes anyway. Longer than
+ * the request timeout, so a request in flight has answered or failed by then and an answered create is linked.
  */
 export const SYNC_CLOSE_WAIT_MS = REQUEST_TIMEOUT_MS + 1_000;
 
@@ -54,6 +55,8 @@ export class DbSession {
 	readonly tickTickApi: TickTickApi;
 	/** When the sync runs on this device. Started when the database is open. */
 	readonly tickTick: TickTickScheduler;
+	/** The calendar sync on this device; it does nothing while no calendar is connected. */
+	readonly calendar: CalendarHost;
 	private stopSessionEvents: (() => void) | null = null;
 
 	/**
@@ -149,6 +152,15 @@ export class DbSession {
 			notifyFailure: (failure, text) => this.notifyFailure(failure, text),
 			error: showError,
 		});
+		this.calendar = new CalendarHost({
+			app: obsidian,
+			core: app,
+			settings: () => plugin.settings,
+			saveSettings: (patch) => plugin.changeSettings(patch),
+			openSettings: () => plugin.openSettings(),
+			notifyUndo: this.notifyUndo,
+			timers: windowTimers,
+		});
 	}
 
 	/**
@@ -172,6 +184,8 @@ export class DbSession {
 	tickTickReady(): boolean {
 		return this.app.tickTickSecret.get() !== null && this.app.tickTickDevice.isEnabled();
 	}
+
+	private readonly notifyUndo = (message: string, label: string, mark: number): void => void undoNotice(this.app.store, message, label, mark);
 
 	/** Projects the link dialog created whose first sync did not link the list; a retry reuses them. */
 	private readonly createdProjects = new Map<string, { projectId: string; name: string }>();
@@ -241,15 +255,19 @@ export class DbSession {
 	}
 
 	/**
-	 * Starts the TickTick schedule, with the pull "when Obsidian opens". The plugin calls it once it keeps
+	 * Starts the schedules of the TickTick and the calendar sync, with the pull "when Obsidian opens". The plugin calls it once it keeps
 	 * this session as the open one, so a session still opening at unload, or one whose open failed, never syncs. A
 	 * setting changed (the plugin emits "session"): the pull interval may differ.
 	 */
 	startSync(): void {
 		if (this.closing) return;
 		this.tickTick.start();
+		this.calendar.start();
 		if (this.stopSessionEvents !== null) return;
-		const stopSession = this.plugin.events.on("session", () => this.tickTick.refresh());
+		const stopSession = this.plugin.events.on("session", () => {
+			this.tickTick.refresh();
+			this.calendar.follow();
+		});
 		// An edit of a note the sync created goes up like a task edit.
 		const stopNotes = this.plugin.events.on("note", (path) => {
 			if (this.sync.isSyncNoteEdit(path)) this.tickTick.noteEdited();
@@ -264,7 +282,7 @@ export class DbSession {
 			sync: this.sync,
 			ask: (pending, listName) => (this.closing ? Promise.resolve(null) : askMissing(this.plugin.app, { pending, listName }, accentClass(this.plugin.settings))),
 			undoMark: () => this.app.store.undoMark(),
-			notifyUndo: (message, label, mark) => void undoNotice(this.app.store, message, label, mark),
+			notifyUndo: this.notifyUndo,
 			notify: plainNotice,
 			error: showError,
 		});
@@ -272,19 +290,19 @@ export class DbSession {
 	}
 
 	/**
-	 * Before a database switch: stops the TickTick sync (no new sync, no further request) and waits, at most
-	 * `SYNC_CLOSE_WAIT_MS`, for the request in flight, so a create TickTick answered is linked before the store closes.
+	 * Before a database switch: stops the TickTick and the calendar sync (no new sync, no further request) and waits, at
+	 * most `SYNC_CLOSE_WAIT_MS`, for the requests in flight, so a create that was answered is linked before the store closes.
 	 * Returns at once when no sync runs. Plugin unload does not call it: closing stays synchronous there.
 	 */
 	async settleSync(): Promise<void> {
 		this.stopSync();
-		if (!this.sync.busy) return;
+		if (!this.sync.busy && !this.calendar.busy) return;
 		let timer: number | undefined;
 		const limit = new Promise<void>((resolve) => {
 			timer = window.setTimeout(resolve, SYNC_CLOSE_WAIT_MS);
 		});
 		try {
-			await Promise.race([this.sync.idle(), limit]);
+			await Promise.race([Promise.all([this.sync.idle(), this.calendar.idle()]), limit]);
 		} finally {
 			window.clearTimeout(timer);
 		}
@@ -299,11 +317,12 @@ export class DbSession {
 		this.stopSessionEvents?.();
 		this.stopSessionEvents = null;
 		this.sync.stop();
+		this.calendar.stop();
 	}
 
 	async close(): Promise<void> {
 		this.closing = true;
-		// No sync starts and no TickTick request goes out any more. A sync in flight is not awaited here (a
+		// No sync starts and no request of one goes out any more. A sync in flight is not awaited here (a
 		// switch waits for it first, `settleSync`): if TickTick answers a create after the store closed, its link cannot
 		// be written and the next session imports that task once more. Accepted: at most the one request in flight.
 		this.stopSync();

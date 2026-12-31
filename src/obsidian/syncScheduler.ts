@@ -292,7 +292,7 @@ export abstract class SyncScheduler<R extends SyncOutcome> {
 }
 
 /** The settings field for the minutes between two pulls. */
-export function syncMinutesControl(key: "tickTickPullMinutes", disabled: () => boolean): SettingNumberControl {
+export function syncMinutesControl(key: "tickTickPullMinutes" | "calendarSyncMinutes", disabled: () => boolean): SettingNumberControl {
 	const { min, max } = SYNC_MINUTES_RANGE;
 	return {
 		type: "number",

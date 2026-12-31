@@ -2,6 +2,7 @@ import { isClockTime } from "../domain/habits";
 import { deviceZone } from "../domain/ports";
 import { clamp, isFiniteNumber } from "../domain/text";
 import { isValidZone } from "../domain/time";
+import { type CalendarConnection, readConnection } from "./calendarConnection";
 import { type DateLocale, isOneOf, type WeekStart } from "../domain/types";
 
 // Plugin settings (saved with saveData under plugin.settings).
@@ -60,6 +61,12 @@ export interface CheckpointSettings {
 	 * secret field stores a name, never the token; "" = no secret chosen. The token itself is never in `data.json`.
 	 */
 	tickTickSecretId: string;
+	/** The calendar the tasks sync with; null while none is connected. */
+	calendarConnection: CalendarConnection | null;
+	/** The id of the secret that holds the password of the calendar, as `tickTickSecretId`; "" = none. */
+	calendarSecretId: string;
+	/** Minutes between two syncs with the calendar, 5 to 60. */
+	calendarSyncMinutes: number;
 }
 
 /** The secret id used until the user chooses another one (Obsidian takes lowercase letters, digits and dashes). */
@@ -92,7 +99,13 @@ export const DEFAULT_SETTINGS: CheckpointSettings = {
 	tickTickPullMinutes: 5,
 	tickTickNotes: false,
 	tickTickSecretId: TICKTICK_DEFAULT_SECRET_ID,
+	calendarConnection: null,
+	calendarSecretId: "",
+	calendarSyncMinutes: 5,
 };
+
+/** A secret id as Obsidian allows it: lowercase letters, digits and single dashes. "" means none chosen. */
+const SECRET_ID_RE = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/u;
 
 export const TRASH_RETENTION_DAYS = 30;
 
@@ -120,16 +133,17 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 	}
 	if (isOneOf(SOUND_THEMES, r.soundTheme)) s.soundTheme = r.soundTheme;
 	if (typeof r.discardShortFocus === "boolean") s.discardShortFocus = r.discardShortFocus;
-	const pull = r.tickTickPullMinutes;
-	// A number outside 5 to 60 (0 included) is brought to the nearest end.
-	if (isFiniteNumber(pull)) {
-		s.tickTickPullMinutes = clamp(Math.round(pull), SYNC_MINUTES_RANGE.min, SYNC_MINUTES_RANGE.max);
+	for (const key of ["tickTickPullMinutes", "calendarSyncMinutes"] as const) {
+		const minutes = r[key];
+		// A number outside 5 to 60 (0 included) is brought to the nearest end.
+		if (isFiniteNumber(minutes)) s[key] = clamp(Math.round(minutes), SYNC_MINUTES_RANGE.min, SYNC_MINUTES_RANGE.max);
 	}
 	if (typeof r.tickTickNotes === "boolean") s.tickTickNotes = r.tickTickNotes;
-	// Obsidian's secret ids: lowercase letters, digits and single dashes. "" means none chosen.
-	if (typeof r.tickTickSecretId === "string" && (r.tickTickSecretId === "" || /^[a-z0-9]+(-[a-z0-9]+)*$/u.test(r.tickTickSecretId))) {
-		s.tickTickSecretId = r.tickTickSecretId;
+	for (const key of ["tickTickSecretId", "calendarSecretId"] as const) {
+		const id = r[key];
+		if (typeof id === "string" && SECRET_ID_RE.test(id)) s[key] = id;
 	}
+	s.calendarConnection = readConnection(r.calendarConnection);
 	return s;
 }
 

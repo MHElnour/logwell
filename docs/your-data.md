@@ -52,7 +52,7 @@ Each one has a label that says why it was taken. Logwell keeps a fixed number in
 
 | Group | Labels and when they are taken | Kept |
 | --- | --- | --- |
-| Snapshots | **Snapshot**: when the database opens, then about every hour while you make changes<br>**After reload**: the first save after the file changed outside Obsidian<br>**Before upgrade**, **Before repair**, **Before import**, **Before restore**, **Before first TickTick sync**: before that action | The newest 10 of all these together |
+| Snapshots | **Snapshot**: when the database opens, then about every hour while you make changes<br>**After reload**: the first save after the file changed outside Obsidian<br>**Before upgrade**, **Before repair**, **Before import**, **Before restore**, **Before first sync**: before that action | The newest 10 of all these together |
 | Daily snapshots | **Daily snapshot**: once a day, on days you use the database | The newest 7 |
 | Handled conflict copies | Not in this list. See [Sync](#sync) | The 10 you handled last |
 

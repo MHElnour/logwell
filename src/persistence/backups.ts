@@ -48,7 +48,7 @@ import { readHeader, revisionOf } from "./serializer";
 // the dbId folder must be a safe id, labels are sanitized, and reads, moves and
 // removals stay inside the root.
 
-/** `pre-sync`: before the first sync of a list linked to TickTick. */
+/** `pre-sync`: before the first sync of a list linked to TickTick, and of a calendar. */
 export type SnapshotKind = "hourly" | "daily" | "reload" | "pre-migration" | "pre-repair" | "pre-import" | "pre-restore" | "pre-sync";
 
 const SNAPSHOT_KINDS: readonly SnapshotKind[] = ["hourly", "daily", "reload", "pre-migration", "pre-repair", "pre-import", "pre-restore", "pre-sync"];

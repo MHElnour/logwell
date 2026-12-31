@@ -16,7 +16,7 @@ const KIND_LABELS: Record<BackupInfo["kind"], string> = {
 	"pre-repair": "Before repair",
 	"pre-import": "Before import",
 	"pre-restore": "Before restore",
-	"pre-sync": "Before first TickTick sync",
+	"pre-sync": "Before first sync",
 	conflict: "Conflict copy",
 	"merge-copy": MERGE_COPY_NAME,
 };
