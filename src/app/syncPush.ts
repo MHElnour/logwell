@@ -16,6 +16,11 @@ import type { LinkBook } from "./syncLinkBook";
 // The push: Logwell's changes of each linked list sent to TickTick (creates, updates, moves, completions, deletes,
 // sections and tags), with what TickTick confirmed kept as link drafts for the bookkeeping.
 
+/** A stop whose failed call was a read: it never means a full list. */
+function readStop(err: PushStop): PushStop {
+	return new PushStop(err.failure, false, false, true);
+}
+
 export class Pusher {
 	constructor(
 		private readonly store: AppStore,
@@ -77,7 +82,7 @@ export class Pusher {
 			try {
 				remote = await this.call(pull, () => remoteTags.load());
 			} catch (err) {
-				if (err instanceof PushStop) throw new PushStop(err.failure, false, false, true);
+				if (err instanceof PushStop) throw readStop(err);
 				throw err;
 			}
 			const create = async (name: string, label: string, parent: string | undefined): Promise<void> => {
@@ -184,7 +189,7 @@ export class Pusher {
 							current = await this.call(pull, () => this.api.getTask(link.ttProjectId!, link.ttId));
 						} catch (err) {
 							if (!(err instanceof PushStop)) throw err;
-							if (!err.notFound) throw new PushStop(err.failure, false, false, true);
+							if (!err.notFound) throw readStop(err);
 							current = null;
 						}
 					}
@@ -319,7 +324,7 @@ export class Pusher {
 					} catch (err) {
 						if (!(err instanceof PushStop)) throw err;
 						if (err.notFound) return;
-						throw new PushStop(err.failure, false, false, true);
+						throw readStop(err);
 					}
 					if (isChecklist(fresh) !== np.checklist || !sameDoc(docFromTickTick(fresh), np.pulled)) return;
 					if (!ownsNote(this.store, t.id, np.path)) return;
