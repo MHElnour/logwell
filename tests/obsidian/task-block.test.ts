@@ -805,23 +805,6 @@ describe("the block processor", () => {
 			expect(text(el)).toBe("No tasks found.");
 		});
 
-		it("a query that throws is not run again for a change nothing reads", async () => {
-			const s = await setup();
-			vi.mocked(matcher.runBlockQuery).mockImplementationOnce(() => {
-				throw new Error("boom");
-			});
-			const { el } = s.block("list: Inbox");
-			expect(text(el)).toBe("boom");
-			expect(el.querySelector(".cp-block-msg")!.classList.contains("is-error")).toBe(true);
-			vi.useFakeTimers();
-			await s.h.app.habits.create(habit);
-			expect(vi.getTimerCount()).toBe(0);
-			// A change it may read tries again.
-			await s.h.app.tasks.create({ title: "A" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(titles(el)).toEqual(["A"]);
-		});
-
 		it("with no database, a settings event does not redraw the message", async () => {
 			const s = await setup();
 			s.setSession(null);

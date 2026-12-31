@@ -104,8 +104,6 @@ interface Seen {
 	state: CheckpointApp["store"]["state"] | null;
 	/** The rows, or null for a message. */
 	list: SeenList | null;
-	/** For a message that read the data: whether a task change can alter it (a query that threw; a missing list cannot). */
-	tasksMatter: boolean;
 	/** The filters as a test for one task; built when a task change first needs it. */
 	matcher: BlockMatcher | null;
 }
@@ -431,7 +429,8 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	 */
 	private taskChangesMatter(seen: Seen, changes: readonly Change[], session: BlockSession): boolean {
 		const list = seen.list;
-		if (list === null) return seen.tasksMatter;
+		// A message that read the data names a list, section or tag that does not resolve, which no task change alters.
+		if (list === null) return false;
 		if (seen.matcher === null) {
 			seen.matcher = compileBlockQuery(this.parsed.filters, session.app.store.state, session.app.queryContext(), this.ctx.sourcePath);
 		}
@@ -481,7 +480,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	private body(className: string): BlockBody {
 		const { errors, filters } = this.parsed;
-		const base = { className, sourcePath: this.ctx.sourcePath, today: "", zone: "", weekStart: "", upcomingDays: 0, state: null, list: null, tasksMatter: false, matcher: null };
+		const base = { className, sourcePath: this.ctx.sourcePath, today: "", zone: "", weekStart: "", upcomingDays: 0, state: null, list: null, matcher: null };
 		if (errors.length > 0) {
 			this.seen = { ...base, fixed: true, session: null };
 			return { kind: "message", tone: "error", lines: errors };
@@ -495,14 +494,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 		const ctx = session.app.queryContext();
 		const state = session.app.store.state;
 		const read = { ...base, fixed: false, session, today: ctx.today, zone: ctx.zone, weekStart: ctx.weekStart, upcomingDays: ctx.upcomingDays, state };
-		let result: ReturnType<typeof runBlockQuery>;
-		try {
-			result = runBlockQuery(filters, state, ctx, this.ctx.sourcePath);
-		} catch (err) {
-			// Tried again after any change it may read.
-			this.seen = { ...read, tasksMatter: true };
-			return { kind: "message", tone: "error", lines: [err instanceof Error ? err.message : String(err)] };
-		}
+		const result = runBlockQuery(filters, state, ctx, this.ctx.sourcePath);
 		if (result.kind === "error") {
 			// A name that does not resolve changes with the lists, sections and tags, not with the tasks.
 			this.seen = read;
