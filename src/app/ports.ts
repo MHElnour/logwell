@@ -177,12 +177,10 @@ export class MemoryAiActivity extends MemoryJsonPort<StoredAiActivity> implement
 
 /**
  * The TickTick API token. Kept in the host's secret storage, never in the database or
- * `data.json`. An empty token reads as none.
+ * `data.json`; the app only reads it. An empty token reads as none.
  */
 export interface TickTickSecretPort {
 	get(): string | null;
-	set(token: string): void;
-	clear(): void;
 }
 
 /** The default: kept for the lifetime of the plugin only. */

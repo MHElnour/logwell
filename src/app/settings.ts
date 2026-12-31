@@ -65,7 +65,7 @@ export interface CheckpointSettings {
 	tickTickSecretId: string;
 }
 
-/** The secret id used until the user chooses another one. */
+/** The secret id used until the user chooses another one (Obsidian takes lowercase letters, digits and dashes). */
 export const TICKTICK_DEFAULT_SECRET_ID = "logwell-ticktick-token";
 
 /** The inclusive whole-number range of the Upcoming days setting. */

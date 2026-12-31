@@ -29,7 +29,7 @@ export interface TickTickSchedulerDeps {
 	store: AppStore;
 	sync: { sync(): Promise<SyncResult> };
 	device: Pick<TickTickDevicePort, "isEnabled">;
-	secret: Pick<TickTickSecretPort, "get">;
+	secret: TickTickSecretPort;
 	/** `tickTickPullMinutes`, brought into 5 to 60. Read at every scheduling. */
 	pullMinutes(): number;
 	timers: SchedulerTimers;

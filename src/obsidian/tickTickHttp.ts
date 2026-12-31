@@ -127,7 +127,7 @@ export class TickTickHttp implements TickTickApi {
 
 	constructor(
 		/** The token is read from `secret` on every request, so a changed or cleared token takes effect at once. */
-		private readonly secret: Pick<TickTickSecretPort, "get">,
+		private readonly secret: TickTickSecretPort,
 		private readonly request: HttpRequest = requestUrl,
 		options: { timeoutMs?: number } = {},
 	) {

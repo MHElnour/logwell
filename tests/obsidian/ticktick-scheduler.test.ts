@@ -659,9 +659,9 @@ describe("what the screens read of the scheduler", () => {
 	});
 
 	describe("the token's secret id", () => {
-		const store = (init: Record<string, string> = {}) => {
+		const store = (init: Record<string, string>) => {
 			const secrets = new Map(Object.entries(init));
-			return { secrets, app: { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null, setSecret: (id: string, v: string) => void secrets.set(id, v) } } };
+			return { app: { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null } } };
 		};
 
 		it("reads the secret the setting names, follows a change of it and reads none for an empty id", () => {
@@ -673,14 +673,6 @@ describe("what the screens read of the scheduler", () => {
 			expect(port.get()).toBe("old");
 			id = "";
 			expect(port.get()).toBeNull();
-		});
-
-		it("never writes under an empty id", () => {
-			const f = store();
-			const port = new SecretStorageTickTickSecret(f.app, () => "");
-			port.set("x");
-			port.clear();
-			expect(f.secrets.size).toBe(0);
 		});
 
 		it("a secret that is missing or empty reads as no token", () => {
