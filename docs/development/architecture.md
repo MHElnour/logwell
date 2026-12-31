@@ -104,13 +104,13 @@ flowchart TD
 
 `CheckpointApp` (`src/app/App.ts`) is the composition root of the app layer: one `AppStore` and every service, plus `queryContext()`, the context every view reads. A view whose file is not the active database shows **Make active** instead of the app.
 
-Closing a session stops the TickTick sync, lets a focus write finish, saves the note renames still queued (`NoteRenameTracker` in `src/app/noteRenames.ts`, reached as `app.noteRenames`, follows each note rename into the tasks' note paths) and closes the store, which saves what is pending.
+Closing a session stops the TickTick and the calendar sync, lets a focus write finish, saves the note renames still queued (`NoteRenameTracker` in `src/app/noteRenames.ts`, reached as `app.noteRenames`, follows each note rename into the tasks' note paths) and closes the store, which saves what is pending.
 
 A note rename during a switch reaches the database being closed (`closingSession` in `src/main.ts`); once its store has closed, the rename waits in its rename queue.
 
 When Obsidian quits, the plugin's quit task saves the open session and any session a switch is closing or opening with `CpbaseStore.flushBeforeQuit`; like `close`, it keeps what cannot be written as a conflict copy. The task is added only when one of those databases has work left (`CpbaseStore.hasUnfinishedWork`), so Obsidian closes at once otherwise.
 
-A database switch first waits for a TickTick request in flight, at most `SYNC_CLOSE_WAIT_MS` (`DbSession.settleSync`); plugin unload does not wait, so closing stays synchronous there.
+A database switch first waits for the sync requests in flight, at most `SYNC_CLOSE_WAIT_MS` (`DbSession.settleSync`); plugin unload does not wait, so closing stays synchronous there.
 
 Once the plugin is unloaded no open runs, not even one queued before or a switch still closing the old database, and a session whose open fails is closed, so no session outlives the plugin or stays open unused.
 
@@ -244,7 +244,7 @@ A migrated or repaired file gets a snapshot first and a notice, and only a repai
 
 ### Calendar links
 
-Schema 9 also adds the collection `calendarLinks`: which calendar event belongs to which task, at most one per task. [The calendar sync cycle](#the-calendar-sync-cycle) writes them; nothing starts one yet. A link (`CalendarLink` in `src/domain/types.ts`) names the task, the connection and the event, and keeps the version of the event last seen (`etag`), what the event said then (`base`) and a send still without an answer (`sent`). `src/domain/caldav/decision.ts` compares the task, its link and its event, and decides what a sync does. A damaged link is repaired or dropped with a notice, and a link whose task is gone stays, so that its event can still be deleted.
+Schema 9 also adds the collection `calendarLinks`: which calendar event belongs to which task, at most one per task. [The calendar sync cycle](#the-calendar-sync-cycle) writes them. A link (`CalendarLink` in `src/domain/types.ts`) names the task, the connection and the event, and keeps the version of the event last seen (`etag`), what the event said then (`base`) and a send still without an answer (`sent`). `src/domain/caldav/decision.ts` compares the task, its link and its event, and decides what a sync does. A damaged link is repaired or dropped with a notice, and a link whose task is gone stays, so that its event can still be deleted.
 
 A replacement of all records (`replaceAll`: an import, a restore, **Keep mine**) and **Restore backup** after a damaged file clear `etag`, `base` and `sent` of the calendar links they bring in. The records can then be older than the calendar, and what a link knew would make the event look changed there. **Merge by ID** is the one replacement that keeps links: one that was here and stays is handed on as the very same record and keeps what it knew, so an event moved in the calendar since the last sync is not moved back; one that comes from the backup is cleared. An ordinary reload keeps all of them.
 
@@ -292,7 +292,7 @@ The store has two read-only states (`ReadOnlyState`): "damaged", in which `recov
 
 ## The TickTick sync cycle
 
-The session builds one `SyncService` (`src/app/SyncService.ts`) and one `TickTickScheduler` (`src/obsidian/tickTickScheduler.ts`). The scheduler decides when to sync; the engine decides what to change on each side. The timing is in its base class, `SyncScheduler` (`src/obsidian/syncScheduler.ts`), which knows nothing of TickTick: the pull at the start and every few minutes, the push 5 s after an edit, one sync at a time, the wait a server asks for, and a repeated failure told once. `TickTickScheduler` adds when the sync is set up, which edits matter, its texts, its warnings and the tasks that wait for a confirmation. `SyncService` runs one sync at a time and reads TickTick; its steps are in their own files: `PullApplier` (`src/app/syncPull.ts`) writes the pull, `Pusher` (`src/app/syncPush.ts`) sends Logwell's changes and `LinkBook` (`src/app/syncLinkBook.ts`) keeps the links, the `pendingDelete` marks and the creates waiting to be linked. What they share (labels, results and failures, the pull plan, link drafts, field hashes, TickTick's tags) is in `src/app/syncModel.ts`.
+The session builds one `SyncService` (`src/app/SyncService.ts`) and one `TickTickScheduler` (`src/obsidian/tickTickScheduler.ts`). The scheduler decides when to sync; the engine decides what to change on each side. The timing is in its base class, `SyncScheduler` (`src/obsidian/syncScheduler.ts`), which knows nothing of TickTick: the pull at the start and every few minutes, the push 5 s after an edit, one sync at a time, the wait a server asks for, and a repeated failure told once. `CalendarScheduler` has the same base class. `TickTickScheduler` adds when the sync is set up, which edits matter, its texts, its warnings and the tasks that wait for a confirmation. `SyncService` runs one sync at a time and reads TickTick; its steps are in their own files: `PullApplier` (`src/app/syncPull.ts`) writes the pull, `Pusher` (`src/app/syncPush.ts`) sends Logwell's changes and `LinkBook` (`src/app/syncLinkBook.ts`) keeps the links, the `pendingDelete` marks and the creates waiting to be linked. What they share (labels, results and failures, the pull plan, link drafts, field hashes, TickTick's tags) is in `src/app/syncModel.ts`.
 
 ```mermaid
 ---
@@ -328,7 +328,7 @@ A task TickTick created whose link could not be written (the database turned rea
 
 ## The calendar sync cycle
 
-`CalendarSync` (`src/app/CalendarSync.ts`) is one sync of the tasks with one calendar on a CalDAV server. Nothing in the plugin starts it yet: it has no settings, no scheduler and no notices. What to do for one task is decided in `src/domain/caldav/decision.ts`; the engine reads both sides, writes the decision and sends it.
+`CalendarSync` (`src/app/CalendarSync.ts`) is one sync of the tasks with one calendar on a CalDAV server. What to do for one task is decided in `src/domain/caldav/decision.ts`; the engine reads both sides, writes the decision and sends it.
 
 ```mermaid
 ---
@@ -352,16 +352,29 @@ Right before each request the engine looks at the task again. A task that change
 
 | What fails | What happens |
 | --- | --- |
-| No answer, wrong password, or "wait" (`STOPS_ALL`) | The sync stops with one failure. What was done stays. |
+| No answer, wrong or no password, or "wait" (`STOPS_ALL`) | The sync stops with one failure. What was done stays. |
 | A request without an answer | `sent` stays, and the next sync finds out whether it arrived. |
 | A request for several events | They are asked for one by one. One that cannot be read alone is left as it is on both sides, with a failure of its own, and the others go on. When a request asked for two or more and not one of them can be read, the sync stops. |
 | One event refused | Its link goes back to what it knew before, the other events go on, and the next sync tries again. |
 | The database cannot be saved before the requests (`not-saved`) | The sync stops before it sends anything. The links keep `sent`, as after a request without an answer. |
 | The database closes or turns read-only, another database is loaded, or `stop()` | The request that is out is finished, its answer is stored if the database still takes it, and nothing more is sent. |
 
-Before the first link of a connection the database is backed up (`pre-sync`); when that fails, nothing is changed. When many events are gone at once, nothing is done for their tasks until the user chose: the sync returns them as `waiting` and keeps their ids on this device per database (`CalendarWaitingPort`), and the choice is given to a later sync, for the tasks that waited when it was made. `clear` clears their dates and `putBack` makes their events again, whatever their links knew: the first decides as if both sides had agreed on the task as it is now, the second as if nothing were known. A task whose event cannot be read goes on waiting.
+Once the calendar was found to exist, and before anything is compared, the sync removes the links of any other connection in one command without Undo (`removeCalendarLinks`), with the waiting ids of their tasks. A backup from before the calendar was connected again has such links, and so has another database. Their tasks then sync like any without a link.
+
+Before the first link of a connection the database is backed up (`pre-sync`); when that fails, nothing is changed. When many events are gone at once, nothing is done for their tasks until the user chose: the sync returns them as `waiting` and keeps their ids on this device per database (`CalendarWaitingPort`), and the choice (`CalendarChoice`) is given to a later sync, for the tasks it names. The scheduler keeps it until a sync came to its end. `clear` clears their dates and `putBack` makes their events again, whatever their links knew: the first decides as if both sides had agreed on the task as it is now, the second as if nothing were known. A task whose event cannot be read goes on waiting.
 
 The result names the failures, how much was sent, the commands that changed tasks, and what the user has to be told of each task (`CalendarTaskNote`), such as a value of the calendar that lost.
+
+`DbSession` has one `CalendarHost` (`src/obsidian/calendarHost.ts`), which the settings, the command and the notices use. It has a `CalendarScheduler` (`src/obsidian/calendarScheduler.ts`) for the connection in the settings, and none while no calendar is connected or on a phone or tablet, so nothing runs there. The scheduler has one engine until the user stops it; continuing makes a new one. `CalendarNotices` (`src/obsidian/calendarNotices.ts`) says what a sync did.
+
+| What is kept | Where |
+| --- | --- |
+| The connection (a random id, the service, the addresses, the user name), the name of the secret, the minutes | Plugin settings (`src/app/calendarConnection.ts`) |
+| The password | Obsidian's secret storage |
+| Whether this device syncs (`off`, `on`, or `paused` after the first sync was stopped), for one connection id | Local storage per database (`src/obsidian/calendarPorts.ts`) |
+| The tasks that wait for a choice | Local storage per database (same file) |
+
+Connecting (`connectFlow` in `src/obsidian/calendarFlow.ts`) asks before it changes anything: it finds the calendars of the user, shows what will be sent, makes the calendar, and only then the host stores the connection. Disconnecting saves the settings first, then turns the switch off and removes the waiting ids and the links; when the settings cannot be saved, everything stays. Neither changes a task or an event. When the settings come from another device without the connection, `CalendarHost.follow` finds the switch of this device still set, turns it off and says once that the sync stopped.
 
 ## The AI app connection
 
@@ -445,6 +458,7 @@ npm run e2e          # builds first; local only
 | The file format | `src/persistence/schema.ts` (`CURRENT_SCHEMA_VERSION`), `migrations.ts`, `validate.ts`, a frozen fixture in `tests/fixtures/` |
 | A service command | the matching `src/app/*Service.ts`: `store.run` with an exported label, returning `WriteResult` when the UI offers Undo |
 | What a calendar sync does with a task and its event | `src/domain/caldav/decision.ts` (what is decided), `src/domain/caldav/event.ts` (the event text), `src/app/CalendarSync.ts` (reading, writing and sending) |
+| What the user sees of the calendar sync | `src/obsidian/calendarSettings.ts` (the settings and the status), `calendarDialogs.ts`, `calendarNotices.ts` |
 | A setting | `src/app/settings.ts` (`DEFAULT_SETTINGS`, `sanitizeSettings`), `getSettingDefinitions()` in `src/obsidian/SettingTab.ts`, `SettingsPort` in `src/app/ports.ts` if a service reads it |
 | A command | `registerCommands()` in `src/main.ts` |
 | A Tasks view rule | `src/domain/queries.ts`, `src/app/views.ts`, `src/ui/TasksSection.tsx` |

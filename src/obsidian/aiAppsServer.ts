@@ -1,4 +1,4 @@
-import { type App, Platform } from "obsidian";
+import { Platform } from "obsidian";
 import type { CheckpointApp } from "../app/App";
 import { AccessKeyStore, ActivityLog, RateLimiter, type StoredAiActivity, type StoredAiKeys } from "../app/integrations/keys";
 import { handleMcpRequest } from "../app/integrations/mcp";
@@ -7,7 +7,7 @@ import type { AiActivityPort, AiKeysPort } from "../app/ports";
 import { invalidValue } from "../domain/errors";
 import { type Clock, systemClock } from "../domain/ports";
 import { isRecord } from "../domain/types";
-import { loadVersionedLocal } from "./localJson";
+import { loadVersionedLocal, LocalStorageByDb, type LocalStorageHost } from "./localJson";
 import { plainNotice } from "./notices";
 
 // Local opt-in HTTP server for AI apps on 127.0.0.1 and its device-local storage adapters.
@@ -27,8 +27,6 @@ const BEARER_RE = /^Bearer\s+(\S+)$/i;
 
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8");
-
-type LocalStorageHost = Pick<App, "loadLocalStorage" | "saveLocalStorage">;
 
 export interface AiAppsConfig {
 	readonly on: boolean;
@@ -128,26 +126,6 @@ function loadNodeHttp(): HttpModuleLike | null {
 	if (!Platform.isDesktop) return null;
 	// Desktop-only local server behind Platform.isDesktop; dynamic ESM loading of http fails in Obsidian.
 	return require("http") as HttpModuleLike;
-}
-
-/**
- * One `{ v: 1, ... }` value per database in the vault's local storage, under `<name><dbId>`.
- * An unreadable value or unknown version is ignored with a warning and left untouched.
- */
-class LocalStorageByDb<T> {
-	constructor(
-		private readonly app: LocalStorageHost,
-		private readonly name: string,
-		private readonly what: string,
-	) {}
-
-	load(dbId: string): unknown {
-		return loadVersionedLocal(this.app, `${this.name}${dbId}`, this.what);
-	}
-
-	save(dbId: string, data: T | null): void {
-		this.app.saveLocalStorage(`${this.name}${dbId}`, data);
-	}
 }
 
 /** Hashed AI access keys of each database (`logwell-ai-keys-<dbId>`). */

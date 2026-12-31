@@ -1,5 +1,10 @@
 # Logwell
 
+[![Latest release](https://img.shields.io/github/v/release/MHElnour/logwell?label=release)](https://github.com/MHElnour/logwell/releases/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/MHElnour/logwell/ci.yml?branch=main&label=build)](https://github.com/MHElnour/logwell/actions/workflows/ci.yml?query=branch%3Amain)
+[![Downloads](https://img.shields.io/github/downloads/MHElnour/logwell/main.js?label=downloads&displayAssetName=false)](https://github.com/MHElnour/logwell/releases)
+[![MIT license](https://img.shields.io/github/license/MHElnour/logwell?label=license)](LICENSE)
+
 > [!NOTE]
 > AI was used throughout the development of Logwell, for the code, the tests and the documentation. Logwell is not entirely my own creation.
 

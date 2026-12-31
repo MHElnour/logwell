@@ -1,6 +1,6 @@
 import type { SecretComponent } from "obsidian";
 
-// Shared fake Obsidian Setting for declarative settings-page tests (TickTick sync, AI apps and Git sync).
+// Shared fake Obsidian Setting for declarative settings-page tests (TickTick sync, calendar sync, AI apps and Git sync).
 
 export type StubSecret = SecretComponent & { value: string; changed: (value: string) => unknown };
 
@@ -16,6 +16,7 @@ export interface FakeButtonState {
 	cta: boolean;
 	warning: boolean;
 	click: () => void;
+	buttonEl: HTMLButtonElement;
 }
 
 export interface FakeTextState {
@@ -23,6 +24,12 @@ export interface FakeTextState {
 	placeholder: string;
 	disabled: boolean;
 	inputEl: HTMLInputElement;
+	change: (value: string) => void;
+}
+
+export interface FakeDropdownState {
+	value: string;
+	options: Record<string, string>;
 	change: (value: string) => void;
 }
 
@@ -37,6 +44,7 @@ export class FakeSetting {
 	toggle: FakeToggleState | null = null;
 	text: FakeTextState | null = null;
 	secret: StubSecret | null = null;
+	dropdown: FakeDropdownState | null = null;
 
 	constructor() {
 		this.settingEl.append(this.nameEl, this.descEl, this.controlEl);
@@ -75,6 +83,26 @@ export class FakeSetting {
 		return this;
 	}
 
+	/** Removes the controls, as the real one does. */
+	clear(): this {
+		this.controlEl.replaceChildren();
+		this.buttons = [];
+		this.toggle = this.text = this.secret = this.dropdown = null;
+		return this;
+	}
+
+	addDropdown(cb: (d: unknown) => unknown): this {
+		const state: FakeDropdownState = { value: "", options: {}, change: () => undefined };
+		this.dropdown = state;
+		const d = {
+			addOption: (value: string, text: string) => ((state.options[value] = text), d),
+			setValue: (v: string) => ((state.value = v), d),
+			onChange: (f: (v: string) => void) => ((state.change = f), d),
+		};
+		cb(d);
+		return this;
+	}
+
 	addToggle(cb: (t: unknown) => unknown): this {
 		const state: FakeToggleState = { value: false, disabled: false, change: () => undefined };
 		this.toggle = state;
@@ -88,8 +116,9 @@ export class FakeSetting {
 	}
 
 	addButton(cb: (b: unknown) => unknown): this {
-		const state: FakeButtonState = { text: "", disabled: false, cta: false, warning: false, click: () => undefined };
+		const state: FakeButtonState = { text: "", disabled: false, cta: false, warning: false, click: () => undefined, buttonEl: this.controlEl.appendChild(document.createElement("button")) };
 		const b = {
+			buttonEl: state.buttonEl,
 			setButtonText: (x: string) => ((state.text = x), b),
 			setDisabled: (d: boolean) => ((state.disabled = d), b),
 			setCta: () => ((state.cta = true), b),

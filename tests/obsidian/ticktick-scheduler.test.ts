@@ -7,7 +7,7 @@ import { serializeDb } from "../../src/persistence/serializer";
 import { PUSH_DELAY_MS, RATE_LIMITED_TEXT, type SyncStatus, TickTickScheduler } from "../../src/obsidian/tickTickScheduler";
 import { type AppHarness, appHarness, makeReadOnly } from "../app/harness";
 import { linkedList, syncHarness } from "../app/sync-harness";
-import { SecretStorageTickTickSecret } from "../../src/obsidian/tickTickPorts";
+import { StoredSecret } from "../../src/obsidian/gateways";
 
 describe("when the sync runs", () => {
 	// When the sync runs. Fake timers; the sync engine is a stub that counts its runs.
@@ -653,7 +653,7 @@ describe("what the screens read of the scheduler", () => {
 		it("reads the secret the setting names, follows a change of it and reads none for an empty id", () => {
 			const f = store({ "my-token": "abc", "logwell-ticktick-token": "old" });
 			let id = "my-token";
-			const port = new SecretStorageTickTickSecret(f.app, () => id);
+			const port = new StoredSecret(f.app, () => id);
 			expect(port.get()).toBe("abc");
 			id = "logwell-ticktick-token";
 			expect(port.get()).toBe("old");
@@ -663,8 +663,8 @@ describe("what the screens read of the scheduler", () => {
 
 		it("a secret that is missing or empty reads as no token", () => {
 			const f = store({ empty: "" });
-			expect(new SecretStorageTickTickSecret(f.app, () => "empty").get()).toBeNull();
-			expect(new SecretStorageTickTickSecret(f.app, () => "missing").get()).toBeNull();
+			expect(new StoredSecret(f.app, () => "empty").get()).toBeNull();
+			expect(new StoredSecret(f.app, () => "missing").get()).toBeNull();
 		});
 	});
 });

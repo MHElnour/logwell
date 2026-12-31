@@ -21,11 +21,12 @@ export const ZONE = "Europe/Berlin";
  * - `lost before`, `lost after`: no answer; the server took it only in the second case.
  * - `late`: no answer; it reaches the server when the test calls `arrive`.
  * - `refused`, `password`, `wait`, `broken`: HTTP 403, 401, 429 and 500, and nothing was done.
+ * - `no password`: the client has none to send, so the server never sees the request.
  * - `broken after`: HTTP 500 although the server took it.
  * - `changed`: somebody writes the event right before the request.
  * - `offline`: this and every later request get no answer, until `isOffline` is set back.
  */
-export type Fault = "lost before" | "lost after" | "late" | "refused" | "password" | "wait" | "broken" | "broken after" | "changed" | "offline";
+export type Fault = "lost before" | "lost after" | "late" | "refused" | "password" | "no password" | "wait" | "broken" | "broken after" | "changed" | "offline";
 
 const ANSWERS: Record<Exclude<Fault, "changed">, [CalDavErrorKind, { retryAfterSec?: number; maybePartial?: boolean }]> = {
 	"lost before": ["network", { maybePartial: true }],
@@ -34,6 +35,7 @@ const ANSWERS: Record<Exclude<Fault, "changed">, [CalDavErrorKind, { retryAfterS
 	offline: ["network", { maybePartial: true }],
 	refused: ["refused", {}],
 	password: ["unauthorized", {}],
+	"no password": ["no-password", {}],
 	wait: ["rate-limited", { retryAfterSec: 120 }],
 	broken: ["server", { maybePartial: true }],
 	"broken after": ["server", { maybePartial: true }],
@@ -70,6 +72,8 @@ export class FakeCalendar implements CalDavApi {
 	onRequest: ((request: CalendarRequest) => void | Promise<void>) | null = null;
 	/** Called once the server took a write, before Logwell has the answer. `before`: the text of the event until then, if it was there. */
 	onTaken: ((request: CalendarRequest, before: string | null) => void) | null = null;
+	/** The address of the calendar. */
+	url = CALENDAR_URL;
 	/** The calendar is there. A server can go on answering for a deleted one. */
 	exists = true;
 	/** Whether the answer to a write has the new version of the event, and the state one of the calendar. */
@@ -149,16 +153,21 @@ export class FakeCalendar implements CalDavApi {
 
 	// -- the server ----------------------------------------------------------------------------------------------
 
-	findHome(): Promise<string> {
-		throw new Error("not part of a sync");
+	async findHome(server: string): Promise<string> {
+		return `${server}dav/calendars/sam/`;
 	}
 
-	listCalendars(): Promise<CalDavCalendar[]> {
-		throw new Error("not part of a sync");
+	async listCalendars(): Promise<CalDavCalendar[]> {
+		return [{ url: this.url, name: "Errands" }];
 	}
 
-	createCalendar(): Promise<CalDavCalendar> {
-		throw new Error("not part of a sync");
+	/** A new calendar in place of the one before: only what is not Logwell's is in it. */
+	async createCalendar(home: string, address: string, name: string): Promise<CalDavCalendar> {
+		this.url = `${home}${address}/`;
+		this.exists = true;
+		this.events.clear();
+		for (const [event, text] of FOREIGN) this.put(event, text);
+		return { url: this.url, name };
 	}
 
 	calendarState(calendar: string): Promise<CalDavState> {
@@ -206,7 +215,7 @@ export class FakeCalendar implements CalDavApi {
 	}
 
 	private async answer<T>(calendar: string, request: CalendarRequest, send: () => T): Promise<T> {
-		expect(calendar).toBe(CALENDAR_URL);
+		expect(calendar).toBe(this.url);
 		this.requests.push(request);
 		const fault = this.faults.get(this.requests.length);
 		// Time goes by, so no two sends have the same mark.

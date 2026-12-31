@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarSyncResult } from "../../src/app/CalendarSync";
+import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarChoice, type CalendarSyncResult } from "../../src/app/CalendarSync";
 import { eventName } from "../../src/domain/caldav/decision";
-import { newEvent, syncedValues } from "../../src/domain/caldav/event";
+import { newEvent } from "../../src/domain/caldav/event";
 import type { DateSpec, ID, Task } from "../../src/domain/types";
 import { CalDavError, type CalDavErrorKind, EVENTS_PER_READ } from "../../src/app/ports";
 import { edited, unmarked } from "../domain/caldav-fixtures";
@@ -197,21 +197,49 @@ describe("a task with a link", () => {
 		c.expectAgreed("rent");
 	});
 
-	it("of another connection is never read, changed or counted", async () => {
-		const c = await agreed([BANK, RENT, makeTask("mum", { title: "Call mum", scheduled: AT_15 })]);
-		const foreign = makeCalendarLink("mum", { calendar: "c-0", event: eventName("mum"), etag: "e1", base: syncedValues(c.task("mum")) });
-		c.h.setCalendarLinks([c.link("bank")!, c.link("rent")!, foreign]);
-		const from = c.server.requests.length;
-		c.server.cancel(eventName("mum"));
-		await c.h.app.tasks.update("mum", { title: "Call mum and dad" });
-		c.server.remove(bank);
-		c.server.remove(eventName("rent"));
-		// Two of the two that count, so they wait.
+});
+
+describe("links of an earlier connection", () => {
+	const foreign = (id: ID) => makeCalendarLink(id, { calendar: "c-0", event: eventName(id), etag: "e1", base: {} });
+	/** Five wait for a choice, the first of them with a link of an earlier connection. */
+	async function mixed(): Promise<CalendarHarness> {
+		const c = await agreed(some(9));
+		for (const id of ["t0", "t1", "t2", "t3", "t4"]) c.server.remove(eventName(id));
+		expect((await c.sync()).waiting).toHaveLength(5);
+		c.h.setCalendarLinks([...c.h.app.store.state.calendarLinks.values()].map((link) => (link.taskId === "t0" ? foreign("t0") : link)));
+		return c;
+	}
+
+	it("go in one command without Undo, with the waiting for a choice, and their tasks sync like any without a link", async () => {
+		const c = await mixed();
+		const { store } = c.h.app;
+		const labels: string[] = [];
+		store.bus.on("changed", ({ label }) => labels.push(label));
+		const mark = store.undoMark();
 		const result = await c.sync();
-		expect(result.waiting).toEqual(["bank", "rent"]);
-		expect(c.link("mum")).toBe(foreign);
-		expect(c.event("mum")).toMatchObject({ cancelled: true, summary: "Call mum" });
-		expect(c.server.requests.slice(from).flatMap((r) => r.names)).not.toContain(eventName("mum"));
+		expect(labels[0]).toBe("Forget calendar links");
+		expect(store.undoMark()).toBe(mark);
+		expect(result.waiting).toEqual(["t1", "t2", "t3", "t4"]);
+		c.expectAgreed("t0");
+		await expect(c.sync()).resolves.toMatchObject({ sent: 0, waiting: ["t1", "t2", "t3", "t4"] });
+	});
+
+	it("a task that waited for a choice about the calendar before is not held back when its event cannot be read", async () => {
+		const c = await mixed();
+		c.server.put(eventName("t0"), newEvent(c.task("t0"), "logwell-t0", "2026-10-01T09:00:00.000Z"));
+		cannotRead(c, ["t0"], "server");
+		expect((await c.sync()).waiting).not.toContain("t0");
+	});
+
+	it.each<[string, (c: CalendarHarness) => void]>([
+		["is not there", (c) => void (c.server.exists = false)],
+		["cannot be reached", (c) => c.server.failNext(1, "offline")],
+	])("stay while the calendar %s", async (_name, arrange) => {
+		const c = await mixed();
+		const { state } = c.h.app.store;
+		arrange(c);
+		expect((await c.sync()).failures).toHaveLength(1);
+		expect(c.h.app.store.state).toBe(state);
 	});
 });
 
@@ -599,6 +627,7 @@ describe("a request that fails", () => {
 		["lost before", "network", null],
 		["lost after", "network", null],
 		["password", "unauthorized", null],
+		["no password", "no-password", null],
 		["wait", "rate-limited", 120],
 	])("%s: the sync stops, with one failure, and the next one goes on", async (fault, kind, retryAfterSec) => {
 		const c = await twoToSend();
@@ -1033,6 +1062,8 @@ describe("many events gone at once", () => {
 	};
 	const cleared = (c: CalendarHarness): number => [...c.h.app.store.state.tasks.values()].filter((t) => t.scheduled === null).length;
 	const ids = (n: number): ID[] => some(n).map((t) => t.id);
+	/** The choice for the first `n`. */
+	const chosen = (kind: CalendarChoice["kind"], n = 5) => ({ choice: { kind, taskIds: ids(n) } });
 
 	it.each<[string, number, number, "remove" | "cancel", number]>([
 		["four of nine are cleared", 9, 4, "remove", 0],
@@ -1077,7 +1108,7 @@ describe("many events gone at once", () => {
 	it.each(["remove", "cancel"] as const)("'clear' clears the dates of those that waited (%s)", async (act) => {
 		const c = await goneOf(9, 5, act);
 		await c.sync();
-		const result = await c.sync({ choice: "clear" });
+		const result = await c.sync(chosen("clear"));
 		expect(result.waiting).toEqual([]);
 		expect(names(result)).toEqual(ids(5));
 		expect(cleared(c)).toBe(5);
@@ -1088,7 +1119,7 @@ describe("many events gone at once", () => {
 	it.each(["remove", "cancel"] as const)("'put back' makes their events again (%s)", async (act) => {
 		const c = await goneOf(9, 5, act);
 		await c.sync();
-		const result = await c.sync({ choice: "putBack" });
+		const result = await c.sync(chosen("putBack"));
 		expect(result).toMatchObject({ waiting: [], sent: 5, changes: [] });
 		expect(cleared(c)).toBe(0);
 		for (const id of ids(9)) c.expectAgreed(id);
@@ -1106,7 +1137,7 @@ describe("many events gone at once", () => {
 		for (const id of ids(6)) c.server[act](eventName(id));
 		await restoreBackup(c, backup);
 		expect((await c.sync()).waiting).toEqual(ids(6));
-		const result = await c.sync({ choice });
+		const result = await c.sync(chosen(choice, 6));
 		expect(result).toMatchObject({ failures: [], waiting: [] });
 		expect(cleared(c)).toBe(choice === "clear" ? 6 : 0);
 		expect(names(result)).toEqual(choice === "clear" ? ids(6) : []);
@@ -1123,7 +1154,7 @@ describe("many events gone at once", () => {
 		await c.sync();
 		await c.h.app.tasks.update("t0", { scheduled: AT_15 });
 		expect((await c.sync()).waiting).toEqual(ids(5));
-		const result = await c.sync({ choice: "clear" });
+		const result = await c.sync(chosen("clear"));
 		expect(noteOf(result, "t0")).toMatchObject({ cleared: true });
 		expect(cleared(c)).toBe(5);
 		expect(c.event("t0")).toBeNull();
@@ -1134,7 +1165,7 @@ describe("many events gone at once", () => {
 		const c = await goneOf(9, 5);
 		await c.sync();
 		const canRead = cannotRead(c, ["t0"], "server");
-		const result = await c.sync(choice === undefined ? {} : { choice });
+		const result = await c.sync(choice && chosen(choice));
 		expect([...result.waiting].sort()).toEqual(choice === undefined ? ids(5) : ["t0"]);
 		canRead();
 		// Alone it would be cleared.
@@ -1142,21 +1173,14 @@ describe("many events gone at once", () => {
 		expect(c.task("t0").scheduled).not.toBeNull();
 	});
 
-	it("a choice covers only those that waited when it was made", async () => {
+	it("a choice covers only the tasks it names, when more are gone by then", async () => {
 		const c = await goneOf(9, 5);
 		await c.sync();
 		c.server.remove(eventName("t5"));
-		const result = await c.sync({ choice: "clear" });
+		const result = await c.sync(chosen("clear"));
 		expect(result.waiting).toEqual(["t5"]);
 		expect(cleared(c)).toBe(5);
 		expect(c.task("t5").scheduled).not.toBeNull();
-	});
-
-	it("a choice covers only the tasks that waited when it was made, not those a running sync finds", async () => {
-		const c = await goneOf(9, 5);
-		const [, second] = await Promise.all([c.sync(), c.sync({ choice: "clear" })]);
-		expect(second.waiting).toEqual(ids(5));
-		expect(cleared(c)).toBe(0);
 	});
 
 	it("'put back' leaves what the calendar did since: an event that is there again is not written over", async () => {
@@ -1164,7 +1188,7 @@ describe("many events gone at once", () => {
 		const text = newEvent({ ...c.task("t0"), title: "Errand moved" }, "logwell-t0", "2026-10-01T09:00:00.000Z");
 		await c.sync();
 		c.server.put(eventName("t0"), text);
-		await c.sync({ choice: "putBack" });
+		await c.sync(chosen("putBack"));
 		expect(c.task("t0").title).toBe("Errand moved");
 	});
 
@@ -1179,7 +1203,7 @@ describe("many events gone at once", () => {
 		beforeWrites(c, () => {
 			throw new Error("The disk is full.");
 		});
-		await c.sync({ choice: "putBack" });
+		await c.sync(chosen("putBack"));
 		c.server.clearFaults();
 		await c.restart({ killed: true });
 		expect((await c.sync()).waiting).toEqual(["t1", "t2", "t3", "t4"]);
@@ -1190,7 +1214,7 @@ describe("many events gone at once", () => {
 		const c = await goneOf(9, 5);
 		await c.sync();
 		c.server.failNext(1, "offline");
-		expect((await c.sync({ choice: "clear" })).waiting).toEqual(ids(5));
+		expect((await c.sync(chosen("clear"))).waiting).toEqual(ids(5));
 	});
 
 	it.each<[string, unknown]>([

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarSyncOptions, type CalendarSyncResult } from "../../src/app/CalendarSync";
+import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarChoice, type CalendarSyncOptions, type CalendarSyncResult } from "../../src/app/CalendarSync";
 import { eventName } from "../../src/domain/caldav/decision";
 import { type ParsedEvent, readEvent, readSyncedValues, syncsToCalendar } from "../../src/domain/caldav/event";
 import { isDomainError } from "../../src/domain/errors";
@@ -24,9 +24,11 @@ const STEPS = 30;
 const FAULTS: readonly Fault[] = ["lost before", "lost after", "late", "late", "refused", "password", "wait", "broken", "broken after", "changed", "offline"];
 /** The command of the sync that stores what the server answered. */
 const ANSWERS_LABEL = "Calendar sync links";
+/** The one that removes the links of an earlier connection. */
+const FORGET_LABEL = "Forget calendar links";
 /** Its next dates are never one that a step sets. */
 const REPEATS = { freq: "daily", interval: 40, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } as const;
-/** A task whose link belongs to another connection. */
+/** The link of a task from an earlier connection. */
 const ELSEWHERE = makeCalendarLink("elsewhere", { calendar: "c-other" });
 
 type Field = "title" | "scheduled" | "plannedDurationMin";
@@ -155,6 +157,11 @@ class Simulation {
 			const task = this.c.h.app.store.state.tasks.get(id);
 			const isNeeded = task?.status === "open" && syncsToCalendar(task);
 			if (c === "calendarLinks" && (after === undefined || isDelete(after as CalendarLink)) && (!isNeeded || label === ANSWERS_LABEL)) this.settle(id);
+			// A restore brought back the link of an earlier connection. From here its task is one that a restore left without a link.
+			if (label === FORGET_LABEL) {
+				this.orphans.add(id);
+				this.settle(id);
+			}
 			// A cancelled event comes back without a word when its task had no link, or was finished and is opened again (limit f).
 			const isFinished = task?.status === "completed" && (after as CalendarLink | undefined)?.sent === undefined;
 			if (c === "calendarLinks" && (before === undefined || isFinished) && this.isCancelled(id)) {
@@ -167,7 +174,6 @@ class Simulation {
 			}
 			const isSync = label === CALENDAR_SYNC_LABEL || label === CALENDAR_LATE_LABEL;
 			if (!label.startsWith(CALENDAR_SYNC_LABEL)) continue;
-			if (id === ELSEWHERE.taskId) this.wrong.push("the link or task of another connection changed");
 			if (c === "calendarLinks") continue;
 			if (!isSync || c !== "tasks" || before === undefined || after === undefined) {
 				this.wrong.push(`${label} changed ${c} ${id}, which it never may`);
@@ -176,7 +182,7 @@ class Simulation {
 			this.pulled(id, before as Task, after as Task);
 		}
 		const cleared = changes.filter((ch) => ch.c === "tasks" && (ch.after as Task | undefined)?.scheduled === null && label === CALENDAR_SYNC_LABEL).length;
-		if (cleared >= 5 && this.choice !== "clear") this.wrong.push(`${cleared} dates cleared at once`);
+		if (cleared >= 5 && this.choice?.kind !== "clear") this.wrong.push(`${cleared} dates cleared at once`);
 		if (label.startsWith(CALENDAR_SYNC_LABEL) && base === undefined) this.wrong.push("a sync replaced the database");
 	}
 
@@ -189,7 +195,7 @@ class Simulation {
 			if (field === "scheduled" && value === null) {
 				const removal = this.removals.get(id);
 				// Of a task that waits, the user chose it, also when its event went with a delete by Logwell before a restore.
-				if (this.choice === "clear" && this.waited.has(id)) this.settle(id);
+				if (this.choice?.kind === "clear" && this.waited.has(id)) this.settle(id);
 				else if (removal === undefined && !this.lateDeletes.delete(id)) this.wrong.push(`the date of ${id} was cleared, but nobody removed its event`);
 				else if (removal !== undefined) removal.told = true;
 				continue;
@@ -244,14 +250,19 @@ class Simulation {
 	// -- a sync ----------------------------------------------------------------------------------------------------
 
 	private choice: CalendarSyncOptions["choice"];
-	/** The tasks that waited for the choice when the sync began. */
+	/** The tasks the choice is for. */
 	private waited: ReadonlySet<ID> = new Set();
 	/** The events the sync asked for. */
 	private readonly read = new Set<string>();
 
+	/** Of the user, for all that wait. */
+	private choose(): CalendarChoice {
+		return { kind: this.chance(0.5) ? "clear" : "putBack", taskIds: (this.c.waiting.load("db-1") as CalendarWaiting | null)?.taskIds ?? [] };
+	}
+
 	async sync(options: CalendarSyncOptions = {}, isQuiet = false): Promise<CalendarSyncResult | null> {
 		this.choice = options.choice;
-		this.waited = new Set((this.c.waiting.load("db-1") as CalendarWaiting | null)?.taskIds);
+		this.waited = new Set(options.choice?.taskIds);
 		this.read.clear();
 		const { server } = this.c;
 		let isStopped = false;
@@ -380,7 +391,7 @@ class Simulation {
 		const { h } = this.c;
 		const { app } = h;
 		const act = this.random();
-		const task = this.pick([...app.store.state.tasks.values()].filter((t) => t.id !== ELSEWHERE.taskId));
+		const task = this.pick([...app.store.state.tasks.values()]);
 		const say = (what: string): void => void this.log.push(`  ${what} ${task?.id ?? ""}`);
 		try {
 			if (act < 0.08) {
@@ -452,7 +463,7 @@ class Simulation {
 			await loadFile(this.other, h.dbText());
 		}
 		const { app, store } = this.other;
-		const task = this.pick([...app.store.state.tasks.values()].filter((t) => t.id !== ELSEWHERE.taskId));
+		const task = this.pick([...app.store.state.tasks.values()]);
 		if (task === undefined) return;
 		const act = this.random();
 		const patch: TaskPatch = act < 0.2 ? { title: `Task ${++this.count}` } : act < 0.5 ? { scheduled: this.anyDate() } : { scheduled: null };
@@ -570,7 +581,7 @@ class Simulation {
 		this.arrive();
 		await this.restart(false);
 		const first = await this.sync({}, true);
-		if (first!.waiting.length > 0) await this.sync({ choice: this.chance(0.5) ? "clear" : "putBack" }, true);
+		if (first!.waiting.length > 0) await this.sync({ choice: this.choose() }, true);
 		const from = c.server.requests.length;
 		const { state } = c.h.app.store;
 		const last = await this.sync({}, true);
@@ -582,7 +593,6 @@ class Simulation {
 		if (c.server.givesVersions) expect(c.h.app.store.state).toBe(state);
 		c.server.expectForeignUntouched();
 		const ids = new Set([...state.tasks.keys(), ...state.calendarLinks.keys(), ...[...c.server.events.keys()].filter((n) => /^logwell-(?!of-)/u.test(n)).map(idOf)]);
-		ids.delete(ELSEWHERE.taskId);
 		for (const id of ids) this.expectSettled(id);
 		for (const [id, edits] of this.edits) for (const { field, value, taken, told } of edits) {
 			const both = [state.tasks.get(id)?.[field], says(c.server.events.get(eventName(id))?.text ?? null, field)];
@@ -610,7 +620,7 @@ class Simulation {
 			if (this.chance(0.35)) {
 				if (this.chance(0.4)) this.c.server.failNext(1 + Math.floor(this.random() * 6), this.pick(FAULTS)!);
 				this.log.push("  sync");
-				await this.sync(this.chance(0.3) ? { choice: this.chance(0.5) ? "clear" : "putBack" } : {});
+				await this.sync(this.chance(0.3) ? { choice: this.choose() } : {});
 				if (this.chance(0.5)) this.c.server.clearFaults();
 			} else await this.step();
 			if (this.wrong.length > 0) throw new Error(this.wrong.join("; "));
