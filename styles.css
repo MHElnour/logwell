@@ -5786,10 +5786,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: grab;
 }
 
-.checkpoint-view .cp-matrix-q .cp-task-row.is-subtask {
-	margin-left: 0;
-}
-
 /* Dragging: the card stays in place, dimmed; a clone follows the pointer over the whole grid. */
 .checkpoint-view .cp-matrix-grid.is-dragging-card {
 	cursor: grabbing;
