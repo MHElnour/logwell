@@ -133,14 +133,11 @@ export class InboxAliasApi implements TickTickApi {
 		return this.api.moveTasks(moves.map((m) => ({ ...m, fromProjectId: canonicalProjectId(m.fromProjectId), toProjectId: canonicalProjectId(m.toProjectId) })));
 	}
 
-	async batchTasks(batch: TtBatch): ReturnType<TickTickApi["batchTasks"]> {
-		const inbox = (batch.update ?? []).filter((u) => u.projectId === INBOX_ALIAS);
+	async batchTasks({ update }: TtBatch): ReturnType<TickTickApi["batchTasks"]> {
+		const inbox = update.filter((u) => u.projectId === INBOX_ALIAS);
 		// A batch update cannot carry the alias: the real id is learned first.
 		const real = inbox.length === 0 ? null : await this.need(inbox.map((u) => u.id));
-		return this.api.batchTasks({
-			...(batch.add === undefined ? {} : { add: batch.add.map((t) => this.created(t)) }),
-			...(batch.update === undefined ? {} : { update: batch.update.map((t) => (t.projectId === INBOX_ALIAS ? { ...t, projectId: real! } : t)) }),
-		});
+		return this.api.batchTasks({ update: update.map((t) => (t.projectId === INBOX_ALIAS ? { ...t, projectId: real! } : t)) });
 	}
 
 	createProject(project: Parameters<TickTickApi["createProject"]>[0]): Promise<TtProject> {

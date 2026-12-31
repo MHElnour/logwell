@@ -1263,7 +1263,7 @@ describe("the Inbox", () => {
 			s.tick();
 			expect((await reloaded(s).sync()).ok).toBe(true);
 			expect(batch).toHaveBeenCalled();
-			for (const [b] of batch.mock.calls) for (const u of b.update ?? []) expect(u.projectId).toBe(s.inboxId);
+			for (const [b] of batch.mock.calls) for (const u of b.update) expect(u.projectId).toBe(s.inboxId);
 		});
 
 		it("an account whose default list is not the Inbox: the created task is moved to the Inbox at once", async () => {

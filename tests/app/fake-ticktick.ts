@@ -373,17 +373,13 @@ export class FakeTickTick implements TickTickApi {
 		return out;
 	}
 
-	async batchTasks(batch: TtBatch): Promise<TtBatchResult> {
-		const inj = await this.enter("batchTasks", String((batch.add?.length ?? 0) + (batch.update?.length ?? 0)));
+	async batchTasks({ update }: TtBatch): Promise<TtBatchResult> {
+		const inj = await this.enter("batchTasks", String(update.length));
 		const result: TtBatchResult = { id2etag: {}, id2error: {} };
 		// The alias fails for a batch update: the whole call is a 404.
-		if ((batch.update ?? []).some((u) => u.projectId === "inbox" && this.inboxId !== null)) throw this.notFound();
+		if (update.some((u) => u.projectId === "inbox" && this.inboxId !== null)) throw this.notFound();
 		let applied = 0;
-		for (const add of batch.add ?? []) {
-			const t = this.created(add);
-			result.id2etag[t.id] = t.etag ?? "";
-		}
-		for (const up of batch.update ?? []) {
+		for (const up of update) {
 			if (inj?.partialCount !== undefined && applied >= inj.partialCount) break;
 			const t = this.tasks.get(up.id);
 			if (t === undefined || t.projectId !== up.projectId || t.deleted === true) {

@@ -194,7 +194,7 @@ describe("the client", () => {
 		it("batchTasks: POST /task/batch returns the etags and the errors", async () => {
 			const { api, calls, queue } = setup();
 			queue.push({ json: body("20-change-detection/04-batch-add-and-update") });
-			const batch = { add: [{ projectId: "p1", title: "Buy milk" }], update: [{ id: "t1", projectId: "p1", title: "x" }] };
+			const batch = { update: [{ id: "t1", projectId: "p1", title: "x" }] };
 			const out = await api.batchTasks(batch);
 			expect(first(calls).url).toBe(`${TICKTICK_API_BASE}/task/batch`);
 			expect(JSON.parse(first(calls).body as string)).toEqual(batch);
@@ -344,7 +344,7 @@ describe("the client", () => {
 		});
 
 		it("429 on a write is not partial", async () => {
-			const e = await kindOf({ status: 429 }, (api) => api.batchTasks({ add: [] }));
+			const e = await kindOf({ status: 429 }, (api) => api.batchTasks({ update: [] }));
 			expect(e.kind).toBe("rate-limited");
 			expect(e.maybePartial).toBe(false);
 		});
@@ -353,7 +353,7 @@ describe("the client", () => {
 			const read = await kindOf({ status: 500 }, (api) => api.getProjectData("p"));
 			expect(read.kind).toBe("server");
 			expect(read.maybePartial).toBe(false);
-			const batch = await kindOf({ status: 500, json: { ok: 0 } }, (api) => api.batchTasks({ add: [{ projectId: "p", title: "x" }] }));
+			const batch = await kindOf({ status: 500, json: { ok: 0 } }, (api) => api.batchTasks({ update: [{ id: "t", projectId: "p", title: "x" }] }));
 			expect(batch.kind).toBe("server");
 			expect(batch.maybePartial).toBe(true);
 			expect((await kindOf({ status: 503 }, (api) => api.createTask({ projectId: "p", title: "x" }))).maybePartial).toBe(true);
@@ -382,7 +382,7 @@ describe("the client", () => {
 			expect((await kindOf({ json: { id: "t", projectId: "p", title: "x", priority: "high" } }, (api) => api.getTask("p", "t"))).kind).toBe("bad-response");
 			expect((await kindOf({ json: { id: "t", projectId: "p", title: "x", dueDate: 5 } }, (api) => api.getTask("p", "t"))).kind).toBe("bad-response");
 			expect((await kindOf({ json: [{ nope: true }] }, (api) => api.moveTasks([]))).kind).toBe("bad-response");
-			expect((await kindOf({ json: { id2etag: [] } }, (api) => api.batchTasks({}))).kind).toBe("bad-response");
+			expect((await kindOf({ json: { id2etag: [] } }, (api) => api.batchTasks({ update: [] }))).kind).toBe("bad-response");
 			expect((await kindOf({ json: {} }, (api) => api.createColumn("p", "x"))).kind).toBe("bad-response");
 		});
 

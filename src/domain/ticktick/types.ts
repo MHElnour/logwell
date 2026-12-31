@@ -142,18 +142,15 @@ export interface TtMoveResult {
 	etag?: string;
 }
 
-/**
- * `POST /task/batch`. `id2etag` holds the etags of the added and updated tasks; a new id is NOT labeled per added
- * item, so added tasks are matched by re-reading, not by position. `id2error` holds per-task failures.
- */
+/** The `POST /task/batch` answer. `id2etag` holds the etags of the updated tasks, `id2error` the per-task failures. */
 export interface TtBatchResult {
 	id2etag: Record<string, string>;
 	id2error: Record<string, unknown>;
 }
 
+/** `POST /task/batch`, which the sync uses for updates only. */
 export interface TtBatch {
-	add?: TtTaskCreate[];
-	update?: TtTaskUpdate[];
+	update: TtTaskUpdate[];
 }
 
 export interface TtProjectCreate {
