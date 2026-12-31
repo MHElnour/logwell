@@ -416,12 +416,12 @@ describe("sync screen logic", () => {
 			expect(byLabel("Home")).toMatchObject({ detail: "Linked to Home", disabled: true });
 		});
 
-		it.each(["inbox", "inbox121212"])("greys out the Inbox when a list is linked to it (%s), and leaves out closed projects", async (ttId) => {
+		it("greys out the Inbox when a list is linked to it, and leaves out closed projects", async () => {
 			const { s, work } = await setup();
 			const archived = s.tt.addProject("Old");
 			archived.closed = true;
 			const links = new Map(s.h.app.store.state.syncLinks);
-			links.set(syncLinkId("list", "x"), { ...link("list", "x")[1], ttId });
+			links.set(syncLinkId("list", "x"), { ...link("list", "x")[1], ttId: "inbox" });
 			const options = await load(s, work.id, { ...s.h.app.store.state, syncLinks: links });
 			expect(options.find((o) => o.label === "Inbox")).toMatchObject({ disabled: true });
 			expect(options.map((o) => o.label)).not.toContain("Old");

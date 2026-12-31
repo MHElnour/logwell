@@ -9,7 +9,6 @@ import type { SettingsPort } from "./ports";
 import type { SectionService } from "./SectionService";
 import type { TaskPatch, TaskService } from "./TaskService";
 import type { TaskIndex } from "./taskIndex";
-import { canonicalProjectId } from "./tickTickInbox";
 import type { Tx } from "./tx";
 import { type AnsweredCreate, type Field, FIELDS, type ListPull, lwHashes, MISSING_CONFIRM_MIN, NOT_SECTIONED, type PullPlan, type PullTags, pullTags, SortKeys, taskInputFromTt, trashedIds, ttFieldHashes, ttTitle } from "./syncModel";
 import type { LinkBook } from "./syncLinkBook";
@@ -426,7 +425,6 @@ export class PullApplier {
 	}
 
 	projectOfList(tx: Tx, listId: ID): string | undefined {
-		const id = tx.get("syncLinks", syncLinkId("list", listId))?.ttId;
-		return id === undefined ? undefined : canonicalProjectId(id);
+		return tx.get("syncLinks", syncLinkId("list", listId))?.ttId;
 	}
 }

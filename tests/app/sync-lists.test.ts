@@ -1323,33 +1323,12 @@ describe("the Inbox", () => {
 		});
 	});
 
-	describe("a list link written with the real Inbox id by an early build", () => {
-		it("is rewritten to the alias, and the sync then behaves as for a link to the alias", async () => {
-			const s = await withInbox();
-			s.tt.add(s.inboxId, { title: "Call the bank" });
-			await s.h.app.tasks.create({ title: "Pay rent" });
-			// Link as an early build did: the real id as the project.
-			await s.h.app.store.run("test links", (tx) => {
-				tx.put("syncLinks", { kind: "list", logwellId: INBOX_ID, ttId: s.inboxId, ttProjectId: null, etag: null, base: {}, noteBySync: false, lastPulledAt: null, modifiedAt: tx.now });
-			}, { undoable: false });
-			const first = await s.sync.sync();
-			expect(first.ok).toBe(true);
-			expect(s.link("list", INBOX_ID)?.ttId).toBe("inbox");
-			for (let i = 0; i < 2; i++) {
-				s.tick();
-				expect((await s.sync.sync()).ok).toBe(true);
-			}
-			expect([...s.h.app.store.state.tasks.values()].map((t) => t.title).sort()).toEqual(["Call the bank", "Pay rent"]);
-			expect(s.tt.live(s.inboxId).map((t) => t.title).sort()).toEqual(["Call the bank", "Pay rent"]);
-			for (const l of s.h.app.store.state.syncLinks.values()) expect(l.ttProjectId === null || l.ttProjectId === "inbox").toBe(true);
-		});
-
-		it("is the same project as the alias when linking", async () => {
+	describe("the real Inbox id given when linking", () => {
+		it("is the same project as the alias, which is what the link stores", async () => {
 			const s = await withInbox();
 			await linkInbox(s);
 			const other = await s.h.app.categories.create("Work");
 			await expect(s.sync.planFirstSync(other.id, s.inboxId)).rejects.toThrow("already linked to another list");
-			// And a first sync given the real id stores the alias.
 			const s2 = await withInbox();
 			await s2.sync.applyFirstSync(INBOX_ID, s2.inboxId);
 			expect(s2.link("list", INBOX_ID)?.ttId).toBe("inbox");
