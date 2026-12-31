@@ -1,7 +1,5 @@
-import { clamp } from "../domain/text";
 import { EventBus } from "../app/events";
 import { type TickTickDevicePort, TickTickError, type TickTickSecretPort } from "../app/ports";
-import { TICKTICK_PULL_RANGE } from "../app/settings";
 import type { AppEvents, AppStore } from "../app/store";
 import { failureReason, type PendingTrash, type SyncFailure, type SyncResult, SYNC_OWN_LABELS } from "../app/syncModel";
 import { hasLinkedList, isListSynced } from "../app/syncMarks";
@@ -30,7 +28,7 @@ export interface TickTickSchedulerDeps {
 	sync: { sync(): Promise<SyncResult> };
 	device: Pick<TickTickDevicePort, "isEnabled">;
 	secret: TickTickSecretPort;
-	/** `tickTickPullMinutes`, brought into 5 to 60. Read at every scheduling. */
+	/** `tickTickPullMinutes`, which `sanitizeSettings` keeps within 5 to 60. Read at every scheduling. */
 	pullMinutes(): number;
 	timers: SchedulerTimers;
 	/** Milliseconds since the epoch. */
@@ -247,11 +245,8 @@ export class TickTickScheduler {
 	private schedulePull(): void {
 		this.clearPull();
 		if (this.disposed || !this.started) return;
-		const raw = this.deps.pullMinutes();
-		const { min, max } = TICKTICK_PULL_RANGE;
-		const minutes = Number.isFinite(raw) ? clamp(raw, min, max) : min;
 		const now = this.deps.now();
-		const due = Math.max(this.anchor + minutes * 60_000, this.notBefore);
+		const due = Math.max(this.anchor + this.deps.pullMinutes() * 60_000, this.notBefore);
 		this.pullTimer = this.deps.timers.set(() => {
 			this.pullTimer = null;
 			if (this.isActive()) {

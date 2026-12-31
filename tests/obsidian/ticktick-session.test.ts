@@ -274,6 +274,23 @@ describe("the Sync now command", () => {
 			await plugin.session!.sync.idle();
 		});
 
+		it.each([
+			["0 minutes waits 5, so the pull never runs without a pause", 0, 5],
+			["1000 minutes waits 60", 1000, 60],
+		])("a stored pull interval of %s", async (_behavior, minutes, waited) => {
+			const timeouts = vi.spyOn(window, "setTimeout");
+			const { plugin } = await setup({ minutes });
+			unload = () => plugin.onunload();
+			await plugin.session!.sync.idle();
+			// The delays of minutes, not seconds: the next pull.
+			const pulls = () => timeouts.mock.calls.map((call) => Number(call[1])).filter((ms) => ms > 60_000);
+			await vi.waitFor(() => expect(pulls().length).toBeGreaterThan(0));
+			for (const ms of pulls()) {
+				expect(ms).toBeGreaterThan(waited * 60_000 - 5000);
+				expect(ms).toBeLessThanOrEqual(waited * 60_000);
+			}
+		});
+
 		it("the open session pulls once when it opens, and closing it stops the scheduler", async () => {
 			const { plugin, sync } = await setup({ minutes: 5 });
 			unload = () => plugin.onunload();

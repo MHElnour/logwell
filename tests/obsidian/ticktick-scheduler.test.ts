@@ -112,17 +112,6 @@ describe("when the sync runs", () => {
 			expect(s.stub.calls).toBe(3);
 		});
 
-		it("never pulls less often than every 60 minutes nor more often than every 5 (there is no 0)", async () => {
-			const s = await setup({ minutes: 0 });
-			expect(s.stub.calls).toBe(1);
-			await advance(5 * MIN);
-			expect(s.stub.calls).toBe(2);
-			s.settings.minutes = 1000;
-			s.scheduler.refresh();
-			await advance(60 * MIN);
-			expect(s.stub.calls).toBe(3);
-		});
-
 		it("follows a changed interval at once", async () => {
 			const s = await setup({ minutes: 30 });
 			s.settings.minutes = 5;
