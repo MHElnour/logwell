@@ -53,6 +53,7 @@ You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?
 - [Habits](https://github.com/MHElnour/logwell/blob/main/docs/habits.md) with check-ins, streaks, goals and [reminders](https://github.com/MHElnour/logwell/blob/main/docs/habit-reminders.md).
 - A [task block](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md) that shows a live list of tasks inside any note.
 - Optional [TickTick sync](https://github.com/MHElnour/logwell/blob/main/docs/ticktick-sync.md), off until you turn it on. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
+- Optional [calendar sync](https://github.com/MHElnour/logwell/blob/main/docs/calendar-sync.md) (beta) with iCloud, Nextcloud and other CalDAV calendars. Computers only, off until you connect one.
 - Optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md): AI apps on your computer can read your tasks. Desktop only, off by default. Its **Download extension** button opens a file from GitHub in your browser.
 
 ## A closer look
@@ -134,7 +135,7 @@ See [Choose which tasks to show](https://github.com/MHElnour/logwell/blob/main/d
 
 Your tasks stay in your vault, in one plain text file. Logwell sends nothing by default and has no analytics or update checks.
 
-Only two features you turn on use the network: TickTick sync connects to `api.ticktick.com`, and the AI app connection listens on `127.0.0.1` on your computer. A cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
+Only three features you turn on use the network: TickTick sync connects to `api.ticktick.com`, calendar sync connects to your calendar server, and the AI app connection listens on `127.0.0.1` on your computer. A cloud AI app sends what it reads to its provider. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md) and [Your data](https://github.com/MHElnour/logwell/blob/main/docs/your-data.md).
 
 ## Help
 

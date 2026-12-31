@@ -2,6 +2,8 @@
 
 The calendar is where you see what each day holds. It shows your scheduled tasks by day and hour, and you can move work around by dragging it. Open it with **Calendar** at the top of the sidebar (or the bottom bar on phones), or with the command **Open calendar**.
 
+To see your scheduled tasks in iCloud, Nextcloud or another calendar service too, use [Calendar sync](calendar-sync.md).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/calendar-week-dark.png">
   <img src="images/calendar-week-light.png" alt="The week view of the calendar with timed blocks, an all-day row, today highlighted and the current time line">

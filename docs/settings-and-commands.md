@@ -4,7 +4,7 @@ You can make Logwell fit the way you work. Settings choose the active database a
 
 ## Change a setting
 
-Open Settings, then Logwell. Each change is saved and applied at once. Settings are kept with the plugin, so a vault sync tool can carry them to your other devices. **Sync with TickTick on this device** and the AI apps settings stay on each device.
+Open Settings, then Logwell. Each change is saved and applied at once. Settings are kept with the plugin, so a vault sync tool can carry them to your other devices. **Sync with TickTick on this device**, **Sync with the calendar on this device** and the AI apps settings stay on each device.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/settings-dark.png">
@@ -68,6 +68,23 @@ Sync stays off until you add a token and turn it on for a device. See [TickTick 
 
 While sync is on, the group also shows when the last sync ran, with **Sync now**, and each linked list, with **Unlink**.
 
+### Calendar sync (beta)
+
+Computers only. Sync stays off until you connect a calendar. See [Calendar sync](calendar-sync.md).
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Service** | **iCloud**, **Nextcloud** or **Other (CalDAV)**. Shown until a calendar is connected, like the next four rows. | Nextcloud |
+| **Server address** | The address of your calendar server. Not shown for iCloud. | Empty |
+| **User name** | The name you sign in with. For iCloud, the email address of your Apple account. | Empty |
+| **Password** | The secret in Obsidian's secret storage that holds your password. The password is never stored in your vault. | None |
+| **Connect…** | Shows what will be sent, then connects. | |
+| **Sync with the calendar on this device** | Turns sync on for this computer only. Connecting turns it on. | Off |
+| **Check the calendar every** | Minutes between checks, from 5 to 60. Your edits are sent within a few seconds whatever this is. Available while sync is on. | 5 |
+| **Calendar** | The name of the connected calendar and your account, with **Disconnect…**. | |
+
+While sync is on, the group also shows when the last sync ran, with **Sync now**, or what needs your attention.
+
 ### AI apps
 
 Desktop only, off by default. Lets AI apps on this computer read your tasks while Obsidian is open. See [Connect AI apps](ai-apps.md).
@@ -99,6 +116,7 @@ Open the command palette and type the command's name. Obsidian shows each one wi
 | **Create database** | Creates a new database and makes it active. |
 | **Undo last task change** | Reverts the latest change you made in Logwell and says what was undone, or "Nothing to undo." |
 | **Sync with TickTick now** | Pulls from and pushes to TickTick for every linked list at once. Shown while a token is set, sync is on for this device, a list is linked and the database can be written. |
+| **Sync with the calendar now** | Syncs with the calendar at once. Shown while a calendar is connected, sync is on for this device and the database can be written. |
 
 If no database is active, a command that needs one shows "No Logwell database is active." with a **Create database** button.
 

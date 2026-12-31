@@ -251,3 +251,4 @@ This kind of repeat has no fixed days. The weekdays and the days of the month ar
 
 - Focus time stays with the repeating task. The completed dates have none.
 - Repeating tasks are not synced with [TickTick](ticktick-sync.md).
+- Repeating tasks get no event with [calendar sync](calendar-sync.md). When a task with an event starts repeating, the event is deleted.
