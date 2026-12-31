@@ -172,7 +172,7 @@ describe("MCP protocol handler (#282)", () => {
 			const h = await integrationsHarness();
 			const ws = await seedReadWorkspace(h);
 			const req = buildRequest(version, method);
-			const res = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, serverVersion: "1.2.3" });
+			const res = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, serverVersion: "1.2.3" });
 
 			if (version === "unsupported-header" || version === "unsupported-meta") {
 				expect(res.status).toBe(400);
@@ -521,7 +521,7 @@ describe("MCP protocol handler (#282)", () => {
 			},
 		])("$name", async ({ headers, body, status, code }) => {
 			const h = await integrationsHarness();
-			const res = h.mcp({ headers, body, key: h.key() });
+			const res = await h.mcp({ headers, body, key: h.key() });
 			expect(res.status).toBe(status);
 			expect(res.body).toMatchObject({ jsonrpc: "2.0", error: { code } });
 			if (code === -32600) {
@@ -538,7 +538,7 @@ describe("MCP protocol handler (#282)", () => {
 				const req = buildRequest(version, "tools/call", "logwell_get_overview");
 				delete req.body.id;
 
-				const res = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+				const res = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
 				expect(res.status).toBe(202);
 				expect(res.body).toBeNull();
 				expect(h.activityLog.list(dbId)).toEqual([]);
@@ -549,14 +549,14 @@ describe("MCP protocol handler (#282)", () => {
 			const h = await integrationsHarness();
 			const req = buildRequest("2026-07-28", "notifications/initialized");
 			req.body.id = 7;
-			const res = h.mcp({ headers: req.headers, body: req.body, key: h.key() });
+			const res = await h.mcp({ headers: req.headers, body: req.body, key: h.key() });
 			expect(res.status).toBe(404);
 			expect(res.body).toMatchObject({ jsonrpc: "2.0", id: 7, error: { code: -32601 } });
 		});
 
 		it("matches header names case-insensitively and ignores Mcp-Session-Id without issuing one", async () => {
 			const h = await integrationsHarness();
-			const res = h.mcp({
+			const res = await h.mcp({
 				headers: {
 					"mcp-protocol-version": PROTOCOL_2026,
 					"mcp-method": "tools/call",
@@ -586,7 +586,7 @@ describe("MCP protocol handler (#282)", () => {
 			const h = await integrationsHarness();
 			const ws = await seedReadWorkspace(h);
 
-			const init = h.mcp({
+			const init = await h.mcp({
 				headers: {},
 				body: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
 				key: ws.allKey,
@@ -594,7 +594,7 @@ describe("MCP protocol handler (#282)", () => {
 			expect(init.status).toBe(200);
 			expect((init.body?.result as { protocolVersion: string }).protocolVersion).toBe(PROTOCOL_2025);
 
-			const notif = h.mcp({
+			const notif = await h.mcp({
 				headers: {},
 				body: { jsonrpc: "2.0", method: "notifications/initialized" },
 				key: ws.allKey,
@@ -602,7 +602,7 @@ describe("MCP protocol handler (#282)", () => {
 			expect(notif.status).toBe(202);
 			expect(notif.body).toBeNull();
 
-			const listed = h.mcp({
+			const listed = await h.mcp({
 				headers: {},
 				body: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
 				key: ws.allKey,
@@ -614,7 +614,7 @@ describe("MCP protocol handler (#282)", () => {
 				"logwell_get_task",
 			]);
 
-			const called = h.mcp({
+			const called = await h.mcp({
 				headers: {},
 				body: { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "logwell_get_overview" } },
 				key: ws.allKey,
@@ -635,7 +635,7 @@ describe("MCP protocol handler (#282)", () => {
 
 			for (const key of keys) {
 				const req = buildRequest("2026-07-28", "tools/list");
-				const res = h.mcp({ headers: req.headers, body: req.body, key });
+				const res = await h.mcp({ headers: req.headers, body: req.body, key });
 				expect(res.status).toBe(200);
 				expect(new TextEncoder().encode(JSON.stringify(res.body)).length).toBeLessThan(16 * 1024);
 				const tools = (res.body?.result as { tools: McpToolDefinition[] }).tools;
@@ -657,7 +657,7 @@ describe("MCP protocol handler (#282)", () => {
 			const chatKey = h.key({ name: "VS Code Chat" });
 			for (let i = 0; i < 200; i++) {
 				const req = buildRequest("2026-07-28", "tools/list");
-				const res = h.mcp({ headers: req.headers, body: req.body, key: chatKey });
+				const res = await h.mcp({ headers: req.headers, body: req.body, key: chatKey });
 				expect(res.status).toBe(200);
 			}
 			expect(h.activityLog.list(dbId)).toEqual([]);
@@ -667,7 +667,7 @@ describe("MCP protocol handler (#282)", () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 			const req = buildRequest("2026-07-28", "tools/call", "logwell_not_a_real_tool");
-			const res = h.mcp({ headers: req.headers, body: req.body, key: h.key() });
+			const res = await h.mcp({ headers: req.headers, body: req.body, key: h.key() });
 
 			expect(res.status).toBe(200);
 			expect(res.body).toMatchObject({
@@ -690,7 +690,7 @@ describe("MCP protocol handler (#282)", () => {
 			const dbId = h.app.store.storableDbId();
 			const key = h.key({ name: "Read only", access: "read" });
 			const req = buildRequest("2026-07-28", "tools/call", toolName, { title: "Blocked" });
-			const res = h.mcp({ headers: req.headers, body: req.body, key });
+			const res = await h.mcp({ headers: req.headers, body: req.body, key });
 
 			expect(res.status).toBe(200);
 			const result = res.body?.result as Record<string, unknown>;
@@ -719,7 +719,7 @@ describe("MCP protocol handler (#282)", () => {
 			const { key, secret } = await h.keyStore.create(dbId, { name: "Claude Desktop", app: "claude-desktop" });
 
 			const req = buildRequest("2026-07-28", "tools/call", "logwell_get_task", { task_id: ws.ids.callBank });
-			const res = h.mcp({ headers: req.headers, body: req.body, key });
+			const res = await h.mcp({ headers: req.headers, body: req.body, key });
 			expect(res.status).toBe(200);
 
 			const entries = h.activityLog.list(dbId);
@@ -753,8 +753,8 @@ describe("MCP protocol handler (#282)", () => {
 			const brokenLog = new ActivityLog(brokenPort, h.clock);
 
 			const req = buildRequest("2026-07-28", "tools/call", "logwell_get_overview");
-			const res1 = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, activityLog: brokenLog });
-			const res2 = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, activityLog: brokenLog });
+			const res1 = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, activityLog: brokenLog });
+			const res2 = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey, activityLog: brokenLog });
 			expect(res1.status).toBe(200);
 			expect((res1.body?.result as { structuredContent: { today: string } }).structuredContent.today).toBe("2026-12-24");
 			expect(res2.status).toBe(200);
@@ -764,7 +764,7 @@ describe("MCP protocol handler (#282)", () => {
 			vi.spyOn(h.app, "queryContext").mockImplementationOnce(() => {
 				throw new Error("secret internal database detail");
 			});
-			const boom = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+			const boom = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
 			expect(boom.status).toBe(200);
 			expect(boom.body).toMatchObject({
 				jsonrpc: "2.0",
@@ -895,7 +895,7 @@ describe("MCP protocol handler (#282)", () => {
 
 				for (const call of normalCalls) {
 					const req = buildRequest(version, "tools/call", call.tool, call.args);
-					const res = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+					const res = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
 					expect(res.status).toBe(200);
 					const data = assertSuccessMatchesSchema(call.tool, res.body);
 					expect(data.truncated).toBe(false);
@@ -912,7 +912,7 @@ describe("MCP protocol handler (#282)", () => {
 
 				for (const call of errorCalls) {
 					const req = buildRequest(version, "tools/call", call.tool, call.args);
-					const res = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
+					const res = await h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
 					expect(res.status).toBe(200);
 					assertErrorMatchesSchema(res.body, call.code);
 				}
@@ -929,7 +929,7 @@ describe("MCP protocol handler (#282)", () => {
 				await hOverview.app.tags.create(`Tag_${String(i).padStart(3, "0")}_${"y".repeat(45)}`);
 			}
 			const overviewReq = buildRequest("2026-07-28", "tools/call", "logwell_get_overview", {});
-			const overviewRes = hOverview.mcp({ headers: overviewReq.headers, body: overviewReq.body, key: hOverview.key() });
+			const overviewRes = await hOverview.mcp({ headers: overviewReq.headers, body: overviewReq.body, key: hOverview.key() });
 			const overviewData = assertSuccessMatchesSchema("logwell_get_overview", overviewRes.body);
 			expect(overviewData.truncated).toBe(true);
 			expect(overviewData.listsTruncated).toBe(true);
@@ -946,7 +946,7 @@ describe("MCP protocol handler (#282)", () => {
 				await hSingle.app.tags.create(`Root/Child_${String(i).padStart(3, "0")}_${"c".repeat(40)}`);
 			}
 			const singleReq = buildRequest("2026-07-28", "tools/call", "logwell_get_overview", { list: bigList.id });
-			const singleRes = hSingle.mcp({ headers: singleReq.headers, body: singleReq.body, key: hSingle.key() });
+			const singleRes = await hSingle.mcp({ headers: singleReq.headers, body: singleReq.body, key: hSingle.key() });
 			const singleData = assertSuccessMatchesSchema("logwell_get_overview", singleRes.body);
 			expect(singleData.truncated).toBe(true);
 
@@ -956,7 +956,7 @@ describe("MCP protocol handler (#282)", () => {
 				await hFind.app.tasks.create({ title: `Task ${String(i).padStart(2, "0")} ${"z".repeat(420)}` });
 			}
 			const findReq = buildRequest("2026-07-28", "tools/call", "logwell_find_tasks", { limit: 100, detail: "detailed" });
-			const findRes = hFind.mcp({ headers: findReq.headers, body: findReq.body, key: hFind.key() });
+			const findRes = await hFind.mcp({ headers: findReq.headers, body: findReq.body, key: hFind.key() });
 			const findData = assertSuccessMatchesSchema("logwell_find_tasks", findRes.body);
 			expect(findData.truncated).toBe(true);
 			expect(findData.hasMore).toBe(true);
@@ -969,7 +969,7 @@ describe("MCP protocol handler (#282)", () => {
 				await hTask.app.tasks.create({ title: `Subtask ${String(i).padStart(3, "0")} ${"m".repeat(320)}`, parentId: parent.id });
 			}
 			const taskReq = buildRequest("2026-07-28", "tools/call", "logwell_get_task", { task_id: parent.id });
-			const taskRes = hTask.mcp({ headers: taskReq.headers, body: taskReq.body, key: hTask.key() });
+			const taskRes = await hTask.mcp({ headers: taskReq.headers, body: taskReq.body, key: hTask.key() });
 			const taskData = assertSuccessMatchesSchema("logwell_get_task", taskRes.body);
 			expect(taskData.truncated).toBe(true);
 			expect(typeof taskData.truncationHint).toBe("string");

@@ -1147,13 +1147,13 @@ export function listToolsForKey(key: Pick<AccessKey, "access">): readonly McpToo
 	});
 }
 
-/** Runs one of the read tools and returns its result alongside the affected task ID (when applicable). */
-export function runReadTool(
+/** Runs a tool by name and returns its result alongside the affected task ID (when applicable). */
+export async function runTool(
 	app: CheckpointApp,
 	key: AccessKey,
 	name: string,
 	args: unknown,
-): { readonly result: ToolCallResult<unknown>; readonly taskId: ID | null } {
+): Promise<{ readonly result: ToolCallResult<unknown>; readonly taskId: ID | null }> {
 	if (name === "logwell_get_overview") {
 		return { result: getOverviewTool(app, key, args), taskId: null };
 	}

@@ -33,7 +33,7 @@ export interface IntegrationsHarness extends AppHarness {
 	mcp(
 		input: Pick<McpRequestInput, "headers" | "body" | "key"> &
 			Partial<Pick<McpRequestInput, "serverVersion" | "activityLog">>,
-	): McpResponse;
+	): Promise<McpResponse>;
 }
 
 let keyCounter = 0;

@@ -1,7 +1,7 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
 import type { AccessKey, ActivityLog, ActivityOutcome, KeyAccess } from "./keys";
-import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
+import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 
@@ -100,14 +100,14 @@ interface ToolCallOutcome {
 	readonly response: McpResponse;
 }
 
-function executeToolCall(
+async function executeToolCall(
 	id: JsonRpcId,
 	toolName: string,
 	scope: KeyAccess,
 	rawArgs: unknown,
 	input: McpRequestInput,
 	is2026: boolean,
-): ToolCallOutcome {
+): Promise<ToolCallOutcome> {
 	if (!canKeyUseScope(input.key, scope)) {
 		const error: ToolError = {
 			code: "forbidden_scope",
@@ -123,7 +123,7 @@ function executeToolCall(
 	}
 
 	try {
-		const { result, taskId } = runReadTool(input.app, input.key, toolName, rawArgs);
+		const { result, taskId } = await runTool(input.app, input.key, toolName, rawArgs);
 		if (!result.ok) {
 			return {
 				outcome: result.error.code,
@@ -145,12 +145,12 @@ function executeToolCall(
 	}
 }
 
-function handleToolsCall(
+async function handleToolsCall(
 	id: JsonRpcId,
 	params: Record<string, unknown>,
 	input: McpRequestInput,
 	is2026: boolean,
-): McpResponse {
+): Promise<McpResponse> {
 	const toolName = Object.hasOwn(params, "name") ? params.name : undefined;
 	if (typeof toolName !== "string" || toolName === "") {
 		return jsonRpcError(id, -32602, "Tool name is required.", 200);
@@ -162,8 +162,10 @@ function handleToolsCall(
 	}
 
 	const rawArgs = Object.hasOwn(params, "arguments") && params.arguments !== undefined ? params.arguments : {};
-	const executed = executeToolCall(id, toolName, scope, rawArgs, input, is2026);
-	input.activityLog.record(input.app.store.storableDbId(), {
+	// Taken before the wait: the call belongs to the database it was made for.
+	const dbId = input.app.store.storableDbId();
+	const executed = await executeToolCall(id, toolName, scope, rawArgs, input, is2026);
+	input.activityLog.record(dbId, {
 		keyId: input.key.id,
 		keyName: input.key.name,
 		tool: toolName,
@@ -174,7 +176,7 @@ function handleToolsCall(
 }
 
 /** Handles one authenticated JSON-RPC MCP request according to 2026-07-28 and 2025-11-25 rules. */
-export function handleMcpRequest(input: McpRequestInput): McpResponse {
+export async function handleMcpRequest(input: McpRequestInput): Promise<McpResponse> {
 	const body = input.body;
 	if (!isRecord(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string" || body.method === "") {
 		return jsonRpcError(undefined, -32600, "Invalid JSON-RPC 2.0 request.", 400);

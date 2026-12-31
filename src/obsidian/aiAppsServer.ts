@@ -620,7 +620,7 @@ export class AiAppsServer {
 			}
 
 			// Hand off to the pure MCP protocol handler (Authorization stripped; responses keep keep-alive).
-			const mcpRes = handleMcpRequest({
+			const mcpRes = await handleMcpRequest({
 				headers: forwardHeadersWithoutAuth(req.headers),
 				body: parsed,
 				key,
