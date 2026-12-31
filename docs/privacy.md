@@ -6,7 +6,7 @@ Three optional features use the network. Each stays off until you turn it on for
 
 - [TickTick sync](ticktick-sync.md#connections-and-privacy): syncs the lists you choose both ways with `api.ticktick.com` over HTTPS.
 - [Calendar sync](calendar-sync.md#connections-and-privacy): sends your scheduled tasks to the calendar server you connect, and reads your changes back.
-- [Connect AI apps](ai-apps.md#connections-and-privacy): lets AI apps on this computer read your tasks while Obsidian is open. A cloud AI app sends what it reads to its provider.
+- [Connect AI apps](ai-apps.md#connections-and-privacy): lets AI apps on this computer read your tasks while Obsidian is open, and change them with a **Read and write** key. A cloud AI app sends what it reads to its provider.
 
 When Logwell shows a linked note in a task's details, Obsidian loads web images in that note, just as it does when you open the note.
 

@@ -56,7 +56,7 @@ You can also open [Logwell in the plugin directory](https://obsidian.md/plugins?
 - A [task block](https://github.com/MHElnour/logwell/blob/main/docs/dashboard-block.md) that shows a live list of tasks inside any note.
 - Optional [TickTick sync](https://github.com/MHElnour/logwell/blob/main/docs/ticktick-sync.md), off until you turn it on. See [Privacy](https://github.com/MHElnour/logwell/blob/main/docs/privacy.md).
 - Optional [calendar sync](https://github.com/MHElnour/logwell/blob/main/docs/calendar-sync.md) (beta) with iCloud, Nextcloud and other CalDAV calendars. Computers only, off until you connect one.
-- Optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md): AI apps on your computer can read your tasks. Desktop only, off by default. Its **Download extension** button opens a file from GitHub in your browser.
+- Optional [AI app connection](https://github.com/MHElnour/logwell/blob/main/docs/ai-apps.md): AI apps on your computer can read your tasks, and change them with a key that allows it. Desktop only, off by default. Its **Download extension** button opens a file from GitHub in your browser.
 
 ## A closer look
 

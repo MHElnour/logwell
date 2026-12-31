@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pruneKeyLists } from "../../src/app/integrations/keys";
-import { MAX_RESPONSE_BYTES, OVERVIEW_LISTS_MAX_BYTES, type TaskDetailedItem } from "../../src/app/integrations/tools";
+import { MAX_RESPONSE_BYTES } from "../../src/app/integrations/toolInput";
+import { OVERVIEW_LISTS_MAX_BYTES, type TaskDetailedItem } from "../../src/app/integrations/tools";
 import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/queries";
 import { type ID, INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";

@@ -319,7 +319,7 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 				{
 					type: "page",
 					name: "AI apps",
-					desc: "Let AI apps on this computer read your tasks.",
+					desc: "Let AI apps on this computer read and change your tasks.",
 					displayValue: () => {
 						const cfg = deps.aiApps.config.load();
 						if (!cfg.on) return "Off";

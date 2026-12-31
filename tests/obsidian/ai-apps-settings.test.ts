@@ -331,11 +331,42 @@ describe("AI apps settings page (#282)", () => {
 		expect(t.renderKeysHeading().name).toBe("Access keys");
 	});
 
-	it("draws both choices of New access key as Obsidian dropdowns", async () => {
+	it("draws the choices of New access key as Obsidian dropdowns", async () => {
 		const t = await setup();
 		t.renderKeysHeading().buttons[0]!.click();
 		const selects = [...dialogs.last!.contentEl.querySelectorAll("select")];
-		expect(selects.map((s) => s.className)).toEqual(["dropdown", "dropdown"]);
+		expect(selects.map((s) => s.className)).toEqual(["dropdown", "dropdown", "dropdown"]);
+	});
+
+	it.each([
+		{ when: "as it opens", picks: [], access: "read", row: "Read only · All lists" },
+		{ when: "with Read and write chosen", picks: ["write"], access: "write", row: "Read and write · All lists" },
+		{ when: "back on Read only", picks: ["write", "read"], access: "read", row: "Read only · All lists" },
+	])("New access key makes a $access key $when, and says what a writing app can do only then", async ({ picks, access, row }) => {
+		const t = await setup();
+		t.renderKeysHeading().buttons[0]!.click();
+		const modal = dialogs.last!;
+		const select = modal.contentEl.querySelector<HTMLSelectElement>("select[aria-label='Access']")!;
+		const notes = () =>
+			[...modal.contentEl.querySelectorAll<HTMLElement>(".cp-settings-note")].filter((n) => !n.hidden).map((n) => n.textContent);
+		const sent = "A cloud AI app sends the tasks it reads to its provider. Logwell never sends note text to an AI app.";
+		const writes = "This app can also add, change and delete what it sees. Deleted tasks go to Trash, and you can undo its changes.";
+
+		expect([...select.options].map((o) => o.textContent)).toEqual(["Read only", "Read and write"]);
+		expect(select.value).toBe("read");
+		expect(notes()).toEqual([sent]);
+
+		for (const pick of picks) {
+			select.value = pick;
+			select.dispatchEvent(new Event("change"));
+		}
+		expect(notes()).toEqual(access === "write" ? [writes, sent] : [sent]);
+
+		modal.contentEl.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
+		(await dialogTitled("Set up Claude Code")).close();
+
+		expect(t.server.keys.list(t.h.app.store.storableDbId()).map((k) => k.access)).toEqual([access]);
+		expect(t.renderKeysList()[0]!.desc).toBe(row);
 	});
 
 	it("toggles the switch via device-local storage, opens New access key on first switch-on, and never mutates plugin.settings", async () => {

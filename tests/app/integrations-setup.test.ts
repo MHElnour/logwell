@@ -13,18 +13,16 @@ import {
 	formatKeySubtitle,
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
-import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { MAX_CHOICES_IN_ERROR, MAX_RESPONSE_BYTES } from "../../src/app/integrations/toolInput";
 import {
 	DEFAULT_LIMIT,
-	MAX_CHOICES_IN_ERROR,
-	MAX_RESPONSE_BYTES,
 	MAX_SUBTASKS,
 	OVERVIEW_LISTS_MAX_BYTES,
-	READ_TOOL_ERROR_CODES,
-	TOOL_LABELS,
 	toolDisplayLabel,
 } from "../../src/app/integrations/tools";
-import { MAX_LIMIT, MAX_QUERY_LENGTH, READ_TOOL_DEFINITIONS } from "../../src/app/integrations/toolSchemas";
+import { MAX_LIMIT, MAX_QUERY_LENGTH, TOOL_DEFINITIONS, TOOL_LABELS } from "../../src/app/integrations/toolSchemas";
+import { MAX_PROBLEMS } from "../../src/app/integrations/writeTools";
 import { MAX_BODY_BYTES } from "../../src/obsidian/aiAppsServer";
 import { type Category, INBOX_ID, INBOX_NAME } from "../../src/domain/types";
 import { formatInstant } from "../../src/ui/format";
@@ -165,12 +163,18 @@ describe("AI app setup guide builder (#282)", () => {
 		expect(formatKeyLists(["deleted-id"], categories)).toBe("No lists left");
 		expect(formatKeyLists([], categories)).toBe("No lists left");
 
-		expect(formatKeySubtitle({ name: "Claude Code", app: "claude-code", lists: "all" }, categories)).toBe(
+		expect(formatKeySubtitle({ name: "Claude Code", app: "claude-code", access: "read", lists: "all" }, categories)).toBe(
 			"Read only · All lists",
 		);
+		expect(formatKeySubtitle({ name: "Claude Code", app: "claude-code", access: "write", lists: "all" }, categories)).toBe(
+			"Read and write · All lists",
+		);
 		expect(
-			formatKeySubtitle({ name: "Claude Desktop at home", app: "claude-desktop", lists: ["l-home", "l-health"] }, categories),
+			formatKeySubtitle({ name: "Claude Desktop at home", app: "claude-desktop", access: "read", lists: ["l-home", "l-health"] }, categories),
 		).toBe("Claude Desktop · Read only · Home, Health");
+		expect(
+			formatKeySubtitle({ name: "Editor", app: "vs-code", access: "write", lists: ["l-work"] }, categories),
+		).toBe("VS Code · Read and write · Work");
 	});
 
 	it("provides human labels for every tool name and every activity outcome, and formats relative instants", () => {
@@ -218,6 +222,34 @@ function extractSection(markdown: string, headingLine: string, level: 2 | 3): st
 	}
 	return lines.slice(start + 1, end).join("\n");
 }
+
+interface ObjectSchema {
+	readonly properties: Record<string, unknown>;
+	readonly required?: readonly string[];
+}
+
+/** The field names of the one table in a section, and those of them it marks as required. */
+function tableFields(section: string): { all: string[]; required: string[] } {
+	const rows = section
+		.split(/\r?\n/u)
+		.filter((line) => line.startsWith("|"))
+		.slice(2); // skip header and separator
+	const all = new Set<string>();
+	const required = new Set<string>();
+	for (const row of rows) {
+		const cols = row.split("|").slice(1, -1).map((c) => c.trim());
+		for (const [, name] of (cols[0] ?? "").matchAll(/`([^`]+)`/gu)) {
+			all.add(name!);
+			if (/required/iu.test(cols[1] ?? "")) required.add(name!);
+		}
+	}
+	return { all: [...all].sort(), required: [...required].sort() };
+}
+
+const schemaFields = (schema: ObjectSchema) => ({
+	all: Object.keys(schema.properties).sort(),
+	required: [...(schema.required ?? [])].sort(),
+});
 
 function extractJsonBlocks(markdown: string): unknown[] {
 	const out: unknown[] = [];
@@ -308,7 +340,7 @@ describe("AI apps documentation matches the code (#282)", () => {
 		const problems = extractSection(doc, "## Common problems", 2);
 		expect(problems).toContain("claude-desktop.exe");
 
-		const validTools = new Set(READ_TOOL_DEFINITIONS.map((t) => t.name));
+		const validTools = new Set<string>(TOOL_DEFINITIONS.map((t) => t.name));
 		for (const text of [doc, toolsDoc]) {
 			for (const match of text.matchAll(/\blogwell_[a-z_]+\b/gu)) {
 				expect(validTools.has(match[0])).toBe(true);
@@ -316,35 +348,25 @@ describe("AI apps documentation matches the code (#282)", () => {
 		}
 	});
 
-	it("docs/ai-apps-tools.md names exactly the read tools, their fields, required flags, error codes and limits", () => {
+	it("docs/ai-apps-tools.md names every tool, its fields, required flags, error codes and limits", () => {
 		const doc = readRepoDoc("docs/ai-apps-tools.md");
 		const headings = [...doc.matchAll(/^### `(logwell_[^`]+)`\s*$/gmu)].map((m) => m[1]!);
-		expect(headings).toEqual(READ_TOOL_DEFINITIONS.map((t) => t.name));
+		expect(headings).toEqual(TOOL_DEFINITIONS.map((t) => t.name));
 
-		for (const tool of READ_TOOL_DEFINITIONS) {
+		let repeat: ObjectSchema | undefined;
+		for (const tool of TOOL_DEFINITIONS) {
 			const section = extractSection(doc, `### \`${tool.name}\``, 3);
-			const tableRows = section
-				.split(/\r?\n/u)
-				.filter((line) => line.startsWith("|"))
-				.slice(2); // skip header and separator
-
-			const docFields = new Set<string>();
-			const docRequired = new Set<string>();
-			for (const row of tableRows) {
-				const cols = row.split("|").slice(1, -1).map((c) => c.trim());
-				const fieldCol = cols[0] ?? "";
-				const reqCol = cols[1] ?? "";
-				const names = [...fieldCol.matchAll(/`([^`]+)`/gu)].map((m) => m[1]!);
-				for (const name of names) {
-					docFields.add(name);
-					if (/required/iu.test(reqCol)) docRequired.add(name);
-				}
+			let schema = tool.inputSchema as unknown as ObjectSchema;
+			// Where the input is one list, the table is of the fields of one item.
+			const [first, ...rest] = Object.entries(schema.properties) as [string, { readonly items?: Partial<ObjectSchema> }][];
+			if (first !== undefined && rest.length === 0 && first[1].items?.properties !== undefined) {
+				expect(section).toContain(`\`${first[0]}\``);
+				schema = first[1].items as ObjectSchema;
+				repeat ??= schema.properties.repeat as ObjectSchema | undefined;
 			}
-
-			const schema = tool.inputSchema as { properties: Record<string, unknown>; required?: readonly string[] };
-			expect([...docFields].sort()).toEqual(Object.keys(schema.properties).sort());
-			expect([...docRequired].sort()).toEqual([...(schema.required ?? [])].sort());
+			expect(tableFields(section), tool.name).toEqual(schemaFields(schema));
 		}
+		expect(tableFields(extractSection(doc, "### The repeat rule", 3))).toEqual(schemaFields(repeat!));
 
 		// Compare each bullet in ## Limits against the matching code constant.
 		const limits = extractSection(doc, "## Limits", 2);
@@ -362,10 +384,6 @@ describe("AI apps documentation matches the code (#282)", () => {
 		expect(requestMatch).not.toBeNull();
 		expect(Number(requestMatch![1])).toBe(MAX_BODY_BYTES / 1024);
 
-		const rateMatch = /^- (\d+) reads per minute for each key\.$/mu.exec(limits);
-		expect(rateMatch).not.toBeNull();
-		expect(Number(rateMatch![1])).toBe(RATE_LIMITS.read);
-
 		const activityMatch = /^- (\d+) recent calls kept per database/mu.exec(limits);
 		expect(activityMatch).not.toBeNull();
 		expect(Number(activityMatch![1])).toBe(MAX_ACTIVITY_ENTRIES);
@@ -378,7 +396,11 @@ describe("AI apps documentation matches the code (#282)", () => {
 		const getTaskSection = extractSection(doc, "### `logwell_get_task`", 3);
 		expect(getTaskSection).toMatch(new RegExp(`subtasks \\(up to ${MAX_SUBTASKS}\\)`));
 
-		// Compare the ## Errors table codes directly against READ_TOOL_ERROR_CODES.
+		const problemsMatch = /^- (\d+) wrong items named in an error\.$/mu.exec(limits);
+		expect(problemsMatch).not.toBeNull();
+		expect(Number(problemsMatch![1])).toBe(MAX_PROBLEMS);
+
+		// Compare the ## Errors table codes directly against TOOL_ERROR_CODES.
 		const errorsSection = extractSection(doc, "## Errors", 2);
 		const errorRows = errorsSection
 			.split(/\r?\n/u)
@@ -388,6 +410,6 @@ describe("AI apps documentation matches the code (#282)", () => {
 			const firstCol = row.split("|")[1]?.trim() ?? "";
 			return /^`([^`]+)`$/u.exec(firstCol)?.[1] ?? "";
 		});
-		expect([...docErrorCodes].sort()).toEqual([...READ_TOOL_ERROR_CODES].sort());
+		expect([...docErrorCodes].sort()).toEqual([...TOOL_ERROR_CODES].sort());
 	});
 });

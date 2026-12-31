@@ -144,7 +144,6 @@ describe("#247: dialog accent classes and destructive buttons", () => {
 			app: "claude-desktop",
 			hash: "0".repeat(64),
 			access: "read",
-			trash: false,
 			lists: "all",
 		};
 		const deps: AiAppsDialogDeps = {

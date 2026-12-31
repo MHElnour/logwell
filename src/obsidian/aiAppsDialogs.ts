@@ -1,7 +1,7 @@
 import type { App } from "obsidian";
 import type { CheckpointApp } from "../app/App";
-import type { AccessKey, KeyApp, KeyLists } from "../app/integrations/keys";
-import { APP_NAMES, APP_ORDER, type SetupTextPart, buildAppSetup } from "../app/integrations/setup";
+import type { AccessKey, KeyAccess, KeyApp, KeyLists } from "../app/integrations/keys";
+import { ACCESS_NAMES, APP_NAMES, APP_ORDER, type SetupTextPart, buildAppSetup } from "../app/integrations/setup";
 import { listsInSidebarOrder } from "../domain/tasks";
 import type { ID } from "../domain/types";
 import type { AiAppsServer } from "./aiAppsServer";
@@ -84,6 +84,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 
 			let selectedApp: KeyApp = APP_ORDER[0]!;
 			let typedName = false;
+			let access: KeyAccess = "read";
 			let scope: "all" | "some" = "all";
 			const pickedIds = new Set<ID>();
 			let submitting = false;
@@ -113,7 +114,11 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 			// Access
 			const accessRow = el(form, "div", "cp-settings-field");
 			el(accessRow, "span", "cp-settings-label", {}, "Access");
-			el(accessRow, "span", "cp-settings-grow", {}, "Read only");
+			const accessWrap = el(accessRow, "span", "cp-settings-grow");
+			const accessSelect = el(accessWrap, "select", "dropdown", { "aria-label": "Access" });
+			for (const value of Object.keys(ACCESS_NAMES) as KeyAccess[]) {
+				el(accessSelect, "option", "", { value }, ACCESS_NAMES[value]);
+			}
 
 			// Lists
 			const listsRow = el(form, "div", "cp-settings-field");
@@ -136,12 +141,21 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 				el(row, "span", "cp-settings-one-line", {}, list.name);
 			}
 
+			const writeNote = el(
+				form,
+				"div",
+				"cp-settings-note",
+				{},
+				"This app can also add, change and delete what it sees. Deleted tasks go to Trash, and you can undo its changes.",
+			);
+			writeNote.hidden = true;
+
 			el(
 				form,
 				"div",
 				"cp-settings-note",
 				{},
-				"A cloud AI app sends the tasks it reads to its provider. Note text is never sent.",
+				"A cloud AI app sends the tasks it reads to its provider. Logwell never sends note text to an AI app.",
 			);
 
 			const foot = el(form, "div", "cp-settings-foot");
@@ -169,6 +183,11 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 				syncCreateState();
 			});
 
+			accessSelect.addEventListener("change", () => {
+				access = accessSelect.value as KeyAccess;
+				writeNote.hidden = access === "read";
+			});
+
 			scopeSelect.addEventListener("change", () => {
 				scope = scopeSelect.value === "some" ? "some" : "all";
 				pickBox.hidden = scope === "all";
@@ -190,6 +209,7 @@ export async function openNewKeyDialog(deps: AiAppsDialogDeps, expectedDbId: str
 					const result = await deps.aiApps.keys.create(expectedDbId, {
 						name: nameInput.value.trim(),
 						app: selectedApp,
+						access,
 						lists,
 					});
 					// If the dialog was dismissed before hashing finished, revoke the unseen key and stay quiet.
@@ -400,7 +420,7 @@ export async function confirmRevokeKey(deps: AiAppsDialogDeps, key: AccessKey, e
 	const confirmed = await choose<boolean>(
 		deps.app,
 		`Revoke “${key.name}”?`,
-		`${APP_NAMES[key.app]} can no longer read your tasks with this key. This cannot be undone, but you can make a new key at any time.`,
+		`${APP_NAMES[key.app]} can no longer use your tasks with this key. This cannot be undone, but you can make a new key at any time.`,
 		[{ label: "Revoke", value: true, cta: true, warning: true }],
 		"Cancel",
 		undefined,

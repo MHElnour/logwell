@@ -1,11 +1,14 @@
 import * as path from "node:path";
 import { browser, expect } from "@wdio/globals";
 import {
+	domClick,
 	habitRow,
 	openNote,
+	openPluginSettings,
 	openQuickAdd,
 	setLayout,
 	setTheme,
+	settingRow,
 	showSidebarView,
 	startFocusAt,
 	stopAndRemoveActiveFocus,
@@ -195,6 +198,47 @@ async function detachMarkdownLeaves(): Promise<void> {
 		app.workspace.detachLeavesOfType("markdown");
 	});
 	await waitFrames(2);
+}
+
+/** The settings as a picture shows them: filling the page, with no backdrop or title bar of their own. */
+const SETTINGS_PICTURE_CSS = `
+	.vertical-tabs-container {
+		width: 100vw !important;
+		height: 100vh !important;
+		max-width: none !important;
+		max-height: none !important;
+		border-radius: 0 !important;
+	}
+	.modal-bg, .mod-settings .modal-title {
+		background: transparent !important;
+	}
+`;
+
+/** Gives the settings this theme and leaves the driver in their window. */
+async function setSettingsTheme(theme: (typeof THEMES)[number], mainWindow: string, settingsWindow: string | null): Promise<void> {
+	// Switch theme on the main window where Obsidian's API lives.
+	if (settingsWindow !== null) await browser.switchToWindow(mainWindow);
+	await setTheme(theme);
+	if (settingsWindow !== null) await browser.switchToWindow(settingsWindow);
+
+	await browser.execute((m) => {
+		document.body.classList.toggle("theme-light", m === "light");
+		document.body.classList.toggle("theme-dark", m === "dark");
+	}, theme);
+}
+
+async function closeSettings(mainWindow: string, settingsWindow: string | null): Promise<void> {
+	if (settingsWindow !== null) {
+		await removeScreenshotStyle();
+		await clearDeviceMetrics();
+		await browser.closeWindow();
+		await browser.switchToWindow(mainWindow);
+	} else {
+		await browser.executeObsidian(({ app }) => {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			(app as any).setting?.close?.();
+		});
+	}
 }
 
 describe("Screenshots", function () {
@@ -663,51 +707,12 @@ describe("Screenshots", function () {
 
 	it("settings (docs)", async function () {
 		const mainWindow = await browser.getWindowHandle();
-		const beforeHandles = new Set(await browser.getWindowHandles());
-
-		await browser.executeObsidian(({ plugins }) => {
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			(plugins as any).logwell.openSettings();
-		});
-
-		let settingsWindow: string | null = null;
-		await browser.waitUntil(
-			async () => {
-				const handles = await browser.getWindowHandles();
-				const added = handles.find((h) => !beforeHandles.has(h));
-				if (added !== undefined) {
-					settingsWindow = added;
-					return true;
-				}
-				return browser.execute(() => document.querySelector(".vertical-tab-content, .setting-item") !== null);
-			},
-			{ timeout: 5000, timeoutMsg: "Obsidian settings did not open" },
-		);
+		const settingsWindow = await openPluginSettings();
 
 		try {
 			for (const theme of THEMES) {
-				// Switch theme on the main window where Obsidian's API lives.
-				if (settingsWindow !== null) await browser.switchToWindow(mainWindow);
-				await setTheme(theme);
-				if (settingsWindow !== null) await browser.switchToWindow(settingsWindow);
-
-				await browser.execute((m) => {
-					document.body.classList.toggle("theme-light", m === "light");
-					document.body.classList.toggle("theme-dark", m === "dark");
-				}, theme);
-
-				await installScreenshotStyle(`
-					.vertical-tabs-container {
-						width: 100vw !important;
-						height: 100vh !important;
-						max-width: none !important;
-						max-height: none !important;
-						border-radius: 0 !important;
-					}
-					.modal-bg, .mod-settings .modal-title {
-						background: transparent !important;
-					}
-				`);
+				await setSettingsTheme(theme, mainWindow, settingsWindow);
+				await installScreenshotStyle(SETTINGS_PICTURE_CSS);
 				await setViewportMetrics(1020, 728);
 				await waitFrames(2);
 
@@ -780,17 +785,64 @@ describe("Screenshots", function () {
 				writePng(path.join(DOCS_DIR, `settings-${theme}.png`), png);
 			}
 		} finally {
-			if (settingsWindow !== null) {
-				await removeScreenshotStyle();
-				await clearDeviceMetrics();
-				await browser.closeWindow();
-				await browser.switchToWindow(mainWindow);
-			} else {
-				await browser.executeObsidian(({ app }) => {
-					// eslint-disable-next-line @typescript-eslint/no-explicit-any
-					(app as any).setting?.close?.();
+			await closeSettings(mainWindow, settingsWindow);
+		}
+	});
+
+	it("new-access-key (docs)", async function () {
+		const mainWindow = await browser.getWindowHandle();
+		const settingsWindow = await openPluginSettings();
+		const dialog = () => browser.$(".cp-settings-dialog");
+
+		// The window opens with the connection off, so the switch stays off and no port is used. Create is never pressed.
+		try {
+			await browser.waitUntil(() => settingRow("AI apps", "open"), {
+				timeout: 5000,
+				timeoutMsg: "The AI apps settings row did not appear",
+			});
+			const newKey = browser.$("button=New access key");
+			await newKey.waitForExist({ timeout: 5000, timeoutMsg: "The AI apps page did not open" });
+			// Obsidian opens a dialog in the window it holds to be active; a person's click would make this one active.
+			await browser.execute(() => window.dispatchEvent(new Event("focus")));
+			await domClick(newKey);
+			await dialog().waitForExist({ timeout: 5000, timeoutMsg: "New access key did not open" });
+
+			await dialog().$("select[aria-label='App']").selectByAttribute("value", "claude-code");
+			await dialog().$("select[aria-label='Access']").selectByAttribute("value", "write");
+			await dialog().$("select[aria-label='Lists']").selectByAttribute("value", "all");
+			await expect(dialog().$(".cp-settings-note*=This app can also add, change and delete")).toBeDisplayed();
+
+			for (const theme of THEMES) {
+				await setSettingsTheme(theme, mainWindow, settingsWindow);
+				// The settings have no backdrop in a picture; New access key keeps its own, as a person sees it.
+				await installScreenshotStyle(`${SETTINGS_PICTURE_CSS}
+					.modal-container:has(> .cp-settings-dialog) > .modal-bg {
+						background-color: var(--background-modifier-cover) !important;
+					}
+				`);
+				await setViewportMetrics(1020, 728);
+				await waitFrames(3);
+
+				const fit = await browser.execute(() => {
+					const modal = document.querySelector<HTMLElement>(".cp-settings-dialog");
+					const content = modal?.querySelector<HTMLElement>(".modal-content");
+					if (!modal || !content) return null;
+					const r = modal.getBoundingClientRect();
+					return {
+						inside: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+						overflow: Math.max(modal.scrollHeight - modal.clientHeight, content.scrollHeight - content.clientHeight),
+					};
 				});
+				expect(fit).not.toBeNull();
+				expect(fit!.inside).toBe(true);
+				expect(fit!.overflow).toBeLessThanOrEqual(1);
+
+				const png = await captureApp(1020, 728);
+				writePng(path.join(DOCS_DIR, `new-access-key-${theme}.png`), png);
 			}
+		} finally {
+			if (await dialog().isExisting()) await domClick(dialog().$("button=Cancel"));
+			await closeSettings(mainWindow, settingsWindow);
 		}
 	});
 

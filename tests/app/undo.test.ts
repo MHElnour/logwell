@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { appHarness, makeReadOnly } from "./harness";
+import { appHarness, expectDomainError, makeReadOnly } from "./harness";
 import type { AppStore, RunOptions } from "../../src/app/store";
 import { type Change, Tx } from "../../src/app/tx";
+import { COLLECTIONS } from "../../src/persistence/schema";
 import { parseJournal } from "../../src/persistence/journal";
 import { JOURNAL_PATH, makeCalendarLink, makeTask } from "../persistence/fixtures";
-import { CREATE_TAG_LABEL, EDIT_TAG_LABEL } from "../../src/app/CategoryService";
+import { CREATE_TAG_LABEL, EDIT_TAG_LABEL, TagService } from "../../src/app/CategoryService";
 import { linkedList, oneSyncedTask, type SyncHarness, syncHarness, syncTwice } from "./sync-harness";
 import { INBOX_ID, syncLinkId } from "../../src/domain/types";
+import { rule } from "../domain/recurrence-fixtures";
 
 // A refusal while read-only keeps the undo entry; a conflict drops it, since the
 // record can never match again, and the next undo takes the one before it.
@@ -605,5 +607,140 @@ describe("#37: a command that keeps its calendar links out of the Undo", () => {
 		await store.run("Maintenance", (tx) => void tx.put("tasks", { ...tx.get("tasks", "t1")!, title: "Changed since" }), { undoable: false });
 		await expect(store.undo()).rejects.toMatchObject({ code: "UndoConflict" });
 		expect(now()).toEqual(["Changed since", "e2"]);
+	});
+});
+
+describe("writes of many kinds in one command", () => {
+	const LABEL = "Tidy up";
+
+	/** Lists, two sections, a tag that many tasks and one in the Trash hold, and a task with a tag of its own that repeats every Monday. */
+	async function setup() {
+		const h = await appHarness({ now: "2026-10-05T10:00:00.000Z" });
+		const { categories, recurrence, sections, store, tags, tasks } = h.app;
+		const work = await categories.create("Work");
+		const home = await categories.create("Home");
+		const calls = await sections.create(work.id, "Calls");
+		const mail = await sections.create(work.id, "Mail");
+		await tags.create("bank");
+		await tags.create("errands");
+		for (let i = 0; i < 60; i++) await tasks.create({ title: `Errand ${i}`, categoryId: i % 2 === 0 ? home.id : INBOX_ID, tagKeys: ["bank"] });
+		const call = (await tasks.create({ title: "Call the bank", categoryId: work.id, sectionId: calls.id, tagKeys: ["bank"] })).task.id;
+		const gym = (await tasks.create({ title: "Gym", categoryId: work.id, tagKeys: ["errands"], repeat: { rule: rule({ freq: "weekly", weekdays: ["MO"] }) } })).task.id;
+		await tasks.delete((await tasks.create({ title: "Old call", tagKeys: ["bank"] })).task.id);
+		h.clock.advance(60_000);
+		const tidy = (last: (tx: Tx) => unknown = () => {}) =>
+			store.run(LABEL, (tx) => {
+				const kitchen = categories.createIn(tx, "Kitchen");
+				tasks.createIn(tx, { title: "Fix the sink", categoryId: kitchen.id });
+				categories.updateIn(tx, work.id, { name: "Office" });
+				sections.renameIn(tx, mail.id, "Post");
+				sections.deleteIn(tx, calls.id);
+				TagService.editIn(tx, "bank", { name: "money", parentKey: null, color: "green" });
+				TagService.addIn(tx, "bills", "money", null);
+				TagService.deleteIn(tx, "errands");
+				tasks.updateIn(tx, call, { tagKeys: ["money"], categoryId: kitchen.id });
+				categories.deleteIn(tx, home.id);
+				recurrence.skipIn(tx, gym, "2026-10-05");
+				recurrence.setRepeatIn(tx, gym, rule({ freq: "weekly", weekdays: ["FR"] }));
+				last(tx);
+			});
+		return { h, store, call, gym, tidy };
+	}
+
+	it("are one step, and one Undo puts every record back exactly", async () => {
+		const { store, call, gym, tidy } = await setup();
+		const before = store.state;
+		const mark = store.undoMark();
+		await tidy();
+		expect(store.undoMark()).toBe(mark + 1);
+		expect([...store.state.categories.values()].map((c) => c.name).sort()).toEqual(["Inbox", "Kitchen", "Office"]);
+		expect([...store.state.sections.values()].map((s) => s.name)).toEqual(["Post"]);
+		expect(store.state.categories.get(store.state.tasks.get(call)!.categoryId)?.name).toBe("Kitchen");
+		expect(store.state.tags.has("money/bills")).toBe(true);
+		expect(store.state.tasks.get(gym)?.tagKeys).toEqual([]);
+		expect(store.state.tasks.get(call)).toMatchObject({ sectionId: null, tagKeys: ["money"] });
+		expect([...store.state.tasks.values()].filter((t) => t.tagKeys.includes("money"))).toHaveLength(61);
+		expect(store.state.tasks.get(gym)?.scheduled).toEqual({ kind: "date", date: "2026-10-16" });
+
+		expect(await store.undo()).toBe(LABEL);
+		for (const c of COLLECTIONS) {
+			expect(store.state[c].size, c).toBe(before[c].size);
+			for (const [id, record] of before[c]) expect(store.state[c].get(id), `${c} ${id}`).toBe(record);
+		}
+	});
+
+	it("write nothing at all and leave no Undo step when the last one fails", async () => {
+		const { h, store, tidy } = await setup();
+		const before = store.state;
+		const mark = store.undoMark();
+		await expectDomainError(tidy((tx) => h.app.categories.createIn(tx, "kitchen")));
+		expect(store.state).toBe(before);
+		expect(store.undoMark()).toBe(mark);
+	});
+});
+
+describe("a change made by a named source", () => {
+	const claude = { id: "key-1", name: "Claude" };
+	const other = { id: "key-2", name: "Claude" };
+
+	/** One task, whose title each `rename` changes under "Edit task"; without a source it is the user's own change. */
+	async function setup() {
+		const h = await appHarness();
+		const { store, tasks } = h.app;
+		const id = (await tasks.create({ title: "Call the bank" })).task.id;
+		const rename = (title: string, source?: RunOptions["source"]) => store.run("Edit task", (tx) => tasks.updateIn(tx, id, { title }), { source });
+		const title = () => store.state.tasks.get(id)?.title;
+		return { h, store, id, rename, title };
+	}
+
+	it("is undone under its label with the source's name; a change of the user keeps the plain label", async () => {
+		const { store, rename, title } = await setup();
+		await rename("Call the bank today", claude);
+		const told: string[] = [];
+		store.bus.on("changed", (e) => told.push(e.label));
+		await rename("Call the bank now");
+		expect(await store.undo()).toBe("Edit task");
+		expect(await store.undo()).toBe("Edit task (by Claude)");
+		expect(title()).toBe("Call the bank");
+		expect(await store.undo()).toBe("Create task");
+		expect(told).toEqual(["Edit task", "Undo Edit task", "Undo Edit task", "Undo Create task"]);
+	});
+
+	it("is announced and found by its plain label", async () => {
+		const { store, rename, title } = await setup();
+		const told: string[] = [];
+		store.bus.on("changed", (e) => told.push(e.label));
+		const mark = store.undoMark();
+		await rename("Call the bank today", claude);
+		expect(told).toEqual(["Edit task"]);
+		expect(store.undoLabel).toBe("Edit task");
+		await expect(store.undoFor(mark, "Edit task")()).resolves.toBe(true);
+		expect(title()).toBe("Call the bank");
+	});
+
+	it.each<[string, RunOptions["source"]]>([
+		["the user", undefined],
+		["another source of the same name", other],
+	])("is not taken back by its source after a change of %s, until that one is undone", async (_, later) => {
+		const { store, rename, title } = await setup();
+		await rename("Call the bank today", claude);
+		// Still in the queue when the source asks.
+		const change = rename("Call the bank now", later);
+		const own = store.undoOwn(claude.id);
+		await change;
+		const { state, version } = store;
+		expect(await own).toBeNull();
+		expect(store.state).toBe(state);
+		expect(store.version).toBe(version);
+
+		await store.undo();
+		expect(title()).toBe("Call the bank today");
+		expect(await store.undoOwn(claude.id)).toBe("Edit task (by Claude)");
+		expect(title()).toBe("Call the bank");
+	});
+
+	it("with nothing to undo, the source gets nothing", async () => {
+		const { store } = (await appHarness()).app;
+		expect(await store.undoOwn(claude.id)).toBeNull();
 	});
 });

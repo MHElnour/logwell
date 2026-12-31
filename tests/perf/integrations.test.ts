@@ -4,7 +4,7 @@ import { type ID, INBOX_ID } from "../../src/domain/types";
 import type { JournalOp } from "../../src/persistence/journal";
 import { makeTask } from "../persistence/fixtures";
 import { expectOk, integrationsHarness, makeKey } from "../app/integrations-harness";
-import { countBigPasses, perfLog, tally, timeBoth } from "./measure";
+import { countBigPasses, measuredAsync, perfLog, tally, timeBoth } from "./measure";
 import { LISTS, TASKS, taskId } from "./view-edit-fixture";
 
 async function bigIntegrationsHarness() {
@@ -94,5 +94,39 @@ describe(`#282: integration reads at ${TASKS} tasks`, () => {
 				expect(times.small, `${label} / ${q.name}: ${times.small.toFixed(2)} ms vs ${times.large.toFixed(2)} ms`).toBeLessThan(times.large);
 			}
 		}
+	}, 120_000);
+});
+
+describe(`#282: integration changes at ${TASKS} tasks`, () => {
+	it("creates and moves 300 tasks in one request with fewer full passes than one by one, and faster", async () => {
+		const { h, lists } = await bigIntegrationsHarness();
+		const { tasks } = h.app;
+		const date = "2027-01-08";
+		const titles = Array.from({ length: 300 }, (_, i) => `New task ${i}`);
+		const create = async () => expectOk(await h.change("logwell_create_tasks", { tasks: titles.map((title) => ({ title, list: "List 1", scheduled: date })) }));
+		const ids = ((await create()).created as { id: ID }[]).map((t) => t.id);
+		expect(ids).toHaveLength(titles.length);
+
+		const compare = async (name: string, together: () => Promise<unknown>, oneByOne: () => Promise<unknown>) => {
+			const request = await measuredAsync(() => countBigPasses(together));
+			const reference = await measuredAsync(() => countBigPasses(oneByOne));
+			const [few, many] = [request.result.passes, reference.result.passes];
+			perfLog(`issue-282: ${name} ${titles.length} at ${TASKS} tasks: ${request.ms.toFixed(1)} ms, ${few.length} full passes in one request vs ${reference.ms.toFixed(1)} ms, ${many.length} full passes one by one`);
+			expect(few.length, `${name}: ${tally(few)} vs ${tally(many)}`).toBeLessThan(many.length);
+			expect(request.ms, name).toBeLessThan(reference.ms);
+		};
+		await compare("create", create, async () => {
+			for (const title of titles) await tasks.create({ title, categoryId: lists[1]!, scheduled: { kind: "date", date } });
+		});
+		await compare(
+			"move",
+			async () => {
+				const { changed } = expectOk(await h.change("logwell_update_tasks", { changes: ids.map((task_id) => ({ task_id, list: "List 2" })) }));
+				expect(changed).toBe(ids.length);
+			},
+			async () => {
+				for (const id of ids) await tasks.update(id, { categoryId: lists[3]! });
+			},
+		);
 	}, 120_000);
 });

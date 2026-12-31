@@ -1,9 +1,9 @@
 import { listsInSidebarOrder } from "../../domain/tasks";
 import { plural } from "../../domain/text";
 import type { Category, ID } from "../../domain/types";
-import type { AccessKey, KeyApp, KeyLists } from "./keys";
+import type { AccessKey, KeyAccess, KeyApp, KeyLists } from "./keys";
 
-// Pure setup guide data, app names and list summary helpers for AI apps. No DOM or HTML strings.
+// Pure setup guide data, app and access names and list summary helpers for AI apps. No DOM or HTML strings.
 
 export const APP_NAMES: Readonly<Record<KeyApp, string>> = {
 	"claude-code": "Claude Code",
@@ -12,6 +12,9 @@ export const APP_NAMES: Readonly<Record<KeyApp, string>> = {
 };
 
 export const APP_ORDER: readonly KeyApp[] = ["claude-code", "claude-desktop", "vs-code"];
+
+/** What a key lets an app do, as the user sees it. */
+export const ACCESS_NAMES: Readonly<Record<KeyAccess, string>> = { read: "Read only", write: "Read and write" };
 export const TEST_QUESTION = "What is on my list today?";
 export const KEY_PLACEHOLDER = "<your key>";
 
@@ -238,10 +241,10 @@ export function formatKeyLists(lists: KeyLists, categories: ReadonlyMap<ID, Cate
 
 /** Builds the subtitle of one access key row (omitting the app name when the key already uses it). */
 export function formatKeySubtitle(
-	key: Pick<AccessKey, "name" | "app" | "lists">,
+	key: Pick<AccessKey, "name" | "app" | "access" | "lists">,
 	categories: ReadonlyMap<ID, Category>,
 ): string {
 	const appName = APP_NAMES[key.app];
 	const prefix = key.name === appName ? "" : `${appName} · `;
-	return `${prefix}Read only · ${formatKeyLists(key.lists, categories)}`;
+	return `${prefix}${ACCESS_NAMES[key.access]} · ${formatKeyLists(key.lists, categories)}`;
 }

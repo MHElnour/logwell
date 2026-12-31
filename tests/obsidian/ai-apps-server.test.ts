@@ -5,7 +5,6 @@ import * as net from "node:net";
 import { join } from "node:path";
 import { Platform } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RATE_LIMITS } from "../../src/app/integrations/keys";
 import { PROTOCOL_2025, PROTOCOL_2026 } from "../../src/app/integrations/mcp";
 import { DEFAULT_AI_APPS_PORT } from "../../src/app/integrations/setup";
 import {
@@ -1044,30 +1043,6 @@ describe("AI apps local server: full protocol flows, switching, races and isolat
 		gate2.resolve();
 		await Promise.all([stopping, req2]);
 		expect(ctx2.server.activity.list(ctx2.h.app.store.storableDbId())).toEqual([]);
-	});
-
-	it("keeps the same RateLimiter across stop and start so toggling does not reset a key's limits", async () => {
-		const ctx = await startTestServer();
-		const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "logwell_get_overview" } });
-		for (let i = 0; i < RATE_LIMITS.read; i++) {
-			const res = await sendHttp(ctx.port, {
-				headers: { Authorization: `Bearer ${ctx.secret}`, "Content-Type": "application/json" },
-				body,
-			});
-			expect(res.status).toBe(200);
-		}
-
-		await ctx.server.stop();
-		await ctx.server.start(0);
-		const newPort = ctx.server.state.kind === "listening" ? ctx.server.state.port : 0;
-		const blocked = await sendHttp(newPort, {
-			headers: { Authorization: `Bearer ${ctx.secret}`, "Content-Type": "application/json" },
-			body,
-		});
-		expect(blocked.status).toBe(200);
-		const parsed = JSON.parse(blocked.body) as { result: { isError: boolean; content: { text: string }[] } };
-		expect(parsed.result.isError).toBe(true);
-		expect((JSON.parse(parsed.result.content[0]!.text) as { code: string }).code).toBe("rate_limited");
 	});
 
 	it("survives broken connections without stopping, showing a notice, or logging secrets/headers/bodies", async () => {

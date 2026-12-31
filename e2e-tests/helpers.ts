@@ -566,6 +566,65 @@ export async function setPluginSetting(key: string, value: unknown): Promise<voi
 	await browser.pause(300);
 }
 
+/**
+ * Opens Logwell's settings and moves to the window that shows them. Obsidian 1.16 opens settings in a window of its
+ * own, whose handle is returned; older builds open a modal in the main window, and the result is null.
+ */
+export async function openPluginSettings(): Promise<string | null> {
+	const beforeHandles = new Set(await browser.getWindowHandles());
+
+	await browser.executeObsidian(({ plugins }) => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		(plugins as any).logwell.openSettings();
+	});
+
+	let settingsWindow: string | null = null;
+	await browser.waitUntil(
+		async () => {
+			const handles = await browser.getWindowHandles();
+			const added = handles.find((h) => !beforeHandles.has(h));
+			if (added !== undefined) {
+				settingsWindow = added;
+				return true;
+			}
+			return browser.execute(() => document.querySelector(".vertical-tab-content, .setting-item") !== null);
+		},
+		{ timeout: 5000, timeoutMsg: "Obsidian settings did not open." },
+	);
+
+	if (settingsWindow !== null) await browser.switchToWindow(settingsWindow);
+	return settingsWindow;
+}
+
+type SettingRowAction = "desc" | "open" | "toggle";
+
+/** Reads or interacts with a non-heading Obsidian setting row by exact name. */
+export async function settingRow(name: string, action: "desc"): Promise<string | null>;
+export async function settingRow(name: string, action: "open" | "toggle"): Promise<boolean>;
+export async function settingRow(name: string, action: SettingRowAction): Promise<string | null | boolean> {
+	return browser.execute(
+		(target, mode) => {
+			const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item:not(.setting-item-heading)"));
+			const row = rows.find((el) => el.querySelector(".setting-item-name")?.textContent?.trim() === target);
+			if (mode === "desc") {
+				return row?.querySelector(".setting-item-description")?.textContent?.trim() ?? null;
+			}
+			if (row === undefined) return false;
+			if (mode === "open") {
+				const targetEl = row.querySelector<HTMLElement>("button, .clickable-icon") ?? row;
+				targetEl.click();
+				return true;
+			}
+			const control = row.querySelector<HTMLElement>(".checkbox-container, input[type='checkbox']");
+			if (control === null) return false;
+			control.click();
+			return true;
+		},
+		name,
+		action,
+	);
+}
+
 /** The platform's Mod key as WebDriver names it. */
 export const MOD_KEY = process.platform === "darwin" ? "Meta" : "Control";
 

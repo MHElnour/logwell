@@ -1,7 +1,10 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
-import type { AccessKey, ActivityLog, ActivityOutcome, RateBucket, RateLimiter } from "./keys";
-import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
+import type { AccessKey, ActivityLog, ActivityOutcome } from "./keys";
+import { ACCESS_NAMES } from "./setup";
+import type { ToolError } from "./toolInput";
+import { type ToolName, isToolName } from "./toolSchemas";
+import { type TaskDetailResult, canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 
@@ -27,7 +30,6 @@ export interface McpRequestInput {
 	readonly key: AccessKey;
 	readonly app: CheckpointApp;
 	readonly serverVersion: string;
-	readonly rateLimiter: RateLimiter;
 	readonly activityLog: ActivityLog;
 }
 
@@ -101,46 +103,20 @@ interface ToolCallOutcome {
 	readonly response: McpResponse;
 }
 
-function executeToolCall(
+async function executeToolCall(
 	id: JsonRpcId,
-	toolName: string,
-	scope: RateBucket,
+	toolName: ToolName,
 	rawArgs: unknown,
 	input: McpRequestInput,
 	is2026: boolean,
-): ToolCallOutcome {
-	// Check rate limits before permission checks so refused tool calls count toward the key's limit.
-	const rate = input.rateLimiter.consume(input.key, scope);
-	if (!rate.allowed) {
+): Promise<ToolCallOutcome> {
+	if (!canKeyUseScope(input.key, lookupToolScope(toolName))) {
 		const error: ToolError = {
-			code: "rate_limited",
-			message: `Rate limit reached (${rate.limit} ${scope} calls per minute).`,
-			nextStep: `Wait ${rate.retryAfterSec} seconds before retrying.`,
-			retryable: true,
-			details: { limit: rate.limit, retryAfterSec: rate.retryAfterSec },
+			code: "forbidden_scope",
+			message: `This key has read-only access and cannot use ${toolName}.`,
+			nextStep: `To allow changes, make a new access key with ${ACCESS_NAMES.write} in Logwell's settings.`,
+			retryable: false,
 		};
-		return {
-			outcome: "rate_limited",
-			taskId: null,
-			response: jsonRpcResult(id, toolErrorResponse(error, is2026, input.serverVersion)),
-		};
-	}
-
-	if (!canKeyUseScope(input.key, scope)) {
-		const error: ToolError =
-			scope === "trash"
-				? {
-						code: "forbidden_scope",
-						message: `This key is not allowed to move tasks to Trash (${toolName}).`,
-						nextStep: "Create an access key with Trash permission in Logwell settings if you want to allow moving tasks to Trash.",
-						retryable: false,
-					}
-				: {
-						code: "forbidden_scope",
-						message: `This key has read-only access and cannot use ${toolName}.`,
-						nextStep: "Create an access key with write access in Logwell settings if you want to allow changes.",
-						retryable: false,
-					};
 		return {
 			outcome: "forbidden_scope",
 			taskId: null,
@@ -149,7 +125,7 @@ function executeToolCall(
 	}
 
 	try {
-		const { result, taskId } = runReadTool(input.app, input.key, toolName, rawArgs);
+		const result = await runTool(input.app, input.key, toolName, rawArgs);
 		if (!result.ok) {
 			return {
 				outcome: result.error.code,
@@ -159,7 +135,8 @@ function executeToolCall(
 		}
 		return {
 			outcome: "ok",
-			taskId,
+			// Recent activity names the task that was read; the tools that change something can name many.
+			taskId: toolName === "logwell_get_task" ? (result.data as TaskDetailResult).task.id : null,
 			response: jsonRpcResult(id, toolSuccessResponse(result.data, is2026, input.serverVersion)),
 		};
 	} catch {
@@ -171,25 +148,26 @@ function executeToolCall(
 	}
 }
 
-function handleToolsCall(
+async function handleToolsCall(
 	id: JsonRpcId,
 	params: Record<string, unknown>,
 	input: McpRequestInput,
 	is2026: boolean,
-): McpResponse {
+): Promise<McpResponse> {
 	const toolName = Object.hasOwn(params, "name") ? params.name : undefined;
 	if (typeof toolName !== "string" || toolName === "") {
 		return jsonRpcError(id, -32602, "Tool name is required.", 200);
 	}
 
-	const scope = lookupToolScope(toolName);
-	if (scope === undefined) {
+	if (!isToolName(toolName)) {
 		return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`, 200);
 	}
 
 	const rawArgs = Object.hasOwn(params, "arguments") && params.arguments !== undefined ? params.arguments : {};
-	const executed = executeToolCall(id, toolName, scope, rawArgs, input, is2026);
-	input.activityLog.record(input.app.store.storableDbId(), {
+	// Taken before the wait: the call belongs to the database it was made for.
+	const dbId = input.app.store.storableDbId();
+	const executed = await executeToolCall(id, toolName, rawArgs, input, is2026);
+	input.activityLog.record(dbId, {
 		keyId: input.key.id,
 		keyName: input.key.name,
 		tool: toolName,
@@ -200,7 +178,7 @@ function handleToolsCall(
 }
 
 /** Handles one authenticated JSON-RPC MCP request according to 2026-07-28 and 2025-11-25 rules. */
-export function handleMcpRequest(input: McpRequestInput): McpResponse {
+export async function handleMcpRequest(input: McpRequestInput): Promise<McpResponse> {
 	const body = input.body;
 	if (!isRecord(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string" || body.method === "") {
 		return jsonRpcError(undefined, -32600, "Invalid JSON-RPC 2.0 request.", 400);
