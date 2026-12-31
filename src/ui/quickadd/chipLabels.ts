@@ -12,8 +12,8 @@ interface LabelEnv {
 	zone: string;
 	today: LocalDate;
 	categories: readonly Category[];
-	/** The sections, for a `@list/section` chip; absent shows the typed text. */
-	sections?: ReadonlyMap<string, Section>;
+	/** The sections, for a `@list/section` chip. */
+	sections: ReadonlyMap<string, Section>;
 	tags: ReadonlyMap<string, Tag>;
 	/** The first date of the typed repeat (`chipRepeatStart`), which names "on the 9th" for "every month"; absent: today. */
 	anchor?: LocalDate | undefined;
@@ -36,7 +36,7 @@ export function chipLabel(chip: Chip, env: LabelEnv): string {
 			if (chip.status === "unresolved") return `Unknown list: ${chip.text.replace(/^@/u, "")}`;
 			if (chip.status === "invalid") return `Unknown section: ${chip.text.replace(/^@/u, "")}`;
 			const name = env.categories.find((c) => c.id === chip.categoryId)?.name;
-			const section = chip.sectionId === undefined ? undefined : env.sections?.get(chip.sectionId)?.name;
+			const section = chip.sectionId === undefined ? undefined : env.sections.get(chip.sectionId)?.name;
 			if (chip.sectionId !== undefined) return `List: ${name !== undefined && section !== undefined ? `${name} / ${section}` : chip.text}`;
 			return `List: ${name ?? chip.text}`;
 		}

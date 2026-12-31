@@ -1,12 +1,12 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { tagsByLabel } from "../../domain/tags";
 import { quadrantFlags } from "../../domain/matrix";
 import { MAX_DURATION_MIN } from "../../domain/tasks";
 import { noteDisplayName } from "../../domain/notes";
 import { INBOX_NAME, type LocalDate, PRIORITIES, priorityLabel } from "../../domain/types";
-import { SrOnly } from "../common";
+import { Icon, type IconHost, SrOnly } from "../common";
 import { DurationPresets } from "../DurationPresets";
 import { SUBTASK_LIST_TEXT, formatDateSpec } from "../format";
 import { MonthGrid, QuickDates, useMonthView } from "../MonthPicker";
@@ -19,7 +19,6 @@ import { QUADRANT_LIST, quadrantWords } from "../matrix/quadrants";
 import { OptionList, listOptions } from "../OptionList";
 import { focusables, popoverBox } from "../popoverKeys";
 import { usePopoverFit } from "../popoverFit";
-import { QaIcon, type SetIcon } from "./QaIcon";
 import type { QuickAddModel } from "./QuickAddModel";
 
 // The add bar's two popovers: the date popover and the more menu.
@@ -33,11 +32,11 @@ import type { QuickAddModel } from "./QuickAddModel";
 
 interface PopoverProps {
 	model: QuickAddModel;
-	setIcon: SetIcon;
+	host: IconHost;
 }
 
 function Row(props: {
-	setIcon: SetIcon;
+	host: IconHost;
 	icon: string;
 	label: string;
 	row: string;
@@ -57,10 +56,10 @@ function Row(props: {
 			title={props.title}
 			onClick={props.onClick}
 		>
-			<QaIcon setIcon={props.setIcon} name={props.icon} cls="cp-pop-row-icon" />
+			<Icon host={props.host} icon={props.icon} cls="cp-pop-row-icon" />
 			<span class="cp-pop-grow">{props.label}</span>
 			{props.value !== undefined && <span class="cp-pop-val">{props.value}</span>}
-			<QaIcon setIcon={props.setIcon} name={ICON.chevronRight} cls="cp-pop-chevron" />
+			<Icon host={props.host} icon={ICON.chevronRight} cls="cp-pop-chevron" />
 		</button>
 	);
 }
@@ -98,7 +97,7 @@ const DATE_SWITCH = [
 ] as const;
 
 export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
-	const { model, setIcon } = props;
+	const { model, host } = props;
 	// Containers are named with aria-labelledby: Obsidian tooltips any element with an aria-label.
 	const id = useUniqueId("cp-date-pop");
 	const [dialogLabelId, switchLabelId, durLabelId] = ["dialog", "switch", "dur"].map((k) => `${id}-${k}`) as [string, string, string];
@@ -116,8 +115,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 	const [face, setFace] = useState<"date" | "custom">("date");
 	const [cameBack, setCameBack] = useState(false);
 	const repeat = model.repeatValue();
-	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
-	const repeatEnv = () => ({ ...model.repeatEnv(), host: iconHost, weekStart: props.weekStart });
+	const repeatEnv = () => ({ ...model.repeatEnv(), host, weekStart: props.weekStart });
 	const repeatLineId = `${id}-repeat`;
 	const doneEditing = (row: "time" | "deadline" | "repeat") => {
 		setEditing(null);
@@ -178,7 +176,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 				{tab === "date" ? (
 					<>
 						<QuickDates
-							setIcon={setIcon}
+							host={host}
 							today={today}
 							onPick={(date, isTonight) => {
 								pick(date);
@@ -186,11 +184,11 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 							}}
 						/>
 						<div class="cp-month">
-							<MonthGrid setIcon={setIcon} view={month} picked={picked} today={today} weekStart={props.weekStart} onPick={pick} />
+							<MonthGrid host={host} view={month} picked={picked} today={today} weekStart={props.weekStart} onPick={pick} />
 						</div>
 						<div class="cp-pop-rows">
 							<Row
-								setIcon={setIcon}
+								host={host}
 								icon={ICON.clock}
 								label="Time"
 								row="time"
@@ -200,7 +198,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 							/>
 							{editing === "time" && <FieldEdit type="time" label="Time" value={time} onValue={setTimeValue} onDone={() => doneEditing("time")} />}
 							<Row
-								setIcon={setIcon}
+								host={host}
 								icon={ICON.deadline}
 								label="Deadline"
 								row="deadline"
@@ -214,7 +212,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 							{canRepeat && (
 								<>
 									<Row
-										setIcon={setIcon}
+										host={host}
 										icon={ICON.repeat}
 										label="Repeat"
 										row="repeat"
@@ -276,7 +274,7 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 // -- More menu ------------------------------------------------------------------
 
 export function MorePopover(props: PopoverProps & { pickNote: () => Promise<string | null> }) {
-	const { model, setIcon } = props;
+	const { model, host } = props;
 	const id = useUniqueId("cp-more-pop");
 	const [dialogLabelId, priorityLabelId, subTitleId] = ["dialog", "priority", "sub"].map((k) => `${id}-${k}`) as [string, string, string];
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -287,7 +285,6 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 	const current = model.priorityValue();
 	const categoryName = categories.find((c) => c.id === model.categoryValue())?.name ?? INBOX_NAME;
 	const tagKeys = model.tagKeysValue();
-	const iconHost = useMemo(() => ({ setIcon }), [setIcon]);
 	const notePath = model.notePathValue();
 	const box = popoverBox(rootRef, dialogLabelId, () => model.closePopover(true));
 	usePopoverFit(rootRef, () => model.closePopover(false), undefined, true);
@@ -346,13 +343,13 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 							onClick={() => model.setPriority(p)}
 							onKeyDown={(e) => onFlagKey(e, i)}
 						>
-							<QaIcon setIcon={setIcon} name={ICON.flag} />
+							<Icon host={host} icon={ICON.flag} />
 						</button>
 					))}
 				</div>
 				<div class="cp-pop-sep" role="separator" />
 				<Row
-					setIcon={setIcon}
+					host={host}
 					icon={ICON.inbox}
 					label="List"
 					row="list"
@@ -362,7 +359,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					onClick={() => setSub("list")}
 				/>
 				<Row
-					setIcon={setIcon}
+					host={host}
 					icon={ICON.tag}
 					label="Tags"
 					row="tags"
@@ -370,7 +367,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					onClick={() => setSub("tags")}
 				/>
 				<Row
-					setIcon={setIcon}
+					host={host}
 					icon={ICON.note}
 					label="Description note"
 					row="note"
@@ -378,7 +375,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					onClick={() => void model.linkPickedNote(props.pickNote)}
 				/>
 				<Row
-					setIcon={setIcon}
+					host={host}
 					icon={ICON.railMatrix}
 					label="Matrix quadrant"
 					row="quadrant"
@@ -393,17 +390,17 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 			<>
 				<button type="button" class="cp-pop-back" title="Back" onClick={() => setSub(null)}>
 					<span aria-hidden="true">
-						<QaIcon setIcon={setIcon} name={ICON.chevronLeft} />
+						<Icon host={host} icon={ICON.chevronLeft} />
 					</span>
 					<span id={subTitleId}>{title}</span>
 				</button>
 				<div class="cp-pop-sep" role="separator" />
 				{sub === "list" && (
 					<OptionList
-						options={listOptions(iconHost, categories)}
+						options={listOptions(host, categories)}
 						value={model.categoryValue()}
 						labelledBy={subTitleId}
-						host={iconHost}
+						host={host}
 						onPick={(categoryId) => {
 							model.setCategory(categoryId);
 							setSub(null);
@@ -439,7 +436,7 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 						// One quadrant has the two flags as they are.
 						value={QUADRANT_LIST.find((q) => q.urgent === model.urgent && q.important === model.important)!.id}
 						labelledBy={subTitleId}
-						host={iconHost}
+						host={host}
 						onPick={(q) => {
 							const flags = quadrantFlags(q);
 							model.setFlag("urgent", flags.urgent);

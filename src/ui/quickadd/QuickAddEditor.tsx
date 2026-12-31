@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../app/settings";
 import { clamp } from "../../domain/text";
 import type { Chip } from "../../parsing";
-import { SelectOptions, SrOnly, isUndoKey } from "../common";
+import { Icon, type IconHost, SelectOptions, SrOnly, isUndoKey } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
@@ -12,7 +12,6 @@ import { isFocusLost, onPressOutside, popoverKeyDown } from "../popoverKeys";
 import { chipActionHint, chipHint, chipLabel } from "./chipLabels";
 import { DatePopover, MorePopover } from "./AddBarPopovers";
 import { manualPills } from "./manualPills";
-import { QaIcon, type SetIcon } from "./QaIcon";
 import type { QuickAddModel } from "./QuickAddModel";
 
 // The shared Quick Add editor: an input with highlighted spans, the chip
@@ -26,9 +25,9 @@ export function QuickAddEditor(props: {
 	placeholder: string;
 	inputClass?: string;
 	autoFocus?: boolean;
-	/** The date popover's week start, the icon renderer and the note picker of the more menu. */
+	/** The date popover's week start, the host that draws the icons and the note picker of the more menu. */
 	weekStart: WeekStart;
-	setIcon: SetIcon;
+	host: IconHost;
 	pickNote: () => Promise<string | null>;
 }) {
 	const { model } = props;
@@ -143,7 +142,7 @@ export function QuickAddEditor(props: {
 			<div class="cp-qa-card">
 				<div ref={wrapRef} class="cp-qa-barwrap">
 					<div class="cp-qa-bar">
-						<QaIcon setIcon={props.setIcon} name={ICON.add} cls="cp-qa-lead" />
+						<Icon host={props.host} icon={ICON.add} cls="cp-qa-lead" />
 						<div class="cp-qa-input-wrap">
 							<div ref={mirrorRef} class="cp-qa-mirror" aria-hidden="true">
 								{/* One inline wrapper: as direct flex items, the spaces between highlights were
@@ -188,7 +187,7 @@ export function QuickAddEditor(props: {
 							aria-expanded={popover === "date"}
 							onClick={() => model.togglePopover("date")}
 						>
-							<QaIcon setIcon={props.setIcon} name="calendar" />
+							<Icon host={props.host} icon="calendar" />
 						</button>
 						<button
 							type="button"
@@ -199,11 +198,11 @@ export function QuickAddEditor(props: {
 							aria-expanded={popover === "more"}
 							onClick={() => model.togglePopover("more")}
 						>
-							<QaIcon setIcon={props.setIcon} name={ICON.chevronDown} />
+							<Icon host={props.host} icon={ICON.chevronDown} />
 						</button>
 					</div>
-					{popover === "date" && <DatePopover model={model} setIcon={props.setIcon} weekStart={props.weekStart} />}
-					{popover === "more" && <MorePopover model={model} setIcon={props.setIcon} pickNote={props.pickNote} />}
+					{popover === "date" && <DatePopover model={model} host={props.host} weekStart={props.weekStart} />}
+					{popover === "more" && <MorePopover model={model} host={props.host} pickNote={props.pickNote} />}
 				</div>
 				{(chips.length > 0 || pills.length > 0) && (
 					<>
@@ -226,7 +225,7 @@ export function QuickAddEditor(props: {
 										data-kind={chip.kind}
 										data-priority={chip.kind === "priority" ? chip.priority : undefined}
 									>
-										<QaIcon setIcon={props.setIcon} name={CHIP_ICON[chip.kind]} cls="cp-qa-chip-icon" />
+										<Icon host={props.host} icon={CHIP_ICON[chip.kind]} cls="cp-qa-chip-icon" />
 										<button
 											type="button"
 											class="cp-qa-chip-main"
@@ -246,7 +245,7 @@ export function QuickAddEditor(props: {
 											aria-label={`Keep "${chip.text}" as text`}
 											onClick={() => model.dismiss(chip)}
 										>
-											<QaIcon setIcon={props.setIcon} name={ICON.close} />
+											<Icon host={props.host} icon={ICON.close} />
 										</button>
 									</div>
 								);
@@ -259,7 +258,7 @@ export function QuickAddEditor(props: {
 									data-kind={pill.kind}
 									data-priority={pill.priority}
 								>
-									<QaIcon setIcon={props.setIcon} name={pill.icon} cls="cp-qa-chip-icon" />
+									<Icon host={props.host} icon={pill.icon} cls="cp-qa-chip-icon" />
 									<span class="cp-qa-manual-label">{pill.label}</span>
 									<button
 										type="button"
@@ -270,7 +269,7 @@ export function QuickAddEditor(props: {
 											pill.remove();
 										}}
 									>
-										<QaIcon setIcon={props.setIcon} name={ICON.close} />
+										<Icon host={props.host} icon={ICON.close} />
 									</button>
 								</div>
 							))}

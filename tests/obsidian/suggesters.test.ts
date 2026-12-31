@@ -116,7 +116,7 @@ function make(value: string) {
 	const suggest = new QuickAddSuggest(
 		app as never,
 		input,
-		{ categories: () => [{ id: "c1", name: "Study", icon: null }], tags: () => [] },
+		{ categories: () => [{ id: "c1", name: "Study", icon: null }], sections: () => [], tags: () => [] },
 		() => undefined,
 	);
 	const lookup = (q: string) => (suggest as unknown as { getSuggestions(q: string): unknown[] }).getSuggestions(q);
@@ -157,7 +157,7 @@ describe("QuickAddSuggest open state", () => {
 		const suggest = new QuickAddSuggest(
 			app as never,
 			input,
-			{ categories: () => [{ id: "c1", name: "Study", icon: null }], tags: () => [] },
+			{ categories: () => [{ id: "c1", name: "Study", icon: null }], sections: () => [], tags: () => [] },
 			(d) => bound.push(d),
 		);
 		const lookup = (q: string) => (suggest as unknown as { getSuggestions(q: string): unknown[] }).getSuggestions(q);
@@ -191,7 +191,7 @@ describe("a tag by its own name", () => {
 		input.setSelectionRange(value.length, value.length);
 		const bound: unknown[] = [];
 		const app = { vault: { getMarkdownFiles: () => [] } };
-		const suggest = new QuickAddSuggest(app as never, input, { categories: () => [], tags: () => tags }, (d) => bound.push(d));
+		const suggest = new QuickAddSuggest(app as never, input, { categories: () => [], sections: () => [], tags: () => tags }, (d) => bound.push(d));
 		const lookup = (q: string) => (suggest as unknown as { getSuggestions(q: string): unknown[] }).getSuggestions(q);
 		const render = (item: unknown): string => {
 			const el = document.createElement("div");

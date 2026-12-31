@@ -347,7 +347,7 @@ function EndDate(props: PickerEnv & { titleId: string; date: LocalDate; onBack: 
 				}}
 			/>
 			<div class="cp-month">
-				<MonthGrid setIcon={(el, icon) => host.setIcon(el, icon)} view={month} picked={typed ?? ""} today={today} weekStart={props.weekStart} minWeeks={6} onPick={onPick} />
+				<MonthGrid host={host} view={month} picked={typed ?? ""} today={today} weekStart={props.weekStart} minWeeks={6} onPick={onPick} />
 			</div>
 		</div>
 	);

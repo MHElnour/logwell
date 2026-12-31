@@ -12,7 +12,7 @@ import { NY, at, chipOf, endOf, inZones, parseAt, scheduledOf } from "./helpers"
 
 describe("Quick Add repeat ends (#12)", () => {
 	it("#12: the chip names the end", () => {
-		const env = { zone: NY, today: "2026-10-07", categories: [] as Category[], tags: new Map<string, Tag>() };
+		const env = { zone: NY, today: "2026-10-07", categories: [] as Category[], sections: new Map(), tags: new Map<string, Tag>() };
 		const label = (input: string): string => chipLabel(chipOf(parseAt(input, NY), "repeatEnd")!, env);
 		expect(label("Pills every day until Dec 1")).toBe("Repeat: ends Dec 1");
 		expect(label("Pills every day until Jan 5")).toBe("Repeat: ends Jan 5, 2027");

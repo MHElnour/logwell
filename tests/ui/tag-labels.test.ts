@@ -14,7 +14,7 @@ describe("labels by own name", () => {
 	const tag = (key: string, displayName: string): Tag => ({ key, displayName, color: null, createdAt: TS, modifiedAt: TS });
 	const map = (...tags: Tag[]) => new Map(tags.map((t) => [t.key, t]));
 	const tagChip = (tagKey: string) => ({ kind: "tag", status: "applied", tagKey, text: `#${tagKey}` }) as never;
-	const envOf = (tags: ReadonlyMap<string, Tag>) => ({ zone: "Europe/Berlin", today: "2026-10-01", categories: [], tags });
+	const envOf = (tags: ReadonlyMap<string, Tag>) => ({ zone: "Europe/Berlin", today: "2026-10-01", categories: [], sections: new Map(), tags });
 
 	describe("Quick Add chip label", () => {
 		it("a nested tag shows its own name", () => {

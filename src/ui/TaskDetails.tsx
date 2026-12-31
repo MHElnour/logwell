@@ -348,10 +348,6 @@ function TagsSection({ host, state, task }: { host: UiHost; state: DbData; task:
 	);
 }
 
-/**
- * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
- * it parses like the other bars. A typed @Category is shown as not applicable and ignored.
- */
 /** A task named in the pane: its title, which opens it. */
 function TaskLink({ task, onSelect }: { task: Task; onSelect: (id: ID) => void }) {
 	return (
@@ -361,6 +357,10 @@ function TaskLink({ task, onSelect }: { task: Task; onSelect: (id: ID) => void }
 	);
 }
 
+/**
+ * The subtask list and its add bar. The bar is the Quick Add editor with the parent as preset, so
+ * it parses like the other bars. A typed @Category is shown as not applicable and ignored.
+ */
 function Subtasks({ host, state, task, onSelect }: { host: UiHost; state: DbData; task: Task; onSelect: (id: ID) => void }) {
 	const subs = useMemo(() => subtasksOf(state.tasks.values(), task.id), [state.tasks, task.id]);
 	const done = subs.filter((s) => s.status === "completed").length;

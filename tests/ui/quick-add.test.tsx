@@ -10,7 +10,7 @@ import { INBOX_ID, INBOX_NAME, type RepeatEnd, type Task } from "../../src/domai
 import type { Chip } from "../../src/parsing";
 import { QuickAddModal } from "../../src/obsidian/QuickAddModal";
 import type { QuickAddPreset } from "../../src/ui/host";
-import { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
+import { QuickAddModel, addedText } from "../../src/ui/quickadd/QuickAddModel";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { manualPills } from "../../src/ui/quickadd/manualPills";
 import { NEVER_END, type PresetId, type RepeatChoice, type RepeatDraft, choiceOfDraft, draftOf, presetChoice, presetHint, repeatLine, ruleText, shortRuleText } from "../../src/ui/repeat";
@@ -2082,4 +2082,11 @@ describe("the keys of the panel that edits a chip", () => {
 		await pressFocused("Escape");
 		expect([panelOf(m.root), document.activeElement, seen]).toEqual([null, m.chip(), []]);
 	});
+});
+
+it.each<[what: string, warnings: string[], text: string]>([
+	["the title alone", [], 'Added "Pay rent"'],
+	["the title, then every warning", ["Moved to 03:00", "Deadline cleared"], 'Added "Pay rent" (Moved to 03:00; Deadline cleared)'],
+])("the notice of a saved task says %s", (_what, warnings, text) => {
+	expect(addedText("Pay rent", warnings)).toBe(text);
 });

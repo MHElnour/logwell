@@ -8,6 +8,7 @@ import type { JournalOp } from "../../src/persistence/journal";
 import { AppRoot, type AppRootHandle } from "../../src/ui/AppRoot";
 import type { ButtonSpec, MenuSpec, NewListOptions, QuickAddPreset, TagDialogOptions, UiHost } from "../../src/ui/host";
 import type { PropertyId } from "../../src/ui/PropertyRow";
+import type { IconHost } from "../../src/ui/common";
 import { QuickAddForm } from "../../src/ui/QuickAddForm";
 import { QuickAddModel } from "../../src/ui/quickadd/QuickAddModel";
 import { type AppHarness, appHarness } from "../app/harness";
@@ -370,6 +371,7 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 		closeOverlay: () => false,
 		unmount,
 	};
+	const host: IconHost = { setIcon: (el, icon) => el.setAttribute("data-icon", icon) };
 	render(
 		<QuickAddForm
 			app={app}
@@ -380,7 +382,7 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 			keepOpen={() => opts.keepOpen ?? false}
 			pickNote={opts.pickNote ?? (async () => null)}
 			resolveNote={opts.resolveNote ?? (() => [])}
-			setIcon={(el, icon) => el.setAttribute("data-icon", icon)}
+			host={host}
 			attachTokenSuggest={(input, onBind) => {
 				m.suggest.input = input;
 				m.suggest.onBind = onBind;
@@ -471,6 +473,7 @@ export async function quickModel(opts: QuickModelOptions = {}): Promise<QuickMod
 			app: h.app,
 			preset: opts.preset ?? {},
 			locale: () => "en",
+			eveningTime: () => "20:00",
 			resolveNote: () => [],
 			onSaved: (title, w) => {
 				saved.push(title);
