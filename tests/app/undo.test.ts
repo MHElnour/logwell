@@ -678,3 +678,69 @@ describe("writes of many kinds in one command", () => {
 		expect(store.undoMark()).toBe(mark);
 	});
 });
+
+describe("a change made by a named source", () => {
+	const claude = { id: "key-1", name: "Claude" };
+	const other = { id: "key-2", name: "Claude" };
+
+	/** One task, whose title each `rename` changes under "Edit task"; without a source it is the user's own change. */
+	async function setup() {
+		const h = await appHarness();
+		const { store, tasks } = h.app;
+		const id = (await tasks.create({ title: "Call the bank" })).task.id;
+		const rename = (title: string, source?: RunOptions["source"]) => store.run("Edit task", (tx) => tasks.updateIn(tx, id, { title }), { source });
+		const title = () => store.state.tasks.get(id)?.title;
+		return { h, store, id, rename, title };
+	}
+
+	it("is undone under its label with the source's name; a change of the user keeps the plain label", async () => {
+		const { store, rename, title } = await setup();
+		await rename("Call the bank today", claude);
+		const told: string[] = [];
+		store.bus.on("changed", (e) => told.push(e.label));
+		await rename("Call the bank now");
+		expect(await store.undo()).toBe("Edit task");
+		expect(await store.undo()).toBe("Edit task (by Claude)");
+		expect(title()).toBe("Call the bank");
+		expect(await store.undo()).toBe("Create task");
+		expect(told).toEqual(["Edit task", "Undo Edit task", "Undo Edit task", "Undo Create task"]);
+	});
+
+	it("is announced and found by its plain label", async () => {
+		const { store, rename, title } = await setup();
+		const told: string[] = [];
+		store.bus.on("changed", (e) => told.push(e.label));
+		const mark = store.undoMark();
+		await rename("Call the bank today", claude);
+		expect(told).toEqual(["Edit task"]);
+		expect(store.undoLabel).toBe("Edit task");
+		await expect(store.undoFor(mark, "Edit task")()).resolves.toBe(true);
+		expect(title()).toBe("Call the bank");
+	});
+
+	it.each<[string, RunOptions["source"]]>([
+		["the user", undefined],
+		["another source of the same name", other],
+	])("is not taken back by its source after a change of %s, until that one is undone", async (_, later) => {
+		const { store, rename, title } = await setup();
+		await rename("Call the bank today", claude);
+		// Still in the queue when the source asks.
+		const change = rename("Call the bank now", later);
+		const own = store.undoOwn(claude.id);
+		await change;
+		const { state, version } = store;
+		expect(await own).toBeNull();
+		expect(store.state).toBe(state);
+		expect(store.version).toBe(version);
+
+		await store.undo();
+		expect(title()).toBe("Call the bank today");
+		expect(await store.undoOwn(claude.id)).toBe("Edit task (by Claude)");
+		expect(title()).toBe("Call the bank");
+	});
+
+	it("with nothing to undo, the source gets nothing", async () => {
+		const { store } = (await appHarness()).app;
+		expect(await store.undoOwn(claude.id)).toBeNull();
+	});
+});
