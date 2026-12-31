@@ -30,6 +30,7 @@ Obsidian's local storage holds what belongs to one device. It does not sync. It 
 - A running focus timer.
 - The habit reminders already shown.
 - The new tasks TickTick sync sent but has not linked yet.
+- Whether calendar sync is on, and the tasks that wait for your choice about their events.
 - The AI apps switch and port, for this vault.
 - For each database, every AI access key's name, app, access, lists and fingerprint.
 - For each database, the last 200 calls from AI apps: time, key, tool, result, and the task's ID when there is one.
@@ -60,7 +61,7 @@ Logwell also logs each saved change, so a damaged file can be recovered up to th
 
 ### Restore a snapshot
 
-A restore replaces every record in the database with the snapshot's: tasks, lists, habits, focus records, the Trash and the rest. Your notes and settings stay as they are.
+A restore replaces every record in the database with the snapshot's: tasks, lists, habits, focus records, the Trash and the rest. Your notes and settings stay as they are. With [calendar sync](calendar-sync.md#restore-a-backup) on, the next sync changes the calendar's events to match the restored tasks.
 
 Logwell takes a **Before restore** backup first. **Undo** cannot take a restore back, and the restore clears the Undo history. To go back, restore the **Before restore** backup.
 

@@ -91,6 +91,8 @@ Logwell never copies, edits, or deletes your notes, except a note created by [Ti
 - To make a copy, choose **Duplicate**. You get an open copy below the task, with the same details and note link, and copies of its subtasks. A copy of a repeating task keeps its repeat.
 - To remove a task, choose **Delete**. The task and its subtasks move to the Trash, and you see a notice with **Undo**. If the task has subtasks, you are first asked to confirm with **Move to trash**.
 
+With [calendar sync](calendar-sync.md#delete-or-unschedule-a-task), a task you move to the Trash also loses its event, with anything you added to the event.
+
 Deleted tasks stay in the Trash for 30 days, and are then deleted for good. See [Restore a deleted task](views.md#restore-a-deleted-task).
 
 ## Undo

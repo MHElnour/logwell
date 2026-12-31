@@ -97,6 +97,10 @@ The most common reason is that Obsidian was closed at the reminder time. The rem
 
 After a crash, a close or sleep, the timer waits paused for your choice. See [Focus record](focus-record.md#recover-the-timer-after-a-crash-or-sleep).
 
+## Calendar sync shows a notice
+
+See [Fix a problem](calendar-sync.md#fix-a-problem).
+
 ## An AI app cannot connect
 
 See [Common problems](ai-apps.md#common-problems).
