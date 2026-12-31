@@ -401,6 +401,7 @@ flowchart TD
 | Keys and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope and records the latest 200 calls per database. |
 | Protocol | `src/app/integrations/mcp.ts` | Pure Streamable HTTP JSON-RPC handler for MCP `2026-07-28` and `2025-11-25`, with tool listing, error shaping and activity recording. |
 | Tool descriptions | `src/app/integrations/toolSchemas.ts` | The descriptions and input and output schemas of the three read tools, with the words and limits an input is checked against. |
+| Input and answers | `src/app/integrations/toolInput.ts` | What every tool shares: its errors, checking input, finding a list, section, tag or task by ID or name among what the key may see, and fitting an answer into 32 KB. |
 | Read tools | `src/app/integrations/tools.ts` | Runs `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`: validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
 | Setup guides | `src/app/integrations/setup.ts` | Builds per-app setup instructions, copyable commands/JSON, extension filename/download URL and key list summaries. |
 | Settings UI and dialogs | `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `src/obsidian/SettingTab.ts` | Declarative **AI apps** settings page (after TickTick sync, hidden on mobile), lazy **Recent activity** sub-page, and modals for creating, viewing, replacing and revoking keys. |

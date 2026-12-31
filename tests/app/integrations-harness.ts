@@ -5,6 +5,7 @@ import {
 	type KeyLists,
 } from "../../src/app/integrations/keys";
 import { handleMcpRequest, type McpRequestInput, type McpResponse } from "../../src/app/integrations/mcp";
+import type { ToolCallResult, ToolError } from "../../src/app/integrations/toolInput";
 import {
 	findTasksTool,
 	getOverviewTool,
@@ -13,8 +14,6 @@ import {
 	type OverviewResult,
 	type ReadToolOptions,
 	type TaskDetailResult,
-	type ToolCallResult,
-	type ToolError,
 } from "../../src/app/integrations/tools";
 import { MemoryAiActivity, MemoryAiKeys } from "../../src/app/ports";
 import { type ID, INBOX_ID } from "../../src/domain/types";

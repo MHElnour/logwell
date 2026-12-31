@@ -348,3 +348,8 @@ export const READ_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
 		),
 	},
 ];
+
+/** The input schema of a tool: the only list of the fields it accepts. */
+export function inputSchemaOf(name: string): Record<string, unknown> {
+	return READ_TOOL_DEFINITIONS.find((tool) => tool.name === name)!.inputSchema;
+}

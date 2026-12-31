@@ -1,7 +1,8 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
 import type { AccessKey, ActivityLog, ActivityOutcome, KeyAccess } from "./keys";
-import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
+import type { ToolError } from "./toolInput";
+import { canKeyUseScope, listToolsForKey, lookupToolScope, runTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 

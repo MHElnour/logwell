@@ -14,10 +14,9 @@ import {
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
 import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { MAX_CHOICES_IN_ERROR, MAX_RESPONSE_BYTES } from "../../src/app/integrations/toolInput";
 import {
 	DEFAULT_LIMIT,
-	MAX_CHOICES_IN_ERROR,
-	MAX_RESPONSE_BYTES,
 	MAX_SUBTASKS,
 	OVERVIEW_LISTS_MAX_BYTES,
 	READ_TOOL_ERROR_CODES,
