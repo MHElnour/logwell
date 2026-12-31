@@ -155,6 +155,20 @@ describe("list view headings", () => {
 		expect(menuItems(m.host).map((i) => i.title)).toEqual(["Rename", "Move left", "Move right", "Delete"]);
 	});
 
+	it.each([
+		["a list heading's", async (m: AppMount) => inboxBySection(m)],
+		["a board column's", async (m: AppMount) => openBoard(m, "Inbox")],
+	])("%s ⋯ menu opens under its button", async (_name, show) => {
+		const m = await mountApp();
+		await seed(m);
+		await show(m);
+		const button = byLabel(m.root, "Options for section Alpha")!;
+		button.getBoundingClientRect = () => rect(40, 10, 64, 34);
+		const showMenu = vi.spyOn(m.host, "showMenu");
+		await click(button);
+		expect(showMenu).toHaveBeenCalledWith({ x: 40, y: 34 }, expect.anything());
+	});
+
 	it("Rename asks for a name; a duplicate is an error notice and changes nothing", async () => {
 		const m = await mountApp();
 		await seed(m);

@@ -17,7 +17,7 @@ import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
 import { ICON } from "../icons";
 import { takeMoveKey, useMoveEvent } from "../moveKeys";
-import { sectionMenu } from "../sectionActions";
+import { SectionMenuButton } from "../SectionMenuButton";
 import { taskRowFor } from "../TaskRow";
 import { VIRTUAL_THRESHOLD } from "../virtual";
 import { onWindowedColumnKeyDown } from "../virtualKeys";
@@ -373,19 +373,7 @@ function Column(props: Parameters<typeof BoardView>[0] & {
 						}
 					/>
 				)}
-				{section !== undefined && (
-					<IconButton
-						host={host}
-						icon={ICON.more}
-						label={`Options for section ${section.name}`}
-						cls="cp-board-menu"
-						disabled={props.readOnly}
-						onClick={(e) => {
-							const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-							host.showMenu({ x: r.left, y: r.bottom }, sectionMenu(host, section));
-						}}
-					/>
-				)}
+				{section !== undefined && <SectionMenuButton host={host} section={section} cls="cp-board-menu" disabled={props.readOnly} />}
 			</div>
 			<div class="cp-board-col-body" ref={bodyRef} onKeyDownCapture={windowed ? (e) => onWindowedColumnKeyDown(e, e.currentTarget) : undefined}>
 				<VirtualRows

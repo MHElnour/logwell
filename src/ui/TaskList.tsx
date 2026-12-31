@@ -11,7 +11,7 @@ import { formatDate } from "./format";
 import { useSubtaskCounts, useUniqueId } from "./hooks";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
-import { sectionMenu } from "./sectionActions";
+import { SectionMenuButton } from "./SectionMenuButton";
 import { type BlockRowOps, taskRowFor } from "./TaskRow";
 import { type RowSet, TaskRows } from "./TaskRows";
 import { type Joined, useScrollAnchor } from "./VirtualRows";
@@ -173,19 +173,7 @@ export function TaskList(props: {
 						disabled={props.readOnly === true}
 						onClick={() => props.host.quickAdd({ categoryId: sections.categoryId, sectionId: section.id })}
 					/>
-					{stored !== undefined && (
-						<IconButton
-							host={props.host}
-							icon={ICON.more}
-							label={`Options for section ${section.name}`}
-							cls="cp-section-menu"
-							disabled={props.readOnly === true}
-							onClick={(e) => {
-								const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-								props.host.showMenu({ x: r.left, y: r.bottom }, sectionMenu(props.host, stored));
-							}}
-						/>
-					)}
+					{stored !== undefined && <SectionMenuButton host={props.host} section={stored} cls="cp-section-menu" disabled={props.readOnly === true} />}
 				</div>
 				{!collapsed && rows(g.entries, headingId, null)}
 			</div>
