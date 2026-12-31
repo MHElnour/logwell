@@ -68,8 +68,8 @@ export const TICKTICK_DEFAULT_SECRET_ID = "logwell-ticktick-token";
 /** The inclusive whole-number range of the Upcoming days setting. */
 export const UPCOMING_DAYS_RANGE = { min: 1, max: 60 } as const;
 
-/** The inclusive whole-number range of `tickTickPullMinutes`. There is no "never". */
-export const TICKTICK_PULL_RANGE = { min: 5, max: 60 } as const;
+/** The inclusive whole-number range of the minutes between two syncs. There is no "never". */
+export const SYNC_MINUTES_RANGE = { min: 5, max: 60 } as const;
 
 export const DEFAULT_SETTINGS: CheckpointSettings = {
 	activeDatabasePath: "",
@@ -123,7 +123,7 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 	const pull = r.tickTickPullMinutes;
 	// A number outside 5 to 60 (0 included) is brought to the nearest end.
 	if (isFiniteNumber(pull)) {
-		s.tickTickPullMinutes = clamp(Math.round(pull), TICKTICK_PULL_RANGE.min, TICKTICK_PULL_RANGE.max);
+		s.tickTickPullMinutes = clamp(Math.round(pull), SYNC_MINUTES_RANGE.min, SYNC_MINUTES_RANGE.max);
 	}
 	if (typeof r.tickTickNotes === "boolean") s.tickTickNotes = r.tickTickNotes;
 	// Obsidian's secret ids: lowercase letters, digits and single dashes. "" means none chosen.

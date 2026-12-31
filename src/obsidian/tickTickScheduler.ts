@@ -14,6 +14,7 @@ export { PUSH_DELAY_MS, type SyncStatus } from "./syncScheduler";
 export const RATE_LIMITED_TEXT = "TickTick: too many requests. Sync will try again at the next pull.";
 
 export interface TickTickSchedulerDeps extends SyncSchedulerDeps<SyncResult> {
+	sync: { sync(): Promise<SyncResult> };
 	device: Pick<TickTickDevicePort, "isEnabled">;
 	secret: TickTickSecretPort;
 }
@@ -43,6 +44,10 @@ export class TickTickScheduler extends SyncScheduler<SyncResult> {
 		super(deps);
 	}
 
+	protected runSync(): Promise<SyncResult> {
+		return this.deps.sync.sync();
+	}
+
 	/** The device switch is on, a token is set and at least one list is linked. */
 	protected isSetUp(): boolean {
 		const { store, device, secret } = this.deps;
@@ -54,11 +59,8 @@ export class TickTickScheduler extends SyncScheduler<SyncResult> {
 	}
 
 	/** A TickTick error reads like a reported failure. */
-	protected thrownText(err: unknown): string {
-		if (err instanceof TickTickError) {
-			return failureText({ listId: null, listName: null, kind: err.kind, message: err.message, retryAfterSec: err.retryAfterSec });
-		}
-		return err instanceof Error ? err.message : String(err);
+	protected override thrownText(err: unknown): string | null {
+		return err instanceof TickTickError ? failureText({ listId: null, listName: null, kind: err.kind, message: err.message, retryAfterSec: err.retryAfterSec }) : null;
 	}
 
 	/** A problem that did not stop a sync (TickTick's tags could not be read) is told once per session. */

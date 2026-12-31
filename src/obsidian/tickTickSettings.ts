@@ -1,5 +1,5 @@
 import { type App, SecretComponent, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
-import { type CheckpointSettings, DEFAULT_SETTINGS, TICKTICK_PULL_RANGE } from "../app/settings";
+import type { CheckpointSettings } from "../app/settings";
 import { SYNCED_LIST_OPEN_MAX } from "../app/taskIndex";
 import type { SyncService } from "../app/SyncService";
 import { linkedLists } from "../app/syncMarks";
@@ -7,6 +7,7 @@ import type { TickTickDevicePort, TickTickSecretPort } from "../app/ports";
 import { plural } from "../domain/text";
 import type { DbData } from "../persistence/schema";
 import { formatAgo } from "../ui/format";
+import { syncMinutesControl } from "./syncScheduler";
 import type { TickTickScheduler } from "./tickTickScheduler";
 import { unlinkListFlow } from "./tickTickFlow";
 
@@ -106,19 +107,7 @@ export function tickTickSettingItems(deps: TickTickSettingsDeps): SettingDefinit
 		{
 			name: "Pull from TickTick every",
 			desc: "Minutes, 5 to 60. Your Logwell edits are always sent within a few seconds.",
-			control: {
-				type: "number",
-				key: "tickTickPullMinutes",
-				min: TICKTICK_PULL_RANGE.min,
-				max: TICKTICK_PULL_RANGE.max,
-				step: 1,
-				defaultValue: DEFAULT_SETTINGS.tickTickPullMinutes,
-				disabled: () => !on(),
-				validate: (v) =>
-					Number.isInteger(v) && v >= TICKTICK_PULL_RANGE.min && v <= TICKTICK_PULL_RANGE.max
-						? undefined
-						: `Use a whole number from ${TICKTICK_PULL_RANGE.min} to ${TICKTICK_PULL_RANGE.max}.`,
-			},
+			control: syncMinutesControl("tickTickPullMinutes", () => !on()),
 		},
 		{
 			name: "Create notes from TickTick descriptions",

@@ -1,11 +1,11 @@
-import { type App, type DataAdapter, TFile, normalizePath } from "obsidian";
+import { type App, type DataAdapter, type SecretStorage, TFile, normalizePath } from "obsidian";
 import type { NotePort } from "../app/ports";
 import { basenameOf, joinPath, noteNameCandidate } from "../domain/notes";
 import type { StoreLocalState } from "../persistence/CpbaseStore";
 import type { DbFile, FileGateway, FileWriteResult } from "../persistence/gateway";
 import { isSafeId } from "../persistence/schema";
 
-// Obsidian implementations of the persistence and note ports.
+// Obsidian implementations of the persistence and note ports, and its secret storage.
 
 /**
  * The database file: read fresh from disk, written with vault.process.
@@ -135,6 +135,26 @@ export function deviceId(app: App): string {
 	const id = `d-${crypto.randomUUID().slice(0, 13)}`;
 	app.saveLocalStorage(key, id);
 	return id;
+}
+
+/**
+ * A token or password in Obsidian's secret storage (1.11.4+), never in the database or `data.json`: the TickTick token
+ * and the password of the calendar. The secret's id is a setting: Obsidian's secret field (`SecretComponent`) lets the
+ * user pick or create a secret and hands back its name. An empty id reads as none: removing the secret in the settings
+ * clears the id (the storage has no delete).
+ */
+export class StoredSecret {
+	constructor(
+		private readonly app: { secretStorage: Pick<SecretStorage, "getSecret"> },
+		private readonly secretId: () => string,
+	) {}
+
+	get(): string | null {
+		const id = this.secretId();
+		if (id === "") return null;
+		const v: unknown = this.app.secretStorage.getSecret(id);
+		return typeof v === "string" && v.length > 0 ? v : null;
+	}
 }
 
 /**

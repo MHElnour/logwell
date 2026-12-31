@@ -8,7 +8,8 @@ import { createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { DbSession, SYNC_CLOSE_WAIT_MS } from "../../src/obsidian/session";
 import { TickTickHttp } from "../../src/obsidian/tickTickHttp";
-import { LocalStorageTickTickDevice, LocalStorageTickTickPending, SecretStorageTickTickSecret } from "../../src/obsidian/tickTickPorts";
+import { StoredSecret } from "../../src/obsidian/gateways";
+import { LocalStorageTickTickDevice, LocalStorageTickTickPending } from "../../src/obsidian/tickTickPorts";
 import { TICKTICK_DEFAULT_SECRET_ID } from "../../src/app/settings";
 import { FakeTickTick } from "../app/fake-ticktick";
 import { FakeClock } from "../helpers";
@@ -357,7 +358,7 @@ describe("the token and device ports", () => {
 			const plugin = await loadPlugin(fake, "A.cpbase");
 			const app = plugin.session!.app;
 			expect(app.tickTickDevice).toBeInstanceOf(LocalStorageTickTickDevice);
-			expect(app.tickTickSecret).toBeInstanceOf(SecretStorageTickTickSecret);
+			expect(app.tickTickSecret).toBeInstanceOf(StoredSecret);
 			app.tickTickDevice.setEnabled(true);
 			expect(fake.app.loadLocalStorage("logwell-ticktick-device-db-a")).toBe(true);
 			expect(app.tickTickSecret.get()).toBeNull();

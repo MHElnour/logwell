@@ -3,19 +3,13 @@ import { SYNCED_LIST_OPEN_MAX } from "../app/taskIndex";
 import type { LinkOption } from "../app/tickTickLink";
 import type { FirstSyncPlan, PendingTrash } from "../app/syncModel";
 import { plural } from "../domain/text";
-import { el } from "./dom";
+import { button, el } from "./dom";
 import { openFormModal } from "./formModal";
 
 // The dialogs of the TickTick sync. Each form is plain DOM built by a function
 // (testable without a Modal) and each Modal wrapper only hosts one and resolves its answer. Styles: `.checkpoint-tt-dialog`.
 
 let seq = 0;
-
-function button(parent: HTMLElement, label: string, cta: boolean, onClick: () => void): HTMLButtonElement {
-	const b = el(parent, "button", cta ? "mod-cta" : "", { type: "button" }, label);
-	b.addEventListener("click", onClick);
-	return b;
-}
 
 /** TickTick's per-list limits, shown when linking. */
 const LIMITS_TEXT = `A synced list holds at most ${SYNCED_LIST_OPEN_MAX} open tasks, TickTick's per-list limit (99 on its free plan). Completed tasks don't count.`;

@@ -1,4 +1,6 @@
+import type { SettingNumberControl } from "obsidian";
 import type { EventBus } from "../app/events";
+import { DEFAULT_SETTINGS, SYNC_MINUTES_RANGE } from "../app/settings";
 import type { AppEvents, AppStore } from "../app/store";
 
 // When a sync with another service runs on this device: once when the database opens, every `pullMinutes`, 5 s after the
@@ -24,7 +26,6 @@ type FailureOf<R extends SyncOutcome> = R["failures"][number];
 
 export interface SyncSchedulerDeps<R extends SyncOutcome> {
 	store: AppStore;
-	sync: { sync(): Promise<R> };
 	/** The minutes between two pulls. Read at every scheduling. */
 	pullMinutes(): number;
 	timers: SchedulerTimers;
@@ -69,6 +70,8 @@ export abstract class SyncScheduler<R extends SyncOutcome> {
 
 	constructor(protected readonly deps: SyncSchedulerDeps<R>) {}
 
+	/** One sync of everything. */
+	protected abstract runSync(): Promise<R>;
 	/** Whether this device is set up to sync; the scheduler itself checks that the database is writable. */
 	protected abstract isSetUp(): boolean;
 	/** Whether a change of the data is one to push. The sync's own writes are not. */
@@ -76,8 +79,10 @@ export abstract class SyncScheduler<R extends SyncOutcome> {
 	/** The notice of "Sync now" when nothing failed. */
 	protected abstract readonly syncedText: string;
 	protected abstract failureText(failure: FailureOf<R>): string;
-	/** The settings line for an error the sync threw past its own handling. */
-	protected abstract thrownText(err: unknown): string;
+	/** The settings line for an error the sync threw past its own handling; null for the error's own message. */
+	protected thrownText(_err: unknown): string | null {
+		return null;
+	}
 
 	/** It is set up on this device and the database is writable. */
 	isActive(): boolean {
@@ -125,6 +130,16 @@ export abstract class SyncScheduler<R extends SyncOutcome> {
 	syncNow(): Promise<R | null> {
 		if (this.disposed || !this.isActive()) return Promise.resolve(null);
 		return this.trigger(true);
+	}
+
+	/** Whether a sync runs. */
+	get busy(): boolean {
+		return this.flight !== null;
+	}
+
+	/** Resolves once the sync that runs has ended and its result was told; at once when none runs. */
+	async idle(): Promise<void> {
+		await this.flight;
 	}
 
 	/** Stops every timer; no sync starts after this. One already running finishes (the session waits for it). */
@@ -225,11 +240,11 @@ export abstract class SyncScheduler<R extends SyncOutcome> {
 		this.clearPull();
 		let result: R | null = null;
 		try {
-			result = await this.deps.sync.sync();
+			result = await this.runSync();
 		} catch (err) {
 			if (!this.disposed) {
 				this.deps.error(err);
-				this.lastError = this.thrownText(err);
+				this.lastError = this.thrownText(err) ?? (err instanceof Error ? err.message : String(err));
 				this.events.emit("status", this.status());
 			}
 		}
@@ -274,4 +289,19 @@ export abstract class SyncScheduler<R extends SyncOutcome> {
 		if (this.pushTimer !== null) this.deps.timers.clear(this.pushTimer);
 		this.pushTimer = null;
 	}
+}
+
+/** The settings field for the minutes between two pulls. */
+export function syncMinutesControl(key: "tickTickPullMinutes", disabled: () => boolean): SettingNumberControl {
+	const { min, max } = SYNC_MINUTES_RANGE;
+	return {
+		type: "number",
+		key,
+		min,
+		max,
+		step: 1,
+		defaultValue: DEFAULT_SETTINGS[key],
+		disabled,
+		validate: (v) => (Number.isInteger(v) && v >= min && v <= max ? undefined : `Use a whole number from ${min} to ${max}.`),
+	};
 }

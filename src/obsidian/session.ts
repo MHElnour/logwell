@@ -14,7 +14,7 @@ import { accentClass } from "../ui/accent";
 import { mergeCopyAdvice } from "../ui/format";
 import type CheckpointPlugin from "../main";
 import { LocalStorageActiveTimer } from "./activeTimer";
-import { AdapterGateway, LocalStorageState, VaultDbFile, VaultNotes } from "./gateways";
+import { AdapterGateway, LocalStorageState, StoredSecret, VaultDbFile, VaultNotes } from "./gateways";
 import { type NoticeAction, actionNotice, plainNotice, showError } from "./notices";
 import { undoNotice } from "./undoNotice";
 import { LocalStorageReminderState } from "./reminderState";
@@ -22,7 +22,7 @@ import { LocalStorageRenameQueue } from "./renameQueue";
 import { REQUEST_TIMEOUT_MS } from "./http";
 import { TickTickHttp } from "./tickTickHttp";
 import { ConfirmationPrompter, type LinkFlowDeps, linkListFlow, unlinkListFlow } from "./tickTickFlow";
-import { LocalStorageTickTickDevice, LocalStorageTickTickPending, SecretStorageTickTickSecret } from "./tickTickPorts";
+import { LocalStorageTickTickDevice, LocalStorageTickTickPending } from "./tickTickPorts";
 import { askMissing, pickLinkOption, showFirstSyncPreview } from "./tickTickDialogs";
 import { TickTickScheduler } from "./tickTickScheduler";
 
@@ -107,7 +107,7 @@ export class DbSession {
 			new LocalStorageActiveTimer(obsidian),
 			{ deviceId: () => plugin.deviceId, discardShortFocus: () => plugin.settings.discardShortFocus },
 			new LocalStorageReminderState(obsidian),
-			new SecretStorageTickTickSecret(obsidian, () => plugin.settings.tickTickSecretId),
+			new StoredSecret(obsidian, () => plugin.settings.tickTickSecretId),
 			// No database id until the store is open: the switch then reads off and setEnabled does nothing.
 			new LocalStorageTickTickDevice(obsidian, () =>
 				this.store.isLoaded ? this.app.store.storableDbId() : null,
