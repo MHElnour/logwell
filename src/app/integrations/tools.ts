@@ -464,65 +464,30 @@ export function getOverviewTool(
 	// "[]" around the lists takes two bytes.
 	const fittedLists = fitItems(allListItems, OVERVIEW_LISTS_MAX_BYTES - 2, fitOverviewList);
 	const lists = fittedLists.kept;
-	let listsTruncated = lists.length < allListItems.length;
-	let anySectionsTruncated = fittedLists.lastTrimmed;
+	const listsTruncated = lists.length < allListItems.length;
 
-	const buildResult = (keptLists: OverviewListItem[], keptTags: OverviewTagItem[], lTrunc: boolean, tTrunc: boolean, secTrunc: boolean): OverviewResult => {
-		const truncated = lTrunc || tTrunc || secTrunc;
+	const buildResult = (tags: OverviewTagItem[], tagsTruncated: boolean): OverviewResult => {
+		const truncated = listsTruncated || tagsTruncated || fittedLists.lastTrimmed;
 		return {
 			today: ctx.today,
 			displayZone: ctx.zone,
 			weekStart,
 			readOnly,
 			counts,
-			lists: keptLists,
-			tags: keptTags,
+			lists,
+			tags,
 			truncated,
-			...(lTrunc ? { listsTruncated: true, totalLists: allListItems.length } : {}),
-			...(tTrunc ? { tagsTruncated: true, totalTags: visibleTags.size } : {}),
+			...(listsTruncated ? { listsTruncated: true, totalLists: allListItems.length } : {}),
+			...(tagsTruncated ? { tagsTruncated: true, totalTags: visibleTags.size } : {}),
 			...(truncated ? { truncationHint: hint } : {}),
 		};
 	};
 
-	// Measure base size with worst-case truncation fields included so tags fit cleanly inside 32 KB.
-	const baseBytes = jsonBytes(buildResult(lists, [], listsTruncated, true, anySectionsTruncated));
-	const fittedTags = fitItems(allTagItems, MAX_RESPONSE_BYTES - baseBytes, fitOverviewTag);
-	const tags = fittedTags.kept;
-	let tagsTruncated = fittedTags.lastTrimmed || tags.length < allTagItems.length;
-
-	let result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
-	while (jsonBytes(result) > MAX_RESPONSE_BYTES && tags.length > 0) {
-		const last = tags[tags.length - 1]!;
-		if (last.children.length > 0) {
-			tags[tags.length - 1] = {
-				...last,
-				children: last.children.slice(0, -1),
-				childrenTruncated: true,
-				totalChildren: last.totalChildren ?? last.children.length,
-			};
-		} else {
-			tags.pop();
-		}
-		tagsTruncated = true;
-		result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
-	}
-	while (jsonBytes(result) > MAX_RESPONSE_BYTES && lists.length > 0) {
-		const last = lists[lists.length - 1]!;
-		if (last.sections.length > 0) {
-			lists[lists.length - 1] = {
-				...last,
-				sections: last.sections.slice(0, -1),
-				sectionsTruncated: true,
-				totalSections: last.totalSections ?? last.sections.length,
-			};
-			anySectionsTruncated = true;
-		} else {
-			lists.pop();
-			listsTruncated = true;
-		}
-		result = buildResult(lists, tags, listsTruncated, tagsTruncated, anySectionsTruncated);
-	}
-	return { ok: true, data: result };
+	// The lists stop at 20 KB, so the rest of the answer always leaves room under 32 KB. Measured with the fields of
+	// cut tags, so that the tags that fit stay fitting.
+	const baseBytes = jsonBytes(buildResult([], true));
+	const { kept: tags, lastTrimmed } = fitItems(allTagItems, MAX_RESPONSE_BYTES - baseBytes, fitOverviewTag);
+	return { ok: true, data: buildResult(tags, lastTrimmed || tags.length < allTagItems.length) };
 }
 
 // -- logwell_find_tasks ---------------------------------------------------------------
@@ -994,41 +959,30 @@ function buildPage(
 		...(truncated ? { truncationHint: hint } : {}),
 	});
 
-	// Reserve budget for the envelope including a realistic cursor and truncationHint.
-	const worstCursor = rows.length > 0 ? encodeCursor(rows[0]!, sort, view) : "";
-	const envelopeBytes = jsonBytes(buildEnvelope([], true, worstCursor + "00000000", true));
+	// What stands around the items of a page that stops early, without its cursor.
+	const frameBytes = jsonBytes(buildEnvelope([], true, "", true));
 
 	const items: (TaskSummaryItem | TaskDetailedItem)[] = [];
-	const keptRows: FindRow[] = [];
 	let itemsBytes = 0;
 	let truncated = false;
+	let lastCursor: string | null = null;
 
 	for (const row of rows.slice(0, limit)) {
 		const formatted = format(row.task);
 		const itemBytes = jsonBytes(formatted) + (items.length > 0 ? 1 : 0);
-		if (items.length > 0 && envelopeBytes + itemsBytes + itemBytes > MAX_RESPONSE_BYTES) {
+		// The page would end here with this row's cursor, which is ASCII: a byte per character.
+		const cursor = encodeCursor(row, sort, view);
+		if (items.length > 0 && frameBytes + cursor.length + itemsBytes + itemBytes > MAX_RESPONSE_BYTES) {
 			truncated = true;
 			break;
 		}
 		items.push(formatted);
-		keptRows.push(row);
+		lastCursor = cursor;
 		itemsBytes += itemBytes;
 	}
 
-	let hasMore = truncated || rows.length > keptRows.length;
-	let nextCursor = hasMore && keptRows.length > 0 ? encodeCursor(keptRows[keptRows.length - 1]!, sort, view) : null;
-	let result = buildEnvelope(items, hasMore, nextCursor, truncated);
-
-	while (jsonBytes(result) > MAX_RESPONSE_BYTES && items.length > 1) {
-		items.pop();
-		keptRows.pop();
-		truncated = true;
-		hasMore = true;
-		nextCursor = encodeCursor(keptRows[keptRows.length - 1]!, sort, view);
-		result = buildEnvelope(items, hasMore, nextCursor, truncated);
-	}
-
-	return result;
+	const hasMore = truncated || rows.length > items.length;
+	return buildEnvelope(items, hasMore, hasMore ? lastCursor : null, truncated);
 }
 
 export function findTasksTool(
@@ -1120,6 +1074,7 @@ export function getTaskTool(
 	const buildTaskResult = (
 		keptSubtasks: { readonly id: ID; readonly title: string; readonly status: TaskStatus }[],
 		truncated: boolean,
+		shown = keptSubtasks.length,
 	): TaskDetailResult => ({
 		today: ctx.today,
 		displayZone: ctx.zone,
@@ -1133,24 +1088,16 @@ export function getTaskTool(
 		truncated,
 		...(truncated
 			? {
-					truncationHint: `Showing ${keptSubtasks.length} of ${allSubtasks.length} subtasks to stay within the size limit. Use logwell_find_tasks to inspect remaining tasks.`,
+					truncationHint: `Showing ${shown} of ${allSubtasks.length} subtasks to stay within the size limit. Use logwell_find_tasks to inspect remaining tasks.`,
 				}
 			: {}),
 	});
 
 	const cappedSubtasks = allSubtasks.slice(0, MAX_SUBTASKS).map((st) => ({ id: st.id, title: st.title, status: st.status }));
-	const baseBytes = jsonBytes(buildTaskResult([], true));
+	// Measured with the largest number of subtasks the hint can name.
+	const baseBytes = jsonBytes(buildTaskResult([], true, cappedSubtasks.length));
 	const subtasks = fitItems(cappedSubtasks, MAX_RESPONSE_BYTES - baseBytes, fitWhole).kept;
-	let truncated = subtasks.length < allSubtasks.length;
-
-	let result = buildTaskResult(subtasks, truncated);
-	while (jsonBytes(result) > MAX_RESPONSE_BYTES && subtasks.length > 0) {
-		subtasks.pop();
-		truncated = true;
-		result = buildTaskResult(subtasks, truncated);
-	}
-
-	return { ok: true, data: result };
+	return { ok: true, data: buildTaskResult(subtasks, subtasks.length < allSubtasks.length) };
 }
 
 // -- Dispatch metadata ----------------------------------------------------------------

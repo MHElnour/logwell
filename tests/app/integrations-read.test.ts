@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { pruneKeyLists } from "../../src/app/integrations/keys";
-import type { TaskDetailedItem } from "../../src/app/integrations/tools";
+import { MAX_RESPONSE_BYTES, OVERVIEW_LISTS_MAX_BYTES, type TaskDetailedItem } from "../../src/app/integrations/tools";
 import { completedRows, emptyFilter, thisWeekRange } from "../../src/domain/queries";
-import { INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
+import { type ID, INBOX_ID, type RepeatRule, type WeekStart } from "../../src/domain/types";
 import { makeReadOnly } from "./harness";
-import { expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
+import { type IntegrationsHarness, expectOk, expectToolError, integrationsHarness, seedReadWorkspace } from "./integrations-harness";
 
 const utf8Bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -548,6 +548,109 @@ describe("#282: logwell_get_task", () => {
 		expect(capped.task.subtasks).toHaveLength(100);
 		expect(capped.task.subtaskCount).toBe(105);
 		expect(capped.truncationHint).toContain("105");
+	});
+});
+
+describe("the read tools at the size limit", () => {
+	/** Makes the titles of these tasks `bytes` longer in all, within the 500 characters a title may have. */
+	async function lengthenTitles(h: IntegrationsHarness, ids: readonly ID[], bytes: number): Promise<void> {
+		let left = bytes;
+		for (const id of ids) {
+			const { title } = h.app.store.state.tasks.get(id)!;
+			const more = Math.min(left, 500 - title.length);
+			if (more > 0) await h.app.tasks.update(id, { title: title + "y".repeat(more) });
+			left -= more;
+		}
+		expect(left).toBe(0);
+	}
+
+	async function lengthenName(h: IntegrationsHarness, listId: ID, bytes: number): Promise<void> {
+		await h.app.categories.update(listId, { name: h.app.store.state.categories.get(listId)!.name + "e".repeat(bytes) });
+	}
+
+	it.each([
+		{ cursors: "alike", longLaterKeys: false },
+		{ cursors: "longer at the end than at the start", longLaterKeys: true },
+	])("find_tasks holds a task that ends exactly on 32 KB and not one byte past it, cursors $cursors", async ({ longLaterKeys }) => {
+		const h = await integrationsHarness();
+		const ids: ID[] = [];
+		for (let i = 0; i < 90; i++) ids.push((await h.app.tasks.create({ title: `${i} ${"x".repeat(250)}` })).task.id);
+		// Sort keys of one length make every cursor the same length, unless the later ones are made long.
+		const tasks = new Map(h.store.data.tasks);
+		const changed = ids.map((id, i) => ({ ...tasks.get(id)!, sortKey: `k${String(i).padStart(3, "0")}${longLaterKeys && i >= 10 ? "0".repeat(120) : ""}` }));
+		for (const task of changed) tasks.set(task.id, task);
+		h.store.commit({ ...h.store.data, tasks }, changed.map((task) => ({ c: "tasks" as const, id: task.id, v: task })));
+		const key = h.key();
+		const read = (cursor?: string) => expectOk(h.findTasks(key, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }));
+		const first = read();
+		const kept = first.items.length;
+
+		await lengthenTitles(h, ids, MAX_RESPONSE_BYTES - utf8Bytes(first));
+		const full = read();
+		expect([full.items.length, utf8Bytes(full)]).toEqual([kept, MAX_RESPONSE_BYTES]);
+
+		await lengthenTitles(h, ids, 1);
+		const over = read();
+		expect(over.items).toHaveLength(kept - 1);
+		expect(utf8Bytes(over)).toBeLessThanOrEqual(MAX_RESPONSE_BYTES);
+		expect(read(over.nextCursor!).items[0]!.id).toBe(ids[kept - 1]);
+	});
+
+	it("get_task holds a subtask that ends exactly on 32 KB and not one byte past it", async () => {
+		const h = await integrationsHarness();
+		const parent = (await h.app.tasks.create({ title: "Parent" })).task;
+		const ids: ID[] = [];
+		for (let i = 0; i < 90; i++) ids.push((await h.app.tasks.create({ title: `${i} ${"x".repeat(400)}`, parentId: parent.id })).task.id);
+		const key = h.key();
+		const read = () => expectOk(h.getTask(key, { task_id: parent.id }));
+		const first = read();
+		const kept = first.task.subtasks.length;
+
+		await lengthenTitles(h, ids, MAX_RESPONSE_BYTES - utf8Bytes(first));
+		const full = read();
+		expect([full.task.subtasks.length, utf8Bytes(full)]).toEqual([kept, MAX_RESPONSE_BYTES]);
+
+		await lengthenTitles(h, ids, 1);
+		const over = read();
+		expect(over.task.subtasks).toHaveLength(kept - 1);
+		expect(over.truncationHint).toContain(`Showing ${kept - 1} of 90 subtasks`);
+		expect(utf8Bytes(over)).toBeLessThanOrEqual(MAX_RESPONSE_BYTES);
+	});
+
+	it("get_overview holds a list that ends exactly on 20 KB of lists and not one byte past it", async () => {
+		const h = await integrationsHarness();
+		const ids: ID[] = [];
+		for (let i = 0; i < 90; i++) ids.push((await h.app.categories.create(`${i} ${"n".repeat(300)}`)).id);
+		const key = h.key();
+		const read = () => expectOk(h.overview(key));
+		const first = read();
+		const kept = first.lists.length;
+
+		await lengthenName(h, ids[0]!, OVERVIEW_LISTS_MAX_BYTES - utf8Bytes(first.lists));
+		const full = read();
+		expect([full.lists.length, utf8Bytes(full.lists)]).toEqual([kept, OVERVIEW_LISTS_MAX_BYTES]);
+
+		await lengthenName(h, ids[0]!, 1);
+		expect(read().lists).toHaveLength(kept - 1);
+	});
+
+	it("get_overview holds a tag that ends exactly on 32 KB and not one byte past it", async () => {
+		const h = await integrationsHarness();
+		const home = await h.app.categories.create("Home");
+		for (let i = 0; i < 300; i++) await h.app.tags.create(`tag-${String(i).padStart(3, "0")}-${"t".repeat(50)}`);
+		const key = h.key();
+		const read = () => expectOk(h.overview(key));
+		const first = read();
+		const kept = first.tags.length;
+
+		await lengthenName(h, home.id, MAX_RESPONSE_BYTES - utf8Bytes(first));
+		const full = read();
+		expect([full.tags.length, utf8Bytes(full)]).toEqual([kept, MAX_RESPONSE_BYTES]);
+
+		await lengthenName(h, home.id, 1);
+		const over = read();
+		expect(over.tags).toHaveLength(kept - 1);
+		expect(utf8Bytes(over)).toBeLessThanOrEqual(MAX_RESPONSE_BYTES);
 	});
 });
 
