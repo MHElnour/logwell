@@ -4820,18 +4820,15 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	text-decoration: line-through;
 }
 
-/* A short block (under 45 visible minutes) is one line: a fixed one-line body, so a time that does
-   not fit after the title wraps below the box and is hidden whole, never cut mid-glyph. The title
-   ellipsizes first; the time follows only if it fits. The body is one line tall, so the hover tint
-   moves to the block itself. */
+/* A short block (under 45 visible minutes) is one line: its body is one line tall, so a time that does
+   not fit after the title wraps below the box, where the body hides it whole, never cut mid-glyph. The
+   title ellipsizes first; the time follows only if it fits. With a body that low, the hover tint moves
+   to the block itself. */
 .checkpoint-view .cp-cal-entry.is-short .cp-cal-entry-body {
-	flex-wrap: wrap;
-	align-content: flex-start;
 	height: 1.4em;
 	margin-top: 1px;
 	padding-top: 0;
 	padding-bottom: 0;
-	overflow: hidden;
 }
 
 .checkpoint-view .cp-cal-entry.is-short:hover {
@@ -4883,6 +4880,25 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	max-width: calc(100% - 18px);
 }
 
+/* The icon of a repeating task, before its title. */
+.checkpoint-view .cp-cal-repeat {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	color: var(--cp-purple-text);
+}
+
+.checkpoint-view .cp-cal-repeat svg {
+	width: 11px;
+	height: 11px;
+}
+
+/* The entry body wraps (a tall block puts the time on the next line): a title as wide as the body would drop below
+   the icon, out of a one-line short block. It leaves the icon and the body's 6 px gap their room, and ellipsizes. */
+.checkpoint-view .cp-cal-repeat + .cp-cal-entry-text {
+	max-width: calc(100% - 17px);
+}
+
 /* Past open entries: red left edge and muted text on the neutral fill. Missed deadlines turn red. */
 .checkpoint-view .cp-cal-entry.is-past {
 	--cp-cal-edge: var(--cp-red);
@@ -4900,8 +4916,10 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	text-decoration: line-through;
 }
 
-.checkpoint-view .cp-cal-entry.is-completed .cp-cal-entry-text {
-	text-decoration: line-through;
+/* The task's own entry is solid; a preview of a coming date of its repeat is faded, with a dashed edge. */
+.checkpoint-view .cp-cal-entry.is-future {
+	opacity: 0.55;
+	border-left-style: dashed;
 }
 
 /* Selected: 1 px accent outline; fill and left edge stay. Under the current-time line (z-index 3). */
@@ -5207,30 +5225,9 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	padding: 0 6px;
 }
 
-.checkpoint-view .cp-cal-more {
-	align-self: flex-start;
-	display: inline-flex;
-	align-items: center;
-	min-height: var(--cp-link-h);
-	height: auto;
-	padding: 0 6px;
-	border: none;
-	box-shadow: none;
-	background: none;
-	color: var(--text-faint);
-	font-size: 11.5px;
-	cursor: pointer;
-}
-
-.checkpoint-view .cp-cal-more:hover {
-	background: none;
-	box-shadow: none;
-	color: var(--text-normal);
-	text-decoration: underline;
-}
-
-/* The week's all-day row shows three entries per day, then "+k more" (expands the whole row) and,
-   while expanded, "Show less". Styled like the month's "+k more". */
+/* The "+k more" of a month day (it opens the week) and of the week's all-day row, which shows three entries
+   per day (it expands the whole row), and that row's "Show less". */
+.checkpoint-view .cp-cal-more,
 .checkpoint-view .cp-cal-allday-more,
 .checkpoint-view .cp-cal-allday-less {
 	align-self: flex-start;
@@ -5238,7 +5235,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	align-items: center;
 	min-height: var(--cp-link-h);
 	height: auto;
-	padding: 2px 6px;
+	padding: 1px 6px;
 	border: none;
 	box-shadow: none;
 	background: none;
@@ -5247,6 +5244,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	cursor: pointer;
 }
 
+.checkpoint-view .cp-cal-more:hover,
 .checkpoint-view .cp-cal-allday-more:hover,
 .checkpoint-view .cp-cal-allday-less:hover {
 	background: none;
@@ -5286,6 +5284,110 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--size-4-2);
+}
+
+/* -- Drag and drop ---------------------------------------------------------- */
+
+/* Mouse and pen only; touch keeps scrolling. */
+
+/* What can be dragged shows it. A deadline and a preview of a coming date only open: they keep the pointer of
+   every entry. */
+.checkpoint-view .cp-calendar .cp-cal-entry:not(.is-deadline, .is-fixed) {
+	cursor: grab;
+}
+
+/* While a drag is active: no text selection, a grabbing cursor, no hover tints under the pointer. */
+.checkpoint-view .cp-calendar.is-dragging {
+	user-select: none;
+	cursor: grabbing;
+}
+
+.checkpoint-view .cp-calendar.is-dragging .cp-cal-entry:not(.is-deadline) {
+	cursor: grabbing;
+}
+
+/* The original stays in place, dimmed, so the move reads as a preview. */
+.checkpoint-view .cp-cal-entry.is-dragging {
+	opacity: 0.45;
+}
+
+/* A repeating task that is dragged fades further than another one. */
+.checkpoint-view .cp-cal-entry.is-repeat.is-dragging {
+	opacity: 0.35;
+}
+
+/* Where a drop would land: the day column, the all-day cell or the month cell. */
+.checkpoint-view .cp-cal-daycol.is-drop-target,
+.checkpoint-view .cp-cal-allday-cell.is-drop-target,
+.checkpoint-view .cp-cal-cell.is-drop-target {
+	background-color: var(--cp-accent-soft-on);
+	box-shadow: inset 0 0 0 2px var(--cp-accent);
+}
+
+/* A drop that is not supported (a timed block on the all-day row, a date entry on the grid), or a day a date cannot move to. */
+.checkpoint-view .cp-cal-daycol.is-drop-refused,
+.checkpoint-view .cp-cal-allday-cell.is-drop-refused,
+.checkpoint-view .cp-cal-cell.is-drop-refused {
+	background-color: var(--cp-red-soft);
+	box-shadow: inset 0 0 0 2px var(--cp-red);
+	cursor: not-allowed;
+}
+
+/* The target block: the slot a drop would use, with its time. */
+.checkpoint-view .cp-cal-ghost {
+	position: absolute;
+	left: 1px;
+	right: 1px;
+	top: calc(var(--cp-cal-hour) * var(--cp-start) / 60);
+	height: calc(var(--cp-cal-hour) * var(--cp-len) / 60 - 2px);
+	min-height: 20px;
+	box-sizing: border-box;
+	padding: 2px 6px;
+	overflow: hidden;
+	border: 2px dashed var(--cp-accent);
+	border-radius: 7px;
+	background: var(--cp-accent-soft);
+	color: var(--text-normal);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	font-weight: var(--font-semibold);
+	/* Under the sticky header (5), over the current-time line (3) and blocks (1-2). */
+	z-index: 4;
+	pointer-events: none;
+}
+
+.checkpoint-view .cp-cal-ghost-time {
+	display: block;
+	white-space: nowrap;
+}
+
+/* The bottom edge of a timed block: an 8 px strip that shows a grip on hover and while resizing. */
+.checkpoint-view .cp-cal-entry .cp-cal-resize {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	/* A 15 or 30 minute block keeps room to grab the block itself. */
+	height: min(8px, 33%);
+	cursor: ns-resize;
+}
+
+.checkpoint-view .cp-cal-entry .cp-cal-resize::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	bottom: 2px;
+	width: 20px;
+	height: 3px;
+	margin-left: -10px;
+	border-radius: 2px;
+	background: var(--text-muted);
+	opacity: 0;
+}
+
+.checkpoint-view .cp-cal-entry:hover .cp-cal-resize::after,
+.checkpoint-view .cp-calendar.is-dragging .cp-cal-entry.is-dragging .cp-cal-resize::after {
+	opacity: 0.6;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -5660,111 +5762,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 /* == end M4 matrix == */
-
-/* == M4 drag == */
-
-/* Calendar drag and drop. Mouse and pen only; touch keeps scrolling.
-   Theme variables only. The ghost uses the block geometry (--cp-start and --cp-len in minutes). */
-
-/* The one-line hint the press gives: blocks and entries can be dragged. */
-.checkpoint-view .cp-calendar .cp-cal-entry:not(.is-deadline) {
-	cursor: grab;
-}
-
-.checkpoint-view .cp-calendar .cp-cal-entry.is-deadline {
-	cursor: pointer;
-}
-
-/* While a drag is active: no text selection, a grabbing cursor, no hover tints under the pointer. */
-.checkpoint-view .cp-calendar.is-dragging {
-	user-select: none;
-	cursor: grabbing;
-}
-
-.checkpoint-view .cp-calendar.is-dragging .cp-cal-entry:not(.is-deadline) {
-	cursor: grabbing;
-}
-
-/* The original stays in place, dimmed, so the move reads as a preview. */
-.checkpoint-view .cp-cal-entry.is-dragging {
-	opacity: 0.45;
-}
-
-/* Where a drop would land: the day column, the all-day cell or the month cell. */
-.checkpoint-view .cp-cal-daycol.is-drop-target,
-.checkpoint-view .cp-cal-allday-cell.is-drop-target,
-.checkpoint-view .cp-cal-cell.is-drop-target {
-	background-color: var(--cp-accent-soft-on);
-	box-shadow: inset 0 0 0 2px var(--cp-accent);
-}
-
-/* A drop that is not supported (a timed block on the all-day row, a date entry on the grid), or a day a date cannot move to. */
-.checkpoint-view .cp-cal-daycol.is-drop-refused,
-.checkpoint-view .cp-cal-allday-cell.is-drop-refused,
-.checkpoint-view .cp-cal-cell.is-drop-refused {
-	background-color: var(--cp-red-soft);
-	box-shadow: inset 0 0 0 2px var(--cp-red);
-	cursor: not-allowed;
-}
-
-/* The target block: the slot a drop would use, with its time. */
-.checkpoint-view .cp-cal-ghost {
-	position: absolute;
-	left: 1px;
-	right: 1px;
-	top: calc(var(--cp-cal-hour) * var(--cp-start) / 60);
-	height: calc(var(--cp-cal-hour) * var(--cp-len) / 60 - 2px);
-	min-height: 20px;
-	box-sizing: border-box;
-	padding: 2px 6px;
-	overflow: hidden;
-	border: 2px dashed var(--cp-accent);
-	border-radius: 7px;
-	background: var(--cp-accent-soft);
-	color: var(--text-normal);
-	font-size: 11px;
-	font-variant-numeric: tabular-nums;
-	font-weight: var(--font-semibold);
-	/* Under the sticky header (5), over the current-time line (3) and blocks (1-2). */
-	z-index: 4;
-	pointer-events: none;
-}
-
-.checkpoint-view .cp-cal-ghost-time {
-	display: block;
-	white-space: nowrap;
-}
-
-/* The bottom edge of a timed block: an 8 px strip that shows a grip on hover and while resizing. */
-.checkpoint-view .cp-cal-entry .cp-cal-resize {
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	/* A 15 or 30 minute block keeps room to grab the block itself. */
-	height: min(8px, 33%);
-	cursor: ns-resize;
-}
-
-.checkpoint-view .cp-cal-entry .cp-cal-resize::after {
-	content: "";
-	position: absolute;
-	left: 50%;
-	bottom: 2px;
-	width: 20px;
-	height: 3px;
-	margin-left: -10px;
-	border-radius: 2px;
-	background: var(--text-muted);
-	opacity: 0;
-}
-
-.checkpoint-view .cp-cal-entry:hover .cp-cal-resize::after,
-.checkpoint-view .cp-calendar.is-dragging .cp-cal-entry.is-dragging .cp-cal-resize::after {
-	opacity: 0.6;
-}
-
-/* == end M4 drag == */
 
 /* == K1a list drag == */
 
@@ -9477,8 +9474,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* == M7 recurrence == */
 
-/* Repeating tasks: the repeat picker, the Repeat field, the purple repeat chip of a row or card and the calendar's
-   coming dates. Theme variables only. The picker lives inside a `.cp-pop` (the date popover, a
+/* Repeating tasks: the repeat picker, the Repeat field and the purple repeat chip of a row or card. Theme variables
+   only. The picker lives inside a `.cp-pop` (the date popover, a
    popover of the details or its own panel in Quick Add's "All fields"), so the popover's button reset applies and these
    rules are one class stronger where they restyle a button. Its fields, switches, options and last line have the look of
    every popover, further up. The Repeat field is in "All fields" only; the picker is in the view too. */
@@ -9822,42 +9819,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* The repeat mark of a row or a card is the icon alone, laid out like every mark of the meta line; its label (a hover)
    says the rule. */
-
-/* -- Calendar repeats -------------------------------------------------------------------------------- */
-
-/* The task's own entry solid; a preview of a coming date faded with a dashed edge. */
-.checkpoint-view .cp-cal-entry.is-future {
-	opacity: 0.55;
-	border-left-style: dashed;
-}
-
-/* A preview of a coming date is not draggable: it opens, it does not grab. */
-.checkpoint-view .cp-calendar:not(.is-dragging) .cp-cal-entry.is-fixed {
-	cursor: pointer;
-}
-
-/* A repeating task that is dragged fades further than another one. */
-.checkpoint-view .cp-cal-entry.is-repeat.is-dragging {
-	opacity: 0.35;
-}
-
-.checkpoint-view .cp-cal-repeat {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	color: var(--cp-purple-text);
-}
-
-.checkpoint-view .cp-cal-repeat svg {
-	width: 11px;
-	height: 11px;
-}
-
-/* The entry body wraps (a tall block puts the time on the next line): a title as wide as the body would drop below
-   the icon, out of a one-line short block. It leaves the icon and the body's 6 px gap their room, and ellipsizes. */
-.checkpoint-view .cp-cal-repeat + .cp-cal-entry-text {
-	max-width: calc(100% - 17px);
-}
 
 /* == end M7 recurrence == */
 

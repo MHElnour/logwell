@@ -29,18 +29,7 @@ describe("the repeat stylesheet section", () => {
 		expect(cssBlock(".checkpoint-habit-dialog .cp-habit-switch {")).toMatch(/--cp-switch-w:\s*40px;\s*--cp-switch-h:\s*24px;\s*--cp-switch-inset:\s*3px;\s*--cp-switch-off:\s*var\(--background-modifier-border\)/);
 	});
 
-	it("#218: a calendar entry's title sits beside its repeat icon, leaving the icon and the gap its room", () => {
-		// The body wraps (a tall block puts the time on the next line): a title as wide as the body would drop below the
-		// icon, out of a one-line short block.
-		const icon = /\.cp-cal-repeat svg\s*\{[^}]*width:\s*(\d+)px/.exec(bare);
-		const rule = /\.cp-cal-repeat \+ \.cp-cal-entry-text\s*\{([^}]*)\}/.exec(bare);
-		expect(rule, "title after the repeat icon").not.toBeNull();
-		const room = /max-width:\s*calc\(100% - (\d+)px\)/.exec(rule![1]!);
-		// The icon, plus the body's 6 px gap.
-		expect(Number(room?.[1])).toBe(Number(icon?.[1]) + 6);
-	});
-
-	it("styles every part of the picker, the chip and the calendar states", () => {
+	it("styles every part of the picker and the chip", () => {
 		for (const cls of [
 			".cp-repeat-presets",
 			".cp-repeat-custom",
@@ -55,13 +44,9 @@ describe("the repeat stylesheet section", () => {
 			".cp-repeat-switch",
 			".cp-repeat-end",
 			".cp-repeat-sum.is-problem",
-			".cp-cal-entry.is-future",
-			".cp-cal-repeat",
 		]) {
 			expect(bare, cls).toContain(cls);
 		}
-		// Future occurrences: faded, with a dashed edge.
-		expect(section).toMatch(/\.cp-cal-entry\.is-future\s*\{[^}]*opacity:[^}]*border-left-style:\s*dashed/);
 	});
 
 	it("the row's repeat mark has no fill, and the typed and picked repeat chips are neutral with purple icons", () => {

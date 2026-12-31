@@ -74,6 +74,15 @@ describe("calendar stylesheet section", () => {
 		expect(section).toMatch(/\.cp-cal-entry\.is-completed\s*\{[^}]*line-through/);
 	});
 
+	it("#218: a calendar entry's title sits beside its repeat icon, leaving the icon and the gap its room", () => {
+		// The body wraps (a tall block puts the time on the next line): a title as wide as the body would drop below the
+		// icon, out of a one-line short block.
+		const icon = /\.cp-cal-repeat svg\s*\{[^}]*width:\s*(\d+)px/.exec(section);
+		const room = /max-width:\s*calc\(100% - (\d+)px\)/.exec(cssBlock(".checkpoint-view .cp-cal-repeat + .cp-cal-entry-text {", section));
+		// The icon, plus the body's 6 px gap.
+		expect(Number(room?.[1])).toBe(Number(icon?.[1]) + 6);
+	});
+
 	it("#247: calendar header keeps non-wrapping buttons and compacts Unscheduled below 1160 px so 900 px stays on one row", () => {
 		const btn = cssBlock(".checkpoint-view .cp-bordered-button {");
 		expect(btn).toMatch(/white-space:\s*nowrap/);
@@ -175,7 +184,7 @@ describe("calendar stylesheet section", () => {
 		],
 		[
 			"coming date of a repeat",
-			"M7 recurrence",
+			"M3 calendar",
 			".checkpoint-view .cp-cal-entry.is-future {",
 			[/opacity:\s*0\.55/, /border-left-style:\s*dashed/],
 			[/--cp-cal-bg/],
@@ -206,8 +215,7 @@ describe("calendar stylesheet section", () => {
 		expect(cssBlock(".checkpoint-view .cp-cal-entry.is-month .cp-cal-entry-body {", section)).toMatch(/padding:\s*0 6px/);
 		expect(css).toContain("--cp-card-shadow: 0 1px 2px var(--background-modifier-box-shadow);");
 		expect(css).not.toContain("--cp-cal-link-h");
-		expect(cssBlock(".checkpoint-view .cp-cal-more {", section)).toMatch(/min-height:\s*var\(--cp-link-h\)/);
-		expect(cssBlock(".checkpoint-view .cp-cal-allday-more,", section)).toMatch(/min-height:\s*var\(--cp-link-h\)/);
+		expect(cssBlock(".checkpoint-view .cp-cal-more,", section)).toMatch(/min-height:\s*var\(--cp-link-h\)/);
 	});
 });
 
@@ -236,7 +244,7 @@ describe("initial scroll", () => {
 
 describe("all-day overflow and short blocks (stylesheet)", () => {
 	it("styles the +k more and Show less controls like the month's, with a focus ring", () => {
-		expect(section).toMatch(/\.cp-cal-allday-more,\s*\.checkpoint-view \.cp-cal-allday-less\s*\{/);
+		expect(section).toMatch(/\.cp-cal-more,\s*\.checkpoint-view \.cp-cal-allday-more,\s*\.checkpoint-view \.cp-cal-allday-less\s*\{/);
 		expect(section).toMatch(/\.cp-cal-allday-more:focus-visible/);
 		expect(section).toMatch(/\.cp-cal-allday-less:focus-visible/);
 	});
@@ -245,11 +253,12 @@ describe("all-day overflow and short blocks (stylesheet)", () => {
 		const rule = /\.cp-cal-entry\.is-short \.cp-cal-entry-body\s*\{([^}]*)\}/.exec(section);
 		expect(rule, "short block body rule").not.toBeNull();
 		expect(rule![1]).toMatch(/height:\s*1\.4em/);
-		expect(rule![1]).toMatch(/overflow:\s*hidden/);
-		expect(rule![1]).toMatch(/align-content:\s*flex-start/);
-		expect(section).toMatch(/\.cp-cal-entry-text\s*\{[^}]*text-overflow:\s*ellipsis/);
 		// The time wraps out of the one-line box (hidden) instead of being cut mid-glyph.
-		expect(rule![1]).toMatch(/flex-wrap:\s*wrap/);
+		const body = cssBlock(".checkpoint-view .cp-cal-entry-body {", section);
+		expect(body).toMatch(/overflow:\s*hidden/);
+		expect(body).toMatch(/align-content:\s*flex-start/);
+		expect(body).toMatch(/flex-wrap:\s*wrap/);
+		expect(section).toMatch(/\.cp-cal-entry-text\s*\{[^}]*text-overflow:\s*ellipsis/);
 	});
 
 	it("keeps the hover feedback on a short block, whose body is only one line tall", () => {
