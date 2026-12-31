@@ -339,6 +339,9 @@ export interface CalDavEvent extends CalDavEntry {
 /** Whether a calendar is still there, and a text that changes with every change in it (null when the server has none). */
 export type CalDavState = { exists: false } | { exists: true; version: string | null };
 
+/** Events a `CalDavApi` reads with one request. */
+export const EVENTS_PER_READ = 50;
+
 /**
  * A calendar server (CalDAV). Each method throws `CalDavError` on failure and never retries; the sync decides what a
  * failure means. A list is complete or it is an error: an event missing from an answer is never read as deleted.

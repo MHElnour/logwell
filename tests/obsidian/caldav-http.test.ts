@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import type { RequestUrlParam } from "obsidian";
 import { describe, expect, it } from "vitest";
-import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalDavLogin, type CalDavState } from "../../src/app/ports";
-import { CalDavHttp, EVENTS_PER_READ } from "../../src/obsidian/caldavHttp";
+import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalDavLogin, type CalDavState, EVENTS_PER_READ } from "../../src/app/ports";
+import { CalDavHttp } from "../../src/obsidian/caldavHttp";
 import type { HttpRequest } from "../../src/obsidian/http";
 
 // The calendar client on a fake `requestUrl` (#37). The answers are what Radicale and Nextcloud really send. The timeout

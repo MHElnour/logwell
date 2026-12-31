@@ -8,6 +8,7 @@ import {
 	type CalDavEvent,
 	type CalDavLogin,
 	type CalDavState,
+	EVENTS_PER_READ,
 	isNotFound,
 } from "../app/ports";
 import { linkedAddress, pathParts, placeIn, serverAddress } from "../domain/caldav/address";
@@ -18,9 +19,6 @@ import { exchange, headerOf, REQUEST_TIMEOUT_MS, type HttpAnswer, type HttpFailu
 
 // A calendar server (CalDAV) on Obsidian's `requestUrl`. It never retries, and never puts the user name, the password,
 // an address or the text of an answer in an error.
-
-/** Events read with one request. */
-export const EVENTS_PER_READ = 50;
 
 type Method = "GET" | "PUT" | "DELETE" | "PROPFIND" | "REPORT" | "MKCALENDAR";
 
