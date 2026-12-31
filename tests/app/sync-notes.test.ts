@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { TickTickError } from "../../src/app/ports";
 import { TICKTICK_LINKS_LABEL } from "../../src/app/syncModel";
 import { readNote } from "../../src/domain/ticktick/noteText";
 import { MERGE_MARKER } from "../../src/domain/textMerge";
@@ -277,7 +278,6 @@ describe("keeping a sync-created note and TickTick in step", () => {
 		const { s, ttId, path } = await withNote("one");
 		s.h.notes.set(path, "one, mine\n");
 		s.tt.edit(ttId, { content: "one, theirs" });
-		const { TickTickError } = await import("../../src/app/ports");
 		s.tt.fail("updateTask", new TickTickError("server", "TickTick: server error (HTTP 500)", { status: 500 }));
 		const r = await s.sync.sync();
 		expect(r.ok).toBe(false);
@@ -287,6 +287,32 @@ describe("keeping a sync-created note and TickTick in step", () => {
 		await run(s);
 		expect(s.tt.get(ttId)!.content).toBe(merged);
 		expect(s.h.notes.files.get(path)).toBe(`${merged}\n`);
+	});
+
+	it("a failed read before a note push in a full list is reported as itself, not as the free plan's limit, and sends nothing", async () => {
+		const { s, path } = await withNote("one");
+		for (let i = 1; i < 99; i++) s.tt.add(s.projectId, { title: `Errand ${i}` });
+		await run(s);
+		s.h.notes.set(path, "two\n");
+		s.tt.fail("getTask", new TickTickError("server", "TickTick: server error (HTTP 500)", { status: 500 }));
+		const r = await s.sync.sync();
+		expect(r.failures).toEqual([{ listId: s.listId, listName: "Work", kind: "server", message: "TickTick: server error (HTTP 500)", retryAfterSec: null }]);
+		expect(s.tt.count("updateTask")).toBe(0);
+	});
+
+	it("a note sent after an update TickTick did not confirm keeps the old values as the link's base, so the update is sent again", async () => {
+		const { s, ttId, path, id } = await withNote("one");
+		const before = s.link("task", id)!;
+		await s.h.app.tasks.update(id, { title: "Trip to Rome" });
+		s.h.notes.set(path, "two\n");
+		const batch = vi.spyOn(s.tt, "batchTasks").mockResolvedValueOnce({ id2etag: {}, id2error: {} });
+		await run(s);
+		expect(batch).toHaveBeenCalledTimes(1);
+		expect(s.tt.get(ttId)).toMatchObject({ title: "Trip", content: "two" });
+		const { modifiedAt: _then, ...rest } = before;
+		expect(s.link("task", id)).toMatchObject({ ...rest, etag: s.tt.get(ttId)!.etag, noteBase: "two" });
+		await run(s);
+		expect(s.tt.get(ttId)).toMatchObject({ title: "Trip to Rome", content: "two" });
 	});
 
 	it("a session that stops before the notes writes no note", async () => {

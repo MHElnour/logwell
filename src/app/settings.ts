@@ -6,9 +6,6 @@ import { type DateLocale, isOneOf, type WeekStart } from "../domain/types";
 
 // Plugin settings (saved with saveData under plugin.settings).
 
-/** Lives in src/domain/types; re-exported for the existing imports. */
-export type { WeekStart } from "../domain/types";
-
 /** Accent color: the theme's own, or a fixed one whatever the theme. */
 export const ACCENTS = ["theme", "purple", "blue", "green", "orange"] as const;
 export type Accent = (typeof ACCENTS)[number];
@@ -65,7 +62,7 @@ export interface CheckpointSettings {
 	tickTickSecretId: string;
 }
 
-/** The secret id used until the user chooses another one. */
+/** The secret id used until the user chooses another one (Obsidian takes lowercase letters, digits and dashes). */
 export const TICKTICK_DEFAULT_SECRET_ID = "logwell-ticktick-token";
 
 /** The inclusive whole-number range of the Upcoming days setting. */
@@ -97,11 +94,6 @@ export const DEFAULT_SETTINGS: CheckpointSettings = {
 	tickTickSecretId: TICKTICK_DEFAULT_SECRET_ID,
 };
 
-/** A 24-hour "HH:mm" with two digits each. */
-export function isValidEveningTime(value: string): boolean {
-	return isClockTime(value);
-}
-
 export const TRASH_RETENTION_DAYS = 30;
 
 /** Fills defaults and drops invalid values from stored settings. */
@@ -114,7 +106,7 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 	if (typeof r.timeZone === "string" && (r.timeZone === "" || isValidZone(r.timeZone))) s.timeZone = r.timeZone;
 	if (r.weekStart === "MO" || r.weekStart === "SU" || r.weekStart === "SA") s.weekStart = r.weekStart;
 	if (r.dateLocale === "en" || r.dateLocale === "en-GB") s.dateLocale = r.dateLocale;
-	if (typeof r.eveningTime === "string" && isValidEveningTime(r.eveningTime)) s.eveningTime = r.eveningTime;
+	if (isClockTime(r.eveningTime)) s.eveningTime = r.eveningTime;
 	if (typeof r.upcomingDays === "number" && Number.isInteger(r.upcomingDays) && r.upcomingDays >= UPCOMING_DAYS_RANGE.min && r.upcomingDays <= UPCOMING_DAYS_RANGE.max) {
 		s.upcomingDays = r.upcomingDays;
 	}

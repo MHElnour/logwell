@@ -1,10 +1,12 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
 import { GIT_ATTRIBUTES_LINE, addGitAttributesLine, gitAttributesAddition, gitSyncNeeded, gitSyncRow, hasGitAttributesLine, type GitSyncFiles } from "../../src/obsidian/gitSync";
 import { drainPromises } from "../helpers";
+import { FakeSetting } from "./fake-setting";
 
 // The "Git sync" row of the settings tab: shown only in a vault that Git tracks and whose .gitattributes lacks the
-// database line. The row is data (a definition with a render callback), driven here with a fake Setting.
+// database line. The row is data (a definition with a render callback), driven here with the shared fake Setting.
 
 const LINE = "*.cpbase merge=binary -text";
 
@@ -30,19 +32,6 @@ class FakeRoot implements GitSyncFiles {
 
 const rootWith = (files: Record<string, string>) => new FakeRoot(new Map(Object.entries(files)));
 
-class FakeSetting {
-	button = { text: "", disabled: false, click: (): void => undefined };
-	addButton(cb: (b: unknown) => unknown) {
-		const b = {
-			setButtonText: (x: string) => ((this.button.text = x), b),
-			setDisabled: (d: boolean) => ((this.button.disabled = d), b),
-			onClick: (f: () => void) => ((this.button.click = f), b),
-		};
-		cb(b);
-		return this;
-	}
-}
-
 type Row = { name: string; desc: string; visible: () => boolean; render: (s: never, g: never) => void };
 
 function setup(root: GitSyncFiles) {
@@ -51,12 +40,13 @@ function setup(root: GitSyncFiles) {
 	const refresh = vi.fn();
 	const git = gitSyncRow({ files: () => root, notify: (m) => notices.push(m), error: (e) => errors.push(e), refresh });
 	const row = git.item as unknown as Row;
-	const render = () => {
+	/** Draws the row; returns its button. */
+	const button = () => {
 		const s = new FakeSetting();
 		row.render(s as never, {} as never);
-		return s;
+		return s.buttons[0]!;
 	};
-	return { git, row, render, notices, errors, refresh, shown: () => row.visible() };
+	return { git, row, button, notices, errors, refresh, shown: () => row.visible() };
 }
 
 describe("#224: the .gitattributes line", () => {
@@ -161,7 +151,7 @@ describe("#224: the Add to .gitattributes button", () => {
 		const t = setup(rootWith({ ".git": "" }));
 		expect(t.row.name).toBe("Git sync");
 		expect(t.row.desc).toBe("Stops Git from merging the database line by line, so a conflict offers Keep mine or Keep theirs.");
-		expect(t.render().button.text).toBe("Add to .gitattributes");
+		expect(t.button().text).toBe("Add to .gitattributes");
 	});
 
 	it.each([
@@ -174,7 +164,7 @@ describe("#224: the Add to .gitattributes button", () => {
 		const t = setup(root);
 		await t.git.check();
 		expect(t.shown()).toBe(true);
-		t.render().button.click();
+		t.button().click();
 		await drainPromises();
 		expect(root.files.get(".gitattributes")).toBe(after);
 		expect(root.appends).toEqual([".gitattributes"]);
@@ -187,11 +177,11 @@ describe("#224: the Add to .gitattributes button", () => {
 		const root = rootWith({ ".git": "" });
 		const t = setup(root);
 		await t.git.check();
-		const s = t.render();
-		s.button.click();
-		s.button.click();
+		const button = t.button();
+		button.click();
+		button.click();
 		await drainPromises();
-		s.button.click();
+		button.click();
 		await drainPromises();
 		expect(root.appends).toEqual([".gitattributes"]);
 		expect(root.files.get(".gitattributes")).toBe(`${LINE}\n`);
@@ -203,7 +193,7 @@ describe("#224: the Add to .gitattributes button", () => {
 		const t = setup(root);
 		await t.git.check();
 		root.files.set(".gitattributes", `*.md text\n${LINE}\n`);
-		t.render().button.click();
+		t.button().click();
 		await drainPromises();
 		expect(root.files.get(".gitattributes")).toBe(`*.md text\n${LINE}\n`);
 		expect(root.appends).toEqual([]);
@@ -226,7 +216,7 @@ describe("#224: the Add to .gitattributes button", () => {
 			}
 			return exists(path);
 		};
-		t.render().button.click();
+		t.button().click();
 		await drainPromises();
 		expect(root.files.get(".gitattributes")).toBe(`${pulled}${LINE}\n`);
 	});
@@ -237,13 +227,13 @@ describe("#224: the Add to .gitattributes button", () => {
 		root.append = () => Promise.reject(failure);
 		const t = setup(root);
 		await t.git.check();
-		const s = t.render();
-		s.button.click();
+		const button = t.button();
+		button.click();
 		await drainPromises();
 		expect(t.errors).toEqual([failure]);
 		expect(t.notices).toEqual([]);
 		expect(t.shown()).toBe(true);
-		expect(s.button.disabled).toBe(false);
+		expect(button.disabled).toBe(false);
 	});
 
 	it("a check that was still reading when the button was used does not bring the row back", async () => {
@@ -265,7 +255,7 @@ describe("#224: the Add to .gitattributes button", () => {
 		};
 		const slow = t.git.check();
 		await drainPromises();
-		t.render().button.click();
+		t.button().click();
 		await drainPromises();
 		expect(t.shown()).toBe(false);
 		release();

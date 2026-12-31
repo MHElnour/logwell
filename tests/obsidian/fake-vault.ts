@@ -95,7 +95,6 @@ export function fakeApp() {
 		saveLocalStorage: (k: string, v: unknown) => void local.set(k, v),
 		secretStorage: {
 			getSecret: (id: string) => secrets.get(id) ?? null,
-			setSecret: (id: string, secret: string) => void secrets.set(id, secret),
 			listSecrets: () => [...secrets.keys()],
 		},
 	};

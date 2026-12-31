@@ -1,23 +1,19 @@
 import type { App, SecretStorage } from "obsidian";
 import type { TickTickDevicePort, TickTickPending, TickTickPendingPort, TickTickSecretPort } from "../app/ports";
 import { loadVersionedLocal } from "./localJson";
-import { TICKTICK_DEFAULT_SECRET_ID } from "../app/settings";
 
 // Where the TickTick token and this device's sync switch live. The session's sync reads them.
-
-/** Obsidian secret ids are lowercase letters, digits and dashes. One token per vault. */
-export const TICKTICK_SECRET_ID = TICKTICK_DEFAULT_SECRET_ID;
 
 /**
  * The token in Obsidian's secret storage (1.11.4+), never in the database or `data.json`. The secret's id is the
  * `tickTickSecretId` setting: Obsidian's secret field (`SecretComponent`) lets the user pick or create a secret and
- * hands back its name. An empty id reads as no token. The settings screen never calls `set` or `clear`: removing the
- * token there clears the id (the storage has no delete), so the unverified `setSecret(id, "")` is not relied on.
+ * hands back its name. An empty id reads as no token: removing the token in the settings clears the id (the storage
+ * has no delete).
  */
 export class SecretStorageTickTickSecret implements TickTickSecretPort {
 	constructor(
-		private readonly app: { secretStorage: Pick<SecretStorage, "getSecret" | "setSecret"> },
-		private readonly secretId: () => string = () => TICKTICK_SECRET_ID,
+		private readonly app: { secretStorage: Pick<SecretStorage, "getSecret"> },
+		private readonly secretId: () => string,
 	) {}
 
 	get(): string | null {
@@ -25,16 +21,6 @@ export class SecretStorageTickTickSecret implements TickTickSecretPort {
 		if (id === "") return null;
 		const v: unknown = this.app.secretStorage.getSecret(id);
 		return typeof v === "string" && v.length > 0 ? v : null;
-	}
-
-	set(token: string): void {
-		const id = this.secretId();
-		if (id !== "") this.app.secretStorage.setSecret(id, token);
-	}
-
-	clear(): void {
-		const id = this.secretId();
-		if (id !== "") this.app.secretStorage.setSecret(id, "");
 	}
 }
 

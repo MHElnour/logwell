@@ -1,4 +1,4 @@
-import type { BlockFilters } from "../parsing/blockQuery";
+import type { BlockFilters } from "../domain/blockQuery";
 import { resolveListName } from "../domain/tasks";
 import { isUnderTag, resolveTagNames, tagNamesOf } from "../domain/tags";
 import { INBOX_ID, type Task } from "../domain/types";

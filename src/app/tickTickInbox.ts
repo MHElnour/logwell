@@ -1,5 +1,5 @@
 import { isInboxProjectId } from "../domain/ticktick/inbox";
-import { TickTickError, type TickTickApi, type RemoteErrorKind } from "./ports";
+import { STOPS_ALL, TickTickError, type TickTickApi } from "./ports";
 import type { TtBatch, TtColumn, TtMove, TtProject, TtProjectData, TtTask, TtTaskCreate, TtTaskUpdate } from "../domain/ticktick/types";
 
 // TickTick's Inbox has two spellings. It is read and moved under the alias `inbox`, while every
@@ -22,9 +22,6 @@ export function canonicalProjectId(id: string): string {
 }
 
 const unknownId = (): TickTickError => new TickTickError("not-found", "TickTick: the id of the Inbox is not known yet.");
-
-/** Errors that end the sync: `learnId` passes them on instead of trying the next task. */
-const STOPS_LEARNING: ReadonlySet<RemoteErrorKind> = new Set(["unauthorized", "rate-limited", "network"]);
 
 export class InboxAliasApi implements TickTickApi {
 	/** The real Inbox id, once an answer has shown it. */
@@ -64,7 +61,7 @@ export class InboxAliasApi implements TickTickApi {
 				await this.getTask(INBOX_ALIAS, id);
 			} catch (err) {
 				// A token, rate-limit or network error ends the sync; trying more tasks would only cost requests.
-				if (!(err instanceof TickTickError) || STOPS_LEARNING.has(err.kind)) throw err;
+				if (!(err instanceof TickTickError) || STOPS_ALL.has(err.kind)) throw err;
 				continue;
 			}
 			if (this.real !== null) return;
@@ -90,11 +87,6 @@ export class InboxAliasApi implements TickTickApi {
 
 	async listCompleted(query: Parameters<TickTickApi["listCompleted"]>[0]): Promise<TtTask[]> {
 		return (await this.api.listCompleted({ ...query, projectIds: query.projectIds.map(canonicalProjectId) })).map((t) => this.item(t));
-	}
-
-	async filterTasks(filter: Parameters<TickTickApi["filterTasks"]>[0]): Promise<TtTask[]> {
-		const sent = filter.projectIds === undefined ? filter : { ...filter, projectIds: filter.projectIds.map(canonicalProjectId) };
-		return (await this.api.filterTasks(sent)).map((t) => this.item(t));
 	}
 
 	async getTask(projectId: string, taskId: string): Promise<TtTask> {
@@ -138,14 +130,11 @@ export class InboxAliasApi implements TickTickApi {
 		return this.api.moveTasks(moves.map((m) => ({ ...m, fromProjectId: canonicalProjectId(m.fromProjectId), toProjectId: canonicalProjectId(m.toProjectId) })));
 	}
 
-	async batchTasks(batch: TtBatch): ReturnType<TickTickApi["batchTasks"]> {
-		const inbox = (batch.update ?? []).filter((u) => u.projectId === INBOX_ALIAS);
+	async batchTasks({ update }: TtBatch): ReturnType<TickTickApi["batchTasks"]> {
+		const inbox = update.filter((u) => u.projectId === INBOX_ALIAS);
 		// A batch update cannot carry the alias: the real id is learned first.
 		const real = inbox.length === 0 ? null : await this.need(inbox.map((u) => u.id));
-		return this.api.batchTasks({
-			...(batch.add === undefined ? {} : { add: batch.add.map((t) => this.created(t)) }),
-			...(batch.update === undefined ? {} : { update: batch.update.map((t) => (t.projectId === INBOX_ALIAS ? { ...t, projectId: real! } : t)) }),
-		});
+		return this.api.batchTasks({ update: update.map((t) => (t.projectId === INBOX_ALIAS ? { ...t, projectId: real! } : t)) });
 	}
 
 	createProject(project: Parameters<TickTickApi["createProject"]>[0]): Promise<TtProject> {

@@ -104,8 +104,6 @@ interface Seen {
 	state: CheckpointApp["store"]["state"] | null;
 	/** The rows, or null for a message. */
 	list: SeenList | null;
-	/** For a message that read the data: whether a task change can alter it (a query that threw; a missing list cannot). */
-	tasksMatter: boolean;
 	/** The filters as a test for one task; built when a task change first needs it. */
 	matcher: BlockMatcher | null;
 }
@@ -235,7 +233,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	/** The block changed (or never drew) while it could not draw; it draws when it is shown. */
 	private dirty = true;
 	private seen: Seen | null = null;
-	private unloaded = false;
+	/** Unloaded, or stopped because the plugin unloaded: nothing draws any more. */
 	private stopped = false;
 
 	/** One object for the life of the block, so memoized rows stay equal across redraws. */
@@ -245,7 +243,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 			if (session === null) return;
 			await completeBlockTask(session.host, task);
 			// The block's own write: no waiting for the delay.
-			if (!this.unloaded && !this.stopped) this.refreshNow();
+			if (!this.stopped) this.refreshNow();
 		},
 	};
 	private readonly openTask = (id: ID): void => this.env.openTask(id);
@@ -289,7 +287,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	}
 
 	override onunload(): void {
-		this.unloaded = true;
+		this.stopped = true;
 		this.release();
 		if (this.root !== null) {
 			render(null, this.root);
@@ -301,7 +299,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	/** The plugin unloads while the note is open: the block drops its tree and its timers, and says why. */
 	stop(): void {
-		if (this.stopped || this.unloaded) return;
+		if (this.stopped) return;
 		this.stopped = true;
 		this.release();
 		const root = this.root;
@@ -322,7 +320,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	/** The store or the session changed, or a tick came: draw again after the delay, unless nothing the block reads changed. */
 	notify(changes?: readonly Change[]): void {
-		if (this.unloaded || this.stopped) return;
+		if (this.stopped) return;
 		// A redraw is on its way and will read everything.
 		if (this.timer !== null || !this.mayHaveChanged(changes)) return;
 		if (this.mustWait()) {
@@ -335,7 +333,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	/** Draws now, or marks the block dirty when it is not shown. */
 	private refreshNow(): void {
 		this.disarm();
-		if (this.unloaded || this.stopped || this.root === null) return;
+		if (this.stopped || this.root === null) return;
 		if (this.mustWait()) {
 			this.waitForShow();
 			return;
@@ -364,7 +362,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 			handle: win.setTimeout(() => {
 				this.detachedTimer = null;
 				const r = this.root;
-				if (this.unloaded || this.stopped || r === null || !this.dirty) return;
+				if (this.stopped || r === null || !this.dirty) return;
 				// Still outside the document: a print or an export render. Attached by now: the observer decides.
 				if (!r.isConnected) this.draw(r);
 				else this.refreshNow();
@@ -431,7 +429,8 @@ class DashboardBlockChild extends MarkdownRenderChild {
 	 */
 	private taskChangesMatter(seen: Seen, changes: readonly Change[], session: BlockSession): boolean {
 		const list = seen.list;
-		if (list === null) return seen.tasksMatter;
+		// A message that read the data names a list, section or tag that does not resolve, which no task change alters.
+		if (list === null) return false;
 		if (seen.matcher === null) {
 			seen.matcher = compileBlockQuery(this.parsed.filters, session.app.store.state, session.app.queryContext(), this.ctx.sourcePath);
 		}
@@ -481,7 +480,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 
 	private body(className: string): BlockBody {
 		const { errors, filters } = this.parsed;
-		const base = { className, sourcePath: this.ctx.sourcePath, today: "", zone: "", weekStart: "", upcomingDays: 0, state: null, list: null, tasksMatter: false, matcher: null };
+		const base = { className, sourcePath: this.ctx.sourcePath, today: "", zone: "", weekStart: "", upcomingDays: 0, state: null, list: null, matcher: null };
 		if (errors.length > 0) {
 			this.seen = { ...base, fixed: true, session: null };
 			return { kind: "message", tone: "error", lines: errors };
@@ -495,14 +494,7 @@ class DashboardBlockChild extends MarkdownRenderChild {
 		const ctx = session.app.queryContext();
 		const state = session.app.store.state;
 		const read = { ...base, fixed: false, session, today: ctx.today, zone: ctx.zone, weekStart: ctx.weekStart, upcomingDays: ctx.upcomingDays, state };
-		let result: ReturnType<typeof runBlockQuery>;
-		try {
-			result = runBlockQuery(filters, state, ctx, this.ctx.sourcePath);
-		} catch (err) {
-			// Tried again after any change it may read.
-			this.seen = { ...read, tasksMatter: true };
-			return { kind: "message", tone: "error", lines: [err instanceof Error ? err.message : String(err)] };
-		}
+		const result = runBlockQuery(filters, state, ctx, this.ctx.sourcePath);
 		if (result.kind === "error") {
 			// A name that does not resolve changes with the lists, sections and tags, not with the tasks.
 			this.seen = read;

@@ -115,23 +115,21 @@ export class HabitReminderHost {
 
 	/** The 30 s interval: checks only when the device minute changed since the last check. Never throws. */
 	tick(): void {
-		const app = this.app;
-		if (app === null) return;
-		try {
-			if (this.wallNow(app).minute === this.lastMinute) return;
-		} catch (err) {
-			this.report(err);
-			return;
-		}
-		this.check();
+		this.run(this.lastMinute);
 	}
 
 	/** Runs the due rule now, whatever the minute (attach, and the e2e spec after moving the clock). Never throws. */
 	check(): void {
+		this.run(null);
+	}
+
+	/** One check at the wall time read now; none when that is the minute to skip. */
+	private run(skipMinute: string | null): void {
 		const app = this.app;
 		if (app === null) return;
 		try {
 			const now = this.wallNow(app);
+			if (now.minute === skipMinute) return;
 			this.lastMinute = now.minute;
 			if (this.lastDate !== now.date) {
 				if (this.lastDate !== null) this.newDay(now.date);

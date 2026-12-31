@@ -2,7 +2,7 @@ import { ICON, categoryText } from "./icons";
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
-import type { WeekStart } from "../app/settings";
+import type { WeekStart } from "../domain/types";
 import { MAX_DURATION_MIN } from "../domain/tasks";
 import type { DateLocale } from "../parsing";
 import { Icon, type IconHost } from "./common";

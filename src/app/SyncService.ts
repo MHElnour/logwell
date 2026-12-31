@@ -15,7 +15,7 @@ import { assertLinkable, countPushable } from "./tickTickLink";
 import { linkedLists } from "./syncMarks";
 import { type NotePush, SyncNotes, type SyncNotesDeps, TICKTICK_NOTE_WARNING } from "./syncNotes";
 import type { WriteResult } from "./writes";
-import { assertTaskProject, COMPLETED_OVERLAP_MS, COMPLETED_READS_MAX, COMPLETED_WINDOW_MIN_MS, draftContext, failed, failureOf, type FirstSyncPlan, type LinkDraft, type ListPull, LOOKUP_MAX, lwHashes, OPEN_HASH, type PendingTrash, PULL_REQUESTS_MAX, PushStop, putDraft, RemoteTags, sameBase, stoppable, stoppedFailure, type SyncFailure, type SyncResult, TICKTICK_KEEP_LABEL, TICKTICK_LINKS_LABEL, TICKTICK_SYNC_LABEL, TICKTICK_TAGS_UNREAD_WARNING, TICKTICK_TRASH_LABEL, TICKTICK_UNLINK_LABEL, ttFieldHashes, ttStamp, wholeSecond } from "./syncModel";
+import { assertTaskProject, COMPLETED_OVERLAP_MS, COMPLETED_READS_MAX, COMPLETED_WINDOW_MIN_MS, draftContext, failed, failureOf, type FirstSyncPlan, type LinkDraft, type ListPull, LOOKUP_MAX, lwHashes, OPEN_HASH, pairDraft, type PendingTrash, PULL_REQUESTS_MAX, PushStop, putDraft, RemoteTags, sameBase, stoppable, stoppedFailure, type SyncFailure, type SyncResult, TICKTICK_KEEP_LABEL, TICKTICK_LINKS_LABEL, TICKTICK_SYNC_LABEL, TICKTICK_TAGS_UNREAD_WARNING, TICKTICK_TRASH_LABEL, TICKTICK_UNLINK_LABEL, ttFieldHashes, ttStamp, wholeSecond } from "./syncModel";
 import { LinkBook } from "./syncLinkBook";
 import { PullApplier } from "./syncPull";
 import { Pusher } from "./syncPush";
@@ -235,7 +235,7 @@ export class SyncService {
 					if (project === undefined) return;
 					for (const id of taskIds) {
 						const link = tx.get("syncLinks", syncLinkId("task", id));
-						if (link === undefined || canonicalProjectId(link.ttProjectId ?? "") !== project || link.mode === "localOnly") continue;
+						if (link === undefined || link.ttProjectId !== project || link.mode === "localOnly") continue;
 						tx.put("syncLinks", { ...link, mode: "localOnly", modifiedAt: tx.now });
 						wrote = true;
 					}
@@ -255,11 +255,11 @@ export class SyncService {
 				(tx) => {
 					const listLink = tx.get("syncLinks", syncLinkId("list", listId));
 					if (listLink === undefined) return;
-					const project = canonicalProjectId(listLink.ttId);
+					const project = listLink.ttId;
 					for (const l of tx.all("syncLinks")) {
 						const ofList =
 							l === listLink ||
-							(l.ttProjectId !== null && canonicalProjectId(l.ttProjectId) === project) ||
+							l.ttProjectId === project ||
 							(l.kind === "task" && tx.get("tasks", l.logwellId)?.categoryId === listId) ||
 							(l.kind === "section" && tx.get("sections", l.logwellId)?.categoryId === listId);
 						if (ofList) tx.remove("syncLinks", syncLinkId(l.kind, l.logwellId));
@@ -326,21 +326,17 @@ export class SyncService {
 		return run;
 	}
 
-	// -- checks --------------------------------------------------------------------------------------------------
-
-
 	// -- one sync ------------------------------------------------------------------------------------------------
 
 	/**
-	 * Heals the list links, in a links command that is not undoable. A list link written with the Inbox's real id
-	 * (`inbox<digits>`, by an early build) is the same project as `inbox`: the links of that list are rewritten to the
-	 * alias. A list link whose list is gone (deleted by an earlier version, which left its links) goes with its sections'
-	 * links; its tasks keep theirs, so they leave its project like the tasks of a list deleted now.
+	 * Heals the list links, in a links command that is not undoable. A list link whose list is gone (deleted by an
+	 * earlier version, which left its links) goes with its sections' links; its tasks keep theirs, so they leave its
+	 * project like the tasks of a list deleted now.
 	 */
 	private async healListLinks(): Promise<void> {
 		const { syncLinks: links, categories } = this.store.state;
 		let stale = false;
-		for (const l of links.values()) if (l.kind === "list" && (l.ttId !== canonicalProjectId(l.ttId) || !categories.has(l.logwellId))) stale = true;
+		for (const l of links.values()) if (l.kind === "list" && !categories.has(l.logwellId)) stale = true;
 		if (!stale) return;
 		await this.store.run(
 			TICKTICK_LINKS_LABEL,
@@ -348,17 +344,13 @@ export class SyncService {
 				const gone = new Set<string>();
 				for (const l of tx.all("syncLinks")) {
 					if (l.kind !== "list" || tx.get("categories", l.logwellId) !== undefined) continue;
-					gone.add(canonicalProjectId(l.ttId));
+					gone.add(l.ttId);
 					tx.remove("syncLinks", syncLinkId("list", l.logwellId));
 				}
 				for (const l of tx.all("syncLinks")) {
-					if (l.kind === "section" && tx.get("sections", l.logwellId) === undefined && gone.has(canonicalProjectId(l.ttProjectId ?? ""))) {
+					if (l.kind === "section" && tx.get("sections", l.logwellId) === undefined && gone.has(l.ttProjectId ?? "")) {
 						tx.remove("syncLinks", syncLinkId("section", l.logwellId));
-						continue;
 					}
-					const ttId = l.kind === "list" ? canonicalProjectId(l.ttId) : l.ttId;
-					const ttProjectId = l.ttProjectId === null ? null : canonicalProjectId(l.ttProjectId);
-					if (ttId !== l.ttId || ttProjectId !== l.ttProjectId) tx.put("syncLinks", { ...l, ttId, ttProjectId, modifiedAt: tx.now });
 				}
 			},
 			{ undoable: false },
@@ -426,7 +418,7 @@ export class SyncService {
 		const held = new Set<string>();
 		const gone: SyncFailure[] = [];
 		for (const l of lists) {
-			const projectId = canonicalProjectId(l.link.ttId);
+			const projectId = l.link.ttId;
 			try {
 				const data = await this.api.getProjectData(projectId);
 				spent.requests++;
@@ -630,10 +622,7 @@ export class SyncService {
 		// 4. What the pull settled is linked before any push: the sections and tasks it brought in, and every pulled
 		// pair at TickTick's state now (its etag, and TickTick's values as the base). A push that fails, or a reload
 		// meanwhile, then never imports them twice, and a retry only sends Logwell's side: no second conflict copy.
-		const pulledLinks: LinkDraft[] = [...plan.newLinks];
-		for (const pair of plan.pairs) {
-			pulledLinks.push({ kind: "task", logwellId: pair.logwellId, ttId: pair.ttId, ttProjectId: pair.ttProjectId, etag: pair.etag, base: pair.ttHashes });
-		}
+		const pulledLinks = [...plan.newLinks, ...plan.pairs.map((pair) => pairDraft(pair))];
 		if (pulledLinks.length > 0) {
 			await this.store.run(
 				TICKTICK_LINKS_LABEL,

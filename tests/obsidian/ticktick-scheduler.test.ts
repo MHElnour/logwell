@@ -82,6 +82,7 @@ describe("when the sync runs", () => {
 			timers: { set: (fn, ms) => setTimeout(fn, ms) as unknown as number, clear: (t) => clearTimeout(t) },
 			now: () => Date.now(),
 			notify: (m) => notices.push(m),
+			notifyFailure: (_failure, text) => notices.push(text),
 			error: (e) => errors.push(e),
 		});
 		if (options.start ?? true) scheduler.start();
@@ -108,17 +109,6 @@ describe("when the sync runs", () => {
 			await advance(1);
 			expect(s.stub.calls).toBe(2);
 			await advance(5 * MIN);
-			expect(s.stub.calls).toBe(3);
-		});
-
-		it("never pulls less often than every 60 minutes nor more often than every 5 (there is no 0)", async () => {
-			const s = await setup({ minutes: 0 });
-			expect(s.stub.calls).toBe(1);
-			await advance(5 * MIN);
-			expect(s.stub.calls).toBe(2);
-			s.settings.minutes = 1000;
-			s.scheduler.refresh();
-			await advance(60 * MIN);
 			expect(s.stub.calls).toBe(3);
 		});
 
@@ -468,6 +458,7 @@ describe("when the sync runs", () => {
 				timers: { set: (fn, ms) => setTimeout(fn, ms) as unknown as number, clear: (t) => clearTimeout(t) },
 				now: () => Date.now(),
 				notify: () => undefined,
+				notifyFailure: () => undefined,
 				error: (e) => {
 					throw e;
 				},
@@ -506,7 +497,7 @@ describe("what the screens read of the scheduler", () => {
 	}
 	const failure = (over: Partial<SyncFailure>): SyncFailure => ({ listId: WORK, listName: "Work", kind: "network", message: "TickTick: no answer (network error).", retryAfterSec: null, ...over });
 
-	async function setup(withNotifyFailure: boolean) {
+	async function setup() {
 		const h = await appHarness({ initial: db() });
 		vi.useFakeTimers({ now: Date.parse(NOW), toFake: ["setTimeout", "clearTimeout", "Date"] });
 		const queue: (SyncResult | Error)[] = [];
@@ -532,7 +523,10 @@ describe("what the screens read of the scheduler", () => {
 			timers: { set: (fn, ms) => setTimeout(fn, ms) as unknown as number, clear: (t) => clearTimeout(t) },
 			now: () => Date.now(),
 			notify: (m) => notices.push(m),
-			...(withNotifyFailure ? { notifyFailure: (f: SyncFailure, t: string) => failures.push([f, t]) } : {}),
+			notifyFailure: (f, t) => {
+				failures.push([f, t]);
+				notices.push(t);
+			},
 			error: (e) => errors.push(e),
 		});
 		const statuses: SyncStatus[] = [];
@@ -545,7 +539,7 @@ describe("what the screens read of the scheduler", () => {
 
 	describe("scheduler status (settings status line, list header)", () => {
 		it("starts empty, records the time of a sync without a failure and announces it", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			expect(s.scheduler.status()).toEqual({ lastSyncAt: null, error: null });
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
@@ -556,7 +550,7 @@ describe("what the screens read of the scheduler", () => {
 		});
 
 		it("a failed sync keeps the time of the last good one and holds the failure text; the next good one clears it", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
 			const good = s.scheduler.status().lastSyncAt;
@@ -569,7 +563,7 @@ describe("what the screens read of the scheduler", () => {
 		});
 
 		it("a sync that throws is a failure too", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			s.queue.push(new Error("boom"));
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
@@ -580,7 +574,7 @@ describe("what the screens read of the scheduler", () => {
 
 	describe("status for screens that sit outside a sync", () => {
 		it("refresh announces the status, so a changed device switch or token redraws the screens", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			s.scheduler.refresh();
 			expect(s.statuses).toHaveLength(0);
 			s.scheduler.start();
@@ -591,7 +585,7 @@ describe("what the screens read of the scheduler", () => {
 		});
 
 		it("a first sync run from the link dialog counts as the latest sync, or as a failure", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
 			await vi.advanceTimersByTimeAsync(2 * MIN);
@@ -607,7 +601,7 @@ describe("what the screens read of the scheduler", () => {
 		const WARNING = "TickTick tags could not be read; tags were synced by name only.";
 
 		it("shows a warning once per session, not on every sync, and a different one when it comes", async () => {
-			const s = await setup(true);
+			const s = await setup();
 			s.queue.push(result([], [WARNING]), result([], [WARNING]), result([], [WARNING, "Another problem."]), result([], [WARNING]));
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
@@ -616,7 +610,7 @@ describe("what the screens read of the scheduler", () => {
 		});
 
 		it("a first sync from the link dialog shares the once-per-session rule", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
 			s.scheduler.recordSync(result([], [WARNING]));
@@ -627,7 +621,7 @@ describe("what the screens read of the scheduler", () => {
 		});
 
 		it("shows it with a failure of another list, and for a manual sync too", async () => {
-			const s = await setup(false);
+			const s = await setup();
 			s.queue.push(result([failure({ kind: "server", message: "TickTick: server error" })], [WARNING]));
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
@@ -640,28 +634,20 @@ describe("what the screens read of the scheduler", () => {
 
 	describe("failure notices", () => {
 		it("go to notifyFailure with the failure and its text, once per distinct text", async () => {
-			const s = await setup(true);
+			const s = await setup();
 			const refused = failure({ listId: null, listName: null, kind: "unauthorized", message: "TickTick: the API token was refused" });
 			s.queue.push(result([refused, { ...refused }]));
 			s.scheduler.start();
 			await vi.advanceTimersByTimeAsync(0);
 			expect(s.failures).toEqual([[refused, "TickTick: the API token was refused"]]);
-			expect(s.notices).toEqual([]);
-		});
-
-		it("go to notify when the host has no notifyFailure", async () => {
-			const s = await setup(false);
-			s.queue.push(result([failure({ kind: "rate-limited", message: "TickTick: too many requests", retryAfterSec: 60 })]));
-			s.scheduler.start();
-			await vi.advanceTimersByTimeAsync(0);
-			expect(s.notices).toEqual(["TickTick: too many requests. Sync will try again at the next pull."]);
+			expect(s.notices).toEqual(["TickTick: the API token was refused"]);
 		});
 	});
 
 	describe("the token's secret id", () => {
-		const store = (init: Record<string, string> = {}) => {
+		const store = (init: Record<string, string>) => {
 			const secrets = new Map(Object.entries(init));
-			return { secrets, app: { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null, setSecret: (id: string, v: string) => void secrets.set(id, v) } } };
+			return { app: { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null } } };
 		};
 
 		it("reads the secret the setting names, follows a change of it and reads none for an empty id", () => {
@@ -673,14 +659,6 @@ describe("what the screens read of the scheduler", () => {
 			expect(port.get()).toBe("old");
 			id = "";
 			expect(port.get()).toBeNull();
-		});
-
-		it("never writes under an empty id", () => {
-			const f = store();
-			const port = new SecretStorageTickTickSecret(f.app, () => "");
-			port.set("x");
-			port.clear();
-			expect(f.secrets.size).toBe(0);
 		});
 
 		it("a secret that is missing or empty reads as no token", () => {

@@ -1,42 +1,13 @@
+import { QUADRANT_ORDER } from "../domain/matrix";
 import { normalizeTagKey, withoutTagSign } from "../domain/tags";
 import { collapseWhitespace } from "../domain/text";
 import { isValidLocalDate } from "../domain/time";
 import { isOneOf, PRIORITY_NAME, type LocalDate, type Priority } from "../domain/types";
+import type { BlockDate, BlockDateRange, BlockFilters } from "../domain/blockQuery";
 import type { Quadrant, StatusFilter } from "../domain/queries";
 
 // The source text of a `logwell` code block. One filter per line, `key: value`. Pure: it only
 // reads the text. Names (list, section, tag) are not resolved here; the domain matcher does that.
-
-/** A span of days as `YYYY-MM-DD`, both days included; one day has `from` equal to `to`. */
-export interface BlockDateRange {
-	from: LocalDate;
-	to: LocalDate;
-}
-
-/** The values `due:` and `scheduled:` accept: a word, or a typed date or range (`DD-MM-YYYY`). */
-export type BlockDate = "today" | "overdue" | "this-week" | "next-7-days" | BlockDateRange;
-
-/** The filters a block holds. A key that is absent (or had an error) leaves its field undefined. */
-export interface BlockFilters {
-	/** `status:`; undefined lists open tasks, as `open` does. */
-	status?: StatusFilter;
-	/** A list name as typed (trimmed). */
-	list?: string;
-	/** A section name as typed; only set together with `list`. */
-	section?: string;
-	/** The tag names as typed, without a leading "#" or "@", repeats dropped; a task matches any of them. */
-	tags?: string[];
-	/** The deadline day. */
-	due?: BlockDate;
-	/** The schedule day. */
-	scheduled?: BlockDate;
-	/** One or more priorities (0 none, 1 high, 2 medium, 3 low); a task matches any of them. */
-	priorities?: Priority[];
-	/** One or more quadrants; a task matches any of them. */
-	quadrants?: Quadrant[];
-	/** `linked: this note`: the task's description note is the note holding the block. */
-	linked?: boolean;
-}
 
 export interface BlockParse {
 	filters: BlockFilters;
@@ -47,28 +18,31 @@ export interface BlockParse {
 const KEYS = ["status", "list", "section", "tag", "due", "scheduled", "priority", "quadrant", "linked"] as const;
 type Key = (typeof KEYS)[number];
 
-const DATE_VALUES: Readonly<Record<string, BlockDate>> = {
-	today: "today",
-	overdue: "overdue",
-	"this week": "this-week",
-	"next 7 days": "next-7-days",
-};
+type DateWord = Exclude<BlockDate, BlockDateRange>;
 
-const STATUS_VALUES: Readonly<Record<string, StatusFilter>> = { open: "open", completed: "completed", all: "all" };
+/** Each date word as it is typed. */
+const DATE_TEXT: Readonly<Record<DateWord, string>> = { today: "today", overdue: "overdue", "this-week": "this week", "next-7-days": "next 7 days" };
+const DATE_WORDS = Object.keys(DATE_TEXT) as DateWord[];
+
+const STATUSES: readonly StatusFilter[] = ["open", "completed", "all"];
 
 const PRIORITY_VALUES: Readonly<Record<string, Priority>> = { high: 1, medium: 2, low: 3, none: 0 };
 
-// The matrix order: 1 is urgent and important, 2 important, 3 urgent, 4 neither (QUADRANT_ORDER).
-const QUADRANT_VALUES: Readonly<Record<string, Quadrant>> = {
-	"1": "urgent-important",
-	"2": "important",
-	"3": "urgent",
-	"4": "neither",
-	"urgent and important": "urgent-important",
-	"important not urgent": "important",
-	"urgent not important": "urgent",
+/** Each quadrant in words. */
+const QUADRANT_TEXT: Readonly<Record<Quadrant, string>> = {
+	"urgent-important": "urgent and important",
+	important: "important not urgent",
+	urgent: "urgent not important",
 	neither: "neither",
 };
+
+// A quadrant is typed as its words or as its number in the matrix order: 1 is urgent and important, 4 neither.
+const QUADRANT_VALUES: Readonly<Record<string, Quadrant>> = Object.fromEntries(
+	QUADRANT_ORDER.flatMap((quadrant, i): [string, Quadrant][] => [
+		[String(i + 1), quadrant],
+		[QUADRANT_TEXT[quadrant], quadrant],
+	]),
+);
 
 /** A block has to name which tasks to show: at least one of these must be written (`section` needs a `list` anyway). */
 const NARROWING_KEYS: readonly Key[] = ["list", "tag", "due", "scheduled", "linked"];
@@ -105,27 +79,22 @@ function keyword(value: string): string {
 	return collapseWhitespace(value.toLowerCase());
 }
 
-/** A comma list: items trimmed, lowercased and collapsed; an empty item is reported by the caller. */
-function splitList(value: string): string[] {
-	return value.split(",").map(keyword);
-}
-
 /**
- * Reads a comma list through `table`. Returns the mapped values (duplicates dropped, typed order kept) or
- * the messages for the values the table does not know.
+ * Reads a comma list through `table`, each item trimmed, lowercased and collapsed. Returns the mapped values
+ * (duplicates dropped, typed order kept) and a message for each item the table does not know, an empty one included.
  */
 function readList<T>(value: string, table: Readonly<Record<string, T>>, noun: string, allowed: string): { values: T[]; errors: string[] } {
 	const values: T[] = [];
 	const errors: string[] = [];
-	const originals = value.split(",").map((v) => v.trim());
-	splitList(value).forEach((item, i) => {
+	for (const typed of value.split(",")) {
+		const item = keyword(typed);
 		if (!own(table, item)) {
-			errors.push(`Unknown ${noun} \u201c${originals[i]}\u201d. Use ${allowed}.`);
-			return;
+			errors.push(`Unknown ${noun} \u201c${typed.trim()}\u201d. Use ${allowed}.`);
+			continue;
 		}
 		const mapped = table[item] as T;
 		if (!values.includes(mapped)) values.push(mapped);
-	});
+	}
 	return { values, errors };
 }
 
@@ -152,7 +121,6 @@ export function parseBlockQuery(source: string): BlockParse {
 	const filters: BlockFilters = {};
 	const errors: string[] = [];
 	const seen = new Set<Key>();
-	let sectionLine = false;
 
 	for (const raw of source.split(/\r?\n/)) {
 		const line = raw.trim();
@@ -182,7 +150,7 @@ export function parseBlockQuery(source: string): BlockParse {
 		switch (key) {
 			case "status": {
 				const word = keyword(value);
-				if (own(STATUS_VALUES, word)) filters.status = STATUS_VALUES[word];
+				if (isOneOf(STATUSES, word)) filters.status = word;
 				else errors.push(`Unknown status value “${value}”. Use open, completed or all.`);
 				break;
 			}
@@ -190,7 +158,6 @@ export function parseBlockQuery(source: string): BlockParse {
 				filters.list = value;
 				break;
 			case "section":
-				sectionLine = true;
 				filters.section = value;
 				break;
 			case "tag": {
@@ -202,8 +169,8 @@ export function parseBlockQuery(source: string): BlockParse {
 			case "due":
 			case "scheduled": {
 				const word = keyword(value);
-				const date = own(DATE_VALUES, word) ? DATE_VALUES[word] : readTypedDates(word);
-				if (date !== undefined && date !== null) filters[key] = date;
+				const date = DATE_WORDS.find((d) => DATE_TEXT[d] === word) ?? readTypedDates(word);
+				if (date !== null) filters[key] = date;
 				else errors.push(`Unknown ${key} value \u201c${value}\u201d. ${DATE_RANGE_ERROR}`);
 				break;
 			}
@@ -228,7 +195,7 @@ export function parseBlockQuery(source: string): BlockParse {
 	}
 
 	// A section belongs to a list. Checked last so the order of the two lines does not matter.
-	if (sectionLine && filters.list === undefined) {
+	if (filters.section !== undefined && filters.list === undefined) {
 		errors.push("section needs a list filter.");
 		delete filters.section;
 	} else if (!NARROWING_KEYS.some((key) => seen.has(key))) {
@@ -238,19 +205,11 @@ export function parseBlockQuery(source: string): BlockParse {
 	return { filters, errors };
 }
 
-const DATE_TEXT: Readonly<Record<Exclude<BlockDate, BlockDateRange>, string>> = { today: "today", overdue: "overdue", "this-week": "this week", "next-7-days": "next 7 days" };
-
 /** A date filter as typed: the word, `DD-MM-YYYY`, or `DD-MM-YYYY to DD-MM-YYYY`. */
 function dateText(value: BlockDate): string {
 	if (typeof value === "string") return DATE_TEXT[value];
 	return value.from === value.to ? typedDay(value.from) : `${typedDay(value.from)} to ${typedDay(value.to)}`;
 }
-const QUADRANT_TEXT: Readonly<Record<Quadrant, string>> = {
-	"urgent-important": "urgent and important",
-	important: "important not urgent",
-	urgent: "urgent not important",
-	neither: "neither",
-};
 
 /**
  * The header chips of a block: one `key: value` text per filter that parsed, in a fixed order, with the

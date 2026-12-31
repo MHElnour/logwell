@@ -301,6 +301,17 @@ describe("tags both ways", () => {
 			expect(s.tasks("Remote")).toHaveLength(0);
 		});
 
+		it("a rate limit on the push's tag read stops the push before the task is created, and is reported once", async () => {
+			const s = await setup();
+			await s.h.app.tags.create("Bills");
+			await s.h.app.tasks.create({ title: "Pay rent", categoryId: s.listId, tagKeys: ["bills"] });
+			await s.h.app.tasks.create({ title: "Buy milk", categoryId: s.listId });
+			s.tt.fail("listTags", new TickTickError("rate-limited", "TickTick: too many requests (HTTP 429)", { status: 429, retryAfterSec: 60 }));
+			const r = await s.sync.sync();
+			expect(r.failures).toEqual([{ listId: s.listId, listName: "Work", kind: "rate-limited", message: "TickTick: too many requests (HTTP 429)", retryAfterSec: 60 }]);
+			expect(s.tt.count("createTask")).toBe(0);
+		});
+
 		it("an unknown name on a task that is never taken in (repeating, completed) reads no tags", async () => {
 			const s = await setup();
 			s.tt.add(s.projectId, { title: "Weekly", tags: ["chores"], repeatFlag: "RRULE:FREQ=WEEKLY" });

@@ -80,18 +80,10 @@ describe("the block processor", () => {
 	});
 
 	beforeAll(() => {
+		// `empty` and `createDiv` come from tests/ui/dom-setup.ts.
 		const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
-		proto.empty = function (this: HTMLElement) {
-			this.replaceChildren();
-		};
 		Object.defineProperty(HTMLElement.prototype, "win", { configurable: true, get: () => currentWin });
 		Object.defineProperty(HTMLElement.prototype, "doc", { configurable: true, get: () => document });
-		proto.createDiv = function (this: HTMLElement, o: { cls: string }) {
-			const el = this.ownerDocument.createElement("div");
-			el.className = o.cls;
-			this.appendChild(el);
-			return el;
-		};
 		proto.isShown = function (this: HTMLElement) {
 			return this.isConnected && shown;
 		};
@@ -99,7 +91,7 @@ describe("the block processor", () => {
 
 	afterAll(() => {
 		// Obsidian's additions do not exist on happy-dom's HTMLElement: removing them restores it.
-		for (const key of ["empty", "win", "doc", "createDiv", "isShown"]) Reflect.deleteProperty(HTMLElement.prototype, key);
+		for (const key of ["win", "doc", "isShown"]) Reflect.deleteProperty(HTMLElement.prototype, key);
 	});
 
 	beforeEach(() => {
@@ -153,8 +145,10 @@ describe("the block processor", () => {
 		};
 	}
 
-	async function setup(): Promise<Setup> {
+	/** The processor over a database whose Inbox holds a task for each of `titles`. */
+	async function setup(...titles: string[]): Promise<Setup> {
 		const h = await appHarness();
+		for (const title of titles) await h.app.tasks.create({ title });
 		const host = new U1Host(h);
 		const plugin = new Plugin({}, {});
 		let session: BlockSession | null = { app: h.app, host };
@@ -220,6 +214,8 @@ describe("the block processor", () => {
 	const text = (el: HTMLElement) => el.querySelector(".cp-block-msg")?.textContent ?? null;
 	/** Lets Preact finish (it renders in microtasks) without moving fake timers. */
 	const flush = () => settle();
+	/** Moves the fake timers past a block's redraw delay, or by `ms`. */
+	const wait = (ms = REFRESH_MS + 10) => vi.advanceTimersByTimeAsync(ms);
 
 	describe("the processor", () => {
 		it("registers the logwell code block language", async () => {
@@ -229,16 +225,14 @@ describe("the block processor", () => {
 		});
 
 		it("draws the block synchronously when it loads, with no empty frame first", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			const { el } = s.block("list: Inbox");
 			expect(titles(el)).toEqual(["A"]);
 			expect(el.querySelector(".cp-block")).not.toBeNull();
 		});
 
 		it("is a child of the render context, mounted on load and removed on unload", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			const { el } = s.block("list: Inbox");
 			expect(children).toHaveLength(1);
 			expect(el.querySelector(".cp-block")).not.toBeNull();
@@ -268,7 +262,7 @@ describe("the block processor", () => {
 			expect(titles(b.el)).toEqual(["Low"]);
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "High 2", priority: 1 });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(a.el)).toEqual(["High", "High 2"]);
 			expect(parses()).toBe(2);
 		});
@@ -304,7 +298,7 @@ describe("the block processor", () => {
 			ctx.sourcePath = "Notes/Renamed.md";
 			vi.useFakeTimers();
 			await s.h.app.noteRenames.rewriteNotePaths("Notes/Page.md", "Notes/Renamed.md", false);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["Linked"]);
 			expect(s.h.app.store.state.tasks.get(t.id)!.descriptionNote!.path).toBe("Notes/Renamed.md");
 		});
@@ -312,32 +306,29 @@ describe("the block processor", () => {
 
 	describe("no database", () => {
 		it("says so, and keeps the block ready to fill when a database opens", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			s.setSession(null);
 			const { el } = s.block("list: Inbox");
 			expect(text(el)).toBe("Open a Logwell database to see tasks.");
 			expect(el.querySelector(".cp-block-msg")!.classList.contains("is-error")).toBe(false);
 			vi.useFakeTimers();
 			s.setSession({ app: s.h.app, host: s.host });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["A"]);
 		});
 
 		it("goes back to the message when the session closes", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			const { el } = s.block("list: Inbox");
 			expect(titles(el)).toEqual(["A"]);
 			vi.useFakeTimers();
 			s.setSession(null);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(text(el)).toBe("Open a Logwell database to see tasks.");
 		});
 
 		it("follows a database switch: the old store no longer drives it, the new one does", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "Old" });
+			const s = await setup("Old");
 			const second = await appHarness();
 			await second.app.tasks.create({ title: "New" });
 			// Watch its bus before the block can subscribe to it.
@@ -347,15 +338,15 @@ describe("the block processor", () => {
 			expect(s.storeListeners(s.h)).toBe(1);
 			vi.useFakeTimers();
 			s.setSession({ app: second.app, host: new U1Host(second) });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["New"]);
 			expect(s.storeListeners(s.h)).toBe(0);
 			expect(s.storeListeners(second)).toBe(1);
 			await s.h.app.tasks.create({ title: "Old again" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["New"]);
 			await second.app.tasks.create({ title: "New 2" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["New", "New 2"]);
 		});
 	});
@@ -412,22 +403,10 @@ describe("the block processor", () => {
 			const before = runs();
 			await s.h.app.habits.create(habit);
 			expect(vi.getTimerCount()).toBe(0);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(runs() - before).toBe(0);
 			await s.h.app.tasks.create({ title: "A" });
 			expect(vi.getTimerCount()).toBe(1);
-		});
-
-		it("reads the query context again on every refresh", async () => {
-			const s = await setup();
-			const spy = vi.spyOn(s.h.app, "queryContext");
-			s.block("list: Inbox");
-			const first = spy.mock.calls.length;
-			expect(first).toBeGreaterThan(0);
-			vi.useFakeTimers();
-			await s.h.app.tasks.create({ title: "A" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(spy.mock.calls.length).toBeGreaterThan(first);
 		});
 
 		it("a change of the day alone is picked up by the next change event", async () => {
@@ -439,34 +418,30 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			// Settings and session events carry no store change; the day still counts as a change of the context.
 			s.setSession(s.env.session());
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["Due"]);
 		});
 
 		it("ticking a row from the note redraws at once, not after the delay", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
-			await s.h.app.tasks.create({ title: "B" });
+			const s = await setup("A", "B");
 			const { el } = s.block("list: Inbox");
 			vi.useFakeTimers();
 			const before = runs();
 			const box = rows(el)[0]!.querySelector<HTMLInputElement>("input.cp-task-checkbox")!;
 			box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 			await vi.advanceTimersByTimeAsync(0);
-			expect(runs() - before).toBe(1);
 			// The completed row is held for its check animation, so both titles show, the first one done.
 			expect(rows(el)[0]!.classList.contains("is-completed")).toBe(true);
 			expect(el.querySelector(".cp-block-count")!.textContent).toBe("1 task");
 			// The pending timer of the change event was replaced by the immediate redraw.
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(runs() - before).toBe(1);
 		});
 	});
 
 	describe("hidden blocks", () => {
 		it("does not draw while the block is not shown, and draws when it becomes visible", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			shown = false;
 			const { el } = s.block("list: Inbox");
 			expect(runs()).toBe(0);
@@ -474,7 +449,7 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "B" });
 			expect(vi.getTimerCount()).toBe(0);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(runs()).toBe(0);
 			// A collapsed callout opens: the observer reports the block.
 			shown = true;
@@ -492,8 +467,7 @@ describe("the block processor", () => {
 		});
 
 		it("an observer report while still hidden changes nothing, and one after drawing does not redraw", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			shown = false;
 			const { el } = s.block("list: Inbox");
 			const observer = FakeObserver.instances.at(-1)!;
@@ -514,7 +488,7 @@ describe("the block processor", () => {
 			shown = false;
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "Later" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(rows(el)).toHaveLength(0);
 			shown = true;
 			observer.fire(true);
@@ -529,7 +503,7 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "A" });
 			shown = false;
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(rows(el)).toHaveLength(0);
 			shown = true;
 			observer.fire(true);
@@ -540,8 +514,7 @@ describe("the block processor", () => {
 
 	describe("unload", () => {
 		it("leaves no timer, store listener, session listener or observer behind", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			vi.useFakeTimers();
 			const a = s.block("list: Inbox");
 			s.block("list: Inbox\npriority: high");
@@ -559,7 +532,7 @@ describe("the block processor", () => {
 			const before = runs();
 			await s.h.app.tasks.create({ title: "C" });
 			s.setSession({ app: s.h.app, host: s.host });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(runs()).toBe(before);
 		});
 
@@ -572,7 +545,7 @@ describe("the block processor", () => {
 			expect(s.storeListeners(s.h)).toBe(1);
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "A" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(b.el)).toEqual(["A"]);
 			expect(rows(a.el)).toHaveLength(0);
 			children[1]!.unload();
@@ -589,9 +562,25 @@ describe("the block processor", () => {
 			expect(s.storeListeners(s.h)).toBe(1);
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "A" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(b.el)).toEqual(["A"]);
 		});
+	});
+
+	it("a block that was unloaded stays empty when the same one is loaded again", async () => {
+		const s = await setup("A");
+		const { el } = s.block("list: Inbox");
+		const child = children[0] as unknown as { load(): void; unload(): void };
+		child.unload();
+		child.load();
+		vi.useFakeTimers();
+		await s.h.app.tasks.create({ title: "B" });
+		await wait();
+		expect(rows(el)).toHaveLength(0);
+		expect(s.storeListeners(s.h)).toBe(1);
+		child.unload();
+		expect(s.storeListeners(s.h)).toBe(0);
+		expect(el.childNodes).toHaveLength(0);
 	});
 
 	describe("opening", () => {
@@ -662,8 +651,7 @@ describe("the block processor", () => {
 
 		it("a tick on an unchanged day redraws nothing", async () => {
 			vi.useFakeTimers();
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			s.block("list: Inbox");
 			const before = runs();
 			await vi.advanceTimersByTimeAsync(TICK_MS * 5);
@@ -711,8 +699,7 @@ describe("the block processor", () => {
 
 	describe("the plugin unloading", () => {
 		it("stops every live block: no tree, a message instead, and no listener or timer left", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			vi.useFakeTimers();
 			const a = s.block("list: Inbox");
 			const b = s.block("list: Inbox\npriority: high");
@@ -739,8 +726,7 @@ describe("the block processor", () => {
 		});
 
 		it("unmounts the Preact trees", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			s.block("list: Inbox");
 			drawn.trees.length = 0;
 			s.plugin.unload();
@@ -766,7 +752,7 @@ describe("the block processor", () => {
 			settings = { ...DEFAULT_SETTINGS, accent: "blue" };
 			// The plugin tells the blocks about a settings change with the session event.
 			s.setSession(s.env.session());
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			const cls = el.querySelector(".cp-block")!.classList;
 			expect(cls.contains("cp-accent-blue")).toBe(true);
 			expect(cls.contains("cp-accent-theme")).toBe(false);
@@ -801,25 +787,8 @@ describe("the block processor", () => {
 			expect(vi.getTimerCount()).toBe(0);
 			await s.h.app.categories.create("Work");
 			expect(vi.getTimerCount()).toBe(1);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(text(el)).toBe("No tasks found.");
-		});
-
-		it("a query that throws is not run again for a change nothing reads", async () => {
-			const s = await setup();
-			vi.mocked(matcher.runBlockQuery).mockImplementationOnce(() => {
-				throw new Error("boom");
-			});
-			const { el } = s.block("list: Inbox");
-			expect(text(el)).toBe("boom");
-			expect(el.querySelector(".cp-block-msg")!.classList.contains("is-error")).toBe(true);
-			vi.useFakeTimers();
-			await s.h.app.habits.create(habit);
-			expect(vi.getTimerCount()).toBe(0);
-			// A change it may read tries again.
-			await s.h.app.tasks.create({ title: "A" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
-			expect(titles(el)).toEqual(["A"]);
 		});
 
 		it("with no database, a settings event does not redraw the message", async () => {
@@ -830,28 +799,26 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			s.setSession(null);
 			expect(vi.getTimerCount()).toBe(0);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(text(el)).toBe("Open a Logwell database to see tasks.");
 		});
 	});
 
 	describe("blocks that cannot wait for the observer", () => {
 		it("draws at once when the browser has no IntersectionObserver, even if not shown", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			(window as unknown as { IntersectionObserver: unknown }).IntersectionObserver = undefined;
 			shown = false;
 			const { el } = s.block("list: Inbox");
 			expect(titles(el)).toEqual(["A"]);
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "B" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["A", "B"]);
 		});
 
 		it("draws a block that is never attached to the document (a print or export render) after a moment", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			vi.useFakeTimers();
 			const { el } = s.block("list: Inbox", "Notes/Page.md", false);
 			expect(el.isConnected).toBe(false);
@@ -861,8 +828,7 @@ describe("the block processor", () => {
 		});
 
 		it("a block that is attached within that moment is left to the observer", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			vi.useFakeTimers();
 			const { el } = s.block("list: Inbox", "Notes/Page.md", false);
 			document.body.appendChild(el);
@@ -877,8 +843,7 @@ describe("the block processor", () => {
 		});
 
 		it("still waits when it is in the document but not shown, and an observer exists", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			shown = false;
 			const { el } = s.block("list: Inbox");
 			expect(rows(el)).toHaveLength(0);
@@ -886,8 +851,6 @@ describe("the block processor", () => {
 	});
 
 	describe("changes that cannot alter the block", () => {
-		const wait = (ms = REFRESH_MS + 10) => vi.advanceTimersByTimeAsync(ms);
-
 		it("a new task that no filter of the block matches arms no timer and runs no query", async () => {
 			const s = await setup();
 			await s.h.app.tasks.create({ title: "High", priority: 1 });
@@ -1018,7 +981,6 @@ describe("the block processor", () => {
 	});
 
 	describe("changes without a change list", () => {
-		const wait = (ms = REFRESH_MS + 10) => vi.advanceTimersByTimeAsync(ms);
 		/** The collections of the store with one task's title replaced, as an import or an outside edit would bring them. */
 		const renamed = (h: AppHarness, id: string, title: string) => {
 			const c = collectionsOf(h.store.data);
@@ -1068,7 +1030,6 @@ describe("the block processor", () => {
 	});
 
 	describe("the Not synced mark", () => {
-		const wait = (ms = REFRESH_MS + 10) => vi.advanceTimersByTimeAsync(ms);
 		const repeat = { rule: { freq: "weekly", interval: 1, weekdays: null, monthly: null, afterCompletion: false, time: null, tz: null } } as never;
 		/** The link that makes a list synced with TickTick. */
 		const listLink = (listId: string): SyncLink => ({
@@ -1128,8 +1089,6 @@ describe("the block processor", () => {
 	});
 
 	describe("redrawing", () => {
-		const wait = (ms = REFRESH_MS + 10) => vi.advanceTimersByTimeAsync(ms);
-
 		it("does not render again when the query returns the same rows and counts", async () => {
 			const s = await setup();
 			const parent = (await s.h.app.tasks.create({ title: "Parent", priority: 1 })).task;
@@ -1160,8 +1119,7 @@ describe("the block processor", () => {
 		});
 
 		it("renders when the day changed, even if the rows are the same", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			s.block("list: Inbox");
 			vi.useFakeTimers();
 			const draws = renders();
@@ -1172,8 +1130,7 @@ describe("the block processor", () => {
 		});
 
 		it("renders when the accent changed, even if the rows are the same", async () => {
-			const s = await setup();
-			await s.h.app.tasks.create({ title: "A" });
+			const s = await setup("A");
 			s.block("list: Inbox");
 			vi.useFakeTimers();
 			const draws = renders();
@@ -1201,7 +1158,7 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			const b = [...s.h.app.store.state.tasks.values()].find((t) => t.title === "B")!;
 			await s.h.app.tasks.complete(b.id);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(new Set(titles(el))).toEqual(new Set(["A", "B", "Water"]));
 			expect(el.querySelector(".cp-block-count")!.textContent).toBe("3 tasks");
 		});
@@ -1213,7 +1170,7 @@ describe("the block processor", () => {
 			expect(titles(el)).toEqual([]);
 			vi.useFakeTimers();
 			await s.h.app.recurrence.complete(water.id);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["Water"]);
 		});
 
@@ -1227,7 +1184,7 @@ describe("the block processor", () => {
 			vi.useFakeTimers();
 			const before = runs();
 			await s.h.app.tasks.update(open.id, { title: "Open, edited" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(runs()).toBe(before);
 		});
 
@@ -1253,7 +1210,7 @@ describe("the block processor", () => {
 			expect(runs()).toBe(0);
 			vi.useFakeTimers();
 			await s.h.app.tasks.create({ title: "B" });
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(runs()).toBe(0);
 		});
 
@@ -1265,11 +1222,11 @@ describe("the block processor", () => {
 			expect(titles(el)).toEqual(["A", "B"]);
 			vi.useFakeTimers();
 			await s.h.app.tasks.complete(a.id);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["B", "A"]);
 			expect(el.querySelector(".cp-block-count")!.textContent).toBe("2 tasks");
 			await s.h.app.tasks.reopen(a.id);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(titles(el)).toEqual(["A", "B"]);
 		});
 
@@ -1280,61 +1237,9 @@ describe("the block processor", () => {
 			expect(runs()).toBe(0);
 		});
 	});
-});
 
-describe("subtask counts", () => {
 	// Issue 75: a task block reads the subtask counts of its shown parents from the task index (`subtaskCounts()`),
 	// not from a pass over every task of its own.
-
-	beforeAll(() => {
-		const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
-		proto.empty = function (this: HTMLElement) {
-			this.replaceChildren();
-		};
-		Object.defineProperty(HTMLElement.prototype, "win", { configurable: true, get: () => window });
-		Object.defineProperty(HTMLElement.prototype, "doc", { configurable: true, get: () => document });
-		proto.createDiv = function (this: HTMLElement, o: { cls: string }) {
-			const el = this.ownerDocument.createElement("div");
-			el.className = o.cls;
-			this.appendChild(el);
-			return el;
-		};
-		proto.isShown = function (this: HTMLElement) {
-			return this.isConnected;
-		};
-		vi.stubGlobal("IntersectionObserver", undefined);
-		(window as unknown as { IntersectionObserver: unknown }).IntersectionObserver = undefined;
-	});
-	afterAll(() => {
-		vi.unstubAllGlobals();
-		for (const key of ["empty", "win", "doc", "createDiv", "isShown"]) Reflect.deleteProperty(HTMLElement.prototype, key);
-	});
-
-	const children: { unload(): void }[] = [];
-	const elements: HTMLElement[] = [];
-	afterEach(() => {
-		vi.useRealTimers();
-		for (const c of children.splice(0)) c.unload();
-		for (const e of elements.splice(0)) e.remove();
-	});
-
-	async function setup() {
-		const h = await appHarness();
-		const host = new U1Host(h);
-		const plugin = new Plugin({}, {});
-		const session = { app: h.app, host };
-		const env: BlockEnv = { session: () => session, onSession: () => () => undefined, settings: () => DEFAULT_SETTINGS, openTask: () => undefined, openView: () => undefined };
-		registerDashboardBlock(plugin as never, env);
-		const processor = plugin.codeBlockProcessors.get(BLOCK_LANGUAGE)!;
-		const block = (source: string) => {
-			const el = document.createElement("div");
-			document.body.appendChild(el);
-			elements.push(el);
-			processor(source, el, { sourcePath: "Note.md", addChild: (c: { load(): void; unload(): void }) => (children.push(c), c.load()) });
-			return el;
-		};
-		return { h, block };
-	}
 
 	const badge = (el: HTMLElement, title: string) =>
 		[...el.querySelectorAll<HTMLElement>(".cp-task-row")]
@@ -1351,7 +1256,7 @@ describe("subtask counts", () => {
 			await h.app.tasks.complete(done.id);
 			await h.app.tasks.create({ title: "Other", priority: 1 });
 			const spy = vi.spyOn(h.app.tasks.lists, "subtaskCounts");
-			const el = block("list: Inbox\npriority: high");
+			const el = block("list: Inbox\npriority: high").el;
 			// Once for the block's check of what changed, once by the list for its badges.
 			expect(spy).toHaveBeenCalledTimes(2);
 			expect(badge(el, "Parent")).toBe("1/2 subtasks");
@@ -1362,11 +1267,11 @@ describe("subtask counts", () => {
 			const { h, block } = await setup();
 			const parent = (await h.app.tasks.create({ title: "Parent" })).task;
 			const child = (await h.app.tasks.create({ title: "Child", parentId: parent.id })).task;
-			const el = block("list: Inbox");
+			const el = block("list: Inbox").el;
 			expect(badge(el, "Parent")).toBe("0/1 subtask");
 			vi.useFakeTimers();
 			await h.app.tasks.complete(child.id);
-			await vi.advanceTimersByTimeAsync(REFRESH_MS + 10);
+			await wait();
 			expect(badge(el, "Parent")).toBe("1/1 subtask");
 		});
 	});
@@ -1378,7 +1283,7 @@ describe("subtask counts", () => {
 			["valid block", "list: Inbox", false, true, false],
 		])("#247: %s sets is-error=%s and header=%s", async (_label, source, isError, hasHead, hasOpenInError) => {
 			const { block } = await setup();
-			const root = block(source).querySelector(".cp-block")!;
+			const root = block(source).el.querySelector(".cp-block")!;
 			expect(root.classList.contains("is-error")).toBe(isError);
 			expect(root.querySelector(".cp-block-head") !== null).toBe(hasHead);
 			expect(root.querySelector(".cp-block-msg.is-error .cp-block-open") !== null).toBe(hasOpenInError);

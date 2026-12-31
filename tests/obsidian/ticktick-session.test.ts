@@ -8,7 +8,8 @@ import { createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { DbSession, SYNC_CLOSE_WAIT_MS } from "../../src/obsidian/session";
 import { TickTickHttp } from "../../src/obsidian/tickTickHttp";
-import { LocalStorageTickTickDevice, LocalStorageTickTickPending, SecretStorageTickTickSecret, TICKTICK_SECRET_ID } from "../../src/obsidian/tickTickPorts";
+import { LocalStorageTickTickDevice, LocalStorageTickTickPending, SecretStorageTickTickSecret } from "../../src/obsidian/tickTickPorts";
+import { TICKTICK_DEFAULT_SECRET_ID } from "../../src/app/settings";
 import { FakeTickTick } from "../app/fake-ticktick";
 import { FakeClock } from "../helpers";
 import { emptyDbText, makeTask } from "../persistence/fixtures";
@@ -54,11 +55,11 @@ describe("the session and the sync", () => {
 	function vault() {
 		const tt = new FakeTickTick(new FakeClock(NOW));
 		const project = tt.addProject("Work");
-		const methods: (keyof TickTickApi)[] = ["listProjects", "getProjectData", "listCompleted", "filterTasks", "getTask", "createTask", "updateTask", "deleteTask", "moveTasks", "batchTasks", "createProject", "createColumn"];
+		const methods: (keyof TickTickApi)[] = ["listProjects", "getProjectData", "listCompleted", "getTask", "createTask", "updateTask", "deleteTask", "moveTasks", "batchTasks", "createProject", "createColumn"];
 		for (const m of methods) vi.spyOn(TickTickHttp.prototype, m).mockImplementation(((...args: never[]) => (tt[m] as (...a: never[]) => unknown)(...args)) as never);
 		const fake = fakeApp();
 		fake.files.set("A.cpbase", dbText(project.id));
-		fake.secrets.set(TICKTICK_SECRET_ID, "token");
+		fake.secrets.set(TICKTICK_DEFAULT_SECRET_ID, "token");
 		fake.local.set("logwell-ticktick-device-db-a", true);
 		return { fake, tt };
 	}
@@ -222,7 +223,7 @@ describe("the Sync now command", () => {
 		const sync = vi.spyOn(SyncService.prototype, "sync");
 		const fake = fakeApp();
 		fake.files.set("A.cpbase", workDbText((options.linked ?? true) ? "p-work" : null));
-		if (options.token ?? true) fake.secrets.set(TICKTICK_SECRET_ID, "token");
+		if (options.token ?? true) fake.secrets.set(TICKTICK_DEFAULT_SECRET_ID, "token");
 		if (options.device ?? true) fake.local.set("logwell-ticktick-device-db-a", true);
 		const { default: CheckpointPlugin } = await import("../../src/main");
 		const loadData = vi.spyOn(CheckpointPlugin.prototype, "loadData").mockResolvedValue({ tickTickPullMinutes: options.minutes ?? 5 });
@@ -273,6 +274,23 @@ describe("the Sync now command", () => {
 			await plugin.session!.sync.idle();
 		});
 
+		it.each([
+			["0 minutes waits 5, so the pull never runs without a pause", 0, 5],
+			["1000 minutes waits 60", 1000, 60],
+		])("a stored pull interval of %s", async (_behavior, minutes, waited) => {
+			const timeouts = vi.spyOn(window, "setTimeout");
+			const { plugin } = await setup({ minutes });
+			unload = () => plugin.onunload();
+			await plugin.session!.sync.idle();
+			// The delays of minutes, not seconds: the next pull.
+			const pulls = () => timeouts.mock.calls.map((call) => Number(call[1])).filter((ms) => ms > 60_000);
+			await vi.waitFor(() => expect(pulls().length).toBeGreaterThan(0));
+			for (const ms of pulls()) {
+				expect(ms).toBeGreaterThan(waited * 60_000 - 5000);
+				expect(ms).toBeLessThanOrEqual(waited * 60_000);
+			}
+		});
+
 		it("the open session pulls once when it opens, and closing it stops the scheduler", async () => {
 			const { plugin, sync } = await setup({ minutes: 5 });
 			unload = () => plugin.onunload();
@@ -290,44 +308,7 @@ describe("the Sync now command", () => {
 
 describe("the token and device ports", () => {
 	// The token lives in Obsidian's secret storage; "Sync with TickTick on this device" lives in
-	// the vault's local storage, per database. Nothing reads either yet.
-
-	function fakeSecrets() {
-		const secrets = new Map<string, string>();
-		return {
-			secrets,
-			app: {
-				secretStorage: {
-					getSecret: (id: string) => secrets.get(id) ?? null,
-					setSecret: (id: string, secret: string) => {
-						// Obsidian: "Lowercase alphanumeric ID with optional dashes", else it throws.
-						if (!/^[a-z0-9-]+$/u.test(id)) throw new Error("invalid id");
-						secrets.set(id, secret);
-					},
-					listSecrets: () => [...secrets.keys()],
-				},
-			},
-		};
-	}
-
-	describe("SecretStorageTickTickSecret", () => {
-		it("stores the token under a valid secret id and reads it back", () => {
-			const f = fakeSecrets();
-			const port = new SecretStorageTickTickSecret(f.app);
-			expect(port.get()).toBeNull();
-			port.set("tok-1");
-			expect([...f.secrets.keys()]).toEqual([TICKTICK_SECRET_ID]);
-			expect(port.get()).toBe("tok-1");
-		});
-
-		it("clear empties the secret, which then reads as no token", () => {
-			const f = fakeSecrets();
-			const port = new SecretStorageTickTickSecret(f.app);
-			port.set("tok-1");
-			port.clear();
-			expect(port.get()).toBeNull();
-		});
-	});
+	// the vault's local storage, per database.
 
 	describe("LocalStorageTickTickDevice", () => {
 		it("is off by default and stored per database under logwell-ticktick-device-<dbId>", () => {
@@ -391,8 +372,9 @@ describe("the token and device ports", () => {
 			expect(app.tickTickSecret).toBeInstanceOf(SecretStorageTickTickSecret);
 			app.tickTickDevice.setEnabled(true);
 			expect(fake.app.loadLocalStorage("logwell-ticktick-device-db-a")).toBe(true);
-			app.tickTickSecret.set("tok-1");
-			expect(fake.secrets.get(TICKTICK_SECRET_ID)).toBe("tok-1");
+			expect(app.tickTickSecret.get()).toBeNull();
+			fake.secrets.set(TICKTICK_DEFAULT_SECRET_ID, "tok-1");
+			expect(app.tickTickSecret.get()).toBe("tok-1");
 		});
 
 		it("before the session's store is open the switch reads off and setEnabled stores nothing", async () => {

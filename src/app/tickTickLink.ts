@@ -40,9 +40,7 @@ export async function loadLinkOptions(api: Pick<TickTickApi, "listProjects">, st
 	const linkedTo = new Map<string, string>();
 	for (const l of state.syncLinks.values()) {
 		if (l.kind !== "list") continue;
-		const name = state.categories.get(l.logwellId)?.name ?? "another list";
-		// An Inbox link may be spelled `inbox` or with the real id (one written by an early build).
-		linkedTo.set(canonicalProjectId(l.ttId), name);
+		linkedTo.set(l.ttId, state.categories.get(l.logwellId)?.name ?? "another list");
 	}
 	const projects = await api.listProjects();
 	const options: LinkOption[] = [
@@ -92,7 +90,7 @@ export function assertLinkable(state: DbData, index: Pick<TaskIndex, "openCount"
 	}
 	if (projectId === undefined) return;
 	for (const l of state.syncLinks.values()) {
-		if (l.kind === "list" && canonicalProjectId(l.ttId) === canonicalProjectId(projectId)) throw new DomainError("InvalidValue", "That TickTick list is already linked to another list.");
+		if (l.kind === "list" && l.ttId === canonicalProjectId(projectId)) throw new DomainError("InvalidValue", "That TickTick list is already linked to another list.");
 	}
 }
 

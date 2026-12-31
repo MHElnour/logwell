@@ -14,7 +14,6 @@ import type {
 	TtTagCreate,
 	TtTask,
 	TtTaskCreate,
-	TtTaskFilter,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
 import { isRecord } from "../domain/types";
@@ -128,7 +127,7 @@ export class TickTickHttp implements TickTickApi {
 
 	constructor(
 		/** The token is read from `secret` on every request, so a changed or cleared token takes effect at once. */
-		private readonly secret: Pick<TickTickSecretPort, "get">,
+		private readonly secret: TickTickSecretPort,
 		private readonly request: HttpRequest = requestUrl,
 		options: { timeoutMs?: number } = {},
 	) {
@@ -145,10 +144,6 @@ export class TickTickHttp implements TickTickApi {
 
 	listCompleted(query: TtCompletedQuery): Promise<TtTask[]> {
 		return this.call("POST", "/task/completed", query, false).then((v) => tasks(v, false));
-	}
-
-	filterTasks(filter: TtTaskFilter): Promise<TtTask[]> {
-		return this.call("POST", "/task/filter", filter, false).then((v) => tasks(v, false));
 	}
 
 	getTask(projectId: string, taskId: string): Promise<TtTask> {

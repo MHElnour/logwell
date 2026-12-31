@@ -14,7 +14,6 @@ import type {
 	TtTagCreate,
 	TtTask,
 	TtTaskCreate,
-	TtTaskFilter,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
 import type { WeekStart } from "../domain/types";
@@ -178,12 +177,10 @@ export class MemoryAiActivity extends MemoryJsonPort<StoredAiActivity> implement
 
 /**
  * The TickTick API token. Kept in the host's secret storage, never in the database or
- * `data.json`. An empty token reads as none.
+ * `data.json`; the app only reads it. An empty token reads as none.
  */
 export interface TickTickSecretPort {
 	get(): string | null;
-	set(token: string): void;
-	clear(): void;
 }
 
 /** The default: kept for the lifetime of the plugin only. */
@@ -267,6 +264,9 @@ export class TickTickError extends RemoteError {
 	override readonly name = "TickTickError";
 }
 
+/** The kinds of `TickTickError` that concern every list: the sync stops at once. */
+export const STOPS_ALL: ReadonlySet<string> = new Set<RemoteErrorKind>(["unauthorized", "rate-limited", "network"]);
+
 /**
  * The TickTick Open API. One method per endpoint; each throws `TickTickError` on failure. The
  * client never retries; the sync decides what a failure means. A project id may be `"inbox"` for reads and moves.
@@ -278,11 +278,6 @@ export interface TickTickApi {
 	getProjectData(projectId: string): Promise<TtProjectData>;
 	/** POST /task/completed: completed tasks in a window (200 at most). */
 	listCompleted(query: TtCompletedQuery): Promise<TtTask[]>;
-	/**
-	 * POST /task/filter. Unused by the sync today. It is the only bulk way to read "won't do" tasks (status -1), which
-	 * appear in neither the project data nor the completed list, should checking them one by one become too slow.
-	 */
-	filterTasks(filter: TtTaskFilter): Promise<TtTask[]>;
 	/** GET /project/{p}/task/{t}. Not found under the wrong project; a deleted task still reads. */
 	getTask(projectId: string, taskId: string): Promise<TtTask>;
 	/** POST /task. The id in the answer is TickTick's own. */

@@ -1,5 +1,6 @@
 import { type App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
-import { type CheckpointSettings, DEFAULT_SETTINGS, FOCUS_RANGES, UPCOMING_DAYS_RANGE, isValidEveningTime, sanitizeSettings } from "../app/settings";
+import { type CheckpointSettings, DEFAULT_SETTINGS, FOCUS_RANGES, UPCOMING_DAYS_RANGE, sanitizeSettings } from "../app/settings";
+import { isClockTime } from "../domain/habits";
 import { deviceZone } from "../domain/ports";
 import { isValidZone } from "../domain/time";
 import type CheckpointPlugin from "../main";
@@ -154,7 +155,7 @@ export class CheckpointSettingTab extends PluginSettingTab {
 							type: "text",
 							key: "eveningTime",
 							placeholder: "20:00",
-							validate: (v) => (isValidEveningTime(v) ? undefined : "Use 24-hour HH:mm, for example 20:00."),
+							validate: (v) => (isClockTime(v) ? undefined : "Use 24-hour HH:mm, for example 20:00."),
 						},
 					},
 					{

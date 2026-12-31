@@ -1,9 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type BlockQueryState, compileBlockQuery, runBlockQuery } from "../../src/domain/blockQuery";
+import { type BlockDate, type BlockFilters, type BlockQueryState, compileBlockQuery, runBlockQuery } from "../../src/domain/blockQuery";
 import { emptyFilter, filterTasks, hasPastScheduleAndDeadline, isDayMissed, isDeadlineMissed, isScheduleMissed, type ListEntry, matchesTaskDate, quadrantOf, type QueryContext, type TaskFilter } from "../../src/domain/queries";
 import type { Category, DateSpec, ID, Priority, Section, Tag, Task, WeekStart } from "../../src/domain/types";
-import { type BlockDate, type BlockFilters, parseBlockQuery } from "../../src/parsing/blockQuery";
+import { parseBlockQuery } from "../../src/parsing/blockQuery";
 import { resolveTagNames, TagNames } from "../../src/domain/tags";
 import { day, timed } from "../persistence/fixtures";
 
@@ -99,16 +99,12 @@ function compiled(source: string, state: BlockQueryState = stateOf(), ctx: Query
 
 describe("block matcher", () => {
 	describe("block matcher: no filters, status, order", () => {
-		it("an empty query lists every open task", () => {
-			expect(ids("", { tasks: [task("a"), task("b")] })).toEqual(["a", "b"]);
-		});
-
-		it("completed tasks are hidden", () => {
-			expect(ids("", { tasks: [task("a"), task("b", { status: "completed", completedAt: TS })] })).toEqual(["a"]);
-		});
-
-		it("orders by sort key, not by insertion", () => {
-			expect(ids("", { tasks: [task("a", { sortKey: "c" }), task("b", { sortKey: "a" }), task("c", { sortKey: "b" })] })).toEqual(["b", "c", "a"]);
+		it.each<[string, Task[], ID[]]>([
+			["an empty query lists every open task", [task("a"), task("b")], ["a", "b"]],
+			["completed tasks are hidden", [task("a"), task("b", { status: "completed", completedAt: TS })], ["a"]],
+			["rows are ordered by sort key, not by insertion", [task("a", { sortKey: "c" }), task("b", { sortKey: "a" }), task("c", { sortKey: "b" })], ["b", "c", "a"]],
+		])("%s", (_behavior, tasks, expected) => {
+			expect(ids("", { tasks })).toEqual(expected);
 		});
 
 		it("returns entries in the shape the list renders", () => {
@@ -135,29 +131,30 @@ describe("block matcher", () => {
 			expect(ids({ list: "  Work " }, { tasks })).toHaveLength(3);
 		});
 
-		it("an unknown list is an error naming it", () => {
-			expect(run("list: Wrok", { tasks })).toEqual({ kind: "error", message: "No list named “Wrok”." });
-		});
-
-		it("an unknown list is an error even when no task would match", () => {
-			expect(run("list: Wrok")).toEqual({ kind: "error", message: "No list named “Wrok”." });
-		});
-
-		it("a section of another list is not found in this one", () => {
-			expect(run("list: Work\nsection: Chores", { tasks })).toEqual({ kind: "error", message: "No section named “Chores” in Work." });
-		});
-
-		it("an unknown section is an error naming it and the list", () => {
-			expect(run("list: Home\nsection: Nope", { tasks })).toEqual({ kind: "error", message: "No section named “Nope” in Home." });
-		});
-
 		it("section without a list is not an error in the matcher (the parser reports it) and is ignored", () => {
 			expect(parseBlockQuery("section: Planning").errors).toEqual(["section needs a list filter."]);
 			expect(sorted(ids({ section: "Planning" }, { tasks }))).toEqual(["h1", "i1", "w1", "w2", "w3"]);
 		});
+	});
 
-		it("a list error wins over a section error", () => {
-			expect(run("list: Wrok\nsection: Nope")).toEqual({ kind: "error", message: "No list named “Wrok”." });
+	describe("block matcher: a reference that does not resolve", () => {
+		const tasks = [task("w", { categoryId: "work", sectionId: "plan", tagKeys: ["calls"] })];
+
+		it.each<[string, string | BlockFilters, string]>([
+			["an unknown list is named", "list: Wrok", "No list named “Wrok”."],
+			["a section of another list is not found in this one", "list: Work\nsection: Chores", "No section named “Chores” in Work."],
+			["an unknown section is named with its list", "list: Home\nsection: Nope", "No section named “Nope” in Home."],
+			["a list error wins over a section error", "list: Wrok\nsection: Nope", "No list named “Wrok”."],
+			["an unknown tag is named", "tag: Y", "No tag named “Y”."],
+			["a name that cannot be a tag key is an unknown tag", { tags: ["two words"] }, "No tag named “two words”."],
+			["one wrong reference is reported even when the others are fine", "list: Work\ntag: Nope", "No tag named “Nope”."],
+		])("%s", (_behavior, source, message) => {
+			const error = { kind: "error", message };
+			expect(run(source, { tasks })).toEqual(error);
+			// Also when no task would match, and from the per-task test.
+			expect(run(source)).toEqual(error);
+			const filters = typeof source === "string" ? parseBlockQuery(source).filters : source;
+			expect(compileBlockQuery(filters, stateOf({ tasks }), ctxOf(), NOTE)).toEqual(error);
 		});
 	});
 
@@ -173,14 +170,6 @@ describe("block matcher", () => {
 			const tasks = [task("a", { tagKeys: ["a/b"] })];
 			expect(ids("tag: a", { tasks, tags: [tag("a"), tag("a/b")] })).toEqual(["a"]);
 			expect(run("tag: a", { tasks, tags: [tag("a/b")] })).toEqual({ kind: "error", message: "No tag named “a”." });
-		});
-
-		it("an unknown tag is an error naming it", () => {
-			expect(run("tag: Y", { tasks })).toEqual({ kind: "error", message: "No tag named “Y”." });
-		});
-
-		it("a name that cannot be a tag key is an unknown tag", () => {
-			expect(run({ tags: ["two words"] }, { tasks })).toEqual({ kind: "error", message: "No tag named “two words”." });
 		});
 	});
 
@@ -210,22 +199,15 @@ describe("block matcher", () => {
 			task("none"),
 		];
 
-		it("matches the note that holds the block", () => {
-			expect(ids("linked: this note", { tasks })).toEqual(["here"]);
-			expect(ids("linked: this note", { tasks }, ctxOf(), "Archive/Plan.md")).toEqual(["other"]);
-		});
-
-		it("two notes with the same name in different folders do not collide", () => {
-			expect(ids("linked: this note", { tasks }, ctxOf(), "Plan.md")).toEqual([]);
-		});
-
-		it("normalizes the block's path like the app does (slashes)", () => {
-			expect(ids("linked: this note", { tasks }, ctxOf(), "/Projects//Plan.md")).toEqual(["here"]);
-			expect(ids("linked: this note", { tasks }, ctxOf(), "Projects\\Plan.md")).toEqual(["here"]);
-		});
-
-		it("a block with no note path matches nothing", () => {
-			expect(ids("linked: this note", { tasks }, ctxOf(), "")).toEqual([]);
+		it.each([
+			["matches the note that holds the block", NOTE, ["here"]],
+			["does not collide with a note of the same name in another folder", "Archive/Plan.md", ["other"]],
+			["needs the folder, not the name alone", "Plan.md", []],
+			["normalizes extra slashes in the block's path, like the app does", "/Projects//Plan.md", ["here"]],
+			["normalizes backslashes in the block's path", "Projects\\Plan.md", ["here"]],
+			["matches nothing for a block with no note path", "", []],
+		])("linked: this note %s", (_behavior, notePath, expected) => {
+			expect(ids("linked: this note", { tasks }, ctxOf(), notePath)).toEqual(expected);
 		});
 
 		it("is not applied when the filter is absent", () => {
@@ -235,19 +217,6 @@ describe("block matcher", () => {
 
 	describe("block matcher: scheduled", () => {
 		const at = (id: string, date: string) => task(id, { scheduled: day(date) });
-
-		it("a timed schedule earlier today is not overdue", () => {
-			const f = { tasks: [task("t", { scheduled: timed("2026-10-14T00:05") })] };
-			expect(ids("scheduled: overdue", f)).toEqual([]);
-			expect(ids("scheduled: today", f)).toEqual(["t"]);
-		});
-
-		it("a timed schedule is read in the display zone", () => {
-			// 23:30 in Los Angeles on the 13th is 08:30 on the 14th in Berlin.
-			const f = { tasks: [task("t", { scheduled: timed("2026-10-13T23:30", "America/Los_Angeles") })] };
-			expect(ids("scheduled: today", f)).toEqual(["t"]);
-			expect(ids("scheduled: overdue", f)).toEqual([]);
-		});
 
 		it("this week follows a week that crosses a month and year boundary", () => {
 			const ctx: QueryContext = { ...ctxOf("MO"), today: "2026-12-31" }; // Thursday; week is 12-28 to 01-03
@@ -261,19 +230,18 @@ describe("block matcher", () => {
 		});
 	});
 
-	describe("block matcher: due is the deadline", () => {
-		it("a timed deadline earlier today is today and not overdue, as the deadline rule reads the day", () => {
-			const f = { tasks: [task("t", { deadline: timed("2026-10-14T00:05") })] };
-			expect(ids("due: overdue", f)).toEqual([]);
-			expect(ids("due: today", f)).toEqual(["t"]);
+	describe("block matcher: timed dates", () => {
+		// 23:30 in Los Angeles on the 13th is 08:30 on the 14th in Berlin.
+		it.each<[string, "due" | "scheduled", Partial<Task>]>([
+			["a schedule earlier today is today, not overdue", "scheduled", { scheduled: timed("2026-10-14T00:05") }],
+			["a schedule is read in the display zone", "scheduled", { scheduled: timed("2026-10-13T23:30", "America/Los_Angeles") }],
+			["a deadline earlier today is today, not overdue", "due", { deadline: timed("2026-10-14T00:05") }],
+			["a deadline is read in the display zone", "due", { deadline: timed("2026-10-13T23:30", "America/Los_Angeles") }],
+		])("%s", (_behavior, key, patch) => {
+			const f = { tasks: [task("t", patch)] };
+			expect(ids(`${key}: today`, f)).toEqual(["t"]);
+			expect(ids(`${key}: overdue`, f)).toEqual([]);
 		});
-
-		it("a timed deadline is read in the display zone", () => {
-			const f = { tasks: [task("t", { deadline: timed("2026-10-13T23:30", "America/Los_Angeles") })] };
-			expect(ids("due: today", f)).toEqual(["t"]);
-			expect(ids("due: overdue", f)).toEqual([]);
-		});
-
 	});
 
 	describe("block matcher: due and scheduled together", () => {
@@ -404,42 +372,35 @@ describe("block matcher", () => {
 	});
 
 	describe("block matcher: subtasks", () => {
-		it("a matching subtask is nested under its matching parent", () => {
-			const tasks = [
-				task("p", { categoryId: "work", sortKey: "a" }),
-				task("c2", { categoryId: "work", parentId: "p", sortKey: "2" }),
-				task("c1", { categoryId: "work", parentId: "p", sortKey: "1" }),
-				task("q", { categoryId: "work", sortKey: "b" }),
-			];
-			const r = run("list: Work", { tasks });
-			expect(r.kind === "ok" && r.entries.map((e) => [e.task.id, e.depth, e.parentTitle])).toEqual([
-				["p", 0, null],
-				["c1", 1, null],
-				["c2", 1, null],
-				["q", 0, null],
-			]);
-		});
-
-		it("a matching subtask of a parent that does not match is shown alone with its parent's title", () => {
-			const tasks = [task("p", { categoryId: "home", title: "Move house" }), task("c", { categoryId: "work", parentId: "p", priority: 1 })];
-			const r = run("list: Work\npriority: high", { tasks });
-			expect(r.kind === "ok" && r.entries.map((e) => [e.task.id, e.depth, e.parentTitle])).toEqual([["c", 0, "Move house"]]);
-		});
-
-		it("a subtask that does not match is not shown under a matching parent", () => {
-			const tasks = [task("p", { priority: 1 }), task("c", { parentId: "p", priority: 0 })];
-			expect(ids("priority: high", { tasks })).toEqual(["p"]);
-		});
-
-		it("an open subtask of a completed parent is shown alone", () => {
-			const tasks = [task("p", { title: "Done parent", status: "completed", completedAt: TS }), task("c", { parentId: "p" })];
-			const r = run("", { tasks });
-			expect(r.kind === "ok" && r.entries.map((e) => [e.task.id, e.parentTitle])).toEqual([["c", "Done parent"]]);
-		});
-
-		it("a completed subtask is hidden even under an open parent", () => {
-			const tasks = [task("p"), task("c", { parentId: "p", status: "completed", completedAt: TS })];
-			expect(ids("", { tasks })).toEqual(["p"]);
+		it.each<[string, string, Task[], [ID, 0 | 1, string | null][]]>([
+			[
+				"a matching subtask is nested under its matching parent",
+				"list: Work",
+				[
+					task("p", { categoryId: "work", sortKey: "a" }),
+					task("c2", { categoryId: "work", parentId: "p", sortKey: "2" }),
+					task("c1", { categoryId: "work", parentId: "p", sortKey: "1" }),
+					task("q", { categoryId: "work", sortKey: "b" }),
+				],
+				[
+					["p", 0, null],
+					["c1", 1, null],
+					["c2", 1, null],
+					["q", 0, null],
+				],
+			],
+			[
+				"a matching subtask of a parent that does not match is shown alone with its parent's title",
+				"list: Work\npriority: high",
+				[task("p", { categoryId: "home", title: "Move house" }), task("c", { categoryId: "work", parentId: "p", priority: 1 })],
+				[["c", 0, "Move house"]],
+			],
+			["a subtask that does not match is not shown under a matching parent", "priority: high", [task("p", { priority: 1 }), task("c", { parentId: "p", priority: 0 })], [["p", 0, null]]],
+			["an open subtask of a completed parent is shown alone", "", [task("p", { title: "Done parent", status: "completed", completedAt: TS }), task("c", { parentId: "p" })], [["c", 0, "Done parent"]]],
+			["a completed subtask is hidden even under an open parent", "", [task("p"), task("c", { parentId: "p", status: "completed", completedAt: TS })], [["p", 0, null]]],
+		])("%s", (_behavior, source, tasks, rows) => {
+			const r = run(source, { tasks });
+			expect(r.kind === "ok" && r.entries.map((e) => [e.task.id, e.depth, e.parentTitle])).toEqual(rows);
 		});
 	});
 
@@ -562,11 +523,6 @@ describe("block matcher", () => {
 		const compile = (source: string, f: Fixture = {}, ctx: QueryContext = ctxOf(), notePath = NOTE) =>
 			compileBlockQuery(parseBlockQuery(source).filters, stateOf(f), ctx, notePath);
 
-		it("reports the same reference errors as runBlockQuery", () => {
-			expect(compile("list: Wrok")).toEqual({ kind: "error", message: "No list named “Wrok”." });
-			expect(compile("tag: Nope")).toEqual({ kind: "error", message: "No tag named “Nope”." });
-		});
-
 		it("tests one task at a time, open tasks only", () => {
 			const m = compiled("priority: high");
 			expect(m.matches(task("a", { priority: 1 }))).toBe(true);
@@ -597,20 +553,13 @@ describe("a tag by its own name", () => {
 	const state = tagState([task("call", { tagKeys: ["home/calls"] }), task("garden", { tagKeys: ["home/garden"] }), task("none")], [tag("home", "Home"), tag("home/calls", "Home/Calls"), tag("home/garden", "Home/Garden")]);
 
 	describe("task block: tag by its own name", () => {
-		it("tag: calls finds the child tag", () => {
-			expect(idsOn(state, "tag: calls")).toEqual(["call"]);
-		});
-
-		it("tag: #Calls ignores case and the #", () => {
-			expect(idsOn(state, "tag: #Calls")).toEqual(["call"]);
-		});
-
-		it("tag: home/calls still works", () => {
-			expect(idsOn(state, "tag: home/calls")).toEqual(["call"]);
-		});
-
-		it("tag: home still includes every child", () => {
-			expect(idsOn(state, "tag: home").sort()).toEqual(["call", "garden"]);
+		it.each([
+			["finds the child tag by its own name", "tag: calls", ["call"]],
+			["ignores case and the #", "tag: #Calls", ["call"]],
+			["takes the full key", "tag: home/calls", ["call"]],
+			["includes every child of a parent", "tag: home", ["call", "garden"]],
+		])("%s: %s", (_behavior, source, expected) => {
+			expect(idsOn(state, source).sort()).toEqual(expected);
 		});
 
 		it("a missing tag is the same error as before", () => {
@@ -647,22 +596,12 @@ describe("due and scheduled in the shared date owner", () => {
 			expect(matchesTaskDate(task("d", { deadline: day(TODAY) }), filter("today"), CTX)).toBe(true);
 		});
 
-		it("deadline reads only the deadline day", () => {
-			const schedOnly = task("s", { scheduled: day(TODAY) });
-			const dlOnly = task("d", { deadline: day(TODAY) });
-			expect(matchesTaskDate(schedOnly, filter("today"), CTX, "deadline")).toBe(false);
-			expect(matchesTaskDate(dlOnly, filter("today"), CTX, "deadline")).toBe(true);
-			expect(matchesTaskDate(schedOnly, filter("next7"), CTX, "deadline")).toBe(false);
-			expect(matchesTaskDate(schedOnly, filter("range", "2026-10-12", "2026-10-18"), CTX, "deadline")).toBe(false);
-		});
-
-		it("schedule reads only the schedule day", () => {
-			const schedOnly = task("s", { scheduled: day(TODAY) });
-			const dlOnly = task("d", { deadline: day(TODAY) });
-			expect(matchesTaskDate(schedOnly, filter("today"), CTX, "schedule")).toBe(true);
-			expect(matchesTaskDate(dlOnly, filter("today"), CTX, "schedule")).toBe(false);
-			expect(matchesTaskDate(dlOnly, filter("next7"), CTX, "schedule")).toBe(false);
-			expect(matchesTaskDate(dlOnly, filter("range", "2026-10-12", "2026-10-18"), CTX, "schedule")).toBe(false);
+		it.each<["deadline" | "schedule", Partial<Task>, Partial<Task>]>([
+			["deadline", { deadline: day(TODAY) }, { scheduled: day(TODAY) }],
+			["schedule", { scheduled: day(TODAY) }, { deadline: day(TODAY) }],
+		])("%s reads only its own day", (field, own, other) => {
+			expect(matchesTaskDate(task("own", own), filter("today"), CTX, field)).toBe(true);
+			for (const f of [filter("today"), filter("next7"), filter("range", "2026-10-12", "2026-10-18")]) expect(matchesTaskDate(task("other", other), f, CTX, field), f.date).toBe(false);
 		});
 
 		it("any matches whatever the field", () => {
@@ -701,17 +640,16 @@ describe("due and scheduled in the shared date owner", () => {
 	});
 
 	describe("isScheduleMissed", () => {
-		it("an open task scheduled before today, in the display zone", () => {
-			expect(isScheduleMissed(task("a", { scheduled: day("2026-10-13") }), CTX)).toBe(true);
-			expect(isScheduleMissed(task("b", { scheduled: day(TODAY) }), CTX)).toBe(false);
-			expect(isScheduleMissed(task("c", { scheduled: timed("2026-10-14T00:05") }), CTX)).toBe(false);
-			expect(isScheduleMissed(task("d", { scheduled: timed("2026-10-13T23:30", "America/Los_Angeles") }), CTX)).toBe(false);
-		});
-
-		it("a completed task, a task with no schedule and a missed deadline alone are not missed", () => {
-			expect(isScheduleMissed(task("a", { scheduled: day("2026-10-01"), status: "completed", completedAt: TS }), CTX)).toBe(false);
-			expect(isScheduleMissed(task("b"), CTX)).toBe(false);
-			expect(isScheduleMissed(task("c", { deadline: day("2026-10-01") }), CTX)).toBe(false);
+		it.each<[string, Partial<Task>, boolean]>([
+			["an open task scheduled before today is missed", { scheduled: day("2026-10-13") }, true],
+			["a schedule today is not missed", { scheduled: day(TODAY) }, false],
+			["a time earlier today is not missed", { scheduled: timed("2026-10-14T00:05") }, false],
+			["a time that is today in the display zone is not missed", { scheduled: timed("2026-10-13T23:30", "America/Los_Angeles") }, false],
+			["a completed task is not missed", { scheduled: day("2026-10-01"), status: "completed", completedAt: TS }, false],
+			["a task with no schedule is not missed", {}, false],
+			["a missed deadline alone is not a missed schedule", { deadline: day("2026-10-01") }, false],
+		])("%s", (_behavior, patch, missed) => {
+			expect(isScheduleMissed(task("a", patch), CTX)).toBe(missed);
 		});
 
 		it("the schedule field of overdue is isScheduleMissed over the grid", () => {
@@ -741,7 +679,6 @@ describe("due and scheduled in the shared date owner", () => {
 		] as const)("%s", (_name, patch, past) => {
 			expect(hasPastScheduleAndDeadline(task("a", patch), CTX)).toBe(past);
 		});
-
 	});
 
 	describe("Search keeps reading either date", () => {
@@ -776,21 +713,15 @@ describe("tag lists", () => {
 			expect(idsOn(state, "tag: #Calls, ERRANDS").sort()).toEqual(["both", "call", "errand"]);
 		});
 
-		it("an unknown tag in the list is an error naming it", () => {
-			expect(runOn(state, "tag: work, nope")).toEqual({ kind: "error", message: "No tag named “nope”." });
-		});
-
-		it("the first unknown tag in typed order is reported", () => {
-			expect(runOn(state, "tag: nope2, work, nope1")).toEqual({ kind: "error", message: "No tag named “nope2”." });
-			expect(runOn(state, "tag: work, nope1, nope2")).toEqual({ kind: "error", message: "No tag named “nope1”." });
-		});
-
-		it("a path that is no tag is unknown, even beside a good one", () => {
-			expect(runOn(state, "tag: work, work/calls")).toEqual({ kind: "error", message: "No tag named “work/calls”." });
-		});
-
-		it("an unknown tag is reported by compileBlockQuery too", () => {
-			expect(compileBlockQuery(parseBlockQuery("tag: work, nope").filters, state, ctxOf(), NOTE)).toEqual({ kind: "error", message: "No tag named “nope”." });
+		it.each([
+			["an unknown tag in the list is named", "tag: work, nope", "nope"],
+			["the first unknown tag in typed order is reported", "tag: nope2, work, nope1", "nope2"],
+			["the first unknown tag is reported after a good one", "tag: work, nope1, nope2", "nope1"],
+			["a path that is no tag is unknown, even beside a good one", "tag: work, work/calls", "work/calls"],
+		])("%s", (_behavior, source, unknown) => {
+			const error = { kind: "error", message: `No tag named “${unknown}”.` };
+			expect(runOn(state, source)).toEqual(error);
+			expect(compileBlockQuery(parseBlockQuery(source).filters, state, ctxOf(), NOTE)).toEqual(error);
 		});
 
 		it("the compiled test agrees with the run for every task, asked twice", () => {

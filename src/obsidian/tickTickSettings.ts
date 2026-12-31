@@ -16,7 +16,7 @@ import { unlinkListFlow } from "./tickTickFlow";
 
 /** What the group reads and drives of the open database; null while none is open. */
 export interface TickTickSettingsSession {
-	app: { tickTickSecret: Pick<TickTickSecretPort, "get">; tickTickDevice: TickTickDevicePort; store: { state: DbData } };
+	app: { tickTickSecret: TickTickSecretPort; tickTickDevice: TickTickDevicePort; store: { state: DbData } };
 	tickTick: Pick<TickTickScheduler, "status" | "refresh" | "syncNow">;
 	sync: Pick<SyncService, "unlinkList">;
 }

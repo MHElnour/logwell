@@ -1,11 +1,41 @@
-import type { BlockFilters } from "../parsing/blockQuery";
-import { type ListEntry, type QueryContext, type TaskFilter, type ViewScope, arrangeHierarchy, completedRows, inViewScope, matchesTaskDate, quadrantOf, statusAccepts, thisWeekRange } from "./queries";
+import { type ListEntry, type QueryContext, type Quadrant, type StatusFilter, type TaskFilter, type ViewScope, arrangeHierarchy, completedRows, inViewScope, matchesTaskDate, quadrantOf, statusAccepts, thisWeekRange } from "./queries";
 import { sectionsOfList } from "./sections";
 import { categoryNameKey, resolveListName } from "./tasks";
 import { isUnderTag, resolveTagNames, tagNamesOf } from "./tags";
-import type { Category, ID, Section, Tag, Task } from "./types";
+import type { Category, ID, LocalDate, Priority, Section, Tag, Task } from "./types";
 
-// The matcher behind a `logwell` block. Pure: it reads the state it is given and never writes.
+// The filters of a `logwell` block and the matcher behind it. Pure: it reads the state it is given and never writes.
+
+/** A span of days as `YYYY-MM-DD`, both days included; one day has `from` equal to `to`. */
+export interface BlockDateRange {
+	from: LocalDate;
+	to: LocalDate;
+}
+
+/** The values `due:` and `scheduled:` accept: a word, or a typed date or range (`DD-MM-YYYY`). */
+export type BlockDate = "today" | "overdue" | "this-week" | "next-7-days" | BlockDateRange;
+
+/** The filters a block holds. A key that is absent (or had an error) leaves its field undefined. */
+export interface BlockFilters {
+	/** `status:`; undefined lists open tasks, as `open` does. */
+	status?: StatusFilter;
+	/** A list name as typed (trimmed). */
+	list?: string;
+	/** A section name as typed; only set together with `list`. */
+	section?: string;
+	/** The tag names as typed, without a leading "#" or "@", repeats dropped; a task matches any of them. */
+	tags?: string[];
+	/** The deadline day. */
+	due?: BlockDate;
+	/** The schedule day. */
+	scheduled?: BlockDate;
+	/** One or more priorities (0 none, 1 high, 2 medium, 3 low); a task matches any of them. */
+	priorities?: Priority[];
+	/** One or more quadrants; a task matches any of them. */
+	quadrants?: Quadrant[];
+	/** `linked: this note`: the task's description note is the note holding the block. */
+	linked?: boolean;
+}
 
 /** The part of the database the matcher reads. `DbData` satisfies it. */
 export interface BlockQueryState {

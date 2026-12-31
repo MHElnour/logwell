@@ -228,7 +228,7 @@ describe("the open-task cap of a synced list", () => {
 	}
 
 	/** A database with Work (linked unless told otherwise) and Home. */
-	function capDb(spec: Spec): string {
+	function capData(spec: Spec) {
 		const db = createEmptyDb({ dbId: "db-1", revision: "r-000000000000", deviceId: "d-other", now: NOW });
 		const categories = new Map(db.categories);
 		categories.set(WORK, list(WORK, "Work", "V1"));
@@ -245,8 +245,13 @@ describe("the open-task cap of a synced list", () => {
 		for (let i = 0; i < (spec.home ?? 0); i++) add(HOME, `Home ${i}`);
 		const syncLinks = new Map<string, SyncLink>();
 		if (spec.linked !== false) syncLinks.set(`list:${WORK}`, listLink(WORK, "p-work"));
-		return serializeDb({ ...db, categories, tasks, syncLinks });
+		return { ...db, categories, tasks, syncLinks };
 	}
+
+	const capDb = (spec: Spec): string => serializeDb(capData(spec));
+
+	/** An app over such a database. Work holds 999 open tasks, as many as a synced list takes, unless told otherwise. */
+	const capHarness = (spec: Partial<Spec> = {}) => appHarness({ initial: capDb({ open: 999, ...spec }) });
 
 	const refused = (p: Promise<unknown>) => expectDomainError(p, "SyncedListFull", FULL);
 
@@ -255,7 +260,7 @@ describe("the open-task cap of a synced list", () => {
 
 	describe("the 999 open-task cap of a synced list", () => {
 		it("refuses a new task in a synced list that has 999 open tasks, and writes nothing", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999 }) });
+			const h = await capHarness();
 			const before = h.app.store.state;
 			await refused(h.app.tasks.create({ title: "One more", categoryId: WORK }));
 			expect(h.app.store.state).toBe(before);
@@ -263,30 +268,30 @@ describe("the open-task cap of a synced list", () => {
 		});
 
 		it("completed tasks do not count: the 999th open task is added, the 1000th is not", async () => {
-			const h = await appHarness({ initial: capDb({ open: 998, completed: 40 }) });
+			const h = await capHarness({ open: 998, completed: 40 });
 			await h.app.tasks.create({ title: "The 999th", categoryId: WORK });
 			expect(openIn(h, WORK)).toBe(999);
 			await refused(h.app.tasks.create({ title: "The 1000th", categoryId: WORK }));
 		});
 
 		it("a list that is not synced has no cap", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999, linked: false }) });
+			const h = await capHarness({ linked: false });
 			await h.app.tasks.create({ title: "One more", categoryId: WORK });
 			expect(openIn(h, WORK)).toBe(1000);
 		});
 
 		it("refuses a subtask of a task in the full list", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999 }) });
+			const h = await capHarness();
 			await refused(h.app.tasks.create({ title: "Sub", parentId: uuid(1, 0) }));
 		});
 
 		it("refuses a move into the full list (category change), the subtasks counted with their parent", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999, home: 1 }) });
+			const h = await capHarness({ home: 1 });
 			const homeTask = uuid(1, 999);
 			await refused(h.app.tasks.update(homeTask, { categoryId: WORK }));
 			expect(h.app.store.state.tasks.get(homeTask)?.categoryId).toBe(HOME);
 
-			const h2 = await appHarness({ initial: capDb({ open: 997, home: 1 }) });
+			const h2 = await capHarness({ open: 997, home: 1 });
 			const parent = uuid(1, 997);
 			await h2.app.tasks.create({ title: "Sub 1", parentId: parent });
 			await h2.app.tasks.create({ title: "Sub 2", parentId: parent });
@@ -296,19 +301,19 @@ describe("the open-task cap of a synced list", () => {
 		});
 
 		it("refuses a drop into the full list (place with a list change)", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999, home: 1 }) });
+			const h = await capHarness({ home: 1 });
 			const homeTask = uuid(1, 999);
 			await refused(h.app.tasks.place(homeTask, [homeTask], { categoryId: WORK }));
 			expect(h.app.store.state.tasks.get(homeTask)?.categoryId).toBe(HOME);
 		});
 
 		it("refuses making a task of another list a subtask of a task in the full list", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999, home: 1 }) });
+			const h = await capHarness({ home: 1 });
 			await refused(h.app.tasks.setParent(uuid(1, 999), uuid(1, 0)));
 		});
 
 		it("refuses reopening a task in the full list; one below the cap reopens", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999, completed: 1 }) });
+			const h = await capHarness({ completed: 1 });
 			const done = uuid(1, 999);
 			await refused(h.app.tasks.reopen(done));
 			expect(h.app.store.state.tasks.get(done)?.status).toBe("completed");
@@ -318,7 +323,7 @@ describe("the open-task cap of a synced list", () => {
 		});
 
 		it("refuses a duplicate and a restore from Trash into the full list", async () => {
-			const h = await appHarness({ initial: capDb({ open: 999 }) });
+			const h = await capHarness();
 			await refused(h.app.tasks.duplicate(uuid(1, 0)));
 			const trashed = await h.app.tasks.delete(uuid(1, 1));
 			await h.app.tasks.create({ title: "Takes its place", categoryId: WORK });
@@ -326,7 +331,7 @@ describe("the open-task cap of a synced list", () => {
 		});
 
 		it("edits that add no open task still work in a full list, and in a list over the cap", async () => {
-			const h = await appHarness({ initial: capDb({ open: 1005 }) });
+			const h = await capHarness({ open: 1005 });
 			await h.app.tasks.update(uuid(1, 0), { title: "Renamed" });
 			await h.app.tasks.complete(uuid(1, 1));
 			await h.app.tasks.place(uuid(1, 2), [uuid(1, 3), uuid(1, 2)]);
@@ -335,7 +340,7 @@ describe("the open-task cap of a synced list", () => {
 		});
 
 		it("follows undo and a reload: the count is never stale", async () => {
-			const h = await appHarness({ initial: capDb({ open: 998 }) });
+			const h = await capHarness({ open: 998 });
 			await h.app.tasks.create({ title: "The 999th", categoryId: WORK });
 			await h.app.store.undo();
 			await h.app.tasks.create({ title: "Again the 999th", categoryId: WORK });
@@ -365,19 +370,14 @@ describe("the open-task cap of a synced list", () => {
 			const clock = new FakeClock(NOW);
 			const tt = new FakeTickTick(clock);
 			const project = tt.addProject("Work");
-			const db = createEmptyDb({ dbId: "db-1", revision: "r-000000000000", deviceId: "d-other", now: NOW });
-			const categories = new Map(db.categories);
-			categories.set(WORK, list(WORK, "Work", "V1"));
-			const tasks = new Map<string, Task>();
+			const db = capData({ open: 999 });
 			const syncLinks = new Map<string, SyncLink>([[`list:${WORK}`, listLink(WORK, project.id)]]);
-			for (let i = 0; i < 999; i++) {
-				const t = makeTask(uuid(1, i), { title: `Open ${i}`, categoryId: WORK, sortKey: `V${i.toString(36).padStart(4, "0")}` });
-				tasks.set(t.id, t);
+			for (const t of db.tasks.values()) {
 				const made = tt.add(project.id, { title: t.title });
 				const base = fieldHashes({ title: t.title, status: "open", priority: 0, date: null, parent: null, section: null, tags: [] });
 				syncLinks.set(`task:${t.id}`, { kind: "task", logwellId: t.id, ttId: made.id, ttProjectId: project.id, etag: made.etag ?? null, base, noteBySync: false, lastPulledAt: null, modifiedAt: NOW });
 			}
-			const s = await syncHarness(serializeDb({ ...db, categories, tasks, syncLinks }), tt);
+			const s = await syncHarness(serializeDb({ ...db, syncLinks }), tt);
 			tt.add(project.id, { title: "Added in TickTick" });
 			const r = await s.sync.sync();
 			expect(r.ok).toBe(true);
@@ -539,6 +539,29 @@ describe("deletions", () => {
 			expect(r.ok).toBe(true);
 			expect(s.tt.calls).toContain(`deleteTask:${ttId}`);
 			expect(s.h.app.store.state.syncLinks.size).toBe(0);
+		});
+
+		it("a list link left by an earlier version takes the links of its sections along, and no other list's", async () => {
+			const s = await withTasks(1);
+			const home = await linkedList(s, "Home");
+			const sectionIn = async (listId: string) => {
+				const section = await s.h.app.sections.create(listId, "Errands");
+				await s.h.app.tasks.create({ title: "Buy soil", categoryId: listId, sectionId: section.id });
+				return section.id;
+			};
+			const [left, kept] = [await sectionIn(s.listId), await sectionIn(home.listId)];
+			await s.sync.sync();
+			s.tick();
+			const before = s.link("section", kept);
+			expect([s.link("section", left)?.ttProjectId, before?.ttProjectId]).toEqual([s.projectId, home.projectId]);
+			await s.h.app.store.run("seed", (tx) => {
+				for (const t of tx.all("tasks")) if (t.categoryId === s.listId) tx.put("tasks", { ...t, categoryId: INBOX_ID, sectionId: null });
+				tx.remove("sections", left);
+				tx.remove("categories", s.listId);
+			});
+			expect((await s.sync.sync()).ok).toBe(true);
+			expect([s.link("list", s.listId), s.link("section", left)]).toEqual([undefined, undefined]);
+			expect(s.link("section", kept)).toEqual(before);
 		});
 	});
 
@@ -1263,7 +1286,7 @@ describe("the Inbox", () => {
 			s.tick();
 			expect((await reloaded(s).sync()).ok).toBe(true);
 			expect(batch).toHaveBeenCalled();
-			for (const [b] of batch.mock.calls) for (const u of b.update ?? []) expect(u.projectId).toBe(s.inboxId);
+			for (const [b] of batch.mock.calls) for (const u of b.update) expect(u.projectId).toBe(s.inboxId);
 		});
 
 		it("an account whose default list is not the Inbox: the created task is moved to the Inbox at once", async () => {
@@ -1300,33 +1323,12 @@ describe("the Inbox", () => {
 		});
 	});
 
-	describe("a list link written with the real Inbox id by an early build", () => {
-		it("is rewritten to the alias, and the sync then behaves as for a link to the alias", async () => {
-			const s = await withInbox();
-			s.tt.add(s.inboxId, { title: "Call the bank" });
-			await s.h.app.tasks.create({ title: "Pay rent" });
-			// Link as an early build did: the real id as the project.
-			await s.h.app.store.run("test links", (tx) => {
-				tx.put("syncLinks", { kind: "list", logwellId: INBOX_ID, ttId: s.inboxId, ttProjectId: null, etag: null, base: {}, noteBySync: false, lastPulledAt: null, modifiedAt: tx.now });
-			}, { undoable: false });
-			const first = await s.sync.sync();
-			expect(first.ok).toBe(true);
-			expect(s.link("list", INBOX_ID)?.ttId).toBe("inbox");
-			for (let i = 0; i < 2; i++) {
-				s.tick();
-				expect((await s.sync.sync()).ok).toBe(true);
-			}
-			expect([...s.h.app.store.state.tasks.values()].map((t) => t.title).sort()).toEqual(["Call the bank", "Pay rent"]);
-			expect(s.tt.live(s.inboxId).map((t) => t.title).sort()).toEqual(["Call the bank", "Pay rent"]);
-			for (const l of s.h.app.store.state.syncLinks.values()) expect(l.ttProjectId === null || l.ttProjectId === "inbox").toBe(true);
-		});
-
-		it("is the same project as the alias when linking", async () => {
+	describe("the real Inbox id given when linking", () => {
+		it("is the same project as the alias, which is what the link stores", async () => {
 			const s = await withInbox();
 			await linkInbox(s);
 			const other = await s.h.app.categories.create("Work");
 			await expect(s.sync.planFirstSync(other.id, s.inboxId)).rejects.toThrow("already linked to another list");
-			// And a first sync given the real id stores the alias.
 			const s2 = await withInbox();
 			await s2.sync.applyFirstSync(INBOX_ID, s2.inboxId);
 			expect(s2.link("list", INBOX_ID)?.ttId).toBe("inbox");
