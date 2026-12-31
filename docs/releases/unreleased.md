@@ -26,6 +26,12 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 - **Change icon** (in a list's menu) and **Choose icon** (in a habit) now have **Search icons**, which searches all icons as in **New list**. The icon you already have is shown first when it is not one of the usual ones. In both, the icons scroll in a box of their own.
 - The message of an interrupted focus timer now looks like the other messages at the top of the view, with the same buttons. In a narrow pane its buttons go to a second line.
+- Discarding an interrupted focus timer now works the same on the Focus page and in the window: it happens at once, with **Undo**. The **Finish and save** button is now **Finish**.
+- Habits and Focus now share their buttons, tiles, headings and legends, and **Show more** is a link in both.
+- The number suggested in a habit's empty amount field is now a third of the goal rounded up, so for a goal of 10 it shows 4 instead of 3.
+- In Quick Add, **List** and **Matrix quadrant** in the **Priority, list, tags and note** menu now work like those in the task details: each list shows its icon and the current one has a check, and you pick one of the four quadrants instead of switching **Urgent** and **Important** on and off.
+- **More task actions** in the task details no longer has **Urgent**, **Important** and **Delete**: use the **Matrix** field and the **Delete** button at the bottom.
+- The calendar's week no longer marks the hour that is skipped or repeated on the days the clocks change.
 - (#324) `end of week` in Quick Add means the last day of your week, by the **Week starts on** setting: Sunday when your week starts on Monday. It was Friday before. A weekday next to it names the day: `Friday end of week` is due Friday, where it was scheduled for Friday before.
 - (#324) In Quick Add, "end of ..." in the middle or at the start of what you type stays in the title, as in `End of month report`, and is offered with "Use as date?". It counts at the end of what you type, or right before a time, a list, a tag, a priority, a duration or punctuation. After `by` and the other words for a deadline it still counts anywhere, as in `Send it by end of month to Anna`, and so do `EOD` and `end of day`.
 - (#324) A day with `'s` stays in the title in Quick Add, and the date is offered with "Use as date?": `Send Friday's report`, `Read today's news`. Before, `Send Friday's report` was scheduled for Friday with the title "Send 's report". A repeat reads such a day as before.
