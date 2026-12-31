@@ -185,6 +185,5 @@ You can cut an app off at any time.
 | The app says "No Logwell database is open." | Open or create an active Logwell database in Obsidian. If the database file is damaged with no valid backup, recover it first. |
 | A list or task is not found. | Check the lists chosen for the key. |
 | Claude Code says `logwell` already exists. | Run `claude mcp remove logwell --scope user`, then the add command again. |
-| The app says it reached a limit. | A key can make 120 calls a minute. Wait a minute. |
 
 For every tool and field, see the [AI apps tool reference](ai-apps-tools.md).

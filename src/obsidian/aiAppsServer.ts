@@ -1,6 +1,6 @@
 import { Platform } from "obsidian";
 import type { CheckpointApp } from "../app/App";
-import { AccessKeyStore, ActivityLog, RateLimiter, type StoredAiActivity, type StoredAiKeys } from "../app/integrations/keys";
+import { AccessKeyStore, ActivityLog, type StoredAiActivity, type StoredAiKeys } from "../app/integrations/keys";
 import { handleMcpRequest } from "../app/integrations/mcp";
 import { DEFAULT_AI_APPS_PORT } from "../app/integrations/setup";
 import type { AiActivityPort, AiKeysPort } from "../app/ports";
@@ -328,7 +328,6 @@ export class AiAppsServer {
 	readonly keys: AccessKeyStore;
 	readonly activity: ActivityLog;
 
-	private readonly rateLimiter: RateLimiter;
 	private readonly notify: (message: string) => void;
 	private readonly requestTimeoutMs: number;
 	private readonly connectionsCheckingIntervalMs: number;
@@ -344,11 +343,9 @@ export class AiAppsServer {
 		private readonly deps: AiAppsServerDeps,
 		options: AiAppsServerOptions = {},
 	) {
-		const clock = deps.clock ?? systemClock;
 		this.config = new LocalStorageAiAppsConfig(deps.storage);
 		this.keys = new AccessKeyStore(new LocalStorageAiKeys(deps.storage));
-		this.activity = new ActivityLog(new LocalStorageAiActivity(deps.storage), clock);
-		this.rateLimiter = new RateLimiter(clock);
+		this.activity = new ActivityLog(new LocalStorageAiActivity(deps.storage), deps.clock ?? systemClock);
 		this.notify = deps.notify ?? plainNotice;
 		this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 		this.connectionsCheckingIntervalMs =
@@ -629,7 +626,6 @@ export class AiAppsServer {
 				key,
 				app: openApp,
 				serverVersion: this.deps.serverVersion,
-				rateLimiter: this.rateLimiter,
 				activityLog: this.activity,
 			});
 			sendJson(res, mcpRes.status, mcpRes.body, mcpRes.headers);

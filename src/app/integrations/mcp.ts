@@ -1,7 +1,7 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
-import type { AccessKey, ActivityLog, ActivityOutcome, RateBucket, RateLimiter } from "./keys";
-import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
+import type { AccessKey, ActivityLog, ActivityOutcome } from "./keys";
+import { type ToolError, type ToolScope, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 
@@ -27,7 +27,6 @@ export interface McpRequestInput {
 	readonly key: AccessKey;
 	readonly app: CheckpointApp;
 	readonly serverVersion: string;
-	readonly rateLimiter: RateLimiter;
 	readonly activityLog: ActivityLog;
 }
 
@@ -104,28 +103,11 @@ interface ToolCallOutcome {
 function executeToolCall(
 	id: JsonRpcId,
 	toolName: string,
-	scope: RateBucket,
+	scope: ToolScope,
 	rawArgs: unknown,
 	input: McpRequestInput,
 	is2026: boolean,
 ): ToolCallOutcome {
-	// Check rate limits before permission checks so refused tool calls count toward the key's limit.
-	const rate = input.rateLimiter.consume(input.key, scope);
-	if (!rate.allowed) {
-		const error: ToolError = {
-			code: "rate_limited",
-			message: `Rate limit reached (${rate.limit} ${scope} calls per minute).`,
-			nextStep: `Wait ${rate.retryAfterSec} seconds before retrying.`,
-			retryable: true,
-			details: { limit: rate.limit, retryAfterSec: rate.retryAfterSec },
-		};
-		return {
-			outcome: "rate_limited",
-			taskId: null,
-			response: jsonRpcResult(id, toolErrorResponse(error, is2026, input.serverVersion)),
-		};
-	}
-
 	if (!canKeyUseScope(input.key, scope)) {
 		const error: ToolError =
 			scope === "trash"

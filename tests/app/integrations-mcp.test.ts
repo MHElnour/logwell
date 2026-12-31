@@ -6,7 +6,7 @@ import {
 	SERVER_NAME,
 	SUPPORTED_PROTOCOL_VERSIONS,
 } from "../../src/app/integrations/mcp";
-import { ActivityLog, RATE_LIMITS, RATE_WINDOW_MS, TOOL_ERROR_CODES } from "../../src/app/integrations/keys";
+import { ActivityLog, TOOL_ERROR_CODES } from "../../src/app/integrations/keys";
 import { READ_TOOL_DEFINITIONS, type McpToolDefinition } from "../../src/app/integrations/toolSchemas";
 import type { AiActivityPort } from "../../src/app/ports";
 import { isRecord } from "../../src/domain/types";
@@ -538,11 +538,9 @@ describe("MCP protocol handler (#282)", () => {
 				const req = buildRequest(version, "tools/call", "logwell_get_overview");
 				delete req.body.id;
 
-				const consumeSpy = vi.spyOn(h.rateLimiter, "consume");
 				const res = h.mcp({ headers: req.headers, body: req.body, key: ws.allKey });
 				expect(res.status).toBe(202);
 				expect(res.body).toBeNull();
-				expect(consumeSpy).not.toHaveBeenCalled();
 				expect(h.activityLog.list(dbId)).toEqual([]);
 			},
 		);
@@ -626,7 +624,7 @@ describe("MCP protocol handler (#282)", () => {
 		});
 	});
 
-	describe("tool listing, unknown tool, forbidden_scope, rate limits and activity", () => {
+	describe("tool listing, unknown tool, forbidden_scope and activity", () => {
 		it("lists only the three read tools in fixed order regardless of key access and never logs tools/list", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
@@ -656,7 +654,7 @@ describe("MCP protocol handler (#282)", () => {
 				}
 			}
 
-			// Calling tools/list 200 times stays cheap, never writes Recent activity and never hits rate limits.
+			// Calling tools/list 200 times stays cheap and never writes Recent activity.
 			const chatKey = h.key({ name: "VS Code Chat" });
 			for (let i = 0; i < 200; i++) {
 				const req = buildRequest("2026-07-28", "tools/list");
@@ -713,58 +711,6 @@ describe("MCP protocol handler (#282)", () => {
 				outcome: "forbidden_scope",
 				taskId: null,
 			});
-		});
-
-		it("counts refused calls toward rate limits and returns retryable rate_limited once exhausted", async () => {
-			const h = await integrationsHarness();
-			const dbId = h.app.store.storableDbId();
-			const readKey = h.key({ id: "k-rate-read", name: "Reader" });
-
-			// 120 refused read calls (not_found) consume the entire read bucket.
-			for (let i = 0; i < RATE_LIMITS.read; i++) {
-				const req = buildRequest("2025-11-25", "tools/call", "logwell_get_task", { task_id: "missing-id" });
-				const res = h.mcp({ headers: req.headers, body: req.body, key: readKey });
-				const parsed = JSON.parse(((res.body?.result as { content: { text: string }[] }).content[0]!).text) as { code: string };
-				expect(parsed.code).toBe("not_found");
-			}
-
-			// 121st call is rate limited.
-			const blockedReq = buildRequest("2025-11-25", "tools/call", "logwell_get_overview");
-			const blockedRes = h.mcp({ headers: blockedReq.headers, body: blockedReq.body, key: readKey });
-			const blockedResult = blockedRes.body?.result as Record<string, unknown>;
-			expect(blockedResult.isError).toBe(true);
-			expect(blockedResult).not.toHaveProperty("structuredContent");
-			const blockedError = JSON.parse((blockedResult.content as { text: string }[])[0]!.text) as Record<string, unknown>;
-			expect(validateSchema(blockedError, TOOL_ERROR_SCHEMA)).toEqual([]);
-			expect(blockedError.code).toBe("rate_limited");
-			expect(blockedError.retryable).toBe(true);
-
-			expect(h.activityLog.list(dbId)[0]).toMatchObject({
-				tool: "logwell_get_overview",
-				outcome: "rate_limited",
-				taskId: null,
-			});
-
-			// After 60 seconds, reads work again.
-			h.clock.advance(RATE_WINDOW_MS);
-			const okRes = h.mcp({ headers: blockedReq.headers, body: blockedReq.body, key: readKey });
-			expect((okRes.body?.result as Record<string, unknown>).isError).toBeUndefined();
-
-			// Refused Trash calls count against the 5/min Trash limit.
-			const writeNoTrash = h.key({ id: "k-no-trash", access: "write", trash: false });
-			for (let i = 0; i < RATE_LIMITS.trash; i++) {
-				const req = buildRequest("2026-07-28", "tools/call", "logwell_trash_task", { task_id: "t-1" });
-				const res = h.mcp({ headers: req.headers, body: req.body, key: writeNoTrash });
-				const err = JSON.parse(((res.body?.result as { content: { text: string }[] }).content[0]!).text) as { code: string };
-				expect(err.code).toBe("forbidden_scope");
-			}
-			const sixthTrash = h.mcp({
-				headers: buildRequest("2026-07-28", "tools/call", "logwell_trash_task", { task_id: "t-1" }).headers,
-				body: buildRequest("2026-07-28", "tools/call", "logwell_trash_task", { task_id: "t-1" }).body,
-				key: writeNoTrash,
-			});
-			const sixthErr = JSON.parse(((sixthTrash.body?.result as { content: { text: string }[] }).content[0]!).text) as { code: string };
-			expect(sixthErr.code).toBe("rate_limited");
 		});
 
 		it("records taskId in Recent activity for logwell_get_task and never leaks raw secrets", async () => {

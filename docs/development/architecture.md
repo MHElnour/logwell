@@ -390,7 +390,7 @@ flowchart TD
   B -->|posts to| C
   C -->|checks the key with| D[keys.ts AccessKeyStore]
   C -->|then hands to| E[mcp.ts handleMcpRequest]
-  E -->|limits and records with| F[keys.ts RateLimiter and ActivityLog]
+  E -->|records with| F[keys.ts ActivityLog]
   E -->|calls| G[tools.ts read tools]
   G -->|reads| H[TaskIndex, views.ts, domain]
 ```
@@ -398,13 +398,13 @@ flowchart TD
 | Part | File | Responsibility |
 | --- | --- | --- |
 | Local HTTP transport and storage | `src/obsidian/aiAppsServer.ts` | Listens on `127.0.0.1:<port>` (`/mcp` only), enforces `Origin`, `Host`, method, content-type, 64 KB body limit, 16-connection cap, 10 s request timeout, Bearer auth and database-switch guards. Provides `LocalStorageAiAppsConfig` (`logwell-ai-apps`), `LocalStorageAiKeys` (`logwell-ai-keys-<dbId>`) and `LocalStorageAiActivity` (`logwell-ai-activity-<dbId>`). |
-| Keys, limits and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope, enforces rolling 60 s per-key rate limits and records the latest 200 calls per database. |
+| Keys and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope and records the latest 200 calls per database. |
 | Protocol | `src/app/integrations/mcp.ts` | Pure Streamable HTTP JSON-RPC handler for MCP `2026-07-28` and `2025-11-25`, with tool listing, error shaping and activity recording. |
 | Tool descriptions | `src/app/integrations/toolSchemas.ts` | The descriptions and input and output schemas of the three read tools, with the words and limits an input is checked against. |
 | Read tools | `src/app/integrations/tools.ts` | Runs `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`: validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
 | Setup guides | `src/app/integrations/setup.ts` | Builds per-app setup instructions, copyable commands/JSON, extension filename/download URL and key list summaries. |
 | Settings UI and dialogs | `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `src/obsidian/SettingTab.ts` | Declarative **AI apps** settings page (after TickTick sync, hidden on mobile), lazy **Recent activity** sub-page, and modals for creating, viewing, replacing and revoking keys. |
-| Plugin lifecycle | `src/main.ts` | Creates `CheckpointPlugin.aiApps` with a single `RateLimiter`, starts it in `onLayoutReady` only when the stored switch is on, and disposes it in `onunload`. |
+| Plugin lifecycle | `src/main.ts` | Creates `CheckpointPlugin.aiApps`, starts it in `onLayoutReady` only when the stored switch is on, and disposes it in `onunload`. |
 | Claude Desktop extension | `bridge/manifest.json`, `bridge/server/index.mjs` | Zero-dependency Node stdio-to-HTTP bridge packaged as `logwell-claude-desktop.mcpb`. Reads the key from `user_config` (marked sensitive so Claude Desktop treats it as a secret), connects only to `127.0.0.1` and never logs the key. |
 
 Lifecycle: switching the toggle on saves `{ v: 1, on, port }` in device-local storage and calls `syncFromStorage()`, which opens the port immediately. Turning it off or unloading the plugin destroys tracked sockets and frees the port immediately. Failed starts (such as a port already in use) set state to `failed` and show one notice without retrying. Switching databases does not restart the server; keys, tasks and activity always follow the currently open database, and in-flight requests re-check both server state and database identity before running a tool.

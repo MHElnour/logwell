@@ -47,7 +47,7 @@ import type { DbData } from "../../persistence/schema";
 import type { CheckpointApp } from "../App";
 import type { TaskIndex } from "../taskIndex";
 import { type TaskSubset, sidebarCounts } from "../views";
-import { type AccessKey, type KeyScope, type RateBucket, type ToolErrorCode, resolveKeyScope } from "./keys";
+import { type AccessKey, type KeyScope, type ToolErrorCode, resolveKeyScope } from "./keys";
 import {
 	FIND_DATES,
 	FIND_DETAILS,
@@ -72,7 +72,6 @@ export const MAX_SUBTASKS = 100;
 export const READ_TOOL_ERROR_CODES = [
 	"invalid_input",
 	"not_found",
-	"rate_limited",
 	"forbidden_scope",
 ] as const satisfies readonly ToolErrorCode[];
 
@@ -1118,7 +1117,10 @@ export function toolDisplayLabel(name: string): string {
 	return Object.hasOwn(TOOL_LABELS, name) ? TOOL_LABELS[name as ToolName] : name;
 }
 
-const TOOL_SCOPES: ReadonlyMap<string, RateBucket> = new Map<ToolName, RateBucket>([
+/** What a key needs to use a tool. */
+export type ToolScope = "read" | "write" | "trash";
+
+const TOOL_SCOPES: ReadonlyMap<string, ToolScope> = new Map<ToolName, ToolScope>([
 	["logwell_get_overview", "read"],
 	["logwell_find_tasks", "read"],
 	["logwell_get_task", "read"],
@@ -1130,13 +1132,13 @@ const TOOL_SCOPES: ReadonlyMap<string, RateBucket> = new Map<ToolName, RateBucke
 	["logwell_create_tag", "write"],
 ]);
 
-/** Looks up the permission and rate-limit scope for a Logwell tool name, or undefined if unknown. */
-export function lookupToolScope(name: string): RateBucket | undefined {
+/** Looks up the permission scope for a Logwell tool name, or undefined if unknown. */
+export function lookupToolScope(name: string): ToolScope | undefined {
 	return TOOL_SCOPES.get(name);
 }
 
 /** Whether a key's permissions cover a tool's required scope. */
-export function canKeyUseScope(key: Pick<AccessKey, "access" | "trash">, scope: RateBucket): boolean {
+export function canKeyUseScope(key: Pick<AccessKey, "access" | "trash">, scope: ToolScope): boolean {
 	if (scope === "read") return true;
 	if (scope === "write") return key.access === "write";
 	return key.access === "write" && key.trash;

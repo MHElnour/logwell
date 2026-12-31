@@ -3,7 +3,6 @@ import {
 	AccessKeyStore,
 	ActivityLog,
 	type KeyLists,
-	RateLimiter,
 } from "../../src/app/integrations/keys";
 import { handleMcpRequest, type McpRequestInput, type McpResponse } from "../../src/app/integrations/mcp";
 import {
@@ -27,14 +26,13 @@ export interface IntegrationsHarness extends AppHarness {
 	readonly keysPort: MemoryAiKeys;
 	readonly activityPort: MemoryAiActivity;
 	readonly keyStore: AccessKeyStore;
-	readonly rateLimiter: RateLimiter;
 	readonly activityLog: ActivityLog;
 	overview(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<OverviewResult>;
 	findTasks(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<FindTasksResult>;
 	getTask(key: AccessKey, input?: Record<string, unknown>, options?: ReadToolOptions): ToolCallResult<TaskDetailResult>;
 	mcp(
 		input: Pick<McpRequestInput, "headers" | "body" | "key"> &
-			Partial<Pick<McpRequestInput, "serverVersion" | "rateLimiter" | "activityLog">>,
+			Partial<Pick<McpRequestInput, "serverVersion" | "activityLog">>,
 	): McpResponse;
 }
 
@@ -60,14 +58,12 @@ export async function integrationsHarness(options: AppHarnessOptions = {}): Prom
 	const activityPort = new MemoryAiActivity();
 	let nextKeyId = 0;
 	const keyStore = new AccessKeyStore(keysPort, () => `ak-${++nextKeyId}`);
-	const rateLimiter = new RateLimiter(h.clock);
 	const activityLog = new ActivityLog(activityPort, h.clock);
 	return {
 		...h,
 		keysPort,
 		activityPort,
 		keyStore,
-		rateLimiter,
 		activityLog,
 		key: (patch) => makeKey(patch),
 		overview: (key, input = {}, opts) => getOverviewTool(h.app, key, input, opts),
@@ -80,7 +76,6 @@ export async function integrationsHarness(options: AppHarnessOptions = {}): Prom
 				key: input.key,
 				app: h.app,
 				serverVersion: input.serverVersion ?? "0.1.0-test",
-				rateLimiter: input.rateLimiter ?? rateLimiter,
 				activityLog: input.activityLog ?? activityLog,
 			}),
 	};

@@ -13,7 +13,7 @@ import {
 	formatKeySubtitle,
 	type SetupTextPart,
 } from "../../src/app/integrations/setup";
-import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
+import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, TOOL_ERROR_CODES, type KeyApp } from "../../src/app/integrations/keys";
 import {
 	DEFAULT_LIMIT,
 	MAX_CHOICES_IN_ERROR,
@@ -361,10 +361,6 @@ describe("AI apps documentation matches the code (#282)", () => {
 		const requestMatch = /^- (\d+) KB per request\.$/mu.exec(limits);
 		expect(requestMatch).not.toBeNull();
 		expect(Number(requestMatch![1])).toBe(MAX_BODY_BYTES / 1024);
-
-		const rateMatch = /^- (\d+) reads per minute for each key\.$/mu.exec(limits);
-		expect(rateMatch).not.toBeNull();
-		expect(Number(rateMatch![1])).toBe(RATE_LIMITS.read);
 
 		const activityMatch = /^- (\d+) recent calls kept per database/mu.exec(limits);
 		expect(activityMatch).not.toBeNull();

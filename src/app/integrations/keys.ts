@@ -7,15 +7,13 @@ import type { DbData } from "../../persistence/schema";
 import type { AiActivityPort, AiKeysPort } from "../ports";
 import type { TaskIndex } from "../taskIndex";
 
-// Access keys, visibility scope, per-minute rate limits and recent activity.
+// Access keys, visibility scope and recent activity.
 
 export const TOOL_ERROR_CODES = [
 	"not_found",
 	"invalid_input",
-	"rate_limited",
 	"forbidden_scope",
 	"database_read_only",
-	"version_conflict",
 	"rule_violation",
 ] as const;
 
@@ -308,59 +306,14 @@ export function resolveKeyScope(key: Pick<AccessKey, "lists">, state: DbData, in
 	};
 }
 
-// -- Per-key per-minute rate limits ---------------------------------------------------
-
-export type RateBucket = "read" | "write" | "trash";
-
-export const RATE_LIMITS: Readonly<Record<RateBucket, number>> = {
-	read: 120,
-	write: 30,
-	trash: 5,
-};
-
-export const RATE_WINDOW_MS = 60_000;
-
-export type RateLimitResult =
-	| { readonly allowed: true }
-	| { readonly allowed: false; readonly limit: number; readonly retryAfterSec: number };
-
-/**
- * Rolling 60-second per-key rate limiter for read, write and Trash tool calls.
- * Calls refused by the limit itself do not use up slots further; calls refused for other reasons do.
- */
-export class RateLimiter {
-	private readonly buckets = new Map<string, number[]>();
-
-	constructor(private readonly clock: Clock) {}
-
-	consume(key: AccessKey, bucket: RateBucket): RateLimitResult {
-		const now = this.clock.now().getTime();
-		const cutoff = now - RATE_WINDOW_MS;
-		const limit = RATE_LIMITS[bucket];
-		const mapKey = `${key.id}:${bucket}`;
-		const existing = this.buckets.get(mapKey);
-		const active = existing === undefined ? [] : existing.filter((t) => t > cutoff);
-
-		if (active.length >= limit) {
-			this.buckets.set(mapKey, active);
-			const oldest = active[0]!;
-			const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - now) / 1000));
-			return { allowed: false, limit, retryAfterSec };
-		}
-
-		active.push(now);
-		this.buckets.set(mapKey, active);
-		return { allowed: true };
-	}
-}
-
 // -- Recent activity log --------------------------------------------------------------
 
 export const MAX_ACTIVITY_ENTRIES = 200;
 
-export type ActivityOutcome = "ok" | ToolErrorCode | "internal_error";
+/** `rate_limited` is no longer given; entries stored up to 0.8.0 have it. */
+export type ActivityOutcome = "ok" | ToolErrorCode | "internal_error" | "rate_limited";
 
-/** Short user-facing label for every recorded tool outcome, checked against every error code. */
+/** Short user-facing label for every recorded tool outcome. */
 export const ACTIVITY_OUTCOME_LABELS: Readonly<Record<ActivityOutcome, string>> = {
 	ok: "OK",
 	not_found: "Not found",
@@ -368,7 +321,6 @@ export const ACTIVITY_OUTCOME_LABELS: Readonly<Record<ActivityOutcome, string>> 
 	rate_limited: "Limit reached",
 	forbidden_scope: "Not allowed",
 	database_read_only: "Database read-only",
-	version_conflict: "Changed meanwhile",
 	rule_violation: "Rule blocked",
 	internal_error: "Error",
 };
@@ -387,12 +339,10 @@ export interface StoredAiActivity {
 	readonly entries: readonly ActivityEntry[];
 }
 
-const ACTIVITY_OUTCOMES = new Set<string>(["ok", "internal_error", ...TOOL_ERROR_CODES]);
-
 function parseActivityEntry(raw: unknown): ActivityEntry | null {
 	if (!isRecord(raw)) return null;
 	if (typeof raw.time !== "string" || typeof raw.keyId !== "string" || typeof raw.keyName !== "string") return null;
-	if (typeof raw.tool !== "string" || typeof raw.outcome !== "string" || !ACTIVITY_OUTCOMES.has(raw.outcome)) return null;
+	if (typeof raw.tool !== "string" || typeof raw.outcome !== "string" || !Object.hasOwn(ACTIVITY_OUTCOME_LABELS, raw.outcome)) return null;
 	if (raw.taskId !== null && typeof raw.taskId !== "string") return null;
 	return {
 		time: raw.time,
