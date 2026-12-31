@@ -16,7 +16,7 @@ import type {
 	TtTaskCreate,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
-import type { WeekStart } from "../domain/types";
+import type { ID, WeekStart } from "../domain/types";
 import type { StoredAiActivity, StoredAiKeys } from "./integrations/keys";
 
 // Ports the app layer needs from the host (Obsidian adapters implement them).
@@ -155,6 +155,25 @@ export interface TickTickPendingPort {
 /** The default: kept for the lifetime of the plugin only. */
 export class MemoryTickTickPending extends MemoryJsonPort<TickTickPending> implements TickTickPendingPort {}
 
+/**
+ * Tasks whose events were gone from the calendar many at once (`goneAtOnce`). Nothing is done for them until the user
+ * chose what the calendar sync does.
+ */
+export interface CalendarWaiting {
+	v: 1;
+	taskIds: ID[];
+}
+
+/** `CalendarWaiting`, device-local and per database, so a restart does not lose it. `load` returns whatever is stored. */
+export interface CalendarWaitingPort {
+	load(dbId: string): unknown;
+	/** null clears the entry. May throw; the sync then keeps it in memory. */
+	save(dbId: string, waiting: CalendarWaiting | null): void;
+}
+
+/** The default: kept for the lifetime of the plugin only. */
+export class MemoryCalendarWaiting extends MemoryJsonPort<CalendarWaiting> implements CalendarWaitingPort {}
+
 /** Hashed AI access keys, device-local and per database. `load` returns whatever is stored. */
 export interface AiKeysPort {
 	load(dbId: string): unknown;
@@ -264,7 +283,7 @@ export class TickTickError extends RemoteError {
 	override readonly name = "TickTickError";
 }
 
-/** The kinds of `TickTickError` that concern every list: the sync stops at once. */
+/** The kinds of failure that concern every request to a server, not only the one that failed: the sync stops at once. */
 export const STOPS_ALL: ReadonlySet<string> = new Set<RemoteErrorKind>(["unauthorized", "rate-limited", "network"]);
 
 /**
@@ -338,6 +357,9 @@ export interface CalDavEvent extends CalDavEntry {
 
 /** Whether a calendar is still there, and a text that changes with every change in it (null when the server has none). */
 export type CalDavState = { exists: false } | { exists: true; version: string | null };
+
+/** Events a `CalDavApi` reads with one request. */
+export const EVENTS_PER_READ = 50;
 
 /**
  * A calendar server (CalDAV). Each method throws `CalDavError` on failure and never retries; the sync decides what a

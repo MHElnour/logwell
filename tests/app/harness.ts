@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { CheckpointApp } from "../../src/app/App";
 import type { NotePort, RenameQueuePort } from "../../src/app/ports";
 import { type DomainErrorCode, isDomainError } from "../../src/domain/errors";
+import type { IdGenerator } from "../../src/domain/ports";
 import { basenameOf, joinPath, noteNameCandidate } from "../../src/domain/notes";
 import { readHeader } from "../../src/persistence/serializer";
 import type { DbFile } from "../../src/persistence/gateway";
@@ -153,16 +154,24 @@ export async function otherDevice(h: AppHarness, id: string): Promise<AppHarness
 	return { ...other, app: new CheckpointApp(other.store, other.clock, sequentialIds(id.slice(-1)), { ...SETTINGS }, notes), notes };
 }
 
+/** The database file has this text now, and Obsidian tells of it. */
+export async function loadFile(h: AppHarness, text: string): Promise<void> {
+	h.fs.files.set(h.dbPath, text);
+	await h.store.handleExternalChange();
+	h.app.store.notifyReloaded();
+}
+
 /**
  * A new session on the same vault and database file, as after a reload:
- * closes the old store, opens a new one and resumes queued renames.
+ * closes the old store, opens a new one and resumes queued renames. `killed`: the app was killed, so what was not
+ * saved is gone. `ids`: for a test that opens the file more than once and makes records in between.
  */
-export async function reopen(h: AppHarness, renames: RenameQueuePort): Promise<AppHarness> {
-	await h.store.close();
+export async function reopen(h: AppHarness, renames: RenameQueuePort, { killed = false, ids = sequentialIds("b") }: { killed?: boolean; ids?: IdGenerator } = {}): Promise<AppHarness> {
+	if (!killed) await h.store.close();
 	h.app.store.bus.clear();
 	const store = h.newStore();
 	await store.open();
-	const app = new CheckpointApp(store, h.clock, sequentialIds("b"), h.app.settings, h.notes, renames);
+	const app = new CheckpointApp(store, h.clock, ids, h.app.settings, h.notes, renames);
 	await app.noteRenames.resumeRenames();
 	return { ...h, store, app };
 }
