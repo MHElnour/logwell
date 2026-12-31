@@ -540,6 +540,29 @@ describe("deletions", () => {
 			expect(s.tt.calls).toContain(`deleteTask:${ttId}`);
 			expect(s.h.app.store.state.syncLinks.size).toBe(0);
 		});
+
+		it("a list link left by an earlier version takes the links of its sections along, and no other list's", async () => {
+			const s = await withTasks(1);
+			const home = await linkedList(s, "Home");
+			const sectionIn = async (listId: string) => {
+				const section = await s.h.app.sections.create(listId, "Errands");
+				await s.h.app.tasks.create({ title: "Buy soil", categoryId: listId, sectionId: section.id });
+				return section.id;
+			};
+			const [left, kept] = [await sectionIn(s.listId), await sectionIn(home.listId)];
+			await s.sync.sync();
+			s.tick();
+			const before = s.link("section", kept);
+			expect([s.link("section", left)?.ttProjectId, before?.ttProjectId]).toEqual([s.projectId, home.projectId]);
+			await s.h.app.store.run("seed", (tx) => {
+				for (const t of tx.all("tasks")) if (t.categoryId === s.listId) tx.put("tasks", { ...t, categoryId: INBOX_ID, sectionId: null });
+				tx.remove("sections", left);
+				tx.remove("categories", s.listId);
+			});
+			expect((await s.sync.sync()).ok).toBe(true);
+			expect([s.link("list", s.listId), s.link("section", left)]).toEqual([undefined, undefined]);
+			expect(s.link("section", kept)).toEqual(before);
+		});
 	});
 
 	describe("a TickTick list that no longer exists", () => {
