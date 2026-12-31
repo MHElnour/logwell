@@ -57,7 +57,10 @@ describe("habits stylesheet section", () => {
 		expect(done).toMatch(/background:\s*var\(--cp-green-soft\)/);
 		expect(done).toMatch(/color:\s*var\(--cp-green-text\)/);
 		expect(cssBlock(".checkpoint-view .cp-habit-pill.is-binary {")).toMatch(/position:\s*relative/);
-		expect(cssBlock(".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check {")).toMatch(/position:\s*static/);
+		// The check button is positioned on the Habits page only, so here its ::after spans the pill.
+		for (const sel of [".checkpoint-view .cp-habit-check {", ".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check {"]) {
+			expect(cssBlock(sel), sel).not.toMatch(/position:/);
+		}
 		expect(cssBlock(".checkpoint-view .cp-habit-pill.is-binary .cp-habit-check::after {")).toMatch(/inset:\s*0/);
 		// Only the binary check button stretches ::after inside the Today strip.
 		const afters = [...bare.matchAll(/([^{}]*(?:\.cp-today-habits|\.cp-habit-pill)[^{}]*::after)/g)].map((m) => m[1]!.trim());
@@ -112,7 +115,7 @@ describe("habits stylesheet section", () => {
 		expect(sel).toMatch(/background:\s*var\(--cp-active-bg\)/);
 		expect(sel).not.toMatch(/--cp-accent-soft/);
 		expect(cssBlock(".checkpoint-view .cp-habit-icon {")).toMatch(/flex:\s*none/);
-		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-icon {")).toMatch(/width:\s*32px;\s*height:\s*32px/);
+		expect(cssBlock(".checkpoint-view .cp-habit-icon {")).toMatch(/width:\s*32px;\s*height:\s*32px/);
 		// Keep Today board card gap at 4px, limit 3px to the Habits page.
 		expect(cssBlock(".checkpoint-view .cp-habit-what {")).toMatch(/gap:\s*4px/);
 		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-what {")).toMatch(/gap:\s*3px/);
@@ -120,7 +123,7 @@ describe("habits stylesheet section", () => {
 		const habitName = cssBlock(".checkpoint-view .cp-habit-name {");
 		expect(habitName).toMatch(/display:\s*block/);
 		expect(habitName).toMatch(/text-overflow:\s*ellipsis/);
-		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-name {")).toMatch(/font-size:\s*14px;\s*font-weight:\s*500/);
+		expect(habitName).toMatch(/font-size:\s*14px;\s*font-weight:\s*500/);
 		// Second line stays on one line; progress truncates while streak and reminder stay whole.
 		const meta = cssBlock(".checkpoint-view .cp-habit-meta {");
 		expect(meta).toMatch(/flex-wrap:\s*nowrap/);
@@ -136,19 +139,20 @@ describe("habits stylesheet section", () => {
 		expect(cssBlock(".checkpoint-view .cp-habit-bell {")).toMatch(/flex:\s*none/);
 		expect(cssBlock(".checkpoint-view .cp-habit-bell {")).toMatch(/white-space:\s*nowrap/);
 
-		// Controls on the Habits page are scoped to .cp-habits.
-		const check = cssBlock(".checkpoint-view .cp-habits .cp-habit-check {");
+		// The controls' own rules are the Habits page's look; only there do they carry a touch area.
+		const check = cssBlock(".checkpoint-view .cp-habit-check {");
 		expect(check).toMatch(/width:\s*28px;\s*height:\s*28px/);
 		expect(check).toMatch(/border:\s*var\(--border-width\) solid var\(--background-modifier-border\)/);
-		const plus = cssBlock(".checkpoint-view .cp-habits .cp-habit-plus {");
+		const plus = cssBlock(".checkpoint-view button.cp-habit-plus {");
 		expect(plus).toMatch(/height:\s*28px/);
 		expect(plus).toMatch(/background:\s*var\(--cp-surface\)/);
-		const amount = cssBlock(".checkpoint-view .cp-habits .cp-habit-amount {");
+		const amount = cssBlock(".checkpoint-view .cp-habit-amount {");
 		expect(amount).toMatch(/height:\s*28px/);
 		expect(amount).toMatch(/background:\s*var\(--cp-surface\)/);
-		const add = cssBlock(".checkpoint-view .cp-habits .cp-habit-add {");
+		const add = cssBlock(".checkpoint-view button.cp-habit-add {");
 		expect(add).toMatch(/background:\s*var\(--cp-accent-soft\)/);
 		expect(add).toMatch(/color:\s*var\(--cp-accent-text\)/);
+		expect(cssBlock(".checkpoint-view .cp-habits .cp-habit-check,")).toMatch(/position:\s*relative/);
 
 		// Narrow: only quantity rows push controls under the name; padding stays matched to .cp-main; week strip tightens below 400px.
 		const narrow = section.slice(section.indexOf("@container cp-habits (max-width: 560px)"));
@@ -166,9 +170,9 @@ describe("habits stylesheet section", () => {
 		expect(detailTitle).toMatch(/-webkit-line-clamp:\s*2/);
 		expect(detailTitle).not.toMatch(/white-space:\s*nowrap/);
 		expect(cssBlock(".checkpoint-view .cp-habit-detail-title p {")).toMatch(/text-overflow:\s*ellipsis/);
-		expect(cssBlock(".checkpoint-view .cp-habit-tile {")).toMatch(/background:\s*var\(--cp-surface\)/);
-		expect(cssBlock(".checkpoint-view .cp-habit-tile .cp-stat-label {")).toMatch(/color:\s*var\(--text-faint\);\s*font-size:\s*11\.5px/);
-		expect(cssBlock(".checkpoint-view .cp-habit-tile .cp-stat-value {")).toMatch(/font-size:\s*18px;[\s\S]*?font-weight:\s*600/);
+		expect(cssBlock(".checkpoint-view .cp-stat {")).toMatch(/background:\s*var\(--cp-surface\)/);
+		expect(cssBlock(".checkpoint-view .cp-stat-label {")).toMatch(/color:\s*var\(--text-faint\);\s*font-size:\s*11\.5px/);
+		expect(cssBlock(".checkpoint-view .cp-stat-value {")).toMatch(/font-size:\s*18px;[\s\S]*?font-weight:\s*var\(--font-semibold\)/);
 		expect(cssBlock(".checkpoint-view .cp-habit-history,\n.checkpoint-view .cp-habit-checkins {")).toMatch(/background:\s*var\(--cp-surface\)/);
 	});
 

@@ -31,7 +31,7 @@ export function CheckinLog(props: { host: UiHost; habit: Habit; index: HabitInde
 	return (
 		<div class="cp-habit-checkins">
 			<div class="cp-habit-sec-head">
-				<h4>Check-ins</h4>
+				<h4 class="cp-side-heading">Check-ins</h4>
 			</div>
 			{all.length === 0 ? (
 				<p class="cp-habit-none">No check-ins yet.</p>
@@ -66,7 +66,7 @@ export function CheckinLog(props: { host: UiHost; habit: Habit; index: HabitInde
 				</ul>
 			)}
 			{all.length > shown && (
-				<button type="button" class="cp-habit-more" onClick={() => setShown(shown + PAGE)}>
+				<button type="button" class="cp-link-button cp-show-more cp-habit-more" onClick={() => setShown(shown + PAGE)}>
 					Show more
 				</button>
 			)}

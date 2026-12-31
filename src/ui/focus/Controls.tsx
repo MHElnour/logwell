@@ -163,12 +163,11 @@ export function FocusTaskCard(props: { host: UiHost; state: DbData; timer: Activ
 	);
 }
 
-function Ctl(props: { label: string; main?: boolean; toggle?: boolean; disabled?: boolean; onClick: () => void }) {
+function Ctl(props: { label: string; main?: boolean; toggle?: boolean; onClick: () => void }) {
 	return (
 		<button
 			type="button"
-			class={`cp-focus-ctl${props.main === true ? " is-main" : ""}${props.toggle === true ? " is-toggle" : ""}`}
-			disabled={props.disabled}
+			class={`cp-bordered-button cp-focus-ctl${props.main === true ? " is-primary" : ""}${props.toggle === true ? " is-toggle" : ""}`}
 			onClick={props.onClick}
 		>
 			{props.label}

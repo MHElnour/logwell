@@ -313,7 +313,7 @@ describe("Focus page", () => {
 			await setup(m, page);
 			const ctls = [...page.querySelectorAll<HTMLButtonElement>(".cp-focus-controls .cp-focus-ctl")];
 			expect(ctls.map((b) => b.textContent?.trim())).toEqual(expected);
-			expect(ctls.filter((b) => b.classList.contains("is-main")).map((b) => b.textContent?.trim())).toEqual(mainLabel === "" ? [] : [mainLabel]);
+			expect(ctls.filter((b) => b.classList.contains("is-primary")).map((b) => b.textContent?.trim())).toEqual(mainLabel === "" ? [] : [mainLabel]);
 		});
 
 		it("shows the dots and the long-break phase", async () => {

@@ -69,10 +69,10 @@ export function HabitDetail(props: {
 				<IconButton host={host} icon={ICON.more} label="More: archive, delete" onClick={(e) => host.showMenu(e, menu)} />
 			</div>
 			<div class="cp-habit-tiles">
-				<StatTile cls={`cp-habit-tile${s.current > 0 ? " is-fire" : ""}`} label="Current streak" value={counted(s.current, streakUnit(s.current, s.unit))} />
-				<StatTile cls="cp-habit-tile" label="Best streak" value={counted(s.best, streakUnit(s.best, s.unit))} />
-				<StatTile cls="cp-habit-tile" label="This month" value={counted(m.met, `of ${m.of} ${m.unit}`)} />
-				<StatTile cls="cp-habit-tile" label="Total" value={totalText(habit, total(habit, index), today)} />
+				<StatTile cls={s.current > 0 ? "is-fire" : undefined} label="Current streak" value={counted(s.current, streakUnit(s.current, s.unit))} />
+				<StatTile label="Best streak" value={counted(s.best, streakUnit(s.best, s.unit))} />
+				<StatTile label="This month" value={counted(m.met, `of ${m.of} ${m.unit}`)} />
+				<StatTile label="Total" value={totalText(habit, total(habit, index), today)} />
 			</div>
 			<MonthCalendar
 				host={host}

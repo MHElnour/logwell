@@ -935,6 +935,90 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	height: var(--cp-meta-icon);
 }
 
+/* "Show more" under a long list: Completed, the focus record and the check-in log. */
+.checkpoint-view .cp-completed-more,
+.checkpoint-view .cp-show-more {
+	display: block;
+	min-height: var(--cp-hit);
+	padding: 0 var(--size-4-2);
+	font-size: 13px;
+}
+
+/* Stat tiles, two across: the focus overview and the habit detail. */
+.checkpoint-view .cp-focus-stats,
+.checkpoint-view .cp-habit-tiles {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.checkpoint-view .cp-stat {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	padding: 10px 12px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-card-radius);
+	background: var(--cp-surface);
+}
+
+.checkpoint-view .cp-stat-label {
+	color: var(--text-faint);
+	font-size: 11.5px;
+	font-weight: var(--font-medium);
+}
+
+.checkpoint-view .cp-stat-value {
+	color: var(--text-normal);
+	font-size: 18px;
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.25;
+}
+
+.checkpoint-view .cp-stat-value small {
+	color: var(--text-muted);
+	font-size: 12.5px;
+	font-weight: var(--font-medium);
+}
+
+.checkpoint-view .cp-stat.is-fire .cp-stat-value {
+	color: var(--cp-orange);
+}
+
+.checkpoint-view .cp-stat-note {
+	color: var(--text-muted);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The heading of a side column's card or part. */
+.checkpoint-view .cp-side-heading {
+	margin: 0 0 10px;
+	color: var(--text-faint);
+	font-size: var(--cp-label-size);
+	font-weight: var(--font-semibold);
+	letter-spacing: var(--cp-label-spacing);
+	text-transform: uppercase;
+}
+
+/* What the colors mean, under a record or a calendar. */
+.checkpoint-view .cp-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	margin-top: 10px;
+	color: var(--text-faint);
+	font-size: 12px;
+}
+
+.checkpoint-view .cp-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
 /* Motion is only added when the user has not asked to reduce it. */
 @media (prefers-reduced-motion: no-preference) {
 	.checkpoint-view .cp-icon-button,
@@ -3443,13 +3527,6 @@ body.is-mobile .checkpoint-view .cp-search-row {
 
 .checkpoint-view .cp-completed-group .cp-task-row {
 	opacity: 0.75;
-}
-
-.checkpoint-view .cp-completed-more {
-	display: block;
-	min-height: var(--cp-hit);
-	padding: 0 var(--size-4-2);
-	font-size: 13px;
 }
 
 /* The ⋯ view menu: a small accent dot while the lists or tags narrow the view. */
@@ -6676,7 +6753,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	background: linear-gradient(90deg, var(--cp-focus-tone) var(--cp-focus-fill, 50%), var(--background-modifier-border-hover) var(--cp-focus-fill, 50%));
 }
 
-/* The controls: one row of buttons, accent primary first, quiet bordered secondaries beside it. */
+/* The controls: one row of buttons, the primary one first. */
 .checkpoint-view .cp-focus-controls {
 	display: flex;
 	align-items: center;
@@ -6684,37 +6761,13 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	gap: 8px;
 }
 
+/* The timer's buttons are the shared bordered button at the timer's own height. */
 .checkpoint-view .cp-focus-ctl {
-	box-sizing: border-box;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
 	height: var(--cp-focus-ctl-h);
-	padding: 0 14px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: 8px;
-	background: var(--cp-surface);
-	box-shadow: none;
-	color: var(--text-muted);
-	font-size: 13px;
-	font-weight: var(--font-medium);
-	white-space: nowrap;
-	cursor: pointer;
 }
 
-.checkpoint-view .cp-focus-ctl:hover:not(:disabled) {
-	border-color: var(--background-modifier-border-hover);
-	background: var(--background-modifier-hover);
-	box-shadow: none;
-	color: var(--text-normal);
-}
-
-.checkpoint-view .cp-focus-ctl:disabled {
-	opacity: 0.5;
-	cursor: default;
-}
-
-.checkpoint-view .cp-focus-ctl.is-main {
+/* The main one is filled with the timer's tone. */
+.checkpoint-view .cp-focus-ctl.is-primary {
 	padding: 0 18px;
 	border-color: transparent;
 	background: var(--cp-focus-tone);
@@ -6722,7 +6775,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font-weight: var(--font-semibold);
 }
 
-.checkpoint-view .cp-focus-ctl.is-main:hover:not(:disabled) {
+.checkpoint-view .cp-focus-ctl.is-primary:hover:not(:disabled) {
 	border-color: transparent;
 	background: color-mix(in srgb, var(--cp-focus-tone) 88%, var(--text-normal));
 	color: var(--text-on-accent);
@@ -6800,10 +6853,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 @container cp-focus-timer (max-width: 360px) {
-	.checkpoint-view .cp-focus-ctl {
-		padding: 0 11px;
-	}
-
 	.checkpoint-view .cp-focus-ctl.is-toggle {
 		min-width: 6.4em;
 	}
@@ -6909,52 +6958,9 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	border-left: var(--border-width) solid var(--background-modifier-border);
 }
 
-.checkpoint-view .cp-focus-side-heading {
-	margin: 0 0 10px;
-	color: var(--text-faint);
-	font-size: var(--cp-label-size);
-	font-weight: var(--font-semibold);
-	letter-spacing: var(--cp-label-spacing);
-	text-transform: uppercase;
-}
-
-/* The overview: two equal neutral hairline cards. */
-.checkpoint-view .cp-focus-stats {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 10px;
-}
-
-.checkpoint-view .cp-focus-stat {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-	padding: 11px 12px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-card-radius);
-	background: var(--cp-surface);
-}
-
-.checkpoint-view .cp-focus-stat .cp-stat-label {
-	color: var(--text-faint);
-	font-size: 11.5px;
-	font-weight: var(--font-medium);
-}
-
-.checkpoint-view .cp-focus-stat .cp-stat-value {
-	color: var(--text-normal);
-	font-size: 18px;
-	font-weight: var(--font-semibold);
-	font-variant-numeric: tabular-nums;
-	line-height: 1.25;
-	white-space: nowrap;
-}
-
+/* The overview's figures stay on one line. */
+.checkpoint-view .cp-focus-stat .cp-stat-value,
 .checkpoint-view .cp-focus-stat .cp-stat-note {
-	color: var(--text-muted);
-	font-size: 11.5px;
-	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
@@ -7172,7 +7178,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.checkpoint-view .cp-focus-ctl,
 	.checkpoint-view .cp-focus-step,
 	.checkpoint-view .cp-focus-set-head {
 		transition:
@@ -7332,23 +7337,13 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-focus-more {
 	align-self: flex-start;
-	min-height: var(--cp-link-h);
 	margin-top: var(--size-4-3);
 }
 
 .checkpoint-view .cp-focus-legend {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 6px 14px;
 	margin-top: var(--size-4-6);
-	color: var(--text-faint);
-	font-size: 12px;
-}
-
-.checkpoint-view .cp-focus-legend span {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
 }
 
 @media (pointer: coarse) {
@@ -7379,7 +7374,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 /* Keyboard focus on the small controls. The status-bar item lives outside the view. */
 .checkpoint-view .cp-focus-gap button:focus-visible,
-.checkpoint-view .cp-focus-more:focus-visible,
 .checkpoint-view .cp-focus-round-more:focus-visible,
 .checkpoint-view .cp-focus-set-head:focus-visible {
 	outline: 2px solid var(--cp-accent);
@@ -7597,7 +7591,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* Buttons: Obsidian's default button has its own height, shadow and fill, so each is set. */
 .checkpoint-view .cp-habits-foot button,
-.checkpoint-view .cp-habit-more,
 .checkpoint-view .cp-habit-examples button,
 .checkpoint-view .cp-today-habits-link {
 	box-shadow: none;
@@ -7766,25 +7759,14 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	display: grid;
 	place-items: center;
 	flex: none;
-	width: 40px;
-	height: 40px;
-	border-radius: 12px;
+	width: 32px;
+	height: 32px;
+	border-radius: 8px;
 	background: var(--cp-hue-soft);
 	color: var(--cp-hue-text);
 }
 
 .checkpoint-view .cp-habit-icon .cp-icon svg {
-	width: 20px;
-	height: 20px;
-}
-
-.checkpoint-view .cp-habits .cp-habit-icon {
-	width: 32px;
-	height: 32px;
-	border-radius: 8px;
-}
-
-.checkpoint-view .cp-habits .cp-habit-icon .cp-icon svg {
 	width: 16px;
 	height: 16px;
 }
@@ -7814,16 +7796,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	background: none;
 	color: var(--text-normal);
 	font: inherit;
-	font-weight: var(--font-semibold);
+	font-size: 14px;
+	font-weight: 500;
 	text-align: left;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	cursor: pointer;
-}
-
-.checkpoint-view .cp-habits .cp-habit-name {
-	font-size: 14px;
-	font-weight: 500;
 }
 
 .checkpoint-view span.cp-habit-name {
@@ -7910,10 +7888,10 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	display: grid;
 	place-items: center;
 	flex: none;
-	width: 36px;
-	height: 36px;
+	width: 28px;
+	height: 28px;
 	padding: 0;
-	border: 2px solid var(--background-modifier-border);
+	border: var(--border-width) solid var(--background-modifier-border);
 	border-radius: 50%;
 	box-shadow: none;
 	background: transparent;
@@ -7934,16 +7912,19 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-habit-check .cp-icon svg {
-	width: 18px;
-	height: 18px;
-	stroke-width: 3;
+	width: 14px;
+	height: 14px;
+	stroke-width: 2.5;
 }
 
 .checkpoint-view .cp-habit-count {
-	min-width: 46px;
+	flex: none;
+	min-width: 0;
+	font-size: 12.5px;
 	font-variant-numeric: tabular-nums;
 	font-weight: var(--font-semibold);
 	text-align: right;
+	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-count small {
@@ -7968,20 +7949,23 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	stroke-width: 3;
 }
 
-.checkpoint-view .cp-habit-plus {
-	height: 36px;
-	min-width: 52px;
-	padding: 0 12px;
-	border: 0;
-	border-radius: 18px;
+.checkpoint-view button.cp-habit-plus {
+	flex: none;
+	height: 28px;
+	min-width: 36px;
+	padding: 0 10px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-side-radius);
 	box-shadow: none;
-	background: var(--background-secondary);
+	background: var(--cp-surface);
 	color: var(--text-normal);
+	font-size: 12.5px;
 	font-weight: var(--font-semibold);
 	cursor: pointer;
 }
 
 .checkpoint-view .cp-habit-plus:hover:not([aria-disabled="true"]) {
+	border-color: var(--background-modifier-border-hover);
 	background: var(--background-modifier-hover);
 }
 
@@ -7995,18 +7979,21 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	display: flex;
 	align-items: center;
 	gap: 4px;
-	padding: 3px 3px 3px 12px;
-	border-radius: 18px;
-	background: var(--background-secondary);
+	height: 28px;
+	padding: 0 2px 0 8px;
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--cp-side-radius);
+	background: var(--cp-surface);
 }
 
 .checkpoint-view .cp-habit-amount input {
-	width: 38px;
+	width: 44px;
 	height: auto;
-	padding: 4px 0;
+	padding: 0;
 	border: 0;
 	box-shadow: none;
 	background: transparent;
+	font-size: 12.5px;
 	font-variant-numeric: tabular-nums;
 	font-weight: var(--font-semibold);
 	text-align: right;
@@ -8022,39 +8009,28 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	font-size: 12px;
 }
 
-.checkpoint-view .cp-habit-add {
-	height: 30px;
-	padding: 0 12px;
+.checkpoint-view button.cp-habit-add {
+	height: calc(100% - 4px);
+	padding: 0 10px;
 	border: 0;
-	border-radius: 15px;
+	border-radius: calc(var(--cp-side-radius) - 2px);
 	box-shadow: none;
-	background: var(--cp-accent);
-	color: var(--text-on-accent);
-	font-size: 13px;
+	background: var(--cp-accent-soft);
+	color: var(--cp-accent-text);
+	font-size: 12.5px;
 	font-weight: var(--font-semibold);
 	cursor: pointer;
 }
 
-/* Controls on the Habits page (Today pills and the board column keep their own rules). */
-.checkpoint-view .cp-habits .cp-habit-check {
+.checkpoint-view .cp-habit-add:hover {
+	background: var(--cp-accent-soft-on);
+}
+
+/* Only on the Habits page do these three carry a touch area of their own. */
+.checkpoint-view .cp-habits .cp-habit-check,
+.checkpoint-view .cp-habits .cp-habit-plus,
+.checkpoint-view .cp-habits .cp-habit-add {
 	position: relative;
-	width: 28px;
-	height: 28px;
-	border: var(--border-width) solid var(--background-modifier-border);
-}
-
-.checkpoint-view .cp-habits .cp-habit-check:hover {
-	border-color: var(--cp-good);
-}
-
-.checkpoint-view .cp-habits .cp-habit-check.is-on {
-	border-color: var(--cp-good);
-}
-
-.checkpoint-view .cp-habits .cp-habit-check .cp-icon svg {
-	width: 14px;
-	height: 14px;
-	stroke-width: 2.5;
 }
 
 .checkpoint-view .cp-habits .cp-habit-add::after {
@@ -8065,65 +8041,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	right: 0;
 	height: max(100%, var(--cp-hit));
 	transform: translateY(-50%);
-}
-
-.checkpoint-view .cp-habits .cp-habit-count {
-	flex: none;
-	min-width: 0;
-	font-size: 12.5px;
-	white-space: nowrap;
-}
-
-.checkpoint-view .cp-habits .cp-habit-plus {
-	position: relative;
-	flex: none;
-	height: 28px;
-	min-width: 36px;
-	padding: 0 10px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-side-radius);
-	background: var(--cp-surface);
-	color: var(--text-normal);
-	font-size: 12.5px;
-}
-
-.checkpoint-view .cp-habits .cp-habit-plus:hover:not([aria-disabled="true"]) {
-	border-color: var(--background-modifier-border-hover);
-	background: var(--background-modifier-hover);
-}
-
-.checkpoint-view .cp-habits .cp-habit-plus[aria-disabled="true"] {
-	color: var(--text-faint);
-}
-
-.checkpoint-view .cp-habits .cp-habit-amount {
-	box-sizing: border-box;
-	height: 28px;
-	gap: 4px;
-	padding: 0 2px 0 8px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-side-radius);
-	background: var(--cp-surface);
-}
-
-.checkpoint-view .cp-habits .cp-habit-amount input {
-	width: 44px;
-	padding: 0;
-	font-size: 12.5px;
-}
-
-.checkpoint-view .cp-habits .cp-habit-add {
-	position: relative;
-	height: calc(100% - 4px);
-	padding: 0 10px;
-	border-radius: calc(var(--cp-side-radius) - 2px);
-	background: var(--cp-accent-soft);
-	color: var(--cp-accent-text);
-	font-size: 12.5px;
-}
-
-.checkpoint-view .cp-habits .cp-habit-add:hover {
-	background: var(--cp-accent-soft-on);
 }
 
 .checkpoint-view .cp-habit-rest {
@@ -8201,58 +8118,23 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	white-space: nowrap;
 }
 
-.checkpoint-view .cp-habit-detail-head .cp-icon-button,
-.checkpoint-view .cp-habit-month-nav .cp-icon-button {
-	width: 30px;
-	height: 30px;
+/* The detail's icon buttons, the month switch and the log included, at one size. */
+.checkpoint-view .cp-habit-detail .cp-icon-button {
 	flex: none;
-	padding: 0;
-	border-radius: 7px;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--cp-side-radius);
 	box-shadow: none;
-	background: transparent;
-	color: var(--text-muted);
 }
 
-.checkpoint-view .cp-habit-detail-head .cp-icon-button:hover,
-.checkpoint-view .cp-habit-month-nav .cp-icon-button:hover:not(:disabled) {
-	background: var(--background-modifier-hover);
+.checkpoint-view .cp-habit-detail .cp-icon-button:hover:not(:disabled) {
 	color: var(--text-normal);
 }
 
-.checkpoint-view .cp-habit-tiles {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 8px;
-}
-
-.checkpoint-view .cp-habit-tile {
-	display: grid;
-	gap: 2px;
-	padding: 10px 12px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-card-radius);
-	background: var(--cp-surface);
-}
-
-.checkpoint-view .cp-habit-tile .cp-stat-label {
-	color: var(--text-faint);
-	font-size: 11.5px;
-}
-
-.checkpoint-view .cp-habit-tile .cp-stat-value {
-	font-size: 18px;
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
-}
-
-.checkpoint-view .cp-habit-tile .cp-stat-value small {
-	color: var(--text-muted);
-	font-size: 12.5px;
-	font-weight: var(--font-medium);
-}
-
-.checkpoint-view .cp-habit-tile.is-fire .cp-stat-value {
-	color: var(--cp-orange);
+.checkpoint-view .cp-habit-detail .cp-icon-button:disabled {
+	background: transparent;
+	opacity: 0.4;
+	cursor: default;
 }
 
 .checkpoint-view .cp-habit-history,
@@ -8270,13 +8152,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	margin-bottom: 10px;
 }
 
-.checkpoint-view .cp-habit-sec-head h4 {
+.checkpoint-view .cp-habit-sec-head .cp-side-heading {
 	margin: 0;
-	color: var(--text-faint);
-	font-size: 12px;
-	font-weight: var(--font-semibold);
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
 }
 
 .checkpoint-view .cp-habit-month-nav {
@@ -8285,17 +8162,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	gap: 4px;
 	color: var(--text-muted);
 	font-size: 13px;
-}
-
-.checkpoint-view .cp-habit-month-nav .cp-icon-button {
-	width: 26px;
-	height: 26px;
-	border-radius: 6px;
-}
-
-.checkpoint-view .cp-habit-month-nav .cp-icon-button:disabled {
-	opacity: 0.4;
-	cursor: default;
 }
 
 .checkpoint-view .cp-habit-cal {
@@ -8360,21 +8226,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 .checkpoint-view .cp-habit-cell.is-blank {
 	background: transparent;
-}
-
-.checkpoint-view .cp-habit-legend {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px 14px;
-	margin-top: 10px;
-	color: var(--text-faint);
-	font-size: 12px;
-}
-
-.checkpoint-view .cp-habit-legend span {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
 }
 
 .checkpoint-view .cp-habit-legend i {
@@ -8445,37 +8296,16 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	opacity: 1;
 }
 
-.checkpoint-view .cp-habit-entry-actions .cp-icon-button {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border-radius: 6px;
-	box-shadow: none;
-	background: transparent;
-	color: var(--text-muted);
-}
-
 .checkpoint-view .cp-habit-entry-actions .cp-icon-button:hover:not(:disabled) {
 	background: var(--background-secondary);
-	color: var(--text-normal);
 }
 
 .checkpoint-view .cp-habit-entry-actions .cp-icon-button:disabled {
 	opacity: 0.35;
-	cursor: default;
-}
-
-.checkpoint-view .cp-habit-entry-actions .cp-icon svg {
-	width: 15px;
-	height: 15px;
 }
 
 .checkpoint-view .cp-habit-more {
 	margin-top: 8px;
-	padding: 4px 0;
-	border: 0;
-	background: transparent;
-	color: var(--text-muted);
 }
 
 @media (hover: none) {
@@ -8751,17 +8581,14 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-habit-pill.is-binary .cp-habit-check {
-	position: static;
 	width: 18px;
 	height: 18px;
 	border-width: 1.5px;
-	box-shadow: none;
 }
 
 .checkpoint-view .cp-habit-pill.is-binary .cp-habit-check .cp-icon svg {
 	width: 11px;
 	height: 11px;
-	stroke-width: 2.5;
 }
 
 .checkpoint-view .cp-habit-pill.is-binary .cp-habit-check::after {
@@ -8781,11 +8608,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-habit-pill .cp-habit-name {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	font-size: 12.5px;
 	font-weight: var(--font-medium);
 }
@@ -8810,36 +8632,35 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-habit-pill .cp-habit-count {
-	flex: none;
-	min-width: 0;
+	font-size: 12px;
+}
+
+.checkpoint-view .cp-habit-pill .cp-habit-plus {
+	height: var(--cp-habit-pill-ctl-h);
+	min-width: var(--cp-habit-pill-btn-w);
+	padding: 0 8px;
+	border-radius: 6px;
+	background: var(--cp-surface-elevated);
 	font-size: 12px;
 	white-space: nowrap;
 }
 
-.checkpoint-view .cp-habit-pill .cp-habit-plus {
-	flex: none;
-	height: var(--cp-habit-pill-ctl-h);
-	min-width: var(--cp-habit-pill-btn-w);
-	padding: 0 8px;
-	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: 6px;
-	box-shadow: none;
-	background: var(--cp-surface-elevated);
-	color: var(--text-normal);
-	font-size: 12px;
-	white-space: nowrap;
+.checkpoint-view .cp-habit-pill .cp-habit-plus:hover:not([aria-disabled="true"]) {
+	border-color: var(--background-modifier-border);
+	background: var(--background-modifier-hover);
 }
 
 .checkpoint-view .cp-habit-pill .cp-habit-plus[aria-disabled="true"] {
 	border-color: transparent;
 	background: transparent;
-	color: var(--text-faint);
 }
 
 .checkpoint-view .cp-habit-pill .cp-habit-amount {
 	flex: none;
 	gap: 3px;
+	height: auto;
 	padding: 0;
+	border: 0;
 	border-radius: 6px;
 	background: transparent;
 }
@@ -8867,7 +8688,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	min-width: var(--cp-habit-pill-btn-w);
 	padding: 0 8px;
 	border-radius: 6px;
-	box-shadow: none;
+	background: var(--cp-accent);
+	color: var(--text-on-accent);
 	font-size: 12px;
 	white-space: nowrap;
 }
@@ -8929,7 +8751,6 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-habit-card .cp-habit-icon {
 	width: 28px;
 	height: 28px;
-	border-radius: 8px;
 }
 
 .checkpoint-view .cp-habit-card .cp-habit-icon .cp-icon svg {
@@ -8938,12 +8759,8 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .checkpoint-view .cp-habit-card .cp-habit-name {
-	max-width: 100%;
-	overflow: hidden;
 	font-size: 13.5px;
 	font-weight: var(--font-semibold);
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .checkpoint-view .cp-habit-card-meta {
@@ -8958,21 +8775,30 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 .checkpoint-view .cp-habit-card .cp-habit-check {
 	width: var(--cp-head-btn);
 	height: var(--cp-head-btn);
+	border-width: 2px;
 }
 
 .checkpoint-view .cp-habit-card .cp-habit-check .cp-icon svg {
 	width: 15px;
 	height: 15px;
+	stroke-width: 3;
 }
 
 .checkpoint-view .cp-habit-card .cp-habit-plus {
+	flex: 0 1 auto;
 	height: var(--cp-head-btn);
 	min-width: max(40px, var(--cp-head-btn));
 	padding: 0 8px;
+	border: 0;
+	border-radius: 18px;
+	background: var(--background-secondary);
+	font-size: var(--font-ui-small);
 }
 
 .checkpoint-view .cp-habit-card .cp-habit-count {
-	min-width: 0;
+	flex: 0 1 auto;
+	font-size: inherit;
+	white-space: inherit;
 }
 
 @media (prefers-reduced-motion: no-preference) {

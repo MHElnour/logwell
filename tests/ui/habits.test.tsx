@@ -489,14 +489,14 @@ describe("Habits page", () => {
 			expect(d.tagName).toBe("ASIDE");
 			expect(text(q(d, "h3"))).toBe("Read");
 			expect(text(q(d, ".cp-habit-detail-title p"))).toBe("30 min a day · every day · since Sep 28");
-			expect(qa(d, ".cp-habit-tile").map((t) => [text(q(t, ".cp-stat-label")), text(q(t, ".cp-stat-value"))])).toEqual([
+			expect(qa(d, ".cp-stat").map((t) => [text(q(t, ".cp-stat-label")), text(q(t, ".cp-stat-value"))])).toEqual([
 				["Current streak", "5 days"],
 				["Best streak", "5 days"],
 				["This month", "3 of 4 days"],
 				["Total", "2h 50m"],
 			]);
-			expect(q(d, ".cp-habit-tile").classList.contains("is-fire")).toBe(true);
-			for (const t of qa(d, ".cp-habit-tile")) expect([t.getAttribute("role"), text(el.ownerDocument.getElementById(t.getAttribute("aria-labelledby")!))]).toEqual(["group", text(q(t, ".cp-stat-label"))]);
+			expect(q(d, ".cp-stat").classList.contains("is-fire")).toBe(true);
+			for (const t of qa(d, ".cp-stat")) expect([t.getAttribute("role"), text(el.ownerDocument.getElementById(t.getAttribute("aria-labelledby")!))]).toEqual(["group", text(q(t, ".cp-stat-label"))]);
 			expect(qa(d, ":scope > .cp-habit-detail-head button").map((b) => b.getAttribute("aria-label"))).toEqual(["Edit habit", "More: archive, delete"]);
 			expect(d.hasAttribute("aria-label")).toBe(false);
 			expect(text(el.ownerDocument.getElementById(d.getAttribute("aria-labelledby")!))).toBe("Read");
@@ -506,11 +506,11 @@ describe("Habits page", () => {
 			const { el } = await page();
 			await select(el, "Gym");
 			expect(text(q(el, ".cp-habit-detail-title p"))).toBe("3 times a week · any days · since Sep 28");
-			const tiles = qa(el, ".cp-habit-tile").map((t) => text(q(t, ".cp-stat-value")));
+			const tiles = qa(el, ".cp-habit-detail .cp-stat").map((t) => text(q(t, ".cp-stat-value")));
 			expect(tiles).toEqual(["0 weeks", "0 weeks", "0 of 0 weeks", "1 day"]);
 			await select(el, "Drink water");
 			expect(text(q(el, ".cp-habit-detail-title p"))).toBe("8 glasses a day · every day · since Sep 28");
-			expect(text(qa(el, ".cp-habit-tile .cp-stat-value").at(-1))).toBe("5 glasses");
+			expect(text(qa(el, ".cp-habit-detail .cp-stat-value").at(-1))).toBe("5 glasses");
 			await select(el, "Walk");
 			expect(text(q(el, ".cp-habit-detail-title p"))).toBe("once a day · Mon, Wed, Fri · since Sep 28");
 		});

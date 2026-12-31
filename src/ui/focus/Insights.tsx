@@ -21,7 +21,7 @@ export function Overview(props: { overview: ReturnType<typeof focusOverview> }) 
 	const headingId = useUniqueId("cp-focus-overview");
 	return (
 		<section class="cp-focus-overview" aria-labelledby={headingId}>
-			<h3 id={headingId} class="cp-focus-side-heading">
+			<h3 id={headingId} class="cp-side-heading">
 				Overview
 			</h3>
 			<div class="cp-focus-stats">
@@ -84,7 +84,7 @@ export function History(props: { host: UiHost; state: DbData; ctx: QueryContext 
 	});
 	return (
 		<section class="cp-focus-history" aria-labelledby={headingId}>
-			<h3 id={headingId} class="cp-focus-side-heading">
+			<h3 id={headingId} class="cp-side-heading">
 				Focus record
 			</h3>
 			{total === 0 ? (
@@ -107,7 +107,7 @@ export function History(props: { host: UiHost; state: DbData; ctx: QueryContext 
 				)
 			)}
 			{pages.some((p) => p.sets.length < p.day.sets.length) ? (
-				<button type="button" class="cp-focus-more" onClick={() => setShown(shown + PAGE)}>
+				<button type="button" class="cp-link-button cp-show-more cp-focus-more" onClick={() => setShown(shown + PAGE)}>
 					Show more
 				</button>
 			) : null}
@@ -125,7 +125,7 @@ function Legend() {
 		["Recovered", "is-recovered"],
 	];
 	return (
-		<div class="cp-focus-legend" aria-hidden="true">
+		<div class="cp-legend cp-focus-legend" aria-hidden="true">
 			{items.map(([label, cls]) => (
 				<span key={cls}>
 					<i class={`cp-focus-status-dot ${cls}`} />
