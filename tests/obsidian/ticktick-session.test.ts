@@ -308,7 +308,7 @@ describe("the Sync now command", () => {
 
 describe("the token and device ports", () => {
 	// The token lives in Obsidian's secret storage; "Sync with TickTick on this device" lives in
-	// the vault's local storage, per database. Nothing reads either yet.
+	// the vault's local storage, per database.
 
 	describe("LocalStorageTickTickDevice", () => {
 		it("is off by default and stored per database under logwell-ticktick-device-<dbId>", () => {
