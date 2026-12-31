@@ -391,6 +391,29 @@ describe("reminder host", () => {
 			expect(ui.error).toHaveBeenCalledTimes(4);
 		});
 
+		it("a wall time that cannot be read is reported once per attach and day, never thrown", async () => {
+			const { app, ui, host, h, tickMinutes } = await setup();
+			const zone = vi.fn(() => "Europe/Berlin");
+			host.attach({ ...r(app), settings: { zone } });
+			zone.mockImplementation(() => {
+				throw new Error("no zone");
+			});
+			h.clock.advance(MIN);
+			expect(() => host.tick()).not.toThrow();
+			expect(() => host.check()).not.toThrow();
+			tickMinutes(5);
+			expect(ui.error).toHaveBeenCalledTimes(1);
+			// A new day, read once the time can be read again, lets the error show once more.
+			zone.mockImplementation(() => "Europe/Berlin");
+			h.clock.set(at("2026-10-15", "08:00:00"));
+			host.tick();
+			zone.mockImplementation(() => {
+				throw new Error("no zone");
+			});
+			tickMinutes(5);
+			expect(ui.error).toHaveBeenCalledTimes(2);
+		});
+
 		it("a state port that throws is reported, never thrown", async () => {
 			const broken: ReminderStatePort = {
 				load: () => {
