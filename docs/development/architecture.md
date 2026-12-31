@@ -344,7 +344,8 @@ flowchart TD
 | Local HTTP transport and storage | `src/obsidian/aiAppsServer.ts` | Listens on `127.0.0.1:<port>` (`/mcp` only), enforces `Origin`, `Host`, method, content-type, 64 KB body limit, 16-connection cap, 10 s request timeout, Bearer auth and database-switch guards. Provides `LocalStorageAiAppsConfig` (`logwell-ai-apps`), `LocalStorageAiKeys` (`logwell-ai-keys-<dbId>`) and `LocalStorageAiActivity` (`logwell-ai-activity-<dbId>`). |
 | Keys, limits and activity | `src/app/integrations/keys.ts` | Generates `lwk_` keys, stores SHA-256 hashes only, verifies in constant time, resolves list and tag scope, enforces rolling 60 s per-key rate limits and records the latest 200 calls per database. |
 | Protocol | `src/app/integrations/mcp.ts` | Pure Streamable HTTP JSON-RPC handler for MCP `2026-07-28` and `2025-11-25`, with tool listing, error shaping and activity recording. |
-| Read tools | `src/app/integrations/tools.ts` | Defines `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`, their schemas, validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
+| Tool descriptions | `src/app/integrations/toolSchemas.ts` | The descriptions and input and output schemas of the three read tools, with the words and limits an input is checked against. |
+| Read tools | `src/app/integrations/tools.ts` | Runs `logwell_get_overview`, `logwell_find_tasks` and `logwell_get_task`: validation, size caps (32 KB response, 20 KB overview lists), paging and display labels over `TaskIndex`, `sidebarCounts` and domain selectors. |
 | Setup guides | `src/app/integrations/setup.ts` | Builds per-app setup instructions, copyable commands/JSON, extension filename/download URL and key list summaries. |
 | Settings UI and dialogs | `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `src/obsidian/SettingTab.ts` | Declarative **AI apps** settings page (after TickTick sync, hidden on mobile), lazy **Recent activity** sub-page, and modals for creating, viewing, replacing and revoking keys. |
 | Plugin lifecycle | `src/main.ts` | Creates `CheckpointPlugin.aiApps` with a single `RateLimiter`, starts it in `onLayoutReady` only when the stored switch is on, and disposes it in `onunload`. |
@@ -407,7 +408,7 @@ npm run e2e          # builds first; local only
 | A Quick Add token | `src/parsing/tokens.ts`, `parse.ts`, `src/ui/quickadd/QuickAddModel.ts` |
 | A task block filter | `src/parsing/blockQuery.ts`, `compileBlockQuery` in `src/domain/blockQuery.ts`, `src/app/blockView.ts` |
 | A synced field | `src/domain/ticktick/mapping.ts`, `src/app/syncPull.ts` (pull), `src/app/syncPush.ts` (push) |
-| The AI app connection | `src/app/integrations/` (`keys.ts`, `tools.ts`, `mcp.ts`, `setup.ts`), `src/obsidian/aiAppsServer.ts`, `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `bridge/` |
+| The AI app connection | `src/app/integrations/` (`keys.ts`, `tools.ts`, `toolSchemas.ts`, `mcp.ts`, `setup.ts`), `src/obsidian/aiAppsServer.ts`, `src/obsidian/aiAppsSettings.ts`, `src/obsidian/aiAppsDialogs.ts`, `bridge/` |
 | Device-local state | a port in `src/app/ports.ts`, a local storage class in `src/obsidian/`, wired in `src/obsidian/session.ts` |
 
 ## Glossary

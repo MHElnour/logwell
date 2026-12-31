@@ -18,16 +18,14 @@ import { ACTIVITY_OUTCOME_LABELS, MAX_ACTIVITY_ENTRIES, RATE_LIMITS, TOOL_ERROR_
 import {
 	DEFAULT_LIMIT,
 	MAX_CHOICES_IN_ERROR,
-	MAX_LIMIT,
-	MAX_QUERY_LENGTH,
 	MAX_RESPONSE_BYTES,
 	MAX_SUBTASKS,
 	OVERVIEW_LISTS_MAX_BYTES,
-	READ_TOOL_DEFINITIONS,
 	READ_TOOL_ERROR_CODES,
 	TOOL_LABELS,
 	toolDisplayLabel,
 } from "../../src/app/integrations/tools";
+import { MAX_LIMIT, MAX_QUERY_LENGTH, READ_TOOL_DEFINITIONS } from "../../src/app/integrations/toolSchemas";
 import { MAX_BODY_BYTES } from "../../src/obsidian/aiAppsServer";
 import { type Category, INBOX_ID, INBOX_NAME } from "../../src/domain/types";
 import { formatInstant } from "../../src/ui/format";
