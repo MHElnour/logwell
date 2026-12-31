@@ -123,17 +123,6 @@ export interface TtTaskUpdate extends TtTaskWrite {
 	projectId: string;
 }
 
-/** `POST /task/filter`. Every field narrows the result. */
-export interface TtTaskFilter {
-	projectIds?: string[];
-	startDate?: string;
-	endDate?: string;
-	priority?: number[];
-	tag?: string[];
-	/** 0 open, 2 completed, -1 won't do. */
-	status?: number[];
-}
-
 /** `POST /task/completed`: completed tasks in a time window. */
 export interface TtCompletedQuery {
 	projectIds: string[];

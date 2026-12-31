@@ -14,7 +14,6 @@ import type {
 	TtTagCreate,
 	TtTask,
 	TtTaskCreate,
-	TtTaskFilter,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
 import type { WeekStart } from "../domain/types";
@@ -278,11 +277,6 @@ export interface TickTickApi {
 	getProjectData(projectId: string): Promise<TtProjectData>;
 	/** POST /task/completed: completed tasks in a window (200 at most). */
 	listCompleted(query: TtCompletedQuery): Promise<TtTask[]>;
-	/**
-	 * POST /task/filter. Unused by the sync today. It is the only bulk way to read "won't do" tasks (status -1), which
-	 * appear in neither the project data nor the completed list, should checking them one by one become too slow.
-	 */
-	filterTasks(filter: TtTaskFilter): Promise<TtTask[]>;
 	/** GET /project/{p}/task/{t}. Not found under the wrong project; a deleted task still reads. */
 	getTask(projectId: string, taskId: string): Promise<TtTask>;
 	/** POST /task. The id in the answer is TickTick's own. */

@@ -15,7 +15,6 @@ import type {
 	TtTagCreate,
 	TtTask,
 	TtTaskCreate,
-	TtTaskFilter,
 	TtTaskUpdate,
 } from "../../src/domain/ticktick/types";
 import { TICKTICK_COMPLETED_MAX } from "../../src/domain/ticktick/types";
@@ -309,15 +308,6 @@ export class FakeTickTick implements TickTickApi {
 			this.completedMs.set(time, ms);
 		}
 		return ms;
-	}
-
-	async filterTasks(filter: TtTaskFilter): Promise<TtTask[]> {
-		await this.enter("filterTasks");
-		return [...this.tasks.values()]
-			.filter((t) => t.deleted !== true)
-			.filter((t) => filter.projectIds === undefined || filter.projectIds.includes(t.projectId))
-			.filter((t) => filter.status === undefined || filter.status.includes(t.status ?? 0))
-			.map((t) => this.copy(t));
 	}
 
 	async getTask(projectId: string, taskId: string): Promise<TtTask> {

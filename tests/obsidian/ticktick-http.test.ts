@@ -59,6 +59,8 @@ describe("the client", () => {
 	}
 
 	describe("requests", () => {
+		const WINDOW = { projectIds: ["p1"], startDate: "2026-10-06T00:00:00+0300", endDate: "2026-10-14T23:59:00+0300" };
+
 		it("listProjects: GET /project with the Bearer token and JSON", async () => {
 			const { api, calls, queue } = setup();
 			queue.push({ json: [{ id: "p1", name: "Home", kind: "TASK" }] });
@@ -126,21 +128,11 @@ describe("the client", () => {
 		it("listCompleted: POST /task/completed with the window", async () => {
 			const { api, calls, queue } = setup();
 			queue.push({ json: body("10-tasks/09-list-completed-in-window") });
-			const query = { projectIds: ["p1"], startDate: "2026-10-06T00:00:00+0300", endDate: "2026-10-14T23:59:00+0300" };
-			const list = await api.listCompleted(query);
+			const list = await api.listCompleted(WINDOW);
 			expect(first(calls).method).toBe("POST");
 			expect(first(calls).url).toBe(`${TICKTICK_API_BASE}/task/completed`);
-			expect(JSON.parse(first(calls).body as string)).toEqual(query);
+			expect(JSON.parse(first(calls).body as string)).toEqual(WINDOW);
 			expect(list.map((t) => [t.title, t.status])).toEqual([["Dentist", 2]]);
-		});
-
-		it("filterTasks: POST /task/filter with the filter", async () => {
-			const { api, calls, queue } = setup();
-			queue.push({ json: body("20-change-detection/05-filter-tasks-in-sandbox") });
-			const list = await api.filterTasks({ projectIds: ["p1"], status: [0] });
-			expect(first(calls).url).toBe(`${TICKTICK_API_BASE}/task/filter`);
-			expect(JSON.parse(first(calls).body as string)).toEqual({ projectIds: ["p1"], status: [0] });
-			expect(list).toHaveLength(4);
 		});
 
 		it("getTask: GET /project/{p}/task/{t}", async () => {
@@ -232,7 +224,7 @@ describe("the client", () => {
 		it("reads a checklist and a repeating task as returned", async () => {
 			const { api, queue } = setup();
 			queue.push({ json: [responses["probe/12-checklist-create"]?.results?.[0], body("30-recurrence/01-create-weekly-repeating-task")] });
-			const list: TtTask[] = await api.filterTasks({});
+			const list: TtTask[] = await api.listCompleted(WINDOW);
 			expect(list[0]?.kind).toBe("CHECKLIST");
 			expect(list[0]?.items).toHaveLength(2);
 			expect(list[1]?.repeatFlag).toBe("RRULE:FREQ=WEEKLY;INTERVAL=1");
@@ -247,7 +239,7 @@ describe("the client", () => {
 					{ ...base, id: "t2" },
 				],
 			});
-			const list = await api.filterTasks({});
+			const list = await api.listCompleted(WINDOW);
 			expect(list).toHaveLength(2);
 			const t = list[0] as unknown as Record<string, unknown>;
 			for (const key of ["content", "repeatFlag", "parentId", "tags", "isAllDay", "priority", "items"]) expect(key in t).toBe(false);
@@ -257,7 +249,7 @@ describe("the client", () => {
 		it("still rejects a task whose id, project or title is null", async () => {
 			const { api, queue } = setup();
 			queue.push({ json: [{ id: "t", projectId: "p", title: null }] });
-			expect((await failure(api.filterTasks({}))).kind).toBe("bad-response");
+			expect((await failure(api.listCompleted(WINDOW))).kind).toBe("bad-response");
 		});
 
 		it("makes exactly one request per call (no retries)", async () => {

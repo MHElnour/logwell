@@ -150,7 +150,7 @@ export function trashedTitles(s: SyncHarness): string[] {
 /** The task writes sent to TickTick so far: creates, updates and batches. */
 export const pushes = (s: SyncHarness): number => s.tt.count("batchTasks") + s.tt.count("updateTask") + s.tt.count("createTask");
 
-const READS = new Set(["listProjects", "getProjectData", "listCompleted", "filterTasks", "getTask", "listTags"]);
+const READS = new Set(["listProjects", "getProjectData", "listCompleted", "getTask", "listTags"]);
 
 /** The next sync, a minute later, succeeds and sends nothing to TickTick: it only reads. */
 export async function quiet(s: SyncHarness): Promise<void> {

@@ -14,7 +14,6 @@ import type {
 	TtTagCreate,
 	TtTask,
 	TtTaskCreate,
-	TtTaskFilter,
 	TtTaskUpdate,
 } from "../domain/ticktick/types";
 import { isRecord } from "../domain/types";
@@ -145,10 +144,6 @@ export class TickTickHttp implements TickTickApi {
 
 	listCompleted(query: TtCompletedQuery): Promise<TtTask[]> {
 		return this.call("POST", "/task/completed", query, false).then((v) => tasks(v, false));
-	}
-
-	filterTasks(filter: TtTaskFilter): Promise<TtTask[]> {
-		return this.call("POST", "/task/filter", filter, false).then((v) => tasks(v, false));
 	}
 
 	getTask(projectId: string, taskId: string): Promise<TtTask> {

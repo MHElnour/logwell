@@ -92,11 +92,6 @@ export class InboxAliasApi implements TickTickApi {
 		return (await this.api.listCompleted({ ...query, projectIds: query.projectIds.map(canonicalProjectId) })).map((t) => this.item(t));
 	}
 
-	async filterTasks(filter: Parameters<TickTickApi["filterTasks"]>[0]): Promise<TtTask[]> {
-		const sent = filter.projectIds === undefined ? filter : { ...filter, projectIds: filter.projectIds.map(canonicalProjectId) };
-		return (await this.api.filterTasks(sent)).map((t) => this.item(t));
-	}
-
 	async getTask(projectId: string, taskId: string): Promise<TtTask> {
 		return this.item(await this.api.getTask(canonicalProjectId(projectId), taskId));
 	}
