@@ -244,7 +244,7 @@ A migrated or repaired file gets a snapshot first and a notice, and only a repai
 
 ### Calendar links
 
-Schema 9 also adds the collection `calendarLinks`: which calendar event belongs to which task, at most one per task. Nothing writes one yet. A link (`CalendarLink` in `src/domain/types.ts`) names the task, the connection and the event, and keeps the version of the event last seen (`etag`), what the event said then (`base`) and a send still without an answer (`sent`). `src/domain/caldav/decision.ts` compares the task, its link and its event, and decides what a sync does. A damaged link is repaired or dropped with a notice, and a link whose task is gone stays, so that its event can still be deleted.
+Schema 9 also adds the collection `calendarLinks`: which calendar event belongs to which task, at most one per task. [The calendar sync cycle](#the-calendar-sync-cycle) writes them; nothing starts one yet. A link (`CalendarLink` in `src/domain/types.ts`) names the task, the connection and the event, and keeps the version of the event last seen (`etag`), what the event said then (`base`) and a send still without an answer (`sent`). `src/domain/caldav/decision.ts` compares the task, its link and its event, and decides what a sync does. A damaged link is repaired or dropped with a notice, and a link whose task is gone stays, so that its event can still be deleted.
 
 A replacement of all records (`replaceAll`: an import, a restore, **Keep mine**) and **Restore backup** after a damaged file clear `etag`, `base` and `sent` of the calendar links they bring in. The records can then be older than the calendar, and what a link knew would make the event look changed there. **Merge by ID** is the one replacement that keeps links: one that was here and stays is handed on as the very same record and keeps what it knew, so an event moved in the calendar since the last sync is not moved back; one that comes from the backup is cleared. An ordinary reload keeps all of them.
 
@@ -326,6 +326,43 @@ Description notes run next (`src/app/syncNotes.ts`), then the push sends what di
 
 A task TickTick created whose link could not be written (the database turned read-only), or whose create answer was lost, waits in `LinkBook.creates`, kept on this device per database through `TickTickPendingPort` (`LocalStorageTickTickPending` in `src/obsidian/tickTickPorts.ts`); the pull links it by TickTick's id or title, and it is forgotten only after the links command of step 3 has committed. When a sync runs, seen from the user's side, is in [When it syncs](../ticktick-sync.md#when-it-syncs).
 
+## The calendar sync cycle
+
+`CalendarSync` (`src/app/CalendarSync.ts`) is one sync of the tasks with one calendar on a CalDAV server. Nothing in the plugin starts it yet: it has no settings, no scheduler and no notices. What to do for one task is decided in `src/domain/caldav/decision.ts`; the engine reads both sides, writes the decision and sends it.
+
+```mermaid
+---
+title: One calendar sync
+---
+flowchart TD
+  A[CalendarSync.sync] -->|1. lists the calendar, if it changed| B[CalDavApi]
+  A -->|2. decides each task with| C[decision.ts decide]
+  C -->|asks for an event, read with| B
+  A -->|3. holds back events gone at once with| D[decision.ts goneAtOnce]
+  A -->|4. writes tasks and links in one command| E[AppStore.run]
+  A -->|5. saves, then sends one request after another| B
+  B -->|6. answers, saved in groups| E
+```
+
+An event is named after its task (`eventName`), and the engine looks up only the names of its own tasks and links, so it never reads or changes anything else in the calendar. The list of the calendar is kept in memory with the version the calendar had before it; while that version stays, a sync with nothing to do is one request and one pass over the tasks. An event that is missing from the list counts as deleted only when the server says so for that event.
+
+The task changes and the links go into one command, so a task never has a change its link does not know. A task or link that changed since it was decided is decided again inside that command. The link holds what is about to be sent (`sent`), and the database is saved before the first request, so after a crash the next sync knows its own writes from those of the user. When it cannot be saved, nothing is sent. Undo puts the tasks back and leaves the links.
+
+Right before each request the engine looks at the task again. A task that changed, and an event the server says is another version (`changed`), are decided, written and sent once more at the end of the same sync, under a label of their own (`CALENDAR_LATE_LABEL`); what changes yet again waits for the next sync. After an answer the link takes what was sent, not what the task says by then. Answers are saved in groups of 25, and at the end however the sync ends.
+
+| What fails | What happens |
+| --- | --- |
+| No answer, wrong password, or "wait" (`STOPS_ALL`) | The sync stops with one failure. What was done stays. |
+| A request without an answer | `sent` stays, and the next sync finds out whether it arrived. |
+| A request for several events | They are asked for one by one. One that cannot be read alone is left as it is on both sides, with a failure of its own, and the others go on. When a request asked for two or more and not one of them can be read, the sync stops. |
+| One event refused | Its link goes back to what it knew before, the other events go on, and the next sync tries again. |
+| The database cannot be saved before the requests (`not-saved`) | The sync stops before it sends anything. The links keep `sent`, as after a request without an answer. |
+| The database closes or turns read-only, another database is loaded, or `stop()` | The request that is out is finished, its answer is stored if the database still takes it, and nothing more is sent. |
+
+Before the first link of a connection the database is backed up (`pre-sync`); when that fails, nothing is changed. When many events are gone at once, nothing is done for their tasks until the user chose: the sync returns them as `waiting` and keeps their ids on this device per database (`CalendarWaitingPort`), and the choice is given to a later sync, for the tasks that waited when it was made. `clear` clears their dates and `putBack` makes their events again, whatever their links knew: the first decides as if both sides had agreed on the task as it is now, the second as if nothing were known. A task whose event cannot be read goes on waiting.
+
+The result names the failures, how much was sent, the commands that changed tasks, and what the user has to be told of each task (`CalendarTaskNote`), such as a value of the calendar that lost.
+
 ## The AI app connection
 
 The AI app connection is a server inside Logwell that speaks MCP (the protocol AI apps use to call tools). It answers only on this computer (loopback), is off by default and runs only on desktop. Requests travel through pure TypeScript modules in `src/app/integrations/` over the shared read layer (`AppStore`, `TaskIndex`, `src/app/views.ts`, `src/domain/`). Only `src/obsidian/aiAppsServer.ts` touches Node's `http` module, and only via a guarded `require("http")` behind `Platform.isDesktop` while switched on. On phones and tablets, the settings page is hidden and the server is never loaded.
@@ -378,7 +415,7 @@ Lifecycle: switching the toggle on saves `{ v: 1, on, port }` in device-local st
 All but e2e run in `npm test`.
 
 - Unit and integration (`tests/domain`, `tests/parsing`, `tests/persistence`, `tests/app`, `tests/obsidian`, `tests/ui`): pure rules, the parser, the store, the services on a real store, the host classes over a fake vault and the components in a simulated DOM.
-- Harnesses: `harness()` in `tests/persistence/fixtures.ts`, `appHarness()` in `tests/app/harness.ts`, the UI test kit in `tests/ui/app-helpers.tsx`, and `tests/app/sync-harness.ts` over a fake TickTick.
+- Harnesses: `harness()` in `tests/persistence/fixtures.ts`, `appHarness()` in `tests/app/harness.ts`, the UI test kit in `tests/ui/app-helpers.tsx`, `tests/app/sync-harness.ts` over a fake TickTick, and `tests/app/calendar-harness.ts` over a fake calendar server.
 - The UI test kit (`tests/ui/app-helpers.tsx`) is the one setup every `tests/ui` suite uses: the fake host `U1Host` (subclass it for extras), `mountApp(settings?, { harness, host })` for the whole app, `mountNode()` for one component, `mountQuickForm()` and `quickModel()` for Quick Add, the event helpers (`click`, `typeInto` and `fill`, `pressKey` and `keydown`, `pointer`, `dragTo`, `contextMenu`), `settle()` (also under fake timers), the DOM readers (`q`, `text`, `sidebarItem`, `tasksEl`, the tag tree rows), the accessibility checks (`strayAriaLabels`, `expectLabelsResolve`) and the store helpers (`taskOf`, `seedTasks`, `recordNotices`, `undoDepth`). What it mounts is unmounted after each test. `tests/ui/dom-setup.ts` (a vitest setup file) adds Obsidian's element methods (`empty`, `createEl`, `createDiv`, ...) for the `tests/ui` files. Feature parts stay in `calendar-helpers.tsx`, `matrix-helpers.tsx`, `board-helpers.tsx`, `habits-helpers.tsx`, `repeat-helpers.tsx`, `view-menu-helpers.ts` and `virtual-layout.ts`. `styles-helpers.ts` reads `styles.css` as text for the stylesheet tests (`css`, `cssSection`, `cssBlock`, `selectors`); the scoping and hygiene of every section are one table in `layout-styles.test.ts`.
 - Schema fixtures: `tests/fixtures/schema-v*.cpbase` are frozen sample files that the migration tests load; a schema change adds one and never edits an old one.
 - Perf (`tests/perf`, plus `tests/ui/performance.test.tsx` and `tests/ui/perf-*.test.tsx`): pass and query counts at large counts through the real code, times compared within one run (never against a fixed number of milliseconds), and render-pass counts that guard row memoization and windowing.
@@ -407,6 +444,7 @@ npm run e2e          # builds first; local only
 | A task field | `src/domain/types.ts`, `src/persistence/schema.ts` (key order, default), `src/persistence/validate.ts`, `src/app/TaskService.ts` (`TaskInput`, `TaskPatch`), `src/ui/TaskDetails.tsx`, `src/ui/TaskProperties.tsx` (the property lines) |
 | The file format | `src/persistence/schema.ts` (`CURRENT_SCHEMA_VERSION`), `migrations.ts`, `validate.ts`, a frozen fixture in `tests/fixtures/` |
 | A service command | the matching `src/app/*Service.ts`: `store.run` with an exported label, returning `WriteResult` when the UI offers Undo |
+| What a calendar sync does with a task and its event | `src/domain/caldav/decision.ts` (what is decided), `src/domain/caldav/event.ts` (the event text), `src/app/CalendarSync.ts` (reading, writing and sending) |
 | A setting | `src/app/settings.ts` (`DEFAULT_SETTINGS`, `sanitizeSettings`), `getSettingDefinitions()` in `src/obsidian/SettingTab.ts`, `SettingsPort` in `src/app/ports.ts` if a service reads it |
 | A command | `registerCommands()` in `src/main.ts` |
 | A Tasks view rule | `src/domain/queries.ts`, `src/app/views.ts`, `src/ui/TasksSection.tsx` |
