@@ -35,7 +35,6 @@ describe("AI access keys and recent activity (#282)", () => {
 			expect(created.key.hash).toBe(await hashSecret(created.secret));
 			expect(created.key.hash).toMatch(/^[0-9a-f]{64}$/);
 			expect(created.key.access).toBe("read");
-			expect(created.key.trash).toBe(false);
 			expect(created.key.lists).toBe("all");
 
 			// Serialized storage never holds the raw secret.
@@ -72,7 +71,7 @@ describe("AI access keys and recent activity (#282)", () => {
 			expect(constantTimeEqual("", "a")).toBe(false);
 		});
 
-		it("forces trash to false when access is read and rejects empty key names", async () => {
+		it("trims a key name and rejects an empty one", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 
@@ -80,11 +79,9 @@ describe("AI access keys and recent activity (#282)", () => {
 				name: "  Read key  ",
 				app: "claude-desktop",
 				access: "read",
-				trash: true,
 			});
 			expect(created.key.name).toBe("Read key");
 			expect(created.key.access).toBe("read");
-			expect(created.key.trash).toBe(false);
 
 			await expectDomainError(
 				h.keyStore.create(dbId, { name: "   ", app: "vs-code" }),
@@ -109,7 +106,7 @@ describe("AI access keys and recent activity (#282)", () => {
 			expect(h.keysPort.load(dbId!)).toBeNull();
 		});
 
-		it("replaces a secret while keeping id, name, app, access, trash and lists", async () => {
+		it("replaces a secret while keeping id, name, app, access and lists", async () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 			const work = await h.app.categories.create("Work");
@@ -118,7 +115,6 @@ describe("AI access keys and recent activity (#282)", () => {
 				name: "Work assistant",
 				app: "vs-code",
 				access: "write",
-				trash: true,
 				lists: [INBOX_ID, work.id],
 			});
 
@@ -133,7 +129,6 @@ describe("AI access keys and recent activity (#282)", () => {
 			expect(replaced!.key.name).toBe("Work assistant");
 			expect(replaced!.key.app).toBe("vs-code");
 			expect(replaced!.key.access).toBe("write");
-			expect(replaced!.key.trash).toBe(true);
 			expect(replaced!.key.lists).toEqual([INBOX_ID, work.id]);
 
 			// Old secret stops immediately; new secret works; neither raw secret is stored.
@@ -285,6 +280,14 @@ describe("AI access keys and recent activity (#282)", () => {
 			const verified = await h.keyStore.verify(dbId, secret, h.app.store.state.categories);
 			expect(verified?.lists).toEqual([]);
 			expect(saveSpy).not.toHaveBeenCalled();
+		});
+
+		it("loads a key stored with the Trash permission of older versions, without it", () => {
+			const port = new MemoryAiKeys();
+			const key = { id: "ak-1", name: "Claude Code", app: "claude-code" as const, hash: "a".repeat(64), access: "write" as const, lists: "all" as const };
+			port.save("db-1", { v: 1, keys: [{ ...key, trash: true } as typeof key] });
+
+			expect(new AccessKeyStore(port).list("db-1")).toEqual([key]);
 		});
 
 		it("ignores malformed or unknown-version key payloads safely", async () => {

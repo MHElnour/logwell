@@ -47,7 +47,7 @@ import type { DbData } from "../../persistence/schema";
 import type { CheckpointApp } from "../App";
 import type { TaskIndex } from "../taskIndex";
 import { type TaskSubset, sidebarCounts } from "../views";
-import { type AccessKey, type KeyScope, type ToolErrorCode, resolveKeyScope } from "./keys";
+import { type AccessKey, type KeyAccess, type KeyScope, type ToolErrorCode, resolveKeyScope } from "./keys";
 import {
 	FIND_DATES,
 	FIND_DETAILS,
@@ -1117,10 +1117,7 @@ export function toolDisplayLabel(name: string): string {
 	return Object.hasOwn(TOOL_LABELS, name) ? TOOL_LABELS[name as ToolName] : name;
 }
 
-/** What a key needs to use a tool. */
-export type ToolScope = "read" | "write" | "trash";
-
-const TOOL_SCOPES: ReadonlyMap<string, ToolScope> = new Map<ToolName, ToolScope>([
+const TOOL_SCOPES: ReadonlyMap<string, KeyAccess> = new Map<ToolName, KeyAccess>([
 	["logwell_get_overview", "read"],
 	["logwell_find_tasks", "read"],
 	["logwell_get_task", "read"],
@@ -1128,24 +1125,22 @@ const TOOL_SCOPES: ReadonlyMap<string, ToolScope> = new Map<ToolName, ToolScope>
 	["logwell_update_task", "write"],
 	["logwell_set_task_done", "write"],
 	["logwell_move_repeat_date", "write"],
-	["logwell_trash_task", "trash"],
+	["logwell_trash_task", "write"],
 	["logwell_create_tag", "write"],
 ]);
 
-/** Looks up the permission scope for a Logwell tool name, or undefined if unknown. */
-export function lookupToolScope(name: string): ToolScope | undefined {
+/** The access a key needs to use a tool, or undefined for an unknown tool. */
+export function lookupToolScope(name: string): KeyAccess | undefined {
 	return TOOL_SCOPES.get(name);
 }
 
 /** Whether a key's permissions cover a tool's required scope. */
-export function canKeyUseScope(key: Pick<AccessKey, "access" | "trash">, scope: ToolScope): boolean {
-	if (scope === "read") return true;
-	if (scope === "write") return key.access === "write";
-	return key.access === "write" && key.trash;
+export function canKeyUseScope(key: Pick<AccessKey, "access">, scope: KeyAccess): boolean {
+	return scope === "read" || key.access === "write";
 }
 
 /** Lists available tools for `key` in fixed order. Only the three read tools are currently enabled. */
-export function listToolsForKey(key: Pick<AccessKey, "access" | "trash">): readonly McpToolDefinition[] {
+export function listToolsForKey(key: Pick<AccessKey, "access">): readonly McpToolDefinition[] {
 	return READ_TOOL_DEFINITIONS.filter((tool) => {
 		const scope = TOOL_SCOPES.get(tool.name);
 		return scope !== undefined && canKeyUseScope(key, scope);

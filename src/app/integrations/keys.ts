@@ -35,7 +35,6 @@ export interface AccessKey {
 	readonly app: KeyApp;
 	readonly hash: string;
 	readonly access: KeyAccess;
-	readonly trash: boolean;
 	readonly lists: KeyLists;
 }
 
@@ -48,7 +47,6 @@ export interface CreateKeyInput {
 	readonly name: string;
 	readonly app: KeyApp;
 	readonly access?: KeyAccess;
-	readonly trash?: boolean;
 	readonly lists?: KeyLists;
 }
 
@@ -109,7 +107,6 @@ function parseStoredKey(raw: unknown): AccessKey | null {
 	if (!isKeyApp(raw.app)) return null;
 	if (typeof raw.hash !== "string" || !HEX_HASH_RE.test(raw.hash)) return null;
 	if (raw.access !== "read" && raw.access !== "write") return null;
-	if (typeof raw.trash !== "boolean") return null;
 	let lists: KeyLists;
 	if (raw.lists === "all") {
 		lists = "all";
@@ -124,7 +121,6 @@ function parseStoredKey(raw: unknown): AccessKey | null {
 		app: raw.app,
 		hash: raw.hash,
 		access: raw.access,
-		trash: raw.access === "write" ? raw.trash : false,
 		lists,
 	};
 }
@@ -179,11 +175,10 @@ export class AccessKeyStore {
 		if (name === "") invalidValue("Key name cannot be empty.");
 		if (!isKeyApp(input.app)) invalidValue("Unsupported AI app.");
 		const access: KeyAccess = input.access ?? "read";
-		const trash = access === "write" ? (input.trash ?? false) : false;
 		const lists: KeyLists = input.lists === undefined ? "all" : input.lists === "all" ? "all" : [...new Set(input.lists)];
 		const secret = this.generateSecret();
 		const hash = await hashSecret(secret);
-		const key: AccessKey = { id: this.ids(), name, app: input.app, hash, access, trash, lists };
+		const key: AccessKey = { id: this.ids(), name, app: input.app, hash, access, lists };
 		const existing = this.list(dbId);
 		this.saveKeys(dbId, [...existing, key]);
 		return { key, secret };
@@ -211,7 +206,7 @@ export class AccessKeyStore {
 		return true;
 	}
 
-	/** Issues a new secret for an existing key while preserving its ID, name, app, access, trash and lists. */
+	/** Issues a new secret for an existing key while preserving its ID, name, app, access and lists. */
 	async replaceSecret(dbId: string | null, keyId: ID): Promise<CreatedAccessKey | null> {
 		if (dbId === null) return null;
 		const secret = this.generateSecret();

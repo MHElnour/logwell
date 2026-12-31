@@ -1,7 +1,7 @@
 import { type ID, isRecord } from "../../domain/types";
 import type { CheckpointApp } from "../App";
-import type { AccessKey, ActivityLog, ActivityOutcome } from "./keys";
-import { type ToolError, type ToolScope, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
+import type { AccessKey, ActivityLog, ActivityOutcome, KeyAccess } from "./keys";
+import { type ToolError, canKeyUseScope, listToolsForKey, lookupToolScope, runReadTool } from "./tools";
 
 // Pure MCP Streamable HTTP protocol handler (2026-07-28 and 2025-11-25). No sockets or Node APIs.
 
@@ -103,26 +103,18 @@ interface ToolCallOutcome {
 function executeToolCall(
 	id: JsonRpcId,
 	toolName: string,
-	scope: ToolScope,
+	scope: KeyAccess,
 	rawArgs: unknown,
 	input: McpRequestInput,
 	is2026: boolean,
 ): ToolCallOutcome {
 	if (!canKeyUseScope(input.key, scope)) {
-		const error: ToolError =
-			scope === "trash"
-				? {
-						code: "forbidden_scope",
-						message: `This key is not allowed to move tasks to Trash (${toolName}).`,
-						nextStep: "Create an access key with Trash permission in Logwell settings if you want to allow moving tasks to Trash.",
-						retryable: false,
-					}
-				: {
-						code: "forbidden_scope",
-						message: `This key has read-only access and cannot use ${toolName}.`,
-						nextStep: "Create an access key with write access in Logwell settings if you want to allow changes.",
-						retryable: false,
-					};
+		const error: ToolError = {
+			code: "forbidden_scope",
+			message: `This key has read-only access and cannot use ${toolName}.`,
+			nextStep: "Create an access key with write access in Logwell settings if you want to allow changes.",
+			retryable: false,
+		};
 		return {
 			outcome: "forbidden_scope",
 			taskId: null,

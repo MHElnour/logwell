@@ -629,9 +629,8 @@ describe("MCP protocol handler (#282)", () => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
 			const keys = [
-				h.key({ access: "read", trash: false }),
-				h.key({ access: "write", trash: false }),
-				h.key({ access: "write", trash: true }),
+				h.key({ access: "read" }),
+				h.key({ access: "write" }),
 			];
 
 			for (const key of keys) {
@@ -689,7 +688,7 @@ describe("MCP protocol handler (#282)", () => {
 		])("returns tool error forbidden_scope for real write tool %s with a read-only key", async (toolName) => {
 			const h = await integrationsHarness();
 			const dbId = h.app.store.storableDbId();
-			const key = h.key({ name: "Read only", access: "read", trash: false });
+			const key = h.key({ name: "Read only", access: "read" });
 			const req = buildRequest("2026-07-28", "tools/call", toolName, { title: "Blocked" });
 			const res = h.mcp({ headers: req.headers, body: req.body, key });
 

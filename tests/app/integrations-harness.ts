@@ -46,7 +46,6 @@ export function makeKey(patch: Partial<AccessKey> = {}): AccessKey {
 		app: patch.app ?? "claude-code",
 		hash: patch.hash ?? "0".repeat(64),
 		access: patch.access ?? "read",
-		trash: patch.trash ?? false,
 		lists: patch.lists ?? "all",
 	};
 }
