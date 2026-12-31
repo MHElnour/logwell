@@ -1,6 +1,6 @@
 import type { SecretComponent } from "obsidian";
 
-// Shared fake Obsidian Setting for declarative settings-page tests (TickTick sync and AI apps).
+// Shared fake Obsidian Setting for declarative settings-page tests (TickTick sync, AI apps and Git sync).
 
 export type StubSecret = SecretComponent & { value: string; changed: (value: string) => unknown };
 
