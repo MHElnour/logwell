@@ -1,9 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type BlockQueryState, compileBlockQuery, runBlockQuery } from "../../src/domain/blockQuery";
+import { type BlockDate, type BlockFilters, type BlockQueryState, compileBlockQuery, runBlockQuery } from "../../src/domain/blockQuery";
 import { emptyFilter, filterTasks, hasPastScheduleAndDeadline, isDayMissed, isDeadlineMissed, isScheduleMissed, type ListEntry, matchesTaskDate, quadrantOf, type QueryContext, type TaskFilter } from "../../src/domain/queries";
 import type { Category, DateSpec, ID, Priority, Section, Tag, Task, WeekStart } from "../../src/domain/types";
-import { type BlockDate, type BlockFilters, parseBlockQuery } from "../../src/parsing/blockQuery";
+import { parseBlockQuery } from "../../src/parsing/blockQuery";
 import { resolveTagNames, TagNames } from "../../src/domain/tags";
 import { day, timed } from "../persistence/fixtures";
 

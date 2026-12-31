@@ -3,41 +3,11 @@ import { normalizeTagKey, withoutTagSign } from "../domain/tags";
 import { collapseWhitespace } from "../domain/text";
 import { isValidLocalDate } from "../domain/time";
 import { isOneOf, PRIORITY_NAME, type LocalDate, type Priority } from "../domain/types";
+import type { BlockDate, BlockDateRange, BlockFilters } from "../domain/blockQuery";
 import type { Quadrant, StatusFilter } from "../domain/queries";
 
 // The source text of a `logwell` code block. One filter per line, `key: value`. Pure: it only
 // reads the text. Names (list, section, tag) are not resolved here; the domain matcher does that.
-
-/** A span of days as `YYYY-MM-DD`, both days included; one day has `from` equal to `to`. */
-export interface BlockDateRange {
-	from: LocalDate;
-	to: LocalDate;
-}
-
-/** The values `due:` and `scheduled:` accept: a word, or a typed date or range (`DD-MM-YYYY`). */
-export type BlockDate = "today" | "overdue" | "this-week" | "next-7-days" | BlockDateRange;
-
-/** The filters a block holds. A key that is absent (or had an error) leaves its field undefined. */
-export interface BlockFilters {
-	/** `status:`; undefined lists open tasks, as `open` does. */
-	status?: StatusFilter;
-	/** A list name as typed (trimmed). */
-	list?: string;
-	/** A section name as typed; only set together with `list`. */
-	section?: string;
-	/** The tag names as typed, without a leading "#" or "@", repeats dropped; a task matches any of them. */
-	tags?: string[];
-	/** The deadline day. */
-	due?: BlockDate;
-	/** The schedule day. */
-	scheduled?: BlockDate;
-	/** One or more priorities (0 none, 1 high, 2 medium, 3 low); a task matches any of them. */
-	priorities?: Priority[];
-	/** One or more quadrants; a task matches any of them. */
-	quadrants?: Quadrant[];
-	/** `linked: this note`: the task's description note is the note holding the block. */
-	linked?: boolean;
-}
 
 export interface BlockParse {
 	filters: BlockFilters;
