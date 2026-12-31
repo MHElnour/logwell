@@ -15,7 +15,7 @@ import { ICON } from "./icons";
 import { takeMoveKey, useMoveEvent } from "./moveKeys";
 import { holdToggle } from "./rowItem";
 import { MATRIX_MOVE_EVENT } from "./matrix/keys";
-import { QUADRANT_INFO, QUADRANT_LIST, adjacentQuadrant } from "./matrix/quadrants";
+import { QUADRANT_INFO, adjacentQuadrant } from "./matrix/quadrants";
 import { useMatrixDrag } from "./matrix/useMatrixDrag";
 import { DetailsPane } from "./TaskDetails";
 import { useRowFocus } from "./rowFocus";
@@ -45,7 +45,6 @@ export function initialMatrixState(): MatrixSectionState {
 }
 
 const NO_GROUPS: Record<Quadrant, MatrixGroup[]> = { "urgent-important": [], important: [], urgent: [], neither: [] };
-const LABEL = new Map(QUADRANT_LIST.map((q) => [q.id, q.title]));
 
 /** What scrolls a quadrant, and what scrolls instead in a narrow pane, where the quadrants show in full. */
 const QUADRANT_SCROLLER = ".cp-matrix-q-body";
@@ -151,7 +150,7 @@ export function MatrixSection(props: {
 		// Clear first: the same message twice in a row is only announced when the text changes in between.
 		setAnnouncement("");
 		void moveToQuadrant(host, id, to).then((moved) => {
-			if (moved) setAnnouncement(`Moved to ${LABEL.get(to) ?? to}`);
+			if (moved) setAnnouncement(`Moved to ${QUADRANT_INFO[to].title}`);
 			else if (pending.current?.id === id && pending.current.q === to) pending.current = null;
 		});
 	};
@@ -193,7 +192,7 @@ export function MatrixSection(props: {
 			const title = host.app.store.state.tasks.get(id)?.title ?? "Task";
 			const mark = host.app.store.undoMark();
 			void moveToQuadrant(host, id, to).then((moved) => {
-				if (moved) host.notifyUndo(`Moved "${title}" to ${LABEL.get(to) ?? to}.`, EDIT_TASK_LABEL, mark);
+				if (moved) host.notifyUndo(`Moved "${title}" to ${QUADRANT_INFO[to].title}.`, EDIT_TASK_LABEL, mark);
 			});
 		},
 	});
