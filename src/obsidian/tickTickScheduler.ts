@@ -38,9 +38,9 @@ export interface TickTickSchedulerDeps {
 	notify(message: string): void;
 	/**
 	 * A failure notice with the failure behind it, so the host can add an action (Open settings after a refused
-	 * token, Sync now after the free plan's list limit). When absent, `notify` gets the text.
+	 * token, Sync now after the free plan's list limit).
 	 */
-	notifyFailure?(failure: SyncFailure, text: string): void;
+	notifyFailure(failure: SyncFailure, text: string): void;
 	error(err: unknown): void;
 }
 
@@ -341,11 +341,7 @@ export class TickTickScheduler {
 		const key = unique.map(failureText).join("\n");
 		if (!manual && key === this.lastFailure) return;
 		this.lastFailure = key;
-		for (const f of unique) {
-			const text = failureText(f);
-			if (this.deps.notifyFailure !== undefined) this.deps.notifyFailure(f, text);
-			else this.deps.notify(text);
-		}
+		for (const f of unique) this.deps.notifyFailure(f, failureText(f));
 	}
 
 	private clearPull(): void {
