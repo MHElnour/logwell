@@ -857,18 +857,18 @@ describe("Focus page", () => {
 				expect(g.hasAttribute("aria-label")).toBe(false);
 				expect(g.querySelector(".cp-icon")).toBeNull();
 				expect([...g.classList].filter((c) => c.startsWith("cp-hue-"))).toEqual([]);
-				expect(text(g, ".cp-focus-stat-time")).toBe("Focused: 0m");
-				expect(text(g, ".cp-focus-stat-pomos")).toBe("0 pomos");
+				expect(text(g, ".cp-stat-value")).toBe("Focused: 0m");
+				expect(text(g, ".cp-stat-note")).toBe("0 pomos");
 			}
 			await finishedRound(m, null);
 			for (const g of groups()) {
-				expect(text(g, ".cp-focus-stat-time")).toBe("Focused: 1m");
-				expect(text(g, ".cp-focus-stat-pomos")).toBe("1 pomo");
+				expect(text(g, ".cp-stat-value")).toBe("Focused: 1m");
+				expect(text(g, ".cp-stat-note")).toBe("1 pomo");
 			}
 			await finishedRound(m, null);
 			for (const g of groups()) {
-				expect(text(g, ".cp-focus-stat-time")).toBe("Focused: 2m");
-				expect(text(g, ".cp-focus-stat-pomos")).toBe("2 pomos");
+				expect(text(g, ".cp-stat-value")).toBe("Focused: 2m");
+				expect(text(g, ".cp-stat-note")).toBe("2 pomos");
 			}
 		});
 

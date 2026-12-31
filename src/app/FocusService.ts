@@ -7,6 +7,8 @@ import { EventBus } from "./events";
 import type { ActiveTimerPort, FocusSettingsPort } from "./ports";
 import { FOCUS_RANGES } from "./settings";
 import type { AppStore } from "./store";
+import type { Tx } from "./tx";
+import type { WriteResult } from "./writes";
 
 // Focus sets: the only writer of focus sessions. Finalizing a round writes
 // the record, flushes the file, and only then moves the device-local timer.
@@ -26,10 +28,10 @@ export interface FocusEvents {
 	"timer-discarded": undefined;
 }
 
-/** The store labels of the history edits; the Undo notices of the UI carry the same ones. */
-export const EDIT_LABEL = "Edit focus record";
-export const ASSIGN_LABEL = "Assign focus record";
-export const DELETE_LABEL = "Delete focus record";
+/** The store labels of the history edits. */
+const EDIT_LABEL = "Edit focus record";
+const ASSIGN_LABEL = "Assign focus record";
+const DELETE_LABEL = "Delete focus record";
 
 /** A heartbeat reaches the port at most this often. */
 const HEARTBEAT_SAVE_MS = 15_000;
@@ -306,9 +308,9 @@ export class FocusService {
 		});
 	}
 
-	/** Resolves true only when it wrote; false when the gap already had that resolution. */
-	includeGap(sessionId: ID, index: number, included: boolean): Promise<boolean> {
-		return this.store.run(EDIT_LABEL, (tx) => {
+	/** Writes nothing when the gap already had that resolution. */
+	includeGap(sessionId: ID, index: number, included: boolean): Promise<WriteResult> {
+		return this.edit(EDIT_LABEL, (tx) => {
 			const rec = tx.get("focusSessions", sessionId);
 			if (rec === undefined) throw new DomainError("NotFound", "The focus record no longer exists.");
 			const gap = rec.unobserved[index];
@@ -320,17 +322,18 @@ export class FocusService {
 		});
 	}
 
-	/** Records are the user's to delete; totals follow. The label is the one the Undo notice carries. */
-	async deleteRecord(sessionId: ID): Promise<void> {
-		await this.store.run(DELETE_LABEL, (tx) => {
+	/** Records are the user's to delete; totals follow. */
+	deleteRecord(sessionId: ID): Promise<WriteResult> {
+		return this.edit(DELETE_LABEL, (tx) => {
 			if (tx.get("focusSessions", sessionId) === undefined) throw new DomainError("NotFound", "The focus record no longer exists.");
 			tx.remove("focusSessions", sessionId);
+			return true;
 		});
 	}
 
-	/** Resolves true only when it wrote; false when the record already had that task. */
-	assign(sessionId: ID, taskId: ID | null): Promise<boolean> {
-		return this.store.run(ASSIGN_LABEL, (tx) => {
+	/** Writes nothing when the record already had that task. */
+	assign(sessionId: ID, taskId: ID | null): Promise<WriteResult> {
+		return this.edit(ASSIGN_LABEL, (tx) => {
 			const rec = tx.get("focusSessions", sessionId);
 			if (rec === undefined) throw new DomainError("NotFound", "The focus record no longer exists.");
 			let title = rec.taskTitleSnapshot;
@@ -346,6 +349,11 @@ export class FocusService {
 	}
 
 	// ---------------------------------------------------------------------
+
+	/** One labelled edit of the history; `fn` answers whether it changed anything. */
+	private async edit(label: string, fn: (tx: Tx) => boolean): Promise<WriteResult> {
+		return { wrote: await this.store.run(label, fn), label };
+	}
 
 	private taskRef(taskId: ID | null): { id: ID; title: string } | null {
 		if (taskId === null) return null;

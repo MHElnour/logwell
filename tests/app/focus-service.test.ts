@@ -1020,7 +1020,7 @@ describe("delete and remove task", () => {
 		await ticks(s, s.svc, 1500, 30);
 		const rec = sessions(s)[0]!;
 		const mark = s.h.app.store.undoMark();
-		await s.svc.deleteRecord(rec.id);
+		expect(await s.svc.deleteRecord(rec.id)).toEqual({ wrote: true, label: "Delete focus record" });
 		expect(sessions(s)).toHaveLength(0);
 		expect(s.h.app.store.undoLabel).toBe("Delete focus record");
 		expect(await s.h.app.store.undoFor(mark, "Delete focus record")()).toBe(true);
@@ -1075,8 +1075,8 @@ describe("edits report whether they wrote", () => {
 		await s.svc.start(cfg(), null);
 		await ticks(s, s.svc, 1500, 30);
 		const rec = sessions(s)[0]!;
-		expect(await s.svc.assign(rec.id, t.id)).toBe(true);
-		expect(await s.svc.assign(rec.id, t.id)).toBe(false);
+		expect(await s.svc.assign(rec.id, t.id)).toEqual({ wrote: true, label: "Assign focus record" });
+		expect(await s.svc.assign(rec.id, t.id)).toEqual({ wrote: false, label: "Assign focus record" });
 		expect(await s.h.app.store.undo()).toBe("Assign focus record");
 		expect(s.h.app.store.state.focusSessions.get(rec.id)?.taskId).toBeNull();
 		expect(s.h.app.store.undoLabel).not.toBe("Assign focus record");
@@ -1084,8 +1084,8 @@ describe("edits report whether they wrote", () => {
 
 	it("includeGap resolves true once and false when the gap already has that resolution", async () => {
 		const { s, rec } = await withGap();
-		expect(await s.svc.includeGap(rec.id, 0, true)).toBe(true);
-		expect(await s.svc.includeGap(rec.id, 0, true)).toBe(false);
+		expect(await s.svc.includeGap(rec.id, 0, true)).toEqual({ wrote: true, label: "Edit focus record" });
+		expect(await s.svc.includeGap(rec.id, 0, true)).toEqual({ wrote: false, label: "Edit focus record" });
 		expect(await s.h.app.store.undo()).toBe("Edit focus record");
 		expect(s.h.app.store.undoLabel).not.toBe("Edit focus record");
 	});

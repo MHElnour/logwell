@@ -167,8 +167,8 @@ describe("habits stylesheet section", () => {
 		expect(detailTitle).not.toMatch(/white-space:\s*nowrap/);
 		expect(cssBlock(".checkpoint-view .cp-habit-detail-title p {")).toMatch(/text-overflow:\s*ellipsis/);
 		expect(cssBlock(".checkpoint-view .cp-habit-tile {")).toMatch(/background:\s*var\(--cp-surface\)/);
-		expect(cssBlock(".checkpoint-view .cp-habit-tile-k {")).toMatch(/color:\s*var\(--text-faint\);\s*font-size:\s*11\.5px/);
-		expect(cssBlock(".checkpoint-view .cp-habit-tile-v {")).toMatch(/font-size:\s*18px;[\s\S]*?font-weight:\s*600/);
+		expect(cssBlock(".checkpoint-view .cp-habit-tile .cp-stat-label {")).toMatch(/color:\s*var\(--text-faint\);\s*font-size:\s*11\.5px/);
+		expect(cssBlock(".checkpoint-view .cp-habit-tile .cp-stat-value {")).toMatch(/font-size:\s*18px;[\s\S]*?font-weight:\s*600/);
 		expect(cssBlock(".checkpoint-view .cp-habit-history,\n.checkpoint-view .cp-habit-checkins {")).toMatch(/background:\s*var\(--cp-surface\)/);
 	});
 

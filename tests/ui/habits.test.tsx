@@ -4,7 +4,8 @@ import { ARCHIVE_LABEL, CHECKIN_LABEL, DELETE_CHECKIN_LABEL, DELETE_HABIT_LABEL,
 import { makeReadOnly } from "../app/harness";
 import { click, expectLabelsResolve, fill, keydown, lastNotice, menuItem, pressKey, q, qa, settle, strayAriaLabels, text } from "./app-helpers";
 import { type HabitMount, input, mountHabits, openHabits, rowOf, seedMockup } from "./habits-helpers";
-import { parseAmount, plusLabel } from "../../src/ui/habits/format";
+import { amountPlaceholder, parseAmount, plusLabel, quickAmount } from "../../src/ui/habits/format";
+import { habit, idx, ver } from "../domain/habit-fixtures";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { useClockTime } from "../../src/ui/hooks";
@@ -488,13 +489,14 @@ describe("Habits page", () => {
 			expect(d.tagName).toBe("ASIDE");
 			expect(text(q(d, "h3"))).toBe("Read");
 			expect(text(q(d, ".cp-habit-detail-title p"))).toBe("30 min a day · every day · since Sep 28");
-			expect(qa(d, ".cp-habit-tile").map((t) => [text(q(t, ".cp-habit-tile-k")), text(q(t, ".cp-habit-tile-v"))])).toEqual([
+			expect(qa(d, ".cp-habit-tile").map((t) => [text(q(t, ".cp-stat-label")), text(q(t, ".cp-stat-value"))])).toEqual([
 				["Current streak", "5 days"],
 				["Best streak", "5 days"],
 				["This month", "3 of 4 days"],
 				["Total", "2h 50m"],
 			]);
 			expect(q(d, ".cp-habit-tile").classList.contains("is-fire")).toBe(true);
+			for (const t of qa(d, ".cp-habit-tile")) expect([t.getAttribute("role"), text(el.ownerDocument.getElementById(t.getAttribute("aria-labelledby")!))]).toEqual(["group", text(q(t, ".cp-stat-label"))]);
 			expect(qa(d, ":scope > .cp-habit-detail-head button").map((b) => b.getAttribute("aria-label"))).toEqual(["Edit habit", "More: archive, delete"]);
 			expect(d.hasAttribute("aria-label")).toBe(false);
 			expect(text(el.ownerDocument.getElementById(d.getAttribute("aria-labelledby")!))).toBe("Read");
@@ -504,11 +506,11 @@ describe("Habits page", () => {
 			const { el } = await page();
 			await select(el, "Gym");
 			expect(text(q(el, ".cp-habit-detail-title p"))).toBe("3 times a week · any days · since Sep 28");
-			const tiles = qa(el, ".cp-habit-tile").map((t) => text(q(t, ".cp-habit-tile-v")));
+			const tiles = qa(el, ".cp-habit-tile").map((t) => text(q(t, ".cp-stat-value")));
 			expect(tiles).toEqual(["0 weeks", "0 weeks", "0 of 0 weeks", "1 day"]);
 			await select(el, "Drink water");
 			expect(text(q(el, ".cp-habit-detail-title p"))).toBe("8 glasses a day · every day · since Sep 28");
-			expect(text(qa(el, ".cp-habit-tile-v").at(-1))).toBe("5 glasses");
+			expect(text(qa(el, ".cp-habit-tile .cp-stat-value").at(-1))).toBe("5 glasses");
 			await select(el, "Walk");
 			expect(text(q(el, ".cp-habit-detail-title p"))).toBe("once a day · Mon, Wed, Fri · since Sep 28");
 		});
@@ -957,6 +959,20 @@ describe("parseAmount", () => {
 		expect(parseAmount("1,50")).toBe(1.5);
 		expect(parseAmount("1,5000")).toBe(1.5);
 		expect(parseAmount("1.5000")).toBe(1.5);
+	});
+});
+
+describe("the amount offered before the first check-in", () => {
+	it.each([
+		{ target: 30, offered: 10 },
+		{ target: 10, offered: 4 },
+		{ target: 4, offered: 2 },
+		{ target: 1, offered: 1 },
+		{ target: 0.5, offered: 1 },
+	])("a third of a goal of $target rounded up is $offered, in the field and on the card", ({ target, offered }) => {
+		const version = ver("2026-09-01", { type: "quantity", target, unit: "min" });
+		expect(amountPlaceholder(target)).toBe(String(offered));
+		expect(quickAmount(habit("h", [version]), idx(), version)).toBe(offered);
 	});
 });
 

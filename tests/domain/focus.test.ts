@@ -3,52 +3,52 @@ import { type ActiveTimer, finish, focusedSec, type FocusEffect, focusHistoryTre
 import type { FocusSession } from "../../src/domain/types";
 import { sequentialIds } from "../helpers";
 
-describe("focus timer", () => {
-	const T0 = Date.parse("2026-10-01T10:00:00.000Z");
-	const at = (sec: number): string => new Date(T0 + sec * 1000).toISOString();
-	const DEV = "d-test";
-	const TASK = { id: "task-a", title: "Study" };
+const T0 = Date.parse("2026-10-01T10:00:00.000Z");
+const at = (sec: number): string => new Date(T0 + sec * 1000).toISOString();
+const DEV = "d-test";
+const TASK = { id: "task-a", title: "Study" };
 
-	// 25 min focus, 5 min break, 15 min long break.
-	const cfg = (rounds: number): FocusSetConfig => ({ rounds, focusSec: 1500, breakSec: 300, longBreakSec: 900 });
+// 25 min focus, 5 min break, 15 min long break.
+const cfg = (rounds: number): FocusSetConfig => ({ rounds, focusSec: 1500, breakSec: 300, longBreakSec: 900 });
 
-	/** Drives a timer with a clock; ticks every `stepSec` seconds, as the host does. */
-	class Run {
-		timer: ActiveTimer | null;
-		effects: FocusEffect[] = [];
-		readonly ids = sequentialIds("f");
-		sec = 0;
+/** Drives a timer with a clock; ticks every `stepSec` seconds, as the host does. */
+class Run {
+	timer: ActiveTimer | null;
+	effects: FocusEffect[] = [];
+	readonly ids = sequentialIds("f");
+	sec = 0;
 
-		constructor(config: FocusSetConfig, task: { id: string; title: string } | null = TASK) {
-			const step = startSet(config, task, at(0), this.ids);
-			this.timer = step.timer;
-			this.effects.push(...step.effects);
-		}
-
-		apply(step: Step): Step {
-			this.timer = step.timer;
-			this.effects.push(...step.effects);
-			return step;
-		}
-
-		/** Advances to second `to`, ticking every `by` seconds. */
-		run(to: number, by = 1): void {
-			while (this.sec < to && this.timer !== null) {
-				this.sec = Math.min(to, this.sec + by);
-				this.apply(tick(this.timer, at(this.sec), DEV, this.ids));
-			}
-			this.sec = to;
-		}
-
-		saved(): FocusSession[] {
-			return this.effects.flatMap((e) => (e.kind === "save" ? [e.session] : []));
-		}
-
-		moments(): string[] {
-			return this.effects.flatMap((e) => (e.kind === "moment" ? [e.moment] : []));
-		}
+	constructor(config: FocusSetConfig, task: { id: string; title: string } | null = TASK) {
+		const step = startSet(config, task, at(0), this.ids);
+		this.timer = step.timer;
+		this.effects.push(...step.effects);
 	}
 
+	apply(step: Step): Step {
+		this.timer = step.timer;
+		this.effects.push(...step.effects);
+		return step;
+	}
+
+	/** Advances to second `to`, ticking every `by` seconds. */
+	run(to: number, by = 1): void {
+		while (this.sec < to && this.timer !== null) {
+			this.sec = Math.min(to, this.sec + by);
+			this.apply(tick(this.timer, at(this.sec), DEV, this.ids));
+		}
+		this.sec = to;
+	}
+
+	saved(): FocusSession[] {
+		return this.effects.flatMap((e) => (e.kind === "save" ? [e.session] : []));
+	}
+
+	moments(): string[] {
+		return this.effects.flatMap((e) => (e.kind === "moment" ? [e.moment] : []));
+	}
+}
+
+describe("focus timer", () => {
 	describe("startSet", () => {
 		it("starts round 1 as a running focus with one open segment", () => {
 			const r = new Run(cfg(4));
@@ -613,41 +613,6 @@ describe("focus timer", () => {
 
 describe("sets, Finish and history", () => {
 	// The set id, Finish and the history tree's grouping.
-
-	const T0 = Date.parse("2026-10-01T10:00:00.000Z");
-	const at = (sec: number): string => new Date(T0 + sec * 1000).toISOString();
-	const DEV = "d-test";
-	const cfg = (rounds: number): FocusSetConfig => ({ rounds, focusSec: 1500, breakSec: 300, longBreakSec: 900 });
-
-	class Run {
-		timer: ActiveTimer | null;
-		effects: FocusEffect[] = [];
-		readonly ids = sequentialIds("f");
-		sec = 0;
-		constructor(config: FocusSetConfig) {
-			const step = startSet(config, { id: "task-a", title: "Study" }, at(0), this.ids);
-			this.timer = step.timer;
-			this.effects.push(...step.effects);
-		}
-		apply(step: Step): Step {
-			this.timer = step.timer;
-			this.effects.push(...step.effects);
-			return step;
-		}
-		run(to: number, by = 1): void {
-			while (this.sec < to && this.timer !== null) {
-				this.sec = Math.min(to, this.sec + by);
-				this.apply(tick(this.timer, at(this.sec), DEV, this.ids));
-			}
-			this.sec = to;
-		}
-		saved(): FocusSession[] {
-			return this.effects.flatMap((e) => (e.kind === "save" ? [e.session] : []));
-		}
-		moments(): string[] {
-			return this.effects.flatMap((e) => (e.kind === "moment" ? [e.moment] : []));
-		}
-	}
 
 	describe("set id", () => {
 		it("every round of a set carries the same setId and rounds, a new set gets a new one", () => {

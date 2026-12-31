@@ -228,12 +228,12 @@ describe("focus stylesheet section", () => {
 		expect(stat).toContain("background: var(--cp-surface)");
 		expect(stat).toContain("border: var(--border-width) solid var(--background-modifier-border)");
 		expect(stat).toContain("border-radius: var(--cp-card-radius)");
-		expect(rule(".checkpoint-view .cp-focus-stat-label")).toContain("font-size: 11.5px");
-		expect(rule(".checkpoint-view .cp-focus-stat-label")).toContain("color: var(--text-faint)");
-		expect(rule(".checkpoint-view .cp-focus-stat-time")).toContain("font-size: 18px");
-		expect(rule(".checkpoint-view .cp-focus-stat-time")).toContain("font-weight: var(--font-semibold)");
-		expect(rule(".checkpoint-view .cp-focus-stat-pomos")).toContain("font-size: 11.5px");
-		expect(rule(".checkpoint-view .cp-focus-stat-pomos")).toContain("color: var(--text-muted)");
+		expect(rule(".checkpoint-view .cp-focus-stat .cp-stat-label")).toContain("font-size: 11.5px");
+		expect(rule(".checkpoint-view .cp-focus-stat .cp-stat-label")).toContain("color: var(--text-faint)");
+		expect(rule(".checkpoint-view .cp-focus-stat .cp-stat-value")).toContain("font-size: 18px");
+		expect(rule(".checkpoint-view .cp-focus-stat .cp-stat-value")).toContain("font-weight: var(--font-semibold)");
+		expect(rule(".checkpoint-view .cp-focus-stat .cp-stat-note")).toContain("font-size: 11.5px");
+		expect(rule(".checkpoint-view .cp-focus-stat .cp-stat-note")).toContain("color: var(--text-muted)");
 		for (const old of ["cp-focus-stat-count", "border-spacing", "cp-focus-figs", "cp-focus-fig-value"]) {
 			expect(section, old).not.toContain(old);
 		}
