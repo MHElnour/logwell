@@ -730,6 +730,31 @@ describe("board columns", () => {
 		expect(sectionNames(m)).toEqual(["Alpha", "Beta", "Gamma"]);
 	});
 
+	it.each(["a card", "a section header"])("a scroll under a still pointer moves where %s would drop", async (what) => {
+		const m = await mountApp();
+		await seed(m);
+		await m.h.app.sections.create(INBOX_ID, "Gamma");
+		await settle();
+		await openBoard(m, "Inbox");
+		const r = stubBoardRects(m.root);
+		const column = (name: string) => columnEl(m.root, sectionOf(m, name).id);
+		const head = (name: string) => column(name).querySelector<HTMLElement>(".cp-board-col-head")!;
+		// Columns are 300 wide: none 0-300, Alpha 300-600, Beta 600-900, Gamma 900-1200.
+		const card = what === "a card";
+		const [picked, from, to, mark] = card
+			? [item(m.root, "A1"), r.card("A1"), r.columns[sectionOf(m, "Beta").id]!, "is-drop-target"]
+			: [head("Gamma"), { x: 950, y: 20 }, { x: 320, y: 20 }, "is-column-drop-before"];
+		const [first, then] = card ? ["Beta", "Gamma"] : ["Alpha", "Beta"];
+		await dragTo(picked, from, to, false);
+		expect(column(first).classList.contains(mark)).toBe(true);
+		columnEls(m.root).forEach((col, i) => (col.getBoundingClientRect = () => rect(300 * i - 300, 0, 300 * i, 800)));
+		board(m.root).querySelector(".cp-board-scroll")!.dispatchEvent(new Event("scroll"));
+		await settle();
+		expect(column(first).classList.contains(mark)).toBe(false);
+		expect(column(then).classList.contains(mark)).toBe(true);
+		await pressKey(window as unknown as Element, "Escape");
+	});
+
 	it("No section can neither be dragged nor be a target", async () => {
 		const m = await mountApp();
 		await seed(m);
