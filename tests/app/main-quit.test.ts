@@ -50,6 +50,7 @@ async function quitSetup(database?: string) {
 	const log: string[] = [];
 	const sessionOf = (name: string, { unfinished = true, flushRenames = () => void log.push(`renames of ${name}`) } = {}) => ({
 		app: { noteRenames: { flushRenames } },
+		close: () => Promise.resolve(),
 		store: {
 			hasUnfinishedWork: unfinished,
 			flushBeforeQuit: () =>
@@ -153,7 +154,7 @@ describe("plugin lifecycle", () => {
 		const { plugin } = await loadPlugin();
 		const calls: unknown[][] = [];
 		const rewriteNotePaths = (...args: unknown[]) => Promise.resolve(calls.push(args));
-		Object.assign(plugin, { session: null, [place]: { app: { noteRenames: { rewriteNotePaths } } } });
+		Object.assign(plugin, { session: null, [place]: { app: { noteRenames: { rewriteNotePaths } }, close: () => Promise.resolve() } });
 		plugin.forwardRename("A.md", "B.md", false);
 		expect(calls).toEqual([["A.md", "B.md", false]]);
 	});

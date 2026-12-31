@@ -80,7 +80,6 @@ describe("the session and the sync", () => {
 			const held = new Promise<void>((r) => (release = r));
 			tt.onCall = (m) => (m === "createTask" && creates(tt.calls) === 1 ? held : undefined);
 			const plugin = await loadPlugin(fake, "A.cpbase");
-			cleanup = () => plugin.onunload();
 			await vi.waitFor(() => expect(creates(tt.calls)).toBe(1));
 			let switched = false;
 			const switching = plugin.openActiveDatabase().then(() => (switched = true));
@@ -97,7 +96,6 @@ describe("the session and the sync", () => {
 			const { fake, tt } = vault();
 			tt.onCall = (m) => (m === "createTask" ? new Promise<void>(() => undefined) : undefined);
 			const plugin = await loadPlugin(fake, "A.cpbase");
-			cleanup = () => plugin.onunload();
 			await vi.waitFor(() => expect(creates(tt.calls)).toBe(1));
 			const old = plugin.session!;
 			const storeClose = vi.spyOn(old.store, "close");
@@ -139,7 +137,6 @@ describe("the session and the sync", () => {
 		it("closes at once when no sync is in flight", async () => {
 			const { fake } = vault();
 			const plugin = await loadPlugin(fake, "A.cpbase");
-			cleanup = () => plugin.onunload();
 			const session = plugin.session!;
 			await session.sync.idle();
 			const storeClose = vi.spyOn(session.store, "close");
@@ -158,7 +155,6 @@ describe("the session and the sync", () => {
 			await first.session!.sync.idle();
 			first.onunload();
 			const second = await loadPlugin(fake, "A.cpbase");
-			cleanup = () => second.onunload();
 			const state = () => second.session!.app.store.state;
 			await vi.waitFor(() => expect(state().syncLinks.get(`task:${LOCAL}`)).toBeDefined());
 			await second.session!.sync.idle();
@@ -232,17 +228,13 @@ describe("the Sync now command", () => {
 		return { fake, plugin, sync, cmd: commands.find((c) => c.id === "sync-ticktick-now") };
 	}
 
-	let unload: (() => void) | null = null;
 	afterEach(() => {
-		unload?.();
-		unload = null;
 		vi.restoreAllMocks();
 	});
 
 	describe("Sync with TickTick now", () => {
 		it("is registered with its name, a check callback and no hotkey", async () => {
-			const { plugin, cmd } = await setup();
-			unload = () => plugin.onunload();
+			const { cmd } = await setup();
 			expect(cmd).toMatchObject({ id: "sync-ticktick-now", name: "Sync with TickTick now" });
 			expect(cmd!.hotkeys).toBeUndefined();
 			expect(cmd!.callback).toBeUndefined();
@@ -255,8 +247,7 @@ describe("the Sync now command", () => {
 			["no list is linked", { linked: false }],
 		] as const) {
 			it(`is unavailable when ${name}, and nothing syncs on open`, async () => {
-				const { plugin, cmd, sync } = await setup(options);
-				unload = () => plugin.onunload();
+				const { cmd, sync } = await setup(options);
 				expect(cmd!.checkCallback!(true)).toBe(false);
 				expect(sync).not.toHaveBeenCalled();
 			});
@@ -264,7 +255,6 @@ describe("the Sync now command", () => {
 
 		it("is available while sync is on, and runs a sync", async () => {
 			const { plugin, cmd, sync } = await setup();
-			unload = () => plugin.onunload();
 			// The pull when the database opens (always).
 			expect(sync).toHaveBeenCalledTimes(1);
 			await plugin.session!.sync.idle();
@@ -280,7 +270,6 @@ describe("the Sync now command", () => {
 		])("a stored pull interval of %s", async (_behavior, minutes, waited) => {
 			const timeouts = vi.spyOn(window, "setTimeout");
 			const { plugin } = await setup({ minutes });
-			unload = () => plugin.onunload();
 			await plugin.session!.sync.idle();
 			// The delays of minutes, not seconds: the next pull.
 			const pulls = () => timeouts.mock.calls.map((call) => Number(call[1])).filter((ms) => ms > 60_000);
@@ -293,7 +282,6 @@ describe("the Sync now command", () => {
 
 		it("the open session pulls once when it opens, and closing it stops the scheduler", async () => {
 			const { plugin, sync } = await setup({ minutes: 5 });
-			unload = () => plugin.onunload();
 			expect(sync).toHaveBeenCalledTimes(1);
 			const session = plugin.session!;
 			expect(session.sync).toBeInstanceOf(SyncService);

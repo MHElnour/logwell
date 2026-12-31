@@ -261,7 +261,6 @@ describe("AI apps settings page (#282)", () => {
 		fake.files.set("A.cpbase", emptyDbText("db-a", "r-aaaaaaaaaaaa"));
 		fake.local.set(AI_APPS_STORAGE_KEY, { v: 1, on: true, port: DEFAULT_AI_APPS_PORT });
 		const plugin = await loadPlugin(fake, "A.cpbase");
-		cleanups.push(() => plugin.onunload());
 		await plugin.aiApps.syncFromStorage();
 		await settle();
 		const mobileTab = new CheckpointSettingTab(fake.app as never, plugin);

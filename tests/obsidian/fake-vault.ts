@@ -1,4 +1,5 @@
 import { TFile, TFolder } from "obsidian";
+import { onTestFinished } from "vitest";
 import { MemoryFileGateway } from "../persistence/memoryGateway";
 
 // A fake Obsidian App for plugin-level tests: an in-memory vault with the
@@ -134,6 +135,8 @@ export async function loadPlugin(fake: FakeApp, activePath: string, { ready = tr
 	const { default: CheckpointPlugin } = await import("../../src/main");
 	const Ctor = CheckpointPlugin as unknown as new (a: unknown, m: unknown) => InstanceType<typeof CheckpointPlugin>;
 	const plugin = new Ctor(fake.app, { id: "logwell", version: "0.5.0", dir: "config/plugins/logwell" });
+	// Unloaded when the test ends, so no timer of the store outlives the test file.
+	onTestFinished(() => plugin.onunload());
 	await plugin.onload();
 	if (!ready) return plugin;
 	plugin.settings.activeDatabasePath = activePath;
