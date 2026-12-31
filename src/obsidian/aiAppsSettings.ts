@@ -18,7 +18,7 @@ import { accentClass } from "../ui/accent";
 import { formatInstant } from "../ui/format";
 import { limitHeldEnter } from "../ui/popoverKeys";
 import { type AiAppsDialogDeps, confirmRevokeKey, openDbId, openNewKeyDialog, openSetupDialog } from "./aiAppsDialogs";
-import { type AiAppsServer, MAX_AI_APPS_PORT, MIN_AI_APPS_PORT } from "./aiAppsServer";
+import { type AiAppsConfig, type AiAppsServer, MAX_AI_APPS_PORT, MIN_AI_APPS_PORT } from "./aiAppsServer";
 import { el } from "./dom";
 
 // Declarative "AI apps" settings page and its lazy "Recent activity" sub-page.
@@ -107,6 +107,28 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 		openUrl: deps.openUrl ?? ((url) => void window.open(url, "_blank", "noopener")),
 	};
 
+	/** Saves the switch and port and restarts the server to match. When saving fails, `revert` puts the control back. */
+	const saveAndRestart = (next: AiAppsConfig, revert: () => void, restarted?: () => void): void => {
+		const failed = (err: unknown): void => {
+			deps.error(err);
+			deps.refresh();
+		};
+		try {
+			deps.aiApps.config.save(next);
+		} catch (err) {
+			revert();
+			failed(err);
+			return;
+		}
+		void deps.aiApps
+			.syncFromStorage()
+			.then(() => {
+				deps.refresh();
+				restarted?.();
+			})
+			.catch(failed);
+	};
+
 	const connectionRows: SettingGroupItem[] = [
 		{
 			name: "Allow AI apps on this computer",
@@ -119,34 +141,18 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 				setting.addToggle((toggle) => {
 					toggle.setValue(cfg.on).onChange((nextOn) => {
 						const latest = deps.aiApps.config.load();
-						try {
-							deps.aiApps.config.save({ on: nextOn, port: latest.port });
-						} catch (err) {
-							toggle.setValue(latest.on);
-							deps.error(err);
-							deps.refresh();
-							return;
-						}
-						void deps.aiApps
-							.syncFromStorage()
-							.then(() => {
-								deps.refresh();
+						saveAndRestart(
+							{ on: nextOn, port: latest.port },
+							() => toggle.setValue(latest.on),
+							() => {
 								if (!nextOn) return;
 								const stillOn = deps.aiApps.config.load().on;
 								const activeDbId = openDbId(deps.currentApp());
-								if (
-									stillOn &&
-									deps.aiApps.state.kind === "listening" &&
-									activeDbId !== null &&
-									deps.aiApps.keys.list(activeDbId).length === 0
-								) {
+								if (stillOn && deps.aiApps.state.kind === "listening" && activeDbId !== null && deps.aiApps.keys.list(activeDbId).length === 0) {
 									void openNewKeyDialog(dialogDeps, activeDbId);
 								}
-							})
-							.catch((err: unknown) => {
-								deps.error(err);
-								deps.refresh();
-							});
+							},
+						);
 					});
 				});
 			},
@@ -175,25 +181,10 @@ export function aiAppsSettingItems(deps: AiAppsSettingsDeps): SettingDefinitionI
 							return;
 						}
 						if (parsed === current.port) return;
-						try {
-							deps.aiApps.config.save({ on: current.on, port: parsed });
-						} catch (err) {
+						// While off, this starts nothing.
+						saveAndRestart({ on: current.on, port: parsed }, () => {
 							input.value = String(current.port);
-							deps.error(err);
-							deps.refresh();
-							return;
-						}
-						if (!current.on) {
-							deps.refresh();
-							return;
-						}
-						void deps.aiApps
-							.syncFromStorage()
-							.then(() => deps.refresh())
-							.catch((err: unknown) => {
-								deps.error(err);
-								deps.refresh();
-							});
+						});
 					};
 
 					input.addEventListener("keydown", (evt) => {
