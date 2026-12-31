@@ -292,7 +292,6 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 	const groceries = await createTask("Buy groceries", {
 		categoryId: home,
 		scheduled: dateOnly(SCREENSHOT_TODAY),
-		plannedDurationMin: 45,
 		priority: 2,
 		urgent: true,
 		tagKeys: [errands],
@@ -623,22 +622,19 @@ export async function seedScreenshotData(): Promise<SeededIds> {
 		lists: { work, personal, home, health, learning },
 		tasks: { report, waterPlants },
 		matrixKeep: [
-			// Q1 (Urgent and important, 3)
+			// Two per quadrant: rows have up to three lines, and three of them do not fit the showcase size.
+			// Q1 (Urgent and important)
 			invoice,
 			report,
-			callBank,
-			// Q2 (Important, not urgent, 3)
+			// Q2 (Important, not urgent)
 			readChapter,
 			teamSlides,
-			dentist,
-			// Q3 (Urgent, not important, 3 — two groups so showcase fits without clipping)
+			// Q3 (Urgent, not important)
 			groceries,
 			parcel,
-			carService,
-			// Q4 (Neither, 3)
+			// Q4 (Neither)
 			waterPlants,
 			meetingNotes,
-			budgetFollowUp,
 		],
 	};
 }

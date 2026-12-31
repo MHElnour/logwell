@@ -408,7 +408,10 @@ export async function captureStandaloneElement(
 			if (el === null) return null;
 			el.scrollIntoView({ block: "center", inline: "center" });
 			const r = el.getBoundingClientRect();
-			return { left: r.left, top: r.top, width: r.width, height: r.height };
+			// Whole pixels inside the element: a part pixel at an edge would show the page behind it.
+			const left = Math.ceil(r.left);
+			const top = Math.ceil(r.top);
+			return { left, top, width: Math.floor(r.right) - left, height: Math.floor(r.bottom) - top };
 		}, selector);
 		if (rect === null) throw new Error(`Element not found for standalone capture: ${selector}`);
 
