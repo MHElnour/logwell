@@ -89,7 +89,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	const [narrow, setNarrow] = useState(false);
 	const appRef = useRef<HTMLDivElement>(null);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const el = appRef.current;
 		if (el === null || typeof ResizeObserver === "undefined") return;
 		const ro = new ResizeObserver(() => setNarrow(el.clientWidth <= NARROW_SIDEBAR_PX));
@@ -121,7 +121,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	live.current = { section, tasksUi, calendarUi, matrixUi, searchUi };
 
 	// A pending "Move to section…" menu must not outlive the view.
-	useEffect(() => cancelMoveToSection, []);
+	useLayoutEffect(() => cancelMoveToSection, []);
 
 	// A renamed or deleted tag leaves every section's filter, so no view filters by a tag its menu cannot list.
 	useEffect(() => {
@@ -355,7 +355,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
  * one press never undoes twice.
  */
 function useUndoKey(ref: { current: HTMLElement | null }, host: UiHost): void {
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const root = ref.current!;
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (!isUndoKey(e) || e.defaultPrevented) return;

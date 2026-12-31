@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/rowItem";
 import { dateTone, detailsDateText, formatDateSpec, rowDateText } from "../../src/ui/format";
-import { click, day, menuItem, mountApp, mountNode, settle, sidebarItem } from "./app-helpers";
+import { click, day, flushEffects, menuItem, mountApp, mountNode, settle, sidebarItem } from "./app-helpers";
 import { render } from "preact";
 import type { ListEntry, QueryContext } from "../../src/domain/queries";
 import { type SyncLink, syncLinkId } from "../../src/domain/types";
@@ -345,6 +345,18 @@ describe("task row", () => {
 			row(root, "Finish").dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT));
 			await settle();
 			expect(h.app.store.state.tasks.get(task.id)?.status).toBe("completed");
+		});
+
+		it("a row of a view that was closed no longer takes the toggle event", async () => {
+			const { h, root, unmount } = await mountApp();
+			const { task } = await h.app.tasks.create({ title: "Finish" });
+			await openInbox(root);
+			await flushEffects();
+			const gone = row(root, "Finish");
+			unmount();
+			gone.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT));
+			await settle();
+			expect(h.app.store.state.tasks.get(task.id)?.status).toBe("open");
 		});
 
 		it("completes without waiting for any animation", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./common";
 import { formatAgo } from "./format";
 import type { UiHost } from "./host";
@@ -13,7 +13,7 @@ export function SyncStatusLine({ host }: { host: UiHost }) {
 	const sync = host.tickTick;
 	const [, bump] = useState(0);
 	const ref = useRef<HTMLSpanElement>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (sync === undefined) return;
 		// Each sync, and a change of the device switch or the token (the scheduler announces both), redraws the line.
 		const off = sync.onStatus(() => bump((n) => n + 1));

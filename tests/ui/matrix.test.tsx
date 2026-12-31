@@ -2,8 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Quadrant } from "../../src/domain/queries";
 import type { MenuItemSpec } from "../../src/ui/host";
-import { routeMatrixMove } from "../../src/ui/matrix/keys";
-import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, holdQueue, labelledBy, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, strayAriaLabels, taskOf } from "./app-helpers";
+import { MATRIX_MOVE_EVENT, routeMatrixMove } from "../../src/ui/matrix/keys";
+import { type AppMount, at, byLabel, click, day, dragTo, expectLabelsResolve, holdQueue, labelledBy, flushEffects, mountApp, openProp, pressKey, q, quickModel, releaseAt, settle, strayAriaLabels, taskOf } from "./app-helpers";
 import { checkedOf, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
 import { card, cardsIn, completedToggle, groupLabels, matrix, openMatrix, quadrantEl, quadrantOfCard, stubQuadrantRects, titlesIn } from "./matrix-helpers";
 import { QUADRANT_ORDER, quadrantFlags } from "../../src/domain/matrix";
@@ -591,6 +591,18 @@ describe("matrix section", () => {
 			await releaseAt(row, centers.important);
 			expect(quadrantOfCard(card(m.root, "Sort photos"))).toBe("important");
 			expect(quadrantOfCard(card(m.root, "Reply"))).toBe("urgent");
+		});
+
+		it("a card of a view that was closed no longer takes a move from the keymap", async () => {
+			const m = await mountApp();
+			await seed(m);
+			await openMatrix(m);
+			await flushEffects();
+			const gone = card(m.root, "Sort photos");
+			m.unmount();
+			const detail = { key: "ArrowRight", acted: false };
+			gone.dispatchEvent(new CustomEvent(MATRIX_MOVE_EVENT, { bubbles: true, detail }));
+			expect(detail.acted).toBe(false);
 		});
 
 		it("closing the view during a drag ends the drag: the next Escape is not taken by it", async () => {

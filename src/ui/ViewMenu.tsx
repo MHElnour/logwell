@@ -1,5 +1,5 @@
 import type { Ref } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { GROUP_BY_TITLE, type GroupBy } from "../domain/groupBy";
 import type { TaskFilter, TaskSort } from "../domain/queries";
 import { tagsByLabel } from "../domain/tags";
@@ -115,7 +115,7 @@ export function ScopeMenuButton(props: {
 		closeCheck.current = null;
 		if (focus) buttonRef.current?.focus();
 	};
-	useEffect(() => {
+	useLayoutEffect(() => {
 		alive.current = true;
 		return () => {
 			alive.current = false;

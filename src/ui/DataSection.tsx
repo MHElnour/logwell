@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import type { QueryContext } from "../domain/queries";
 import { RELOAD_LABEL, REPLACE_ALL_LABEL } from "../app/store";
 import { type BackupInfo, DAILY_KEEP, DEVICE_KEEP, SNAPSHOT_KEEP } from "../persistence/backups";
@@ -59,7 +59,7 @@ export function DataSection({ host, ctx, visible, sidebarToggle }: { host: UiHos
 
 	// Changes made outside the section while it is open: a damaged file or an incoming conflict (status), a reload or a
 	// restore or a resolved conflict from a notice (a reload or replacement, never an ordinary edit).
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!visible) return;
 		const bump = () => setVersion((v) => v + 1);
 		const offStatus = store.bus.on("status", bump);

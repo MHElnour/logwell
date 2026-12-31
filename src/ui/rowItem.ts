@@ -1,5 +1,5 @@
 import type { RefObject, TargetedKeyboardEvent } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Task } from "../domain/types";
 import { toggleComplete } from "./actions";
 import type { MenuSpec, UiHost } from "./host";
@@ -71,7 +71,7 @@ export function useCompleteToggle(host: UiHost, task: Task, el: RefObject<HTMLEl
 		const run = completeRef.current;
 		void (t.status === "open" && run !== undefined ? run(t) : toggleComplete(host, t)).finally(() => setCompleting(false));
 	};
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const node = el.current;
 		if (node === null) return;
 		const onToggle = () => toggle();

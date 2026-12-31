@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef } from "preact/hooks";
+import { useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { type QuickAddEnv, QuickAddModel } from "./QuickAddModel";
 
 /** One controller per mounted form or add bar. `env` may change between renders (the view's preset). */
@@ -9,7 +9,7 @@ export function useQuickAdd(env: QuickAddEnv): QuickAddModel {
 	if (ref.current === null) ref.current = new QuickAddModel(env, rerender);
 	const model = ref.current;
 	model.env = env;
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const off = env.app.store.bus.on("changed", () => model.refresh());
 		return () => {
 			off();

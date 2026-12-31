@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppMount, byLabel, click, day, fakeTimers, mountApp, q, qa, settle, tasksEl } from "./app-helpers";
+import { type AppMount, byLabel, click, day, drawn, fakeTimers, mountApp, q, qa, settle, tasksEl } from "./app-helpers";
 import { cal, entries, openCalendar } from "./calendar-helpers";
 import { mountHabits, openHabits, rowOf, seedMockup } from "./habits-helpers";
 import { checkedOf, menuItems, menuTitles, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
@@ -533,6 +533,19 @@ describe("the Lists… loop", () => {
 			await elapse();
 			expect(m.host.menus.length).toBe(before);
 			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it("does not reopen when the view closes after the pick was drawn", async () => {
+			const m = await mountWithCategory();
+			run(menuItems(await openViewMenu(m, cal(m.root))), "Lists…");
+			await elapse();
+			const before = m.host.menus.length;
+			run(menuItems(m.host.menus.at(-1)!), "Study");
+			// Nothing is left to draw, so nothing but the closing itself can end the pending reopen.
+			await drawn();
+			m.unmount();
+			await elapse();
+			expect(m.host.menus.length).toBe(before);
 		});
 
 		it("does not reopen once the section is hidden", async () => {

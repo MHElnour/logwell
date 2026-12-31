@@ -392,7 +392,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 	const [, setTick] = useState(0);
 	const { tasks } = host.app;
 	const note = task.descriptionNote;
-	useEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
+	useLayoutEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
 	const areaRef = useRef<HTMLDivElement>(null);
 	/** Set by a button whose write changes the note: the button may go, and the one in its place takes the focus. */
 	const takesFocus = useRef(false);
@@ -523,7 +523,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 function NotePreview({ host, path }: { host: UiHost; path: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [version, setVersion] = useState(0);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		let timer: number | null = null;
 		const off = host.onNotesChanged((p) => {
 			if (p !== path) return;

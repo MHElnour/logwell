@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useEffect } from "preact/hooks";
+import { useLayoutEffect } from "preact/hooks";
 import { useStableCallback } from "./hooks";
 
 // Alt+Arrow moves of a focused card on the board and the matrix. Obsidian's global hotkeys (Alt+Left/Right =
@@ -37,7 +37,7 @@ export function takeMoveKey(e: KeyboardEvent, cls: string, move: (card: HTMLElem
 /** Hands the Scope's move event for the card under `rootRef` (the closest `cardSelector`) to `keyMove`, which returns whether it acted. */
 export function useMoveEvent(rootRef: RefObject<HTMLElement>, event: string, cardSelector: string, keyMove: (card: HTMLElement, key: string) => boolean): void {
 	const latest = useStableCallback(keyMove);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const root = rootRef.current;
 		if (root === null) return;
 		const onMove = (e: Event) => {

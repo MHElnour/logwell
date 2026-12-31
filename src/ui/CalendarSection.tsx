@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CalendarTasks, type ViewGroup, calendarTasks, unscheduledRows } from "../app/views";
 import { type CalendarContext, monthGrid, weekDays } from "../domain/calendar";
 import { type ListEntry, type QueryContext, type TaskFilter, emptyFilter } from "../domain/queries";
@@ -49,7 +49,7 @@ export function initialCalendarState(today: LocalDate): CalendarSectionState {
 function useNowIso(host: UiHost, visible: boolean): string {
 	const [, setTick] = useState(0);
 	const last = useRef<string | null>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!visible) return;
 		const bump = () => setTick((n) => n + 1);
 		let interval: number | undefined;

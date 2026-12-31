@@ -1,11 +1,11 @@
 import type { MutableRef } from "preact/hooks";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { type DragController, type DragPoint, beginPointerDrag, createAutoScroller, scrollersAround } from "./drag";
 
 /** The controller of the drag in progress, or null. Unmounting mid-drag cancels it, which removes the ghost and every listener. */
 export function useDragController(): MutableRef<DragController | null> {
 	const controller = useRef<DragController | null>(null);
-	useEffect(() => () => controller.current?.cancel(), []);
+	useLayoutEffect(() => () => controller.current?.cancel(), []);
 	return controller;
 }
 

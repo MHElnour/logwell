@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { useStableCallback } from "./hooks";
 import { usePopoverFit } from "./popoverFit";
 import { focusables, onPressOutside, popoverBox } from "./popoverKeys";
@@ -66,7 +66,7 @@ export function LinePopover(props: PopoverLook & {
 		// The chosen one of many options can be below the part of the popover that shows.
 		control.scrollIntoView({ block: "nearest" });
 	}, []);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const pop = ref.current;
 		const line = pop?.parentElement;
 		if (pop == null || line == null) return;
