@@ -45,7 +45,7 @@ import type { DbData } from "../../persistence/schema";
 import type { CheckpointApp } from "../App";
 import type { TaskIndex } from "../taskIndex";
 import { type TaskSubset, sidebarCounts } from "../views";
-import { type AccessKey, type KeyAccess, type KeyScope, type ToolErrorCode, resolveKeyScope } from "./keys";
+import { type AccessKey, type KeyAccess, type KeyScope, resolveKeyScope } from "./keys";
 import {
 	type Checked,
 	MAX_RESPONSE_BYTES,
@@ -87,13 +87,6 @@ import { createTasksTool, deleteTool, organizeTool, setTasksDoneTool, undoTool, 
 export const OVERVIEW_LISTS_MAX_BYTES = 20 * 1024;
 export const DEFAULT_LIMIT = 25;
 export const MAX_SUBTASKS = 100;
-
-/** Tool error codes that read tool calls can return. */
-export const READ_TOOL_ERROR_CODES = [
-	"invalid_input",
-	"not_found",
-	"forbidden_scope",
-] as const satisfies readonly ToolErrorCode[];
 
 export interface ReadToolOptions {
 	/** Set to false in tests to run the full-scan reference path without TaskIndex. */

@@ -23,7 +23,7 @@ flowchart TD
   L -->|runs inside| O[Obsidian]
   L -->|keeps its database in| V[Your vault]
   L -->|syncs with, if connected| T[TickTick]
-  A[AI app on the same computer] -->|reads tasks from, if allowed| L
+  A[AI app on the same computer] -->|reads and changes tasks, if allowed| L
 ```
 
 ### Level 2: containers

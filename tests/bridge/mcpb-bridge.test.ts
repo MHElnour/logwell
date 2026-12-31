@@ -254,12 +254,12 @@ describe("Claude Desktop extension manifest (#282)", () => {
 		expect(manifest.manifest_version).toBe("0.3");
 		expect(manifest.name).toBe("logwell");
 		expect(manifest.display_name).toBe("Logwell");
-		expect(manifest.version).toBe("1.0.0");
+		expect(manifest.version).toBe("1.0.1");
 
 		const desc = manifest.description as string;
 		expect(desc).toMatch(/Obsidian/i);
 		expect(desc).toMatch(/read/i);
-		expect(desc).not.toMatch(/\b(edit|change|create|delete|write)\b/i);
+		expect(desc).toMatch(/change/i);
 
 		const compat = manifest.compatibility as { platforms: string[] };
 		expect(compat.platforms).toEqual(expect.arrayContaining(["darwin", "win32", "linux"]));

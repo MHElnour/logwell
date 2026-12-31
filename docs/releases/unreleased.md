@@ -19,9 +19,12 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Added
 
+- (#282) A connected AI app can now change your tasks, with a new access key set to **Read and write**.
+
 ## Changed
 
 - (#282) A connected AI app can make as many calls as it needs. The limit of 120 calls a minute is gone.
+- (#282) The description of the Claude Desktop extension now says that it can also change tasks. An installed extension keeps working, so you do not have to install it again.
 
 ## Fixed
 

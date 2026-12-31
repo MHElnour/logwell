@@ -87,7 +87,7 @@ While sync is on, the group also shows when the last sync ran, with **Sync now**
 
 ### AI apps
 
-Desktop only, off by default. Lets AI apps on this computer read your tasks while Obsidian is open. See [Connect AI apps](ai-apps.md).
+Desktop only, off by default. Lets AI apps on this computer read your tasks while Obsidian is open, and change them with a **Read and write** key. See [Connect AI apps](ai-apps.md).
 
 | Setting | What it does | Default |
 | --- | --- | --- |
