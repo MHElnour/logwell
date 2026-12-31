@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TagService } from "../../src/app/CategoryService";
 import { INBOX_ID, TAG_COLORS, paletteColor } from "../../src/domain/types";
 import { appHarness } from "./harness";
 
@@ -45,6 +46,12 @@ describe("default tag colors", () => {
 		const colors: (string | null)[] = [];
 		for (const n of ["one", "two", "three"]) colors.push((await h.app.tags.create(n)).color);
 		expect(colors).toEqual(["red", "orange", "yellow"]);
+	});
+
+	it("a tag added without a color gets the next one too", async () => {
+		const h = await appHarness();
+		await h.app.tags.create("one");
+		expect((await h.app.store.run("Test setup", (tx) => TagService.addIn(tx, "two", null))).color).toBe("orange");
 	});
 
 	it("an explicit color (or none) is kept", async () => {
