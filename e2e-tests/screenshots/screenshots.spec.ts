@@ -9,7 +9,6 @@ import {
 	showSidebarView,
 	startFocusAt,
 	stopAndRemoveActiveFocus,
-	visibleApp,
 	visibleCalendar,
 	visibleFocus,
 	visibleHabits,
@@ -96,6 +95,16 @@ async function closeDetailsIfOpen(): Promise<void> {
 	await waitFrames(2);
 }
 
+/** Waits until the visible Tasks section shows this title; pages left in the background keep their own. */
+async function waitForTitle(title: string, what: string): Promise<void> {
+	const tasks = await visibleTasksSection();
+	await browser.waitUntil(async () => (await tasks.$(".cp-main-title").getText()) === title, {
+		timeout: 5000,
+		timeoutMsg: `View did not switch to ${what}`,
+	});
+	await waitFrames(3);
+}
+
 async function clickListInSidebar(name: string): Promise<void> {
 	await setSidebarVisible(true);
 	const clicked = await browser.execute((target) => {
@@ -108,12 +117,7 @@ async function clickListInSidebar(name: string): Promise<void> {
 		return true;
 	}, name);
 	if (!clicked) throw new Error(`List "${name}" not found in sidebar`);
-	const app = await visibleApp();
-	await browser.waitUntil(async () => (await app.$(".cp-main-title").getText()) === name, {
-		timeout: 5000,
-		timeoutMsg: `View did not switch to list "${name}"`,
-	});
-	await waitFrames(3);
+	await waitForTitle(name, `list "${name}"`);
 }
 
 async function clickTagInSidebar(name: string): Promise<void> {
@@ -126,12 +130,7 @@ async function clickTagInSidebar(name: string): Promise<void> {
 		return true;
 	}, name);
 	if (!clicked) throw new Error(`Tag "${name}" not found in sidebar`);
-	const app = await visibleApp();
-	await browser.waitUntil(async () => (await app.$(".cp-main-title").getText()) === `#${name}`, {
-		timeout: 5000,
-		timeoutMsg: `View did not switch to tag "#${name}"`,
-	});
-	await waitFrames(3);
+	await waitForTitle(`#${name}`, `tag "#${name}"`);
 }
 
 async function sidebarListCount(name: string): Promise<number> {
@@ -796,7 +795,7 @@ describe("Screenshots", function () {
 	});
 
 	it("matrix (docs + showcase)", async function () {
-		// Runs last so trimming to 3 rows per quadrant does not affect any earlier picture.
+		// Runs last so trimming to 2 rows per quadrant does not affect any earlier picture.
 		await trimTasksForMatrix(ids.matrixKeep);
 		await visibleMatrix();
 		await setSidebarVisible(true);
