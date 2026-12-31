@@ -551,6 +551,119 @@ describe("#282: logwell_get_task", () => {
 	});
 });
 
+describe("logwell_find_tasks: finding a section", () => {
+	/** Work has Calls, Follow up and Follow-up; Home has Calls and Errands; Empty has none. One task in each section. */
+	async function sectionsWorkspace() {
+		const h = await integrationsHarness();
+		const lists: Record<string, ID> = {};
+		const sections: Record<string, ID> = {};
+		for (const [list, names] of [["Work", ["Calls", "Follow up", "Follow-up"]], ["Home", ["Calls", "Errands"]], ["Empty", []]] as const) {
+			lists[list] = (await h.app.categories.create(list)).id;
+			for (const name of names) {
+				const section = await h.app.sections.create(lists[list], name);
+				sections[`${list} / ${name}`] = section.id;
+				await h.app.tasks.create({ title: `${list} / ${name}`, categoryId: lists[list], sectionId: section.id });
+			}
+		}
+		return { h, lists, sections };
+	}
+
+	/** "Name (id)" for each, as an error offers them: named with their list unless `list` is given. */
+	const offered = (sections: Record<string, ID>, names: readonly string[], list?: string) =>
+		names.map((name) => `${list === undefined ? name : name.slice(list.length + 3)} (${sections[name]})`).join(", ");
+
+	const ALL = ["Work / Calls", "Work / Follow up", "Work / Follow-up", "Home / Calls", "Home / Errands"];
+	const HOME = ["Home / Calls", "Home / Errands"];
+
+	it.each<{ by: string; list?: string; section: (s: Record<string, ID>) => string; finds: string }>([
+		{ by: "ID", section: (s) => s["Work / Calls"]!, finds: "Work / Calls" },
+		{ by: "ID", list: "Work", section: (s) => s["Work / Calls"]!, finds: "Work / Calls" },
+		{ by: "exact name", section: () => "ERRANDS", finds: "Home / Errands" },
+		{ by: "exact name", list: "Home", section: () => "calls", finds: "Home / Calls" },
+		{ by: "exact name over a loose one", section: () => "follow up", finds: "Work / Follow up" },
+		{ by: "exact name over a loose one", list: "Work", section: () => "follow-up", finds: "Work / Follow-up" },
+		{ by: "loose name", section: () => "er_rands", finds: "Home / Errands" },
+		{ by: "loose name", list: "Home", section: () => " E-rrands ", finds: "Home / Errands" },
+	])("finds it by $by (list: $list)", async ({ list, section, finds }) => {
+		const { h, sections } = await sectionsWorkspace();
+		const data = expectOk(h.findTasks(h.key(), { list, section: section(sections) }));
+		expect(data.items.map((item) => item.title)).toEqual([finds]);
+	});
+
+	const PASS_LIST = "Pass list alongside section, or use the section ID.";
+	const SEE_SECTIONS = "Call logwell_get_overview to see accessible sections.";
+	const PASS_SECTION = 'Pass a valid section name, ID, or "none".';
+
+	it.each<{
+		when: string;
+		list?: string;
+		only?: string;
+		section: (s: Record<string, ID>) => string;
+		code: "not_found" | "invalid_input";
+		message: (s: Record<string, ID>) => string;
+		nextStep: string;
+	}>([
+		{
+			when: "a name is in two lists",
+			section: () => "Calls",
+			code: "invalid_input",
+			message: (s) => `"Calls" matches sections in several lists: ${offered(s, ["Work / Calls", "Home / Calls"])}.`,
+			nextStep: PASS_LIST,
+		},
+		{
+			when: "a loose name fits two",
+			section: () => "followup",
+			code: "invalid_input",
+			message: (s) => `"followup" matches several sections: ${offered(s, ["Work / Follow up", "Work / Follow-up"])}.`,
+			nextStep: PASS_LIST,
+		},
+		{
+			when: "a loose name fits two",
+			list: "Work",
+			section: () => "followup",
+			code: "invalid_input",
+			message: (s) => `"followup" matches several sections in Work: ${offered(s, ["Work / Follow up", "Work / Follow-up"], "Work")}.`,
+			nextStep: "Use the exact section name or ID.",
+		},
+		{
+			when: "nothing matches",
+			section: () => "Nope",
+			code: "not_found",
+			message: (s) => `No accessible section matches "Nope". Accessible sections: ${offered(s, ALL)}.`,
+			nextStep: SEE_SECTIONS,
+		},
+		{
+			when: "the ID is of another list's section",
+			list: "Home",
+			section: (s) => s["Work / Calls"]!,
+			code: "not_found",
+			message: (s) => `No section matches "${s["Work / Calls"]}" in Home. Sections in Home: ${offered(s, HOME, "Home")}.`,
+			nextStep: PASS_SECTION,
+		},
+		{
+			when: "the key has no sections",
+			only: "Empty",
+			section: () => "Calls",
+			code: "not_found",
+			message: () => `No accessible section matches "Calls". No sections are accessible to this key.`,
+			nextStep: SEE_SECTIONS,
+		},
+		{
+			when: "the list has no sections",
+			list: "Empty",
+			section: () => "Calls",
+			code: "not_found",
+			message: () => `No section matches "Calls" in Empty. Empty has no sections.`,
+			nextStep: PASS_SECTION,
+		},
+	])("says what to pass when $when (list: $list)", async ({ list, only, section, code, message, nextStep }) => {
+		const { h, lists, sections } = await sectionsWorkspace();
+		const key = h.key(only === undefined ? {} : { lists: [lists[only]!] });
+		const error = expectToolError(h.findTasks(key, { list, section: section(sections) }), code);
+		expect([error.message, error.nextStep]).toEqual([message(sections), nextStep]);
+	});
+});
+
 describe("the read tools at the size limit", () => {
 	/** Makes the titles of these tasks `bytes` longer in all, within the 500 characters a title may have. */
 	async function lengthenTitles(h: IntegrationsHarness, ids: readonly ID[], bytes: number): Promise<void> {

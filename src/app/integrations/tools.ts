@@ -37,7 +37,6 @@ import {
 	type Priority,
 	type RepeatEnd,
 	type RepeatRule,
-	type Section,
 	type Tag,
 	type Task,
 	type TaskStatus,
@@ -272,74 +271,62 @@ function resolveVisibleList(raw: unknown, visibleLists: readonly Category[]): { 
 	return fail("not_found", `No accessible list matches "${text}". ${available}`, "Call logwell_get_overview to see accessible lists.", { choices });
 }
 
-interface VisibleSection {
-	readonly section: Section;
-	readonly list: Category;
-	readonly name: string;
+/** What `section` asks for. A null `sectionId` means tasks without one. */
+interface SectionFilter {
+	readonly sectionId: ID | null;
+	readonly listId: ID | null;
 }
 
-const sectionChoices = (entries: readonly VisibleSection[]): string[] => namedChoices(entries.map((e) => ({ name: `${e.list.name} / ${e.name}`, id: e.section.id })));
+const NO_SECTION: SectionFilter = { sectionId: null, listId: null };
 
-type SectionMatch = { readonly kind: "none" } | { readonly kind: "section"; readonly section: Section; readonly list: Category };
-
-function resolveVisibleSection(
-	raw: unknown,
-	list: Category | null,
-	visibleLists: readonly Category[],
-	state: DbData,
-): { ok: true; match: SectionMatch } | ToolFailure {
-	if (raw === null) return { ok: true, match: { kind: "none" } };
+/** Finds `raw` among the sections of `list`, or of every visible list without one: by ID, exact name, then loose name. */
+function resolveVisibleSection(raw: unknown, list: Category | null, visibleLists: readonly Category[], state: DbData): Checked<SectionFilter> {
+	if (raw === null) return { ok: true, value: NO_SECTION };
 	if (typeof raw !== "string" || normalizedText(raw) === "") {
 		return fail("invalid_input", 'Section must be "none", null, or a section ID or name.', "Pass a section ID or name from logwell_get_overview.");
 	}
 	const text = normalizedText(raw);
-	if (text.toLowerCase() === "none") return { ok: true, match: { kind: "none" } };
+	if (text.toLowerCase() === "none") return { ok: true, value: NO_SECTION };
 
-	if (list !== null) {
-		const sections = sectionsOfList(state.sections.values(), list.id);
-		const byId = sections.find((s) => s.id === text);
-		if (byId !== undefined) return { ok: true, match: { kind: "section", section: byId, list } };
-		const match = resolveListName(sections, text);
-		if (match.kind === "one") return { ok: true, match: { kind: "section", section: match.list, list } };
-		if (match.kind === "several") {
-			const choices = namedChoices(match.lists);
-			return fail("invalid_input", `"${text}" matches several sections in ${list.name}: ${choices.join(", ")}.`, "Use the exact section name or ID.", { choices });
-		}
-		const choices = namedChoices(sections);
-		const available = choices.length === 0 ? `${list.name} has no sections.` : `Sections in ${list.name}: ${choices.join(", ")}.`;
-		return fail("not_found", `No section matches "${text}" in ${list.name}. ${available}`, "Pass a valid section name, ID, or \"none\".", { choices });
-	}
+	const entries = (list === null ? visibleLists : [list]).flatMap((l) =>
+		sectionsOfList(state.sections.values(), l.id).map((section) => ({ section, list: l, name: section.name })),
+	);
+	type Entry = (typeof entries)[number];
+	const found = ({ section }: Entry): Checked<SectionFilter> => ({ ok: true, value: { sectionId: section.id, listId: section.categoryId } });
+	// Without a list, a section is offered with its list's name.
+	const choicesOf = (from: readonly Entry[]) =>
+		namedChoices(from.map((e) => ({ id: e.section.id, name: list === null ? `${e.list.name} / ${e.name}` : e.name })));
 
-	const allVisible: VisibleSection[] = [];
-	for (const l of visibleLists) {
-		for (const s of sectionsOfList(state.sections.values(), l.id)) {
-			allVisible.push({ section: s, list: l, name: s.name });
-		}
-	}
-	const byId = allVisible.find((entry) => entry.section.id === text);
-	if (byId !== undefined) return { ok: true, match: { kind: "section", section: byId.section, list: byId.list } };
+	const byId = entries.find((e) => e.section.id === text);
+	if (byId !== undefined) return found(byId);
 
-	// Exact case-insensitive name match across visible lists first (so two lists sharing "Calls" are reported as ambiguous).
+	// Exact names first, so that two lists which share a section name are both offered.
 	const exactKey = categoryNameKey(text);
-	const exactMatches = allVisible.filter((entry) => entry.section.nameKey === exactKey);
-	if (exactMatches.length === 1) {
-		const only = exactMatches[0]!;
-		return { ok: true, match: { kind: "section", section: only.section, list: only.list } };
-	}
-	if (exactMatches.length > 1) {
-		const choices = sectionChoices(exactMatches);
+	const exact = entries.filter((e) => e.section.nameKey === exactKey);
+	if (list === null && exact.length > 1) {
+		const choices = choicesOf(exact);
 		return fail("invalid_input", `"${text}" matches sections in several lists: ${choices.join(", ")}.`, "Pass list alongside section, or use the section ID.", { choices });
 	}
+	if (exact[0] !== undefined) return found(exact[0]);
 
-	const loose = resolveListName(allVisible, text);
-	if (loose.kind === "one") return { ok: true, match: { kind: "section", section: loose.list.section, list: loose.list.list } };
+	const loose = resolveListName(entries, text);
+	if (loose.kind === "one") return found(loose.list);
 	if (loose.kind === "several") {
-		const choices = sectionChoices(loose.lists);
-		return fail("invalid_input", `"${text}" matches several sections: ${choices.join(", ")}.`, "Pass list alongside section, or use the section ID.", { choices });
+		const choices = choicesOf(loose.lists);
+		return fail(
+			"invalid_input",
+			`"${text}" matches several sections${list === null ? "" : ` in ${list.name}`}: ${choices.join(", ")}.`,
+			list === null ? "Pass list alongside section, or use the section ID." : "Use the exact section name or ID.",
+			{ choices },
+		);
 	}
-	const choices = sectionChoices(allVisible);
-	const available = choices.length === 0 ? "No sections are accessible to this key." : `Accessible sections: ${choices.join(", ")}.`;
-	return fail("not_found", `No accessible section matches "${text}". ${available}`, "Call logwell_get_overview to see accessible sections.", { choices });
+	const choices = choicesOf(entries);
+	if (list === null) {
+		const available = choices.length === 0 ? "No sections are accessible to this key." : `Accessible sections: ${choices.join(", ")}.`;
+		return fail("not_found", `No accessible section matches "${text}". ${available}`, "Call logwell_get_overview to see accessible sections.", { choices });
+	}
+	const available = choices.length === 0 ? `${list.name} has no sections.` : `Sections in ${list.name}: ${choices.join(", ")}.`;
+	return fail("not_found", `No section matches "${text}" in ${list.name}. ${available}`, "Pass a valid section name, ID, or \"none\".", { choices });
 }
 
 /** What a tool reads: the state, the task index and what the key may see. */
@@ -836,8 +823,8 @@ function readFindInput(input: Record<string, unknown>): Checked<FindInput> {
 /** What `list`, `section` and `tag` name among what the key may see. */
 interface FindPlace {
 	readonly list: Category | null;
-	/** Set when a section was asked for. A null `sectionId` means tasks without one. */
-	readonly section: { readonly sectionId: ID | null; readonly listId: ID | null } | null;
+	/** Set when a section was asked for. */
+	readonly section: SectionFilter | null;
 	readonly tag: string | null;
 }
 
@@ -855,11 +842,11 @@ function findPlace(input: Record<string, unknown>, view: FindView | null, app: C
 		list = match.list;
 	}
 
-	let section: FindPlace["section"] = null;
+	let section: SectionFilter | null = null;
 	if (input.section !== undefined) {
-		const found = resolveVisibleSection(input.section, list, visibleLists, state);
-		if (!found.ok) return found;
-		section = found.match.kind === "none" ? { sectionId: null, listId: null } : { sectionId: found.match.section.id, listId: found.match.list.id };
+		const match = resolveVisibleSection(input.section, list, visibleLists, state);
+		if (!match.ok) return match;
+		section = match.value;
 	}
 
 	let tag: string | null = null;
