@@ -1,11 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { type ViewGroup, groupDay } from "../app/views";
 import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries } from "../domain/queries";
 import { isOpen, type SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import { CompletedGroup } from "./CompletedGroup";
-import { AddSectionField } from "./AddSectionField";
+import { AddSectionField, useAddSectionField } from "./AddSectionField";
 import { EmptyState, Icon, IconButton, SrOnly } from "./common";
 import { formatDate } from "./format";
 import { useSubtaskCounts, useUniqueId } from "./hooks";
@@ -97,21 +97,7 @@ export function TaskList(props: {
 		groups: () => groupsRef.current,
 		list: () => listRef.current,
 	});
-	// The "Add section" request: a change of the counter opens the field (not the value at mount). A layout
-	// effect, so the field is in the DOM one render after the menu pick, not one frame later.
-	// The field belongs to the list it was opened in, so it does not follow the user into another list and
-	// no effect has to close it (an effect that ran late would undo an early open).
-	const listId = props.sections?.categoryId ?? null;
-	const [addingIn, setAddingIn] = useState<ID | null>(null);
-	const adding = addingIn !== null && addingIn === listId;
-	const seenRequest = useRef(props.sections?.addRequest ?? 0);
-	const request = props.sections?.addRequest ?? 0;
-	useLayoutEffect(() => {
-		if (request !== seenRequest.current) {
-			seenRequest.current = request;
-			if (props.readOnly !== true) setAddingIn(listId);
-		}
-	}, [request]);
+	const { adding, close: closeAddSection } = useAddSectionField(props.sections?.categoryId ?? null, props.sections?.addRequest ?? 0, props.readOnly !== true);
 	const given = props.subtaskCounts;
 	const ownCounts = useSubtaskCounts(props.host, tasks, given === undefined);
 	const counts = given ?? ownCounts;
@@ -245,7 +231,7 @@ export function TaskList(props: {
 					);
 				})}
 				{adding && props.sections !== undefined && (
-					<AddSectionField host={props.host} categoryId={props.sections.categoryId} cls="is-list" onClose={() => setAddingIn(null)} />
+					<AddSectionField host={props.host} categoryId={props.sections.categoryId} cls="is-list" onClose={closeAddSection} />
 				)}
 				{explicit !== null && (
 					<CompletedGroup

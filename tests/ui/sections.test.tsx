@@ -310,6 +310,45 @@ describe('"Add section" in the view menu', () => {
 	});
 });
 
+describe("the Add section field stays in the list it was opened in", () => {
+	const field = (m: AppMount) => m.root.querySelector<HTMLInputElement>(".cp-tasks .cp-section-name-input");
+
+	it.each([
+		{
+			name: "the list view's",
+			open: async (m: AppMount) => {
+				await inboxBySection(m);
+				await openViewMenu(m, m.root.querySelector(".cp-tasks")!);
+				menuRun(m.host, "Add section");
+				await settle();
+			},
+			leave: async (m: AppMount) => click(sidebarItem(m.root, "Work")),
+		},
+		{
+			name: "the board's",
+			open: async (m: AppMount) => {
+				await openBoard(m, "Work");
+				await openBoard(m, "Inbox");
+				await click(board(m.root).querySelector(".cp-board-add-section"));
+			},
+			leave: async (m: AppMount) => click(sidebarItem(m.root, "Work")),
+		},
+	])("$name field is not in the next list", async ({ open, leave }) => {
+		const m = await mountApp();
+		await seed(m);
+		const work = await m.h.app.categories.create("Work", "briefcase");
+		await m.h.app.sections.create(work.id, "Calls");
+		await settle();
+		await open(m);
+		// With something typed, a blur does not close it.
+		await typeInto(field(m)!, "Half typed");
+		await leave(m);
+		expect(m.root.querySelector(".cp-tasks .cp-main-title")!.textContent).toBe("Work");
+		expect(field(m)).toBeNull();
+		expect(sectionNames(m)).toEqual(["Alpha", "Beta"]);
+	});
+});
+
 describe('"Move to section…"', () => {
 	it("is only offered for a top-level task of a list that has sections", async () => {
 		const m = await mountApp();
