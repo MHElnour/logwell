@@ -15,8 +15,6 @@ export const FIND_DETAILS = ["short", "detailed"] as const;
 
 export interface McpToolAnnotations {
 	readonly readOnlyHint?: boolean;
-	readonly destructiveHint?: boolean;
-	readonly idempotentHint?: boolean;
 	readonly openWorldHint?: boolean;
 }
 

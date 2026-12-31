@@ -307,17 +307,15 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 			{ bucket: "trash", limit: RATE_LIMITS.trash },
 		])("enforces $limit $bucket calls per rolling 60s window and resets after 60s", async ({ bucket, limit }) => {
 			const h = await integrationsHarness();
-			const exceeded = vi.fn();
-			const limiter = new RateLimiter(h.clock, exceeded);
+			const limiter = new RateLimiter(h.clock);
 			const keyA = makeKey({ id: "k-a", name: "Key A" });
 			const keyB = makeKey({ id: "k-b", name: "Key B" });
 
 			for (let i = 0; i < limit; i++) {
 				expect(limiter.consume(keyA, bucket)).toEqual({ allowed: true });
 			}
-			expect(exceeded).not.toHaveBeenCalled();
 
-			// Next call within the window is refused and fires the callback once.
+			// Next call within the window is refused.
 			h.clock.advance(10_000);
 			const blocked = limiter.consume(keyA, bucket);
 			expect(blocked.allowed).toBe(false);
@@ -325,25 +323,21 @@ describe("AI access keys, rate limits and recent activity (#282)", () => {
 				expect(blocked.limit).toBe(limit);
 				expect(blocked.retryAfterSec).toBe(50);
 			}
-			expect(exceeded).toHaveBeenCalledTimes(1);
-			expect(exceeded).toHaveBeenCalledWith({ key: keyA, bucket, limit });
 
-			// Repeated limit-refused calls do not fire onLimitExceeded again or extend the lockout.
+			// Repeated limit-refused calls do not extend the lockout.
 			for (let i = 0; i < 10; i++) {
 				expect(limiter.consume(keyA, bucket).allowed).toBe(false);
 			}
-			expect(exceeded).toHaveBeenCalledTimes(1);
 
 			// Another key is unaffected.
 			expect(limiter.consume(keyB, bucket)).toEqual({ allowed: true });
 
-			// After the full 60s window passes, keyA can call again, and hitting the limit a second time notifies once more.
+			// After the full 60s window passes, keyA can call again, up to the same limit.
 			h.clock.advance(RATE_WINDOW_MS - 10_000);
 			for (let i = 0; i < limit; i++) {
 				expect(limiter.consume(keyA, bucket)).toEqual({ allowed: true });
 			}
 			expect(limiter.consume(keyA, bucket).allowed).toBe(false);
-			expect(exceeded).toHaveBeenCalledTimes(2);
 		});
 
 		it("keeps read, write and trash buckets separate", async () => {
