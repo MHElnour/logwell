@@ -179,6 +179,13 @@ export function recordNotices(host: U1Host): Notice[] {
 	return notices;
 }
 
+/** The marks of a row or a card item, by name, on their two lines; null for a line that is not drawn. */
+export const markLines = (el: Element) =>
+	[".cp-row-l2", ".cp-row-l3"].map((line) => {
+		const found = el.querySelector(line);
+		return found === null ? null : [...found.children].map((c) => c.className.split(" ")[0]!.replace("cp-meta-", ""));
+	});
+
 export const lastNotice = (m: { notices: Notice[] }): Notice | undefined => m.notices[m.notices.length - 1];
 
 /**

@@ -16,10 +16,10 @@ import { ICON } from "./icons";
 import { quadrantWords } from "./matrix/quadrants";
 import { RepeatChip } from "./RepeatChip";
 
-// The marks of a task, and their one order (`metaMarks`), for a list row (TaskRow) and a board card (BoardCard)
-// alike: a row and a nested subtask draw them as one line (`metaLine`), a card lays them out in lines of its own.
-// Plain functions returning markup, not components: a row renders them inline, without a component per piece.
-// The row's and the card's memo comparators (`rowMemo.ts`) name what these read.
+// The marks of a task, and their one order (`metaLines`), for a list row (TaskRow) and a board card (BoardCard)
+// alike: the date beside the title (`dueMark`), and under it two lines of marks. Plain functions returning markup, not
+// components: a row renders them inline, without a component per piece. The row's and the card's memo comparators
+// (`rowMemo.ts`) name what these read.
 
 /** The color of a row's date: a done task has none. */
 export function toneOf(done: boolean, due: DateSpec | null, ctx: QueryContext): DateTone {
@@ -49,7 +49,7 @@ export function deadlineMark(host: UiHost, task: Task, ctx: QueryContext) {
 	return (
 		<span class={`cp-meta-deadline${isDeadlineMissed(task, ctx) ? " is-missed" : ""}`} title="Deadline">
 			<Icon host={host} icon={ICON.deadline} />
-			{formatDateSpec(task.deadline, ctx.zone, ctx.today)}
+			<span class="cp-meta-text">{formatDateSpec(task.deadline, ctx.zone, ctx.today)}</span>
 		</span>
 	);
 }
@@ -64,19 +64,47 @@ export function listMark(category: Category) {
 	);
 }
 
-/** Each of the task's tags as tinted text: "#label" in the tag's color. */
+/**
+ * The task's tags, "#label" with only the "#" in the tag's color: at most three, then "+N". A narrow row shows one and
+ * its own "+N" (styles.css), so both counts are here; each says the tags it stands for to a screen reader, and a hover
+ * names them all. Nothing without a tag.
+ */
 export function tagMarks(state: DbData, tagKeys: readonly string[]) {
-	return tagKeys.map((key) => (
-		<span key={key} class={`cp-meta-tag ${hueClass(state.tags.get(key)?.color)}`}>
-			#{tagLabel(state.tags, key)}
+	if (tagKeys.length === 0) return null;
+	const names = tagKeys.map((key) => `#${tagLabel(state.tags, key)}`);
+	const more = (cls: string, shown: number) =>
+		names.length > shown ? (
+			<span class={`cp-meta-more ${cls}`} title={names.join("\n")}>
+				<DualText shown={`+${names.length - shown}`} full={names.slice(shown).join(" ")} />
+			</span>
+		) : null;
+	return (
+		<span class="cp-meta-tags">
+			{tagKeys.slice(0, 3).map((key) => (
+				<span key={key} class={`cp-meta-tag ${hueClass(state.tags.get(key)?.color)}`}>
+					<span class="cp-tag-hash">#</span>
+					{tagLabel(state.tags, key)}
+				</span>
+			))}
+			{more("is-wide", 3)}
+			{more("is-narrow", 1)}
 		</span>
-	));
+	);
 }
 
-/** How many of a parent's subtasks are done, in words ("1/3 subtasks"); nothing for a count of 0. */
-export function subtaskMark(total: number, counts: SubtaskCount | undefined) {
+/** How many of a parent's subtasks are done ("1/3" and a bar); nothing for a count of 0. */
+export function subtaskMark(host: UiHost, total: number, counts: SubtaskCount | undefined) {
 	if (total <= 0) return null;
-	return <span class="cp-meta-subtasks">{`${counts?.done ?? 0}/${total} ${pluralWord(total, "subtask")}`}</span>;
+	const done = counts?.done ?? 0;
+	return (
+		<span class="cp-meta-subtasks">
+			<Icon host={host} icon={ICON.subtasks} />
+			<DualText shown={`${done}/${total}`} full={`${done} of ${total} ${pluralWord(total, "subtask")}`} />
+			<span class="cp-meta-bar" aria-hidden="true">
+				<span class={done === total ? "is-done" : ""} style={{ width: `${(done / total) * 100}%` }} />
+			</span>
+		</span>
+	);
 }
 
 /** The description-note mark. */
@@ -89,18 +117,19 @@ export function noteMark(host: UiHost) {
 }
 
 /** "Not synced" on an open task of a TickTick list that does not sync; nothing otherwise. Compared by `sameSyncMark`. */
-export function notSyncedMark(state: DbData, task: Task) {
+export function notSyncedMark(host: UiHost, state: DbData, task: Task) {
 	const reason = notSyncedReason(state.syncLinks, task);
 	if (reason === null) return null;
 	return (
 		<span class="cp-meta-notsynced" title={NOT_SYNCED_TITLE[reason]}>
-			Not synced
+			<Icon host={host} icon={ICON.notSynced} />
+			<span class="cp-meta-word">Not synced</span>
 		</span>
 	);
 }
 
 /**
- * The task's time: its focused time ("25m", or "25m of 30m" beside a planned time), else its planned time, else
+ * The task's time: its focused time ("25m", or "25m / 30m" beside a planned time), else its planned time, else
  * nothing. One mark for both. Compared by `sameFocusTotal` (and the task record, which holds the planned time).
  */
 export function timeMark(host: UiHost, state: DbData, task: Task) {
@@ -108,7 +137,15 @@ export function timeMark(host: UiHost, state: DbData, task: Task) {
 	const planned = task.plannedDurationMin;
 	if (sec > 0) {
 		const focused = focusedText(sec);
-		const shown = planned === null ? focused : `${focused} of ${formatDuration(planned)}`;
+		const shown =
+			planned === null ? (
+				focused
+			) : (
+				<>
+					{focused}
+					<span class="cp-meta-plan"> / {formatDuration(planned)}</span>
+				</>
+			);
 		return (
 			<span class="cp-meta-focus" title="Focused time">
 				<Icon host={host} icon={ICON.railFocus} />
@@ -120,63 +157,61 @@ export function timeMark(host: UiHost, state: DbData, task: Task) {
 	return (
 		<span class="cp-meta-duration" title="Planned time">
 			<Icon host={host} icon={ICON.duration} />
-			{formatDuration(planned)}
+			<span class="cp-meta-text">{formatDuration(planned)}</span>
 		</span>
 	);
 }
 
-/** The task's matrix flags ("Urgent · Important"); nothing for a task with neither. */
+/** The task's matrix flags ("Urgent · Important"), each in its own color; nothing for a task with neither. */
 export function matrixMark(task: Task) {
 	if (!task.urgent && !task.important) return null;
 	return (
 		<span class="cp-meta-matrix" title="Matrix flags">
-			{quadrantWords(task.urgent, task.important)}
+			{/* One inline run: a flex box would drop the spaces around the dot. */}
+			<span>
+				{task.urgent && <span class="cp-meta-urgent">{quadrantWords(true, false)}</span>}
+				{task.urgent && task.important && " · "}
+				{task.important && <span class="cp-meta-important">{quadrantWords(false, true)}</span>}
+			</span>
 		</span>
 	);
 }
 
-interface MarkOptions {
-	showCategory: boolean;
-	showMatrix: boolean;
-	subtasks: SubtaskCount | undefined;
+/** One line of marks, or nothing when none of them is there. The line between two marks is drawn by styles.css. */
+function markLine(cls: string, marks: ComponentChild[]) {
+	return marks.every((mark) => mark === null) ? null : <div class={cls}>{marks}</div>;
 }
 
 /**
- * A task's marks, in their one order: list, tags, then `rest` (deadline, repeat, subtasks, note, time, matrix
- * flags, "Not synced"), which is null when none of those is there. `showCategory` and `showMatrix` are false in the places
- * where the list or the flags are said elsewhere; `subtasks` is the parent's totals (a subtask shows none).
+ * The marks under a task's title, in their one order, on two lines: the list, the tags and the matrix flags; then the
+ * deadline, subtasks, time, note, "Not synced" and repeat. A line with no mark is not drawn. `showCategory` and
+ * `showMatrix` are false in the places where the list or the flags are said elsewhere; `subtasks` is the parent's
+ * totals (a subtask shows none).
  */
-export function metaMarks(host: UiHost, state: DbData, entry: ListEntry, ctx: QueryContext, o: MarkOptions) {
+export function metaLines(
+	host: UiHost,
+	state: DbData,
+	entry: ListEntry,
+	ctx: QueryContext,
+	o: { showCategory: boolean; showMatrix: boolean; subtasks: SubtaskCount | undefined },
+) {
 	const { task } = entry;
 	const category = o.showCategory ? state.categories.get(task.categoryId) : undefined;
-	const list = category === undefined ? null : listMark(category);
-	const tags = tagMarks(state, task.tagKeys);
-	const rest = [
-		deadlineMark(host, task, ctx),
-		isRepeatingTask(task) ? <RepeatChip host={host} task={task} today={ctx.today} zone={ctx.zone} /> : null,
-		subtaskMark(task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks),
-		task.descriptionNote === null ? null : noteMark(host),
-		timeMark(host, state, task),
-		o.showMatrix ? matrixMark(task) : null,
-		notSyncedMark(state, task),
-	];
-	return { list, tags, rest: rest.every((mark) => mark === null) ? null : rest };
-}
-
-/**
- * The marks of `metaMarks` on one line that wraps: the second line of a row, and the meta line of a nested subtask on a
- * board card. `lead` is drawn first (the subtask's date). Nothing when there is no mark.
- */
-export function metaLine(cls: string, host: UiHost, state: DbData, entry: ListEntry, ctx: QueryContext, o: MarkOptions & { lead?: ComponentChild }) {
-	const lead = o.lead ?? null;
-	const { list, tags, rest } = metaMarks(host, state, entry, ctx, o);
-	if (lead === null && list === null && tags.length === 0 && rest === null) return null;
 	return (
-		<div class={cls}>
-			{lead}
-			{list}
-			{tags}
-			{rest}
-		</div>
+		<>
+			{markLine("cp-row-l2", [
+				category === undefined ? null : listMark(category),
+				tagMarks(state, task.tagKeys),
+				o.showMatrix ? matrixMark(task) : null,
+			])}
+			{markLine("cp-row-l3", [
+				deadlineMark(host, task, ctx),
+				subtaskMark(host, task.parentId === null ? (o.subtasks?.total ?? 0) : 0, o.subtasks),
+				timeMark(host, state, task),
+				task.descriptionNote === null ? null : noteMark(host),
+				notSyncedMark(host, state, task),
+				isRepeatingTask(task) ? <RepeatChip host={host} task={task} today={ctx.today} zone={ctx.zone} /> : null,
+			])}
+		</>
 	);
 }

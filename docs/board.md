@@ -21,13 +21,13 @@ To create sections, see [Lists, sections and tags](lists-and-tags.md#add-a-secti
 
 ## Read a card
 
-A card carries the same marks as a list row, in the same order, so you only have to learn them once. See [Tasks](tasks.md#read-a-task-row). What differs is the layout:
+A card carries the same marks as a list row, on the same lines and in the same order, so you only have to learn them once. See [Tasks](tasks.md#read-a-task-row). What differs is the layout:
 
-- Under the title come the tags, then the other marks.
-- The bottom line has the list on the left and the date on the right. A long list name ends in "…".
+- A long title runs over several lines. The date is beside its first line, or under the title in a narrow column.
+- A column is narrow, so a card shows one tag and `+N`, no subtask bar, the focused time without the planned time, and icons for the repeat and **Not synced**.
 - In a day column, a card shows only its time, and nothing for an all-day task, because the heading already names the day.
 
-A subtask sits inside its parent's card when both are in the same column. It always shows there, with its date first on one line under its title. Otherwise it has its own card, with the parent's name in front.
+A subtask sits inside its parent's card when both are in the same column. It always shows there, with its own marks under its title. Otherwise it has its own card, with the parent's name in front.
 
 Click a card to open its details. Each column except Overdue has a plus button that adds a task to that column.
 

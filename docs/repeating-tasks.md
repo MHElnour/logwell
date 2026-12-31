@@ -95,7 +95,7 @@ Your completed dates stay in **Completed** either way. A repeat also ends when y
 
 ## In lists and the calendar
 
-A repeating task sits in your lists by the date it is on. **Today** lists it while that date is today or earlier, **Upcoming** lists it once, and the [matrix](matrix.md) uses the same date. On a row or card it has a repeat icon. Hover the icon to read the rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
+A repeating task sits in your lists by the date it is on. **Today** lists it while that date is today or earlier, **Upcoming** lists it once, and the [matrix](matrix.md) uses the same date. On a row or card it has a repeat icon and the rule in short, such as "every Fri"; a narrow one shows the icon alone. Hover it to read the whole rule, such as "Repeats every Fri at 16:10 · ends after 10 times".
 
 The [calendar](calendar.md) shows the task on its date, with the repeat icon. It also shows a preview of the coming dates, faded and with a dashed edge. Click one to open the task. You cannot drag it.
 

@@ -61,7 +61,7 @@ export function columnTitle(column: BoardColumn, today: LocalDate): string {
 	return column.title ?? (column.date === null ? "" : formatDate(column.date, today));
 }
 
-/** A card's height before one was measured: borders (2), padding (20), 1-line title (19), gap (8), and meta foot (1 + 7 + 18). */
+/** A card's height before one was measured; real heights are measured. */
 const CARD_ESTIMATE_PX = 75;
 const cardKey = (card: BoardCardData) => card.entry.task.id;
 

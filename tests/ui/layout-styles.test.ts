@@ -132,16 +132,6 @@ describe("list column", () => {
 		expect(cssBlock(".checkpoint-view .cp-task-top > .cp-meta-date {")).toMatch(/flex:\s*none/);
 	});
 
-	it("the second line wraps and nothing is hidden by width", () => {
-		const meta = cssBlock(".checkpoint-view .cp-task-meta {");
-		expect(meta).toMatch(/flex-wrap:\s*wrap/);
-		expect(meta).toMatch(/min-width:\s*0/);
-		expect(meta).not.toMatch(/overflow:\s*hidden/);
-		// No mark is hidden when the list narrows: no container query on the list, no `display: none` on a mark.
-		expect(containerQueries("cp-list")).toEqual([]);
-		expect(uncommented(css)).not.toMatch(/(\.cp-meta-[\w-]+|\.cp-task-meta)[^{}]*\{[^}]*display:\s*none/);
-	});
-
 	it("#247: calm task rows have no visible rest border, matching 1px selected border, quiet hover, and shared Matrix/Trash row styling", () => {
 		const bare = uncommented(css);
 		const row = cssBlock(".checkpoint-view .cp-task-row {");
@@ -228,15 +218,6 @@ describe("completed titles", () => {
 			expect(block, rule).not.toMatch(/text-decoration/);
 			expect(block, rule).toMatch(/color:\s*var\(--text-(faint|muted)\)/);
 		}
-	});
-});
-
-describe("task row tag", () => {
-	it("is tinted text, not a pill, and ellipsized when longer than the line", () => {
-		const rule = cssBlock(".checkpoint-view .cp-meta-tag {");
-		expect(rule).toMatch(/color:\s*var\(--cp-hue-text/);
-		expect(rule).not.toMatch(/background|border/);
-		expect(cssBlock(".checkpoint-view .cp-task-meta > * {")).toMatch(/text-overflow:\s*ellipsis/);
 	});
 });
 
@@ -603,8 +584,6 @@ describe("board and matrix styles", () => {
 		const title = cssBlock(".checkpoint-view .cp-board-title {");
 		expect(title).toMatch(/font-size:\s*13\.5px/);
 		expect(title).toMatch(/font-weight:\s*500/);
-		expect(cssBlock(".checkpoint-view .cp-board-foot {")).toMatch(/border-top:/);
-		expect(cssBlock(".checkpoint-view .cp-board-item.is-sub > .cp-board-meta {")).not.toMatch(/border-top:/);
 		// A subtask's checkbox starts where the parent's title text does: the item's side padding (12px), less the
 		// subtask's border (1px) and padding (8px), is the 3px beside the checkbox and its gap.
 		expect(item).toMatch(/padding:\s*10px 12px/);
@@ -616,23 +595,6 @@ describe("board and matrix styles", () => {
 		expect(uncommented(css)).not.toContain("board-chevron");
 		// The new section input keeps horizontal room for its focus ring.
 		expect(cssBlock(".checkpoint-view .cp-section-add-field.is-board {")).toMatch(/padding:\s*0 3px/);
-	});
-
-	it("#247: a card's foot is one line: it does not wrap, the date keeps its size at the right and the list name is cut", () => {
-		expect(cssBlock(".checkpoint-view .cp-board-foot {")).toMatch(/flex-wrap:\s*nowrap/);
-		const date = cssBlock(".checkpoint-view .cp-board-foot > .cp-meta-date {");
-		expect(date).toMatch(/flex:\s*none/);
-		expect(date).toMatch(/margin-left:\s*auto/);
-		expect(cssBlock(".checkpoint-view .cp-task-meta > * {")).toMatch(/min-width:\s*0/);
-		expect(cssBlock(".checkpoint-view .cp-meta-list-name {")).toMatch(/text-overflow:\s*ellipsis/);
-	});
-
-	it("#247: a card's tags and marks and a subtask's meta line start at the title's text, one indent for every card", () => {
-		const head = ".checkpoint-view .cp-board-tags,";
-		const indented = css.slice(css.indexOf(head), css.indexOf("{", css.indexOf(head)));
-		expect(indented).toContain(".cp-board-marks");
-		expect(indented).toContain(".cp-board-item.is-sub > .cp-board-meta");
-		expect(cssBlock(head)).toMatch(/padding-left:\s*calc\(var\(--cp-cb\) \+ var\(--size-4-2\)\)/);
 	});
 
 	it.each<[string, string, RegExp[]]>([

@@ -140,22 +140,27 @@ Click **More task actions** in the details header for **Duplicate**, **Make subt
 
 ## Read a task row
 
-A row has two lines. The first has the title and date, and the small gray second line has all the other marks, always in the same order. A long title is cut off with "…", but a long second line wraps, so nothing there is hidden. A task with no extra marks uses one line.
+A row has up to three lines. The first has the title and date. The other two have the task's other marks, always in the same order, with a thin line between two marks. A line with nothing on it is left out. A long title is cut off with "…".
 
 | Mark on the second line | What it means |
 | --- | --- |
 | Colored dot and name | The list, hidden inside its own view and **Inbox**. |
-| `#name` in color | A tag. Every tag is shown. |
-| Alarm clock and date | The deadline with a scheduled date. Red means missed. |
-| Circular arrow | The task repeats. Hover for the rule, such as "Repeats every Fri at 16:10". |
-| `2/5 subtasks` | Completed subtasks out of the total. |
-| Page icon | The linked note. |
-| Timer and `1h` | Planned duration, before any focus time is recorded. |
-| Target and `25m of 30m` | Focused time, with planned duration if set, or `25m` alone. |
+| `#name` | A tag, its `#` in the tag's color. Three tags show, then `+N`. Hover `+N` to see them all. |
 | `Urgent` or `Important` | The matrix flags, hidden inside the matrix. |
-| `Not synced` | This open task does not sync, although its list syncs with TickTick. |
 
-- The date on the first line is gray, red when late, and blue when today.
+| Mark on the third line | What it means |
+| --- | --- |
+| Alarm clock and date | The deadline with a scheduled date. Red means missed. |
+| Branch icon, `2/5` and a bar | Completed subtasks out of the total. The bar turns green when all are done. |
+| Target and `25m / 30m` | Focused time, with planned duration if set, or `25m` alone. |
+| Timer and `1h` | Planned duration, before any focus time is recorded. |
+| Page icon | The linked note. |
+| `Not synced` | This open task does not sync, although its list syncs with TickTick. |
+| Circular arrow and `every Fri` | The task repeats. Hover for the whole rule, such as "Repeats every Fri at 16:10". |
+
+In a narrow list, board column or matrix quadrant, a row shows one tag and `+N`, no bar, the focused time without the planned time, and icons for the repeat and **Not synced**. Long list and tag names end in "…". When there is even less room, the date moves under the title.
+
+- The date is gray, red when late, and blue when today.
 - A deadline-only task shows its deadline there with an alarm clock. An alarm clock always means a deadline.
 - Under a day heading, such as **Today** or a day in **Upcoming**, the row does not repeat the day. It shows only the time, and nothing for an all-day task. A deadline-only all-day task shows the alarm clock alone.
 - A completed task is faint, with no line through its title.

@@ -35,6 +35,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - Completed dates of a repeating task show in the calendar only with **Show completed** on. Deleting the task keeps them in **Completed**.
 - Reopening a completed date gives a normal task beside the repeating one. A stopped or ended repeat reopens as a normal task.
 - A repeating task's note link now belongs to its current date: completing takes it along, skipping removes it. **Create description note** now works on repeating tasks.
+- (#364) Task rows and board cards now show their details the same way: the list, tags and **Urgent** / **Important** on one line, then the deadline, subtasks, time and other marks on another. At most three tags show, then **+N**. In a narrow pane or column the date moves under the title.
 - Lists and the Trash now separate tasks with a fine line and a soft shadow. A task with only a title sits in the middle of its row.
 - (#324) In Quick Add, `end of week` is now the last day of your week, as set in **Week starts on**. It was Friday before.
 - (#324) Quick Add no longer sets a date before today. In `Report yesterday`, the word stays in the title and the date is offered with "Use as date?".

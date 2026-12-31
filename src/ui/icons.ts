@@ -29,6 +29,10 @@ export const ICON = {
 	/** One date of a repeating task that was moved to another day or time. */
 	/** A list synced with TickTick. */
 	sync: "refresh-cw",
+	/** A task of such a list that does not sync. */
+	notSynced: "cloud-off",
+	/** A task's subtasks. */
+	subtasks: "git-branch",
 	// Calendar header.
 	calToday: "calendar-check",
 	calUnscheduled: "list-todo",

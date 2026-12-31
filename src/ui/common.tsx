@@ -40,7 +40,7 @@ export function SrOnly(props: { id: string; children: ComponentChildren }) {
  * Shown text for the eye and full text for a screen reader, when they differ. Identical texts render
  * once as plain text.
  */
-export function DualText({ shown, full }: { shown: string; full: string }) {
+export function DualText({ shown, full }: { shown: ComponentChildren; full: string }) {
 	if (shown === full) return <>{full}</>;
 	return (
 		<>

@@ -929,7 +929,7 @@ describe("the block processor", () => {
 			await s.h.app.tasks.create({ title: "Child", parentId: parent.id });
 			expect(vi.getTimerCount()).toBe(1);
 			await wait();
-			expect(rows(el)[0]!.querySelector(".cp-meta-subtasks")!.textContent).toBe("0/1 subtask");
+			expect(rows(el)[0]!.querySelector(".cp-meta-subtasks .cp-sr-only")!.textContent).toBe("0 of 1 subtask");
 		});
 
 		it("renaming the parent of a shown subtask redraws the block", async () => {
@@ -1115,7 +1115,7 @@ describe("the block processor", () => {
 			await s.h.app.tasks.complete(child.id);
 			await wait();
 			expect(renders() - draws).toBe(1);
-			expect(rows(el)[0]!.querySelector(".cp-meta-subtasks")!.textContent).toBe("1/1 subtask");
+			expect(rows(el)[0]!.querySelector(".cp-meta-subtasks .cp-sr-only")!.textContent).toBe("1 of 1 subtask");
 		});
 
 		it("renders when the day changed, even if the rows are the same", async () => {
@@ -1244,7 +1244,7 @@ describe("the block processor", () => {
 	const badge = (el: HTMLElement, title: string) =>
 		[...el.querySelectorAll<HTMLElement>(".cp-task-row")]
 			.find((r) => r.querySelector(".cp-task-title")!.textContent.trim() === title)
-			?.querySelector(".cp-meta-subtasks")
+			?.querySelector(".cp-meta-subtasks .cp-sr-only")
 			?.textContent;
 
 	describe("#75: a task block's subtask counts", () => {
@@ -1259,7 +1259,7 @@ describe("the block processor", () => {
 			const el = block("list: Inbox\npriority: high").el;
 			// Once for the block's check of what changed, once by the list for its badges.
 			expect(spy).toHaveBeenCalledTimes(2);
-			expect(badge(el, "Parent")).toBe("1/2 subtasks");
+			expect(badge(el, "Parent")).toBe("1 of 2 subtasks");
 			expect(badge(el, "Other")).toBeUndefined();
 		});
 
@@ -1268,11 +1268,11 @@ describe("the block processor", () => {
 			const parent = (await h.app.tasks.create({ title: "Parent" })).task;
 			const child = (await h.app.tasks.create({ title: "Child", parentId: parent.id })).task;
 			const el = block("list: Inbox").el;
-			expect(badge(el, "Parent")).toBe("0/1 subtask");
+			expect(badge(el, "Parent")).toBe("0 of 1 subtask");
 			vi.useFakeTimers();
 			await h.app.tasks.complete(child.id);
 			await wait();
-			expect(badge(el, "Parent")).toBe("1/1 subtask");
+			expect(badge(el, "Parent")).toBe("1 of 1 subtask");
 		});
 	});
 
