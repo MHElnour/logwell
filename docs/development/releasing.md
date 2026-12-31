@@ -49,11 +49,11 @@ Rules:
    npm version patch   # fixes only
    ```
 
-5. Push the branch without the tag, and open a pull request. Do not use `--follow-tags` here.
+5. Push the branch without the tag, and open a pull request. `--no-follow-tags` is needed because a Git setting (`push.followTags`) can push the tag along.
 
    ```sh
-   git push -u origin release/0.7.0
-   gh pr create --base main --title "0.7.0"
+   git push --no-follow-tags -u origin release/0.7.0
+   gh pr create --base main --title "Release 0.7.0"
    ```
 
 6. Merge the pull request with a merge commit. A squash or rebase merge makes a new commit, so the tagged commit would not be on `main` and the release would fail.
@@ -62,10 +62,19 @@ Rules:
    ```sh
    git switch main
    git pull
-   git push origin 0.7.0
+   git push origin refs/tags/0.7.0
    ```
 
-8. CI creates the release. Check the Actions tab, then the Releases page.
+8. CI creates the release. Check the Actions tab, then the Releases page. The published release has four files: `main.js`, `manifest.json`, `styles.css` and `logwell-claude-desktop.mcpb`. Download them into a folder outside the repository, and check the build provenance attestation of each:
+
+   ```sh
+   gh release download 0.7.0 --dir ../logwell-0.7.0
+   gh attestation verify ../logwell-0.7.0/main.js --repo MHElnour/logwell
+   gh attestation verify ../logwell-0.7.0/manifest.json --repo MHElnour/logwell
+   gh attestation verify ../logwell-0.7.0/styles.css --repo MHElnour/logwell
+   gh attestation verify ../logwell-0.7.0/logwell-claude-desktop.mcpb --repo MHElnour/logwell
+   ```
+
 9. While the version is `0.x`, CI publishes the release as a pre-release, and Obsidian does not offer a pre-release to users. After checking it, make it the latest release:
 
    ```sh
