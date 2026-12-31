@@ -111,7 +111,7 @@ Today, Upcoming, Inbox and lists have a **List** and **Board** switch in the hea
 
 Use **Search** when you do not remember where something is. Open it from the top of the sidebar (or the bottom bar on phones), or run **Open search**, and type in the box.
 
-Results come under **Lists**, **Habits** and **Tasks**, and you click a result to open it. When the results mix open and completed tasks, the completed ones sit in a collapsed **Completed** group at the end.
+Results come under **Lists**, **Habits** and **Tasks**, and you click a result to open it. When the results mix open and completed tasks, the completed ones sit in a collapsed group at the end, such as **Completed · 3**. It opens with all of them.
 
 Turn on **Also search description notes** to match linked notes too. Logwell never stores their text. Matches update when you type, when a linked note changes, and when you return to Search.
 

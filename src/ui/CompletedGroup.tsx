@@ -12,6 +12,23 @@ import { ICON } from "./icons";
 
 const COMPLETED_PAGE = 20;
 
+/** The button that opens and closes a Completed group, with its count; also Search's, which pages nothing. */
+export function CompletedHeading(props: {
+	host: UiHost;
+	/** The ID of its text, which names the group. */
+	id: string;
+	count: number;
+	open: boolean;
+	onToggle: () => void;
+}) {
+	return (
+		<button type="button" class="cp-completed-toggle" aria-expanded={props.open} onClick={props.onToggle}>
+			<Icon host={props.host} icon={props.open ? ICON.chevronDown : ICON.chevronRight} />
+			<span id={props.id}>{`Completed · ${props.count}`}</span>
+		</button>
+	);
+}
+
 export function CompletedGroup(props: {
 	host: UiHost;
 	/** Used for the heading's element ID. */
@@ -46,10 +63,7 @@ export function CompletedGroup(props: {
 	const { entries, open } = props;
 	return (
 		<div ref={groupRef} class={`cp-task-group cp-completed-group${props.cls === undefined ? "" : ` ${props.cls}`}`} role="group" aria-labelledby={headingId}>
-			<button type="button" class="cp-completed-toggle" aria-expanded={open} onClick={props.onToggle}>
-				<Icon host={props.host} icon={open ? ICON.chevronDown : ICON.chevronRight} />
-				<span id={headingId}>{`Completed · ${entries.length}`}</span>
-			</button>
+			<CompletedHeading host={props.host} id={headingId} count={entries.length} open={open} onToggle={props.onToggle} />
 			{open && entries.length > 0 && (
 				<div class="cp-task-rows" role="listbox" aria-labelledby={headingId}>
 					{entries.slice(0, limit).map(props.renderRow)}

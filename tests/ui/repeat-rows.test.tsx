@@ -226,7 +226,7 @@ describe("completed days", () => {
 		const group = q(m.root, ".cp-search .cp-completed-group");
 		const toggle = q<HTMLButtonElement>(group, ".cp-completed-toggle");
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
-		expect(q(group, ".cp-completed-count").textContent).toBe("2");
+		expect(toggle.textContent).toBe("Completed · 2");
 		await click(toggle);
 		const closedTitles = [...group.querySelectorAll(".cp-task-row .cp-task-title")].map((el) => el.textContent);
 		expect(closedTitles).toEqual(["New done", "Old done"]);

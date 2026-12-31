@@ -82,7 +82,7 @@ describe("aria-label tooltips", () => {
 			expect(groups.map((g) => labelledBy(g))).toEqual(["Tasks"]);
 			expect(nameOf(m.root, ".cp-search .cp-task-list")).toBe("Search results");
 			expect(m.root.querySelector(".cp-search .cp-completed-group")).not.toBeNull();
-			expect(nameOf(m.root, ".cp-search .cp-completed-group")).toBe("Completed");
+			expect(nameOf(m.root, ".cp-search .cp-completed-group")).toBe("Completed · 1");
 			expect(strayAriaLabels(m.root)).toEqual([]);
 			expectLabelsResolve(m.root);
 		});

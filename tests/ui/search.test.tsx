@@ -295,4 +295,19 @@ describe("#247: Search layout and result rows", () => {
 		await click(m.root.querySelector(".cp-search-categories .cp-search-row"));
 		expect(m.root.querySelector(".cp-tasks .cp-main-title")?.textContent).toBe("Reading list");
 	});
+
+	it("the Completed group of mixed results says how many there are and shows them all, with no Show more", async () => {
+		const m = await mountApp();
+		await m.h.app.tasks.create({ title: "Pack boxes" });
+		for (let i = 0; i < 25; i++) await m.h.app.tasks.complete((await m.h.app.tasks.create({ title: `Pack ${i}` })).task.id);
+		await settle();
+		await openSearch(m);
+		await type(m, "pack");
+
+		const group = () => m.root.querySelector(".cp-search .cp-completed-group")!;
+		expect(group().querySelector(".cp-completed-toggle")!.textContent).toBe("Completed · 25");
+		await click(group().querySelector(".cp-completed-toggle"));
+		expect(group().querySelectorAll(".cp-task-row")).toHaveLength(25);
+		expect(group().querySelector(".cp-completed-more")).toBeNull();
+	});
 });

@@ -4,7 +4,7 @@ import { type ListEntry, type QueryContext, type TaskSort, countOpenEntries } fr
 import { isOpen, type SubtaskCount } from "../domain/tasks";
 import type { ID, LocalDate } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { CompletedGroup } from "./CompletedGroup";
+import { CompletedGroup, CompletedHeading } from "./CompletedGroup";
 import { AddSectionField, useAddSectionField } from "./AddSectionField";
 import { EmptyState, Icon, IconButton, SrOnly } from "./common";
 import { formatDate } from "./format";
@@ -234,11 +234,7 @@ export function TaskList(props: {
 				)}
 				{completed.length > 0 && (
 					<div class="cp-task-group cp-completed-group" role="group" aria-labelledby={completedId}>
-						<button type="button" class="cp-completed-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-							<Icon host={props.host} icon={showDone ? ICON.chevronDown : ICON.chevronRight} />
-							<span id={completedId}>Completed</span>
-							<span class="cp-completed-count">{completed.length}</span>
-						</button>
+						<CompletedHeading host={props.host} id={completedId} count={completed.length} open={showDone} onToggle={() => setShowDone(!showDone)} />
 						{showDone && rows(completed, completedId, null)}
 					</div>
 				)}

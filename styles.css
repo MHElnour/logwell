@@ -3521,10 +3521,6 @@ body.is-mobile .checkpoint-view .cp-search-row {
 	cursor: pointer;
 }
 
-.checkpoint-view .cp-completed-count {
-	font-variant-numeric: tabular-nums;
-}
-
 .checkpoint-view .cp-completed-group .cp-task-row {
 	opacity: 0.75;
 }
