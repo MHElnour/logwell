@@ -111,7 +111,7 @@ export function useLingering(store: ChangeFeed, tasks: ReadonlyMap<ID, Task>, ac
 }
 
 /**
- * `useLingering` for a dashboard block. The block shows a few rows out of possibly tens of thousands of tasks, so it
+ * `useLingering` for a list that is only its rows, such as a dashboard block (`useShownWithHeld`). The block shows a few rows out of possibly tens of thousands of tasks, so it
  * does not keep a status for every task: a task is held when its row was in the entries drawn last time and its status
  * has changed since, which takes it out of the block: completed now (an open block) or open again (a `status:
  * completed` block). A block that lists both statuses keeps the task's row, in the other part, so it holds nothing.
@@ -148,4 +148,29 @@ export function useLingeringShown(entries: readonly ListEntry[], tasks: Readonly
 		if (changed.size > 0) hold(changed);
 	}
 	return held.current;
+}
+
+/**
+ * The matcher's rows, plus the task rows whose status changed a moment ago (completed in an open block, reopened in a
+ * completed one), held where they were so the check animation plays (the app's lists do the same). They leave when the
+ * hold ends. `held` never holds a task that `entries` lists (`useLingeringShown` releases it), so a held row is never
+ * drawn twice.
+ */
+function withHeld(entries: ListEntry[], last: readonly ListEntry[], held: ReadonlySet<ID>, tasks: ReadonlyMap<ID, Task>): ListEntry[] {
+	if (held.size === 0) return entries;
+	const out = entries.slice();
+	last.forEach((entry, i) => {
+		if (!held.has(entry.task.id)) return;
+		const task = tasks.get(entry.task.id) ?? entry.task;
+		out.splice(Math.min(i, out.length), 0, task === entry.task ? entry : { ...entry, task });
+	});
+	return out;
+}
+
+/** The rows to draw for a list that is only its rows (a dashboard block): `entries` with the held rows in their places. */
+export function useShownWithHeld(entries: ListEntry[], tasks: ReadonlyMap<ID, Task>, win?: Window): ListEntry[] {
+	const held = useLingeringShown(entries, tasks, win);
+	const shown = useRef<ListEntry[]>([]);
+	shown.current = withHeld(entries, shown.current, held, tasks);
+	return shown.current;
 }
