@@ -98,7 +98,13 @@ It is a normal Obsidian panel. Drag it to either side, above or below another pa
 
 A completed or deleted task leaves the panel. **Undo** or restoring it brings it back, unless you pinned or unpinned a task in the meantime. A repeating task stays pinned when you complete it.
 
-The button after the count, **Companion**, chooses who keeps your pinned tasks company: **Stub**, **Acorn**, **Drop**, **Newt** or **None**.
+A small companion visits the panel. It climbs up to the checkbox of a pinned task, sits there for five minutes and says a line now and then. It comes by itself when a task has been pinned for two hours or longer, at most once an hour and only while you can see the panel. With more than one such task, it goes to the one with the highest priority.
+
+- To choose who it is, click **Companion**, the button after the count, and pick **Stub**, **Acorn**, **Drop** or **Newt**. The one you pick comes at once. Pick **None** to turn it off.
+- Your clicks go through it, so the checkbox under it works as always. Touch it with the pointer and it falls off.
+- Complete its task and it cheers, then leaves.
+
+If your system is set to reduce motion, it fades in and out instead of climbing and falling.
 
 ## Duplicate or delete a task
 

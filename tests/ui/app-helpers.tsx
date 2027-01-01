@@ -26,9 +26,9 @@ export function unmountAll(): void {
 	for (const undo of cleanups.splice(0).reverse()) undo();
 }
 
-/** Fakes `setTimeout` and `clearTimeout` while keeping `Date` real (the harness has its own clock). */
+/** Fakes the timeouts and intervals while keeping `Date` real (the harness has its own clock). */
 export function fakeTimers(): void {
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
 }
 
 /**

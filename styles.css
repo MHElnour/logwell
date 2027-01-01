@@ -9457,6 +9457,106 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	top: -3px;
 }
 
+/* The visit: a layer over the list that takes no clicks. */
+.checkpoint-view .cp-pins {
+	position: relative;
+}
+
+.checkpoint-view .cp-pins .cp-companion-layer {
+	position: absolute;
+	inset: 0 0 auto;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.checkpoint-view .cp-pins .cp-companion,
+.checkpoint-view .cp-pins .cp-companion-fx {
+	position: absolute;
+	top: 0;
+	left: 0;
+}
+
+.checkpoint-view .cp-pins .cp-companion {
+	width: 28px;
+	height: 28px;
+	transform-origin: 50% 100%;
+}
+
+.checkpoint-view .cp-pins .cp-companion .cp-art {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+/* Each moving part turns about its own joint. */
+.checkpoint-view .cp-pins .cp-companion [class^="c-"] {
+	transform-box: fill-box;
+	transform-origin: 50% 50%;
+}
+
+.checkpoint-view .cp-pins .cp-companion .c-arm-l {
+	transform-origin: 85% 20%;
+}
+
+.checkpoint-view .cp-pins .cp-companion .c-arm-r {
+	transform-origin: 15% 20%;
+}
+
+.checkpoint-view .cp-pins .cp-companion .is-leave .c-arm-r {
+	transform-origin: 10% 85%;
+}
+
+.checkpoint-view .cp-pins .cp-companion :is(.c-leg-l, .c-leg-r) {
+	transform-origin: 50% 10%;
+}
+
+.checkpoint-view .cp-pins .cp-companion .c-leaf {
+	transform-origin: 0% 95%;
+}
+
+.checkpoint-view .cp-pins .cp-companion .c-tail {
+	transform-origin: 95% 15%;
+}
+
+.checkpoint-view .cp-pins .cp-companion-fx {
+	transform-origin: 50% 90%;
+}
+
+.checkpoint-view .cp-pins .cp-companion-bubble {
+	position: absolute;
+	box-sizing: border-box;
+	display: flex;
+	height: 22px;
+	padding: 0 7px;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: 7px;
+	background: var(--cp-surface-pop);
+	box-shadow: 0 2px 7px var(--background-modifier-box-shadow);
+	color: var(--text-normal);
+	font-size: 12px;
+	line-height: 20px;
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-pins .cp-companion-bubble > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Its tail points at the speaker. */
+.checkpoint-view .cp-pins .cp-companion-bubble::before {
+	content: "";
+	position: absolute;
+	top: 7px;
+	left: -4px;
+	width: 6px;
+	height: 6px;
+	border-bottom: 1px solid var(--background-modifier-border-hover);
+	border-left: 1px solid var(--background-modifier-border-hover);
+	background: var(--cp-surface-pop);
+	transform: rotate(45deg);
+}
 /* == end #385 companion == */
 
 /* == Issue #6 TickTick sync == */
