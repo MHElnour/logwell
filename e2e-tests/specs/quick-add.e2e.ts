@@ -60,9 +60,10 @@ describe("Quick Add natural language", function () {
 		const modal = await openQuickAdd();
 		await title(modal).setValue("Draft [[Roadmap]]");
 		await chip(modal, "note").$(".cp-qa-chip-main").click();
-		const select = modal.$(".cp-qa-panel select");
-		await select.waitForExist({ timeout: 5000 });
-		await select.selectByVisibleText("Projects/Roadmap.md");
+		const field = modal.$(".cp-qa-panel .cp-choice-field");
+		await field.waitForExist({ timeout: 5000 });
+		await field.click();
+		await modal.$('.cp-qa-panel [data-option="Projects/Roadmap.md"]').click();
 		await modal.$(".cp-qa-panel .cp-qa-apply").click();
 		await title(modal).click();
 		await browser.keys("Enter");

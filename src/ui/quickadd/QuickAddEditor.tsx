@@ -1,13 +1,15 @@
-import { ICON, categoryText } from "../icons";
+import { ICON } from "../icons";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WeekStart } from "../../domain/types";
 import { clamp } from "../../domain/text";
 import type { Chip } from "../../parsing";
-import { Icon, type IconHost, SelectOptions, SrOnly, isUndoKey } from "../common";
+import { ChoiceField } from "../ChoiceField";
+import { Icon, type IconHost, SrOnly, isUndoKey } from "../common";
 import { specFromInputs, specInputs } from "../format";
 import { useUniqueId } from "../hooks";
 import type { UiHost } from "../host";
+import { type Option, listOptions } from "../OptionList";
 import { isFocusLost, onPressOutside, popoverKeyDown } from "../popoverKeys";
 import { chipActionHint, chipHint, chipLabel } from "./chipLabels";
 import { DatePopover, MorePopover } from "./AddBarPopovers";
@@ -65,7 +67,7 @@ export function QuickAddEditor(props: {
 		const root = rootRef.current;
 		if (root === null || (target.kind === "tool" && target.ifLost === true && !isFocusLost(root.ownerDocument))) return;
 		let el: HTMLElement | null = inputRef.current;
-		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel select, .cp-qa-panel input");
+		if (target.kind === "panel") el = root.querySelector<HTMLElement>(".cp-qa-panel .cp-choice-field, .cp-qa-panel input");
 		else if (target.kind === "tool") el = root.querySelector<HTMLElement>(`.cp-qa-tool[data-tool="${target.tool}"]`);
 		// All fields is beside the bar, in the form. A note typed in the text takes the link's place, without a button.
 		else if (target.kind === "noteLink") el = root.closest(".cp-quick-add")?.querySelector<HTMLElement>(".cp-quick-add-note .cp-field-action") ?? el;
@@ -282,7 +284,7 @@ export function QuickAddEditor(props: {
 					{model.message}
 				</div>
 			)}
-			{open !== undefined && <ChipPanel key={open.id} model={model} chip={open} />}
+			{open !== undefined && <ChipPanel key={open.id} model={model} chip={open} host={props.host} />}
 		</div>
 	);
 }
@@ -340,13 +342,30 @@ function mirrorSegments(input: string, chips: readonly Chip[]): ComponentChildre
 }
 
 /** The picker or editor of one chip. It is part of the same form, never a second dialog. */
-function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
+function ChipPanel({ model, chip, host }: { model: QuickAddModel; chip: Chip; host: IconHost }) {
 	const titleId = useUniqueId("cp-qa-panel-title");
+	const labelId = useUniqueId("cp-qa-panel-label");
 	const kind = model.panelKind(chip);
-	const selectRef = useRef<HTMLSelectElement>(null);
+	/** What was picked in the field; Apply and Enter take it. */
+	const [picked, setPicked] = useState<string | null>(null);
 	const dateRef = useRef<HTMLInputElement>(null);
 	const timeRef = useRef<HTMLInputElement>(null);
 	if (kind === null) return null;
+
+	let options: Option<string>[] = [];
+	let initial = "";
+	if (kind === "alternatives") {
+		options = (chip.alternatives ?? []).map((a, i) => ({ id: String(i), label: a.label }));
+		initial = "0";
+	} else if (kind === "categories") {
+		options = listOptions(host, model.env.app.categories.list());
+		initial = model.pickerCategory();
+	} else if (kind === "candidates") {
+		options = (chip.candidates ?? []).map((p) => ({ id: p, label: p, title: p }));
+		initial = options[0]?.id ?? "";
+	}
+	// An option that is gone meanwhile, such as a removed list, leaves the first choice.
+	const value = (options.find((o) => o.id === (picked ?? initial)) ?? options[0])?.id ?? "";
 
 	const apply = () => {
 		if (kind === "edit") {
@@ -355,7 +374,6 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 			model.setChipDate(chip, spec);
 			return;
 		}
-		const value = selectRef.current?.value ?? "";
 		if (kind === "alternatives") {
 			const alt = chip.alternatives?.[Number(value)];
 			if (alt?.rule !== undefined) model.setChipRule(chip, alt.rule);
@@ -364,9 +382,13 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 		else model.pickNote(chip, value);
 	};
 
-	/** Enter in a field applies; on a button it is a click. The panel has the focus after a press on its text or a gap. */
+	/** Enter in a field applies; on another button it is a click. The panel has the focus after a press on its text or a gap. */
 	const onKeyDown = (e: KeyboardEvent) => {
-		if (e.key === "Enter" && !e.isComposing && (e.target as Element).matches("input, select")) apply();
+		if (e.key === "Enter" && !e.isComposing && (e.target as Element).matches("input, .cp-choice-field")) {
+			// The field is a button: without this, Enter would open its list too.
+			e.preventDefault();
+			apply();
+		}
 		popoverKeyDown(e, null, () => model.closePanel());
 	};
 
@@ -397,25 +419,11 @@ function ChipPanel({ model, chip }: { model: QuickAddModel; chip: Chip }) {
 			</>
 		);
 	} else {
-		let options: { value: string; label: string }[];
-		let initial: string;
-		if (kind === "alternatives") {
-			options = (chip.alternatives ?? []).map((a, i) => ({ value: String(i), label: a.label }));
-			initial = "0";
-		} else if (kind === "categories") {
-			options = model.env.app.categories.list().map((c) => ({ value: c.id, label: categoryText(c) }));
-			initial = model.pickerCategory();
-		} else {
-			options = (chip.candidates ?? []).map((p) => ({ value: p, label: p }));
-			initial = options[0]?.value ?? "";
-		}
 		body = (
-			<label class="cp-field">
-				<span>{kind === "categories" ? "List" : kind === "candidates" ? "Note" : "Value"}</span>
-				<select ref={selectRef} class="dropdown">
-					<SelectOptions options={options} chosen={initial} />
-				</select>
-			</label>
+			<div class="cp-field">
+				<span id={labelId}>{kind === "categories" ? "List" : kind === "candidates" ? "Note" : "Value"}</span>
+				<ChoiceField host={host} labelledBy={labelId} options={options} value={value} onPick={setPicked} />
+			</div>
 		);
 	}
 

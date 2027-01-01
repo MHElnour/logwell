@@ -46,7 +46,7 @@ If you also typed a time such as `at 7`, each day comes at 07:00 or 19:00.
 
 ## Fix an unknown list or note
 
-Logwell never creates a list from text, so an `@list` that does not exist stops the save. Press Enter and a picker opens with Inbox selected. Choose a list and the task is saved.
+Logwell never creates a list from text, so an `@list` that does not exist stops the save. Press Enter and a **List** field opens with Inbox in it. Click the field to choose another list, then click **Apply** or press Enter, and the task is saved.
 
 A `[[note]]` that matches several notes shows how many, and you can open the chip to choose one. If you save without a choice, the task has no note and the text stays in the title.
 
@@ -70,7 +70,7 @@ In the Quick add task window, **All fields** lists these:
 
 - **Date**, with **Time** beside it. **Time** needs a date first.
 - **Deadline**, **Repeat** and **Duration (min)**.
-- **List**, **Matrix** (**Urgent** and **Important**) and **Tags**.
+- **List**, **Matrix** (**Urgent** and **Important**) and **Tags**. Click **List** to open your lists, each with its icon.
 - **Note** (**Link existing note**).
 
 A repeating task has no deadline. If you add both, the task is saved without the deadline, and a notice tells you.

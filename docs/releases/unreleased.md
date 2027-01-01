@@ -27,6 +27,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#282) **New access key** now says that Logwell never sends note text to an AI app. An app that can open files on your computer can still read your notes by itself.
 - (#282) A connected AI app can make as many calls as it needs. The limit of 120 calls a minute is gone.
 - (#282) The description of the Claude Desktop extension now says that it can also change tasks. An installed extension keeps working, so you do not have to install it again.
+- (#344) A short list, such as **List** in the Quick add task window, now opens in the same small card as elsewhere in Logwell instead of your system's dropdown. The same goes for the choice a Quick Add chip asks you to make and for **On the** in a custom monthly repeat.
 
 ## Fixed
 

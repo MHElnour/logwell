@@ -14,6 +14,20 @@ export interface PopoverLook {
 	focus?: string;
 }
 
+/** What closes each open popover of a line, as Escape does. */
+const closers = new WeakMap<Element, () => void>();
+
+/**
+ * Closes the popover of a line that is open in `root`, as Escape does; true when there was one. For a window that gets
+ * Escape before the popover does.
+ */
+export function closeLinePopover(root: ParentNode): boolean {
+	const pop = root.querySelector(".cp-line-pop");
+	const close = pop === null ? undefined : closers.get(pop);
+	close?.();
+	return close !== undefined;
+}
+
 /** Gives the focus to the button that opens the popover of `line`: `button`, or its first one with `aria-haspopup`. */
 export function focusOpener(line: HTMLElement, button = "[aria-haspopup]"): void {
 	line.querySelector<HTMLElement>(button)?.focus({ preventScroll: true });
@@ -33,6 +47,8 @@ export function LinePopover(props: PopoverLook & {
 	head?: ComponentChildren;
 	/** Keeps clear of the line: with little room it is less high, not laid over the line. For a list, which scrolls anyway. */
 	shrinks?: boolean;
+	/** Does not hang out of the left side of the surface it is in: see `usePopoverFit`. */
+	inSurface?: boolean;
 	/** The focus stays in the field it opened with: a press on a row, a scrollbar or an empty part does not take it. */
 	keepsFocus?: boolean;
 	/**
@@ -46,18 +62,23 @@ export function LinePopover(props: PopoverLook & {
 }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const onClose = useStableCallback(props.onClose);
+	const dismiss = useStableCallback(() => {
+		props.onEscape?.();
+		props.onClose();
+	});
 	// Declared first: the focus leaves the popover while it is still shown, so an entry that waits is saved as on any other leaving.
 	useLayoutEffect(() => {
 		const pop = ref.current;
 		const line = pop?.parentElement;
 		if (pop == null || line == null) return;
+		closers.set(pop, dismiss);
 		// Opened from elsewhere ("Edit repeat…" in a row menu), the line can be out of sight.
 		line.scrollIntoView({ block: "nearest" });
 		return () => {
 			if (pop.contains(pop.ownerDocument.activeElement)) focusOpener(line, props.fromMenu);
 		};
 	}, []);
-	usePopoverFit(ref, onClose, GAP, props.shrinks !== true);
+	usePopoverFit(ref, onClose, GAP, props.shrinks !== true, props.inSurface);
 	useLayoutEffect(() => {
 		const pop = ref.current;
 		if (pop === null) return;

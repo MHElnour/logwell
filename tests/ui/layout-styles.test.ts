@@ -334,14 +334,7 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-quick-add-modal .cp-field-date .cp-field-control {")).toMatch(/flex-wrap:\s*wrap/);
 	});
 
-	it("#247: All fields keeps Obsidian's dropdown arrow on List and hides the picker button of a disabled time", () => {
-		const shared = cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]),');
-		expect(shared).not.toMatch(/(^|[\s;])padding:/);
-		const select = cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown {");
-		expect(select).not.toMatch(/(^|[\s;])padding:/);
-		expect(select).not.toMatch(/padding-(right|inline-end):/);
-		// Hover and focus never wipe Obsidian's arrow background-image.
-		expect(cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown:focus,')).not.toMatch(/(^|[\s;])background:/);
+	it("#247: All fields keeps a date as wide as its value and hides the picker button of a disabled time", () => {
 		expect(cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"]) {')).toMatch(/width:\s*auto/);
 		expect(cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields input[type="time"]:disabled::-webkit-calendar-picker-indicator {')).toMatch(/display:\s*none/);
 	});

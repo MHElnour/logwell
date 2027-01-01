@@ -114,19 +114,6 @@ export function TaskCheckbox(props: { done: boolean; title: string; onToggle: ()
 	);
 }
 
-/** The options of a select, with the `chosen` one selected when it is drawn. */
-export function SelectOptions({ options, chosen }: { options: readonly { value: string; label: string }[]; chosen: string }) {
-	return (
-		<>
-			{options.map((o) => (
-				<option key={o.value} value={o.value} selected={o.value === chosen}>
-					{o.label}
-				</option>
-			))}
-		</>
-	);
-}
-
 /** The icon of a list (no list is Inbox): its Lucide name or a legacy emoji. */
 export function CategoryIcon({ host, list }: { host: IconHost; list: { icon: string | null; isInbox: boolean } | undefined }) {
 	const icon = listIcon(list);

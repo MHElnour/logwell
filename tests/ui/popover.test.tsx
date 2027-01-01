@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
+import { ChoiceField } from "../../src/ui/ChoiceField";
 import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
 import { limitHeldEnter, popoverKeyDown } from "../../src/ui/popoverKeys";
-import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, flushEffects, keydown, morePop, moreTool, mountNode, mountQuickForm, popDay, pressFocused, q, settle, text, unmountAll } from "./app-helpers";
+import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, flushEffects, keydown, morePop, moreTool, mountNode, mountQuickForm, openChoice, popDay, pressFocused, q, rect, settle, text, unmountAll } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -271,8 +273,61 @@ describe("the popover layer", () => {
 			["never starts left of the 8 px margin", { anchorRight: 200, width: 336, viewportWidth: 1200 }, 8],
 			["never ends right of the 8 px margin", { anchorRight: 1300, width: 336, viewportWidth: 1200 }, 1200 - 8 - 336],
 			["a popover wider than the window starts at the margin", { anchorRight: 300, width: 400, viewportWidth: 320 }, 8],
+			["stays right-aligned when that keeps it inside its surface", { anchorRight: 900, width: 180, viewportWidth: 1200, within: { surfaceLeft: 665, anchorLeft: 848 } }, 720],
+			["may start on its surface's left edge", { anchorRight: 400, width: 180, viewportWidth: 1200, within: { surfaceLeft: 220, anchorLeft: 348 } }, 220],
+			["is left-aligned to the anchor when right-aligned would leave its surface", { anchorRight: 334, width: 180, viewportWidth: 1024, within: { surfaceLeft: 233, anchorLeft: 261 } }, 261],
+			["left-aligned, still never ends right of the 8 px margin", { anchorRight: 150, width: 180, viewportWidth: 240, within: { surfaceLeft: 20, anchorLeft: 90 } }, 240 - 8 - 180],
+			["left-aligned, still never starts left of the 8 px margin", { anchorRight: 60, width: 180, viewportWidth: 1200, within: { surfaceLeft: 0, anchorLeft: 2 } }, 8],
 		])("%s", (_name, box, left) => {
 			expect(alignPopover(box)).toBe(left);
+		});
+	});
+
+	describe("#344: a popover that stays inside its surface", () => {
+		/** A field near the left of a surface that starts 200 px into the window: right-aligned, 180 px would leave it. */
+		function mountAtLeftOf(surface: string, child: ComponentChildren): HTMLElement {
+			fakePopoverApi();
+			vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+				if (this.classList.contains("cp-pop")) return rect(0, 0, 180, 100);
+				if (this.classList.contains(surface)) return rect(200, 0, 600, 700);
+				if (this.matches(".cp-choice, .anchor")) return rect(220, 100, 290, 130);
+				return rect(0, 0, 1000, 700);
+			});
+			// The plugin's own container around the surface starts at the window's edge.
+			return mountNode(
+				<div class={surface === "cp-root" ? undefined : "cp-root"}>
+					<div class={surface}>{child}</div>
+				</div>,
+			);
+		}
+
+		it.each([
+			["the Quick add window", "cp-root"],
+			["the details panel", "cp-details-pane"],
+			["the add bar's date popover", "cp-date-pop"],
+		])("the card of a short list at the left of %s is left-aligned to its field", async (_name, surface) => {
+			const root = mountAtLeftOf(
+				surface,
+				<div>
+					<span id="label">List</span>
+					<ChoiceField host={{ setIcon: () => undefined }} labelledBy="label" options={[{ id: "a", label: "Inbox" }]} value="a" onPick={() => undefined} />
+				</div>,
+			);
+			await openChoice(q<HTMLButtonElement>(root, ".cp-choice-field"));
+			expect(prop(q(root, ".cp-choice-pop"), "--cp-pop-left")).toBe("220px");
+		});
+
+		it("any other popover of a line stays right-aligned", async () => {
+			const root = mountAtLeftOf(
+				"cp-details-pane",
+				<div class="anchor">
+					<LinePopover titleId="t" onClose={() => undefined}>
+						<button type="button">One</button>
+					</LinePopover>
+				</div>,
+			);
+			await settle();
+			expect(prop(q(root, ".cp-line-pop"), "--cp-pop-left")).toBe(`${290 - 180}px`);
 		});
 	});
 

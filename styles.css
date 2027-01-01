@@ -2122,6 +2122,63 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	width: var(--cp-pop-anchor-w, 100%);
 }
 
+/* The field of a short list, in place of a system dropdown, and the card it opens. */
+.cp-root .cp-pop-line {
+	position: relative;
+	min-width: 0;
+}
+
+.cp-root .cp-choice {
+	display: inline-flex;
+	max-width: 100%;
+	vertical-align: middle;
+}
+
+.cp-root .cp-choice-field {
+	display: inline-flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	font-weight: var(--font-normal);
+	cursor: pointer;
+}
+
+.cp-root .cp-choice-field:disabled {
+	cursor: default;
+}
+
+.cp-root .cp-choice-field .cp-icon svg {
+	width: 12px;
+	height: 12px;
+	color: var(--text-muted);
+}
+
+/* Every option in one place: the field is as wide as the longest. */
+.cp-root .cp-choice-values {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
+	text-align: start;
+}
+
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-values {
+	text-align: end;
+}
+
+.cp-root .cp-choice-value {
+	grid-area: 1 / 1;
+	overflow: hidden;
+	visibility: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cp-root .cp-choice-value.is-shown {
+	visibility: visible;
+}
+
 /* A line of the fields card is inside the card's border: its popover reaches over that, to the card's edges. */
 .checkpoint-view .cp-prop > .cp-pop.cp-line-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) + 2 * var(--border-width));
@@ -2136,6 +2193,15 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 /* The options of List and Matrix stand under the row's value: what the check column takes is left of it. */
 .checkpoint-view .cp-pop.cp-line-pop.cp-list-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) - var(--cp-details-label) - 6px);
+}
+
+/* The card of a short list: as wide as its field, and no narrower than its options need. */
+.cp-root .cp-pop.cp-line-pop.cp-choice-pop {
+	width: max(var(--cp-pop-anchor-w, 100%), 180px);
+}
+
+.cp-root .cp-choice-pop > .cp-pop-body {
+	padding: 5px;
 }
 
 /* A list to pick one of. */
@@ -2780,7 +2846,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]),
-.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown,
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-field,
 .checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-action {
 	box-sizing: border-box;
 	min-width: 0;
@@ -2797,6 +2863,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]),
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-field,
 .checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-action {
 	padding: 0 7px;
 }
@@ -2829,15 +2896,6 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	text-align: end;
 }
 
-/* Keep Obsidian's inline-end padding for the dropdown arrow in all states. */
-.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown {
-	padding-top: 0;
-	padding-bottom: 0;
-	padding-inline-start: 7px;
-	text-align: end;
-	cursor: pointer;
-}
-
 .checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-action {
 	overflow: hidden;
 	color: var(--text-muted);
@@ -2848,7 +2906,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 @media (hover: hover) {
 	.checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]):not(:disabled):hover,
-	.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown:not(:disabled):hover,
+	.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-field:not(:disabled):hover,
 	.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-action:hover {
 		background-color: var(--background-modifier-hover);
 		border-color: var(--background-modifier-border);
@@ -2860,7 +2918,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]):focus,
-.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown:focus,
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-field:focus,
 .checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-action:focus {
 	background-color: var(--background-modifier-form-field);
 	border-color: var(--cp-accent-border);
@@ -2868,14 +2926,14 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]):focus-visible,
-.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown:focus-visible,
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-field:focus-visible,
 .checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-action:focus-visible {
 	outline: 2px solid var(--cp-accent);
 	outline-offset: 1px;
 }
 
 .checkpoint-quick-add-modal .cp-quick-add-fields input:disabled,
-.checkpoint-quick-add-modal .cp-quick-add-fields select:disabled {
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-field-control .cp-choice-field:disabled {
 	color: var(--text-faint);
 	opacity: 0.6;
 	cursor: default;
@@ -2935,25 +2993,29 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 .cp-root .cp-qa-panel .cp-field {
 	display: flex;
 	flex-direction: column;
+	min-width: 0;
+	max-width: 100%;
 	gap: var(--size-2-1);
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
 }
 
-.cp-root .cp-qa-panel .cp-field select.dropdown {
-	background-color: var(--background-modifier-form-field);
+.cp-root .cp-qa-panel .cp-field .cp-choice-field {
+	height: 30px;
+	padding: 0 8px 0 10px;
 	border: var(--input-border-width) solid var(--background-modifier-border);
 	box-shadow: none;
+	background-color: var(--background-modifier-form-field);
 }
 
 @media (hover: hover) {
-	.cp-root .cp-qa-panel .cp-field select.dropdown:not(:disabled):hover {
+	.cp-root .cp-qa-panel .cp-field .cp-choice-field:not(:disabled):hover {
 		background-color: var(--background-modifier-form-field-hover);
 		border-color: var(--background-modifier-border-hover);
 	}
 }
 
-.cp-root .cp-qa-panel .cp-field select.dropdown:focus-visible {
+.cp-root .cp-qa-panel .cp-field .cp-choice-field:focus-visible {
 	border-color: var(--background-modifier-border-focus);
 	box-shadow: 0 0 0 var(--input-border-width-focus) var(--background-modifier-border-focus);
 }
@@ -9688,41 +9750,23 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 .cp-root .cp-repeat-select {
-	position: relative;
 	display: inline-flex;
 	align-items: center;
 	min-width: 0;
 	height: calc(var(--cp-details-field) - 6px + var(--cp-repeat-more) * 0.375);
 }
 
-.cp-root .cp-pop .cp-repeat-select select {
-	min-width: 0;
-	max-width: 100%;
+.cp-root .cp-pop .cp-repeat-select .cp-choice-field {
 	height: 100%;
-	padding: 0 22px 0 9px;
-	border: 0;
+	padding: 0 6px 0 9px;
 	border-radius: 6px;
-	box-shadow: none;
 	background: var(--background-modifier-hover);
-	color: inherit;
 	font-size: 0.96em;
 	font-weight: var(--font-normal);
-	text-overflow: ellipsis;
-	appearance: none;
-	field-sizing: content;
-	cursor: pointer;
 }
 
-.cp-root .cp-repeat-select .cp-icon {
-	position: absolute;
-	inset-inline-end: 6px;
-	color: var(--text-muted);
-	pointer-events: none;
-}
-
-.cp-root .cp-repeat-select .cp-icon svg {
-	width: 12px;
-	height: 12px;
+.cp-root .cp-repeat-select .cp-choice {
+	height: 100%;
 }
 
 .cp-root .cp-pop .cp-repeat-switch {
