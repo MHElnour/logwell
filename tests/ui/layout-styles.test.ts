@@ -694,7 +694,6 @@ describe("shared bordered button and dialog form styles", () => {
 		expect(warn).toMatch(/color:\s*var\(--cp-red-text\)/);
 		expect(warn).toMatch(/font-weight:\s*var\(--font-medium\)/);
 		expect(bare).not.toContain(".checkpoint-view .cp-bordered-button:focus-visible");
-		expect(cssBlock(".checkpoint-view .cp-toggle-chip.is-on {")).not.toContain("border-color");
 	});
 
 	it("#247: dialog form styles live once on .checkpoint-icon-picker with no duplicate swatch, label, error or action rules", () => {

@@ -155,37 +155,30 @@ export function SearchSection(props: {
 					{searching && <span class="cp-count-pill">{results.tasks.length}</span>}
 				</header>
 				<div class="cp-search-box">
-					<input
-						type="search"
-						placeholder="Search tasks, lists and habits"
-						aria-label="Search tasks, lists and habits"
-						value={ui.query}
-						onInput={(e) => {
-							// Read now: the updater runs after the event is done.
-							const query = e.currentTarget.value;
-							setUi((s) => ({ ...s, query }));
-						}}
-					/>
-					<FilterBar
-						host={host}
-						state={state}
-						filter={ui.filter}
-						defaultStatus="all"
-						onChange={(filter) => setUi((s) => ({ ...s, filter }))}
-						leading={
-							<label class="cp-checkbox-label">
-								<input
-									type="checkbox"
-									checked={ui.includeNotes}
-									onChange={(e) => {
-										const includeNotes = e.currentTarget.checked;
-										setUi((s) => ({ ...s, includeNotes }));
-									}}
-								/>
-								Also search description notes
-							</label>
-						}
-					/>
+					<FilterBar host={host} state={state} ctx={ctx} filter={ui.filter} defaultStatus="all" onChange={(filter) => setUi((s) => ({ ...s, filter }))}>
+						<input
+							type="search"
+							placeholder="Search tasks, lists and habits"
+							aria-label="Search tasks, lists and habits"
+							value={ui.query}
+							onInput={(e) => {
+								// Read now: the updater runs after the event is done.
+								const query = e.currentTarget.value;
+								setUi((s) => ({ ...s, query }));
+							}}
+						/>
+						<label class="cp-checkbox-label">
+							<input
+								type="checkbox"
+								checked={ui.includeNotes}
+								onChange={(e) => {
+									const includeNotes = e.currentTarget.checked;
+									setUi((s) => ({ ...s, includeNotes }));
+								}}
+							/>
+							Also search description notes
+						</label>
+					</FilterBar>
 				</div>
 				{!searching ? (
 					<EmptyState host={host} icon={ICON.railSearch} text="Type to search task titles, list names and habit names." />

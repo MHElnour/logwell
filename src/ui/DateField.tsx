@@ -37,6 +37,8 @@ export const problemProps = (problem: string | null, id: string) => ({
 export function DateField(props: {
 	host: IconHost;
 	inputRef: Ref<HTMLInputElement>;
+	/** The accessible name of the line; "Type a date" without it. */
+	label?: string;
 	placeholder: string;
 	text: string;
 	/** Why the text cannot be used, or null. */
@@ -52,7 +54,7 @@ export function DateField(props: {
 			<input
 				ref={props.inputRef}
 				type="text"
-				aria-label="Type a date"
+				aria-label={props.label ?? "Type a date"}
 				placeholder={props.placeholder}
 				autocomplete="off"
 				spellcheck={false}

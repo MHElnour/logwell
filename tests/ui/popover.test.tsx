@@ -7,7 +7,7 @@ import { ChoiceField } from "../../src/ui/ChoiceField";
 import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
 import { limitHeldEnter, popoverKeyDown } from "../../src/ui/popoverKeys";
-import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, flushEffects, keydown, morePop, moreTool, mountNode, mountQuickForm, openChoice, popDay, pressFocused, q, rect, settle, text, unmountAll } from "./app-helpers";
+import { type PopoverLayout, byLabel, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, filterPill, flushEffects, keydown, mountApp, morePop, moreTool, mountNode, mountQuickForm, openChoice, popDay, pressFocused, q, rect, settle, text, unmountAll } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -334,6 +334,24 @@ describe("the popover layer", () => {
 			await settle();
 			expect(prop(q(root, ".cp-line-pop"), "--cp-pop-left")).toBe(`${290 - 180}px`);
 		});
+	});
+
+	it.each([
+		["opens under its pill", 1024, 312],
+		["stays inside the page where its pill is near the right edge", 500, 500 - 220],
+	])("#381: a Search card %s", async (_name, pageRight, left) => {
+		fakePopoverApi();
+		// The page starts where the sidebar ends.
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+			if (this.matches(".cp-filter-pop")) return rect(0, 0, 220, 100);
+			if (this.matches(".cp-main")) return rect(220, 0, pageRight, 700);
+			if (this.matches(".cp-filter-pill")) return rect(312, 238, 373, 268);
+			return rect(0, 0, 1000, 700);
+		});
+		const m = await mountApp();
+		await click(byLabel(m.root, "Search"));
+		await openChoice(filterPill(m.root, "Status"));
+		expect(prop(q(m.root, ".cp-filter-pop"), "--cp-pop-left")).toBe(`${left}px`);
 	});
 
 	describe("#85: following the anchor", () => {

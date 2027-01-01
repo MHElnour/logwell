@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppMount, click, fakeTimers, mountApp, settle, typeInto } from "./app-helpers";
+import { type AppMount, byLabel, choose, click, day, fakeTimers, filterCard, filterPill, labelledBy, mountApp, openChoice, popDay, pressFocused, pressKey, q, qa, settle, text, typeInto } from "./app-helpers";
 import { input as habitInput } from "./habits-helpers";
 
 // Search's "Also search description notes" reads linked notes only while Search is shown: when the query or
@@ -258,13 +258,21 @@ describe("#16: Search note reads", () => {
 });
 
 describe("#247: Search layout and result rows", () => {
-	it("#247: places the description notes toggle and filter button in one row under the search input", async () => {
+	it("places the description notes toggle and then the filter pills under the search input", async () => {
 		const m = await mountApp();
 		await openSearch(m);
-		const box = m.root.querySelector(".cp-search-box")!;
-		const row = box.querySelector(".cp-filter-toggle-row")!;
-		expect(row.querySelector('input[type="checkbox"]')).not.toBeNull();
-		expect(row.querySelector('[aria-label="Show filters"]')).not.toBeNull();
+		const controls = qa(m.root, ".cp-search-box input, .cp-search-box button");
+		expect(controls.map((c) => c.getAttribute("aria-label") ?? labelledBy(c) ?? c.parentElement!.textContent)).toEqual([
+			"Search tasks, lists and habits",
+			"Also search description notes",
+			"Lists, off",
+			"Date, off",
+			"Status, off",
+			"Note, off",
+			"Priority, off",
+			"Matrix, off",
+			"Sort by, off",
+		]);
 	});
 
 	it("#247: renders found lists and habits as quiet rows with their icon and color, keeps Archived outside the button, and clicking still opens them", async () => {
@@ -309,5 +317,302 @@ describe("#247: Search layout and result rows", () => {
 		await click(group().querySelector(".cp-completed-toggle"));
 		expect(group().querySelectorAll(".cp-task-row")).toHaveLength(25);
 		expect(group().querySelector(".cp-completed-more")).toBeNull();
+	});
+});
+
+/**
+ * Search with "pay" typed and four tasks that each kind of filter tells apart; today is Thursday, October 1, 2026.
+ * "Pay fee" is completed.
+ */
+async function setupFilters() {
+	const m = await mountApp();
+	const { tasks, tags, categories } = m.h.app;
+	const home = await categories.create("Home");
+	await tags.create("money");
+	await tags.create("phone");
+	await tasks.create({ title: "Pay tax", deadline: day("2026-10-20"), important: true });
+	await tasks.create({ title: "Pay bill", priority: 3, tagKeys: ["money", "phone"], scheduled: day("2026-10-01"), urgent: true });
+	await tasks.create({ title: "Pay rent", categoryId: home.id, priority: 1, tagKeys: ["money"], scheduled: day("2026-09-28"), urgent: true, important: true, notePath: "rent.md" });
+	await tasks.complete((await tasks.create({ title: "Pay fee" })).task.id);
+	await settle();
+	await openSearch(m);
+	await type(m, "pay");
+	return m;
+}
+
+const ALL_OPEN = ["Pay bill", "Pay rent", "Pay tax"];
+/** The titles of the results that are drawn: the open ones, or the completed ones when there is no other. */
+const found = (m: AppMount) => qa(m.root, ".cp-search .cp-task-row .cp-task-title").map((t) => text(t));
+const pillName = (m: AppMount, name: string) => labelledBy(filterPill(m.root, name));
+const options = () => qa(document.body, ".cp-filter-bar [role=option]");
+const option = (label: string) => options().find((o) => text(o) === label)!;
+const selected = () => options().filter((o) => o.getAttribute("aria-selected") === "true").map((o) => text(o));
+
+describe("Search filters", () => {
+	it.each([
+		["a list", "Lists", "Home", ["Pay rent"], "Lists, 1 selected"],
+		["a tag", "Tags", "#phone", ["Pay bill"], "Tags, 1 selected"],
+		["overdue", "Date", "Overdue", ["Pay rent"], "Date, Overdue"],
+		["today", "Date", "Today", ["Pay bill"], "Date, Today"],
+		["the next seven days", "Date", "Next 7 days", ["Pay bill"], "Date, Next 7 days"],
+		["no date", "Date", "No date", ["Pay fee"], "Date, No date"],
+		["open tasks", "Status", "Open", ALL_OPEN, "Status, Open"],
+		["completed tasks", "Status", "Completed", ["Pay fee"], "Status, Completed"],
+		["a description note", "Note", "Has a note", ["Pay rent"], "Note, Has a note"],
+		["no description note", "Note", "No note", ["Pay bill", "Pay tax"], "Note, No note"],
+		["a priority", "Priority", "High", ["Pay rent"], "Priority, 1 selected"],
+		["a matrix quadrant", "Matrix", "Urgent, not important", ["Pay bill"], "Matrix, 1 selected"],
+	])("narrows the results to %s through its pill", async (_kind, pill, label, titles, name) => {
+		const m = await setupFilters();
+		expect(found(m)).toEqual(ALL_OPEN);
+		await choose(filterPill(m.root, pill), label);
+		expect(found(m)).toEqual(titles);
+		expect(pillName(m, pill)).toBe(name);
+	});
+
+	it("#381: names each pill without an aria-label, which Obsidian would show as a tooltip", async () => {
+		const m = await setupFilters();
+		expect(qa(m.root, ".cp-filter-bar .cp-filter-pill-main[aria-label]")).toEqual([]);
+		expect(pillName(m, "Status")).toBe("Status, off");
+		// The name's text stands inside the button only, so that it is read once.
+		const pill = filterPill(m.root, "Status");
+		const outside = pill.parentElement!.cloneNode(true) as HTMLElement;
+		outside.querySelector("button")!.remove();
+		expect(outside.textContent).not.toContain("Status, off");
+	});
+
+	it("sorts by priority through the Sort by pill", async () => {
+		const m = await setupFilters();
+		await choose(filterPill(m.root, "Sort by"), "Priority");
+		expect(found(m)).toEqual(["Pay rent", "Pay bill", "Pay tax"]);
+		expect(pillName(m, "Sort by")).toBe("Sort by, Priority");
+	});
+
+	it.each([
+		["Lists", "Lists", ["Inbox", "Home"]],
+		["Tags", "Tags", ["#money", "#phone"]],
+		["Priority", "Priority", ["High", "Low"]],
+		["Matrix", "Matrix", ["Important, not urgent", "Urgent, not important"]],
+	])("keeps the card of %s open while picks tick and untick", async (pill, title, [one, two]) => {
+		const m = await setupFilters();
+		await openChoice(filterPill(m.root, pill));
+		expect(labelledBy(filterCard(m.root)!)).toBe(title);
+		expect(q(filterCard(m.root)!, "[role=listbox]").getAttribute("aria-multiselectable")).toBe("true");
+		await click(option(one!));
+		await click(option(two!));
+		expect(selected()).toEqual([one, two]);
+		expect(pillName(m, pill)).toBe(`${pill}, 2 selected`);
+		await click(option(one!));
+		await click(option(two!));
+		expect(selected()).toEqual([]);
+		expect(pillName(m, pill)).toBe(`${pill}, off`);
+		expect(found(m)).toEqual(ALL_OPEN);
+	});
+
+	it.each([
+		["Status", "Status", "Open"],
+		["Note", "Description note", "No note"],
+		["Sort by", "Sort by", "Priority"],
+		["Date", "Date", "Today"],
+	])("closes the card of %s on a pick and gives the focus back to the pill", async (pill, title, label) => {
+		const m = await setupFilters();
+		await openChoice(filterPill(m.root, pill));
+		expect(labelledBy(filterCard(m.root)!)).toBe(title);
+		option(label).focus();
+		await click(option(label));
+		expect(filterCard(m.root)).toBeNull();
+		expect(document.activeElement).toBe(filterPill(m.root, pill));
+	});
+
+	it.each(["Lists", "Tags", "Date", "Status", "Note", "Priority", "Matrix", "Sort by"])(
+		"opens %s with the down arrow, with no system control in its card, and Escape gives the focus back to the pill",
+		async (name) => {
+			const m = await setupFilters();
+			const pill = filterPill(m.root, name);
+			pill.focus();
+			await pressKey(pill, "ArrowDown");
+			const card = filterCard(m.root)!;
+			expect(pill.getAttribute("aria-expanded")).toBe("true");
+			expect(document.activeElement!.getAttribute("role")).toBe("option");
+			expect(card.contains(document.activeElement)).toBe(true);
+			expect(q(m.root, ".cp-search-box").querySelector('select, input[type="date"]')).toBeNull();
+			await pressFocused("Escape");
+			expect(filterCard(m.root)).toBeNull();
+			expect(document.activeElement).toBe(pill);
+		},
+	);
+
+	it("closes a card with a second click on its pill", async () => {
+		const m = await setupFilters();
+		await click(filterPill(m.root, "Lists"));
+		await click(filterPill(m.root, "Lists"));
+		expect(filterCard(m.root)).toBeNull();
+	});
+
+	it("narrows the results to the tasks without a priority with None, and unticks it again", async () => {
+		const m = await setupFilters();
+		await openChoice(filterPill(m.root, "Priority"));
+		await click(option("None"));
+		expect(found(m)).toEqual(["Pay tax"]);
+		expect(pillName(m, "Priority")).toBe("Priority, 1 selected");
+		await click(option("None"));
+		expect(selected()).toEqual([]);
+		expect(pillName(m, "Priority")).toBe("Priority, off");
+		expect(found(m)).toEqual(ALL_OPEN);
+	});
+
+	it("matches any or all of the picked tags, as the switch in the Tags card says", async () => {
+		const m = await setupFilters();
+		await openChoice(filterPill(m.root, "Tags"));
+		await click(option("#money"));
+		await click(option("#phone"));
+		expect(found(m)).toEqual(["Pay bill", "Pay rent"]);
+		const match = (label: string) => qa(filterCard(m.root)!, ".cp-segmented button").find((b) => text(b) === label)!;
+		expect(labelledBy(match("All").parentElement!)).toBe("Tag match");
+		await click(match("All"));
+		expect(match("All").getAttribute("aria-pressed")).toBe("true");
+		expect(found(m)).toEqual(["Pay bill"]);
+		await click(match("Any"));
+		expect(found(m)).toEqual(["Pay bill", "Pay rent"]);
+	});
+
+	it("draws no Tags pill while there are no tags", async () => {
+		const m = await mountApp();
+		await openSearch(m);
+		expect(filterPill(m.root, "Tags")).toBeUndefined();
+	});
+
+	it("resets every filter with Clear, keeps the sort and moves the focus to the first pill", async () => {
+		const m = await setupFilters();
+		const clear = () => byLabel(m.root, "Clear filters");
+		expect(clear()).toBeNull();
+		await choose(filterPill(m.root, "Sort by"), "Priority");
+		// The sort is no filter.
+		expect(clear()).toBeNull();
+		await choose(filterPill(m.root, "Lists"), "Home");
+		await choose(filterPill(m.root, "Status"), "Open");
+		expect(text(clear())).toBe("Clear");
+		// Above the search field in the page's order, as on the screen.
+		expect(clear()!.compareDocumentPosition(searchBox(m)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		clear()!.focus();
+		await click(clear());
+		expect(clear()).toBeNull();
+		expect(pillName(m, "Lists")).toBe("Lists, off");
+		expect(pillName(m, "Status")).toBe("Status, off");
+		expect(pillName(m, "Sort by")).toBe("Sort by, Priority");
+		expect(found(m)).toEqual(["Pay rent", "Pay bill", "Pay tax"]);
+		expect(document.activeElement).toBe(filterPill(m.root, "Lists"));
+	});
+});
+
+describe("Search date range", () => {
+	/** The date card on its range face, opened through the pill. */
+	async function openRange(m: AppMount) {
+		await choose(filterPill(m.root, "Date"), "Date range");
+		return filterCard(m.root)!;
+	}
+	const end = (m: AppMount, name: "From" | "To") => qa(filterCard(m.root)!, ".cp-segmented button").find((b) => text(b).startsWith(`${name}:`))!;
+	const ends = (m: AppMount) => qa(filterCard(m.root)!, ".cp-segmented button").map((b) => `${text(b)}${b.getAttribute("aria-pressed") === "true" ? " (set now)" : ""}`);
+	const pickDay = (m: AppMount, date: string) => click(popDay(filterCard(m.root)!, date));
+	const line = (m: AppMount) => q<HTMLInputElement>(filterCard(m.root)!, '[aria-label^="Type a date"]');
+	const button = (m: AppMount, label: string) => qa(filterCard(m.root)!, "button").find((b) => text(b) === label)!;
+
+	it("opens on today with the focus on it, From first, and the card stays open for the To", async () => {
+		const m = await setupFilters();
+		await openRange(m);
+		expect(document.activeElement).toBe(popDay(filterCard(m.root)!, "2026-10-01"));
+		expect(ends(m)).toEqual(["From: any (set now)", "To: any"]);
+		expect(line(m).getAttribute("aria-label")).toBe("Type a date: From");
+		expect(labelledBy(end(m, "From").parentElement!)).toBe("Which day");
+		await pickDay(m, "2026-09-28");
+		expect(ends(m)).toEqual(["From: Sep 28", "To: any (set now)"]);
+		expect(line(m).getAttribute("aria-label")).toBe("Type a date: To");
+		expect(document.activeElement).toBe(popDay(filterCard(m.root)!, "2026-09-28"));
+	});
+
+	it.each([
+		["a From alone", [["From", "2026-10-01"]], ["Pay bill", "Pay tax"], "Date, From Thu, Oct 1"],
+		["a To alone", [["To", "2026-09-28"]], ["Pay rent"], "Date, Until Mon, Sep 28"],
+		["both ends", [["From", "2026-09-28"], ["To", "2026-10-01"]], ["Pay bill", "Pay rent"], "Date, Mon, Sep 28 – Thu, Oct 1"],
+		["no end yet", [], ALL_OPEN, "Date, Date range"],
+	] as const)("narrows the results to the range with %s", async (_case, picks, titles, name) => {
+		const m = await setupFilters();
+		await openRange(m);
+		for (const [which, date] of picks) {
+			await click(end(m, which));
+			await pickDay(m, date);
+		}
+		expect(found(m)).toEqual(titles);
+		expect(pillName(m, "Date")).toBe(name);
+		await click(button(m, "OK"));
+		expect(filterCard(m.root)).toBeNull();
+		expect(document.activeElement).toBe(filterPill(m.root, "Date"));
+		expect(pillName(m, "Date")).toBe(name);
+	});
+
+	it.each([
+		["a date", "Oct 20", null, "Date, From Tue, Oct 20"],
+		["a word for a day", "tomorrow", null, "Date, From Fri, Oct 2"],
+		["a text that is no date", "soon", "This is not a date.", "Date, Date range"],
+		["a date with a time", "Oct 20 5pm", "This date has no time.", "Date, Date range"],
+	])("sets an end from %s typed in its line, and Enter closes only a good one", async (_case, typed, problem, name) => {
+		const m = await setupFilters();
+		await openRange(m);
+		line(m).focus();
+		await typeInto(line(m), typed);
+		expect(pillName(m, "Date")).toBe(name);
+		expect(line(m).getAttribute("aria-invalid")).toBe(String(problem !== null));
+		expect(line(m).title).toBe(problem ?? "");
+		await pressKey(line(m), "Enter");
+		expect(filterCard(m.root) === null).toBe(problem === null);
+	});
+
+	it("empties an end when its line is emptied, and both with Clear", async () => {
+		const m = await setupFilters();
+		await openRange(m);
+		await pickDay(m, "2026-09-28");
+		await pickDay(m, "2026-10-01");
+		await click(end(m, "From"));
+		expect(line(m).value).toBe("Mon, Sep 28, 2026");
+		await typeInto(line(m), "");
+		expect(ends(m)).toEqual(["From: any (set now)", "To: Oct 1"]);
+		await click(button(m, "Clear"));
+		expect(ends(m)).toEqual(["From: any (set now)", "To: any"]);
+		expect(found(m)).toEqual(ALL_OPEN);
+		expect(filterCard(m.root)).not.toBeNull();
+	});
+
+	it("keeps From and To through a pick of Today and then Date range again", async () => {
+		const m = await setupFilters();
+		await openRange(m);
+		await pickDay(m, "2026-09-28");
+		await pickDay(m, "2026-10-01");
+		await click(button(m, "Date range"));
+		await click(option("Today"));
+		expect(pillName(m, "Date")).toBe("Date, Today");
+		await openRange(m);
+		expect(ends(m).map((e) => e.replace(" (set now)", ""))).toEqual(["From: Sep 28", "To: Oct 1"]);
+		expect(found(m)).toEqual(["Pay bill", "Pay rent"]);
+	});
+
+	it("sends a letter typed on a day of the month to the date line", async () => {
+		const m = await setupFilters();
+		await openRange(m);
+		await pressFocused("t");
+		expect(document.activeElement).toBe(line(m));
+	});
+
+	it("goes back to the choices with the focus on Date range, and opens on the range again", async () => {
+		const m = await setupFilters();
+		await openRange(m);
+		await pickDay(m, "2026-09-28");
+		const back = button(m, "Date range");
+		back.focus();
+		await click(back);
+		expect(text(document.activeElement)).toBe("Date range");
+		expect(selected()).toEqual(["Date range"]);
+		await pressFocused("Escape");
+		await click(filterPill(m.root, "Date"));
+		expect(ends(m)).toEqual(["From: Sep 28", "To: any (set now)"]);
 	});
 });
