@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useStableCallback } from "./hooks";
-import { usePopoverFit } from "./popoverFit";
+import { type PopAlign, usePopoverFit } from "./popoverFit";
 import { focusables, onPressOutside, popoverBox } from "./popoverKeys";
 
 /** The space between a line and its popover. */
@@ -47,8 +47,8 @@ export function LinePopover(props: PopoverLook & {
 	head?: ComponentChildren;
 	/** Keeps clear of the line: with little room it is less high, not laid over the line. For a list, which scrolls anyway. */
 	shrinks?: boolean;
-	/** Does not hang out of the left side of the surface it is in: see `usePopoverFit`. */
-	inSurface?: boolean;
+	/** Where it stands when it is not simply right-aligned to its line: see `usePopoverFit`. */
+	align?: PopAlign;
 	/** The focus stays in the field it opened with: a press on a row, a scrollbar or an empty part does not take it. */
 	keepsFocus?: boolean;
 	/**
@@ -78,7 +78,7 @@ export function LinePopover(props: PopoverLook & {
 			if (pop.contains(pop.ownerDocument.activeElement)) focusOpener(line, props.fromMenu);
 		};
 	}, []);
-	usePopoverFit(ref, onClose, GAP, props.shrinks !== true, props.inSurface);
+	usePopoverFit(ref, onClose, GAP, props.shrinks !== true, props.align);
 	useLayoutEffect(() => {
 		const pop = ref.current;
 		if (pop === null) return;

@@ -278,6 +278,11 @@ describe("the popover layer", () => {
 			["is left-aligned to the anchor when right-aligned would leave its surface", { anchorRight: 334, width: 180, viewportWidth: 1024, within: { surfaceLeft: 233, anchorLeft: 261 } }, 261],
 			["left-aligned, still never ends right of the 8 px margin", { anchorRight: 150, width: 180, viewportWidth: 240, within: { surfaceLeft: 20, anchorLeft: 90 } }, 240 - 8 - 180],
 			["left-aligned, still never starts left of the 8 px margin", { anchorRight: 60, width: 180, viewportWidth: 1200, within: { surfaceLeft: 0, anchorLeft: 2 } }, 8],
+			["from the start, is under the anchor's left edge when it fits in its page", { anchorRight: 373, width: 220, viewportWidth: 1024, fromStart: { anchorLeft: 312, pageLeft: 280, pageRight: 1024 } }, 312],
+			["from the start, moves left only as far as the page's right edge asks", { anchorRight: 992, width: 220, viewportWidth: 1200, fromStart: { anchorLeft: 916, pageLeft: 280, pageRight: 1024 } }, 1024 - 220],
+			["from the start, begins at the page's left edge where the page is narrower than it", { anchorRight: 405, width: 280, viewportWidth: 1024, fromStart: { anchorLeft: 340, pageLeft: 220, pageRight: 420 } }, 220],
+			["from the start, still never starts left of the 8 px margin", { anchorRight: 60, width: 180, viewportWidth: 1200, fromStart: { anchorLeft: 2, pageLeft: 0, pageRight: 600 } }, 8],
+			["from the start, still never ends right of the 8 px margin", { anchorRight: 1260, width: 220, viewportWidth: 1200, fromStart: { anchorLeft: 1200, pageLeft: 900, pageRight: 1400 } }, 1200 - 8 - 220],
 		])("%s", (_name, box, left) => {
 			expect(alignPopover(box)).toBe(left);
 		});

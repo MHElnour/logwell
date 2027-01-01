@@ -52,7 +52,7 @@ export function ChoiceField<T extends string>(props: {
 				<Icon host={host} icon={ICON.chevronDown} />
 			</button>
 			{isOpen && (
-				<LinePopover cls="cp-choice-pop" inSurface titleId={labelledBy} onClose={() => setIsOpen(false)}>
+				<LinePopover cls="cp-choice-pop" align="in-surface" titleId={labelledBy} onClose={() => setIsOpen(false)}>
 					<OptionList
 						options={options}
 						value={value}
